@@ -9,7 +9,12 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-export type Target = { name: string; cwd: string; command: string[] };
+export type Target = {
+  name: string;
+  cwd: string;
+  command: string[];
+  env?: Record<string, string | undefined>;
+};
 
 // Largest single-process memory first, so the long ones never start last.
 export const HEAVIEST_FIRST = [
@@ -96,21 +101,34 @@ export function typecheckTargets(root = repoRoot): Target[] {
   return found.sort((a, b) => rank(a) - rank(b));
 }
 
-type Result = {
+// `--shard 2/3` takes every third target from the second one, so CI's jobs
+// cover the list between them and no job gets all of the heaviest. Undefined
+// for a value that names no shard.
+export function shardOf(targets: Target[], shard: string | undefined) {
+  if (shard === undefined) return targets;
+  const [, at, of] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard) ?? [];
+  if (!at || !of || +at > +of) return undefined;
+  return targets.filter((_, index) => index % +of === +at - 1);
+}
+
+export type Result = {
   name: string;
   exitCode: number | null;
   seconds: number;
   output: string;
 };
 
-async function run(target: Target): Promise<Result> {
+export async function run(target: Target): Promise<Result> {
   const started = performance.now();
   const seconds = () => (performance.now() - started) / 1000;
   try {
     const child = Bun.spawn(target.command, {
       cwd: target.cwd,
       // apps/control-host needs more than the 4 GB node stops at by default.
-      env: { ...process.env, NODE_OPTIONS: "--max-old-space-size=5120" },
+      env: target.env ?? {
+        ...process.env,
+        NODE_OPTIONS: "--max-old-space-size=5120",
+      },
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -169,7 +187,7 @@ export async function runAll(
 
 if (import.meta.main) {
   const { values } = parseArgs({
-    options: { jobs: { type: "string" } },
+    options: { jobs: { type: "string" }, shard: { type: "string" } },
     strict: true,
   });
   const jobs = values.jobs === undefined ? defaultJobs() : +values.jobs;
@@ -177,7 +195,11 @@ if (import.meta.main) {
     console.error("--jobs needs a positive integer");
     process.exit(2);
   }
-  const targets = typecheckTargets();
+  const targets = shardOf(typecheckTargets(), values.shard);
+  if (!targets) {
+    console.error("--shard needs <n>/<of>, with n from 1 to of");
+    process.exit(2);
+  }
   console.log(`${targets.length} typecheck targets, ${jobs} at a time`);
   process.exit(await runAll(targets, jobs));
 }

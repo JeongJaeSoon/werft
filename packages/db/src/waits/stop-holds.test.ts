@@ -12,17 +12,16 @@ import type { Caller, WaitReading } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
-import { createPostgresWorkspaceEmergencyStopStore } from "../agents/workspace-emergency-stop.ts";
 import {
   createPostgresSessionControl,
+  createPostgresSessionStops,
   createPostgresWaitReadStore,
   runWaitWakes,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentWaits, memberships, slackOutbox } from "../schema.ts";
-import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
+import { emergencyStopOf } from "../testing/emergency-stops.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { resumedSession, sendInput } from "../testing/sessions.ts";
@@ -77,43 +76,12 @@ afterEach(async () => {
 
 const WHAT = ["agent", "channel", "workspace"] as const;
 
-/** The stop of one of them, and its end. */
-async function stopOf(what: (typeof WHAT)[number]) {
-  const { asker: principal, workspaceId, agentId } = world;
-  const by = { principal, workspaceId, reason: "a leak suspected" };
-  if (what === "agent") {
-    const store = createPostgresAgentEmergencyStopStore(db);
-    return {
-      stop: () => store.stop({ ...by, agentId }),
-      lift: () => store.reenable({ ...by, agentId }),
-    };
-  }
-  if (what === "workspace") {
-    const store = createPostgresWorkspaceEmergencyStopStore(db);
-    const actorUserId = idOf(principal);
-    return {
-      stop: () => store.stop({ ...by, actorUserId }),
-      lift: () => store.reenable({ ...by, actorUserId }),
-    };
-  }
-  const store = createPostgresSurfaceBindingStore(db);
-  const [binding] = await db
-    .select({ id: schema.surfaceBindings.id })
-    .from(schema.surfaceBindings);
-  if (binding === undefined) throw new Error("no channel");
-  const at = { ...by, agentId, bindingId: binding.id };
-  return {
-    stop: () => store.emergencyStop(at),
-    lift: () => store.endEmergencyStop(at),
-  };
-}
-
 async function stopped(what: (typeof WHAT)[number] = "agent") {
-  const { stop } = await stopOf(what);
+  const { stop } = await emergencyStopOf(db, world, what);
   expect((await stop()).outcome).toBe("stopped");
 }
 async function lifted(what: (typeof WHAT)[number] = "agent") {
-  const { lift } = await stopOf(what);
+  const { lift } = await emergencyStopOf(db, world, what);
   expect(["reenabled", "ended"]).toContain((await lift()).outcome);
 }
 
@@ -361,6 +329,38 @@ describe("who has a stopped wait go on", () => {
       .where(eq(schema.turns.sequence, 2));
     expect(await wake()).toEqual(NOTHING);
     expect(await waitOf(id)).toMatchObject(STOPPED);
+  });
+
+  test("not a message that only undoes one taken out", async () => {
+    const id = await armedWait(db, world);
+    await stopped();
+    await lifted();
+    await sendInput(db, world.asker, world.sessionId, "undo that one", {
+      undoes: 1,
+    });
+    await endLast("completed");
+    expect(await wake()).toEqual(NOTHING);
+    expect(await waitOf(id)).toMatchObject(STOPPED);
+    await goesOn();
+    expect((await wake()).waiting).toBe(1);
+  });
+
+  test("not a message its person took out", async () => {
+    const id = await armedWait(db, world);
+    await stopped();
+    await lifted();
+    await goesOn();
+    const { outcome } = await createPostgresSessionStops(db).cancelQueued({
+      principal: world.asker,
+      sessionId: world.sessionId,
+      idempotencyKey: randomUUID(),
+      turn: "2",
+    });
+    expect(outcome).toBe("cancelled");
+    expect(await wake()).toEqual(NOTHING);
+    expect(await waitOf(id)).toMatchObject(STOPPED);
+    await goesOn();
+    expect((await wake()).waiting).toBe(1);
   });
 
   test("not what a person wrote before the last stop", async () => {

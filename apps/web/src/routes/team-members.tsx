@@ -24,6 +24,7 @@ import {
   FieldDescription,
   FieldLabel,
   ItemCount,
+  RefusalNote,
   RemoveButton,
   RowMenu,
   RowMenuItem,
@@ -46,6 +47,7 @@ import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { LONG_CELL, MemberTableFrame } from "../components/member-table.tsx";
 import { type PickablePerson, usePeople } from "../components/people-picker.ts";
 import { SEARCH_MAX, SEARCH_SETTLE_MS } from "../components/search-term.ts";
+import { useSentPress } from "../components/sent-press.ts";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
@@ -107,6 +109,7 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
     member.display_name ?? member.email ?? t("agentAdmins.unnamed");
   const [asking, setAsking] = useState<Change | null>(null);
   const [successor, setSuccessor] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<TeamRoleFilter>("all");
@@ -120,10 +123,12 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
         body: { role: next },
       }),
     );
+  const sent = useSentPress();
   const apply = useMutation<
     { done: TeamMember[]; failed: { member: TeamMember; error: ApiError }[] },
     ApiError,
-    Change & { readonly successor?: string | null }
+    Change & { readonly successor?: string | null },
+    ReturnType<typeof sent>
   >({
     mutationFn: async ({ members, to, successor: next }) => {
       if (next) await setRole(next, "manager");
@@ -147,11 +152,15 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
       }
       return { done, failed };
     },
+    onMutate: () => {
+      setRefused(null);
+      return sent();
+    },
     onSettled: async () => {
       setAsking(null);
       await refreshTeam(queryClient, client, team.id);
     },
-    onSuccess: ({ done, failed }, { to }) => {
+    onSuccess: ({ done, failed }, { to }, stands) => {
       const [first] = done;
       if (first) {
         // Whoever was refused stays chosen, to be tried again.
@@ -170,25 +179,16 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                 }),
         );
       }
-      // The confirmation has closed: the person reads why it did not happen.
-      if (failed.length > 0)
-        notify(
-          reasons(
-            t,
-            role,
-            failed.map(({ member, error }) => ({
-              name: nameOf(member),
-              error,
-            })),
-          ).join(" "),
-          { tone: "error", persistent: true },
-        );
+      if (failed.length === 0) return;
+      const why = reasons(
+        t,
+        role,
+        failed.map(({ member, error }) => ({ name: nameOf(member), error })),
+      ).join(" ");
+      if (stands(why)) setRefused(why);
     },
     onError: (error) =>
-      notify(refusalText(t, error, "team.members.manage", role), {
-        tone: "error",
-        persistent: true,
-      }),
+      setRefused(refusalText(t, error, "team.members.manage", role)),
   });
 
   const successors = asking ? successorsOf(team, asking) : [];
@@ -300,35 +300,38 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                   onCheckedChange={(on) => choose(choosable, on === true)}
                 />
                 <FieldLabel>
-                  {picked.length === 0
-                    ? t("teams.chooseAll")
-                    : t("teams.chosen", { count: picked.length })}
+                  {/* As wide as before a choice, so the buttons stay. */}
+                  <span
+                    data-label={t("teams.chooseAll")}
+                    className="inline-grid before:invisible before:h-0 before:content-[attr(data-label)]"
+                  >
+                    {picked.length === 0
+                      ? t("teams.chooseAll")
+                      : t("teams.chosen", { count: picked.length })}
+                  </span>
                 </FieldLabel>
               </Field>
-              {picked.length > 0
-                ? TEAM_ROLES.map((to) => {
-                    const members = picked.filter(
-                      (member) => member.role !== to,
-                    );
-                    return (
-                      <Button
-                        key={to}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-disabled={
-                          members.length === 0 || apply.isPending || undefined
-                        }
-                        onClick={() => {
-                          if (members.length > 0 && !apply.isPending)
-                            ask({ members, to });
-                        }}
-                      >
-                        {t(ROLE_ACTION[to])}
-                      </Button>
-                    );
-                  })
-                : null}
+              {/* There before anyone is chosen: on a phone they take a line. */}
+              {TEAM_ROLES.map((to) => {
+                const members = picked.filter((member) => member.role !== to);
+                return (
+                  <Button
+                    key={to}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-disabled={
+                      members.length === 0 || apply.isPending || undefined
+                    }
+                    onClick={() => {
+                      if (members.length > 0 && !apply.isPending)
+                        ask({ members, to });
+                    }}
+                  >
+                    {t(ROLE_ACTION[to])}
+                  </Button>
+                );
+              })}
             </div>
           ) : null}
           {shown.length === 0 ? (
@@ -428,7 +431,14 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
                       summary={<TableFacts facts={[status, member.email]} />}
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
-                        <Text as="span" weight="medium" truncate>
+                        <Text
+                          as="span"
+                          weight="medium"
+                          truncate
+                          className="min-w-12"
+                          data-gives=""
+                          title={name}
+                        >
                           {name}
                         </Text>
                         {member.role === "manager" ? (
@@ -493,6 +503,7 @@ export function TeamMembers({ team }: { readonly team: TeamDetail }) {
           )}
         </div>
       )}
+      <RefusalNote>{refused}</RefusalNote>
       <ConfirmDialog
         open={asking?.to === null && successors.length === 0}
         onOpenChange={(open) => {
@@ -634,7 +645,13 @@ function AddMembersDialog({ team }: { readonly team: TeamDetail }) {
   // toast's to say.
   const [refused, setRefused] = useState<string | null>(null);
 
-  const add = useMutation<AddResult, never, readonly PickablePerson[]>({
+  const sent = useSentPress();
+  const add = useMutation<
+    AddResult,
+    never,
+    readonly PickablePerson[],
+    ReturnType<typeof sent>
+  >({
     mutationFn: async (people) => {
       const added: PickablePerson[] = [];
       const failed: { member: PickablePerson; error: ApiError }[] = [];
@@ -653,8 +670,11 @@ function AddMembersDialog({ team }: { readonly team: TeamDetail }) {
       }
       return { added, failed };
     },
-    onMutate: () => setRefused(null),
-    onSuccess: async ({ added, failed }) => {
+    onMutate: () => {
+      setRefused(null);
+      return sent();
+    },
+    onSuccess: async ({ added, failed }, _, stands) => {
       // Only who joined leaves the picks: the refused stay for a retry, and
       // anyone picked while the requests ran waits for the next one.
       const joined = new Set(added.map((member) => member.user_id));
@@ -668,13 +688,13 @@ function AddMembersDialog({ team }: { readonly team: TeamDetail }) {
           : t("teams.membersAdded", { count: added.length })
         : null;
       if (joinedText) notify(joinedText);
-      const refusedLines = reasons(
+      const why = reasons(
         t,
         role,
         failed.map(({ member, error }) => ({ name: nameOf(member), error })),
         "teams.addFailed",
-      );
-      setRefused(refusedLines.length > 0 ? refusedLines.join(" ") : null);
+      ).join(" ");
+      if (why !== "" && stands(why)) setRefused(why);
       if (added.length > 0) await refreshTeam(queryClient, client, team.id);
     },
   });
@@ -773,13 +793,9 @@ function AddMembersForm({
         <DialogTitle>{t("teams.addTitle", { team: team.name })}</DialogTitle>
         <DialogDescription>{t("teams.addHint")}</DialogDescription>
       </DialogHeader>
-      {[refused, reason].map((text) =>
-        text === null ? null : (
-          <Alert key={text} variant="red" role="alert">
-            <AlertDescription>{text}</AlertDescription>
-          </Alert>
-        ),
-      )}
+      <RefusalNote>
+        {[refused, reason].filter((text) => text !== null).join(" ")}
+      </RefusalNote>
       <Field>
         <FieldLabel htmlFor={pickerId}>{t("teams.pickMember")}</FieldLabel>
         <Combobox

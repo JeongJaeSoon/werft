@@ -166,7 +166,10 @@ export function wireGitHubMcp({
   logger,
   services,
   ...deps
-}: Pick<GitHubMcpDeps, "store" | "tools" | "authorization" | "checked"> & {
+}: Pick<
+  GitHubMcpDeps,
+  "store" | "tools" | "authorization" | "checked" | "consoleOrigin"
+> & {
   db: Database;
   logger: StructuredLogger;
   services: (

@@ -6,26 +6,46 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
   <section>
     <h3>session</h3>
     <div class="gallery__row">
-      <span class="werft-status" data-axis="session" data-state="queued" data-tone="neutral">
+      <span class="werft-status" data-axis="session" data-state="ended" data-tone="neutral">
         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="6">
           </circle>
         </svg>
-        <span class="werft-visually-hidden">작업: </span>
-        <span class="werft-status__text">대기 중</span>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">종료됨</span>
       </span>
-      <span class="werft-status" data-axis="session" data-state="running" data-tone="progress">
+      <span class="werft-status" data-axis="session" data-state="ending" data-tone="neutral">
         <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
         </span>
-        <span class="werft-visually-hidden">작업: </span>
-        <span class="werft-status__text">진행 중</span>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">종료 중</span>
+      </span>
+      <span class="werft-status" data-axis="session" data-state="stopping" data-tone="neutral">
+        <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
+        </span>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">멈추는 중</span>
+      </span>
+      <span class="werft-status" data-axis="session" data-state="stopped" data-tone="neutral">
+        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="6">
+          </circle>
+        </svg>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">멈춤</span>
+      </span>
+      <span class="werft-status" data-axis="session" data-state="resuming" data-tone="progress">
+        <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
+        </span>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">다시 시작하는 중</span>
       </span>
       <span class="werft-status" data-axis="session" data-state="needs_approval" data-tone="attention">
         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="6">
           </circle>
         </svg>
-        <span class="werft-visually-hidden">작업: </span>
+        <span class="werft-visually-hidden">세션: </span>
         <span class="werft-status__text">승인 대기</span>
       </span>
       <span class="werft-status" data-axis="session" data-state="needs_input" data-tone="attention">
@@ -33,117 +53,52 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
           <circle cx="12" cy="12" r="6">
           </circle>
         </svg>
-        <span class="werft-visually-hidden">작업: </span>
+        <span class="werft-visually-hidden">세션: </span>
         <span class="werft-status__text">답변 대기</span>
       </span>
-      <span class="werft-status" data-axis="session" data-state="idle" data-tone="neutral">
+      <span class="werft-status" data-axis="session" data-state="needs_look" data-tone="danger">
         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="6">
           </circle>
         </svg>
-        <span class="werft-visually-hidden">작업: </span>
-        <span class="werft-status__text">쉬는 중</span>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">확인 필요</span>
       </span>
       <span class="werft-status" data-axis="session" data-state="cut_off" data-tone="attention">
         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="6">
           </circle>
         </svg>
-        <span class="werft-visually-hidden">작업: </span>
-        <span class="werft-status__text">하던 일이 끊김</span>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">끊김</span>
       </span>
-      <span class="werft-status" data-axis="session" data-state="finished" data-tone="positive">
+      <span class="werft-status" data-axis="session" data-state="background" data-tone="progress">
+        <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
+        </span>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">배경 작업 중</span>
+      </span>
+      <span class="werft-status" data-axis="session" data-state="idle" data-tone="neutral">
         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="6">
           </circle>
         </svg>
-        <span class="werft-visually-hidden">작업: </span>
-        <span class="werft-status__text">마침</span>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">쉬는 중</span>
       </span>
-      <span class="werft-status" data-axis="session" data-state="failed" data-tone="danger">
+      <span class="werft-status" data-axis="session" data-state="queued" data-tone="neutral">
         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="6">
           </circle>
         </svg>
-        <span class="werft-visually-hidden">작업: </span>
-        <span class="werft-status__text">실패</span>
-      </span>
-      <span class="werft-status" data-axis="session" data-state="stopped" data-tone="neutral">
-        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
-          <circle cx="12" cy="12" r="6">
-          </circle>
-        </svg>
-        <span class="werft-visually-hidden">작업: </span>
-        <span class="werft-status__text">멈춤</span>
-      </span>
-    </div>
-  </section>
-  <section>
-    <h3>admission</h3>
-    <div class="gallery__row">
-      <span class="werft-status" data-axis="admission" data-state="active" data-tone="positive">
-        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square werft-status__icon" aria-hidden="true" focusable="false">
-          <rect width="18" height="18" x="3" y="3" rx="2">
-          </rect>
-        </svg>
         <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">열림</span>
+        <span class="werft-status__text">대기 중</span>
       </span>
-      <span class="werft-status" data-axis="admission" data-state="pausing" data-tone="caution">
+      <span class="werft-status" data-axis="session" data-state="running" data-tone="progress">
         <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
         </span>
         <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">일시 정지 중</span>
-      </span>
-      <span class="werft-status" data-axis="admission" data-state="paused" data-tone="caution">
-        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square werft-status__icon" aria-hidden="true" focusable="false">
-          <rect width="18" height="18" x="3" y="3" rx="2">
-          </rect>
-        </svg>
-        <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">일시 정지됨</span>
-      </span>
-      <span class="werft-status" data-axis="admission" data-state="resuming" data-tone="progress">
-        <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
-        </span>
-        <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">복원 중</span>
-      </span>
-      <span class="werft-status" data-axis="admission" data-state="stopping" data-tone="neutral">
-        <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
-        </span>
-        <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">종료 중</span>
-      </span>
-      <span class="werft-status" data-axis="admission" data-state="stopped" data-tone="neutral">
-        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square werft-status__icon" aria-hidden="true" focusable="false">
-          <rect width="18" height="18" x="3" y="3" rx="2">
-          </rect>
-        </svg>
-        <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">종료됨</span>
-      </span>
-      <span class="werft-status" data-axis="admission" data-state="recovery_required" data-tone="danger">
-        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square werft-status__icon" aria-hidden="true" focusable="false">
-          <rect width="18" height="18" x="3" y="3" rx="2">
-          </rect>
-        </svg>
-        <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">복구 필요</span>
-      </span>
-      <span class="werft-status" data-axis="admission" data-state="closing" data-tone="neutral">
-        <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
-        </span>
-        <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">보관 중</span>
-      </span>
-      <span class="werft-status" data-axis="admission" data-state="closed" data-tone="neutral">
-        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square werft-status__icon" aria-hidden="true" focusable="false">
-          <rect width="18" height="18" x="3" y="3" rx="2">
-          </rect>
-        </svg>
-        <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">보관됨</span>
+        <span class="werft-status__text">진행 중</span>
       </span>
     </div>
   </section>
@@ -317,10 +272,10 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
       <span class="werft-status__detail">2분 12초 경과</span>
       <span class="werft-status__stale" title="마지막으로 확인한 값입니다">갱신 지연</span>
     </span>
-    <span class="werft-status" data-axis="admission" data-state="paused" data-tone="caution">
-      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square werft-status__icon" aria-hidden="true" focusable="false">
-        <rect width="18" height="18" x="3" y="3" rx="2">
-        </rect>
+    <span class="werft-status" data-axis="session" data-state="stopped" data-tone="neutral">
+      <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
+        <circle cx="12" cy="12" r="6">
+        </circle>
       </svg>
       <span class="werft-visually-hidden">세션: </span>
       <span class="werft-status__text">관리자가 세웠습니다</span>
@@ -452,7 +407,7 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
     <p class="werft-state__description">session is closed</p>
     <code class="werft-state__code">SESSION_CLOSED</code>
     <div class="werft-state__actions">
-      <button data-slot="button" data-variant="outline" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:top-1/2 max-md:after:h-11 max-md:after:min-h-full max-md:after:-translate-y-1/2 max-md:after:content-[''] border border-transparent bg-card shadow-control hover:bg-hover hover:text-accent-foreground h-[var(--werft-control-height)] px-3" type="button" data-werft-button="">
+      <button data-slot="button" data-variant="outline" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-button transition-[background-color,border-color,scale] duration-[var(--werft-motion-fast)] after:absolute after:inset-0 after:content-[''] motion-safe:not-aria-disabled:active:scale-(--werft-press-scale) motion-safe:not-aria-disabled:active:after:scale-[calc(1/var(--werft-press-scale))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 relative max-lg:after:absolute max-lg:after:top-1/2 max-lg:after:left-1/2 max-lg:after:h-11 max-lg:after:min-h-full max-lg:after:w-full max-lg:after:min-w-11 max-lg:after:-translate-1/2 max-lg:after:content-[''] border border-transparent bg-card shadow-control hover:bg-hover hover:text-accent-foreground h-[var(--werft-control-height)] px-3" type="button" data-werft-button="" data-icon-first="">
         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-refresh-cw size-3.5" aria-hidden="true">
           <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8">
           </path>
@@ -463,7 +418,7 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
           <path d="M8 16H3v5">
           </path>
         </svg>다시 시도</button>
-      <a href="/sessions/01J8Z5/journal" data-slot="button" data-variant="ghost" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:top-1/2 max-md:after:h-11 max-md:after:min-h-full max-md:after:-translate-y-1/2 max-md:after:content-[''] border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground h-[var(--werft-control-height)] px-3" data-werft-button="">기록 보기</a>
+      <a href="/sessions/01J8Z5/journal" data-slot="button" data-variant="ghost" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-button transition-[background-color,border-color,scale] duration-[var(--werft-motion-fast)] after:absolute after:inset-0 after:content-[''] motion-safe:not-aria-disabled:active:scale-(--werft-press-scale) motion-safe:not-aria-disabled:active:after:scale-[calc(1/var(--werft-press-scale))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 relative max-lg:after:absolute max-lg:after:top-1/2 max-lg:after:left-1/2 max-lg:after:h-11 max-lg:after:min-h-full max-lg:after:w-full max-lg:after:min-w-11 max-lg:after:-translate-1/2 max-lg:after:content-[''] border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground h-[var(--werft-control-height)] px-3" data-werft-button="">기록 보기</a>
     </div>
   </div>
 </div>"

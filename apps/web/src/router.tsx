@@ -20,6 +20,7 @@ import {
 import {
   type AgentSearch,
   agentSearch,
+  mcpServerSearch,
   movedTab,
 } from "./routes/agent-detail/navigation.ts";
 import { slackInstallSearch } from "./routes/agent-detail/slack-install-search.ts";
@@ -104,6 +105,12 @@ import {
   operationsUsageSearch,
 } from "./routes/operations-search.ts";
 import { OwnerlessAgentsScreen } from "./routes/ownerless-agents.tsx";
+import {
+  PackageBlocksScreen,
+  PackageInstallsScreen,
+  PackageUpdatesScreen,
+} from "./routes/package-security.tsx";
+import { PasswordLinkScreen } from "./routes/password-link.tsx";
 import { WorkspacePermissionsScreen } from "./routes/permissions/screen.tsx";
 import {
   ProviderCallbackScreen,
@@ -122,13 +129,8 @@ import {
   type SessionCarrySearch,
   sessionCarrySearch,
 } from "./routes/session-carry.tsx";
+import { SessionDetailScreen } from "./routes/session-detail-screen.tsx";
 import {
-  SessionCleanupsScreen,
-  type SessionCleanupsSearch,
-  sessionCleanupsSearch,
-} from "./routes/session-cleanups.tsx";
-import {
-  SessionDetailScreen,
   type SessionSearch,
   type SessionsSearch,
   sessionSearch,
@@ -201,6 +203,12 @@ const bootstrap = createRoute({
   getParentRoute: () => root,
   path: "/bootstrap",
   component: BootstrapScreen,
+});
+
+const passwordLink = createRoute({
+  getParentRoute: () => root,
+  path: "/password",
+  component: PasswordLinkScreen,
 });
 
 // Public: a login provider sends the browser back here, to the redirect URI
@@ -383,6 +391,7 @@ const moreSettings = createRoute({
 const account = createRoute({
   getParentRoute: () => authed,
   path: "/account",
+  validateSearch: mcpServerSearch,
   component: AccountScreen,
 });
 
@@ -487,6 +496,7 @@ const connections = createRoute({
 const mcpServers = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/mcp-servers",
+  validateSearch: mcpServerSearch,
   component: McpServersScreen,
 });
 
@@ -616,6 +626,24 @@ const auditView = createRoute({
   component: AuditViewScreen,
 });
 
+const packageUpdates = createRoute({
+  getParentRoute: () => authed,
+  path: "/package-security",
+  component: PackageUpdatesScreen,
+});
+
+const packageBlocks = createRoute({
+  getParentRoute: () => authed,
+  path: "/package-security/blocked",
+  component: PackageBlocksScreen,
+});
+
+const packageInstalls = createRoute({
+  getParentRoute: () => authed,
+  path: "/package-security/installed",
+  component: PackageInstallsScreen,
+});
+
 const workspacePermissions = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/permissions",
@@ -634,14 +662,6 @@ const slackAppApprovals = createRoute({
   validateSearch: (search: Record<string, unknown>): SlackAppApprovalsSearch =>
     slackAppApprovalsSearch(search),
   component: SlackAppApprovalsScreen,
-});
-
-const sessionCleanups = createRoute({
-  getParentRoute: () => authed,
-  path: "/sessions/cleanups",
-  validateSearch: (search: Record<string, unknown>): SessionCleanupsSearch =>
-    sessionCleanupsSearch(search),
-  component: SessionCleanupsScreen,
 });
 
 const hiddenConversations = createRoute({
@@ -706,7 +726,8 @@ const movedRoutes = [
   movedRoute("/settings/workspace/achievement-rules", "/achievements/rules"),
   movedRoute("/settings/workspace/audit-log", "/audit-log"),
   movedRoute("/settings/workspace/ownerless-agents", "/agents/ownerless"),
-  movedRoute("/settings/workspace/session-cleanups", "/sessions/cleanups"),
+  movedRoute("/settings/workspace/session-cleanups", "/sessions/hidden"),
+  movedRoute("/sessions/cleanups", "/sessions/hidden"),
 ];
 
 const loadOperations = () => import("./routes/operations.tsx");
@@ -784,6 +805,15 @@ const newAgent = createRoute({
   component: NewAgentScreen,
 });
 
+const assistantSettings = createRoute({
+  getParentRoute: () => authed,
+  path: "/agents/assistant",
+  component: lazyRouteComponent(
+    () => import("./routes/assistant-settings.tsx"),
+    "AssistantSettingsScreen",
+  ),
+});
+
 const agent = createRoute({
   getParentRoute: () => authed,
   path: "/agents/$id",
@@ -818,6 +848,7 @@ const agentRoutine = createRoute({
 const routeTree = root.addChildren([
   login,
   bootstrap,
+  passwordLink,
   providerCallback,
   workspaceMcpCallback,
   invite,
@@ -836,6 +867,7 @@ const routeTree = root.addChildren([
     teamDirectory,
     agents,
     newAgent,
+    assistantSettings,
     agent,
     agentRoutine,
     sessions,
@@ -878,10 +910,12 @@ const routeTree = root.addChildren([
     runtimePackages,
     auditLog,
     auditView,
+    packageUpdates,
+    packageBlocks,
+    packageInstalls,
     agentsWithoutManager,
     slackAppApprovals,
     workspacePermissions,
-    sessionCleanups,
     hiddenConversations,
     hideConversation,
     hiddenConversation,

@@ -28,16 +28,18 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   EmptyState,
   Field,
-  FieldError,
   FieldLabel,
+  FilterBar,
   Heading,
   Input,
   ItemCount,
   linkVariants,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowAction,
   SearchInput,
   SettingRow,
@@ -50,7 +52,7 @@ import {
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import {
   agentSummariesQuery,
   agentsQuery,
@@ -131,18 +133,17 @@ export function TeamsScreen() {
     >
       <Text variant="sub">{t("teams.membersHint")}</Text>
       {isApiError(teams.error, "FORBIDDEN") || listEmpty ? null : (
-        <div className="flex">
+        <FilterBar>
           <SearchInput
             ref={search}
             type="search"
-            wrapperClassName="max-sm:max-w-none"
             aria-label={t("teams.listSearch")}
             placeholder={t("teams.listSearch")}
             maxLength={SEARCH_MAX}
             value={query}
             onChange={(event) => find(event.target.value)}
           />
-        </div>
+        </FilterBar>
       )}
       {teams.isPending ? (
         <StatusScreen kind="loading" />
@@ -398,7 +399,7 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
   const role = useRole();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(team.name);
-  const [blank, setBlank] = useState(false);
+  const takenId = useId();
   const [error, setError] = useState<string | null>(null);
   // The name that was refused, not a flag: a reply that comes after the box
   // was edited must not mark the new name.
@@ -433,10 +434,7 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
     event.preventDefault();
     if (rename.isPending) return;
     const next = name.trim();
-    if (next === "") {
-      setBlank(true);
-      return;
-    }
+    if (next === "") return;
     if (next === team.name) {
       setOpen(false);
       return;
@@ -444,11 +442,7 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
     rename.mutate(next);
   };
 
-  const fieldError = blank
-    ? t("teams.nameRequired")
-    : name.trim() === taken
-      ? t("teams.nameTaken")
-      : undefined;
+  const nameTaken = name.trim() === taken;
 
   return (
     <Dialog
@@ -457,7 +451,6 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
         // Open until the request answers, so its answer lands in this opening.
         if (rename.isPending) return;
         setName(team.name);
-        setBlank(false);
         setError(null);
         setTaken(null);
         setOpen(next);
@@ -470,8 +463,8 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
         </RowAction>
       </DialogTrigger>
       <DialogContent>
-        {/* noValidate: an empty name says so under its box, and the server
-            owns the other limits. */}
+        {/* noValidate: an empty name turns [save] off with its reason, and the
+            server owns the other limits. */}
         <form className="flex flex-col gap-4" noValidate onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>{t("teams.rename")}</DialogTitle>
@@ -479,11 +472,9 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
               {t("teams.renameDescription")}
             </DialogDescription>
           </DialogHeader>
-          {error === null ? null : (
-            <Alert variant="red" role="alert">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
+          <RefusalNote id={takenId}>
+            {nameTaken ? t("teams.nameTaken") : error}
+          </RefusalNote>
           <Field>
             <FieldLabel>{t("teams.name")}</FieldLabel>
             <Input
@@ -493,12 +484,10 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
               autoComplete="off"
               value={name}
               readOnly={rename.isPending}
-              onChange={(event) => {
-                setBlank(false);
-                setName(event.target.value);
-              }}
+              aria-invalid={nameTaken || undefined}
+              aria-describedby={nameTaken ? takenId : undefined}
+              onChange={(event) => setName(event.target.value)}
             />
-            <FieldError>{fieldError}</FieldError>
           </Field>
           <DialogFooter>
             <DialogClose asChild>
@@ -510,10 +499,17 @@ function TeamRenameDialog({ team }: { readonly team: TeamDetail }) {
                 {t("common.cancel")}
               </Button>
             </DialogClose>
-            {/* aria-disabled, not disabled: Enter on it keeps the focus there. */}
-            <Button type="submit" aria-disabled={rename.isPending || undefined}>
-              {rename.isPending ? t("settings.saving") : t("settings.save")}
-            </Button>
+            <DisabledReason
+              mode="control"
+              reason={name.trim() === "" ? t("teams.nameRequired") : undefined}
+            >
+              <Button
+                type="submit"
+                busy={rename.isPending && t("settings.saving")}
+              >
+                {t("settings.save")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -564,10 +560,7 @@ function TeamDangerZone({ team }: { readonly team: TeamDetail }) {
         return;
       }
       // The confirmation has closed: the person reads why it did not happen.
-      notify(refusalText(t, error, "team.manage", role), {
-        tone: "error",
-        persistent: true,
-      });
+      notify(refusalText(t, error, "team.manage", role), { tone: "error" });
     },
   });
 

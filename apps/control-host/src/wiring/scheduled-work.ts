@@ -1,27 +1,36 @@
+import type { UserId } from "@werft-ai/contracts";
 import type {
   FollowUpItem,
   ListFollowUpsResponse,
 } from "@werft-ai/contracts/follow-ups-api";
 import { listFollowUpsQuerySchema } from "@werft-ai/contracts/follow-ups-api";
 import {
+  createPostgresAgentBudgetStore,
   createPostgresAgentGitHubStore,
   createPostgresAgentStore,
   createPostgresAgentWorkspaceMcpStore,
+  createPostgresAssistantStore,
   createPostgresFollowUpStore,
+  createPostgresPersonRoutineStore,
   createPostgresRoutineStore,
+  createPostgresSharedChannelReader,
   createPostgresSurfaceBindingStore,
   type Database,
 } from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
   type Caller,
-  type ChannelMemberCheckable,
+  type ChannelGuestsReadable,
+  type ChannelSharingReadable,
   channelNameGate,
+  channelSharingNow,
   createConversationFollowUpService,
+  createPersonRoutineService,
   createRoutineService,
   FOLLOW_UP_WAKING,
   SessionServiceError,
   type SessionStartChannels,
+  type SurfaceBindingReads,
   type SurfaceBindingStore,
   wouldAllow,
 } from "@werft-ai/platform";
@@ -31,13 +40,13 @@ export type ScheduledWorkDeps = {
   db: Database;
   authorization: AuthorizationPolicy;
   /** Whether the person is in a private channel they turn a routine on in. */
-  channelMembers: Pick<
-    ChannelMemberCheckable,
-    "answerMembership" | "cachedMembership"
-  >;
+  channelMembers: Parameters<typeof createRoutineService>[0]["members"];
   /** Tells a public channel from one only its members turn a routine on in. */
   startChannels: SessionStartChannels;
-  bindings?: SurfaceBindingStore;
+  bindings?: SurfaceBindingStore & SurfaceBindingReads;
+  /** Who is in the channel a routine is turned back on in; for a role that takes such a press. */
+  sharing?: ChannelSharingReadable;
+  guestsIn?: ChannelGuestsReadable["guestsIn"];
   /** Whether a look back wakes its agent now; tests alone name another. */
   followUps?: typeof FOLLOW_UP_WAKING;
 };
@@ -68,17 +77,32 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     bindings: deps.bindings ?? createPostgresSurfaceBindingStore(db),
     github: createPostgresAgentGitHubStore(db),
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
+    budgets: createPostgresAgentBudgetStore(db),
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
+    sharingOf:
+      deps.sharing === undefined
+        ? async () => null
+        : channelSharingNow({
+            sharing: deps.sharing,
+            switchesOf: createPostgresSharedChannelReader(db).switchesOf,
+          }),
+    guestsIn: deps.guestsIn ?? (async () => "unknown"),
     // Only making a routine and running one now ask these, and neither is
     // done here.
     threads: { find: async () => "unavailable" },
-    sharingOf: async () => null,
     watchChannel: async () => "not_in_channel",
     runs: {
       placeOf: async () => ({ block: "place_unreachable" }),
       watched: async () => ({ unreadable: [] }),
+      packageUpdates: async () => ({ block: "unchanged" }),
     },
+  });
+  const personRoutineStore = createPostgresPersonRoutineStore(db);
+  const personRoutines = createPersonRoutineService({
+    authorization,
+    assistants: createPostgresAssistantStore(db),
+    store: personRoutineStore,
   });
   const followUps = createConversationFollowUpService({
     authorization,
@@ -107,30 +131,82 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     return items;
   }
 
+  /**
+   * All the console lists for the person. The agent is its managing team's
+   * to see: anyone else has what they asked it for themselves.
+   */
+  async function listed(caller: Caller, agentId: string) {
+    const lookBacks = async (own: boolean) =>
+      lookBacksOn ? openLookBacks(caller, agentId, own) : [];
+    try {
+      const [{ items }, open] = await Promise.all([
+        routines.list(caller, agentId),
+        lookBacks(false),
+      ]);
+      return {
+        routines: items.filter(({ state }) => state !== "ended"),
+        lookBacks: open,
+      };
+    } catch (error) {
+      if (!refusedBy(error, UNSEEN)) throw error;
+      return { routines: [], lookBacks: await lookBacks(true) };
+    }
+  }
+
+  /** Whether Slack says if they are in the channel, and has it read. */
+  async function placeKnown(
+    caller: Caller,
+    agentId: string,
+    channelId: string,
+  ): Promise<boolean> {
+    const userId = caller.actor?.userId ?? null;
+    if (userId === null) return false;
+    const answer = await deps.channelMembers.answerMembership({
+      workspaceId: caller.ownerId,
+      agentId,
+      channelId,
+      userId,
+    });
+    return answer === "member" || answer === "not_member";
+  }
+
   return {
     /** Off until they wake their agent: a promise nobody keeps is not told. */
     lookBacksOn,
 
+    listed,
+    placeKnown,
+
     /**
-     * All the console lists for the person. The agent is its managing team's
-     * to see: anyone else has what they asked it for themselves.
+     * The ids of what is listed. `unread`: whether they are in one of the
+     * `privateChannels` could not be told, so what is there is left out.
      */
-    async listed(caller: Caller, agentId: string) {
-      const lookBacks = async (own: boolean) =>
-        lookBacksOn ? openLookBacks(caller, agentId, own) : [];
-      try {
-        const [{ items }, open] = await Promise.all([
-          routines.list(caller, agentId),
-          lookBacks(false),
-        ]);
-        return {
-          routines: items.filter(({ state }) => state !== "ended"),
-          lookBacks: open,
-        };
-      } catch (error) {
-        if (!refusedBy(error, UNSEEN)) throw error;
-        return { routines: [], lookBacks: await lookBacks(true) };
-      }
+    async shown(
+      caller: Caller,
+      agentId: string,
+      privateChannels: readonly string[],
+    ) {
+      // First: the console lists what is known by then, and no more.
+      const known = await Promise.all(
+        privateChannels.map((channel) => placeKnown(caller, agentId, channel)),
+      );
+      const { routines, lookBacks } = await listed(caller, agentId);
+      return {
+        ids: new Set([...routines, ...lookBacks].map(({ id }) => id)),
+        unread: known.includes(false),
+      };
+    },
+
+    /** The person's own routines with the assistant; none of another agent. */
+    async own(workspaceId: string, agentId: string, userId: UserId) {
+      const read = await personRoutineStore.ofPerson({
+        workspaceId,
+        agentId,
+        userId,
+      });
+      return read.flatMap(({ routine }) =>
+        routine.state === "on" || routine.state === "paused" ? [routine] : [],
+      );
     },
 
     /** Whether the person may stop a look back someone else asked for. */
@@ -142,20 +218,27 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
 
     /**
      * `unchanged`: another press moved it there first. `refused` says
-     * neither why nor whether there is such a thing.
+     * neither why nor whether there is such a thing. `moved_unposted`: a
+     * routine on again whose runs post nothing in its channel.
      */
     async move(
       caller: Caller,
       agentId: string,
       { act, id }: HomeMove,
-    ): Promise<"moved" | "unchanged" | "refused"> {
+    ): Promise<"moved" | "moved_unposted" | "unchanged" | "refused"> {
       try {
-        const { receipt_id } = await (act === "follow_up_stop"
+        const answer = await (act === "follow_up_stop"
           ? followUps.cancel(caller, agentId, id)
           : act === "routine_pause"
-            ? routines.pause(caller, id)
+            ? routines.pause(caller, id).catch((error: unknown) => {
+                if (!refusedBy(error, UNSEEN)) throw error;
+                return personRoutines.pause(caller, id);
+              })
             : routines.resume(caller, id));
-        return receipt_id === null ? "unchanged" : "moved";
+        if (answer.receipt_id === null) return "unchanged";
+        return "unposted" in answer && answer.unposted
+          ? "moved_unposted"
+          : "moved";
       } catch (error) {
         if (refusedBy(error, MOVE_REFUSALS)) return "refused";
         throw error;

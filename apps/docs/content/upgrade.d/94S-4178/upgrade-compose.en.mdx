@@ -1,8 +1,0 @@
-#### Release that keeps workspace and agent MCP connections when a member leaves [#멤버가-나가도-워크스페이스와-에이전트의-mcp-연결이-남는-릴리스]
-
-Until now, disabling a member also ended the MCP connections they had made for the workspace or an agent. From this release, only the member's own personal connections are deleted. The workspace's and agents' connections stay, whether made by a sign-in, a token or a service account. Nothing has to be done when you upgrade.
-
-- To stop using a connection made with the account of someone who left, disconnect it or connect it again. An owner does this for the workspace's connection, and an owner or a manager of the agent for an agent's. The connection screen shows who connected it.
-- If someone who left may still have a service account's key file, [create a new key](/integrations/google-drive).
-- Connections that ended before this release do not come back. Connect them again.
-- After a rollback to an earlier release, disabling a member ends their connections as before.

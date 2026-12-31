@@ -10,8 +10,10 @@ import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { attempts, checkpoints, events, sessions, turns } from "../schema.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
+  backgroundStoppedByPersonLine,
   deliveredTurnInput,
   NEW_WORKER_LINE,
   stoppedBackgroundLine,
@@ -780,6 +782,41 @@ describe("the thread of a session whose idle worker stopped background work", ()
     ]);
   });
 
+  test("is told of no seat when a person stopped the work, though a worker of an older release gives that as its reason", async () => {
+    const sessionId = await threaded();
+    const fence = fenceOf(sessionId, A);
+    const [ended] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    await db.insert(schema.controlIntents).values({
+      id: crypto.randomUUID(),
+      sessionId,
+      kind: "interrupt",
+      targetTurnId: ended?.id,
+      attemptId: fence.attemptId,
+      receiptId: crypto.randomUUID(),
+      issuedAt: new Date(),
+    });
+    const said = [
+      stopped(1, ["npm"], "seat_handover"),
+      engineEvent(2, "the build finished"),
+    ];
+
+    expect(await append(fence, said)).toMatchObject({ outcome: "ok" });
+    // Sent again, as when its answer was lost, it is the same event.
+    expect(await append(fence, said)).toMatchObject({ outcome: "ok" });
+
+    expect(await posts()).toEqual([]);
+    expect((await stored(sessionId)).map(({ neutral }) => neutral)).toEqual([
+      { after_turn: true, stopped_by_person: true },
+      { after_turn: true },
+    ]);
+    expect((await read(sessionId))[0]).toMatchObject({
+      payload: { reason: "seat_handover", stopped_by_person: true },
+    });
+  });
+
   test("is told nothing of work stopped for any other reason", async () => {
     const sessionId = await threaded();
 
@@ -792,18 +829,17 @@ describe("the thread of a session whose idle worker stopped background work", ()
 describe("the next turn's input after an idle worker stopped background work", () => {
   async function delivered(sessionId: string, sequence: number, by = A) {
     const next = await turn(sessionId, sequence, "queued", null);
-    return (
-      await deliveredTurnInput(
-        db,
-        {
-          turn: next,
-          attemptId: `${by}-${sessionId}`,
-          workspaceId: null,
-          redelivery: false,
-        },
-        conversationSessionSourceParticipation,
-      )
-    ).message;
+    const { message } = await deliveredTurnInput(
+      db,
+      {
+        turn: next,
+        attemptId: `${by}-${sessionId}`,
+        workspaceId: null,
+        redelivery: false,
+      },
+      conversationSessionSourceParticipation,
+    );
+    return withoutLastTurn(message);
   }
 
   test("a new worker's first input says what the last one had and this one does not, once", async () => {
@@ -980,8 +1016,36 @@ describe("the next turn's input after an idle worker stopped background work", (
       })),
     );
 
-    expect(await delivered(sessionId, 3)).toBe(
-      `${stoppedBackgroundLine(["sleep"])}\n\nturn 3`,
+    expect(await delivered(sessionId, 3)).toContain(
+      `\n\n${stoppedBackgroundLine(["sleep"])}\n\n`,
+    );
+  });
+
+  test("says a person stopped it, by name and ahead of the new worker's line, however the worker told of it", async () => {
+    const sessionId = await sessionWith(A);
+    const ended = await turn(sessionId, 1, "completed", A);
+    await append(fenceOf(sessionId, A), [stopped(1, ["npm"])]);
+    const receiptId = crypto.randomUUID();
+    await db.insert(schema.receipts).values({
+      id: receiptId,
+      ownerId: "owner",
+      operation: "interrupt",
+      targetRef: {},
+      status: "succeeded",
+      result: { turn_id: "1", terminal: "completed", no_op: false },
+    });
+    await db.insert(schema.controlIntents).values({
+      id: crypto.randomUUID(),
+      sessionId,
+      kind: "interrupt",
+      targetTurnId: ended.id,
+      attemptId: `${A}-${sessionId}`,
+      receiptId,
+      issuedAt: new Date(AT.getTime() + 1_000),
+    });
+
+    expect(await delivered(sessionId, 2, B)).toBe(
+      `${backgroundStoppedByPersonLine(["npm"])}\n\n${NEW_WORKER_LINE}\n\nturn 2`,
     );
   });
 

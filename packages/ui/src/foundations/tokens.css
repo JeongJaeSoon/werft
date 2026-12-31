@@ -204,6 +204,8 @@
     --werft-text-xs: 0.75rem;
     --werft-text-note: 0.8125rem;
     --werft-text-sm: 0.875rem;
+    /* A button's and a dropdown's words. */
+    --werft-text-button: 0.875rem;
     --werft-text-part: 1rem;
     --werft-text-title: 1.5rem;
     --werft-text-number: 1.5rem;
@@ -270,6 +272,7 @@
     --werft-radius-sm: 0.375rem;
     --werft-radius-control: 0.5rem;
     --werft-radius-row: 0.625rem;
+    --werft-radius-menu: 0.75rem;
     --werft-radius-card: 1rem;
     --werft-radius-sheet: 1rem;
     --werft-radius-pill: 999px;
@@ -291,8 +294,9 @@
       0 0 0 1px rgb(24 24 27 / 0.07), 0 1px 2px rgb(24 24 27 / 0.03), 0 6px 20px
       -10px rgb(24 24 27 / 0.1);
     /* The hairline of a button, a select or a field. */
+    --werft-color-control-line: rgb(17 24 39 / 0.09);
     --werft-shadow-control:
-      0 0 0 1px rgb(17 24 39 / 0.09), 0 1px 2px rgb(17 24 39 / 0.06);
+      0 0 0 1px var(--werft-color-control-line), 0 1px 2px rgb(17 24 39 / 0.06);
     /* What floats: menus, dialogs, toasts. */
     --werft-shadow-pop:
       0 0 0 1px rgb(17 24 39 / 0.05), 0 4px 12px -2px rgb(17 24 39 / 0.08), 0
@@ -313,6 +317,12 @@
     --werft-motion-normal: 200ms;
     --werft-motion-slow: 320ms;
     --werft-motion-chart: 420ms;
+    /* A notice nobody asked for: it comes slower than it goes. */
+    --werft-motion-enter: 300ms;
+    --werft-motion-leave: 150ms;
+    /* A pressed button's size; one as wide as its place shrinks half as much
+       (styles.css), or its edges would travel too far. */
+    --werft-press-scale: 0.96;
     /* Ease-out: things arrive quickly and settle, nothing winds up first. */
     --werft-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
     /* For what travels far (a drawer, the sidebar). */
@@ -347,6 +357,8 @@
       28%,
       var(--werft-layout-detail-panel-width)
     );
+    /* A talk's threads beside it, as the layout's grid column. */
+    --werft-layout-talk-threads-width: clamp(23.75rem, 36%, 30rem);
     /* A chat bubble's and an approval card's widest line, and the search dialog. */
     --werft-layout-message-width: 42.5rem;
     --werft-layout-command-width: 35rem;
@@ -380,8 +392,21 @@
     --werft-row-action-button-min-width: 3rem;
     /* A table's long-text column floor; below it the frame scrolls. */
     --werft-row-text-min-width: 10rem;
+    /*
+     * One table of sizes, per width: this block from 1024px, what a tablet and
+     * a phone draw otherwise below it. A button, a dropdown, a field and a
+     * segment track are `control-height`; a button inside a row is `-sm`.
+     */
     --werft-control-height: 2rem;
     --werft-control-height-sm: 1.75rem;
+    /* What a finger presses, below 1024px, however small the control is drawn. */
+    --werft-touch-size: 2.75rem;
+    --werft-switch-width: 2.25rem;
+    --werft-switch-height: 1.25rem;
+    /* A checkbox and a radio. */
+    --werft-check-size: 1rem;
+    /* The one dropdown at the end of a setting row, the same on every row. */
+    --werft-setting-control-width: 16rem;
 
     /*
      * A chart that counts one thing draws it in one blue. A part a reader
@@ -400,12 +425,22 @@
     );
   }
 
+  /* A tablet is read like a desk screen and pressed with a finger. */
+  @media (48rem <= width < 64rem) {
+    :root {
+      --werft-switch-width: 2.5rem;
+      --werft-switch-height: 1.5rem;
+      --werft-check-size: 1.125rem;
+      --werft-row-min-height: 3.25rem;
+    }
+  }
+
   /*
    * A phone is read closer and pressed with a thumb: text is one step larger
-   * (labels 13, notes 14, text and buttons 16, titles of parts 18; page titles
+   * (labels 13, notes 14, buttons 15, text 16, titles of parts 18; page titles
    * and totals stay), every line height is at least 1.5 times its text, and
    * controls are taller. foundations/touch.ts makes what is still drawn under
-   * 44px pressable over 44px.
+   * 44px pressable over 44px, on a tablet too.
    */
   @media (width < 48rem) {
     :root {
@@ -422,8 +457,12 @@
       --werft-leading-number: 2.25rem;
       --werft-leading-total: 3rem;
 
-      --werft-control-height: 2.5rem;
-      --werft-control-height-sm: 2.25rem;
+      --werft-text-button: 0.9375rem;
+      --werft-control-height: 2.25rem;
+      --werft-control-height-sm: 2rem;
+      --werft-switch-width: 2.75rem;
+      --werft-switch-height: 1.625rem;
+      --werft-check-size: 1.25rem;
       --werft-row-action-button-min-width: 3.5rem;
       --werft-layout-mobile-tabbar-height: 3.75rem;
     }
@@ -539,7 +578,8 @@
       --werft-tone-teal-border: #0f4a44;
 
       --werft-shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.07);
-      --werft-shadow-control: 0 0 0 1px rgb(255 255 255 / 0.12);
+      --werft-color-control-line: rgb(255 255 255 / 0.12);
+      --werft-shadow-control: 0 0 0 1px var(--werft-color-control-line);
       --werft-shadow-pop:
         0 0 0 1px rgb(255 255 255 / 0.09), 0 20px 48px -12px rgb(0 0 0 / 0.7);
       --werft-shadow-drawer:
@@ -666,7 +706,8 @@
     --werft-tone-teal-border: #0f4a44;
 
     --werft-shadow-card: inset 0 0 0 1px rgb(255 255 255 / 0.07);
-    --werft-shadow-control: 0 0 0 1px rgb(255 255 255 / 0.12);
+    --werft-color-control-line: rgb(255 255 255 / 0.12);
+    --werft-shadow-control: 0 0 0 1px var(--werft-color-control-line);
     --werft-shadow-pop:
       0 0 0 1px rgb(255 255 255 / 0.09), 0 20px 48px -12px rgb(0 0 0 / 0.7);
     --werft-shadow-drawer:
@@ -687,6 +728,8 @@
       --werft-motion-normal: 0ms;
       --werft-motion-slow: 0ms;
       --werft-motion-chart: 0ms;
+      --werft-motion-enter: 0ms;
+      --werft-motion-leave: 0ms;
     }
   }
 }

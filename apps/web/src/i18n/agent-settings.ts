@@ -21,6 +21,7 @@ export const agentSettingsKo = {
   "agent.conflict.body":
     "이 화면을 연 뒤 다른 사람이나 다른 탭에서 지금 설정을 바꿨기 때문에 덮어쓰지 않고 멈췄습니다. 최신 상태를 불러와 무엇이 바뀌었는지 확인한 뒤 다시 정하세요.",
   "agent.conflict.reload": "최신 상태 불러오기",
+  "agent.conflict.now": "지금 저장된 값: {value}",
   "agent.conflict.reloaded":
     "보던 화면의 설정: {seen}. 지금 설정: {now}. 아래 차이를 확인하고 필요하면 다시 그 설정을 쓰세요.",
   "agent.basic.title": "기본",
@@ -59,7 +60,7 @@ export const agentSettingsKo = {
   "agent.draft.retry": "다시 시도",
   "agent.draft.discard": "버리기",
   "agent.draft.done": "이제 이 설정을 씁니다.",
-  "agent.card.copied": "복사했습니다",
+  "agent.card.copied": "복사됨",
   "agent.card.copyFailed": "복사하지 못했습니다. 직접 선택해 복사하세요.",
   "agent.readOnly":
     "보기만 할 수 있습니다. 설정은 에이전트 관리자와 오너만 바꿀 수 있습니다.",
@@ -105,6 +106,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.conflict.body":
     "Someone else, or another tab, changed the current settings after this page loaded, so nothing was overwritten. Load the latest state, check what changed, then decide again.",
   "agent.conflict.reload": "Load the latest state",
+  "agent.conflict.now": "Saved now: {value}",
   "agent.conflict.reloaded":
     "This page showed {seen} as the current settings; they are now {now}. Check the difference below and use those settings again if you still want to.",
   "agent.basic.title": "Basics",
@@ -191,6 +193,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.conflict.body":
     "このページを開いたあと、ほかの人または別のタブで現在の設定が変更されたため、上書きせずに中断しました。最新の状態を読み込み、変更内容を確認してから、あらためて判断してください。",
   "agent.conflict.reload": "最新の状態を読み込む",
+  "agent.conflict.now": "現在保存されている値: {value}",
   "agent.conflict.reloaded":
     "このページでは {seen} が現在の設定と表示されていましたが、現在は {now} です。下の差分を確認し、必要であれば再度その設定を使ってください。",
   "agent.basic.title": "基本",
@@ -230,7 +233,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.retry": "再試行",
   "agent.draft.discard": "破棄",
   "agent.draft.done": "この設定を使い始めました。",
-  "agent.card.copied": "コピーしました",
+  "agent.card.copied": "コピー済み",
   "agent.card.copyFailed":
     "コピーできませんでした。選択して手動でコピーしてください。",
   "agent.readOnly":

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mcpPartUrl } from "@werft-ai/contracts";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import {
   type SessionToolsGate,
-  SHARED_TOOLS_HINTS,
+  SHARED_TOOLS_ERRORS,
 } from "../../access-control/index.ts";
 import type { EgressUpstream } from "../../catalog/index.ts";
 import {
@@ -44,6 +45,7 @@ import {
   forbidden,
   type McpEgressDecision,
   type McpEgressRequest,
+  methodNotRouted,
   recordAndRefuse,
   refuseMcpCall,
   uuidV5,
@@ -73,7 +75,9 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
     "The workspace MCP server has no credential to call it with",
   egress_proxy_outdated:
     "The egress proxy is older than the API and cannot reach this server; upgrade the proxy",
-  ...SHARED_TOOLS_HINTS,
+  shared_tools_workspace_off: agentError("SHARED_CHANNEL_TOOLS_OFF").message,
+  shared_tools_channel_off: agentError("SHARED_CHANNEL_TOOLS_OFF").message,
+  shared_tools_unconfirmed: agentError("SHARING_UNCONFIRMED").message,
   mcp_place_external:
     "Workspace MCP servers are not called for a turn a Slack guest or a person of another organization asked for",
   mcp_place_unconfirmed:
@@ -93,10 +97,8 @@ const AGENT_NEEDS_REAUTH =
   "The agent's own connection to the MCP server has to be connected again by a manager of the agent";
 
 /**
- * The code of a refusal the agent is told in words, by the egress proxy
- * (`CREDENTIAL_REFUSAL_REASONS`); undefined for one told by its receipt alone.
- * What it reads may go into an answer others see, so nothing here says that a
- * person's own account is what ended.
+ * The code of a refusal an egress proxy from before `agent` has words for;
+ * undefined for one it tells by its receipt alone.
  */
 function toldCode(
   why: WorkspaceMcpRefusalReason,
@@ -114,6 +116,40 @@ function toldCode(
         : "credential_unavailable";
     default:
       return undefined;
+  }
+}
+
+/** What the agent is told of a refusal, whoever's account it was for. */
+function toldOf(
+  why: WorkspaceMcpRefusalReason,
+  owner: WorkspaceMcpConnectionOwner | undefined,
+): AgentError {
+  const byOwner = { who: "workspace_owner", where: "workspace_mcp" } as const;
+  switch (why) {
+    case "shared_tools_workspace_off":
+    case "shared_tools_channel_off":
+    case "shared_tools_unconfirmed":
+      return agentError(SHARED_TOOLS_ERRORS[why]);
+    case "mcp_place_external":
+    case "mcp_place_unconfirmed":
+    case "attempt_outside_requester":
+    case "session_outside_requester":
+      return agentError("GUEST_TOOK_PART");
+    case "attempt_no_turn":
+      return agentError("NO_TURN_YET");
+    case "oauth_needs_reauth":
+      if (owner === "agent") return agentError("MCP_SIGN_IN_EXPIRED");
+      return owner === "workspace"
+        ? agentError("MCP_SIGN_IN_EXPIRED", byOwner)
+        : agentError("MCP_ACCOUNT_UNAVAILABLE");
+    case "credential_unavailable":
+      return agentError("MCP_ACCOUNT_UNAVAILABLE");
+    case "address_not_allowed":
+      return agentError("MCP_SERVER_UNAVAILABLE", byOwner);
+    case "egress_proxy_outdated":
+      return agentError("MCP_SERVER_UNAVAILABLE", { who: "operator" });
+    case "workspace_server_unavailable":
+      return agentError("MCP_SERVER_UNAVAILABLE");
   }
 }
 
@@ -239,6 +275,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
               ? AGENT_NEEDS_REAUTH
               : REFUSAL_MESSAGES[why],
         },
+        toldOf(why, used?.owner),
         deps,
       );
       const reasonCode = toldCode(why, used?.owner);
@@ -301,16 +338,27 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         request,
         {
           reason: verdict,
-          message:
-            verdict === "method_not_routed"
-              ? `JSON-RPC method ${method} is not routed`
-              : chosen.unlisted?.includes(named)
-                ? "The MCP server does not offer this tool to the account this call uses now"
-                : "The workspace does not allow this MCP tool",
+          ...(verdict === "method_not_routed"
+            ? methodNotRouted(method)
+            : {
+                message: chosen.unlisted?.includes(named)
+                  ? "The MCP server does not offer this tool to the account this call uses now"
+                  : "The workspace does not allow this MCP tool",
+                agent: agentError("MCP_TOOL_NOT_ALLOWED"),
+              }),
           blockedBy: tool === null ? undefined : chosen.toolBlocks[named],
         },
         deps,
       );
+    }
+    // Told nothing of what goes into the tool by a proxy that cannot say it.
+    if (
+      state.ofAssistant === true &&
+      method === "tools/call" &&
+      !request.regrant &&
+      request.toolInput !== true
+    ) {
+      return refuse("egress_proxy_outdated");
     }
     const at = new URL(url);
     let mark: Pick<EgressUpstream, "allow" | "deny"> | null = null;
@@ -415,6 +463,8 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         : credential.kind === "bearer"
           ? credential.token
           : credential.accessToken;
+    const named = `mcp__${request.server}__${tool}`;
+    const reads = tool !== null && chosen.reads?.includes(named) === true;
     if (method === "tools/call" && tool !== null && !request.regrant) {
       // Last before the call goes out, so an answer is used up by the call
       // it lets through and by nothing refused above.
@@ -435,9 +485,27 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           message:
             "No person gave this answer to the MCP server for this call, or a call has used it",
           reasonCode: "mcp_answer_not_given",
+          agent: agentError("MCP_NOT_CONFIRMED", {
+            next: "ask_person",
+            fill: {
+              why: "The answer sent with it is nobody's to this call, or a call has used it",
+            },
+          }),
         };
       }
       const recorded = await store.recordCall({
+        // An answer used up above is its person's allow for this very call.
+        ...(state.ofAssistant === true &&
+        !reads &&
+        request.confirm === undefined
+          ? {
+              write: {
+                tool: named,
+                inputHash: request.inputHash ?? null,
+                exchangeId: request.exchangeId,
+              },
+            }
+          : {}),
         id: randomUUID(),
         ownerId: state.ownerId,
         sessionId: fenced.sessionId,
@@ -464,7 +532,18 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
       if (recorded === "fenced") {
         return forbidden(
           "The attempt this token belongs to no longer owns its session",
+          agentError("STALE_EPOCH"),
         );
+      }
+      if (recorded === "not_allowed") {
+        return {
+          kind: "refused",
+          status: 403,
+          code: "FORBIDDEN",
+          message: "The person has not allowed this very call",
+          reasonCode: "write_not_allowed",
+          agent: agentError("MCP_WRITE_NOT_ALLOWED"),
+        };
       }
       // Reconnected since the state was read: the credential may be the
       // new connection's, which the receipt would not name.

@@ -1,72 +1,72 @@
 ---
-title: "Waiting for approval and resuming"
-description: Answer pending permission requests and questions, and pause, resume, or restart sessions.
+title: "Approve and answer from the inbox"
+description: Answer the approval requests and questions an agent is waiting on, and see what denying or stopping does.
 ---
 
-This page shows HTTP API developers and teammates how to inspect and answer pending permission requests and questions in `needs_input`, and how to `pause`, `resume`, or `restart` a session.
+When an agent asks to use a tool or has a question, it waits for the answer. Signed in, the turn requester, agent managers, team members of the responsible and added teams, and workspace owners can answer. An "Only me" or DM session is answered only by that person, and one in a private channel only by someone in that channel ([Tool permissions and approval](/agents/permissions)). An API key cannot. To answer over the HTTP API, see [section 3 of the API guide](/reference/api-guide#answers).
 
-Examples reuse the session (`SID`) from [Start a session](/sessions/start). `pause`, `resume`, and `restart` require `sessions:control`. Only signed-in humans who are the turn requester, an agent manager, or a workspace owner can answer requests ([Permissions](/agents/permissions)); workspace API keys (personal or agent) receive `403 FORBIDDEN` (`reason_code: web_session_required`). The HTTP examples below sign in via `POST /v1/auth/login` and send the `Cookie` plus `X-Requested-With: werft-web`.
+## The inbox [#inbox]
 
-## 1. Inspect pending requests
+What needs you in the console collects in the **Inbox**. Pick a row and answer approval requests and questions there. For a session an agent proposed, **Start** opens it with you as the requester, and **Skip** removes it from your list only. Stopped work and settings an agent manager has to fix show up there too.
 
-```bash
-curl -sS "$API/v1/sessions/$SID/messages" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".kube/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
-  | jq -r .turn_id
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
-  sleep 2
-done
-curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" \
-  | jq '.items[] | {request_id, kind, tool, input, expires_at}'
-```
+## Waiting requests [#requests]
 
-Reference: [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests)
-
-Pending requests have `kind: "permission"` (`tool`, `input`) or `kind: "question"` (`questions[]` with `question_id`, `prompt`, `options[]`).
-
-The `summary` of a `permission` request lists named values in `details`: `change` is the file the tool writes, `branch` is the branch a push goes to, and `reason` is the first line of what the agent wrote about a command. A value the request does not carry is left out. When there is none, `details` is absent, so read `input`. A tool whose effect depends on the folder it is called in, such as a command or a search, also has `summary.folder`: the working folder at the time of the call, relative to the session's workspace (for example `payments/`), `.` for the top of the workspace and `null` for a place outside it. It is absent when the worker did not say.
-
-On a session's screen in the web console, waiting requests come up one at a time right above the message field. When there are several, the arrows beside "3 requests waiting" page through them, and an answer goes only to the request in view. A permission request is one folded line that shows the first line of the command an allow would run. A longer command ends in "…". Unfold the line to see the whole command, what the agent says it is for, until when it can be answered and how long it has waited. A tool whose effect depends on the folder it is called in shows that **Folder** too, and the approval card in Slack has the same line. Invisible characters in a command are spelled out, such as `\u{202e}`. A wait of more than an hour turns the warning color.
+On a session's screen in the web console, waiting requests come up one at a time right above the message field. When there are several, the arrows beside "3 requests waiting" page through them, and an answer goes only to the request in view. A permission request is one folded line that shows the first line of the command an allow would run. A longer command ends in "…". Unfold the line to see the whole command, what the agent says it is for, until when it can be answered and how long it has waited. For the tools that write files and the GitHub tools, what decides what the call does and to what, such as a file path or a pull request number, comes first, and any long text follows in full. A tool whose effect depends on the folder it is called in shows that **Folder** too, and the approval card in Slack has the same line. Invisible characters in a command are spelled out, such as `\u{202e}`. A wait of more than an hour turns the warning color.
 
 There are always two buttons, **Deny** and **Allow**, and one press answers at once. So that no press lands on the wrong request, one that has just come up takes none for half a second. A question with one choice to make shows its options as buttons that answer at once, and a question that takes an answer of your own is answered in the message field. A request that was decided stays in the conversation with who decided it, when and how. If someone else answered first, you are told the result, such as "This request was already allowed." A request opened from the inbox and a card in Slack show the command from the start. Answering in the inbox shows an "Answered." notice.
 
 When you open a session that started in Slack after more than an hour away, the console shows a **Progress** box above the message field. It gathers what the agent last wrote in its progress message, the requests that are yours to answer, and whom the work is waiting for, and you can answer right there. When you last looked is kept in that browser only, so no one else sees it.
 
-### Parking and expiry rules
+## Parking and expiry rules
 
 - **Auto-pause (park)**: After 5 minutes without an answer—or immediately when no execution slot is free and another session is waiting—the session pauses (`pause_reason: awaiting_input`) and releases its worker. The notice is posted where the work started ([Who is called, and where](#who-is-called)).
 - **Expiry (default 7 days)**: When `on_expiry` is `hold` (parked), an expired request keeps the session paused (`expired: true`, omitted from `pending_request_count`) and still accepts late answers without `409`. When `on_expiry` is `carry_on` (unparked), expiry declines and continues. After expiry, a human message (web or Slack thread; response includes `resumed: true`) or `resume` treats the request as declined and continues (API keys and Slack bots do not wake it). Once a human takes over the pause or the session resumes, late answers return `409 REQUEST_EXPIRED`.
 - **Non-parkable requests**: Requests without an approval checkpoint (for example, one asked while another tool was running) expire after 30 minutes. The agent does not go on without the answer: its turn ends there (turn `interrupted`, `terminal_reason: input_wait_expired`), and the expiry cancels any other request that turn was waiting on. A notice that the request expired and the work stopped posts to the linked Slack thread (or the requester's Slack DM) and web chat, and a human message carries the session on. Answers after the expiry return `409 REQUEST_EXPIRED`, those to the other requests included. An answer given just before the expiry that nothing had acted on yet shows as cancelled by the expiry, not as allowed.
 - **Outside work cut off by an expiry**: When the result of work under way outside at the expiry (a call to an MCP tool that is not read-only, a request to an allowed address) cannot be confirmed, the same notice says so, after why it was cut off. A person who asked for the work and whom that notice does not reach is told in a Slack DM or the console's inbox; if they are no longer a member, the agent's managers are. If the agent has none either, it appears only in the workspace owners' inbox. Calls the server knows only read, and web requests that all went out through public web read, are not reported.
 - **Calls `auto` mode hands to a person**: These are calls the classifier [blocked repeatedly or could not judge](/agents/permissions). Their requests park and expire by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs. If the agent's permission settings changed in the meantime, the call does not run in that turn. If you deny it, it expires, or the person who allowed it can no longer approve by then, an identical call is refused without asking again until a person sends a new message.
-- **Queued messages while parked**: Messages sent during `awaiting_input` queue as turns (receipt `accepted`). When answered or woken, turns run in order: pre-park queued messages → answered turn → post-park queued messages. After a human takes over the pause, messages return `409 SESSION_PAUSED`.
+- **Queued messages while parked**: Messages sent during `awaiting_input` queue as turns (receipt `accepted`). When answered or woken, turns run in order: pre-park queued messages → answered turn → post-park queued messages. When a person's message in the Slack thread goes to the work while a request waits, even a reply without a mention, a notice only they see says at once that the work waits for an approval or an answer and that their message is kept. The request and its card stay as they are. After a human takes over the pause, messages return `409 SESSION_PAUSED`.
 - **The folder of an allow**: For a call whose effect depends on the working folder, such as a command or a search, an allow given after the session parked counts only in the folder the card showed. The shell of the turn that continues starts at the top of the workspace, so the agent is told that folder and goes there before it makes the call again. If the call is made in another folder, the allow names no folder, or the folder is outside the workspace, you are asked again with a card that names the current folder. "Allow for session" does not follow this rule.
 
-### A denial stops the work [#denial]
+## A denial stops the work [#denial]
 
 When a person denies a tool permission, the running turn stops at once (turn `interrupted`, `terminal_reason: request_denied`). It is the same as pressing **Stop**: what was done so far stays, and the commands and subagents under way stop too, as does what this session handed to other agents. The agent does not get to read the denial and choose another way on. A denial given after the worker was released does the same.
 
 - **Requests waiting beside it**: The turn's other requests close as "Cancelled · a request waiting beside it was denied". If they are still needed once the work goes on, you are asked again.
 - **Going on**: When a person sends a message, the work goes on from what it says. A message sent before the denial is what the work goes on with once it has stopped. The agent is told what was denied. If you ask it for the same thing again, the call is decided anew by the [permission settings](/agents/permissions): one that always asks asks you again, and one `auto` mode judges is judged again.
-- **Any other input**: Input no person sent, such as the CI result it waited for, the answer to work it handed on, a scheduled second look or a message sent with a service key, starts no turn, whether it came before the denial or after. The conversation says it did not run on its own, and it goes to the agent with what a person says next, as material that came in while the work was stopped. When there is a lot of it, a long text goes in with its start only, and of the oldest only how many there were. The denied turn does not run again by itself, whether its worker ends or is replaced. A turn at work on what a person said since goes on as usual when its worker is lost. A denial does not hold back a routine's runs, and a routine's run does not end the stop.
+- **Any other input**: Input no person sent, such as the CI result it waited for, an answer that had come back from work it handed on, a scheduled second look or a message sent with a service key, starts no turn, whether it came before the denial or after. The conversation says it did not run on its own, and it goes to the agent with what a person says next, as material that came in while the work was stopped. When there is a lot of it, a long text goes in with its start only, and of the oldest only how many there were. The denied turn does not run again by itself, whether its worker ends or is replaced. A turn at work on what a person said since goes on as usual when its worker is lost. A denial does not hold back a routine's runs, and a routine's run does not end the stop.
 - **API keys**: No message sent with a service key, whichever key it is, takes on work a person denied. The work goes on when a person writes in the console, in Slack or with their personal key.
 - **Allowing another request**: Only what you allowed goes on, and the session stops and waits again after it. What came in meanwhile stays until a person writes.
 - **Handed work**: Denying a call in work another agent handed over ends that work, and the agent that handed it over is told of the denial, even when its answer is still awaited or waiting there.
-- **What is not a denial**: A call the check in `auto` mode blocked, a request that expired and **Stop** are recorded apart from a person's denial, and each follows its own rules. Answering a question does not stop the turn either.
+- **What is not a denial**: A call the check in `auto` mode blocked, a request that expired and [**Stop**](#stopped) are recorded apart from a person's denial, and each follows its own rules. Answering a question does not stop the turn either.
 
 A `reason` on a `deny` answer is kept in the record only and is not passed to the agent. Write why, or what to do next, in a message.
 
-### Who is called, and where [#who-is-called]
+## Stopped work waits for a person [#stopped]
 
-The agent asks where the work started, and with no answer it calls people again in the same place. Only someone it cannot reach there gets a direct message, from that agent's Slack app.
+**Stop** in the console or in Slack, and `interrupt` in the API, stop the running turn. What was done so far stays, and the next message goes on with the earlier work known. What follows depends on who stopped it.
+
+**When someone who can control the session stops it** (whoever started it, the responsible team, agent managers, or workspace owners), or an API key does, the session stays stopped until a person writes again.
+
+- **Input no person sent**: The CI result it waited for, a scheduled second look or a message sent with a service key starts no turn, whether it came before the stop or after. The conversation says it did not run on its own, and it goes to the agent with what a person says next, as material that came in while the work was stopped. Reminders set in this thread before the stop wait too, including those someone else asked for, and end with the session if it closes before anyone writes again.
+- **Work that waited for an account**: Work that [would go on once an account is connected](/agents/mcp-servers#mcp-connection-wait) stops too. Connecting the account later does not start it by itself; it goes on when a person writes again. A session that runs no turn and only waits for a connection is stopped in Slack, with the stop button, the 🛑 emoji or `stop`.
+- **Work handed to other agents**: Work still under way ends with the stop, and no answer comes from it. An answer that had come back before the stop goes to the agent once, with the next message. When a person writes again, the agent is told which work was not finished.
+- **What people sent before the stop**: After a stop in the console or through the API, the session goes on at once with the messages already in line. A stop in Slack [cancels them](/integrations/slack-use#stop).
+- **A request stopped before it began**: When a request is cancelled before the agent had it, the agent of the next turn is told of it, with the reason. So is one an emergency stop ended, one that could not be started, and one that ran out of time. The agent does not take it up by itself, only when the new message asks for that work to go on. A message edited in Slack meanwhile is passed on as edited (when the request was made of several messages, the agent is only told it was edited), and a deleted one is not passed on. Neither is a request from before the session was started over, or one whose asker may no longer use the agent.
+- **Background work**: When a person stops [background work](/sessions/start#console-screen) left after a turn, the agent of the next turn is told that a person stopped it and what stopped. When it is not known whether the work stopped, the agent is told so and looks first. Either way, writing again carries the session on.
+- **The stopped turn**: It does not run again by itself, whether its worker loses its connection or goes while it stops, or the server restarts.
+- **A stop by an API key**: The next message sent with the same key goes on, and so does a person's. A service key does not end a person's stop.
+- **Routines**: A stop does not hold back a routine's new runs, and a run does not end the stop.
+
+**When someone who can stop only the running turn stops it** (they can write to the session but not control it), only that turn stops, and the place they pressed says so. That turn does not run again, but a message from someone else, or anything else that comes in, can start the session again. A CI wait the stopped turn set, and the answer to work it handed on, go on once whoever stopped it, whoever asked for that turn, or anyone who can control the session writes again. A message from anyone else does not release them. Work handed on at the request of the person who stopped it ends.
+
+## Who is called, and where [#who-is-called]
+
+The agent asks where the work started, and with no answer it calls people again in the same place. Only someone it cannot reach there gets a direct message, from that agent's Slack app. A routine's run [asks no one](/agents/permissions#routine-asks-no-one), so nobody is called for it.
 
 | Where the work started | Where people are called | If that does not reach them |
 | --- | --- | --- |
-| A public channel's thread, or a routine that posts to the channel | A mention in the thread | Anyone not in the channel gets a DM, and the thread says so |
-| A private channel's thread, or a routine that posts there | A mention in the thread | Nobody outside the channel is told. The thread asks its members to invite that person |
+| A public channel's thread | A mention in the thread | Anyone not in the channel gets a DM, and the thread says so |
+| A private channel's thread | A mention in the thread | Nobody outside the channel is told. The thread asks its members to invite that person |
 | Web or API | The web chat and the inbox | A DM, from the auto-pause on |
 | A direct conversation, or a session only you can see | That conversation | Nobody else is called. If your own session has no thread, you get a DM |
 
@@ -74,260 +74,17 @@ When the call cannot be posted, such as when the thread is closed or muted or th
 
 | When | Who is called |
 | --- | --- |
-| At the auto-pause | Whoever asked for the work. If there is no such person (a routine, or someone who left the workspace), the agent's managers |
+| At the auto-pause | Whoever asked for the work. If that person left the workspace, the agent's managers |
 | Four hours after the pause | The agent's managers |
 | Once a day after that, and the day before expiry | Whoever asked and the agent's managers |
 
 The DM is a fixed message with the expiry time and an **Open session** button. It does not describe the work, and names the channel only for someone who is not in the public channel the work started in. People without a linked Slack account are not called in Slack. When that is everyone there is to call, the thread the work started in only gets one line as the work pauses, saying that it waits for approval, with a link to open it on the web. Once someone answers, no one is called again: the call in the thread is removed, and DMs already sent change to say no answer is needed. After the request expires, both stay as they are for as long as an answer still carries the work on.
 
-### Allow for session (`remember: "session"`)
+## Allow for session (`remember: "session"`)
 
 When a permission request proposes a rule, include `remember: "session"` on `allow` (Slack card button **Allow for session**; in the web console, behind the arrow beside **Allow**) to skip repeated prompts for that rule in this session. The grant stays bound to the approver (re-checked for `session.approve` and private-channel membership on every call). It lasts only for the worker run it was given to, or, when given after the turn parked, for the next worker run that receives it. Starting the session over ends it. So does denying a later call that the rule covers, and you are then asked again. It cannot be used on `deny`, questions, requests without a suggested rule, `auto`-mode ask rules, or tools outside the server allowlist.
 
-## 2. Answer a permission request
-
-Because workspace API keys cannot answer requests, respond in the web console, Slack, or via `POST /v1/sessions/{id}/answers` with web login credentials (`EMAIL`, `PASSWORD`).
-
-```bash
-COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -H 'X-Requested-With: werft-web' \
-  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
-  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
-REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
-curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Cookie: $COOKIE" \
-  -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not change the agent settings."}')" \
-  | jq '{receipt_status, surface: .approval.surface}'
-```
-
-Use `"action": "allow"` to approve. `reason` is optional on `deny` and rejected on `allow` with `400` (`error.details.reason_code: note_not_accepted`; combined answers exceeding one message fail with `answer_too_long`). The `approval` object records `answered_by` and `surface` (`api`, `web`, `slack`). Reference: [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)
-
-## 3. Answer a question
-
-```bash
-curl -sS "$API/v1/sessions/$SID/messages" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"ask","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' '{message: $m}')" \
-  > /dev/null
-until [ "$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].kind // empty')" = question ]; do
-  sleep 2
-done
-pending=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY")
-echo "$pending" | jq -c '.items[0].questions[0] | {prompt, options: [.options[] | {option_id, label}]}'
-answer=$(echo "$pending" | jq -c '.items[0] | {
-  request_id,
-  kind: "question",
-  answers: [{question_id: .questions[0].question_id, selected_option_ids: [.questions[0].options[0].option_id]}]
-}')
-curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Cookie: $COOKIE" \
-  -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$answer" | jq '{receipt_status}'
-```
-
-To answer with free text instead of options, pass `selected_option_ids: []` and `free_text`.
-
-## 4. `pause`, `resume`, and `restart`
-
-`pause` saves a checkpoint of the working tree and transcript and stops the worker; `resume` restores it on a new worker. Both require the current `revision` as `expected_revision` (mismatch returns `409 REVISION_CONFLICT`).
-
-### Pause (`pause`)
-
-```bash
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = idle ]; do
-  sleep 2
-done
-REV=$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq .revision)
-curl -sS "$API/v1/sessions/$SID/pause" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "lunch"}')" | jq '{receipt_status}'
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .admission_state)" = paused ]; do
-  sleep 2
-done
-curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admission_state, checkpoint_revision}'
-```
-
-Reference: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession)
-
-Messages sent while `paused` return `409 SESSION_PAUSED` (except `awaiting_input` and `heavy_token_use` below). If draining takes over 60 seconds, `attention` becomes `PAUSE_BLOCKED`—answer or interrupt open requests.
-
-### Resume (`resume`)
-
-```bash
-REV=$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq .revision)
-curl -sS "$API/v1/sessions/$SID/resume" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r}')" | jq '{receipt_status}'
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .admission_state)" = active ]; do
-  sleep 2
-done
-curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admission_state}'
-```
-
-Reference: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
-
-### Start over (`restart`)
-
-`restart` clears only the conversation context while keeping all workspace files (including uncommitted changes); running turns stop and queued messages/requests are dropped. Press **Start over** on the **Details** tab of the web console's session screen, or call [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) with an empty body.
-
-```bash
-curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
-```
-
-It starts at once, with no confirmation. In a Slack thread, mention the agent with [`!restart`](/integrations/slack-use). When the session's work could not be saved, what becomes of the working folder depends on where you start over.
-
-- **Session screen**: Next to the button it says that work not saved may be lost. The new worker starts from the working folder as it was last saved, and what was done after that may be lost. With nothing ever saved, or a save that cannot be read, it goes on with the folder that is left.
-- **Slack thread**: Files that could not be saved stay in the working folder. If the folder may go with its work slot, the reply says so.
-- **API**: The files stay. With `?discard_unsaved=true` it does what the session screen does. Tell whoever asks for it first that they may be lost.
-
-- **Stays**: The title, who can see the session, its repositories, the linked Slack thread, and the conversation on screen. A line marks where the session started over.
-- **Cleared**: What the agent remembers of the conversation, and anything you chose **Allow for session** on. A session opened as a task does not do its first request again; it starts from what the next message says.
-- **Ends**: Any [wait](#waits) that was set, and any plan to look at the thread again at a set time. Press **Wait again** on the line where the session started over to bring each one back. Anyone who can write to the session can press it, and the turns that carry the work on then run with that person's permissions. The end date stays as it was first set. If it has passed, or the pull request is already merged or closed, you see the reason instead of the button. Starting over a task whose first turn has not run closes its session. What its thread was waiting for can still be set again.
-
-That line calls [`GET /v1/sessions/{id}/restarts`](/reference/http-api/session-control/listSessionRestarts), and **Wait again** calls [`POST /v1/sessions/{id}/rearm`](/reference/http-api/session-control/rearmSessionWait). Both take a web sign-in only and refuse API keys.
-
-## Wait for a pull request and carry on [#waits]
-
-When you ask for work that depends on something happening on GitHub, such as "fix CI until it passes" or "address the review when it comes", the agent sets a wait and ends its turn. The Werft server watches GitHub and starts a new turn in the same session once it happens. Nobody has to call the agent again.
-
-A session can wait for these three things only.
-
-| Waits for | Carries on when |
-|---|---|
-| CI | Every check on the named commit has finished, passed or failed. After a new commit is pushed, the results of the one before it do not end the wait |
-| Review | A person who can write to the repository leaves a new review. Reviews by bots do not count |
-| Merge | The pull request is merged or closed |
-
-An agent can also wait for a commit it pushed, or a pull request it opened, in the same turn. A wait for CI names the repository and the commit, so it needs no pull request. Right after a push, when the CI does not exist yet, it waits until it does. When the repository has no active workflow, the agent is told that no CI shows for it, and no wait is set.
-
-To set a wait:
-
-- The turn must come from a person or a routine. A turn sent with an agent API key or by a Slack bot cannot set one.
-- The agent needs a [monthly budget](/usage-and-limits) above 0. The turns that carry the work on are paid from it.
-- The repository must be the session's own, or one the agent's GitHub settings allow. Waiting for CI also needs **Edit workflow files and see CI results** turned on in those settings.
-
-A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work and continue this session.
-
-### Wait in a Slack conversation [#thread-waits]
-
-Mention the agent in a channel thread and ask, for example, "tell me when CI finishes on this PR". It waits in that thread without opening a session. Once it happens, the agent goes on in the same thread. When something needs fixing, it starts a task or hands the work to one already open.
-
-- **Who can set one**: A member who linked their Werft account and mentions the agent. A turn a Slack bot started, or one from a message that did not mention the agent, cannot set one. A turn that a wait started can wait again.
-- **Where**: Channel threads. In a [channel shared with another organization](/integrations/slack#shared-channels), waiting for a pull request needs **Use connected tools** on, and waiting for a reply needs **Call agents** on. It cannot wait where the sharing could not be confirmed. In a direct message, hand the work over as a task: the task's session waits and carries on.
-- **What it reads**: Of a pull request in a repository connected to the agent, only the names and results of checks, the number, author and verdict of reviews, and whether it was merged. It reads no files and no text. For a repository the agent cannot read, it does not say whether the pull request exists.
-- **Waiting for a reply**: Ask, for example, "finish the report once Minsu answers with this month's sales", and it can also wait for the next reply in that thread. It carries on from the first reply a member of your organization writes, whoever that is. Posts by bots, guests and people of other organizations do not count. If the reply itself calls the agent, only the turn it called runs, and the wait ends. It does not wait for replies in another thread or behind a link: ask the agent in that thread.
-
-Each time it carries on, the server checks again whether this may be done in the channel, whether the person who asked still has access, and whether the agent can read the repository. If any of these fails, the wait ends and the thread is told why, once.
-
-### Reviews of a PR the agent opened [#opened-reviews]
-
-When a session's agent opens a PR, it waits for reviews of that PR without being asked. One line about it is posted in the thread, with **Turn off** on it. For a session with no Slack thread, see **Watching** in the web console.
-
-- **Reviews it carries on from**: Those with comments, by someone who can write to the repository. An approval with no comment, a bot's review, and a review by someone who cannot write start nothing.
-- **What it does**: It reads the comments, fixes what they ask for, pushes to the same PR, answers each comment on GitHub, and writes in the thread what it changed. A comment it did not act on gets the reason. It does no other work a review asks for. An approving review does not make it merge the PR: a person asks for that in the conversation.
-- **The next review**: After a fix it waits for the next review. It ends when the PR is merged or closed, when someone presses **Turn off**, or on the end date (seven days). On the end date only that line changes, and nothing new is posted.
-- **When it does not wait**: If you say "don't wait for the review" when you ask, it does not. Once turned off for a PR, it stays off even when the same session pushes again. To start it again, ask for it. In a session that does not meet the [conditions above](#waits), it only opens the PR.
-
-### When a wait stops or ends
-
-| Reason | To carry on |
-|---|---|
-| The same failure came three times in a row, or three of the turns it started failed | Write in the session or its Slack thread |
-| The agent's budget for this month ran short | It carries on by itself once an owner raises the monthly budget, or the next month starts |
-| The session reached the [session limit](/usage-and-limits) | It carries on by itself once an owner raises the session limit |
-| The session was stopped, or waits for a person's answer | Resume the session, or answer |
-| An emergency stop paused it | Once the stop is lifted, call the agent again in the Slack thread, or resume the session |
-| The provider refuses the model connection's key or model | It carries on by itself once an owner fixes the [model connection](/run-server/self-hosting/model-connections) |
-| The end date passed. It is seven days unless you name another | Ask again |
-| The person who asked can no longer use this agent or session | Someone who can asks again |
-| What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
-| Someone pressed **Turn off** | Ask again |
-| Someone stopped the work | Ask again |
-| The session was started over | Press **Wait again** on the line where it started over |
-| A wait set in a thread: another organization joined the channel, or the switch it needs in a shared channel was turned off | Ask again in a channel only your organization uses, or one with the switch on |
-| A wait set in a thread: the agent can no longer read the repository | Fix the agent's repository settings, then ask again |
-| A wait set in a thread: the message that asked was deleted, or the agent left the channel | Ask again |
-
-A turn stopped by the budget or the session limit does not count as a failure. However often that happens, the wait stays until its end date. If nothing was raised by then, it ends and says why.
-
-An emergency stop of the agent, the channel, or the workspace pauses the waits set by then. They do not carry on by themselves once the stop is lifted. After that, when someone who may give the agent work calls it again in the thread or resumes the session, the waits of that place alone read how things stand now, once, and carry on. Replies from before or during the stop do not start a turn. The end date keeps running, and a wait that reaches it while paused ends with no word in the thread. Waits set after the stop is lifted work as usual.
-
-### See and turn off waits
-
-- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. Once the wait ends or is turned off, that message goes away. While an emergency stop has the wait paused, that message says so, and no new one is posted. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
-- **Web console**: **Watching** on the agent's **Conversation log** page shows the status and end date of each wait. Expand a row to see what has come in. The same waits show under the **Watching** tab of **My sessions** (those you asked for) and as a card at the end of the session's conversation. The person who asked, the agent's managers, the team members of its responsible team and additional teams, and workspace owners can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
-- **What turning off stops**: A turn that was queued because of that wait is canceled with it. A turn already running goes on to its end, and you are told so where you pressed. To stop that work too, stop the task. Turns a person asked for, or another wait started, are not affected.
-- **Inbox**: When work stops in a session with no Slack thread, the person who asked finds the reason under **Inbox** › **Stopped work**. It leaves the list once they press **Open session**.
-
-The console calls [`GET /v1/watches`](/reference/http-api/agents/listWatches) and [`POST /v1/waits/{wait_id}/cancel`](/reference/http-api/agents/cancelWait). Both take a web sign-in only and refuse API keys.
-
-The worker of a session that waits for CI stays up to 30 minutes past its usual idle time, so the work carries on with everything still installed. It leaves at once when another session needs its slot. A worker that waits for a review or a merge leaves as usual.
-
-## Hand work to another agent [#handoffs]
-
-Ask, for example, "get the third-quarter numbers from the finance agent and write them up", and the agent hands part of the work to another agent in the same workspace and ends its turn. The other agent works in a new session and returns an answer. When the answer is back, the agent that handed the work over starts a new turn in the same session or Slack thread and goes on from there. There is nothing to turn on.
-
-- When it handed work to several agents, it carries on once, after all of them are done. One that asked something back and waits for an answer does not hold up the results of the rest.
-- When an agent asks something back or says it cannot do the work, the one that handed it over carries on at once, without waiting for the rest.
-- The other agent gets only the request the first agent wrote. The earlier conversation, files, connections, secret values and memory are not passed on. It does not use its own memory for this work either.
-
-### When work can be handed over
-
-| Can be handed over | Cannot be handed over |
-|---|---|
-| A turn asked for by a member who linked their Werft account | Work started by a routine, a Slack bot, or an API key, personal keys included |
-| A turn that carries on because handed work came back, when a member asked for the work in the first place | A turn that carries on because a [wait](#waits) ended or a set time came |
-| Sessions, Slack channels only your organization uses, and Slack direct messages with the agent | Channels shared with another organization, channels where that could not be confirmed, and one-to-one web conversations |
-| | Work that another agent handed over |
-
-A turn that read [posts in other channels](/integrations/slack-use#other-channels) can hand work over only when what it read may be told where it answers. When work cannot be handed over, the agent gets the reason and does what it can itself.
-
-### Permissions and cost
-
-- **Permissions**: Handed work runs with the permissions of the person who first asked. It cannot go to an agent that person cannot use, and the agent does not see such agents in its list. The server checks again before every turn and ends the work if the person has lost access.
-- **Connections**: The other agent works with the repositories and MCP servers connected to it.
-- **Sessions that used your own account**: Once the agent has called an MCP server with [your own account](/agents/permissions#workspace-mcp-personal-account) in a session only you can see, the person whose account it is confirms the first handover to each agent. The approval card shows the name of that agent and the text it will get. Once allowed, that session does not ask again about the same agent, and another session asks anew. The same goes for answering a question from an agent that has not been confirmed yet. If the request is denied, or nobody answers before it [expires](#parking-and-expiry-rules), nothing is sent, and the agent gets the reason and does what it can itself.
-- **Approvals**: Only the person who first asked can answer an approval request in handed work. They are told by Slack direct message. If they have no linked Slack account, or the agent has no Slack app, the request is only on the web. What the first agent writes never counts as an approval.
-- **Questions asked back**: Only the person who first asked can answer what the other agent asks back, too. When someone else answers for them, the agent says once for each question that it waits for that person, and does not pass the answer on.
-- **Cost**: It is paid from the [monthly budget](/usage-and-limits) of the agent that does the work. If that budget is 0 or used up, the work does not start and comes straight back.
-- **Who can see it**: Only people who can see the session or conversation that handed the work over, and can use the agent that does it. When a session made on the web or through the API hands work over, only the person who asked, workspace owners, and the managers and managing team of the agent that does it are among them. When the first one's audience narrows, this one narrows with it. The sharing of a session with handed work cannot be changed on its own.
-
-### When it stops
-
-| What happens | Result |
-|---|---|
-| The session that handed the work over is stopped, started over or closed, or someone who can stop the work writes "stop" or `!restart` in the Slack thread | The handed work ends too |
-| Only the session with the handed work is stopped or closed | The agent that handed it over is told and carries on |
-| The session with the handed work is cut off midway | While the result of a push, or of a tool that changes something outside, is being checked, the work waits (15 minutes at most). If everything is confirmed and the session has an answer in line or something it waits for, it goes on. If something cannot be confirmed, or there is nothing to go on with, the handed work ends. The agent that handed it over is told that it failed, with the names of the tools that could not be confirmed, and carries on. It is also told to check, or ask a person, before it hands the work over again. When the work ends unconfirmed, the answers and waits left in the session end with it |
-| The session with the handed work waits for an approval or an answer | The handed work waits too. If the approval is denied, the handed work stops, and the agent that handed it over is told who denied what and carries on. If nobody answers before the request [expires](#parking-and-expiry-rules), the handed work ends, and the agent that handed it over is told why and carries on. An answer after that carries on only the session that had the handed work |
-| The person who first asked does not answer what the other agent asked back | Once the question is as old as an approval request may get before it expires, the handed work ends, and the agent that handed it over is told why and carries on |
-| The agent, the channel or the workspace is under an emergency stop | The handed work ends. Lifting the stop does not carry it on. Ask again in the same place, and the agent reads the answers that had come back and goes on |
-| The two agents say the same thing three times, or ask and answer for 30 minutes with no result, not counting the time the other agent works | The agent that handed the work over says what it needs, and the two write nothing more until the person who first asked does |
-| The Slack message the request came from is deleted | The handed work ends, and what the two wrote is removed |
-| The Slack channel is shared with another organization after the work was handed over | An answer or a question that comes back does not carry the work on. When it cannot be confirmed whether the channel is shared, it waits up to an hour until it can |
-
-The screens of both sessions show who was handed what, how far it is, and what the two wrote. Someone who cannot see the session with the handed work sees only the agents' names and how many messages there were. In the conversation of the session that handed the work over, the text that came back and the contents of the tool calls that hold it are withheld from them too. An agent they cannot see is not named either: the screen says "an agent". The conversations of both sessions leave that name out too, and withhold the contents of the handoff tool calls that hold it. The screens call [`GET /v1/sessions/{id}/handoffs`](/reference/http-api/sessions/listSessionHandoffs), which takes a web sign-in only and refuses API keys. For what a Slack thread shows, see [Have it hand work to another agent](/integrations/slack-use#handoffs).
-
-## Sessions auto-paused for heavy token use
-
-Unmetered (no-billing) sessions automatically pause between turns every 10,000,000 additional model tokens (fixed value; the active turn finishes cleanly) with `pause_reason: heavy_token_use`. Web chat shows "Paused because this work has used a lot of tokens. Send a message to keep going.", and an unmentioned Slack thread reply posts one reminder per pause. Metered or not, a session holding an open routine run also takes the same pause (`heavy_token_use`) between turns once the run has used its routine's max tokens per run ([Routines](/integrations/slack-use#routine)).
-
-- **Waking the session**: A human message (web, Slack mention, or personal key) wakes it (`resumed: true`). Bot mentions, agent keys, and unmentioned Slack replies only queue input; API-only sessions resume via `resume`.
-- **When session budget is reached**: If the session cost or token budget was already hit, human messages queue with `held_by: "session_limit"` instead of `resumed: true`, and `resume` returns `403 BUDGET_EXCEEDED` until an owner raises the budget in [Usage and budgets](/usage-and-limits).
-
 ## Next steps
 
-- [Close](/sessions/close): close completed sessions, terminate, and recovery decisions
-- [Receipts](/approvals/request#receipts): track asynchronous control outcomes
+- [Start and follow a session](/sessions/start): start over, pause and end a session
+- [Session state and control](/sessions/lifecycle#pause-resume): pause and resume over the HTTP API

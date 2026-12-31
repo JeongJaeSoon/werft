@@ -1435,6 +1435,36 @@ describe("Slack app service", () => {
     expect((await recheck()).slack_cleanup).toBeNull();
   });
 
+  test("an owner's check finishes a delete an earlier release left cut short", async () => {
+    const { service, slack, apps } = await setup();
+    const made = await service.createAgentApp(user("owner"), AGENT, {
+      replace_uncertain: false,
+    });
+    const id = made.slack_app.id;
+    const row = apps.rows.get(id);
+    if (row === undefined) throw new Error("no row");
+    row.state = "deleting";
+    const listed = async () => {
+      const { items, left_in_slack } = await service.listMadeApps(
+        user("owner"),
+        WORKSPACE,
+      );
+      return [items, left_in_slack ?? []].map((list) => list.length);
+    };
+    expect(await listed()).toEqual([0, 1]);
+    const checked = await service.recheckDeletedApp(
+      user("owner"),
+      WORKSPACE,
+      id,
+    );
+    expect(checked).toMatchObject({
+      slack_app: { state: "deleted" },
+      slack_cleanup: { outcome: "done" },
+    });
+    expect(slack.state.apps.size).toBe(0);
+    expect(await listed()).toEqual([0, 0]);
+  });
+
   test("an owner's check believes another user's token that the app is out of Slack", async () => {
     const { service, slack, tokenStore } = await setup();
     const made = await service.createAgentApp(user("owner"), AGENT, {
@@ -1698,6 +1728,7 @@ describe("Slack app service", () => {
           name: "Release notes",
           slug: "release-notes",
           installed: false,
+          deleted: false,
         },
       },
     ]);

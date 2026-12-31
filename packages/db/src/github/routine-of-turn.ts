@@ -11,7 +11,9 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { routineRuns, routines, turns } from "../schema.ts";
+import { routineRuns, routines, sessions, turns } from "../schema.ts";
+import { wordsFrom } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 /**
  * A person's turn is the person's, and a missing or unknown kind names
@@ -158,6 +160,70 @@ export async function causeIsLookAround(
     )
     .limit(1);
   return routine !== undefined;
+}
+
+/**
+ * Whether a routine that updates a repository's packages ran in the session,
+ * deleted since or not, or in one it was forked from, carries on or was handed
+ * its work by, however many sessions ago: a person merges what such a session
+ * opens, whoever writes in it later.
+ */
+export async function sessionNeverMerges(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [run] = rowsOf(
+    await db.execute(sql`
+      WITH RECURSIVE origins AS (
+        SELECT ${sessionId}::uuid AS id
+        UNION
+        SELECT b.source_id FROM origins JOIN (
+          SELECT w.session_id, w.source_id FROM ${wordsFrom} w
+          UNION ALL
+          SELECT s.id, s.handed_from_session_id FROM ${sessions} s
+          WHERE s.handed_from_session_id IS NOT NULL
+        ) b ON b.session_id = origins.id
+      )
+      SELECT 1 FROM origins
+      JOIN ${turns} t ON t.session_id = origins.id AND t.requester_kind = 'routine'
+      JOIN ${routines} q ON q.id::text = t.requester_id
+      WHERE q.updates_repository_id IS NOT NULL
+      LIMIT 1`),
+  );
+  return run !== undefined;
+}
+
+/**
+ * Whether the session goes on by itself now, in a turn no person asked for:
+ * Werft merges nothing then. Read of the turn that runs, else of the last that
+ * started; the agent's own after a push is of the turn before it.
+ */
+export async function sessionUnasked(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const method = sql`coalesce(${turns.requesterAuth} ->> 'method', '')`;
+  const [turn] = await db
+    .select({
+      unasked: sql<boolean>`${method} = 'wait' AND ${turns.requesterAuth} ->> 'unasked' IS NOT DISTINCT FROM 'true'`,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        ne(turns.status, "queued"),
+        or(
+          isNull(turns.requesterKind),
+          ne(turns.requesterKind, "agent"),
+          sql`${method} = 'wait'`,
+        ),
+      ),
+    )
+    .orderBy(
+      sql`${turns.status} IN ('running', 'needs_input') DESC, ${turns.sequence} DESC`,
+    )
+    .limit(1);
+  return turn?.unasked === true;
 }
 
 /**

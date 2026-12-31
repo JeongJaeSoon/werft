@@ -74,17 +74,6 @@ export const withoutOption = (parts: CliParts, name: string): CliParts => ({
   options: parts.options.filter(([own]) => own !== name),
 });
 
-export const withValue = (
-  parts: CliParts,
-  name: string,
-  value: string,
-): CliParts => ({
-  ...parts,
-  options: parts.options.map((option) =>
-    option[0] === name ? [name, value] : option,
-  ),
-});
-
 export const withPositionals = (
   parts: CliParts,
   positionals: readonly string[],
@@ -114,23 +103,6 @@ export function refusedAs(
     refused,
   }));
 }
-
-/** A UUID as an operator may paste it: each letter in either case. */
-export const uuidAnyCase = fc
-  .tuple(fc.uuid(), fc.array(fc.boolean(), { minLength: 36, maxLength: 36 }))
-  .map(([id, upper]) => ({
-    id,
-    typed: [...id].map((c, i) => (upper[i] ? c.toUpperCase() : c)).join(""),
-  }));
-
-/** Text that is no UUID, blank aside: a word, or a UUID one change off. */
-export const notUuid = fc.oneof(
-  fc.constantFrom("owner-a", "not-a-uuid"),
-  fc.uuid().map((id) => id.slice(0, 35)),
-  fc.uuid().map((id) => `${id.slice(0, 35)}g`),
-  fc.uuid().map((id) => id.replaceAll("-", "")),
-  fc.uuid().map((id) => ` ${id} `),
-);
 
 /**
  * The case's argv reads as its command, or is refused by a plain `errorName`

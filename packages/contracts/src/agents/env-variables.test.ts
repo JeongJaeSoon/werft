@@ -3,11 +3,7 @@ import { createHash } from "node:crypto";
 
 import { receiptOperationSchema } from "../api/receipt.ts";
 import { apiErrorCodeSchema, canonicalJson } from "../shared/index.ts";
-import {
-  bootstrapClaimRequestSchema,
-  runtimeConfigSchema,
-  workerCapabilitiesSchema,
-} from "../worker-protocol/index.ts";
+import { runtimeConfigSchema } from "../worker-protocol/index.ts";
 import { type AgentCard, agentCardSchema } from "./agents.ts";
 import {
   ENV_RESERVED_NAMES,
@@ -192,28 +188,6 @@ describe("runtime_config.env", () => {
     expect(
       runtimeConfigSchema.safeParse({ ...config, env: { A: "1" } }).success,
     ).toBe(false);
-  });
-
-  test("a worker announces user_env as a literal true", () => {
-    expect(workerCapabilitiesSchema.parse({ user_env: true })).toEqual({
-      user_env: true,
-    });
-    expect(
-      workerCapabilitiesSchema.safeParse({ user_env: false }).success,
-    ).toBe(false);
-  });
-
-  // Workers stop announcing user_env in v0.6.15; the key goes once the
-  // worker protocol baseline is a release that does not announce it.
-  test("a claim that announces user_env still parses, so a server takes an older release's workers", () => {
-    expect(
-      bootstrapClaimRequestSchema.parse({
-        capabilities: { user_env: true },
-        execution_id: "exec_1",
-        execution_generation: 2,
-        credential: { kind: "launch_nonce", nonce: "one-time" },
-      }).capabilities,
-    ).toEqual({ user_env: true });
   });
 });
 

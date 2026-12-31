@@ -1,5 +1,5 @@
 ---
-title: "HTTP API ガイド"
+title: "API ガイド"
 description: curl でセッションを作り、答え、見守り、止め、結果を受け取る方法を作業ごとにまとめています。
 ---
 
@@ -10,7 +10,21 @@ comments below included: they start the local stack, wait and check. Keep
 illustrative commands in `sh`, `json`, or `text` blocks. Code blocks must stay
 byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
-Werft `/v1` API を `curl` で呼ぶ方法を作業ごとにまとめています。すべてのフィールドとエラーコードは [HTTP API リファレンス](/reference/http-api/auth/getApiRoot)か、サーバーの `GET /docs` で確認できます。
+Werft `/v1` API を `curl` で呼ぶ方法を作業ごとにまとめています。すべてのフィールドとエラーコードは [HTTP API リファレンス](/reference/http-api/auth/getApiRoot)か、サーバーの `GET /docs` や <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink> で確認できます。
+
+## 共通ルール [#common-rules]
+
+- **ベース URL**: すべてのエンドポイントは `/v1` 配下にあります（ローカル開発サーバー既定: `http://127.0.0.1:3000/v1`。配備サーバーの認証不要 `GET /docs` で Scalar ドキュメントを公開）。
+- **認証**:
+
+| 対象 | 必須ヘッダー |
+| --- | --- |
+| `/v1` セッション API | `Authorization: Bearer <key>` |
+| 画面専用のパス（コンソールが呼ぶもので外部呼び出し用ではない）・承認回答 | `Cookie: __Host-werft_session=…` + `X-Requested-With: werft-web`（GET 以外） |
+| 画面を準備中のパス（リファレンスに「console screen in preparation」と記載。それまではそのパスが求めるオーナー権限を持つ人のログインセッションで呼ぶ例外で、外部呼び出し用ではない） | 上と同じ |
+
+- **エラー形式**: すべてのエラーは `{ "error": { "code", "message", "retryable", "request_id", "details" } }` を返します。同じリクエストの再送は `retryable: true` または `429`・`503`（`Retry-After` 秒待機後）のみ行います。
+- **冪等性とページネーション**: セッションを変更するコマンド（セッション作成、メッセージ、回答、制御、復旧など）の `POST` には 1〜255 文字の `Idempotency-Key` ヘッダー（意図ごとに UUID 1 つを推奨）が必須で、operation ごとに必要かはリファレンスのヘッダー欄で確認します（必須のリクエストで同一キーに異なる本文を送ると `409 IDEMPOTENCY_CONFLICT`）。一覧応答は `next_cursor` を次の `cursor` クエリに渡します。
 
 ## 始める前に [#before-you-start]
 
@@ -33,6 +47,8 @@ WERFT_COOKIE=<login-cookie>
 ```
 
 POST リクエストには `Idempotency-Key` ヘッダーも付けます。例では `$(uuidgen)` で新しい値を作ります（[9 節](#9-idempotency-key-で安全に再試行する)）。
+
+コンソールと API は同じ入力規則を使います。
 
 {/*
 ```bash
@@ -137,23 +153,59 @@ SID=$(echo "$created" | jq -r .session_id)
 */}
 
 - 応答は `201` で、`session_id`、`turn_id: "1"`、`receipt_id`、`status: "queued"` が返ります。
-- `repository_id` を入れるとそのリポジトリで作業します。省くと、GitHub 設定のあるエージェントはリポジトリなしで始まります（[セッションの開始](/sessions/start)）。
+- `repository_id` を入れるとそのリポジトリで作業します。省くと、GitHub 設定のあるエージェントはリポジトリなしで始まります（[リポジトリなしで始める](/sessions/start#without-repository)）。
 - `model` を入れると、エージェントのカードのモデルの代わりにそのモデルを使います。
 - 空いたワーカーがなければ、拒否せず `queued` で待ちます。
 - 別のワークスペースのエージェント、使えない非公開エージェント、まだ公開していないエージェントは、存在しないエージェントと同じく `404 NOT_FOUND` です。
 - 公開前のプレビュー（`preview: true`）だけは、`agent_id` の代わりに、試す設定の ID を `settings_id` で送ります。両方を同時に送る、または両方とも省くと `400 BAD_REQUEST` です。
 
-よくあるエラー:
+| フィールド | 必須 | 説明 |
+| --- | --- | --- |
+| `agent_id` | はい | 対象エージェントの ID（プレビューだけは[別のフィールド](#preview)を使います） |
+| `message` | はい | 最初のターン入力（UTF-8 最大 32,768 バイト） |
+| `repository_id` | いいえ | カタログのリポジトリ ID（省略時はリポジトリなしで開始） |
+| `model` | いいえ | 接続が提供するモデル ID（省略時はエージェントのカードのモデル） |
+| `title` | いいえ | セッションタイトル（省略時は最初の `message` から自動生成） |
+| `preview` | いいえ | `true` で公開前プレビューセッションを作成（Web ログイン専用） |
 
-- `400`: 本文が誤っているか、`Idempotency-Key` がありません。
-- `404`: エージェントが見つかりません。
-- `409 AGENT_NOT_RUNNABLE`: エージェントは今は動けません。`details.reason_code` が `agent_budget_zero` なら月間予算が $0 です。オーナーが[予算を設定すると](/usage-and-limits#エージェントの月間予算を設定する)すぐに作成できます。
-- `409 IDEMPOTENCY_CONFLICT`: 同じキーで別の本文を送りました。
-- `422 UNSUPPORTED_CAPABILITY`: このサーバーではそのモデルやリポジトリを使えません。
+通常のセッションは常にエージェントの現在の設定で開始されます（[セッションに紐付ける](/agents/create#セッションに紐付ける)）。現在の設定で動いているかは、セッション詳細の `agent.settings_is_active` で確認します。接続が無効化されているかモデルが一覧から外れている場合は `409 AGENT_SETTINGS_UNAVAILABLE` になります。
+
+セッション作成時に `share_scope`（`private`・`workspace`）を送るとその範囲で開き、省略すると `workspace` になる。Web ログインで送った値だけがその人の次の既定値（`GET /v1/auth/me` の `session_defaults.share_scope`）として記憶される。API キーで送った値と後からの範囲変更は記憶を変えず、サーバーが記憶した値を省略したリクエストに補うこともない。
+
+よくあるエラーは次のとおりです。`retryable` が `true` のとき、または `429`・`503` のときだけ、同じ `Idempotency-Key` と本文で再送します（[共通ルール](#common-rules)）。
+
+```text
+{"error":{"code":"UNSUPPORTED_CAPABILITY","message":"Model claude-opus-9 is not on the model list of connection fake-messages; name a model the connection offers","retryable":false,"request_id":"…","details":null}}
+```
+
+| レスポンス | 原因 |
+| --- | --- |
+| 400 | スキーマ不一致または `Idempotency-Key` 欠如 |
+| 401 | API キーの欠如・不正・失効 |
+| 403 | `sessions:write` スコープ不足 |
+| 403 `GITHUB_REFUSED` | `repository_id` がエージェント許可一覧またはワークスペース上限外（`reason_code: repository_not_allowed`） |
+| 404 | エージェントがない、公開前のエージェント、利用できない非公開エージェント、別のワークスペースのエージェント |
+| 409 `AGENT_NOT_RUNNABLE` | エージェントは今は作業できない。`details.reason_code` が `agent_budget_zero` なら月間予算が $0 です。オーナーが[予算を決める](/usage-and-limits#エージェントの月間予算を設定する)とすぐに作れます |
+| 409 `IDEMPOTENCY_CONFLICT` | 同じ `Idempotency-Key` で異なる本文を送信 |
+| 409 `AGENT_SETTINGS_UNAVAILABLE` | エージェントが使う接続が無効化済み、またはモデルが接続一覧から除外済み |
+| 413 | メッセージが 32,768 バイト超過（保存容量を超えた場合は `STORAGE_LIMIT_EXCEEDED`） |
+| 422 `UNSUPPORTED_CAPABILITY` | カタログ未登録リポジトリ、接続非対応モデル、worker イメージ未収録ランタイム |
+
+実行スロットに空きがなくてもリクエストは拒否されず、`queued` 状態で待機する。
+
+### プレビューセッション [#preview]
+
+エージェント管理者は、公開前に `"preview": true` でプレビューセッションを開いて単独で動作確認できます（[公開する前にテストする](/agents/create#公開する前に試す)）。テストする設定は、`agent_id` の代わりに `settings_id` に保存した設定の ID を入れて指定します。
+
+- **公開前のみ**: 公開したエージェントは保存した設定をすぐに使うため、`400 BAD_REQUEST`（`reason_code: agent_published`）で拒否されます。`preview` を省いて通常のセッションを開始してください。
+- **指定した設定に固定**: 公開前に保存した設定で開始し、通常のセッションと違って現在の設定が変わってもターン境界で追従しません。
+- **Web ログイン中の管理者専用**: API キーや Slack から送ると `400 BAD_REQUEST`（`reason_code: preview_web_only`）になる。エージェント外の呼び出し元には `404`、閲覧のみの権限者には `403 FORBIDDEN`（`reason_code: role`）が返る。
+- **作成者限定・操作ごとの権限再確認**: 作成者にのみ表示され、共有範囲を広げられない（`409 REVISION_CONFLICT`、`reason_code: preview_session`）。後続メッセージ送信・再開・待機要求への応答時も現在の管理者権限を再確認する。
+- **実実行・成果集計から除外**: 本番と同じツールと権限で動き利用量と費用に含まれるが、成果集計からは除外される。セッションレスポンスの `preview` は `true` になる。
 
 ### セッションのタイトル
 
-タイトルを渡さなければ最初のメッセージから作ります。後で変えるには、コンソールのセッション画面の **詳細** タブで **名前を変更** を使います。変えられるのはセッションを作った人、エージェントの管理者、ワークスペースオーナーだけで、API キーでは変更できません。タイトルは 80 文字までで、空か、それより長いと `400` です。
+`title` を指定すると連続する空白や改行を単一スペースにまとめて前後をトリムする。結果が空になるか 80 文字（絵文字・結合文字を 1 文字として計算）を超えると `400` になる。省略時は最初の `message` から同じ規則で自動生成する（80 文字超は先頭 79 文字 + `…`）。 後から変えるには、セッション画面の **詳細** タブの **名前を変更** を使うか、[ログイン Cookie で `PATCH`](/sessions/lifecycle#rename) します。変えられるのは作成者・エージェント管理者・チームメンバー・オーナーだけで、API キーではできません。
 
 ## 3. pending-requests で承認と質問に答える
 
@@ -171,11 +223,21 @@ wait_for_pending permission
 curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}"
 ```
 
+待機リクエストは `kind: "permission"`（`tool`・`input`）と `kind: "question"`（`questions[]` の `question_id`・`prompt`・`options[]`）の 2 種類です。
+
+`permission` リクエストの `summary` には、名前を付けた値の一覧 `details` があります。`change` はツールが書くファイル、`branch` は push 先のブランチ、`reason` はエージェントがコマンドに添えた説明の 1 行目です。リクエストにない値は省かれ、1 つもなければ `details` 自体がないので、その場合は `input` を読みます。コマンドや検索のように、呼び出したフォルダーによって動作が変わるツールには `summary.folder` もあります。ツールを呼び出した時点の作業フォルダーをセッションの作業スペースからの相対パスで表した値（例: `payments/`）で、作業スペースの一番上は `.`、作業スペースの外は `null` です。worker が知らせなかった場合、この値はありません。
+
+### 回答を送る [#answers]
+
 答えは API キーでは送れません（`403 FORBIDDEN`）。コンソールか Slack で答えるか、ログインした人の Cookie で送ります。
 
 - Cookie で送るときは `X-Requested-With: werft-web` ヘッダーを付けます。
 - 権限リクエストには `action`（`allow` または `deny`）で答えます。
 - 質問には `answers` に質問ごとの `selected_option_ids` か `free_text` を入れます。
+
+選択肢ではなく自由記述で答えるには `selected_option_ids: []` と `free_text` を送ります。
+
+許可は `"action": "allow"` です。`reason` は `deny` のみ任意で指定でき、`allow` に有効な `reason` を付けると `400`（`error.details.reason_code: note_not_accepted`、回答合計が 1 メッセージ分を超えると `answer_too_long`）になります。応答の `approval` に `answered_by` と `surface`（`api`・`web`・`slack`）が記録されます。
 
 ```sh
 WEB=(-H "Cookie: <login-cookie>" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
@@ -221,6 +283,8 @@ wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status s
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
 
+### 後続メッセージ [#messages]
+
 メッセージを送ると続けて仕事をします。メッセージ一つがターン一つになります。
 
 ```sh
@@ -239,10 +303,16 @@ wait_for "/v1/sessions/$SID/turns/$TURN_ID" .status completed
 ```
 */}
 
+応答は `202` で `turn_id`・`receipt_id`・`receipt_status: "accepted"` が返ります。前のターンが実行中なら新しいターンは `queued` として順番待ちし、インストールの入力ストレージが満杯のときだけ `413 STORAGE_LIMIT_EXCEEDED` で拒否されます。`Idempotency-Key` は必須で、応答を受け取れなかった場合に同じキーと本文で再送するとターンが重複しません。
+
 応答の `turn_id` でターンの状態を読みます。
 
 ```bash
-curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
+until curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}" \
+  | jq -e '.status | IN("completed", "failed", "interrupted", "cancelled", "outcome_unknown")' >/dev/null; do
+  sleep 2
+done
+curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}" | jq '{turn_id, status}'
 ```
 
 - `status` が `completed`、`failed`、`interrupted`、`cancelled`、`outcome_unknown` のどれかならターンは終わっています。
@@ -250,12 +320,45 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 
 「今日」のように日付が関わる言葉を送るときは、`x-time-zone` ヘッダーにその人のタイムゾーン名（例: `Asia/Seoul`）を入れます。セッションを作るときとメッセージを送るときに受け取ります。ない場合や知らない名前の場合も、メッセージはそのまま受け取り、Slack プロフィールのタイムゾーンか UTC で読みます。
 
-よくあるエラー:
+送信できないときの応答は次のとおりです。
 
-- `409 AGENT_NOT_RUNNABLE`: エージェントは今は動けません。月間予算が $0 のときも含みます（`details.reason_code: agent_budget_zero`）。メッセージはキューに残らないので、予算を設定してから送り直します。
-- `409 SESSION_PAUSED`: セッションが一時停止中です。先に `resume` します。
-- `409 RECOVERY_REQUIRED`: 先に復旧判断をします（[7 節](#7-outcome_unknown-と-recovery_required-の復旧判断)）。
-- `409 SESSION_CLOSED`: 閉じたセッションです。
+| 応答 | 原因と対処 |
+| --- | --- |
+| `409 SESSION_PAUSED` | セッション一時停止中 — 先に resume（[一時停止と再開](/sessions/lifecycle#pause-resume)） |
+| `409 RECOVERY_REQUIRED` | 復旧判断が必要（[7 節](#7-outcome_unknown-と-recovery_required-の復旧判断)） |
+| `409 SESSION_CLOSING` · `SESSION_CLOSED` | クローズ中またはクローズ済み |
+| `409 CHECKPOINT_UNAVAILABLE` | checkpoint の問題（会話上限超過など）— 新規セッション開始 |
+| `409 SOURCE_DELETED` | Slack で削除された投稿を含むセッション — 新規セッション開始 |
+| `409 REQUEST_STALE` | `file_ids` に使えないファイルがある — もう一度アップロードしてから送る |
+| `413 PAYLOAD_TOO_LARGE` | メッセージが UTF-8 32,768 バイトを超過、またはアップロードするファイルが 64MB を超過 |
+| `413 STORAGE_LIMIT_EXCEEDED` | インストールの入力ストレージが満杯 |
+| `409 AGENT_NOT_RUNNABLE` | エージェントは今は作業できない。月間予算が $0 の場合も同じです（`details.reason_code: agent_budget_zero`）。メッセージは待機列に残らないため、予算を決めてから再送します |
+
+### 添付ファイルと入力制限 [#attachments]
+
+Webコンソールでは、**新しい会話**、エージェントの新しいセッション、セッション、[1対1の会話](/agents/dm#files)の入力欄でファイルを付けられます。**+**（ファイルを添付）を押すか、ファイルをドラッグ＆ドロップするか、貼り付けます。文章なしでファイルだけを送ることもできます。リポジトリは要りません。
+
+- **受け取るファイル**: 種類を問いません。メッセージ一つに 20 個、ファイル一つに 64MB までです。
+- **アップロードできなかったファイル**: 理由と**再試行**がそのファイルに表示されます。外すかもう一度アップロードするまで、メッセージは送信されません。文章とほかのファイルはそのまま残ります。
+- **作成したファイル**: エージェントが渡したファイルは回答のすぐ下に表示され、押すとダウンロードします。作成の途中で使ったほかのファイルは表示されません。
+- **受け取れる人**: 付けたファイルと作成したファイルは、そのセッションを見られる人だけが受け取れます。常にダウンロードになり、ブラウザでは開きません。
+
+#### API で付ける
+
+ファイルをアップロードできるのは、コンソールにログインした Web セッションだけです。API キーではアップロードできません。
+
+1. [`POST /v1/files`](/reference/http-api/sessions/uploadFile) にファイルの内容を本文として送ります。名前はパーセントエンコードして `x-file-name` ヘッダーに入れます。応答の `id` を受け取ります。
+2. セッションを作るとき、またはメッセージを送るときに、`file_ids` にその `id` を入れます。ファイルがあれば `message` は空でもかまいません。
+
+アップロードしたファイルは、アップロードした本人が一つのメッセージでだけ使えます。ほかの人のファイル、別のワークスペースにアップロードしたファイル、すでに使ったファイルがあると、`409 REQUEST_STALE`（`details.reason_code: file_unavailable`）で拒否され、何も送信されません。24 時間たっても送らなかったファイルは、次の整理作業が削除します。
+
+API キーで資料を渡すときは、内容を `message` に貼り付けます。リポジトリを使うセッションなら、ファイルをリポジトリにコミットしてパスを伝えることもできます。
+
+セッションにあるファイルは API キーでも受け取れます。ターンの `files`（付けたファイル）と `sent_files`（エージェントが渡したファイル）にある `id` で [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) を呼び出します。
+
+#### 文章の長さ
+
+`message` は UTF-8 で 32,768 バイトまでです。付けたファイルの名前が文章の下に 1 行で入り、この行も長さに含まれます。超えると `413 PAYLOAD_TOO_LARGE` で拒否されます。
 
 ## 5. SSE で進行を見て Last-Event-ID で再接続する
 
@@ -263,27 +366,67 @@ OpenAPI: [`streamSessionEvents`](/reference/http-api/events/streamSessionEvents)
 
 エージェントが何をしているかをその場で見るには、イベントストリームを開きます。
 
-```sh
-curl -sSN "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY"
+### イベントの種類 [#streaming]
+
+ストリームは保存済みイベントを先頭から再生した後にライブイベントを配信し、15 秒ごとに keepalive を送るため正常時は閉じません。
+
+```bash
+curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY" \
+  -o /tmp/api-guide-events.txt || true
+grep '^event:' /tmp/api-guide-events.txt | sort | uniq -c
 ```
 
 {/*
 ```bash
-FIRST_CODE=$(curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" \
-  -H "Authorization: Bearer $KEY" -o /tmp/api-guide-events.txt -w '%{http_code}' || true)
-test "$FIRST_CODE" = 200
-LAST_EVENT_ID=$(awk '/^id: / { id=$2 } END { sub(/\r$/, "", id); print id }' /tmp/api-guide-events.txt)
-test -n "$LAST_EVENT_ID"
-RECONNECT_CODE=$(curl -sSN --max-time 2 "$API/v1/sessions/$SID/events" \
-  -H "Authorization: Bearer $KEY" -H "Last-Event-ID: $LAST_EVENT_ID" \
-  -o /tmp/api-guide-reconnected-events.txt -w '%{http_code}' || true)
-test "$RECONNECT_CODE" = 200
+grep -q '^event: assistant' /tmp/api-guide-events.txt
 ```
 */}
 
-- フレームごとに `id`、`event`、`data` が届きます。主な `event` は `assistant`、`tool_use`、`tool_result`、`question`、`status` です。
+リファレンス: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
+
+各フレームは `event:`、`data:`（JSON: `schema_version`・`session_id`・`turn_id`・`attempt_id`・`occurred_at`・内側の `data`）、`id:` の 3 行で構成されます。
+
+| `event` | 内側 `data` の内容 |
+| --- | --- |
+| `system` | エンジンの起動・設定通知 |
+| `assistant` | モデルの応答（`text`）と思考（`thinking`）。とても長い応答は複数のイベントに分かれ、2 つ目からは `continues: true` が付きます |
+| `tool_use` | 呼び出したツールと入力（`tool_call.id`・`name`・`input`） |
+| `tool_result` | ツール出力（`tool_result.tool_call_id`・`text`、失敗時 `is_error: true`） |
+| `question` | 権限リクエスト・質問の発生（[受信トレイで承認して回答する](/sessions/waiting-and-resume)） |
+| `result` | エンジンのターン終了通知（完了判定ではない） |
+| `status` | セッション状態の変化（`phase`: `running`、`idle` など） |
+| `error` | 実行エラー |
+
+表にない内側フィールド（`message`、`session_id` など）はエンジン依存のため参照しないでください。
+
+```bash
+awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' /tmp/api-guide-events.txt \
+  | jq -j '.data | select(.text) | (if .continues then "" else "\n" end) + .text'
+awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' /tmp/api-guide-events.txt \
+  | jq -c '.data.tool_result | {is_error}'
+```
+
+`continues: true` の `text` は、直前の `text` に改行や空白を入れずにそのままつなげます。
+
+ターンの終了はイベントではなくターンの `status` で判定し（[4 節](#messages)）、依頼の達成は `assistant` と `tool_result` の内容で確認します。
+
 - 接続が切れたら、最後に受け取った `id` を `Last-Event-ID` ヘッダーに入れて開き直します。その次のイベントから続きます。
 - `410 CURSOR_EXPIRED`: その `id` からは続けられません。セッションを読み直して新しいストリームを開きます。
+
+```bash
+LAST=$(awk '/^id: / { id = $2 } END { sub(/\r$/, "", id); print id }' /tmp/api-guide-events.txt)
+test -n "$LAST"
+curl -sSN --max-time 3 "$API/v1/sessions/$SID/events" \
+  -H "Authorization: Bearer $KEY" -H "Last-Event-ID: $LAST" > /tmp/api-guide-more.txt || true
+```
+
+{/*
+```bash
+! grep -q '^{"error"' /tmp/api-guide-more.txt
+```
+*/}
+
+開いているストリームの数を理由に拒否されることはありません。コンソールと自分で作ったキーを合わせて 1 人あたり 8 本まで起きたままになり（エージェントキーは別に数えます）、9 本目を開くと、最後のイベント送信が最も古いストリームが `: rested` コメントを受け取って終わります。必要になったら `Last-Event-ID` で開き直します。すぐに開き直すと、同じ人の別のストリームが休止します。
 
 ## 6. interrupt、pause/resume、terminate と receipt の確認
 
@@ -375,6 +518,8 @@ curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)
   -d '{"expected_revision":12,"reason":"work is done"}'
 ```
 
+`close`・`terminate`・復旧判断の詳しいルールは[セッションの状態と制御](/sessions/lifecycle#close)にあります。
+
 {/*
 ```bash
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
@@ -465,6 +610,10 @@ OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendS
 
 応答を受け取れなかったら、同じキーと同じ本文で送り直します。仕事が二度起きることはなく、最初の応答がそのまま返ります。
 
+セッション API のすべての POST には `Idempotency-Key` ヘッダーが必須である（欠如時は `400`）。ネットワーク障害やタイムアウトで応答を受け取れなかったときは**同じキーと同じ本文**で再送すれば、サーバーは 1 回だけ実行して元の応答（制御コマンドは現在の receipt 状態）を返す。同じキーで異なる本文を送ると `409 IDEMPOTENCY_CONFLICT` になるため、新しい操作には必ず新しいキーを使う。
+
+プロセスの再起動後も同じリクエストとして続けたい場合は、送信前にキーを保存しておく。
+
 ```sh
 RETRY_KEY=$(uuidgen)
 curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $RETRY_KEY" \
@@ -503,7 +652,7 @@ curl -sS "$API/v1/sessions/$SID/pull-requests" "${H[@]}" | jq '.items'
 - PR は `POST …/pull-requests` に `{"head": "<ブランチ>", "title": "…"}` を送って開きます。
 - `409 PUSH_NOT_PUSHED`: このセッションがそのブランチを push した記録がありません。
 
-push が拒否される理由は [push が拒否される場合](/integrations/github#push-が拒否される場合)を参照してください。
+push が拒否される理由は [push が拒否される場合](/integrations/github-work#push-refused)を参照してください。
 
 ## 11. セッションの出力を一覧してダウンロードする
 
@@ -542,4 +691,4 @@ scripts/local.sh down
 - `409 CHECKPOINT_UNAVAILABLE`: 読める保存状態がありません。
 - 依頼した投稿が[Slack で削除されると](/integrations/slack-data#근거가-된-글이-지워지면)、その依頼のファイルは `items` に出ず、ダウンロードすると `404` になります。理由は `withheld` に入ります。`session_request` はセッションを開始した投稿、`later_request` は続けて出した依頼、`copied_request` は複製元のセッションの依頼が削除されたことを示します。`source_emptied` は、元のセッションが空になっていて、どの依頼のファイルか分からないことを示します。対象のファイルがなければ `null` です。
 
-エージェントが回答と一緒に渡したファイルだけを受け取るには、[ターン](/reference/http-api/messages-and-turns/getSessionTurn)の `sent_files` を見ます。`state` が `ready` の項目の `id` で [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) を呼び出します。人がメッセージに付けたファイルは同じターンの `files` にあり、同じ方法で受け取ります。ファイルのアップロードは[メッセージを送る](/messages/send#attachments)を参照してください。
+エージェントが回答と一緒に渡したファイルだけを受け取るには、[ターン](/reference/http-api/messages-and-turns/getSessionTurn)の `sent_files` を見ます。`state` が `ready` の項目の `id` で [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) を呼び出します。人がメッセージに付けたファイルは同じターンの `files` にあり、同じ方法で受け取ります。ファイルのアップロードは[添付ファイル](#attachments)を参照してください。

@@ -137,7 +137,10 @@ function fakeApi(): GitHubApi {
     },
     listPullRequestFiles: unused,
     getMergeConditions: unused,
+    getDependabotAlerts: unused,
     listPullRequestReviews: unused,
+    listPullRequestComments: unused,
+    unchangedReads: () => 0,
     reviewHasComments: unused,
     replyToReviewComment: unused,
     getRepositoryPermission: unused,
@@ -309,6 +312,8 @@ function harness(
     github: options.github === undefined ? settings() : options.github,
     policy: options.policy,
     writesStopped: options.writesStopped === true,
+    neverMerges: false,
+    unasked: false,
     githubEnabled: options.githubEnabled ?? true,
     ceiling: options.ceiling ?? GITHUB_CEILING_NONE,
     // The workspace ceiling judges every session; by default it holds every
@@ -348,6 +353,8 @@ function harness(
             pushStopped: options.pushStopped === true,
             sourceDeleted: options.sourceDeleted === true,
             writesStopped: state.writesStopped,
+            neverMerges: state.neverMerges,
+            unasked: state.unasked,
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -1505,6 +1512,64 @@ describe("credentials and receipts", () => {
     expect(await without.gate.lockfileRead(read)).toBeNull();
   });
 
+  test("[보안] a read of a pull request's checks gets a token that only reads", async () => {
+    const { gate, author } = harness();
+    expect(
+      await gate.pullRequestChecksRead({
+        workspaceId: "owner-a",
+        repositoryId: "app",
+      }),
+    ).not.toBeNull();
+    expect(
+      author?.issued.map((token) => [token.use, token.permissions]),
+    ).toEqual([
+      [
+        "pull_request_checks_read",
+        { actions: "read", checks: "read", pull_requests: "read" },
+      ],
+    ]);
+  });
+
+  test("[보안] a read of Dependabot alerts gets a token that only reads, and none is asked for where the App was not granted it", async () => {
+    const read = { workspaceId: "owner-a", repositoryId: "app" };
+    const permissions = {
+      pull_requests: "read",
+      vulnerability_alerts: "read",
+    } as const;
+    const granting = harness({
+      author: fakeConnection("author", { granted: permissions }),
+    });
+    expect(await granting.gate.dependabotAlertsRead(read)).not.toBeNull();
+    expect(
+      granting.author?.issued.map((token) => [token.use, token.permissions]),
+    ).toEqual([["dependabot_alerts_read", permissions]]);
+
+    const older = harness({
+      author: fakeConnection("author", {
+        granted: { contents: "write", pull_requests: "write" },
+      }),
+    });
+    await expect(older.gate.dependabotAlertsRead(read)).rejects.toBeInstanceOf(
+      GitHubPermissionError,
+    );
+    expect(older.author?.issued).toEqual([]);
+    // What the App was granted before is read as it was.
+    expect(await older.gate.lockfileRead(read)).not.toBeNull();
+
+    const notInstalled = harness({ author: fakeConnection("author") });
+    expect(await notInstalled.gate.dependabotAlertsRead(read)).toBeNull();
+    expect(notInstalled.author?.issued).toEqual([]);
+    const { gate: noneReaches } = harness({
+      registered: { author: [registered(CONNECTION_A, 101, false).entry] },
+      pins: memoryPins().pins,
+    });
+    expect(await noneReaches.dependabotAlertsRead(read)).toBeNull();
+    // Other reads fail as they did: to them no answer is not nothing to read.
+    await expect(noneReaches.lockfileRead(read)).rejects.toBeInstanceOf(
+      GitHubUnavailableError,
+    );
+  });
+
   test("the switch turned off refuses the next grant though the connection still caches a credential", async () => {
     const { grant, state, author } = harness();
     await grant({ purpose: "clone" });
@@ -1644,6 +1709,34 @@ describe("merge", () => {
         undefined,
       );
     }
+  });
+
+  test("a push of a session that never merges is told so, with the switches on or off", async () => {
+    for (const github of [MERGE_ON, settings()]) {
+      const { grant, state } = harness({ github, ceiling: ALL_ON });
+      state.neverMerges = true;
+      expect(await grant({ purpose: "push" })).toMatchObject({
+        mergeOff: true,
+        neverMerges: true,
+      });
+      expect(await grant({ purpose: "pull_request" })).not.toHaveProperty(
+        "mergeOff",
+      );
+    }
+  });
+
+  test("a push of a turn no person asked for is told so, with the switches on; a person's is told nothing", async () => {
+    const { grant, state } = harness({ github: MERGE_ON, ceiling: ALL_ON });
+    state.unasked = true;
+    expect(await grant({ purpose: "push" })).toMatchObject({
+      mergeOff: true,
+      unasked: true,
+    });
+    expect(await grant({ purpose: "pull_request" })).not.toHaveProperty(
+      "mergeOff",
+    );
+    state.unasked = false;
+    expect(await grant({ purpose: "push" })).not.toHaveProperty("mergeOff");
   });
 
   test("the agent's merge switch gives no other work a wider token", async () => {
@@ -1994,6 +2087,175 @@ describe("another repository than the session's", () => {
     ]);
     const off = harness({ catalog: MULTI, githubEnabled: false });
     expect(await off.gate.additionalRepositories?.(SESSION)).toEqual([]);
+  });
+
+  describe("[보안] every repository of a session is private only where the ones it may still attach are too", () => {
+    const DOCS = "github.com/acme/docs";
+    const APP = "github.com/acme/app";
+    /** Nothing attached, as a session whose starter named none is stored. */
+    const known = async (
+      docs: "private" | "public" | "unanswered",
+      options: Parameters<typeof harness>[0] = {},
+      toAttach = true,
+      neverMerges = false,
+    ) => {
+      const author = fakeConnection("author");
+      const { api } = author.connection;
+      const read: string[] = [];
+      author.connection.api = (repo, credential) => {
+        const answers = api(repo, credential);
+        return {
+          ...answers,
+          getRepository: async () => {
+            read.push(repo.name);
+            if (repo.name === "docs" && docs === "unanswered") {
+              throw new Error("GitHub is down");
+            }
+            return {
+              ...(await answers.getRepository()),
+              private: repo.name !== "docs" || docs === "private",
+            };
+          },
+        };
+      };
+      const { gate, grant, receipts, state } = harness({
+        catalog: MULTI,
+        github: settings({ repositories: ["app", "docs"] }),
+        author,
+        attached: [],
+        ...options,
+      });
+      state.neverMerges = neverMerges;
+      const answer = await gate.privateRepositories?.(SESSION, { toAttach });
+      return { ...answer, grant, read, receipts };
+    };
+
+    test("a session that never merges is judged the same, and a private repository lets it merge no more", async () => {
+      const merging = {
+        github: settings({
+          repositories: ["app", "docs"],
+          features: features({ merge: true }),
+        }),
+        ceiling: ALL_ON,
+      };
+      for (const docs of ["private", "public", "unanswered"] as const) {
+        const any = await known(docs, merging);
+        const never = await known(docs, merging, true, true);
+        expect(never).toMatchObject({ names: any.names, every: any.every });
+        expect(never.every).toBe(docs === "private");
+        expect(await never.grant({ purpose: "push" })).toMatchObject({
+          mergeOff: true,
+          neverMerges: true,
+        });
+        expect(await any.grant({ purpose: "push" })).not.toHaveProperty(
+          "mergeOff",
+        );
+      }
+    });
+
+    test("its own is private and a public one may be attached", async () => {
+      expect(await known("public")).toMatchObject({
+        names: [APP],
+        every: false,
+      });
+      expect(await known("unanswered")).toMatchObject({ every: false });
+      const all = await known("private");
+      expect(all).toMatchObject({ names: [APP, DOCS], every: true });
+      expect(all.receipts.map(({ status }) => status)).toEqual([
+        "succeeded",
+        "succeeded",
+      ]);
+    });
+
+    test("it has none of its own and a public one may be attached", async () => {
+      const none = {
+        repositoryId: null,
+        github: settings({ repositories: ["docs"] }),
+      };
+      expect(await known("public", none)).toMatchObject({
+        names: [],
+        every: false,
+      });
+      expect(await known("private", none)).toMatchObject({
+        names: [DOCS],
+        every: true,
+      });
+    });
+
+    test("it has none and may attach none", async () => {
+      expect(
+        await known("private", {
+          repositoryId: null,
+          github: settings({ repositories: [] }),
+        }),
+      ).toMatchObject({ names: [], every: false, read: [] });
+    });
+
+    test("it may attach more than are asked about", async () => {
+      const ids = Array.from({ length: 21 }, (_, i) => `more-${i}`);
+      const { docs } = MULTI.repositories;
+      expect(
+        await known("private", {
+          catalog: {
+            ...MULTI,
+            repositories: {
+              ...MULTI.repositories,
+              ...Object.fromEntries(ids.map((id) => [id, docs])),
+            },
+          },
+          github: settings({ repositories: ["app", ...ids] }),
+          repositoryCeiling: {
+            repository_ids: ["app", ...ids],
+            github_app_repositories: "listed",
+          },
+        }),
+      ).toMatchObject({ every: false, read: [] });
+    });
+
+    test("a turn asks about the ones it has alone", async () => {
+      expect(await known("public", {}, false)).toMatchObject({
+        names: [APP],
+        read: ["app"],
+      });
+      expect(
+        await known("private", { attached: ["docs"] }, false),
+      ).toMatchObject({ names: [APP, DOCS], read: ["app", "docs"] });
+    });
+  });
+
+  test("a session's private repositories are its own and the ones it has attached; one it can no longer be sure of keeps it from every", async () => {
+    const both = {
+      catalog: MULTI,
+      github: settings({ repositories: ["app", "docs"] }),
+    };
+    const known = (options: Parameters<typeof harness>[0], id = SESSION) =>
+      harness(options).gate.privateRepositories?.(id);
+    const docs = "github.com/acme/docs";
+    expect(await known(both)).toEqual({
+      names: ["github.com/acme/app", docs],
+      every: true,
+    });
+    expect(
+      await known({
+        ...both,
+        repositoryId: null,
+        github: settings({ repositories: ["docs"] }),
+      }),
+    ).toEqual({ names: [docs], every: true });
+    // The catalog's entry was moved to another address since it was pinned.
+    expect(
+      await known({
+        ...both,
+        repository: {
+          url: "https://github.com/acme/before.git",
+          branch: "main",
+        },
+      }),
+    ).toEqual({ names: [docs], every: false });
+    expect(await known(both, OTHER_SESSION)).toEqual({
+      names: [],
+      every: false,
+    });
   });
 
   describe("with the repositories the session was started with", () => {

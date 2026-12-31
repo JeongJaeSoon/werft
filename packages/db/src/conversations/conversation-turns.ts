@@ -7,6 +7,7 @@ import type {
   ConversationTaskEffect,
   ConversationTopicId,
   ConversationTurnId,
+  DmTaskRefused,
   EngagementKind,
 } from "@werft-ai/contracts";
 import {
@@ -168,27 +169,90 @@ export function proposalEffectWriter(tx: Database, turnId: ConversationTurnId) {
 
 /**
  * The turn a route's or a task's effect was recorded on, and what was stopped
- * when an emergency stop met it first; null for no stop.
+ * when an emergency stop met it first; null for no stop. `told_late`: its
+ * conversation was told before that it is not begun, by `markWorkLate`.
  */
 type EffectRecorded = {
   id: ConversationTurnId;
   stopped_by: StoppedScope | null;
+  told_late: boolean;
 };
+
+const markedLate = (turn: SQL) =>
+  sql`${turn}.task_refused IS NOT DISTINCT FROM 'late'`;
+
+/** The turn, as `before`, held as it was before its effect is written. */
+const turnBefore = (turnId: ConversationTurnId) => sql`(
+  SELECT b.id, b.task_refused FROM conversation_turns b
+  WHERE b.id = ${turnId}::uuid FOR NO KEY UPDATE) before`;
+
+const refusedAs = (refused: DmTaskRefused | null) => sql`
+  CASE WHEN ${markedLate(sql`before`)} THEN 'late' ELSE ${refused} END`;
+
+/**
+ * Marks work the turn decided on as not to begin, for whoever tells of it
+ * ahead of its own effect: from then on nothing is begun for the turn
+ * (`workTurnEnded`). False when it has an effect, was stopped or marked
+ * already, or is being begun or settled right now.
+ */
+export async function markWorkLate(
+  tx: Database,
+  turnId: ConversationTurnId,
+  begun: () => Promise<boolean>,
+): Promise<boolean> {
+  const held = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM conversation_turns t
+      WHERE t.id = ${turnId}::uuid AND t.task_effect IS NULL
+        AND t.given_up_at IS NULL AND NOT ${markedLate(sql`t`)}
+      FOR UPDATE OF t SKIP LOCKED`),
+  );
+  if (held.length === 0 || (await begun())) return false;
+  await tx.execute(sql`
+    UPDATE conversation_turns SET task_refused = 'late'
+    WHERE id = ${turnId}::uuid`);
+  return true;
+}
+
+/**
+ * Whether the work the turn decided on has ended other than `begun`, is marked
+ * not to begin, or was given up by an emergency stop: such a turn opens and
+ * hands on nothing. Holds the turn's row against whoever settles it, for its
+ * key alone, so an emergency stop marks it with no wait.
+ */
+export async function workTurnEnded(
+  tx: Database,
+  turnId: string,
+  begun: "opened" | "routed",
+): Promise<boolean> {
+  const [turn] = rowsOf<{ ended: boolean }>(
+    await tx.execute(sql`
+      SELECT t.given_up_at IS NOT NULL OR ${markedLate(sql`t`)}
+        OR (t.task_effect IS NOT NULL AND t.task_effect <> ${begun}) AS ended
+      FROM conversation_turns t
+      WHERE t.id = ${turnId}::uuid FOR KEY SHARE OF t`),
+  );
+  return turn?.ended === true;
+}
 
 export async function recordRouteEffect(
   tx: Database,
   turnId: ConversationTurnId,
   effect: ConversationRouteEffect,
   handedInput: SQL,
+  refused: DmTaskRefused | null = null,
 ) {
   return rowsOf<EffectRecorded>(
     await tx.execute(sql`
-      UPDATE conversation_turns SET task_effect = ${effect}
-      WHERE id = ${turnId}::uuid AND decision = 'route_to_task'
-        AND task_effect IS NULL
+      UPDATE conversation_turns t
+      SET task_effect = ${effect}, task_refused = ${refusedAs(refused)}
+      FROM ${turnBefore(turnId)}
+      WHERE t.id = before.id AND t.decision = 'route_to_task'
+        AND t.task_effect IS NULL
         AND (${effect} = 'routed' OR NOT ${handedInput})
         -- No other end for a turn whose input its task took.
-      RETURNING id, given_up_by AS stopped_by`),
+      RETURNING t.id, t.given_up_by AS stopped_by,
+        ${markedLate(sql`before`)} AS told_late`),
   );
 }
 
@@ -196,13 +260,17 @@ export async function recordTaskEffect(
   tx: Database,
   turnId: ConversationTurnId,
   effect: ConversationTaskEffect,
+  refused: DmTaskRefused | null = null,
 ) {
   return rowsOf<EffectRecorded>(
     await tx.execute(sql`
-      UPDATE conversation_turns SET task_effect = ${effect}
-      WHERE id = ${turnId}::uuid AND decision = 'spawn_task'
-        AND task_effect IS NULL
-      RETURNING id, given_up_by AS stopped_by`),
+      UPDATE conversation_turns t
+      SET task_effect = ${effect}, task_refused = ${refusedAs(refused)}
+      FROM ${turnBefore(turnId)}
+      WHERE t.id = before.id AND t.decision = 'spawn_task'
+        AND t.task_effect IS NULL
+      RETURNING t.id, t.given_up_by AS stopped_by,
+        ${markedLate(sql`before`)} AS told_late`),
   );
 }
 
@@ -408,9 +476,10 @@ export function beginConversationTurn(
  * whether one was deleted. A turn whose sources overflowed is held as well to
  * every delete since it began in the channels those past the cut can be of: its
  * own, each one its conversation's turns read the posts of, and the DM its web
- * inputs were mirrored in. Takes no row lock: a caller locks the turn after, as
- * a delete takes marks before the rows holding them. `sources` is the set as
- * checked, for a caller to see it unchanged.
+ * inputs were mirrored in; any channel once it was told of the agent's works.
+ * Takes no row lock: a caller locks the turn after, as a delete takes marks
+ * before the rows holding them. `sources` is the set as checked, for a caller
+ * to see it unchanged.
  */
 export async function lockedTurnReadDeleted(
   tx: Database,
@@ -429,7 +498,8 @@ export async function lockedTurnReadDeleted(
   if (turn === undefined) return null;
   const { sources } = turn;
   const workspaceId = turn.workspace_id;
-  const cutOf = sourceSetOf(sources).overflow
+  const { overflow } = sourceSetOf(sources);
+  const cutOf = overflow
     ? rowsOf<{ team_id: string; channel_id: string }>(
         await tx.execute(sql`
           SELECT team_id, channel_id FROM (
@@ -445,6 +515,12 @@ export async function lockedTurnReadDeleted(
             JOIN conversation_turns o ON o.conversation_id = ct.conversation_id
             JOIN conversation_turn_channel_reads r ON r.turn_id = o.id
             WHERE ct.id = ${turnId}::uuid AND r.method = 'history'
+            UNION
+            SELECT c.team_id, unnest(w.channel_ids)
+            FROM agent_work_reads w
+            JOIN conversation_turns ct ON ct.id = w.turn_id
+            JOIN conversations c ON c.id = ct.conversation_id
+            WHERE w.turn_id = ${turnId}::uuid
             UNION
             SELECT i.slack_team_id, i.slack_channel_id
             FROM conversation_turns ct
@@ -466,17 +542,27 @@ export async function lockedTurnReadDeleted(
     sources,
     throughTurn: null,
   });
-  if (named !== null || cutOf.length === 0) {
+  if (named !== null || !overflow) {
     return { deleted: named !== null, sources };
   }
   const since = rowsOf(
     await tx.execute(sql`
       SELECT 1 FROM deleted_sources
       WHERE workspace_id = ${workspaceId}::uuid
-        AND (team_id, channel_id) IN (${sql.join(
-          cutOf.map((of) => sql`(${of.team_id}::text, ${of.channel_id}::text)`),
-          sql`, `,
-        )})
+        AND (${
+          cutOf.length === 0
+            ? sql`false`
+            : sql`(team_id, channel_id) IN (${sql.join(
+                cutOf.map(
+                  (of) => sql`(${of.team_id}::text, ${of.channel_id}::text)`,
+                ),
+                sql`, `,
+              )})`
+        }
+          -- What a work it was told of came from can be of any channel, for
+          -- a turn that knows of none too.
+          OR EXISTS (SELECT 1 FROM agent_work_reads w
+            WHERE w.turn_id = ${turnId}::uuid))
         AND marked_at >= ${turn.created_at}::timestamptz
       LIMIT 1`),
   );

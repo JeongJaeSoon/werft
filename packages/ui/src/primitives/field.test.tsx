@@ -15,7 +15,7 @@ import { Input } from "./input.tsx";
 import { NativeSelect, NativeSelectOption } from "./native-select.tsx";
 import { Textarea } from "./textarea.tsx";
 
-const { render } = await setupDom();
+const { render, waitFor } = await setupDom();
 // Radix decides at import time whether a DOM exists; see test-support/dom.ts.
 const { Checkbox } = await import("./checkbox.tsx");
 const { RadioGroup, RadioGroupItem } = await import("./radio-group.tsx");
@@ -81,6 +81,128 @@ describe("Field", () => {
     await (await setupUser()).click(getByRole("button", { name: "고침" }));
     expect(input.hasAttribute("aria-describedby")).toBe(false);
     expect(input.hasAttribute("aria-invalid")).toBe(false);
+  });
+
+  describe("보내서 생긴 오류", () => {
+    function Harness({ typing = false }: { readonly typing?: boolean }) {
+      const [values, setValues] = useState({ name: "", address: "" });
+      const [sent, setSent] = useState(typing);
+      const field = (key: "name" | "address") => (
+        <Field>
+          <FieldLabel>{key}</FieldLabel>
+          <Input
+            value={values[key]}
+            onChange={(event) =>
+              setValues({ ...values, [key]: event.target.value })
+            }
+          />
+          <FieldError>
+            {sent && values[key].length < 2 ? `${key} is short` : null}
+          </FieldError>
+        </Field>
+      );
+      return (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setSent(true);
+          }}
+        >
+          {field("name")}
+          {field("address")}
+          <button type="submit">Save</button>
+        </form>
+      );
+    }
+    const note = () => document.querySelector("[data-refusal-note]");
+    const lines = () =>
+      document.querySelectorAll("[data-slot=field-error]:not([hidden])");
+
+    test("누른 버튼 곁에 첫 까닭만 뜨고, 칸마다 제 까닭을 갖는다", async () => {
+      const user = await setupUser();
+      const view = render(<Harness />);
+      const save = view.getByRole("button", { name: "Save" });
+      await user.click(save);
+      expect(note()?.textContent).toBe("name is short");
+      expect(lines()).toHaveLength(0);
+      const name = view.getByRole("textbox", { name: "name" });
+      const address = view.getByRole("textbox", { name: "address" });
+      expect(describedBy(name)).toEqual(["name is short"]);
+      expect(describedBy(address)).toEqual(["address is short"]);
+      expect(address.getAttribute("aria-invalid")).toBe("true");
+
+      // Marked wrong only while it is said why; asked again on sending.
+      await user.type(name, "a");
+      expect(note() === null).toBe(true);
+      expect(describedBy(name)).toEqual([]);
+      expect(name.getAttribute("aria-invalid")).toBe(null);
+      await user.click(save);
+      await waitFor(() => expect(note()?.textContent).toBe("name is short"));
+      expect(describedBy(name)).toEqual(["name is short"]);
+      expect(name.getAttribute("aria-invalid")).toBe("true");
+
+      await user.type(name, "b");
+      expect(note() === null).toBe(true);
+      expect(lines()).toHaveLength(0);
+      expect(describedBy(address)).toEqual(["address is short"]);
+      await user.click(save);
+      await waitFor(() => expect(note()?.textContent).toBe("address is short"));
+      expect(lines()).toHaveLength(0);
+      // Enter in a field sends it just as well.
+      await user.keyboard("{Escape}");
+      expect(note() === null).toBe(true);
+      await user.type(name, "c{Enter}");
+      await waitFor(() => expect(note()?.textContent).toBe("address is short"));
+    });
+
+    test("틀린 칸에서 고른 값은 표시가 풀리는 사이에 사라지지 않는다", async () => {
+      function Choice() {
+        const [value, setValue] = useState("");
+        const [sent, setSent] = useState(false);
+        return (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSent(true);
+            }}
+          >
+            <Field>
+              <FieldLabel>channel</FieldLabel>
+              <NativeSelect
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+              >
+                <NativeSelectOption value="">Pick one</NativeSelectOption>
+                <NativeSelectOption value="deploys">deploys</NativeSelectOption>
+              </NativeSelect>
+              <FieldError>
+                {sent && value === "" ? "pick a channel" : null}
+              </FieldError>
+            </Field>
+            <button type="submit">Save</button>
+          </form>
+        );
+      }
+      const user = await setupUser();
+      const view = render(<Choice />);
+      await user.click(view.getByRole("button", { name: "Save" }));
+      const select = view.getByRole("combobox") as HTMLSelectElement;
+      expect(select.getAttribute("aria-invalid")).toBe("true");
+      await user.selectOptions(select, "deploys");
+      expect(select.value).toBe("deploys");
+      await waitFor(() =>
+        expect(select.getAttribute("aria-invalid")).toBe(null),
+      );
+    });
+
+    test("적는 동안 생긴 오류는 칸 아래의 줄로 남는다", async () => {
+      const user = await setupUser();
+      const view = render(<Harness typing={true} />);
+      expect(lines()).toHaveLength(2);
+      await user.click(view.getByRole("button", { name: "Save" }));
+      expect(lines()).toHaveLength(2);
+      expect(note() === null).toBe(true);
+    });
   });
 
   test("호출자가 준 id·aria-describedby는 남기고 Field의 것을 덧붙인다", () => {
@@ -232,7 +354,7 @@ describe("Field", () => {
     );
     expect(
       small.classList.contains(
-        "md:data-[size=sm]:h-[var(--werft-control-height-sm)]",
+        "data-[size=sm]:h-[var(--werft-control-height-sm)]",
       ),
     ).toBe(true);
     expect(
@@ -242,7 +364,7 @@ describe("Field", () => {
     ).toBe(true);
     expect(buttonVariants()).toContain("h-[var(--werft-control-height)]");
     expect(buttonVariants({ size: "sm" })).toContain(
-      "h-[var(--werft-control-height-sm)]",
+      "h-[var(--werft-button-sm-height)]",
     );
   });
 

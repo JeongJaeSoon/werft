@@ -74,6 +74,46 @@ describe("what an advisory gives the list", () => {
     expect(of()).toEqual([]);
   });
 
+  test("a fix says what it is for: its own release line's versions alone", () => {
+    const more = {
+      summary: "A made-up\nflaw",
+      database_specific: { github_reviewed: true, severity: "CRITICAL" },
+    };
+    const events = [
+      { introduced: "0" },
+      { fixed: "1.2.3" },
+      { introduced: "2.0" },
+      { fixed: "2.1" },
+    ];
+    const about = { severity: "critical", summary: "A made-up flaw" };
+    expect(
+      linesOf(
+        advisory("GHSA-1", { ranges: [{ type: "SEMVER", events }] }, more),
+        "npm",
+      ),
+    ).toMatchObject([
+      { flaw: { ...about, affected: [">=0.0.0-0 <1.2.3"] } },
+      { flaw: { ...about, affected: [">=2.0 <2.1"] } },
+    ]);
+    expect(
+      linesOf(
+        advisory(
+          "GHSA-1",
+          {
+            package: { ecosystem: "PyPI", name: "fake-pkg" },
+            versions: ["0.9", "1.10rc1", "1.2.2", "2.0.0", "2.0.5"],
+            ranges: [{ type: "ECOSYSTEM", events }],
+          },
+          more,
+        ),
+        "PyPI",
+      ),
+    ).toMatchObject([
+      { flaw: { affected: ["0.9", "1.2.2"] } },
+      { flaw: { affected: ["2", "2.0.5"] } },
+    ]);
+  });
+
   test("another ecosystem's package in the same advisory is not taken", () => {
     expect(linesOf(advisory("MAL-1", all), "PyPI")).toEqual([]);
     expect(

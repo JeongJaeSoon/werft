@@ -1,16 +1,18 @@
-import type {
-  HandoffEndReason,
-  HandoffFailure,
-  HandoffId,
-  HandoffLineStanding,
-  HandoffMessageKind,
-  HandoffState,
-  SessionId,
+import {
+  HANDOFF_BUDGET_ENDS,
+  type HandoffEndReason,
+  type HandoffFailure,
+  type HandoffId,
+  type HandoffLineStanding,
+  type HandoffMessageKind,
+  type HandoffState,
+  type SessionId,
 } from "@werft-ai/contracts";
 
 /** One handoff of those a turn made, as the thread's line tells of it. */
 export type HandoffLineWork = {
   id: HandoffId;
+  receiverId: string;
   receiverName: string | null;
   standing: HandoffLineStanding;
   /**
@@ -38,6 +40,8 @@ export type HandoffLineFacts = {
   endReason: HandoffEndReason | null;
   /** Its session waits for a person to allow or answer something. */
   awaitsApproval: boolean;
+  /** As `GivenHandoff.unconfirmed`. */
+  unconfirmed: boolean;
   /** Its last question has not been brought to the giver yet. */
   questionOnItsWay: boolean;
   /** A turn of the giver runs, which may be the one that answers. */
@@ -56,6 +60,7 @@ export function handoffStanding(facts: HandoffLineFacts): HandoffLineStanding {
   switch (facts.state) {
     case "opening":
     case "working":
+      if (facts.unconfirmed) return "unconfirmed";
       return facts.awaitsApproval ? "approval" : "receiver";
     case "asking":
       return facts.questionOnItsWay || facts.giverAtWork ? "giver" : "asker";
@@ -82,19 +87,31 @@ export const handoffFailure = (
 ): HandoffFailure | null =>
   reason === "done" || reason === "declined" ? null : reason;
 
+/** The line for a channel others than members read: no word of a budget. */
+export const handoffLineOutside = (line: HandoffLine): HandoffLine => ({
+  ...line,
+  works: line.works.map((work) => ({
+    ...work,
+    failure:
+      work.failure !== null && HANDOFF_BUDGET_ENDS.has(work.failure)
+        ? null
+        : work.failure,
+  })),
+});
+
 const KEPT: Partial<Record<HandoffLineStanding, HandoffLineStanding>> = {
   receiver: "handed",
-  approval: "handed",
   giver: "asked",
   asker: "asked",
 };
 
 /**
  * The line as it stands in Slack until the next edit. An edit folds what a
- * reader has open, so only four things make one: work handed on, an answer
- * come back, a question asked, and the end. What changes between them, that
- * the work goes on, waits for an approval or for whose answer, is left out:
- * the line says what happened, which stays true.
+ * reader has open, so only these make one: work handed on, a person waited
+ * for and no more, an answer come back, a question asked, that nobody can say
+ * whether it goes on, and the end. What else changes between them, that the
+ * work goes on or waits for whose answer, is left out: the line says what
+ * happened, which stays true.
  */
 export const handoffLineKept = (line: HandoffLine): HandoffLine => ({
   ...line,
@@ -110,6 +127,7 @@ const SAID_FIRST: readonly HandoffLineStanding[] = [
   "approval",
   "asker",
   "asked",
+  "unconfirmed",
   "receiver",
   "handed",
   "giver",
@@ -118,11 +136,15 @@ const SAID_FIRST: readonly HandoffLineStanding[] = [
   "stopped",
 ];
 
-/** What the line's first words say of all of its work, and of which agents. */
+/**
+ * What the line's first words say of all of its work, and of which agents,
+ * each once: once it is over, of all of them, with how much was not done.
+ */
 export function handoffLineHead({ giverName, askerName, works }: HandoffLine): {
   standing: HandoffLineStanding;
   agents: (string | null)[];
   person: string | null;
+  notDone: number;
   messages: number;
 } {
   const standing =
@@ -133,10 +155,19 @@ export function handoffLineHead({ giverName, askerName, works }: HandoffLine): {
     agents:
       standing === "giver"
         ? [giverName]
-        : works
-            .filter((work) => work.standing === standing)
-            .map(({ receiverName }) => receiverName),
+        : [
+            ...new Map(
+              works
+                .filter(
+                  (work) => handoffOver(standing) || work.standing === standing,
+                )
+                .map((work) => [work.receiverId, work.receiverName]),
+            ).values(),
+          ],
     person: askerName,
+    notDone: works.filter(
+      (work) => work.standing === "failed" || work.standing === "stopped",
+    ).length,
     messages: works.reduce((sum, { messages }) => sum + messages.length, 0),
   };
 }

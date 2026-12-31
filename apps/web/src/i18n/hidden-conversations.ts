@@ -10,15 +10,14 @@ export const hiddenConversationsKo = {
   "hiddenConversations.ok": "숨기기",
   "hiddenConversations.restore": "되살리기",
   "hiddenConversations.desc":
-    "볼 수 있던 대화와 내가 숨긴 대화입니다. 내가 볼 수 없는 대화는 ID와 숨긴 시각만 나오고, 프라이머리 오너만 되살릴 수 있습니다.",
+    "누가 숨겼든, 오래 쓰지 않아 숨겨졌든 여기서 되살립니다. 내가 볼 수 없는 대화는 ID와 숨긴 시각만 나오고, 프라이머리 오너만 되살릴 수 있습니다.",
   "hiddenConversations.descOwner":
-    "워크스페이스의 모든 숨긴 대화입니다. 내용은 감사 보기에서 사유를 적고 읽습니다. 자동 정리는 숨긴 대화를 삭제하지 않습니다.",
+    "누가 숨겼든, 오래 쓰지 않아 숨겨졌든 여기서 되살립니다. 내용은 감사 보기에서 사유를 적고 읽습니다.",
   "hiddenConversations.search": "사람, 에이전트, ID로 찾기",
   "hiddenConversations.column.conversation": "대화",
   "hiddenConversations.column.id": "ID",
   "hiddenConversations.column.agent": "에이전트",
   "hiddenConversations.column.requester": "요청자",
-  "hiddenConversations.column.set": "숨긴 것",
   "hiddenConversations.column.by": "숨긴 사람",
   "hiddenConversations.column.byAt": "숨긴 사람·시각",
   "hiddenConversations.none": "숨긴 대화가 없습니다.",
@@ -265,15 +264,14 @@ export const hiddenConversationsKo = {
     "삭제를 취소했습니다. 대화는 숨긴 채로 있습니다.",
   "hiddenConversations.refusedTitle": "삭제를 예약하지 않았습니다",
   "hiddenConversations.refusedKept": "대화는 숨긴 채로 있습니다.",
-  "hiddenConversations.unproven":
-    "로그인 서비스가 방금 다시 로그인했는지 확인해 주지 않아 본인인지 알 수 없습니다.",
+  "hiddenConversations.passwordFirst":
+    "{provider}에서는 본인인지 확인할 수 없습니다. 서버 운영자에게 비밀번호를 만드는 링크를 요청하세요. 비밀번호를 만들고 다시 로그인하면 이 화면에서 삭제할 수 있습니다.",
   "hiddenConversations.methodUnconfirmed":
     "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 그래도 확인되지 않거나 원래 수단을 쓸 수 없으면 서버에서 비밀번호를 다시 정해야 합니다.",
   "hiddenConversations.resetDoc": "서버에서 비밀번호를 다시 정하는 방법",
   "hiddenConversations.domain":
     "다시 로그인한 계정의 도메인을 워크스페이스가 허용하지 않습니다. 다른 계정으로 로그인했다면 지금 쓰는 계정으로 다시 해 보세요.",
 
-  "hiddenConversations.menu": "세션 메뉴",
   "hiddenConversations.ask": "숨기기 부탁",
   "hiddenConversations.ask.title": "이 대화를 숨겨 달라고 부탁할까요?",
   "hiddenConversations.ask.seen":
@@ -305,19 +303,19 @@ export const hiddenConversationsKo = {
   "hiddenConversations.gone.mineSlack":
     "Slack에 쓴 글은 남아 있으니 필요하면 Slack에서 직접 삭제하세요.",
   "hiddenConversations.gone.topic":
-    "오너가 이 주제의 대화를 숨겼습니다. 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+    "여기 있던 대화는 오너가 숨겼습니다. 에이전트도 더는 읽지 않습니다.",
   "hiddenConversations.gone.mineTopic":
-    "부탁하신 대로 오너가 이 주제의 대화를 숨겼습니다({at}). 에이전트도 더는 읽지 않습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+    "부탁하신 대로 오너가 여기 있던 대화를 숨겼습니다({at}). 에이전트도 더는 읽지 않습니다.",
   "hiddenConversations.gone.deletingTitle": "삭제하는 중인 대화입니다",
   "hiddenConversations.gone.deletingBody":
     "이 대화의 내용은 삭제하는 중이라 되살릴 수 없습니다.",
   "hiddenConversations.gone.deletingTopic":
-    "이 주제의 대화는 삭제하는 중이라 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+    "여기 있던 대화는 삭제하는 중이라 되살릴 수 없습니다.",
   "hiddenConversations.gone.deletedTitle": "삭제된 대화입니다",
   "hiddenConversations.gone.deletedBody":
     "이 대화의 내용은 삭제되어 되살릴 수 없습니다.",
   "hiddenConversations.gone.deletedTopic":
-    "이 주제의 대화는 삭제되어 되살릴 수 없습니다. 새로 쓰는 글은 새 주제로 시작합니다.",
+    "여기 있던 대화는 삭제되어 되살릴 수 없습니다.",
 } as const;
 
 export const hiddenConversationsEn: Record<
@@ -331,15 +329,14 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.ok": "Hide",
   "hiddenConversations.restore": "Restore",
   "hiddenConversations.desc":
-    "Conversations you could see, and ones you hid. For those you cannot see, only the ID and the time are shown, and only the primary owner can restore them.",
+    "Restore here what a person hid or what went unused for long. For conversations you cannot see, only the ID and the time are shown, and only the primary owner can restore them.",
   "hiddenConversations.descOwner":
-    "Every hidden conversation in the workspace. To read one, open it in the audit view with a reason. Automatic cleanup does not delete them.",
+    "Restore here what a person hid or what went unused for long. To read one, open it in the audit view with a reason.",
   "hiddenConversations.search": "Find by person, agent or ID",
   "hiddenConversations.column.conversation": "Conversation",
   "hiddenConversations.column.id": "ID",
   "hiddenConversations.column.agent": "Agent",
   "hiddenConversations.column.requester": "Requester",
-  "hiddenConversations.column.set": "What is hidden",
   "hiddenConversations.column.by": "Hidden by",
   "hiddenConversations.column.byAt": "Hidden by, time",
   "hiddenConversations.none": "No hidden conversations.",
@@ -600,15 +597,14 @@ export const hiddenConversationsEn: Record<
     "Deletion cancelled. The conversation stays hidden.",
   "hiddenConversations.refusedTitle": "The deletion was not scheduled",
   "hiddenConversations.refusedKept": "The conversation stays hidden.",
-  "hiddenConversations.unproven":
-    "Your sign-in service does not confirm that you just signed in again, so it cannot be known that it is you.",
+  "hiddenConversations.passwordFirst":
+    "{provider} cannot confirm it is you. Ask the server's operator for a link to create a password. Once you have created it and signed in again, you can delete the conversation here.",
   "hiddenConversations.methodUnconfirmed":
     "The sign-in method you are using is not confirmed yet. Sign in with your original method, disconnect this one, then connect it again to confirm it. If it is still not confirmed, or you cannot use your original method, your password has to be reset on the server.",
   "hiddenConversations.resetDoc": "How to reset a password on the server",
   "hiddenConversations.domain":
     "This workspace does not allow the domain of the account you signed in again with. If it was a different account, try again with the one you are using.",
 
-  "hiddenConversations.menu": "Session menu",
   "hiddenConversations.ask": "Ask to hide",
   "hiddenConversations.ask.title": "Ask to have this conversation hidden?",
   "hiddenConversations.ask.seen":
@@ -641,20 +637,20 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.gone.mineSlack":
     "What you wrote in Slack is still there; delete it in Slack if you need to.",
   "hiddenConversations.gone.topic":
-    "An owner hid this topic. The agent no longer reads it either. What you write now starts a new topic.",
+    "An owner hid the conversation that was here. The agent no longer reads it either.",
   "hiddenConversations.gone.mineTopic":
-    "As you asked, an owner hid this topic ({at}). The agent no longer reads it either. What you write now starts a new topic.",
+    "As you asked, an owner hid the conversation that was here ({at}). The agent no longer reads it either.",
   "hiddenConversations.gone.deletingTitle":
     "This conversation is being deleted",
   "hiddenConversations.gone.deletingBody":
     "Its content is being deleted and cannot be brought back.",
   "hiddenConversations.gone.deletingTopic":
-    "This topic is being deleted and cannot be brought back. What you write now starts a new topic.",
+    "The conversation that was here is being deleted and cannot be brought back.",
   "hiddenConversations.gone.deletedTitle": "This conversation was deleted",
   "hiddenConversations.gone.deletedBody":
     "Its content was deleted and cannot be brought back.",
   "hiddenConversations.gone.deletedTopic":
-    "This topic was deleted and cannot be brought back. What you write now starts a new topic.",
+    "The conversation that was here was deleted and cannot be brought back.",
 };
 
 export const hiddenConversationsJa: Record<
@@ -668,15 +664,14 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.ok": "非表示にする",
   "hiddenConversations.restore": "元に戻す",
   "hiddenConversations.desc":
-    "閲覧できた会話と、自分が非表示にした会話です。閲覧できない会話は ID と時刻だけが表示され、元に戻せるのはプライマリーオーナーだけです。",
+    "人が非表示にしたものも、長く使われず非表示になったものも、ここで復元します。閲覧できない会話は ID と時刻だけが表示され、復元できるのはプライマリーオーナーだけです。",
   "hiddenConversations.descOwner":
-    "ワークスペースの非表示の会話すべてです。内容は、監査閲覧で理由を入力して読みます。自動整理では削除されません。",
+    "人が非表示にしたものも、長く使われず非表示になったものも、ここで復元します。内容は、監査閲覧で理由を入力して読みます。",
   "hiddenConversations.search": "人、エージェント、ID で探す",
   "hiddenConversations.column.conversation": "会話",
   "hiddenConversations.column.id": "ID",
   "hiddenConversations.column.agent": "エージェント",
   "hiddenConversations.column.requester": "依頼者",
-  "hiddenConversations.column.set": "非表示の範囲",
   "hiddenConversations.column.by": "非表示にした人",
   "hiddenConversations.column.byAt": "非表示にした人・日時",
   "hiddenConversations.none": "非表示の会話はありません。",
@@ -930,15 +925,14 @@ export const hiddenConversationsJa: Record<
     "削除を取り消しました。会話は非表示のままです。",
   "hiddenConversations.refusedTitle": "削除を予約していません",
   "hiddenConversations.refusedKept": "会話は非表示のままです。",
-  "hiddenConversations.unproven":
-    "ログインサービスが、いま再ログインしたことを確認できないため、本人かどうか分かりません。",
+  "hiddenConversations.passwordFirst":
+    "{provider} では本人確認ができません。パスワードを作成するリンクを、サーバーの運用者に依頼してください。作成して再ログインすると、この画面で削除できます。",
   "hiddenConversations.methodUnconfirmed":
     "使用中のログイン方法はまだ確認されていません。元の方法でログインし、連携を解除してからもう一度連携すると確認されます。それでも確認されない場合や元の方法が使えない場合は、サーバーでパスワードを再設定する必要があります。",
   "hiddenConversations.resetDoc": "サーバーでパスワードを再設定する方法",
   "hiddenConversations.domain":
     "再ログインしたアカウントのドメインはワークスペースで許可されていません。別のアカウントでログインした場合は、使用中のアカウントでやり直してください。",
 
-  "hiddenConversations.menu": "セッションのメニュー",
   "hiddenConversations.ask": "非表示を依頼",
   "hiddenConversations.ask.title": "この会話を非表示にするよう依頼しますか？",
   "hiddenConversations.ask.seen":
@@ -970,17 +964,17 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.gone.mineSlack":
     "Slack に書いたメッセージは残っています。必要なら Slack で削除してください。",
   "hiddenConversations.gone.topic":
-    "オーナーがこのトピックの会話を非表示にしました。エージェントも読みません。これから書く内容は新しいトピックになります。",
+    "ここにあった会話はオーナーが非表示にしました。エージェントも読みません。",
   "hiddenConversations.gone.mineTopic":
-    "依頼どおり、オーナーがこのトピックの会話を非表示にしました（{at}）。エージェントも読みません。これから書く内容は新しいトピックになります。",
+    "依頼どおり、ここにあった会話をオーナーが非表示にしました（{at}）。エージェントも読みません。",
   "hiddenConversations.gone.deletingTitle": "削除中の会話です",
   "hiddenConversations.gone.deletingBody":
     "この会話の内容は削除中のため、元に戻せません。",
   "hiddenConversations.gone.deletingTopic":
-    "このトピックの会話は削除中のため、元に戻せません。これから書く内容は新しいトピックになります。",
+    "ここにあった会話は削除中のため、元に戻せません。",
   "hiddenConversations.gone.deletedTitle": "削除された会話です",
   "hiddenConversations.gone.deletedBody":
     "この会話の内容は削除されたため、元に戻せません。",
   "hiddenConversations.gone.deletedTopic":
-    "このトピックの会話は削除されたため、元に戻せません。これから書く内容は新しいトピックになります。",
+    "ここにあった会話は削除されたため、元に戻せません。",
 };

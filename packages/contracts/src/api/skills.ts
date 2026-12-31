@@ -8,6 +8,7 @@ import {
   userIdSchema,
 } from "../shared/index.ts";
 import { REQUEST_BODY_MAX_BYTES } from "../shared/message-text.ts";
+import { EXPECTED } from "../shared/setting-change.ts";
 import { registeredSkillNameSchema, skillNameSchema } from "./skill-name.ts";
 
 // Skills a workspace registers, approves and attaches. A skill is one `SKILL.md` directory; each
@@ -388,11 +389,19 @@ export type SkillVersionChangeResponse = z.infer<
   typeof skillVersionChangeResponseSchema
 >;
 
+const expectedAttachment = skillWorkspaceAttachmentSchema
+  .nullable()
+  .optional()
+  .meta({
+    description: `${EXPECTED} Null for a skill not attached, which one without it may attach. The version of one that follows is not compared.`,
+  });
+
 export const putSkillAttachmentRequestSchema = z.union([
   z
     .object({
       version_id: skillVersionIdSchema,
       mode: skillAttachmentModeSchema,
+      expected_attachment: expectedAttachment,
     })
     .strict(),
   z
@@ -402,6 +411,7 @@ export const putSkillAttachmentRequestSchema = z.union([
           "Follow the skill's current version: each turn of a session takes the one current when the turn starts.",
       }),
       mode: z.enum(["required"]),
+      expected_attachment: expectedAttachment,
     })
     .strict(),
 ]);

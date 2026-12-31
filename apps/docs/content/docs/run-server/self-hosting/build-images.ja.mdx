@@ -1,5 +1,5 @@
 ---
-title: "自分の registry 用イメージのビルド"
+title: "イメージを自分でビルドする"
 description: "自分の registry の digest でデプロイ入力を作成します"
 pageId: "P21"
 docType: "作業"
@@ -80,7 +80,7 @@ worker イメージには engine と次のツールが入っています。バ�
 - Python: Python 3、`pip`、`venv` と文書処理パッケージ（`pypdf`・`pdfplumber`・`pypdfium2`・`reportlab`・`openpyxl`・`XlsxWriter`・`python-docx`・`python-pptx`・`lxml`・`defusedxml`・`Pillow`・`pdf2image`）
 - Go、`make`、`gcc`、`g++`、およびネイティブ部品を含む npm・Python パッケージをソースからビルドするときに使う Node.js と Python のヘッダー
 - `git`、`gh`、`curl`、`jq`、`pdftotext`・`pdftoppm`（`poppler-utils`）
-- フォント: 韓国語と日本語用の [Sarasa UI J](https://github.com/be5invis/Sarasa-Gothic) Regular と Bold（`/usr/share/fonts/truetype/sarasa`）と、フォントを探す `fc-list`。ライセンスは [SIL Open Font License 1.1](https://github.com/be5invis/Sarasa-Gothic/blob/v1.0.44/LICENSE) で、イメージに入れて配布することも PDF に埋め込むことも認められています。全文はイメージ内の `/usr/local/share/doc/sarasa/LICENSE` にあります。
+- フォント: 韓国語と日本語用の [Sarasa UI J](https://github.com/be5invis/Sarasa-Gothic) Regular と Bold（`/usr/share/fonts/truetype/sarasa`）と、フォントを探す `fc-list`。matplotlib は、フォントを指定しないグラフをこのフォントで描きます（`MATPLOTLIBRC=/etc/matplotlibrc`）。ライセンスは [SIL Open Font License 1.1](https://github.com/be5invis/Sarasa-Gothic/blob/v1.0.44/LICENSE) で、イメージに入れて配布することも PDF に埋め込むことも認められています。全文はイメージ内の `/usr/local/share/doc/sarasa/LICENSE` にあります。
 
 脆弱性スキャナーで worker イメージを調べると、npm に含まれる `tar`（`/usr/local/lib/node_modules/npm/node_modules/tar`）のアドバイザリが表示されます。Werft は npm を配布されたまま入れており、修正済みの `tar` を含む npm はまだ公開されていません。この `tar` はセッションが `npm` を使うときに worker の中だけで動き、Werft のサーバーは使いません。Werft のイメージ検査は、既知のアドバイザリだけを、この場所に限り、2027-01-31 まで例外とします。新しいアドバイザリや、ほかの場所にある `tar` は検査で止まります。
 
@@ -113,10 +113,7 @@ worker が書く `.npmrc` はユーザー単位の設定なので、リポジト
 
 パッケージツールの cache と、`pip install` がユーザーの場所に入れたもの（`~/.npm`、`~/.yarn`、`~/.cache`、`~/.local`、`~/go`、そして `~/.cargo`・`~/.m2`・`~/.gradle` のうち設定を除いたフォルダ）は、worker のメモリではなくワークスペースのボリュームに置かれます。checkpoint には入らないため、別の worker が引き継いだセッションでは取得し直します。リポジトリのフォルダ内の `node_modules` や `.venv` は、そのリポジトリの `.gitignore` に従います。
 
-`local-docker` 実行基盤は、`/tmp` からプログラムを実行できないようにマウントします（`noexec`）。Kubernetes の worker にこの制限はありません。
-
-- `go test` と `go run` は設定なしで動きます。worker が `GOTMPDIR` を `~/go/tmp` に設定します。
-- `pip` はソースからのビルドを `/tmp` で行います。ビルド中に取得したツールを実行するパッケージ（Cython、CMake、Ninja を使うもの）は、`Permission denied` や `failed to map segment` で失敗します。wheel がある版を選ぶか、そのコマンドだけに `TMPDIR=$HOME/.cache` を付けます。
+`local-docker` 実行基盤は、`/tmp` からプログラムを実行できないようにマウントします（`noexec`）。Kubernetes の worker にこの制限はありません。worker はセッションの `TMPDIR` を `~/.cache/tmp` に設定するため、一時フォルダで作ったプログラムを実行する `go test`、`go run` と、`pip` のソースからのビルド（Cython、CMake、Ninja を使うものを含む）は、どちらの実行基盤でも設定なしで動きます。コマンドが `/tmp` を直接指定すると、この制限を受けます。
 
 <a id="사설-패키지-registry-허용" />
 #### プライベートパッケージ registry の許可

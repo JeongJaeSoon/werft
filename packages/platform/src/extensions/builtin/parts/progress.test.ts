@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { PROGRESS_TEXT_MAX, type ProgressNoteText } from "@werft-ai/contracts";
+import {
+  PROGRESS_STEP_TITLE_MAX,
+  PROGRESS_STEPS_MAX,
+  PROGRESS_TEXT_MAX,
+  type ProgressNoteText,
+  WERFT_PROGRESS_TOOL,
+} from "@werft-ai/contracts";
 import { REDACTED } from "@werft-ai/system";
 import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
-import {
-  type ProgressCall,
-  progressPart,
-  WERFT_PROGRESS_TOOL,
-} from "./progress.ts";
+import { type ProgressCall, progressPart } from "./progress.ts";
 
 const CALL = { sessionId: "session-1", attemptId: "att-1", requestId: "req-1" };
+const step = (title: string) => [{ title, state: "now" }];
 
 function world(running = true) {
   const written: [ProgressCall, ProgressNoteText][] = [];
@@ -28,54 +31,122 @@ describe(WERFT_PROGRESS_TOOL, () => {
     const { tool, write, written } = world();
     expect(tool.name).toBe(WERFT_PROGRESS_TOOL);
     expect(tool.writes).toBe(true);
-    await write({ plan: "Retry three times." });
-    await write({ now: "checking staging", blocked_on: "staging" });
-    const none = {
-      plan: null,
-      now: null,
-      changed: null,
-      learned: null,
-      blockedOn: null,
-    };
+    const steps = [
+      { title: "Find the cause", state: "done" },
+      { title: "Check staging", state: "left" },
+    ];
+    await write({ steps, blocked_on: "staging" });
+    await write({ steps: [steps[0]], changed: "Retries three times." });
+    const none = { plan: null, changed: null, learned: null, blockedOn: null };
     expect(written).toEqual([
-      [CALL, { ...none, plan: "Retry three times." }],
-      [CALL, { ...none, now: "checking staging", blockedOn: "staging" }],
+      [CALL, { ...none, steps, now: "Check staging", blockedOn: "staging" }],
+      [
+        CALL,
+        {
+          ...none,
+          steps: [steps[0]],
+          now: "Find the cause",
+          changed: "Retries three times.",
+        },
+      ],
+    ] as never);
+  });
+
+  test("an engine an earlier release started writes its `now`, or its `plan`, as one step", async () => {
+    const { write, written } = world();
+    await write({ plan: "Retry three times." });
+    await write({ now: "checking staging", learned: "It retries once." });
+    expect(written.map(([, { steps, learned }]) => [steps, learned])).toEqual([
+      [[{ title: "Retry three times.", state: "now" }], null],
+      [[{ title: "checking staging", state: "now" }], "It retries once."],
     ]);
+  });
+
+  test("a title is plain text on one line, and is hidden as it then reads", async () => {
+    const { value } = fakeSecrets()[0] as { value: string };
+    const { write, written } = world();
+    const titles = [
+      "Run\n  `bun test`\tagain",
+      "**Fix** the __init__ file",
+      "```",
+      `Use ${value.slice(0, 8)}\`${value.slice(8)}`,
+    ];
+    await write({ steps: titles.map((title) => ({ title, state: "done" })) });
+    const shown = written[0]?.[1].steps?.map(({ title }) => title) ?? [];
+    expect(shown.slice(0, 3)).toEqual([
+      "Run bun test again",
+      "Fix the __init__ file",
+      "```",
+    ]);
+    expect(shown[3]?.includes(value)).toBe(false);
+  });
+
+  test("a list longer than Slack draws is refused, saying what to do", async () => {
+    const { write, written } = world();
+    const list = (length: number) => ({
+      steps: Array.from({ length }, (_, n) => ({
+        title: `Step ${n}`,
+        state: "left",
+      })),
+    });
+    const refused = await write(list(PROGRESS_STEPS_MAX + 1));
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.content)).toContain(
+      "At most 50 steps: join those that belong together",
+    );
+    expect(written).toEqual([]);
+    await write(list(PROGRESS_STEPS_MAX));
+    expect(written[0]?.[1].steps).toHaveLength(PROGRESS_STEPS_MAX);
   });
 
   test("[보안] no part keeps what looks like a secret", async () => {
     for (const { value } of fakeSecrets()) {
-      for (const part of ["plan", "now", "changed", "learned"] as const) {
+      const said = `the key is ${value} here`;
+      for (const part of [
+        { steps: step(said) },
+        { changed: said },
+        { learned: said },
+      ]) {
         const { write, written } = world();
-        await write({ now: "reading", [part]: `the key is ${value} here` });
+        await write({ steps: step("reading"), ...part });
         expect(JSON.stringify(written).includes(value)).toBe(false);
-        expect(written).toHaveLength(1);
+        // A key longer than a step's title may be is refused with it.
+        expect(written.length).toBe(
+          "steps" in part && said.length > PROGRESS_STEP_TITLE_MAX ? 0 : 1,
+        );
       }
     }
     const { write, written } = world();
-    await write({ now: `it reads ${REDACTED} there` });
+    await write({ steps: step(`it reads ${REDACTED} there`) });
     expect(written[0]?.[1].now).toBe("it reads [Hidden value] there");
   });
 
   test("a part too long for the post, or a note that says nothing of now, is refused and not cut", async () => {
     const { write, written } = world();
     const long = "가".repeat(PROGRESS_TEXT_MAX);
+    const title = "가".repeat(PROGRESS_STEP_TITLE_MAX);
+    const steps = step(title);
     for (const args of [
-      { now: `${long}가` },
+      { steps: step(`${title}가`) },
+      { steps, changed: `${long}가` },
       { changed: "retries" },
-      { now: " " },
-      { now: "x", status: "running" },
+      { steps: [] },
+      { steps: step(" ") },
+      { steps: [{ title, state: "running" }] },
+      { steps, status: "running" },
     ]) {
       const refused = await write(args).catch(() => ({ isError: true }));
       expect(refused.isError).toBe(true);
     }
     expect(written).toEqual([]);
-    expect((await write({ now: long })).isError ?? false).toBe(false);
+    expect((await write({ steps, changed: long })).isError ?? false).toBe(
+      false,
+    );
   });
 
   test("a call whose turn is over is told so", async () => {
     const { write } = world(false);
-    expect(await write({ now: "still going" })).toMatchObject({
+    expect(await write({ steps: step("still going") })).toMatchObject({
       isError: true,
     });
   });

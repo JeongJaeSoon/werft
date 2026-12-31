@@ -4,7 +4,7 @@ import type {
   SessionDetail,
   SessionSummary,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -193,10 +193,9 @@ describe("세션 목록: 오너 종료 단추", () => {
     const confirm = within(dialog).getByRole("button", { name: "오너 종료" });
     await user.click(field);
     await user.paste("가".repeat(1001));
-    await user.click(confirm);
-    expect(
-      await within(dialog).findByText("이유는 1,000자까지 쓸 수 있습니다."),
-    ).toBeDefined();
+    expect(await whyNot(user, confirm)).toBe(
+      "이유는 1,000자까지 쓸 수 있습니다.",
+    );
     expect(bodies).toEqual([]);
 
     await user.clear(field);
@@ -209,7 +208,7 @@ describe("세션 목록: 오너 종료 단추", () => {
     });
   });
 
-  test("오너가 멈춘 줄은 상태 칸에 '오너 종료'를 적고 단추를 다시 두지 않는다", async () => {
+  test("오너가 멈춘 줄은 상태 칸에 '멈춤'만 적고 단추를 다시 두지 않는다", async () => {
     const stopped = summary({
       title: "멈춘 세션",
       admission_state: "stopped",
@@ -222,7 +221,8 @@ describe("세션 목록: 오너 종료 단추", () => {
     });
     const row = link.closest("tr") as HTMLElement;
     // The status cell and the phone's line under the title.
-    expect(within(row).getAllByText("오너 종료")).toHaveLength(2);
+    expect(within(row).getAllByText("멈춤")).toHaveLength(2);
+    expect(within(row).queryByText("오너 종료") === null).toBe(true);
     expect(within(row).queryByRole("button")).toBeNull();
   });
 });

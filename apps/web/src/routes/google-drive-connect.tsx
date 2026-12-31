@@ -42,12 +42,17 @@ const API_HOSTS = [
   "drive.googleapis.com",
   "docs.googleapis.com",
   "sheets.googleapis.com",
+  "slides.googleapis.com",
 ];
+const enable = (hosts: readonly string[]) =>
+  `${CLOUD}/flows/enableapi?apiid=${hosts.join(",")}`;
 
 /** Google Cloud's own pages for each step. */
 export const GOOGLE_CLOUD = {
   projects: `${CLOUD}/projectselector2/home/dashboard`,
-  apis: `${CLOUD}/flows/enableapi?apiid=${API_HOSTS.join(",")}`,
+  apis: enable(API_HOSTS),
+  /** The two a company that connected before slides came has not turned on. */
+  slides: enable(API_HOSTS.filter((host) => host.startsWith("slides"))),
   audience: `${CLOUD}/auth/audience`,
   serviceAccounts: `${CLOUD}/iam-admin/serviceaccounts`,
 } as const;

@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { LINK_TOUCH_CLASS } from "../foundations/touch.ts";
 import { ItemCount, type ItemCountTone } from "./item-count.tsx";
 
 /*
@@ -48,9 +49,7 @@ export const tabsListVariants = cva(
   {
     variants: {
       variant: {
-        // On a phone as tall as its 44px triggers.
-        default:
-          "bg-segment-track max-md:group-data-[orientation=horizontal]/tabs:h-12",
+        default: "bg-segment-track",
         // Wider than a phone, it scrolls by itself; the padding keeps the
         // underline, which hangs 1px below, in what the scroller shows.
         line: "gap-5 bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto max-md:max-w-full max-md:justify-start max-md:overflow-x-auto max-md:overflow-y-hidden max-md:pb-px max-md:[scrollbar-width:none]",
@@ -83,7 +82,7 @@ export function TabsList({
  * Its colours, transitions and focus ring stay with each component.
  */
 export const underlineTabClassName =
-  "group-data-[variant=line]/tabs-list:px-0 group-data-[variant=line]/tabs-list:py-2 max-md:min-h-11 after:absolute after:bg-sidebar-selected-text after:opacity-0 group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=horizontal]/tabs:after:rounded-[1px]";
+  "group-data-[variant=line]/tabs-list:px-0 group-data-[variant=line]/tabs-list:py-2 max-md:group-data-[variant=line]/tabs-list:min-h-11 after:absolute after:bg-sidebar-selected-text after:opacity-0 group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=horizontal]/tabs:after:rounded-[1px]";
 
 const tabTriggerClassName = cn(
   "relative inline-flex h-full flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-control border border-transparent px-2 py-1 text-control text-muted-foreground transition-[color,background-color,border-color,box-shadow,opacity] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
@@ -95,6 +94,8 @@ const tabTriggerClassName = cn(
   "group-data-[variant=default]/tabs-list:rounded-[var(--werft-radius-sm)] group-data-[variant=default]/tabs-list:border-0 group-data-[variant=default]/tabs-list:px-3 group-data-[variant=default]/tabs-list:text-description",
   "group-data-[variant=default]/tabs-list:data-[state=active]:bg-segment-thumb group-data-[variant=default]/tabs-list:data-[state=active]:font-medium group-data-[variant=default]/tabs-list:data-[state=active]:text-foreground group-data-[variant=default]/tabs-list:data-[state=active]:shadow-segment-thumb",
   underlineTabClassName,
+  // A tab of two letters is pressed over some of the 20px beside it.
+  LINK_TOUCH_CLASS,
   "after:transition-opacity motion-reduce:after:transition-none group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-right-1 group-data-[orientation=vertical]/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100",
 );
 

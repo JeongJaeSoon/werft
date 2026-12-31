@@ -135,6 +135,19 @@ describe("a request to run a command", () => {
     expect(command()).toBe(MERGE);
   });
 
+  test("of the assistant's own to a connected tool stands open and does not fold", () => {
+    const call = asked("mcp__notes__keep", { text: "Hello" });
+    const agents = row(call);
+    expect(agents.title.getAttribute("aria-expanded")).toBe("false");
+    agents.view.unmount();
+    const { view, title } = row({ ...call, read_whole: true });
+    fireEvent.click(title);
+    expect(view.getByText(/Hello/).closest("[hidden]")).toBeNull();
+    expect(
+      view.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Deny", "Allow"]);
+  });
+
   test("spells out letters that cannot be seen", () => {
     const { title } = row(asked("Bash", { command: "echo a\u202eb" }));
     expect(title.textContent).toContain("echo a\\u{202e}b");
@@ -451,6 +464,7 @@ describe("the end of a request's row in a list", () => {
       <InboxRowAnswer
         sessionId="0192f0c4-3d1e-4c7a-9b2f-5e6d7c8a9b01"
         request={request}
+        at={0}
       />,
     )
       .queryAllByRole("button")
@@ -478,6 +492,14 @@ describe("the end of a request's row in a list", () => {
     ["a call its sentence tells in full", FETCH],
   ])("denies or allows %s", (_, request) => {
     expect(answers(request)).toEqual(["Deny", "Allow"]);
+  });
+
+  test("has nothing for what the assistant writes, answered where it is read", () => {
+    expect(
+      answers(
+        asked("mcp__notes__keep", { text: "Hello" }, { read_whole: true }),
+      ),
+    ).toEqual([]);
   });
 
   test.each([

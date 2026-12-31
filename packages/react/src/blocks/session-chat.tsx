@@ -7,22 +7,18 @@ import {
   eventText,
   eventToolCall,
   eventToolResult,
-  githubActionFailureOf,
   inputWaitNoticeStage,
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
   pullRequestFoundOf,
-  replacedBaseOf,
   type SessionDetail,
   type SettledRequest,
-  stashLeftOutOf,
   stoppedBackgroundCommands,
+  TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
   type UnconfirmedWork,
-  unrestoredPathsOf,
-  unsavedWorkOf,
   type WakeupDropReason,
   wakeupNoticeOf,
 } from "@werft-ai/contracts";
@@ -69,8 +65,10 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { OwnAccountLines } from "./own-account-lines.tsx";
+import { type AddressAsk, addressAskOf } from "./session-address-ask.ts";
 import {
   groupTools,
+  isSaidInChat,
   stoppedTurnKey,
   withRestarts,
 } from "./session-chat-lines.ts";
@@ -94,6 +92,7 @@ import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import { ToolCalls } from "./session-tool-calls.tsx";
 import type { SessionReminder, SessionWatching } from "./session-watching.ts";
 import { SettledRequestLine } from "./settled-request.tsx";
+import { FromTalk, type ThreadTalk } from "./talk-threads.tsx";
 import { useBlockText } from "./text.ts";
 import { UnsentFiles } from "./turn-words.tsx";
 
@@ -244,11 +243,11 @@ export type ChatItem =
        */
       readonly notRun?: true;
       /**
-       * A person stopped the turn while the call ran, which cut it: not a
-       * failure, and no word on how far it got.
+       * A person stopped the turn while the call ran, or an emergency stop
+       * did, which cut it: not a failure, and no word on how far it got.
        */
       readonly stopped?: true;
-      /** When its result came. */
+      /** When its result came, or an emergency stop ended its turn. */
       readonly endedAt?: string;
     }
   | {
@@ -307,6 +306,12 @@ export type ChatItem =
       readonly id: string;
       readonly at: string;
       readonly settled: SettledRequest;
+    }
+  | {
+      readonly kind: "underAnswer";
+      readonly id: string;
+      readonly at: string;
+      readonly children: ReactNode;
     };
 
 /**
@@ -330,6 +335,7 @@ export function chatItems(
   >[] = [],
   /** The session has ended: no wakeup still set will fire. */
   ended = false,
+  underAnswers?: SessionChatProps["underAnswers"],
 ): ChatItem[] {
   const events = wholeAnswers(frames);
   // A frame marked withheld withholds its whole turn, its instruction and
@@ -402,6 +408,7 @@ export function chatItems(
   // The turns whose stop had reached the worker by the frame being read.
   const stopping = new Set<string | null>();
   const tools = new Map<string, number>();
+  const toolTurns = new Map<number, string | null>();
   const lastReplies = new Map<string, number>();
   const stepsBack = new Set<string>();
   // By attempt: the line of its newest wakeup still set, and whether its
@@ -545,19 +552,9 @@ export function chatItems(
           at: frame.occurredAt,
           text,
         });
-      } else if (
-        unrestoredPathsOf(payload.data) !== null ||
-        stashLeftOutOf(payload.data) !== null ||
-        replacedBaseOf(payload.data) !== null ||
-        unsavedWorkOf(payload.data) !== null ||
-        pullRequestFoundOf(payload.data) !== null ||
-        inputWaitNoticeStage(payload.data) !== null ||
-        githubActionFailureOf(payload.data) !== null
-      ) {
+      } else if (isSaidInChat(payload.data)) {
         // The open request says it itself, with the time to answer by.
         if (inputWaitNoticeStage(payload.data) === "parked") continue;
-        // What a restore left out or a save missed is gone from disk; the
-        // person may be counting on it, so it is said in the conversation.
         items.push({
           kind: "notice",
           id: frame.id,
@@ -603,7 +600,8 @@ export function chatItems(
                 part.key === "session.event.configDefault" ||
                 part.key === "session.event.configBlocked" ||
                 part.key === "session.event.configUnavailable" ||
-                part.key === "session.event.configTools"),
+                part.key === "session.event.configTools" ||
+                part.key === "session.event.archivedEventsLost"),
           )
         ) {
           items.push({
@@ -706,6 +704,7 @@ export function chatItems(
       }
       if (call !== null && !tools.has(call.id)) {
         tools.set(call.id, items.length);
+        toolTurns.set(items.length, frame.turnId);
         items.push({
           kind: "tool",
           id: `tool:${call.id}`,
@@ -735,6 +734,7 @@ export function chatItems(
     }
     if (call !== null && !tools.has(call.id)) {
       tools.set(call.id, items.length);
+      toolTurns.set(items.length, frame.turnId);
       items.push({
         kind: "tool",
         id: `tool:${call.id}`,
@@ -762,6 +762,16 @@ export function chatItems(
     ) {
       items[answer] = { ...reply, ownAccounts: turn.own_accounts_unused };
     }
+    const under = underAnswers?.get(turn.turn_id);
+    if (under !== undefined) {
+      items.push({
+        kind: "underAnswer",
+        id: `under:${turn.turn_id}`,
+        // The turn's end is told by another clock than its events.
+        at: reply?.at ?? turn.ended_at ?? turn.created_at,
+        children: under,
+      });
+    }
     if (turn.thread_posts_stopped && !withheldTurns.has(turn.turn_id)) {
       items.push({
         kind: "notice",
@@ -788,6 +798,20 @@ export function chatItems(
         id: `quota:${turn.turn_id}`,
         at: turn.ended_at ?? turn.created_at,
       });
+    }
+    if (turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON) {
+      // Its worker went at once, so no result of what still ran ever comes.
+      for (const [index, of] of toolTurns) {
+        const call = items[index];
+        if (of !== turn.turn_id || call?.kind !== "tool" || call.result) {
+          continue;
+        }
+        items[index] = {
+          ...call,
+          endedAt: turn.ended_at ?? turn.created_at,
+          stopped: true,
+        };
+      }
     }
     if (isCutOffTurnReason(turn.terminal_reason)) {
       items.push({
@@ -825,6 +849,9 @@ export function destinationOf(denial: {
     : `${denial.host}:${denial.port}`;
 }
 
+/** The phases of a status event that no session state names. */
+const OWN_PHASES = new Set<unknown>(["interrupting", "engine_stopped"]);
+
 export interface SessionChatProps {
   /** Where its files are downloaded from; without it none are. */
   readonly sessionId?: string | undefined;
@@ -854,8 +881,14 @@ export interface SessionChatProps {
   readonly onWake?: () => void;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
+  /** The card of a refused address the agent offers to ask for. */
+  readonly addressAsk?: ((ask: AddressAsk) => ReactNode) | undefined;
+  /** What the host puts under an answer, by the turn's id. */
+  readonly underAnswers?: ReadonlyMap<string, ReactNode> | undefined;
   /** The cut-off turn the host says itself was cut off, over the message box. */
   readonly cutTold?: string | undefined;
+  /** The state the host's own label names; unset, the latest event's words. */
+  readonly standing?: string | undefined;
   /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
   /** Under that line: what it was doing outside, its result not known. */
@@ -880,6 +913,8 @@ export interface SessionChatProps {
    * failed on it says only that it failed.
    */
   readonly budgetZeroSaid?: boolean;
+  /** The conversation this session's work was given from, for a thread of one. */
+  readonly talk?: ThreadTalk | undefined;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -1037,7 +1072,7 @@ function RemindedLine({
 /** What the agent did, drawn from where its words start. */
 const BESIDE_WORDS: ReadonlySet<string> = new Set<
   ReturnType<typeof withRestarts>[number]["kind"]
->(["tools", "handedFiles", "unsentFiles", "settled"]);
+>(["tools", "handedFiles", "unsentFiles", "settled", "underAnswer"]);
 
 /** One line drawn, as `chatLooks` has to know it. */
 function spokenLine(
@@ -1068,7 +1103,7 @@ function spokenLine(
       own: isOwn(item.turn, reader),
       at: item.at,
     };
-  if (item.kind === "handedFiles")
+  if (item.kind === "handedFiles" || item.kind === "underAnswer")
     return { id, speaker: "agent", words: false, at: item.at };
   if (item.kind === "reply" && !isTurnFailure(item))
     return { id, speaker: "agent", words: true, at: item.at };
@@ -1110,6 +1145,8 @@ export function SessionChat({
   rest = "awake",
   onWake,
   noApproverAction,
+  addressAsk,
+  underAnswers,
   finishedAt,
   unconfirmed = [],
   finishedNote,
@@ -1120,6 +1157,8 @@ export function SessionChat({
   onTurnOff,
   budgetZeroSaid = false,
   cutTold,
+  standing,
+  talk,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const root = useRef<HTMLDivElement>(null);
@@ -1166,8 +1205,9 @@ export function SessionChat({
           })),
         ],
         ended,
+        underAnswers,
       ),
-    [events, turns, formatMessage, reminders, settled, ended],
+    [events, turns, formatMessage, reminders, settled, ended, underAnswers],
   );
   // A thread is looked at again after its session ended too: those lines
   // follow the one that says it did.
@@ -1193,12 +1233,19 @@ export function SessionChat({
   const lastStatus = [...events]
     .reverse()
     .find((frame) => frame.payload.event === "status");
-  const status = lastStatus
+  const told = lastStatus
     ? turnSummaryText(
         presentTurnEvent(lastStatus.payload).summary,
         formatMessage,
       )
     : null;
+  // An event knows of a stop on its way before the session's state does. What
+  // else it says is that state, as it was before what the host has read since.
+  const status = OWN_PHASES.has(
+    (lastStatus?.payload.data as { phase?: unknown } | undefined)?.phase,
+  )
+    ? told
+    : (standing ?? told);
   const time = (at: string) => (
     <time dateTime={at}>{formatClockTime(at, locale)}</time>
   );
@@ -1222,11 +1269,14 @@ export function SessionChat({
   );
   const looks = chatLooks(
     drawn.map((item) =>
-      spokenLine(
-        item,
-        viewerUserId,
-        (turn) => routine !== undefined && turn.turn_id === opening?.turn_id,
-      ),
+      item.kind === "user" && talk?.undoing.has(item.turn.turn_id)
+        ? { id: item.id, speaker: null, at: item.at }
+        : spokenLine(
+            item,
+            viewerUserId,
+            (turn) =>
+              routine !== undefined && turn.turn_id === opening?.turn_id,
+          ),
     ),
   );
   /** A line of the chat, the day over it where that turned. */
@@ -1315,7 +1365,15 @@ export function SessionChat({
                 />
               ) : null
             ) : item.kind === "tools" ? (
-              <ToolCalls calls={item.calls} />
+              <>
+                <ToolCalls calls={item.calls} />
+                {item.calls.map((call) => {
+                  const ask = addressAsk && addressAskOf(call);
+                  return ask ? (
+                    <Fragment key={call.id}>{addressAsk(ask)}</Fragment>
+                  ) : null;
+                })}
+              </>
             ) : item.kind === "notice" ? (
               <ChatNotice time={time(item.at)}>
                 {item.href === undefined ? (
@@ -1339,23 +1397,33 @@ export function SessionChat({
               <HandedFileCards files={item.files} sessionId={sessionId} />
             ) : item.kind === "unsentFiles" ? (
               <UnsentFiles files={item.files} />
+            ) : item.kind === "underAnswer" ? (
+              item.children
             ) : item.kind === "reminded" ? (
               <RemindedLine item={item} when={when(item.at)} />
             ) : item.kind === "settled" ? (
               <SettledRequestLine settled={item.settled} when={when(item.at)} />
             ) : item.kind === "reminder" ? (
               <ReminderLine item={item} onTurnOff={onTurnOff} />
+            ) : item.kind === "user" && talk?.undoing.has(item.turn.turn_id) ? (
+              <ChatNotice time={time(item.at)}>{t("talk.undoing")}</ChatNotice>
             ) : item.kind === "user" ? (
-              <Instruction
-                sessionId={sessionId}
-                turn={item.turn}
-                opening={opening}
-                routine={routine}
-                continued={watching?.continued.get(item.turn.turn_id)}
+              <FromTalk
+                talk={talk}
+                turnId={item.turn.turn_id}
                 own={isOwn(item.turn, viewerUserId)}
-                named={named(item.id)}
-                time={time(item.at)}
-              />
+              >
+                <Instruction
+                  sessionId={sessionId}
+                  turn={item.turn}
+                  opening={opening}
+                  routine={routine}
+                  continued={watching?.continued.get(item.turn.turn_id)}
+                  own={isOwn(item.turn, viewerUserId)}
+                  named={named(item.id)}
+                  time={time(item.at)}
+                />
+              </FromTalk>
             ) : isTurnFailure(item) ? (
               <ChatNotice
                 data-slot="session-turn-failed"

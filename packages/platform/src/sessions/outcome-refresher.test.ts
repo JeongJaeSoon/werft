@@ -10,7 +10,6 @@ import type {
 function refresher(closeOnPullRequests: (limit: number) => Promise<number>) {
   const warned: string[] = [];
   const store = {
-    fillMissing: async () => 0,
     dueRepositories: async () => [],
   } as unknown as SessionOutcomeStore;
   const unit = createOutcomeRefresher({
@@ -78,7 +77,6 @@ async function readOnce(input: {
     leaseToken: "lease-1",
   };
   const store = {
-    fillMissing: async () => 0,
     dueRepositories: async () => ["repo-1"],
     failDue: async () => 0,
     claim: async () => [claimed],

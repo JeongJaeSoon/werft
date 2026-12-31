@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import {
   MCP_TOOL_METHODS,
@@ -94,6 +95,7 @@ function egress(
       recorded.push(record);
       return record.id;
     },
+    async noteTools() {},
     async recordCall(record) {
       if (options.failCall) throw new Error("db down");
       if (options.fenced) return "fenced";
@@ -213,7 +215,7 @@ describe("createWorkspaceMcpEgress", () => {
       GOOGLE_DRIVE_MCP.url,
       ...Object.values(GOOGLE_DRIVE_MCP.parts),
     ]);
-    expect(credentialCalls).toHaveLength(3);
+    expect(credentialCalls).toHaveLength(4);
     expect(
       await decide(fenced, { ...call("search"), part: "calendar" }),
     ).toMatchObject({ kind: "refused", code: "CREDENTIAL_UNBOUND" });
@@ -311,6 +313,7 @@ describe("createWorkspaceMcpEgress", () => {
       status: 403,
       code: "FORBIDDEN",
       message: "The attempt this token belongs to no longer owns its session",
+      agent: agentError("STALE_EPOCH"),
     });
     expect(calls).toEqual([]);
     expect(recorded).toEqual([]);

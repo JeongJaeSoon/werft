@@ -189,6 +189,65 @@ describe("alpha path over public HTTP", () => {
   );
 });
 
+describe("the third call in a row auto mode blocks", () => {
+  for (const [answer, ended, says] of [
+    ["allow", "completed", "runs that call"],
+    ["deny", "interrupted", "stops the turn with the call refused, not run"],
+  ] as const) {
+    test(
+      `waits for a person: ${answer} ${says}`,
+      async () => {
+        const blocked = (command: string) => ({
+          ...bash(command),
+          verdict: "flagged" as const,
+        });
+        const created = await api.createSession(
+          scripted(
+            `third-${answer}`,
+            [
+              blocked("echo 1 > first.txt"),
+              blocked("echo 2 > second.txt"),
+              blocked("echo 3 > third.txt"),
+            ],
+            "done",
+          ),
+        );
+        expect(created.status).toBe(201);
+        const sessionId = created.body.session_id;
+
+        const waiting = await api.pendingUntil(sessionId, 1);
+        expect(waiting).toMatchObject([
+          {
+            kind: "permission",
+            tool: "Bash",
+            input: { command: "echo 3 > third.txt" },
+            classifier_limit: { kind: "in_a_row", count: 3 },
+          },
+        ]);
+        await api[answer](sessionId, must(waiting[0]).request_id);
+        expect((await settleUnasked(sessionId, "1")).status).toBe(ended);
+
+        const next = await api.send(
+          sessionId,
+          scripted(`after-${answer}`, [bash("ls")], "listed"),
+        );
+        await settleUnasked(sessionId, next.turn_id);
+        const results: Record<string, unknown>[] = [];
+        await api.events(sessionId, (event) => {
+          if (event.event === "tool_result") results.push(event.data.data);
+          return results.length === 4;
+        });
+        const allowed = answer === "allow";
+        expect(results[2]?.not_run === true).toBe(!allowed);
+        const listed = JSON.stringify(results[3]);
+        expect(listed).not.toMatch(/first\.txt|second\.txt/);
+        expect(listed.includes("third.txt")).toBe(allowed);
+      },
+      TIMEOUT,
+    );
+  }
+});
+
 describe("terminate over public HTTP", () => {
   test(
     "terminate mid-turn → closed at once → the worker goes → resume is 409 SESSION_CLOSED",

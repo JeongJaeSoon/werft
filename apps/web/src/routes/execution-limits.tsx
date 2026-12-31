@@ -25,6 +25,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  RefusalNote,
   RowAction,
   RowList,
   SettingRow,
@@ -35,18 +36,23 @@ import {
   Textarea,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, type Ref, useId, useRef, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
   refusalText,
   useHasPermission,
   useRole,
   useWithheldReason,
 } from "../auth/guard.tsx";
+import { settingsChanged } from "../components/agent-settings-conflict.tsx";
 import { Notes } from "../components/form-row.tsx";
 import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
 import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
+import {
+  SavedNow,
+  SettingsConflict,
+} from "../components/settings-conflict.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -78,7 +84,11 @@ const PERMISSION = "installation.settings.manage";
 type Save = UseMutationResult<
   UpdateInstallationConfigResponse,
   ApiError,
-  unknown
+  {
+    readonly value: unknown;
+    /** What a list was changed from; a single value needs none. */
+    readonly seen?: unknown;
+  }
 >;
 
 const entryOf = (config: InstallationConfig, name: LimitName) =>
@@ -248,7 +258,7 @@ function SessionRules() {
         actions={
           listsCleanups ? (
             <MoreLink asChild size="control" arrow>
-              <Link to="/sessions/cleanups">{t("limits.cleanups")}</Link>
+              <Link to="/sessions/hidden">{t("hiddenConversations.nav")}</Link>
             </MoreLink>
           ) : null
         }
@@ -361,10 +371,15 @@ function useSaveLimit(name: LimitName): Save {
   const cache = useQueryClient();
   const notify = useNotify();
   return useMutation({
-    mutationFn: (value) =>
+    mutationFn: ({ value, seen }) =>
       unwrap(
         client.PATCH("/v1/installation-config", {
-          body: { [limitOf(name).key]: value },
+          body: {
+            [limitOf(name).key]: value,
+            ...(name === "redirects"
+              ? { expected_packages_redirect_hosts: seen as string[] }
+              : {}),
+          },
         }),
       ),
     onSuccess: ({ receipt_id: _receipt, ...next }) => {
@@ -471,9 +486,9 @@ function LimitRow({
             {exporting ? <AuditExportLine status={exporting} /> : null}
             <LockedNote id={`${id}-withheld`} reason={withheld} />
             {flips && save.error ? (
-              <FieldError>
+              <RefusalNote>
                 {refusalText(t, save.error, PERMISSION, role)}
-              </FieldError>
+              </RefusalNote>
             ) : null}
           </>
         }
@@ -491,7 +506,7 @@ function LimitRow({
               disabled={cannotTurnOn}
               aria-disabled={save.isPending || undefined}
               onCheckedChange={(next) => {
-                if (!save.isPending) save.mutate(next);
+                if (!save.isPending) save.mutate({ value: next });
               }}
             />
           ) : undefined
@@ -605,9 +620,14 @@ function LimitDialog({
   const { rule } = limitOf(name);
   const entry = entryOf(config, name);
   const [draft, setDraft] = useState<Draft>(() => draftOf(rule, entry.value));
+  // What the draft was begun on; the settings may be read again meanwhile.
+  const [seen, setSeen] = useState<unknown>(entry.value);
+  const [readAgain, setReadAgain] = useState(false);
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const conflict = save.error !== null && settingsChanged(save.error);
   const [invalid, setInvalid] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const control = useRef<HTMLElement>(null);
   const value = savedValue(rule, draft);
   const same = (other: unknown) =>
     JSON.stringify(value) === JSON.stringify(other);
@@ -615,21 +635,17 @@ function LimitDialog({
   const change = (next: Draft) => {
     setDraft(next);
     setInvalid(false);
-    save.reset();
+    if (!conflict) save.reset();
   };
   const send = () =>
-    save.mutate(value, {
-      onSuccess: onClose,
-      onError: (error) => {
-        setConfirming(false);
-        if (error.code === "BAD_REQUEST") control.current?.focus();
-      },
-    });
+    save.mutate(
+      { value, seen },
+      { onSuccess: onClose, onError: () => setConfirming(false) },
+    );
   const submit = () => {
-    if (value === null) {
-      setInvalid(true);
-      control.current?.focus();
-    } else if (same(entry.value) && !entry.blocked) onClose();
+    if (conflict) return;
+    if (value === null) setInvalid(true);
+    else if (same(entry.value) && !entry.blocked) onClose();
     // Turning the cleanup on deletes sessions: said once, before the save.
     else if (name === "cleanup" && entry.value === 0) setConfirming(true);
     else send();
@@ -653,23 +669,26 @@ function LimitDialog({
         title={title}
         description={t(`limits.${name}.hint`)}
         error={
-          save.error && !refused
+          save.error && !refused && !conflict
             ? refusalText(t, save.error, PERMISSION, role)
             : null
         }
         submitLabel={t("limits.save")}
         pendingLabel={t("limits.saving")}
+        blocked={conflict && t("agent.conflict.title")}
         onSubmit={submit}
       >
         <div className="flex min-w-0 flex-col gap-2">
-          <FieldLabel htmlFor={`${id}-value`}>{title}</FieldLabel>
+          {/* The window's title says it to whoever sees. */}
+          <FieldLabel htmlFor={`${id}-value`} className="sr-only">
+            {title}
+          </FieldLabel>
           <div className="flex flex-wrap items-center gap-2">
             <LimitControl
               name={name}
               draft={draft}
               saved={entry.value}
               onChange={change}
-              controlRef={control}
               props={{
                 id: `${id}-value`,
                 "aria-invalid": error !== undefined || undefined,
@@ -706,6 +725,25 @@ function LimitDialog({
               ),
             ]}
           />
+          {conflict ? (
+            <SettingsConflict
+              read={() =>
+                cache.fetchQuery({
+                  ...installationConfigQuery(client),
+                  staleTime: 0,
+                })
+              }
+              refusal={(failure) => refusalText(t, failure, PERMISSION, role)}
+              onReloaded={(latest) => {
+                setSeen(entryOf(latest, name).value);
+                setReadAgain(true);
+                save.reset();
+              }}
+            />
+          ) : readAgain ? (
+            // Only the hosts are sent with what they were changed from.
+            <SavedNow value={(seen as string[]).join(", ")} />
+          ) : null}
         </div>
       </FormDialog>
       <ConfirmDialog
@@ -747,14 +785,12 @@ function LimitControl({
   draft,
   saved,
   onChange,
-  controlRef,
   props,
 }: {
   readonly name: LimitName;
   readonly draft: Draft;
   readonly saved: unknown;
   readonly onChange: (draft: Draft) => void;
-  readonly controlRef: Ref<HTMLElement>;
   readonly props: {
     readonly id: string;
     readonly "aria-invalid": boolean | undefined;
@@ -767,7 +803,7 @@ function LimitControl({
     onChange({ ...draft, text: event.target.value });
   const shared = { ...props, name: key, value: draft.text, onChange: typed };
   const select = (choices: readonly (readonly [string, string])[]) => (
-    <NativeSelect {...shared} ref={controlRef as Ref<HTMLSelectElement>}>
+    <NativeSelect {...shared}>
       {choices.map(([value, label]) => (
         <NativeSelectOption key={value} value={value}>
           {label}
@@ -789,23 +825,10 @@ function LimitControl({
     ]);
   if (rule.kind === "hosts")
     return (
-      <Textarea
-        {...shared}
-        ref={controlRef as Ref<HTMLTextAreaElement>}
-        rows={4}
-        spellCheck={false}
-        autoCapitalize="off"
-      />
+      <Textarea {...shared} rows={4} spellCheck={false} autoCapitalize="off" />
     );
   if (rule.kind === "utcTime")
-    return (
-      <Input
-        {...shared}
-        ref={controlRef as Ref<HTMLInputElement>}
-        className="max-w-40"
-        placeholder="HH:MM"
-      />
-    );
+    return <Input {...shared} className="max-w-40" placeholder="HH:MM" />;
   const units = unitsOf(rule).map(([unit]) => unit);
   const unitText = (unit: Unit) =>
     t(`limits.unit.${unit}`, { value: "" }).trim();
@@ -813,7 +836,6 @@ function LimitControl({
     <>
       <Input
         {...shared}
-        ref={controlRef as Ref<HTMLInputElement>}
         className="max-w-40"
         type="number"
         inputMode="decimal"
@@ -924,8 +946,8 @@ function RedirectsWarning({ config }: { readonly config: InstallationConfig }) {
 }
 
 /**
- * Turning the cleanup off stops its notices and deletions, not the purge of
- * what it already deleted: said while 0 is typed over a period.
+ * Turning the cleanup off stops its notices and hidings, not the deletion of
+ * what it already hid: said while 0 is typed over a period.
  */
 function CleanupOffNotice({ id }: { readonly id: string }) {
   const { t, locale } = useI18n();
@@ -944,9 +966,7 @@ function CleanupOffNotice({ id }: { readonly id: string }) {
       {lists ? (
         <AlertDescription>
           <TextLink asChild underline="always">
-            <Link to="/sessions/cleanups" search={{ tab: "deleted" }}>
-              {t("limits.cleanup.offLink")}
-            </Link>
+            <Link to="/sessions/hidden">{t("limits.cleanup.offLink")}</Link>
           </TextLink>
         </AlertDescription>
       ) : null}

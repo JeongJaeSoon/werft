@@ -8,9 +8,11 @@ import {
 } from "@werft-ai/contracts";
 import {
   Button,
+  FieldError,
   formatTimestamp,
   Input,
   LINK_TOUCH_CLASS,
+  RefusalNote,
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
@@ -22,7 +24,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { StatusLabel, shortSessionId } from "../components/index.ts";
+import {
+  StatusLabel,
+  sessionStateName,
+  shortSessionId,
+} from "../components/index.ts";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useRenameSession } from "../sessions.ts";
@@ -264,7 +270,10 @@ export function SessionForkGroup({ session }: { readonly session: ForkLinks }) {
                       </span>
                       <StatusLabel
                         axis="session"
-                        state={fork.status}
+                        state={sessionStateName({
+                          admission_state: "active",
+                          ...fork,
+                        })}
                         axisLabel={t("sessions.column.status")}
                         appearance="dot"
                         className="shrink-0 whitespace-nowrap"
@@ -376,11 +385,9 @@ export function SessionRename({
             {t("session.rename.cancel")}
           </Button>
         </div>
-        {problem ? (
-          <p id={problemId} className="m-0 text-caption text-destructive">
-            {t(problem, { max: SESSION_TITLE_MAX_GRAPHEMES })}
-          </p>
-        ) : null}
+        <FieldError id={problemId}>
+          {problem && t(problem, { max: SESSION_TITLE_MAX_GRAPHEMES })}
+        </FieldError>
       </form>
     );
   }
@@ -403,9 +410,7 @@ export function SessionRename({
         {t("session.rename")}
       </Button>
       {rename.isError ? (
-        <span role="alert" className="text-caption text-destructive">
-          {t("session.rename.failed")}
-        </span>
+        <RefusalNote>{t("session.rename.failed")}</RefusalNote>
       ) : null}
     </span>
   );

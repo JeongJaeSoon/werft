@@ -1,6 +1,7 @@
 import {
   EMPTY_SOURCE_SET,
   placeSource,
+  type SourceKey,
   sourceSetOf,
   storedSourceSet,
   turnSources,
@@ -58,16 +59,32 @@ export async function nameAnswerPosts(
           SELECT 1 FROM conversation_judgments j
           WHERE j.input_id = i.id AND j.grade = 'm1_to_task')`);
   }
-  const keys = posts.map(({ place }) => placeSource(place));
-  await nameTurnSourcesFrom(tx, asked, (stored, turnRowId) => {
-    const set = sourceSetOf(stored);
+  await addTurnSources(
+    tx,
+    asked,
+    posts.map(({ place }) => placeSource(place)),
+  );
+}
+
+/**
+ * Adds what a turn was given to its sources, and to what later ones hold.
+ * `cut`: it came from more than `keys`.
+ */
+export const addTurnSources = (
+  tx: Database,
+  turn: { sessionId: string; turnRowId: number },
+  keys: readonly SourceKey[],
+  cut = false,
+): Promise<void> =>
+  nameTurnSourcesFrom(tx, turn, (stored, turnRowId) => {
+    const held = sourceSetOf(stored);
+    const set = { ...held, overflow: held.overflow || cut };
     return storedSourceSet(
-      turnRowId === asked.turnRowId
+      turnRowId === turn.turnRowId
         ? withDirectSources(set, keys)
         : turnSources({
             direct: set.direct,
-            earlier: [{ ...set, direct: keys }],
+            earlier: [{ ...set, direct: [...keys] }],
           }),
     );
   });
-}

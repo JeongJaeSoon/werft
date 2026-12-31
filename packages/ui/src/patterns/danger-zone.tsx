@@ -96,8 +96,6 @@ export type DangerZoneRowProps = (
   /** Why the action is unavailable; the button is disabled and says so. */
   readonly reason?: ReactNode | undefined;
   readonly actionRef?: Ref<HTMLButtonElement> | undefined;
-  /** As on `SettingRow`: below 640px the button goes under the text. */
-  readonly stackOnPhone?: boolean | undefined;
 };
 
 export function DangerZoneRow({
@@ -109,7 +107,6 @@ export function DangerZoneRow({
   disabled = false,
   reason,
   actionRef,
-  stackOnPhone,
 }: DangerZoneRowProps): JSX.Element {
   const withheld = reason !== undefined && reason !== null;
   const name = actionName ?? (typeof title === "string" ? title : actionLabel);
@@ -130,7 +127,7 @@ export function DangerZoneRow({
       data-slot="danger-zone-row"
       title={title}
       description={description}
-      stackOnPhone={stackOnPhone}
+      stackOnPhone
       actions={
         withheld ? (
           <DisabledReason reason={reason} label={name}>

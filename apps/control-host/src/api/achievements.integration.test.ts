@@ -224,7 +224,12 @@ integration("achievement rule routes on PostgreSQL", () => {
     const v2Response = await call(
       "POST",
       `/v1/achievement-rules/${v1.rule.family_id}/versions`,
-      { ...rule, title: "Merged PR to main", judge: "always" },
+      {
+        ...rule,
+        title: "Merged PR to main",
+        judge: "always",
+        expected_version: v1.rule.version,
+      },
       "owner",
     );
     expect(v2Response.status).toBe(201);

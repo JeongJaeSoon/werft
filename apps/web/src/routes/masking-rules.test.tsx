@@ -423,15 +423,18 @@ describe("a rule's form", () => {
     const api = show({ [`GET ${LIST}`]: listing([rule("사번")]) }, "add");
     const user = await setupUser();
     const name = await field("이름");
+    // Its line stays for the control's description, hidden under the note.
+    const told = (text: string) =>
+      screen.findByText(text, { ignore: "[hidden]" });
     await user.click(await button("저장"));
-    await screen.findByText("이름을 써 주세요");
+    await told("이름을 써 주세요");
     expect(document.activeElement).toBe(name);
     await user.type(name, "사번");
     await user.click(await button("저장"));
-    await screen.findByText("같은 이름이 있습니다");
+    await told("같은 이름이 있습니다");
     await user.type(name, "2");
     await user.click(await button("저장"));
-    await screen.findByText("예시 값이나 정규식을 써 주세요");
+    await told("예시 값이나 정규식을 써 주세요");
     expect(document.activeElement).toBe(await field("정규식"));
     expect(api.calls.some(({ method }) => method === "POST")).toBe(false);
   });

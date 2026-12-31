@@ -384,6 +384,33 @@ describe("the memory files in an agent's folders", () => {
     expect(await named()).toBeNull();
   });
 
+  test("a routine's name on the session that wrote a file is told inside its agent alone, until a person renames the session", async () => {
+    const s = await scene();
+    const by = await s.session({ by: idOf(s.plain) });
+    const written = async (who: Caller) => {
+      const { id } = await s.put(
+        { kind: "person", userId: idOf(who) },
+        `${idOf(who)}.md`,
+        { by, body: "- one\n" },
+      );
+      return async () =>
+        (await s.store.read(s.as(who, false), id))?.changes.at(-1)?.session
+          ?.title;
+    };
+    const inside = await written(s.inside);
+    const plain = await written(s.plain);
+    await client.query(
+      "UPDATE sessions SET title = 'Nightly sweep', requester_kind = 'routine', requester_id = gen_random_uuid() WHERE id = $1",
+      [by],
+    );
+    expect([await inside(), await plain()]).toEqual(["Nightly sweep", null]);
+    await client.query(
+      "UPDATE sessions SET title_renamed_at = now() WHERE id = $1",
+      [by],
+    );
+    expect(await plain()).toBe("Nightly sweep");
+  });
+
   test("a file is edited from the revision that was read alone, keeps what it is recorded to be from, and leaves no word of it in the receipt", async () => {
     const s = await scene();
     const from = [{ team_id: "T1", channel_id: "C0FIRST", ts: "1.1" }];

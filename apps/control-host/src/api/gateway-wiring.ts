@@ -1,9 +1,11 @@
+import type { ConversationTopicId } from "@werft-ai/contracts";
 import {
   attachedRepositoryEnvironment,
   createPostgresEgressCaStore,
   createPostgresHideAskReader,
   createPostgresImagePackages,
   createPostgresMcpImpactStore,
+  createPostgresMcpTokenRevocationStore,
   createPostgresWorkerStartups,
   createPostgresWorkspaceMcpStore,
   type Database,
@@ -80,14 +82,18 @@ export function workerStores(
 export function turnHandOut(
   db: Database,
   calls: Pick<ConversationCallStore, "boundTurnPermitAtomic">,
+  /** Sums up the turn's talk beside it. */
+  foldTalk: (topicId: ConversationTopicId) => void,
 ): Pick<TurnDeps, "hideAsk" | "leased"> {
   return {
     hideAsk: createPostgresHideAskReader(db).ofTurn,
-    leased: (turn) =>
-      calls.boundTurnPermitAtomic({
+    leased: async (turn) => {
+      await calls.boundTurnPermitAtomic({
         turnId: turn.turn_id,
         until: new Date(turn.lease_expires_at),
-      }),
+      });
+      foldTalk(turn.scope.topic_id);
+    },
   };
 }
 
@@ -138,6 +144,10 @@ function installationHostsHeldRecorder(
 export const mcpStoresFor = (db: Database, box: SecretBox | null) => ({
   store: createPostgresWorkspaceMcpStore(db, box),
   impact: createPostgresMcpImpactStore(db),
+  // Without the key no token was ever kept, so none waits to be revoked.
+  ...(box && {
+    tokenRevocations: createPostgresMcpTokenRevocationStore(db, box),
+  }),
 });
 
 export function workerAnswerLogs(

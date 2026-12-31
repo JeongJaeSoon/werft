@@ -26,7 +26,6 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
 import { readPlatformMetrics } from "../usage/metrics-reader.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
-import { hideSessions } from "./admin-hidden.ts";
 import {
   createPostgresSessionPurge,
   PURGE_INACTIVE_SESSION,
@@ -35,6 +34,7 @@ import {
 } from "./cleanup-purge.ts";
 import { createPostgresEgressDenialRead } from "./egress-denials.ts";
 import { purgeSessionAgain } from "./purge-again.ts";
+import { putAway } from "./put-away.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { INCOMPATIBLE_CHECKPOINT_REASON } from "./restore-failures.ts";
 import { checkStorageCounter } from "./storage-counter-check.ts";
@@ -307,6 +307,16 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO session_progress_notes (session_id, turn_sequence, now)
     VALUES (${id}, 1, ${words})`);
   await db.execute(sql`
+    INSERT INTO routine_cards (id, workspace_id, agent_id, act, subject,
+      session_id, turn_sequence, changes, target, channel_id,
+      closed_to_guests)
+    SELECT gen_random_uuid(), a.workspace_id, a.id, 'make', ${words}, ${id}, 1,
+      ${text}::jsonb, '{}', 'C0KEPT', false
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
+  await db.execute(sql`
     INSERT INTO session_unread_files (session_id, file_id, reason)
     VALUES (${id}, 'F0KEPT', 'too_large')`);
   await db.execute(sql`
@@ -353,6 +363,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId},
       'example.invalid', 443)`);
   await db.execute(sql`
+    INSERT INTO told_errors (session_id, attempt_id, digest, error)
+    VALUES (${id}, ${attemptId}, '\\x01', '{"code":"address_not_allowed"}')`);
+  await db.execute(sql`
     INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
       call_key, phase, tool_name, decision, basis, source, record_version)
     VALUES (${ownerId}, ${id}, ${turnId}, ${attemptId}, ${randomUUID()},
@@ -381,6 +394,11 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       auth_revision, issued_title, expires_at)
     VALUES (${id}, ${attemptId}, ${randomBytes(32)}, 0, ${words}, now())`);
   await db.execute(sql`
+    INSERT INTO web_read_grants (token_hash, session_id, attempt_id, address,
+      network, expires_at)
+    VALUES (${randomBytes(32)}, ${id}, ${attemptId},
+      'https://page.example.invalid/', 'public', now())`);
+  await db.execute(sql`
     INSERT INTO session_repository_attachments (session_id, repository_id,
       attempt_id, branch, status, receipt_id)
     VALUES (${id}, 'other-app', ${attemptId}, 'main', 'pending',
@@ -401,6 +419,19 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
   await db.execute(sql`
     INSERT INTO session_package_versions (session_id, registry, name, version)
     VALUES (${id}, 'npm', 'left-pad', '1.3.0')`);
+  await db.execute(sql`
+    INSERT INTO session_package_notices (session_id, registry, name, version,
+      severity, advisory_id, fixed)
+    VALUES (${id}, 'npm', 'left-pad', '1.3.0', 'high', 'GHSA-0', '1.3.1')`);
+  await db.execute(sql`
+    INSERT INTO catalog_repositories (id, owner, name, url, branch, auth_kind,
+      source)
+    VALUES ('other-app', 'acme', 'other-app',
+      'https://example.invalid/acme/other-app.git', 'main', 'none', 'console')
+    ON CONFLICT DO NOTHING`);
+  await db.execute(sql`
+    INSERT INTO package_update_sessions (session_id, repository_id)
+    VALUES (${id}, 'other-app')`);
   await db.execute(sql`
     INSERT INTO session_stops (session_id, idempotency_key, cancelled)
     VALUES (${id}, ${randomUUID()}, 0)`);
@@ -434,6 +465,11 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     JOIN agent_releases r ON r.id = s.agent_release_id
     JOIN agents a ON a.id = r.agent_id
     WHERE s.id = ${id}`);
+  await db.execute(sql`
+    INSERT INTO mcp_connection_waits (id, server_id, session_id, turn_sequence,
+      requester_user_id, judged_at, since, expires_at)
+    VALUES (gen_random_uuid(), ${serverId}::uuid, ${id}, 1, ${ownerId}::uuid,
+      now(), now(), now() + interval '1 day')`);
 
   // A second turn, the first one's continuation.
   const [next] = rowsOf<{ id: number }>(
@@ -565,6 +601,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
         user_id)
       VALUES (gen_random_uuid(), ${workspaceId}::uuid, ${id},
         gen_random_uuid())`);
+    await db.execute(sql`
+      INSERT INTO web_addresses (person_id, session_id, kind, digest)
+      VALUES (gen_random_uuid(), ${id}, 'met', ${randomBytes(32)})`);
     // An old web input, which holds a copy of its turn's text.
     await db.execute(sql`
       INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
@@ -773,7 +812,7 @@ describe("claiming a deleted session for its purge", () => {
     expect((await run()).claimed).toHaveLength(1);
   });
 
-  test("a deleted session something keeps is not purged, whatever keeps it", async () => {
+  test("a deleted session something keeps is not purged, whatever keeps it; a push request an earlier version left undecided keeps none", async () => {
     const undecided = await closedSession();
     const pushReceipt = await receipt(undecided.ownerId);
     await db.execute(sql`
@@ -798,13 +837,18 @@ describe("claiming a deleted session for its purge", () => {
       new Date(Date.now() + DAY),
     );
     const hidden = await closedSession();
-    await hideSessions(db, randomUUID(), [
-      { sessionId: hidden.sessionId, relation: "own" },
-    ]);
-    const kept = [undecided, launched, unanswered, hidden];
-    for (const s of kept) await deleted(s.sessionId);
+    await putAway(db, {
+      cause: "person_hid",
+      hiddenId: randomUUID(),
+      sessions: [{ sessionId: hidden.sessionId, relation: "own" }],
+    });
+    const kept = [launched, unanswered, hidden];
+    for (const s of [undecided, ...kept]) await deleted(s.sessionId);
 
-    expect(await run()).toEqual({ claimed: [], waiting: 4 });
+    expect(await run()).toEqual({
+      claimed: [{ sessionId: undecided.sessionId, takenOver: false }],
+      waiting: 3,
+    });
     for (const s of kept) {
       expect(await stateOf(s.sessionId)).toBe("deleted");
     }
@@ -1426,6 +1470,7 @@ describe("ending a purge", () => {
         status: "succeeded",
         actor: null,
         result: {
+          cause: "unused",
           by: "inactive_cleanup",
           deleted_at: new Date(row?.deleted_at ?? 0).toISOString(),
           purged_at: new Date(row?.purged_at ?? 0).toISOString(),

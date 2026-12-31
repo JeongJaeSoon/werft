@@ -17,23 +17,18 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { Check, ChevronRight, Clock } from "lucide-react";
-import {
-  type ReactNode,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useRef, useState } from "react";
 import {
   AgentFace,
   Markdown,
   OPERATIONS_MESSAGES,
   shortSessionId,
 } from "../components/index.ts";
+import { CutWords } from "../components/session/cut-words.tsx";
 import { useWerft } from "../provider.tsx";
 import { useStopHandoffs } from "../sessions.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
-import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
+import type { SessionActionProps } from "./session-actions.tsx";
 import { HEAD_LINK } from "./session-forks.tsx";
 import {
   asks,
@@ -42,6 +37,7 @@ import {
   lineStanding,
   standingOf,
 } from "./session-handoff-lines.ts";
+import { useRefusal } from "./session-refusal.ts";
 import { type BlockText, useBlockText } from "./text.ts";
 
 type AgentOf = { readonly name: string | null };
@@ -74,55 +70,6 @@ function GiverLink({ giver }: { readonly giver: HandoffView["giver"] }) {
         className: HEAD_LINK,
         children: name,
       });
-}
-
-/** Lines past the fifth are cut, with a way to the rest. */
-function CutWords({ children }: { readonly children: ReactNode }) {
-  const { t } = useBlockText();
-  const id = useId();
-  const words = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  useLayoutEffect(() => {
-    const element = words.current;
-    if (!element || open) return;
-    const measure = () =>
-      setLong(element.scrollHeight > element.clientHeight + 2);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [open]);
-  return (
-    <>
-      <div
-        ref={words}
-        id={id}
-        // Not a line clamp, which counts no lines in Markdown's flex column.
-        // The fade hides that a list's gaps leave its last line cut across.
-        className={cn(
-          !open && "max-h-[5lh] overflow-hidden",
-          !open &&
-            long &&
-            "[mask-image:linear-gradient(to_bottom,black_60%,transparent)]",
-        )}
-      >
-        {children}
-      </div>
-      {long ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen(!open)}
-          className="mt-1.5 cursor-pointer rounded-control border-0 bg-transparent p-0 text-(color:--werft-color-link) text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11"
-        >
-          {t(open ? "session.events.less" : "session.events.more")}
-        </button>
-      ) : null}
-    </>
-  );
 }
 
 /** One thing an agent wrote the other: neither is the reader, so on the left. */
@@ -193,7 +140,7 @@ export function HandoffMessage({
                 to: "session",
                 id: session.id,
                 className:
-                  "relative text-(color:--werft-color-link) max-md:after:-inset-x-2 max-md:after:-inset-y-3.5 max-md:after:absolute max-md:after:content-['']",
+                  "relative text-(color:--werft-color-link) max-lg:after:-inset-x-2 max-lg:after:-inset-y-3.5 max-lg:after:absolute max-lg:after:content-['']",
                 "aria-label": t("session.handoff.seeLabel", { agent }),
                 children: t("session.handoff.see"),
               })
@@ -201,7 +148,16 @@ export function HandoffMessage({
         </span>
       }
     >
-      {open ? <CutWords>{words}</CutWords> : words}
+      {open ? (
+        <CutWords
+          more={t("session.events.more")}
+          less={t("session.events.less")}
+        >
+          {words}
+        </CutWords>
+      ) : (
+        words
+      )}
     </ChatMessage>
   );
 }
@@ -248,11 +204,16 @@ export function HandedOn({
   const { t } = useBlockText();
   const [open, setOpen] = useState(false);
   const standing = lineStanding(handoffs);
-  const waits = standing === "waiting" || standing === "held";
+  const waits =
+    standing === "approval" || standing === "waiting" || standing === "held";
   // While some still work, the line names those alone.
-  const named = waits
-    ? handoffs.filter(({ state }) => state !== "ended")
-    : handoffs;
+  const named =
+    standing === "approval"
+      ? handoffs.filter((one) => one.waits_for_person)
+      : waits
+        ? handoffs.filter(({ state }) => state !== "ended")
+        : handoffs;
+  const notDone = handoffs.filter((one) => standingOf(one) !== "done").length;
   const count = handoffs.reduce((sum, one) => sum + one.message_count, 0);
   const many = receiversOf(handoffs).size > 1;
   const messages = handoffs
@@ -276,14 +237,21 @@ export function HandedOn({
       className="group/handed min-w-0"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="ml-11 flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary className="ml-11 flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
         <Icon
           className="size-4 shrink-0"
           strokeWidth={1.5}
           aria-hidden="true"
         />
-        <span className="min-w-0 truncate" role={waits ? "status" : undefined}>
-          {t(`session.handoff.${standing}`, { agents: agentsText(t, named) })} ·{" "}
+        <span
+          className="min-w-0 [overflow-wrap:anywhere] lg:truncate"
+          role={waits ? "status" : undefined}
+        >
+          {t(`session.handoff.${standing}`, {
+            agents: agentsText(t, named),
+            count: notDone,
+          })}{" "}
+          ·{" "}
           {count === 1
             ? t("session.handoff.oneMessage")
             : t("session.handoff.messages", { count })}
@@ -439,7 +407,7 @@ function HandedRow({
   const { session } = handoff.receiver;
   const agent = nameOf(t, handoff.receiver);
   // One that waits on a person's approval says that before anything.
-  const awaits = session?.status === "needs_input";
+  const awaits = handoff.waits_for_person || session?.status === "needs_input";
   const standing = standingOf(handoff);
   const took = formatDuration(
     (handoff.ended_at === null ? now : Date.parse(handoff.ended_at)) -
@@ -548,7 +516,7 @@ export function HandedTab({
           type="button"
           variant="outline"
           size="sm"
-          className="mt-3 self-start max-md:min-h-11"
+          className="mt-3 self-start"
           onClick={() => {
             setOutcome(null);
             setConfirming(true);

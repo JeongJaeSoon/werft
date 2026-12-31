@@ -20,8 +20,6 @@ import {
   normalizeEmail,
   PASSWORD_RESET_TTL_MINUTES,
   type PermissionSource,
-  passwordResetRequestSchema,
-  passwordResetResponseSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
   type ReauthAction,
@@ -44,12 +42,14 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   ASSIGNABLE_ACTIONS,
   type AuthorizationPolicy,
+  accountIdOf,
   callerFor,
   passwordClosedTo as closedToPassword,
   guestUse,
   holdsWorkspacePermission,
   type IdentityStore,
   type LinkProof,
+  type LoginDirectoryStore,
   type LoginMethodStore,
   type LoginSettingsStore,
   NOT_FOUND,
@@ -94,12 +94,14 @@ import { rateLimited, requireParams, storageMapped } from "../errors.ts";
 import { passwordSignIn, reauthenticate } from "./current-password.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
+import { registerPasswordResetRoutes } from "./password-reset.ts";
 import {
   type BookedDeletionsRead,
   type ReleasedDeletionsRead,
   readPersonalNotices,
 } from "./personal-notices.ts";
 import {
+  addressHeld,
   clearLoginFlowCookie,
   PROVIDER_REJECTED,
   providerOff,
@@ -133,6 +135,8 @@ export interface AuthRouteDeps {
   providerWork?: WorkGate;
   /** Absent: no sign-up by invite through a provider, no linking. */
   loginMethods?: LoginMethodStore;
+  /** Absent: the owners are not told of an address somebody else's account has. */
+  directories?: Pick<LoginDirectoryStore, "addressHeld">;
   /** Absent: the login page is told passwords are open to everyone. */
   loginSettings?: Pick<LoginSettingsStore, "read">;
   /** Absent: no provider test can finish. */
@@ -351,45 +355,7 @@ export function registerPublicAuthRoutes(
     );
   });
 
-  apiRoute(router, "resetPassword", ingestThenStopClock, async (context) => {
-    await passwords.admitTokenRequest(passwords.clientOf(context));
-    const body = await parseJsonBody(context, passwordResetRequestSchema);
-    const receiptId = randomUUID();
-    const reset = await passwords.hashing(() =>
-      signInByPassword.resetPassword(
-        {
-          tokenHash: hashWebSessionToken(body.token),
-          receiptId,
-          requestId: context.get("requestId"),
-        },
-        body.password,
-      ),
-    );
-    if (!reset) {
-      deps.logger?.info("Password reset refused: link invalid or expired");
-      throw new SessionServiceError(
-        "UNAUTHORIZED",
-        "Password reset link is invalid or has expired",
-      );
-    }
-    if (reset.outcome === "withdrawn") {
-      deps.logger?.info("Password reset refused: link withdrawn");
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an owner who may still issue one, or from the operator's recovery command.",
-        undefined,
-        { reason_code: "reset_link_withdrawn" },
-      );
-    }
-    deps.logger?.info("Password reset completed", {
-      user_id: reset.userId,
-      workspace_id: reset.workspaceId,
-    });
-    return jsonWithSchema(context, passwordResetResponseSchema, {
-      user_id: reset.userId,
-      receipt_id: receiptId,
-    });
-  });
+  registerPasswordResetRoutes(router, deps);
 
   apiRoute(router, "login", ingestThenStopClock, async (context) => {
     const violation = browserRequestViolation(context);
@@ -723,6 +689,7 @@ export function registerPublicAuthRoutes(
         inviteId: answer.inviteId,
         issuer: identity.issuer,
         subject: identity.subject,
+        accountId: accountIdOf(identity.issuer, identity.claims),
         vouchedEmail: admission.ownsEmail ? identity.email : null,
         name: clampDisplayName(identity.name ?? "") || null,
         newUserId: randomUUID(),
@@ -737,11 +704,14 @@ export function registerPublicAuthRoutes(
         refusedAfterAnswer(provider.id, "provider_off_at_sign_in");
         throw providerOff();
       case "invite_gone":
-        refusedAfterAnswer(provider.id, "invite_gone");
+      case "listed_as_member":
+        refusedAfterAnswer(provider.id, result.outcome);
         throw new SessionServiceError("UNAUTHORIZED", PROVIDER_REJECTED);
       case "already_linked":
         refusedAfterAnswer(provider.id, "invite_account_linked");
         throw alreadyLinked("login_method_linked");
+      case "address_held":
+        throw await addressHeld(deps, provider.id, identity);
       case "link_required":
         deps.logger?.info("Provider sign-in needs linking to an account", {
           provider_id: provider.id,
@@ -783,6 +753,7 @@ export function registerPublicAuthRoutes(
         provider: { id: provider.id, configRevision: provider.configRevision },
         issuer: identity.issuer,
         subject: identity.subject,
+        accountId: accountIdOf(identity.issuer, identity.claims),
         vouchedEmail: admission.ownsEmail ? identity.email : null,
         userId: session.userId,
         sessionId: session.sessionId,
@@ -922,6 +893,7 @@ export function registerPublicAuthRoutes(
         },
         issuer: identity.issuer,
         subject: identity.subject,
+        accountId: accountIdOf(identity.issuer, identity.claims),
         email: identity.email,
         displayName: displayNameFor(identity),
         jitRole: admission.jitRole,
@@ -947,12 +919,18 @@ export function registerPublicAuthRoutes(
       });
       throw linkRequired();
     }
-    if (result.outcome === "rejected") {
-      deps.logger?.info("Provider sign-in refused", {
-        provider_id: provider.id,
-        kind: "rejected",
-        reason: "no_rule_admits",
-      });
+    if (result.outcome === "address_held") {
+      throw await addressHeld(deps, provider.id, identity);
+    }
+    if (
+      result.outcome === "rejected" ||
+      result.outcome === "listed_as_member"
+    ) {
+      // Answered alike: neither says whether there is an account.
+      refusedAfterAnswer(
+        provider.id,
+        result.outcome === "rejected" ? "no_rule_admits" : result.outcome,
+      );
       throw new SessionServiceError("UNAUTHORIZED", PROVIDER_REJECTED);
     }
     if (result.via === "verified_email") {

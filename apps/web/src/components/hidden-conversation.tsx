@@ -17,20 +17,23 @@ import { queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
+  Avatar,
   Button,
   Code,
   ConfirmDialog,
   Field,
-  FieldError,
   FieldLabel,
   formatTableDateTime,
+  personInitials,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   SettingRow,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, type Ref, useId } from "react";
+import { type ReactNode, useId } from "react";
+import { assistantQuery } from "../api/assistant.ts";
 import {
   agentsQuery,
   memberSummariesQuery,
@@ -202,6 +205,7 @@ export function useConversationNames(
     enabled: people.length > 0,
   });
   const agents = useQuery(agentsQuery(client));
+  const assistant = useQuery(assistantQuery(client)).data?.assistant;
   return {
     person: (id: string | null) =>
       members.data?.items.find((member) => member.user_id === id)
@@ -209,66 +213,66 @@ export function useConversationNames(
     photo: (id: string | null) =>
       members.data?.items.find((member) => member.user_id === id)?.photo_url,
     agent: (id: string | null) =>
-      agents.data?.items.find((agent) => agent.id === id)?.name ?? "—",
+      agents.data?.items.find((agent) => agent.id === id)?.name ??
+      (assistant && assistant.id === id ? assistant.name : "—"),
   };
 }
 
 export type ConversationNames = ReturnType<typeof useConversationNames>;
 
+/** Whose conversation it is, with their photo; "—" for one nobody knows. */
+export function Requester({
+  id,
+  names,
+}: {
+  readonly id: string | null;
+  readonly names: ConversationNames;
+}) {
+  const name = names.person(id);
+  if (name === "—") return name;
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 align-middle">
+      <Avatar
+        initials={personInitials(name)}
+        photo={names.photo(id)}
+        className="size-5"
+      />
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
 /** A radio per reason in a row, one under another on a phone. */
 export function ReasonChoice<R extends string>({
-  ref,
   choices,
   value,
   onChange,
-  missing,
 }: {
-  readonly ref: Ref<HTMLDivElement>;
   readonly choices: readonly (readonly [R, string])[];
   readonly value: R | null;
   readonly onChange: (reason: R) => void;
-  /** Asked to go on with none picked. */
-  readonly missing: boolean;
 }) {
   const { t } = useI18n();
   const id = useId();
   return (
-    <div ref={ref} className="flex flex-col gap-1">
-      <RadioGroup
-        value={value ?? ""}
-        onValueChange={(next) => onChange(next as R)}
-        aria-label={t("hiddenConversations.reason")}
-        aria-describedby={missing ? `${id}-missing` : undefined}
-        aria-required
-        className="flex flex-wrap gap-x-6 gap-y-0 max-md:flex-col"
-      >
-        {choices.map(([reason, label]) => (
-          <Field
-            key={reason}
-            orientation="horizontal"
-            className="min-h-8 w-auto"
-          >
-            <RadioGroupItem
-              id={`${id}-${reason}`}
-              value={reason}
-              aria-invalid={missing || undefined}
-            />
-            <FieldLabel htmlFor={`${id}-${reason}`} className="font-normal">
-              {label}
-            </FieldLabel>
-          </Field>
-        ))}
-      </RadioGroup>
-      <FieldError id={`${id}-missing`}>
-        {missing ? t("hiddenConversations.reasonNeeded") : null}
-      </FieldError>
-    </div>
+    <RadioGroup
+      value={value ?? ""}
+      onValueChange={(next) => onChange(next as R)}
+      aria-label={t("hiddenConversations.reason")}
+      aria-required
+      className="flex flex-wrap gap-x-6 gap-y-0 max-md:flex-col"
+    >
+      {choices.map(([reason, label]) => (
+        <Field key={reason} orientation="horizontal" className="min-h-8 w-auto">
+          <RadioGroupItem id={`${id}-${reason}`} value={reason} />
+          <FieldLabel htmlFor={`${id}-${reason}`} className="font-normal">
+            {label}
+          </FieldLabel>
+        </Field>
+      ))}
+    </RadioGroup>
   );
 }
-
-/** Takes the keyboard to the choice that is still to be made. */
-export const focusReason = (choice: HTMLElement | null) =>
-  choice?.querySelector<HTMLElement>('[role="radio"]')?.focus();
 
 /** Which conversation a step is about. */
 export function ConversationHead({
@@ -352,15 +356,29 @@ export function SlackThreadButton({ url }: { readonly url: string }) {
 
 export function AgentMemoryButton({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
+  const { client } = useWerft();
+  const assistant = useQuery(assistantQuery(client)).data?.assistant;
+  const label = t("hiddenConversations.memoryOpen");
   return (
     <Button asChild variant="outline" size="sm">
-      <Link
-        to="/agents/$id"
-        params={{ id: agentId }}
-        search={{ tab: "memory" }}
-      >
-        {t("hiddenConversations.memoryOpen")}
-      </Link>
+      {assistant?.id === agentId ? (
+        // It remembers of each person alone, beside their own talk with it.
+        <Link
+          to="/dm/$agentId"
+          params={{ agentId }}
+          search={{ view: "memory" }}
+        >
+          {label}
+        </Link>
+      ) : (
+        <Link
+          to="/agents/$id"
+          params={{ id: agentId }}
+          search={{ tab: "memory" }}
+        >
+          {label}
+        </Link>
+      )}
     </Button>
   );
 }
@@ -448,6 +466,13 @@ function pullName(url: string): string {
   return named ? `${named[1]}#${named[2]}` : url;
 }
 
+/**
+ * The answer is about something no longer as it was drawn: reading it again
+ * takes the button away, and a note beside it would go too.
+ */
+export const hasMoved = ({ code }: ApiError) =>
+  code === "NOT_FOUND" || code === "REQUEST_STALE";
+
 /** What a change of a hidden conversation was refused for. */
 export function hiddenRefusalKey(error: ApiError): MessageKey {
   switch (reasonCode(error)) {
@@ -461,9 +486,7 @@ export function hiddenRefusalKey(error: ApiError): MessageKey {
       return "guard.only.owner";
   }
   if (error.code === "FORBIDDEN") return "guard.only.primaryOwner";
-  return error.code === "NOT_FOUND" || error.code === "REQUEST_STALE"
-    ? "hiddenConversations.moved"
-    : errorKey(error.code);
+  return hasMoved(error) ? "hiddenConversations.moved" : errorKey(error.code);
 }
 
 /** Asks once more, then brings the conversation back. */
@@ -577,22 +600,30 @@ export function UndoDeletionButton({
         }),
       ),
     onSuccess: () => notify(t("hiddenConversations.undone")),
-    onError: (error) => notify(t(hiddenRefusalKey(error)), { tone: "error" }),
+    onError: (error) => {
+      if (hasMoved(error))
+        notify(t(hiddenRefusalKey(error)), { tone: "error" });
+    },
     onSettled: () => void reread(),
   });
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      aria-label={label}
-      aria-busy={undo.isPending || undefined}
-      onClick={() => {
-        if (!undo.isPending) undo.mutate();
-      }}
-    >
-      {t("hiddenConversations.undo")}
-    </Button>
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={label}
+        aria-busy={undo.isPending || undefined}
+        onClick={() => {
+          if (!undo.isPending) undo.mutate();
+        }}
+      >
+        {t("hiddenConversations.undo")}
+      </Button>
+      {undo.error && !hasMoved(undo.error) ? (
+        <RefusalNote>{t(hiddenRefusalKey(undo.error))}</RefusalNote>
+      ) : null}
+    </>
   );
 }
 

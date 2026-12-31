@@ -11,7 +11,6 @@ import type { DueWait, WaitReading } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresRetiredPushes } from "../action/retired-pushes.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import {
@@ -50,11 +49,9 @@ import {
 } from "../testing/spec-pins.ts";
 import {
   armedWait,
-  askedPush,
   checksSeen,
   endTurn,
-  pushNotMade,
-  requestedPush,
+  pushWait,
   setWaitBudget,
   turnsOf,
   WAIT_SESSION_BUDGET,
@@ -64,7 +61,7 @@ import {
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
-import { getWait, moveWait, type SessionWait } from "./wait-store.ts";
+import { getWait, moveWait } from "./wait-store.ts";
 
 /**
  * A wait armed in a session, from the read of GitHub that is due to the turn
@@ -452,21 +449,6 @@ describe("what a read leaves", () => {
 });
 
 describe("a wait an earlier version armed on a push of its session", () => {
-  type Push = Awaited<ReturnType<typeof askedPush>>;
-  const on = (
-    { intentId, branch }: Push,
-    pullRequestNumber: number | null = null,
-    overrides: Partial<Parameters<typeof armedWait>[2]> = {},
-  ) =>
-    armedWait(db, world, {
-      target: {
-        kind: "pr_checks",
-        repositoryId: "acme/api",
-        pullRequestNumber,
-        push: { intentId, branch },
-      } as SessionWait["target"],
-      ...overrides,
-    });
   /** What the pass is to read of the wait, one of a push recorded at once. */
   async function look(id: WaitId) {
     await waitDue(db, id);
@@ -476,83 +458,34 @@ describe("a wait an earlier version armed on a push of its session", () => {
     }
     return due?.look;
   }
-  const opened = (push: Push, prVerifiedNumber: number) =>
-    requestedPush(db, push, {
-      state: "pushed",
-      prState: "opened",
-      prVerifiedNumber,
-    });
 
-  test("pushed, reserved and waited on in one turn: once open it has its number, and its failed checks wake one turn", async () => {
-    const push = await askedPush(db, world.sessionId);
-    const id = await on(push);
-    const { expiresAt } = await waitOf(id);
+  test("with no pull request: one turn hears that an update ended the push, and not that it failed", async () => {
+    const id = await pushWait(db, world);
     expect((await look(id))?.at).toBe("push");
-    const { nextCheckAt } = await waitOf(id);
-    const inMs = Number(nextCheckAt) - Number(await dbNow(db));
-    expect(inMs).toBeGreaterThan(5_000);
-    expect(inMs).toBeLessThanOrEqual(15_000);
+    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
     expect(await wake()).toEqual(NOTHING);
+    const woken = await lastTurn();
+    expect(woken.sequence).toBe(2);
+    expect(woken.message).toContain("went through is not known");
+    expect(woken.message).toContain('"push_failure":"server_updated"');
+  });
 
-    await opened(push, 9);
+  test("on an open pull request: its checks are read as any other's", async () => {
+    const id = await pushWait(db, world, { pullRequestNumber: 412 });
     expect(await look(id)).toEqual({
       at: "github",
       target: {
         kind: "pr_checks",
         repositoryId: "acme/api",
-        pullRequestNumber: 9,
+        pullRequestNumber: 412,
       },
       baseline: {},
-      unasked: false,
+      followed: null,
     });
-    expect(await waitOf(id)).toMatchObject({
-      target: { pullRequestNumber: 9 },
-      expiresAt,
-    });
-    await read(id, checksSeen(["lint"]));
-    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
-    expect((await lastTurn()).message).toContain("lint");
-    expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
   });
 
-  test("a push that failed wakes one turn that is told why", async () => {
-    const push = await askedPush(db, world.sessionId);
-    const id = await on(push);
-    await requestedPush(db, push, {
-      state: "failed",
-      pushError: { refusal: "head_moved" },
-    });
-    await look(id);
-    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
-    expect(await wake()).toEqual(NOTHING);
-    const woken = await lastTurn();
-    expect(woken.sequence).toBe(2);
-    expect(woken.message).toContain('"push_failure":"head_moved"');
-  });
-
-  test("one whose push or pull request the update ended wakes a turn that hears so", async () => {
-    for (const stands of [
-      null,
-      { state: "requested" },
-      { state: "pushed", prState: "due" },
-    ]) {
-      world = { ...world, sessionId: await waitSession(db, world) };
-      const push = await askedPush(db, world.sessionId);
-      if (stands !== null) await requestedPush(db, push, stands);
-      const id = await on(push);
-      await createPostgresRetiredPushes(db).endWaiting();
-      await look(id);
-      expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
-      expect((await lastTurn()).message).toContain(
-        '"push_failure":"server_updated"',
-      );
-    }
-  });
-
-  test("a pull request that will not open wakes it as well, and held for the budget it goes on with the same event", async () => {
-    const push = await askedPush(db, world.sessionId);
-    const id = await on(push);
-    await requestedPush(db, push, { state: "pushed", prState: "failed" });
+  test("held for the budget, it goes on with the same event", async () => {
+    const id = await pushWait(db, world);
     await setWaitBudget(db, world, null);
     await look(id);
     expect(await wake()).toEqual({ ...NOTHING, held: 1 });
@@ -563,94 +496,8 @@ describe("a wait an earlier version armed on a push of its session", () => {
     expect(await eventsOf(id)).toEqual(["delivered"]);
   });
 
-  test("the turn that pushes stopped by a person or broken off ends it, and no turn starts by itself", async () => {
-    for (const number of [null, 412]) {
-      for (const status of ["interrupted", "failed"] as const) {
-        world = { ...world, sessionId: await waitSession(db, world) };
-        const push = await askedPush(db, world.sessionId);
-        const id = await on(push, number);
-        await endLastTurn(status);
-        await pushNotMade(
-          db,
-          push,
-          "cancelled",
-          "turn_ended_without_checkpoint",
-        );
-        expect(await look(id)).toBeUndefined();
-        expect((await waitOf(id)).endReason).toBe("push_cancelled");
-        expect(await wake()).toEqual(NOTHING);
-        expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
-      }
-    }
-  });
-
-  test("a turn that completed with nothing to push from wakes it", async () => {
-    const push = await askedPush(db, world.sessionId);
-    const id = await on(push);
-    await pushNotMade(db, push, "cancelled", "turn_ended_without_checkpoint");
-    await look(id);
-    expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
-  });
-
-  test("on an open pull request, a failed push is told as that: the old commit's checks are not read", async () => {
-    const push = await askedPush(db, world.sessionId);
-    const id = await on(push, 412);
-    expect(await look(id)).toMatchObject({ at: "push" });
-    await requestedPush(db, push, { state: "failed" });
-    expect(await look(id)).toMatchObject({
-      at: "push",
-      reading: { kind: "push_failed", facts: { pull_request_number: 412 } },
-    });
-    await wake();
-    const { message } = await lastTurn();
-    expect(message).toContain("did not go through");
-    expect(message).not.toContain("checks finished");
-  });
-
-  test.each([
-    ["the one on the push", 2, 1],
-    ["the one on the number", 1, 2],
-  ])(
-    "two waits that come to one pull request: %s, armed later, stays, and the pass goes on",
-    async (_, pushTurn, numberTurn) => {
-      await sendInput(db, world.asker, world.sessionId, "go on");
-      await endLastTurn("completed");
-      const armedIn = (armedTurnSequence: number) => ({
-        place: { sessionId: world.sessionId, armedTurnSequence },
-      });
-      const push = await askedPush(db, world.sessionId);
-      const byPush = await on(push, null, armedIn(pushTurn));
-      const byNumber = await armedWait(db, world, armedIn(numberTurn));
-      const other = await armedWait(db, {
-        ...world,
-        sessionId: await waitSession(db, world),
-      });
-      await read(byNumber);
-      await opened(push, 412);
-      await waitDue(db, byPush);
-      await waitDue(db, other);
-      const pushStays = pushTurn > numberTurn;
-      expect((await claim()).map(({ id }) => id).sort()).toEqual(
-        (pushStays ? [byPush, other] : [other]).sort(),
-      );
-      const [stays, ends] = pushStays ? [byPush, byNumber] : [byNumber, byPush];
-      expect(await waitOf(stays)).toMatchObject({
-        state: "waiting",
-        target: { pullRequestNumber: 412 },
-      });
-      expect(await waitOf(ends)).toMatchObject({
-        state: "ended",
-        endReason: "cancelled_by_agent",
-        toldAt: null,
-      });
-      expect(await eventsOf(byNumber)).toEqual([
-        pushStays ? "superseded" : "received",
-      ]);
-    },
-  );
-
   test("its session closing first ends it", async () => {
-    const id = await on(await askedPush(db, world.sessionId));
+    const id = await pushWait(db, world);
     await db
       .update(sessions)
       .set({ admissionState: "closed" })

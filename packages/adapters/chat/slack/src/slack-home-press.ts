@@ -4,15 +4,18 @@ import {
   SLACK_NOTICE_MESSAGES,
   type SlackHomeActionsPayload,
   type SlackInteractionValue,
-  type SlackQuestionViewMetadata,
   type SlackViewSubmissionPayload,
   slackInteractionValueSchema,
+  slackMcpAskValueSchema,
   slackNoticeText,
-  slackQuestionViewMetadataSchema,
   slackRoutineValueSchema,
 } from "@werft-ai/contracts";
 import { FOLLOW_UP_WAKING, type SurfaceProgressLink } from "@werft-ai/platform";
 import { z } from "zod";
+import {
+  MCP_ASK_CHOICE_ACTIONS,
+  MCP_ASK_PRESS_NOTICES,
+} from "./slack-account-ask.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   confirmSlackPerson,
@@ -34,17 +37,20 @@ import {
   slackHomeAccountsView,
   slackHomeListView,
   slackHomeNoticeView,
-  slackHomePermissionView,
   slackHomeUnlinkView,
 } from "./slack-home-view.ts";
 import type { SlackInteractionOutcome } from "./slack-interactions.ts";
-import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
-import {
-  permissionAnswerOf,
-  permissionResultOf,
-} from "./slack-permission-press.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
+import type { Allowed, OwnerCardHelpers } from "./slack-owner-card.ts";
+import { permissionAnswerOf } from "./slack-permission-press.ts";
 import type { PressApp, Pressed, PressHost } from "./slack-press-host.ts";
 import { SLACK_PROMPT_MESSAGES } from "./slack-prompts.ts";
+import {
+  requestAnsweredView,
+  requestOfWindow,
+  requestWindowView,
+  toldAside,
+} from "./slack-request-window.ts";
 import { type WorkPressDeps, workStopNotice } from "./slack-work-stop.ts";
 
 /** Who pressed on the Home tab, or in a window over it. */
@@ -78,7 +84,9 @@ export type HomePressHost = Pick<
     pressed: Pressed,
     ts: string,
     value: SlackInteractionValue,
-  ): Promise<{ refused: string } | object>;
+  ): Promise<Allowed | { refused: string }>;
+  /** Whether the request is still open, or how it ended. */
+  standing: OwnerCardHelpers["standing"];
   /** A card's button pressed, judged in the thread it stands in. */
   actOn(
     pressed: Pressed,
@@ -237,26 +245,6 @@ export function createHomePress(
   }
 
   /**
-   * The press as one made in the thread `place`, with what it would tell the
-   * presser there kept for the window here.
-   */
-  function inThread(
-    pressed: HomePressed,
-    place: { channelId: string; threadTs: string },
-  ) {
-    const told: { text?: string; linkUrl?: string | undefined } = {};
-    const there: Pressed = {
-      ...pressed,
-      ...place,
-      say: async (said, linkUrl) => {
-        told.text = said.text;
-        told.linkUrl = linkUrl;
-      },
-    };
-    return { there, told };
-  }
-
-  /**
    * The console's own stop, as the tab drew the button by. The press came from
    * no channel, so it is judged as one from none, wherever the work stands.
    */
@@ -302,10 +290,12 @@ export function createHomePress(
     const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
     const card = await home.cardOf(pressed.agentId, value);
     if (card === null) {
-      await say(pressed, copy.answerOnWeb, sessionUrl(origin(), value.s));
+      const web = sessionUrl(origin(), value.s, value.r);
+      await say(pressed, copy.answerOnWeb, web);
       return "refused:no_card";
     }
-    const { there, told } = inThread(pressed, card);
+    const { channelId, threadTs } = card;
+    const { there, told } = toldAside({ ...pressed, channelId, threadTs });
     let result: string;
     if (card.asked.kind === "question") {
       const filled = await host.fillView(
@@ -320,33 +310,25 @@ export function createHomePress(
       if ("refused" in admitted) {
         result = `refused:${admitted.refused}`;
       } else {
-        const metadata: SlackQuestionViewMetadata = {
-          s: value.s,
-          r: value.r,
-          c: card.channelId,
-          m: card.messageTs,
-          t: card.threadTs,
-          h: true,
-        };
-        const linkUrl = sessionUrl(origin(), value.s);
-        await show(
-          pressed,
-          slackHomePermissionView(
-            { ...card.asked, sessionId: value.s },
-            metadata,
-            {
-              locale: pressed.locale,
-              requesterSlackUserId: null,
-              ...(linkUrl === undefined ? {} : { linkUrl }),
-              guard: slackOutboxGuard({
-                kind: "input_notice",
-                channelId: card.channelId,
-                conversationScope: card.conversationScope,
-              }).guard,
-            },
-          ),
+        const drawn = await requestWindowView(
+          admitted,
+          {
+            s: value.s,
+            r: value.r,
+            c: channelId,
+            m: card.messageTs,
+            t: threadTs,
+            h: true,
+          },
+          {
+            standing: host.standing,
+            asked: async () => card.asked,
+            scope: async () => card.conversationScope,
+            consoleOrigin: origin(),
+          },
         );
-        return "view_filled";
+        await show(pressed, drawn.view);
+        return drawn.result;
       }
     }
     if (told.text !== undefined) {
@@ -363,14 +345,11 @@ export function createHomePress(
     actionId: string,
     value: SlackInteractionValue,
   ): Promise<string> {
-    const metadata = parsed(
-      slackQuestionViewMetadataSchema,
-      pressed.view.private_metadata,
-    );
-    if (metadata === null || metadata.s !== value.s || metadata.r !== value.r) {
-      return "ignored";
-    }
-    const { there, told } = inThread(pressed, {
+    const metadata = requestOfWindow(pressed.view.private_metadata, value);
+    const answer = permissionAnswerOf(actionId, value);
+    if (metadata === null || answer === null) return "ignored";
+    const { there, told } = toldAside({
+      ...pressed,
       channelId: metadata.c,
       threadTs: metadata.t,
     });
@@ -381,15 +360,9 @@ export function createHomePress(
       value,
     );
     const result = outcome.kind === "ok" ? outcome.result : outcome.kind;
-    const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
-    const answered = permissionAnswerOf(actionId, value);
-    await say(
+    await show(
       { ...pressed, viewId: pressed.view.id },
-      told.text ??
-        (result === "answered" && answered !== null
-          ? copy.settled[permissionResultOf(answered)]
-          : copy.already.closed),
-      told.linkUrl,
+      requestAnsweredView(pressed.locale, result, answer, told),
     );
     return result;
   }
@@ -410,6 +383,11 @@ export function createHomePress(
       });
       if (result === "refused") {
         await say(pressed, SLACK_HOME_MESSAGES[pressed.locale].refused.move);
+      } else if (result === "moved_unposted") {
+        await say(
+          pressed,
+          SLACK_NOTICE_MESSAGES[pressed.locale].routineResumedUnposted,
+        );
       }
       await drawAgain(home, pressed, person);
       return `${move}:${result}`;
@@ -444,6 +422,26 @@ export function createHomePress(
         }),
       );
       return "view_filled";
+    }
+    if (MCP_ASK_CHOICE_ACTIONS.has(action.action_id)) {
+      const chosen = parsed(slackMcpAskValueSchema, action.value);
+      if (chosen === null) return "ignored";
+      const result = await home.answerAccount(
+        person,
+        homeAtOf(pressed),
+        chosen.a,
+        { choice: chosen.c === "decline" ? "decline" : "use" },
+      );
+      if (result === "refused") {
+        await say(
+          pressed,
+          slackNoticeText(pressed.locale, {
+            message: MCP_ASK_PRESS_NOTICES.already,
+          }),
+        );
+      }
+      await drawAgain(home, pressed, person);
+      return `mcp_ask:${result}`;
     }
     const value = parsed(slackInteractionValueSchema, action.value);
     if (value === null) return "ignored";
@@ -524,6 +522,7 @@ export function createHomePress(
       (OPENS_WINDOW.has(action.action_id) ||
         MOVES.has(action.action_id) ||
         action.action_id === A.homeStopWork ||
+        MCP_ASK_CHOICE_ACTIONS.has(action.action_id) ||
         (answersRequest(action.action_id) &&
           payload.view.callback_id === SLACK_HOME_ANSWER_CALLBACK));
     if (home === undefined || !taken) return host.ok("ignored");

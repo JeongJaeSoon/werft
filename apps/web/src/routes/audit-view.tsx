@@ -5,7 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { type ApiError, unwrap } from "@werft-ai/client";
+import { ApiError, unwrap } from "@werft-ai/client";
 import type {
   AuditReadRequest,
   AuditReadResponse,
@@ -15,7 +15,7 @@ import type {
   ListMembersResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { shortSessionId } from "@werft-ai/react/components";
+import { sessionStateName, shortSessionId } from "@werft-ai/react/components";
 import {
   Badge,
   Button,
@@ -32,6 +32,7 @@ import {
   LinkTabs,
   NativeSelect,
   Page,
+  RefusalNote,
   RowList,
   SearchInput,
   SettingRow,
@@ -58,6 +59,7 @@ import {
 import { useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoPrimaryOwner } from "../components/no-primary-owner.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -441,7 +443,9 @@ function Targets({
                         ) : item.frozen ? (
                           <Badge>{t("auditView.frozen")}</Badge>
                         ) : (
-                          t(`sessions.status.${item.status}`)
+                          t(
+                            `sessions.status.${sessionStateName({ admission_state: "active", ...item })}`,
+                          )
                         )}
                       </TableCell>
                       <TableCell keepOnPhone className={PHONE_LINE}>
@@ -523,7 +527,7 @@ function ReasonDialog({
       consequence={t("auditView.reason.lead")}
       confirmLabel={t("auditView.read")}
       cancelLabel={t("common.cancel")}
-      confirmDisabled={!complete}
+      confirmReason={complete ? undefined : t("common.fillFirst")}
       onConfirm={() => {
         if (!complete) return;
         onConfirm({
@@ -804,9 +808,12 @@ function ToolBodies({
       <div className="mt-2 flex min-w-0 flex-col gap-3">
         <Text variant="meta">{t("auditView.toolRecorded")}</Text>
         {asked && read.isPending ? <StatusScreen kind="loading" /> : null}
-        {read.error ? (
+        {read.error === null ? null : read.error instanceof ApiError &&
+          reasonCode(read.error) === "archived_events_lost" ? (
+          <EmptyState size="sm" title={t("auditView.toolLost")} />
+        ) : (
           <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
-        ) : null}
+        )}
         {read.data?.withheld ? (
           <Text variant="meta">{t("auditView.toolWithheld")}</Text>
         ) : null}
@@ -1081,7 +1088,7 @@ function SlackSetting() {
             }
           />
           {save.error ? (
-            <Text role="alert">{t(errorKey(save.error.code))}</Text>
+            <RefusalNote>{t(errorKey(save.error.code))}</RefusalNote>
           ) : null}
           <ConfirmDialog
             open={asking}

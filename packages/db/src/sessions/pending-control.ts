@@ -6,6 +6,7 @@ import {
   mcpServerOf,
   type PendingSettlement,
   postSessionAnswerRequestSchema,
+  type RequesterAuth,
   surfaceKindSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -17,8 +18,6 @@ import type {
   PendingControlResult,
   RegisterPendingInput,
   RegisterPendingResult,
-  RequestParkInput,
-  RequestParkResult,
   SessionAllowInput,
   SessionAllowResult,
   WorkerFence,
@@ -42,6 +41,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { requestPlace, turnPlace } from "../access-control/index.ts";
+import { isAssistantRelease } from "../agents/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
@@ -67,10 +67,10 @@ import { drainOf, openDrainReceipt } from "./drain.ts";
 import { acquireFence, fenceRejection, leaseHeld } from "./fence.ts";
 import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
-import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
+import { openPauseReceipt } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
-import { sessionAllowCovers } from "./request-places.ts";
+import { onceAllowCovers, sessionAllowCovers } from "./request-places.ts";
 import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import {
   announceInputWaitEnded,
@@ -94,6 +94,7 @@ import {
   openInterruptQuery,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
+import { noteUnattendedRefusal } from "./unattended-refusals.ts";
 import { allowFolder } from "./unspent-grants.ts";
 
 const CANCELLED_BEFORE_ANSWER = {
@@ -167,6 +168,28 @@ function questionEvent(
         : { questions: request.questions },
     expires_at: expiresAt.toISOString(),
   };
+}
+
+/**
+ * What the row keeps of the request. The assistant asks its person about each
+ * call to a server's tool by itself, whatever its worker offers: every surface
+ * then shows all of the input where it takes an allow, and none for longer.
+ */
+async function keptPayloadOf(
+  tx: Database,
+  releaseId: string | null,
+  request: RegisterPendingInput["request"],
+) {
+  if (
+    request.kind !== "permission" ||
+    mcpServerOf(request.tool) === null ||
+    releaseId === null ||
+    !(await isAssistantRelease(tx, releaseId))
+  ) {
+    return request;
+  }
+  const { remember_offer: _, ...kept } = request;
+  return { ...kept, read_whole: true };
 }
 
 // A parked request's answer is not for the attempt that asked, even one
@@ -303,6 +326,7 @@ export function createPostgresWorkerPendingStore(
                 status: turns.status,
                 sequence: turns.sequence,
                 requesterKind: turns.requesterKind,
+                requesterAuth: turns.requesterAuth,
               })
               .from(turns)
               .where(
@@ -361,6 +385,10 @@ export function createPostgresWorkerPendingStore(
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
         if (input.switchedOff === true) return { outcome: "switched_off" };
+        const auth = turn.requesterAuth as RequesterAuth | null;
+        if (auth?.method === "person_routine") {
+          return { outcome: "no_approver", scheduled: true };
+        }
         // A call the auto mode blocked, told to a person or not. Only a
         // registration that is new gets here, so a retry counts none.
         const blocked =
@@ -370,6 +398,19 @@ export function createPostgresWorkerPendingStore(
           noteSessionSignals(tx, { notices, logger }, fence.sessionId, {
             refused: blocked ? 1 : 0,
           });
+        if (input.noApprover?.unattended === true) {
+          // Not counted as a signal: that would tell the agent's managers.
+          await noteUnattendedRefusal(tx, {
+            sessionId: fence.sessionId,
+            attemptId: fence.attemptId,
+            turnRowId: turn.id,
+            requestId: input.requestId,
+            // Nobody decides it, so it is kept as one that was decided.
+            request: input.decided ?? input.request,
+            now: at,
+          });
+          return { outcome: "no_approver" };
+        }
         if (input.noApprover !== undefined) {
           const noted = await noteNoApprover(tx, notices, {
             sessionId: fence.sessionId,
@@ -435,6 +476,7 @@ export function createPostgresWorkerPendingStore(
             transcriptBytes: checkpoint.transcriptBytes ?? null,
             ...runtimeColumns(checkpoint.runtime),
             remoteBaseCommit: checkpoint.remoteBaseCommit ?? null,
+            remoteBaseAttached: checkpoint.remoteBaseAttached ?? null,
             attemptId: fence.attemptId,
             turnId: turn.id,
             answersThrough: checkpoint.answersThrough,
@@ -448,10 +490,14 @@ export function createPostgresWorkerPendingStore(
           turnId: turn.id,
           attemptId: fence.attemptId,
           kind: input.request.kind,
-          payload:
-            input.confirm === undefined
-              ? input.request
-              : { ...input.request, confirm: input.confirm },
+          payload: {
+            ...(await keptPayloadOf(
+              tx,
+              fenced.session.agentReleaseId,
+              input.request,
+            )),
+            ...(input.confirm === undefined ? {} : { confirm: input.confirm }),
+          },
           decidedPayload: input.decided ?? null,
           inputHash: input.inputHash,
           expiresAt,
@@ -545,7 +591,7 @@ export function createPostgresWorkerPendingStore(
         // Due at once: parked here, not at the next reconciler pass, which
         // would hold the slot for up to its interval.
         if (terms?.parkAfterMs === 0) {
-          await parkDueSession(tx, fence.sessionId);
+          await parkDueSession(tx, fence.sessionId, "no key update");
         }
         return {
           outcome: "registered",
@@ -614,7 +660,6 @@ export function createPostgresWorkerPendingStore(
                 : sessionAllowLasts(tx, {
                     attemptId: fence.attemptId,
                     inputHash: input.inputHash,
-                    olderWorker: input.olderWorker === true,
                   })
             }, false)`,
           })
@@ -686,7 +731,7 @@ export function createPostgresWorkerPendingStore(
                 input.turnId,
               ))
             : answer.data.remember === "session") &&
-          sessionAllowCovers(
+          (grant ? onceAllowCovers : sessionAllowCovers)(
             await requestPlace(
               tx,
               async () => [],
@@ -1101,85 +1146,6 @@ export function createPostgresWorkerPendingStore(
           now,
         });
         return { outcome: "ok", reverted: true };
-      });
-    },
-
-    /**
-     * The worker's own turn is about to run past its deadline waiting on
-     * nobody but a person: the same system pause a timed park opens, named
-     * so the worker can cut, finalize and release under it. Asked again
-     * while that park is still the open pause, it names the same one.
-     */
-    requestParkAtomic(input: RequestParkInput): Promise<RequestParkResult> {
-      const { fence } = input;
-      return db.transaction(async (tx) => {
-        const fenced = await acquireFence(tx, fence);
-        if (fenced.outcome !== "ok") return fenced;
-        const { session } = fenced;
-        const sequence = parseTurnSequence(input.turnId);
-        const [turn] =
-          sequence === null
-            ? []
-            : await tx
-                .select({ id: turns.id })
-                .from(turns)
-                .where(
-                  and(
-                    eq(turns.sessionId, fence.sessionId),
-                    eq(turns.sequence, sequence),
-                    eq(turns.attemptId, fence.attemptId),
-                    inArray(turns.status, OPEN_TURN_STATUSES),
-                  ),
-                )
-                .limit(1);
-        if (!turn) return { outcome: "not_found" };
-        const [pause] =
-          session.admissionState === "pausing" &&
-          session.pauseReason === "awaiting_input"
-            ? await tx
-                .select({ id: receipts.id })
-                .from(receipts)
-                .where(openPauseReceipt(fence.sessionId))
-                .limit(1)
-            : [];
-        const open = await tx
-          .select({ answeredAt: pendingRequests.answeredAt })
-          .from(pendingRequests)
-          .where(
-            and(
-              eq(pendingRequests.turnId, turn.id),
-              eq(pendingRequests.attemptId, fence.attemptId),
-              isNull(pendingRequests.settledAt),
-              isNull(pendingRequests.parkedAt),
-            ),
-          );
-        const now = await dbNow(tx);
-        if (!leaseHeld(fenced.attempt, now)) {
-          return { outcome: "lease_expired" };
-        }
-        if (pause !== undefined) {
-          return { outcome: "ok", pauseControlId: pause.id };
-        }
-        if (session.admissionState !== "active") {
-          return {
-            outcome: "refused",
-            reason: `the session is ${session.admissionState}`,
-          };
-        }
-        if (open.length === 0) {
-          return { outcome: "refused", reason: "the turn waits on no request" };
-        }
-        // An answer already on its way would be cut off by the park.
-        if (open.some((row) => row.answeredAt !== null)) {
-          return {
-            outcome: "refused",
-            reason: "an answer has not been settled yet",
-          };
-        }
-        return {
-          outcome: "ok",
-          pauseControlId: await openSystemPark(tx, session, now),
-        };
       });
     },
   };

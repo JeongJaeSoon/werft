@@ -31,8 +31,13 @@ import { agentsQuery } from "../api/queries.ts";
 import { useCan, useMe } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { HiddenAgentTile } from "./agent-avatar.tsx";
-import { listedAgentState, RosterStateDot } from "./agent-state.tsx";
+import {
+  listedAgentState,
+  RosterStateDot,
+  workingSessions,
+} from "./agent-state.tsx";
 import { useAgentsAllowing } from "./assigned-agents.ts";
+import { AssistantNavItem } from "./assistant.tsx";
 import { useInboxProposals } from "./inbox-proposals.ts";
 import { NewConversation } from "./new-conversation.tsx";
 import { SessionStateDot } from "./session-state.tsx";
@@ -86,7 +91,7 @@ const REST = 2;
 
 function agentRank(agent: AgentListItem): number {
   if ((agent.summary?.needs_input_count ?? 0) > 0) return WAITING;
-  return (agent.summary?.running_count ?? 0) > 0 ? RUNNING : REST;
+  return workingSessions(agent) > 0 ? RUNNING : REST;
 }
 
 function sessionRank(session: Pick<SessionSummary, "status">): number {
@@ -249,14 +254,24 @@ function useDockerNoticeRead() {
   };
 }
 
-/** Every line the inbox lists: the requests the reader can answer, their work that stopped and the setup asked of them. */
+/** Every line the inbox lists: the requests the reader can answer, their work that stopped, the accounts it waits for and the setup asked of them. */
 export function useInboxCount() {
   const { client } = useWerft();
   const canRead = useCan("sessions:read");
   const requests = useQuery({
     ...answerablePendingRequestsQuery(client),
-    select: ({ items, stopped_waits = [], session_endings = [], more }) => ({
-      count: items.length + stopped_waits.length + session_endings.length,
+    select: ({
+      items,
+      stopped_waits = [],
+      session_endings = [],
+      account_notices = [],
+      more,
+    }) => ({
+      count:
+        items.length +
+        stopped_waits.length +
+        session_endings.length +
+        account_notices.length,
       more,
     }),
     enabled: canRead,
@@ -366,6 +381,7 @@ export function WorkNavList({
           {t("nav.inbox")}
         </Link>
       </AppNavItem>
+      <AssistantNavItem onNavigate={onNavigate} />
       <AppNavGroup
         label={t("shell.group.agents")}
         only="open"

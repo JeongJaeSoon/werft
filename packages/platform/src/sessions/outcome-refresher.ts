@@ -34,8 +34,6 @@ export const OUTCOME_REFRESH_INTERVAL_MS = 60_000;
 export const OUTCOME_LEASE_MS = 120_000;
 /** The most rows one claim of a unit leases. */
 export const OUTCOME_CLAIM_MAX = 50;
-/** Rows of earlier images' pull requests given an outcome per pass. */
-const FILL_PER_PASS = 500;
 /** Tasks closed on their settled pull requests per pass. */
 const TASK_CLOSES_PER_PASS = 100;
 /** Below this share of the limit left, the unit pauses until its reset. */
@@ -390,7 +388,6 @@ export function createOutcomeRefresher(deps: {
 
   /** One pass over every unit. Returns how many pull requests it read. */
   async function runOnce(): Promise<number> {
-    await store.fillMissing(FILL_PER_PASS);
     const { byKey, unreachable } = await units(await store.dueRepositories());
     for (const [checkError, repositoryIds] of unreachable) {
       await store.failDue(repositoryIds, checkError, claimMax);

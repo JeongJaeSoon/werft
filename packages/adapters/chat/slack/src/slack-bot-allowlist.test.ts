@@ -174,7 +174,7 @@ describe("the agent's Slack bot allow list", () => {
     const pages = [[bot("U0REVIEW", "code-review"), bot("U0OLD", "old")]];
     const { service } = setup(pages);
     const saved = await service.putAgentAppBots(admin(), AGENT, {
-      allowed_user_ids: ["U0REVIEW", "U0OLD"],
+      add_user_ids: ["U0REVIEW", "U0OLD"],
     });
     expect(saved.items.filter((item) => item.allowed)).toHaveLength(2);
 
@@ -186,9 +186,38 @@ describe("the agent's Slack bot allow list", () => {
       { user_id: "U0OLD", name: "old", state: "gone", allowed: true },
     ]);
     // Kept while gone, so the rest of the list still saves.
-    await service.putAgentAppBots(admin(), AGENT, {
-      allowed_user_ids: ["U0REVIEW"],
+    const rest = await service.putAgentAppBots(admin(), AGENT, {
+      remove_user_ids: ["U0OLD"],
     });
+    expect(rest.items.filter((item) => item.allowed)).toEqual([
+      { user_id: "U0REVIEW", name: null, state: "gone", allowed: true },
+    ]);
+  });
+
+  test("two people who read the same list each save what they changed of it, and neither's is lost", async () => {
+    const { service } = setup([
+      ["A", "B", "C"].map((id) => bot(`U0${id}`, id)),
+    ]);
+    const allowed = async (
+      request: Parameters<typeof service.putAgentAppBots>[2],
+    ) =>
+      (await service.putAgentAppBots(admin(), AGENT, request)).items
+        .filter((item) => item.allowed)
+        .map((item) => item.user_id);
+    await allowed({ add_user_ids: ["U0A", "U0B"] });
+    expect(await allowed({ remove_user_ids: ["U0A"] })).toEqual(["U0B"]);
+    expect(await allowed({ add_user_ids: ["U0C"] })).toEqual(["U0B", "U0C"]);
+    // A whole list from what was read before those two is not saved.
+    await expect(
+      allowed({ allowed_user_ids: ["U0A", "U0B", "U0C"] }),
+    ).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "list_changed" },
+    });
+    expect(await allowed({ allowed_user_ids: ["U0C", "U0B"] })).toEqual([
+      "U0B",
+      "U0C",
+    ]);
   });
 
   test("refuses to add the agent's own bot, another Werft agent's, another team's, a deleted bot, or an id that is no bot here", async () => {
@@ -208,7 +237,7 @@ describe("the agent's Slack bot allow list", () => {
       ["U0PERSON", "slack_bot_unknown"],
     ] as const) {
       await expect(
-        service.putAgentAppBots(admin(), AGENT, { allowed_user_ids: [id] }),
+        service.putAgentAppBots(admin(), AGENT, { add_user_ids: [id] }),
       ).rejects.toMatchObject({
         code: "BAD_REQUEST",
         details: { reason_code: reason, user_ids: [id] },
@@ -230,20 +259,19 @@ describe("the agent's Slack bot allow list", () => {
       workspaceId: WORKSPACE,
       agentId: AGENT,
       actor: {} as never,
-      allowedBotUserIds: ["U0REVIEW", WERFT_BOT],
+      change: { add: ["U0REVIEW", WERFT_BOT], remove: [] },
     });
     const listed = await service.getAgentAppBots(admin(), AGENT);
     expect(listed.items.map((item) => item.user_id)).toEqual(["U0REVIEW"]);
     await expect(
       service.putAgentAppBots(admin(), AGENT, {
-        allowed_user_ids: ["U0REVIEW", WERFT_BOT],
+        add_user_ids: ["U0REVIEW", WERFT_BOT],
       }),
     ).rejects.toMatchObject({
       details: { reason_code: "slack_bot_werft_agent", user_ids: [WERFT_BOT] },
     });
-    // Saving what the list shows lets it go.
     const saved = await service.putAgentAppBots(admin(), AGENT, {
-      allowed_user_ids: ["U0REVIEW"],
+      add_user_ids: ["U0REVIEW"],
     });
     expect(saved.items.filter((item) => item.allowed)).toHaveLength(1);
   });
@@ -252,7 +280,7 @@ describe("the agent's Slack bot allow list", () => {
     const { service } = setup([[bot("U0REVIEW", "code-review")]]);
     await expect(
       service.putAgentAppBots(admin("member"), AGENT, {
-        allowed_user_ids: ["U0REVIEW"],
+        add_user_ids: ["U0REVIEW"],
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     const bare = setup([[bot("U0REVIEW", "code-review")]], {
@@ -272,7 +300,7 @@ describe("the agent's Slack bot allow list", () => {
       ],
     });
     const saved = await service.putAgentAppBots(admin(), AGENT, {
-      allowed_user_ids: ["U0FAR", "U0NEAR"],
+      add_user_ids: ["U0FAR", "U0NEAR"],
     });
     expect(reads).toHaveLength(20);
     // The near one came on a page; only the far one was looked up.
@@ -290,7 +318,7 @@ describe("the agent's Slack bot allow list", () => {
     ] as const) {
       await expect(
         service.putAgentAppBots(admin(), AGENT, {
-          allowed_user_ids: ["U0FAR", id],
+          add_user_ids: ["U0FAR", id],
         }),
       ).rejects.toMatchObject({
         details: { reason_code: reason, user_ids: [id] },
@@ -303,11 +331,11 @@ describe("the agent's Slack bot allow list", () => {
       beyond: [bot("U0FAR", "far"), bot("U0FARTWO", "far-two")],
     });
     await service.putAgentAppBots(admin(), AGENT, {
-      allowed_user_ids: ["U0FAR"],
+      add_user_ids: ["U0FAR"],
     });
     looked.length = 0;
     const saved = await service.putAgentAppBots(admin(), AGENT, {
-      allowed_user_ids: ["U0FAR", "U0FARTWO"],
+      add_user_ids: ["U0FAR", "U0FARTWO"],
     });
     expect(looked).toEqual(["U0FARTWO"]);
     expect(saved.items.filter((item) => item.allowed)).toEqual([
@@ -333,7 +361,7 @@ describe("the agent's Slack bot allow list", () => {
         workspaceId: WORKSPACE,
         agentId: AGENT,
         actor: null,
-        allowedBotUserIds: saved,
+        change: { add: saved, remove: [] },
       });
       return made;
     }
@@ -357,7 +385,7 @@ describe("the agent's Slack bot allow list", () => {
       const { service, looked } = await big();
       const ten = saved.slice(0, 10);
       const result = await service.putAgentAppBots(admin(), AGENT, {
-        allowed_user_ids: ten,
+        remove_user_ids: saved.slice(10),
       });
       expect(looked).toEqual([]);
       expect(
@@ -370,7 +398,7 @@ describe("the agent's Slack bot allow list", () => {
     test("a web save adding one new bot asks users.info 1 time", async () => {
       const { service, looked } = await big();
       const result = await service.putAgentAppBots(admin(), AGENT, {
-        allowed_user_ids: [...saved, "U0NEW"],
+        add_user_ids: ["U0NEW"],
       });
       expect(looked).toEqual(["U0NEW"]);
       expect(result.items.filter((item) => item.allowed)).toHaveLength(4680);
@@ -381,7 +409,7 @@ describe("the agent's Slack bot allow list", () => {
       fail(new SlackRateLimitedError("users.list", 30));
       const ten = saved.slice(0, 10);
       const result = await service.putAgentAppBots(admin(), AGENT, {
-        allowed_user_ids: ten,
+        remove_user_ids: saved.slice(10),
       });
       expect(result.truncated).toBe(true);
       expect(result.items).toHaveLength(10);
@@ -401,7 +429,7 @@ describe("the agent's Slack bot allow list", () => {
       failLookup(new SlackRateLimitedError("users.info", 30));
       await expect(
         service.putAgentAppBots(admin(), AGENT, {
-          allowed_user_ids: ["U0NEW"],
+          add_user_ids: ["U0NEW"],
         }),
       ).rejects.toMatchObject({
         code: "BACKEND_UNAVAILABLE",
@@ -421,7 +449,7 @@ describe("the agent's Slack bot allow list", () => {
     const { service } = setup([many]);
     const ids = many.map((b) => b.id);
     const saved = await service.putAgentAppBots(admin(), AGENT, {
-      allowed_user_ids: ids,
+      add_user_ids: ids,
     });
     expect(
       saved.items.filter((item) => item.allowed).map((item) => item.user_id),

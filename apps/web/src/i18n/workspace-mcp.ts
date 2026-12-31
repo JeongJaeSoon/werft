@@ -157,6 +157,8 @@ export const workspaceMcpKo = {
   "workspaceMcp.register.token": "token",
   "workspaceMcp.register.tokenHint":
     "저장하면 다시 보이지 않고 끝 네 자리만 보입니다. 에이전트는 이 token을 발급한 계정으로 동작합니다.",
+  "workspaceMcp.tokenCharacters":
+    "이 칸에는 공백과 한글을 넣을 수 없습니다. 앞뒤에 딸려 온 공백이 없는지 확인하세요.",
   "workspaceMcp.register.noneHint":
     "인증 없이 부를 수 있는 공개 서버에만 고르세요. 저장하는 자격이 없고, 에이전트의 호출에 Authorization 헤더도 다른 자격도 보내지 않습니다.",
   "workspaceMcp.register.submit": "등록",
@@ -237,6 +239,10 @@ export const workspaceMcpKo = {
     "로그인은 되었지만 서버가 이 계정의 호출을 거절해 연결하지 않았습니다. 필요한 API를 모두 켰는지, 이 계정이 서비스를 쓸 수 있는지 확인하세요.",
   "workspaceMcp.error.folders_unsupported":
     "이 서버의 폴더는 확인할 수 없습니다.",
+  "workspaceMcp.error.folder_unread":
+    "Google이 이 폴더에 대해 답하지 않아 저장하지 않았습니다. 잠시 뒤 다시 시도하세요.",
+  "workspaceMcp.error.folder_unusable":
+    "이 계정으로는 이 폴더에 파일을 만들 수 없습니다. 다른 폴더를 고르세요.",
   "workspaceMcp.error.console_origin_unset":
     "콘솔 주소(CONSOLE_ORIGIN)가 설정되지 않아 OAuth로 연결할 수 없습니다. 운영자에게 설정을 요청하세요.",
   "workspaceMcp.error.web_session_required":
@@ -273,6 +279,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.toolRules.allowed": "허용됨",
   "workspaceMcp.toolRules.blocked": "차단됨",
   "workspaceMcp.toolRules.agentAccountOnly": "에이전트 계정에만 있음",
+  "workspaceMcp.toolRules.unlisted": "지금 목록에 없음",
   "workspaceMcp.toolRules.choiceFor": "{name} 오너 값",
   "workspaceMcp.toolRules.choice.follow": "기본값 따름",
   "workspaceMcp.toolRules.choice.allow": "허용",
@@ -386,6 +393,8 @@ export const workspaceMcpKo = {
     "이 에이전트만 쓰는 token입니다. 워크스페이스 연결은 그대로입니다.",
   "agentMcpConnection.tokenSaved": "{name}에 에이전트 token을 넣었습니다.",
   "agentMcpConnection.connected": "{name}에 에이전트 계정을 연결했습니다.",
+  "agentMcpConnection.refreshFor":
+    "{name}의 도구를 에이전트 계정으로 다시 읽기",
   "agentMcpConnection.disconnect": "에이전트 계정 끊기",
   "agentMcpConnection.disconnectFor": "{name}의 에이전트 계정 끊기",
   "agentMcpConnection.disconnectTitle": "{name}의 에이전트 계정 끊기",
@@ -563,6 +572,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.token": "Token",
   "workspaceMcp.register.tokenHint":
     "Not shown again once saved; only its last four characters are. Agents run as the account that issued it.",
+  "workspaceMcp.tokenCharacters":
+    "A token has no spaces and no accented or non-English letters. Check for a space before or after it.",
   "workspaceMcp.register.noneHint":
     "Choose this only for a public server that takes no credential. Nothing is stored, and agents' calls send no Authorization header and no other credential.",
   "workspaceMcp.register.submit": "Register",
@@ -644,6 +655,10 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "The sign-in worked, but the server refused a call from this account, so it was not connected. Check that every API it needs is on and that the account may use the service.",
   "workspaceMcp.error.folders_unsupported":
     "This server's folders cannot be checked.",
+  "workspaceMcp.error.folder_unread":
+    "Google said nothing about this folder, so it was not saved. Try again shortly.",
+  "workspaceMcp.error.folder_unusable":
+    "This account cannot make files in this folder. Pick another folder.",
   "workspaceMcp.error.console_origin_unset":
     "The console address (CONSOLE_ORIGIN) is not set, so OAuth cannot be used. Ask the operator to set it.",
   "workspaceMcp.error.web_session_required":
@@ -680,6 +695,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.allowed": "Allowed",
   "workspaceMcp.toolRules.blocked": "Blocked",
   "workspaceMcp.toolRules.agentAccountOnly": "Agent accounts only",
+  "workspaceMcp.toolRules.unlisted": "Not listed now",
   "workspaceMcp.toolRules.choiceFor": "Owner setting for {name}",
   "workspaceMcp.toolRules.choice.follow": "Follow default",
   "workspaceMcp.toolRules.choice.allow": "Allow",
@@ -796,6 +812,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "A token for this agent alone. The workspace connection stays as it is.",
   "agentMcpConnection.tokenSaved": "Put in the agent token for {name}.",
   "agentMcpConnection.connected": "Connected an agent account to {name}.",
+  "agentMcpConnection.refreshFor":
+    "Read the tools of {name} again with the agent account",
   "agentMcpConnection.disconnect": "Disconnect agent account",
   "agentMcpConnection.disconnectFor": "Disconnect the agent account of {name}",
   "agentMcpConnection.disconnectTitle":
@@ -977,6 +995,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.token": "token",
   "workspaceMcp.register.tokenHint":
     "保存後は再表示されず、末尾 4 文字だけが見えます。エージェントはこの token を発行したアカウントで動作します。",
+  "workspaceMcp.tokenCharacters":
+    "この欄に空白や日本語は入れられません。前後に空白が付いていないか確認してください。",
   "workspaceMcp.register.noneHint":
     "資格情報なしで呼び出せる公開サーバーにだけ選んでください。何も保存されず、エージェントの呼び出しには Authorization ヘッダーもほかの資格情報も送りません。",
   "workspaceMcp.register.submit": "登録",
@@ -1058,6 +1078,10 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "ログインはできましたが、サーバーがこのアカウントの呼び出しを拒否したため接続しませんでした。必要なAPIがすべてオンか、このアカウントがサービスを使えるかを確認してください。",
   "workspaceMcp.error.folders_unsupported":
     "このサーバーのフォルダは確認できません。",
+  "workspaceMcp.error.folder_unread":
+    "Googleがこのフォルダについて答えなかったため、保存しませんでした。しばらくしてからもう一度お試しください。",
+  "workspaceMcp.error.folder_unusable":
+    "このアカウントではこのフォルダにファイルを作れません。別のフォルダを選んでください。",
   "workspaceMcp.error.console_origin_unset":
     "コンソールのアドレス（CONSOLE_ORIGIN）が未設定のため OAuth で接続できません。運用者に設定を依頼してください。",
   "workspaceMcp.error.web_session_required":
@@ -1095,6 +1119,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.allowed": "許可",
   "workspaceMcp.toolRules.blocked": "ブロック",
   "workspaceMcp.toolRules.agentAccountOnly": "エージェントのアカウントのみ",
+  "workspaceMcp.toolRules.unlisted": "現在の一覧にありません",
   "workspaceMcp.toolRules.choiceFor": "{name} のオーナーの設定",
   "workspaceMcp.toolRules.choice.follow": "既定に従う",
   "workspaceMcp.toolRules.choice.allow": "許可",
@@ -1214,6 +1239,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "{name} にエージェントの token を入れました。",
   "agentMcpConnection.connected":
     "{name} にエージェントのアカウントを接続しました。",
+  "agentMcpConnection.refreshFor":
+    "{name} のツールをエージェントのアカウントで再読み込み",
   "agentMcpConnection.disconnect": "エージェントのアカウントを切断",
   "agentMcpConnection.disconnectFor": "{name} のエージェントのアカウントを切断",
   "agentMcpConnection.disconnectTitle":

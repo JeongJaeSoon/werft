@@ -99,6 +99,32 @@ export function fakeBytes(label: string, length: number): Buffer {
   return Buffer.concat(blocks).subarray(0, length);
 }
 
+const CAPITALS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const SMALL = CAPITALS.toLowerCase();
+const DIGITS = "0123456789";
+// The kind of character at each place, over and over.
+const KINDS = {
+  hex: ["abcdef", DIGITS],
+  letters: [CAPITALS, CAPITALS, SMALL],
+  base64url: [CAPITALS, DIGITS, SMALL, CAPITALS, DIGITS, SMALL, "-_"],
+};
+
+/**
+ * `length` random characters for `label`, the kinds of character in a fixed
+ * order, so that every seed makes a value of one shape.
+ */
+export function fakeRandom(
+  label: string,
+  length: number,
+  alphabet: keyof typeof KINDS = "base64url",
+): string {
+  const kinds = KINDS[alphabet];
+  return Array.from(fakeBytes(label, length), (byte, at) => {
+    const kind = kinds[at % kinds.length] ?? DIGITS;
+    return kind[byte % kind.length];
+  }).join("");
+}
+
 /** A token as Werft mints them: a prefix and 32 random bytes in base64url. */
 export const fakeWerftToken = (prefix: string, another = 0): string =>
   `${prefix}${fakeBytes(`${prefix} ${another}`, 32).toString("base64url")}`;
@@ -128,9 +154,14 @@ export function fakeSecrets(): FakeSecret[] {
   const aws = fakeSecret("aws-access-token");
   const google = fakeSecret("gcp-api-key");
   const npm = fakeSecret("npm-access-token");
-  const jwt = fakeSecret("jwt");
+  const issued = fakeSecret("jwt");
   const key = fakeSecret("private-key");
-  const signature = fakeBytes("signature", 32).toString("base64url");
+  const signed = fakeBytes("signature", 32).toString("base64url");
+  // A JSON Web Token is base64url all through.
+  const jwt = issued.replace(/[^0-9A-Za-z_.-]/g, "A");
+  // Two small letters and `_` at its start would make the signature a token of
+  // Werft by itself, and the near misses that hold it would rightly go.
+  const signature = signed.replace(/^([a-z]{2})_/, "$1-");
   const claims = Buffer.from(
     JSON.stringify({ sub: fakeLetters("subject", 8), iat: 1_700_000_000 }),
   ).toString("base64url");

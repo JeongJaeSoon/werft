@@ -232,7 +232,7 @@ function RepositoryRow({
       <TableCell
         keepOnPhone
         variant="nowrap"
-        className={`${PHONE_LINE} text-right max-md:text-left`}
+        className={`${PHONE_LINE} text-right as-rows:text-left`}
         data-label={t("skills.repos.column.skills")}
       >
         {repository.skill_count}
@@ -322,7 +322,6 @@ export function AddSkillRepository({
       pending={add.isPending}
       title={t("skills.repos.addDialog.title")}
       description={t("skills.repos.addDialog.description")}
-      gated
       error={error}
       submitLabel={t("skills.repos.addDialog.submit")}
       pendingLabel={t("skills.repos.addDialog.pending")}

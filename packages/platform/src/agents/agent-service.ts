@@ -70,6 +70,7 @@ import {
   type SessionExtensionsDeps,
 } from "../extensions/index.ts";
 import type { GitHubSettingsStore } from "../github/ports/github-settings.ts";
+import { definedOnly } from "../list-change.ts";
 import {
   type SessionFleetReader,
   viewerFor,
@@ -80,6 +81,7 @@ import type {
   ActivationIntent,
   AgentReader,
   AgentRecord,
+  AgentRevisions,
   AgentStore,
   ReleaseReason,
 } from "./ports/agent-store.ts";
@@ -159,6 +161,14 @@ export async function resolveAgentRelease(
   }
   return release;
 }
+
+const SETTINGS_CHANGED = () =>
+  new SessionServiceError(
+    "REVISION_CONFLICT",
+    "The agent's settings are not the ones this change was made to; read the agent again",
+    undefined,
+    { reason_code: "settings_changed" },
+  );
 
 /**
  * A release a runtime this build does not run made: its connection is gone as
@@ -738,8 +748,13 @@ export function createAgentService(deps: {
     const activeCard = active ? cardOf(active.version_id) : undefined;
     const { draft } = record;
     const draftCard = draft ? cardOf(draft.version_id) : undefined;
+    const { managing_team_id, managing_team_name, ...agent } = record.agent;
+    // The assistant is read on its own route, never as an agent.
+    if (managing_team_id === null || managing_team_name === null)
+      throw NOT_FOUND();
     return {
       ...record,
+      agent: { ...agent, managing_team_id, managing_team_name },
       unavailable_security_levels: unavailableLevels(
         deps.installedIsolation?.(),
       ),
@@ -767,9 +782,11 @@ export function createAgentService(deps: {
    * runs, asks `releaseAgent` for it. The card version is kept whatever the
    * release does. What the request left out is read from the agent and checked
    * again under its lock; if the agent moved, or the ground the release was
-   * judged on did, the save is judged again.
+   * judged on did, the save is judged again. One based on what the caller saw
+   * (`seen`) is refused instead, and so is one that says nothing of that
+   * (null) unless it asks for what is saved already.
    */
-  async function saveAgent(
+  async function saveSettings(
     caller: Caller,
     userId: string,
     agentId: string,
@@ -785,10 +802,11 @@ export function createAgentService(deps: {
       UpdateAgentRequest,
       "character" | "docker_policy" | "agent_account_public_channels"
     >,
-  ): Promise<SaveAgentResponse> {
+    seen?: AgentRevisions | null,
+  ): Promise<{ record: AgentRecord; settings_save: SettingsSave }> {
     if (fields.card !== undefined) assertCardWritable(fields.card);
     const done = (record: AgentRecord, settingsSave: SettingsSave) => ({
-      ...withBehavior(record),
+      record,
       settings_save: settingsSave,
     });
     const nothing: SettingsSave = {
@@ -855,19 +873,27 @@ export function createAgentService(deps: {
       const newest = record.versions.at(-1)?.card;
       // A draft is a saved change not activated yet: a save that leaves the
       // card or connection out goes on from it, not from the active release.
-      const base =
-        fields.card ??
-        cardOf(draft?.version_id) ??
-        cardOf(active?.version_id) ??
-        newest;
+      const savedCard =
+        cardOf(draft?.version_id) ?? cardOf(active?.version_id) ?? newest;
+      const base = fields.card ?? savedCard;
       // The card that would be released, sent or not: a save that names only
       // a connection re-releases the stored one.
       if (asked && base !== undefined) assertCardWritable(base);
-      const connectionId =
-        fields.connection_id ??
-        draft?.connection_id ??
-        active?.connection_id ??
-        null;
+      const savedOn = draft?.connection_id ?? active?.connection_id ?? null;
+      const connectionId = fields.connection_id ?? savedOn;
+      if (asked && seen === null) {
+        const same =
+          savedCard !== undefined &&
+          base !== undefined &&
+          cardContentSha256(base) === cardContentSha256(savedCard) &&
+          connectionId === savedOn;
+        if (!same) throw SETTINGS_CHANGED();
+      }
+      const read = {
+        behaviorRevision: record.behavior_revision,
+        activationRevision: record.agent.activation_revision,
+      };
+      const basedOn = seen ?? (seen === null && asked ? read : undefined);
       if (!asked || connectionId === null || base === undefined) {
         const result = accepted(
           await store.update({
@@ -883,9 +909,11 @@ export function createAgentService(deps: {
                     contentSha256: cardContentSha256(fields.card),
                   },
                 }),
+            ...(basedOn && { basedOn }),
             updatedBy: userId,
           }),
         );
+        if (result.outcome === "stale" && seen) throw SETTINGS_CHANGED();
         if (result.outcome === "updated")
           return done(result.detail, {
             ...nothing,
@@ -916,20 +944,12 @@ export function createAgentService(deps: {
           agentId,
           ...identity,
           card: { card, contentSha256: cardContentSha256(card) },
-          behavior: {
-            connectionId,
-            ...(explicit
-              ? {}
-              : {
-                  basedOn: {
-                    behaviorRevision: record.behavior_revision,
-                    activationRevision: record.agent.activation_revision,
-                  },
-                }),
-          },
+          behavior: { connectionId },
+          ...(basedOn || !explicit ? { basedOn: basedOn ?? read } : {}),
           updatedBy: userId,
         }),
       );
+      if (result.outcome === "stale" && seen) throw SETTINGS_CHANGED();
       if (result.outcome === "stale") {
         if (attempt < MAX_SAVE_ATTEMPTS) continue;
         throw new SessionServiceError(
@@ -1023,11 +1043,20 @@ export function createAgentService(deps: {
     }
   }
 
+  async function saveAgent(
+    ...input: Parameters<typeof saveSettings>
+  ): Promise<SaveAgentResponse> {
+    const { record, settings_save } = await saveSettings(...input);
+    return { ...withBehavior(record), settings_save };
+  }
+
   const releaseReaders = agentReleaseReaders(store, catalog);
   const { resolveRelease } = releaseReaders;
 
   return {
     ...releaseReaders,
+    /** For the assistant's own service, which decides who may save. */
+    saveSettings,
 
     async listAgents(
       caller: Caller,
@@ -1100,12 +1129,13 @@ export function createAgentService(deps: {
       });
       const who = { userId: caller.actor?.userId ?? null, keyAgentId };
       const pageSize = TEAM_LIST_LIMIT;
+      const reading = store.forOneRead?.() ?? store;
       const usable = async (agent: Agent): Promise<UsableAgent | null> => {
         const releaseId = agent.active_settings_id;
         if (releaseId === null) return null;
         try {
           await resolveAgentRelease(
-            { store, catalog },
+            { store: reading, catalog },
             caller.ownerId,
             releaseId,
           );
@@ -1130,11 +1160,11 @@ export function createAgentService(deps: {
           after,
           size: pageSize + 1,
         });
-        for (const row of rows) {
-          const item = await usable(row.agent);
-          if (item) found.push({ item, cursor: row.cursor });
-          if (found.length > pageSize) break;
-        }
+        const items = await Promise.all(rows.map((row) => usable(row.agent)));
+        rows.forEach(({ cursor }, index) => {
+          const item = items[index];
+          if (item) found.push({ item, cursor });
+        });
         const last = rows.at(-1);
         if (last === undefined || rows.length <= pageSize) break;
         after = last.cursor;
@@ -1253,37 +1283,21 @@ export function createAgentService(deps: {
       request: UpdateAgentRequest,
     ): Promise<SaveAgentResponse> {
       const userId = await manageAgent(caller, agentId);
+      const { expected_revisions: seen, ...fields } = request;
       return warnedOf(
         request.card,
-        await saveAgent(caller, userId, agentId, {
-          ...(request.name === undefined ? {} : { name: request.name }),
-          ...(request.description === undefined
-            ? {}
-            : { description: request.description }),
-          ...(request.character && { character: request.character }),
-          ...(request.packages_enabled === undefined
-            ? {}
-            : { packages_enabled: request.packages_enabled }),
-          ...(request.security_level === undefined
-            ? {}
-            : { security_level: request.security_level }),
-          ...(request.docker_policy && {
-            docker_policy: request.docker_policy,
-          }),
-          ...(request.agent_account_public_channels === undefined
-            ? {}
-            : {
-                agent_account_public_channels:
-                  request.agent_account_public_channels,
-              }),
-          ...(request.card === undefined ? {} : { card: request.card }),
-          ...(request.connection_id === undefined
-            ? {}
-            : { connection_id: request.connection_id }),
-          ...(request.activate === undefined
-            ? {}
-            : { activate: request.activate }),
-        }),
+        await saveAgent(
+          caller,
+          userId,
+          agentId,
+          definedOnly(fields),
+          seen
+            ? {
+                behaviorRevision: seen.behavior_revision,
+                activationRevision: seen.activation_revision,
+              }
+            : null,
+        ),
       );
     },
 

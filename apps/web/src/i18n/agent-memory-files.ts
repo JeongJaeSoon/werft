@@ -145,6 +145,8 @@ export const agentMemoryFilesKo = {
     "저장하지 않았습니다. 맨 위의 이름과 설명은 --- 두 줄 사이에 있어야 합니다.",
   "agent.memory.files.refused.secret":
     "비밀 값처럼 보이는 글이 있어 저장하지 않았습니다. 그 줄을 빼고 저장해 주세요.",
+  "agent.memory.files.refused.secretLines":
+    "비밀 값처럼 보이는 글이 {lines}번째 줄에 있어 저장하지 않았습니다. 값을 빼고 저장해 주세요.",
   "agent.memory.files.refused.size":
     "글이 비어 있거나 너무 길어 저장하지 않았습니다. 파일 하나는 32KiB까지입니다.",
   "agent.memory.files.refused.folder_size":
@@ -430,6 +432,8 @@ export const agentMemoryFilesEn: Record<
     "Not saved. The name and description at the top must sit between two --- lines.",
   "agent.memory.files.refused.secret":
     "Not saved: some text looks like a secret. Take that line out and save again.",
+  "agent.memory.files.refused.secretLines":
+    "Not saved: some text looks like a secret (line {lines}). Take the value out and save again.",
   "agent.memory.files.refused.size":
     "Not saved: the text is empty or too long. One file holds up to 32 KiB.",
   "agent.memory.files.refused.folder_size":
@@ -714,6 +718,8 @@ export const agentMemoryFilesJa: Record<
     "保存していません。先頭の名前と説明は二つの --- の行の間に必要です。",
   "agent.memory.files.refused.secret":
     "シークレットのような文があるため、保存しませんでした。その行を除いて保存してください。",
+  "agent.memory.files.refused.secretLines":
+    "シークレットのような文が {lines} 行目にあるため、保存しませんでした。値を除いて保存してください。",
   "agent.memory.files.refused.size":
     "文が空か長すぎるため、保存しませんでした。1つのファイルは32KiBまでです。",
   "agent.memory.files.refused.folder_size":

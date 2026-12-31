@@ -731,8 +731,9 @@ exec "$REAL_GIT" "$@"`);
       });
     });
 
-    test("a partial clone", async () => {
+    test("a partial clone in a session with no repository to ask", async () => {
       await commitFiles({ "a.txt": "a\n" });
+      await commitFiles({ "a.txt": "b\n" });
       await git(root, "config", "uploadpack.allowFilter", "true");
       const partial = join(scratch, "partial");
       await git(
@@ -746,8 +747,10 @@ exec "$REAL_GIT" "$@"`);
       root = partial;
       expect(await capture()).toEqual({
         status: "refused",
-        reason: "the workspace is a partial clone",
-        cause: { kind: "git_setup" },
+        reason:
+          "The repository refused the fetch: the session was given none to ask for 1 missing contents",
+        logged: "The repository refused the fetch",
+        cause: { kind: "contents_missing" },
       });
     });
 

@@ -23,6 +23,9 @@ export const SESSION_TABLES_ON_PURGE = {
   // What a session waited for and how it ended. The note, its one text, is
   // empty once the wait has ended, or at the latest once its session closed.
   agent_waits: "keep",
+  // Which work it was told of, by id: what a session told of this one holds
+  // is read through it.
+  agent_work_reads: "keep",
   approval_checkpoint_voids: "purge",
   approval_spends: "purge",
   approval_checkpoints: "purge",
@@ -39,14 +42,21 @@ export const SESSION_TABLES_ON_PURGE = {
   code_channels: "keep",
   control_intents: "purge",
   conversation_engagements: "keep",
+  // What a session was told goes with its conversation's turn. The note, its
+  // one text, is empty once that turn has had it, and as the conversation is
+  // hidden, which comes before any purge.
+  conversation_follow_ups: "keep",
   // Who asked to have it hidden and what became of it: ids and times.
   conversation_hide_requests: "keep",
   // Kept because conversation_judgments points at it; the copy of a turn's
   // text an old web input holds is emptied.
   conversation_inputs: "keep",
   conversation_judgments: "keep",
+  conversation_topics: "keep",
   conversation_turn_sessions: "keep",
   executions: "purge",
+  // Which pull requests were its work: numbers and times, like its links.
+  github_work: "keep",
   github_workflow_dispatches: "keep",
   // No text; it is what the line in Slack loses the session's words by.
   handoff_lines: "keep",
@@ -56,6 +66,7 @@ export const SESSION_TABLES_ON_PURGE = {
   // Operator notice: its session ids are a JSON array, not a key.
   lost_checkpoint_notices: "keep",
   mcp_account_asks: "purge",
+  mcp_connection_waits: "purge",
   memory_candidates: "keep",
   memory_documents: "keep",
   memory_dropped_paths: "keep",
@@ -70,10 +81,15 @@ export const SESSION_TABLES_ON_PURGE = {
   // figures would not add up to them.
   model_call_day_places: "keep",
   no_approver_notices: "purge",
+  // That it updated a repository's packages, by id: a session that goes on
+  // from it holds what it said.
+  package_update_sessions: "keep",
   // But for a denied permission request, which stays emptied: the metrics
   // count its call as denied by it.
   pending_requests: "purge",
   permission_grants: "purge",
+  // As a routine's runs below.
+  person_routine_runs: "keep",
   provider_exchanges: "keep",
   pull_requests: "keep",
   push_follow_ups: "purge",
@@ -82,6 +98,8 @@ export const SESSION_TABLES_ON_PURGE = {
   queue_messages: "purge",
   retired_catalog_mcp_notices: "purge",
   // A routine's run history, no text; the sessions row it names stays.
+  // The instructions a person was asked about, whole.
+  routine_cards: "purge",
   routine_runs: "keep",
   session_achievements: "keep",
   // But for which session it carried on, on a row that stays emptied.
@@ -100,6 +118,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_model_usage: "keep",
   session_opened_files: "purge",
   session_outcomes: "keep",
+  session_package_notices: "purge",
   session_pre_metering_cost: "keep",
   session_progress_notes: "purge",
   session_pushes: "purge",
@@ -119,10 +138,14 @@ export const SESSION_TABLES_ON_PURGE = {
   task_thread_mirrors: "purge",
   // The thread a personal session was attached to, no text, like its links.
   thread_personal_sessions: "keep",
+  told_errors: "purge",
   // One line a tool, read with tool_calls.
   tool_descriptions: "keep",
   turn_continuations: "purge",
   unassigned_sessions: "purge",
+  // Digests of web addresses, and the few reads under way.
+  web_addresses: "purge",
+  web_read_grants: "purge",
   // Tokens of an attempt, nothing a reader sees; no aggregate trigger.
   worker_credentials: "purge",
   // Operator record of an image; its execution_id names no session row.

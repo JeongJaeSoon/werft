@@ -7,6 +7,8 @@ import {
 import type { Database } from "../queries.ts";
 import { countUntold } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { placeAssistantsWork } from "./assistant-deletions.ts";
+import { threadsOfPost } from "./talk-threads.ts";
 
 /**
  * The thread a web input's mirror is in, once Slack has it: its topic's,
@@ -154,5 +156,7 @@ export async function mirrorPosted(
   const linked = await linkInputAlias(tx, { ...row, ts });
   await clearUnconfirmedMirror(tx, row.inputId);
   await releaseHeld(tx, row.inputId);
+  await threadsOfPost(tx, row.inputId);
+  await placeAssistantsWork(tx, row.inputId);
   return linked;
 }

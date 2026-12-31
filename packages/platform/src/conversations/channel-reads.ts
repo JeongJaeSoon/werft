@@ -1,16 +1,17 @@
-import type {
-  ChannelReadMethod,
-  ConversationChannelRead,
-  ConversationReadToolRefusal,
-  ConversationTurnId,
-  UserLocale,
+import {
+  CHANNEL_HERE,
+  type ChannelReadMethod,
+  type ConversationChannelRead,
+  type ConversationReadToolRefusal,
+  type ConversationTurnId,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import { resolvedTimeZone, zonedTimeText } from "../routines/index.ts";
 import type {
   ChannelReadGate,
   ChannelReadGateRefusal,
 } from "./channel-read-gate.ts";
-import { truncatePost } from "./context-assembler.ts";
+import { cutPost } from "./context-assembler.ts";
 import { fittedReadResult, writtenPost } from "./conversation-read-tools.ts";
 import type {
   ChannelPostReader,
@@ -68,7 +69,10 @@ export function createChannelReads(deps: {
   >;
   /** Opens the sealed pass a turn may search with; null when it cannot. */
   openPass(agentId: string, sealed: string): Promise<string | null>;
-  turns: Pick<ConversationReadToolStore, "addDirectSources" | "withheldAmong">;
+  turns: Pick<
+    ConversationReadToolStore,
+    "addDirectSources" | "keepUpdatesTold" | "withheldAmong"
+  >;
   posts: ChannelPostReader;
   /** The zone the turn was told its "today" in; null for UTC. */
   timeZoneOf(turnId: ConversationTurnId): Promise<string | null>;
@@ -100,11 +104,17 @@ export function createChannelReads(deps: {
   }
 
   const channelIdOf = async (
-    { workspaceId, agentId }: ConversationToolTurn,
+    { workspaceId, agentId, place }: ConversationToolTurn,
     channel: string,
-  ) =>
-    CHANNEL_ID.exec(channel)?.[1] ??
-    deps.posts.channelIdOf({ workspaceId, agentId, name: channel });
+  ) => {
+    if (channel.replace(/^#/, "").toLowerCase() === CHANNEL_HERE) {
+      return place.kind === "channel" ? place.channelId : null;
+    }
+    return (
+      CHANNEL_ID.exec(channel)?.[1] ??
+      deps.posts.channelIdOf({ workspaceId, agentId, name: channel })
+    );
+  };
 
   /** The posts no one deleted or hid, each by the place it is at. */
   async function standing<T extends { ts: string }>(
@@ -123,7 +133,7 @@ export function createChannelReads(deps: {
   const shownPost = ({ ts, author, text }: ConversationThreadMessage) => ({
     ts,
     author: author.kind === "person" ? author.slackUserId : "bot",
-    text: truncatePost(text),
+    text: cutPost(text),
   });
 
   /**
@@ -215,7 +225,16 @@ export function createChannelReads(deps: {
     // Slack lets nothing its search gave be stored, so where a post is does
     // not join the turn's sources: a later delete of it is not followed. Nor is
     // who wrote it: that the turn searched says it was someone inside
-    // (`unnamedInsideAuthor`), as no other's post comes this far.
+    // (`unnamedInsideAuthor`), as no other's post comes this far. Of the
+    // agent's own, only what Werft has of its work is kept.
+    if (
+      kept.length > 0 &&
+      !(await deps.turns.keepUpdatesTold(turn.turnId, {
+        posts: kept.map(placeOf),
+      }))
+    ) {
+      return { outcome: "not_holder" };
+    }
     for (const id of new Set(kept.map(({ channel }) => channel.id))) {
       const ofIt = kept.filter(({ channel }) => channel.id === id);
       const recorded = await deps.store.record(turn.turnId, {
@@ -301,6 +320,7 @@ export function createChannelReads(deps: {
             channel: { id: place.id, name: page.name },
             since: zonedTimeText(since, zone),
             until: zonedTimeText(until, zone),
+            count: posts.length,
             ...(page.withheld === 0 ? {} : { withheld: page.withheld }),
             ...(earlierBefore === null
               ? {}

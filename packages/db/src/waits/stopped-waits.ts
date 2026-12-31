@@ -19,9 +19,10 @@ import {
   type SessionSourceParticipation,
   sessionCleanedUp,
 } from "../sessions/index.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
-import { timestamp } from "./wait-store.ts";
+import { targetNames } from "./wait-list.ts";
+import { timestamp, type WaitRow } from "./wait-store.ts";
 
 type StoppedRow = {
   id: WaitId;
@@ -32,10 +33,11 @@ type StoppedRow = {
   reason: WaitStopReason;
   held_cause: WaitHeldCause | null;
   repository: string;
-  pull_request_number: number | null;
-  commit_sha: string | null;
   stopped_at: Date | string;
-};
+} & Pick<
+  WaitRow,
+  "commit_sha" | "due_at" | "pull_request_number" | "repository_id"
+>;
 
 const STOPPED_AT = sql`coalesce(w.ended_at, w.held_at)`;
 
@@ -46,14 +48,16 @@ export function createPostgresStoppedWaitStore(
   return {
     async list({ workspaceId, askedBy, viewer, limit }) {
       const rows = rowsOf<StoppedRow>(
-        await db.execute(sql`
+        await withoutJit(db, (tx) =>
+          tx.execute(sql`
           SELECT w.id, w.session_id, w.agent_id,
-            ${parts.servedTitle("sessions")} AS session_title,
+            ${parts.servedTitle("sessions", { db, viewer })} AS session_title,
             ${agentNameOfRelease(sql`${sessions}.agent_release_id`)} AS agent_name,
             coalesce(w.end_reason, w.held_reason) AS reason,
             ${heldCauseOfWait} AS held_cause,
             coalesce(r.owner || '/' || r.name, w.repository_id) AS repository,
-            w.pull_request_number, w.commit_sha, ${STOPPED_AT} AS stopped_at
+            w.repository_id, w.pull_request_number, w.commit_sha, w.due_at,
+            ${STOPPED_AT} AS stopped_at
           FROM agent_waits w
           JOIN ${sessions} ON ${sessions}.id = w.session_id
           LEFT JOIN catalog_repositories r ON r.id = w.repository_id
@@ -79,9 +83,11 @@ export function createPostgresStoppedWaitStore(
               WHERE n.session_id = w.session_id
                 AND n.repository_id = w.repository_id
                 AND (n.pull_request_number = w.pull_request_number
-                  OR n.push_branch = w.push_branch)
+                  OR n.push_branch = w.push_branch
+                  OR n.slack_thread_key = w.slack_thread_key)
                 AND n.created_at > w.created_at))
           ORDER BY ${STOPPED_AT}, w.id LIMIT ${limit}`),
+        ),
       );
       const named = await agentsNamedInSessions(
         db,
@@ -96,10 +102,9 @@ export function createPostgresStoppedWaitStore(
         agentName: named.has(row.agent_id) ? row.agent_name : null,
         reason: row.reason,
         heldCause: row.held_cause,
-        repository: row.repository,
-        // 0 is a commit with no pull request (schema.ts).
-        pullRequestNumber: row.pull_request_number || null,
+        ...targetNames(row),
         commitSha: row.commit_sha,
+        dueAt: row.due_at === null ? null : new Date(row.due_at),
         stoppedAt: new Date(row.stopped_at),
       }));
     },

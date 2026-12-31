@@ -7,6 +7,8 @@ import {
 import { approverRule, type RequestPlace } from "@werft-ai/platform";
 import {
   approvalPlaceOf,
+  askedUnattended,
+  onceAllowCovers,
   requesterOfPlace,
   requesterRootOf,
   sessionAllowCovers,
@@ -282,6 +284,33 @@ describe("approvalPlaceOf", () => {
     ]);
   });
 
+  test("a routine's work is asked of no one: its run, a turn that carries one on, not a person's turn nor one that carries a person's word on", () => {
+    const wait = (kind: string) => ({
+      method: "wait",
+      wait_id: randomUUID(),
+      root: { requester_kind: kind, requester_id: ROUTINE },
+    });
+    const asked = (
+      turnKind: string | null,
+      turnAuth: unknown = null,
+      carriesRoutine = false,
+    ) => askedUnattended({ turnKind, turnAuth, carriesRoutine });
+    expect([
+      asked("routine"),
+      asked("agent", wait("routine")),
+      asked("agent", null, true),
+    ]).toEqual([true, true, true]);
+    expect([
+      asked("user"),
+      asked("user", null, true),
+      asked("api_key"),
+      asked("agent", wait("user"), true),
+      asked("agent"),
+      asked("slack_bot"),
+      asked(null),
+    ]).toEqual([false, false, false, false, false, false, false]);
+  });
+
   test("a person's turn is not a routine's even in a routine's run", () => {
     expect(
       approvalPlaceOf({
@@ -343,5 +372,16 @@ describe("sessionAllowCovers", () => {
 
   test("a session from before workspaces keeps its allow", () => {
     expect(sessionAllowCovers(at(null, "console", null), at(OTHER))).toBe(true);
+  });
+
+  test("an allow of one call also covers it where no person asked for either turn, in the same place", () => {
+    const run = at(null, "scheduled");
+    expect(onceAllowCovers(run, run)).toBe(true);
+    expect(onceAllowCovers(at(STARTER), at(STARTER))).toBe(true);
+    expect(onceAllowCovers(run, at(null))).toBe(false);
+    expect(onceAllowCovers(run, at(STARTER, "scheduled"))).toBe(false);
+    expect(onceAllowCovers(at(STARTER, "scheduled"), run)).toBe(false);
+    expect(onceAllowCovers(at(STARTER), at(OTHER))).toBe(false);
+    expect(onceAllowCovers(run, null)).toBe(false);
   });
 });

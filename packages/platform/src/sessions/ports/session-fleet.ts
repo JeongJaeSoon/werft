@@ -24,6 +24,8 @@ export type AgentFleetRead = {
   currentTask: { session_id: string; title: string | null } | null;
   /** Every session the viewer sees of the agent, whatever its status. */
   sessionCount: number;
+  /** Those of them at rest whose last turn left work running. */
+  backgroundCount: number;
 };
 
 /**
@@ -63,16 +65,19 @@ export interface SessionFleetReader {
     viewer: SessionViewer,
   ): Promise<string | null>;
   /**
-   * The one read that is not the viewer's: per status, the owner's sessions
-   * `viewer` does not see that `query` keeps, counted as GET
-   * /v1/sessions/counts counts. Numbers only, for an owner; never with a
-   * search, which would tell what their titles hold.
+   * The one read that is not the viewer's: per status, and per state with
+   * `by=state`, the owner's sessions `viewer` does not see that `query` keeps,
+   * counted as GET /v1/sessions/counts counts. Numbers only, for an owner;
+   * never with a search, which would tell what their titles hold.
    */
   outOfViewCounts(
     ownerId: string,
     query: CountSessionsQuery,
     viewer: SessionViewer,
-  ): Promise<CountSessionsResponse["counts"]>;
+  ): Promise<{
+    out_of_view: CountSessionsResponse["counts"];
+    out_of_view_states?: CountSessionsResponse["out_of_view_states"];
+  }>;
   /** Keyed by agent id; an agent with no session seen has a zero row. */
   agentFleet(
     ownerId: string,

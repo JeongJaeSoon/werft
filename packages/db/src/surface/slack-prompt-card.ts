@@ -11,7 +11,6 @@ import type {
   SurfacePromptCard,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-import { pushCardOf } from "../action/index.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import { stopsHandedOn } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
@@ -20,9 +19,15 @@ import {
   answerSurfaceOf,
   createPostgresPendingRequests,
   sessionIsPrivate,
+  timeWaitsForWord,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { getWait, heldByStop, waitHeldByStop } from "../waits/index.ts";
+import {
+  getWait,
+  heldByStop,
+  pullRequestOf,
+  waitHeldByStop,
+} from "../waits/index.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 import { nameableIn } from "./post-foot.ts";
 import { judgedTurnsOf } from "./withheld-files.ts";
@@ -49,23 +54,13 @@ export async function promptCardOf(
   const requestId = rest.join(":");
   let display: SurfacePromptCard["display"] | null = null;
   let decidedVia: SurfacePromptCard["decidedVia"] = null;
-  if (prefix === "push") {
-    const push = await pushCardOf(db, row, requestId);
-    if (push === null) return null;
-    const { decidedBy, ...drawn } = push;
-    display = { kind: "push", ...drawn };
-    // A Slack press decides as the installation; anyone else is the web's.
-    decidedVia =
-      decidedBy === null
-        ? null
-        : decidedBy === "installation"
-          ? "slack"
-          : "web";
-  } else if (prefix === "prompt") {
+  if (prefix === "prompt") {
     display = await createPostgresPendingRequests(db, {
       ...conversationSessionSourceParticipation,
       notices: slackSessionThreadNotices,
       ...stopsHandedOn,
+      // A card is only drawn here.
+      remindersStopped: async () => {},
       withheldTurns: judgedTurnsOf,
     }).displayOf(row.ownerId, row.sessionId, requestId);
     if (display === null) return null;
@@ -179,14 +174,21 @@ export const noWaitEnded = (row: SQL): SQL => sql`(
     SELECT 1 FROM agent_waits w
     WHERE w.id = (${row}.body ->> 'wait_id')::uuid AND w.state <> 'ended'))`;
 
+/** Whether wait `w`, for a time, goes with a person's next words, come or not. */
+const heldForWords = (db: Database) => sql<boolean>`(
+  w.state IN ('waiting', 'waking') AND ${timeWaitsForWord(db, sql`w.id`)})`;
+
 /**
- * Whether the line in outbox row `o` says that an emergency stop holds its
- * wait when none does, or the other way round.
+ * Whether the line in outbox row `o` says that a stop holds its wait when none
+ * does, or the other way round, or says it of the other kind of stop.
  */
-export const stopUntold = sql`(o.body ->> 'wait_id' IS NOT NULL
-  AND EXISTS (SELECT 1 FROM agent_waits w
-    WHERE w.id = (o.body ->> 'wait_id')::uuid AND ${waitHeldByStop})
-    <> (coalesce(o.settle_rendered, 'open') = 'waitStopped'))`;
+export const stopUntold = (db: Database) => sql`(
+  o.body ->> 'wait_id' IS NOT NULL AND coalesce((
+      SELECT CASE WHEN ${waitHeldByStop} THEN 'waitStopped'
+        WHEN ${heldForWords(db)} THEN 'waitForWords' END
+      FROM agent_waits w WHERE w.id = (o.body ->> 'wait_id')::uuid), 'open')
+    <> CASE WHEN o.settle_rendered IN ('waitStopped', 'waitForWords')
+      THEN o.settle_rendered ELSE 'open' END)`;
 
 /** What the redraw of a card that no prompt asks for reads. */
 export const cardReadsOf = (
@@ -201,13 +203,19 @@ export const cardReadsOf = (
         : await getWait(db, workspaceId as WorkspaceId, body.wait_id);
     if (wait === null) return null;
     const { target, endReason, expiresAt } = wait;
+    const [now] = rowsOf<{ held: boolean }>(
+      await db.execute(sql`
+        SELECT ${heldForWords(db)} AS held FROM agent_waits w
+        WHERE w.id = ${wait.id}::uuid`),
+    );
     return {
       kind: target.kind,
-      pullRequestNumber:
-        target.kind === "slack_reply" ? null : target.pullRequestNumber,
+      pullRequestNumber: pullRequestOf(target)?.pullRequestNumber ?? null,
+      ...(target.kind === "time" && { dueAt: target.dueAt }),
       expiresAt,
       endReason,
       stopped: heldByStop(wait),
+      heldForWords: now?.held === true,
     };
   },
 });

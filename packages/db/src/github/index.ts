@@ -1,4 +1,8 @@
-export { lockCatalogWrites } from "./catalog-repositories.ts";
+export {
+  agentRepositories,
+  lockCatalogWrites,
+  repositoriesOfAgents,
+} from "./catalog-repositories.ts";
 export {
   agentGitHubSettingsOf,
   agentGitHubSettingsRowOf,
@@ -8,7 +12,31 @@ export {
   ensureInstalledRepositoryCeiling,
   githubPolicyColumns,
   githubPolicyOfRow,
+  workspaceFeatureCeiling,
 } from "./github-settings.ts";
+export {
+  commitsPushedFor,
+  countChecks,
+  createPostgresCiStopStore,
+  endWork,
+  type GitHubWorkRow,
+  githubNumberOf,
+  holderOf,
+  holdOpened,
+  holdPullRequest,
+  lockLastWork,
+  lockWork,
+  settleWork,
+  turnRepliesOff,
+  turnSessionRepliesOff,
+  updateWork,
+  type WorkedPullRequest,
+  webhookTells,
+  workArmed,
+  workOwnerOf,
+  workSignalled,
+  worksToArm,
+} from "./github-work.ts";
 export { actorOf, sessionGitHubMcpOf } from "./mcp-egress.ts";
 export {
   attemptReadsOnly,
@@ -16,7 +44,9 @@ export {
   causeOfTurn,
   isLookAroundRoutine,
   routineOfTurn,
+  sessionNeverMerges,
   sessionReadsOnly,
+  sessionUnasked,
   type TurnCause,
   turnCarriesRoutine,
 } from "./routine-of-turn.ts";

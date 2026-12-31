@@ -9,9 +9,14 @@ import {
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
+import { SESSION_STATE_WORDS, type SessionState } from "./session-state.ts";
+import { SLACK_ACCOUNT_ASK_NOTICES } from "./slack-account-ask-notices.ts";
+import { SLACK_ADDRESS_ASK_NOTICES } from "./slack-address-ask-notices.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
+import { SLACK_DOCKER_BLOCK_NOTICES } from "./slack-docker-block-notices.ts";
 import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
+import { SLACK_ROUTINE_CARD_NOTICES } from "./slack-routine-card-notices.ts";
 import { SLACK_SHARED_CHANNEL_NOTICES } from "./slack-shared-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
@@ -59,8 +64,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "작업이 중간에 끊겼어요. 서버 연결이 잠시 끊겼어요. 마지막 저장 지점 뒤에 한 일은 확인이 필요해요.",
   ownershipLostContinue: "이어서 하기",
   // A turn whose worker went away. The owner fixed these two lines as
-  // written (spec-no-deploy-p2a.md, "P2b에서 쓸 것"): they keep their own
-  // sentence ending, unlike the lines around them.
+  // written: they keep a sentence ending of their own.
   workerGone: "하던 턴이 끊겼습니다.",
   workerGoneNote: "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
   // A turn its worker ended because the object store stayed unreachable.
@@ -114,15 +118,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   dmOff: "이 에이전트는 지금 개인 대화를 받지 않아요",
   // Also a DM's, once a day per person and pause.
   agentInactive:
-    "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 다시 켜진 뒤에 다시 말해 주세요",
+    "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하고, 긴급 정지가 풀린 뒤에 다시 말해 주세요",
   agentDeleted: "이 에이전트는 삭제됐어요. 이 작업은 시작할 수 없어요.",
   // A mention while the agent's whole workspace is emergency-stopped.
   workspaceStopped:
-    "워크스페이스 오너가 이 워크스페이스를 긴급 정지했어요. 다시 켤 때까지 새 요청을 받지 않아요. 워크스페이스 오너에게 문의하세요",
+    "워크스페이스 오너가 이 워크스페이스를 긴급 정지했어요. 풀 때까지 새 요청을 받지 않아요. 워크스페이스 오너에게 문의하세요",
   // A mention in a channel the agent has no binding for, once a day per
   // person in the channel; only that person sees it.
   channelUnbound:
-    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 워크스페이스 오너에게 에이전트의 Slack 화면에서 이 채널을 연결해 달라고 요청하세요",
+    "이 채널은 아직 이 에이전트에 연결되지 않았어요. 에이전트 관리자나 워크스페이스 오너에게 에이전트의 Slack 화면에서 이 채널을 연결해 달라고 요청하세요",
   pendingApproval:
     "이 채널은 승인을 기다리고 있어요. 이 에이전트의 관리자가 웹 콘솔의 Slack 화면에서 승인하면 답해요.",
   callerLimitedRepository:
@@ -160,34 +164,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
     "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거절을 눌러 주세요",
-  // A budget account's refusal, never the session's own limit: whose
-  // monthly limit it is, as the ledger charged the call.
-  budgetAccountUser:
-    "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
-  budgetAccountTeam:
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
-  budgetAccountAgent:
-    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 한도를 올리면 풀려요",
   ...AGENT_BUDGET_NOTICE_MESSAGES.ko,
-  // The call's model has no known price, or a call of the account (with
-  // none, the agent's) this month had a cost that could not be counted: no
-  // limit lifts that.
-  unknownPriceTokens:
-    "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델의 단가를 모르거나, 이번 달 이 예산에 비용을 셀 수 없는 호출이 있었기 때문이에요. 앞의 경우는 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요. 뒤의 경우는 다음 달 1일(UTC)에 풀려요",
-  // The account's limit refused it too: raising the limit alone does not
-  // lift it.
-  budgetAccountUserAndUnknownPrice:
-    "요청한 사람의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀려요. 단가를 모르는 모델이면 단가를 아는 모델로 바꿔 주세요",
-  budgetAccountTeamAndUnknownPrice:
-    "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 오너가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
-  budgetAccountAgentAndUnknownPrice:
-    "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 오너가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 오너에게 문의해 주세요",
-  // A session calls no model of unknown price, and none after an answer
-  // named one: no month ends it and no limit lifts it.
-  sessionLimitUnknownPrice:
-    "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 오너에게 문의해 주세요",
-  sessionLimitSpend:
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 세션 규칙에서 닿은 한도를 모두('세션 하나의 비용 최대치', '세션 하나의 토큰 최대치' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start. The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
@@ -219,6 +196,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
   workPausedInputHeld:
     "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
+  // The same while it waits and is not paused yet.
+  workWaitsInputHeld:
+    "이 작업은 지금 승인이나 답을 기다리고 있어요. 이 메시지는 받아 뒀고, 그 요청에 답하면 이어서 처리해요.",
   // The channel's one line when an owner emergency-stops the agent there.
   emergencyStop: "에이전트 관리자나 오너가 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
@@ -309,8 +289,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
-    "막힌 주소: {hosts}. 워크스페이스 오너만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
+    "막힌 주소: {hosts}. 워크스페이스 오너만 열 수 있어요. 일을 시킨 멤버와 에이전트 관리자는 웹에서 허용을 요청할 수 있어요",
   egressDeniedMore: "{hosts} 외 {count}곳",
+  egressDeniedPage: "웹에서 열기",
   // Instead of egressDenied where someone outside the company may read it.
   egressDeniedWithheld:
     "막힌 바깥 주소가 있어요. 에이전트 관리자가 콘솔의 접속 기록에서 볼 수 있어요.",
@@ -413,16 +394,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
   // It is gone from then on, not on the dot, and a person's post keeps it.
   cleanupNoticeTask:
-    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 숨기고, 그 뒤 7일 안에 오너가 되살리지 않으면 작업 공간의 파일과 함께 삭제해요. 계속 두려면 이 스레드에 말을 걸어 주세요.",
   cleanupNoticeSession:
-    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 숨기고, 그 뒤 7일 안에 오너가 되살리지 않으면 작업 공간의 파일과 함께 삭제해요. 계속 두려면 이 스레드에 말을 걸어 주세요.",
   // Once per deletion in the thread of a session the cleanup hides, for the
   // first post there since: {time} the last moment it may be restored. It
   // names nothing of the session, as anyone's post may bring it.
   cleanupHiddenTask:
-    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 오너가 되살릴 수 있어요.",
+    "이 작업 세션은 오래 쓰지 않아 숨겼어요. {time}까지는 오너가 되살릴 수 있어요.",
   cleanupHiddenSession:
-    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 오너가 되살릴 수 있어요.",
+    "이 세션은 오래 쓰지 않아 숨겼어요. {time}까지는 오너가 되살릴 수 있어요.",
   // Once in a thread an owner hid, to whoever writes there next: why is not
   // said, since all in the thread read it.
   writeInNewThread: "새 스레드에서 말해 주세요.",
@@ -453,6 +434,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "'{name}' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
   routineRunTokenMax:
     "이 회차가 한 회차 최대 토큰({tokens})을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
+  routineDraftsDeleted:
+    "메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
   routineServerDown:
     "서버가 쉬는 동안 '{name}' 루틴의 회차 {count}번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
   // A follow-up the agent set in the thread, whose time the server let pass.
@@ -477,19 +460,22 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // What the presser of a routine draft's [Start] alone is told, besides the
   // proposal's own expired and unavailable lines.
   routineProposalAlreadyStarted: "이 루틴은 이미 켜졌어요",
+  routineProposalStartedUnposted:
+    "루틴을 켰어요. 이 채널에는 시작과 결과를 올리지 않아요. 콘솔의 회차 기록에서 확인할 수 있어요",
+  routineProposalStartedHome:
+    "루틴을 켰어요. 할 만한 일을 찾으면 에이전트의 홈 채널에 제안해요. 올리지 못하면 콘솔의 회차 기록에서 확인할 수 있어요",
   routineProposalNoRight:
     "이 채널에서 루틴을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
   routineProposalSharingUnconfirmed:
     "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
-  // [Block] on the notice that a repository file turned Docker on.
-  dockerBlock: "막기",
-  dockerBlockAlready: "이미 막혀 있습니다",
-  dockerBlockNoRight: "이 에이전트의 docker를 막을 권한이 없어요",
-  dockerBlockUnavailable:
-    "지금은 docker를 막지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  ...SLACK_DOCKER_BLOCK_NOTICES.ko,
+  ...SLACK_ADDRESS_ASK_NOTICES.ko,
+  ...SLACK_ROUTINE_CARD_NOTICES.ko,
   // What the presser of [Turn back on] alone is told.
   routineResumed: "루틴을 다시 켰어요",
+  routineResumedUnposted:
+    "루틴을 다시 켰어요. 루틴의 채널에는 시작과 결과를 올리지 않아요. 콘솔의 회차 기록에서 확인할 수 있어요",
   routineAlreadyOn: "이 루틴은 이미 켜져 있어요",
   routineResumeNoRight: "이 루틴을 다시 켤 권한이 없어요",
   routineResumeUnlinked:
@@ -507,12 +493,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineRunStopped: "이 회차는 멈췄어요",
   routineRunFailed: "이 회차는 실패했어요",
   routineRunSkipped: "이 회차는 건너뛰었어요",
-  // What the presser alone is told when a press of the card that asks which
-  // account to try an MCP server with again chose nothing.
-  mcpAskExpired: "이 물음은 기한이 지나 닫혔어요. 필요하면 다시 요청해 주세요",
-  mcpAskAlreadyChosen: "이 물음에는 이미 답했어요",
-  mcpAskNotYours: "이 물음은 요청한 사람만 답할 수 있어요",
-  mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
+  ...SLACK_ACCOUNT_ASK_NOTICES.ko,
   // A channel that turned public, its `{count}` sessions now seen more widely.
   channelNowPublic:
     "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트를 쓸 수 있는 사람이 웹 콘솔에서 볼 수 있습니다.",
@@ -631,13 +612,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     channelOff: "このチャンネルではオフになっています",
     dmOff: "このエージェントは現在、1対1の会話を受け付けていません",
     agentInactive:
-      "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、再開後にもう一度話しかけてください",
+      "このエージェントは現在停止しています。エージェントの管理者に問い合わせ、緊急停止が解除された後にもう一度話しかけてください",
     agentDeleted:
       "このエージェントは削除されたため、この作業は開始できません。",
     workspaceStopped:
-      "ワークスペースオーナーがこのワークスペースを緊急停止しました。再開されるまで新しい依頼は受け付けません。ワークスペースオーナーにお問い合わせください",
+      "ワークスペースオーナーがこのワークスペースを緊急停止しました。解除されるまで新しい依頼は受け付けません。ワークスペースオーナーにお問い合わせください",
     channelUnbound:
-      "このチャンネルはまだこのエージェントに接続されていません。ワークスペースオーナーに、エージェントのSlack画面でこのチャンネルを接続してもらってください",
+      "このチャンネルはまだこのエージェントに接続されていません。エージェントの管理者かワークスペースオーナーに、エージェントのSlack画面でこのチャンネルを接続してもらってください",
     pendingApproval:
       "このチャンネルは承認を待っています。このエージェントの管理者がWebコンソールのSlack画面で承認すると応答します。",
     callerLimitedRepository:
@@ -665,25 +646,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     continuesOnWeb: "この作業の続きはWebで見られます。",
     noteRetired:
       "「指示を付けて許可」は提供を終了しました。カードの「許可」か「拒否」を押してください",
-    budgetAccountUser:
-      "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
-    budgetAccountTeam:
-      "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
-    budgetAccountAgent:
-      "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに上限を上げてもらってください",
     ...AGENT_BUDGET_NOTICE_MESSAGES.ja,
-    unknownPriceTokens:
-      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください。後者は来月1日（UTC）に解除されます",
-    budgetAccountUserAndUnknownPrice:
-      "依頼した人の今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除されます。単価が分からないモデルなら、単価が分かるモデルに替えてください",
-    budgetAccountTeamAndUnknownPrice:
-      "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースオーナーが上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください",
-    budgetAccountAgentAndUnknownPrice:
-      "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースオーナーが上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースオーナーに問い合わせてください",
-    sessionLimitUnknownPrice:
-      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースオーナーに問い合わせてください",
-    sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースオーナーが「セッションルール」で、達した上限をすべて(「1セッションの最大コスト」「1セッションの最大トークン数」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
@@ -703,6 +666,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
     workPausedInputHeld:
       "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
+    workWaitsInputHeld:
+      "この作業は今、承認か回答を待っています。このメッセージは受け取りました。そのリクエストに答えると、続けて処理します。",
     emergencyStop:
       "エージェント管理者かオーナーがこのエージェントを停止しました",
     workPausedEmergencyStop:
@@ -763,8 +728,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{servers}に再ログインが必要です。Webコンソールの{account}からログインすると、次のメッセージから使えます",
     ownAccountPage: "「アカウント」",
     egressDenied:
-      "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけで、エージェントの管理者は許可を依頼できます",
+      "ブロックされた宛先: {hosts}。開けるのはワークスペースオーナーだけです。作業を頼んだメンバーとエージェントの管理者は、ウェブで許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
+    egressDeniedPage: "ウェブで開く",
     egressDeniedWithheld:
       "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「アクセス記録」で確認できます。",
     authorUnconfirmed:
@@ -832,13 +798,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     lookAroundStartPost:
       "見回りの提案から作業を始めました。このスレッドで進めます。",
     cleanupNoticeTask:
-      "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+      "この作業セッションは{days}日間使われていません。{time}以降に非表示になり、その後7日以内にオーナーが復元しなければ、作業スペースのファイルとともに削除されます。残すには、このスレッドで話しかけてください。",
     cleanupNoticeSession:
-      "このセッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+      "このセッションは{days}日間使われていません。{time}以降に非表示になり、その後7日以内にオーナーが復元しなければ、作業スペースのファイルとともに削除されます。残すには、このスレッドで話しかけてください。",
     cleanupHiddenTask:
-      "この作業セッションは長く使われなかったため削除されました。{time}までオーナーが復元できます。",
+      "この作業セッションは長く使われなかったため非表示になりました。{time}までオーナーが復元できます。",
     cleanupHiddenSession:
-      "このセッションは長く使われなかったため削除されました。{time}までオーナーが復元できます。",
+      "このセッションは長く使われなかったため非表示になりました。{time}までオーナーが復元できます。",
     writeInNewThread: "新しいスレッドで話しかけてください。",
     cleanupDeferredTask:
       "この作業セッションには決めることが残っているため、整理を延期しました。",
@@ -865,6 +831,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ルーティン「{name}」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
     routineRunTokenMax:
       "この実行は1回あたりの最大トークン（{tokens}）を超えたため止まりました。続けるには、このスレッドに一言書いてください。",
+    routineDraftsDeleted:
+      "メッセージが削除されたため、そのメッセージから作ったルーティンの下書きも削除しました。",
     routineServerDown:
       "サーバーが止まっていた間に、ルーティン「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
     followUpServerDown:
@@ -883,18 +851,21 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "今はルーティンを停止できませんでした。しばらくしてからもう一度押してください",
     routineProposalAlreadyStarted: "このルーティンはすでに開始されています",
+    routineProposalStartedUnposted:
+      "ルーティンを開始しました。このチャンネルには開始も結果も投稿しません。コンソールの実行記録で確認できます",
+    routineProposalStartedHome:
+      "ルーティンを開始しました。やる価値のある作業を見つけると、エージェントのホームチャンネルに提案します。投稿できなかったときはコンソールの実行記録で確認できます",
     routineProposalNoRight:
       "このチャンネルでルーティンを開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
     routineProposalSharingUnconfirmed:
       "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
-    dockerBlock: "ブロック",
-    dockerBlockAlready: "すでにブロックされています",
-    dockerBlockNoRight:
-      "このエージェントのDockerをブロックする権限がありません",
-    dockerBlockUnavailable:
-      "今はDockerをブロックできませんでした。しばらくしてからもう一度押してください",
+    ...SLACK_DOCKER_BLOCK_NOTICES.ja,
+    ...SLACK_ADDRESS_ASK_NOTICES.ja,
+    ...SLACK_ROUTINE_CARD_NOTICES.ja,
     routineResumed: "ルーティンを再開しました",
+    routineResumedUnposted:
+      "ルーティンを再開しました。ルーティンのチャンネルには開始も結果も投稿しません。コンソールの実行記録で確認できます",
     routineAlreadyOn: "このルーティンはすでに動いています",
     routineResumeNoRight: "このルーティンを再開する権限がありません",
     routineResumeUnlinked:
@@ -912,11 +883,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
     routineRunSkipped: "この回はスキップしました",
-    mcpAskExpired:
-      "この質問は期限が過ぎたため閉じました。必要な場合は、もう一度依頼してください",
-    mcpAskAlreadyChosen: "この質問にはすでに答えています",
-    mcpAskNotYours: "この質問には依頼した人だけが答えられます",
-    mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
+    ...SLACK_ACCOUNT_ASK_NOTICES.ja,
     channelNowPublic:
       "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントを使える人が Web コンソールで見られるようになりました。",
     listenMentionOnly: "このチャンネルでは呼ばれた時だけ答える",
@@ -1021,12 +988,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     channelOff: "This agent is turned off in this channel",
     dmOff: "This agent is not taking one-to-one conversations right now",
     agentInactive:
-      "This agent is stopped right now. Contact the agent's manager, and write again once it is back on",
+      "This agent is stopped right now. Contact the agent's manager, and write again once the emergency stop is lifted",
     agentDeleted: "This agent was deleted, so this task can't be started.",
     workspaceStopped:
-      "A workspace owner emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace owner",
+      "A workspace owner emergency-stopped this workspace. It takes no new requests until the stop is lifted. Contact a workspace owner",
     channelUnbound:
-      "This channel isn't connected to this agent yet. Ask a workspace owner to connect it on the agent's Slack page",
+      "This channel isn't connected to this agent yet. Ask an agent manager or a workspace owner to connect it on the agent's Slack page",
     pendingApproval:
       "This channel is waiting for approval. The agent replies once one of its managers approves the channel on the agent's Slack page in the web console.",
     callerLimitedRepository:
@@ -1054,25 +1021,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     continuesOnWeb: "You can keep following this work on the web.",
     noteRetired:
       "Allow with instruction is no longer offered. Press Allow or Deny on the card",
-    budgetAccountUser:
-      "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
-    budgetAccountTeam:
-      "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
-    budgetAccountAgent:
-      "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the limit",
     ...AGENT_BUDGET_NOTICE_MESSAGES.en,
-    unknownPriceTokens:
-      "The cost can't be counted, so the model was not called: the requested model has no known price, or this budget had a call this month whose cost could not be counted. In the first case, switch to a model with a known price or ask a workspace owner. The second case lifts on the 1st of next month (UTC)",
-    budgetAccountUserAndUnknownPrice:
-      "The requester's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC). If the model has no known price, switch to one with a known price",
-    budgetAccountTeamAndUnknownPrice:
-      "The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
-    budgetAccountAgentAndUnknownPrice:
-      "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace owner can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace owner",
-    sessionLimitUnknownPrice:
-      "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace owner",
-    sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Most one session may cost”, “Most tokens one session may use”, or both) under Session rules",
     taskConnect: "To start a task, link your Slack account in the web console.",
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
@@ -1090,6 +1039,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
     workPausedInputHeld:
       "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
+    workWaitsInputHeld:
+      "This task is waiting for someone to approve or answer its request. I've kept this message and take it once they do.",
     emergencyStop: "An agent manager or an owner stopped this agent",
     workPausedEmergencyStop:
       "This task was paused when an agent manager or an owner stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
@@ -1149,8 +1100,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You need to sign in again to {servers}. Do so under {account} in the web console, and it works from your next message",
     ownAccountPage: "My account",
     egressDenied:
-      "Blocked addresses: {hosts}. Only a workspace owner can open them; an agent manager can ask for that",
+      "Blocked addresses: {hosts}. Only a workspace owner can open them. The member who asked for the work and an agent manager can ask for that on the web",
     egressDeniedMore: "{hosts} and {count} more",
+    egressDeniedPage: "Open on the web",
     egressDeniedWithheld:
       "Some outside addresses were blocked. An agent manager can see them in the console under Access log.",
     authorUnconfirmed:
@@ -1218,13 +1170,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     lookAroundStartPost:
       "Started work from a look-around proposal. It goes on in this thread.",
     cleanupNoticeTask:
-      "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+      "This task session hasn't been used for {days} days. It will be hidden after {time}, and deleted along with the files in its workspace unless an owner restores it within 7 days. To keep it, write in this thread.",
     cleanupNoticeSession:
-      "This session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+      "This session hasn't been used for {days} days. It will be hidden after {time}, and deleted along with the files in its workspace unless an owner restores it within 7 days. To keep it, write in this thread.",
     cleanupHiddenTask:
-      "This task session was deleted after going unused. An owner can restore it until {time}.",
+      "This task session was hidden after going unused. An owner can restore it until {time}.",
     cleanupHiddenSession:
-      "This session was deleted after going unused. An owner can restore it until {time}.",
+      "This session was hidden after going unused. An owner can restore it until {time}.",
     writeInNewThread: "Please write to me in a new thread.",
     cleanupDeferredTask:
       "This task session still has something to decide, so its cleanup was put off.",
@@ -1251,6 +1203,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This run of the routine '{name}' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
     routineRunTokenMax:
       "This run stopped past its per-run token maximum ({tokens}). To carry on, write a line in this thread.",
+    routineDraftsDeleted:
+      "A message was deleted, so the routine drafts made from it were deleted too.",
     routineServerDown:
       "{count} runs of the routine '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
     followUpServerDown:
@@ -1270,18 +1224,21 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "The routine couldn't be paused right now. Press again in a moment",
     routineProposalAlreadyStarted: "This routine is already on",
+    routineProposalStartedUnposted:
+      "The routine is on. Its starts and results are not posted in this channel. See its runs in the console",
+    routineProposalStartedHome:
+      "The routine is on. When it finds work worth doing, it proposes it in the agent's home channel. If it can't be posted there, see its runs in the console",
     routineProposalNoRight:
       "You don't have permission to turn on a routine in this channel. Ask the agent's managing team to turn it on",
     routineProposalSharingUnconfirmed:
       "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
-    dockerBlock: "Block",
-    dockerBlockAlready: "Docker is already blocked",
-    dockerBlockNoRight:
-      "You don't have permission to block Docker for this agent",
-    dockerBlockUnavailable:
-      "Docker couldn't be blocked right now. Press again in a moment",
+    ...SLACK_DOCKER_BLOCK_NOTICES.en,
+    ...SLACK_ADDRESS_ASK_NOTICES.en,
+    ...SLACK_ROUTINE_CARD_NOTICES.en,
     routineResumed: "The routine is back on",
+    routineResumedUnposted:
+      "The routine is back on. Its starts and results are not posted in its channel. See its runs in the console",
     routineAlreadyOn: "This routine is already on",
     routineResumeNoRight:
       "You don't have permission to turn this routine back on",
@@ -1302,11 +1259,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
     routineRunSkipped: "This run was skipped",
-    mcpAskExpired:
-      "This question has closed because its time ran out. Ask again if it is still needed",
-    mcpAskAlreadyChosen: "This question has already been answered",
-    mcpAskNotYours: "Only the person who asked can answer this question",
-    mcpAskChanged: "This button can't be handled. Please ask again",
+    ...SLACK_ACCOUNT_ASK_NOTICES.en,
     channelNowPublic:
       "This channel is now public, so everyone who can use this agent can now see its {count} sessions from this channel in the web console.",
     listenMentionOnly: "Only answer when mentioned here",
@@ -1403,6 +1356,8 @@ const NOTICE_FOR: Record<
 /** A notice before its reader is known: the words come in their language. */
 export type SlackNotice = {
   message: SlackNoticeMessage;
+  /** What the session is at, said before the message in the console's word. */
+  state?: SessionState;
   /** What a message's `{count}` stands for. */
   count?: number;
   /** What a message's `{time}` stands for, as a Slack date. */
@@ -1452,7 +1407,9 @@ export function slackNoticeText(
     }
     text = text.replaceAll("{time}", slackDateTime(notice.time));
   }
-  return text;
+  return notice.state === undefined
+    ? text
+    : `*${SESSION_STATE_WORDS[locale][notice.state]}* · ${text}`;
 }
 
 /**

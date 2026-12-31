@@ -72,7 +72,7 @@ const puts = (api: {
 }) => api.calls.filter((c) => c.method === "PUT" && c.path === SERVERS);
 
 describe("에이전트의 워크스페이스 MCP 서버", () => {
-  test("turning one on sends the whole set and keeps the others", async () => {
+  test("turning one on sends that one", async () => {
     const items = [
       server(1, { on: true }),
       server(2),
@@ -101,12 +101,8 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
       "연결 전에는 도구가 보이지 않습니다.",
     );
     await user.click(within(mcp).getByRole("switch", { name: "srv-2 켜기" }));
-    expect(
-      await within(mcp).findByText("켠 서버를 저장했습니다."),
-    ).toBeDefined();
-    expect(puts(api).map((c) => c.body)).toEqual([
-      { server_ids: [id(1), id(2)], seen_server_ids: [id(1), id(2), id(3)] },
-    ]);
+    expect(await screen.findByText("켠 서버를 저장했습니다.")).toBeDefined();
+    expect(puts(api).map((c) => c.body)).toEqual([{ add_server_ids: [id(2)] }]);
     expect(
       within(mcp)
         .getByRole("switch", { name: "srv-2 켜기" })
@@ -134,7 +130,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     expect(rowText(mcp, "srv-3")).not.toContain("2 MiB");
   });
 
-  test("every server is on by default; turning one off sends the rest", async () => {
+  test("every server is on by default; turning one off sends that one", async () => {
     const items = [1, 2, 3].map((n) => server(n, { on: true }));
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
@@ -158,11 +154,9 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     await user.click(
       await within(mcp).findByRole("switch", { name: "srv-2 켜기" }),
     );
-    expect(
-      await within(mcp).findByText("켠 서버를 저장했습니다."),
-    ).toBeDefined();
+    expect(await screen.findByText("켠 서버를 저장했습니다.")).toBeDefined();
     expect(puts(api).map((c) => c.body)).toEqual([
-      { server_ids: [id(1), id(3)], seen_server_ids: [id(1), id(2), id(3)] },
+      { remove_server_ids: [id(2)] },
     ]);
   });
 
@@ -184,10 +178,10 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
       await within(mcp).findByRole("switch", { name: "srv-1 켜기" }),
     );
     expect(
-      await within(mcp).findByText(/워크스페이스에 없는 서버입니다/),
+      await screen.findByText(/워크스페이스에 없는 서버입니다/),
     ).toBeDefined();
-    // On opening, before the save and after its refusal.
-    await waitFor(() => expect(reads()).toBe(3));
+    // On opening and after the refusal.
+    await waitFor(() => expect(reads()).toBe(2));
     expect(
       within(mcp)
         .getByRole("switch", { name: "srv-1 켜기" })
@@ -215,7 +209,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     await (await setupUser()).click(toggle);
     await waitFor(() =>
       expect(puts(api).map((c) => c.body)).toEqual([
-        { server_ids: [id(3)], seen_server_ids: [id(1), id(2), id(3)] },
+        { remove_server_ids: [id(2)] },
       ]),
     );
   });
@@ -320,6 +314,83 @@ describe("에이전트 계정 연결", () => {
     expect(rowText(mcp, "srv-2")).not.toContain(USE);
   });
 
+  test.each([
+    [me(), "MCP 서버 설정에서 켜기"],
+    [memberMe(), "워크스페이스 오너가 켤 수 있습니다."],
+  ])(
+    "the agent's changed tools show on its row, then by name once read again, and who turns them on: %#",
+    async (signedIn, who) => {
+      const active = (over: Partial<AgentMcpConnection> = {}) =>
+        own({ state: "active", tool_count: 1, ...over });
+      let items = [
+        server(1, {
+          agent_connection: active({
+            tools_unread: { added: 1, now_writes: 0, now_reads: 0, removed: 0 },
+          }),
+        }),
+      ];
+      const { api } = renderAt(ACCESS, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, signedIn),
+        [`GET ${SERVERS}`]: () => json(200, { items }),
+        [`POST ${SERVERS}/${id(1)}/tools/refresh`]: () => {
+          const tools = [
+            {
+              name: "create_issue",
+              read_only: false,
+              workspace_allowed: false,
+              off: "new" as const,
+              agent_blocked: false,
+            },
+          ];
+          items = [server(1, { tools, agent_connection: active() })];
+          return json(200, {
+            servers: {
+              items: [
+                server(1, {
+                  tools,
+                  agent_connection: active({
+                    tool_changes: {
+                      added: ["create_issue"],
+                      now_writes: [],
+                      now_reads: [],
+                      removed: [],
+                    },
+                  }),
+                }),
+              ],
+            },
+          });
+        },
+      });
+      const mcp = await section();
+      const full = await within(mcp).findByText("새 도구 1개");
+      // A phone's row says the sum in its place, first on its line of facts.
+      expect(full.className).toContain("max-md:hidden");
+      expect(
+        mcp.querySelector('[data-slot="table-summary"]')?.textContent,
+      ).toStartWith("도구 1개 바뀜 · ");
+      const user = await setupUser();
+      await user.click(
+        within(mcp).getByRole("button", {
+          name: "도구 다시 읽기",
+        }),
+      );
+      await within(mcp).findByText("도구 1개가 바뀌었습니다");
+      expect(mcp.textContent).toContain(
+        "새 도구 1개: create_issue. 꺼져 있습니다.",
+      );
+      expect(mcp.textContent).toContain(who);
+      expect(within(mcp).queryByRole("button", { name: /^create_issue/ })).toBe(
+        null,
+      );
+      expect(within(mcp).queryByRole("checkbox")).toBeNull();
+      expect(writes(api).map(({ path }) => path)).toEqual([
+        `${SERVERS}/${id(1)}/tools/refresh`,
+      ]);
+    },
+  );
+
   test("a server whose account must be connected again is open from the start; the others wait for a press", async () => {
     renderAt(ACCESS, {
       ...agentServer().routes,
@@ -340,6 +411,32 @@ describe("에이전트 계정 연결", () => {
     expect(await expanded("srv-1")).toBe("false");
     expect(await expanded("srv-2")).toBe("true");
   });
+
+  test.each([
+    [{}, 1],
+    // One who does not manage the agent sees the row, with nothing to press.
+    [{ actions: [] }, 0],
+  ])(
+    "a link to one server opens its row, where a manager connects it: %#",
+    async (viewer, ways) => {
+      renderAt(`${ACCESS}&server=srv-2`, {
+        ...agentServer(viewer).routes,
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        [`GET ${SERVERS}`]: () =>
+          json(200, {
+            items: [1, 2].map((n) => server(n, { agent_connection: own() })),
+          }),
+      });
+      const mcp = await closedSection();
+      const open = await within(mcp).findByRole("button", { expanded: true });
+      expect(open.textContent).toEndWith("srv-2");
+      expect(
+        within(mcp).queryAllByRole("button", {
+          name: "srv-2에 에이전트 token 넣기",
+        }),
+      ).toHaveLength(ways);
+    },
+  );
 
   test("a server that takes both offers the token before the sign-in; one that takes a token alone offers no sign-in", async () => {
     renderAt(ACCESS, {
@@ -431,6 +528,33 @@ describe("에이전트 계정 연결", () => {
     }
   });
 
+  test("a row counts the tools of the account that stands: the workspace's alone, the agent's alone, the agent's over both", async () => {
+    const agents = own({ state: "active", tool_count: 3 });
+    const none = { state: "none", connected_by: null } as const;
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, {
+          items: [
+            server(1, { tool_count: 5 }),
+            server(2, { ...none, agent_connection: agents }),
+            server(3, { tool_count: 5, agent_connection: agents }),
+          ],
+        }),
+    });
+    const mcp = await section();
+    await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
+    expect(
+      [1, 2, 3].map(
+        (n) =>
+          within(mcp)
+            .getByRole("switch", { name: `srv-${n} 켜기` })
+            .closest("tr")?.children[2]?.textContent,
+      ),
+    ).toEqual(["5", "3", "3"]);
+  });
+
   test("a manager puts in the agent's token on the agent's path, and the answer shows", async () => {
     const value = crypto.randomUUID();
     const before = [server(1, { agent_connection: own() })];
@@ -465,9 +589,7 @@ describe("에이전트 계정 연결", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
-      await within(mcp).findByText(
-        ko("agentMcpConnection.tokenSaved", "srv-1"),
-      ),
+      await screen.findByText(ko("agentMcpConnection.tokenSaved", "srv-1")),
     ).toBeDefined();
     expect(writes(api).map((c) => [c.method, c.path, c.body])).toEqual([
       ["PUT", `${SERVERS}/${id(1)}/token`, { token: value }],
@@ -557,7 +679,7 @@ describe("에이전트 계정 연결", () => {
       }),
     );
     expect(
-      await within(mcp).findByText(
+      await screen.findByText(
         ko("agentMcpConnection.disconnectedNotRevoked", "srv-1"),
       ),
     ).toBeDefined();

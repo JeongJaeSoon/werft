@@ -6,11 +6,13 @@ import {
   sharingHeard,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
+import { alias } from "drizzle-orm/pg-core";
+import { sessionPageOpens } from "../access-control/index.ts";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  linkedAccounts,
   routineRuns,
   routines,
   sessionLinks,
@@ -27,31 +29,13 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
+import { agentAccountOn, bindingNowOf } from "./channel-agent-account.ts";
 import { linkDetached } from "./detached-threads.ts";
 import { workspaceSharedChannelUses } from "./shared-channel-use.ts";
 import {
   channelHasOutsiderNow,
   channelReadByMembersNow,
 } from "./slack-channel-left.ts";
-import { agentAccountOn } from "./surface-binding-record.ts";
-
-/**
- * The id of the binding a link's thread is judged by: the agent's live one of
- * the channel in the same Slack workspace, so a thread begun before the app
- * was installed again goes on under it, else the one the link was made on.
- */
-const bindingNowOf = (
-  link: Record<
-    "installationId" | "agentId" | "channelId" | "surfaceBindingId",
-    AnyPgColumn
-  >,
-) => sql`coalesce((
-  SELECT nb.id FROM surface_bindings nb
-  JOIN slack_installations ni ON ni.id = nb.installation_id
-  JOIN slack_installations li ON li.team_id = ni.team_id
-  WHERE li.id = ${link.installationId} AND nb.agent_id = ${link.agentId}
-    AND nb.external_surface_id = ${link.channelId} AND nb.revoked_at IS NULL
-  LIMIT 1), ${link.surfaceBindingId})`;
 
 // Whether the outer statement's `session_links` thread answering its `turns`
 // row is one outsiders read whoever is in its channel: a guest or a person of
@@ -106,14 +90,28 @@ export async function nameableThread(
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
- * addresses are never to be named there, `endsWait` when the turn is the
- * result of a wait.
+ * addresses are never to be named there, `egressOffered` the ones a card of
+ * the asker's already names, `egressPageOpens` when the person called may open
+ * the session on the web, `endsWait` when the turn is the result of a wait.
  */
-export const slackTurnNoteColumns = {
+export const slackTurnNoteColumns = (db: Database) => ({
   endsWait: turnEndsWait,
   ...turnNoteColumns,
+  egressOffered: sql<{ host: string; port: number }[] | null>`(
+    SELECT jsonb_agg(ao.body -> 'address_ask') FROM slack_outbox ao
+    WHERE ao.session_id = ${turns.sessionId}
+      AND ao.body ->> 'tells' = 'addressAsk'
+      AND ao.slack_user_id = ${linkedAccounts.externalUserId}
+      AND ao.created_at >= ${turns.createdAt}
+      AND ao.status IN ('pending', 'sending', 'sent'))`,
+  egressPageOpens: sql<true | null>`CASE WHEN ${sessionPageOpens(db, {
+    workspaceId: sql`${sessionLinks.workspaceId}`,
+    userId: sql`${linkedAccounts.userId}`,
+    sessionId: sql`${turns.sessionId}`,
+    channelId: sql`${sessionLinks.channelId}`,
+  })} THEN true END`,
   egressWithheld: sql<true | null>`CASE WHEN ${readOutside} THEN true END`,
-};
+});
 
 /**
  * Whom a turn's reply calls: who sent it, or whose wait woke it, or else who
@@ -491,7 +489,7 @@ async function audienceOf(
   if (row?.members !== true) return unknown;
   switch (channel.surfaceKind) {
     case "public_channel":
-      return { kind: "workspace" };
+      return { kind: "workspace", ...at };
     case "private_channel":
       return { kind: "channel", ...at };
     default:

@@ -40,6 +40,7 @@ import type {
   ListTeamsResponse,
   ListTurnsResponse,
   LoginMethodsResponse,
+  MemberDeparture,
   SessionDetail,
   SessionRelation,
   SessionShareAccess,
@@ -197,6 +198,8 @@ export function queryKeysOf(client: ApiClient) {
   const s = scopedKey(client)[0];
   return {
     members: [s, "members"] as const,
+    memberDeparture: (userId: string) =>
+      [s, "member-departure", userId] as const,
     // Under "members", so every member change refreshes the loaded pages too.
     memberPages: (q: string | undefined) =>
       [s, "members", "pages", { q: q ?? null }] as const,
@@ -494,6 +497,19 @@ export function invitesQuery(client: ApiClient) {
   return queryOptions(
     queryKeysOf(client).invites,
     () => unwrap(client.GET("/v1/invites")) as Promise<ListInvitesResponse>,
+  );
+}
+
+/** What the member's leaving, or no longer being an owner, leaves to see to. */
+export function memberDepartureQuery(client: ApiClient, userId: string) {
+  return queryOptions(
+    queryKeysOf(client).memberDeparture(userId),
+    () =>
+      unwrap(
+        client.GET("/v1/members/{user_id}/departure", {
+          params: { path: { user_id: userId } },
+        }),
+      ) as Promise<MemberDeparture>,
   );
 }
 
@@ -883,6 +899,17 @@ export function sessionListStatusOf(query: {
   for (const part of query.queryKey) {
     const status = (part as { status?: unknown } | null)?.status;
     if (typeof status === "string") return status;
+  }
+  return undefined;
+}
+
+/** The states a session list's key filters on, as the API takes them. */
+export function sessionListStatesOf(query: {
+  queryKey: readonly unknown[];
+}): readonly string[] | undefined {
+  for (const part of query.queryKey) {
+    const state = (part as { state?: unknown } | null)?.state;
+    if (typeof state === "string") return state.split(",");
   }
   return undefined;
 }

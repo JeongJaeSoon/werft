@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { AgentError } from "@werft-ai/contracts/agent-error";
 import { ForgeCredentialError } from "../../../action/ports/forge.ts";
 import {
   GitHubCallError,
@@ -9,8 +10,11 @@ import type { WaitGitHubReader } from "../../../waits/index.ts";
 import type {
   WaitArmOutcome,
   WaitArmStore,
+  WaitAskerOfAgent,
+  WaitTimeOutcome,
 } from "../../../waits/ports/wait-arm-store.ts";
-import { waitEndTextIn } from "../../../waits/wait-end.ts";
+import { waitEndTextIn, waitTimeText } from "../../../waits/wait-end.ts";
+import { waitReadError } from "../../../waits/wait-read-error.ts";
 import type { WerftMcpCall } from "../part.ts";
 import { WERFT_WAIT_TOOL, waitPart } from "./wait.ts";
 
@@ -30,6 +34,12 @@ const ASKER = {
   agentId: "agent-1",
   askedBy: { kind: "user" as const, id: "ada" },
 };
+const SET = {
+  outcome: "armed" as const,
+  dueAt: new Date("2026-12-28T00:00:00Z"),
+  timeZone: "Asia/Seoul",
+  replaced: null,
+};
 const COMMIT = "a".repeat(40);
 type Read = Awaited<ReturnType<WaitGitHubReader["readToArm"]>>;
 
@@ -37,16 +47,31 @@ function world(
   options: {
     read?: Read["answer"] | Error;
     outcome?: WaitArmOutcome;
+    again?: Awaited<ReturnType<WaitArmStore["followAgain"]>>;
     ended?: number;
     outsider?: true;
+    time?: WaitTimeOutcome;
+    timeEnded?: Date | null;
   } = {},
 ) {
+  const times: unknown[] = [];
   const reads: unknown[] = [];
   const armed: Parameters<WaitArmStore["arm"]>[] = [];
   const takenBack: unknown[] = [];
-  const [tool] =
+  const again: unknown[] = [];
+  const timeZoneOf = async (asker: WaitAskerOfAgent) =>
+    asker === ASKER ? "Asia/Seoul" : null;
+  const [tool, timeTool] =
     waitPart({
       store: {
+        armTime: async (call, request, zoneOf) => {
+          times.push([call, request, await zoneOf(ASKER)]);
+          return options.time ?? SET;
+        },
+        takeBackTime: async (call) => {
+          times.push([call, "cancel"]);
+          return options.timeEnded ?? null;
+        },
         readRefused: async (call) =>
           options.outsider && call === CALL ? "outsider" : null,
         arm: async (...asked) => {
@@ -62,6 +87,16 @@ function world(
         followReviews: async () => {
           throw new Error("not used");
         },
+        followAgain: async (...asked) => {
+          again.push(asked);
+          return (
+            options.again ?? {
+              outcome: "armed",
+              expiresAt: new Date("2026-12-30T16:00:00Z"),
+              asker: ASKER,
+            }
+          );
+        },
         takeBack: async (...asked) => {
           takenBack.push(asked);
           return options.ended ?? 1;
@@ -74,11 +109,20 @@ function world(
           return { repositoryId: "repo-7", answer: options.read ?? NOT_YET };
         },
       },
-      endTextOf: waitEndTextIn(async (asker) =>
-        asker === ASKER ? "Asia/Seoul" : null,
-      ),
+      endTextOf: waitEndTextIn(timeZoneOf),
+      timeZoneOf,
+      timeTextOf: waitTimeText,
+      readErrorOf: (error) => waitReadError(error, { consoleOrigin: null }),
+      consoleOrigin: null,
     }).tools ?? [];
-  if (tool === undefined) throw new Error("no tool");
+  if (tool === undefined || timeTool === undefined) throw new Error("no tool");
+  const askTime = async (args: object) => {
+    const result = await timeTool.call({ note: "look again", ...args }, CALL);
+    return {
+      isError: result.isError ?? false,
+      text: result.content.map(({ text }) => text).join("\n"),
+    };
+  };
   const ask = async (args: object) => {
     const result = await tool.call(
       { for: "pr_checks", commit_sha: COMMIT, note: "fix it", ...args },
@@ -89,7 +133,22 @@ function world(
       text: result.content.map(({ text }) => text).join("\n"),
     };
   };
-  return { tool, ask, reads, armed, takenBack };
+  return {
+    tool,
+    ask,
+    reads,
+    armed,
+    again,
+    takenBack,
+    timeTool,
+    askTime,
+    times,
+  };
+}
+
+function errorOf({ isError, text }: { isError: boolean; text: string }) {
+  expect(isError).toBe(true);
+  return (JSON.parse(text) as { error: AgentError }).error;
 }
 
 /** A wait on pull request #412 in place of the commit's checks. */
@@ -190,20 +249,28 @@ describe("wait_for", () => {
   });
 
   test.each([
-    ["another's repository", "repository_not_allowed", "may not work on"],
-    ["reading CI off for the agent", "feature_off", "CI is off"],
-    ["reading CI off for the workspace", "over_workspace_ceiling", "workspace"],
-    ["GitHub off for the agent", "github_disabled", "GitHub is off"],
-    ["no repository to mean", "repository_none", "Name one"],
-    ["a setting with no words here", "app_required", "(app_required)"],
+    ["another's repository", "repository_not_allowed", {}],
+    [
+      "reading CI off for the agent",
+      "feature_off",
+      {
+        code: "workflows_off",
+        where: expect.stringContaining("Manage agents > this agent > GitHub"),
+      },
+    ],
+    [
+      "reading CI off for the workspace",
+      "over_workspace_ceiling",
+      { code: "workflows_off", who: "a workspace owner" },
+    ],
+    ["GitHub off for the agent", "github_disabled", {}],
+    ["no repository to mean", "repository_none", {}],
+    ["no App to read as", "app_required", {}],
   ] as const)(
     "%s is refused with the reason, and nothing is armed",
     async (_name, code, says) => {
       const { ask, armed } = world({ read: new GitHubGateError(code, null) });
-      const { isError, text } = await ask({});
-      expect(isError).toBe(true);
-      expect(text).toStartWith("Refused: ");
-      expect(text).toContain(says);
+      expect(errorOf(await ask({}))).toMatchObject({ code, ...says });
       expect(armed).toEqual([]);
     },
   );
@@ -213,21 +280,17 @@ describe("wait_for", () => {
       const missing = world({
         read: new GitHubCallError("read", status, null),
       });
-      expect(await missing.ask({})).toMatchObject({
-        isError: true,
-        text: expect.stringContaining("no such commit or pull request"),
-      });
+      expect(errorOf(await missing.ask({})).code).toBe("not_found");
     }
-    for (const error of [
-      new GitHubCallError("read", 502, null),
-      new GitHubUnavailableError("down"),
-      new ForgeCredentialError("no App"),
-    ]) {
+    for (const [error, then] of [
+      [new GitHubCallError("read", 502, null), "retry_later"],
+      [new GitHubUnavailableError("no App"), "ask_person"],
+      [new ForgeCredentialError("no App"), "ask_person"],
+    ] as const) {
       const { ask, armed } = world({ read: error });
-      expect(await ask({})).toMatchObject({
-        isError: true,
-        text: expect.stringContaining("could not be read"),
-      });
+      const { code, next } = errorOf(await ask({}));
+      expect(code).not.toBe("not_found");
+      expect(next).toBe(then);
       expect(armed).toEqual([]);
     }
   });
@@ -235,9 +298,7 @@ describe("wait_for", () => {
   test("in work someone not known to be a member took part in, nothing is read or armed", async () => {
     for (const args of [{}, REVIEW]) {
       const { ask, reads, armed } = world({ outsider: true });
-      const answer = await ask(args);
-      expect(answer.isError).toBe(true);
-      expect(answer.text).toContain("Refused: a guest, or someone who could");
+      expect(errorOf(await ask(args)).code).toBe("guest_took_part");
       expect([reads, armed]).toEqual([[], []]);
     }
   });
@@ -256,18 +317,17 @@ describe("wait_for", () => {
   });
 
   test.each([
-    ["no_turn", "no turn"],
-    ["no_person", "no person"],
-    ["no_budget", "budget"],
-    ["turned_off", "turned off"],
-    ["past_end", "has passed"],
+    ["no_turn", "no_turn_yet"],
+    ["no_person", "no_person_asked"],
+    ["no_budget", "budget_for_own_work"],
+    ["turned_off", "person_turned_off"],
+    ["restarted", "work_not_wanted"],
+    ["past_end", "time_not_taken"],
   ] as const)(
     "the store's refusal %s reaches the agent with its reason",
-    async (reason, says) => {
+    async (reason, code) => {
       const { ask } = world({ outcome: { outcome: "refused", reason } });
-      const { isError, text } = await ask({});
-      expect(isError).toBe(true);
-      expect(text).toContain(says);
+      expect(errorOf(await ask({}))).toMatchObject({ code });
     },
   );
 
@@ -299,6 +359,36 @@ describe("wait_for", () => {
     );
   });
 
+  test("a person's word that it goes on by itself again turns that on, for the pull request in the repository read", async () => {
+    const on = { ...REVIEW, note: undefined, keep_following: true };
+    const { ask, again, armed } = world();
+    expect((await ask(on)).text).toStartWith("On again");
+    expect(again).toEqual([
+      [
+        CALL,
+        {
+          id: expect.any(String),
+          repositoryId: "repo-7",
+          pullRequestNumber: 412,
+        },
+      ],
+    ]);
+    expect(armed).toEqual([]);
+    const refused = (
+      reason: Extract<
+        Awaited<ReturnType<WaitArmStore["followAgain"]>>,
+        { outcome: "refused" }
+      >["reason"],
+    ) => world({ again: { outcome: "refused", reason } }).ask(on);
+    expect((await refused("not_its_work")).text).toStartWith("Not turned on");
+    expect(errorOf(await refused("not_asked_now")).code).toBe(
+      "no_person_asked",
+    );
+    expect(errorOf(await refused("no_budget")).code).toBe(
+      "budget_for_own_work",
+    );
+  });
+
   test("a wait with no note, on a Slack reply, or naming a session is not read as one", async () => {
     for (const args of [
       { note: undefined },
@@ -310,21 +400,107 @@ describe("wait_for", () => {
       { ...REVIEW, for: "pr_checks" },
       { ...REVIEW, commit_sha: COMMIT },
       { ...REVIEW, pull_request_number: undefined },
+      // Going on by itself again is asked for alone.
+      { ...REVIEW, keep_following: true },
+      { keep_following: true, note: undefined },
     ]) {
       const { ask, reads } = world();
-      expect(await ask(args)).toMatchObject({
-        isError: true,
-        text: expect.stringContaining("Invalid arguments"),
+      expect(errorOf(await ask(args))).toMatchObject({
+        code: "bad_request",
+        next: "fix_call",
       });
       expect(reads).toEqual([]);
     }
   });
 
   test("the agent is told whose reviews count, and of no wait on Slack", () => {
-    const { description } = world().tool;
-    expect(description).toContain(
-      "Only reviews by people who may write to the repository count",
-    );
-    expect(description).not.toContain("Slack");
+    const { description, inputSchema } = world().tool;
+    const told = `${description} ${JSON.stringify(inputSchema)}`;
+    expect(told).toContain("a person who may write to the repository");
+    expect(told).not.toContain("Slack");
+  });
+});
+
+describe("set_follow_up", () => {
+  test("sets a time from now or on the person's clock, and answers with the day and hour there", async () => {
+    const { timeTool, askTime, times } = world();
+    expect(timeTool).toMatchObject({ name: "set_follow_up", writes: true });
+    const answer = await askTime({ after_minutes: 180 });
+    expect(answer.isError).toBe(false);
+    expect(answer.text).toContain("Monday 2026-12-28 09:00 (Asia/Seoul)");
+    expect(answer.text).not.toContain("took the place");
+    await askTime({ in_days: 1, time: "09:30" });
+    const request = { id: expect.any(String), note: "look again" };
+    expect(times).toEqual([
+      [CALL, { ...request, at: { afterMinutes: 180 } }, "Asia/Seoul"],
+      [
+        CALL,
+        { ...request, at: { inDays: 1, hour: 9, minute: 30 } },
+        "Asia/Seoul",
+      ],
+    ]);
+  });
+
+  test("the time it dropped is named, and so is a zone that is not known", async () => {
+    const { text } = await world({
+      time: {
+        ...SET,
+        timeZone: null,
+        replaced: new Date("2026-12-27T21:00:00Z"),
+      },
+    }).askTime({ after_minutes: 5 });
+    expect(text).toContain("Monday 2026-12-28 00:00");
+    expect(text).toContain("Sunday 2026-12-27 21:00");
+    expect(text).toContain("in UTC");
+  });
+
+  test.each([
+    ["no_turn", "no_turn_yet", "stop"],
+    ["no_person", "no_person_asked", "stop"],
+    ["no_budget", "budget_for_own_work", "ask_person"],
+    ["turned_off", "person_turned_off", "stop"],
+    ["restarted", "work_not_wanted", "stop"],
+    ["outsider", "guest_took_part", "ask_person"],
+    ["set_in_thread", "reminder_set_before", "stop"],
+    ["chain_over", "needs_a_person_first", "ask_person"],
+    ["past_end", "time_not_taken", "fix_call"],
+    ["too_far", "time_not_taken", "fix_call"],
+    ["no_time_zone", "time_not_taken", "fix_call"],
+  ] as const)(
+    "the store's refusal %s reaches the agent with its reason",
+    async (reason, code, next) => {
+      const { askTime } = world({ time: { outcome: "refused", reason } });
+      const answer = await askTime({ after_minutes: 5 });
+      expect(errorOf(answer)).toMatchObject({ code, next });
+    },
+  );
+
+  test("cancelling needs no note and says whether there was one", async () => {
+    const cancel = { cancel: true, note: undefined };
+    expect((await world().askTime(cancel)).text).toContain("Nothing was set");
+    const { askTime, times } = world({ timeEnded: SET.dueAt });
+    expect((await askTime(cancel)).text).toContain("Cancelled");
+    expect(times).toEqual([[CALL, "cancel"]]);
+  });
+
+  test("no time, two times or half of one, and no note are not read as one", async () => {
+    for (const args of [
+      {},
+      { after_minutes: 5, in_days: 1, time: "09:00" },
+      { after_minutes: 5, time: "09:00" },
+      { in_days: 1 },
+      { time: "09:00" },
+      { in_days: 1, time: "9am" },
+      { in_days: -1, time: "09:00" },
+      { after_minutes: 5, note: " " },
+      { after_minutes: 5, session_id: "session-2" },
+    ]) {
+      const { askTime, times } = world();
+      expect(errorOf(await askTime(args))).toMatchObject({
+        code: "bad_request",
+        next: "fix_call",
+      });
+      expect(times).toEqual([]);
+    }
   });
 });

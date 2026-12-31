@@ -1,5 +1,7 @@
 import {
   type ClaimGit,
+  type ClaimGitAuthor,
+  ENGINE_COAUTHOR_EMAILS,
   GITHUB_LOGIN_PATTERN,
   githubNoreplyEmail,
   type SessionGitHubAttribution,
@@ -73,6 +75,25 @@ export function claimGitOf(
     co_author: coAuthorOf(record),
     // Null makes the worker's trailer name the session id.
     session_url: sessionUrlOf(consoleOrigin, sessionId),
+  };
+}
+
+/**
+ * The claim's fields on the session's commits, each left off when there is
+ * none. `git_agent` is the agent's name as one trailer line holds it.
+ */
+export function claimGitFieldsOf(
+  record: SessionAttributionRecord | null | undefined,
+  git: ClaimGit | undefined,
+  author: ClaimGitAuthor | null | undefined,
+) {
+  const name = (record?.agent?.name ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return {
+    ...(git === undefined
+      ? {}
+      : { git, git_strip: [...ENGINE_COAUTHOR_EMAILS] }),
+    ...(author === undefined ? {} : { git_author: author }),
+    ...(name === "" ? {} : { git_agent: name }),
   };
 }
 

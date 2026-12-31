@@ -12,6 +12,7 @@ import {
   Code,
   EmptyState,
   Link as FileLink,
+  FilterBar,
   formatTableDateTime,
   Link,
   NativeSelect,
@@ -31,6 +32,7 @@ import {
 import { Download } from "lucide-react";
 import { useState } from "react";
 import { scopedKey } from "../api/queries.ts";
+import { AddressCode } from "../components/address-code.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -111,7 +113,6 @@ function Pick({
   return (
     <NativeSelect
       aria-label={label}
-      className="max-w-60 truncate"
       value={value ?? ""}
       onChange={(event) => onPick(event.target.value || undefined)}
     >
@@ -208,7 +209,7 @@ export function SecretRequests({
           )
         }
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <FilterBar>
           <Pick
             label={t("secrets.requests.secret.label")}
             all={t("secrets.requests.secret.all")}
@@ -238,7 +239,7 @@ export function SecretRequests({
             )}
             onPick={(value) => pick("requester_id", value)}
           />
-        </div>
+        </FilterBar>
         {lines.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />
         ) : lines.isError && lines.data === undefined ? (
@@ -432,7 +433,7 @@ function Unseen({
                     {secretOf(t, total)}
                   </TableCell>
                   <TableCell className="py-2 whitespace-normal">
-                    <Code className="wrap-anywhere">{address}</Code>
+                    <AddressCode address={address} />
                   </TableCell>
                   <TableCell>{last}</TableCell>
                   <TableCell variant="numeric">{total.failed}</TableCell>

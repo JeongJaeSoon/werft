@@ -1,6 +1,7 @@
 import {
   type AnswerChannelsRead,
   type ConversationId,
+  type ConversationTurnId,
   type CreateSessionResponse,
   newSessionGitHubPolicy,
   normalizeSessionTitle,
@@ -189,6 +190,8 @@ export function sessionStart(
         closedToGuests?: ToldChannels;
         /** As `AcceptSessionInput.foundBySearch`. */
         foundBySearch?: AnswerChannelsRead;
+        /** As `AcceptSessionInput.staysPrivate`. */
+        staysPrivate?: true;
         origin?: SessionInputOrigin;
         /** As `AcceptSessionInput.readBefore`. */
         readBefore?: unknown;
@@ -208,6 +211,8 @@ export function sessionStart(
         carry?: AcceptSessionInput["carry"];
         /** As `AcceptSessionInput.threadLinkId`. */
         threadLinkId?: string;
+        /** As `AcceptSessionInput.taskTurnId`. */
+        taskTurnId?: ConversationTurnId;
         /** As `AcceptSessionInput.accountAskId`; needs `private`. */
         accountAskId?: string;
         /** As `AcceptSessionInput.handoffId`. */
@@ -228,7 +233,7 @@ export function sessionStart(
       if (
         input.task !== undefined &&
         (input.parentConversationId === undefined ||
-          (input.origin === undefined && input.task.inputId === undefined))
+          (input.origin === undefined && input.readBefore === undefined))
       ) {
         throw new Error("a task session needs its conversation and its input");
       }
@@ -425,10 +430,12 @@ export function sessionStart(
         ...(extensionRefusal === null
           ? {}
           : { extensionsRefused: true as const }),
-        // Handed work came in on no surface.
-        ...(input.handoffId === undefined
-          ? { channel: actor.subject.surface.kind }
-          : { handoffId: input.handoffId }),
+        // Handed work came in on no surface, and a routine's run on none either.
+        ...(input.handoffId !== undefined
+          ? { handoffId: input.handoffId }
+          : input.wokenBy?.method === "person_routine"
+            ? {}
+            : { channel: actor.subject.surface.kind }),
         titleIn,
         title:
           input.body.title === undefined
@@ -476,6 +483,7 @@ export function sessionStart(
           : { parentConversationId: input.parentConversationId }),
         ...(input.closedToGuests && { closedToGuests: input.closedToGuests }),
         ...(input.foundBySearch && { foundBySearch: input.foundBySearch }),
+        ...(input.staysPrivate && { staysPrivate: input.staysPrivate }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.readBefore === undefined
           ? {}
@@ -492,6 +500,7 @@ export function sessionStart(
         ...(input.threadLinkId === undefined
           ? {}
           : { threadLinkId: input.threadLinkId }),
+        ...(input.taskTurnId && { taskTurnId: input.taskTurnId }),
         ...(input.accountAskId && { accountAskId: input.accountAskId }),
         message: input.body.message,
         ...(input.files

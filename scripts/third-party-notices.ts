@@ -57,11 +57,16 @@ const IMAGE_ROOTS: Record<Image, readonly string[]> = {
 /**
  * Packages a Dockerfile deletes after its install, by name or a name prefix
  * ending in `*`: they are in the closure but not in the image.
- * tests/images.test.ts holds the worker build's removal (the Claude runtime's
- * image:verify) to this list.
+ * tests/images.test.ts holds the removals (the Claude runtime's image:verify
+ * for the worker, scripts/image-prune.sh for the control host) to this list.
  */
 export const REMOVED_AFTER_INSTALL: Record<Image, readonly string[]> = {
-  "control-host": ["@napi-rs/canvas*"],
+  "control-host": [
+    "@electric-sql/pglite",
+    "@types/*",
+    "bun-types",
+    "@napi-rs/canvas*",
+  ],
   worker: ["@anthropic-ai/claude-agent-sdk-linux-*-musl"],
   "egress-proxy": [],
 };

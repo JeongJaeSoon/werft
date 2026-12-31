@@ -6,9 +6,19 @@ import type {
   WokenBy,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
+import type { SessionInputParticipation } from "./input-participation.ts";
+
+/** Where words come from: sessions, and turns and routines told of others'. */
+export type WordsOf = {
+  sessions: readonly string[];
+  turns?: readonly string[];
+  routines?: readonly string[];
+};
 
 /** What a turn that takes another agent's words is stored with. */
 export type HandedInput = {
+  /** Where those words were written. */
+  wordsOf: WordsOf;
   /** The credential the person whose request it all began with came in on. */
   requesterAuth: RequesterAuth | null;
   /** The agents whose words it takes. */
@@ -78,14 +88,57 @@ export type HandedSessionParticipation = {
 /** The part handed work has in a stop of the session that handed it on. */
 export type HandingSessionParticipation = {
   /**
-   * Ends what the session handed to other agents, that person's requests
-   * alone where `askedBy` names one: nothing of it comes back. Called with
-   * the session's row held; true when any of it still went on.
+   * Ends what the session handed to other agents and still goes on, that
+   * person's requests alone where `askedBy` names one: no answer of it comes.
+   * Where the stop is of the turn `asked`, only what was handed on for that
+   * message alone. One that came back by then is told still, unless the
+   * session `forgets` what it was doing. Called with the session's row held;
+   * true when any of it still went on.
    */
   handingSessionStopped(
     tx: Database,
-    stop: { sessionId: string; askedBy: string | null },
+    stop: {
+      sessionId: string;
+      askedBy: string | null;
+      asked?: number;
+      forgets?: true;
+    },
   ): Promise<boolean>;
+};
+
+/** The part work that waits for an account has in a stop of its session. */
+export type AccountWaitsParticipation = {
+  /**
+   * Has none of it go on by a connection until a person speaks, that person's
+   * alone where `askedBy` names one, and only what the turn `asked` waits for
+   * where the stop is of that turn. Called with the session's row held and
+   * before the stop is written; how many would have gone on.
+   */
+  accountWaitsStopped(
+    tx: Database,
+    stop: { sessionId: string; askedBy: string | null; asked?: number },
+  ): Promise<number>;
+};
+
+/** The part the reminders of the session's thread have in a stop of its work. */
+export type RemindersParticipation = {
+  /**
+   * Has the reminders that wait for a person's words now (`waitsForWord`) say
+   * nothing more until those: a turn one woke ends, and what it had yet to
+   * post is taken back. Called with the session's row held, once the stop or
+   * the denial is written.
+   */
+  remindersStopped(tx: Database, sessionId: string): Promise<void>;
+};
+
+/** The part what a session set for later has in the close of its work. */
+export type ClosedWorkParticipation = {
+  /**
+   * Ends the thread's reminders that a stop of the work holds: nobody's words
+   * reach them any more. Called with the session's row held, once it is
+   * `closed`, wherever that is written (closed-session.test.ts).
+   */
+  workClosed(tx: Database, sessionId: string): Promise<void>;
 };
 
 /** The words of another agent's an input is; undefined for any other input. */
@@ -112,6 +165,42 @@ export const wokeTheTurn = async (
   wokenBy?.method === "handoff_turn"
     ? handedWork.woke(tx, wokenBy.handoff_turn_id)
     : null;
+
+/**
+ * Whose words an input to a session says; undefined for a person's own. A turn
+ * nobody wrote for says it in its own words, which hold what it was told of,
+ * and a routine's run in the routine's.
+ */
+const wordsSaid = (
+  {
+    wokenBy,
+    conversationTurnId,
+    principal,
+  }: Pick<AppendMessageInput, "wokenBy" | "conversationTurnId" | "principal">,
+  handed: HandedInput | null | undefined,
+): WordsOf | undefined => {
+  const turn = wokenBy === undefined ? undefined : conversationTurnId;
+  const routine = principal.actor?.routineId;
+  if (turn === undefined && routine === undefined) return handed?.wordsOf;
+  return {
+    sessions: handed?.wordsOf.sessions ?? [],
+    turns: [...(handed?.wordsOf.turns ?? []), ...(turn ? [turn] : [])],
+    routines: routine === undefined ? [] : [routine],
+  };
+};
+
+/**
+ * Has the session, its row held, take the words its input says. What the turn
+ * that opens a session was told of is asked through that turn, not given here.
+ */
+export const takeWordsSaid = (
+  tx: Database,
+  participation: Pick<SessionInputParticipation, "takeWords">,
+  sessionId: string,
+  input: Parameters<typeof wordsSaid>[0],
+  handed: HandedInput | null | undefined,
+): Promise<void> =>
+  participation.takeWords(tx, sessionId, wordsSaid(input, handed));
 
 /** The credential of someone whose request came through other agents, with those. */
 export const passedThrough = ({

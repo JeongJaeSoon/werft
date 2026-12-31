@@ -30,6 +30,36 @@ describe("markdownToSlackMrkdwn", () => {
     expect(markdownToSlackMrkdwn("(**ok**).")).toBe("(*ok*).");
   });
 
+  test("bold and emphasis that end in a mark still show before Korean, Japanese and Chinese", () => {
+    for (const [end, next] of [")」\"'.。!", "는はカ的"]
+      .map((all) => [...all])
+      .reduce<string[][]>(
+        (_, next, __, [ends = []]) =>
+          ends.flatMap((end) => next.map((one) => [end, one])),
+        [],
+      )) {
+      expect(markdownToSlackMrkdwn(`이 **가 나${end}**${next}`)).toBe(
+        `이 *가 나${end}*${ZW}${next}`,
+      );
+      expect(markdownToSlackMrkdwn(`이 *가 나${end}*${next}`)).toBe(
+        `이 *가 나${end}*${ZW}${next}`,
+      );
+    }
+    expect(markdownToSlackMrkdwn("これは*「重要」*です")).toBe(
+      `これは${ZW}*「重要」*${ZW}です`,
+    );
+    for (const as of [
+      "단가*(수량)*할인율",
+      "단가*수량(개)*할인율",
+      "(2*3)*개수",
+      "2 * 3 * 4개",
+      "`*가(나)*는`",
+      "```\n*가(나)*는\n```",
+    ]) {
+      expect(markdownToSlackMrkdwn(as)).toBe(as);
+    }
+  });
+
   test("links become Slack links; unsafe destinations stay readable", () => {
     expect(markdownToSlackMrkdwn("[예시 링크](https://example.com)")).toBe(
       "<https://example.com|예시 링크>",
@@ -49,6 +79,9 @@ describe("markdownToSlackMrkdwn", () => {
     );
     expect(markdownToSlackMrkdwn("[a|b](https://a.test)")).toBe(
       "a|b (https://a.test)",
+    );
+    expect(markdownToSlackMrkdwn("답은 [링크]()에 있어요")).toBe(
+      "답은 링크에 있어요",
     );
   });
 

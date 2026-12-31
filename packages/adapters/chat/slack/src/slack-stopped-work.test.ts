@@ -305,6 +305,7 @@ test("a stop's line says when the work goes on with another's request, whatever 
     ({ outcome: "stopped", cancelled }) as const;
   const nothing = { outcome: "nothing_running" } as const;
   const othersWait = true as const;
+  const turnAlone = true as const;
   expect([
     stoppedNotice(stopped(0)),
     stoppedNotice(stopped(2)),
@@ -312,6 +313,9 @@ test("a stop's line says when the work goes on with another's request, whatever 
     stoppedNotice({ ...stopped(0), othersWait }),
     stoppedNotice({ ...stopped(2), othersWait }),
     stoppedNotice({ ...nothing, othersWait }),
+    stoppedNotice({ ...stopped(0), turnAlone }),
+    stoppedNotice({ ...stopped(2), turnAlone }),
+    stoppedNotice({ ...stopped(0), turnAlone, othersWait }),
   ]).toEqual([
     { message: "sessionStopped" },
     { message: "sessionStoppedQueued", count: 2 },
@@ -319,6 +323,9 @@ test("a stop's line says when the work goes on with another's request, whatever 
     { message: "sessionStoppedOthersWait" },
     { message: "sessionStoppedQueuedOthersWait", count: 2 },
     { message: "nothingToStopOthersWait" },
+    { message: "turnStopped" },
+    { message: "turnStoppedQueued", count: 2 },
+    { message: "sessionStoppedOthersWait" },
   ]);
 });
 
@@ -511,6 +518,24 @@ describe("a turn's text with the replies a stop left unheard (94S-2520)", () => 
       text: "carry on",
       kept: 0,
     });
+  });
+
+  test.each([
+    ["a stop's", undefined],
+    ["a bot talk's", { more: false }],
+    ["a bot talk's cut short", { more: true }],
+  ])("%s replies go under the whole of what the person wrote", (_, botTalk) => {
+    const quoted = withHeldReplies("carry on", held, botTalk).text;
+    const tooLong = [
+      { ts: "2.0", body: "가".repeat(MESSAGE_MAX_BYTES), slackUserId: "U1" },
+    ];
+    for (const written of ["carry on", "two\n\nparagraphs\n", quoted]) {
+      const { text, kept } = withHeldReplies(written, held, botTalk);
+      expect(kept).toBe(2);
+      expect(text.slice(0, written.length)).toBe(written);
+      const none = withHeldReplies(written, tooLong, botTalk).text;
+      expect(none.slice(0, written.length)).toBe(written);
+    }
   });
 
   test("none held, or none that fits: the post alone", () => {

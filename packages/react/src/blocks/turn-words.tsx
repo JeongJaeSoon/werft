@@ -1,4 +1,5 @@
 import {
+  type FilesWithheld,
   MESSAGE_FILES_MAX,
   TURN_FILE_MAX_BYTES,
   type TurnSummary,
@@ -62,27 +63,32 @@ export function BriefText({ brief }: { readonly brief: Brief }) {
   );
 }
 
+/** That some files of a message or its answer are given to nobody, and why. */
+export function WithheldFiles({ why }: { readonly why: FilesWithheld }) {
+  const { t } = useBlockText();
+  return (
+    <p
+      data-slot="session-withheld-files"
+      className="min-w-0 text-caption text-muted-foreground"
+    >
+      {t(
+        why === "source_emptied"
+          ? "session.withheldFiles.sourceEmptied"
+          : "session.withheldFiles",
+      )}
+    </p>
+  );
+}
+
 /** The files of the turn's message its agent could not read, and that some are not shown. */
 export function UnreadFiles({ turn }: { readonly turn: TurnSummary }) {
-  const { t } = useBlockText();
   // The words of a turn whose own message was deleted say so already.
-  const withheld = turn.files_withheld !== undefined && !turn.source_deleted_at;
+  const withheld = turn.source_deleted_at ? undefined : turn.files_withheld;
   const unread = turn.unread_files;
-  if (!withheld && unread === undefined) return null;
+  if (withheld === undefined && unread === undefined) return null;
   return (
     <>
-      {withheld ? (
-        <p
-          data-slot="session-withheld-files"
-          className="min-w-0 text-caption text-muted-foreground"
-        >
-          {t(
-            turn.files_withheld === "source_emptied"
-              ? "session.withheldFiles.sourceEmptied"
-              : "session.withheldFiles",
-          )}
-        </p>
-      ) : null}
+      {withheld === undefined ? null : <WithheldFiles why={withheld} />}
       {unread === undefined ? null : <Unread files={unread} />}
     </>
   );
@@ -169,7 +175,7 @@ export function SessionBriefs({
   if (briefs.length === 0) return null;
   return (
     <details data-slot="session-briefs" className="group/briefs min-w-0">
-      <summary className="flex w-fit cursor-pointer max-md:min-h-11 list-none items-center gap-1 rounded-control font-medium text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+      <summary className="flex w-fit cursor-pointer max-lg:min-h-11 list-none items-center gap-1 rounded-control font-medium text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           className="size-4 text-muted-foreground transition-transform group-open/briefs:rotate-90 motion-reduce:transition-none"
           strokeWidth={1.5}

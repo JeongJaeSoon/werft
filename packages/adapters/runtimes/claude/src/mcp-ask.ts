@@ -11,6 +11,11 @@ import {
   type McpConfirmRequest,
   mcpConfirmRequestSchema,
 } from "@werft-ai/contracts";
+import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
 import { sha256Hex } from "@werft-ai/system/mcp-confirm";
 import type { FileContent } from "./mcp-files.ts";
 
@@ -33,10 +38,15 @@ export type McpAsk = {
 };
 
 /** `refused` is what the model is told. */
-export type McpAskAnswer = { choice: string } | { refused: string };
+export type McpAskAnswer = { choice: string } | { refused: AgentError };
 
 export type McpAskHost = {
   ask(ask: McpAsk): Promise<McpAskAnswer>;
+  /**
+   * Whether a person allowed this very call before it goes out, as a tool of
+   * `asks` needs. Yes once: in a run nobody answers in, never.
+   */
+  takeAllowed?: ((toolUseId: string) => boolean) | undefined;
   /** What the server writes its question in. */
   language?: string;
 };
@@ -189,8 +199,26 @@ function confirmOf(
   return parsed.success ? parsed.data : null;
 }
 
+/** Beside a no that stands: calling again would put it to a person again. */
 const AFTER_NO =
-  "The server was told no. Do not make this call again, and do not reach the same result another way. Go on with the rest of the task, and at the end say in one line what was not done and why.";
+  "Do not make this call again, and do not reach the same result another way. Go on with the rest of the task, and at the end say in one line what was not done and why.";
+
+const NOBODY_THERE = agentError("ROUTINE_ASKS_NO_ONE", {
+  fill: { rule: "" },
+}).code;
+
+/**
+ * `fileInstead`: the server's own words say to hand over a file where nobody
+ * was there to answer, which is no way around a person's no.
+ */
+const told = (refused: AgentError, fileInstead: boolean) =>
+  [
+    agentErrorJson(refused),
+    ...(refused.next === "stop" &&
+    !(fileInstead && refused.code === NOBODY_THERE)
+      ? [AFTER_NO]
+      : []),
+  ].map((text) => ({ type: "text" as const, text }));
 
 /**
  * A tool call to a server that asks: what it asks is put to a person, and the
@@ -198,7 +226,12 @@ const AFTER_NO =
  * choose is declined, never left open or picked for them.
  */
 export async function callThatAsks(
-  server: { name: string; url: string; token: string },
+  server: {
+    name: string;
+    url: string;
+    token: string;
+    fileInstead?: boolean | undefined;
+  },
   call: {
     toolUseId: string | undefined;
     engineTool: string;
@@ -238,8 +271,11 @@ export async function callThatAsks(
     const answer: McpAskAnswer =
       confirm === null || call.toolUseId === undefined
         ? {
-            refused:
-              "The server asked for a confirmation that cannot be shown to a person here, so nobody was asked.",
+            refused: agentError("MCP_NOT_CONFIRMED", {
+              fill: {
+                why: "What it asked cannot be shown to a person here, so nobody was asked",
+              },
+            }),
           }
         : await host.ask({
             toolUseId: call.toolUseId,
@@ -260,7 +296,6 @@ export async function callThatAsks(
       });
       continue;
     }
-    const told = `${"refused" in answer ? answer.refused : ""} ${AFTER_NO}`;
     const settled = await send({
       ...back,
       inputResponses: Object.fromEntries(
@@ -273,7 +308,9 @@ export async function callThatAsks(
         settled.isError === true || settled.resultType === "input_required",
       content: [
         ...(Array.isArray(content) ? content : []),
-        { type: "text", text: told },
+        ...("refused" in answer
+          ? told(answer.refused, server.fileInstead === true)
+          : []),
       ],
     };
   }

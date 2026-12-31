@@ -4,12 +4,14 @@ import {
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_SERVER,
   type GitHubCeiling,
+  type GitHubMcpTool,
   githubMcpToolNames,
   githubMcpTools,
   githubPolicySourceOf,
   parseRequestId,
   type ReceiptActor,
   storedAgentGitHubSchema,
+  withoutMergeTools,
 } from "@werft-ai/contracts";
 import {
   attemptRequesterRefusal,
@@ -21,6 +23,7 @@ import {
   uuidV5,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
+import { releaseOfAssistant } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -48,6 +51,8 @@ import {
   attemptReadsOnly,
   causeOfTurn,
   routineOfTurn,
+  sessionNeverMerges,
+  sessionUnasked,
   type TurnCause,
 } from "./routine-of-turn.ts";
 
@@ -58,21 +63,35 @@ import {
  */
 export async function sessionGitHubMcpOf(
   executor: Database,
-  session: { agentReleaseId: string | null; githubPolicySource: string },
+  session: {
+    /** Null before there is a session: what one may have at most. */
+    id: string | null;
+    agentReleaseId: string | null;
+    githubPolicySource: string;
+  },
 ): Promise<SessionGitHubMcp | null> {
   if (session.agentReleaseId === null) return null;
-  if (githubPolicySourceOf(session.githubPolicySource) !== "release") {
-    return {
-      releaseId: session.agentReleaseId,
-      tools: githubMcpToolNames(GITHUB_MCP_FIXED_TOOLS),
-      earlierTools: earlierGitHubTools(null),
-    };
-  }
+  // The server works in the App's name, which the assistant never does.
   const [release] = await executor
-    .select({ pin: sql<unknown>`${agentReleases.policyPins} -> 'github'` })
+    .select({
+      pin: sql<unknown>`${agentReleases.policyPins} -> 'github'`,
+      ofAssistant: releaseOfAssistant(sql`${session.agentReleaseId}`),
+    })
     .from(agentReleases)
     .where(eq(agentReleases.id, session.agentReleaseId))
     .limit(1);
+  if (release?.ofAssistant) return null;
+  const neverMerges =
+    session.id !== null && (await sessionNeverMerges(executor, session.id));
+  const named = (tools: readonly GitHubMcpTool[]) =>
+    githubMcpToolNames(neverMerges ? withoutMergeTools(tools) : tools);
+  if (githubPolicySourceOf(session.githubPolicySource) !== "release") {
+    return {
+      releaseId: session.agentReleaseId,
+      tools: named(GITHUB_MCP_FIXED_TOOLS),
+      earlierTools: earlierGitHubTools(null),
+    };
+  }
   if (!release) return null;
   const { settings } = effectiveGitHubPolicy({
     source: "release",
@@ -86,7 +105,7 @@ export async function sessionGitHubMcpOf(
   const pinned = storedAgentGitHubSchema.safeParse(release.pin);
   return {
     releaseId: session.agentReleaseId,
-    tools: githubMcpToolNames(githubMcpTools(settings)),
+    tools: named(githubMcpTools(settings)),
     earlierTools: distinctToolLists([
       ...earlierGitHubTools(settings.features),
       ...(pinned.success ? earlierGitHubTools(pinned.data.features) : []),
@@ -265,6 +284,8 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           attemptId,
           agentId: session.agentId,
         }),
+        neverMerges: await sessionNeverMerges(db, sessionId),
+        unasked: await sessionUnasked(db, sessionId),
         requesterRefusal: attemptRequesterRefusal(asked, { connecting: false }),
         turnId,
       };

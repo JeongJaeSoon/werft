@@ -1,11 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { queryKeys } from "@werft-ai/core";
+import { forgetDrafts } from "@werft-ai/react";
 
 /**
  * Leaves for the login screen once the server has ended this browser's
- * session, and forgets what it read. Only call it after that: on any other
- * failure the cookie still works, and saying "logged out" would be a lie.
+ * session, and forgets what it read and the drafts typed in it. Only call it
+ * after that: on any other failure the cookie still works, and saying "logged
+ * out" would be a lie.
  */
 export function useLeaveSignedOut(): () => Promise<void> {
   const queryClient = useQueryClient();
@@ -21,5 +23,6 @@ export function useLeaveSignedOut(): () => Promise<void> {
       predicate: (query) => query.queryKey[0] !== queryKeys.loginMethods[0],
     });
     queryClient.getMutationCache().clear();
+    forgetDrafts();
   };
 }

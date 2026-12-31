@@ -29,7 +29,12 @@ type Job = {
   "timeout-minutes"?: number;
   needs?: string | string[];
   outputs?: Record<string, string>;
-  strategy?: { matrix: { include: { part: string; unit?: string }[] } };
+  strategy?: {
+    matrix: {
+      include: { part: string; unit?: string }[];
+      shard?: number[];
+    };
+  };
   steps: Step[];
 };
 
@@ -160,13 +165,16 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
 
 test("the baseline ratchet gates pull requests in a job of its own, and both jobs read only", () => {
   const job = workflow.jobs.static;
+  const shard = `--shard \${{ matrix.shard }}/2`;
   const typecheck = {
-    "bun scripts/changed.ts typecheck --base HEAD^1":
+    [`bun scripts/changed.ts typecheck --base HEAD^1 ${shard}`]:
       "github.event_name == 'pull_request'",
-    "bun run typecheck": "github.event_name != 'pull_request'",
+    [`bun run typecheck ${shard}`]: "github.event_name != 'pull_request'",
   };
   for (const [command, condition] of Object.entries(typecheck)) {
-    const steps = job?.steps.filter((step) => step.run === command);
+    const steps = workflow.jobs.typecheck?.steps.filter(
+      (step) => step.run === command,
+    );
     expect(steps).toHaveLength(1);
     expect(steps?.[0]?.if).toBe(condition);
   }
@@ -243,6 +251,31 @@ test("the release pull request holds the bundle to the release gate's totals", (
     (step) => step.run === "bun .github/scripts/bundle-size.ts",
   );
   expect(bundle?.if).toEndWith("&& github.head_ref == 'release/next'");
+});
+
+test("the typecheck jobs share out every target, and a reusing push asks for each job", async () => {
+  const { typecheckTargets, shardOf } = await import("../scripts/typecheck.ts");
+  const shards = workflow.jobs.typecheck?.strategy?.matrix.shard ?? [];
+  expect(shards).toEqual([1, 2]);
+  const taken = shards.flatMap(
+    (at) => shardOf(typecheckTargets(), `${at}/${shards.length}`) ?? [],
+  );
+  expect(taken.map(({ name }) => name).sort()).toEqual(
+    typecheckTargets()
+      .map(({ name }) => name)
+      .sort(),
+  );
+  for (const value of ["0/2", "3/2", "1", "1/0", "a/2", ""])
+    expect(shardOf(typecheckTargets(), value)).toBeUndefined();
+  const reuse = readFileSync(
+    join(import.meta.dir, "../.github/scripts/ci-reuse.sh"),
+    "utf8",
+  );
+  expect([...(reuse.match(/^need job_passed "typecheck .*$/gm) ?? [])]).toEqual(
+    shards.map(
+      (at) => `need job_passed "typecheck (shard ${at}/${shards.length})"`,
+    ),
+  );
 });
 
 test("the typecheck runs every package that has a typecheck script, plus root and the test imports", async () => {
@@ -514,6 +547,12 @@ describe("scripts/typecheck.ts as a command", () => {
       expect(failed.exitCode).toBe(1);
       expect(failed.stderr.toString()).toContain("FAILED packages/db");
       expect(failed.stderr.toString()).toContain("db-broke");
+      // Of the two shards, the one that holds it fails.
+      const codes = ["1/2", "2/2"].map(
+        (shard) => typecheck(dir, "--shard", shard).exitCode,
+      );
+      expect(codes.sort()).toEqual([0, 1]);
+      expect(typecheck(dir, "--shard", "3/2").exitCode).toBe(2);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -610,6 +649,7 @@ test("required check only accepts verified product or documentation results", ()
   expect(job?.needs).toEqual([
     "changes",
     "static",
+    "typecheck",
     "baseline-ratchet",
     "migration-order",
     "check-part",
@@ -626,6 +666,7 @@ test("required check only accepts verified product or documentation results", ()
   const product = {
     PLAN: "success",
     STATIC: "success",
+    TYPECHECK: "success",
     BASELINE: "success",
     ORDER: "success",
     EVENT: "pull_request",
@@ -640,7 +681,7 @@ test("required check only accepts verified product or documentation results", ()
     expect(verdict("check", { ...product, RESULT: result })).not.toBe(0);
     // On a pull request none of these may be anything but a success: a skip
     // never reads as green.
-    for (const key of ["STATIC", "BASELINE", "ORDER"])
+    for (const key of ["STATIC", "TYPECHECK", "BASELINE", "ORDER"])
       expect(verdict("check", { ...product, [key]: result })).not.toBe(0);
   }
   // The ratchet has no pull request to read elsewhere, and the migrations'
@@ -667,7 +708,14 @@ test("required check only accepts verified product or documentation results", ()
     RESULT: "skipped",
   };
   expect(verdict("check", docs)).toBe(0);
-  for (const key of ["PLAN", "STATIC", "BASELINE", "ORDER", "DOCS"]) {
+  for (const key of [
+    "PLAN",
+    "STATIC",
+    "TYPECHECK",
+    "BASELINE",
+    "ORDER",
+    "DOCS",
+  ]) {
     for (const result of ["failure", "cancelled", "skipped", ""]) {
       expect(verdict("check", { ...docs, [key]: result })).not.toBe(0);
     }
@@ -1179,6 +1227,7 @@ test("a pull request that plans no integration domain skips it by an explicit ve
   const check = {
     PLAN: "success",
     STATIC: "success",
+    TYPECHECK: "success",
     BASELINE: "success",
     ORDER: "success",
     EVENT: "pull_request",
@@ -1726,7 +1775,7 @@ test("every workflow that keeps an issue tells it a pass as well as a failure", 
     'ci.yml "$HARNESS"',
     'd2-gate.yml "$RESULT"',
     'daily-suites.yml "$RESULT"',
-    'images.yml "$result"',
+    'images.yml "$RESULT"',
     'install-rehearsal.yml "$result"',
     'k8s-istio.yml "$RESULT"',
     'k8s-replicas.yml "$result"',
@@ -1766,7 +1815,15 @@ test("a push run of CI or Images on main brings its issue up to date", () => {
     ).name;
   expect(on).toEqual({
     workflow_run: {
-      workflows: [name("ci.yml"), name("images.yml"), name("k8s-netpol.yml")],
+      workflows: [
+        "ci.yml",
+        "images.yml",
+        "k8s-netpol.yml",
+        "property-daily.yml",
+        "worker-compat.yml",
+        "package-retention.yml",
+        "main-push-run.yml",
+      ].map(name),
       types: ["completed"],
       branches: ["main"],
     },
@@ -1779,7 +1836,7 @@ test("a push run of CI or Images on main brings its issue up to date", () => {
   // A green run clears what failed before. A cancelled push run counts too: a
   // job may have failed before it was cancelled.
   expect(report?.if).toBe(
-    `(github.event.workflow_run.event == 'push'\n  || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.name == 'K8s NetworkPolicy'))\n&& contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
+    `(github.event.workflow_run.event == 'push'\n  || (github.event.workflow_run.event == 'schedule'\n    && contains(fromJSON('["K8s NetworkPolicy","property daily","Worker compatibility","Package retention (dry run)","main push run"]'), github.event.workflow_run.name)))\n&& contains(fromJSON('["success","failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
   );
   // checks: a job timeout ends `cancelled`, and only its check run's
   // annotation tells; without the scope every lookup fails and counts as one.
@@ -2092,6 +2149,7 @@ test("check passes a planned docs-checks only on success", () => {
   const shared = {
     PLAN: "success",
     STATIC: "success",
+    TYPECHECK: "success",
     BASELINE: "success",
     ORDER: "success",
     EVENT: "pull_request",
@@ -2124,6 +2182,7 @@ test("a reused PR run passes the required gates only with its URL", () => {
   const check = {
     PLAN: "success",
     STATIC: "success",
+    TYPECHECK: "success",
     BASELINE: "skipped",
     ORDER: "success",
     EVENT: "push",
@@ -2169,7 +2228,7 @@ test("a reused PR run passes the required gates only with its URL", () => {
     verdict("integration", { ...integration, REUSED: "" }, "verdict"),
   ).not.toBe(0);
   // The push skips its own static job only on reuse; a failed one never passes.
-  const unreused = { ...check, STATIC: "skipped" };
+  const unreused = { ...check, STATIC: "skipped", TYPECHECK: "skipped" };
   expect(verdict("check", { ...unreused, REUSED: reused })).toBe(0);
   expect(verdict("check", { ...unreused, REUSED: "" })).not.toBe(0);
   // Reuse never stands in for the ratchet: a push only passes its skip.
@@ -2188,7 +2247,15 @@ test("a reused PR run passes the required gates only with its URL", () => {
     expect(
       verdict("check", { ...check, STATIC: state, REUSED: reused }),
     ).not.toBe(0);
+    expect(
+      verdict("check", { ...check, TYPECHECK: state, REUSED: reused }),
+    ).not.toBe(0);
   }
+  // One of the two skipped and the other run is no reuse.
+  for (const key of ["STATIC", "TYPECHECK"])
+    expect(
+      verdict("check", { ...check, [key]: "skipped", REUSED: reused }),
+    ).not.toBe(0);
   // conformance is planned apart from reuse (see the conformance plan test).
   // A normal push defers e2e even with product inputs; a release push must pass it.
   const final = {

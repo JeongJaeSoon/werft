@@ -7,6 +7,7 @@ import {
   hidingIsAskedFor,
   MEMORY_SEEN_FROM_HERE,
   resumeNotice,
+  WHEN_SOMETHING_FAILS,
 } from "./repository-instructions.ts";
 import { buildSdkOptions } from "./runtime.ts";
 
@@ -83,14 +84,14 @@ describe("the answer language", () => {
     expect(engineSettings()).not.toHaveProperty("language");
   });
 
-  const PIECE = "write that piece in the language they asked for";
+  const PIECE = "is written in the language they asked for";
   test.each([
     [{ responseLanguage: "ko" }, ["set to Korean", "even when your instr"]],
     [{ responseLanguage: "en" }, ["set to English", "even when your instr"]],
     [{ responseLanguage: "ja" }, ["set to Japanese", "even when your instr"]],
     [
       { followUserLanguage: true },
-      ["When your instructions as this agent say", "the person's own last"],
+      ["When your instructions as this agent name", "the person's own last"],
     ],
   ] as const)(
     "%o is said in the system prompt, in the order that decides it",
@@ -107,7 +108,7 @@ describe("the answer language", () => {
       });
       const { append } = systemPrompt as { append?: string };
       expect(append).toBe(
-        `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${MEMORY_SEEN_FROM_HERE}\n\n${answerLanguage(setting)}`,
+        `Platform paragraph.\n\n${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}\n\n${answerLanguage(setting)}`,
       );
       for (const text of [...said, PIECE]) expect(append).toContain(text);
       expect(Object.hasOwn(settings as object, "language")).toBe(

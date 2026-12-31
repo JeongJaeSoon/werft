@@ -19,6 +19,7 @@ import {
   FieldLabel,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RelativeTime,
   RowAction,
   Table,
@@ -36,7 +37,6 @@ import { useId, useRef, useState } from "react";
 
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
-import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
@@ -184,7 +184,7 @@ function MemberKeys() {
                       <TableCell
                         keepOnPhone
                         variant="actions"
-                        className={`${PHONE_LINE} max-md:text-left`}
+                        className={`${PHONE_LINE} as-rows:text-left`}
                       >
                         <RowAction
                           variant="danger"
@@ -249,9 +249,11 @@ function RevokeDialog({
   const hintId = useId();
   // Kept while the dialog is open, so a failed revoke loses nothing typed.
   const [reason, setReason] = useState("");
-  const [blank, setBlank] = useState(false);
-  const tooLong = reason.trim().length > REVOKE_REASON_MAX;
   const max = REVOKE_REASON_MAX.toLocaleString(locale);
+  const lengthError =
+    reason.trim().length > REVOKE_REASON_MAX
+      ? t("members.keys.reasonTooLong", { max })
+      : undefined;
   const revoke = useMutation<unknown, ApiError, string>({
     mutationFn: (why) =>
       unwrap(
@@ -270,13 +272,7 @@ function RevokeDialog({
     },
   });
   const confirm = () => {
-    if (revoke.isPending) return;
-    const why = reason.trim();
-    if (why === "") {
-      setBlank(true);
-      return;
-    }
-    if (!tooLong) revoke.mutate(why);
+    if (!revoke.isPending) revoke.mutate(reason.trim());
   };
   const failure = revoke.error;
 
@@ -299,6 +295,9 @@ function RevokeDialog({
       tone="danger"
       role="alertdialog"
       busy={revoke.isPending}
+      confirmReason={
+        reason.trim() === "" ? t("members.keys.reasonRequired") : lengthError
+      }
       onConfirm={confirm}
       fallbackFocus={fallbackFocus}
     >
@@ -311,28 +310,19 @@ function RevokeDialog({
           readOnly={revoke.isPending}
           required={true}
           aria-describedby={hintId}
-          onChange={(event) => {
-            setReason(event.target.value);
-            setBlank(false);
-          }}
+          onChange={(event) => setReason(event.target.value)}
         />
         <FieldDescription id={hintId}>
           {t("members.keys.reasonHint", { max })}
         </FieldDescription>
-        <FieldError>
-          {blank
-            ? t("members.keys.reasonRequired")
-            : tooLong
-              ? t("members.keys.reasonTooLong", { max })
-              : null}
-        </FieldError>
+        <FieldError>{lengthError}</FieldError>
       </Field>
       {failure ? (
-        <FormError>
+        <RefusalNote>
           {refused(failure)
             ? t(errorKey(failure.code))
             : t("members.keys.revokeFailed")}
-        </FormError>
+        </RefusalNote>
       ) : null}
     </ConfirmDialog>
   );

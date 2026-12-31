@@ -4,7 +4,7 @@ import {
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { meQuery } from "../api/queries.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -31,7 +31,7 @@ const banner = () =>
 const shell = () => screen.findByRole("navigation", { name: "주요 메뉴" });
 
 test("an owner is told once that everyone in the teams started as their manager", async () => {
-  const told = /지금 팀에 있던 사람은 모두 팀 관리자로 시작했습니다/;
+  const told = /팀 역할이 팀 관리자와 팀 멤버로 나뉘었습니다/;
   const self = me();
   const open = () =>
     renderAt("/", {
@@ -337,12 +337,12 @@ describe("the banners each login closes for itself", () => {
     [
       "the Slack app taken out by a person",
       ended("김도현"),
-      `${WHEN}에 김도현 님이 Slack에서 Werft 앱을 해제했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
+      `${WHEN}에 김도현 님이 Slack에서 Werft 알림 앱을 해제했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
     ],
     [
       "the Slack app ended in Slack",
       ended(null),
-      `${WHEN}에 Slack의 Werft 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
+      `${WHEN}에 Slack의 Werft 알림 앱 연결이 끊긴 것을 확인했습니다. 앱이 없는 동안 보안 알림은 콘솔에만 보입니다. Slack 설정 보기`,
     ],
   ])("%s", async (_label, told, text) => {
     open(told as Partial<User>);
@@ -738,8 +738,7 @@ describe("the banner for checkpoints a test installation gave up at start", () =
     await screen.findByText(TEXT);
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "닫기" }));
-    const failed = await within(banner() as HTMLElement).findByRole("alert");
-    expect(failed.textContent).toStartWith("닫지 못했습니다.");
+    expect((await refusalNote()).textContent).toStartWith("닫지 못했습니다.");
     expect(screen.getByText(TEXT)).toBeDefined();
     expect(
       (screen.getByRole("button", { name: "닫기" }) as HTMLButtonElement)
@@ -890,7 +889,7 @@ describe("the note for an installation without a disk quota", () => {
             .getByRole("link", { name: /준비하는 법/ })
             .getAttribute("href"),
         ).toBe(
-          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-xfs/",
+          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-storage/",
         );
         expect(within(note).queryByRole("button") === null).toBe(true);
       });

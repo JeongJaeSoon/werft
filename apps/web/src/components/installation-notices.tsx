@@ -8,19 +8,21 @@ import type {
 } from "@werft-ai/contracts";
 import { meQuery, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { Alert, Button, Link, Text } from "@werft-ai/ui";
+import { Alert, Button, Link, RefusalNote, Text } from "@werft-ai/ui";
 import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import type { MessageKey } from "../i18n/ko.ts";
-import { FormError } from "./auth-page.tsx";
+import { refresh } from "../new-version.ts";
+import { useAppServices } from "../services.tsx";
 
 // Another owner may close it, and a restart may add to it.
 const NOTICES_REFETCH_MS = 60_000;
@@ -119,7 +121,7 @@ export function DiskQuotaNotice() {
           : t("limits.noDiskQuota")}{" "}
         <Link
           underline="always"
-          href={`${docsSiteUrl(locale)}run-server/self-hosting/prepare-xfs/`}
+          href={`${docsSiteUrl(locale)}run-server/self-hosting/prepare-storage/`}
           target="_blank"
           newTabLabel={t("shell.docsNewTab")}
         >
@@ -470,7 +472,13 @@ export function InstallationNotices() {
     slackMembers && slackMembers.cause !== "not_linked"
       ? { cause: slackMembers.cause, again: slackMembers.check_again_at }
       : undefined;
+  const services = useAppServices();
+  const newVersion = useSyncExternalStore(
+    services.newVersion.subscribe,
+    services.newVersion.get,
+  );
   const shown =
+    newVersion ||
     lost ||
     closeGiven !== undefined ||
     closeSlackEnded !== undefined ||
@@ -509,6 +517,7 @@ export function InstallationNotices() {
   const count = notices.reduce((sum, notice) => sum + notice.sessions, 0);
   return (
     <div ref={box} data-slot="installation-notice">
+      {newVersion ? <NewVersionNotice /> : null}
       {given && closeGiven ? (
         <PersonalNotice
           slot="primary-owner-given"
@@ -731,11 +740,40 @@ export function InstallationNotices() {
             </Button>
           </div>
           {close.error ? (
-            <FormError>
+            <RefusalNote>
               {t("shell.lostCheckpoints.closeFailed")}{" "}
               {t(errorKey(close.error.code))}
-            </FormError>
+            </RefusalNote>
           ) : null}
+        </Alert>
+      ) : null}
+    </div>
+  );
+}
+
+function NewVersionNotice() {
+  const { t } = useI18n();
+  // Empty first: not every screen reader says the words of a live region that
+  // came with them.
+  const [said, setSaid] = useState(false);
+  useEffect(() => {
+    const fill = setTimeout(() => setSaid(true), 50);
+    return () => clearTimeout(fill);
+  }, []);
+  return (
+    <div aria-live="polite">
+      {said ? (
+        <Alert
+          variant="blue"
+          data-slot="new-version"
+          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        >
+          <div className="flex items-center justify-between gap-x-4">
+            <Text className="text-foreground">{t("shell.newVersion")}</Text>
+            <Button type="button" variant="outline" size="sm" onClick={refresh}>
+              {t("shell.newVersion.refresh")}
+            </Button>
+          </div>
         </Alert>
       ) : null}
     </div>

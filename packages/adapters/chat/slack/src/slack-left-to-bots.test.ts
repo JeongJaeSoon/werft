@@ -75,6 +75,7 @@ async function reply(text: string, scene: Scene = {}) {
     conversations: {
       findOrCreateConversation: async () => ({ id: "conv-1" }),
       findOrCreateThreadTopic: async () => ({ id: "topic-1" }),
+      findOrCreateFloorTopic: async () => "floor-1",
     } as never,
   });
   const event = {
@@ -205,6 +206,7 @@ async function reply(text: string, scene: Scene = {}) {
     boundReplies: {
       repliedQuestion: () => Promise.resolve(null),
       stoppedWork: async () => null,
+      waitsForPerson: async () => false,
       hiddenWork: async () => null,
       hiddenByAdmin: async () => null,
       heldSince: async () => null,

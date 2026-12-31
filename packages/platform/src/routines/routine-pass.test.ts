@@ -3,6 +3,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
   type LookAroundSource,
+  MESSAGE_MAX_BYTES,
   type RoutineRunReason,
   type RoutineSkipReason,
   SLACK_CHANNEL_THREAD_TS,
@@ -37,6 +38,7 @@ import type {
 import {
   LOOK_AROUND_RUN_FIRST_LINE,
   lookAroundRunInput,
+  QUIET_ROUTINE_RUN_FIRST_LINE,
   ROUTINE_RUN_FIRST_LINE,
   ROUTINE_RUN_GRACE_MS,
   type RoutinePassDeps,
@@ -89,6 +91,9 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     runTokenMax: null,
     kind: "task",
     sources: null,
+    updatesRepositoryId: null,
+    includesDependabotAlerts: false,
+    closedToGuests: false,
     state: "on",
     pausedReason: null,
     nextRunAt: DUE,
@@ -453,6 +458,7 @@ describe("routineRunInput", () => {
       "membership_unconfirmed",
       "channel_shared",
       "sharing_unconfirmed",
+      "channel_guests",
       "thread_work_stopped",
       "budget_refused",
     ];
@@ -538,6 +544,8 @@ function stage(
     conversationsAsked: [] as unknown[],
     nowMs: DUE,
     block: options.block ?? null,
+    /** What each ask of its place finds, where one after another differ. */
+    blockNow: null as (() => RoutineRunBlock | null) | null,
     notice: options.notice ?? ({ ts: "1792800000.000100" } as RoutineRunNotice),
     runs: [] as RoutineRunRecord[],
     turns: [] as TurnStatus[],
@@ -568,7 +576,7 @@ function stage(
     sessionTokens: new Map<string, number>(),
     downLines: [] as string[],
     /** What the people of a code channel are judged now, and each link asked of. */
-    codeChannel: "yes" as "yes" | "no" | "unknown" | null,
+    codeChannel: "yes" as "yes" | "no" | "unknown" | "refused" | null,
     judged: [] as string[],
     /** Each line of a run kept from its thread's work: [where, another to come]. */
     heldLines: [] as [string, boolean][],
@@ -576,10 +584,12 @@ function stage(
     pausedLines: [] as string[],
     /** The reason of each run handed to the pause line, in order. */
     pausedReasons: [] as (RoutineSkipReason | null)[],
+    budgetLines: [] as string[],
     /** The cause each pause line was told, in order. */
     pausedCauses: [] as (string | undefined)[],
     // How many proposals each pass asked to post; a pass where posting fails.
     postsAsked: [] as number[],
+    digestsAsked: [] as number[],
     postFails: false,
     /** The limit each pass judged runs with, in order. */
     judgesAsked: [] as number[],
@@ -599,6 +609,12 @@ function stage(
     rerouted: [] as string[],
     /** What a look-around routine's places read now. */
     watched: [] as Awaited<ReturnType<RoutinePassDeps["watched"]>>,
+    /** What there is to update, as each ask of it finds; the last stays. */
+    updates: ["unchanged"] as (
+      | "unchanged"
+      | "source_unreadable"
+      | ((room: number) => string)
+    )[],
     /** What the channels it watches came to; null while one is still read. */
     channels: [] as LookAroundChannel[] | null,
     /** What the turns that read them read, and what Slack says of the writers. */
@@ -610,6 +626,8 @@ function stage(
     keptMarks: [] as (LookAroundRunMark[] | undefined)[],
     /** Sessions a look-around run opened on its own: [caller, input]. */
     created: [] as [Caller, Parameters<SessionService["createSession"]>[1]][],
+    /** Those by the key each was asked with, which the next ask answers to. */
+    createdUnder: new Map<string, { sessionId: string; body: unknown }>(),
     /** What opening one is refused with; null opens it. */
     createRefusal: null as SessionServiceError | null,
     /** The run's session waits for a person's answer. */
@@ -703,6 +721,8 @@ function stage(
         );
       },
       skipsBefore: async () => [],
+      openedSession: async ({ id }) =>
+        world.createdUnder.get(id)?.sessionId ?? null,
       joinedSession: async (sessionId) => {
         const tokens = world.sessionTokens.get(sessionId);
         return tokens === undefined
@@ -767,6 +787,15 @@ function stage(
       if (watchedRoutine.agentId !== routine.agentId) throw new Error("agent");
       return world.watched;
     },
+    packageUpdates: async ({ workspaceId, updatesRepositoryId }) => {
+      expect(workspaceId).toBe(routine.workspaceId);
+      expect(updatesRepositoryId).toBe(routine.updatesRepositoryId as string);
+      const [next = "unchanged", ...later] = world.updates;
+      if (later.length > 0) world.updates = later;
+      return typeof next === "string"
+        ? { block: next }
+        : { block: null, say: next };
+    },
     judgeLookAroundRuns: async (limit) => {
       world.judgesAsked.push(limit);
       if (world.judgeFails) throw new Error("the records are down");
@@ -788,16 +817,29 @@ function stage(
     sessions: {
       createSession: async (caller, input) => {
         if (world.createRefusal !== null) throw world.createRefusal;
+        const before = world.createdUnder.get(input.idempotencyKey);
+        if (before !== undefined) {
+          if (!Bun.deepEquals(before.body, input.body)) {
+            throw new SessionServiceError("IDEMPOTENCY_CONFLICT", "other body");
+          }
+          return { session_id: before.sessionId } as never;
+        }
         const sessionId = world.open(caller, {} as SessionLinkRecord);
+        world.createdUnder.set(input.idempotencyKey, {
+          sessionId,
+          body: input.body,
+        });
         world.created.push([caller, input]);
         world.sessionTokens.set(sessionId, 0);
         return { session_id: sessionId } as never;
       },
     },
-    placeOf: async () =>
-      world.block === null
-        ? { block: null, place: { ...PLACE, ...options.place } }
-        : { block: world.block },
+    placeOf: async () => {
+      const block = world.blockNow === null ? world.block : world.blockNow();
+      return block === null
+        ? { block, place: { ...PLACE, ...options.place } }
+        : { block };
+    },
     notice: async ({ run, createdByName }, place) => {
       world.noticed.push(`${run.id} by ${createdByName} in ${place.bindingId}`);
       return world.notice;
@@ -835,11 +877,18 @@ function stage(
       world.postsAsked.push(limit);
       if (world.postFails) throw new Error("the outbox is down");
     },
+    postDigests: async (limit) => {
+      world.digestsAsked.push(limit);
+      if (world.postFails) throw new Error("the outbox is down");
+    },
     pausedMissed: async (paused, run, cause) => {
       world.pausedCauses.push(cause);
       const line = `${paused.id} paused after ${paused.consecutiveMisses} at ${run.id}`;
       if (!world.pausedLines.includes(line)) world.pausedLines.push(line);
       world.pausedReasons.push(run.reason);
+    },
+    budgetShort: async (_routine, run) => {
+      world.budgetLines.push(run.id);
     },
     threadFinder: {
       find: async (input) => {
@@ -997,6 +1046,127 @@ function stage(
 }
 
 const NOTHING = { opened: 0, skipped: 0, started: 0, ended: 0, failed: 0 };
+
+describe("a routine that updates a repository's packages", () => {
+  const updating = () =>
+    stage({ routine: { updatesRepositoryId: "app", consecutiveMisses: 2 } });
+
+  test("with nothing to update opens no session, posts nothing, and counts no miss", async () => {
+    const { world, pass } = updating();
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "unchanged" },
+    ]);
+    expect([world.noticed, world.queued, world.opened]).toEqual([[], [], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 2 });
+    expect(world.routine.nextRunAt).toBe(DUE + DAY);
+  });
+
+  test("tells a run what to update, on its repository", async () => {
+    const { world, pass } = updating();
+    world.updates = [() => "lib 1.0.6 -> 1.0.8"];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.opened.map(({ opening }) => opening)).toMatchObject([
+      {
+        message: `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}\n\nlib 1.0.6 -> 1.0.8`,
+        repositoryId: "app",
+      },
+    ]);
+  });
+
+  test("is over with no session when an update was taken up as its run opened", async () => {
+    const { world, pass } = updating();
+    world.updates = [() => "lib 1.0.6 -> 1.0.8", "unchanged"];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "unchanged", sessionId: null },
+    ]);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+  });
+
+  test("says it could not tell what there is to update, and not that nothing is", async () => {
+    const { world, pass } = updating();
+    world.updates = ["source_unreadable"];
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "source_unreadable" },
+    ]);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+  });
+
+  test("with long instructions, is told as much as one message still holds", async () => {
+    const { world, pass } = updating();
+    world.routine.instructions = "가".repeat(9_000);
+    world.updates = [(room) => "u".repeat(room)];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    const [message] = world.opened.map(({ opening }) => opening.message);
+    expect(message).toContain(world.routine.instructions);
+    expect(Buffer.byteLength(message ?? "")).toBe(MESSAGE_MAX_BYTES);
+  });
+
+  test("whose message no session would take fails once, with nothing posted, and is not tried again", async () => {
+    const { world, pass } = updating();
+    world.routine.consecutiveMisses = 0;
+    world.updates = [() => "u".repeat(MESSAGE_MAX_BYTES)];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
+    expect(await pass()).toEqual(NOTHING);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 1 });
+  });
+
+  test("rests while a guest may be in its channel, and runs again at the next time without one", async () => {
+    const { world, pass } = updating();
+    world.updates = [() => "lib 1.0.6 -> 1.0.8"];
+    world.block = "channel_guests";
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "channel_guests" },
+    ]);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 2 });
+
+    world.block = null;
+    world.nowMs = DUE + DAY;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+  });
+
+  test("a guest who came as its run opened ends the run, with nothing posted", async () => {
+    const { world, pass } = updating();
+    world.updates = [
+      () => {
+        throw new Error("told");
+      },
+    ];
+    let asked = 0;
+    world.blockNow = () => (asked++ === 0 ? null : "channel_guests");
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, skipped: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "skipped", reason: "channel_guests", sessionId: null },
+    ]);
+    expect([world.noticed, world.opened]).toEqual([[], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 2 });
+  });
+
+  test.each(["unchanged", "channel_guests"] as const)(
+    "a run ended by %s while it waits in line leaves the line",
+    async (reason) => {
+      const { world, pass } = updating();
+      world.updates = [() => "lib 1.0.6 -> 1.0.8"];
+      world.ahead = true;
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+      expect(world.tries).toMatchObject([{ state: "running", queued: true }]);
+      if (reason === "unchanged") world.updates = [reason];
+      else world.block = reason;
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      expect(world.runs).toMatchObject([{ state: "skipped", reason }]);
+      expect(world.tries).toMatchObject([
+        { state: "no_decision", queued: false, endReason: "stale" },
+      ]);
+      expect(world.opened).toEqual([]);
+    },
+  );
+});
 
 describe("runRoutinePass", () => {
   test("at its time a routine gets one run, one line and one session under it, however often the pass runs", async () => {
@@ -1254,6 +1424,17 @@ describe("runRoutinePass", () => {
       { state: "failed", reason: "budget_refused" },
     ]);
     expect(world.routine.consecutiveMisses).toBe(1);
+    // Its turn's thread says so already; a look-around has no thread.
+    expect(world.budgetLines).toEqual([]);
+    const looking = lookAround();
+    looking.world.watched = marked("abc");
+    await looking.pass();
+    looking.world.turns = ["failed"];
+    looking.world.budgetRefused = true;
+    await looking.pass();
+    expect(looking.world.budgetLines).toEqual([
+      looking.world.runs[0]?.id ?? "",
+    ]);
   });
 
   test("a budget that refuses at three times in a row: after two the routine is on with no pause line; the third pauses it for misses and leaves one line, and nothing runs after", async () => {
@@ -1278,6 +1459,7 @@ describe("runRoutinePass", () => {
     expect(world.pausedLines).toEqual([
       `${world.routine.id} paused after 3 at ${world.runs[2]?.id}`,
     ]);
+    expect(world.budgetLines).toEqual(world.runs.map(({ id }) => id));
 
     world.nowMs = DUE + 3 * DAY;
     expect(await pass()).toEqual(NOTHING);
@@ -1374,6 +1556,7 @@ describe("runRoutinePass", () => {
     expect(world.runs).toMatchObject([
       { state: "failed", reason: "budget_refused" },
     ]);
+    expect(world.budgetLines).toEqual([world.runs[0]?.id ?? ""]);
   });
 
   test("a refusal that waiting may clear leaves the run open for the next pass", async () => {
@@ -2314,7 +2497,38 @@ describe("runRoutinePass for a routine made in a thread", () => {
       expect(world.heldLines).toEqual([]);
     });
 
-    test.each([["no"], ["unknown"], [null]] as const)(
+    test("a Slack that does not say who is there skips the run, and neither counts nor clears a miss", async () => {
+      const { world, pass } = moved();
+      const answers = [
+        ["no", 1],
+        ["unknown", 1],
+        ["unknown", 1],
+        ["unknown", 1],
+        ["refused", 2],
+      ] as const;
+      for (const [index, [answer, misses]] of answers.entries()) {
+        world.codeChannel = answer;
+        world.nowMs = DUE + index * DAY;
+        await pass();
+        expect(world.routine).toMatchObject({
+          state: "on",
+          consecutiveMisses: misses,
+        });
+      }
+      expect(world.runs.map(({ state, reason }) => [state, reason])).toEqual(
+        answers.map(([answer]) =>
+          answer === "unknown"
+            ? ["skipped", "membership_unconfirmed"]
+            : ["failed", "failed"],
+        ),
+      );
+      expect(world.appended).toEqual([]);
+      expect(world.heldLines.map(([, again]) => again)).toEqual(
+        answers.map(() => true),
+      );
+    });
+
+    test.each([["no"], ["refused"], [null]] as const)(
       "judged %p the run fails with one line in the thread, the routine stays on, and its next time asks anew",
       async (codeChannel) => {
         const { world, pass, sessionId } = moved();
@@ -2702,7 +2916,7 @@ describe("lookAroundRunInput", () => {
         "",
         "Places:",
         "- s-code: the code of repository werft",
-        "- s-past: your own past tasks",
+        "- s-past: your own past tasks: read them with the find_work tool of the werft server, and propose nothing again that it says was not taken up",
         "- s-ci: the CI runs of repository werft",
         "- s-issues: the issues and pull requests of repository werft",
         "- s-linear: the workspace MCP server linear",
@@ -2955,8 +3169,133 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
   });
 });
 
+describe("[보안] runRoutinePass, a run that says nothing in its channel", () => {
+  const quiet = (threadTs: string | null = null) =>
+    stage({
+      routine: { threadTs, closedToGuests: true },
+      place: { quiet: true },
+    });
+
+  test.each([null, THREAD])(
+    "opens a session of its own keyed by the run, with no line and no thread: made in %p",
+    async (threadTs) => {
+      const { world, pass } = quiet(threadTs);
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+      const said = [world.noticed, world.queued, world.reserved, world.opened];
+      expect(said).toEqual([[], [], [], []]);
+      const [caller, input] = world.created[0] ?? [];
+      expect({ ...caller, requestId: "" }).toEqual({
+        ...routineRunCaller(world.routine, PLACE, ""),
+      });
+      expect(input).toEqual({
+        idempotencyKey: world.runs[0]?.id as string,
+        body: {
+          agent_release_id: PLACE.releaseId,
+          message: routineRunInput(world.routine.instructions, [], true),
+          title: world.routine.name,
+        },
+        parentConversationId: world.conversationId as never,
+      });
+      expect(input?.body.message).toStartWith(QUIET_ROUTINE_RUN_FIRST_LINE);
+      expect(world.runs).toMatchObject([{ noticeTs: null, turnSequence: 1 }]);
+      world.turns = ["completed"];
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    },
+  );
+
+  test("whose pass stopped before the run noted its session has that one alone, whatever was saved since", async () => {
+    const { world, deps, pass } = quiet();
+    const attach = deps.store.attachRunSession;
+    deps.store.attachRunSession = async () => {
+      throw new Error("the pass died here");
+    };
+    await pass();
+    const [made] = [...world.createdUnder.values()];
+    deps.store.attachRunSession = attach;
+    world.routine.instructions = "Look at the failing builds instead.";
+    world.routine.revision += 1;
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.created.length).toBe(1);
+    expect(world.runs).toMatchObject([
+      { state: "open", sessionId: made?.sessionId, turnSequence: 1 },
+    ]);
+  });
+
+  test("too late to start is skipped as the server's down time, with no line", async () => {
+    const { world, pass } = quiet();
+    world.createRefusal = new SessionServiceError("BACKEND_UNAVAILABLE", "x");
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    world.nowMs += ROUTINE_RUN_GRACE_MS;
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.runs).toMatchObject([{ reason: "server_down" }]);
+    expect(world.downLines).toEqual([]);
+  });
+
+  test("leaves the line of a thread its run waited in", async () => {
+    const { world, deps, pass } = stage({ routine: { closedToGuests: true } });
+    world.ahead = true;
+    await pass();
+    expect(world.tries).toMatchObject([{ state: "running" }]);
+    const { placeOf } = deps;
+    deps.placeOf = async (routine) => {
+      const at = await placeOf(routine);
+      return at.block === null
+        ? { block: null, place: { ...at.place, quiet: true } }
+        : at;
+    };
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.tries).toMatchObject([
+      { state: "no_decision", endReason: "stale" },
+    ]);
+  });
+});
+
 describe("runRoutinePass, a look-around routine", () => {
-  test("each pass first asks for what look-around runs proposed to be posted, as many as its limit; one that fails to post leaves the runs to go on", async () => {
+  test.each([
+    ["nothing changed", () => {}],
+    [
+      "its instructions were saved",
+      ({ routine }) => {
+        routine.instructions = "Look at the failing builds instead.";
+        routine.revision += 1;
+      },
+    ],
+    [
+      "it was paused",
+      ({ routine }) => {
+        routine.state = "paused";
+      },
+    ],
+    [
+      "its place was lost",
+      (world) => {
+        world.block = "place_unreachable";
+      },
+    ],
+  ] as [string, (world: ReturnType<typeof stage>["world"]) => void][])(
+    "a pass that stopped after its session opened, before the run noted it, and then %s: the next notes that session and opens no other",
+    async (_, meanwhile) => {
+      const { world, deps, pass } = lookAround();
+      world.watched = marked("abc");
+      const attach = deps.store.attachRunSession;
+      deps.store.attachRunSession = async () => {
+        throw new Error("the pass died here");
+      };
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+      expect(world.runs[0]?.sessionId).toBeNull();
+      const [made] = [...world.createdUnder.values()];
+
+      deps.store.attachRunSession = attach;
+      meanwhile(world);
+      expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+      expect(world.created.length).toBe(1);
+      expect(world.runs).toMatchObject([
+        { state: "open", sessionId: made?.sessionId, turnSequence: 1 },
+      ]);
+    },
+  );
+
+  test("each pass first asks for what look-around runs proposed and the overnight digests to be posted, as many as its limit; one that fails to post leaves the runs to go on", async () => {
     const { world, pass } = lookAround();
     world.watched = marked(null);
     world.postFails = true;
@@ -2967,6 +3306,7 @@ describe("runRoutinePass, a look-around routine", () => {
     world.postFails = false;
     await pass(3);
     expect(world.postsAsked).toEqual([7, 3]);
+    expect(world.digestsAsked).toEqual([7, 3]);
   });
 
   test("in a private channel its run's session is the channel's members'", async () => {
@@ -3079,6 +3419,28 @@ describe("runRoutinePass, a look-around routine", () => {
     world.watched = marked("def");
     world.nowMs = DUE + 4 * DAY;
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+  });
+
+  test("with no place chosen yet, a time passes with no session, no miss and no place asked about; the first time after one is chosen opens a run", async () => {
+    const { world, pass } = lookAround();
+    Object.assign(world.routine, { sources: [] });
+    world.watched = { unreadable: ["never asked"] };
+    for (const day of [0, 1, 2, 3]) {
+      world.nowMs = DUE + day * DAY;
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
+    expect(world.keptMarks).toEqual([[], [], [], []]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 0 });
+    expect(world.created).toEqual([]);
+
+    Object.assign(world.routine, { sources: [CHANNEL_SOURCE] });
+    world.watched = [];
+    world.channels = [channelRead()];
+    world.nowMs = DUE + 4 * DAY;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.created[0]?.[1].body.message).toContain(
+      "the Slack channel <#C0SUPPORT>, read for you",
+    );
   });
 
   test("a place with no mark now opens the run whatever the last run read", async () => {
@@ -3242,6 +3604,7 @@ describe("runRoutinePass, a look-around routine", () => {
     expect(refused.world.runs).toMatchObject([
       { state: "failed", reason: "budget_refused" },
     ]);
+    expect(refused.world.budgetLines).toHaveLength(1);
 
     let down = true;
     const { world, pass } = lookAround(() => {

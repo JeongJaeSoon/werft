@@ -3,7 +3,6 @@ import type {
   ChannelReadingSetting,
   SharedChannelsRequest,
   SharedChannelsSetting,
-  WebSearchRequest,
   WebSearchSetting,
 } from "@werft-ai/contracts";
 import type { EmergencyStopCounts } from "../../surface/ports/surface-binding-store.ts";
@@ -91,7 +90,16 @@ export interface WebSearchSettingStore {
     workspaceId: string;
     actorUserId: string;
     principal: Principal;
-    change: WebSearchRequest;
+    change: Partial<WebSearchSetting>;
+    /**
+     * The domain list `change` replaces, as its sender read it: a change of
+     * another is refused (`requireSeen`). Left out, nothing is compared.
+     */
+    seen?: {
+      web_search_domains: {
+        readonly read: WebSearchSetting["web_search_domains"] | undefined;
+      };
+    };
   }): Promise<SavedSetting<WebSearchSetting> | null>;
 }
 

@@ -2,6 +2,7 @@ import {
   AFTER_TURN_FIELD,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
+  finalReplyText,
   type McpRefusal,
   type RuntimeKind,
   SESSION_REFUSED_LIMIT_VALUES,
@@ -9,17 +10,19 @@ import {
   TURN_TAKEN_ALONG_REASON,
   UNFINISHED_TURN_STATUSES,
   WERFT_MCP_SERVER,
+  WERFT_PROGRESS_TOOL,
+  withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import {
   REQUESTER_REFUSALS_TOLD,
-  SHARED_TOOLS_HINTS,
+  SHARED_TOOLS_ERRORS,
   type SurfaceUnansweredTurn,
   WERFT_CODE_CHANNEL_TOOL,
-  WERFT_PROGRESS_TOOL,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { sessionStarter } from "../access-control/index.ts";
 import { budgetMonthStartInstant } from "../limits/index.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
@@ -31,7 +34,7 @@ import {
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { actionableOfTurn } from "./pending-status.ts";
+import { actionableOfTurn, sessionAwaitsApproval } from "./pending-status.ts";
 import {
   type Expression,
   type SessionAlias,
@@ -100,16 +103,25 @@ const samePlace = (place: TurnPlace, later: SQL, turn: SQL) =>
 /**
  * Whether a later turn of `turn`'s session answered in the same place, not
  * stopped, is still to end or ended. A later outcome_unknown does not count:
- * recovery may yet cancel it.
+ * recovery may yet cancel it. Nor, in the place `untilApproval`, does one
+ * still to end while the session waits on an approval.
  */
-export const laterTurnLeft = (turn: WaitingTurnAlias, place: TurnPlace) => {
+export const laterTurnLeft = (
+  db: Database,
+  turn: WaitingTurnAlias,
+  place: TurnPlace,
+  untilApproval: SQL,
+) => {
   const at = sql.raw(turn);
   return sql`EXISTS (
     SELECT 1 FROM turns wt
     WHERE wt.session_id = ${at}.session_id
       AND wt.sequence > ${at}.sequence
       AND wt.status NOT IN (${STOPPED_TURNS}, 'outcome_unknown')
-      AND ${samePlace(place, sql`wt`, at)})`;
+      AND ${samePlace(place, sql`wt`, at)}
+      AND (wt.status IN ('completed', 'failed')
+        OR ${turnPlace(at, place)} <> ${untilApproval}
+        OR NOT ${sessionAwaitsApproval(db, sql`${at}.session_id`)}))`;
 };
 
 /**
@@ -193,6 +205,64 @@ export function budgetRefusedOnTurn(sessionId: SQL, turnRowId: SQL): SQL {
       AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit'))`;
 }
 
+/** How a budget ended a turn; `no_budget` where all of it was used up. */
+export type BudgetEnd =
+  | "budget_zero"
+  | "no_budget"
+  | "budget_too_small"
+  | "budget_held"
+  | "session_limit"
+  | "unknown_price";
+
+/**
+ * Whether all the events of the turn `turn` are still here to read: a purge
+ * deletes them and an archive moves them, the refusals kept among them too.
+ */
+export function turnEventsKept(turn: "t" | "turns"): SQL {
+  const t = sql.raw(turn);
+  return sql`(EXISTS (
+      SELECT 1 FROM events e
+      WHERE e.session_id = ${t}.session_id AND e.turn_id = ${t}.id)
+    AND NOT EXISTS (
+      SELECT 1 FROM session_event_archives a
+      WHERE a.session_id = ${t}.session_id
+        AND a.last_created_at >= ${t}.created_at))`;
+}
+
+/**
+ * How a budget ended `turn`, of a turn that one did: with no refusal among
+ * its events the session's own total did. Null where those are gone, and
+ * nothing says which it was.
+ */
+export const budgetEndTold = (turn: "t" | "turns") =>
+  sql<BudgetEnd | null>`coalesce(
+    ${budgetEndOfTurn(sql`${sql.raw(turn)}.session_id`, sql`${sql.raw(turn)}.id`)},
+    CASE WHEN ${turnEventsKept(turn)} THEN 'session_limit' END)`;
+
+/**
+ * Which of a turn's budget refusals ended it, the last one kept; null where
+ * budgetRefusedOnTurn is false.
+ */
+export function budgetEndOfTurn(
+  sessionId: SQL,
+  turnRowId: SQL,
+): SQL<BudgetEnd | null> {
+  return sql<BudgetEnd | null>`(
+    SELECT CASE
+      WHEN e.payload->>'session_limit' = 'unknown_price_tokens' THEN 'unknown_price'
+      WHEN NOT e.payload ? 'budget_owner' THEN 'session_limit'
+      WHEN e.payload->>'budget_zero' = 'true' THEN 'budget_zero'
+      WHEN e.payload->>'budget_held' = 'true' THEN 'budget_held'
+      WHEN e.payload ? 'reserve_cost_usd' THEN 'budget_too_small'
+      ELSE 'no_budget' END
+    FROM events e
+    WHERE e.session_id = ${sessionId} AND e.turn_id = ${turnRowId}
+      AND e.type = 'error'
+      AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+      AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit')
+    ORDER BY e.id DESC LIMIT 1)`;
+}
+
 // The session's own limit recordSessionLimitRefusal kept on a failed turn
 // (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.
 // Not on one of unknown outcome: raising the limit does not decide it.
@@ -255,7 +325,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
     AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
     AND mr.operation = 'call_mcp'
     AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
-    AND mr.result->>'reason' IN (${sqlLiterals([...REQUESTER_REFUSALS_TOLD, ...Object.keys(SHARED_TOOLS_HINTS)])})
+    AND mr.result->>'reason' IN (${sqlLiterals([...REQUESTER_REFUSALS_TOLD, ...Object.keys(SHARED_TOOLS_ERRORS)])})
     AND mr.result->>'server_id' IS DISTINCT FROM 'github'
     AND (
       mr.target_ref->>'turn_id' = ${turns.sequence}::text
@@ -338,6 +408,12 @@ export const ownAccountsUnusedOfTurn = sql<NonNullable<
     SELECT si.told->>'name', 'sign_in_again', 'none'
     FROM jsonb_array_elements(${turns.signInAgain}) AS si(told)
     WHERE NOT si.told ? 'todo' AND ${privateSession(sessionAlias("sessions"))}
+      -- One its work waits for has a notice of its own.
+      AND NOT EXISTS (
+        SELECT 1 FROM mcp_connection_waits cw
+        WHERE cw.session_id = ${turns.sessionId}
+          AND cw.turn_sequence = coalesce(${turns.askedSequence}, ${turns.sequence})
+          AND cw.server_id::text = si.told->>'id')
   ) u
 )`;
 
@@ -404,10 +480,11 @@ export const turnNoteColumns = {
 
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
-  [N in keyof typeof turnNoteColumns | "egressWithheld"]: Exclude<
-    SurfaceUnansweredTurn[N],
-    undefined
-  >;
+  [N in
+    | keyof typeof turnNoteColumns
+    | "egressOffered"
+    | "egressPageOpens"
+    | "egressWithheld"]: Exclude<SurfaceUnansweredTurn[N], undefined>;
 };
 
 /** A row without the notes its turn has none of. */
@@ -417,6 +494,8 @@ export function withoutNullNotes<Rest>({
   workspaceToolsSkipped,
   mcpRefusals,
   egressDenied,
+  egressOffered,
+  egressPageOpens,
   egressWithheld,
   ...rest
 }: Rest & TurnNotes) {
@@ -427,6 +506,10 @@ export function withoutNullNotes<Rest>({
     ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
     ...(mcpRefusals === null ? {} : { mcpRefusals }),
     ...(egressDenied === null ? {} : { egressDenied }),
+    ...(egressOffered === null ? {} : { egressOffered }),
+    ...(egressPageOpens === null || egressDenied === null
+      ? {}
+      : { egressPageOpens }),
     ...(egressWithheld === null || egressDenied === null
       ? {}
       : { egressWithheld }),
@@ -799,10 +882,6 @@ export const sessionOpen = (session: SessionAlias) =>
 export const sessionAwaitsRecovery = (session: SessionAlias) =>
   sql`${session}.admission_state = 'recovery_required' AND ${session}.source_deleted_at IS NULL`;
 
-/** Whether `session` is a task: one with closing rules. */
-export const sessionIsTask = (session: SessionAlias) =>
-  sql`${session}.task_closing IS NOT NULL`;
-
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant
  * text and tool calls, not a subagent's, nor what the engine said after the
@@ -822,11 +901,15 @@ export async function answersSaid(db: Database, turnRowIds: number[]) {
     .innerJoin(sessions, eq(sessions.id, events.sessionId))
     .innerJoin(
       turns,
-      and(eq(turns.id, events.turnId), eq(turns.attemptId, events.attemptId)),
+      and(
+        eq(turns.id, events.turnId),
+        eq(turns.sessionId, events.sessionId),
+        eq(turns.attemptId, events.attemptId),
+      ),
     )
     .where(
       and(
-        inArray(events.turnId, turnRowIds),
+        inArray(turns.id, turnRowIds),
         inArray(events.type, ["assistant", "tool_use"]),
         // Subagent output is the subagent's, not the turn's answer.
         sql`${events.payload}->>'parent_tool_use_id' IS NULL`,
@@ -836,6 +919,26 @@ export async function answersSaid(db: Database, turnRowIds: number[]) {
       ),
     )
     .orderBy(asc(events.turnId), asc(events.sourceSequence));
+}
+
+/** What each of the turns answered last, as Slack posts it; none said nothing. */
+export async function finalAnswers(
+  db: Database,
+  turnRowIds: number[],
+): Promise<Map<number, string>> {
+  const said = await answersSaid(db, turnRowIds);
+  return new Map(
+    turnRowIds.flatMap((id) => {
+      const answer = finalReplyText(
+        said
+          .filter(({ turnId }) => turnId === id)
+          .map(({ payload, neutral }) => ({
+            payload: withStoredNeutralFields(payload, neutral),
+          })),
+      );
+      return answer === "" ? [] : [[id, answer] as const];
+    }),
+  );
 }
 
 // The newest events of one after-turn answer a follow-up reads: what counts
@@ -874,6 +977,34 @@ const JS_WHITESPACE = String.fromCharCode(
 // the payload's own when it has one, else the one stored beside it.
 const readField = (x: SQL, key: "text" | "tool_call") =>
   sql`coalesce(${x}.payload -> ${sql.raw(`'${key}'`)}, ${x}.neutral -> ${sql.raw(`'${key}'`)})`;
+/**
+ * The last text the agent wrote of `turn`, an alias of `turns`: the engine's
+ * end of a turn holds none. What it said once background work of the turn
+ * ended is the turn's too. One kept in parts (`continuesText`) is read whole.
+ * Null for one whose events are archived.
+ */
+export const lastTextOfTurn = (turn: SQL) => {
+  const textOf = (x: SQL) => sql`${readField(x, "text")} #>> '{}'`;
+  const goesOn = (x: SQL) =>
+    sql`coalesce(${x}.payload ->> 'continues' = 'true', false)`;
+  const said = (x: SQL) => sql`${x}.session_id = ${turn}.session_id
+      AND ${x}.turn_id = ${turn}.id AND ${x}.attempt_id = ${turn}.attempt_id
+      AND ${x}.type = 'assistant'
+      -- Not a subagent's.
+      AND ${x}.payload ->> 'parent_tool_use_id' IS NULL
+      AND ${textOf(x)} <> ''`;
+  const [w, part, start] = [sql.raw("w"), sql.raw("part"), sql.raw("start")];
+  return sql<string | null>`(
+    SELECT CASE WHEN ${goesOn(w)} THEN (
+      SELECT string_agg(${textOf(part)}, '' ORDER BY part.id) FROM events part
+      WHERE ${said(part)} AND part.id <= w.id
+        AND part.id >= coalesce((
+          SELECT max(start.id) FROM events start
+          WHERE ${said(start)} AND start.id <= w.id AND NOT ${goesOn(start)}), 0)
+    ) ELSE ${textOf(w)} END
+    FROM events w WHERE ${said(w)}
+    ORDER BY w.id DESC LIMIT 1)`;
+};
 // Event `x` is a tool call as eventToolCall reads one.
 const isToolCall = (x: SQL) => {
   const call = readField(x, "tool_call");
@@ -1006,27 +1137,44 @@ export const afterTurnResultSays = (result: AfterTurnResultAlias) =>
  * before `result`: its assistant text and tool calls, newest first, the
  * last AFTER_TURN_EVENTS_READ of them.
  */
-export function afterTurnEvents(
-  db: Database,
-  of: {
-    sessionId: string;
-    resultId: number | string;
-    previousId: number | string | null;
-    turnRowId: number;
-    attemptId: string;
-  },
-) {
-  return db.execute(sql`
+export const afterTurnEvents = readEach(
+  (
+    db,
+    calls: [
+      of: {
+        sessionId: string;
+        resultId: number | string;
+        previousId: number | string | null;
+        turnRowId: number;
+        attemptId: string;
+      },
+    ][],
+  ) =>
+    rowsOfEach<{
+      type: string;
+      payload: unknown;
+      neutral: Record<string, unknown> | null;
+    }>(
+      db,
+      {
+        session_id: ["uuid", calls.map(([of]) => of.sessionId)],
+        result_id: ["bigint", calls.map(([of]) => of.resultId)],
+        previous_id: ["bigint", calls.map(([of]) => of.previousId ?? 0)],
+        turn_row_id: ["bigint", calls.map(([of]) => of.turnRowId)],
+        attempt_id: ["text", calls.map(([of]) => of.attemptId)],
+      },
+      sql`
             SELECT e.type, e.payload, e.neutral FROM events e
-            WHERE e.session_id = ${of.sessionId}::uuid
-              AND e.id < ${of.resultId}::bigint
-              AND e.id > ${of.previousId ?? 0}::bigint
-              AND e.turn_id = ${of.turnRowId}
-              AND e.attempt_id = ${of.attemptId}
+            WHERE e.session_id = asked.session_id
+              AND e.id < asked.result_id
+              AND e.id > asked.previous_id
+              AND e.turn_id = asked.turn_row_id
+              AND e.attempt_id = asked.attempt_id
               AND (e.neutral ->> 'after_turn') IS NOT NULL
               AND e.type IN ('assistant', 'tool_use')
               -- Subagent output is the subagent's, not the engine's answer.
               AND e.payload ->> 'parent_tool_use_id' IS NULL
             ORDER BY e.id DESC
-            LIMIT ${AFTER_TURN_EVENTS_READ}`);
-}
+            LIMIT ${AFTER_TURN_EVENTS_READ}`,
+    ),
+);

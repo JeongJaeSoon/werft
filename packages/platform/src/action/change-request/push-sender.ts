@@ -49,7 +49,7 @@ export function createPushSender(deps: {
   gate: GitHubGate;
   pusher: Pushable;
   branches: Pick<AgentPushedBranches, "markPushed">;
-  logger: Pick<PushLogger, "info">;
+  logger: PushLogger;
 }) {
   /** What the gate gives a push for `purpose`, or why it gives nothing. */
   async function granted(
@@ -209,7 +209,11 @@ export function createPushSender(deps: {
         detail: pushed.detail,
         reason_code: "merge_off",
       });
-      return refuse("github_refused", "merge_off");
+      return {
+        ...refuse("github_refused", "merge_off"),
+        ...(grant.neverMerges === true ? { neverMerges: true as const } : {}),
+        ...(grant.unasked === true ? { unasked: true as const } : {}),
+      };
     }
     // The token asks for `workflows` only when the agent's settings and
     // the workspace ceiling have it on, so what it asked for (or the

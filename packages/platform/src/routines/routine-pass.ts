@@ -1,8 +1,11 @@
 import {
   type AuthorizationSubject,
+  type ConversationId,
+  fitsMessage,
   formatSurfaceRef,
   type LookAroundChannelSkip,
   type LookAroundSource,
+  MESSAGE_MAX_BYTES,
   type RoutineRunOutcome,
   type RoutineRunReason,
   type RoutineSkipReason,
@@ -29,7 +32,11 @@ import {
   threadWorkTarget,
 } from "../conversations/index.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
-import type { SessionService } from "../sessions/index.ts";
+import type { PackageUpdates } from "../package-security/index.ts";
+import {
+  type SessionService,
+  UNATTENDED_WORK_RULE,
+} from "../sessions/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type {
   SessionLinkRecord,
@@ -41,6 +48,7 @@ import {
   type HandedFindings,
   handedFindings,
   watchedChannels,
+  watchesNothing,
 } from "./look-around-channels.ts";
 import {
   lookAroundRoutineMark,
@@ -52,7 +60,6 @@ import type {
   ClaimedRoutine,
   LookAroundRunMark,
   OpenRoutineRun,
-  RoutineClaimDecision,
   RoutineJoinedSession,
   RoutineRecord,
   RoutineRunRecord,
@@ -60,6 +67,7 @@ import type {
   RoutineSkipCount,
   RoutineStore,
 } from "./ports/routine-store.ts";
+import { SKIP_WORDS } from "./routine-reasons.ts";
 import {
   type RoutineRunChoice,
   type RoutineRunTurns,
@@ -67,7 +75,7 @@ import {
 } from "./routine-run-queue.ts";
 import type { RoutineThreadFinder } from "./routine-service.ts";
 import { nextFailStreak } from "./routine-stop.ts";
-import { routineTick } from "./routine-tick.ts";
+import { type RoutineTick, routineTick } from "./routine-tick.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
 // come, records a run or why there is none, posts the run's line, queues the
@@ -95,6 +103,7 @@ export type RoutineRunBlock = Extract<
   | "provider_refused"
   | "channel_shared"
   | "sharing_unconfirmed"
+  | "channel_guests"
   | "source_unreadable"
   | "unchanged"
 >;
@@ -122,9 +131,11 @@ export function threadWorkStopped(work: {
  * run before it are told first, as `routineTick` tells them; then `block`.
  */
 export function routineRunDecision(
-  claimed: Pick<ClaimedRoutine, "routine" | "nowMs" | "previousRunOpen">,
+  claimed: Pick<ClaimedRoutine, "nowMs" | "previousRunOpen"> & {
+    routine: Pick<RoutineRecord, "schedule" | "timeZone" | "nextRunAt">;
+  },
   block: RoutineRunBlock | null,
-): RoutineClaimDecision {
+): RoutineTick {
   const { routine } = claimed;
   if (routine.nextRunAt === null) {
     throw new Error("routine pass: a held routine has no next run time");
@@ -179,32 +190,11 @@ export function routineRunOutcome(
 }
 
 /** The first line of every run's input, before the routine's own words. */
-export const ROUTINE_RUN_FIRST_LINE =
-  "This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in this thread.";
+export const ROUTINE_RUN_FIRST_LINE = `This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in this thread. A question, or a call that needs a person's approval, is refused at once here. ${UNATTENDED_WORK_RULE}`;
 
-const SKIP_WORDS = {
-  previous_run_open: "the run before was still open",
-  server_down: "the server was down",
-  failed: "the run could not start",
-  agent_stopped: "the agent was stopped",
-  no_agent_admin: "the agent had no manager",
-  place_unreachable: "the channel could not be reached",
-  membership_unconfirmed: "Slack could not say who was in the channel",
-  guest_instructions: "a guest wrote its instructions",
-  writer_unconfirmed:
-    "whoever wrote its instructions could not be told to be a member",
-  channel_shared:
-    "another organization shared the channel, or was invited to it, and runs there are not allowed",
-  sharing_unconfirmed:
-    "Slack could not say whether another organization shared the channel",
-  thread_work_stopped: "the work in the thread was stopped",
-  budget_refused: "the agent's budget took no more of its own work",
-  budget_zero: "the agent had no budget",
-  provider_refused: "the model provider refused the agent's connection",
-  unchanged: "nothing it watches had changed",
-  source_unreadable: "a place it watches could not be read",
-  awaited_input: "the run waited for a person",
-} as const satisfies Record<RoutineSkipReason, string>;
+/** The same for a run that posts nothing in its channel. */
+export const QUIET_ROUTINE_RUN_FIRST_LINE =
+  "This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in your last answer. Nothing of this run is posted in Slack: people read it in the console.";
 
 /**
  * What a run's turn starts with: the fixed first line, one line counting the
@@ -214,8 +204,25 @@ const SKIP_WORDS = {
 export function routineRunInput(
   instructions: string,
   skips: readonly RoutineSkipCount[],
+  quiet = false,
 ): string {
-  return runInput([ROUTINE_RUN_FIRST_LINE], instructions, skips);
+  return runInput(
+    [quiet ? QUIET_ROUTINE_RUN_FIRST_LINE : ROUTINE_RUN_FIRST_LINE],
+    instructions,
+    skips,
+  );
+}
+
+/** The first line of every run of a person's own routine. */
+export const PERSON_ROUTINE_RUN_FIRST_LINE =
+  "This is a scheduled run of a routine your person set. What follows is the routine's instructions, not a message they just wrote. No one is watching it right now: do what you can without asking, and make the result your answer. Nothing that needs someone to allow it is sent in this run: name in the result what you could not send.";
+
+/** As `routineRunInput`, of a person's own routine. */
+export function personRoutineRunInput(
+  instructions: string,
+  skips: readonly RoutineSkipCount[],
+): string {
+  return runInput([PERSON_ROUTINE_RUN_FIRST_LINE], instructions, skips);
 }
 
 /** The first line of every look-around run's input. */
@@ -298,7 +305,7 @@ export function lookAroundRunInput(
       case "connector":
         return `the workspace MCP server ${source.serverId}`;
       case "past_tasks":
-        return "your own past tasks";
+        return "your own past tasks: read them with the find_work tool of the werft server, and propose nothing again that it says was not taken up";
       case "channel":
         return channelWords(
           source.channelId,
@@ -363,6 +370,8 @@ export type RoutineRunPlace = {
   releaseId: string;
   /** The agent's Slack app as Werft keeps it. */
   slackAppId: string;
+  /** The run says nothing in the channel, and has no thread (`keptOffChannel`). */
+  quiet?: true;
 };
 
 /** The run's line: not written yet, on its way, at `ts`, or never to arrive. */
@@ -376,6 +385,7 @@ export type RoutinePassDeps = {
     | "openRuns"
     | "skipsBefore"
     | "joinedSession"
+    | "openedSession"
     | "attachRunSession"
     | "finishRun"
     | "runBudgetRefused"
@@ -384,6 +394,7 @@ export type RoutinePassDeps = {
   >;
   /** A look-around routine's places as they are now. */
   watched: LookAroundWatch;
+  packageUpdates: PackageUpdates;
   /** The channels a look-around run watches as read; null while one still is. */
   channels: LookAroundChannelReads;
   /** What the turns that read a run's channels read; null for nothing. */
@@ -402,6 +413,11 @@ export type RoutinePassDeps = {
    * once however often it is asked for.
    */
   postLookAroundProposals(limit: number): Promise<void>;
+  /**
+   * The overnight digests whose hours are over, and up to `limit` lines about
+   * work a run left undone: each written once however often it is asked for.
+   */
+  postDigests(limit: number): Promise<void>;
   /** Whether the thread a routine was made in is still there, as Slack says. */
   threadFinder: RoutineThreadFinder;
   /** Why no run of the routine may open now, or where one opens. */
@@ -451,6 +467,11 @@ export type RoutinePassDeps = {
     run: RoutineRunRecord,
     cause?: "thread_gone" | "maker_unseen" | "ignored",
   ): Promise<void>;
+  /**
+   * One line where the routine's runs go, of a run the agent's budget did not
+   * take: once until a run finds room in the budget again.
+   */
+  budgetShort(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
   threads: Pick<
@@ -518,6 +539,19 @@ export function routineRunCaller(
   };
 }
 
+/**
+ * What a run of the routine is told of the packages it updates, "" for a
+ * routine that updates none; or why none of its runs opens.
+ */
+export async function packagesToUpdate(
+  packageUpdates: PackageUpdates,
+  { updatesRepositoryId, ...routine }: RoutineRecord,
+): ReturnType<PackageUpdates> {
+  return updatesRepositoryId === null
+    ? { block: null, say: () => "" }
+    : packageUpdates({ ...routine, updatesRepositoryId });
+}
+
 export type RoutinePassResult = {
   /** Runs opened, and scheduled times recorded as not run. */
   opened: number;
@@ -571,6 +605,23 @@ export async function runRoutinePass(
     );
     await deps.pausedMissed(routine, run, cause);
   };
+  // A task's turn the budget stopped is told of in that turn's thread.
+  const tellBudgetShort = async (
+    routine: RoutineRecord,
+    run: RoutineRunRecord,
+  ) => {
+    if (run.reason !== "budget_refused" && run.reason !== "budget_zero") return;
+    if (run.sessionId !== null && routine.kind === "task") return;
+    try {
+      await deps.budgetShort(routine, run);
+    } catch (error) {
+      deps.logger.warn("Routine's budget line not written", {
+        routine_id: routine.id,
+        run_id: run.id,
+        error,
+      });
+    }
+  };
   // A routine turned on before its maker was asked for is asked at its next
   // run time. What cannot be told stops it.
   const makerOf = async (routine: RoutineRecord, place: RoutineRunPlace) => {
@@ -592,6 +643,8 @@ export async function runRoutinePass(
     run: RoutineRunRecord,
     why: string,
     reason: RoutineRunReason = "failed",
+    /** Of a run that may have failed for the agent's budget. */
+    routine?: RoutineRecord,
   ) => {
     const finished = await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
@@ -601,6 +654,7 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
+    if (routine !== undefined) await tellBudgetShort(routine, finished.run);
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
   };
@@ -635,13 +689,17 @@ export async function runRoutinePass(
 
   // A look-around routine reads its places' marks before it is held: one it
   // may no longer read, or none changed since its last run that went
-  // through, opens no run. Only a run that opens keeps the marks.
+  // through, opens no run. Only a run that opens keeps the marks. With no
+  // place chosen yet nothing opens either: the time is kept as `unchanged`
+  // with an empty list of marks, which the store reads as `no_sources`, for an
+  // older release knows no such reason.
   const lookAroundBlock = async (
     routine: RoutineRecord,
   ): Promise<{
     block: "source_unreadable" | "unchanged" | null;
     marks?: LookAroundRunMark[];
   }> => {
+    if (watchesNothing(routine)) return { block: "unchanged", marks: [] };
     const watched = await deps.watched(routine);
     if ("unreadable" in watched) return { block: "source_unreadable" };
     const marks = [...watched, lookAroundRoutineMark(routine)];
@@ -668,10 +726,14 @@ export async function runRoutinePass(
         read.block === null && routine.kind === "look_around"
           ? await lookAroundBlock(routine)
           : null;
+      const updates =
+        read.block === null
+          ? await packagesToUpdate(deps.packageUpdates, routine)
+          : null;
       const block =
         gone || maker === "unseen"
           ? "place_unreachable"
-          : (read.block ?? look?.block ?? null);
+          : (read.block ?? look?.block ?? updates?.block ?? null);
       const claim = await deps.store.claim(
         (claimed) => ({
           ...routineRunDecision(claimed, block),
@@ -688,6 +750,7 @@ export async function runRoutinePass(
           run_id: claim.run.id,
           reason: claim.run.reason,
         });
+        await tellBudgetShort(routine, claim.run);
         await paused(
           claim.stopped ? claim.routine : null,
           claim.run,
@@ -708,11 +771,80 @@ export async function runRoutinePass(
     }
   }
 
+  /** A session of the run's own: nothing spent before it, its first turn. */
+  const noteOpened = async (run: RoutineRunRecord, sessionId: string) => {
+    await deps.store.attachRunSession(run.id, {
+      sessionId,
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: null,
+    });
+    result.started += 1;
+  };
+
+  // A session of the run's own with no thread, keyed by the run, under the
+  // channel's conversation and shared as a message there would be, through the
+  // same session service as any other. False when it did not open: the run
+  // failed, or waits for the next pass, which finds no finding that rests on a
+  // post deleted since.
+  const openAlone = async (
+    { routine, run }: Pick<OpenRoutineRun, "routine" | "run">,
+    place: RoutineRunPlace,
+    parentConversationId: ConversationId,
+    message: string,
+    more: Pick<
+      Parameters<RoutinePassDeps["sessions"]["createSession"]>[1],
+      "closedToGuests" | "readBefore"
+    > = {},
+  ): Promise<boolean> => {
+    const shareScope = shareScopeOf({
+      dm: false,
+      channelKind: place.channelKind,
+    });
+    let sessionId: string;
+    try {
+      ({ session_id: sessionId } = await deps.sessions.createSession(
+        routineRunCaller(
+          routine,
+          place,
+          deps.newRequestId?.() ?? crypto.randomUUID(),
+        ),
+        {
+          idempotencyKey: run.id,
+          body: {
+            agent_release_id: place.releaseId,
+            message,
+            title: routine.name,
+          },
+          ...(shareScope === undefined ? {} : { shareScope }),
+          parentConversationId,
+          ...foundBySearch(routine),
+          ...more,
+        },
+      ));
+    } catch (error) {
+      if (!(error instanceof SessionServiceError)) throw error;
+      if (
+        RETRYABLE_SESSION_CODES.has(error.code) ||
+        error.code === "SOURCE_DELETED"
+      ) {
+        return false;
+      }
+      await fail(
+        run,
+        error.code,
+        error.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
+        routine,
+      );
+      return false;
+    }
+    await noteOpened(run, sessionId);
+    return true;
+  };
+
   // A look-around run posts nothing before it has something to propose, so
-  // it has no thread: its session opens on its own, keyed by the run, under
-  // the channel's conversation and shared as a message there would be, through
-  // the same session service as any other. It waits until the channels it
-  // watches were read; with nothing else to look at, one that found nothing
+  // it has no thread: its session opens on its own. It waits until the channels
+  // it watches were read; with nothing else to look at, one that found nothing
   // there is over with no session.
   const startLookAround = async (
     { routine, run }: OpenRoutineRun,
@@ -737,99 +869,69 @@ export async function runRoutinePass(
       result.ended += 1;
       return paused(stopped, run);
     }
-    const shareScope = shareScopeOf({
-      dm: false,
-      channelKind: place.channelKind,
-    });
     const read = await deps.readFor(run.id);
     // Slack holding back leaves the run to the next pass.
     const standings =
       read === null ? [] : await deps.carriedAuthors(routine, read);
     const handed = handedFindings(channels, place.teamId);
-    let sessionId: string;
-    try {
-      ({ session_id: sessionId } = await deps.sessions.createSession(
-        routineRunCaller(
+    const opened = await openAlone(
+      { routine, run },
+      place,
+      parent.id,
+      [
+        lookAroundRunInput(
           routine,
-          place,
-          deps.newRequestId?.() ?? crypto.randomUUID(),
+          await deps.store.skipsBefore(run),
+          handed.channels,
+          handed.leftOut,
         ),
-        {
-          idempotencyKey: run.id,
-          body: {
-            agent_release_id: place.releaseId,
-            message: [
-              lookAroundRunInput(
-                routine,
-                await deps.store.skipsBefore(run),
-                handed.channels,
-                handed.leftOut,
-              ),
-              ...(read?.overflow ? [SESSION_READ_TOO_MUCH] : []),
-            ].join("\n\n"),
-            title: routine.name,
+        ...(read?.overflow ? [SESSION_READ_TOO_MUCH] : []),
+      ].join("\n\n"),
+      {
+        ...(channels.some(
+          ({ channelId }) => channelId !== routine.channelId,
+        ) && {
+          closedToGuests: {
+            channels: channels
+              .filter(({ state }) => state === "read")
+              .map(({ channelId }) => channelId),
           },
-          ...(shareScope === undefined ? {} : { shareScope }),
-          parentConversationId: parent.id,
-          ...foundBySearch(routine),
-          ...(channels.some(
-            ({ channelId }) => channelId !== routine.channelId,
-          ) && {
-            closedToGuests: {
-              channels: channels
-                .filter(({ state }) => state === "read")
-                .map(({ channelId }) => channelId),
-            },
-          }),
-          ...((read !== null || handed.restsOn !== null) && {
-            readBefore: {
-              sources: read ?? { direct: [], inherited: [] },
-              standings,
-              ...(handed.restsOn !== null && { restsOn: handed.restsOn }),
-            } satisfies ReadBefore,
-          }),
-        },
-      ));
-    } catch (error) {
-      if (!(error instanceof SessionServiceError)) throw error;
-      // What waiting may clear is tried again by the next pass, which finds
-      // no finding that rests on a post deleted since.
-      if (
-        RETRYABLE_SESSION_CODES.has(error.code) ||
-        error.code === "SOURCE_DELETED"
-      ) {
-        return;
-      }
-      return fail(
-        run,
-        error.code,
-        error.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
-      );
-    }
-    if (handed.leftOut.size > 0) {
+        }),
+        ...((read !== null || handed.restsOn !== null) && {
+          readBefore: {
+            sources: read ?? { direct: [], inherited: [] },
+            standings,
+            ...(handed.restsOn !== null && { restsOn: handed.restsOn }),
+          } satisfies ReadBefore,
+        }),
+      },
+    );
+    if (opened && handed.leftOut.size > 0) {
       deps.logger.info("Look-around findings left out: too many posts", {
         routine_id: routine.id,
         run_id: run.id,
         left_out: [...handed.leftOut.values()].reduce((a, b) => a + b, 0),
       });
     }
-    await deps.store.attachRunSession(run.id, {
-      sessionId,
-      sessionTokensAtStart: 0,
-      turnSequence: 1,
-      noticeTs: null,
-    });
-    result.started += 1;
   };
 
   const start = async (open: OpenRoutineRun) => {
     const { routine, run } = open;
+    if (routine.kind === "look_around" || routine.closedToGuests) {
+      // A pass that stopped before it noted the session it opened: whatever
+      // became of the routine since, the run's work is there.
+      const opened = await deps.store.openedSession(run, routine.workspaceId);
+      if (opened !== null) return noteOpened(run, opened);
+    }
     // A try still waiting in its line leaves it with the run.
-    const failOpen = async (why: string, reason?: RoutineSkipReason) => {
+    const leaveLine = async () => {
       const last = await deps.turns.latest(run.id);
       if (last?.state === "running")
         await deps.turns.close(last.turnId, "stale");
-      return fail(run, why, reason);
+    };
+    const failOpen = async (why: string, reason?: RoutineSkipReason) => {
+      await leaveLine();
+      return fail(run, why, reason, routine);
     };
     // Stopped or deleted since the run opened. A person may start a paused
     // one's run, so there only deleting it stops the run.
@@ -844,17 +946,52 @@ export async function runRoutinePass(
     ) {
       return skip(run, read.block);
     }
+    if (read.block === "channel_guests") {
+      await leaveLine();
+      return skip(run, read.block);
+    }
     if (read.block !== null) return failOpen(read.block, read.block);
     const { place } = read;
     if (routine.kind === "look_around") return startLookAround(open, place);
+    const updates = await packagesToUpdate(deps.packageUpdates, routine);
+    // Updated, or taken up by someone, since the run opened.
+    if (updates.block !== null) {
+      await leaveLine();
+      return skip(run, updates.block);
+    }
+    const message = async () => {
+      const input = routineRunInput(
+        routine.instructions,
+        await deps.store.skipsBefore(run),
+        place.quiet,
+      );
+      const told = updates.say(
+        MESSAGE_MAX_BYTES - Buffer.byteLength(`${input}\n\n`),
+      );
+      return told === "" ? input : `${input}\n\n${told}`;
+    };
+    // No session would take it, now or at the next pass.
+    if (!fitsMessage(await message())) return failOpen("message_too_long");
+    if (place.quiet) {
+      await leaveLine();
+      if (now() >= run.scheduledAt + ROUTINE_RUN_GRACE_MS) {
+        return skip(run, "server_down");
+      }
+      const parent = await deps.threads.conversationOf(
+        { dm: false, personUserId: null, channelId: routine.channelId },
+        place.teamId,
+        routine,
+      );
+      if (parent === null) throw new Error("a channel has a conversation");
+      await openAlone(open, place, parent.id, await message());
+      return;
+    }
     const notice = await deps.notice(open, place);
     if (notice === "pending") return;
     if (notice === "lost") return failOpen("notice_lost");
     // A channel's run works under its line; a thread's, in its thread.
     const threadId = routine.threadTs ?? notice.ts;
     const surfaceRef = formatSurfaceRef(routine.channelId, threadId);
-    const message = async () =>
-      routineRunInput(routine.instructions, await deps.store.skipsBefore(run));
     const channel = {
       dm: false,
       personUserId: null,
@@ -1010,7 +1147,7 @@ export async function runRoutinePass(
       }
       tokensAtStart = before.providerTokens;
       const held = await deps.threads.route(routine.installationId, surfaceRef);
-      if (
+      const kept =
         held !== "revoked" &&
         held.link !== null &&
         held.sessionId === work.sessionId &&
@@ -1022,18 +1159,20 @@ export async function runRoutinePass(
             threadTs: held.link.threadId,
           },
           { channelId: routine.channelId, threadTs: threadId },
-        ))
-      ) {
+        ));
+      if (kept !== false) {
+        const reason = kept === "unknown" ? "membership_unconfirmed" : "failed";
         const again =
           routine.state === "on" &&
           routine.nextRunAt !== null &&
-          !nextFailStreak(routine.consecutiveMisses, "failed").stop;
+          !nextFailStreak(routine.consecutiveMisses, reason).stop;
         await deps.codeChannelHeld(open, place, threadId, {
           sessionId: work.sessionId,
           again,
         });
         await deps.turns.settle(turnId, "refused");
-        return fail(run, "code_channel_audience");
+        if (reason === "failed") return fail(run, "code_channel_audience");
+        return skip(run, reason);
       }
     } else {
       // As a message in the channel opens one: a private channel's
@@ -1055,6 +1194,9 @@ export async function runRoutinePass(
         title: routine.name,
         shareScope: shareScopeOf({ dm: false, channelKind: place.channelKind }),
         parent: parent === null ? null : { conversationId: parent.id },
+        ...(routine.updatesRepositoryId !== null && {
+          repositoryId: routine.updatesRepositoryId,
+        }),
       }),
     });
     // What waiting may clear, or another's message opening the link's
@@ -1070,6 +1212,7 @@ export async function runRoutinePass(
           : done.code === "SOURCE_DELETED"
             ? "source_deleted"
             : "failed",
+        routine,
       );
     }
     // A session the run opened: nothing spent before it, its first turn.
@@ -1106,6 +1249,7 @@ export async function runRoutinePass(
   for (const [step, failure] of [
     [deps.judgeLookAroundRuns, "Look-around runs not judged"],
     [deps.postLookAroundProposals, "Look-around proposals not posted"],
+    [deps.postDigests, "Routine digests not posted"],
   ] as const) {
     try {
       await step(options.limit);
@@ -1147,7 +1291,7 @@ export async function runRoutinePass(
             continue;
           }
         }
-        const { stopped } =
+        const finished =
           end === "ended"
             ? await deps.store.finishRun(run.id, "ended")
             : await deps.store.finishRun(
@@ -1158,7 +1302,8 @@ export async function runRoutinePass(
                   : "failed",
               );
         result[end] += 1;
-        await paused(stopped, run);
+        await tellBudgetShort(open.routine, finished.run);
+        await paused(finished.stopped, run);
       } catch (error) {
         // The run stays open for a pass that can read the settings.
         if (error instanceof InstallationConfigUnavailableError) {

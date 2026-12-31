@@ -42,8 +42,15 @@ let refusals: unknown[];
 let answered: string | Error;
 let standing: SlackPromptResult | "open";
 let results: string[];
+/** The channel the press came from, and whose card is closed as asked where. */
+let from: string;
+let closedOf: unknown[];
+let told: SlackSaid[];
 
 beforeEach(() => {
+  from = CHANNEL;
+  closedOf = [];
+  told = [];
   attached = { agentId: AGENT, channelId: CHANNEL, threadTs: THREAD };
   linked = REQUESTER;
   answers = [];
@@ -63,7 +70,9 @@ async function press(actionId: string, threadTs: string | null = THREAD) {
     },
     botToken: async () => crypto.randomUUID(),
     localeOf: async () => "ko",
-    tell: async () => {},
+    tell: async (_: unknown, said: SlackSaid) => {
+      told.push(said);
+    },
     failed: () => {},
     handled: (_agent: string, outcome: { result: string }) => {
       results.push(outcome.result);
@@ -88,8 +97,13 @@ async function press(actionId: string, threadTs: string | null = THREAD) {
         userId: linked,
       }),
     },
-    closeCard: async (_: unknown, url: string | undefined, said: SlackSaid) => {
+    closeCard: async (
+      { askedIn }: { askedIn?: string },
+      url: string | undefined,
+      said: SlackSaid,
+    ) => {
       expect(url).toBe("https://hooks.slack.com/actions/1");
+      closedOf.push(askedIn);
       cards.push(said);
     },
     webUrl: () => WEB,
@@ -117,7 +131,7 @@ async function press(actionId: string, threadTs: string | null = THREAD) {
     api_app_id: APP.appId,
     team: { id: "T0ACME" },
     user: { id: "U0PRESSER" },
-    channel: { id: CHANNEL },
+    channel: { id: from },
     container: {
       type: "message",
       is_ephemeral: true,
@@ -193,6 +207,37 @@ describe("a press by the person whose card it is", () => {
       expect(cards).toEqual([]);
     },
   );
+});
+
+describe("a press on its copy in their direct messages", () => {
+  // A thread there is not the one the answer was held from.
+  const ELSEWHERE = "1700000000.000900";
+
+  test("answers as on the card, for the channel it was asked in", async () => {
+    from = "D0PRESSER";
+    expect(await press(threadPostDeny, ELSEWHERE)).toBe("answered");
+    expect(answers).toEqual([deny]);
+    expect(cards).toEqual([DROPPED]);
+    expect(closedOf).toEqual([CHANNEL]);
+    expect(told).toEqual([]);
+  });
+
+  test("once it was answered elsewhere, says so", async () => {
+    from = "D0PRESSER";
+    answered = "already";
+    standing = "denied";
+    expect(await press(threadPostAllow, ELSEWHERE)).toBe("already");
+    expect(told).toEqual([{ tells: "request.already", text: already.denied }]);
+  });
+
+  test("by anybody else is refused", async () => {
+    from = "D0PRESSER";
+    linked = crypto.randomUUID();
+    expect(await press(threadPostAllow, ELSEWHERE)).toBe(
+      "refused:surface_mismatch",
+    );
+    expect([...answers, ...cards]).toEqual([]);
+  });
 });
 
 describe("a press that answers nothing", () => {

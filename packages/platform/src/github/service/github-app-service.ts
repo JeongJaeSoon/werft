@@ -7,6 +7,8 @@ import {
   type DeleteGitHubAppResponse,
   type GetGitHubAppResponse,
   GITHUB_APP_MANIFEST_STATE_TTL_SECONDS,
+  GITHUB_FOLLOW_EVENTS,
+  GITHUB_FOLLOW_PERMISSIONS,
   GITHUB_INSTALLATION_STATE_TTL_SECONDS,
   type GitHubApp,
   type GitHubAppRepository,
@@ -185,7 +187,7 @@ export function githubAppManifest(input: {
   actions: boolean;
   /** Four hex characters: App names are unique across GitHub. */
   suffix: string;
-  /** Where GitHub sends pushes; null asks for no webhook. */
+  /** Where GitHub sends what happens there; null asks for no webhook. */
   webhookUrl?: string | null;
 }) {
   const origin = input.origin.replace(/\/+$/, "");
@@ -204,15 +206,17 @@ export function githubAppManifest(input: {
       pull_requests: "write",
       metadata: "read",
       workflows: "write",
-      checks: "read",
+      ...GITHUB_FOLLOW_PERMISSIONS,
       actions: input.actions ? "write" : "read",
+      // Dependabot alerts, for the package security screen.
+      vulnerability_alerts: "read",
     },
     // GitHub rejects a hook URL it cannot reach, even an inactive one, so a
     // server without a public address asks for no webhook at all.
     ...(input.webhookUrl
       ? {
           hook_attributes: { url: input.webhookUrl, active: true },
-          default_events: ["push"],
+          default_events: ["push", ...GITHUB_FOLLOW_EVENTS],
         }
       : { default_events: [] }),
     request_oauth_on_install: false,

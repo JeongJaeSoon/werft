@@ -16,7 +16,11 @@ import {
   conversationTurnLeaseIdSchema,
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
-import type { ContextFragment } from "@werft-ai/platform";
+import {
+  type ContextFragment,
+  FIND_WORK_TOOL,
+  WERFT_STATUS_TOOL,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -382,6 +386,8 @@ describe("[보안] the words of what read only what every owner may open leave W
       (tool) => !["read_thread", "read_channel_summary"].includes(tool),
     ),
     SCHEDULED_WORK_TOOL,
+    FIND_WORK_TOOL,
+    WERFT_STATUS_TOOL,
     "read_handoffs",
     "a_tool_of_a_later_release",
   ])(
@@ -423,7 +429,7 @@ describe("[보안] the words of what read only what every owner may open leave W
     await db.execute(sql`UPDATE sessions SET title = 'a name'
       WHERE id = ${named}::uuid`);
     const reading = await called(await hidingThread(db, world, thread()), [
-      "list_open_tasks",
+      FIND_WORK_TOOL,
     ]);
     expect(await session(named)).toBe(false);
     expect(await open(reading)).toEqual([false]);
@@ -650,6 +656,19 @@ describe("[보안] the words of what read only what every owner may open leave W
     await db.execute(sql`UPDATE turns SET memory_access = NULL
       WHERE session_id = ${sessionId}::uuid`);
     expect(await session(sessionId)).toBe(false);
+  });
+
+  test("not of a session that found other work of its agent", async () => {
+    const { sessionId } = await hidingThread(db, world, thread());
+    const found = await hidingThread(db, world, thread());
+    expect(await session(sessionId)).toBe(true);
+    await db.insert(schema.agentWorkReads).values({
+      sessionId,
+      workId: found.sessionId,
+      channelIds: [],
+    });
+    expect(await session(sessionId)).toBe(false);
+    expect(await session(found.sessionId)).toBe(true);
   });
 
   test("of a session told of other channels, while they are known and public", async () => {
@@ -919,6 +938,29 @@ describe("[보안] the words of what read only what every owner may open leave W
       WHERE turn_id = ${drafting}::uuid`);
     expect(await now()).toEqual([false, false]);
   });
+
+  test("of a session told a reminder, while what the turn that set it read is open", async () => {
+    const topic = await hidingThread(db, world, thread());
+    const [told, beside] = [await taskBeside(topic), await taskBeside(topic)];
+    // Set once the task was begun: no turn that gave it work leads there.
+    const setting = await turnOf(topic, null, sql`now() + interval '1 minute'`);
+    const now = async () => [await session(told), await session(beside)];
+    expect(await now()).toEqual([true, true]);
+    await db.execute(sql`
+      INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+        conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+        source_ts, due_at, state, ended_at, told_turn_id)
+      SELECT gen_random_uuid(), ${world.workspaceId}::uuid,
+        ${world.agentId}::uuid, ${topic.conversationId}::uuid,
+        ${topic.topicId}::uuid, ${setting}::uuid, 'user',
+        ${idOf(world.member)}, '1.1', now() + interval '1 hour', 'woken',
+        now(), t.id
+      FROM turns t WHERE t.session_id = ${told}::uuid`);
+    expect(await now()).toEqual([false, true]);
+    await db.execute(sql`UPDATE conversation_turn_permits SET read_tools = '{}'
+      WHERE turn_id = ${setting}::uuid`);
+    expect(await now()).toEqual([true, true]);
+  });
 });
 
 // What is not in these lists is not judged: `words-open.ts` is to tell who may
@@ -941,8 +983,9 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         // The tools it is given: each call is counted on its permit.
         ..."decision_tools repository_read_tools follow_up_tools".split(" "),
         ..."wait_tools scheduled_work_tools handoff_tools".split(" "),
-        ..."channel_read_tools left_out_tools reads_first".split(" "),
-        ..."tasks_read_files draft_unclear_tasks".split(" "),
+        ..."channel_read_tools reads_first".split(" "),
+        ..."tasks_read_files draft_unclear_tasks reply_calls_asker".split(" "),
+        "tasks_keep_times",
       ].sort(),
     );
   });
@@ -954,8 +997,11 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
       engagement: "ids and times",
       conversation_turn: "an earlier turn of its topic, gone on from",
       open_proposal: "an earlier turn of its topic, gone on from",
+      talk_summary: "a DM's talk: none of a DM is open",
+      talk_message: "a DM's talk: none of a DM is open",
+      talk_thread: "a DM's talk: none of a DM is open",
     };
-    expect(Object.keys(from)).toHaveLength(5);
+    expect(Object.keys(from)).toHaveLength(8);
   });
 
   test("a row ties a session or a turn to another by only these columns", async () => {
@@ -972,6 +1018,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "agent_handoffs.giver_session_id",
         "agent_handoffs.giver_turn_id",
         "agent_handoffs.receiver_session_id",
+        "conversation_follow_ups.told_turn_id",
         "conversation_turns.routed_session_id",
         "session_carried_turns.from_session_id",
         "sessions.forked_from_session_id",
@@ -994,6 +1041,10 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "control_intents.target_turn_id",
         "conversation_calls.conversation_turn_id",
         "conversation_engagements.conversation_turn_id",
+        // Which task a person was asked about, compared and told to nobody.
+        "conversation_turns.stop_asked_session_ids",
+        // A sign-in, no work session.
+        "conversation_inputs.web_session_id",
         "conversation_judgments.work_session_id",
         "handoff_lines.giver_session_id",
         "handoff_lines.giver_turn_id",
@@ -1003,6 +1054,7 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "session_stops.running_turn_id",
         "sessions.claude_session_id",
         "slack_outbox.conversation_turn_id",
+        "web_addresses.conversation_turn_id",
       ].sort(),
     );
   });

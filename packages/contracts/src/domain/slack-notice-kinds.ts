@@ -53,7 +53,7 @@ type Notice = {
   sign: SlackNoticeSign;
   /** Where the kind's own readers are not its: one person, or their DM. */
   to?: "one" | "dm";
-  later?: "result";
+  later?: "result" | "gone";
   /** Told to one person, this is what everyone in the thread is told of it. */
   everyone?: SlackPublicLine;
   /** Said in the thread when Slack will not show it to its person alone. */
@@ -66,17 +66,23 @@ type Notice = {
  */
 type NotANotice = { kind: "part" };
 
-const turn = (sign: SlackNoticeSign) => ({ kind: "turn", sign }) as const;
-const going = (sign: SlackNoticeSign) => ({ kind: "going", sign }) as const;
-const own = (sign: SlackNoticeSign) => ({ kind: "own", sign }) as const;
-const log = (sign: SlackNoticeSign) => ({ kind: "log", sign }) as const;
+const turn = <S extends SlackNoticeSign>(sign: S) =>
+  ({ kind: "turn", sign }) as const;
+const going = <S extends SlackNoticeSign>(sign: S) =>
+  ({ kind: "going", sign }) as const;
+const own = <S extends SlackNoticeSign>(sign: S) =>
+  ({ kind: "own", sign }) as const;
+const log = <S extends SlackNoticeSign>(sign: S) =>
+  ({ kind: "log", sign }) as const;
 /** One person's to do: the thread is told `everyone` of it. */
 const turnOfOne = (everyone?: SlackPublicLine) =>
   ({ ...turn("your_turn"), to: "one", ...(everyone && { everyone }) }) as const;
 const ownBeside = (sign: SlackNoticeSign, everyone: SlackPublicLine) =>
   ({ ...own(sign), everyone }) as const;
-const dm = <K extends "turn" | "log">(kind: K, sign: SlackNoticeSign) =>
-  ({ kind, sign, to: "dm" }) as const;
+const dm = <K extends "turn" | "log", S extends SlackNoticeSign>(
+  kind: K,
+  sign: S,
+) => ({ kind, sign, to: "dm" }) as const;
 const part = { kind: "part" } as const;
 
 type Worded = SlackNoticeWord | `everyone.${SlackPublicLine}`;
@@ -131,6 +137,7 @@ export const SLACK_NOTICE_KINDS = {
   ownAccountPage: part,
   egressDenied: ownBeside("not_done", "addressesUnopened"),
   egressDeniedMore: part,
+  egressDeniedPage: part,
   egressDeniedWithheld: ownBeside("not_done", "addressesUnopened"),
   "tool.reconnect_own": turnOfOne("confirmationAwaited"),
   "tool.connect_own": turnOfOne("confirmationAwaited"),
@@ -139,6 +146,7 @@ export const SLACK_NOTICE_KINDS = {
   "tool.refused_own": ownBeside("not_done", "confirmationSkipped"),
   "tool.refused": ownBeside("not_done", "serverRefused"),
   "tool.off": log("not_done"),
+  "tool.passed": own("not_done"),
 
   // Money.
   budgetAccountUser: ownBeside("not_done", "requestUnanswered"),
@@ -210,6 +218,7 @@ export const SLACK_NOTICE_KINDS = {
   workspaceStopped: log("stopped"),
   rolloutLowered: log("not_done"),
   taskFailed: log("not_done"),
+  taskLate: log("not_done"),
   routeFailed: log("not_done"),
   taskRepository: own("not_done"),
   taskAgentStopped: log("stopped"),
@@ -219,6 +228,7 @@ export const SLACK_NOTICE_KINDS = {
   taskChannelShared: own("note"),
   replyUndelivered: turn("not_done"),
   returnsUnconfirmed: log("not_done"),
+  returnsBudget: log("not_done"),
 
   // Work and its thread.
   taskClosingWait: going("waiting"),
@@ -231,6 +241,7 @@ export const SLACK_NOTICE_KINDS = {
   workPaused: turn("stopped"),
   workPausedAwaitingInput: turn("stopped"),
   workPausedInputHeld: turn("stopped"),
+  workWaitsInputHeld: own("waiting"),
   workPausedEmergencyStop: turn("stopped"),
   workPausedHeavyTokenUse: turn("stopped"),
   workPausedOverBudget: turn("stopped"),
@@ -297,6 +308,7 @@ export const SLACK_NOTICE_KINDS = {
   mcpAskAlreadyChosen: own("not_done"),
   mcpAskNotYours: own("not_done"),
   mcpAskChanged: own("not_done"),
+  mcpAskPostNotFound: own("not_done"),
 
   // A channel and what the agent does in it.
   "channel.reads": log("note"),
@@ -339,7 +351,7 @@ export const SLACK_NOTICE_KINDS = {
   lookAroundStartPost: log("note"),
   "look_around.unread": log("not_done"),
   "look_around.readable": log("note"),
-  "emoji.pick": turnOfOne(),
+  "emoji.pick": { ...turnOfOne(), later: "gone" },
   "emoji.finished": dm("log", "done"),
 
   // Routines and reminders. A run's first line keeps the run's thread, so it
@@ -360,7 +372,24 @@ export const SLACK_NOTICE_KINDS = {
   routineSkippedMakerUnseen: log("not_done"),
   routineRunInterrupted: turn("stopped"),
   routineRunTokenMax: turn("stopped"),
+  // The overnight digest is a card; its notice is only the row's name.
+  "routine.digest": log("note"),
+  // A card too, drawn again from its row whenever it changes.
+  "routine.card": log("your_turn"),
+  routineCardNoRight: own("not_done"),
+  routineCardNotInChannel: own("not_done"),
+  routineCardChanged: own("not_done"),
+  routineCardOver: own("note"),
+  routineCardRunning: own("not_done"),
+  routineCardTimePast: own("not_done"),
+  routineCardUnlinked: own("your_turn"),
+  routineCardUnavailable: own("not_done"),
+  "routine.not_done": turn("your_turn"),
+  "routine.not_continued": own("not_done"),
   routineServerDown: log("not_done"),
+  routineDraftsDeleted: dm("log", "note"),
+  routineBudgetShort: log("not_done"),
+  routineBudgetShortOnce: log("not_done"),
   routinePaused: own("done"),
   routineAlreadyPaused: own("note"),
   routineDeleted: own("note"),
@@ -368,9 +397,12 @@ export const SLACK_NOTICE_KINDS = {
   routinePauseUnavailable: own("not_done"),
   routinePauseRunOver: own("note"),
   routineProposalAlreadyStarted: own("note"),
+  routineProposalStartedUnposted: own("done"),
+  routineProposalStartedHome: own("done"),
   routineProposalNoRight: own("not_done"),
   routineProposalSharingUnconfirmed: own("not_done"),
   routineResumed: own("done"),
+  routineResumedUnposted: own("done"),
   routineAlreadyOn: own("note"),
   routineResumeNoRight: own("not_done"),
   routineResumeUnlinked: own("your_turn"),
@@ -399,6 +431,7 @@ export const SLACK_NOTICE_KINDS = {
   "wait.expired": log("stopped"),
   "wait.ended": log("stopped"),
   "wait.needs_person": turn("your_turn"),
+  "wait.fixes_stopped": turn("stopped"),
   "wait.turned_off": own("done"),
   "wait.already_ended": own("note"),
   "wait.not_turned_off": own("not_done"),
@@ -411,7 +444,7 @@ export const SLACK_NOTICE_KINDS = {
   cleanupDeferredTask: log("note"),
   cleanupDeferredSession: log("note"),
   writeInNewThread: own("note"),
-  hideAsk: turnOfOne(),
+  hideAsk: { ...turnOfOne(), later: "gone" },
   hideAsked: own("waiting"),
   hideAlreadyAsked: own("waiting"),
   hideNotYours: own("not_done"),
@@ -429,6 +462,8 @@ export const SLACK_NOTICE_KINDS = {
   sessionStoppedQueued: log("stopped"),
   taskStoppedBeforeStart: log("stopped"),
   taskStoppedBeforeStartQueued: log("stopped"),
+  turnStopped: log("stopped"),
+  turnStoppedQueued: log("stopped"),
   sessionStoppedOthersWait: log("stopped"),
   sessionStoppedQueuedOthersWait: log("stopped"),
   nothingToStop: own("note"),
@@ -556,6 +591,15 @@ export const SLACK_NOTICE_KINDS = {
   dockerBlockAlready: own("note"),
   dockerBlockNoRight: own("not_done"),
   dockerBlockUnavailable: own("not_done"),
+  addressAsk: turnOfOne(),
+  addressAskWhy: part,
+  addressAskSend: part,
+  addressAsked: own("done"),
+  addressAskedBefore: own("note"),
+  addressAskOpen: own("note"),
+  addressAskShut: own("not_done"),
+  addressAskNoRight: own("not_done"),
+  addressAskUnavailable: own("not_done"),
 
   // To an owner, a publisher or a requester in a direct message.
   "published.team": log("note"),
@@ -564,9 +608,11 @@ export const SLACK_NOTICE_KINDS = {
   "ending.closed": dm("log", "note"),
   "ending.expired": dm("log", "stopped"),
   "ending.cut_off": dm("log", "stopped"),
+  "ending.unconfirmed": dm("log", "waiting"),
   "isolation.lowered": dm("log", "note"),
   "session.signals": dm("log", "note"),
   "addresses.cancelled": dm("log", "note"),
+  "addresses.decided": dm("log", "note"),
 
   // What everyone is told where one person is told the rest.
   "everyone.toolsUnused": log("not_done"),

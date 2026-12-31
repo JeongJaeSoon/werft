@@ -4,8 +4,10 @@ import type {
   ConversationTurnId,
   RoutineSchedule,
   RoutineTimeZone,
+  UserLocale,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import type { SurfaceRoutineProposalCard } from "../../surface/ports/routine-proposal-card.ts";
 import type { ConversationRoutineDraft } from "../routine-proposal-rules.ts";
 
 /** The effect of an agent's own turn's "propose_task" decision. */
@@ -51,6 +53,15 @@ export type StartableRoutineProposal = {
   draft: ConversationRoutineDraft;
   /** When the agent's managing team last changed; null when it never did. */
   teamChangedAt: string | null;
+  state: "open" | "started" | "expired";
+  /** No guest is to know of the routine: its turn was told of an update. */
+  closedToGuests: boolean;
+  /** What its card was written with; null once that is gone. */
+  card: {
+    text: string;
+    draft: SurfaceRoutineProposalCard;
+    locale?: UserLocale | undefined;
+  } | null;
 };
 
 /** A routine draft's proposal: turned on once, or closed past its time. */
@@ -65,7 +76,8 @@ export interface RoutineProposalStartStore {
    * and moves to `started`. One past its expiry moves to `expired` instead
    * and makes nothing; one moved on before says what it moved to. The press
    * was judged as of `teamChangedAt`: `team_changed` when the agent's managing
-   * team changed since, nothing made and the proposal still open.
+   * team changed since, nothing made and the proposal still open. `refused`
+   * likewise, when `createdByUserId` may ask the agent nothing any more.
    */
   start(input: {
     workspaceId: string;
@@ -77,5 +89,7 @@ export interface RoutineProposalStartStore {
     timeZone: RoutineTimeZone;
     nextRunAt: number;
     audit: { principal: Principal; receiptId: string };
-  }): Promise<"started" | "already_started" | "expired" | "team_changed">;
+  }): Promise<
+    "started" | "already_started" | "expired" | "team_changed" | "refused"
+  >;
 }

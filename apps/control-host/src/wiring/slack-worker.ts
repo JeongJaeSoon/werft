@@ -329,7 +329,12 @@ export function wireSlackOutbound(deps: SlackOutboundDeps): SlackOutbound {
   const botToken = (workspaceId: string, slackAppId: string) =>
     slackBotToken(deps.secrets, workspaceId, slackAppId);
   const { posts, logger } = deps;
-  const foot = createSlackPostFoot({ posts, slack: api, logger });
+  const foot = createSlackPostFoot({
+    posts,
+    slack: api,
+    consoleOrigin: deps.consoleOrigin,
+    logger,
+  });
   return {
     api,
     botToken,

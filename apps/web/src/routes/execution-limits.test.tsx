@@ -9,7 +9,11 @@ import {
 } from "@werft-ai/contracts";
 import { withQueryScope } from "@werft-ai/core";
 import { formatTimestamp } from "@werft-ai/ui";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  reasonOf,
+  refusalNote,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
   executionLimitsJa,
@@ -37,7 +41,7 @@ import {
   unitsOf,
 } from "./execution-limits-data.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 const { installationConfigQuery } = await import("./audit-export-status.tsx");
 
 const PAGE = "/settings/workspace/limits";
@@ -96,9 +100,17 @@ function open(
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${API}`]: () => json(200, current),
       [`PATCH ${API}`]: async (request) => {
-        const saved = Object.entries(
-          (await request.json()) as Record<string, unknown>,
-        ).map(([key, value]) => [
+        const { expected_packages_redirect_hosts: read, ...changes } =
+          (await request.json()) as Record<string, unknown>;
+        if (
+          "packages_redirect_hosts" in changes &&
+          JSON.stringify(read) !==
+            JSON.stringify(current.packages_redirect_hosts.value)
+        )
+          return apiError(409, "REVISION_CONFLICT", "changed", false, {
+            reason_code: "settings_changed",
+          });
+        const saved = Object.entries(changes).map(([key, value]) => [
           key,
           {
             ...current[key as InstallationConfigKey],
@@ -116,6 +128,17 @@ function open(
   );
   return {
     ...app,
+    /** Someone else saves this meanwhile. */
+    savedElsewhere: (hosts: string[]) => {
+      current = {
+        ...current,
+        packages_redirect_hosts: {
+          ...current.packages_redirect_hosts,
+          value: hosts,
+          saved: true,
+        },
+      };
+    },
     patches: () =>
       app.api.calls
         .filter((call) => call.method === "PATCH")
@@ -320,7 +343,7 @@ describe("the page", () => {
     await changeButton("wait");
     for (const [name, href] of [
       ["지금 도는 것", "/operations"],
-      ["삭제 예정·삭제됨", "/sessions/cleanups"],
+      ["숨긴 대화", "/sessions/hidden"],
       ["목록 보기", "/settings/workspace/runtime/packages"],
     ] as const) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
@@ -343,7 +366,7 @@ describe("the page", () => {
         }),
     });
     await changeButton("wait");
-    for (const name of ["지금 도는 것", "삭제 예정·삭제됨"]) {
+    for (const name of ["지금 도는 것", "숨긴 대화"]) {
       expect(screen.queryByRole("link", { name }) === null).toBe(true);
     }
     expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
@@ -456,7 +479,7 @@ describe("changing one value", () => {
       await save(user, dialog);
       expect(described(box)).toContain(reason);
       expect(box.getAttribute("aria-invalid")).toBe("true");
-      expect(document.activeElement === box).toBe(true);
+      expect(document.activeElement?.textContent).toBe("저장");
       expect(patches()).toEqual([]);
       // Typing again takes the reason away.
       await user.type(box, "1");
@@ -473,13 +496,15 @@ describe("changing one value", () => {
     await type(user, box, "5");
     await save(user, dialog);
     await waitFor(() => expect(described(box)).toContain("0번부터 10번까지"));
-    expect(document.activeElement === box).toBe(true);
+    expect((await refusalNote()).textContent).toContain("0번부터 10번까지");
 
     answer = () => apiError(503, "SERVICE_UNAVAILABLE", "down");
     await save(user, dialog);
-    await within(dialog).findByRole("alert");
+    await waitFor(() =>
+      expect(described(box)).not.toContain("0번부터 10번까지"),
+    );
+    expect((await refusalNote()).textContent).not.toContain("0번부터 10번까지");
     expect(box.value).toBe("5");
-    expect(described(box)).not.toContain("0번부터 10번까지");
   });
 
   test("a choice sends the value it names, a boolean one as a boolean", async () => {
@@ -524,7 +549,7 @@ describe("a switch", () => {
     });
     const user = await setupUser();
     await user.click(await toggle());
-    await within(await rowOf("closeLinks")).findByRole("alert");
+    await screen.findByRole("alert");
     expect((await toggle()).getAttribute("aria-checked")).toBe("true");
   });
 
@@ -663,9 +688,7 @@ describe("deleting unused sessions", () => {
     const asked = await screen.findByRole("dialog", {
       name: "안 쓰는 세션 정리를 켤까요?",
     });
-    expect(asked.textContent).toContain(
-      "30일 동안 쓰지 않은 세션을 삭제합니다.",
-    );
+    expect(asked.textContent).toContain("30일 동안 쓰지 않은 세션을 숨깁니다.");
     expect(patches()).toEqual([]);
     await user.click(within(asked).getByRole("button", { name: "켜기" }));
     await waitFor(() =>
@@ -691,10 +714,10 @@ describe("deleting unused sessions", () => {
     const box = input(dialog, "cleanup");
     await type(user, box, "0");
     await within(dialog).findByText(
-      "삭제한 세션 3개는 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+      "이미 숨긴 세션 3개는 되살리지 않으면 정해진 날에 삭제됩니다.",
     );
-    expect(described(box)).toContain("삭제한 세션 3개는");
-    within(dialog).getByRole("link", { name: "삭제한 세션 보기" });
+    expect(described(box)).toContain("숨긴 세션 3개는");
+    within(dialog).getByRole("link", { name: "숨긴 세션 보기" });
     await save(user, dialog);
     await closed();
     expect(patches()).toEqual([{ session_cleanup_after_days: 0 }]);
@@ -704,8 +727,7 @@ describe("deleting unused sessions", () => {
     const { api } = open(running, primary(false));
     const user = await setupUser();
     const dialog = await openDialog(user, "cleanup");
-    const warning =
-      "이미 삭제한 세션은 되살리지 않으면 정해진 날에 완전히 지워집니다.";
+    const warning = "이미 숨긴 세션은 되살리지 않으면 정해진 날에 삭제됩니다.";
     await type(user, input(dialog, "cleanup"), "60");
     expect(within(dialog).queryByText(warning) === null).toBe(true);
     await type(user, input(dialog, "cleanup"), "0");
@@ -760,9 +782,46 @@ describe("the other addresses for package files", () => {
           "cdn.example.com:443",
           "files.example.com:8443",
         ],
+        expected_packages_redirect_hosts: [],
       },
-      { packages_redirect_hosts: [] },
+      {
+        packages_redirect_hosts: [],
+        expected_packages_redirect_hosts: [
+          "cdn.example.com:443",
+          "files.example.com:8443",
+        ],
+      },
     ]);
+  });
+
+  test("[보안] a list saved elsewhere since the dialog opened is not put away: the reader is told, sees it, and saves what they typed over it", async () => {
+    const { patches, savedElsewhere, services } = open();
+    const user = await setupUser();
+    const dialog = await openDialog(user, "redirects");
+    const box = input(dialog, "redirects");
+    await type(user, box, "cdn.example.com:443");
+    savedElsewhere(["theirs.example.com:443"]);
+    await act(() => services.queryClient.refetchQueries());
+    await save(user, dialog);
+    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다", {
+      selector: '[role="alert"] *',
+    });
+    expect(reasonOf(within(dialog).getByRole("button", { name: "저장" }))).toBe(
+      "다른 곳에서 지금 설정을 먼저 바꿨습니다",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await within(dialog).findByText(/^지금 저장된 값: .*theirs\.example\.com/);
+    expect(box.value).toBe("cdn.example.com:443");
+    await save(user, dialog);
+    await closed();
+    expect(patches()).toEqual(
+      [[], ["theirs.example.com:443"]].map((read) => ({
+        packages_redirect_hosts: ["cdn.example.com:443"],
+        expected_packages_redirect_hosts: read,
+      })),
+    );
   });
 
   test("[보안] one a workspace also allows is refused in the field with its name", async () => {
@@ -784,7 +843,6 @@ describe("the other addresses for package files", () => {
         "워크스페이스의 허용 주소에도 있는 주소입니다: cdn.example.com:443, [fd00::1]:8443.",
       ),
     );
-    expect(document.activeElement === box).toBe(true);
   });
 
   test.each([

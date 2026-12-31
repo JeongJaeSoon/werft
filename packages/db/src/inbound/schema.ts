@@ -2,11 +2,9 @@ import {
   type AgentId,
   type ConversationTurnId,
   INBOUND_DROP_REASON_VALUES,
-  INBOUND_KIND_VALUES,
   INBOUND_SOURCE_VALUES,
   INBOUND_STATE_VALUES,
   INBOUND_TARGET_KIND_VALUES,
-  type InboundKind,
   type InboundSource,
   type InboundState,
   type InboundTargetKind,
@@ -27,7 +25,11 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { sqlList } from "../schema-shared.ts";
+import {
+  STORED_WAIT_KIND_VALUES,
+  type StoredWaitKind,
+  sqlList,
+} from "../schema-shared.ts";
 
 /** The most a row's facts may take, as bytes of the jsonb written out. */
 export const INBOUND_FACTS_MAX_BYTES = 8192;
@@ -46,7 +48,7 @@ export const inboundEvents = pgTable(
     workspaceId: uuid("workspace_id").notNull().$type<WorkspaceId>(),
     agentId: uuid("agent_id").notNull().$type<AgentId>(),
     source: text().notNull().$type<InboundSource>(),
-    kind: text().notNull().$type<InboundKind>(),
+    kind: text().notNull().$type<StoredWaitKind>(),
     // Tells one event from another of the same source and target.
     dedupeKey: text("dedupe_key").notNull(),
     targetKind: text("target_kind").notNull().$type<InboundTargetKind>(),
@@ -100,7 +102,7 @@ export const inboundEvents = pgTable(
     ),
     check(
       "inbound_events_kind_check",
-      sql`${table.kind} IN (${sql.raw(sqlList(INBOUND_KIND_VALUES))})`,
+      sql`${table.kind} IN (${sql.raw(sqlList(STORED_WAIT_KIND_VALUES))})`,
     ),
     check(
       "inbound_events_state_check",

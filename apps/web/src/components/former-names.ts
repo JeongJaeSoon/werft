@@ -16,6 +16,6 @@ export const FORMER_NAMES: Partial<Record<MessageKey, string>> = {
   "nav.account": "개인 설정 / Personal settings / 個人設定",
   "nav.linkedAccounts": "내 계정 연결",
   "nav.loginSessions": "로그인 세션 / Sign-in sessions / ログインセッション",
-  "sessionCleanups.nav":
-    "오래된 세션 정리 / Inactive session cleanup / 古いセッションの整理",
+  "hiddenConversations.nav":
+    "삭제 예정·삭제됨 / 오래된 세션 정리 / Expiring & deleted / Inactive session cleanup / 削除予定・削除済み / 古いセッションの整理",
 };

@@ -308,7 +308,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 
 ## 담당 팀을 바꾸면
 
-사용자 문서의 [담당 팀을 바꾸면](../../apps/docs/content/docs/agents/permissions.mdx)과 같은 표다. `tests/docs-permission-tables.test.ts`가 두 표가 같은지 본다.
+사용자 문서의 [담당 팀을 바꾸면](../../apps/docs/content/docs/agents/managers.mdx)과 같은 표다. `tests/docs-permission-tables.test.ts`가 두 표가 같은지 본다.
 
 | 무엇 | 바꾸면 | 옛 팀 | 새 팀 |
 | --- | --- | --- | --- |
@@ -345,19 +345,24 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 9. **에이전트의 지금 상태에 붙는 기록은 지금 기간의 것만 보인다.** 루틴의 이번 달 숫자(`team_since`부터), 막힌 기록, 접속 기록, 주소 허용 요청이다. 오너는 기록과 요청을 모두 본다. 팀이 돌아와도 그 사이의 것과 그 앞의 것은 나오지 않는다.
 10. **전에 만든 API 키는 "보기"로 확인되지 않는다.** 모두 폐기하거나 `keep: true`로 계속 쓴다고 해야 확인할 것에서 빠지고, 누가 했는지는 `keep_agent_api_keys` receipt에 남는다.
 
+## 자리마다의 답을 정하는 코드
+
+자리마다 쓰는 연결과 기억, 답을 보는 사람은 공개 문서의 [자리마다 쓰는 연결과 기억](../../apps/docs/content/docs/agents/access-by-place.mdx)에 있다. 그 쪽의 표와 그림은 `apps/docs/src/lib/access-by-place.ts`를 읽고, `tests/docs-access-by-place.test.ts`가 같은 데이터를 코드의 답과 견준다. 규칙을 바꾸면 이 데이터를 손으로 고친다. 규칙에서 뽑아내지 않는다.
+
+| 무엇 | 정하는 코드 |
+| --- | --- |
+| MCP 연결의 차례 | `account-choice.ts`. 누가 보는지는 `session-mcp-audience.ts`, 다시 로그인할 때는 `mcp-egress/mcp-connection.ts` |
+| 연결을 쓰지 않는 자리와 부탁한 사람 | `session-tools-gate.ts`, `attempt-requesters.ts` |
+| 도구의 허용과 차단 | `mcp-tool-decision.ts` |
+| 읽고 적는 기억 | `memory-folders.ts`, 자리는 `memory-audience.ts`([기억의 폴더](#기억의-폴더)) |
+| Werft에서 보는 사람 | `session-shares.ts`([대화와 세션을 누가 보나](view-permissions.md)) |
+| 내 계정으로 얻은 답 올리기 | `thread-posts.ts` |
+| 내 계정을 쓴 뒤 맡기기 | `handoff-confirmation.ts`, `handoff-confirmations.ts` |
+| 주소와 공개 웹 읽기 | `egress-forward.ts` |
+
 ## 기억의 폴더
 
-에이전트의 기억은 누가 읽을 수 있는지에 따라 폴더로 나뉜다. 턴이 읽고 적는 폴더는 물은 사람이 아니라 답을 볼 수 있는 사람으로 정한다. 표는 `memory-folders.ts`의 `MEMORY_FOLDER_TABLE` 하나이고, `tests/docs-permission-tables.test.ts`가 아래 표와 사용자 문서의 [폴더](../../apps/docs/content/docs/agents/memory.mdx)를 그 표와 견준다.
-
-| 답하는 곳 | 읽는 사람(`MemoryAudience`) | 읽는 폴더 | 적는 폴더 |
-| --- | --- | --- | --- |
-| 멤버만 있는 공개 채널, 워크스페이스 전체가 보는 세션 | `workspace` | 모두 | 모두 |
-| 담당 팀만 보는 세션 | `managing_team` | 모두, 담당 팀 | 담당 팀 |
-| 1:1 대화, "나만 보기" 세션 | `person` | 모두, 담당 팀(안쪽일 때), 나 | 나 |
-| 멤버만 있는 비공개 채널과 여러 명의 DM | `channel` | 모두, 그 채널 | 그 채널 |
-| 다른 회사와 함께 쓰거나 게스트가 있는 채널과 여러 명의 DM | `shared_channel` | 그 채널(회사 밖 사람이 있을 때의 것) | 그 채널(회사 밖 사람이 있을 때의 것) |
-| 사람이나 팀을 골라 공유한 세션, 만든 사람이 담당 팀 밖인 세션 | `members` | 모두 | 없음 |
-| 누가 보는지 확인하지 못한 곳 | `unknown` | 없음 | 없음 |
+에이전트의 기억은 누가 읽을 수 있는지에 따라 폴더로 나뉜다. 턴이 읽고 적는 폴더는 물은 사람이 아니라 답을 볼 수 있는 사람으로 정한다. 정하는 표는 `memory-folders.ts`의 `MEMORY_FOLDER_TABLE` 하나이고, 줄은 읽는 사람의 종류(`MemoryAudience`)다.
 
 1. **자리는 공유 값이 아니라 지금 실제로 보는 사람으로 정한다.** 세션은 `memory-audience.ts`의 `sessionAudiences`가, 대화는 `conversationAudiences`가 답한다. Slack 채널은 `session-slack-place.ts`의 `audiences`가 답한다. 답하는 자리가 여럿이면 읽는 폴더는 모두가 읽을 수 있는 것만이고, 적는 폴더는 모두 같은 자리일 때만 있다.
    - 코드 채널로 옮긴 세션은 떠나온 채널과 코드 채널이 모두 답하는 자리다.

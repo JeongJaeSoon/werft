@@ -1,10 +1,36 @@
-import { slackScopeSegmentSchema, slackTsSchema } from "@werft-ai/contracts";
+import {
+  SLACK_EMOJI_ASK_VALUES,
+  slackPermalinkSchema,
+  slackScopeSegmentSchema,
+  slackTsSchema,
+  userLocaleSchema,
+} from "@werft-ai/contracts";
+import type { SurfaceInboundClaim } from "@werft-ai/platform";
 import { z } from "zod";
-import { slackReactedSchema } from "./slack-emoji-ask.ts";
 import { heldSlackText, unescapeSlackText } from "./slack-entities.ts";
+import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import { postWithFiles, textWithFileNames } from "./slack-post-files.ts";
 import { slackAnsweredSchema } from "./slack-question-answer.ts";
+
+/** The message an emoji asked about, as the synthetic mention carries it. */
+export const slackReactedSchema = z.object({
+  ask: z.enum(SLACK_EMOJI_ASK_VALUES),
+  ts: slackTsSchema,
+  /** Whether its thread has replies, so a line said there is seen. */
+  threaded: z.boolean(),
+  user: z.string().min(1),
+  text: z.string(),
+  /** Whose answer to it its thread already holds. */
+  answered_by: z.enum(["self", "other"]).optional(),
+  /** That answer's address; not in one taken in by a version before. */
+  answer_url: slackPermalinkSchema.optional(),
+  /** Of who asked; not in one taken in by a version before. */
+  locale: userLocaleSchema.optional(),
+  files: z
+    .array(z.object({ id: z.string(), name: z.string().nullable() }))
+    .optional(),
+});
 
 const slackMessageShape = z.object({
   type: z.enum(["app_mention", "message"]),
@@ -28,16 +54,6 @@ const slackMessageShape = z.object({
   // Set by `recordQuestionAnswer`: what a reply with no mention answers.
   answered: slackAnsweredSchema.optional(),
 });
-
-/** The thread a found message is a reply in: its link alone says it. */
-export function threadOfPermalink(permalink: string | undefined): {
-  threadTs?: string;
-} {
-  const threadTs = /[?&]thread_ts=([0-9]{1,20}\.[0-9]{1,20})(?:&|$)/.exec(
-    permalink ?? "",
-  )?.[1];
-  return threadTs === undefined ? {} : { threadTs };
-}
 
 /**
  * A message in the forms Slack gives it, which the session's origin reads it
@@ -87,9 +103,7 @@ export const heldSlackPost = (message: z.infer<typeof slackMessageSchema>) => ({
  * The place fields of a channel message that are in no form Slack gives;
  * empty for one in those forms and for what is not a channel message.
  */
-export function unreadablePlace(
-  raw: unknown,
-): ("channel" | "ts" | "thread_ts")[] {
+function unreadablePlace(raw: unknown): ("channel" | "ts" | "thread_ts")[] {
   const shape = slackMessageShape
     .extend({
       channel: z.string().min(1),
@@ -108,4 +122,21 @@ export function unreadablePlace(
       ? []
       : ["thread_ts" as const]),
   ];
+}
+
+/** Says so of a channel message whose place is in no form Slack gives. */
+export function warnUnreadablePlace(
+  { logger }: { logger: Pick<SlackInboxLogger, "warn"> },
+  claim: Pick<SurfaceInboundClaim, "id" | "eventId">,
+  raw: unknown,
+): void {
+  const unreadable = unreadablePlace(raw);
+  if (unreadable.length === 0) return;
+  const { channel } = raw as { channel: string };
+  logger.warn("Slack message's place is unreadable; dropped", {
+    id: claim.id,
+    event_id: claim.eventId,
+    ...(unreadable.includes("channel") ? {} : { channel }),
+    fields: unreadable,
+  });
 }

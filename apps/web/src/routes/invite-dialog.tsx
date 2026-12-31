@@ -10,8 +10,6 @@ import {
   useWerft,
 } from "@werft-ai/react";
 import {
-  Alert,
-  AlertDescription,
   Button,
   buttonVariants,
   ConfirmDialog,
@@ -24,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldError,
@@ -32,6 +31,7 @@ import {
   Input,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -317,6 +317,9 @@ const FIELDS = ["email", "role"] as const;
 
 const ALREADY_MEMBER: typeof INVITE_ALREADY_MEMBER = "already_member";
 
+/** The refusal of an address that stays with another person's account. */
+const ADDRESS_STAYS = "address_stays";
+
 const isAlreadyMember = (error: unknown) =>
   isApiError(error, "ALREADY_EXISTS") && reasonCode(error) === ALREADY_MEMBER;
 
@@ -339,6 +342,7 @@ function DetailsStep({
     defaultValues: { email: "", role: DEFAULT_INVITE_ROLE },
   });
   const { errors } = form.formState;
+  const stays = errors.email?.type === ADDRESS_STAYS;
   const email = form.watch("email");
   // On opening Radix does this; back from the link step the button that was
   // focused is gone and the keyboard would land on <body>.
@@ -350,14 +354,16 @@ function DetailsStep({
     try {
       await send(values);
     } catch (error) {
-      if (!isAlreadyMember(error)) throw error;
+      const stays = isApiError(error) && reasonCode(error) === ADDRESS_STAYS;
+      if (!stays && !isAlreadyMember(error)) throw error;
       const sent = values.email.trim().toLowerCase();
       if (form.getValues("email").trim().toLowerCase() !== sent) return;
-      form.setError(
-        "email",
-        { type: "server", message: t("members.invite.alreadyMember") },
-        { shouldFocus: true },
-      );
+      form.setError("email", {
+        type: stays ? ADDRESS_STAYS : "server",
+        message: stays
+          ? serverMessage(error)
+          : t("members.invite.alreadyMember"),
+      });
     }
   };
 
@@ -397,22 +403,19 @@ function DetailsStep({
       noValidate
       onSubmit={submitStep(form, sendOrMark, serverMessage)}
     >
-      {formAlerts(errors, FIELDS).map((alert) => (
-        <Alert key={alert} variant="red" role="alert">
-          <AlertDescription>{alert}</AlertDescription>
-        </Alert>
-      ))}
+      <RefusalNote>{formAlerts(errors, FIELDS).join(" ")}</RefusalNote>
       <Field>
         <FieldLabel>{t("members.invite.email")}</FieldLabel>
         <Input type="email" autoComplete="off" {...form.register("email")} />
-        {disabledMatch ? (
+        {disabledMatch && !stays ? (
           <FieldDescription>
             {t("members.invite.disabledHint", {
               name: disabledMatch.display_name,
             })}
           </FieldDescription>
         ) : null}
-        <FieldError>{errors.email?.message}</FieldError>
+        {/* Two ways on to read, which a note over the next field would hide. */}
+        <FieldError inPlace={stays}>{errors.email?.message}</FieldError>
       </Field>
       <Field>
         <FieldLabel>{t("members.invite.role")}</FieldLabel>
@@ -435,14 +438,23 @@ function DetailsStep({
             {t("common.cancel")}
           </Button>
         </DialogClose>
-        <Button
-          type="submit"
-          disabled={pending || !grantable.includes(form.watch("role"))}
+        <DisabledReason
+          mode="control"
+          reason={
+            !email.trim() || !grantable.includes(form.watch("role"))
+              ? t("common.fillFirst")
+              : sameAddress && !disabledMatch
+                ? t("members.invite.alreadyMember")
+                : undefined
+          }
         >
-          {pending
-            ? t("members.invite.submitting")
-            : t("members.invite.submit")}
-        </Button>
+          <Button
+            type="submit"
+            busy={pending && t("members.invite.submitting")}
+          >
+            {t("members.invite.submit")}
+          </Button>
+        </DisabledReason>
       </DialogFooter>
     </form>
   );

@@ -20,6 +20,8 @@ export type ForgeRepository = {
   id: number;
   defaultBranch: string;
   private: boolean;
+  /** How much disk GitHub uses for its history; absent when it did not say. */
+  sizeKilobytes?: number;
   /** What its settings allow; absent when GitHub did not say. */
   mergeMethods?: readonly PullRequestMergeMethod[];
 };
@@ -36,6 +38,8 @@ export type ForgePullRequest = {
   /** GitHub's own times, as it reports them; null while open or unmerged. */
   mergedAt: string | null;
   closedAt: string | null;
+  /** The forge's own number of the repository, when its answer has it. */
+  githubRepositoryId?: number;
 };
 
 /** One pull request read by number, with the figures its list entry lacks. */
@@ -96,6 +100,15 @@ export const unansweredStatus = (status: number | null | undefined): boolean =>
 /** GitHub names are case-insensitive, so a map over repositories keys on this. */
 export const repoKeyOf = (repo: RepoRef): string =>
   `${repo.owner}/${repo.name}`.toLowerCase();
+
+/** Whether a repository URL is on github.com, not an Enterprise Server. */
+export function isGitHubCom(url: string): boolean {
+  try {
+    return new URL(url).hostname.toLowerCase() === "github.com";
+  } catch {
+    return false;
+  }
+}
 
 /**
  * `https://github.com/<owner>/<name>(.git)` → `{ owner, name }`; the same path

@@ -116,7 +116,10 @@ function Secrets() {
       description={
         tab === "rules" ? undefined : t("secrets.workspace.description")
       }
-      actions={listed.isSuccess && tab === "list" ? addButton("default") : null}
+      // On both its tabs: under the title on a phone, it holds the tabs' place.
+      actions={
+        listed.isSuccess && tab !== "rules" ? addButton("default") : null
+      }
     >
       <OutcomeLine outcome={outcome} live />
       <Tabs

@@ -19,6 +19,7 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { PAYLOAD_TOO_LARGE_ISSUE } from "../shared/message-text.ts";
+import { EXPECTED, NAMES_ONE, namesOne } from "../shared/setting-change.ts";
 import { workspaceRoleSchema } from "./authorization.ts";
 
 export { WORKSPACE_ROLE_VALUES, workspaceRoleSchema } from "./authorization.ts";
@@ -140,16 +141,26 @@ export const auditRetentionDaysSchema = z
 
 export const ACHIEVEMENT_TRANSCRIPT_VALUES = ["none", "recent"] as const;
 
-const achievementJudgeFields = {
+const achievementJudgeValues = {
   /** An `openai_decisions` connection; null leaves `luna` rules unjudged. */
-  connection_id: z.string().min(1).max(200).nullable().default(null),
-  threshold: z.number().min(0).max(1).default(0.9),
-  on_evidence: z.boolean().default(true),
-  every_n_turns: z.number().int().min(5).max(100).nullable().default(null),
-  on_idle: z.boolean().default(false),
-  transcript: z.enum(ACHIEVEMENT_TRANSCRIPT_VALUES).default("recent"),
-  daily_budget_usd: z.number().nonnegative().default(1),
-  max_per_session: z.number().int().positive().default(20),
+  connection_id: z.string().min(1).max(200).nullable(),
+  threshold: z.number().min(0).max(1),
+  on_evidence: z.boolean(),
+  every_n_turns: z.number().int().min(5).max(100).nullable(),
+  on_idle: z.boolean(),
+  transcript: z.enum(ACHIEVEMENT_TRANSCRIPT_VALUES),
+  daily_budget_usd: z.number().nonnegative(),
+  max_per_session: z.number().int().positive(),
+};
+const achievementJudgeFields = {
+  connection_id: achievementJudgeValues.connection_id.default(null),
+  threshold: achievementJudgeValues.threshold.default(0.9),
+  on_evidence: achievementJudgeValues.on_evidence.default(true),
+  every_n_turns: achievementJudgeValues.every_n_turns.default(null),
+  on_idle: achievementJudgeValues.on_idle.default(false),
+  transcript: achievementJudgeValues.transcript.default("recent"),
+  daily_budget_usd: achievementJudgeValues.daily_budget_usd.default(1),
+  max_per_session: achievementJudgeValues.max_per_session.default(20),
 };
 
 /** How the workspace's achievement judge runs. What a write accepts. */
@@ -281,7 +292,15 @@ export const auditSlackTextResponseSchema = z
   })
   .strict();
 
-export const achievementJudgeRequestSchema = achievementJudgeSettingsSchema;
+/** The values sent change; the rest stay as they are. */
+export const achievementJudgeRequestSchema = z
+  .object(achievementJudgeValues)
+  .strict()
+  .partial()
+  .refine(namesOne, NAMES_ONE);
+export type AchievementJudgeRequest = z.infer<
+  typeof achievementJudgeRequestSchema
+>;
 export const achievementJudgeResponseSchema = z
   .object({
     achievement_judge: achievementJudgeSettingsSchema,
@@ -308,9 +327,6 @@ export const webFetchPreflightResponseSchema = z
   .object({ web_fetch_preflight: z.boolean(), receipt_id: receiptIdSchema })
   .strict();
 
-const namesOne = (body: object) => Object.keys(body).length > 0;
-const NAMES_ONE = { message: "Name at least one value to change" };
-
 const webSearchSettingSchema = z
   .object({
     web_search: z.boolean(),
@@ -321,6 +337,12 @@ export type WebSearchSetting = z.infer<typeof webSearchSettingSchema>;
 /** The values sent change; the rest stay as they are. */
 export const webSearchRequestSchema = webSearchSettingSchema
   .partial()
+  .extend({
+    expected_web_search_domains: webSearchDomainsSchema
+      .nullable()
+      .optional()
+      .meta({ description: `Sent with \`web_search_domains\`. ${EXPECTED}` }),
+  })
   .refine(namesOne, NAMES_ONE);
 export const webSearchResponseSchema = webSearchSettingSchema
   .extend({ receipt_id: receiptIdSchema })
@@ -487,6 +509,33 @@ export const workspaceSchema = z
   })
   .strict();
 
+/**
+ * What ended or blocked someone's access: a manager of the workspace, Slack
+ * saying their account there is deactivated, or a sign-in provider saying the
+ * same of the account it signs them in by.
+ */
+export const ACCESS_ENDED_BY_VALUES = [
+  "manager",
+  "slack",
+  "login_provider",
+] as const;
+export type AccessEndedBy = (typeof ACCESS_ENDED_BY_VALUES)[number];
+
+/**
+ * `details.reason_code` where Werft does not let someone in: a sign-in provider
+ * that is followed says their account with it is off.
+ */
+export const COMPANY_ACCOUNT_OFF = "company_account_off";
+
+/**
+ * What a member can do about a company account that is not known to be theirs,
+ * once they are on: sign in some other way and `connect` it, sign in by what
+ * they have at most and connect nothing (`earlier`), or `none`: nothing they
+ * have lets them in.
+ */
+export const WAY_BACK_IN_VALUES = ["connect", "earlier", "none"] as const;
+export type WayBackIn = (typeof WAY_BACK_IN_VALUES)[number];
+
 export const memberViewSchema = z
   .object({
     user_id: userIdSchema,
@@ -501,10 +550,11 @@ export const memberViewSchema = z
 
 /**
  * Why the caller may not do something to a member: the lower-cased error code
- * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
- * reason), or `unchanged` when it would answer 200 and change nothing. A list
- * never says `last_owner`: only two owners demoting or disabling each other at
- * once reach it, and the write's row locks decide.
+ * the write answers with, `primary_owner` or `company_account_off` (reasons of
+ * the write's `REVISION_CONFLICT`), or `unchanged` when it would answer 200 and
+ * change nothing. A list never says `last_owner`: only two owners demoting or
+ * disabling each other at once reach it, or a caller whose own sign-in is
+ * blocked, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
@@ -512,6 +562,7 @@ export const MEMBER_REFUSAL_VALUES = [
   "last_owner",
   "member_disabled",
   "account_disabled",
+  COMPANY_ACCOUNT_OFF,
   "unchanged",
 ] as const;
 export const memberRefusalSchema = z.enum(MEMBER_REFUSAL_VALUES);
@@ -532,6 +583,28 @@ export const memberActionsSchema = z
       .strict(),
     disable: memberVerdictSchema,
     enable: memberVerdictSchema,
+    /** Absent from a server that blocks no sign-in. */
+    unblock: memberVerdictSchema.exactOptional(),
+  })
+  .strict();
+
+export const MEMBER_TOKEN_REVOCATION_STATE_VALUES = [
+  "revoking",
+  "unconfirmed",
+] as const;
+
+/** A token of a disabled member's own connection that is not known revoked. */
+export const memberTokenRevocationSchema = z
+  .object({
+    id: z.uuid(),
+    state: z.enum(MEMBER_TOKEN_REVOCATION_STATE_VALUES).meta({
+      description:
+        "`revoking` while Werft still asks the service to revoke it, for up to a day. `unconfirmed` when the service has no way to be asked, or never did it: Werft deleted its copy, and somebody has to cut it off at the service.",
+    }),
+    server_name: z.string(),
+    server_origin: z.string().meta({
+      description: "Where the service is, such as `https://mcp.example.com`.",
+    }),
   })
   .strict();
 
@@ -556,6 +629,50 @@ export const memberRowSchema = memberViewSchema
         "Whether the member is the workspace's primary owner: an owner, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
     }),
     actions: memberActionsSchema,
+    blocked_at: timestampSchema.nullable().exactOptional().meta({
+      description:
+        "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account or their account with a sign-in provider was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
+    }),
+    company_account: z
+      .object({
+        ended_by: z.string().nullable().meta({
+          description:
+            "The sign-in provider, by name, whose word disabled or blocked the member. Null when something else did.",
+        }),
+        off_at: z.string().nullable().meta({
+          description:
+            "The sign-in provider, by name, that says their account with it is off now: until it turns them on, they cannot be enabled here. Null when none does.",
+        }),
+        new_account: z.boolean().meta({
+          description:
+            "Whether a sign-in provider's list has an account with the disabled member's address that is not known to be theirs. Enabling them does not link it: they sign in as before and connect it themselves.",
+        }),
+        unlinked_from: z.string().nullable().meta({
+          description:
+            "The sign-in provider, by name, whose list has no account that is known to be theirs, though it had one or has one with their address that was not linked as they were enabled: turning their account off there does not disable them here until they connect it themselves. Null when none, also for a member who never had one.",
+        }),
+        to_connect: z.boolean().meta({
+          description:
+            "Whether the member is enabled and no sign-in provider that is on lets them in until they connect an account themselves: none is taken for theirs by its email, whichever provider it is at.",
+        }),
+        way_in: z.enum(WAY_BACK_IN_VALUES).nullable().meta({
+          description:
+            "What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in.",
+        }),
+      })
+      .strict()
+      .exactOptional()
+      .meta({
+        description:
+          "What the sign-in providers the workspace follows have to do with the member's access. Absent from a server older than the field.",
+      }),
+    token_revocations: z
+      .array(memberTokenRevocationSchema)
+      .exactOptional()
+      .meta({
+        description:
+          "Of a disabled member: the tokens of their own connections that are not known to be revoked at the service. Absent from a server older than the field.",
+      }),
     assigned_agents: z.array(administeredAgentSchema).meta({
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
@@ -639,6 +756,14 @@ export const createInviteRequestSchema = z
 export const INVITE_ALREADY_MEMBER = "already_member";
 
 /**
+ * `details.reason_code` of the 409 REVISION_CONFLICT that POST /v1/invites
+ * answers when the address stays with an account of the workspace, and a
+ * sign-in provider that is followed gives it to another account now.
+ * `details.member_name` is whose account it is.
+ */
+export const INVITE_ADDRESS_STAYS = "address_stays";
+
+/**
  * The only place an invite token ever appears. It is returned once, to the
  * inviter, and never read back from storage.
  */
@@ -702,6 +827,36 @@ export const setAccessResponseSchema = z
           "Agents of this workspace whose managing team this disable left with no active member, so with no manager through it; empty otherwise. A disable is never refused for this: add someone active to each team.",
       }),
   })
+  .strict();
+
+export const unblockMemberResponseSchema = z
+  .object({
+    member: memberViewSchema,
+    /** Null when they were not blocked: nothing was written. */
+    receipt_id: receiptIdSchema.nullable(),
+  })
+  .strict();
+
+export const memberDepartureSchema = z
+  .object({
+    agents_without_manager: z
+      .array(z.object({ id: agentIdSchema, name: z.string() }).strict())
+      .meta({
+        description:
+          "Agents of this workspace whose managing team would have no active manager without the member.",
+      }),
+    pending_invites: z.int().nonnegative().meta({
+      description:
+        "How many invites they sent can still be accepted, and could not be once they are disabled or no owner any more.",
+    }),
+  })
+  .strict();
+
+export const memberTokenRevocationParamsSchema = z
+  .object({ user_id: userIdSchema, revocation_id: z.uuid() })
+  .strict();
+export const confirmMemberTokenRevokedResponseSchema = z
+  .object({ receipt_id: receiptIdSchema })
   .strict();
 
 export const MEMBER_SEARCH_MAX_CHARS = 200;
@@ -774,6 +929,8 @@ export type MemberView = z.infer<typeof memberViewSchema>;
 export type MemberRefusal = z.infer<typeof memberRefusalSchema>;
 export type MemberVerdict = z.infer<typeof memberVerdictSchema>;
 export type MemberActions = z.infer<typeof memberActionsSchema>;
+export type MemberTokenRevocation = z.infer<typeof memberTokenRevocationSchema>;
+export type MemberDeparture = z.infer<typeof memberDepartureSchema>;
 export type MemberRow = z.infer<typeof memberRowSchema>;
 export type Invite = z.infer<typeof inviteSchema>;
 export type ListMembersQuery = z.infer<typeof listMembersQuerySchema>;

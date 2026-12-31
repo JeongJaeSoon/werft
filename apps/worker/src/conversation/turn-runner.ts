@@ -15,7 +15,9 @@ import {
   type ConversationTurnLimit,
   type ConversationTurnResult,
   SCHEDULED_WORK_TOOL,
+  TALK_RECORD_TOOL,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
@@ -60,14 +62,6 @@ export function turnDecisionTools(
   turn: ConversationRuntimeTurn,
 ): readonly ConversationTurnDecision[] {
   return turn.decision_tools ?? ["reply", "no_reply"];
-}
-
-/** The read tools a turn's engine is given: all but those it is given without. */
-export function turnReadTools(
-  turn: ConversationRuntimeTurn,
-): readonly ConversationReadTool[] {
-  const without = new Set(turn.left_out_tools ?? []);
-  return CONVERSATION_READ_TOOL_VALUES.filter((tool) => !without.has(tool));
 }
 
 /**
@@ -116,7 +110,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
     ...CONVERSATION_BUILTIN_TOOLS,
     ...[
-      ...turnReadTools(turn),
+      ...CONVERSATION_READ_TOOL_VALUES,
       ...turnRepositoryReadTools(turn),
       ...turnChannelReadTools(turn),
       ...turnActingTools(turn),
@@ -132,7 +126,7 @@ export function turnTools(turn: ConversationRuntimeTurn): string[] {
  * win where the two differ.
  */
 const EVERY_TURN_INSTRUCTIONS =
-  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. A line that starts with \u{1F4CE} names the files attached to a message.";
+  "Each turn ends with one call to a decision tool, also after reading with the read tools. Text written outside a decision tool reaches nobody: an answer goes in reply's body. Nothing follows an answer by itself, so never say that the rest comes next: give all that was asked for, or say first how much of it this answer holds. Of a post that came cut, say that you did not read the rest, never that the post ends there. A line that starts with \u{1F4CE} names the files attached to a message.";
 
 export const CONVERSATION_TURN_INSTRUCTIONS = `${EVERY_TURN_INSTRUCTIONS} They cannot be opened: when the request needs what is in them, say so and ask for it in words.`;
 
@@ -154,6 +148,10 @@ export const REMEMBER_BY_TASK_INSTRUCTIONS =
 export const NO_MEMORY_INSTRUCTIONS =
   "Your memory is off in this conversation. When someone asks you to remember something for later, say that it is off here and that nothing was saved, and open no task for it.";
 
+/** The same in a talk whose own record the turn reads. */
+export const NO_MEMORY_IN_TALK_INSTRUCTIONS =
+  "Your memory is off here, but this one-to-one conversation goes on: what is said in it is kept, and you can read it again later. When someone asks you to remember something, say that you will go by it in this conversation and that your other conversations will not know of it, and open no task for it. Say nothing of your memory otherwise, and never that what is said here is not kept.";
+
 /** For a turn nobody called that may set one more look at its thread. */
 export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. The one thing it can set for later is one more look at this thread, with ${FOLLOW_UP_TOOL}. It cannot set up anything that runs again and again, and neither can a task you propose: when someone here wants that, propose no task for it and ask them in one or two sentences to mention you and say it again, since you can draft the routine once they do. Promise nothing else that this turn's tools cannot do. Write what you post in the language of this thread.`;
 
@@ -161,7 +159,7 @@ export const UNCALLED_FOLLOW_UP_INSTRUCTIONS = `Nobody called you in this turn. 
 export const DECISION_ASKED_AGAIN =
   "No decision tool was called, so nothing reached the person. Call one decision tool now, and no other tool: to answer, put the answer in reply's body.";
 
-const DECISION_TOOLS_ONLY = "Only a decision tool can be called now.";
+const DECISION_TOOLS_ONLY = agentErrorJson(agentError("DECISION_ONLY"));
 
 const utf8 = new TextEncoder();
 // As a request body carries it: quoted and escaped.
@@ -187,8 +185,9 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turnActingTools(turn),
     turn.tasks_read_files === true,
     turn.draft_unclear_tasks === true,
+    turn.reply_calls_asker === true,
+    turn.tasks_keep_times === true,
     turnHandoffTools(turn),
-    turnReadTools(turn),
     // Its folders are laid out as it starts, and its engine keeps their index.
     turn.memory_folders?.key,
   ]);
@@ -200,7 +199,11 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
  * works or stays quiet, and for one nobody called, which is told its own
  * (`UNCALLED_TURN_INSTRUCTIONS`).
  */
-export function laterInstructions(tools: readonly string[]): string | null {
+export function laterInstructions(
+  tools: readonly string[],
+  /** The turn's `tasks_keep_times`. */
+  tasksKeepTimes = false,
+): string | null {
   const has = (tool: string) =>
     tools.includes(`mcp__${CONVERSATION_TOOL_SERVER}__${tool}`);
   const drafts = has("propose_routine");
@@ -211,11 +214,20 @@ export function laterInstructions(tools: readonly string[]): string | null {
   ) {
     return null;
   }
+  const instead = () => {
+    if (drafts) return "draft it with propose_routine.";
+    if (tasksKeepTimes) {
+      return "start a task for it with spawn_task: the task sets the reminder or drafts the routine. Until it has, never say that it is set.";
+    }
+    const cannot = "say in your reply that you cannot do that here";
+    // Only a one-to-one talk has its record to read.
+    return has(TALK_RECORD_TOOL)
+      ? `${cannot}, and that they can ask for it by mentioning you in a thread of a channel you are in.`
+      : `${cannot}.`;
+  };
   return [
     "You cannot come back here by yourself at a set time, so never promise to: do not say that you will look again tomorrow, or remind someone then.",
-    drafts
-      ? 'When someone asks for something at a set time, even once ("tell me again tomorrow"), draft it with propose_routine.'
-      : 'When someone asks for something at a set time, even once ("tell me again tomorrow"), say in your reply that you cannot do that here.',
+    `When someone asks for something at a set time, even once ("tell me again tomorrow"), ${instead()}`,
     ...(has(CONVERSATION_WAIT_TOOL)
       ? [
           `${CONVERSATION_WAIT_TOOL} is not for a set time and stays open to you: with it you wait for a pull request's checks, review or merge, or for a reply in this thread, and once it waits you may say that you will go on here when that happens.`,
@@ -230,7 +242,10 @@ export function laterInstructions(tools: readonly string[]): string | null {
  */
 export function turnInstructions(turn: ConversationRuntimeTurn) {
   const decisions = turnDecisionTools(turn);
-  const later = laterInstructions(turnTools(turn));
+  const later = laterInstructions(
+    turnTools(turn),
+    turn.tasks_keep_times === true,
+  );
   return [
     {
       text: turn.tasks_read_files
@@ -252,9 +267,13 @@ export function turnInstructions(turn: ConversationRuntimeTurn) {
       ? [
           {
             text:
-              turn.memory_folders === undefined
-                ? NO_MEMORY_INSTRUCTIONS
-                : REMEMBER_BY_TASK_INSTRUCTIONS,
+              turn.memory_folders !== undefined
+                ? REMEMBER_BY_TASK_INSTRUCTIONS
+                : turnHandoffTools(turn).some(
+                      ({ name }) => name === TALK_RECORD_TOOL,
+                    )
+                  ? NO_MEMORY_IN_TALK_INSTRUCTIONS
+                  : NO_MEMORY_INSTRUCTIONS,
           },
         ]
       : []),
@@ -333,7 +352,7 @@ async function readAgain(input: {
   room: number;
   at: Date;
 }): Promise<AgentInputAttachment[]> {
-  const given: readonly string[] = turnReadTools(input.turn);
+  const given: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
   const names = [...new Set(input.turn.reads_first ?? [])].filter(
     (name): name is ConversationReadTool => given.includes(name),
   );
@@ -488,8 +507,8 @@ export function createConversationTurnRunner(deps: {
                   turnChannelReadTools(turn),
                   turnActingTools(turn),
                   turnHandoffTools(turn),
-                  turnReadTools(turn),
                   turn.draft_unclear_tasks === true,
+                  turn.reply_calls_asker === true,
                 ),
               ],
             },

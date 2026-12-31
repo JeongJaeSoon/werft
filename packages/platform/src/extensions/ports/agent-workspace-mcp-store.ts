@@ -1,5 +1,9 @@
-import type { WorkspaceMcpLeftOutReason } from "@werft-ai/contracts";
+import type {
+  McpToolOffReason,
+  WorkspaceMcpLeftOutReason,
+} from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
+import type { ListChange } from "../../list-change.ts";
 
 /** A workspace server as an agent's tab lists it. */
 export type AgentWorkspaceMcpServerRow = {
@@ -21,10 +25,21 @@ export type AgentWorkspaceMcpServerRow = {
     agentBlocked: boolean;
     /** Listed to the agent's own account and not to the workspace's. */
     agentAccountOnly: boolean;
+    /** Off since the server's list changed, until an owner turns it on. */
+    off?: McpToolOffReason;
   }[];
   /** Why a session started now would not get it, which is on; absent if it would. */
   sessionLeftOut?: WorkspaceMcpLeftOutReason | undefined;
 };
+
+/**
+ * The tools someone may be told of, wherever they are told: one only the
+ * agent's own account is listed is for whoever manages the agent.
+ */
+export const agentMcpToolsShown = <Tool extends { agentAccountOnly: boolean }>(
+  tools: readonly Tool[],
+  manages: boolean,
+): Tool[] => tools.filter((tool) => manages || !tool.agentAccountOnly);
 
 export type PutAgentWorkspaceMcpToolsResult =
   | { outcome: "saved"; receiptId: string | null }
@@ -42,10 +57,10 @@ export type PutAgentWorkspaceMcpServersResult =
   | { outcome: "saved"; receiptId: string | null }
   | {
       outcome: "server_unknown";
-      /** Index into the request's `server_ids`. */
+      /** Index into the servers the change names to be on. */
       at: number;
     }
-  | { outcome: "not_found" | "actor_inactive" | "outranked" };
+  | { outcome: "not_found" | "actor_inactive" | "outranked" | "list_changed" };
 
 export interface AgentWorkspaceMcpStore {
   /** Every server of the workspace, by name; null when it has no such agent. */
@@ -54,15 +69,16 @@ export interface AgentWorkspaceMcpStore {
     agentId: string,
   ): Promise<AgentWorkspaceMcpServerRow[] | null>;
   /**
-   * Replaces the agent's set in one transaction: the agent row is locked
-   * first (as a session start does), then the named servers, so a server
-   * deleted meanwhile is `server_unknown` rather than a dangling row.
+   * Changes the servers on for the agent in one transaction: the agent row
+   * is locked first (as a session start does), then the servers named to be
+   * on, so a server deleted meanwhile is `server_unknown` rather than a
+   * dangling row.
    */
   put(input: {
     workspaceId: string;
     agentId: string;
-    serverIds: readonly string[];
-    /** The servers the client saw; one outside it and `serverIds` is left as it is. Undefined: every server not named is off. */
+    change: ListChange;
+    /** The servers a whole list was made of: one outside both is not compared. */
     seenServerIds?: readonly string[] | undefined;
     userId: string;
     principal: Principal;

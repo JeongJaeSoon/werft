@@ -58,7 +58,11 @@ export type WorkflowRunnable = Pick<
 /** The reviews a pull request has, and what their authors may do in its repository. */
 export type ReviewReadable = Pick<
   GitHubApi,
-  "listPullRequestReviews" | "reviewHasComments" | "getRepositoryPermission"
+  | "listPullRequestReviews"
+  | "reviewHasComments"
+  | "listPullRequestComments"
+  | "getRepositoryPermission"
+  | "unchangedReads"
 >;
 
 /** What changed in a repository since someone last looked. */
@@ -74,6 +78,9 @@ export type ChangeReadable = Pick<
 
 /** How a branch came to be as it is. */
 export type HistoryReadable = Pick<GitHubApi, "history">;
+
+/** What Dependabot alerts of in a repository. */
+export type DependabotAlertsReadable = Pick<GitHubApi, "getDependabotAlerts">;
 
 /** A run's jobs and a job's log. */
 export type WorkflowLogReadable = Pick<

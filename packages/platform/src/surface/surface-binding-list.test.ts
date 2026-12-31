@@ -75,7 +75,13 @@ const ROWS = [
   row("dm", "dm", null),
 ];
 
-function bindings({ checked = true }: { checked?: boolean } = {}) {
+function bindings({
+  checked = true,
+  rows = ROWS,
+}: {
+  checked?: boolean;
+  rows?: SurfaceBindingRecord[];
+} = {}) {
   const asked: ChannelMemberQuestion[] = [];
   let written = 0;
   const service = createSurfaceBindingService({
@@ -93,7 +99,7 @@ function bindings({ checked = true }: { checked?: boolean } = {}) {
     store: new Proxy({} as SurfaceBindingStore, {
       get: (_store, method) =>
         method === "list"
-          ? async () => ROWS
+          ? async () => rows
           : async () => {
               written += 1;
               return { outcome: "not_found" };
@@ -148,6 +154,15 @@ describe("listing an agent's Slack channels", () => {
       channelId: "G0IN",
       userId: PEOPLE.teamMember,
     });
+  });
+
+  test("a code channel is told of as any other: a private one to those in it alone", async () => {
+    const code = ROWS.map((one) => ({ ...one, codeChannel: true }));
+    const { service } = bindings({ rows: code });
+    const list = await service.listSlackBindings(callerOf("teamMember"), AGENT);
+    expect(list.items.map(({ id }) => id)).toEqual(["in", "public", "dm"]);
+    expect(list.hidden_private_channels).toBe(2);
+    expect(JSON.stringify(list)).not.toMatch(/G0OUT|C0UNHEARD|"out"/);
   });
 
   test("where no one can say who is in a channel, a team member reads no private one", async () => {

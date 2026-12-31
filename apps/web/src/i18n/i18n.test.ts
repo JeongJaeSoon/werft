@@ -17,7 +17,6 @@ import {
   ERROR_GUIDANCE_BY_LOCALE,
   RECEIPT_OPERATION_LABEL,
 } from "@werft-ai/react/components";
-import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
 import { OLD_MENU_NAMES } from "../test-support/old-menu-names.ts";
 import { accessLogEn, accessLogJa, accessLogKo } from "./access-log.ts";
 import {
@@ -101,8 +100,14 @@ import {
 } from "./agent-settings-history.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
+import {
+  agentSpokeFirstEn,
+  agentSpokeFirstJa,
+  agentSpokeFirstKo,
+} from "./agent-spoke-first.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
+import { assistantEn, assistantJa, assistantKo } from "./assistant.ts";
 import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
@@ -116,6 +121,7 @@ import {
   conversationRuntimesKo,
 } from "./conversation-runtimes.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
+import { dmTalkEn, dmTalkJa, dmTalkKo } from "./dm-talk.ts";
 import { en, slackEn } from "./en.ts";
 import { errorsEn, errorsJa, errorsKo } from "./errors.ts";
 import {
@@ -154,6 +160,11 @@ import { ja, slackJa } from "./ja.ts";
 import { ko, slackKo } from "./ko.ts";
 import { linkedEn, linkedJa, linkedKo } from "./linked.ts";
 import {
+  loginDirectoryEn,
+  loginDirectoryJa,
+  loginDirectoryKo,
+} from "./login-directory.ts";
+import {
   loginMethodsEn,
   loginMethodsJa,
   loginMethodsKo,
@@ -178,6 +189,11 @@ import {
   maskingRulesJa,
   maskingRulesKo,
 } from "./masking-rules.ts";
+import {
+  mcpToolChangesEn,
+  mcpToolChangesJa,
+  mcpToolChangesKo,
+} from "./mcp-tool-changes.ts";
 import { membersEn, membersJa, membersKo } from "./members.ts";
 import {
   memoryAccessEn,
@@ -192,10 +208,20 @@ import {
   networkAccessKo,
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
+import {
+  packageSecurityEn,
+  packageSecurityJa,
+  packageSecurityKo,
+} from "./package-security.ts";
 import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
 import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
+import {
+  routineCardsEn,
+  routineCardsJa,
+  routineCardsKo,
+} from "./routine-cards.ts";
 import {
   runtimePackagesEn,
   runtimePackagesJa,
@@ -208,10 +234,10 @@ import {
   sessionCarryKo,
 } from "./session-carry.ts";
 import {
-  sessionCleanupsEn,
-  sessionCleanupsJa,
-  sessionCleanupsKo,
-} from "./session-cleanups.ts";
+  sessionEmergencyStopEn,
+  sessionEmergencyStopJa,
+  sessionEmergencyStopKo,
+} from "./session-emergency-stop.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
@@ -258,6 +284,11 @@ import {
   slackApprovalsKo,
 } from "./slack-approvals.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
+import {
+  unusedSessionsEn,
+  unusedSessionsJa,
+  unusedSessionsKo,
+} from "./unused-sessions.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
 import {
@@ -287,25 +318,6 @@ const variables = (text: string): string[] =>
   (text.match(/\{\w+\}/g) ?? []).sort();
 
 describe("i18n", () => {
-  test("session states have the same names on every console surface", () => {
-    const states = [
-      "queued",
-      "running",
-      "needs_input",
-      "idle",
-      "failed",
-      "stopped",
-    ] as const;
-    for (const locale of LOCALES) {
-      for (const state of states) {
-        const label = catalogs[locale][`sessions.status.${state}`];
-        expect(OPERATIONS_MESSAGES[locale].sessionCounts.status(state)).toBe(
-          label,
-        );
-      }
-    }
-  });
-
   // A danger zone button shows the verb and is named after its row, so the
   // verb has to appear unbroken in the row title (label in name).
   test("every danger zone button's word is inside its row title", () => {
@@ -470,6 +482,15 @@ describe("i18n", () => {
     }
   });
 
+  test("a refused sign-in, and a refused invite, name where whoever uses Werft already connects the account", () => {
+    for (const locale of LOCALES) {
+      const catalog = catalogs[locale];
+      const place = `${catalog["nav.account"]} > ${catalog["nav.loginMethods"]}`;
+      expect(catalog["login.provider.rejected"]).toContain(place);
+      expect(catalog["invite.provider.refused"]).toContain(place);
+    }
+  });
+
   const ADMIN_ONLY_HINTS = [
     {
       name: "audit retention says the primary owner changes it, in every locale",
@@ -571,6 +592,7 @@ describe("i18n", () => {
     "agent.routines.run.reason.provider_refused",
     "waits.stuck.connection",
     "waits.next.connection",
+    "waits.next.time.connection",
     "agent.followUps.reason.provider_refused",
     "agent.conversations.detail.providerRefused",
     "workspace.webFetchHint",
@@ -720,6 +742,9 @@ describe("i18n", () => {
   // boundary has a sentence that must pass and a name that must not.
   test.each([
     ["ko", "작업 중 답글의 판단 기다림"],
+    ["ko", "배경 작업 중"],
+    ["en", "Working in the background"],
+    ["ja", "バックグラウンド作業中"],
     ["en", "Working through earlier requests."],
     ["en", "Working tree changed"],
     ["en", "Working on it"],
@@ -826,7 +851,6 @@ describe("i18n", () => {
     const keys = [
       "agent.settingsHistory.changesFirst",
       "agent.settingsHistory.changesNone",
-      "agent.settingsHistory.changesSummary",
       "agent.settingsHistory.changesTitle",
       "agent.settingsHistory.changesAgainst",
       "agent.settingsHistory.byUnknown",
@@ -940,6 +964,7 @@ describe("i18n", () => {
         managingTeamChangeKo,
         membersKo,
         monitoringKo,
+        packageSecurityKo,
         teamsKo,
         agentListKo,
         agentNewKo,
@@ -950,6 +975,7 @@ describe("i18n", () => {
         agentDockerKo,
         agentIsolationKo,
         agentOverviewKo,
+        agentSpokeFirstKo,
         agentAdminsKo,
         agentBudgetKo,
         agentBudgetsKo,
@@ -958,15 +984,20 @@ describe("i18n", () => {
         agentUsageKo,
         modelsKo,
         sessionsKo,
+        sessionEmergencyStopKo,
         sessionCarryKo,
         sessionListKo,
         flowKo,
         linkedKo,
         personalMcpKo,
+        mcpToolChangesKo,
         loginMethodsKo,
+        loginDirectoryKo,
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
+        dmTalkKo,
+        assistantKo,
         rosterKo,
         executionLimitsKo,
         slackApprovalsKo,
@@ -976,7 +1007,7 @@ describe("i18n", () => {
         outputsKo,
         sessionTaskKo,
         agentEmergencyStopKo,
-        sessionCleanupsKo,
+        unusedSessionsKo,
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
@@ -1005,6 +1036,7 @@ describe("i18n", () => {
         watchedWaitsKo,
         agentProposalsKo,
         agentRoutinesKo,
+        routineCardsKo,
         agentMemoryKo,
         agentMenuKo,
         accessLogKo,
@@ -1033,6 +1065,7 @@ describe("i18n", () => {
         managingTeamChangeJa,
         membersJa,
         monitoringJa,
+        packageSecurityJa,
         teamsJa,
         agentListJa,
         agentNewJa,
@@ -1043,6 +1076,7 @@ describe("i18n", () => {
         agentDockerJa,
         agentIsolationJa,
         agentOverviewJa,
+        agentSpokeFirstJa,
         agentAdminsJa,
         agentBudgetJa,
         agentBudgetsJa,
@@ -1051,15 +1085,20 @@ describe("i18n", () => {
         agentUsageJa,
         modelsJa,
         sessionsJa,
+        sessionEmergencyStopJa,
         sessionCarryJa,
         sessionListJa,
         flowJa,
         linkedJa,
         personalMcpJa,
+        mcpToolChangesJa,
         loginMethodsJa,
+        loginDirectoryJa,
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
+        dmTalkJa,
+        assistantJa,
         rosterJa,
         executionLimitsJa,
         slackApprovalsJa,
@@ -1069,7 +1108,7 @@ describe("i18n", () => {
         outputsJa,
         sessionTaskJa,
         agentEmergencyStopJa,
-        sessionCleanupsJa,
+        unusedSessionsJa,
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
@@ -1098,6 +1137,7 @@ describe("i18n", () => {
         watchedWaitsJa,
         agentProposalsJa,
         agentRoutinesJa,
+        routineCardsJa,
         agentMemoryJa,
         agentMenuJa,
         accessLogJa,
@@ -1126,6 +1166,7 @@ describe("i18n", () => {
         managingTeamChangeEn,
         membersEn,
         monitoringEn,
+        packageSecurityEn,
         teamsEn,
         agentListEn,
         agentNewEn,
@@ -1136,6 +1177,7 @@ describe("i18n", () => {
         agentDockerEn,
         agentIsolationEn,
         agentOverviewEn,
+        agentSpokeFirstEn,
         agentAdminsEn,
         agentBudgetEn,
         agentBudgetsEn,
@@ -1144,15 +1186,20 @@ describe("i18n", () => {
         agentUsageEn,
         modelsEn,
         sessionsEn,
+        sessionEmergencyStopEn,
         sessionCarryEn,
         sessionListEn,
         flowEn,
         linkedEn,
         personalMcpEn,
+        mcpToolChangesEn,
         loginMethodsEn,
+        loginDirectoryEn,
         loginProvidersEn,
         loginSessionsEn,
         dmEn,
+        dmTalkEn,
+        assistantEn,
         rosterEn,
         executionLimitsEn,
         slackApprovalsEn,
@@ -1162,7 +1209,7 @@ describe("i18n", () => {
         outputsEn,
         sessionTaskEn,
         agentEmergencyStopEn,
-        sessionCleanupsEn,
+        unusedSessionsEn,
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
@@ -1191,6 +1238,7 @@ describe("i18n", () => {
         watchedWaitsEn,
         agentProposalsEn,
         agentRoutinesEn,
+        routineCardsEn,
         agentMemoryEn,
         agentMenuEn,
         accessLogEn,

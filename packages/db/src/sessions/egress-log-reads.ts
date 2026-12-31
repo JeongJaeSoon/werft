@@ -5,11 +5,21 @@ import {
   type EgressLogReached,
   type EgressLogRoute,
 } from "@werft-ai/contracts";
-import type { EgressLogReadStore, EgressLogRefusal } from "@werft-ai/platform";
+import {
+  type EgressLogReadStore,
+  type EgressLogRefusal,
+  egressLogActionOf,
+  egressLogNoticeOf,
+} from "@werft-ai/platform";
 import { egressHostsOpening } from "@werft-ai/system/entry-rules";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { presentTeamSince, sessionShownTo } from "../access-control/index.ts";
-import { unarchivedAgents } from "../agents/index.ts";
+import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  agentsNamedInSessions,
+  presentTeamSince,
+  sessionShownTo,
+  userKindNow,
+} from "../access-control/index.ts";
+import { notOfAssistant, unarchivedAgents } from "../agents/index.ts";
 import { decodeEgressLogCursor, encodeEgressLogCursor } from "../cursors.ts";
 import { agentApiConnectionFieldsOfEach } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -20,15 +30,20 @@ import {
   egressAllowRequests,
   egressBundleEntries,
   egressBundlePlaces,
+  egressDenials,
   sessions,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { turnsAskedByEach } from "./attempt-requesters.ts";
+import { askersOf } from "./egress-allow-requests.ts";
 import { plainAllow } from "./egress-bundle-match.ts";
 import {
   FOLDED_REFUSALS,
   type FoldedRefusals,
   foldedReasons,
   refusalRows,
+  refusalsOfAddress,
+  sessionAgentOf,
   utcDate,
 } from "./egress-denials.ts";
 
@@ -62,19 +77,136 @@ type LineRow = {
   | { result: "denied"; detail: FoldedRefusals }
 );
 
-/** A count that is not all of it is no count: `uncounted`, or none came yet. */
+/**
+ * A count that is not all of it is told apart from one that is: `uncounted`,
+ * or none came yet.
+ */
 const countsOf = ({
   uncounted,
   requests,
   bytes_sent,
   bytes_received,
-}: Extract<LineRow, { result: "reached" }>["detail"]) =>
-  uncounted || requests === 0
-    ? { requests: null, bytes_sent: null, bytes_received: null }
-    : { requests, bytes_sent, bytes_received };
+}: Extract<LineRow, { result: "reached" }>["detail"]) => {
+  const counted = { requests, bytes_sent, bytes_received };
+  if (!uncounted && requests > 0) return counted;
+  return {
+    requests: null,
+    bytes_sent: null,
+    bytes_received: null,
+    ...(requests > 0 ? { at_least: counted } : {}),
+  };
+};
+
+/**
+ * Which of a session's turns ran the person's own request; none for anyone who
+ * is no member of the workspace.
+ */
+async function turnsAskedBy(
+  db: Database,
+  workspaceId: string,
+  sessionId: string,
+  sequences: Iterable<number>,
+  userId: string,
+): Promise<Set<number>> {
+  if ((await userKindNow(db, workspaceId, userId)) !== "member") {
+    return new Set();
+  }
+  const named = [...new Set(sequences)].map((sequence) => ({
+    sessionId,
+    sequence,
+  }));
+  const theirs = await turnsAskedByEach(db, named, [userId]);
+  return new Set(theirs.get(userId)?.map(({ sequence }) => sequence));
+}
 
 export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
   return {
+    sessionAgent: (sessionId) => sessionAgentOf(db, sessionId),
+
+    async refusalsOfSession(input) {
+      const workspaceId = input.workspaceId.toLowerCase();
+      const agentId = input.agentId ?? undefined;
+      const readerId = input.readerId.toLowerCase();
+      const { ownOnly, sessionId, presentTeamOnly } = input;
+      const rows = rowsOf<
+        FoldedRefusals & {
+          sequence: number | string;
+          host: string;
+          port: number | string;
+          last_at: Date | string;
+        }
+      >(
+        await db.execute(sql`
+          SELECT t.sequence, r.host, r.port, max(r.last_at) AS last_at,
+            ${FOLDED_REFUSALS}
+          FROM (${refusalRows({ workspaceId, agentId, presentTeamOnly })}) r
+          JOIN turns t ON t.id = r.turn_id AND t.ended_at IS NOT NULL
+          WHERE r.session_id = ${sessionId}::uuid
+          GROUP BY t.sequence, r.host, r.port
+          ORDER BY t.sequence, r.host, r.port`),
+      );
+      const theirs = ownOnly
+        ? await turnsAskedBy(
+            db,
+            workspaceId,
+            sessionId,
+            rows.map((row) => Number(row.sequence)),
+            readerId,
+          )
+        : null;
+      const lines = rows
+        .filter((row) => theirs === null || theirs.has(Number(row.sequence)))
+        .map(({ sequence, host, port, last_at, ...detail }) => ({
+          turn_id: String(sequence),
+          agent_id: input.agentId,
+          host,
+          port: Number(port),
+          last_at,
+          detail,
+        }));
+      if (lines.length === 0) return [];
+      const now = await stateOf(
+        db,
+        workspaceId,
+        lines,
+        agentId !== undefined && presentTeamOnly
+          ? presentTeamSince(sql`${agentId}::uuid`)
+          : sql`'-infinity'`,
+      );
+      const states = lines.map((line) => now(line));
+      const askers = await askersOf(
+        db,
+        states.flatMap(({ request }) => request?.id ?? []),
+      );
+      const told = await agentsNamedInSessions(db, { userId: readerId }, [
+        input.agentId,
+      ]);
+      return lines.map(({ detail, last_at: _, ...line }, n) => {
+        const { request, ...state } = states[n] as (typeof states)[number];
+        const { last_reason, ...refusal } = foldedReasons(detail);
+        const asked = askers.some(
+          (one) =>
+            one.request_id === request?.id &&
+            one.agent_id === input.agentId &&
+            one.user_id === readerId,
+        );
+        return {
+          ...line,
+          // Without it nothing is asked for: the ask itself is refused too.
+          agent_id: told.size > 0 ? line.agent_id : null,
+          ...refusal,
+          last_reason: last_reason ?? null,
+          ...state,
+          asked,
+          request: request && {
+            ...request,
+            // Why it was returned was told to those who asked.
+            reason: asked || !ownOnly ? request.reason : null,
+          },
+        };
+      });
+    },
+
     async list(input) {
       const workspaceId = input.workspaceId.toLowerCase();
       const agentId = input.agentId?.toLowerCase();
@@ -113,6 +245,7 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
                 greatest(a.first_allowed_at, ${since}) AS first_at, a.last_at
               FROM ${egressAccesses} a
               WHERE a.workspace_id = ${workspaceId}::uuid
+                AND ${notOfAssistant(sql`a.agent_id`)}
                 AND ${agentId === undefined ? sql`true` : sql`a.agent_id = ${agentId}::uuid`}
                 AND a.last_at >= ${since}
                 AND ${input.result === "denied" ? sql`false` : asked(sql`a`)}
@@ -258,7 +391,122 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
   };
 }
 
-type RefusedLine = Extract<LineRow, { result: "denied" }>;
+type RefusedLine = Pick<
+  Extract<LineRow, { result: "denied" }>,
+  "agent_id" | "detail" | "host" | "last_at" | "port"
+>;
+
+/**
+ * `not_opened`: allowing the address ends no refusal of it. `asked` has a
+ * request open. `returned`: an owner turned one down since the session was
+ * first refused the address.
+ */
+export type RefusedAddress = {
+  port: number;
+  stands:
+    | "address_blocked"
+    | "already_allowed"
+    | "asked"
+    | "not_opened"
+    | "returned"
+    | "unasked";
+  /** When the agent's last request for it was decided; null for none. */
+  decidedAt: Date | null;
+};
+
+/**
+ * Where an ask for a host the session was refused stands, at `port` or the one
+ * it was last refused at; null when the session has no refusal of it. It is
+ * `unasked` only where the console shows the button that asks.
+ */
+export async function refusedAddressIn(
+  db: Database,
+  at: {
+    workspaceId: string;
+    agentId: string;
+    sessionId: string;
+    host: string;
+    port: number | undefined;
+  },
+  routes: Parameters<typeof egressLogNoticeOf>[1],
+): Promise<RefusedAddress | null> {
+  const { workspaceId, agentId, sessionId, host } = at;
+  const refusedAt = sql<Date>`coalesce(${egressDenials.lastAt}, ${egressDenials.createdAt})`;
+  const [refused] = await db
+    .select({ port: egressDenials.port })
+    .from(egressDenials)
+    .where(
+      and(
+        eq(egressDenials.sessionId, sessionId),
+        eq(egressDenials.host, host),
+        at.port === undefined ? undefined : eq(egressDenials.port, at.port),
+      ),
+    )
+    .orderBy(desc(refusedAt))
+    .limit(1);
+  if (refused === undefined) return null;
+  const { port } = refused;
+  const folded = await refusalsOfAddress(db, {
+    workspaceId,
+    agentId,
+    address: { host, port },
+  });
+  if (folded === null) return null;
+  const last_reason = folded.last_reason ?? null;
+  const line = {
+    agent_id: agentId,
+    host,
+    port,
+    last_at: folded.lastAt,
+    detail: { ...folded, last_reason: last_reason ?? "" },
+  };
+  const now = await stateOf(db, workspaceId, [line], sql`'-infinity'`);
+  const [last] = await db
+    .select({
+      state: egressAllowRequests.state,
+      decidedAt: egressAllowRequests.decidedAt,
+      here: sql<boolean>`${egressAllowRequests.decidedAt} >= (
+        SELECT min(d.created_at) FROM ${egressDenials} d
+        WHERE d.session_id = ${sessionId} AND d.host = ${host}
+          AND d.port = ${port})`,
+    })
+    .from(egressAllowRequests)
+    .innerJoin(
+      egressAllowRequestAgents,
+      eq(egressAllowRequestAgents.requestId, egressAllowRequests.id),
+    )
+    .where(
+      and(
+        eq(egressAllowRequests.workspaceId, workspaceId),
+        eq(egressAllowRequestAgents.agentId, agentId),
+        eq(egressAllowRequests.host, host),
+        eq(egressAllowRequests.port, port),
+      ),
+    )
+    .orderBy(desc(egressAllowRequests.createdAt), desc(egressAllowRequests.id))
+    .limit(1);
+  const judged = {
+    ...now(line),
+    agent_id: agentId,
+    last_reason,
+    notice: egressLogNoticeOf({ host, port, last_reason }, routes),
+  };
+  const asks = (over: Partial<typeof judged> = {}) =>
+    egressLogActionOf(
+      { ...judged, ...over },
+      { allow: false, request: true },
+    ) === "request";
+  const stands = (): RefusedAddress["stands"] => {
+    if (judged.blocked) return "address_blocked";
+    // Whether allowing it helps, whatever was asked or allowed by now.
+    if (!asks({ allowed: false, request: null })) return "not_opened";
+    if (judged.allowed) return "already_allowed";
+    if (last?.state === "open") return "asked";
+    if (!asks()) return "already_allowed";
+    return last?.state === "returned" && last.here ? "returned" : "unasked";
+  };
+  return { port, stands: stands(), decidedAt: last?.decidedAt ?? null };
+}
 
 /** How refused addresses stand now: blocked, allowed since, asked for. */
 async function stateOf(

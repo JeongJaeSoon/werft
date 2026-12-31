@@ -2,6 +2,7 @@ import {
   type SessionDetail as SessionDetailData,
   TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
+import type { SessionState } from "@werft-ai/contracts/session-state";
 import {
   cn,
   formatClockTime,
@@ -13,10 +14,7 @@ import {
 } from "@werft-ai/ui";
 import { Clock, ListChecks, Wrench } from "lucide-react";
 import { type ReactNode, useId } from "react";
-import {
-  type SessionStateName,
-  statusDot,
-} from "../components/status/vocabulary.ts";
+import { statusDot } from "../components/status/vocabulary.ts";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
@@ -33,7 +31,7 @@ import { type BlockText, useBlockText } from "./text.ts";
 import { instructionOf } from "./turn-words.tsx";
 
 const inSession = (
-  state: SessionStateName,
+  state: SessionState,
 ): readonly [StatusDotStatus, ModuleMessageKey] => [
   statusDot("session", state),
   `sessions.status.${state}`,
@@ -48,8 +46,8 @@ const STEP_STATE: Record<
   running: inSession("running"),
   approval: inSession("needs_approval"),
   answer: inSession("needs_input"),
-  done: inSession("finished"),
-  failed: inSession("failed"),
+  done: ["done", "session.steps.state.done"],
+  failed: ["failed", "session.steps.state.failed"],
   cut_off: inSession("cut_off"),
   stopped: inSession("stopped"),
   went_on: ["idle", "session.steps.state.went_on"],
@@ -191,17 +189,24 @@ export function blockedReason(
       return { text: t("session.blocked.catalogMismatch"), agent: true };
     case "NO_WORKER_IMAGE":
       return { text: t("session.blocked.noWorkerImage"), agent: false };
-    case "RESTORE_FAILED":
-      return attention.retry_at === null
-        ? {
-            text: `${t(
-              attention.reason === "remote_base_refused"
-                ? "session.blocked.remoteBaseRefused"
-                : "session.blocked.restoreFailed",
-            )} ${decision(null)}`,
-            agent: false,
-          }
-        : { text: t("session.blocked.reopening"), agent: false, pending: true };
+    case "RESTORE_FAILED": {
+      if (attention.retry_at !== null) {
+        return {
+          text: t("session.blocked.reopening"),
+          agent: false,
+          pending: true,
+        };
+      }
+      const why =
+        attention.reason !== "remote_base_refused"
+          ? t("session.blocked.restoreFailed")
+          : attention.repository_id === undefined
+            ? t("session.blocked.remoteBaseRefused")
+            : t("session.blocked.attachedBaseRefused", {
+                repository: attention.repository_id,
+              });
+      return { text: `${why} ${decision(null)}`, agent: false };
+    }
     case "STARTUP_FAILED":
       return {
         text: `${t("session.blocked.startupFailed")} ${decision(attention.retry_at)}`,

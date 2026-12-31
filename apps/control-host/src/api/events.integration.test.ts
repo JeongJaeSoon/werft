@@ -275,6 +275,9 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
         authorization: createAuthorizationPolicy(),
         reader: createPostgresConsoleChanges(db),
       }),
+      hiddenAgentRefs: async () => {
+        throw new Error("no DM here");
+      },
       logger,
     });
     consoleApp = createApiApp({
@@ -560,7 +563,8 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
   test("rows appended during replay arrive in order with no gap", async () => {
     const sessionId = await createdSession();
     await appendLikeWorker(sessionId, 250);
-    const response = await stream(sessionId);
+    // The product's keepalive, as above: a slow key read must not end this.
+    const response = await stream(sessionId, {}, productApp);
     // Append while the replay is still paging, then keep appending live.
     const writer = (async () => {
       for (let i = 0; i < 6; i += 1) {
@@ -637,6 +641,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
         {
           session_id: sessionId,
           status: expect.any(String),
+          state: expect.any(String),
           open_request_ids: [],
         },
       ],

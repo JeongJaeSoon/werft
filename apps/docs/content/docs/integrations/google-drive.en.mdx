@@ -1,9 +1,9 @@
 ---
 title: "Google Drive"
-description: Connect Drive, Docs and Sheets through Google's own MCP servers. Setup steps, accounts, confirmations, and how to take back an always allow
+description: Connect Drive, Docs, Sheets and Slides through Google's own MCP servers. Setup steps, accounts, where new files are made, confirmations, and how to take back an always allow
 ---
 
-This page explains how to let agents find, read and upload files in Google Drive, and edit documents and spreadsheets. Werft uses the three MCP servers Google runs (Drive, Docs and Sheets), and the console shows them as one row, **Google Drive**. Tool permissions and the choice of account work as they do for every other [workspace MCP server](/agents/permissions#workspace-mcp-servers).
+This page explains how to let agents find, read and upload files in Google Drive, and make and edit documents, spreadsheets and slides. Werft uses the four MCP servers Google runs (Drive, Docs, Sheets and Slides), and the console shows them as one row, **Google Drive**. Tool permissions and the choice of account work as they do for every other [workspace MCP server](/agents/mcp-servers#workspace-mcp-servers).
 
 ## Register it
 
@@ -23,7 +23,7 @@ There are two ways to connect.
 You do this once. It takes someone who can change a Google Cloud project, and you can skip it if you only use service accounts. On the Google Drive screen, click **Set up** under **Google sign-in** to see the same steps with the values to copy.
 
 1. Pick a project in Google Cloud, or make a new one.
-2. Click **Turn on APIs** to turn on the 6 APIs on one page: the APIs of Drive, Docs and Sheets, and the MCP API of each.
+2. Click **Turn on APIs** to turn on the 8 APIs on one page: the APIs of Drive, Docs, Sheets and Slides, and the MCP API of each.
 3. Set the audience of the OAuth consent screen to **Internal**, so only people in your company can sign in. A project of a company that uses Google Workspace offers this.
 4. Add the scope copied from the screen (`https://www.googleapis.com/auth/drive`). Editing a file shared with the account needs this scope.
 5. Create an OAuth client ID of the type **Web application** and turn on **Use this client for an AI-powered agent**. Google refuses the connection without it. Put the address copied from the screen in **Authorized redirect URIs**.
@@ -35,7 +35,7 @@ The redirect address comes from the server's `CONSOLE_ORIGIN`. Changing to anoth
 
 Use one when agents should see chosen folders only, with nobody signing in.
 
-1. Turn on the 6 APIs in Google Cloud, create a service account and download its JSON key. If company policy blocks keys, ask whoever manages your Google Cloud or sign in with Google instead.
+1. Turn on the 8 APIs in Google Cloud, create a service account and download its JSON key. If company policy blocks keys, ask whoever manages your Google Cloud or sign in with Google instead.
 2. Upload the key file in the connect window. A stored key is never shown again.
 3. In Google Drive, add the service account's email shown on the screen to each folder agents may see. Add it as a **Viewer** to read only, or as an **Editor** to make changes (**Content manager** in a shared drive).
 4. Check **Folders it sees**. A folder you just shared can take about a minute to show up. An empty list does not mean the connection failed: click **Check again** a little later.
@@ -61,6 +61,45 @@ A service account has no storage of its own, so in My Drive folders it can only 
 - The window that disconnects a workspace or agent account shows how many agents, channels and routines it affects.
 - Disconnecting deletes the stored sign-in or key. For a Google sign-in, Werft also asks Google to revoke it. If the same Google account is connected elsewhere with the same client, that connection may end too.
 
+## Turn on slides [#slides]
+
+A company that connected before slides were added has to turn on two more APIs to make and edit slides. Without them, Drive, Docs and Sheets keep working as they do.
+
+1. In the Google Cloud project used for the connection, turn on the **Google Slides API** and the **Google Slides MCP API**. **Turn on APIs** under **To use slides** on the Google Drive screen opens both on one page.
+2. Click **Read tools again** on the same row. For an agent's account, do this on that agent's **MCP servers** page.
+3. New tools arrive turned off. A workspace owner turns them on from the Google Drive screen.
+
+## Where new files are made [#where-files-go]
+
+When you ask for a table or slides, where you ask decides whether the agent hands over a file or makes it in Google Sheets or Slides.
+
+| Where you ask, and what you say | Where it is made |
+| --- | --- |
+| A public channel, with a default folder set | In Google Sheets or Slides, in that folder |
+| A public channel, with no default folder | As a file |
+| A channel shared with another company, a private channel, or a 1:1 conversation | As a file |
+| Anywhere, "as Excel" or "as a file" | As a file |
+| Anywhere, "in Google Sheets" or "in Google Slides" | In Google. In a 1:1 conversation with your own Google account connected, it goes to your Drive. Elsewhere it goes to the default folder. With no folder set, the agent asks where to make it |
+| Anywhere, naming a Google Drive folder or giving its link | In that folder, even with a default folder set. If the agent does not find it, it asks which one, and a routine hands over a file |
+
+- The answer has a summary, a small table, a button that opens the file, and who can see it. Google is asked who can see it at that moment. If that cannot be read, the answer says so. In a channel shared with another company, it gives only kinds and numbers, with no name of a folder, company or group.
+- Ask for a change in the same thread, and the agent reads the same file first and changes only the cells that need it. Cells people edited in between stay.
+- Say "give me the Excel file", and the agent downloads the sheet as it is then. Later changes to the sheet do not reach that file.
+- An Excel file you send is turned into a Google sheet only when you ask.
+- The [Werft assistant](/agents/assistant#allow) cannot upload files to Google Drive, so anything new it makes is a file.
+- When the account is disconnected, no other account takes its place. You get a file, and the agent says who has to connect the account again.
+
+### Set the default folder [#default-folder]
+
+Each account has one. None is set at first.
+
+| Account | Who sets it | Where |
+| --- | --- | --- |
+| Workspace | Workspace owner | **Default folder** under **Settings › Connections & tools › MCP servers › Google Drive** |
+| Agent | Agent manager, workspace owner | **Google Drive** on the agent's **MCP servers** page |
+
+**Pick a folder** lists the folders where the account can make new files, with who can see each. You decide who can see a folder by sharing it in Google Drive, and Werft keeps no list of its own. Everything asked for in public channels collects here, so pick a folder that people in your company may see. Disconnecting the account clears the folder. Connecting again keeps it only when Werft can tell that it is the same account. When the account you sign in with owns no file, that cannot be told, so pick the folder again.
+
 ## Send and receive files
 
 An agent uploads files from the session's workspace to Drive, and downloads files from Drive into the workspace. A file outside the workspace is never sent, and a link that points outside is refused. A file whose name marks it as holding secrets, such as `.env`, is not sent either.
@@ -81,7 +120,18 @@ Google asks a person first when a file is moved to the trash, and when a file sh
 
 A confirmation from another MCP server appears as the same card. Werft cannot tell whether its options are for one call only, so each of them takes someone who can give an **always allow**. Whether a server is Google's is told by its registered address, not by its name.
 
-A routine has nobody to ask. It leaves the file that needs a confirmation unchanged, finishes the rest, and says so in one line at the end of the result. When nobody answers a card in time, only that call is skipped and the work goes on.
+A routine has nobody to ask. It leaves the file that needs a confirmation unchanged, finishes the rest, and says so in one line at the end of the result. A new table or slides come as a file instead, with the reason in one line. When nobody answers a card in time, only that call is skipped and the work goes on.
+
+### Get asked less often [#fewer-confirmations]
+
+If agents often make files in a shared folder, or a routine does, use one of these.
+
+- **Always allow on the approval card**: pick **Always allow for this folder** when the card has it. **Always allow this tool** also applies to every other shared folder the tool works in. Both end after 90 days, and then Google asks again.
+- **The Google Admin console**: whoever manages Google Workspace at your company changes the rule for asking, by organizational unit, under **AI and agents › Agent access controls › Settings › View settings › User review for external agents**. It applies to other AI agents too.
+
+## Google's usage limits [#google-limits]
+
+From April 1, 2027, Google limits how much its Workspace MCP servers and APIs can be used. The Standard Tier allows up to 5,000 MCP requests a day for each project and product. Past that, Google slows requests down until the allowance starts over. A project used only by people in your company can turn on the internal-use exception in Google Cloud and request more. See [Google's page on usage tiers](https://developers.google.com/workspace/guides/quota-usage-tiers) for the tiers and how to apply.
 
 ## Take back an always allow [#revoke-always-allow]
 
@@ -95,12 +145,14 @@ Disconnecting an account in Werft does not delete the always allows stored at Go
 | What you see | What to do |
 | --- | --- |
 | **Google sign-in** is **Not set up** | An owner finishes [the Google sign-in setup](#sign-in). |
-| Google refuses after you sign in | Check that **Use this client for an AI-powered agent** and all 6 APIs are on. |
+| Google refuses after you sign in | Check that **Use this client for an AI-powered agent** and all 8 APIs are on. |
+| **To use slides** is shown | Follow [Turn on slides](#slides). |
+| A table came as a file, not in Google Sheets | See [Where new files are made](#where-files-go). It depends on whether a folder is set and whether you asked in a public channel. |
 | A service account key was uploaded but does not connect | Check that the key was not deleted or blocked, and that the server's clock is right. Google refuses a key when the clock is off. |
 | **Folders it sees** is empty | Check that the service account's email was added to the folder, and check again after about a minute. |
 | New files cannot be created | For a service account, add it to a shared drive. |
 
 ## Read next
 
-- [Permissions](/agents/permissions#workspace-mcp-servers): tool permissions, and which account is used where
+- [Connect MCP servers](/agents/mcp-servers#workspace-mcp-servers): tool permissions, and which account is used where
 - [Use Slack](/integrations/slack-use): answer approval cards

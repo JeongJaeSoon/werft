@@ -16,6 +16,7 @@ import type {
   RoutinePausedReason,
   RoutineRunState,
   RoutineState,
+  RoutineToldUpdate,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -35,6 +36,7 @@ import {
 } from "drizzle-orm/pg-core";
 import {
   agents,
+  catalogRepositories,
   conversations,
   conversationTopics,
   conversationTurns,
@@ -105,6 +107,7 @@ const ROUTINE_SCHEDULE_KIND_VALUES = [
 
 const SLACK_ID = "'^[A-Za-z0-9_-]{1,64}$'";
 const SLACK_TS = "'^[0-9]{1,20}\\.[0-9]{1,20}$'";
+const LOCAL_TIME = "'^([01][0-9]|2[0-3]):[0-5][0-9]$'";
 
 /**
  * An agent's task on a schedule, posting in a Slack channel of its install:
@@ -131,6 +134,10 @@ export const routines = pgTable(
     // The channels a search found the posts in that the instructions were
     // written from; null once a person changes them.
     foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
+    // The package updates the turn that proposed it was told of: their ids and
+    // channels, never the words; null for none. No guest is to know of such a
+    // routine, whatever a person changes in it since.
+    toldUpdates: jsonb("told_updates").$type<RoutineToldUpdate[]>(),
     // Counts the saves of what a person edits, so one of an older read is
     // refused.
     revision: integer().notNull().default(0),
@@ -143,6 +150,16 @@ export const routines = pgTable(
     kind: text().$type<RoutineKind>().notNull().default("task"),
     // A look-around routine's watched places; null on a task routine.
     sources: jsonb().$type<LookAroundSource[]>(),
+    // The repository whose packages a task routine keeps updated: a run with
+    // nothing to update is skipped, and none of them may merge.
+    updatesRepositoryId: text("updates_repository_id").references(
+      () => catalogRepositories.id,
+    ),
+    // Whether its runs are told of what Dependabot found too. True only once
+    // an owner saved it having been told that its channel then reads of it.
+    includesDependabotAlerts: boolean("includes_dependabot_alerts")
+      .notNull()
+      .default(false),
     state: text().$type<RoutineState>().notNull(),
     pausedReason: text("paused_reason").$type<StoredPausedReason>(),
     // When a share of its channel last paused it: why it is paused, until it
@@ -176,14 +193,23 @@ export const routines = pgTable(
     index("routines_due_idx")
       .on(table.nextRunAt)
       .where(sql`${table.state} = 'on' AND ${table.nextRunAt} IS NOT NULL`),
+    uniqueIndex("routines_updates_repository_key")
+      .on(table.workspaceId, table.updatesRepositoryId)
+      .where(
+        sql`${table.updatesRepositoryId} IS NOT NULL AND ${table.state} <> 'deleted'`,
+      ),
+    check(
+      "routines_updates_repository_check",
+      sql`${table.updatesRepositoryId} IS NULL OR ${table.kind} = 'task'`,
+    ),
     check(
       "routines_value_check",
       sql`${table.name} <> '' AND ${table.instructions} <> '' AND ${table.timeZone} <> '' AND ${table.schedule}->>'kind' IN (${sql.raw(sqlList(ROUTINE_SCHEDULE_KIND_VALUES))}) AND ${table.channelId} ~ ${sql.raw(SLACK_ID)} AND (${table.threadTs} IS NULL OR ${table.threadTs} ~ ${sql.raw(SLACK_TS)}) AND ${table.consecutiveMisses} >= 0`,
     ),
-    // CASE, not AND: Postgres may read the array length of a non-array first.
+    // An empty list is a look-around whose places no one chose yet.
     check(
       "routines_kind_check",
-      sql`${table.kind} IN (${sql.raw(sqlList(ROUTINE_KIND_VALUES))}) AND CASE WHEN ${table.kind} = 'look_around' THEN ${table.threadTs} IS NULL AND ${table.sources} IS NOT NULL AND CASE WHEN jsonb_typeof(${table.sources}) = 'array' THEN jsonb_array_length(${table.sources}) >= 1 ELSE false END ELSE ${table.sources} IS NULL END`,
+      sql`${table.kind} IN (${sql.raw(sqlList(ROUTINE_KIND_VALUES))}) AND CASE WHEN ${table.kind} = 'look_around' THEN ${table.threadTs} IS NULL AND ${table.sources} IS NOT NULL AND jsonb_typeof(${table.sources}) = 'array' ELSE ${table.sources} IS NULL END`,
     ),
     check(
       "routines_run_token_max_check",
@@ -282,6 +308,39 @@ export const routineProposals = pgTable(
 );
 
 /**
+ * An agent's overnight digest: whether one goes up in each channel its
+ * routines report to, and the hours it covers on the clocks of `time_zone`.
+ * No row until someone saves it.
+ */
+export const agentRoutineDigests = pgTable(
+  "agent_routine_digests",
+  {
+    agentId: uuid("agent_id").primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    enabled: boolean().notNull(),
+    startsAt: text("starts_at").notNull(),
+    endsAt: text("ends_at").notNull(),
+    timeZone: text("time_zone").notNull(),
+    // The last end of those hours that is dealt with; a save sets it to now,
+    // so hours that were over before it get no digest.
+    handledAt: timestamp("handled_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "agent_routine_digests_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    check(
+      "agent_routine_digests_value_check",
+      sql`${table.startsAt} ~ ${sql.raw(LOCAL_TIME)} AND ${table.endsAt} ~ ${sql.raw(LOCAL_TIME)} AND ${table.startsAt} <> ${table.endsAt} AND ${table.timeZone} <> ''`,
+    ),
+  ],
+);
+
+/**
  * One scheduled time of a routine: run, or skipped with its reason; or a run
  * a person started. One row per time, and one `open` run per routine at most.
  */
@@ -333,6 +392,10 @@ export const routineRuns = pgTable(
     // A look-around run only: which places it read, as judged once it was
     // over; null until then, and on one an older release ended.
     placeReads: jsonb("place_reads").$type<LookAroundPlaceRead[]>(),
+    // Who asked the session to go on with what the run left undone, once. No
+    // foreign key: the record outlives the account.
+    continuedByUserId: uuid("continued_by_user_id"),
+    continuedAt: timestamp("continued_at", { withTimezone: true }),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(

@@ -53,7 +53,11 @@ export const PACKAGE_DIRECTORIES = [
   ".gradle/wrapper",
 ] as const;
 
-const GO_BUILD_DIRECTORY = "go/tmp";
+/**
+ * The session's `TMPDIR`: pip and Go run what they build there, and the Docker
+ * backend's /tmp runs nothing.
+ */
+export const temporaryDirectory = (home: string) => join(home, ".cache/tmp");
 
 /** GitHub Packages owners per registry, lowercase, as the claim names them. */
 export type GitHubOwners = { npm: string[]; rubygems: string[] };
@@ -101,7 +105,6 @@ beforeProject { project ->
  * modules it downloads removable (`releasePackageDirectories`).
  */
 export function packageManagerFiles(
-  home: string,
   relayOrigin: string,
   github: GitHubOwners = { npm: [], rubygems: [] },
   privateModules: readonly string[] = [],
@@ -120,7 +123,15 @@ export function packageManagerFiles(
           ),
         ];
   return {
-    npm: [`registry=${base}/npm/`, ...npmGitHub, ""].join("\n"),
+    // Else npm asks for its own newest version beside any command, and breaks
+    // the answer off as the command ends: a package nobody asked for would be
+    // told as one that could not be checked.
+    npm: [
+      `registry=${base}/npm/`,
+      "update-notifier=false",
+      ...npmGitHub,
+      "",
+    ].join("\n"),
     bundler: [
       "---",
       `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/: "${base}/rubygems"`,
@@ -134,9 +145,6 @@ export function packageManagerFiles(
       `GOPROXY=${base}/go`,
       `GOSUMDB=sum.golang.org ${base}/gosum`,
       "GOFLAGS=-mod=readonly -modcacherw",
-      // Go runs the tests it builds, and the Docker backend's /tmp runs
-      // nothing.
-      `GOTMPDIR=${join(home, GO_BUILD_DIRECTORY)}`,
       // The session's own repositories, through the repository route with
       // git (repository-routes.ts); GOPRIVATE also keeps them off the
       // checksum database.
@@ -278,18 +286,22 @@ export async function placePackageDirectories(
   home: string,
   workspaceRoot: string,
 ): Promise<void> {
-  const scratch = await workerScratch(workspaceRoot, "packages");
-  for (const name of scratch === undefined ? [] : PACKAGE_DIRECTORIES) {
-    const path = join(home, name);
-    const found = await lstat(path).catch(() => null);
-    if (found !== null && !found.isSymbolicLink()) continue;
-    if (found !== null) await unlink(path);
-    const place = join(scratch as string, name);
-    await mkdir(place, { recursive: true });
-    await mkdir(dirname(path), { recursive: true });
-    await symlink(place, path);
+  try {
+    const scratch = await workerScratch(workspaceRoot, "packages");
+    for (const name of scratch === undefined ? [] : PACKAGE_DIRECTORIES) {
+      const path = join(home, name);
+      const found = await lstat(path).catch(() => null);
+      if (found !== null && !found.isSymbolicLink()) continue;
+      if (found !== null) await unlink(path);
+      const place = join(scratch as string, name);
+      await mkdir(place, { recursive: true });
+      await mkdir(dirname(path), { recursive: true });
+      await symlink(place, path);
+    }
+  } finally {
+    // The session starts without the links too, and needs its TMPDIR.
+    await mkdir(temporaryDirectory(home), { recursive: true });
   }
-  await mkdir(join(home, GO_BUILD_DIRECTORY), { recursive: true });
 }
 
 /**
@@ -318,12 +330,7 @@ export async function writePackageManagerConfig(
   github?: GitHubOwners,
   privateModules: readonly string[] = [],
 ): Promise<void> {
-  const contents = packageManagerFiles(
-    home,
-    relayOrigin,
-    github,
-    privateModules,
-  );
+  const contents = packageManagerFiles(relayOrigin, github, privateModules);
   for (const [manager, relative] of Object.entries(PACKAGE_MANAGER_FILES)) {
     await replaceFile(
       join(home, relative),

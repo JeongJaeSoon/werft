@@ -37,8 +37,10 @@ const KNOWN_MISMATCHES: readonly string[] = [];
 const UNCHECKED_HANDLERS: readonly string[] = [
   "cancelConversationDeletion",
   "deleteLoginProvider",
+  "disconnectLoginDirectory",
   "downloadSessionFile",
   "downloadSessionOutput",
+  "endPackageAllowance",
   "getApiRoot",
   "getOpenApiDocument",
   "logout",
@@ -46,6 +48,7 @@ const UNCHECKED_HANDLERS: readonly string[] = [
   "markWaitSeen",
   "readViewMark",
   "refuseConversationHideRequest",
+  "resolvePackageAlert",
   "restoreHiddenConversation",
   "revokeInvite",
   "revokeLoginSession",

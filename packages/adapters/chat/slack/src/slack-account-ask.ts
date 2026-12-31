@@ -15,7 +15,7 @@ import type {
   McpAccountAskStore,
 } from "@werft-ai/platform";
 import { isSafeLink } from "./slack-presentation.ts";
-import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
+import { button, clip, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
 
 const CHOICE_ACTIONS: Readonly<Record<McpAskChoice, string>> = {
   allow: SLACK_INTERACTION_ACTIONS.mcpAskAllow,
@@ -67,6 +67,20 @@ export const mcpAskOffered = (
 ): Exclude<McpAskChoice, "allow">[] =>
   kind === "connect" ? ["decline"] : ["review", "decline"];
 
+export const mcpAskButton = (
+  locale: UserLocale,
+  askId: string,
+  choice: Exclude<McpAskChoice, "allow">,
+) =>
+  button(
+    slackOwnAccountText(locale, choice === "review" ? "use" : "decline"),
+    CHOICE_ACTIONS[choice],
+    JSON.stringify({ a: askId, c: choice }),
+  );
+
+/** One line of a card on a wide screen. */
+const ASKED_CHARS = 80;
+
 /** The card a turn's requester alone is shown about their account of a server. */
 export function slackMcpAskCard(input: {
   locale: UserLocale;
@@ -76,6 +90,9 @@ export function slackMcpAskCard(input: {
   /** Where the card is shown. */
   threadTs: string;
   kind: McpAskCardKind;
+  /** What the work was asked with, and whether the talk went on since. */
+  asked: string | null;
+  movedOn: boolean;
   /** Where they connect the server; a card with no safe one has no button. */
   connectUrl?: string;
 }): { text: string; blocks: unknown[] } {
@@ -84,11 +101,18 @@ export function slackMcpAskCard(input: {
     name: mention(input.requesterSlackUserId),
     server: escapeMrkdwn(input.serverName),
     docs: slackAccountDocsUrl(locale),
+    asked: escapeMrkdwn(
+      clip((input.asked ?? "").replace(/\s+/g, " ").trim(), ASKED_CHARS),
+    ),
   };
   const say = (word: SlackOwnAccountWord) =>
     slackOwnAccountText(locale, ownAccountWordAt(input.threadTs, word), said);
   const head = say(kind === "connect" ? "needs" : "head");
-  const how = say(kind === "connect" ? "needsHow" : "how");
+  const how = [
+    ...(kind === "open" && input.movedOn ? [say("earlier")] : []),
+    ...(kind === "open" && said.asked !== "" ? [say("asked")] : []),
+    say(kind === "connect" ? "needsHow" : "how"),
+  ].join("\n");
   const connect =
     kind === "connect" &&
     input.connectUrl !== undefined &&
@@ -116,14 +140,7 @@ export function slackMcpAskCard(input: {
         elements: [
           ...connect,
           ...mcpAskOffered(kind).map((choice) =>
-            button(
-              slackOwnAccountText(
-                locale,
-                choice === "review" ? "use" : "decline",
-              ),
-              CHOICE_ACTIONS[choice],
-              JSON.stringify({ a: input.askId, c: choice }),
-            ),
+            mcpAskButton(locale, input.askId, choice),
           ),
         ],
       },
@@ -144,6 +161,8 @@ export type McpAskPress =
       askId: string;
       choice: McpAskChoice;
       serverName: string;
+      /** The channel it was asked in. */
+      channelId: string;
     }
   | { result: McpAskRefusal };
 
@@ -164,7 +183,8 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
  * A press of one of the card's buttons, judged against the stored question
  * alone: the value names it and the choice, nothing else. Taken once, from
  * the person the question was asked of, who asked the turn, in the channel
- * it was asked in, for a choice the card offered, before it ran out.
+ * it was asked in or their own direct messages, for a choice the card offered,
+ * before it ran out.
  */
 export async function judgeMcpAskPress(
   deps: {
@@ -196,7 +216,8 @@ export async function judgeMcpAskPress(
     !same(ask.workspaceId, press.workspaceId) ||
     !same(ask.agentId, press.agentId) ||
     ask.slack.teamId !== press.teamId ||
-    ask.slack.channelId !== press.channelId
+    (ask.slack.channelId !== press.channelId &&
+      !press.channelId.startsWith("D"))
   ) {
     return { result: "changed" };
   }
@@ -221,7 +242,9 @@ export async function judgeMcpAskPress(
   if (ask.standing === "chosen") return { result: "already" };
   if (ask.standing === "expired") return { result: "expired" };
   if (await deps.asks.choose({ id: askId, choice })) {
-    return { result: "chosen", askId, choice, serverName: ask.serverName };
+    const { serverName, slack } = ask;
+    const { channelId } = slack;
+    return { result: "chosen", askId, choice, serverName, channelId };
   }
   const now = await deps.asks.forPress(askId);
   return { result: now?.standing === "expired" ? "expired" : "already" };

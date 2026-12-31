@@ -1,5 +1,6 @@
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import { isRecord } from "@werft-ai/contracts";
+import { lastPress, markRefused, RefusalNote } from "@werft-ai/ui";
 import {
   type MouseEvent,
   type ReactNode,
@@ -85,7 +86,7 @@ export function useFileDownload(
     readonly "aria-busy": true | undefined;
     readonly onClick: (event: MouseEvent) => void;
   };
-  /** Why it was not given, once asked for. */
+  /** Why it was not given, in a note beside the link. */
   readonly refusal: ReactNode;
 } {
   const { client } = useWerft();
@@ -98,6 +99,7 @@ export function useFileDownload(
   async function get(id: string, page: Document) {
     const controller = new AbortController();
     running.current = controller;
+    const press = lastPress();
     setBusy(true);
     setError(null);
     try {
@@ -107,7 +109,10 @@ export function useFileDownload(
       )) as unknown as Blob | undefined;
       if (!controller.signal.aborted) save(page, body ?? new Blob([]), name);
     } catch (refused) {
-      if (!controller.signal.aborted) setError(refused);
+      if (!controller.signal.aborted) {
+        markRefused(press);
+        setError(refused);
+      }
     } finally {
       running.current = null;
       if (!controller.signal.aborted) setBusy(false);
@@ -132,9 +137,7 @@ export function useFileDownload(
     },
     refusal:
       error === null ? null : (
-        <span role="alert" className="text-destructive">
-          {whyRefused(t, locale, error)}
-        </span>
+        <RefusalNote>{whyRefused(t, locale, error)}</RefusalNote>
       ),
   };
 }

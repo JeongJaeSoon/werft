@@ -434,16 +434,16 @@ describe("checkpoint collection and a fork", () => {
     if (made.outcome !== "requested") throw new Error(made.outcome);
     const collection = createPostgresCheckpointStore(db);
 
-    expect(await collection.readPushPinnedRevisions(source)).toEqual([0]);
+    expect(await collection.readForkPinnedRevisions(source)).toEqual([0]);
     await forks.recordCopy(made.fork.id, { status: "pending" });
-    expect(await collection.readPushPinnedRevisions(source)).toEqual([0]);
+    expect(await collection.readForkPinnedRevisions(source)).toEqual([0]);
 
     await forks.recordCopy(made.fork.id, {
       status: "copied",
       checkpoint: copiedCheckpoint(made.fork.id),
     });
 
-    expect(await collection.readPushPinnedRevisions(source)).toEqual([]);
+    expect(await collection.readForkPinnedRevisions(source)).toEqual([]);
   });
 
   test("a failed fork is listed for cleaning until it is marked cleaned", async () => {
@@ -496,6 +496,19 @@ describe("opening a fork's session", () => {
     expect(
       await db.select().from(sessions).where(eq(sessions.id, made.fork.id)),
     ).toEqual([]);
+  });
+
+  test("[보안] a fork of one that stays its person's does not open for others", async () => {
+    const fork = await copiedFork();
+    await db
+      .update(sessions)
+      .set({ staysPrivate: true })
+      .where(eq(sessions.id, source));
+    expect(
+      await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+        await openInput(fork.id),
+      ),
+    ).toEqual({ outcome: "fork_not_copied", status: null });
   });
 
   test("a copied fork opens the session under the fork's id, with the copied checkpoint as its pointer and its first input queued", async () => {
@@ -588,7 +601,7 @@ describe("opening a fork's session", () => {
     const remoteBase = randomBytes(20).toString("hex");
     await db
       .update(checkpoints)
-      .set({ remoteBaseCommit: remoteBase })
+      .set({ remoteBaseCommit: remoteBase, remoteBaseAttached: ["docs"] })
       .where(
         and(eq(checkpoints.sessionId, source), eq(checkpoints.revision, 0)),
       );
@@ -598,10 +611,13 @@ describe("opening a fork's session", () => {
     );
 
     const [copied] = await db
-      .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
+      .select({
+        commit: checkpoints.remoteBaseCommit,
+        attached: checkpoints.remoteBaseAttached,
+      })
       .from(checkpoints)
       .where(eq(checkpoints.sessionId, fork.id));
-    expect(copied?.remoteBaseCommit).toBe(remoteBase);
+    expect(copied).toEqual({ commit: remoteBase, attached: ["docs"] });
   });
 
   test("[보안] a fork of a session no guest may see is none either, told of the same channels and of what a search found", async () => {
@@ -642,7 +658,8 @@ describe("opening a fork's session", () => {
       db,
       source,
       SESSION_COLUMNS.filter(
-        (name) => ![...read, "legacyRuntimeConfigs"].includes(name),
+        (name) =>
+          ![...read, "legacyRuntimeConfigs", "staysPrivate"].includes(name),
       ),
     );
     await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
@@ -1263,6 +1280,7 @@ describe("a session detail's forks", () => {
           id: shared,
           title: null,
           status: "queued",
+          state: "queued",
           created_at: (await rowOf(shared)).created_at,
           revision: 0,
         },

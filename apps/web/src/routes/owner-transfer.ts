@@ -21,16 +21,16 @@ declare module "@tanstack/react-router" {
   }
 }
 
-/** The one refusal that signing in once more cannot change. */
-export const UNPROVEN: MessageKey = "workspace.transfer.unproven";
+/** The provider does not say when a person signed in: only a password will do. */
+export const PASSWORD_FIRST: MessageKey = "workspace.transfer.passwordFirst";
 
 export type ReauthReason = (typeof REAUTH_REASONS)[keyof typeof REAUTH_REASONS];
 
 const REASONS: Readonly<
   Record<ReauthReason | "not_eligible" | "no_password", MessageKey>
 > = {
-  login_time_missing: UNPROVEN,
-  login_time_stale: UNPROVEN,
+  login_time_missing: PASSWORD_FIRST,
+  login_time_stale: "loginMethods.notSignedInAgain",
   other_account: "workspace.transfer.otherAccount",
   domain_not_allowed: "workspace.transfer.domain",
   password_required: "workspace.transfer.passwordNow",

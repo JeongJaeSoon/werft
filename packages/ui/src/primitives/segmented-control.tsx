@@ -31,9 +31,9 @@ import { ItemCount, type ItemCountTone } from "./item-count.tsx";
 // padding are its own.
 export const segmentTrackClassName =
   // w-fit: as a flex item in a column, stretch would carry the track past
-  // the last item to the column's edge. 2px padding around 28px items makes
-  // the 32px control height.
-  "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-control bg-segment-track p-0.5 data-stacked:flex-col data-stacked:flex-nowrap data-stacked:items-stretch";
+  // the last item to the column's edge. 2px padding around the items makes
+  // the control height.
+  "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-control bg-segment-track p-0.5 max-md:gap-1 data-stacked:flex-col data-stacked:flex-nowrap data-stacked:items-stretch";
 
 /**
  * Stacks the track's items when its own line breaks them, and only then. A
@@ -51,11 +51,11 @@ function stackWhenBroken(track: HTMLElement): void {
     track.dataset.stacked = "";
   }
 }
-// Item height and side padding per track size. `sm` is the 28px track of a card
-// or a toolbar. On a phone both are 36px, and pressable over a thumb's 44px.
+// Item height and side padding per track size. The track is as tall as a button
+// beside it: `sm` as one inside a row.
 const segmentItemSizeClassNames = {
-  default: "h-[var(--werft-control-height-sm)] px-3 max-md:h-8",
-  sm: "h-6 px-2 max-md:h-8",
+  default: "h-[calc(var(--werft-control-height)-4px)] px-3",
+  sm: "h-[calc(var(--werft-control-height-sm)-4px)] px-2",
 } as const;
 
 export type SegmentedControlSize = keyof typeof segmentItemSizeClassNames;
@@ -217,13 +217,14 @@ export function SegmentedControlItem({
         if (!event.defaultPrevented) group.onValueChange(value);
       }}
       className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent font-normal text-description text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
+        "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent font-normal text-description text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
         segmentItemSizeClassNames[group.size],
         TOUCH_CLASS,
+        // Side by side, an end one is pressed past the track's end instead of
+        // over its neighbour.
+        "max-lg:first:not-last:after:right-0 max-lg:first:not-last:after:left-auto max-lg:first:not-last:after:translate-x-0 max-lg:last:not-first:after:left-0 max-lg:last:not-first:after:translate-x-0",
         // Stacked one to a line, the lines stand a thumb apart.
-        "in-data-stacked:max-md:h-11",
-        // Only the picked item is medium, so an item sized by its words is a
-        // little wider while picked.
+        "in-data-stacked:justify-start in-data-stacked:max-lg:h-11",
         "aria-pressed:bg-segment-thumb aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-segment-thumb",
         // A quiet count on the thumb reads one step darker than off it.
         "aria-pressed:[&_[data-slot=item-count]:not([data-tone])]:text-muted-foreground",
@@ -234,7 +235,19 @@ export function SegmentedControlItem({
       )}
       {...props}
     >
-      {children}
+      {typeof children === "string" ? (
+        // As wide as the wider of its two weights, picked or not, so a pick
+        // moves none of its neighbours. Either can be the wider one: where
+        // letters are set on whole pixels, the lighter may round up.
+        <span
+          data-label={children}
+          className="inline-grid justify-items-center before:invisible before:h-0 before:font-medium before:content-[attr(data-label)] after:invisible after:h-0 after:font-normal after:content-[attr(data-label)]"
+        >
+          {children}
+        </span>
+      ) : (
+        children
+      )}
       <ItemCount count={count} countLabel={countLabel} tone={countTone} />
     </button>
   );

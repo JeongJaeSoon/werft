@@ -7,6 +7,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import {
+  askedChannelsOn,
   type ConversationRoutineDraft,
   type ConversationRoutineProposalStore,
   routineProposalCard,
@@ -21,6 +22,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { openRoutineProposal } from "../routines/index.ts";
+import { turnToldOfUpdate } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { cardLocale, turnNoticeLocale } from "./notice-locale.ts";
@@ -64,10 +66,13 @@ export function createPostgresConversationRoutineProposals(
           channel_id: string | null;
           thread_ts: string | null;
           asked_ts: string | null;
+          floor: boolean;
           requester_name: string | null;
           fixed_locale: UserLocale | null;
           person_locale: UserLocale | null;
           muted: boolean;
+          of_update: boolean;
+          private_channel: boolean;
         }>(
           // Locked: a pass beside this one finds the effect written, and a
           // `!mute` of the thread waits for the post or is seen here.
@@ -81,11 +86,16 @@ export function createPostgresConversationRoutineProposals(
                   AND sa.agent_id = t.agent_id) AS slack_app_id,
               tp.slack_channel_id AS channel_id,
               tp.slack_thread_ts AS thread_ts,
-              ${turnAskedTs(sql`t`)} AS asked_ts,
+              ${turnAskedTs(sql`t`)} AS asked_ts, tp.floor,
               u.display_name AS requester_name,
               ${turnNoticeLocale(sql`t`, sql`NULL`)} AS fixed_locale,
               u.locale AS person_locale,
-              tp.muted_at IS NOT NULL AS muted
+              tp.muted_at IS NOT NULL AS muted,
+              ${turnToldOfUpdate(sql`t.id`)} AS of_update,
+              EXISTS (SELECT 1 FROM surface_bindings b
+                WHERE b.installation_id = t.slack_installation_id
+                  AND b.external_surface_id = tp.slack_channel_id
+                  AND b.surface_kind = 'private_channel') AS private_channel
             FROM conversation_turns t
             JOIN conversation_topics tp ON tp.id = t.topic_id
             LEFT JOIN users u
@@ -108,7 +118,7 @@ export function createPostgresConversationRoutineProposals(
           turn.installation_id === null ||
           turn.slack_app_id === null ||
           turn.channel_id === null ||
-          !turn.thread_ts ||
+          (!turn.thread_ts && !turn.floor) ||
           turn.asked_ts === null
         ) {
           return settle("no_thread");
@@ -136,15 +146,14 @@ export function createPostgresConversationRoutineProposals(
         });
         if (card === null) return settle("no_run_left");
         // The topic's thread is the mention's own when it was asked at the
-        // top of the channel.
+        // top of the channel, as every message of a DM's talk is.
+        const askedIn = turn.thread_ts || turn.asked_ts;
         const { sources } = turn.routine_draft;
         const runThreadTs =
-          routineResultsIn(
-            turn.routine_draft,
-            turn.asked_ts === turn.thread_ts,
-          ) === "channel"
+          routineResultsIn(turn.routine_draft, turn.asked_ts === askedIn) ===
+          "channel"
             ? null
-            : turn.thread_ts;
+            : askedIn;
         // The zone by the name it is known by here.
         const draft: ConversationRoutineDraft = {
           ...turn.routine_draft,
@@ -178,7 +187,7 @@ export function createPostgresConversationRoutineProposals(
           installationId: turn.installation_id,
           kind: "routine_proposal",
           channelId: turn.channel_id,
-          threadTs: turn.thread_ts,
+          threadTs: turn.thread_ts ?? "",
           surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
@@ -195,6 +204,11 @@ export function createPostgresConversationRoutineProposals(
               on_count: card.counts.on,
               runs_within_day: card.counts.runsWithinDay,
               run_token_max: draft.runTokenMax,
+              // A direct message is its person's alone.
+              ...(turn.of_update &&
+                !turn.channel_id.startsWith("D") && {
+                  members_only: true as const,
+                }),
               sources: sources?.map((source) =>
                 source.kind === "past_tasks"
                   ? source
@@ -204,10 +218,17 @@ export function createPostgresConversationRoutineProposals(
                       ...("unread" in source && { unread: source.unread }),
                     },
               ),
+              ...(draft.askedChannels && {
+                asked_channels: askedChannelsOn(draft.askedChannels, {
+                  channelId: turn.channel_id,
+                  isPrivate: turn.private_channel,
+                }),
+              }),
               ...(found !== null && { found_by_search: found }),
             },
             ...(locale === null ? {} : { locale }),
             ...(name ? { requested_by: name } : {}),
+            ...(turn.floor && { in_talk: true as const }),
           },
           dedupeKey: routineProposalDedupeKey(turnId),
           sources: turn.sources,

@@ -29,6 +29,7 @@ import {
   followUpWorld,
 } from "../testing/follow-ups.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { TIME_WAIT_NAMES } from "./schema.ts";
 import {
   armWait,
   cancelWait,
@@ -150,6 +151,7 @@ describe("agent waits", () => {
         baseline: { last_review: 7 },
         note: "fix what the checks say",
         followsReviews: false,
+        unasked: false,
         state: "waiting",
         askedBy: { kind: "user", id: asker },
         toldAt: null,
@@ -229,29 +231,6 @@ describe("agent waits", () => {
         wakeCount: 1,
       });
       expect(await countRows()).toBe(1);
-    });
-
-    test("a wait on a push, as an earlier version left it, is one row by the push's branch", async () => {
-      const onPush = (branch: string, intentId: string = randomUUID()) => ({
-        target: {
-          kind: "pr_checks" as const,
-          repositoryId: "acme/api",
-          pullRequestNumber: null,
-          push: { intentId, branch },
-        },
-      });
-      const first = await armed({ ...onPush("agent/one"), note: "first" });
-      const second = onPush("agent/one");
-      const again = await armed({ ...second, note: "second" });
-      expect(again).toMatchObject({
-        id: first.id,
-        note: "second",
-        target: second.target,
-      });
-      expect(await countRows()).toBe(1);
-      const other = await armed(onPush("agent/two"));
-      expect(other.id).not.toBe(first.id);
-      expect(await countRows()).toBe(2);
     });
 
     test("a turn a person started takes a new end date and asker; a woken turn keeps both", async () => {
@@ -669,6 +648,7 @@ describe("agent waits", () => {
       outcome(db.insert(schema.agentWaits).values(row(overrides) as never));
 
     const push = { pushIntentId: randomUUID(), pushBranch: "agent/x" };
+    const time = { ...TIME_WAIT_NAMES, pullRequestNumber: null, dueAt: NOW };
 
     test("a row of the plain shape is accepted, so each refusal below is its own value", async () => {
       expect(await insert()).toBe("accepted");
@@ -897,6 +877,41 @@ describe("agent waits", () => {
         () => ({ targetKind: "slack_reply", slackThreadKey: "A1:C1:1.1" }),
       ],
       [
+        "agent_waits_target_check",
+        "a time without when",
+        () => ({ ...time, dueAt: null }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a time that names a pull request",
+        () => ({ ...time, pullRequestNumber: 1 }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a time in a thread of its own",
+        () => ({ ...time, slackThreadKey: "A1:C1:1.1" }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a topic's wait for a time",
+        () => ({
+          ...time,
+          sessionId: null,
+          armedTurnSequence: null,
+          ...topicPlace(),
+        }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a pull request with a time",
+        () => ({ dueAt: NOW }),
+      ],
+      [
+        "agent_waits_due_check",
+        "a next look at a time with no time",
+        () => ({ dueCheckAt: NOW }),
+      ],
+      [
         "agent_waits_baseline_check",
         "a baseline that is not an object",
         () => ({ baseline: [] }),
@@ -1085,7 +1100,9 @@ describe("agent waits", () => {
                   pullRequestNumber: null,
                   slackThreadKey: "A1:C1:2.2",
                 }
-              : { targetKind: kind, pullRequestNumber: ++number },
+              : kind === "time"
+                ? time
+                : { targetKind: kind, pullRequestNumber: ++number },
           ),
         );
       }

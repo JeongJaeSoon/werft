@@ -22,6 +22,7 @@ import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { createDatabaseAgentAuthority } from "./agent-authority.ts";
 import {
+  controlledByWriter,
   createPostgresSessionShareStore,
   sessionAudienceCount,
   sessionShownTo,
@@ -201,7 +202,11 @@ beforeAll(async () => {
         sessionId: id,
         ownerId: ws,
         workspaceId: ws,
-        scope,
+        // As a private channel's share is kept: every read below has to say
+        // the same of it.
+        ...(origin === "private" && (scope === "people" || scope === "team")
+          ? { scope: "private", chosenScope: scope, chosenRevision: 1 }
+          : { scope }),
         revision: 1,
       });
       if (scope === "people" || scope === "team") {
@@ -835,12 +840,12 @@ describe("a session passes the door of where it was asked for, then its share", 
             const query = { q: child(), by: "agent" } as const;
             const { counts } = await reader.countSessions(ws, query, viewer);
             expect(totalOf(counts)).toBe(one);
-            const unseen = await fleet.outOfViewCounts(
+            const { out_of_view } = await fleet.outOfViewCounts(
               ws,
               { q: child() },
               viewer,
             );
-            expect(totalOf(unseen)).toBe(1 - one);
+            expect(totalOf(out_of_view)).toBe(1 - one);
             counted.add(one);
           };
           for (const viewer of viewers) await same(viewer);
@@ -866,15 +871,10 @@ describe("a session passes the door of where it was asked for, then its share", 
         ).countSessions(ws, { ...query, by: "agent" }, starter);
         expect(totalOf(counts)).toBe(0);
         expect(agents).toEqual([]);
-        expect(
-          totalOf(
-            await createPostgresSessionFleet(tx).outOfViewCounts(
-              ws,
-              query,
-              starter,
-            ),
-          ),
-        ).toBe(1);
+        const { out_of_view } = await createPostgresSessionFleet(
+          tx,
+        ).outOfViewCounts(ws, query, starter);
+        expect(totalOf(out_of_view)).toBe(1);
       });
     });
 
@@ -885,6 +885,35 @@ describe("a session passes the door of where it was asked for, then its share", 
         expect(await sees(tx, { ...starter, agentIds: [] })).toBe(false);
       });
     });
+  });
+
+  test("whoever wrote in a session past its door may control it as the policy has it", async () => {
+    let controls = 0;
+    let sees = 0;
+    for (const who of PEOPLE) {
+      const viewer = await viewerOf(who, Object.values(conversation));
+      const writes = await listedBy(who, Object.values(conversation));
+      const judged = await db
+        .select({ id: schema.sessions.id })
+        .from(schema.sessions)
+        .where(sessionVisibleTo(db, viewer, "control"));
+      const asked = [];
+      for (const name of writes) {
+        const session = sql`${sessionOf.get(name)}::uuid`;
+        const rule = controlledByWriter(db, session, sql`${people[who]}::uuid`);
+        const [row] = await db
+          .select({ may: sql<boolean>`${rule}` })
+          .from(schema.users)
+          .limit(1);
+        if (row?.may) asked.push(name);
+      }
+      expect([who, asked]).toEqual([who, named(judged.map(({ id }) => id))]);
+      controls += asked.length;
+      sees += writes.length;
+    }
+    // Some see one they may not control, or this compares nothing.
+    expect(controls).toBeGreaterThan(0);
+    expect(sees).toBeGreaterThan(controls);
   });
 
   test("someone who sees a public channel's by the use of its agent is not told its cost", async () => {

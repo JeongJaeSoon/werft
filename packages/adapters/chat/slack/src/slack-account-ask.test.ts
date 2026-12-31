@@ -39,6 +39,8 @@ describe("the card a turn's requester alone sees", () => {
     serverName: "Linear",
     threadTs: "1700.0001",
     kind: "open" as McpAskCardKind,
+    asked: null,
+    movedOn: false,
     connectUrl: "https://app.example/settings/linked-accounts",
   };
   const said = (kind: McpAskCardKind, locale: "ko" | "en" | "ja" = "ko") => {
@@ -51,6 +53,23 @@ describe("the card a turn's requester alone sees", () => {
         .map((element) => JSON.parse(element.value ?? "")),
     };
   };
+
+  test("tells what was asked in one line, cut where it is long, with nothing in it that Slack reads", () => {
+    const lines = (over: Partial<Parameters<typeof slackMcpAskCard>[0]>) =>
+      slackMcpAskCard({ ...base, ...over }).text.split("\n");
+    expect(lines({ asked: "이번 주\n<!channel> 이슈" })[1]).toBe(
+      "부탁한 일: 이번 주 &lt;!channel&gt; 이슈",
+    );
+    expect(lines({ asked: "가".repeat(200) })[1]).toBe(
+      `부탁한 일: ${"가".repeat(79)}…`,
+    );
+    expect(lines({ movedOn: true })[1]).toBe("앞에 부탁한 일을 이어서 합니다.");
+    expect(lines({})).toHaveLength(2);
+    // Nothing starts by connecting.
+    expect(
+      lines({ kind: "connect", asked: "이슈", movedOn: true }),
+    ).toHaveLength(2);
+  });
 
   test.each([
     [
@@ -89,17 +108,17 @@ describe("the card a turn's requester alone sees", () => {
     [
       "ko",
       "이 채널에서 내 Linear 계정을 쓸까요?",
-      "웹에서 계정을 연결한 뒤, 이 채널에서 다시 부탁해 주세요.",
+      "웹에서 계정을 연결하면, 이 채널에서 쓸지 여쭤볼게요.",
     ],
     [
       "en",
       "Use your Linear account in this channel?",
-      "Connect it on the web, then ask again in this channel.",
+      "Connect it on the web, and you'll be asked whether to use it in this channel.",
     ],
     [
       "ja",
       "このチャンネルで自分のLinearアカウントを使いますか？",
-      "ウェブでアカウントを連携してから、このチャンネルでもう一度依頼してください。",
+      "ウェブでアカウントを連携すると、このチャンネルで使うかどうかをお聞きします。",
     ],
   ] as const)(
     "calls a code channel a channel (%s)",
@@ -232,6 +251,7 @@ describe("a press of the card, judged against the stored question", () => {
         askId,
         choice,
         serverName: "Linear",
+        channelId: "C0ROOM",
       });
       expect(await result({ value })).toBe("already");
       expect(chosen).toEqual([{ id: askId, choice }]);

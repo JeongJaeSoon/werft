@@ -79,12 +79,16 @@ export type OwedCaptureDeps = {
 /** Why the gateway asked an idle worker to stop its background work and go. */
 export type StopAskedFor =
   | typeof SEAT_HANDOVER_REASON
+  | typeof TURN_INTERRUPT_REASON
   | typeof WORKER_CHANGE_REASON;
 
 /** Why an idle worker goes: what the gateway asked it for, or idleness. */
 function idleStopReason(asked: StopAskedFor | null, idleMs: number): string {
   if (asked === WORKER_CHANGE_REASON) {
     return "Background work stopped so a new worker takes the next turn";
+  }
+  if (asked === TURN_INTERRUPT_REASON) {
+    return "Background work stopped by a person";
   }
   return asked === SEAT_HANDOVER_REASON
     ? "Background work stopped to give the slot to a waiting turn"
@@ -138,9 +142,13 @@ export class OwedCapture {
 
   /** Why this answer to a poll asks the background work to stop, if it does. */
   stopAskedBy(
-    next: Pick<NextInputResponse, "stop_background" | "stop_background_for">,
+    next: Pick<
+      NextInputResponse,
+      "stop_background" | "stop_background_for" | "stopped_by_person"
+    >,
   ): StopAskedFor | null {
     if (next.stop_background !== true) return null;
+    if (next.stopped_by_person === true) return TURN_INTERRUPT_REASON;
     return next.stop_background_for ?? SEAT_HANDOVER_REASON;
   }
 
@@ -705,17 +713,17 @@ export class OwedCapture {
    * `overMs` is how far past the idle timeout this is, or what the gateway
    * asked the stop for: the grace is over at once and the stopped commands
    * say so. That is no drain: a capture that fails keeps the worker on too.
-   * With the budget spent the work is stopped at once, whatever the setting,
-   * and the caller goes whatever the answer.
+   * A person's stop, or a spent budget, stops the work at once whatever the
+   * setting; with the budget spent the caller goes whatever the answer.
    */
   async readyToIdleOut(
     run: AgentRun,
     overMs: number | StopAskedFor | "budget_spent",
   ): Promise<"exit" | "uncovered" | "wait"> {
     const asked =
-      overMs === SEAT_HANDOVER_REASON || overMs === WORKER_CHANGE_REASON
-        ? overMs
-        : undefined;
+      typeof overMs === "number" || overMs === "budget_spent"
+        ? undefined
+        : overMs;
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
     if (this.uncoveredTurn() === undefined) return "exit";
@@ -740,6 +748,7 @@ export class OwedCapture {
     if (background) {
       if (
         overMs !== "budget_spent" &&
+        asked !== TURN_INTERRUPT_REASON &&
         ((typeof overMs === "number" &&
           overMs < config.idleBackgroundGraceMs) ||
           config.afterIdleGrace === "wait")
@@ -777,8 +786,9 @@ export class OwedCapture {
   /**
    * How a worker idle since `idleSince` goes now, `"stay"` when it tried and
    * is kept, and null when no try is due: nothing asked for one, and the
-   * capture it owes failed too lately. A `worker_change` told again brings no
-   * try forward: the first one stopped the background work already.
+   * capture it owes failed too lately. A stop told again, but for a seat
+   * handover's, brings no try forward: the first one stopped the background
+   * work already.
    */
   async idleStop(
     run: AgentRun,
@@ -787,6 +797,7 @@ export class OwedCapture {
     idleTimeoutMs: number,
   ): Promise<Stop | "stay" | null> {
     const asked = this.stopAskedBy(next);
+    const repeats = asked !== null && asked !== SEAT_HANDOVER_REASON;
     const goes = next.leave_unsaved === true;
     const now = performance.now();
     if (!goes && asked === null && now < (this.owed?.idleRetryAt ?? 0)) {
@@ -794,7 +805,7 @@ export class OwedCapture {
     }
     if (
       !goes &&
-      asked === WORKER_CHANGE_REASON &&
+      repeats &&
       this.owed?.changeTried === true &&
       now < (this.owed.idleRetryAt ?? 0)
     ) {
@@ -806,7 +817,7 @@ export class OwedCapture {
       asked ?? now - idleSince - idleTimeoutMs,
     );
     if (ready === "wait") {
-      if (asked === WORKER_CHANGE_REASON) await this.untilAskedAgain();
+      if (repeats) await this.untilAskedAgain();
       return "stay";
     }
     const owed = ready === "uncovered" ? this.uncoveredTurn() : undefined;
@@ -822,7 +833,7 @@ export class OwedCapture {
       };
     }
     this.retryLater(owed);
-    owed.changeTried = asked === WORKER_CHANGE_REASON;
+    owed.changeTried = repeats;
     this.deps.logger.warn("worker.idle.stop_blocked", {
       reason: "uncovered_turn",
       turn_id: owed.turnId,
@@ -869,8 +880,13 @@ export class OwedCapture {
         ? {}
         : { turn_id: owed.turnId, capture_refused: owed.refused ?? null }),
     };
-    if (asked === WORKER_CHANGE_REASON) {
-      this.deps.logger.info("worker.change.kept", why);
+    if (asked !== SEAT_HANDOVER_REASON) {
+      this.deps.logger.info(
+        asked === WORKER_CHANGE_REASON
+          ? "worker.change.kept"
+          : "worker.interrupt.kept",
+        why,
+      );
       return;
     }
     this.deps.logger.info("worker.handover.kept", {
@@ -943,7 +959,7 @@ export class OwedCapture {
   private async stopBackground(
     run: AgentRun,
     below: number[],
-    reason?: StopAskedFor | typeof TURN_INTERRUPT_REASON,
+    reason?: StopAskedFor,
   ): Promise<void> {
     const engines = this.deps.options.engines;
     const config = this.outsideTurn;
@@ -1041,7 +1057,7 @@ export class OwedCapture {
       this.deps.publisher?.publish(
         [
           {
-            id: `background-stopped:${this.deps.scope.attempt_id}${interrupted ? `:${this.deps.scope.turn_id}` : ""}`,
+            id: `background-stopped:${this.deps.scope.attempt_id}${interrupted ? `:${this.deps.scope.turn_id ?? `after:${this.lastFinalizedTurnId}`}` : ""}`,
             event: "system",
             data: {
               type: "system",

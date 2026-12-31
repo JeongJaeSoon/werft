@@ -39,6 +39,7 @@ import {
 } from "./control-locks.ts";
 import { CLOSE } from "./drain.ts";
 import { recordEnding } from "./ending-rows.ts";
+import type { ClosedWorkParticipation } from "./handed-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
@@ -222,6 +223,8 @@ export function closeAtomic(
      * started for no longer holds, and nothing is written.
      */
     stillDue?: (tx: Database, sessionId: string) => Promise<void>;
+    /** What the thread's reminders do as the session closes. */
+    work: ClosedWorkParticipation;
     /** Given for a person's close: the thread is told of it. */
     told?: OutsideStopParticipation;
     /**
@@ -366,6 +369,7 @@ export function closeAtomic(
     // A close that waits for its worker is told once it has ended
     // (settleCloseReceipts).
     if (into === "closed") {
+      await input.work.workClosed(tx, sessionId);
       await input.told?.stoppedOutside(tx, {
         sessionId,
         kind: "ended",

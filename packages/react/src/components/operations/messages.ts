@@ -1,4 +1,4 @@
-import type { SessionStatus, UsageSeriesUnit } from "@werft-ai/contracts";
+import type { UsageSeriesUnit } from "@werft-ai/contracts";
 
 import type { Locale } from "../../messages/index.ts";
 import type { UsageToolFindingKind } from "./tools.ts";
@@ -199,7 +199,6 @@ const EN_MONTH = new Intl.DateTimeFormat("en", {
 });
 
 export interface SessionCountsMessages {
-  readonly status: (status: SessionStatus) => string;
   readonly slots: string;
   readonly slotsUsed: (
     used: string,
@@ -281,6 +280,8 @@ export type ToolCallSort = "recent" | "slowest";
 export type ToolCallPick = "failed" | "all";
 
 export interface ToolDetailMessages {
+  readonly noteMore: string;
+  readonly noteLess: string;
   readonly calls: string;
   readonly total: string;
   readonly median: string;
@@ -343,6 +344,7 @@ function format(
 ): OperationsFormat {
   const nf = new Intl.NumberFormat(locale === "ko" ? "ko-KR" : locale);
   const duration = (s: number) => {
+    if (s > 0 && s < 60) return seconds(String(Math.max(1, Math.floor(s))));
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
     return h ? hours(h, m) : minutes(m);
@@ -393,31 +395,6 @@ function format(
   };
 }
 
-const STATUS_KO: Record<SessionStatus, string> = {
-  queued: "대기 중",
-  running: "진행 중",
-  needs_input: "답변 대기",
-  idle: "쉬는 중",
-  failed: "실패",
-  stopped: "멈춤",
-};
-const STATUS_JA: Record<SessionStatus, string> = {
-  queued: "待機中",
-  running: "進行中",
-  needs_input: "回答待ち",
-  idle: "入力待ち",
-  failed: "失敗",
-  stopped: "停止",
-};
-const STATUS_EN: Record<SessionStatus, string> = {
-  queued: "Queued",
-  running: "In progress",
-  needs_input: "Waiting for an answer",
-  idle: "Idle",
-  failed: "Failed",
-  stopped: "Stopped",
-};
-
 export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
   {
     ko: {
@@ -436,7 +413,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         unknownTokens: (tokens) => `단가 미상 호출의 토큰 ${tokens}`,
       },
       sessionCounts: {
-        status: (status) => STATUS_KO[status],
         slots: "동시 실행 슬롯 · 워크스페이스 전체",
         slotsUsed: (used, limit) => [used, ` / ${limit} 사용`],
         slotsMeter: "동시 실행 슬롯 사용률, 워크스페이스 전체",
@@ -499,6 +475,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         search: "도구 이름으로 찾기",
       },
       toolDetail: {
+        noteMore: "더 보기",
+        noteLess: "접기",
         calls: "호출",
         total: "합친 시간",
         median: "중앙값",
@@ -617,7 +595,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         unknownTokens: (tokens) => `単価不明の呼び出しのトークン ${tokens}`,
       },
       sessionCounts: {
-        status: (status) => STATUS_JA[status],
         slots: "同時実行スロット · ワークスペース全体",
         slotsUsed: (used, limit) => [used, ` / ${limit} 使用中`],
         slotsMeter: "同時実行スロット使用率、ワークスペース全体",
@@ -679,6 +656,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         search: "ツール名で検索",
       },
       toolDetail: {
+        noteMore: "もっと見る",
+        noteLess: "閉じる",
         calls: "呼び出し",
         total: "合計時間",
         median: "中央値",
@@ -801,7 +780,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Tokens from calls of unknown price: ${tokens}`,
       },
       sessionCounts: {
-        status: (status) => STATUS_EN[status],
         slots: "Concurrent slots · whole workspace",
         slotsUsed: (used, limit) => [used, ` / ${limit} in use`],
         slotsMeter: "Concurrent slot use, whole workspace",
@@ -863,6 +841,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         search: "Find a tool by name",
       },
       toolDetail: {
+        noteMore: "Show more",
+        noteLess: "Show less",
         calls: "Calls",
         total: "Total time",
         median: "Median",

@@ -16,10 +16,13 @@ import {
   unassignedSessions,
 } from "../schema.ts";
 import { availableActions } from "../sessions/available-actions.ts";
+import { createPostgresSessionUnitOfWork as createUnitOfWorkWith } from "../sessions/postgres-unit-of-work.ts";
 import { settleStatus } from "../sessions/session-events.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { type TestWorker, workerOf } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
 import { fixtureRelease, TEST_MODEL, testSessionCatalog } from "./spec-pins.ts";
+import { testBox } from "./web-address-key.ts";
 
 /** Whether a start_fresh decision would be taken on the session now. */
 export async function startFreshAvailable(
@@ -102,8 +105,16 @@ export async function sendInput(
   principal: AcceptSessionInput["principal"],
   sessionId: string,
   message: string,
+  of: { undoes?: number } = {},
 ): Promise<void> {
-  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+  const appended = await createUnitOfWorkWith(
+    db,
+    undefined,
+    { continuedSources: async () => null, notices: slackSessionThreadNotices },
+    undefined,
+    testBox,
+  ).appendInputAtomic({
+    ...of,
     principal,
     sessionId,
     idempotencyKey: crypto.randomUUID(),

@@ -60,18 +60,29 @@ import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
+import {
+  addressStays,
+  companyAccountOff,
+  companyAccountsOff,
+  holdAsTheyReturn,
+  newAccountsOf,
+} from "./company-accounts.ts";
 import { createWebSession } from "./identity.ts";
 import { emergencyLoginOf, lockLoginSettings } from "./login-settings.ts";
+import { MEMBERSHIP_ON, signInBlocked } from "./member-blocks.ts";
 import { releaseSessionsOf } from "./members.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
-  inviteSenderManages,
+  inviteStands,
   isPrimaryOwner,
   leftWithoutAdmin,
   lockInviteParties,
+  suspendedAmong,
 } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 import { hasAgentRelation } from "./relations.ts";
+import { toConnectThemselves, waysBackIn } from "./sign-in-ways.ts";
+import { unlinkedFrom } from "./unlinked-members.ts";
 import { lockManager } from "./workspace-settings.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
@@ -174,6 +185,11 @@ async function createInvite(
       )
       .limit(1);
     if (member) return { outcome: "already_member" };
+    if (await companyAccountOff(tx, { address: input.email })) {
+      return { outcome: "company_account_off" };
+    }
+    const stays = await addressStays(tx, input.email);
+    if (stays) return { outcome: "address_stays", name: stays.name };
     const replaced = await tx
       .update(invites)
       .set({ revokedAt: DB_NOW })
@@ -264,7 +280,7 @@ async function peekInvite(
   if (!row) return { outcome: "unknown" };
   const status = statusOf(row.invite, await dbNow(db));
   if (status === "accepted") return { outcome: "used" };
-  if (status !== "pending" || !(await inviteSenderManages(db, row.invite))) {
+  if (status !== "pending" || !(await inviteStands(db, row.invite))) {
     return { outcome: "expired" };
   }
   return {
@@ -338,7 +354,8 @@ async function acceptInviteOnce(
       if (
         account?.id !== expected.userId ||
         account.disabledAt !== null ||
-        account.passwordHash !== expected.verifiedPasswordHash
+        account.passwordHash !== expected.verifiedPasswordHash ||
+        (await signInBlocked(tx, account.id))
       ) {
         return { outcome: "account_changed" };
       }
@@ -382,13 +399,14 @@ async function acceptInviteOnce(
     } else if (membership.disabledAt !== null) {
       await tx
         .update(memberships)
-        .set({ role, disabledAt: null })
+        .set({ role, ...MEMBERSHIP_ON })
         .where(
           and(
             eq(memberships.workspaceId, invite.workspaceId),
             eq(memberships.userId, userId),
           ),
         );
+      await holdAsTheyReturn(tx, userId);
       const released = await releaseSessionsOf(tx, userId, invite.workspaceId);
       returned = { sessions_released: released.sessionsReleased };
     }
@@ -468,7 +486,7 @@ async function changeMemberRole(
       .select({
         ...memberColumns,
         membershipDisabledAt: memberships.disabledAt,
-        userDisabledAt: users.disabledAt,
+        blockedAt: memberships.blockedAt,
       })
       .from(memberships)
       .innerJoin(users, eq(users.id, memberships.userId))
@@ -484,8 +502,9 @@ async function changeMemberRole(
       )
       .orderBy(asc(memberships.userId))
       .for("update", { of: memberships });
+    const suspended = await suspendedAmong(tx, locked);
     const live = (row: (typeof locked)[number]) =>
-      row.membershipDisabledAt === null && row.userDisabledAt === null;
+      row.membershipDisabledAt === null && !suspended.has(row.userId);
     const acting = locked.find((row) => row.userId === actor.userId);
     if (!acting || !live(acting) || !managesMembers(acting.role)) {
       return { outcome: "actor_inactive" };
@@ -499,7 +518,7 @@ async function changeMemberRole(
         userId: target.userId,
         role: target.role as MembershipRole,
         membershipDisabled: target.membershipDisabledAt !== null,
-        accountDisabled: target.userDisabledAt !== null,
+        accountDisabled: suspended.has(target.userId),
       },
       { kind: "change_role", role: input.role },
     );
@@ -508,11 +527,15 @@ async function changeMemberRole(
         ? { outcome: "unchanged", member }
         : { outcome: verdict.reason };
     }
-    const otherLiveAdmins = locked.filter(
+    // One who can sign in: a blocked owner cannot.
+    const anotherOwner = locked.some(
       (row) =>
-        isWorkspaceManager(row.role) && live(row) && row.userId !== userId,
+        isWorkspaceManager(row.role) &&
+        live(row) &&
+        row.blockedAt === null &&
+        row.userId !== userId,
     );
-    if (isWorkspaceManager(target.role) && otherLiveAdmins.length === 0) {
+    if (isWorkspaceManager(target.role) && !anotherOwner) {
       return { outcome: "last_owner" };
     }
     // They are an owner and the role differs, so this would demote them.
@@ -698,6 +721,26 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           ...memberColumns,
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
+          blockedAt: memberships.blockedAt,
+          endedByProvider: sql<string | null>`(
+            SELECT p.display_name FROM login_providers p
+            WHERE p.id = ${memberships.endedByProviderId}
+              AND CASE WHEN ${memberships.disabledAt} IS NULL
+                THEN ${memberships.blockedVia} ELSE ${memberships.disabledVia}
+                END = 'login_provider')`,
+          revocations: sql<
+            (Omit<
+              MemberRowRecord["tokenRevocations"][number],
+              "server_origin"
+            > & { url: string })[]
+          >`(
+            SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id,
+              'state', CASE WHEN r.next_at IS NULL THEN 'unconfirmed' ELSE 'revoking' END,
+              'server_name', s.name, 'url', s.url) ORDER BY s.name, r.id), '[]')
+            FROM mcp_token_revocations r
+            JOIN workspace_mcp_servers s ON s.id = r.server_id
+            WHERE r.workspace_id = ${memberships.workspaceId}
+              AND r.member_user_id = ${memberships.userId})`,
           primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} is not distinct from ${users.id}`,
           cursorAt: sql<string>`${memberships.createdAt}::text`,
         })
@@ -718,16 +761,41 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       const page = rows.slice(0, query.limit);
       const last = page[page.length - 1];
       const userIds = page.map((row) => row.userId);
-      const [administered, teams, activity, [counted]] = await Promise.all([
-        assignedAgents(db, workspaceId, userIds),
-        teamsOf(db, workspaceId, userIds),
-        lastActivity(db, userIds),
-        db
-          .select({ total: count() })
-          .from(memberships)
-          .innerJoin(users, eq(users.id, memberships.userId))
-          .where(matching),
-      ]);
+      const disabled = page.flatMap((row) =>
+        (row.membershipDisabledAt ?? row.userDisabledAt) ? [row.userId] : [],
+      );
+      const [administered, teams, activity, off, anew, apart, [counted]] =
+        await Promise.all([
+          assignedAgents(db, workspaceId, userIds),
+          teamsOf(db, workspaceId, userIds),
+          lastActivity(db, userIds),
+          companyAccountsOff(db, userIds),
+          newAccountsOf(db, disabled),
+          unlinkedFrom(db, userIds),
+          db
+            .select({ total: count() })
+            .from(memberships)
+            .innerJoin(users, eq(users.id, memberships.userId))
+            .where(matching),
+        ]);
+      const isOff = (row: (typeof page)[number]) =>
+        Boolean(
+          row.membershipDisabledAt ?? row.userDisabledAt ?? row.blockedAt,
+        );
+      const toConnect = await toConnectThemselves(
+        db,
+        page.flatMap((row) => (isOff(row) ? [] : [row.userId])),
+      );
+      const backIn = await waysBackIn(
+        db,
+        page.flatMap((row) => {
+          const { userId } = row;
+          const off = isOff(row);
+          return off || apart.has(userId) || toConnect.has(userId)
+            ? [{ userId, off }]
+            : [];
+        }),
+      );
       return {
         items: page.map(
           ({
@@ -735,15 +803,29 @@ export function createPostgresInviteStore(db: Database): InviteStore {
             membershipDisabledAt,
             userDisabledAt,
             primaryOwner,
+            blockedAt,
+            endedByProvider,
+            revocations,
             ...row
           }) => ({
             ...memberRecord(row),
             primaryOwner,
+            blockedAt,
+            endedByProvider,
+            offAtProvider: off.get(row.userId) ?? null,
+            newCompanyAccount: anew.has(row.userId),
+            unlinkedFromProvider: apart.get(row.userId) ?? null,
+            toConnect: toConnect.has(row.userId),
+            wayBackIn: backIn.get(row.userId) ?? null,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             assignedAgents: administered.get(row.userId) ?? [],
             teams: teams.get(row.userId) ?? [],
             lastActiveAt: activity.get(row.userId) ?? null,
+            tokenRevocations: revocations.map(({ url, ...revocation }) => ({
+              ...revocation,
+              server_origin: new URL(url).origin,
+            })),
           }),
         ),
         next_cursor:

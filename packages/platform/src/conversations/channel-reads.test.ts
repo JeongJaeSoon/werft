@@ -73,6 +73,8 @@ function setup() {
     sources: [] as SourceKey[],
     written: [] as WrittenPost[],
     searched: [] as unknown[],
+    /** The channels of the found posts whose writers' updates it was kept told of. */
+    found: [] as string[],
   };
   const reads = createChannelReads({
     now: () => NOW,
@@ -122,6 +124,10 @@ function setup() {
       async addDirectSources(_turnId, keys, written) {
         seen.sources.push(...keys);
         seen.written.push(...written);
+        return state.held;
+      },
+      async keepUpdatesTold(_turnId, { posts = [] }) {
+        seen.found.push(...posts.map(({ channelId }) => channelId));
         return state.held;
       },
     },
@@ -211,6 +217,7 @@ describe("[보안] a conversation turn searching the public channels", () => {
     ] as TurnChannelRead[]);
     // Where a post is goes neither to the turn's sources nor to the model.
     expect(s.seen.sources).toEqual([]);
+    expect(s.seen.found).toEqual(["C2", "C3", "C2"]);
     for (const days of [3, 2, 1])
       expect(text).not.toContain(tsOf(daysAgo(days)));
   });
@@ -358,6 +365,9 @@ describe("[보안] a conversation turn searching the public channels", () => {
     };
     s.state.ended = true;
     expect(await s.search("login")).toEqual({ outcome: "not_holder" });
+    s.state.ended = false;
+    s.state.held = false;
+    expect(await s.search("login")).toEqual({ outcome: "not_holder" });
   });
 });
 
@@ -489,6 +499,27 @@ describe("a conversation turn reading another channel", () => {
     expect(s.seen.judged).toEqual(["C0OPS", "C0OPS", "C0OPS", "C2"]);
   });
 
+  test("[보안] takes `here` for the channel it answers in, judged as that one's id is, and for none in a DM", async () => {
+    const s = setup();
+    // No channel is looked up by that name.
+    s.state.named = "C0NAMED";
+    const judged = async () => {
+      s.seen.judged = [];
+      for (const channel of ["here", "#Here"]) await s.call({ channel });
+      return s.seen.judged;
+    };
+    expect(await judged()).toEqual(["C1", "C1"]);
+    s.turn.place = {
+      kind: "channel",
+      teamId: "T1",
+      channelId: "G1",
+      private: true,
+    };
+    expect(await judged()).toEqual(["G1", "G1"]);
+    s.turn.place = { kind: "dm", personUserId: crypto.randomUUID() };
+    expect(await judged()).toEqual([null, null]);
+  });
+
   test("asks for no post of a channel the gate refuses, and keeps the refusal", async () => {
     const s = setup();
     s.state.judged = {
@@ -560,6 +591,8 @@ describe("a conversation turn reading another channel", () => {
     expect(read.posts.length).toBeLessThan(40);
     expect(read.posts.at(-1).text).toStartWith("39 ");
     expect(read.earlier_before).toBe(read.posts[0].ts);
+    // What it tells the person it read is what it was handed.
+    expect(read.count).toBe(read.posts.length);
     expect(s.seen.sources).toHaveLength(read.posts.length);
     expect(s.seen.written).toHaveLength(read.posts.length);
     expect(s.seen.recorded[0]?.posts).toBe(read.posts.length);

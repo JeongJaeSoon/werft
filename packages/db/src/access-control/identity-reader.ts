@@ -6,12 +6,15 @@ import {
   eq,
   exists,
   gte,
+  inArray,
+  isNotNull,
   isNull,
   ne,
   notExists,
   or,
 } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
+import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -29,26 +32,41 @@ import {
   selectLiveApiKey,
 } from "./api-key-records.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
-export async function findLiveRole(
-  db: Database,
-  userId: string,
-  workspaceId: string,
-): Promise<WorkspaceRole | null> {
-  const [row] = await db
-    .select({ role: memberships.role })
-    .from(users)
-    .innerJoin(
-      memberships,
-      and(
-        eq(memberships.userId, users.id),
-        eq(memberships.workspaceId, workspaceId),
-        isNull(memberships.disabledAt),
-      ),
-    )
-    .where(and(eq(users.id, userId), isNull(users.disabledAt)))
-    .limit(1);
-  return (row?.role as WorkspaceRole | undefined) ?? null;
-}
+export const findLiveRole = readEach(
+  async (
+    db,
+    asked: [userId: string, workspaceId: string][],
+  ): Promise<(WorkspaceRole | null)[]> => {
+    const rows = await db
+      .select({
+        userId: memberships.userId,
+        workspaceId: memberships.workspaceId,
+        role: memberships.role,
+      })
+      .from(users)
+      .innerJoin(
+        memberships,
+        and(eq(memberships.userId, users.id), isNull(memberships.disabledAt)),
+      )
+      .where(
+        and(
+          inArray(users.id, [...new Set(asked.map(([user]) => user))]),
+          inArray(memberships.workspaceId, [
+            ...new Set(asked.map(([, workspace]) => workspace)),
+          ]),
+          isNull(users.disabledAt),
+        ),
+      );
+    const roles = new Map(
+      rows.map((row) => [`${row.userId} ${row.workspaceId}`, row.role]),
+    );
+    return asked.map(
+      (one) =>
+        (roles.get(one.join(" ").toLowerCase()) as WorkspaceRole | undefined) ??
+        null,
+    );
+  },
+);
 
 /** Whether the live agent answers `botUserId`'s mentions now. */
 export async function agentAllowsSlackBot(
@@ -150,12 +168,24 @@ export async function routineOnFor(
   return row ?? null;
 }
 
-/** The agent a routine runs, a deleted routine's too, as a subquery. */
-export const agentOfRoutine = (db: Database, routineId: string) =>
+/**
+ * The agent a routine runs, a deleted routine's too, as a subquery; with
+ * `closedToGuests`, only of a routine no guest is to know of.
+ */
+export const agentOfRoutine = (
+  db: Database,
+  routineId: string,
+  { closedToGuests = false } = {},
+) =>
   db
     .select({ id: routines.agentId })
     .from(routines)
-    .where(eq(routines.id, routineId));
+    .where(
+      and(
+        eq(routines.id, routineId),
+        closedToGuests ? isNotNull(routines.toldUpdates) : undefined,
+      ),
+    );
 
 type LinkReading =
   | { status: "ok"; userId: string; role: WorkspaceRole }

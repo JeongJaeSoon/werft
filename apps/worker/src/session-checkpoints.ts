@@ -48,8 +48,13 @@ import {
   type WorkspaceArtifact,
   workingTreeSnapshotMismatch,
   workspacePathsProblem,
-  writeWorkspaceFile,
 } from "@werft-ai/runtime-core";
+import {
+  type AttachedKnown,
+  attachedKnown,
+  basesToFetch,
+  placeAttached,
+} from "./attached-commits.ts";
 import {
   claimExpectations,
   repairAttribution,
@@ -60,9 +65,9 @@ import {
   InstructionsPins,
   type RefreshInstructions,
 } from "./branch-instructions.ts";
-import { type SessionHistory, sessionAuthors } from "./capture-history.ts";
+import type { SessionHistory } from "./capture-history.ts";
 import type { Refusal } from "./capture-refusal.ts";
-import { RemoteWaits, submoduleGrounds } from "./capture-submodule-remotes.ts";
+import { RemoteWaits } from "./capture-submodule-remotes.ts";
 import {
   type CheckpointCaptureContext,
   claimScope,
@@ -80,11 +85,11 @@ import {
 import type { WorkerLogger } from "./console-logger.ts";
 import { distinctUntrackedBytes } from "./file-digests.ts";
 import {
-  captureOntoChain,
+  attachMoved,
+  captureGrounds,
   type LeftToRemote,
   type RemoteBaseOptions,
   type RemoteCommits,
-  repositoryAccess,
   restoredRemote,
   type storedChain,
 } from "./light-checkpoint.ts";
@@ -110,10 +115,9 @@ import {
 } from "./publish-failure.ts";
 import {
   fetchBesideTree,
-  fetchRemoteBase,
+  fetchRemoteBases,
   notCloned,
   RemoteBaseRefused,
-  remoteHolds,
 } from "./remote-base.ts";
 import {
   mergeOntoClone,
@@ -123,6 +127,7 @@ import {
   downloadAll,
   restoredFiles,
   spooledParts,
+  writeSpooledFiles,
 } from "./restore-artifacts.ts";
 import {
   answeredBusy,
@@ -136,9 +141,13 @@ import {
   sleepUnlessAborted,
   storeWait,
   transcriptsWith,
-  unwrittenAs,
   versionsOf,
 } from "./restore-plan-parts.ts";
+import {
+  captureSession,
+  saveRefusal,
+  sessionCapture,
+} from "./session-capture.ts";
 import { StageTimer } from "./stage-timer.ts";
 import {
   besideTree,
@@ -153,13 +162,12 @@ import {
   workerScratch,
 } from "./workspace.ts";
 import {
-  captureWorkspace,
+  type captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type UntrackedCapture,
   type WorkspaceCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
-  workspaceRefusal,
 } from "./workspace-capture.ts";
 import {
   indexOutputs,
@@ -250,7 +258,7 @@ export type SessionCheckpointsOptions = {
   random?: () => number;
 };
 
-type Bound = {
+export type Bound = {
   claim: BootstrapClaimResponse;
   /** Carried into every bundle this run captures (`CHECKPOINT_INSTRUCTIONS_REF`). */
   instructions: InstructionsPins;
@@ -262,6 +270,7 @@ type Bound = {
   published?: PublishedCheckpoint | undefined;
   judgedTip?: string | undefined;
   remote?: RemoteCommits;
+  attached?: AttachedKnown;
   history?: SessionHistory;
 };
 
@@ -406,7 +415,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             caught instanceof CheckpointBundleRefused
               ? damaged(quotingOf(caught))
               : caught instanceof RemoteBaseRefused
-                ? new RestoreRefused("REMOTE_BASE_REFUSED", quotingOf(caught))
+                ? new RestoreRefused(
+                    "REMOTE_BASE_REFUSED",
+                    quotingOf(caught),
+                    caught.attachedId,
+                  )
                 : caught;
           if (error instanceof RestoreRefused) {
             this.#options.logger.error("worker.checkpoint.restore_refused", {
@@ -424,7 +437,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const store = await this.#openFreshStore(claim, signal, engineDirectory);
     signal.throwIfAborted();
     const cloned = this.#options.instructionsCommit?.();
-    const { began, lostSubmodules } = await readKept(this.#options, claim);
+    const { began, given, lostSubmodules } = await readKept(
+      this.#options,
+      claim,
+    );
     this.#bound = {
       claim,
       instructions: InstructionsPins.of(cloned),
@@ -432,6 +448,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       store,
       history: { began, lost: lostSubmodules },
       ...(cloned ? { remote: { commits: [cloned] } } : {}),
+      ...(claim.workspace_restore && {
+        attached: await attachedKnown(
+          this.#options.workspaceRoot,
+          { given },
+          signal,
+        ),
+      }),
     };
     return {
       mode: "new",
@@ -591,14 +614,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     // What a light checkpoint takes from the remote comes before the tree goes:
     // one that refuses or does not answer leaves the workspace as it is.
     const light = manifest.workspace.remoteBase;
-    const remote = light && this.#remoteOptions(claim);
-    const access = remote && repositoryAccess(remote, claim);
-    // A base commit the repository no longer has: its history cannot be
-    // restored, so the changes go onto the branch as it is now.
-    const replaced =
-      access !== undefined &&
-      light !== undefined &&
-      !(await remoteHolds(access, light.commits, signal));
+    const remote = this.#options.remoteBase;
+    const asked = await basesToFetch(remote, claim, light, signal);
+    const { gone, own, remotes } = asked;
+    // A base commit its repository no longer has: that history cannot be
+    // restored, so the session's work goes onto the branch as it is now.
+    const replaced = gone.length > 0;
     signal.throwIfAborted();
     const seal = claim.workspace_reuse;
     if (seal && !replaced && !workspaceOnly && restoring === pointer) {
@@ -611,7 +632,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           manifest,
           store,
           untracked: manifest.workspace.untracked.map(pinned),
-          remote: light?.commits ?? [],
           transcriptsDirectory: () => this.#transcriptsDirectory(),
         },
         signal,
@@ -636,9 +656,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const inRoot = (at: string) =>
       join(workspaceRoot, at, RESTORE_SPOOL_PREFIX);
     const fetched =
-      access === undefined || light === undefined || replaced
+      remotes === undefined || replaced
         ? undefined
-        : await fetchBesideTree(access, inRoot(""), light.commits, signal);
+        : await fetchBesideTree(remotes, inRoot(""), signal);
     const spooled = new Map<string, string>();
     const bases = manifest.workspace.baseBundles ?? [];
     const artifacts = [
@@ -662,9 +682,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       step: () => Promise<T>,
       makeRoom: () => Promise<void>,
     ): Promise<T> => (stale && !replaced ? besideTree(step, makeRoom) : step());
-    if (replaced) {
+    let onto: ReadonlyMap<string, string> = new Map();
+    if (replaced && remote && light) {
       if (stale) await download(null);
-      await remote?.clone(claim.workspace, signal).catch(notCloned);
+      await remote.clone(claim.workspace, signal).catch(notCloned);
+      onto = await attachMoved(remote, claim, light, gone, signal);
+      await fetchRemoteBases(asked.left(), join(workspaceRoot, ".git"), signal);
     } else if (!stale) await clearWorkspace(workspaceRoot, signal, fetched);
     signal.throwIfAborted();
     let spool =
@@ -702,6 +725,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           scratch: spool,
           bundles: [...baseFiles, join(spool, "workspace.bundle")],
           needs: light.needs,
+          onto,
           ...(light.merged && { merged: light.merged }),
           gitCommit: manifest.workspace.gitCommit,
           untracked: files.map(({ path, executable, parts }) => ({
@@ -720,10 +744,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               gitCommit: manifest.workspace.gitCommit,
               repository: join(spool, "checkpoint.git"),
               signal,
-              ...(access &&
+              ...(remotes &&
                 fetched === undefined && {
                   prerequisites: (into: string) =>
-                    fetchRemoteBase(access, into, light?.commits ?? [], signal),
+                    fetchRemoteBases(remotes, into, signal),
                 }),
             }),
           () => clearWorkspace(workspaceRoot, signal, spool),
@@ -745,34 +769,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           staged,
         });
         spool = tree.kept ?? spool;
-        // Each part streamed from its spool file, which goes once the last
-        // file that names it is written: a restore holds at most one more
-        // copy of the untracked bytes than the workspace does.
-        const uses = new Map<string, number>();
-        for (const file of files) {
-          for (const part of file.parts) {
-            uses.set(part.key, (uses.get(part.key) ?? 0) + 1);
-          }
-        }
-        for (const file of files) {
-          signal.throwIfAborted();
-          const refusal = await writeWorkspaceFile({
-            bytes: spooledParts(spool, spooled, file.parts),
-            executable: file.executable,
-            path: file.path,
-            workspaceRoot,
-          });
-          if (refusal !== undefined) throw unwrittenAs(refusal);
-          for (const part of file.parts) {
-            const left = (uses.get(part.key) ?? 1) - 1;
-            uses.set(part.key, left);
-            if (left === 0) {
-              await rm(join(spool, spooled.get(part.key) as string), {
-                force: true,
-              });
-            }
-          }
-        }
+        await writeSpooledFiles(files, spool, spooled, workspaceRoot, signal);
       }
       signal.throwIfAborted();
       // Last, on the volume the new tree is already on: the transcript was
@@ -800,27 +797,33 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         : undefined;
       const known =
         tree === undefined || current === undefined || repository === null
-          ? { commits: cloned ? [cloned] : [] }
+          ? { commits: [...own, ...(cloned ? [cloned] : [])] }
           : await restoredRemote({
               root: workspaceRoot,
-              named: light?.commits ?? [],
+              named: own,
               tip: current.pins.fetched,
               branch: repository.branch,
               head: tree.staged.head,
               signal,
             });
-      const { began, lostSubmodules, ...left } = await readLeftOut(
+      const { began, given, lostSubmodules, ...left } = await readLeftOut(
         this.#options.objects,
         this.#options.logger,
         restoring.manifest_ref,
         tree?.stashesSkipped.length ?? 0,
       );
+      const placed = await placeAttached(workspaceRoot, claim, light, signal);
       this.#bound = {
         claim,
         instructions: current?.pins ?? InstructionsPins.of(cloned),
         runtime,
         store,
         remote: known,
+        attached: await attachedKnown(
+          workspaceRoot,
+          { given, light, gone, onto },
+          signal,
+        ),
         history: {
           merged: light?.merged,
           restored: tree?.staged.head,
@@ -861,6 +864,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           replacedBase: { ...replacedBase, revision: restoring.revision },
         }),
         ...(lostSubmodules && { lostSubmodules }),
+        ...(placed.length > 0 && { placedRepositories: placed }),
       };
       if (workspaceOnly) return { mode: "new", ...opened };
       return {
@@ -881,17 +885,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         await rm(spool, { force: true, recursive: true });
       }
     }
-  }
-
-  #remoteOptions(claim: BootstrapClaimResponse): RemoteBaseOptions {
-    const { remoteBase } = this.#options;
-    if (remoteBase === undefined || claim.workspace.repository === null) {
-      throw new RestoreRefused(
-        "CHECKPOINT_UNAVAILABLE",
-        "the checkpoint needs the session's repository, which this claim has not",
-      );
-    }
-    return remoteBase;
   }
 
   /**
@@ -1237,16 +1230,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   async workspaceRefused(): Promise<string | undefined> {
-    return workspaceRefusal({
-      root: this.#options.workspaceRoot,
-      signal: new AbortController().signal,
-      limits: this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS,
-      instructions: this.#bound?.instructions.pin,
-      ...submoduleGrounds(this.#options, this.#bound, this.#remoteWaits, true),
-      // The capture marks a repository-less session's new files tracked
-      // first, so no limit on untracked files applies to them.
-      untracked: this.#bound?.claim.workspace.repository !== null,
-    });
+    return saveRefusal(this.#options, this.#bound, this.#remoteWaits);
   }
 
   async workspaceSeal() {
@@ -1510,7 +1494,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       this.#checkpointBefore(bound, request.revision, light),
     );
     const limits = this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
-    const maxBundleBytes = limits.maxBundleBytes;
     const workspaceLimit =
       request.checkpoint_workspace_limit_bytes ??
       bound.claim.checkpoint_workspace_limit_bytes ??
@@ -1527,39 +1510,20 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     // Whether the workspace still reads as this capture took it.
     let stillReads: () => Promise<boolean>;
     try {
-      const workspaceCapture =
-        this.#options.captureWorkspace ?? captureWorkspace;
-      const waits = this.#remoteWaits;
-      const grounds = submoduleGrounds(this.#options, bound, waits);
-      const capture = (
-        extra: Partial<Parameters<typeof captureWorkspace>[0]>,
-      ) =>
-        workspaceCapture({
-          root: this.#options.workspaceRoot,
-          bundlePath: join(spool, "workspace.bundle"),
-          signal: new AbortController().signal,
-          limits: {
-            ...limits,
-            maxUntrackedBytes: Math.min(
-              limits.maxUntrackedBytes,
-              workspaceLimit,
-            ),
-          },
-          instructions: bound.instructions.pin,
-          ...grounds,
-          markNewFiles: bound.claim.workspace.repository === null,
-          keepBranches: true,
-          instructionFiles: this.#options.instructionFiles,
-          // The server asks for all of the light checkpoint or none of it.
-          ...(light && { writeIndex: true, writeStash: true }),
-          ...extra,
-        });
+      const capture = sessionCapture(this.#options, bound, {
+        grounds: captureGrounds(this.#options, bound, this.#remoteWaits),
+        bundlePath: join(spool, "workspace.bundle"),
+        light,
+        limits: {
+          ...limits,
+          maxUntrackedBytes: Math.min(limits.maxUntrackedBytes, workspaceLimit),
+        },
+      });
       captured = await timer.time("git", () =>
-        captureOntoChain(capture, {
-          remote: light ? bound.remote : undefined,
-          history: { ...bound.history, authors: sessionAuthors(bound.claim) },
+        captureSession(capture, this.#options.workspaceRoot, bound, {
+          light,
           previous,
-          maxBundleBytes,
+          maxBundleBytes: limits.maxBundleBytes,
           fits: (capture) => pinnedBy(capture) <= workspaceLimit,
         }),
       );
@@ -1851,6 +1815,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
                 ...(capture.remoteBase.merged && {
                   merged: capture.remoteBase.merged,
                 }),
+                ...(capture.remoteBase.attached && {
+                  attached: capture.remoteBase.attached,
+                }),
               },
             }),
         ...(capture.sources.length === 0
@@ -1885,6 +1852,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       root: this.#options.workspaceRoot,
       began: this.#options.clonedCommit?.() ?? bound.history?.began,
       lost: bound.history?.lost,
+      given: bound.attached?.given,
       manifestRef,
       put: (key, bytes) => this.#putUnlessBusy(context, key, bytes),
       logger: this.#captureLogger(context),
@@ -1918,6 +1886,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       ],
       carried: capture.remoteBase?.carried,
       needs: capture.remoteBase?.needs,
+      attached: capture.remoteBase?.attached,
       untracked: manifest.workspace.untracked,
       outputs: storedOutputs(outputs),
       seal: async () => {

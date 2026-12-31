@@ -9,6 +9,10 @@ export type InterruptTurnInput = {
   targetTurnId: string;
   /** Asked for in the session's thread, which answers there itself. */
   fromThread?: true;
+  /** The second half of a restart, which holds nothing. */
+  ofRestart?: true;
+  /** The second half of taking one message out: the other work goes on. */
+  ofMessage?: true;
 };
 
 export type InterruptTurnResult =
@@ -31,7 +35,8 @@ export type InterruptTurnResult =
 /**
  * An interrupt is bound to its target turn and the attempt running it, and it
  * reaches nothing else. It is settled by the transaction that gives that turn
- * its terminal.
+ * its terminal; one of an ended turn with work still running behind it, once
+ * none of that runs.
  */
 export interface TurnInterrupts {
   interruptAtomic(input: InterruptTurnInput): Promise<InterruptTurnResult>;

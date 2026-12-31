@@ -1,20 +1,11 @@
 import type { SessionDetail, SessionTask } from "@werft-ai/contracts";
-import { useMinute } from "@werft-ai/react/components";
-import {
-  Alert,
-  formatDuration,
-  formatTableDateTime,
-  Section,
-  Text,
-} from "@werft-ai/ui";
+import { Alert, formatTableDateTime, Section, Text } from "@werft-ai/ui";
 import { CalendarClock, CircleCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 type Reason = NonNullable<SessionTask["closed_reason"]>;
-
-const DAY_MS = 86_400_000;
 
 function reasonLine(t: Translate, reason: Reason | null): string {
   switch (reason) {
@@ -59,32 +50,29 @@ const closedShort = (session: SessionDetail, task: SessionTask) =>
   session.closed_unfinished === true || task.closed_reason === "failed";
 
 /**
- * What a person has to know above a task's chat: that it closed as failed,
- * the date a recovery decision is due by, or that within a day its workspace
- * is set aside. The rest is in the details tab (`SessionTaskRules`) and under
- * the chat's last line (`SessionTaskClosed`). For any session, a closed one
- * too, when the cleanup of unused ones deletes its conversation, which goes
- * before the workspace's line: that one is put off the same way.
+ * What a person has to know above a task's chat: that it closed as failed. The
+ * rest is in the details tab (`SessionPlace`) and under the chat's last line
+ * (`SessionTaskClosed`).
+ * For any session, a closed one too, when the cleanup of unused ones hides it.
  */
 export function SessionTaskNotice({
   session,
 }: {
   readonly session: SessionDetail;
 }) {
-  // The cleanup leaves a session that waits on a recovery decision.
-  const deletion =
-    session.deleted_after && session.admission_state !== "recovery_required" ? (
-      <DeletionNotice session={session} after={session.deleted_after} />
-    ) : null;
   return (
     <>
-      <TaskNotice session={session} deleted={deletion !== null} />
-      {deletion}
+      <TaskNotice session={session} />
+      {/* The cleanup leaves a session that waits on a recovery decision. */}
+      {session.deleted_after &&
+      session.admission_state !== "recovery_required" ? (
+        <DeletionNotice session={session} after={session.deleted_after} />
+      ) : null}
     </>
   );
 }
 
-/** When an unused session is deleted, and what keeps it: any use of it does. */
+/** When an unused session is hidden, and what keeps it: any use of it does. */
 function DeletionNotice({
   session,
   after,
@@ -115,31 +103,22 @@ function DeletionNotice({
   );
 }
 
-function TaskNotice({
-  session,
-  deleted,
-}: {
-  readonly session: SessionDetail;
-  /** Its deletion is told, so its workspace is not. */
-  readonly deleted: boolean;
-}) {
-  const { t, locale } = useI18n();
-  const now = useMinute(true);
+function TaskNotice({ session }: { readonly session: SessionDetail }) {
+  const { t } = useI18n();
   const task = session.task;
   if (task && isClosed(session, task)) {
     if (!closedShort(session, task)) return null;
+    // A merge closes a failed one as completed: it is closed, not done.
+    const reason =
+      task.closed_reason === "completed" ? null : task.closed_reason;
     const by = closedByLine(t, task);
     return (
       <Alert asChild icon={<CircleCheck strokeWidth={1.5} />}>
         <section aria-label={t("session.task.closedTitle")}>
           <Text as="p" className="m-0 text-foreground">
-            {/* A merge closes a failed one as completed: it is closed, not done. */}
-            {reasonLine(
-              t,
-              task.closed_reason === "completed" ? null : task.closed_reason,
-            )}
+            {reason === null && by ? by : reasonLine(t, reason)}
           </Text>
-          {by ? (
+          {reason !== null && by ? (
             <Text as="p" variant="meta" className="m-0">
               {by}
             </Text>
@@ -148,28 +127,7 @@ function TaskNotice({
       </Alert>
     );
   }
-  if (task && session.admission_state === "recovery_required") {
-    return (
-      <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
-        <section aria-label={t("session.task.title")}>
-          <TaskRules session={session} task={task} />
-        </section>
-      </Alert>
-    );
-  }
-  const setAside = task?.estimated_close_at;
-  if (deleted || !setAside || Date.parse(setAside) - now >= DAY_MS) return null;
-  return (
-    <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
-      <section aria-label={t("session.task.soon")}>
-        <Text as="p" className="m-0 text-foreground">
-          {t("session.task.soon.workspace", {
-            at: formatTableDateTime(setAside, locale),
-          })}
-        </Text>
-      </section>
-    </Alert>
-  );
+  return null;
 }
 
 /** Why a task closed and by whom, under the line that says it finished. */
@@ -199,90 +157,59 @@ export function SessionTaskClosed({
   );
 }
 
-/**
- * An open task's closing rules, as it was opened with them, in the details
- * tab. Nothing for a session that is no task, for one whose notice says them
- * already, nor while a close drains.
- */
-export function SessionTaskRules({
-  session,
-}: {
-  readonly session: SessionDetail;
-}) {
-  const { t } = useI18n();
-  const task = session.task;
-  if (
-    !task ||
-    isClosed(session, task) ||
-    session.admission_state === "closing" ||
-    session.admission_state === "recovery_required"
-  )
-    return null;
-  return (
-    <Section title={t("session.task.title")}>
-      <TaskRules session={session} task={task} />
-    </Section>
-  );
+/** Where the workspace is, with what brings it back where something does. */
+function workspaceLine(t: Translate, session: SessionDetail): string | null {
+  const { workspace, attention } = session;
+  switch (workspace) {
+    case "on":
+      return t("session.workspace.on");
+    case "gone":
+      return t("session.workspace.gone");
+    case "saved":
+      if (attention?.code === "RESTORE_FAILED" && attention.retry_at === null)
+        return t("session.workspace.unopened");
+      if (session.admission_state === "active")
+        return t("session.workspace.saved");
+      return t(
+        session.available_actions?.includes("resume")
+          ? "session.workspace.savedStopped"
+          : "session.workspace.kept",
+      );
+    // Before its first worker, or a value of a newer server.
+    default:
+      return null;
+  }
 }
 
-function TaskRules({
-  session,
-  task,
-}: {
-  readonly session: SessionDetail;
-  readonly task: SessionTask;
-}) {
-  const { t, locale } = useI18n();
-  const { closing, limits } = task;
-  // The time rules close only a task waiting on a recovery decision, on its
-  // full idle days; any other they set aside, the quiet rule doing so when
-  // past its limits it is the shorter.
-  const recovery = session.admission_state === "recovery_required";
-  const quiet =
-    !recovery &&
-    task.limits_reached &&
-    closing.quiet_after_limit_days < closing.idle_days;
+/**
+ * In the details tab: where the session's workspace is, and for an open task
+ * what ends it. Its pull requests do; the time a decision is due by is said
+ * where it is decided.
+ */
+export function SessionPlace({ session }: { readonly session: SessionDetail }) {
+  const { t } = useI18n();
+  const task = session.task;
+  const workspace = workspaceLine(t, session);
+  const ends =
+    task?.closing.event_rules === true &&
+    !isClosed(session, task) &&
+    session.admission_state !== "closing";
   return (
     <>
-      {task.estimated_close_at ? (
-        <Text as="p" className="m-0 text-foreground">
-          {t(
-            recovery
-              ? "session.task.estimate.recovery"
-              : "session.task.estimate",
-            { at: formatTableDateTime(task.estimated_close_at, locale) },
-          )}
-        </Text>
+      {workspace === null ? null : (
+        <Section title={t("session.workspace")}>
+          <Text as="p" className="m-0 text-foreground">
+            {workspace}
+          </Text>
+        </Section>
+      )}
+      {ends ? (
+        <Section title={t("session.task.title")}>
+          <Text as="p" className="m-0 text-foreground">
+            {t("session.task.rule.events")}
+          </Text>
+        </Section>
       ) : null}
-      <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption">
-        <li>
-          {t(
-            recovery
-              ? "session.task.rule.idle.recovery"
-              : "session.task.rule.idle",
-            { days: closing.idle_days },
-          )}
-        </li>
-        {quiet ? (
-          <li>
-            {t("session.task.rule.quiet", {
-              days: closing.quiet_after_limit_days,
-            })}
-          </li>
-        ) : null}
-        {recovery ? null : <li>{t("session.task.rule.revive")}</li>}
-        {limits ? (
-          <li>
-            {t("session.task.limits", {
-              turns: limits.turns,
-              hours: limits.hours,
-              used: task.turns,
-              worked: formatDuration(task.worked_ms, locale) ?? "",
-            })}
-          </li>
-        ) : null}
-        {closing.event_rules ? <li>{t("session.task.rule.events")}</li> : null}
-      </ul>
     </>
   );
 }

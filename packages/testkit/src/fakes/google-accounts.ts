@@ -15,6 +15,7 @@ const SERVICES: Record<string, FakeGoogleService> = {
   "drivemcp.googleapis.com": "drive",
   "docsmcp.googleapis.com": "docs",
   "sheetsmcp.googleapis.com": "sheets",
+  "slidesmcp.googleapis.com": "slides",
 };
 
 type Grant = { account: string; until: number };

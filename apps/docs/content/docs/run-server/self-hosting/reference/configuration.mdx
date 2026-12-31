@@ -63,7 +63,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 설정 (키 / 옛 env) | 기본값 | 범위·단위 | 초과·차단 시 동작 |
 | --- | --- | --- | --- |
 | 사람의 답을 기다리는 시간 (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`초 | 미응답 비-park 요청 만료 종료 |
-| 반응이 없으면 끊는 시간 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)`. 일하는 중인 도구는 제외([멈춘 턴](/sessions/lifecycle)) |
+| 반응이 없으면 끊는 시간 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)`. 일하는 중인 도구는 제외([멈춘 턴](/sessions/lifecycle#turn-states)) |
 | 모델 요청 다시 시도 (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
 | 할 일이 없으면 자리를 비우는 시간 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
 | 세션 하나의 비용 최대치 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
@@ -82,7 +82,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 어긋난 상태: 고치지 않고 기록만 하기 (`RECONCILER_DRY_RUN`) | `false` | `true`·`false` | `true`면 DB 변경 없이 로그만 기록([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)) |
 | 끝난 세션의 Slack 스레드 연결 끊기 (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`·`false` | `true`면 저절로 끝난 세션의 스레드 연결 해제. 사람이 종료한 세션의 연결은 이 설정과 상관없이 끊긴다 |
 | 감사 기록의 사본을 파일 저장소에 두기 (`audit_export_enabled`) | `false` | `true`·`false` | `true`면 감사 행을 checkpoint bucket에 복사([감사 기록의 사본](/run-server/self-hosting/reference/storage#감사-기록의-사본)). object store를 끈 설치는 켤 수 없음 |
-| 안 쓰는 세션 삭제 (`session_cleanup_after_days`) | `0` (꺼짐) | `0`(끔) 또는 `30`–`3650`일 | `7`일 전 알림 → 숨김 → `7`일 후 purge([안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
+| 안 쓰는 세션 삭제 (`session_cleanup_after_days`, 프라이머리 오너만 바꾼다) | `0` (꺼짐) | `0`(끔) 또는 `30`–`3650`일 | `7`일 전 알림 → 숨김 → `7`일 후 purge([안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
 | 멈춘 세션의 작업 공간 보관 (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 경과 후 scheduler가 workspace 회수([저장소](/run-server/self-hosting/reference/storage)) |
 | 일시 정지한 세션의 작업 공간 보관 (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 복원 가능한 `paused` 세션 workspace 회수 |
 | 쉬는 세션의 작업 공간 보관 (`workspace_detached_ttl_sec`, env 없음) | `86400` (`1`일) | `0`–`315360000`초 | worker가 떠난 열린 세션 중 마지막 턴까지 checkpoint가 덮은 세션의 workspace 회수 |
@@ -198,7 +198,7 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | 없음 | JSON object 형식 nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | 표준 수준 worker Pod의 `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
-| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | 없음 | 가장 높은 수준 worker Pod의 `runtimeClassName`(values `worker.vm.runtimeClassName`). 비어 있으면 이 수준의 worker는 만들지 않고, 더 낮은 수준으로 대신 띄우지도 않음 |
+| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | 없음 | 가장 높은 수준 worker Pod의 `runtimeClassName`(values `worker.vm.runtimeClassName`). 비어 있으면 이 수준의 worker는 만들지 않음. 이때 표준 수준 runtime이 있으면 표준으로 실행하고, 표준도 없거나 설치의 최저 수준이 가장 높음(`highest`)이면 실행을 보류함 |
 | `EXECUTION_K8S_DOCKER_NAMESPACE` | 없음 | docker 세션 Pod의 namespace(values `worker.vm.docker`, [docker 세션 자리](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)). 비어 있으면 아래 docker 값을 읽지 않음. 있으면 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`도 있어야 함. api는 이 값이 있을 때만 [docker 세션의 격리 확인](/run-server/self-hosting/kubernetes#docker-gate) 결과를 보임 |
 | `EXECUTION_K8S_ISOLATION_CHECK_JOB` | 없음 | chart가 그린 격리 확인 Job의 이름(values `isolationCheck.enabled`). 이 값이 있을 때만 scheduler가 격리 확인 Job의 결과를 읽어 저장하고 api가 보임. 어느 Job을 기다릴지는 설치·업그레이드 때 migrate Job이 데이터베이스에 적음. chart만 넣음 |
 | `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | 없음 | docker를 끄거나 이름을 바꾼 뒤 남은 namespace. 그 안의 worker와 workspace를 계속 읽고 거둠 |
@@ -368,7 +368,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
   3. 끊은 Pod·hostname은 다시 등록하지 못한다. 런타임을 다시 돌리려면 새로 만든다. Kubernetes는 `kubectl -n <namespace> delete pod <seat>`, 단일 서버는 `docker stop <seat>`, `docker rm -v <seat>` 뒤 `scripts/test-ops.sh start`다.
 - **상태와 자동 정리**: 콘솔의 응답 서버 화면은 "연결됨", "응답 없음"(마지막으로 요청한 때를 함께 보인다), "연결 끊김"(사람이 끊었거나 다른 프로세스가 써서 거둔 것)을 보인다. 내려가며 연결을 끊은 서버와 같은 자리(같은 Pod나 컨테이너)가 다시 등록해 앞의 연결이 거둬진 서버는 처리 중인 턴이 없으면 목록에 나오지 않는다. 말없이 꺼진 서버는 새 서버가 떠도 "응답 없음"으로 남고, 오너가 그 줄에서 연결을 끊는다. Kubernetes로 등록한 런타임이 하루 동안 api를 부르지 않고 처리 중인 턴이 없으면 reconciler가 목록에서 지우고 등록을 끝낸다. 다시 뜬 런타임은 새로 등록한다. 운영자가 끊은 줄, 다른 프로세스가 써서 거둔 줄, Compose(소켓)와 env 값의 줄은 저절로 빠지지 않는다. 등록과 자동 정리는 감사 기록에 남는다.
 - **엔진과 등록 자격**: 엔진 자식 프로세스는 런타임과 같은 사용자(`uid 1000`)라 등록 토큰 파일이나 등록 소켓에 닿을 수 있다. 막지는 못하지만 남는다. 같은 자리가 다시 등록하면 앞 bearer는 거둬지고 그 bearer가 쥔 턴은 끝나며, 등록한 bearer를 다른 `runtime_id`로 쓰면 api가 거둔다.
-- **도구와 결정**: workspace volume과 내장 도구 없이 읽기 도구 다섯(`read_thread`·`read_channel_summary`·`read_turns`·`list_open_tasks`·`read_task_progress`, 결과 최대 `12` KiB)과 결정 도구(`reply`·`route_to_task`·`spawn_task`·`no_reply`)만 허용한다(한 턴당 모델 `8`회·도구 `12`회 제한).
+- **도구와 결정**: workspace volume과 내장 도구 없이 읽기 도구 셋(`read_thread`·`read_channel_summary`·`read_turns`, 결과 최대 `12` KiB), 이 에이전트의 작업을 찾는 `find_work`, 지금 상태를 읽는 `get_status`, Werft 문서를 찾는 `search_docs`와 사용법을 읽는 `read_skill`, 결정 도구(`reply`·`route_to_task`·`spawn_task`·`no_reply`)만 허용한다(한 턴당 모델 `8`회·도구 `12`회 제한).
 - **메모리·종료·시계**: 주제 세션은 `10`분 유휴 또는 `96` KiB 초과 시 초기화되며 기본 `2560Mi` 컨테이너에서 `8`개 세션을 유지한다. SIGTERM 시 진행 중 턴을 최대 `150`초 lease까지 마치고 종료한다(유예 `165`초). `api`·`slack`·DB 호스트 시계는 NTP로 맞춘다.
 
 ## 설정 문서 가져오기·내보내기

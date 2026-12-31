@@ -41,12 +41,15 @@ import {
   cancelFollowUpsOfTopics,
   clearHiddenDeletion,
   deleteHiddenConversation,
+  dropTopicSummariesOfTopics,
+  endFloorsOf,
   insertHiddenConversation,
   insertHideRequest,
   lockThreadHiding,
   setHiddenDeletion,
   settleHideRequests,
   stopTopicConversationTurns,
+  tellTalksOfTopics,
 } from "../conversations/index.ts";
 import {
   type CreatedAtCursor,
@@ -64,14 +67,15 @@ import { giveUpWakesOfTurns, stopHiddenHandoffs } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
+  bringBack,
   cancelWaitingRequests,
   failForksOf,
-  hideSessions,
   insertPrincipalReceipt,
   insertRequestReceiptAs,
+  lockSessionForControl,
+  putAway,
   receiptExists,
   stopSessionsWork,
-  unhideSessions,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { cancelWaitsOf } from "../waits/index.ts";
@@ -300,6 +304,11 @@ async function withdraw(
   >,
 ): Promise<{ id: string; relation: HiddenSessionRelation }[]> {
   const topics = topicsWithCodeChannelsAt(place);
+  // Its sessions, then its follow-ups, then the queue, as a person's stop takes
+  // them.
+  for (const sessionId of (await sessionsNow()).map(({ id }) => id).sort()) {
+    await lockSessionForControl(tx, { sessionId, attempt });
+  }
   await cancelFollowUpsOfTopics(tx, topics);
   // The queue before the topics, as a lease takes them. A turn written before
   // its topic is had here is stopped with the others; one after it finds the
@@ -313,6 +322,9 @@ async function withdraw(
       WHERE id IN (${topics}) ORDER BY id FOR UPDATE`),
   ).map((topic) => topic.id);
   await stopTopicConversationTurns(tx, place.workspaceId, topics);
+  await dropTopicSummariesOfTopics(tx, topics);
+  // The person goes on talking to the agent in a talk of its own.
+  await endFloorsOf(tx, topics);
   // One that answered has told what came back, and is settled as any other.
   await giveUpWakesOfTurns(
     tx,
@@ -337,14 +349,14 @@ async function withdraw(
   for (;;) {
     const found = (await sessionsNow()).filter(({ id }) => !hidden.has(id));
     const sessionIds = found.map((session) => session.id);
-    await hideSessions(
-      tx,
-      id,
-      found.map((session) => ({
+    await putAway(tx, {
+      cause: "person_hid",
+      hiddenId: id,
+      sessions: found.map((session) => ({
         sessionId: session.id,
         relation: session.relation,
       })),
-    );
+    });
     await stopSessionsWork(
       tx,
       sessionIds,
@@ -543,6 +555,7 @@ export function createPostgresConversationHiding(
         return all.filter(({ id, giverId }) => goes.has(giverId ?? id));
       },
     );
+    await tellTalksOfTopics(tx, topicsWithCodeChannelsAt(place));
     const sessionIds = held.map((session) => session.id);
     await cancelWaitingRequests(tx, {
       sessionIds,
@@ -675,6 +688,10 @@ export function createPostgresConversationHiding(
             return refused({ outcome: "wrong_state", state: row.state });
           }
           await unhide(tx, hiddenId);
+          await tellTalksOfTopics(
+            tx,
+            topicsWithCodeChannelsAt(placeOfHidden(act.workspaceId, row)),
+          );
           const now = await dbNow(tx);
           await leaveReceipt(tx, act, "restore_conversation", row.session_id, {
             hidden_id: hiddenId,
@@ -1076,7 +1093,7 @@ export async function lockedHidden(
 
 async function unhide(tx: Database, hiddenId: string): Promise<void> {
   await deleteHiddenConversation(tx, hiddenId);
-  await unhideSessions(tx, hiddenId);
+  await bringBack(tx, { cause: "person_hid", hiddenId });
 }
 
 /**

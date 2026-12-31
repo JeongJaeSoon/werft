@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GitHubSettingsResponse } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import {
   AUTHOR_CONNECTION,
   GITHUB_SETTINGS,
@@ -18,7 +18,7 @@ import {
 import { appHarness } from "../test-support/render-app.tsx";
 import { expectPaneGap, expectStackGap } from "../test-support/stack-gap.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PATH = "/settings/workspace/integrations/github";
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/github-apps`;
@@ -121,7 +121,32 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
       within(rows[0] as HTMLElement)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    ).toEqual(["이름", "유형", "저장소", "App", "연결한 사람", "상태", "메뉴"]);
+    ).toEqual(["이름", "유형", "저장소", "App", "연결", "상태", "메뉴"]);
+  });
+
+  test("연결한 사람을 모두 알면 칸이 그 이름이고, 이름이 없는 줄이 있으면 연결한 때를 말하는 칸이 된다", async () => {
+    const at = "2026-10-20T00:00:00.000Z";
+    const by = { user_id: crypto.randomUUID(), display_name: "Kim" };
+    for (const [connected, column, value] of [
+      [{ by, at }, "연결한 사람", /^Kim · 2026/],
+      [{ by: null, at }, "연결", /^연결 2026/],
+    ] as const) {
+      renderAt(
+        PATH,
+        routes(
+          settingsWith([
+            githubConnection({
+              installations: [githubInstallation({ detail: { connected } })],
+            }),
+          ]),
+        ),
+      );
+      const table = within(await installationTable());
+      expect(table.getAllByRole("columnheader")[4]?.textContent).toBe(column);
+      const row = table.getAllByRole("row")[1] as HTMLElement;
+      expect(cellsOf(row)[4]?.textContent).toMatch(value);
+      cleanup();
+    }
   });
 
   test("멤버가 주소로 열면 볼 권한이 없다고 하고 아무것도 읽지 않는다", async () => {
@@ -135,20 +160,11 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
   test("좁은 폭에서 접히는 칸의 내용은 이름 칸 안에 들어 있다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     const table = await installationTable();
-    const [header, first] = within(table).getAllByRole("row") as HTMLElement[];
-    const kept = (row: HTMLElement | undefined) =>
-      cellsOf(row as HTMLElement).filter(
-        (cell) => !cell.classList.contains("max-md:hidden"),
-      );
-    // Name, status, menu stay; the rest folds into the name.
-    expect(kept(header)).toHaveLength(3);
-    expect(kept(first)).toHaveLength(3);
-    const name = within(first as HTMLElement).getByRole("rowheader");
-    const moved = Array.from(
-      name.querySelectorAll("[class~='md:hidden']"),
-      (line) => line.textContent,
-    );
-    expect(moved).toEqual([
+    const first = within(table).getAllByRole("row")[1] as HTMLElement;
+    // Status and menu stay beside the name; the rest folds under it.
+    expect(first.querySelectorAll("[data-keep]")).toHaveLength(2);
+    const lines = first.querySelectorAll("[data-slot=table-summary] > * > *");
+    expect(Array.from(lines, (line) => line.textContent)).toEqual([
       "조직 · 12개 선택 · werft-agent",
       expect.stringMatching(/^연결: Kim · 2026/),
     ]);
@@ -157,9 +173,10 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
   test("연결한 사람이 없으면 설치 날짜를 보인다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     const rows = within(await installationTable()).getAllByRole("row");
+    // In its column, and under the name where the columns fold.
     expect(
-      within(rows[2] as HTMLElement).getByText(/^설치 2026/),
-    ).toBeDefined();
+      within(rows[2] as HTMLElement).getAllByText(/^설치 2026/),
+    ).toHaveLength(2);
   });
 
   test("확인 못 한 설치는 승인 대기로 보이지 않는다", async () => {
@@ -214,6 +231,56 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     ).toHaveLength(1);
     expect(hrefs()).toEqual([PERMISSIONS_URL]);
     expect(screen.getByText("권한 추가 필요")).toBeDefined();
+  });
+
+  test("PR 소식을 바로 받는 데 빠진 권한과 이벤트가 App 행에 보이고, 고칠 곳은 한 번만 링크한다", async () => {
+    const app = githubConnection({ events: ["push"] });
+    const hooked = {
+      [`GET ${APPS}`]: () =>
+        json(200, {
+          github_apps: [
+            {
+              connection_id: app.connection_id,
+              app_id: 101,
+              slug: "werft-agent",
+              name: "werft-agent",
+              html_url: app.html_url,
+              webhook: {
+                url: "https://werft.example.com/v1/github/webhook",
+                secret_set: true,
+              },
+              private_key: {
+                updated_at: "2026-11-01T00:00:00.000Z",
+                updated_by: null,
+              },
+              created_at: "2026-11-01T00:00:00.000Z",
+              updated_at: "2026-11-01T00:00:00.000Z",
+            },
+          ],
+        }),
+    };
+    renderAt(PATH, routes(settingsWith([app]), hooked));
+    expect(
+      await screen.findByText("권한: Checks 쓰기, Issues 쓰기"),
+    ).toBeDefined();
+    expect(
+      await screen.findByText(
+        "이벤트: Check suite, Issue comment, Issues, Pull request, Pull request review, Pull request review comment",
+      ),
+    ).toBeDefined();
+    expect(hrefs()).toEqual([PERMISSIONS_URL]);
+    // It works without them: the App is not marked as short.
+    expect(screen.queryByText("권한 추가 필요") === null).toBe(true);
+    cleanup();
+
+    const short = settingsWith([app], {
+      ceiling: { ...githubSettings().ceiling, actions: true },
+    });
+    renderAt(PATH, routes(short, hooked));
+    expect(
+      await screen.findByText("권한: Checks 쓰기, Issues 쓰기"),
+    ).toBeDefined();
+    expect(hrefs()).toEqual([PERMISSIONS_URL]);
   });
 
   test("권한이 맞으면 GitHub 링크는 설치 행 메뉴의 관리뿐이고, 화면의 링크 목적지는 겹치지 않는다", async () => {
@@ -353,7 +420,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     ).toBeDefined();
   });
 
-  test("App ID가 숫자만이 아니거나 계약의 최대치를 넘으면 칸에 이유를 붙이고 보내지 않는다", async () => {
+  test("App ID가 숫자만이 아니거나 계약의 최대치를 넘으면 연결이 꺼져 있고 그 이유를 말한다", async () => {
     const { api } = renderAt(PATH, routes(settingsWith([githubConnection()])));
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "App 추가" }));
@@ -374,9 +441,9 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     ] as const) {
       await user.clear(id);
       await user.type(id, typed);
-      await user.click(within(dialog).getByRole("button", { name: "연결" }));
-      expect(await within(dialog).findByText(reason)).toBeDefined();
-      expect(id.getAttribute("aria-invalid")).toBe("true");
+      const connect = within(dialog).getByRole("button", { name: "연결" });
+      await user.click(connect);
+      expect(await whyNot(user, connect)).toBe(reason);
     }
     expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
@@ -402,7 +469,7 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
       await user.clear(input);
       await user.type(input, typed);
       await user.click(within(dialog).getByRole("button", { name: "저장" }));
-      expect(await within(dialog).findByText(reason)).toBeDefined();
+      expect((await refusalNote()).textContent).toBe(reason);
       // Kept for a fix, not reset as a sent value is.
       expect(input.value).toBe(typed);
     }
@@ -426,20 +493,48 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
 
 describe("GitHub 연결 › App 연결 해제", () => {
   const OTHER = "1a2b3c4d-0000-4000-8000-00000000000c";
-  const usage = (userLink: boolean) => () =>
-    json(200, {
-      github_app: null,
-      check: null,
-      installations: [],
-      repositories: [],
-      manifest_blocked: null,
-      usage: {
-        pinned_repository_count: 3,
-        agent_count: 2,
-        active_session_count: 1,
-        user_link: userLink,
-      },
-    });
+  const usage =
+    (userLink: boolean, over: object = {}) =>
+    () =>
+      json(200, {
+        github_app: null,
+        check: null,
+        installations: [],
+        repositories: [],
+        manifest_blocked: null,
+        usage: {
+          pinned_repository_count: 3,
+          agent_count: 2,
+          active_session_count: 1,
+          user_link: userLink,
+          ...over,
+        },
+      });
+
+  test.each([
+    [{ agent_count: 0, agent_count_exact: true }, "에이전트 0개,"],
+    [{ agent_count: 2, agent_count_exact: true }, "에이전트 2개,"],
+    [{ agent_count: 2, agent_count_exact: false }, "에이전트 적어도 2개,"],
+    [{ agent_count: 0, agent_count_exact: false }, "에이전트 (다 세지 못함),"],
+    // An API older than the field.
+    [{ agent_count: 0 }, "에이전트 (다 세지 못함),"],
+  ])(
+    "적어도는 다 세지 못한 때에만 쓰고, 0개에는 쓰지 않는다 (%j)",
+    async (over, says) => {
+      renderAt(
+        PATH,
+        routes(settingsWith([githubConnection()]), {
+          [`GET ${APPS}/${AUTHOR_CONNECTION}`]: usage(false, over),
+        }),
+      );
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "werft-agent 연결 해제" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      await waitFor(() => expect(dialog.textContent).toContain(says));
+    },
+  );
 
   test("멤버 계정 연결에 쓰는 App은 다른 작성용 App이 있으면 해제하지 않게 한다", async () => {
     const { api } = renderAt(

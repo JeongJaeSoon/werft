@@ -1,4 +1,11 @@
-import { Alert, AlertDescription, Button, Text } from "@werft-ai/ui";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  type SayAside,
+  SayAsideContext,
+  Text,
+} from "@werft-ai/ui";
 import { X } from "lucide-react";
 import {
   createContext,
@@ -12,8 +19,8 @@ import {
 import { createPortal } from "react-dom";
 
 const SHOWN_MS = 4000;
-// An error is read, then acted on: it stays longer than a confirmation.
-const ERROR_SHOWN_MS = 8000;
+// As long as --werft-motion-leave.
+const LEAVE_MS = 150;
 // Below md it stands over the phone's tab line, with the gap it keeps above
 // the screen's edge from md.
 const PLACE =
@@ -24,10 +31,12 @@ const TOP_PLACE =
 export type NotifyOptions = {
   /** Only shown, when a live region on the page already says the same. */
   readonly silent?: boolean;
-  /** `error` is announced at once (role=alert); the default is polite. */
+  /**
+   * `error` is announced at once (role=alert) and stays until dismissed; the
+   * default is polite. Only for what has no button left to be said beside:
+   * else it is a RefusalNote.
+   */
   readonly tone?: "error";
-  /** An error the person must act on stays until dismissed. */
-  readonly persistent?: boolean;
   /**
    * For a notice no screen raised: it stands at the top, clear of a screen's
    * own, and stays until dismissed.
@@ -39,12 +48,13 @@ export type NotifyOptions = {
  * A short notice floating over the page bottom. It never takes focus or
  * moves the layout. Each notice mounts a fresh region on `document.body`, so
  * a modal dialog opened earlier has not hidden it from assistive technology.
+ * The answer takes the notice back, if it still shows.
  */
-export type Notify = (text: string, options?: NotifyOptions) => void;
+export type Notify = (text: ReactNode, options?: NotifyOptions) => () => void;
 
 type Current = {
   readonly id: number;
-  readonly text: string;
+  readonly text: ReactNode;
   readonly options: NotifyOptions;
 };
 
@@ -57,10 +67,13 @@ export function useToast(dismissLabel?: string): {
   // out before it is dismissed, and it must not hide that notice either.
   const [held, setHeld] = useState<Current | null>(null);
   const [heldHeight, setHeldHeight] = useState(0);
+  const count = useRef(0);
   const notify = useCallback<Notify>((text, options = {}) => {
-    const set =
-      options.tone === "error" && options.persistent ? setHeld : setCurrent;
-    set((previous) => ({ id: (previous?.id ?? 0) + 1, text, options }));
+    const set = options.tone === "error" ? setHeld : setCurrent;
+    count.current += 1;
+    const id = count.current;
+    set({ id, text, options });
+    return () => set((now) => (now?.id === id ? null : now));
   }, []);
   const dismiss = useCallback(() => setCurrent(null), []);
   const release = useCallback(() => setHeld(null), []);
@@ -97,19 +110,35 @@ const NotifyContext = createContext<Notify | null>(null);
 
 /**
  * One toast for a whole area, so a notice outlives the screen that raised it
- * (a deleted team's page is gone by the time the list says so).
+ * (a deleted team's page is gone by the time the list says so). What a press
+ * came to is said here too, once it has no button to be said beside. Inside
+ * another it adds nothing: the app has one, so what a screen says stays after
+ * the screen is left.
  */
-export function ToastProvider({
-  dismissLabel,
-  children,
-}: {
+export function ToastProvider(props: ToastProviderProps) {
+  return useContext(NotifyContext) === null ? (
+    <OwnToast {...props} />
+  ) : (
+    props.children
+  );
+}
+
+type ToastProviderProps = {
   readonly dismissLabel: string;
   readonly children: ReactNode;
-}) {
+};
+
+function OwnToast({ dismissLabel, children }: ToastProviderProps) {
   const { notify, toast } = useToast(dismissLabel);
+  const aside = useCallback<SayAside>(
+    (what, kind) => notify(what, kind === "error" ? { tone: "error" } : {}),
+    [notify],
+  );
   return (
     <NotifyContext.Provider value={notify}>
-      {children}
+      <SayAsideContext.Provider value={aside}>
+        {children}
+      </SayAsideContext.Provider>
       {toast}
     </NotifyContext.Provider>
   );
@@ -129,7 +158,7 @@ function Toast({
   onHeight,
   onDone,
 }: {
-  readonly text: string;
+  readonly text: ReactNode;
   readonly options: NotifyOptions;
   readonly dismissLabel: string | undefined;
   /** The height of an error holding the corner; this sits above it. */
@@ -140,7 +169,7 @@ function Toast({
 }) {
   const error = options.tone === "error";
   const top = options.at === "top";
-  const persistent = top || (error && options.persistent === true);
+  const persistent = top || error;
   const region = useRef<HTMLElement | null>(null);
   const setRegion = (node: HTMLElement | null) => {
     region.current = node;
@@ -166,8 +195,14 @@ function Toast({
     watch.observe(node);
     return () => watch.disconnect();
   }, [onHeight]);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!leaving) return;
+    const gone = setTimeout(onDone, LEAVE_MS);
+    return () => clearTimeout(gone);
+  }, [leaving, onDone]);
   const dismiss = () => {
-    onDone();
+    setLeaving(true);
     const back = opener.current;
     if (back instanceof HTMLElement && back.isConnected) back.focus();
     // The control may be gone or disabled by now: the page's own landmark
@@ -186,17 +221,21 @@ function Toast({
   };
   // The region exists empty first: a live region inserted with its text
   // already in it is not announced by every screen reader.
-  const [shown, setShown] = useState("");
+  const [shown, setShown] = useState<ReactNode>("");
   useEffect(() => {
     const fill = setTimeout(() => setShown(text), 50);
     const done = persistent
       ? undefined
-      : setTimeout(onDone, error ? ERROR_SHOWN_MS : SHOWN_MS);
+      : setTimeout(() => setLeaving(true), SHOWN_MS);
     return () => {
       clearTimeout(fill);
       clearTimeout(done);
     };
-  }, [text, onDone, error, persistent]);
+  }, [text, persistent]);
+  const motion = {
+    "data-toast-box": "",
+    "data-leaving": leaving ? "" : undefined,
+  };
   const box = "pointer-events-auto max-w-sm shadow-pop";
   const card =
     "rounded-card border bg-popover px-4 py-3 text-popover-foreground";
@@ -213,7 +252,7 @@ function Toast({
     </Button>
   ) : null;
   const body = !shown ? null : error ? (
-    <Alert variant="red" className={`${box} bg-popover`}>
+    <Alert variant="red" className={`${box} bg-popover`} {...motion}>
       {/* The alert's content column stacks its children: the row keeps the
           dismiss button beside the words. */}
       <div className="flex items-start gap-2">
@@ -222,12 +261,14 @@ function Toast({
       </div>
     </Alert>
   ) : top ? (
-    <div className={`${box} ${card} flex items-start gap-2`}>
+    <div className={`${box} ${card} flex items-start gap-2`} {...motion}>
       <Text className="min-w-0 flex-1">{shown}</Text>
       {close}
     </div>
   ) : (
-    <Text className={`${box} ${card}`}>{shown}</Text>
+    <Text className={`${box} ${card}`} {...motion}>
+      {shown}
+    </Text>
   );
   return createPortal(
     options.silent && !error ? (

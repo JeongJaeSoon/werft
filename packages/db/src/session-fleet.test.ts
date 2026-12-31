@@ -18,6 +18,7 @@ import { eq, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresConsoleChanges,
+  createPostgresSessionControl,
   createPostgresSessionFleet,
   createPostgresSessionReader,
   createPostgresUsageReader,
@@ -34,6 +35,7 @@ import {
   memberships,
   pendingRequests,
   sessionCleanups,
+  sessionOutcomes,
   sessionShares,
   sessionShareTargets,
   sessions,
@@ -292,6 +294,7 @@ describe("the fleet reads the sessions the list shows", () => {
         title: `task ${ids.mine.slice(0, 4)}`,
       },
       sessionCount: 4,
+      backgroundCount: 0,
     });
 
     const other = viewerOf(member, [privConv]);
@@ -304,6 +307,7 @@ describe("the fleet reads the sessions the list shows", () => {
           title: `task ${ids.priv.slice(0, 4)}`,
         },
         sessionCount: 4,
+        backgroundCount: 0,
       },
     );
   });
@@ -331,6 +335,7 @@ describe("the fleet reads the sessions the list shows", () => {
         title: `task ${ids.open.slice(0, 4)}`,
       },
       sessionCount: 3,
+      backgroundCount: 0,
     });
   });
 
@@ -339,9 +344,15 @@ describe("the fleet reads the sessions the list shows", () => {
     expect(await fleet().costOf(ws, {}, outside)).toBe("0");
     expect(await requested(outside)).toEqual([]);
     const byAgent = await fleet().agentFleet(ws, [agentA, agentB], outside);
+    const nothing = {
+      costUsd: "0",
+      currentTask: null,
+      sessionCount: 0,
+      backgroundCount: 0,
+    };
     expect([...byAgent]).toEqual([
-      [agentA, { costUsd: "0", currentTask: null, sessionCount: 0 }],
-      [agentB, { costUsd: "0", currentTask: null, sessionCount: 0 }],
+      [agentA, nothing],
+      [agentB, nothing],
     ]);
   });
 
@@ -392,8 +403,10 @@ describe("the fleet reads the sessions the list shows", () => {
       stopped: 0,
       cut_off: 0,
     };
-    const unseen = (viewer: SessionViewer, query: CountSessionsQuery = {}) =>
-      fleet().outOfViewCounts(ws, query, viewer);
+    const unseen = async (
+      viewer: SessionViewer,
+      query: CountSessionsQuery = {},
+    ) => (await fleet().outOfViewCounts(ws, query, viewer)).out_of_view;
     const total = (counts: typeof none) =>
       counts.queued +
       counts.running +
@@ -514,8 +527,9 @@ describe("the fleet reads the sessions the list shows", () => {
         purgeAfter: now,
       });
       await add(owner, { admissionState: "closed" });
-      const out = (query = {}) =>
-        fleet().outOfViewCounts(home, query, viewerOf(reader));
+      const out = async (query = {}) =>
+        (await fleet().outOfViewCounts(home, query, viewerOf(reader)))
+          .out_of_view;
       // The cleaned-up one is in no count; the NULL one is out of view.
       expect((await out()).failed).toBe(2);
       expect((await out({ admission_state: "closed" })).failed).toBe(1);
@@ -567,6 +581,7 @@ describe("the fleet reads the sessions the list shows", () => {
       costUsd: "32.000000",
       currentTask: null,
       sessionCount: 1,
+      backgroundCount: 0,
     });
 
     // needs_input is in flight too: a viewer who sees only that session.
@@ -700,14 +715,21 @@ describe("the fleet reads the sessions the list shows", () => {
         {
           session_id: ids.open,
           status: "needs_input",
+          state: "needs_input",
           open_request_ids: [`req-${ids.open}`],
         },
         {
           session_id: ids.other,
           status: "needs_input",
+          state: "needs_input",
           open_request_ids: [`req-${ids.other}`],
         },
-        { session_id: ids.edgeIn, status: "idle", open_request_ids: [] },
+        {
+          session_id: ids.edgeIn,
+          status: "idle",
+          state: "idle",
+          open_request_ids: [],
+        },
       ]),
     );
   });
@@ -735,6 +757,60 @@ describe("the fleet reads the sessions the list shows", () => {
     expect(await requested(confirmed, [agentB])).toEqual([ids.other]);
     expect(await requested(confirmed, [])).toEqual([]);
     expect(await fleet().openRequests(ws, {}, confirmed, 1)).toHaveLength(1);
+  });
+
+  test("[보안] a pull request's number or address finds its sessions, and none the reader may not see", async () => {
+    const pull = (repository: string, number: number) =>
+      `https://github.com/Acme/${repository}/pull/${number}`;
+    // Long enough that no session's id begins with it.
+    const number = 491234567;
+    await db.insert(sessionOutcomes).values(
+      (
+        [
+          [ids.open, "app", number],
+          [ids.mine, "app", number],
+          [ids.priv, "app", number],
+          [ids.other, "api", number],
+          [ids.edgeIn, "app", 491234560],
+        ] as const
+      ).map(([sessionId, repository, of]) => ({
+        id: randomUUID(),
+        ownerId: ws,
+        sessionId,
+        type: "github_pull_request" as const,
+        url: pull(repository, of),
+        externalId: String(of),
+        state: "open" as const,
+        stateChangedAt: new Date(),
+      })),
+    );
+    const reader = createPostgresSessionReader(db);
+    const found = async (viewer: SessionViewer, q: string) =>
+      (await reader.listSessions(ws, { limit: 100, q }, viewer)).items
+        .map((item) => item.id)
+        .sort();
+    const confirmed = viewerOf(member, [privConv]);
+    for (const q of [`${number}`, `#${number}`, `PR #${number}`]) {
+      expect(await found(confirmed, q)).toEqual(
+        sorted(ids.open, ids.priv, ids.other),
+      );
+    }
+    for (const page of ["", "/files", "#issuecomment-1"]) {
+      expect(await found(confirmed, pull("app", number) + page)).toEqual(
+        sorted(ids.open, ids.priv),
+      );
+    }
+    // Out of the channel, and with another's private session apart.
+    expect(await found(viewerOf(member), `#${number}`)).toEqual(
+      sorted(ids.open, ids.other),
+    );
+    expect(await found(viewerOf(requester), pull("app", number))).toEqual(
+      sorted(ids.open, ids.mine),
+    );
+    expect(await found(viewerOf(stranger), `#${number}`)).not.toContain(
+      ids.mine,
+    );
+    expect(await found(confirmed, "#49123456")).toEqual([]);
   });
 
   test("a summary carries the conversation that opened it and its cost", async () => {
@@ -771,7 +847,12 @@ describe("the fleet reads the sessions the list shows", () => {
     expect(await fleet().costOf(ws, {}, outside)).toBeNull();
     expect(
       (await fleet().agentFleet(ws, [agentB], outside)).get(agentB),
-    ).toEqual({ costUsd: null, currentTask: null, sessionCount: 1 });
+    ).toEqual({
+      costUsd: null,
+      currentTask: null,
+      sessionCount: 1,
+      backgroundCount: 0,
+    });
 
     const admin = randomUUID();
     await db.insert(users).values({
@@ -879,5 +960,105 @@ describe("the fleet reads the sessions the list shows", () => {
       own: "not seen",
       agentless: "not told",
     });
+  });
+
+  // Last, for its sessions are in no count above.
+  test("[보안] a routine's name on its session is told and searched only inside its agent, until a person renames the session", async () => {
+    const [release] = await db
+      .select({ id: agentReleases.id })
+      .from(agentReleases)
+      .where(eq(agentReleases.agentId, agentB));
+    const opened = randomUUID();
+    const fork = randomUUID();
+    await db.insert(sessions).values(
+      [
+        {
+          id: opened,
+          title: "Nightly ledger sweep",
+          requesterKind: "routine" as const,
+          requesterId: randomUUID(),
+        },
+        {
+          id: fork,
+          title: "A fork of it",
+          forkedFromSessionId: opened,
+          forkedFromRevision: 1,
+        },
+      ].map((row) => ({
+        ownerId: ws,
+        workspaceId: ws,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        createdByUserId: requester,
+        agentReleaseId: release?.id,
+        ...sessionPinColumns(),
+        status: "idle" as const,
+        ...row,
+      })),
+    );
+    const reader = createPostgresSessionReader(db);
+    const told = async (viewer: SessionViewer, q: string) => {
+      const listed = await reader.listSessions(ws, { limit: 100 }, viewer);
+      const found = await reader.listSessions(ws, { limit: 100, q }, viewer);
+      return {
+        list: listed.items.find(({ id }) => id === opened)?.title,
+        detail: (await reader.getSession(ws, opened, viewer))?.title,
+        source: (await reader.getSession(ws, fork, viewer))?.forked_from?.title,
+        found: found.items.map(({ id }) => id),
+      };
+    };
+    const everywhere = (title: string) => ({
+      list: title,
+      detail: title,
+      source: title,
+      found: [opened],
+    });
+    const withheld = { list: null, detail: null, source: null, found: [] };
+    const key: SessionViewer = {
+      userId: null,
+      apiKeyId: randomUUID(),
+      agentIds: [],
+      keyAgentId: agentB,
+    };
+    expect(await told(viewerOf(requester), "ledger")).toEqual(
+      everywhere("Nightly ledger sweep"),
+    );
+    expect(await told(key, "ledger")).toEqual(withheld);
+    // Not to a key either whose maker is told it signed in.
+    expect(
+      await told({ ...viewerOf(requester), apiKeyId: randomUUID() }, "ledger"),
+    ).toEqual(withheld);
+    for (const sessionId of [opened, fork]) {
+      await db
+        .insert(sessionShares)
+        .values({ sessionId, ownerId: ws, workspaceId: ws, scope: "people" });
+      await db.insert(sessionShareTargets).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        sessionId,
+        userId: stranger,
+      });
+    }
+    expect(await told(viewerOf(stranger), "ledger")).toEqual(withheld);
+
+    expect(
+      await createPostgresSessionControl(db).renameAtomic({
+        principal: {
+          ownerId: ws,
+          actor: {
+            principal: { kind: "user", id: requester },
+            userId: requester,
+            workspaceId: ws,
+            apiKeyId: null,
+          },
+        },
+        sessionId: opened,
+        title: "October books",
+        now: new Date(),
+      }),
+    ).toEqual({ outcome: "renamed", changed: true });
+    expect(await told(viewerOf(stranger), "books")).toEqual(
+      everywhere("October books"),
+    );
   });
 });

@@ -73,6 +73,8 @@ async function receive(options: {
   type?: "app_mention";
   /** What the post answers of the agent's, a judgment having read it so. */
   answered?: object;
+  /** What of the thread `!mute` muted: its conversation, or its work's link. */
+  muted?: "conversation" | "work";
 }) {
   const engagedAsked: unknown[] = [];
   const workAsked: string[] = [];
@@ -110,14 +112,17 @@ async function receive(options: {
               revokedAt: null,
             }
           : null,
-      statusOf: async () => ({ muted: false }),
+      statusOf: async () => ({ muted: options.muted === "work" }),
       // A turn already taken: the retry path hands its input back.
       closedSessions: async () => [],
       slackTurn: async () =>
         (options.taken ?? true) ? { sequence: 3, requesterId: "user-1" } : null,
     },
     threadConversations: {
-      conversationOf: async () => ({ turn: null, muted: false }),
+      conversationOf: async () => ({
+        turn: null,
+        muted: options.muted === "conversation",
+      }),
       stopHandedOn: async () => options.handedOn ?? false,
     },
     inbox: { followers: async () => [] },
@@ -152,6 +157,7 @@ async function receive(options: {
     conversations: {
       findOrCreateConversation: async () => ({ id: "conv-1" }),
       findOrCreateThreadTopic: async () => ({ id: "topic-1" }),
+      findOrCreateFloorTopic: async () => "floor-1",
     },
     stops: { stoppedBefore: async () => false },
     slack: {
@@ -164,6 +170,7 @@ async function receive(options: {
     boundReplies: {
       progressShown: async () => false,
       stoppedWork: async () => options.stopped ?? null,
+      waitsForPerson: async () => false,
       hiddenWork: async () => null,
       hiddenByAdmin: async () => null,
       heldSince: async () => null,
@@ -425,6 +432,50 @@ describe("an unbound thread the agent took part in lately", () => {
       unheard: "guest",
     });
     expect(receipt).toBeUndefined();
+  });
+});
+
+describe("an unmentioned reply in a muted thread", () => {
+  test.each([
+    ["with no work, engaged", "conversation", false, true, "mention"],
+    ["with no work, heard freely", "conversation", false, false, "free"],
+    ["whose work is done", "work", true, false, "mention"],
+  ] as const)(
+    "%s: held for no judgment, no turn",
+    async (_, muted, linked, engaged, listen) => {
+      const { receipt } = await receive({
+        rollout: "on",
+        linked,
+        taken: false,
+        engaged,
+        listen,
+        muted,
+      });
+      expect(receipt).toBeUndefined();
+    },
+  );
+
+  test("in shadow: the work takes it, with no judgment beside it", async () => {
+    const { receipt } = await receive({
+      rollout: "shadow",
+      linked: true,
+      muted: "work",
+    });
+    expect(receipt).toMatchObject({ engagement: "bound" });
+    expect(receipt).not.toHaveProperty("judgment");
+  });
+
+  test("whose work goes on: the work is still asked about it", async () => {
+    const { receipt, taskReplies } = await receive({
+      rollout: "on",
+      linked: true,
+      taken: false,
+      work: "open",
+      muted: "work",
+      taskRoute: "quiet",
+    });
+    expect(receipt).toBeUndefined();
+    expect(taskReplies).toHaveLength(1);
   });
 });
 
@@ -709,6 +760,7 @@ function sharedChannelHandler(options: {
   handedOn?: string;
 }) {
   const stops: unknown[][] = [];
+  const statuses: string[] = [];
   const workspaceId = crypto.randomUUID();
   const agentId = crypto.randomUUID();
   const installationId = crypto.randomUUID();
@@ -853,6 +905,7 @@ function sharedChannelHandler(options: {
     },
     bindings: {
       findLiveSlackChannel: async () => live,
+      ensureDmBinding: async () => ({ ...binding, channelKind: "dm" }),
       resolveSlackChannel: async () => binding,
       findPendingApproval: async () => null,
       unconfirmExternalShared: async () => undefined,
@@ -871,8 +924,12 @@ function sharedChannelHandler(options: {
     }),
     botToken: async () => "bot-token",
     conversations: {
-      findOrCreateConversation: async () => ({ id: "conv-1" }),
+      findOrCreateConversation: async (place: object) => ({
+        ...place,
+        id: "conv-1",
+      }),
       findOrCreateThreadTopic: async () => ({ id: "topic-1" }),
+      findOrCreateFloorTopic: async () => "floor-1",
     },
     stops: { stoppedBefore: async () => false },
     slack: {
@@ -881,7 +938,9 @@ function sharedChannelHandler(options: {
         kind: "public_channel",
         sharing: options.sharing,
       }),
-      setStatus: async () => undefined,
+      setStatus: async (_token: string, at: { threadTs: string }) => {
+        statuses.push(at.threadTs);
+      },
     },
     boundReplies: {
       deletedPosts: async () => [],
@@ -894,8 +953,12 @@ function sharedChannelHandler(options: {
       get: async () => ({ active_settings: { id: releaseId } }),
     },
     mentionTurns: {
-      start: async (request: MentionTurnRequest) => {
+      start: async (
+        request: MentionTurnRequest,
+        processing: () => Promise<void>,
+      ) => {
         turns.push(request);
+        await processing();
         return { outcome: "queued", turnId: `turn-${turns.length}` };
       },
     },
@@ -922,6 +985,7 @@ function sharedChannelHandler(options: {
     agentId,
     partners,
     stops,
+    statuses,
     turns,
     decisions,
     logged,
@@ -971,6 +1035,28 @@ const postBy = (user: string, ts: string, text: string, threadTs?: string) => ({
   ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
   user,
   text,
+});
+
+describe("a message in the person's DM with the agent", () => {
+  const dm = (ts: string, threadTs?: string) => ({
+    ...postBy(MEMBER, ts, "how is it going?", threadTs),
+    channel: "D1",
+    channel_type: "im",
+  });
+
+  test("in no thread is of their talk, and sets no status that would open a thread", async () => {
+    const direct = sharedChannelHandler({ sharing: "internal" });
+    await direct.receive(dm("3.0"));
+    expect(direct.turns).toMatchObject([{ topicId: "floor-1" }]);
+    expect(direct.statuses).toEqual([]);
+  });
+
+  test("in a thread is of that thread, whose status it sets", async () => {
+    const direct = sharedChannelHandler({ sharing: "internal" });
+    await direct.receive(dm("3.0", "1.0"));
+    expect(direct.turns).toMatchObject([{ topicId: "topic-1" }]);
+    expect(direct.statuses).toEqual(["1.0"]);
+  });
 });
 
 describe("a mention that carries the posts behind it in a thread whose work closed", () => {

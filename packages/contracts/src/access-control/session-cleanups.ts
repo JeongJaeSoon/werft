@@ -40,6 +40,19 @@ export const SESSION_CLEANUP_DEFERRED_REASON_VALUES = [
   "recovery_required",
 ] as const;
 
+/**
+ * What took a session out of sight for good: nobody used it for long, an
+ * owner deleted its conversation, the Slack app it came from was removed, or
+ * a deletion made before the database was restored is carried out again.
+ */
+export const SESSION_REMOVAL_CAUSE_VALUES = [
+  "unused",
+  "person_deleted",
+  "slack_removed",
+  "recorded",
+] as const;
+export type SessionRemovalCause = (typeof SESSION_REMOVAL_CAUSE_VALUES)[number];
+
 export const listSessionCleanupsQuerySchema = z.object({
   state: z.enum(SESSION_CLEANUP_LIST_VALUES),
   cursor: opaqueCursorSchema.optional(),
@@ -55,6 +68,10 @@ export const sessionCleanupSchema = z
   .object({
     session_id: sessionIdSchema,
     state: z.enum(SESSION_CLEANUP_ROW_STATE_VALUES),
+    cause: z.enum(SESSION_REMOVAL_CAUSE_VALUES).optional().meta({
+      description:
+        "Why the session is hidden or being deleted: `unused` for long, `person_deleted` by an owner with its conversation, `slack_removed` with the Slack app it came from, or `recorded` for a deletion carried out again after the database was restored from a backup. Left out by a server older than this field.",
+    }),
     title: z.string().nullable(),
     agent_id: agentIdSchema.nullable(),
     requested_by_user_id: userIdSchema.nullable(),

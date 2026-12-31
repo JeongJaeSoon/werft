@@ -47,6 +47,7 @@ import {
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
   createWorkerGateway,
+  type GitHubGate,
   WARM_BOOT_GENERATION,
   type WorkerGateway,
   WorkerGatewayError,
@@ -198,6 +199,33 @@ describe("/internal/worker", () => {
       headers: { authorization: "Bearer csp_whatever" },
     });
     expect(v1.status).toBe(401);
+  });
+
+  test("a session's own credential turns no MCP tool on", async () => {
+    const { session_id } = await seedSession();
+    const { binding } = await claimed(session_id);
+    const server = crypto.randomUUID();
+    for (const [method, path] of [
+      ["PUT", `/v1/workspace/mcp-servers/${server}/tools`],
+      [
+        "PUT",
+        `/v1/agents/${crypto.randomUUID()}/mcp/workspace-servers/${server}/tools`,
+      ],
+      ["POST", `/v1/linked-accounts/mcp-servers/${server}/tools/turn-on`],
+    ] as const) {
+      const response = await app.request(path, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${binding.session_credential}`,
+        },
+        body: "{}",
+      });
+      expect(await errorOf(response)).toEqual({
+        status: 401,
+        code: "UNAUTHORIZED",
+      });
+    }
   });
 
   test("serves every route of the worker protocol table", async () => {
@@ -509,7 +537,51 @@ describe("/internal/worker", () => {
         await post("attached-environment", binding.session_credential, forged),
       ),
     ).toEqual({ status: 403, code: "FORBIDDEN" });
+    expect(
+      await errorOf(
+        await post("private-repositories", binding.session_credential, forged),
+      ),
+    ).toEqual({ status: 403, code: "FORBIDDEN" });
     expect(seeded.session_id).toBe(binding.session_id);
+  });
+
+  test("a session reads which of its own repositories are private, and none where GitHub is not connected", async () => {
+    const { binding } = await claimed((await seedSession()).session_id);
+    const ask = (at: typeof app) =>
+      at.request("/internal/worker/private-repositories", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${binding.session_credential}`,
+        },
+        body: JSON.stringify(scope(binding)),
+      });
+    const connected = createApiApp({
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(
+          router,
+          createWorkerGateway({
+            work: createPostgresWorkerUnitOfWork(db),
+            catalog: { connections: {}, repositories: {} },
+            checkpoints: acceptAllCheckpoints,
+            github: {
+              privateRepositories: async (sessionId: string) => ({
+                names: [`github.com/acme/${sessionId}`],
+                every: false,
+              }),
+            } as unknown as GitHubGate,
+            options: {
+              sessionBudget: { costUsd: 1_000, tokens: null },
+              leaseTtlMs: LEASE_TTL_MS,
+              now: () => clock,
+            },
+          }),
+        ),
+    });
+    expect(await (await ask(connected)).json()).toEqual({
+      repositories: [`github.com/acme/${binding.session_id}`],
+    });
+    expect(await (await ask(app)).json()).toEqual({ repositories: [] });
   });
 
   test("a memory harvest is a call like any other: answered within the body limit, 413 past it", async () => {

@@ -9,6 +9,8 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
+  RoutineProposalPostsAt,
+  SurfaceOutboxBody,
   SurfaceOutboxClaim,
   SurfaceRoutineProposalCard,
 } from "@werft-ai/platform";
@@ -35,6 +37,8 @@ export type SlackRoutineDraft = {
   runTokenMax: number | null;
   /** The places a look-around watches; absent for a task. */
   sources?: SurfaceRoutineProposalCard["sources"];
+  /** The channels it was asked to watch and does not watch yet. */
+  askedChannels?: SurfaceRoutineProposalCard["asked_channels"];
   /** The channels a search found what it was written from in. */
   foundBySearch?: AnswerChannelsRead;
   /**
@@ -42,6 +46,8 @@ export type SlackRoutineDraft = {
    * Else it says only that there are some.
    */
   saysWhy?: boolean;
+  /** Said in the place of the channel when its runs post elsewhere. */
+  postsAt?: RoutineProposalPostsAt;
 };
 
 /** The draft an outbox row's routine card carries, as the card draws it. */
@@ -58,10 +64,67 @@ export function slackRoutineDraftOf(
     counts: { on: card.on_count, runsWithinDay: card.runs_within_day },
     runTokenMax: card.run_token_max,
     sources: card.sources,
+    ...(card.asked_channels && { askedChannels: card.asked_channels }),
     ...(card.found_by_search && { foundBySearch: card.found_by_search }),
     saysWhy: card.says_why === true,
+    ...(card.members_only && card.sources && { postsAt: "home" as const }),
   };
 }
+
+// The card's words are for members alone, and others may read it here.
+const forMembersElsewhere = (card: SurfaceRoutineProposalCard | undefined) =>
+  card?.members_only === true && card.says_why !== true;
+
+/**
+ * The body with nothing of its draft where not only members read it: the
+ * words the card stands for go nowhere, its fallback text included.
+ */
+export const slackRoutineProposalBody = (
+  body: SurfaceOutboxBody,
+): SurfaceOutboxBody =>
+  forMembersElsewhere(body.routine_proposal)
+    ? { ...body, text: COPY[body.locale ?? DEFAULT_USER_LOCALE].proposed }
+    : body;
+
+/**
+ * The card where its words are for members alone: that there is a proposal,
+ * and [View], which opens it for a member. With no `proposalId`, over: how it
+ * ended is not said either.
+ */
+function slackRoutineProposalLine(
+  { locale = DEFAULT_USER_LOCALE }: Pick<SurfaceOutboxBody, "locale">,
+  proposalId: string | null,
+): { text: string; blocks: unknown[] } {
+  const { proposed, view } = COPY[locale];
+  return {
+    text: proposed,
+    blocks: [
+      { type: "section", text: plain(proposed) },
+      ...(proposalId === null
+        ? []
+        : [
+            {
+              type: "actions",
+              elements: [
+                button(
+                  view,
+                  SLACK_INTERACTION_ACTIONS.routineProposalView,
+                  JSON.stringify({
+                    p: proposalId,
+                  } satisfies SlackProposalValue),
+                ),
+              ],
+            },
+          ]),
+    ],
+  };
+}
+
+/** The card once it is over, where its words are for members alone. */
+export const slackOverRoutineProposalLine = (body: SurfaceOutboxBody) =>
+  forMembersElsewhere(body.routine_proposal)
+    ? slackRoutineProposalLine(body, null)
+    : null;
 
 /**
  * A `routine_proposal` outbox row's draft card with its [Start]; null for
@@ -72,6 +135,9 @@ export function slackRoutineProposalRowBlocks(
 ): unknown[] | null {
   const card = claim.body.routine_proposal;
   if (claim.kind !== "routine_proposal" || card === undefined) return null;
+  if (forMembersElsewhere(card)) {
+    return slackRoutineProposalLine(claim.body, card.id).blocks;
+  }
   return slackRoutineProposalMessage({
     locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
     proposalId: card.id,
@@ -85,6 +151,9 @@ const COPY: Readonly<
   Record<
     UserLocale,
     {
+      proposed: string;
+      view: string;
+      unposted: string;
       title: string;
       name: string;
       instructions: string;
@@ -118,6 +187,7 @@ const COPY: Readonly<
         sources: string;
         place: string;
         placeChannel: string;
+        placeHome: string;
         readsOnly: string;
         // A channel is picked on the routine once it is made.
         source: Record<Exclude<LookAroundSourceKind, "channel">, string>;
@@ -127,11 +197,20 @@ const COPY: Readonly<
         lacksPermission: string;
         turnedOff: string;
         noneReadable: string;
+        // The channels named in the thread, and why none is watched yet.
+        thisChannel: string;
+        otherChannel: string;
+        channelNotYet: string;
+        channelPrivate: string;
       };
     }
   >
 > = {
   ko: {
+    proposed: "루틴을 제안했습니다",
+    view: "보기",
+    unposted:
+      "이 채널에는 올리지 않아요. 콘솔의 회차 기록에서 확인할 수 있어요",
     title: "루틴 초안: {name}",
     name: "이름",
     instructions: "할 일",
@@ -165,6 +244,8 @@ const COPY: Readonly<
       sources: "볼 곳",
       place: "제안 자리",
       placeChannel: "이 채널에, 할 만한 일을 찾았을 때만",
+      placeHome:
+        "에이전트의 홈 채널에, 할 만한 일을 찾았을 때만. 올리지 못하면 콘솔의 회차 기록에서 확인할 수 있어요",
       readsOnly:
         "읽기만 해요. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작해요",
       source: {
@@ -182,9 +263,18 @@ const COPY: Readonly<
         "지금은 볼 수 없어요. ‘workflow 파일 고치고 CI 결과 보기’가 에이전트의 GitHub 설정에서 꺼져 있거나 워크스페이스에서 허용되지 않았어요",
       noneReadable:
         "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
+      thisChannel: "이 채널",
+      otherChannel: "다른 채널",
+      channelNotYet:
+        "아직 보지 않아요. 켠 뒤에 에이전트 관리자가 콘솔의 이 루틴 화면에서 [볼 채널]로 골라야 봐요",
+      channelPrivate: "비공개 채널은 볼 곳으로 고를 수 없어요",
     },
   },
   ja: {
+    proposed: "ルーティンを提案しました",
+    view: "表示",
+    unposted:
+      "このチャンネルには投稿しません。コンソールの実行記録で確認できます",
     title: "ルーティンの下書き: {name}",
     name: "名前",
     instructions: "やること",
@@ -221,6 +311,8 @@ const COPY: Readonly<
       sources: "見る場所",
       place: "提案の場所",
       placeChannel: "このチャンネルに、やる価値のある作業を見つけたときだけ",
+      placeHome:
+        "エージェントのホームチャンネルに、やる価値のある作業を見つけたときだけ。投稿できなかったときはコンソールの実行記録で確認できます",
       readsOnly:
         "読み取りだけをします。見つけた作業は提案として出すだけで、人が［開始］を押すまで始めません",
       source: {
@@ -238,9 +330,17 @@ const COPY: Readonly<
         "いまは確認できません。「ワークフローファイルの編集と CI 結果の確認」が、エージェントの GitHub 設定でオフか、ワークスペースで許可されていません",
       noneReadable:
         "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
+      thisChannel: "このチャンネル",
+      otherChannel: "ほかのチャンネル",
+      channelNotYet:
+        "まだ見ません。開始後に、エージェントの管理者がコンソールのこのルーティンの画面の［見るチャンネル］で選ぶと見るようになります",
+      channelPrivate: "非公開チャンネルは見る場所に選べません",
     },
   },
   en: {
+    proposed: "Proposed a routine",
+    view: "View",
+    unposted: "Not posted in this channel. See its runs in the console",
     title: "Routine draft: {name}",
     name: "Name",
     instructions: "Task",
@@ -251,7 +351,8 @@ const COPY: Readonly<
     placeThread: "This thread, each run",
     noAskAgain:
       "Once started, it runs each time without asking again until it is paused",
-    counts: "This agent would have {on} routines on, about {runs} runs a day",
+    counts:
+      "Routines on for this agent: {on}. Expected runs a day: {runs} (once this one is started)",
     runTokenMax:
       "Up to {tokens} tokens per run. Past that, it finishes its turn and stops",
     onlyOnce: {
@@ -278,6 +379,8 @@ const COPY: Readonly<
       sources: "Looks at",
       place: "Proposals go to",
       placeChannel: "This channel, only when it finds work worth doing",
+      placeHome:
+        "The agent's home channel, only when it finds work worth doing. If it can't be posted there, see its runs in the console",
       readsOnly:
         "It only reads. Work it finds is proposed, and starts only when someone presses [Start]",
       source: {
@@ -295,6 +398,11 @@ const COPY: Readonly<
         'It cannot be read now. "Edit workflow files and read CI results" is off in the agent\'s GitHub settings, or the workspace does not allow it',
       noneReadable:
         "None of these places can be read now. If you start it like this, it will find nothing",
+      thisChannel: "This channel",
+      otherChannel: "Another channel",
+      channelNotYet:
+        "Not watched yet. Once it is started, a manager of the agent has to pick it with [Channels to watch] on this routine's page in the console",
+      channelPrivate: "A private channel can't be picked as a place to look at",
     },
   },
 };
@@ -373,6 +481,32 @@ const FIELD_MAX = 2000;
 const field = (label: string, value: string) =>
   plain(`${label}\n${value}`, FIELD_MAX);
 
+// A section's text holds 3,000 characters.
+const SECTION_MAX = 3000;
+/**
+ * The whole text in as many sections as it takes, so nobody starts a task
+ * they could not read to its end: cut at a line's end or a space when one is
+ * near, else between two characters. Only what it is cut at is left out.
+ */
+function wholeSections(text: string): unknown[] {
+  const pieces: string[] = [];
+  let left = text;
+  while (left.length > SECTION_MAX) {
+    const at = ["\n", " "]
+      .map((mark) => left.lastIndexOf(mark, SECTION_MAX))
+      .find((found) => found > SECTION_MAX / 2);
+    // Never between the halves of one character.
+    const half = /[\uD800-\uDBFF]/.test(left.charAt(SECTION_MAX - 1));
+    const end = at ?? SECTION_MAX - (half ? 1 : 0);
+    pieces.push(left.slice(0, end));
+    left = left.slice(at === undefined ? end : end + 1);
+  }
+  // Slack refuses a section of nothing but space.
+  return [...pieces, left]
+    .filter((piece) => piece.trim() !== "")
+    .map((piece) => ({ type: "section", text: plain(piece, SECTION_MAX) }));
+}
+
 type DraftSource = NonNullable<SlackRoutineDraft["sources"]>[number];
 const unreadNow = (
   source: DraftSource,
@@ -385,7 +519,7 @@ const unreadNow = (
  * plain text, so nothing the model wrote mentions anyone or links. Where a
  * search found it is the server's own line, its channels linked.
  */
-function draftBlocks(
+export function slackRoutineDraftBlocks(
   locale: UserLocale,
   text: string,
   draft: SlackRoutineDraft,
@@ -420,11 +554,19 @@ function draftBlocks(
         draft.sources === undefined
           ? field(
               copy.place,
-              draft.threadTs === null ? runs.placeChannel : runs.placeThread,
+              draft.postsAt === "nowhere"
+                ? copy.unposted
+                : draft.threadTs === null
+                  ? runs.placeChannel
+                  : runs.placeThread,
             )
           : field(
               lookAround.place,
-              once ? onlyOnce.lookAroundPlace : lookAround.placeChannel,
+              draft.postsAt === "home"
+                ? lookAround.placeHome
+                : once
+                  ? onlyOnce.lookAroundPlace
+                  : lookAround.placeChannel,
             ),
       ],
     },
@@ -454,7 +596,21 @@ function draftBlocks(
                     }`,
                   ];
                 }),
-                ...(draft.saysWhy === true && draft.sources.every(unreadNow)
+                ...(draft.askedChannels ?? []).flatMap((channel) => [
+                  "here" in channel
+                    ? lookAround.thisChannel
+                    : channel.name === ""
+                      ? lookAround.otherChannel
+                      : `#${channel.name}`,
+                  `  ↳ ${
+                    "here" in channel && channel.here === "private"
+                      ? lookAround.channelPrivate
+                      : lookAround.channelNotYet
+                  }`,
+                ]),
+                // An empty list hides nothing from anyone.
+                ...(draft.sources.length === 0 ||
+                (draft.saysWhy === true && draft.sources.every(unreadNow))
                   ? [lookAround.noneReadable]
                   : []),
               ].join("\n"),
@@ -464,10 +620,7 @@ function draftBlocks(
             ? [{ type: "context", elements: [plain(lookAround.someUnread)] }]
             : []),
         ]),
-    {
-      type: "section",
-      text: plain(`${copy.instructions}\n${draft.instructions}`),
-    },
+    ...wholeSections(`${copy.instructions}\n${draft.instructions}`),
     ...(draft.foundBySearch === undefined
       ? []
       : [
@@ -505,7 +658,7 @@ export function slackRoutineProposalMessage(input: {
   return {
     text: fallbackOf(input.locale, input.draft),
     blocks: [
-      ...draftBlocks(input.locale, input.text, input.draft),
+      ...slackRoutineDraftBlocks(input.locale, input.text, input.draft),
       {
         type: "actions",
         elements: [
@@ -530,7 +683,7 @@ const overMessage = (
 ): { text: string; blocks: unknown[] } => ({
   text: fallbackOf(input.locale, input.draft),
   blocks: [
-    ...draftBlocks(input.locale, input.text, input.draft),
+    ...slackRoutineDraftBlocks(input.locale, input.text, input.draft),
     { type: "context", elements: [plain(how)] },
   ],
 });
@@ -562,7 +715,7 @@ export function slackStartedRoutineProposalMessage(input: {
   return {
     text: fallbackOf(input.locale, input.draft),
     blocks: [
-      ...draftBlocks(input.locale, input.text, input.draft),
+      ...slackRoutineDraftBlocks(input.locale, input.text, input.draft),
       {
         type: "context",
         elements: [

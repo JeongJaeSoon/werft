@@ -39,6 +39,8 @@ export const settingsKo = {
   "settings.connections.disableReenable":
     "나중에 같은 화면에서 다시 켤 수 있습니다.",
   "settings.enable": "다시 켜기",
+  "settings.enableNeedsValue":
+    "저장된 키가 없어 켤 수 없습니다. 먼저 옆의 버튼으로 키를 저장하세요.",
   "settings.enableFor": "{id} 다시 켜기",
   "settings.enableTitle": "{id} 연결을 다시 켤까요?",
   "settings.connections.enableConsequence":
@@ -194,10 +196,7 @@ export const settingsKo = {
   "settings.billing.per_token": "토큰당 과금",
   "settings.billing.none": "0원",
   "settings.billing.adminZeroed": "오너가 0원으로 바꿈",
-  "settings.billing.unlisted": "단가 표에 없는 모델",
-  "settings.billing.notCarried": "옮기지 않음(길이 구간)",
-  "settings.billing.notCarriedHint":
-    "프롬프트 길이에 따라 단가가 바뀌는 모델이라 LiteLLM 단가표의 단가를 옮기지 않았습니다. 다음 릴리스로 올리기 전에 아래 칸에 단가를 넣습니다. 넣지 않으면 다음 릴리스부터 공개 주소 연결에서는 이 모델을 부르지 않고, 사설망 연결에서는 0원으로 셉니다.",
+  "settings.billing.unlisted": "단가 미확인 · 오너 입력",
   "settings.billing.rates.legend": "{model} 단가 (백만 토큰당 USD)",
   "settings.billing.rates.input": "입력",
   "settings.billing.rates.output": "출력",
@@ -216,9 +215,8 @@ export const settingsKo = {
   "settings.billing.basis.table": "단가표의 단가로 셉니다.",
   "settings.billing.basis.litellm": "LiteLLM 단가표의 단가로 셉니다.",
   "settings.billing.basis.private_unlisted":
-    "사설망 연결이라 0원으로 셉니다. 단가를 넣으면 그 단가로 토큰당 셉니다.",
-  "settings.billing.basis.unpriced":
-    "공개 주소 연결이고 단가를 몰라 세션에서 이 모델을 부르지 않습니다. 단가를 넣으면 그 단가로 셉니다.",
+    "값을 넣기 전에는 0원으로 세고 1천만 토큰에서 멈춥니다.",
+  "settings.billing.basis.unpriced": "값을 넣기 전에는 호출하지 않습니다.",
   "settings.billing.basis.admin": "오너가 정한 값입니다.",
   "settings.billing.basis.admin_carried":
     "연결을 만들 때 비용 집계를 하지 않도록 둔 값입니다.",
@@ -271,6 +269,8 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.disableReenable":
     "You can turn it back on later from this screen.",
   "settings.enable": "Enable again",
+  "settings.enableNeedsValue":
+    "It has no stored key, so it cannot be enabled. Save one first with the button beside this.",
   "settings.enableFor": "Enable {id} again",
   "settings.enableTitle": "Enable {id} again?",
   "settings.connections.enableConsequence":
@@ -428,10 +428,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.billing.per_token": "Per token",
   "settings.billing.none": "No cost",
   "settings.billing.adminZeroed": "Set to no cost by an owner",
-  "settings.billing.unlisted": "Not in the price tables",
-  "settings.billing.notCarried": "Not carried (length tiers)",
-  "settings.billing.notCarriedHint":
-    "This model's rates change with the prompt length, so its LiteLLM price table rates were not carried. Enter its rates below before upgrading to the next release. Otherwise, from the next release, sessions do not call it on a public endpoint, and it costs nothing inside the operator's network.",
+  "settings.billing.unlisted": "Price unknown · owner enters it",
   "settings.billing.rates.legend": "Rates for {model} (USD per million tokens)",
   "settings.billing.rates.input": "Input",
   "settings.billing.rates.output": "Output",
@@ -451,9 +448,9 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.billing.basis.litellm":
     "Counted at the LiteLLM price table's rate.",
   "settings.billing.basis.private_unlisted":
-    "Costs nothing on a private-network connection. Enter rates to count it per token at them.",
+    "Until rates are entered, it counts as $0 and pauses at 10 million tokens.",
   "settings.billing.basis.unpriced":
-    "On a public connection with no known price, sessions don't call this model. Enter rates to count it at them.",
+    "Until rates are entered, it is not called.",
   "settings.billing.basis.admin": "Set by an owner.",
   "settings.billing.basis.admin_carried":
     "Set when the connection was made without cost tracking.",
@@ -506,6 +503,8 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.disableReenable":
     "あとからこの画面で再び有効にできます。",
   "settings.enable": "再び有効にする",
+  "settings.enableNeedsValue":
+    "保存したキーがないため有効にできません。先に隣のボタンでキーを保存してください。",
   "settings.enableFor": "{id} を再び有効にする",
   "settings.enableTitle": "{id} を再び有効にしますか？",
   "settings.connections.enableConsequence":
@@ -662,10 +661,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.billing.per_token": "トークン単位で課金",
   "settings.billing.none": "0円",
   "settings.billing.adminZeroed": "オーナーが0円に変更",
-  "settings.billing.unlisted": "単価表にないモデル",
-  "settings.billing.notCarried": "写していません(長さの区間)",
-  "settings.billing.notCarriedHint":
-    "プロンプトの長さで単価が変わるモデルのため、LiteLLM 単価表の単価を写していません。次のリリースへ上げる前に、下の欄に単価を入れます。入れないと、次のリリースから公開アドレスの接続ではセッションがこのモデルを呼ばず、社内ネットワークの接続では0円で数えます。",
+  "settings.billing.unlisted": "単価未確認 · オーナーが入力",
   "settings.billing.rates.legend": "{model} の単価（100万トークンあたり USD）",
   "settings.billing.rates.input": "入力",
   "settings.billing.rates.output": "出力",
@@ -684,9 +680,8 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.billing.basis.table": "単価表の単価で数えます。",
   "settings.billing.basis.litellm": "LiteLLM 単価表の単価で数えます。",
   "settings.billing.basis.private_unlisted":
-    "プライベートネットワークの接続のため0円で数えます。単価を入力すると、その単価でトークン単位に数えます。",
-  "settings.billing.basis.unpriced":
-    "公開アドレスの接続で単価が分からないため、セッションではこのモデルを呼び出しません。単価を入力すると、その単価で数えます。",
+    "単価を入力するまでは0円で数え、1,000万トークンで止まります。",
+  "settings.billing.basis.unpriced": "単価を入力するまでは呼び出しません。",
   "settings.billing.basis.admin": "オーナーが決めた値です。",
   "settings.billing.basis.admin_carried":
     "接続を作成したときに、コストを集計しないとした値です。",

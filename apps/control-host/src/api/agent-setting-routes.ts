@@ -3,31 +3,29 @@ import {
   createPostgresAgentBudgetStore,
   createPostgresAgentChannelSearchStore,
   createPostgresAgentEmergencyStopStore,
-  createPostgresAgentGitHubStore,
   createPostgresAgentProactiveStore,
   createPostgresAgentPublicWebReadStore,
+  createPostgresAgentRoutineDigestStore,
   createPostgresAgentWebSearchStore,
-  createPostgresAgentWorkspaceMcpStore,
+  createPostgresAssistantStore,
   createPostgresDirectMessageReadStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
   createPostgresMemoryFileStore,
   createPostgresMemoryRefusalListStore,
-  createPostgresRoutineStore,
+  createPostgresPersonRoutineStore,
   createPostgresShadowDayResultStore,
   createPostgresSharedChannelReader,
-  createPostgresSurfaceBindingStore,
   createPostgresWorkspaceEmergencyStopStore,
   repositoryDockerNoticesFor,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AgentService,
   type AgentStore,
   type AuthorizationPolicy,
-  type ChannelMemberCheckable,
   type ChannelReadAudience,
   type ChannelSharingReadable,
-  channelNameGate,
   channelSharingNow,
   createAgentBudgetAlertService,
   createAgentBudgetService,
@@ -35,28 +33,33 @@ import {
   createAgentEmergencyStopService,
   createAgentProactiveService,
   createAgentPublicWebReadService,
+  createAgentRoutineDigestService,
   createAgentWebSearchService,
+  createAssistantService,
   createDmSettingsService,
   createMemoryAccessService,
   createMemoryFileService,
   createMemoryRefusalListService,
-  createRoutineService,
+  createPersonRoutineService,
   createShadowDayResultService,
   createWorkspaceEmergencyStopService,
   type DeletionRecords,
-  type RoutineThreadFinder,
+  type DirectMessageReadService,
+  type RoutineCards,
+  type SecretBox,
+  type SessionService,
   type SessionStartChannels,
-  type SurfaceBindingService,
   viewerFor,
 } from "@werft-ai/platform";
-import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
+import { consoleRoutineCards } from "../wiring/console-routine-cards.ts";
+import type { ConsoleRoutines } from "../wiring/console-routines.ts";
 import { wireCompanyMasking } from "../wiring/masking-rules.ts";
-import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import type { ApiRouter } from "./app.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
+import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -66,15 +69,19 @@ import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerPersonRoutineRoutes } from "./routes/routines/person-routines.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
+import { registerAgentRoutineDigestRoutes } from "./routes/surface/agent-routine-digest.ts";
+import { registerRoutineCardRoutes } from "./routes/surface/routine-cards.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 
 /**
  * The console's routes on an agent's settings that apply at once, not
  * through a release: its memory, what a harvest left out, its one-to-one
  * conversations, its web search, its search of public channels, its public web
- * read, its routines, its emergency stop, its monthly budget, whether it
+ * read, its routines and their overnight digest, its emergency stop, its monthly budget, whether it
  * speaks first in channels, and what a new agent's first day heard;
+ * the workspace's one assistant, and the caller's own routines with it;
  * and the emergency stop of the whole workspace, which applies at once as
  * an agent's does.
  */
@@ -82,15 +89,17 @@ export function agentSettingRoutes(deps: {
   db: Parameters<typeof createPostgresMemoryAccessStore>[0];
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
-  threads: RoutineThreadFinder;
-  channelMembers: ChannelMemberCheckable;
+  saveAgentSettings: AgentService["saveSettings"];
   channelSharing: ChannelSharingReadable;
   channelReads: Pick<ChannelReadAudience, "outsidersIn">;
   startChannels: SessionStartChannels;
-  slackBindings: Pick<SurfaceBindingService, "watchSlackChannel">;
-  appStore: Parameters<typeof wireRoutineRunPlaces>[0]["apps"];
-  catalog: Parameters<typeof wireLookAroundWatch>[0]["catalog"];
+  routines: ConsoleRoutines;
+  routineCards: Pick<RoutineCards, "press">;
+  sessions: Pick<SessionService, "getSession">;
+  directMessages: Pick<DirectMessageReadService, "readTopic">;
   deletionRecords: DeletionRecords;
+  /** Turning the assistant on seals a key of the server's own. */
+  secretKey: SecretBox;
   logger: StructuredLogger;
 }): (router: ApiRouter) => void {
   const { db, authorization, agents, logger } = deps;
@@ -141,26 +150,9 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentPublicWebReadStore(db),
   });
-  const routines = createRoutineService({
+  const routineDigest = createAgentRoutineDigestService({
     authorization,
-    store: createPostgresRoutineStore(db),
-    bindings: createPostgresSurfaceBindingStore(db),
-    github: createPostgresAgentGitHubStore(db),
-    workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
-    threads: deps.threads,
-    members: deps.channelMembers,
-    channelNames: channelNameGate(deps.startChannels),
-    sharingOf,
-    watchChannel: deps.slackBindings.watchSlackChannel,
-    runs: {
-      placeOf: wireRoutineRunPlaces({
-        db,
-        authorization,
-        apps: deps.appStore,
-        sharingOf,
-      }),
-      watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
-    },
+    store: createPostgresAgentRoutineDigestStore(db),
   });
   const emergencyStop = createAgentEmergencyStopService({
     authorization,
@@ -186,7 +178,21 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresShadowDayResultStore(db),
   });
+  const assistants = createPostgresAssistantStore(db, deps.secretKey);
+  const assistant = createAssistantService({
+    authorization,
+    store: assistants,
+    agents,
+    saveSettings: deps.saveAgentSettings,
+  });
+  const personRoutines = createPersonRoutineService({
+    authorization,
+    assistants,
+    store: createPostgresPersonRoutineStore(db),
+  });
   return (router) => {
+    registerAssistantRoutes(router, assistant);
+    registerPersonRoutineRoutes(router, personRoutines);
     registerAgentProactiveRoutes(router, proactive);
     registerShadowDayResultRoutes(router, shadowDayResults);
     registerWorkspaceEmergencyStopRoutes(router, {
@@ -200,7 +206,9 @@ export function agentSettingRoutes(deps: {
     registerAgentWebSearchRoutes(router, webSearch);
     registerAgentChannelSearchRoutes(router, channelSearch);
     registerAgentPublicWebReadRoutes(router, publicWebRead);
-    registerRoutineRoutes(router, routines);
+    registerRoutineRoutes(router, deps.routines());
+    registerRoutineCardRoutes(router, consoleRoutineCards(deps));
+    registerAgentRoutineDigestRoutes(router, routineDigest);
     registerAgentEmergencyStopRoutes(router, {
       service: emergencyStop,
       logger,

@@ -1,5 +1,5 @@
 ---
-title: "Back up and rehearse restoration"
+title: "Backup and restore"
 description: "Compare backup data and pointers in a separate destination"
 pageId: "P13"
 docType: "Task"
@@ -66,8 +66,8 @@ Deleting any of the following leaves a record under `deletions/` in the checkpoi
 - All the memory of a [deleted agent](/agents/create#에이전트-보관). When the backup is from before the agent was deleted, the agent is there again and its memory is empty
 - Content of sessions that [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) purged. After a restore it is hidden at once, and the next purge job removes it
 - Messages deleted in Slack, if Werft held anything of them
-- [Conversations deleted in the console](/run-server/self-hosting/reference/storage#대화-숨기기와-삭제). Hiding one, restoring one and cancelling a scheduled deletion leave a record too, and each is carried out again in a restored database. This record also holds the reason chosen
-- [Conversation records an owner deleted earlier](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
+- [Conversations deleted in the console](/hidden-conversations). Hiding one, restoring one and cancelling a scheduled deletion leave a record too, and each is carried out again in a restored database. This record also holds the reason chosen
+- [Conversation records an owner deleted earlier](/hidden-conversations#deleted-earlier). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
 - [The removal of a Slack app](/integrations/slack-data) and the content cleaned up for it. The app is disconnected again, and content not yet cleaned up goes on the day it was due. If that day has passed, it goes 7 business days after the restore. A backup taken while the app was removed already holds the cleanup day, so if that day has passed, the content goes at the first cleanup after the restore
 
 A record holds ids, revision numbers, the location of a Slack message, and times. It holds no title, path, text, or name of who deleted it. When the API deletes agent memory again, the audit log gets one line per file, or one per agent for the memory of a deleted agent. The time of the first deletion is in its receipt, and who deleted it shows as "Unknown".

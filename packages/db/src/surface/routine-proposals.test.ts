@@ -73,6 +73,10 @@ beforeAll(async () => {
     [PERSON],
   );
   await client.query(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+    [WORKSPACE, PERSON],
+  );
+  await client.query(
     "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
     [CONVERSATION, WORKSPACE, AGENT, TEAM, ROOM],
   );
@@ -368,6 +372,44 @@ describe("a person's propose_routine decision, as its effect runs", () => {
       { kind: "connector", name: "tracker" },
       { kind: "past_tasks" },
     ]);
+  });
+
+  test("[보안] a card says of the channels it was asked to watch that its own is private only once this app's channel is, and of another its name alone", async () => {
+    const draft = {
+      ...DRAFT,
+      sources: [],
+      askedChannels: [null, "#releases"],
+    };
+    const shownIn = async (kind: string | null) => {
+      if (kind !== null) {
+        await client.query("DELETE FROM surface_bindings");
+        await client.query(
+          "INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id, external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure) VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'on', '{}', 'summary')",
+          [crypto.randomUUID(), WORKSPACE, AGENT, INSTALL, ROOM, kind],
+        );
+      }
+      const turn = await turnOf({
+        topic: await topicOf(ts()),
+        askedTs: ts(),
+        draft,
+      });
+      expect(await routines().propose(turn)).toBe("proposed");
+      const [card] = await cardsOf(turn);
+      return card?.body.routine_proposal as SurfaceRoutineProposalCard;
+    };
+    expect(await shownIn(null)).toMatchObject({
+      sources: [],
+      asked_channels: [{ here: "public" }, { name: "releases" }],
+    });
+    expect((await shownIn("public_channel")).asked_channels).toEqual([
+      { here: "public" },
+      { name: "releases" },
+    ]);
+    expect((await shownIn("private_channel")).asked_channels).toEqual([
+      { here: "private" },
+      { name: "releases" },
+    ]);
+    await client.query("DELETE FROM surface_bindings");
   });
 
   test("the card and the proposal are the draft the decision recorded, as it is", async () => {
@@ -830,6 +872,24 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
     } finally {
       await client.query("DELETE FROM agent_team_changes");
     }
+  });
+
+  test("[보안] a press by a person whose account is off by the save turns nothing on and leaves it open; on again, it starts", async () => {
+    const { id } = await proposed();
+    const before = await routineCount();
+    await client.query("UPDATE users SET disabled_at = now() WHERE id = $1", [
+      PERSON,
+    ]);
+    try {
+      expect(await start(id)).toBe("refused");
+      expect(await routineCount()).toBe(before);
+      expect((await stateOf(id))?.state).toBe("open");
+    } finally {
+      await client.query("UPDATE users SET disabled_at = NULL WHERE id = $1", [
+        PERSON,
+      ]);
+    }
+    expect(await start(id)).toBe("started");
   });
 
   test("pressed for a workspace that is not the proposal's it finds none and turns nothing on", async () => {

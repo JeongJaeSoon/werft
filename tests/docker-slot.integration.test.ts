@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   chmodSync,
   copyFileSync,
@@ -12,8 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-// The docker slot's start script in the dind image the chart pins (CI pulls
-// it from its mirror by the same digest), against a made-up virtio guest. Only
+// The docker slot's start script in the official dind image, as an operator may
+// name it (CI pulls it from its mirror), against a made-up virtio guest. Only
 // mount and dind are replaced, as they need the VM's root: every other command
 // the script calls has to be in the image. The docker-disk init container's
 // command is run in the worker image by image-smoke.sh.
@@ -21,19 +21,15 @@ import { dirname, join } from "node:path";
 const root = join(import.meta.dir, "..");
 const enabled = process.env.DOCKER_BACKEND_TEST === "1";
 const IMAGE = process.env.DOCKER_SLOT_TEST_IMAGE ?? "";
-const PIN = readFileSync(
-  join(root, "deploy/helm/werft/templates/_helpers.tpl"),
-  "utf8",
-).match(/docker:[^"\s]*-dind@(sha256:[a-f0-9]{64})/)?.[1];
 
 const guest = mkdtempSync(join(tmpdir(), "docker-slot-image-"));
 afterAll(() => rmSync(guest, { force: true, recursive: true }));
 
-describe.if(enabled)("docker slot start script in the pinned image", () => {
-  test("is given the image the chart pins", () => {
-    expect(PIN).toBeDefined();
-    expect(IMAGE.endsWith(`@${PIN}`)).toBe(true);
-  });
+describe.if(enabled)("docker slot start script in a dind image", () => {
+  // Ahead of the tests' own time, which a pull would use up.
+  beforeAll(async () => {
+    await Bun.$`docker pull --quiet ${IMAGE}`.quiet();
+  }, 120_000);
 
   test("runs every command up to dockerd with only mount and dind replaced", () => {
     const file = (path: string, text = "", mode = 0o644) => {
@@ -74,8 +70,6 @@ describe.if(enabled)("docker slot start script in the pinned image", () => {
       "docker",
       "run",
       "--rm",
-      // The pull's progress would fill stderr, which must stay the script's.
-      "--quiet",
       "--network",
       "none",
       "--volume",
@@ -115,7 +109,6 @@ describe.if(enabled)("docker slot start script in the pinned image", () => {
       "docker",
       "run",
       "--rm",
-      "--quiet",
       "--network",
       "none",
       "--entrypoint",

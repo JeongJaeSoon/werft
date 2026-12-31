@@ -499,8 +499,8 @@ describe("에이전트 상세 탭", () => {
       ]),
     ).toEqual([
       ["배포 점검", "진행 중", "2026-10-02T00:00:00.000Z"],
-      ["1a2b3c4d", "쉬는 중 일시 정지됨", "2026-10-01T00:00:00.000Z"],
-      ["2b3c4d5e", "하던 일이 끊김", "2026-10-01T00:00:00.000Z"],
+      ["1a2b3c4d", "멈춤", "2026-10-01T00:00:00.000Z"],
+      ["2b3c4d5e", "끊김", "2026-10-01T00:00:00.000Z"],
       ["지난 정리", "진행 중", "2026-09-30T00:00:00.000Z"],
     ]);
     expect(
@@ -624,6 +624,36 @@ describe("에이전트 상세 탭", () => {
     });
     const glance = await screen.findByRole("list", { name: "에이전트 현황" });
     await within(glance).findByText("$0.00");
+  });
+
+  test("먼저 말한 일의 세 수를 기간과 함께 한 줄로 보인다", async () => {
+    renderAt(DETAIL, {
+      ...meOk,
+      ...agentServer().routes,
+      [`GET ${PATH}/spoke-first`]: () =>
+        json(200, {
+          window_days: 30,
+          counts: { spoke_first: 1200, answered: 5, quieted: 0 },
+        }),
+    });
+    expect((await screen.findByText(/먼저 말함/)).textContent).toBe(
+      "지난 30일: 먼저 말함 1,200번, 사람이 답함 5번, 조용히 시킴 0번",
+    );
+  });
+
+  test("들어간 채널이 없는 에이전트에는 먼저 말한 일의 줄이 없다", async () => {
+    const { api } = renderAt(DETAIL, {
+      ...meOk,
+      ...agentServer().routes,
+      ...costed(0),
+      [`GET ${PATH}/spoke-first`]: () =>
+        json(200, { window_days: 30, counts: null }),
+    });
+    await screen.findByText("$0.00");
+    expect(
+      api.calls.filter((call) => call.path === `${PATH}/spoke-first`),
+    ).toHaveLength(1);
+    expect(screen.queryAllByText(/먼저 말함/)).toHaveLength(0);
   });
 
   test("합계에 비용을 모르는 턴이 있으면 값 옆에 일부 미집계를 붙이고, 다 셌으면 붙이지 않는다", async () => {
@@ -1113,7 +1143,7 @@ describe("에이전트 상세 탭", () => {
       ["Slack채널 2 · 홈 채널 #deploys연결됨", "GitHub사용 중"],
     ],
     [
-      "이름을 가린 홈 채널은 비공개 채널과 ID로 말한다",
+      "이름을 가린 홈 채널은 ID 없이 비공개 채널이라고만 말한다",
       {
         ...slack("active"),
         ...github(false),
@@ -1122,7 +1152,7 @@ describe("에이전트 상세 탭", () => {
             items: [{ id: "C1", name: "unknown", state: "unknown" }],
           }),
       },
-      ["Slack채널 2 · 홈 채널 비공개 채널 C1연결됨", "GitHub꺼짐"],
+      ["Slack채널 2 · 홈 비공개 채널연결됨", "GitHub꺼짐"],
     ],
     [
       "끊은 Slack은 연결 안 됨이고, 끈 GitHub는 저장소 수 없이 꺼짐이다",
@@ -1406,7 +1436,7 @@ describe("에이전트 상세 탭", () => {
         name: "복사",
       });
       button.click();
-      await within(section).findByText(failed);
+      await screen.findByText(failed);
 
       refuse = false;
       button.click();
@@ -1526,27 +1556,13 @@ describe("에이전트 상세 탭", () => {
         .map((head) => head.textContent),
     ).toEqual(["저장 시각", "만든 사람", "바뀐 것", "되돌리기"]);
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
-    // Its own column, and the line a phone shows instead.
-    await within(row).findAllByText(/이민호/);
+    await within(row).findByText("이민호");
     expect(historyCells(row)).toEqual([
       "10월 11일 10:00지금 쓰는 설정",
       "이민호",
     ]);
-    // A phone drops the first two columns; the change's own cell says both.
-    expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .filter((head) => !head.classList.contains("max-md:hidden"))
-        .map((head) => head.textContent),
-    ).toEqual(["바뀐 것", "되돌리기"]);
-    expect(
-      within(row)
-        .getAllByRole("cell")
-        .filter((cell) => !cell.classList.contains("max-md:hidden")),
-    ).toHaveLength(2);
-    expect(row.querySelector("td span.md\\:hidden")?.textContent).toBe(
-      "10월 11일 10:00지금 쓰는 설정이민호",
-    );
+    // Drawn as rows on a phone, a row drops none of its cells.
+    expect(row.querySelectorAll("td + td:not([data-keep])")).toHaveLength(0);
     expect(
       within(menu.page())
         .getAllByRole("heading")

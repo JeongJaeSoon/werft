@@ -723,7 +723,9 @@ describe("a connection's models", () => {
       expect(
         (
           await refusal(
-            settings.setConnectionModels(who, "console", { models: ["m"] }),
+            settings.setConnectionModels(who, "console", {
+              add_models: ["m"],
+            }),
           )
         ).code,
       ).toBe("FORBIDDEN");
@@ -731,7 +733,7 @@ describe("a connection's models", () => {
     expect(writes).toEqual([]);
   });
 
-  test("are written as the list alone, and a repeat is refused", async () => {
+  test("are written as what changed of the list, and a repeat is refused", async () => {
     const { settings, writes } = service({
       rows: { connection: [connectionRow("console")] },
     });
@@ -739,18 +741,40 @@ describe("a connection's models", () => {
       (
         await refusal(
           settings.setConnectionModels(caller("owner"), "console", {
-            models: ["a", "a"],
+            add_models: ["a", "a"],
           }),
         )
       ).code,
     ).toBe("BAD_REQUEST");
     expect(writes).toEqual([]);
     await settings.setConnectionModels(caller("owner"), "console", {
+      add_models: ["a", "b"],
+      remove_models: ["c"],
+    });
+    await settings.setConnectionModels(caller("owner"), "console", {
       models: ["a", "b"],
     });
     expect(writes).toEqual([
-      ["setConnectionModels", "console", { models: ["a", "b"] }],
+      ["setConnectionModels", "console", { add: ["a", "b"], remove: ["c"] }],
+      ["setConnectionModels", "console", { whole: ["a", "b"] }],
     ]);
+  });
+
+  test("a whole list that is not the stored one is refused as changed", async () => {
+    const { settings } = service({
+      rows: { connection: [connectionRow("console")] },
+      result: { outcome: "conflict", reason: "list_changed" },
+    });
+    expect(
+      await refusal(
+        settings.setConnectionModels(caller("owner"), "console", {
+          models: ["a"],
+        }),
+      ),
+    ).toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "list_changed" },
+    });
   });
 
   test("are listed with the connection", async () => {

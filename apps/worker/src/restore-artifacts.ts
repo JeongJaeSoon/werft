@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -9,7 +10,9 @@ import {
   type UntrackedFile,
   untrackedFiles,
   type WorkspaceArtifact,
+  writeWorkspaceFile,
 } from "@werft-ai/runtime-core";
+import { unwrittenAs } from "./restore-plan-parts.ts";
 
 /** Objects a restore downloads at once, each streamed and verified to disk. */
 const DOWNLOAD_CONCURRENCY = 8;
@@ -117,5 +120,42 @@ export async function* spooledParts(
 ): AsyncGenerator<Uint8Array> {
   for (const part of parts) {
     yield* createReadStream(join(spool, spooled.get(part.key) as string));
+  }
+}
+
+/**
+ * Writes `files` into the workspace, each part streamed from its spool file.
+ * That goes once the last file that names it is written, so a restore holds at
+ * most one more copy of the untracked bytes than the workspace does.
+ */
+export async function writeSpooledFiles(
+  files: readonly UntrackedFile[],
+  spool: string,
+  spooled: ReadonlyMap<string, string>,
+  workspaceRoot: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const uses = new Map<string, number>();
+  for (const file of files) {
+    for (const part of file.parts) {
+      uses.set(part.key, (uses.get(part.key) ?? 0) + 1);
+    }
+  }
+  for (const file of files) {
+    signal.throwIfAborted();
+    const refusal = await writeWorkspaceFile({
+      bytes: spooledParts(spool, spooled, file.parts),
+      executable: file.executable,
+      path: file.path,
+      workspaceRoot,
+    });
+    if (refusal !== undefined) throw unwrittenAs(refusal);
+    for (const part of file.parts) {
+      const left = (uses.get(part.key) ?? 1) - 1;
+      uses.set(part.key, left);
+      if (left === 0) {
+        await rm(join(spool, spooled.get(part.key) as string), { force: true });
+      }
+    }
   }
 }

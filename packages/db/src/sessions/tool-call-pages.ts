@@ -64,7 +64,7 @@ export async function toolCallPage(
       SELECT c.use_event_id, c.ord, c.at, c.at::text AS at_text, c.ms, c.outcome,
         a.name AS agent, ar.agent_id IS NOT NULL AND a.id IS NULL AS agent_hidden,
         s.id AS session_id,
-        ${sources.servedTitle("s")} AS title
+        ${sources.servedTitle("s", { db, viewer: options.viewer })} AS title
       FROM tool_calls c
       JOIN sessions s ON s.id = c.session_id
       LEFT JOIN agent_releases ar ON ar.id = s.agent_release_id

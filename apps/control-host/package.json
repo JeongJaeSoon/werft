@@ -12,7 +12,6 @@
     "scheduler": "bun run src/main.ts scheduler --once",
     "reconciler": "bun run src/main.ts reconciler --once",
     "bootstrap-owner": "bun run src/main.ts admin bootstrap-owner",
-    "grants": "bun run src/cli/grants.ts",
     "master-key-rewrap": "bun run src/cli/master-key-rewrap.ts",
     "openapi:generate": "bun run scripts/generate-openapi.ts",
     "migrate-workspace": "bun run src/scheduler/migrate-workspace.ts"

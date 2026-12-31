@@ -20,6 +20,8 @@ import { join } from "node:path";
  *   bun tests/compat/upgrade-order.ts stops-first <old migrations> <migrations>
  *     prints the migrations this upgrade runs that the old servers must be
  *     stopped for, one per line, or nothing: see `stopsFirst`
+ *   bun tests/compat/upgrade-order.ts owner-write <old migrations>
+ *     prints 200 or 403: see `ownerWriteAnswer`
  */
 
 export const PARTS = [
@@ -128,6 +130,27 @@ export function stopsFirst(old: string, now: string): string[] {
     .sort();
 }
 
+/**
+ * What the old release answers its first owner's settings write on the new
+ * schema: 403 from before the owner role merged into admin (0417), else 200.
+ * The baseline took 0417 in. Throws when the migrations show neither side.
+ */
+export function ownerWriteAnswer(old: string): 200 | 403 {
+  const names = readdirSync(old).filter((name) => name.endsWith(".sql"));
+  if (
+    names.includes("0417_merge_owner_into_admin.sql") ||
+    names.includes("20261226193415_baseline.sql")
+  ) {
+    return 200;
+  }
+  if (names.length > 0 && names.every((name) => /^\d{4}_/.test(name))) {
+    return 403;
+  }
+  throw new Error(
+    `compat: cannot tell whether the old release merged owner into admin: ${old} has neither 0417 nor the baseline that took it in, and is not numbered migrations alone`,
+  );
+}
+
 if (import.meta.main) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "check") {
@@ -156,6 +179,8 @@ if (import.meta.main) {
     const [old = "", now = ""] = rest;
     const names = stopsFirst(old, now);
     if (names.length > 0) console.log(names.join("\n"));
+  } else if (command === "owner-write") {
+    console.log(ownerWriteAnswer(rest[0] ?? ""));
   } else {
     const order = upgradeOrder(readFileSync(command ?? "CHANGELOG.md", "utf8"));
     if (order) console.log(order.join("\n"));

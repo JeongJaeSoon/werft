@@ -11,6 +11,7 @@ import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { settleSession } from "@werft-ai/db/testing/sessions";
 import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
+import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createInterruptService,
@@ -365,6 +366,7 @@ describe("the work the Home tab shows a person", () => {
         sessionId: running.id,
         title: "Mine, running",
         place: { kind: "channel", channelId: CHANNEL },
+        state: "running",
         since: running.startedAt,
         permalink: null,
         webUrl: `${CONSOLE}/sessions/${running.id}`,
@@ -401,8 +403,8 @@ describe("the work the Home tab shows a person", () => {
       .where(eq(schema.sessions.id, queued.id));
     const shown = await workOf(me);
     expect(
-      shown.running.find(({ sessionId }) => sessionId === queued.id)?.since,
-    ).toBeNull();
+      shown.running.find(({ sessionId }) => sessionId === queued.id),
+    ).toMatchObject({ state: "queued", since: null });
   }, 30_000);
 
   test("what was asked to stop is gone before it has ended, unless more waits", async () => {
@@ -473,6 +475,80 @@ describe("the work the Home tab shows a person", () => {
     expect(await backsOf(other, "on")).not.toContain(id);
   }, 30_000);
 });
+
+test("a question about the person's own account is on their tab alone, until they answer it there", async () => {
+  const asked = await work(me, "Needs my account");
+  const [id, server] = [randomUUID(), randomUUID()];
+  await client.exec("SET session_replication_role = replica");
+  await client.query(
+    `INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind, network, connection_layers)
+     VALUES ($1, $2, 'linear', 'https://mcp.example.com', 'bearer', 'public', '{user}')`,
+    [server, stage.workspaceId],
+  );
+  await client.query(
+    `INSERT INTO mcp_account_asks (id, workspace_id, agent_id, server_id, session_id,
+       turn_sequence, requester_user_id, requester_slack_user_id, slack_team_id,
+       slack_channel_id, slack_thread_ts, offered, state, opened_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5, 1, $6, $7, 'T0PRESS', $8, $9,
+       '{review,decline}', 'open', now(), now() + interval '1 day')`,
+    [
+      id,
+      stage.workspaceId,
+      stage.agentId,
+      server,
+      asked.id,
+      me.userId,
+      me.slackUserId,
+      CHANNEL,
+      asked.threadTs,
+    ],
+  );
+  await client.query(
+    `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+       session_id, slack_user_id, status, slack_ts)
+     VALUES (gen_random_uuid(), $1, $2, $3, $4, 'notice', $5, $6,
+       '{"tells":"account.ask"}'::jsonb, $7, $8, $9, 'sent', '1700000000.000900')`,
+    [
+      stage.workspaceId,
+      stage.agentId,
+      stage.slackAppId,
+      stage.installationId,
+      CHANNEL,
+      asked.threadTs,
+      `mcp_ask:${id}`,
+      asked.id,
+      me.slackUserId,
+    ],
+  );
+  await client.exec("SET session_replication_role = DEFAULT");
+  const home = homeWith();
+  const accounts = async (person: Person) =>
+    (await workOf(person, home)).waiting.filter(
+      ({ kind }) => kind === "account",
+    );
+  expect(await accounts(me)).toMatchObject([
+    {
+      id,
+      need: "choose",
+      answers: ["use", "decline"],
+      serverName: "linear",
+      place: { kind: "channel", channelId: CHANNEL },
+      connectUrl: `${CONSOLE}/account?server=linear#linked-accounts`,
+    },
+  ]);
+  const answer = (person: Person) =>
+    home.answerAccount(confirmed(person), at(person), id, {
+      choice: "decline",
+    });
+  for (const one of [other, admin]) {
+    expect(await accounts(one)).toEqual([]);
+    expect(await answer(one)).toBe("refused");
+  }
+  expect(await answer(me)).toBe("taken");
+  expect(await answer(me)).toBe("refused");
+  expect(await accounts(me)).toEqual([]);
+}, 30_000);
 
 describe("the request a press answers", () => {
   test("is found with the card it was posted on, of the pressed agent alone", async () => {
@@ -656,7 +732,10 @@ function pressesOver(services: Services) {
       store: schema.createPostgresTurnInterrupts(db, { logger }),
     }),
   });
-  const inbox = wireInbox(db, authorization).pendingRequests;
+  const inbox = wireInbox(
+    { db, secretKey: testBox },
+    authorization,
+  ).pendingRequests;
   const service = wireSlackInteractions({
     db,
     secrets: () => ({ get: async () => "for tests" }),
@@ -701,6 +780,7 @@ function pressesOver(services: Services) {
     startChannels: { named: async () => null, botName: async () => null },
     githubOAuth: { client: async () => null },
     sharing: { sharingOf: async () => "internal" },
+    guestsIn: async () => "absent",
     pending: inbox,
     sessions: services.sessions,
     catalog: { repositories: {} },
@@ -710,6 +790,7 @@ function pressesOver(services: Services) {
     consoleOrigin: CONSOLE,
     lookAroundTargets: async () => "unchecked",
     channelReads: {},
+    routineCards: {},
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {},
   } as unknown as SlackInteractionsStageDeps);
@@ -1389,7 +1470,7 @@ describe("the Home tab and the channels its work stands in", () => {
     );
     // It is not theirs to wait for: the Home tab does not name it.
     const { waiting } = await workOf(admin);
-    expect(waiting.map((row) => row.requestId)).not.toContain(requestId);
+    expect(waiting).not.toContainEqual(expect.objectContaining({ requestId }));
 
     const ts = `${inThread.startedAt.getTime() / 1000}.000200`;
     expect(
@@ -1689,9 +1770,10 @@ test("a request asked in a DM is answered on its card only while its session is 
     scope: "private",
   });
   const { waiting } = await workOf(me);
-  const onCard = (id: string) =>
-    waiting.find((row) => row.sessionId === id)?.onCard;
-  expect([onCard(shared.id), onCard(kept.id)]).toEqual([false, true]);
+  const cardOf = ({ id }: typeof shared) =>
+    waiting.find((row) => row.sessionId === id);
+  expect(cardOf(shared)).toMatchObject({ onCard: false });
+  expect(cardOf(kept)).toMatchObject({ onCard: true });
 }, 30_000);
 
 // Last: every test here is of this one agent.

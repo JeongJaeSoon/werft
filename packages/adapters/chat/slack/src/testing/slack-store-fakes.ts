@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import {
   BOT_SCOPES,
+  SLACK_ASSISTANT_SETTING,
   SLACK_PEOPLE_KINDS_MAX_AGE_MS,
   type SlackAppCleanup,
   type SlackAppSecretPurpose,
@@ -19,6 +20,7 @@ import {
   type AgentIdentityStore,
   type ConfigTokenSummary,
   type CreatedSurfaceApp,
+  changedList,
   lastFour,
   type RotatedConfigToken,
   type SecretAudit,
@@ -203,7 +205,9 @@ export function createMemoryConfigTokenStore(secrets: MemorySecrets) {
       };
       meta.set(workspaceId, row);
       if (row.lease !== null && row.lease.until > clock.now) {
-        return { outcome: "busy", until: row.lease.until };
+        return row.issuerUserId === null
+          ? { outcome: "first_being_set" }
+          : { outcome: "busy", until: row.lease.until };
       }
       row.lease = { id: crypto.randomUUID(), until: clock.leaseUntil };
       return { outcome: "claimed", leaseId: row.lease.id };
@@ -376,9 +380,12 @@ export function createMemorySlackAppStore(input: {
       }
       row.events = { ...events, last_received_at: at.toISOString() };
     },
-    async listAgentAppsForManifestCheck() {
+    async listAgentAppsForManifestCheck(only) {
       return [...rows.values()].flatMap((row) =>
-        row.kind === "agent" && row.state === "created" && row.agentId
+        row.kind === "agent" &&
+        row.state === "created" &&
+        row.agentId &&
+        (!only || input.agents.get(row.agentId)?.assistant)
           ? [
               {
                 workspaceId: row.workspaceId,
@@ -445,8 +452,13 @@ export function createMemorySlackAppStore(input: {
     async putAllowedBots(change) {
       const agent = input.agents.get(change.agentId);
       if (agent?.workspaceId !== change.workspaceId) return "not_found";
-      allowedBots.set(change.agentId, [...change.allowedBotUserIds]);
-      return "saved";
+      const after = changedList(
+        allowedBots.get(change.agentId) ?? [],
+        change.change,
+      );
+      if (after === null) return "list_changed";
+      allowedBots.set(change.agentId, after);
+      return { allowedBotUserIds: after };
     },
     async beginAgentApp(begin) {
       const agent = input.agents.get(begin.agentId);
@@ -472,7 +484,9 @@ export function createMemorySlackAppStore(input: {
         kind: "agent" as const,
         agentId: begin.agentId,
         // An agent whose switches nobody touched.
-        featureSettings: ["channel_search"],
+        featureSettings: [
+          agent.assistant ? SLACK_ASSISTANT_SETTING : "channel_search",
+        ],
         state: "creating" as const,
         appId: null,
         clientId: null,
@@ -485,8 +499,7 @@ export function createMemorySlackAppStore(input: {
       return { outcome: "begun", app: record(row), agent };
     },
     async beginLinkApp(begin) {
-      const workspaceName = input.workspaces?.get(begin.workspaceId);
-      if (workspaceName === undefined) {
+      if (input.workspaces?.has(begin.workspaceId) !== true) {
         return { outcome: "workspace_not_found" };
       }
       const existing = [...rows.values()].find(
@@ -520,12 +533,7 @@ export function createMemorySlackAppStore(input: {
         updatedAt: now,
       };
       rows.set(row.id, row);
-      return {
-        outcome: "begun",
-        app: record(row),
-        workspaceName,
-        workspaceSlug: workspaceName.toLowerCase(),
-      };
+      return { outcome: "begun", app: record(row) };
     },
     async finishCreate(finish) {
       if (faults.finishCreate > 0) {
@@ -586,6 +594,7 @@ export function createMemorySlackAppStore(input: {
         slug: agent.slug,
         role: agent.role,
         questions: agent.questions ?? null,
+        ...(agent.assistant && { assistant: agent.assistant }),
       };
     },
     async findForAgent(workspaceId, agentId) {
@@ -606,6 +615,24 @@ export function createMemorySlackAppStore(input: {
         )
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
       return row ? record(row) : null;
+    },
+    async linkAppNaming(workspaceId) {
+      const workspaceName = input.workspaces?.get(workspaceId);
+      return workspaceName === undefined
+        ? null
+        : {
+            workspaceName,
+            workspaceSlug: workspaceName.toLowerCase(),
+            language: "ko",
+            shared: false,
+          };
+    },
+    async listLinkAppsForManifestCheck() {
+      return [...rows.values()].flatMap(({ kind, state, appId, ...row }) =>
+        kind === "link" && state === "created" && appId !== null
+          ? [{ workspaceId: row.workspaceId, slackAppId: row.id, appId }]
+          : [],
+      );
     },
     async linkAppClient(workspaceId) {
       const row = [...rows.values()].find(
@@ -630,6 +657,7 @@ export function createMemorySlackAppStore(input: {
           (row) =>
             row.workspaceId === workspaceId &&
             row.kind !== "manual" &&
+            row.state !== "deleting" &&
             LIVE.has(row.state),
         )
         .map((row) => {
@@ -643,6 +671,7 @@ export function createMemorySlackAppStore(input: {
                   name: agent.name,
                   slug: agent.slug,
                   installed: app.secrets.slack_bot_token !== null,
+                  deleted: false,
                 }
               : null,
           };
@@ -662,10 +691,12 @@ export function createMemorySlackAppStore(input: {
       return made[0]?.createdByTokenUser ?? null;
     },
     async listLeftInSlack(workspaceId) {
-      return [...cleanups]
-        .filter(([, cleanup]) => cleanup.nextAt === null)
-        .flatMap(([id]) => rows.get(id) ?? [])
-        .filter((row) => row.workspaceId === workspaceId)
+      return [...rows.values()]
+        .filter(
+          (row) =>
+            row.workspaceId === workspaceId &&
+            (row.state === "deleting" || cleanups.get(row.id)?.nextAt === null),
+        )
         .map((row) => ({ app: record(row), agent: null }));
     },
     async deleteApp({ workspaceId, slackAppId }) {
@@ -1422,6 +1453,8 @@ export function createMemorySlackSourceMarkStore() {
   const editedOriginals: NonNullable<
     Parameters<SlackSourceMarkStore["markEdited"]>[2]
   >[] = [];
+  /** The text each edit handed over for the agent's turn, in order. */
+  const editedInputs: { by: string | null; text: string | null }[] = [];
   const droppedFiles: string[] = [];
   const keyOf = (mark: SlackSourceMark) =>
     [mark.workspaceId, mark.teamId, mark.channelId, mark.ts].join("|");
@@ -1433,9 +1466,12 @@ export function createMemorySlackSourceMarkStore() {
       deleted.set(key, mark);
       return "recorded";
     },
-    async markEdited(mark, body, original) {
+    async markEdited(mark, body, original, input) {
       const key = keyOf(mark);
       if (deleted.has(key)) return "deleted";
+      if (input !== undefined) {
+        editedInputs.push({ by: input.by, text: input.text });
+      }
       if (original !== undefined) editedOriginals.push(original);
       if (body !== undefined) editedBodies.push(body);
       const before = edited.get(key);
@@ -1455,6 +1491,7 @@ export function createMemorySlackSourceMarkStore() {
     edited,
     editedBodies,
     editedOriginals,
+    editedInputs,
     droppedFiles,
   };
 }

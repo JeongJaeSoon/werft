@@ -36,10 +36,8 @@ const APPROVAL: ApprovalCardMessages = {
   input: "input",
   inputNames: {
     tool: "Tool",
-    change: "Change",
     reason: "Why",
-    title: "Title",
-    openedBy: "Opened by",
+    rest: "Rest",
   },
   expires: (at) => `expires ${at}`,
   expired: "expired",
@@ -416,14 +414,14 @@ describe("Composer", () => {
     );
     expect(classes(field)).toEqual(
       expect.arrayContaining(
-        "min-h-8 max-md:min-h-10 py-1 leading-6 focus-visible:outline-0".split(
+        "min-h-8 max-lg:min-h-11 py-1 leading-6 focus-visible:outline-0".split(
           " ",
         ),
       ),
     );
     expect(classes(getByRole("button", { name: "Send" }))).toEqual(
       expect.arrayContaining(
-        "max-md:size-10 disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100".split(
+        "size-[var(--werft-control-height)] disabled:border-transparent disabled:bg-foreground/9 disabled:text-muted-foreground disabled:opacity-100".split(
           " ",
         ),
       ),

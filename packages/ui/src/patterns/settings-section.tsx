@@ -42,6 +42,8 @@ export interface SettingsSectionProps {
   readonly box?: boolean | undefined;
   /** SettingRows in their own card under the body. */
   readonly rows?: ReactNode | undefined;
+  /** What a button in the rows was pressed to read, under them. */
+  readonly result?: ReactNode | undefined;
   readonly foot?: ReactNode | undefined;
   /** Wraps the body, rows and foot in a form. */
   readonly onSubmit?: ((event: FormEvent) => void) | undefined;
@@ -65,6 +67,7 @@ export function SettingsSection({
   actions,
   box = false,
   rows,
+  result,
   foot,
   onSubmit,
   children,
@@ -85,6 +88,7 @@ export function SettingsSection({
           {rows}
         </RowList>
       ) : null}
+      {result}
       {foot ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           {foot}
@@ -144,7 +148,7 @@ export function SettingsSection({
             {badge}
           </div>
           {actions ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-2 [&_[data-werft-button][data-size=sm]]:h-[var(--werft-control-height)] [&_[data-werft-button][data-size=sm]]:px-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               {actions}
             </div>
           ) : null}
@@ -152,7 +156,7 @@ export function SettingsSection({
         {description ? (
           <div
             id={descriptionId}
-            className="m-0 text-description text-muted-foreground leading-5"
+            className="m-0 text-pretty text-description text-muted-foreground leading-5"
           >
             {description}
           </div>

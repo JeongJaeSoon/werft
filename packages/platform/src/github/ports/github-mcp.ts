@@ -40,6 +40,10 @@ export type GitHubMcpSessionState = {
    * tool that writes to GitHub, at once or by a push, is refused.
    */
   readsOnly: boolean;
+  /** A routine that updates a repository's packages ran here: no merge tool. */
+  neverMerges: boolean;
+  /** No person asked for the turn: a merge is refused in it. */
+  unasked?: boolean;
   /**
    * What `attemptRequesterRefusal` says of a call made now: why the attempt
    * may not use the GitHub tools for who asked for its turns, or null.

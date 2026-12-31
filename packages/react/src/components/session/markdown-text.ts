@@ -3,6 +3,7 @@ import type { Definition, Nodes, Root, RootContent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
+import { cjkEmphasis } from "./cjk-emphasis.ts";
 
 /** Raw HTML as text, without the mark that asks Slack for a chart. */
 export const htmlText = (value: string): string =>
@@ -16,7 +17,8 @@ export const htmlText = (value: string): string =>
 export function parseMarkdown(source: string): Root {
   try {
     return fromMarkdown(source, {
-      extensions: [gfm()],
+      // One tilde stands between the ends of a range, as in 14:00~15:00.
+      extensions: [gfm({ singleTilde: false }), cjkEmphasis],
       mdastExtensions: [gfmFromMarkdown()],
     });
   } catch {

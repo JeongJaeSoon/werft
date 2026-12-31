@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import {
   type ApiClient,
   type ApiError,
@@ -19,6 +19,7 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Badge,
   Code,
   cn,
   EmptyState,
@@ -55,6 +56,10 @@ import {
   McpServerMark,
   mcpServerTitle,
 } from "../../components/mcp-server-mark.tsx";
+import {
+  mcpToolsUnreadSum,
+  mcpToolsUnreadText,
+} from "../../components/mcp-tool-changes.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
@@ -92,10 +97,11 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   const managesWorkspace = useHasPermission("workspace.manage");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
+  const { server: asked } = useSearch({ strict: false });
   const cut = useTeamCut(agentId);
   useAgentMcpConnected(setOutcome);
-  // Each save sends a whole set, so it starts from the set as it is now: one
-  // that another person just changed is not put back.
+  // A save of blocked tools sends them all, so it starts from them as they are
+  // now: one that another person just changed is not put back.
   const latest = async () =>
     (
       await cache.fetchQuery({
@@ -122,22 +128,15 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
     ApiError,
     { readonly server: AgentWorkspaceMcpServer; readonly on: boolean }
   >({
-    mutationFn: async ({ server, on }) => {
-      const items = await latest();
-      return unwrap(
+    mutationFn: ({ server, on }) =>
+      unwrap(
         client.PUT("/v1/agents/{id}/mcp/workspace-servers", {
           params: { path: { id: agentId } },
-          body: {
-            server_ids: items
-              .filter((item) =>
-                item.server_id === server.server_id ? on : item.on,
-              )
-              .map((item) => item.server_id),
-            seen_server_ids: items.map((item) => item.server_id),
-          },
+          body: on
+            ? { add_server_ids: [server.server_id] }
+            : { remove_server_ids: [server.server_id] },
         }),
-      );
-    },
+      ),
     onMutate: () => setOutcome(null),
     onSuccess: (answer) => {
       cache.setQueryData<AgentWorkspaceMcpServerList>(
@@ -260,6 +259,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
                 <ServerRow
                   key={server.server_id}
                   server={server}
+                  asked={server.name === asked}
                   cut={
                     server.agent_connection?.state === "none" &&
                     cut?.mcp_servers.some(
@@ -306,8 +306,12 @@ const STATE_DOT = {
   needs_reauth: "wait",
 } as const satisfies Record<AgentWorkspaceMcpServer["state"], StatusDotStatus>;
 
+const intoView = (row: HTMLElement | null) =>
+  row?.scrollIntoView?.({ block: "center" });
+
 function ServerRow({
   server,
+  asked,
   cut = false,
   locked,
   busy,
@@ -316,6 +320,8 @@ function ServerRow({
   connection,
 }: {
   readonly server: AgentWorkspaceMcpServer;
+  /** A link opened the page at it. */
+  readonly asked: boolean;
   /** The agent's own account went when its managing team changed. */
   readonly cut?: boolean | undefined;
   readonly locked: boolean;
@@ -330,12 +336,18 @@ function ServerRow({
   const detailId = useId();
   // What asks for a person opens by itself.
   const open =
-    toggled ?? (cut || server.agent_connection?.state === "needs_reauth");
+    toggled ??
+    (asked || cut || server.agent_connection?.state === "needs_reauth");
   const opens =
     connection !== null ||
     server.connected_by !== null ||
     (!server.unchecked && server.tools.length > 0);
   const title = mcpServerTitle(server);
+  const toolsUnread = mcpToolsUnreadText(
+    t,
+    server.agent_connection?.tools_unread,
+  );
+  const changed = mcpToolsUnreadSum(t, server.agent_connection?.tools_unread);
   const name = (
     <>
       <McpServerMark id={server.server_id} server={server} size="cell" />
@@ -347,10 +359,17 @@ function ServerRow({
     </>
   );
   // The agent's own account, once it has one: another never stands in for it.
-  const stands =
+  const own =
     server.agent_connection && server.agent_connection.state !== "none"
-      ? server.agent_connection.state
-      : server.state;
+      ? server.agent_connection
+      : null;
+  const stands = own?.state ?? server.state;
+  // Counted as the account lists them; null where nobody has read them.
+  const toolCount = server.unchecked
+    ? null
+    : own
+      ? (own.tool_count ?? (server.tool_count || null))
+      : server.tool_count;
   const state = server.unchecked ? (
     <StatusText status="wait">{t("workspaceMcp.unchecked.check")}</StatusText>
   ) : (
@@ -379,11 +398,13 @@ function ServerRow({
           className="py-2 whitespace-normal"
           summary={
             <TableFacts
+              oneLine
               facts={[
+                changed && <Badge variant="blue">{changed}</Badge>,
                 state,
-                server.unchecked
+                toolCount === null
                   ? t("workspaceMcp.unchecked.toolsUnread")
-                  : `${t("workspaceMcp.tools", { count: String(server.tool_count) })}${blockedText}`,
+                  : `${t("workspaceMcp.tools", { count: String(toolCount) })}${blockedText}`,
               ]}
             />
           }
@@ -416,6 +437,11 @@ function ServerRow({
                 </span>
               )}
               {cut ? <CutBadge /> : null}
+              {toolsUnread === null ? null : (
+                <Badge variant="blue" className="max-md:hidden">
+                  {toolsUnread}
+                </Badge>
+              )}
             </span>
             {caveat ? (
               <Text as="span" variant="meta">
@@ -431,9 +457,9 @@ function ServerRow({
         </TableCell>
         <TableCell>{state}</TableCell>
         <TableCell className="whitespace-normal">
-          {server.unchecked
+          {toolCount === null
             ? t("workspaceMcp.unchecked.toolsUnread")
-            : `${server.tool_count}${blockedText}`}
+            : `${toolCount}${blockedText}`}
         </TableCell>
         <TableCell variant="switch" keepOnPhone>
           <Switch
@@ -448,7 +474,7 @@ function ServerRow({
         </TableCell>
       </TableRow>
       {open && opens ? (
-        <TableRow id={detailId}>
+        <TableRow id={detailId} ref={asked ? intoView : undefined}>
           <TableCell colSpan={4} className="whitespace-normal py-3">
             <div className="flex flex-col gap-3">
               {/* Google Drive's lines name the account itself. */}

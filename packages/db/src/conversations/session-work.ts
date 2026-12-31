@@ -18,21 +18,28 @@ export { sessionWorkClosed } from "@werft-ai/platform";
  * install and surface ref, as the receive path finds it, and is one made by
  * `heldAt` when given: the work a reply was held for, not one a later
  * mention opened in the same thread.
+ *
+ * What the caller names is read in `named`, a subquery of its own, where no
+ * alias of this one is in scope: a caller may call its tables anything. What
+ * else `column` takes of the caller's goes in as `since`, for `named.since`.
  */
 const threadWork =
-  (column: SQL) =>
+  (column: SQL, since?: SQL) =>
   (agentId: SQL, topicId: SQL, heldAt?: SQL): SQL =>
     sql`(
-  SELECT ${column} FROM session_links l
+  SELECT ${column} FROM (
+    SELECT (${agentId})::uuid AS agent_id, (${topicId})::uuid AS topic_id
+      ${heldAt === undefined ? sql`` : sql`, (${heldAt})::timestamptz AS held_at`}
+      ${since === undefined ? sql`` : sql`, (${since})::timestamptz AS since`}) named
+  JOIN conversation_topics tp ON tp.id = named.topic_id
+  JOIN session_links l ON l.agent_id = named.agent_id
+    AND l.surface_ref = tp.slack_channel_id || ':' || tp.slack_thread_ts
   ${joinSession("s", "l.session_id")}
-  JOIN conversation_topics tp ON tp.id = ${topicId}
-  WHERE l.agent_id = ${agentId}
-    AND l.installation_id IN (
+  WHERE l.installation_id IN (
       SELECT i.id FROM slack_installations i
       JOIN slack_apps sa ON sa.app_id = i.app_id
-      WHERE sa.agent_id = ${agentId} AND i.team_id = tp.slack_team_id)
-    AND l.surface_ref = tp.slack_channel_id || ':' || tp.slack_thread_ts
-    ${heldAt === undefined ? sql`` : sql`AND (${heldAt} IS NULL OR l.created_at <= ${heldAt})`}
+      WHERE sa.agent_id = named.agent_id AND i.team_id = tp.slack_team_id)
+    ${heldAt === undefined ? sql`` : sql`AND (named.held_at IS NULL OR l.created_at <= named.held_at)`}
   ORDER BY l.created_at DESC, l.id DESC LIMIT 1)`;
 
 const detachedOf = (session: SQL) => sql`EXISTS (
@@ -57,12 +64,16 @@ export const leftItsThread = (session: SessionAlias) =>
 export const threadWorkGone = (agentId: SQL, topicId: SQL, since: SQL): SQL => {
   const s = sessionAlias("s");
   const id = sql`${s}.id`;
-  return threadWork(sql`((${sessionCleanedUp(id)} OR ${leftItsThread(s)})
+  const from = sql`named.since`;
+  return threadWork(
+    sql`((${sessionCleanedUp(id)} OR ${leftItsThread(s)})
     AND NOT EXISTS (
       SELECT 1 FROM session_links ended
-      WHERE ended.session_id = ${id} AND ended.revoked_at <= ${since})
-    AND NOT ${sessionCleanupHid(id, since)}
-    AND coalesce(${sessionHiddenAt(id)} > ${since}, true))`)(agentId, topicId);
+      WHERE ended.session_id = ${id} AND ended.revoked_at <= ${from})
+    AND NOT ${sessionCleanupHid(id, from)}
+    AND coalesce(${sessionHiddenAt(id)} > ${from}, true))`,
+    since,
+  )(agentId, topicId);
 };
 
 /**
@@ -83,6 +94,16 @@ export const threadWorkOver = (agentId: SQL, topicId: SQL): SQL =>
     agentId,
     topicId,
   );
+/**
+ * The session the thread's reminders are the business of: null once the
+ * thread's work was hidden or left it, whenever that was. Such a session holds
+ * none of them, ends none and is told of none.
+ */
+export const threadWorkHere = (agentId: SQL, topicId: SQL): SQL => {
+  const s = sessionAlias("s");
+  return threadWork(sql`CASE WHEN NOT (${sessionCleanedUp(sql`${s}.id`)}
+    OR ${leftItsThread(s)}) THEN ${s}.id END`)(agentId, topicId);
+};
 export const threadWorkSession = threadWork(sql`l.session_id`);
 /** The same, null once its thread was detached. */
 export const threadAttachedSession = threadWork(

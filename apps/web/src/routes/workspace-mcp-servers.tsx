@@ -1,5 +1,11 @@
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
 import {
   type ApiClient,
   type ApiError,
@@ -57,6 +63,10 @@ import {
   McpServerMark,
   mcpServerTitle,
 } from "../components/mcp-server-mark.tsx";
+import {
+  mcpToolsUnreadSum,
+  mcpToolsUnreadText,
+} from "../components/mcp-tool-changes.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
@@ -148,6 +158,8 @@ export function WorkspaceMcpServers() {
   );
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const navigate = useNavigate();
+  const { server: asked } = useSearch({ strict: false });
+  const askedId = servers.data?.items.find(({ name }) => name === asked)?.id;
   // Read from the history entry, not a mark taken once: on its way in from
   // the callback the screen mounts twice and the second would find it spent.
   const connected = useLocation({
@@ -184,6 +196,14 @@ export function WorkspaceMcpServers() {
       });
   };
 
+  if (askedId !== undefined)
+    return (
+      <Navigate
+        to="/settings/workspace/mcp-servers/$serverId"
+        params={{ serverId: askedId }}
+        replace
+      />
+    );
   return (
     <Section
       title={t("workspaceMcp.title")}
@@ -225,6 +245,7 @@ export function WorkspaceMcpServers() {
         opener={opener}
       />
       <RegisterServer
+        names={servers.data?.items.map((server) => server.name) ?? []}
         open={registering === "address"}
         onOpenChange={(open) => (open ? null : setRegistering(null))}
         onOutcome={report}
@@ -328,6 +349,8 @@ function ServerRow({
 }) {
   const { t } = useI18n();
   const { state, account } = server.connection;
+  const toolsUnread = mcpToolsUnreadText(t, server.tools_unread);
+  const changed = mcpToolsUnreadSum(t, server.tools_unread);
   const auth = account?.service_account
     ? t("drive.key")
     : authName(t, server.auth_kind);
@@ -341,10 +364,16 @@ function ServerRow({
   return (
     <TableRow>
       <TableCell
-        className="whitespace-normal md:py-2"
+        className="whitespace-normal py-2"
         summary={
           <TableFacts
+            oneLine
             facts={[
+              // First, where the line's end is never cut off it.
+              changed && <Badge variant="blue">{changed}</Badge>,
+              // Beside [Connect] a phone has no room for it.
+              server.unchecked && t(uncheckedState(server)),
+              server.session_left_out && t("workspaceMcp.leftOut.short"),
               auth,
               server.unchecked
                 ? tools
@@ -358,11 +387,11 @@ function ServerRow({
       >
         <span className="flex min-w-0 items-center gap-2">
           <McpServerMark id={server.id} server={server} size="cell" />
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 max-md:flex-nowrap">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 as-rows:flex-nowrap">
             <TextLink
               asChild
               variant="table"
-              className="wrap-anywhere text-foreground max-md:truncate"
+              className="wrap-anywhere text-foreground as-rows:truncate"
             >
               <Link
                 to="/settings/workspace/mcp-servers/$serverId"
@@ -371,19 +400,19 @@ function ServerRow({
                 {mcpServerTitle(server)}
               </Link>
             </TextLink>
-            {/* On a phone the server's page says it: a row there is two lines. */}
+            {/* The server's page says it where a row is two lines. */}
             <Text
               as="span"
               variant="meta"
-              className="wrap-anywhere max-md:hidden"
+              className="wrap-anywhere as-rows:hidden"
             >
               {new URL(server.url).host}
             </Text>
           </span>
         </span>
       </TableCell>
-      <TableCell keepOnPhone className="whitespace-normal">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 max-md:flex-col max-md:items-end">
+      <TableCell keepOnPhone={!server.unchecked} className="whitespace-normal">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {server.unchecked ? (
             <StatusText status="wait">{t(uncheckedState(server))}</StatusText>
           ) : (
@@ -392,8 +421,16 @@ function ServerRow({
             </StatusText>
           )}
           {server.session_left_out ? (
-            <Badge variant="amber">{t("workspaceMcp.leftOut.short")}</Badge>
+            <Badge variant="amber" className="as-rows:hidden">
+              {t("workspaceMcp.leftOut.short")}
+            </Badge>
           ) : null}
+          {/* On a phone it is with the facts: here it would take the name's room. */}
+          {toolsUnread === null ? null : (
+            <span className="max-md:hidden">
+              <Badge variant="blue">{toolsUnread}</Badge>
+            </span>
+          )}
         </span>
       </TableCell>
       <TableCell className="whitespace-normal">{auth}</TableCell>
@@ -629,6 +666,7 @@ export function TokenInput({
   readonly hint: string;
   readonly required?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <Field>
       <FieldLabel>{label}</FieldLabel>
@@ -638,6 +676,13 @@ export function TokenInput({
         required={required}
         minLength={8}
         maxLength={16 * 1024}
+        // The API's rule, told at the field it is about.
+        onInput={(event) => {
+          const { value } = event.currentTarget;
+          event.currentTarget.setCustomValidity(
+            /[^\x21-\x7e]/.test(value) ? t("workspaceMcp.tokenCharacters") : "",
+          );
+        }}
         autoComplete="off"
         spellCheck={false}
       />
@@ -926,11 +971,14 @@ const unacknowledged = (refusal: ApiError) =>
 
 function RegisterServer({
   open,
+  names,
   onOpenChange,
   onOutcome,
   opener,
 }: {
   readonly open: boolean;
+  /** The names the workspace's servers have. */
+  readonly names: readonly string[];
   readonly onOpenChange: (open: boolean) => void;
   readonly onOutcome: (outcome: Outcome) => void;
   readonly opener: HTMLElement | null;
@@ -939,6 +987,7 @@ function RegisterServer({
   const { client } = useWerft();
   const role = useRole();
   const [url, setUrl] = useState("");
+  const [name, setName] = useState("");
   const [found, setFound] = useState<DiscoverWorkspaceMcpServerResponse | null>(
     null,
   );
@@ -959,6 +1008,7 @@ function RegisterServer({
   } | null>(null);
   const reset = () => {
     setUrl("");
+    setName("");
     setFound(null);
     setConfirmed(null);
     setHeld(null);
@@ -1038,6 +1088,11 @@ function RegisterServer({
       }}
       opener={opener}
       pending={discover.isPending || create.isPending}
+      blocked={
+        found !== null && names.includes(name)
+          ? t("workspaceMcp.error.ALREADY_EXISTS")
+          : false
+      }
       title={t("workspaceMcp.register.title")}
       description={t("workspaceMcp.register.description")}
       error={error}
@@ -1057,7 +1112,6 @@ function RegisterServer({
           discover.mutate({ url: url.trim() });
           return;
         }
-        const name = String(form.get("name")).trim();
         if (WORKSPACE_MCP_RESERVED_NAMES.includes(name)) {
           setError(t("workspaceMcp.error.name_reserved"));
           return;
@@ -1103,6 +1157,7 @@ function RegisterServer({
           value={url}
           onChange={(event) => {
             setUrl(event.target.value);
+            setName("");
             // A changed URL has not been discovered.
             setFound(null);
           }}
@@ -1146,6 +1201,7 @@ function RegisterServer({
               name="name"
               required
               maxLength={32}
+              onChange={(event) => setName(event.target.value.trim())}
               pattern="[a-z0-9]([a-z0-9\-]|_(?!_)){0,31}"
               autoComplete="off"
               spellCheck={false}

@@ -199,7 +199,11 @@ describe("a text that could not be checked", () => {
   });
 
   test("is left out unread once the time for all of the event is spent, a secret in it as well", () => {
-    const event = { a: "앞의 말", b: `x ${pat}`, c: ["그 뒤의 말"] };
+    const event = {
+      a: "앞의 말 ".repeat(1_000),
+      b: `x ${pat}`,
+      c: ["그 뒤의 말"],
+    };
     const shown = inOneLimit(() => {
       workFor(INLINE_LIMIT_MS);
       return maskOrWithhold(event);
@@ -210,6 +214,20 @@ describe("a text that could not be checked", () => {
       b: withheld,
       c: [withheld],
     });
+  });
+
+  test("is none of several short ones: they are read to their end, and a secret in them is hidden", () => {
+    const shown = inOneLimit(() => {
+      workFor(INLINE_LIMIT_MS);
+      return maskAnswer({ a: "the note", b: `x ${pat}`, c: "the end" });
+    });
+    expect(unsaid(JSON.stringify(shown), pat)).toBe(
+      JSON.stringify({
+        a: "the note",
+        b: "x [Hidden key: GitHub]",
+        c: "the end",
+      }),
+    );
   });
 
   test("is left out of the event it is part of, and the rest of it stays", () => {

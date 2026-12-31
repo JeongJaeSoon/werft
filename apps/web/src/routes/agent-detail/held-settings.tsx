@@ -13,8 +13,14 @@ import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { toApiCard } from "../../components/agent-card-form.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
+import {
+  AgentSettingsConflict,
+  revisionsOf,
+  settingsChanged,
+} from "../../components/agent-settings-conflict.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { TakesFocus } from "./placement.tsx";
 import { draftVersion, shownVersion } from "./versions.tsx";
 
 /** Why a save was kept but not applied, in words; a code this page lacks shows as sent. */
@@ -93,6 +99,7 @@ export function HeldSettings({
   const queryClient = useQueryClient();
   const role = useRole();
   const [outcome, setOutcome] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
   const waiting = detail.draft;
   const running = detail.active_settings;
   const held = waiting !== null && (waiting.failure !== null || running);
@@ -122,11 +129,15 @@ export function HeldSettings({
             connection_id: connection,
             // An unpublished agent is published only by its own button.
             activate: Boolean(running),
+            expected_revisions: revisionsOf(detail),
           },
         }),
       ) as Promise<SaveAgentResponse>;
     },
-    onMutate: () => setOutcome(null),
+    onMutate: () => {
+      setOutcome(null);
+      setConflict(false);
+    },
     onSuccess: async ({ settings_save: save, ...updated }) => {
       cleared.current = updated.draft === null;
       setOutcome(
@@ -140,9 +151,21 @@ export function HeldSettings({
       );
       await queryClient.invalidateQueries(agentListsFilter(client));
     },
-    onError: (error) => setOutcome(agentRefusal(t, error, role)),
+    onError: (error) =>
+      settingsChanged(error)
+        ? setConflict(true)
+        : setOutcome(agentRefusal(t, error, role)),
   });
 
+  if (conflict)
+    return (
+      <TakesFocus on>
+        <AgentSettingsConflict
+          agentId={detail.agent.id}
+          onReloaded={() => setConflict(false)}
+        />
+      </TakesFocus>
+    );
   if (!held)
     return outcome ? (
       <output ref={result} tabIndex={-1} className="text-control">

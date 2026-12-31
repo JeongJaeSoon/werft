@@ -3,39 +3,67 @@ export {
   queueAchievementJudgment,
 } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
-export { hideSessions, unhideSessions } from "./admin-hidden.ts";
+export {
+  addressRequestOf,
+  addressRequestsOf,
+  refusedInTurns,
+  type StoredAddressRequest,
+  toldInTurns,
+} from "./address-requests.ts";
 export type {
   ApprovalWaitNotice,
   ApprovalWaitNotices,
 } from "./approval-reminders.ts";
-export { spendCallApproval } from "./approval-spends.ts";
+export { allowGiverOf, spendCallApproval } from "./approval-spends.ts";
 export {
   type ArchivedObject,
   type ArchivedObjectSource,
   type ArchiveObjectStore,
   createArchiveCache,
+  LOST_VERSION,
   readArchiveLines,
   storeArchiveLines,
 } from "./archive-objects.ts";
+export { directKeysOf } from "./asked-places.ts";
 export {
   askedSlackScopes,
   lockAskedSlackScopes,
   saveAskedSlackScopes,
 } from "./asked-slack-scopes.ts";
+export {
+  askedPost,
+  doneForMessage,
+  doneWithMessage,
+  otherWorkSince,
+  workGoing,
+  workStopped,
+} from "./asked-work.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
+export { isAssistantSession } from "./assistant-session.ts";
+export { spendAssistantWrite } from "./assistant-writes.ts";
 export { requestAttemptRelaunch } from "./attempt-relaunch.ts";
 export {
   askedInsideAgent,
   attemptRequestersOf,
   carryingOnNeedsPerson,
   creditedRequesterKindOf,
+  goesOnFrom,
   outsideRoutineOfTurn,
   outsiderBefore,
   requestAskedOnlyBy,
   requesterSlackKindOf,
+  runningTurnAskedInPersonBy,
+  type TurnRef,
+  turnAskersOf,
   turnRequesterKindOf,
+  turnsAskedByEach,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
+export {
+  backgroundWork,
+  upInBackground,
+  worksInBackground,
+} from "./background-stop.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
 export {
@@ -44,6 +72,7 @@ export {
   sessionCleanupHid,
   sessionHiddenByAdmin,
   sessionHidingOf,
+  sessionOutOfSight,
 } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
@@ -67,9 +96,9 @@ export {
 } from "./cut-turn-retry.ts";
 export { cutRequestTrace } from "./cut-turn-trace.ts";
 export { turnGoesOnColumns, withHowItGoesOn } from "./cut-turn-wait.ts";
-export { sessionRests } from "./denial-rest.ts";
 export {
   type DepartedTurnsSurface,
+  holdDepartedSessions,
   stopRequesterTurns,
 } from "./departed-turns.ts";
 export {
@@ -79,14 +108,24 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
-export type { CancelledAddressRequest } from "./egress-allow-requests.ts";
+export { keepEditedMessage } from "./edited-message.ts";
+export type {
+  CancelledAddressRequest,
+  DecidedAddressRequests,
+} from "./egress-allow-requests.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { keepEgressDenial } from "./egress-denials.ts";
 export {
   createPostgresEgressForwardRead,
   gateOpens,
 } from "./egress-forward.ts";
+export { type RefusedAddress, refusedAddressIn } from "./egress-log-reads.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
+export {
+  type AskedIn,
+  addressAskersNow,
+  refusedTurnAskedBy,
+} from "./egress-turn-refusals.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,
@@ -111,10 +150,15 @@ export {
   holdAttemptFence,
 } from "./fence.ts";
 export { sessionFrozen } from "./frozen.ts";
+export { handedFilesOf } from "./handed-files.ts";
 export type {
+  AccountWaitsParticipation,
+  ClosedWorkParticipation,
   HandedInput,
   HandedSessionParticipation,
   HandingSessionParticipation,
+  RemindersParticipation,
+  WordsOf,
 } from "./handed-participation.ts";
 export {
   type HiddenSession,
@@ -125,6 +169,7 @@ export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 export type {
   SessionHoldParticipation,
   SessionInputParticipation,
+  TurnSources,
 } from "./input-participation.ts";
 export { lockInstallationConfig } from "./installation-config-lock.ts";
 export {
@@ -133,6 +178,7 @@ export {
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
+export { turnError } from "./last-turn-error.ts";
 export { lateStarts, stillToStart } from "./late-start.ts";
 export { launchRuntimeColumns } from "./launch-binding.ts";
 export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
@@ -184,7 +230,11 @@ export {
   answerableInParkedTurn,
   answerableRequest,
   awaitingInputAt,
+  awaitingOfSession,
   sessionNeedsInput,
+  sessionStanding,
+  takesAnswers,
+  waitsForPerson,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
 export { postAuthorsSince } from "./post-authors-since.ts";
@@ -194,12 +244,15 @@ export {
   SESSIONS_RESOURCE,
 } from "./postgres-unit-of-work.ts";
 export {
+  fillEmptyParents,
+  isChosen,
   lockSessionsOf,
   moveSessionShare,
   narrowSessionToChannel,
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";
+export { storedProgressNote } from "./progress-notes.ts";
 export { usageEstimated } from "./provider-usage.ts";
 export {
   closeToPurge,
@@ -209,6 +262,7 @@ export {
   recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
+export { bringBack, putAway } from "./put-away.ts";
 export {
   questionAskedAgain,
   repliedQuestion,
@@ -216,6 +270,7 @@ export {
 export {
   attemptEndedTurn,
   newTurnQueue,
+  personSpoke,
   personWaitsOnTurn,
   runningTurnPersonFlags,
 } from "./queue-keys.ts";
@@ -223,11 +278,13 @@ export {
   installationSessionCounts,
   recordQueueSample,
 } from "./queue-samples.ts";
+export { leftUnsaved, quotable } from "./quoted-work.ts";
 export { countUntold } from "./receipt-memory.ts";
 export { receiptFromRow } from "./receipt-reads.ts";
 export {
   emptyFailuresOf,
   insertAcceptance,
+  insertAgentActReceipt,
   insertPrincipalReceipt,
   insertReceipt,
   insertRequestReceipt,
@@ -260,6 +317,11 @@ export {
 } from "./repository-inputs.ts";
 export {
   approvalPlaceOf,
+  kindOfRequest,
+  placeRead,
+  privateChannelOf,
+  publicChannelOf,
+  repeatKeptShares,
   requesterOfPlace,
   requesterRootOf,
   rootOf,
@@ -278,6 +340,11 @@ export {
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
 export {
+  achievementTitle,
+  routineTitleWithheld,
+  type TitleReader,
+} from "./routine-titles.ts";
+export {
   cutTurnAtSave,
   mayGoOnFromCut,
   waitsAtSave,
@@ -294,10 +361,11 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
-export type {
-  AtSaveNotice,
-  EndingNotice,
-  SessionEndingParts,
+export {
+  type AtSaveNotice,
+  type EndingNotice,
+  type SessionEndingParts,
+  tellSilentHanded,
 } from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
@@ -325,10 +393,16 @@ export {
   lastCutOffTurn,
   newestEventsCursor,
   sessionMadeUnderKey,
+  turnAskedUnderKey,
   turnOfOrigin,
   turnsForStatus,
 } from "./session-lookups.ts";
-export { nextMcpTurn, userSubjectOf } from "./session-mcp-audience.ts";
+export {
+  askedAgainMcpTurn,
+  nextMcpTurn,
+  runningMcpTurn,
+  userSubjectOf,
+} from "./session-mcp-audience.ts";
 export {
   adoptParent,
   holdSessionKey,
@@ -343,6 +417,7 @@ export {
   standaloneSession,
   syncTaskClosing,
   turnInputHanded,
+  turnInputHandedAs,
   turnSince,
 } from "./session-parent-commands.ts";
 export {
@@ -379,6 +454,25 @@ export {
   workspaceOfSession,
 } from "./session-projections.ts";
 export {
+  handedInVain,
+  heldWithTurn,
+  sessionRests,
+  takenOut,
+  takesSetAside,
+  timeWaitsForWord,
+  undoing,
+  waitsForWord,
+  wordsAfterStop,
+} from "./session-rest.ts";
+export {
+  LAST_TURN_CUT_OFF,
+  sessionStateIs,
+  sessionStatesOf,
+  sessionStateWord,
+} from "./session-state-sql.ts";
+export { resultTextOf } from "./session-titles.ts";
+export { silentSince, toldSilent } from "./silent-worker.ts";
+export {
   idleSince,
   idleWorkerCondition,
   replacementLeavesUnasked,
@@ -388,6 +482,7 @@ export {
   turnYieldStore,
 } from "./slot-room.ts";
 export {
+  type DeletedSource,
   endSourceDeletedSession,
   type SourceDeletionParticipation,
   stopSessionsOnDeletedSource,
@@ -396,9 +491,12 @@ export type {
   AnswerPost,
   SessionSourceParticipation,
   SourceMessage,
+  ToldReminder,
 } from "./source-participation.ts";
 export {
+  addressSettled,
   goneOnFrom,
+  laterTurnAt,
   laterTurnBegan,
   sessionOver,
   sessionPutAway,
@@ -410,6 +508,7 @@ export {
 } from "./standing-facts.ts";
 export { takesUpEarlierMessage } from "./standing-refusals.ts";
 export { startFailure } from "./start-failures.ts";
+export { openApprovals } from "./status-reads.ts";
 export {
   leftUnknown,
   SETTLED_TURN_STATUSES,
@@ -428,7 +527,7 @@ export {
 } from "./stopped-work.ts";
 export { surfacePromptOf } from "./surface-prompt.ts";
 export { writeSystemReceipt } from "./system-receipts.ts";
-export { notTakenYet } from "./taken-along.ts";
+export { handedAlong, notTakenYet } from "./taken-along.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
@@ -441,6 +540,7 @@ export {
   type RoutineRunTokensParticipation,
   sessionProviderTokens,
 } from "./token-pause.ts";
+export { closeToldSession, tellRunningSession } from "./told-channels.ts";
 export {
   toolCallDays,
   toolCallHours,
@@ -466,11 +566,15 @@ export {
   answersSaid,
   attemptChecksFiles,
   attemptsJoined,
+  type BudgetEnd,
+  budgetEndOfTurn,
+  budgetEndTold,
   budgetRefusalOfTurn,
   budgetRefusedOnTurn,
   capacityWaitMark,
   checkpointRevisionOfTurn,
   cutTurnRetryOf,
+  finalAnswers,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
   firstTurnActor,
@@ -480,6 +584,7 @@ export {
   fromFirstSourcedTurn,
   fromTurns,
   joinTurn,
+  lastTextOfTurn,
   lastTurnSequence,
   laterTurnEnded,
   laterTurnLeft,
@@ -493,7 +598,6 @@ export {
   retryRunAgain,
   sessionAwaitsRecovery,
   sessionClosed,
-  sessionIsTask,
   sessionLimitOfTurn,
   sessionOpen,
   sessionPaused,
@@ -503,6 +607,7 @@ export {
   type TurnPlace,
   turnAskedByOutsider,
   turnCompleted,
+  turnEventsKept,
   turnIsRetry,
   turnNoteColumns,
   turnOnlyMoved,
@@ -528,13 +633,26 @@ export {
   shareSessionForSources,
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
+export { turnStopped } from "./turn-stopped.ts";
 export { turnStopsWait } from "./turn-stops.ts";
+export { unansweredInRun } from "./unattended-refusals.ts";
 export {
   confirmTextAuthors,
   unconfirmedAuthors,
 } from "./unconfirmed-authors.ts";
 export {
+  goesOnFromUpdate,
+  holdsUpdateWords,
+  readOfUpdate,
+  turnToldOfUpdate,
+  updatesToldRoutine,
+  updatesToldTurn,
+  updateWorkClosedToGuests,
+} from "./update-work.ts";
+export {
   lastTurnStatus,
+  personRoutineBudgetRefused,
+  personRoutineTurnStatuses,
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
@@ -548,11 +666,27 @@ export {
   type WarmSeatState,
   warmLaunchStore,
 } from "./warm-launches.ts";
+export {
+  keepingWebAddressKey,
+  keepWebAddressKey,
+  type WebAddressBox,
+} from "./web-address-key.ts";
+export {
+  assistantsPerson,
+  createPostgresAssistantWebAddresses,
+  dropDeletedWebAddresses,
+  dropWebAddressesOfTopics,
+  dropWebReadsOfSession,
+  keepPersonsAddresses,
+} from "./web-addresses.ts";
+export { createPostgresWebReadStore, keepWebReadRefusal } from "./web-read.ts";
 export { withheldEventPayload } from "./withheld-events.ts";
 export { wordsFrom } from "./words-from.ts";
 export {
   closedReasonMark,
   endedTurnMark,
+  lastDenial,
+  personEndMark,
   personStop,
   personStopMark,
   pickedUpMark,

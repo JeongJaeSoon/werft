@@ -10,6 +10,7 @@ import type {
   CheckpointLeaseGrant,
   CheckpointPoint,
   CheckpointPreparation,
+  CommandEnded,
   ParkReadiness,
   RepositoryEnvironment,
   SavedCost,
@@ -109,6 +110,8 @@ export type RuntimeHooks = {
   onPermission(request: PermissionRequest): Promise<PermissionDecision>;
   /** An MCP server asked a person about a call it was sent. */
   onMcpAsk?: (ask: McpAsk) => Promise<McpAskAnswer>;
+  /** `McpAskHost.takeAllowed`. */
+  takeAllowed?: (toolUseId: string) => boolean;
   /** An allow's note was handed to the model with its call's result, or its call ended without one. */
   noteSettled?: (toolUseId: string, delivered: boolean) => void;
   /** The main thread's ScheduleWakeup call returned this, unread. */
@@ -122,8 +125,14 @@ export type RuntimeHooks = {
   ) => Promise<string | null>;
   /** What each attached repository's commands may see (`RuntimeStart`). */
   repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
+  /** What the model reads beside the next tool result (`RuntimeStart`). */
+  takeNotes?: () => readonly string[];
+  /** What auto mode judges by (`RuntimeStart`). */
+  privateRepositories?: () => Promise<readonly string[]>;
   /** True as a tool call ends: the turn ends there (`RuntimeHostDeps`). */
   endsTurn?: () => boolean;
+  /** What goes under a shell command's result (`RuntimeHostDeps`). */
+  commandEnded?: CommandEnded;
 };
 
 export type DriverMode =

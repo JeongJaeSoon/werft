@@ -1,5 +1,5 @@
 ---
-title: "Configure SSO sign-in"
+title: "SSO sign-in"
 description: "Let people sign in with an OIDC provider and set the sign-up rules"
 pageId: "P34"
 docType: "Task"
@@ -9,7 +9,7 @@ outcome: "Let people sign in with an OIDC provider and set the sign-up rules"
 
 ## What you will do [#무엇을-하게-되나]
 
-Only the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) can add, change, turn on, turn off or delete providers, and close and reopen password sign-in. Other workspace owners can read these settings, and the buttons are locked for them.
+Only the [primary owner](/members#primary-owner) can add, change, turn on, turn off or delete providers, and close and reopen password sign-in. Other workspace owners can read these settings, and the buttons are locked for them.
 
 The primary owner registers a company OpenID Connect (OIDC) provider (such as Google Workspace, OneLogin, Microsoft Entra ID, Okta, or Keycloak) in the console, verifies it with a test sign-in, enables it, and configures sign-up and password sign-in rules.
 
@@ -17,7 +17,7 @@ werft supports two sign-in methods: **password** (always used to create the firs
 
 - **Console-only configuration**: There are no SSO environment variables; provider settings and client secrets are stored in the database.
 - **Identity linking**: Users are matched by the provider's `(issuer, subject)`. On first OIDC sign-in, if a werft account exists with an email proven by the IdP, it links automatically (so password users enter the same account); unproven emails are never linked and are refused.
-- **Immediate revocation and scope limits**: Turning a provider off ends its active sessions immediately. IdP group-to-role mapping, SCIM sync, SAML, and IdP logout propagation are not supported—disable users removed from the IdP directly as in [Roll back](#되돌리기).
+- **Immediate revocation and scope limits**: Turning a provider off ends its active sessions immediately. IdP group-to-role mapping, creating accounts over SCIM, SAML, and IdP logout propagation are not supported. Users deactivated at the IdP are disabled by themselves with [automatic deactivation](#auto-deactivation) on; without it, disable them directly as in [Roll back](#되돌리기).
 
 If your installation previously used environment-variable Google sign-in, read [step 9](#9-환경-변수-google-로그인에서-옮기기) first.
 
@@ -121,27 +121,30 @@ Sign-in requests through a provider are evaluated top to bottom:
 5. If **Join without an invite** is **Join as a member** and the address is proven, create a member account.
 6. Otherwise refuse with `401` (the sign-in screen does not distinguish reasons).
 
+If the list of a provider with [automatic deactivation](#auto-deactivation) on has this company account as a member's already, steps 4 and 5 create no new account, even with another email, and it is refused as in step 6. Being a member's on the list does not log it in either. Someone who already uses Werft logs in the way they do now and connects the company account under **My account > Sign-in methods**.
+
 Accounts created via a provider have no password.
 
 ### 7. Join from an invite [#7-초대로-가입]
 
 Opening an invite link sent from **Members** shows buttons for enabled providers alongside password join. Signing up with a provider button uses the invited email and role rather than the IdP's email, so users whose IdP omits `email_verified` can join this way.
 
-Allowed domains and **Verified email** still apply to invite sign-up. A provider account already linked to another user cannot join and leaves the invite unused. If an account for the invited address already exists, it links and signs in like step 3 only when the IdP proves that exact address (leaving the invite unused); otherwise it fails with `409 LOGIN_LINK_REQUIRED`.
+Allowed domains and **Verified email** still apply to invite sign-up. A provider account already linked to another user, or that the provider's list has as a member's already, cannot join and leaves the invite unused. If an account for the invited address already exists, it links and signs in like step 3 only when the IdP proves that exact address (leaving the invite unused); otherwise it fails with `409 LOGIN_LINK_REQUIRED`.
 
 ### 8. Link and unlink accounts [#8-계정-연결과-끊기]
 
 When the IdP's proven email matches a werft account's email, signing in once links it automatically. A method linked that way is **not confirmed**. To confirm it, sign in with your original method, unlink it, and link it again with **Connect** on the same screen. To link an account with a different email or to unlink a method, use **My account > Sign-in methods** (`/account#login-methods`) in the console. The screen calls the `/v1/auth/me/login-methods` API.
 
 - **Connect** first confirms it is you. If you have a password, you enter it; if not, you sign in again at the provider this session was signed in with. Then sign in at the IdP you are connecting to link that provider account even if the email differs; you return to the same screen (the provider's allowed domains and **Verified email** rules still apply). A wrong password, signing in again with another account, or coming back on an earlier sign-in links nothing.
-- Linking still works when your original provider gives no proof that you just signed in (`auth_time`). A method linked this way is marked **not confirmed**: it signs you in, but cannot confirm it is you when you transfer the primary owner role. To confirm it, [make the original provider give the proof](/run-server/self-hosting/reference/sso-providers#reauth), then unlink it and link it again.
+- Linking still works when your original provider gives no proof that you just signed in (`auth_time`). A method linked this way is marked **not confirmed**: it signs you in, but cannot confirm it is you when you transfer the primary owner role or schedule the [deletion of a hidden conversation](/hidden-conversations#once-deleted). To confirm it, [make the original provider give the proof](/run-server/self-hosting/reference/sso-providers#reauth), then unlink it and link it again. An owner who has no password and uses only a service that does not give the proof (Google, for example) [creates a password with a link from the operator](/run-server/self-hosting/reference/sso-providers#reauth) and confirms with that.
 - Every method linked to an existing account before this feature is **not confirmed**. A password, and the method the account was first made with, are confirmed.
 - A session signed in with a method that is **not confirmed** can unlink that method alone. To unlink another, sign in with your original method (`403`, `method_unconfirmed`).
 - Over the API, send `current_password` to `POST /v1/auth/me/login-methods/{provider_id}/link/start` if you have a password. If not, send `POST /v1/auth/me/reauth/start` with `action.kind` set to `link_login_method`.
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
-- When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
-- You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
-- Unlinking your password deletes it. The primary owner and workspace owners without a password make one with **Create** on the same screen. Other members have no such button, and the server refuses it (`403`). To make one, enter a new password, then sign in again at the provider this session was signed in with. A session signed in with a method marked **not confirmed** cannot make one. Over the API, send `POST /v1/auth/me/reauth/start` with `action.kind` as `create_password` and the new password in `new_password`. An operator can also make a workspace owner's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
+- When a method is linked or unlinked, that account's console shows a notice at the top for 14 days. This includes a method linked automatically because the email matched. Each login closes the notice for itself. With the [Werft Notifications app](/integrations/slack#werft-app) installed and your Slack account linked, you also get a Slack DM.
+- You cannot unlink your last usable sign-in method. These do not count: a disabled provider, a password that cannot be used because password sign-in is closed, and an account that was deactivated or deleted at a provider with [automatic deactivation](#auto-deactivation) on. After a company account is no longer linked, a method counts once you have logged in with it again. Unlinking ends all sessions created with that method.
+- Someone who unlinked their company's login provider themselves may not be disabled in Werft when the company deactivates that account. If they left the company, an owner disables them on the Members screen.
+- Unlinking your password deletes it. The primary owner and workspace owners without a password make one with **Create** on the same screen. Other members have no such button, and the server refuses it (`403`). To make one, enter a new password, then sign in again at the provider this session was signed in with. A session signed in with a method marked **not confirmed** cannot make one. Over the API, send `POST /v1/auth/me/reauth/start` with `action.kind` as `create_password` and the new password in `new_password`. A session signed in with Google shows a note to ask for a link instead of **Create**. The operator makes that link with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), and the owner opens it to create a password.
 
 ### 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
 
@@ -170,7 +173,7 @@ Closing password sign-in requires both conditions below (with no provider enable
 | At least one provider is enabled | `no_provider` |
 | The primary owner has a password | `no_password` |
 
-A primary owner who signs in only with SSO and has no password makes one first, in the window that **Turn off** opens: they sign in again at their provider, come back to the same window and go on. Without a password it does not close. If the provider gives no [proof of a fresh sign-in](/run-server/self-hosting/reference/sso-providers#reauth), use `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애). Closing immediately ends all password sessions except the primary owner's.
+A primary owner who signs in only with SSO and has no password makes one first, in the window that **Turn off** opens: they sign in again at their provider, come back to the same window and go on. Without a password it does not close. If the provider gives no [proof of a fresh sign-in](/run-server/self-hosting/reference/sso-providers#reauth), use `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애). Closing immediately ends all password sessions except the primary owner's. Another owner's password no longer signs them in and is used only to [confirm it is them](/run-server/self-hosting/reference/sso-providers#reauth).
 
 To transfer the primary owner role while password sign-in is closed, the person receiving it must have a password too (otherwise `409`, `no_password`). The transfer ends the previous primary owner's password sessions, and they can no longer sign in with a password. Before transferring, connect an enabled provider in **My account > Sign-in methods** (when the email matches, signing in once with that provider links it too).
 
@@ -183,6 +186,93 @@ On an installation upgraded from before this rule, when the primary owner has no
 | Accepting an invite | Provider buttons only; password accept returns `403` (`password_login_closed`) |
 | Password reset link API | Issuing returns `409` (`password_login_closed`) whoever it is for; using a link an owner issued before returns `401`. Reset only with the [server command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) |
 | Disabling the last enabled provider | `409` (`last_provider`; reopen password sign-in first) |
+
+### 11. Disable people as their company accounts are [#auto-deactivation]
+
+When your company deactivates an account at the login provider, the person is disabled in Werft too, and comes back when the account is reactivated. What ends and what stays is the same as when an owner clicks [**Disable**](/members#after-disable) on the Members screen. You do not have to turn this on. Without it, disable people who left the company [on the Members screen](#되돌리기).
+
+The primary owner turns on **Automatic deactivation** on the detail screen of an enabled provider. Other owners only see its state. How Werft hears of a change depends on the provider.
+
+| Provider | How | When it reaches Werft |
+| --- | --- | --- |
+| OneLogin, Okta and other services that send SCIM 2.0 | The provider calls Werft | As soon as the provider sends it, which the provider decides |
+| Microsoft Entra ID | The provider calls Werft | Entra sends about every 40 minutes |
+| Google Workspace | Werft asks Google | Within 1 hour |
+
+**A SCIM service (OneLogin, Okta, Entra ID and others)**
+
+1. Turn on the switch under **Automatic deactivation**. The **SCIM address** and a **Token** appear. The token is shown only this once and does not expire.
+2. Enter them on the provider's admin screen as below. Providers may rename their menus.
+   - OneLogin: put the address (SCIM Base URL) and the token (SCIM Bearer Token) in a SCIM app, enable the connection and provisioning, then give the app to the people who use Werft.
+   - Okta: put the address (Base URL) and the token (HTTP Header authentication) in a SCIM app, and keep `userName` as the unique identifier field. Okta sends deactivations only with **Deactivate Users** enabled under **To App**.
+   - Entra ID: under the enterprise app's provisioning, enter the address (Tenant URL) and the token (Secret Token), choose **Test Connection**, then start provisioning. Turn the group mapping off. Before you start it, change the `externalId` user mapping from `mailNickname` to `objectId` ([where to change it](https://learn.microsoft.com/en-us/entra/identity/saas-apps/sequr-tutorial)). [Microsoft's example mapping](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/use-scim-to-provision-users-and-groups) is `mailNickname`, with which a new person given an email may arrive under the ID of the person who had it.
+
+   `externalId` is the ID Werft tells company accounts apart by. It has to be different for every person and never change. [Okta](https://developer.okta.com/docs/api/openapi/okta-scim/guides/scim-20/) sends it without any setup. [OneLogin's default template](https://developers.onelogin.com/scim/define-user-schema) has no `externalId`, so add `"externalId": "{$user.id}"` to the SCIM JSON Template of the SCIM app. Without an ID mapped, or with one that is not `objectId` in Entra ID, a disabled person does not come back by themselves when the company account is reactivated: an owner has to choose **Re-enable**. Do not rename an earlier person's account and give it to someone new: make a new account and a new address for them. We have not checked this with real accounts of the two services.
+3. Once the provider first calls, the time appears under **Last update received**.
+
+The provider's servers call Werft directly, so the `CONSOLE_ORIGIN` address has to be reachable from the internet over HTTPS. If your install is open only inside your network, let your front end open just what is under `/v1/scim/v2/`. These calls do not come in through an address opened for Slack or GitHub alone.
+
+**Google Workspace**
+
+1. Enable the **Admin SDK API** in the Google Cloud project the client was made in. Keep the OAuth consent screen **Internal**: an **External** one may need Google to verify the app.
+2. Choose **Connect as a Google admin** and allow it as a Google administrator who can view users. It asks for one permission, viewing users (`admin.directory.user.readonly`). What members are asked for when they log in does not change.
+3. If the first check finds members who are already deactivated, it names them. They are disabled only when you choose **Deactivate and turn on**. After that it does not ask, and connecting the same company again does not either. Connecting with an administrator of another company names people and asks again, as the first time.
+
+If Google stops honoring the consent, the screen shows **Reconnect needed** and owners are told once. Nobody is disabled until it is connected again.
+
+**What it acts on**
+
+- A person is disabled only when the provider clearly says the account was deactivated or deleted. For Google that is suspended, archived or deleted. A failed check, or not being on a list, disables nobody.
+- Entra ID and Okta also report a person removed from the app as deactivated. Okta does not report **Suspend**, so disable that person in Werft yourself.
+- People are matched by an earlier match, then by their logins with that provider, then by verified email. If an email matches more than one member, nobody is changed and owners are told. Members the provider does not list are left alone.
+- An account with a member's email is not matched if that member already has another account at the provider, or if the account they had was deleted or was given another email or ID (`externalId`). Owners are told once. When the ID changed, they are told the member's Werft email, whatever email the new account has. Logging in with that account does not work either, and the screen says to ask an owner of the workspace. The same goes for a first login with that email at another provider. Login methods that are already connected keep working.
+- If it is the same person, they log in the way they did before and [connect the new company account themselves](#come-back). If they are disabled, an owner chooses **Re-enable** first. If it is a new person, get them another address at your company and invite that one.
+- A company account that shows to be another member's is not matched even with the same email. That is when another member has logged in with it (also after they removed the login method), or when one of its emails is another member's. An account that the list has as another member's already is not matched by its email either. If it is the same person's account, they log in another way and connect it themselves under **My account > Sign-in methods**.
+- A member whose matched company account came apart from them, such as when its ID changed, shows as [**Company account not linked**](/members#company-deactivated) on the Members screen. Deactivating them at the company does not disable them in Werft.
+- Before you give an email to someone else, disable the person who had it in Werft. The address still stays with that person's Werft account, so the new person cannot get in with it. Give them another address.
+- The provider's list never creates an account and never changes a name, an email or a role.
+- A disabled person cannot get in with an invite or another login method either, and an owner cannot re-enable them in Werft alone. Reactivate the company account, or turn automatic deactivation off.
+- Reactivating the company account brings back only the people disabled this way. Someone who was an owner comes back as a member. They make their personal API keys and personal connections again. Someone an owner disabled does not come back.
+- They come back by themselves only if the provider sends an ID (`externalId`) both when the account is deactivated and when it is reactivated, and both the ID and the email are the same. Without an ID mapped, nobody comes back by themselves. Otherwise they stay disabled and owners are told why, once. If it is the same person, an owner chooses **Re-enable**.
+- For the primary owner and the last owner who can log in, [only the login and personal API keys are blocked](/members#company-deactivated).
+
+Turning automatic deactivation off, making a new token, or disabling or deleting the provider changes nobody who is already disabled. While the provider is disabled its calls are refused, and they go on once it is enabled again.
+
+#### When a member whose company account was made anew comes back [#come-back]
+
+- When an owner chooses **Re-enable**, only the earlier account and its login methods come back, with the role they had. A new company account with the same email and another ID is not linked, and logging in with it does not work. The confirmation dialog says so, and afterwards the Members screen shows **Company account not linked**.
+- A company account found by its email alone while they were disabled is not linked once they are re-enabled either.
+- They connect the new account themselves. They log in the way they did before, such as with a password, and choose **Connect** under **My account > Sign-in methods**. An earlier connection to this provider has to be disconnected first. From then on they can log in with the new account, and about a minute later it is matched to them again. At a provider where the ID in the login (`sub`, or `oid` for Entra ID) is not the `externalId` on its list, it is matched when the email the provider confirms is the email on the list instead. If they connected it before it was on the list, they disconnect it and connect it again.
+- Until they connect one, no account at any provider is matched to them by its email, and logging in with it does not work. Turning automatic deactivation or the provider off or on again, or deleting the provider, does not change this.
+- Connecting links that account only. To use an account at another provider too, they connect that one as well.
+- Members whose matched company account was deleted or was given another ID or email have to connect one themselves. So do members the company had deactivated when the provider or automatic deactivation was turned off, and members whose email another company account also had when either was turned off or another Google company was connected. Whoever is only on the list and has never logged in with that company account connects it themselves too. The explanation on the Members screen and the dialog that deletes a provider say who they are.
+- If the dialog that deletes a provider shows **no other sign-in method** for someone, turn the provider back on before you delete it and have them log in and connect the new login provider. If this provider does not let them in either, see [what you can do](#no-way-in).
+- To connect it, they have to be able to log in some other way than with the new account: with a password they can use, or with another provider they connected before.
+
+##### Who cannot connect it [#no-way-in]
+
+Once their earlier company account is gone, the people below have no way to log in, even after an owner re-enables them. Owners are told so in the **Re-enable** confirmation, in the explanation of **Company account not linked**, and in the Slack notice.
+
+- Someone with neither a password nor another provider connected.
+- On an installation with [password sign-in closed](#10-비밀번호-로그인-닫기와-비상-관리자), someone with no other provider connected, even if they have a password. The primary owner can still log in with theirs.
+
+This is what you can do today:
+
+- **Invite another email address.** They accept by logging in with the new company account, which is matched to them from then on. While password sign-in is open, they can also accept by creating a password. They start as a new member: the earlier Werft account, its role and its sessions do not come over. A company account that was found by its email alone while they were disabled can accept only after an owner has chosen **Re-enable** for the earlier member. Once they are in, disable the earlier member.
+- **Open password sign-in for a while, for someone who has a password.** Once the primary owner [opens it again](#되돌리기), they log in with their password and connect the new account. Close it afterwards.
+- **Ask the server operator, for an owner.** While password sign-in is open, the operator can give an active owner a link from [login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) to create a password, even if they never had one.
+- A member without a password has no way back to their earlier Werft account. The password reset link an owner can give is only for someone who has a password.
+
+**Changing the ID (`externalId`) mapping after you turned it on**
+
+Changed in place, everyone's ID changes at once and every account looks new. Enabled members stay enabled, and whoever has logged in with this provider before still can, but someone who never did cannot get in by email. Until each person connects their company account again, deactivating them at your company does not disable them in Werft, and owners are told the Werft email of every member whose ID changed. Turning automatic deactivation off and on again does not change this. Change the mapping in this order instead.
+
+1. Make sure the primary owner can log in without this provider, with a password or another provider.
+2. Disable the provider in Werft and delete it. Every session logged in with it ends. From here on, nothing the provider sends is accepted.
+3. Create the provider again with the same issuer. Keep the IdP app and client ID you used for login, and register the new redirect URI. Enable it once a test login passes. People who logged in before log in again as they did.
+4. Change the `externalId` mapping in the provider's SCIM app. Turn on automatic deactivation, enter the new address and token, and send everyone again from the start.
+
+Members who are already disabled stay disabled. Those the earlier provider disabled do not come back by themselves, so an owner re-enables them and they [connect their account](#come-back) at the new provider themselves. So does anyone the dialog named when you deleted the provider.
 
 ## Verify [#확인]
 
@@ -210,7 +300,7 @@ Expected response: `{"password":"on","providers":[{"id":"<provider-id>","display
 - **Buttons on the sign-in methods screen are disabled, or the link/unlink API returns `403` (`session_too_old`)**: More than 10 minutes elapsed since sign-in. Log out, sign in again, and retry.
 - **Rejected when returning from IdP**: The console was opened under a host different from `CONSOLE_ORIGIN`, breaking the cookie. Open it at `CONSOLE_ORIGIN`.
 
-All reason codes are listed in [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers). If everyone is locked out, follow [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
+All reason codes are listed in [SSO provider values](/run-server/self-hosting/reference/sso-providers). If everyone is locked out, follow [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
 
 ## Roll back [#되돌리기]
 
@@ -219,7 +309,7 @@ All reason codes are listed in [SSO provider values and reason codes](/run-serve
 - **Rotate client secret**: Choose **Replace value** while enabled to stage the new secret as a candidate; live logins keep using the current secret until test sign-in passes. Re-enter the current secret to cancel the candidate.
 - **Delete a provider**: Disable it first, then choose **Delete** to remove settings and client secret. User identity links stay in the DB, so recreating with the same issuer restores the same user mappings.
 - **Reopen password sign-in**: Choose **Turn on** under **Password login** to allow password users to sign in again.
-- **Offboard a user deleted from the IdP**: Because werft does not receive IdP deletions, **Disable** the user in **Members** to revoke their sessions and personal keys.
+- **Offboard a user deleted from the IdP**: Without [automatic deactivation](#auto-deactivation) werft does not learn of IdP deletions, so **Disable** the user in **Members** to revoke their sessions and personal keys.
 
 ## Security notes [#보안-참고]
 
@@ -227,8 +317,9 @@ All reason codes are listed in [SSO provider values and reason codes](/run-serve
 - Creating, updating, setting secrets, testing, enabling, disabling, or deleting providers, opening/closing password sign-in, and linking/unlinking accounts all write audit entries to the DB `receipts` table (see `operation` names in [Audit log](/run-server/self-hosting/reference/sso-providers#감사-기록)).
 - Disabling a provider ends its sessions immediately without waiting for expiry, and IdP signing keys (JWKS) are fetched fresh on every sign-in so key rotations apply automatically.
 - Sign-in uses only the endpoints validated at creation; if IdP endpoints change, disable the provider and choose **Reload** under **Configuration document**.
+- Of the SCIM token for automatic deactivation only a hash is stored, and the Google administrator's consent is sealed in the same store as client secrets. A SCIM token can read and change only that provider's list.
 - `http` IdPs are allowed only when both the IdP and `CONSOLE_ORIGIN` are loopback, so production installs never transmit secrets or codes in plaintext.
 
 ## Next steps [#다음에-읽을-곳]
 
-[SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), [Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys).
+[SSO provider values](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), [Create the first owner](/run-server/self-hosting/users-and-keys).

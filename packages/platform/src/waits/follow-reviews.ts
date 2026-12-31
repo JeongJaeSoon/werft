@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { WaitId } from "@werft-ai/contracts";
+import { FOLLOWED_READ_EVERY_MS } from "./followed-read.ts";
 import type {
   FollowedPullRequest,
   WaitArmStore,
   WaitCall,
 } from "./ports/wait-arm-store.ts";
-import { WAIT_READ_EVERY_MS } from "./wait-github-read.ts";
 import { WAITS } from "./wait-pass.ts";
 
 /**
@@ -28,7 +28,7 @@ export function createFollowReviews(deps: {
       await deps.store.followReviews(call, {
         ...pullRequest,
         id: randomUUID() as WaitId,
-        againInMs: WAIT_READ_EVERY_MS.pr_review,
+        againInMs: FOLLOWED_READ_EVERY_MS,
       });
     } catch (error) {
       deps.logger.warn("Reviews of a pull request are not followed", {

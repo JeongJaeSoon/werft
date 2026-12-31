@@ -47,6 +47,7 @@ function services(authorization: AuthorizationPolicy) {
       attribution: past,
       consoleOrigin: "https://console.example.com",
       logger: past,
+      work: past,
     }),
     work: createGitHubWorkService({
       authorization,
@@ -56,6 +57,7 @@ function services(authorization: AuthorizationPolicy) {
         throw new Reached();
       },
       redact: (line) => line,
+      lineOf: past,
     }),
     pushes: {
       judge: createSessionPushPolicy({
@@ -173,6 +175,8 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   getMergeConditions: "read",
   listPullRequestReviews: "read",
   reviewHasComments: "read",
+  listPullRequestComments: "read",
+  unchangedReads: "read",
   getRepositoryPermission: "read",
   itemState: "read",
   lastChangedItem: "read",
@@ -187,6 +191,7 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   listWorkflowRunJobs: "read",
   readJobLog: "read",
   getCommitCi: "read",
+  getDependabotAlerts: "read",
   hasActiveWorkflow: "read",
   createPullRequest: "write",
   updatePullRequest: "write",
@@ -474,6 +479,8 @@ describe("what a caller writes to GitHub", () => {
       if (/\b(gate|github)\.grant\(/.test(text)) granted.push(path);
     }
     expect(writing).toEqual({
+      // The one fixed note that fixes of failed checks stopped.
+      [`${ACTION}/change-request/ci-stop-notes.ts`]: ["upsertComment"],
       [`${ACTION}/change-request/pull-request-admin-close.ts`]: [
         "updatePullRequest",
       ],
@@ -491,14 +498,15 @@ describe("what a caller writes to GitHub", () => {
       ],
     });
     expect(granted.sort()).toEqual([
+      `${ACTION}/change-request/ci-stop-notes.ts`,
       // Reads the checks a pull request waits for.
       `${ACTION}/change-request/merge-standing.ts`,
       `${ACTION}/change-request/pull-request-service.ts`,
       // Pushes what a session's own git push holds, judged before it is sent.
       `${ACTION}/change-request/push-sender.ts`,
-      // Reads whether a push an earlier version sent got to GitHub.
-      `${ACTION}/change-request/retired-pushes.ts`,
       `${ACTION}/github/github-work-service.ts`,
+      // Reads whether the repositories a session has are private.
+      "packages/platform/src/github/service/github-gate.ts",
       // Reads what became of the work a session's end cut, and of the pushes
       // and pull requests whose answer never came.
       "packages/platform/src/sessions/github-asks.ts",

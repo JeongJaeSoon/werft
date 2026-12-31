@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { unwrap } from "@werft-ai/client";
 import type {
   SettingsConnection,
@@ -30,20 +30,30 @@ import {
 } from "@werft-ai/ui";
 import { Fragment, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
+import { useRole } from "../auth/guard.tsx";
+import { settingsChanged } from "../components/agent-settings-conflict.tsx";
 import type { Outcome } from "../components/outcome.tsx";
+import { SettingsConflict } from "../components/settings-conflict.tsx";
 import { AgentNames } from "../components/using-agents.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import {
+  BillingNow,
   RATE_PARTS,
   type RateErrors,
   type RatePart,
   type RateTexts,
   ratesToSend,
   type SentRates,
+  seenBilling,
 } from "./model-billing.tsx";
-import { FormDialog, useSettingsWrite } from "./settings-entries.tsx";
+import {
+  FormDialog,
+  settingsConnectionsQuery,
+  settingsRefusal,
+  useSettingsWrite,
+} from "./settings-entries.tsx";
 
 /** The section's id: an agent's budget links to it. */
 export const UNPRICED_SECTION = "unpriced-models";
@@ -182,6 +192,7 @@ export function UnpricedModels({
         key={entering ? `${entering.connectionId}:${entering.entry.model}` : ""}
         row={entering}
         opener={opener}
+        onReloaded={setEntering}
         onClose={() => setEntering(null)}
         onOutcome={onOutcome}
       />
@@ -193,12 +204,15 @@ export function UnpricedModels({
 function RatesDialog({
   row,
   opener,
+  onReloaded,
   onClose,
   onOutcome,
 }: {
   /** Null while closed. */
   readonly row: Unpriced | null;
   readonly opener: HTMLElement | null;
+  /** The row as it was read again after a refused save. */
+  readonly onReloaded: (row: Unpriced) => void;
   readonly onClose: () => void;
   readonly onOutcome: (outcome: Outcome) => void;
 }) {
@@ -206,6 +220,11 @@ function RatesDialog({
   const [typed, setTyped] = useState<RateTexts>({});
   const [errors, setErrors] = useState<RateErrors>({});
   const [refused, setRefused] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [readAgain, setReadAgain] = useState(false);
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const role = useRole();
   const save = useSettingsWrite(
     "connection",
     (client, { row: of, rates }: { row: Unpriced; rates: SentRates }) =>
@@ -214,7 +233,12 @@ function RatesDialog({
           "/v1/installation/settings/connections/{id}/model-billing",
           {
             params: { path: { id: of.connectionId } },
-            body: { model: of.entry.model, billing: of.entry.billing, rates },
+            body: {
+              model: of.entry.model,
+              billing: of.entry.billing,
+              rates,
+              expected_model_billing: seenBilling(of.entry),
+            },
           },
         ),
       ),
@@ -226,7 +250,8 @@ function RatesDialog({
           text: t("settings.unpriced.saved", { model: of.entry.model }),
         });
       },
-      onRefused: setRefused,
+      onRefused: (text, error) =>
+        settingsChanged(error) ? setConflict(true) : setRefused(text),
     },
   );
   return (
@@ -242,8 +267,9 @@ function RatesDialog({
       error={refused}
       submitLabel={t("settings.save")}
       pendingLabel={t("settings.saving")}
+      blocked={conflict && t("agent.conflict.title")}
       onSubmit={() => {
-        if (row === null) return;
+        if (row === null || conflict) return;
         setRefused(null);
         const sent = ratesToSend(row.entry, typed);
         if ("errors" in sent) {
@@ -283,6 +309,29 @@ function RatesDialog({
           </Field>
         );
       })}
+      {conflict && row ? (
+        <SettingsConflict
+          read={() =>
+            cache.fetchQuery({
+              ...settingsConnectionsQuery(client),
+              staleTime: 0,
+            })
+          }
+          refusal={(error) => settingsRefusal(t, error, "connection", role)}
+          onReloaded={({ items }) => {
+            const entry = items
+              .find(({ id }) => id === row.connectionId)
+              ?.model_billing?.find(({ model }) => model === row.entry.model);
+            // Taken off the connection meanwhile: there is nothing to price.
+            if (entry === undefined) onClose();
+            else onReloaded({ ...row, entry });
+            setReadAgain(true);
+            setConflict(false);
+          }}
+        />
+      ) : readAgain && row ? (
+        <BillingNow entry={row.entry} />
+      ) : null}
     </FormDialog>
   );
 }

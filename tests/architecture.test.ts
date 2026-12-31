@@ -835,6 +835,7 @@ const SHARED_PLATFORM_PORTS = [
   "setting-section.ts",
   "surface-outbox-said.ts",
   "surface-outbox-store.ts",
+  "surface-post-removal-store.ts",
 ];
 
 async function scriptsIn(directory: string): Promise<string[]> {
@@ -1899,6 +1900,7 @@ const CLASS_ERROR_CODES = {
   PluginTreeError: "EXTENSION_INVALID",
   QuotaProbeNameTakenError: "WORKSPACE_STORAGE_FAILED",
   ReleaseIdentityError: "RELEASE_UNIDENTIFIED",
+  RoutineCardMovedError: "ROUTINE_TRANSITION_REFUSED",
   RoutineTransitionRefusedError: "ROUTINE_TRANSITION_REFUSED",
   RuntimeMismatch: "RUNTIME_UNAVAILABLE",
   SharedToolsError: "FORBIDDEN",
@@ -3507,7 +3509,7 @@ describe("architecture", () => {
   // also picks up prose such as 'from "paused"' in comments; only a name that
   // resolves to an installed package is an import.
   test.each([
-    [runtimeCore, onlyOf("@werft-ai/contracts")],
+    [runtimeCore, onlyOf("@werft-ai/contracts", "@werft-ai/system")],
     [
       claudeAdapter,
       (name: string) =>
@@ -5065,6 +5067,8 @@ describe("architecture", () => {
       "packages/db/src/waits/wait-arm.ts",
       "packages/platform/src/extensions/api-connections/request-service.ts",
       "packages/platform/src/workers/attempt-requesters.ts",
+      // Lends nothing: names a folder only where a call would be served.
+      "packages/platform/src/workers/mcp-egress/document-places.ts",
       "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",
     ]);
     expect(await callers("turnRequesterKindOf")).toEqual([
@@ -5082,13 +5086,14 @@ describe("architecture", () => {
     // Whether the agent may carry on by itself: the same file's answer.
     expect(await callers("carryingOnNeedsPerson")).toEqual([
       "packages/db/src/sessions/attempt-requesters.ts",
+      "packages/db/src/surface/connection-wait-rule.ts",
       "packages/db/src/waits/wait-arm.ts",
       "packages/db/src/waits/wait-wakes.ts",
     ]);
     expect(await callers("creditedRequesterKindOf")).toEqual([
+      "packages/db/src/conversations/turn-voices.ts",
       // Lends nothing: what a session not opened yet would read.
       "packages/db/src/conversations/web-task-drafts.ts",
-      "packages/db/src/memory/memory-store.ts",
       "packages/db/src/sessions/attempt-requesters.ts",
       // Lends nothing: what someone who asks for a memory is told.
       "packages/db/src/sessions/memory-turns.ts",

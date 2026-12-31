@@ -3,6 +3,7 @@ import {
   slackEveryoneSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { SurfaceRoutineCard } from "../surface/ports/routine-card.ts";
 import type {
   SURFACE_OUTBOX_KIND_TABLE,
   SurfaceOutboxBody,
@@ -20,6 +21,22 @@ export type SurfaceOutboxFact = {
   text: string;
   /** In place of `text`, as `SurfaceOutboxBody.for_members`. */
   for_members?: string;
+};
+
+/** What the buttons under one of Werft's own lines are about. */
+export type SurfaceOutboxPresses = {
+  /**
+   * On an `agent_admin_dm` that a repository file turned Docker on: the agent
+   * its [Block] names and its link opens.
+   */
+  docker_agent_id?: string;
+  /**
+   * On the `notice` that offers to ask for a refused address: what its
+   * [Ask to allow] asks for, and the agent's reason as the card shows it.
+   */
+  address_ask?: { host: string; port: number; why: string };
+  /** On a `routine_notice`: the routine's card it draws. */
+  routine_card?: SurfaceRoutineCard;
 };
 
 type KindLooking<L extends "answer" | "notice"> = {

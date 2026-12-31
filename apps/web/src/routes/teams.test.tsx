@@ -7,7 +7,7 @@ import {
   type TeamDetail,
   teamDetailSchema,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import {
   type AgentAdminsHeld,
   additionalTeamsOf,
@@ -285,12 +285,20 @@ function teamServer({
         const { channel_id } = (await request.json()) as {
           channel_id: string | null;
         };
-        if (team)
-          team = {
-            ...team,
-            managing_slack_channel_id: channel_id,
-            revision: team.revision + 1,
-          };
+        // As the server tells them: no id with a channel it has no name for.
+        const { managing_slack_channel_id: _, ...rest } = team as TeamDetail;
+        const name = publicChannels?.[channel_id ?? ""];
+        team = {
+          ...rest,
+          ...(channel_id === null || name
+            ? { managing_slack_channel_id: channel_id }
+            : {}),
+          managing_slack_channel:
+            channel_id === null
+              ? null
+              : { name: name ?? null, is_private: name ? false : null },
+          revision: rest.revision + 1,
+        };
         return change();
       },
       [`DELETE ${path}`]: () => {
@@ -546,16 +554,17 @@ describe("팀 화면", () => {
       (within(again).getByLabelText("팀 이름") as HTMLInputElement).value,
     ).toBe("");
     await user.keyboard("결제팀{Enter}");
-    // A taken name belongs to its box, not to a banner above the form.
-    const taken = await within(again).findByText(
-      "같은 이름의 팀이 이미 있습니다 — 다른 이름을 쓰세요.",
-    );
+    // A taken name is said by the button pressed, and is the box's own reason.
+    const TAKEN = "같은 이름의 팀이 이미 있습니다 — 다른 이름을 쓰세요.";
+    expect((await refusalNote()).textContent).toBe(TAKEN);
     const nameBox = within(again).getByLabelText("팀 이름");
     expect(nameBox.getAttribute("aria-invalid")).toBe("true");
     expect(
-      nameBox.getAttribute("aria-describedby")?.split(" ").includes(taken.id),
-    ).toBe(true);
-    expect(taken.closest("[data-slot=alert]")).toBeNull();
+      nameBox
+        .getAttribute("aria-describedby")
+        ?.split(" ")
+        .map((id) => document.getElementById(id)?.textContent),
+    ).toContain(TAKEN);
     // Editing the name drops the mark; the refusal was about the old one.
     await user.type(nameBox, "2");
     expect(nameBox.getAttribute("aria-invalid")).toBeNull();
@@ -570,9 +579,7 @@ describe("팀 화면", () => {
       within(reopened).getByLabelText("팀 이름").getAttribute("aria-invalid"),
     ).toBeNull();
     await user.keyboard("결제팀{Enter}");
-    await within(reopened).findByText(
-      "같은 이름의 팀이 이미 있습니다 — 다른 이름을 쓰세요.",
-    );
+    expect((await refusalNote()).textContent).toBe(TAKEN);
     // Refused, the dialog stays with the name to fix.
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(
@@ -673,7 +680,7 @@ describe("팀 화면", () => {
     await waitFor(() => expect(document.activeElement === change).toBe(true));
   });
 
-  test("팀 이름을 비우거나 공백만 두고 저장하면 칸 아래에서 말하고 아무것도 보내지 않는다", async () => {
+  test("팀 이름이 비었거나 공백뿐이면 저장이 꺼져 있고 그 이유를 말하며, 아무것도 보내지 않는다", async () => {
     const server = teamServer();
     const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
@@ -686,18 +693,14 @@ describe("팀 화면", () => {
     const name = within(dialog).getByLabelText("팀 이름");
     await user.clear(name);
     await user.type(name, "   {Enter}");
-    await waitFor(() =>
-      expect(within(dialog).getByText("팀 이름을 입력하세요.")).toBeDefined(),
-    );
-    expect(name.getAttribute("aria-invalid")).toBe("true");
+    const save = within(dialog).getByRole("button", { name: "저장" });
+    expect(await whyNot(user, save)).toBe("팀 이름을 입력하세요.");
     await user.clear(name);
-    await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect(within(dialog).getByText("팀 이름을 입력하세요.")).toBeDefined();
+    await user.click(save);
     expect(screen.queryByRole("dialog") === dialog).toBe(true);
     expect(api.calls.some((c) => c.method === "PATCH")).toBe(false);
-    // Typing again clears the complaint.
     await user.type(name, "지원팀");
-    expect(within(dialog).queryByText("팀 이름을 입력하세요.")).toBeNull();
+    expect(save.getAttribute("aria-disabled")).toBeNull();
   });
 
   test("이름을 그대로 두고 저장하면 보내지 않고 닫는다", async () => {
@@ -1297,8 +1300,7 @@ describe("팀 화면", () => {
     const { dialog, picker } = await openAdd(user);
     for (const name of ["Mate", "Owner"]) await pick(user, picker, name);
     await user.click(within(dialog).getByRole("button", { name: "2명 추가" }));
-    const alert = await within(dialog).findByRole("alert");
-    expect(alert.getAttribute("data-slot")).toBe("alert");
+    const alert = await refusalNote();
     // Who joined is the toast's to say; the dialog keeps only who was refused.
     expect(alert.textContent).toStartWith("Owner님을 추가하지 못했습니다.");
     expect(await toastSaid()).toBe("Mate님을 팀에 추가했습니다.");
@@ -1331,7 +1333,7 @@ describe("팀 화면", () => {
     const { dialog, picker } = await openAdd(user);
     for (const name of ["Mate", "Owner"]) await pick(user, picker, name);
     await user.click(within(dialog).getByRole("button", { name: "2명 추가" }));
-    const text = (await within(dialog).findByRole("alert")).textContent ?? "";
+    const text = (await screen.findByRole("alert")).textContent ?? "";
     expect(text.match(/추가하지 못했습니다/g)).toHaveLength(2);
     expect(text).not.toContain("Mate, Owner");
     const [mate = "", owner = ""] = text.split(" Owner님을");
@@ -1638,6 +1640,10 @@ describe("팀 화면", () => {
     await user.click(other);
     expect(screen.queryByRole("menu")).toBeNull();
     answer(apiError(403, "FORBIDDEN", "Not permitted"));
+    // No confirmation was asked: it is said beside the row's menu.
+    expect((await refusalNote()).textContent).toContain(
+      "팀 관리자와 오너만 할 수 있습니다",
+    );
     await waitFor(() =>
       expect(
         screen
@@ -1748,7 +1754,7 @@ describe("팀 화면", () => {
     await waitFor(() => expect(optionTexts()).toHaveLength(2));
     await user.keyboard("{ArrowDown}{Enter}");
     await user.click(within(dialog).getByRole("button", { name: "멤버 추가" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await refusalNote()).textContent).toContain(
       "따로 준 역할이나 예외가 있습니다",
     );
   });
@@ -1805,8 +1811,9 @@ describe("팀 화면", () => {
         name: "팀 관리자로 바꾸기",
       }),
     );
+    // Its confirmation has closed, so it is said over the page's foot.
     await waitFor(() =>
-      expect(said().join(" ") + (toastRegion()?.textContent ?? "")).toContain(
+      expect(screen.getByRole("alert").textContent).toContain(
         "Owner님을 바꾸지 못했습니다.",
       ),
     );
@@ -2172,7 +2179,7 @@ describe("팀 화면", () => {
     await user.type(name, "청구팀");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(name.getAttribute("aria-invalid")).toBe("true"));
-    expect(within(dialog).getByRole("alert").textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "같은 이름의 팀이 이미 있습니다 — 다른 이름을 쓰세요.",
     );
     // The dialog stays open on the name it refused.
@@ -2218,7 +2225,7 @@ describe("팀 화면", () => {
     expect(api.calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
     answer?.(apiError(403, "FORBIDDEN", "Not permitted"));
     await waitFor(() =>
-      expect(within(dialog).getByRole("alert").textContent).toContain(
+      expect(screen.getByRole("alert").textContent).toContain(
         "오너만 할 수 있습니다",
       ),
     );
@@ -2264,11 +2271,12 @@ describe("팀 화면", () => {
         await waitFor(() =>
           expect(input.getAttribute("aria-invalid")).toBe("true"),
         );
-        expect(screen.getByText(INVALID)).toBeDefined();
+        expect((await refusalNote()).textContent).toBe(INVALID);
         // The error text is tied to the input it is about.
-        expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(
-          screen.getByText(INVALID).id,
-        );
+        const described = input.getAttribute("aria-describedby")?.split(" ");
+        expect(
+          described?.map((id) => document.getElementById(id)?.textContent),
+        ).toContain(INVALID);
       }
       expect(puts(api)).toHaveLength(0);
       await user.clear(input);
@@ -2276,9 +2284,13 @@ describe("팀 화면", () => {
       await user.click(saveButton(input));
       await waitFor(() => expect(puts(api)).toHaveLength(1));
       expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0123ABCD" } });
-      expect(await screen.findByText("지정됨: C0123ABCD")).toBeDefined();
       expect(
-        await screen.findByText("관리 채널을 정했습니다: C0123ABCD"),
+        await screen.findByText("지정됨: 이름을 확인하지 못한 채널"),
+      ).toBeDefined();
+      expect(
+        await screen.findByText(
+          "관리 채널을 정했습니다: 이름을 확인하지 못한 채널",
+        ),
       ).toBeDefined();
       await closed();
       const again = await field();
@@ -2316,7 +2328,7 @@ describe("팀 화면", () => {
       await user.click(saveButton(input));
       await waitFor(() => expect(puts(api)).toHaveLength(1));
       expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0PAY0002" } });
-      expect(await screen.findByText("지정됨: C0PAY0002")).toBeDefined();
+      expect(await screen.findByText("지정됨: #payments-alerts")).toBeDefined();
       await closed();
       // Nothing matches: say so, and keep the paste as the way in.
       const again = await field();
@@ -2449,6 +2461,55 @@ describe("팀 화면", () => {
       expect(screen.getByRole("button", { name: "저장" })).toBeDefined();
     });
 
+    for (const [what, told, shown] of [
+      [
+        "공개 채널",
+        {
+          managing_slack_channel_id: "C0TEAM000",
+          managing_slack_channel: { name: "ops", is_private: false },
+        },
+        "#ops",
+      ],
+      [
+        "들어가 있는 비공개 채널",
+        {
+          managing_slack_channel_id: "C0TEAM000",
+          managing_slack_channel: { name: "deals", is_private: true },
+        },
+        "#deals",
+      ],
+      [
+        "볼 수 없는 비공개 채널",
+        { managing_slack_channel: { name: null, is_private: true } },
+        "비공개 채널",
+      ],
+      [
+        "Slack이 알려 주지 않은 채널",
+        { managing_slack_channel: { name: null, is_private: null } },
+        "이름을 확인하지 못한 채널",
+      ],
+    ] as const) {
+      test(`${what}은 이름이나 볼 수 있는 만큼으로 보이고, 고치지 않고 저장하면 그대로다`, async () => {
+        const server = teamServer();
+        const { api } = renderAt(`/members/teams/${TEAM_ID}`, {
+          ...server.routes,
+          [`GET /v1/teams/${TEAM_ID}`]: () =>
+            json(200, { ...server.team, ...told }),
+        });
+        const user = await setupUser();
+        expect(await screen.findByText(`지정됨: ${shown}`)).toBeDefined();
+        const input = await field();
+        expect((input as HTMLInputElement).value).toBe(shown);
+        expect(document.body.textContent).not.toContain("C0TEAM000");
+        await user.click(saveButton(input));
+        await closed();
+        expect(puts(api)).toHaveLength(0);
+        expect(
+          api.calls.filter((call) => call.path.endsWith("/slack-channels")),
+        ).toEqual([]);
+      });
+    }
+
     test("속하지 않은 멤버에게는 바꾸는 단추 없이 정한 채널만 보인다", async () => {
       const outside: TeamDetail = {
         id: TEAM_ID,
@@ -2491,10 +2552,9 @@ describe("팀 화면", () => {
       const input = await field();
       await user.type(input, "C0123ABCD");
       await user.click(saveButton(input));
-      expect(
-        (await within(screen.getByRole("dialog")).findByRole("alert"))
-          .textContent,
-      ).toContain("오너만 할 수 있습니다");
+      expect((await refusalNote()).textContent).toContain(
+        "오너만 할 수 있습니다",
+      );
       expect((input as HTMLInputElement).value).toBe("C0123ABCD");
       expect(screen.getByText("아직 정하지 않았습니다")).toBeDefined();
     });
@@ -3082,10 +3142,7 @@ describe("에이전트 관리자", () => {
     const picker = await openAdminPicker();
     await adminNamed("Mate");
     await pick(user, picker, "결제");
-    // Load-failure panels on the page show the same 404 words; the refusal is the alert.
-    expect(
-      await screen.findByText(refusal, { selector: "[role=alert]" }),
-    ).toBeDefined();
+    expect((await refusalNote()).textContent).toBe(refusal);
     await waitFor(() => expect(picker.disabled).toBe(false));
     // Nothing was added, nothing is announced as done.
     // 결제팀 also names the team page, so look for its manager row. `=== null`,
@@ -3105,7 +3162,7 @@ describe("에이전트 관리자", () => {
     ).toHaveLength(1);
   });
 
-  test("관리자 빼기가 거절되면 그 사람은 목록에 남고, 사유가 남고, 토스트가 없다", async () => {
+  test("관리자 빼기가 거절되면 그 사람은 목록에 남고, 창이 닫혀도 사유가 남는다", async () => {
     const refusal = "대상을 찾을 수 없습니다 — 목록에서 다시 여세요.";
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
@@ -3122,15 +3179,14 @@ describe("에이전트 관리자", () => {
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
-    expect(
-      await screen.findByText(refusal, { selector: "[role=alert]" }),
-    ).toBeDefined();
-    // The dialog is gone and the row stays: the server did not remove them.
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The dialog and its button are gone and the row stays: the server did
+    // not remove them.
+    expect(await toastSaid()).toBe(refusal);
+    expect(toastRegion()?.getAttribute("data-tone")).toBe("error");
+    expect(screen.queryByRole("dialog") === null).toBe(true);
     expect(
       screen.getByRole("button", { name: "관리자에서 빼기: Mate" }),
     ).toBeDefined();
-    expect(toastRegion() === null).toBe(true);
   });
 
   test("에이전트 관리자인 멤버가 자기 자신을 빼면 관리 권한을 잃는다고 경고하고, 취소하면 보내지 않는다", async () => {

@@ -8,6 +8,7 @@ import {
   type HandoffAnswer,
   type HandoffCallStore,
   type HandoffConfirmationStore,
+  type HandoffReturns,
   type HandoffStore,
   type HandoffToOpen,
   type HandoffWriting,
@@ -31,11 +32,12 @@ import { readScope } from "../access-control/index.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs, handoffMessages, sessions, turns } from "../schema.ts";
+import { insertAgentActReceipt, turnStopped } from "../sessions/index.ts";
 import {
   createHandoffCallStore,
   type HandingPlace,
   readersOf,
-  turnStopped,
+  type TakeWords,
 } from "./handoff-calls.ts";
 import { createHandoffConfirmationStore } from "./handoff-confirmations.ts";
 import {
@@ -76,8 +78,14 @@ const NOT_OPEN: HandoffWritten = { outcome: "not_open" };
 export type HandoffStoreParts = HandoffEndParts & {
   /** Who reads the places a session answers in. */
   placeOf: HandingPlace;
+  takeWords: TakeWords;
   /** Tells a session's thread that what came back was not brought there. */
   tellUnconfirmed(tx: Database, sessionId: SessionId): Promise<unknown>;
+  /** Tells it that what came back waits for the agent's budget. */
+  tellBudget(
+    tx: Database,
+    returns: Pick<HandoffReturns, "sessionId" | "turnSequence">,
+  ): Promise<unknown>;
   /**
    * Holds a conversation's turn, so that a stop of it comes before or after:
    * whether it runs still, and no emergency stop holds.
@@ -200,7 +208,7 @@ export function createPostgresHandoffStore(
   }
 
   return {
-    ...createHandoffCallStore(db, parts.placeOf),
+    ...createHandoffCallStore(db, parts.placeOf, parts.takeWords),
     ...createHandoffConfirmationStore(db, parts.onUnread),
 
     hand: (input) =>
@@ -281,6 +289,14 @@ export function createPostgresHandoffStore(
           read: await readByGiver(tx, giver),
         });
         await startLine(tx, input);
+        await insertAgentActReceipt(tx, {
+          operation: "hand_off_work",
+          workspaceId: input.workspaceId,
+          agentId: input.giverAgentId,
+          askedBy: { kind: "user", id: input.asker.userId },
+          at: giver,
+          result: { handoff_id: id, receiver_agent_id: input.receiverAgentId },
+        });
         return { outcome: "handed", id };
       }),
 
@@ -466,6 +482,10 @@ export function createPostgresHandoffStore(
       for (const ref of back) {
         await db.transaction((tx) => giveUpReturn(tx, ref, reason));
       }
+    },
+
+    async tellReturnsWaitForBudget(returns) {
+      await db.transaction((tx) => parts.tellBudget(tx, returns));
     },
 
     ask: (sessionId, writing) =>

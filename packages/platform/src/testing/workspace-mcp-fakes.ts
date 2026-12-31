@@ -3,6 +3,10 @@ import {
   type WorkspaceMcpConnectionLayer,
 } from "@werft-ai/contracts";
 import type { Photo } from "../access-control/ports/profile-store.ts";
+import type {
+  McpTokenRevocationStore,
+  McpTokenRevocationTry,
+} from "../extensions/ports/mcp-token-revocations.ts";
 import {
   type OutboundHttp,
   type OutboundRequest,
@@ -269,7 +273,9 @@ const NO_CONNECTION: WorkspaceMcpServerRecord["connection"] = {
   grantedScope: null,
   refreshFailedAt: null,
   toolList: null,
+  toolsUnread: null,
   account: null,
+  defaultFolder: null,
 };
 
 /**
@@ -283,6 +289,7 @@ export function memoryWorkspaceMcpStore(
   const rows = new Map<string, Stored>();
   const inactive = new Set<string>();
   const icons = new Map<string, Photo>();
+  const booked = new Map<string, McpTokenRevocationTry>();
   const serviceKeys = new Map<string, ServiceAccountKey>();
   const personOf = (userId: string): WorkspaceMcpPerson => ({
     userId,
@@ -398,6 +405,7 @@ export function memoryWorkspaceMcpStore(
           toolDefault: "read_only",
           toolsReadOnly: [],
           toolChoices: {},
+          toolsOff: {},
           defaultInstall: true,
           createdBy: personOf(input.actorUserId),
           createdAt: new Date("2026-11-15T00:00:00.000Z"),
@@ -568,6 +576,21 @@ export function memoryWorkspaceMcpStore(
       };
       return { outcome: "saved", record: copy(stored), revocation };
     },
+    async setDefaultFolder(input) {
+      workspaceOnly(input.subject);
+      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      const { connection } = stored.record;
+      if (connection.generation !== input.generation) {
+        return { outcome: "reconnected" };
+      }
+      if ((connection.defaultFolder?.id ?? null) !== input.expectedId) {
+        return { outcome: "stale" };
+      }
+      connection.defaultFolder = input.folder;
+      return { outcome: "saved", receiptId: crypto.randomUUID() };
+    },
     async saveIcon(workspaceId, serverId, icon) {
       const stored = held(workspaceId, serverId);
       if (!stored) return;
@@ -596,7 +619,13 @@ export function memoryWorkspaceMcpStore(
       }
       const revocation = revocationOf(stored);
       dropConnection(stored, true);
-      return { outcome: "disconnected", record: copy(stored), revocation };
+      const record = copy(stored);
+      if (revocation === null) {
+        return { outcome: "disconnected", record, revocationId: null };
+      }
+      const id = crypto.randomUUID();
+      booked.set(id, { id, attempt: 0, server: record, revocation });
+      return { outcome: "disconnected", record, revocationId: id };
     },
     async credentialOf(
       workspaceId,
@@ -749,7 +778,11 @@ export function memoryWorkspaceMcpStore(
       stored.record.toolsReadOnly = input.tools
         .filter((tool) => tool.readOnly)
         .map((tool) => tool.name);
-      return { outcome: "saved", record: copy(stored) };
+      // The Postgres store's tests cover what a second read finds.
+      return { outcome: "saved", record: copy(stored), changes: null };
+    },
+    async turnOnOwnTools() {
+      throw new Error("the memory store keeps the workspace's connection only");
     },
     async setToolRules(input) {
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
@@ -853,8 +886,21 @@ export function memoryWorkspaceMcpStore(
     },
   };
 
+  const tokenRevocations: McpTokenRevocationStore = {
+    async claim(id) {
+      const tried = id === undefined ? [...booked.values()][0] : booked.get(id);
+      return tried ? { ...tried, attempt: tried.attempt + 1 } : null;
+    },
+    async settle(tried, outcome) {
+      if (outcome === "later") booked.set(tried.id, tried);
+      else booked.delete(tried.id);
+    },
+  };
   return {
     store,
+    tokenRevocations,
+    /** The tokens set aside to be revoked, by id. */
+    booked,
     inactive,
     /** What the store holds for a server, credentials included, for assertions. */
     stored: (serverId: string) => rows.get(serverId),

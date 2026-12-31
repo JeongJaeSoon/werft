@@ -86,6 +86,7 @@ const console_: Way = async (heard, sharing) => {
       findLiveSlackChannel: async () => binding,
     },
     sharingOf: channelSharingNow({ sharing, switchesOf, now }),
+    channelNames: async () => new Set(),
     now,
   } as unknown as Parameters<typeof createRoutineService>[0]);
   const caller = callerFor(
@@ -188,7 +189,9 @@ const start: Way = (heard, sharing) => {
         status: "allowed",
         principal: { ownerId: WORKSPACE },
         userId: MAKER,
+        guest: false,
       }),
+      guestsIn: async () => "absent",
       sharingOf: channelSharingNow({ sharing, switchesOf, now }),
       messages: { closeStarted: async () => {} },
       now,
@@ -246,6 +249,7 @@ const run: Way = async (heard, sharing) => {
     channelId: CHANNEL,
     threadTs: null,
     kind: "look_around",
+    updatesRepositoryId: null,
   } as RoutineRecord);
   return at.block ?? "opens";
 };

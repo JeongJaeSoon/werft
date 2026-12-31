@@ -63,7 +63,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
 | 人の回答を待つ時間（`PENDING_REQUEST_TTL_SEC`） | `1800` | `1`–`604800` 秒 | 未応答の非 park 要求を期限切れ終了 |
-| 反応がないときに打ち切る時間（`turn_stall_after_sec`） | `1800` | `60`–`604800` 秒 | モデル・ツール出力がなければ `failed(turn_stalled)`。[動いているツール](/sessions/lifecycle)は除く |
+| 反応がないときに打ち切る時間（`turn_stall_after_sec`） | `1800` | `60`–`604800` 秒 | モデル・ツール出力がなければ `failed(turn_stalled)`。[動いているツール](/sessions/lifecycle#turn-states)は除く |
 | モデルへの再試行（`PROVIDER_MAX_RETRIES`） | `2` | `0`–`10` 回 | 尽きると `failed(api_error)`（`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`） |
 | することがないときに枠を空ける時間（`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`） | `120` | `60`–`7200` 秒 | 入力のない worker を終了してスロット返却 |
 | 1セッションの最大コスト（`SESSION_COST_LIMIT_USD`） | `25` | `0` 超 `1000000` 以下 USD | `BUDGET_EXCEEDED`、新ターン保留・スロット返却 |
@@ -82,7 +82,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 状態の修復: 直さず記録だけする（`RECONCILER_DRY_RUN`） | `false` | `true`・`false` | `true` は DB 更新せずログのみ（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)） |
 | 終了したセッションの Slack スレッドの接続を切る（`SLACK_ROLE_CLOSE_LINKS`） | `true` | `true`・`false` | `true` は自然に終わったセッションのスレッドの接続を切る。人が終了したセッションの接続は、この設定に関係なく切れる |
 | 監査記録のコピーをファイル保存先に置く（`audit_export_enabled`） | `false` | `true`・`false` | `true` なら監査行を checkpoint bucket にコピー（[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)）。object store をオフにした設置ではオンにできません |
-| 使っていないセッションの削除（`session_cleanup_after_days`） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | `7` 日前通知 → 非表示 → `7` 日後 purge（[未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
+| 使っていないセッションの削除（`session_cleanup_after_days`、変更はプライマリオーナーのみ） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | `7` 日前通知 → 非表示 → `7` 日後 purge（[未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
 | 停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 経過後に scheduler が workspace 回収（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | 一時停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 復元可能な `paused` セッションの workspace 回収 |
 | 待機中のセッションの作業領域の保持（`workspace_detached_ttl_sec`、env なし） | `86400`（`1` 日） | `0`–`315360000` 秒 | worker が離れた開いたセッションのうち、最後のターンまで checkpoint が覆っているものの workspace 回収 |
@@ -198,7 +198,7 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | なし | JSON object 形式の nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | なし | JSON array 形式の tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | なし | 標準レベルの worker Pod の `runtimeClassName`（values `worker.runtimeClassName`、[より強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)） |
-| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 専用VMレベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動せず、より低いレベルで代わりに動かすこともしない |
+| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 専用VMレベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動しません。このとき標準レベルの runtime があれば標準で実行し、標準もないか、インストールの最低レベルが最高レベル（`highest`）の場合は実行を保留します |
 | `EXECUTION_K8S_DOCKER_NAMESPACE` | なし | docker セッションの Pod の namespace（values `worker.vm.docker`、[docker セッションの場所](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)）。空のときは下の docker の値を読まない。設定するときは `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` も必要。api はこの値があるときだけ[docker セッションの分離の確認](/run-server/self-hosting/kubernetes#docker-gate)の結果を示す |
 | `EXECUTION_K8S_ISOLATION_CHECK_JOB` | なし | chart が描く隔離確認 Job の名前（values `isolationCheck.enabled`）。この値があるときだけ、scheduler が隔離確認 Job の結果を読んで保存し、api が示す。どの Job を待つかは、設置とアップグレードのたびに migrate Job がデータベースに書く。chart だけが設定する |
 | `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | なし | docker を止めたか名前を変えた後に残った namespace。その中の worker と workspace を読み続けて回収する |
@@ -368,7 +368,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
   3. 取り上げた Pod・hostname は再登録できない。ランタイムをもう一度動かすには作り直す。Kubernetes は `kubectl -n <namespace> delete pod <seat>`、単一サーバーは `docker stop <seat>`、`docker rm -v <seat>` の後に `scripts/test-ops.sh start`。
 - **状態と自動削除**: コンソールの応答サーバー画面は「接続中」、「応答なし」（最後に要求した日時も表示）、「切断済み」（人が切った、または別のプロセスが使ったため取り消した）を表示します。停止時に接続を切ったサーバーと、同じ場所（同じ Pod やコンテナ）が登録し直して前の接続が取り消されたサーバーは、処理中のターンがなければ一覧に出ません。何も伝えずに止まったサーバーは、新しいサーバーが起動しても「応答なし」のまま残り、オーナーがその行で接続を切ります。Kubernetes で登録したランタイムが 1 日のあいだ api を呼ばず、処理中のターンもなければ、reconciler が一覧から削除して登録を終えます。起動し直したランタイムは新しく登録します。運用者が切った行、別のプロセスが使ったため取り消した行、Compose（ソケット）と env の値の行は自動では削除されません。登録と自動削除は監査記録に残ります。
 - **エンジンと登録の資格**: エンジンの子プロセスはランタイムと同じユーザー（`uid 1000`）で動くため、登録トークンのファイルや登録ソケットに届く。防げないが痕跡は残る。同じ席が再登録すると前の bearer は取り上げられてそのターンは終わり、登録した bearer を別の `runtime_id` で使うと api が取り上げる。
-- **ツールと決定**: workspace volume や組み込みツールなしで、読み取りツール五つ（`read_thread`・`read_channel_summary`・`read_turns`・`list_open_tasks`・`read_task_progress`、出力最大 `12` KiB）と決定ツール（`reply`・`route_to_task`・`spawn_task`・`no_reply`）のみ許可します（1 ターンにモデル最大 `8` 回・ツール最大 `12` 回）。
+- **ツールと決定**: workspace volume や組み込みツールなしで、読み取りツール三つ（`read_thread`・`read_channel_summary`・`read_turns`、出力最大 `12` KiB）、エージェント自身の作業を探す `find_work`、今の状態を読む `get_status`、Werft のドキュメントを探す `search_docs` と使い方を読む `read_skill`、決定ツール（`reply`・`route_to_task`・`spawn_task`・`no_reply`）のみ許可します（1 ターンにモデル最大 `8` 回・ツール最大 `12` 回）。
 - **メモリ・終了・時計**: トピックセッションは `10` 分アイドルまたは `96` KiB 超で初期化され、既定 `2560Mi` コンテナで `8` セッションを保持します。SIGTERM 時は実行中ターンを最大 `150` 秒 lease まで完了してから終了します（猶予 `165` 秒）。`api`・`slack`・DB ホストの時計は NTP で同期します。
 
 ## 設定ドキュメントのインポート・エクスポート [#설정-문서-가져오기내보내기]

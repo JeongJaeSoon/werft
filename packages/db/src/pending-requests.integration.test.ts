@@ -889,9 +889,10 @@ integration("pending requests and answers on PostgreSQL", () => {
 
       const judged = gatewayWith();
       const check = (grant: string) =>
-        judged.sessionAllow(worker.principal, {
+        judged.allowCheck(worker.principal, {
           ...(worker.scope as WorkerScope & { turn_id: string }),
-          grant_request_id: grant,
+          allow: "session",
+          request_id: grant,
           tool_call_id: "toolu_later",
           input_hash: HASH_A,
         });

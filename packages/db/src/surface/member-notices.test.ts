@@ -1,14 +1,16 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { UserLocale } from "@werft-ai/contracts";
-import type {
-  Caller,
-  MemberNotice,
-  MemberNoticeInput,
+import {
+  type Caller,
+  MEMBER_NOTICE_TO,
+  type MemberNotice,
+  type MemberNoticeInput,
+  type MemberNoticeTo,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkspaceKeyStore } from "../access-control/api-keys.ts";
 import { signInWithExternalIdentity } from "../access-control/identity.ts";
@@ -41,6 +43,7 @@ import { tellMaskingFile } from "./masking-file-notices.ts";
 import {
   createPostgresMemberNoticeStore,
   enqueueMemberNotice,
+  takeLastNotice,
 } from "./member-notices.ts";
 import {
   registerSlackInstallation,
@@ -623,6 +626,161 @@ test.each([
     ]);
   },
 );
+
+describe("[보안] each kind goes only to who may have it at that moment", () => {
+  const kinds = Object.entries(MEMBER_NOTICE_TO) as [
+    MemberNotice["kind"],
+    MemberNoticeTo,
+  ][];
+  const set = (to: Person, now: Partial<typeof memberships.$inferInsert>) =>
+    db.transaction(async (tx) => {
+      // No trigger keeps the primary owner in, or an owner.
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx
+        .update(memberships)
+        .set(now)
+        .where(eq(memberships.userId, to.id));
+    });
+  const BLOCKED = { blockedAt: new Date(), blockedVia: "slack" } as const;
+  const LOSES = {
+    "still the primary owner": async () => {},
+    "an owner, and the primary owner no more": (_to, next) => makePrimary(next),
+    "a member": async (to, next) => {
+      await makePrimary(next);
+      await set(to, { role: "member" });
+    },
+    disabled: (to) => set(to, { disabledAt: new Date() }),
+    "kept from signing in": (to) => set(to, BLOCKED),
+  } satisfies Record<string, (to: Person, next: Person) => Promise<unknown>>;
+  /** Why it is not sent; null for one that is. */
+  const kept = (
+    kind: MemberNotice["kind"],
+    needed: MemberNoticeTo,
+    now: keyof typeof LOSES,
+  ) => {
+    if (now === "disabled" || now === "kept from signing in") {
+      return "not_a_member";
+    }
+    if (needed === "primary_owner" && now !== "still the primary owner") {
+      return "not_primary_owner";
+    }
+    if (needed === "owner" && now === "a member") return "not_an_admin";
+    // These two stand for something as well, and here there is none.
+    if (kind === "slack_apps_to_approve") return "nothing_to_approve";
+    if (kind === "conversation_deletion_scheduled") return "already_settled";
+    return null;
+  };
+  const tell = (to: Person, kind: MemberNotice["kind"], sourceKey: string) =>
+    enqueueMemberNotice(db, {
+      workspaceId,
+      userId: to.id,
+      sourceKey,
+      kind,
+      facts: kind === "slack_apps_to_approve" ? { scopes: [] } : {},
+    } as unknown as MemberNoticeInput);
+
+  test.each(
+    Object.keys(LOSES).flatMap((now) =>
+      ["first", "next"].map((nth) => [now as keyof typeof LOSES, nth] as const),
+    ),
+  )("%s by the %s try", async (now, nth) => {
+    await ownApp();
+    const next = await someone({ role: "owner" });
+    const to = await someone({ role: "owner" });
+    await makePrimary(to);
+    for (const [kind] of kinds) await tell(to, kind, "event:1");
+    if (nth === "next") {
+      for (;;) {
+        const claim = await store().claim();
+        if (claim === null) break;
+        await store().settle(claim, {
+          status: "pending",
+          errorCode: "rate_limited",
+          retryInMs: 60_000,
+        });
+      }
+      await db.update(slackMemberNotices).set({ nextAttemptAt: new Date(0) });
+    }
+    await LOSES[now](to, next);
+    const sent = (await sendEach()).sort();
+    const why = kinds.map(([kind, needed]) => {
+      const before =
+        nth === "next" ? kept(kind, needed, "still the primary owner") : null;
+      return [kind, before ?? kept(kind, needed, now)] as const;
+    });
+    expect(sent).toEqual(
+      why.flatMap(([kind, code]) => (code === null ? [kind] : [])).sort(),
+    );
+    const skipped = await db
+      .select({
+        kind: slackMemberNotices.kind,
+        code: slackMemberNotices.errorCode,
+        facts: slackMemberNotices.facts,
+      })
+      .from(slackMemberNotices)
+      .where(eq(slackMemberNotices.status, "skipped"));
+    expect(
+      Object.fromEntries(skipped.map(({ kind, code }) => [kind, code])),
+    ).toEqual(Object.fromEntries(why.filter(([, code]) => code !== null)));
+    expect(skipped.every(({ facts }) => Object.keys(facts).length === 0)).toBe(
+      true,
+    );
+  });
+
+  test("and who may again is told of what comes after", async () => {
+    await ownApp();
+    const next = await someone({ role: "owner" });
+    const to = await someone({ role: "owner" });
+    await makePrimary(to);
+    const kinds = ["conversation_hidden", "conversation_hide_asked"] as const;
+    const told = async (event: string) => {
+      for (const kind of kinds) await tell(to, kind, event);
+      return (await sendEach()).sort();
+    };
+    await set(to, BLOCKED);
+    expect(await told("event:1")).toEqual([]);
+    await set(to, { blockedAt: null, blockedVia: null });
+    expect(await told("event:2")).toEqual([...kinds]);
+    await LOSES["a member"](to, next);
+    expect(await told("event:3")).toEqual([]);
+    await set(to, { role: "owner" });
+    expect(await told("event:4")).toEqual(["conversation_hide_asked"]);
+    await makePrimary(to);
+    expect(await told("event:5")).toEqual([...kinds]);
+  });
+
+  test("an app's last one goes to the primary owner, unless they are kept from signing in", async () => {
+    await ownApp();
+    const by = await someone({ role: "owner", name: "Kim" });
+    const to = await someone({ role: "owner" });
+    await makePrimary(to);
+    const [app] = await db.select({ id: slackApps.id }).from(slackApps);
+    const last = async () =>
+      (
+        await takeLastNotice(db, {
+          workspaceId,
+          slackAppId: app?.id ?? "",
+          actorUserId: by.id,
+          receiptId: randomUUID(),
+          canSend: true,
+        })
+      ).notice?.slackUserId;
+    expect(await last()).toBe(to.slackUserId);
+    await set(to, BLOCKED);
+    expect(await last()).toBeUndefined();
+  });
+
+  /** The kinds taken to be sent, each marked sent. */
+  async function sendEach() {
+    const sent: string[] = [];
+    for (;;) {
+      const claim = await store().claim();
+      if (claim === null) return sent;
+      await store().settle(claim, { status: "sent", slackTs: "1.0" });
+      sent.push(claim.kind);
+    }
+  }
+});
 
 test("one event has one notice per person and kind, under any key", async () => {
   await ownApp();

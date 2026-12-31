@@ -35,6 +35,7 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowLines,
   SettingRow,
   SettingsSection,
@@ -70,6 +71,7 @@ import {
 } from "../auth/guard.tsx";
 import { LOGIN_DOMAIN_PATTERN, LOGIN_DOMAINS_MAX } from "../auth/limits.ts";
 import { focusLeftBehind, focusOrReason } from "../components/focus.ts";
+import { GOOGLE_ISSUER } from "../components/identity-proof.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -81,6 +83,11 @@ import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
+import {
+  AutomaticDeactivation,
+  ToConnectOnceDeleted,
+  toConnectQuery,
+} from "./login-directory.tsx";
 import { LoginJoinSettings } from "./login-join.tsx";
 import {
   CredentialLifetimeSettings,
@@ -193,7 +200,7 @@ function ProviderTable({
   const { t, locale } = useI18n();
   return (
     <TableContainer label={t("loginProviders.services")} framed>
-      <Table aria-label={t("loginProviders.services")}>
+      <Table aria-label={t("loginProviders.services")} stackOnPhone>
         <TableHeader>
           <TableRow>
             <TableHead scope="col" ratio={1}>
@@ -202,12 +209,7 @@ function ProviderTable({
             <TableHead scope="col" ratio={0} variant="nowrap">
               {t("loginProviders.column.state")}
             </TableHead>
-            <TableHead
-              scope="col"
-              ratio={0}
-              variant="nowrap"
-              className="max-md:hidden"
-            >
+            <TableHead scope="col" ratio={0} variant="nowrap">
               {t("loginProviders.column.tested")}
             </TableHead>
           </TableRow>
@@ -226,17 +228,17 @@ function ProviderTable({
                     </Link>
                   </TextLink>
                   <Code
-                    className="max-md:wrap-anywhere md:truncate"
+                    className="truncate as-rows:whitespace-normal as-rows:wrap-anywhere"
                     title={provider.issuer}
                   >
                     {provider.issuer}
                   </Code>
                 </RowLines>
               </TableCell>
-              <TableCell variant="nowrap">
+              <TableCell variant="nowrap" keepOnPhone>
                 <StateBadge state={provider.state} />
               </TableCell>
-              <TableCell variant="nowrap" className="max-md:hidden">
+              <TableCell variant="nowrap">
                 <Text as="span" variant="meta">
                   {provider.tested_at ? (
                     <TableTime value={provider.tested_at} locale={locale} />
@@ -472,10 +474,6 @@ type Editing =
   | "delete"
   | null;
 
-// The server refuses a Google provider that does not require a verified
-// email; the screen does not offer what it would refuse.
-const GOOGLE_ISSUER = "https://accounts.google.com";
-
 export function LoginProviderScreen() {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -563,6 +561,10 @@ function ProviderSettings({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [editing, setEditing] = useState<Editing>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const toConnect = useQuery({
+    ...toConnectQuery(client, provider.id),
+    enabled: editing === "delete",
+  });
   const on = isOn(provider);
   const elsewhere = redirectOriginElsewhere(provider.redirect_uri);
   const router = useRouter();
@@ -843,11 +845,8 @@ function ProviderSettings({
               }
               actions={
                 <Action
-                  label={t(
-                    refresh.isPending
-                      ? "loginProviders.refreshing"
-                      : "loginProviders.refresh",
-                  )}
+                  label={t("loginProviders.refresh")}
+                  working={refresh.isPending && t("loginProviders.refreshing")}
                   reason={withheld ?? locked}
                   busy={busy}
                   onClick={() => {
@@ -1045,11 +1044,8 @@ function ProviderSettings({
               description={t("loginProviders.testHint")}
               actions={
                 <Action
-                  label={t(
-                    test.isPending
-                      ? "loginProviders.testStarting"
-                      : "loginProviders.test",
-                  )}
+                  label={t("loginProviders.test")}
+                  working={test.isPending && t("loginProviders.testStarting")}
                   reason={
                     withheld ??
                     (provider.state === "draft"
@@ -1069,11 +1065,8 @@ function ProviderSettings({
                 title={t("loginProviders.enable")}
                 actions={
                   <Action
-                    label={t(
-                      enable.isPending
-                        ? "loginProviders.enabling"
-                        : "loginProviders.enable",
-                    )}
+                    label={t("loginProviders.enable")}
+                    working={enable.isPending && t("loginProviders.enabling")}
                     reason={
                       withheld ??
                       (provider.state === "ready"
@@ -1092,6 +1085,12 @@ function ProviderSettings({
             )}
           </>
         }
+      />
+      <AutomaticDeactivation
+        key={provider.id}
+        provider={provider}
+        on={on}
+        withheld={withheld}
       />
       <DangerZone title={t("workspace.danger")}>
         <DangerZoneRow
@@ -1241,6 +1240,12 @@ function ProviderSettings({
             <FieldLabel>{t("loginProviders.domains")}</FieldLabel>
             <Input
               name="allowed_domains"
+              // Joining without an invite takes a domain list to go by; one
+              // saved with none keeps its other settings editable.
+              required={
+                provider.jit_role !== null &&
+                provider.allowed_domains.length > 0
+              }
               autoComplete="off"
               spellCheck={false}
               placeholder="example.com"
@@ -1252,6 +1257,8 @@ function ProviderSettings({
           </Field>
           <Field>
             <FieldLabel>{t("loginProviders.verified")}</FieldLabel>
+            {/* The server refuses a Google provider that does not require a
+                verified email; the screen does not offer it. */}
             {provider.issuer === GOOGLE_ISSUER ? (
               <FieldDescription>
                 {t("loginProviders.verifiedGoogle")}
@@ -1312,11 +1319,7 @@ function ProviderSettings({
         busy={disable.isPending}
         onConfirm={() => disable.mutate(undefined)}
       >
-        {dialogError ? (
-          <Alert variant="red" role="alert">
-            <AlertDescription>{dialogError}</AlertDescription>
-          </Alert>
-        ) : null}
+        <RefusalNote>{dialogError}</RefusalNote>
       </ConfirmDialog>
       <ConfirmDialog
         open={editing === "delete"}
@@ -1327,13 +1330,15 @@ function ProviderSettings({
         cancelLabel={t("common.cancel")}
         tone="danger"
         busy={remove.isPending}
+        // Not before it is known whether anybody has to do something first.
+        confirmDisabled={toConnect.isLoading}
         onConfirm={() => remove.mutate(undefined)}
       >
-        {dialogError ? (
-          <Alert variant="red" role="alert">
-            <AlertDescription>{dialogError}</AlertDescription>
-          </Alert>
-        ) : null}
+        <ToConnectOnceDeleted
+          people={toConnect.data ?? []}
+          unknown={toConnect.isError}
+        />
+        <RefusalNote>{dialogError}</RefusalNote>
       </ConfirmDialog>
     </div>
   );

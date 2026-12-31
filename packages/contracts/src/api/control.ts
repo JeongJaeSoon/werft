@@ -5,14 +5,6 @@ import { revisionSchema, turnIdSchema } from "../shared/index.ts";
 import { receiptAcceptedResponseSchema } from "./receipt.ts";
 import { admissionStateSchema, terminalTurnStatusSchema } from "./session.ts";
 
-export const RECOVERY_DECISION_VALUES = [
-  "abandon",
-  "confirm_completed",
-  "close",
-  "start_fresh",
-  "retry_restore",
-] as const;
-
 export const interruptSessionRequestSchema = z
   .object({ target_turn_id: turnIdSchema })
   .strict();
@@ -68,9 +60,9 @@ export const recoveryDecisionRequestSchema = z.discriminatedUnion("decision", [
       target_turn_id: turnIdSchema.optional(),
     })
     .strict(),
-  // Restore the same checkpoint again on a session its failed restores
-  // stopped, once what made them fail is fixed. The
-  // failure count starts over and queued input runs.
+  // Restore the same checkpoint again on a session its failed restores or its
+  // failed resume stopped, once what made them fail is fixed. The failure
+  // count starts over and queued input runs.
   z
     .object({ ...recoveryDecisionBase, decision: z.literal("retry_restore") })
     .strict(),
@@ -129,7 +121,8 @@ export const terminateSessionResponseSchema = receiptAcceptedResponseSchema
 // actually reached. `no_op` is true when that terminal was not the
 // interrupt's doing — the turn had already ended when it was asked, or ended
 // on its own first — and false for `interrupted` and for `outcome_unknown`
-// reached while it was pending, where nobody can say.
+// reached while it was pending, where nobody can say. It is false too where the
+// interrupt stopped what an ended turn had left running.
 export const interruptReceiptResultSchema = z.object({
   turn_id: turnIdSchema,
   terminal: terminalTurnStatusSchema,

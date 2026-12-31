@@ -22,12 +22,12 @@ import {
   githubCeilingSection,
   githubPackagesSection,
   installationConfigSection,
-  maskingRulesSection,
   mcpServersSection,
   memoryCeilingSection,
   repositoriesSection,
   workspaceSettingsSection,
 } from "@werft-ai/db";
+import { maskingRulesSection } from "@werft-ai/db/masking";
 import type { SettingSection, TransferDefinitions } from "@werft-ai/platform";
 
 /**

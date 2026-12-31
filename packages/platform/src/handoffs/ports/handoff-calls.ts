@@ -12,6 +12,7 @@ import type {
   DeniedCall,
   HandoffAsker,
   HandoffGiver,
+  UncheckedAnswer,
 } from "./handoff-store.ts";
 
 /** The session and attempt a tool call's grant names. */
@@ -49,8 +50,12 @@ export type GivenHandoff = {
   endReason: HandoffEndReason | null;
   /** As `HandoffBack.cutOff`. */
   cutOff: readonly EndingWork[] | null;
+  /** Its worker is silent, and long since nobody has seen it gone. */
+  unconfirmed: boolean;
   /** As `HandoffBack.denied`. */
   denied?: DeniedCall | undefined;
+  /** As `HandoffBack.unchecked`. */
+  unchecked?: UncheckedAnswer | undefined;
   /** The posts the title was written from, as a turn's `sources`. */
   titleSources: unknown;
   /** The other channels the work was told of; null for none. */
@@ -80,4 +85,13 @@ export interface HandoffCallStore {
   callingTurn(call: HandoffCall): Promise<CallingTurn | null>;
   /** What was handed on from there, the newest first; one of them by `id`. */
   givenBy(from: HandingFrom, id?: HandoffId): Promise<GivenHandoff[]>;
+  /**
+   * Keeps that a session, or a conversation's turn, is told what the agents
+   * these were handed to wrote, before it is: work of theirs closed to guests
+   * for a package update closes to them what the reader leaves too.
+   */
+  toldOf(
+    reader: { sessionId: string } | { turnId: string },
+    ids: readonly HandoffId[],
+  ): Promise<void>;
 }

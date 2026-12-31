@@ -4,6 +4,7 @@ import {
   type LookAroundSource,
   type ReceiptOperation,
   type RoutineKind,
+  type RoutineRunReadReason,
   type RoutineRunReason,
   type RoutineSchedule,
   type RoutineSkipReason,
@@ -13,6 +14,7 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import {
+  changedList,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   type LookAroundProposalStanding,
@@ -20,6 +22,7 @@ import {
   type LookAroundStopStore,
   nextFailStreak,
   type Principal,
+  type RoutineAudit,
   type RoutineCreateInput,
   type RoutineRecord,
   type RoutineRunRead,
@@ -28,6 +31,7 @@ import {
   type RoutineRunState,
   type RoutineState,
   type RoutineStore,
+  type RoutineToldUpdate,
   RoutineTransitionRefusedError,
   receiptActorOf,
   watchedChannels,
@@ -54,6 +58,8 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { turnCarriesRoutine } from "../github/index.ts";
+import { oneRead } from "../one-read.ts";
+import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { textArrayLiteral, UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
@@ -65,10 +71,12 @@ import {
   principalReceipt,
   routineTurnStatuses,
   sessionCleanedUp,
+  sessionMadeUnderKey,
   sessionPart,
   sessionParts,
   sessionProviderTokens,
   turnAwaitsInput,
+  unansweredInRun,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -77,6 +85,7 @@ import {
 } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
 import { leftNoPlaceToLookAt } from "./look-around-reads.ts";
+import { requireRights } from "./routine-rights.ts";
 import type { StoredPausedReason } from "./schema.ts";
 import { pausedReasonOf, type StoredPause } from "./shared-channel-routines.ts";
 import {
@@ -112,6 +121,7 @@ type RoutineRow = StoredPause & {
   name: string;
   instructions: string;
   found_by_search: AnswerChannelsRead | null;
+  told_updates: RoutineToldUpdate[] | null;
   schedule: RoutineSchedule;
   time_zone: RoutineTimeZone;
   installation_id: string;
@@ -120,6 +130,8 @@ type RoutineRow = StoredPause & {
   run_token_max: Big | null;
   kind: RoutineKind;
   sources: LookAroundSource[] | null;
+  updates_repository_id: string | null;
+  includes_dependabot_alerts: boolean;
   state: RoutineState;
   next_run_at: Instant | null;
   consecutive_misses: number;
@@ -143,6 +155,7 @@ type RunRow = {
   session_tokens_at_start: Big | null;
   session_tokens_at_end: Big | null;
   ended_at: Instant | null;
+  marks: LookAroundRunMark[] | null;
 };
 
 // The receipt each console move writes.
@@ -169,6 +182,7 @@ function routineOf(row: RoutineRow): RoutineRecord {
     name: row.name,
     instructions: row.instructions,
     foundBySearch: row.found_by_search,
+    closedToGuests: row.told_updates !== null,
     schedule: row.schedule,
     timeZone: row.time_zone,
     installationId: row.installation_id,
@@ -177,6 +191,8 @@ function routineOf(row: RoutineRow): RoutineRecord {
     runTokenMax: numberOrNull(row.run_token_max),
     kind: row.kind,
     sources: row.sources,
+    updatesRepositoryId: row.updates_repository_id,
+    includesDependabotAlerts: row.includes_dependabot_alerts,
     state: row.state,
     pausedReason: pausedReasonOf(row),
     nextRunAt: msOrNull(row.next_run_at),
@@ -210,14 +226,32 @@ function runOf(row: RunRow): RoutineRunRecord {
  * A run's reason as it is read. No run fails with none stored but one closed
  * on a deleted source (`finishRun`), and those from before reasons were kept;
  * `sourceDeleted` is whether its session was stopped on one by the run's end.
+ * A time skipped with an empty list of marks had no place to look at.
  */
 const runReason = (
-  row: Pick<RunRow, "state" | "reason">,
+  row: Pick<RunRow, "state" | "reason" | "marks">,
   sourceDeleted: boolean,
-): RoutineRunReason | null =>
-  row.state === "failed" && row.reason === null && sourceDeleted
-    ? "source_deleted"
+): RoutineRunReadReason | null => {
+  if (row.state === "failed" && row.reason === null && sourceDeleted) {
+    return "source_deleted";
+  }
+  return row.reason === "unchanged" && row.marks?.length === 0
+    ? "no_sources"
     : row.reason;
+};
+
+/**
+ * A skip's reason as it is stored: an older api, up meanwhile or put back,
+ * fails on one it does not know. An updates routine is kept from a channel by
+ * its guests alone, so `toldSkip` reads back which of the two it was.
+ */
+const storedSkip = (reason: RoutineSkipReason): RoutineSkipReason =>
+  reason === "channel_guests" ? "sharing_unconfirmed" : reason;
+
+/** `storedSkip` read back, in SQL; `updates` is whether it is an updates one. */
+const toldSkip = (reason: SQL, updates: SQL) =>
+  sql`CASE WHEN ${reason} = 'sharing_unconfirmed' AND ${updates}
+    THEN 'channel_guests' ELSE ${reason} END`;
 
 /**
  * Whether the session is paused on a request of a routine's work that nobody
@@ -299,7 +333,14 @@ async function recordResult(
   );
   if (held === undefined) throw new Error("routine store: run's routine lost");
   if (run.manual) return { routine: routineOf(held), stopped: false };
-  const { streak, stop } = nextFailStreak(held.consecutive_misses, result);
+  // A lockfile that could not be read is no miss of an updates routine: the
+  // server reads it, and the routine runs again once it could.
+  const { streak, stop } = nextFailStreak(
+    held.consecutive_misses,
+    held.updates_repository_id !== null && result === "source_unreadable"
+      ? "unchanged"
+      : result,
+  );
   const [counted] = rowsOf<RoutineRow>(
     await tx.execute(sql`
       UPDATE routines SET consecutive_misses = ${streak}
@@ -350,23 +391,56 @@ export async function insertRoutine(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, instructions_by_user_id, instructions_by_kind,
-        found_by_search, schedule, time_zone, installation_id,
-        channel_id, thread_ts, run_token_max, kind, sources, state,
-        next_run_at, maker_checked, created_at)
+        found_by_search, told_updates, schedule, time_zone, installation_id,
+        channel_id, thread_ts, run_token_max, kind, sources,
+        updates_repository_id, includes_dependabot_alerts, state, next_run_at,
+        maker_checked, created_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
         ${kind && input.createdByUserId}::uuid, ${kind},
         ${input.foundBySearch ? JSON.stringify(input.foundBySearch) : null}::jsonb,
+        ${input.toldUpdates?.length ? JSON.stringify(input.toldUpdates) : null}::jsonb,
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
         ${input.installationId}::uuid, ${input.channelId},
         ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
         ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
-        'on', ${instant(input.nextRunAt)}::timestamptz, true, clock_timestamp())
+        ${input.updatesRepositoryId ?? null},
+        ${input.includesDependabotAlerts ?? false}, 'on',
+        ${instant(input.nextRunAt)}::timestamptz, true, clock_timestamp())
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
   return routineOf(row);
+}
+
+/** Deletes the workspace's routine that updates the repository, if it has one. */
+async function replaceUpdatesRoutine(
+  tx: Database,
+  { workspaceId, updatesRepositoryId }: RoutineCreateInput,
+  principal: Principal,
+): Promise<void> {
+  // One at a time makes a repository's routine: there may be only one.
+  await tx.execute(sql`
+    SELECT 1 FROM catalog_repositories WHERE id = ${updatesRepositoryId}
+    FOR NO KEY UPDATE`);
+  const [present] = rowsOf<Pick<RoutineRow, "id" | "state">>(
+    await tx.execute(sql`
+      SELECT id, state FROM routines
+      WHERE workspace_id = ${workspaceId}::uuid
+        AND updates_repository_id = ${updatesRepositoryId}
+        AND state <> 'deleted'
+      FOR UPDATE`),
+  );
+  if (present === undefined) return;
+  await moveRoutine(tx, present.id, "deleted", deletedSet);
+  await writeSucceededReceipt(tx, principal, {
+    id: randomUUID(),
+    operation: MOVE_OPERATIONS.deleted,
+    resource: { kind: "routine", id: present.id },
+    workspaceId,
+    result: { state_before: present.state, state_after: "deleted" },
+  });
 }
 
 const createScope = (workspaceId: string, agentId: string, key: string) => ({
@@ -383,12 +457,40 @@ const receiptTarget = (routine: RoutineRecord) => ({
   workspace_id: routine.workspaceId,
 });
 
+const askedOf = ({ asked }: Pick<RoutineAudit, "asked">) =>
+  asked === undefined ? {} : { asked };
+
+/**
+ * When it ran before an edit and runs since, of one that changed that. Its name
+ * and instructions are named as changed and never quoted: they are people's
+ * words, and a receipt outlives those.
+ */
+function changedValues(
+  before: RoutineRecord,
+  after: RoutineRecord,
+  changed: readonly string[],
+) {
+  if (!changed.includes("schedule")) return {};
+  const values = ({ schedule, timeZone }: RoutineRecord) => ({
+    schedule,
+    time_zone: timeZone,
+  });
+  return { before: values(before), after: values(after) };
+}
+
 export function createPostgresRoutineStore(db: Database): RoutineStore {
   return {
     create: (input) => insertRoutine(db, input, null),
 
     holdOf: (routineId) => routineHoldOf(db, routineId),
     teamOf: (routineId) => routineTeamOf(db, routineId),
+    forOneRead() {
+      const one = oneRead(db);
+      return {
+        holdOf: (routineId) => routineHoldOf(one, routineId),
+        teamOf: (routineId) => routineTeamOf(one, routineId),
+      };
+    },
     teamChangedAt: (agentId) => teamChangedAtOf(db, agentId),
 
     async find(workspaceId, routineId) {
@@ -477,7 +579,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             start !== null
               ? sql`${instant(start)}::timestamptz, 'open', NULL, 0, NULL, false`
               : sql`${instant(skipped?.at ?? null)}::timestamptz, 'skipped',
-                  ${skipped?.reason ?? null},
+                  ${skipped === null ? null : storedSkip(skipped.reason)},
                   ${skipped?.reason === "server_down" ? skipped.count : 0},
                   now(), ${behindInput}`;
           const marks =
@@ -493,7 +595,10 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               ON CONFLICT (routine_id, scheduled_at) DO NOTHING
               RETURNING *`),
           );
-          run = inserted === undefined ? null : runOf(inserted);
+          run =
+            inserted === undefined
+              ? null
+              : { ...runOf(inserted), reason: skipped?.reason ?? null };
         }
         const [moved] = rowsOf<RoutineRow>(
           await tx.execute(sql`
@@ -589,17 +694,20 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       const at = sql`${instant(run.scheduledAt)}::timestamptz`;
       return rowsOf<{ reason: RoutineSkipReason; count: number }>(
         await db.execute(sql`
-          SELECT s.reason, sum(greatest(s.missed_count, 1))::int AS count
-          FROM routine_runs s
+          SELECT ${toldSkip(sql`s.reason`, sql`r.updates_repository_id IS NOT NULL`)} AS reason,
+            sum(greatest(s.missed_count, 1))::int AS count
+          FROM routine_runs s JOIN routines r ON r.id = s.routine_id
           WHERE s.routine_id = ${run.routineId}::uuid
             AND s.state = 'skipped' AND s.scheduled_at < ${at}
+            -- Before a place was chosen there was nothing to miss.
+            AND s.marks IS DISTINCT FROM '[]'::jsonb
             AND s.scheduled_at > coalesce((
               SELECT max(p.scheduled_at) FROM routine_runs p
               WHERE p.routine_id = ${run.routineId}::uuid
                 AND p.state <> 'skipped' AND p.scheduled_at < ${at}),
               '-infinity'::timestamptz)
-          GROUP BY s.reason
-          ORDER BY s.reason`),
+          GROUP BY 1
+          ORDER BY 1`),
       );
     },
 
@@ -635,6 +743,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           };
     },
 
+    openedSession: ({ id }, workspaceId) =>
+      sessionMadeUnderKey(db, { principal: workspaceId, key: id }),
+
     pause: (routineId, reason) =>
       moveRoutine(db, routineId, "paused", pausedSet(reason)),
 
@@ -657,6 +768,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         );
         if (row === undefined) {
           throw new RoutineTransitionRefusedError("run", runId, "open");
+        }
+        const [updates] = rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            SELECT updates_repository_id AS id FROM routines
+            WHERE id = ${row.routine_id}::uuid
+              AND updates_repository_id IS NOT NULL`),
+        );
+        if (updates !== undefined) {
+          await recordUpdateSession(tx, session.sessionId, updates.id);
         }
         await emptyFindings(tx, runId);
         return runOf(row);
@@ -720,7 +840,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       db.transaction(async (tx) => {
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
-            UPDATE routine_runs SET state = 'skipped', reason = ${reason},
+            UPDATE routine_runs SET state = 'skipped', reason = ${storedSkip(reason)},
               missed_count = ${reason === "server_down" ? 1 : 0},
               ended_at = now()
             WHERE id = ${runId}::uuid
@@ -733,7 +853,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         await emptyFindings(tx, runId);
         // Not a miss (`countsTowardStop`), but it ends a one-time routine.
         await recordResult(tx, row, reason);
-        return runOf(row);
+        return { ...runOf(row), reason };
       }),
 
     async runs(routineId) {
@@ -769,12 +889,14 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           AND coalesce(card.error_code, post.error_code) = ${code}`;
       const rows = rowsOf<
         RunRow & {
+          told_reason: RunRow["reason"];
           source_deleted: boolean;
           session_visible: boolean;
           session_tokens_now: Big | null;
           cost_usd: string | null;
           paused_for_tokens: boolean;
           paused_for_input: boolean;
+          unanswered_calls: number;
           proposals: RoutineRunRead["proposals"];
           channels: RoutineRunRead["channels"];
           place_reads: RoutineRunRead["placeReads"];
@@ -785,6 +907,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         await db
           .execute(sql`
             SELECT u.*,
+              ${toldSkip(
+                sql`u.reason`,
+                sql`EXISTS (SELECT 1 FROM routines x WHERE x.id = u.routine_id
+                  AND x.updates_repository_id IS NOT NULL)`,
+              )} AS told_reason,
               EXISTS (SELECT 1 FROM sessions s
                 WHERE s.id = u.session_id
                   AND s.source_deleted_at <= u.ended_at) AS source_deleted,
@@ -816,6 +943,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
                 )})
                 AS paused_for_input,
+              ${unansweredInRun({
+                sessionId: sql`u.session_id`,
+                from: sql`u.turn_sequence`,
+                until: sql`(SELECT min(later.turn_sequence)
+                  FROM routine_runs later
+                  WHERE later.session_id = u.session_id
+                    AND later.turn_sequence > u.turn_sequence)`,
+                agentId: sql`(SELECT x.agent_id FROM routines x WHERE x.id = u.routine_id)`,
+              })} AS unanswered_calls,
               (SELECT json_build_object(
                   'open', count(*) FILTER (WHERE p.state = 'open'
                     AND p.expires_at > now()),
@@ -836,6 +972,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   'unposted_refused', count(*) FILTER (WHERE
                     p.withdrawn_reason = 'unposted'
                     -- Closed by Werft, never offered to Slack.
+                    AND coalesce(card.status, post.status) = 'failed'
                     AND coalesce(card.error_code, post.error_code, '')
                       NOT IN (${TURN_EMERGENCY_STOPPED_REASON}, 'not_addressed')),
                   'unread', jsonb_array_length(u.unread_targets))
@@ -867,12 +1004,16 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         runs: shown.map(
           (row): RoutineRunRead => ({
             ...runOf(row),
-            reason: runReason(row, row.source_deleted),
+            reason: runReason(
+              { ...row, reason: row.told_reason },
+              row.source_deleted,
+            ),
             sessionId: row.session_visible ? row.session_id : null,
             sessionTokensNow: numberOrNull(row.session_tokens_now),
             costUsd: row.cost_usd,
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
+            unansweredCalls: row.unanswered_calls,
             proposals: row.proposals,
             channels: row.channels,
             placeReads: row.place_reads,
@@ -958,8 +1099,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             receiptId: existing.receiptId,
           };
         }
+        await requireRights(tx, audit, input.agentId);
         if (!(await lockedTeamStands(tx, input.agentId, teamChangedAt))) {
           return { outcome: "team_changed" as const };
+        }
+        if (input.updatesRepositoryId) {
+          await replaceUpdatesRoutine(tx, input, audit.principal);
         }
         const routine = await insertRoutine(tx, input, audit.principal);
         await insertAcceptance(
@@ -979,6 +1124,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               channel_id: routine.channelId,
               thread_ts: routine.threadTs,
               run_token_max: routine.runTokenMax,
+              ...(routine.updatesRepositoryId !== null && {
+                updates_repository_id: routine.updatesRepositoryId,
+                includes_dependabot_alerts: routine.includesDependabotAlerts,
+              }),
+              ...askedOf(audit),
             },
           }),
           { ...scope, payloadHash: audit.payloadHash },
@@ -1008,6 +1158,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         ) {
           return { routine: before, receiptId: null };
         }
+        await requireRights(tx, audit, before.agentId);
         if (
           move.to === "on" &&
           !(await lockedTeamStands(tx, before.agentId, move.teamChangedAt))
@@ -1029,12 +1180,16 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           operation: MOVE_OPERATIONS[move.to],
           resource: { kind: "routine", id: routine.id },
           workspaceId,
-          result: { state_before: before.state, state_after: routine.state },
+          result: {
+            state_before: before.state,
+            state_after: routine.state,
+            ...askedOf(audit),
+          },
         });
         return { routine, receiptId };
       }),
 
-    setChannelsAudited: (workspaceId, routineId, channelIds, audit) =>
+    setChannelsAudited: (workspaceId, routineId, change, audit) =>
       db.transaction(async (tx) => {
         const [row] = rowsOf<RoutineRow>(
           await tx.execute(sql`
@@ -1045,9 +1200,14 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             FOR UPDATE`),
         );
         if (row === undefined) return null;
+        await requireRights(tx, audit, routineOf(row).agentId);
         const sources = row.sources ?? [];
         const before = watchedChannels(sources);
-        const after = [...new Set(channelIds)];
+        const after = changedList(
+          before.map((held) => held.channelId),
+          change,
+        );
+        if (after === null) return "list_changed" as const;
         if (
           before.length === after.length &&
           after.every((id) => before.some((held) => held.channelId === id))
@@ -1093,12 +1253,18 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (save.revision !== undefined && save.revision !== before.revision) {
           return "moved" as const;
         }
+        await requireRights(tx, audit, before.agentId);
         if (
           !(await lockedTeamStands(tx, before.agentId, audit.teamChangedAt))
         ) {
           return "team_changed" as const;
         }
-        const { name = before.name, times = before, instructions } = save;
+        const {
+          name = before.name,
+          times = before,
+          includesDependabotAlerts = before.includesDependabotAlerts,
+          instructions,
+        } = save;
         const [row] = rowsOf<RoutineRow>(
           await tx.execute(sql`
             UPDATE routines SET name = ${name}, instructions = ${instructions},
@@ -1109,6 +1275,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               schedule = ${JSON.stringify(times.schedule)}::jsonb,
               time_zone = ${times.timeZone},
               next_run_at = ${instant(times.nextRunAt)}::timestamptz,
+              includes_dependabot_alerts = ${includesDependabotAlerts},
               revision = revision + 1
             WHERE id = ${routineId}::uuid
             RETURNING *`),
@@ -1118,6 +1285,9 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           ...(name === before.name ? [] : ["name"]),
           ...(instructions === before.instructions ? [] : ["instructions"]),
           ...(save.times === undefined ? [] : ["schedule"]),
+          ...(includesDependabotAlerts === before.includesDependabotAlerts
+            ? []
+            : ["includes_dependabot_alerts"]),
         ];
         const receiptId = await writeSucceededReceipt(tx, audit.principal, {
           id: audit.receiptId,
@@ -1126,7 +1296,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           workspaceId,
           result:
             audit.operation === "edit_routine"
-              ? { changed }
+              ? {
+                  changed,
+                  ...changedValues(before, routineOf(row), changed),
+                  ...askedOf(audit),
+                }
               : { changed: changed.length > 0 },
         });
         return { routine: routineOf(row), receiptId };
@@ -1136,6 +1310,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       db.transaction(async (tx) => {
         const routine = await heldToRun(tx, workspaceId, routineId);
         if (routine === null) return null;
+        await requireRights(tx, audit, routine.agentId);
         if (
           !(await lockedTeamStands(tx, routine.agentId, audit.teamChangedAt))
         ) {
@@ -1156,7 +1331,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (block !== null) {
           await writeFailedReceipt(tx, audit.principal, {
             ...receipt,
-            result: { reason_code: block },
+            result: { reason_code: block, ...askedOf(audit) },
             error: {
               code: "AGENT_NOT_RUNNABLE",
               message: "No run of the routine opened",
@@ -1172,7 +1347,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             ${way.marks === undefined ? null : JSON.stringify(way.marks)}::jsonb)`);
         await writeSucceededReceipt(tx, audit.principal, {
           ...receipt,
-          result: { run_id: runId },
+          result: { run_id: runId, ...askedOf(audit) },
         });
         return { runId };
       }),

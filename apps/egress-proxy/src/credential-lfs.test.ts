@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import {
   type CredentialProxyServer,
   lfsBatchForWorker,
@@ -537,7 +538,7 @@ describe("the LFS route", () => {
     );
   });
 
-  test("a repository outside the session's list is refused with its receipt, for a batch and an object alike", async () => {
+  test("a repository outside the session's list is refused in words git prints, for a batch and an object alike", async () => {
     const storage = upstream(() => new Response("bytes"));
     const repo = github(storage.port);
     const auth = authorizer(`http://github.test:${repo.port}/o/docs`);
@@ -553,7 +554,9 @@ describe("the LFS route", () => {
     });
     for (const response of [batch, object]) {
       expect(response.status).toBe(403);
-      expect(await response.text()).toContain(RECEIPT);
+      expect(await response.text()).toBe(
+        `${agentError("FORBIDDEN").message}\n`,
+      );
     }
     expect(auth.asked.map((question) => question.repository_id)).toEqual([
       "tools",

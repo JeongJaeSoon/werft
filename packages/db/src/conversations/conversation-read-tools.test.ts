@@ -2,9 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_THREAD_PART_CALLS_LEFT,
+  CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationDecision,
   type ConversationId,
-  type ConversationReadTool,
   type ConversationRuntimeId,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
@@ -17,7 +18,6 @@ import {
   conversationTurnLeaseIdSchema,
   SCHEDULED_WORK_TOOL,
 } from "@werft-ai/contracts";
-import type { ConversationRepositoryReadTool } from "@werft-ai/contracts/repository-reads";
 import {
   type ConversationRuntimeToken,
   conversationTurnLimitReached,
@@ -233,13 +233,14 @@ describe("the read tools' store on PostgreSQL", () => {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
     },
-    tool:
-      | ConversationReadTool
-      | ConversationRepositoryReadTool
-      | typeof SCHEDULED_WORK_TOOL = "read_turns",
+    tool: Parameters<
+      ReturnType<typeof store>["admit"]
+    >[0]["tool"] = "read_turns",
     token?: ConversationRuntimeToken,
+    part?: true,
   ) =>
     store().admit({
+      ...(part && { part }),
       turnId: turn.turnId,
       leaseId: turn.leaseId,
       runtimeId: turn.runtimeId,
@@ -283,7 +284,9 @@ describe("the read tools' store on PostgreSQL", () => {
       const third = await tryOf(inputId, 3);
       expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
       // A decision tool is counted as a call and is no read.
-      expect((await admit(third, "list_open_tasks")).outcome).toBe("admitted");
+      expect((await admit(third, "read_channel_summary")).outcome).toBe(
+        "admitted",
+      );
       expect(
         (
           await store().admit({
@@ -296,7 +299,7 @@ describe("the read tools' store on PostgreSQL", () => {
         ).outcome,
       ).toBe("admitted");
       const fourth = await tryOf(inputId, 4);
-      expect(await earlier(fourth)).toEqual(["list_open_tasks"]);
+      expect(await earlier(fourth)).toEqual(["read_channel_summary"]);
       // Not a later try's, read from an earlier one.
       expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
 
@@ -430,6 +433,26 @@ describe("the read tools' store on PostgreSQL", () => {
       expect(await effects()).toEqual(before);
     });
 
+    test("a reply that needs an answer is kept as one, and no other is", async () => {
+      const reply = { tool: "reply", body: "Which?", reason: "asks" } as const;
+      for (const [needs_answer, kept] of [
+        [true, true],
+        [false, null],
+        [undefined, null],
+      ] as const) {
+        const turn = await leased(open, { sources: [read] });
+        await decide(turn, {
+          ...reply,
+          ...(needs_answer === undefined ? {} : { needs_answer }),
+        });
+        const [row] = await db
+          .select({ needsAnswer: conversationTurns.needsAnswer })
+          .from(conversationTurns)
+          .where(eq(conversationTurns.id, turn.turnId));
+        expect([needs_answer, row?.needsAnswer]).toEqual([needs_answer, kept]);
+      }
+    });
+
     test("a proposal is the turn's record with its words and the draft of the task it proposes, and has no effect of its own", async () => {
       const before = await effects();
       const turn = await leased(open, { sources: [read] });
@@ -535,17 +558,22 @@ describe("the read tools' store on PostgreSQL", () => {
         runtimeId: watching.runtimeId,
         decision: {
           ...decision,
-          sources: [{ kind: "code", repository: "app" }],
+          sources: [
+            { kind: "code", repository: "app" },
+            { kind: "channel" },
+            { kind: "channel", channel: "#releases" },
+          ],
         },
         sources,
       });
       expect(
         rowsOf(
           await db.execute(sql`
-            SELECT routine_draft -> 'sources' AS sources
+            SELECT routine_draft -> 'sources' AS sources,
+              routine_draft -> 'askedChannels' AS asked
             FROM conversation_turns WHERE id = ${watching.turnId}::uuid`),
         ),
-      ).toEqual([{ sources }]);
+      ).toEqual([{ sources, asked: [null, "#releases"] }]);
     });
 
     test("the turn's first decision is its record: no other decision, tool call or end changes it, and its end closes the permit", async () => {
@@ -877,6 +905,7 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(admitted.outcome === "admitted" && admitted.turn.place).toEqual({
       kind: "dm",
       personUserId: userId,
+      channel: { teamId: TEAM, channelId: "D0DM" },
     });
     expect(
       admitted.outcome === "admitted" && admitted.turn.thread?.channelId,
@@ -955,6 +984,28 @@ describe("the read tools' store on PostgreSQL", () => {
     });
   });
 
+  test("reads of parts of posts go on past the thread reads, up to the calls the turn's decision needs; a 429 closes them too", async () => {
+    const turn = await leased();
+    const part = (of = turn) => admit(of, "read_thread", undefined, true);
+    await admit(turn, "read_thread");
+    await admit(turn, "read_thread");
+    const parts =
+      CONVERSATION_TURN_TOOL_CALL_LIMIT -
+      CONVERSATION_THREAD_PART_CALLS_LEFT -
+      2;
+    for (let read = 0; read < parts; read += 1) {
+      expect((await part()).outcome).toBe("admitted");
+    }
+    expect(await part()).toEqual({ outcome: "thread_read_limit" });
+    expect(await permitOf(turn.turnId)).toMatchObject({ threadReads: 2 });
+    expect((await admit(turn, "reply")).outcome).toBe("admitted");
+
+    const limited = await leased();
+    expect((await part(limited)).outcome).toBe("admitted");
+    await store().closeThreadReads(limited.turnId);
+    expect(await part(limited)).toEqual({ outcome: "thread_read_limit" });
+  });
+
   test("keeps each admitted read tool's name once, first used first, and no refused call's", async () => {
     const turn = await leased();
     expect((await permitOf(turn.turnId))?.readTools).toEqual([]);
@@ -974,10 +1025,8 @@ describe("the read tools' store on PostgreSQL", () => {
     const refused = await leased();
     await store().closeThreadReads(refused.turnId);
     await admit(refused, "read_thread");
-    await admit(refused, "list_open_tasks");
-    expect((await permitOf(refused.turnId))?.readTools).toEqual([
-      "list_open_tasks",
-    ]);
+    await admit(refused, "find_work");
+    expect((await permitOf(refused.turnId))?.readTools).toEqual(["find_work"]);
 
     // A permit from before names were kept stays not known.
     const older = await leased();
@@ -989,20 +1038,23 @@ describe("the read tools' store on PostgreSQL", () => {
     expect((await permitOf(older.turnId))?.readTools).toBeNull();
   });
 
-  test("keeps the scheduled work tool's name, which a later try does not read again", async () => {
-    const inputId = randomUUID();
-    const first = await leased(open, { tryOf: { inputId, attempt: 1 } });
-    await admit(first, "read_thread");
-    await admit(first, SCHEDULED_WORK_TOOL);
-    expect((await permitOf(first.turnId))?.readTools).toEqual([
-      "read_thread",
-      "scheduled_work",
-    ]);
-    const second = await leased(open, { tryOf: { inputId, attempt: 2 } });
-    await admit(second, SCHEDULED_WORK_TOOL);
-    const third = await leased(open, { tryOf: { inputId, attempt: 3 } });
-    expect(await store().earlierReads(third.turnId)).toEqual(["read_thread"]);
-  });
+  test.each([SCHEDULED_WORK_TOOL, "find_work"] as const)(
+    "keeps the name of %s, which a later try does not read again",
+    async (tool) => {
+      const inputId = randomUUID();
+      const first = await leased(open, { tryOf: { inputId, attempt: 1 } });
+      await admit(first, "read_thread");
+      await admit(first, tool);
+      expect((await permitOf(first.turnId))?.readTools).toEqual([
+        "read_thread",
+        tool,
+      ]);
+      const second = await leased(open, { tryOf: { inputId, attempt: 2 } });
+      await admit(second, tool);
+      const third = await leased(open, { tryOf: { inputId, attempt: 3 } });
+      expect(await store().earlierReads(third.turnId)).toEqual(["read_thread"]);
+    },
+  );
 
   describe("a repository read's side of the store", () => {
     // A private channel the agent is bound to and in, on a verified install.
@@ -1355,7 +1407,6 @@ describe("the read tools' store on PostgreSQL", () => {
       threads: {} as never,
       door: {} as never,
       contexts: { sharing: async () => "internal" } as never,
-      events: {} as never,
       sharingOf: {} as never,
     });
   const FOUR: ConversationDecision[] = [
@@ -1470,7 +1521,18 @@ describe("the read tools' store on PostgreSQL", () => {
       );
     // Its own message stays its own, read again or not.
     const direct = [own, ...readSources([read])];
-    expect((await sourcesOf(turn.turnId)).direct).toEqual(direct);
+    expect(await sourcesOf(turn.turnId)).toMatchObject({
+      direct,
+      overflow: false,
+    });
+    // Told of what came from more than it lists, its own list is cut too, and
+    // stays so.
+    await store().addDirectSources(turn.turnId, [], [], true);
+    await store().addDirectSources(turn.turnId, [read], []);
+    expect(await sourcesOf(turn.turnId)).toMatchObject({
+      direct,
+      overflow: true,
+    });
     await db
       .update(conversationTurns)
       .set({ state: "no_decision", endedAt: new Date() })
@@ -1508,7 +1570,6 @@ describe("the read tools' store on PostgreSQL", () => {
       },
       door: {} as never,
       contexts: { sharing: async () => "internal" } as never,
-      events: {} as never,
       sharingOf: {} as never,
     }).call({ ...turn, tool: "read_thread" });
     expect(read.outcome).toBe("read");
@@ -1593,6 +1654,31 @@ describe("the read tools' store on PostgreSQL", () => {
       reason: "asked",
       endedAt: new Date("2026-11-24T01:00:00.000Z"),
     });
+    // Why it decided so stays with a turn that was told of work of elsewhere,
+    // or of a package update closed to guests, wherever that is of.
+    for (const [ofUpdate, channelIds, reason] of [
+      [false, ["C0LIST"], "asked"],
+      [false, ["C0LIST", "C0OTHER"], null],
+      [false, null, null],
+      [false, [], "asked"],
+      [null, [], "asked"],
+      [true, [], null],
+      [true, ["C0LIST"], null],
+    ] as const) {
+      await db.delete(schema.agentWorkReads);
+      await db.insert(schema.agentWorkReads).values({
+        turnId: kept.turnId,
+        workId: randomUUID(),
+        channelIds: channelIds === null ? null : [...channelIds],
+        ofUpdate,
+      });
+      const [record] = await listed(turn.topicId, false);
+      expect([ofUpdate, channelIds, record?.reason]).toEqual([
+        ofUpdate,
+        channelIds,
+        reason,
+      ]);
+    }
     expect(
       await store().withheldAmong(ws, [
         { teamId: TEAM, channelId: "C0LIST", ts: "9.0" },
@@ -1609,6 +1695,7 @@ describe("the read tools' store on PostgreSQL", () => {
       workspace: randomUUID(),
       untold: randomUUID(),
       mine: randomUUID(),
+      chosen: randomUUID(),
       ended: randomUUID(),
     };
     for (const id of Object.values(ids)) {
@@ -1626,12 +1713,19 @@ describe("the read tools' store on PostgreSQL", () => {
       .update(sessions)
       .set({ admissionState: "closed" })
       .where(eq(sessions.id, ids.ended));
-    await db.insert(sessionShares).values({
-      sessionId: ids.mine,
-      ownerId: ws,
-      workspaceId: ws,
-      scope: "private",
-    });
+    for (const [sessionId, chosenScope] of [
+      [ids.mine, null],
+      [ids.chosen, "people"],
+    ] as const) {
+      await db.insert(sessionShares).values({
+        sessionId,
+        ownerId: ws,
+        workspaceId: ws,
+        scope: "private",
+        chosenScope,
+        chosenRevision: chosenScope && 1,
+      });
+    }
     const listed = async (
       viewer: Parameters<ReturnType<typeof store>["openTasks"]>[0]["viewer"],
     ) =>
@@ -1641,6 +1735,15 @@ describe("the read tools' store on PostgreSQL", () => {
     const member = { userId, apiKeyId: null, agentIds: [agentId] };
     const shared = [ids.workspace, ids.untold].sort();
     expect(await listed(null)).toEqual(shared);
+    for (const [sessionId, found] of [
+      [ids.untold, 1],
+      [ids.mine, 0],
+    ] as const) {
+      const ask = { turn: admitted.turn, viewer: null, limit: 1 };
+      expect(await store().openTasks({ ...ask, sessionId })).toHaveLength(
+        found,
+      );
+    }
     expect(await listed(member)).toEqual(shared);
     // Told of other channels, it is named to no one who may be a guest.
     await db
@@ -1649,19 +1752,6 @@ describe("the read tools' store on PostgreSQL", () => {
       .where(eq(sessions.id, ids.workspace));
     expect(await listed(null)).toEqual([ids.untold]);
     expect(await listed(member)).toEqual(shared);
-    // A member's turn is given it without its title, which may name them.
-    await db
-      .update(sessions)
-      .set({ title: "deploy the docs", titleSource: "user" })
-      .where(inArray(sessions.id, shared));
-    const named = await store().openTasks({
-      turn: admitted.turn,
-      viewer: member,
-      limit: 20,
-    });
-    expect(
-      Object.fromEntries(named.map((task) => [task.sessionId, task.title])),
-    ).toEqual({ [ids.workspace]: null, [ids.untold]: "deploy the docs" });
   });
 
   test("open tasks: one the cleanup of unused sessions hid is not listed until it is restored", async () => {
@@ -1699,70 +1789,6 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(await listed()).toHaveLength(1);
   });
 
-  test("open tasks: a made title comes with its first turn's sources; past its list it is withheld", async () => {
-    const turn = await leased();
-    const admitted = await admit(turn);
-    if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
-    const asked = at("701.000001");
-    const made = (overflow: boolean) =>
-      storedSourceSet({
-        direct: [placeSource(asked)],
-        inherited: [],
-        overflow,
-      });
-    const ids = {
-      derived: randomUUID(),
-      overflowed: randomUUID(),
-      given: randomUUID(),
-    };
-    for (const [id, titleSource, sources] of [
-      [ids.derived, "derived", made(false)],
-      [ids.overflowed, "derived", made(true)],
-      [ids.given, "user", made(false)],
-    ] as const) {
-      await db.insert(sessions).values({
-        id,
-        ownerId: ws,
-        workspaceId: ws,
-        repoUrl: "https://example.invalid/repo.git",
-        branch: "main",
-        createdByUserId: userId,
-        parentConversationId: open,
-        title: `title ${titleSource}`,
-        titleSource,
-      });
-      await db.insert(schema.turns).values({
-        sessionId: id,
-        sequence: 1,
-        message: "the ask",
-        status: "queued",
-        sources,
-      });
-    }
-    const tasks = new Map(
-      (
-        await store().openTasks({
-          turn: admitted.turn,
-          viewer: null,
-          limit: 20,
-        })
-      ).map((task) => [task.sessionId, task]),
-    );
-    expect(tasks.get(ids.derived)).toMatchObject({
-      title: "title derived",
-      titleSources: [placeSource(asked)],
-    });
-    expect(tasks.get(ids.overflowed)).toMatchObject({
-      title: null,
-      titleSources: [],
-    });
-    // A title a person gave came from no message.
-    expect(tasks.get(ids.given)).toMatchObject({
-      title: "title user",
-      titleSources: [],
-    });
-  });
-
   test("the topic's previous turn: the newest other one, with what its tools added", async () => {
     const first = await leased();
     const store_ = store();
@@ -1791,11 +1817,24 @@ describe("the read tools' store on PostgreSQL", () => {
       sources: readSources([read]),
       overflow: false,
       readInternal: false,
+      // What it was told is not kept: it may have been anything.
+      toldNotes: true,
+      toldWork: false,
     });
-    expect(await store_.markInternalRead(first.turnId)).toBe(true);
+    await db
+      .update(conversationTurns)
+      .set({ told: { sources: { direct: [], inherited: [] }, notes: false } })
+      .where(eq(conversationTurns.id, first.turnId));
     expect(
-      (await store_.previousTurn({ ...ask, turnId: second }))?.readInternal,
-    ).toBe(true);
+      (await store_.previousTurn({ ...ask, turnId: second }))?.toldNotes,
+    ).toBe(false);
+    expect(await store_.markInternalRead(first.turnId)).toBe(true);
+    await db
+      .insert(schema.agentWorkReads)
+      .values({ turnId: first.turnId, workId: randomUUID(), channelIds: [] });
+    expect(await store_.previousTurn({ ...ask, turnId: second })).toMatchObject(
+      { readInternal: true, toldWork: true },
+    );
     await db
       .update(conversationTurns)
       .set({ state: "no_decision", endedAt: new Date() })

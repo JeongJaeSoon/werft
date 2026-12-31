@@ -18,6 +18,7 @@ import {
   FieldLabel,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowAction,
   StatusText,
   Table,
@@ -40,7 +41,6 @@ import {
   scopedKey,
 } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
-import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -209,7 +209,7 @@ export function MemberFrozenScreen() {
                   <TableCell
                     keepOnPhone
                     variant="actions"
-                    className={`${PHONE_LINE} max-md:text-left`}
+                    className={`${PHONE_LINE} as-rows:text-left`}
                   >
                     <span className="inline-flex gap-2">
                       {ENDED_ADMISSION_STATES.includes(
@@ -292,9 +292,11 @@ function ActDialog({
   const fieldId = useId();
   const hintId = useId();
   const [reason, setReason] = useState("");
-  const [blank, setBlank] = useState(false);
-  const tooLong = reason.trim().length > REASON_MAX;
   const max = REASON_MAX.toLocaleString(locale);
+  const lengthError =
+    reason.trim().length > REASON_MAX
+      ? t("members.frozen.reasonTooLong", { max })
+      : undefined;
   const stop = useAdminTerminateSession(session.session_id);
   const [results, setResults] = useState<CloseResult[]>();
   const close = useMutation<
@@ -344,11 +346,6 @@ function ActDialog({
       return;
     }
     const why = reason.trim();
-    if (why === "") {
-      setBlank(true);
-      return;
-    }
-    if (tooLong) return;
     if (kind === "close") {
       close.mutate({ justification: why });
       return;
@@ -417,6 +414,13 @@ function ActDialog({
       tone={results && !retries ? "default" : "danger"}
       role="alertdialog"
       busy={busy}
+      confirmReason={
+        results
+          ? undefined
+          : reason.trim() === ""
+            ? t("members.frozen.reasonRequired")
+            : lengthError
+      }
       onConfirm={confirm}
       fallbackFocus={fallbackFocus}
     >
@@ -432,25 +436,16 @@ function ActDialog({
             readOnly={busy}
             required={true}
             aria-describedby={hintId}
-            aria-invalid={blank || tooLong ? true : undefined}
-            onChange={(event) => {
-              setReason(event.target.value);
-              setBlank(false);
-            }}
+            aria-invalid={lengthError ? true : undefined}
+            onChange={(event) => setReason(event.target.value)}
           />
           <FieldDescription id={hintId}>
             {t("members.frozen.reasonHint", { max })}
           </FieldDescription>
-          <FieldError>
-            {blank
-              ? t("members.frozen.reasonRequired")
-              : tooLong
-                ? t("members.frozen.reasonTooLong", { max })
-                : null}
-          </FieldError>
+          <FieldError>{lengthError}</FieldError>
         </Field>
       )}
-      {failure ? <FormError>{t(errorKey(failure.code))}</FormError> : null}
+      {failure ? <RefusalNote>{t(errorKey(failure.code))}</RefusalNote> : null}
     </ConfirmDialog>
   );
 }

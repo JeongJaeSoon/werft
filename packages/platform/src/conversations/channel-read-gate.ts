@@ -39,9 +39,9 @@ const NOT_POSTED: Record<
   withheld: {
     reason: CHANNEL_READ_WITHHELD_REASON,
     text: {
-      ko: "읽은 채널의 내용을 지금 이 자리에 보여도 되는지 확인하지 못해 답을 올리지 않았습니다. 다시 물어봐 주세요.",
-      en: "I did not post this answer: what I read in other channels could not be confirmed as fine to show here now. Please ask again.",
-      ja: "読んだチャンネルの内容を今ここで見せてよいか確認できなかったため、回答を投稿しませんでした。もう一度質問してください。",
+      ko: "다른 대화에서 읽은 내용을 지금 이 자리에 보여도 되는지 확인하지 못해 답을 올리지 않았습니다. 다시 물어봐 주세요.",
+      en: "I did not post this answer: what I read in other conversations could not be confirmed as fine to show here now. Please ask again.",
+      ja: "ほかの会話で読んだ内容を今ここで見せてよいか確認できなかったため、回答を投稿しませんでした。もう一度質問してください。",
     },
   },
   answer_late: {
@@ -77,9 +77,11 @@ export interface ChannelReadAudience {
 
 /**
  * How a turn's reads stand now: whether any was of a channel other than its
- * own, whether all it read may go where it answers, the channels it read,
- * null when that is not known, and those a search found posts in, for it or
- * for what woke it, null for none.
+ * own, or it holds what a package update closed to guests says, which what is
+ * started from the turn is closed to them for, whatever `channels` holds;
+ * whether all it read may go where it answers; the channels it read, null when
+ * that is not known; and those a search found posts in, for it or for what
+ * woke it, null for none.
  */
 export type ChannelReadStanding = {
   elsewhere: boolean;
@@ -329,19 +331,34 @@ export function createChannelReadGate(deps: {
     return now.sharing === "internal" ? null : "external_shared";
   }
 
-  /** Judges again all the turn read, of its own channel and of others. */
+  /**
+   * Judges again all the turn read, of its own channel and of others, and
+   * what it was told of the agent's other work.
+   */
   async function judgeAgain(
     turnId: ConversationTurnId,
     read: HeldChannelRead[] | ChannelReadWithheld,
   ): Promise<ChannelReadStanding> {
     if (typeof read === "string") return CLOSED;
-    if (read.length === 0) {
+    const works = await deps.store.worksRead(turnId);
+    if (read.length === 0 && works === null) {
       return { elsewhere: false, open: true, channels: [], found: null };
     }
     const turn = await deps.store.turnOf(turnId);
     if (turn === null) return CLOSED;
     const { place } = turn;
+    const channels =
+      works?.channels === null
+        ? null
+        : [
+            ...new Set([
+              ...read.map(({ channelId }) => channelId),
+              ...(works?.channels ?? []),
+            ]),
+          ];
     const stands = await Promise.all([
+      // Told for those who read here then: nobody from outside may since.
+      works === null || !(await outsidersMayRead(turn)),
       read.some(({ method }) => method === "search")
         ? searchRefusal(turn).then((refusal) => refusal === null)
         : true,
@@ -352,12 +369,14 @@ export function createChannelReadGate(deps: {
       ),
     ]);
     return {
-      elsewhere: read.some(
-        ({ channelId }) =>
-          place.kind !== "channel" || place.channelId !== channelId,
-      ),
+      elsewhere:
+        channels === null ||
+        channels.some(
+          (channelId) =>
+            place.kind !== "channel" || place.channelId !== channelId,
+        ),
       open: stands.every(Boolean),
-      channels: [...new Set(read.map(({ channelId }) => channelId))],
+      channels,
       found: foundIn(read),
     };
   }
@@ -414,6 +433,14 @@ export function createChannelReadGate(deps: {
     foundRefusal,
     mayTell,
     /**
+     * Whether someone from outside the company may read what the turn answers
+     * now; true when that cannot be told.
+     */
+    async outsidersRead(turnId: ConversationTurnId): Promise<boolean> {
+      const turn = await deps.store.turnOf(turnId);
+      return turn === null || (await outsidersMayRead(turn));
+    },
+    /**
      * Whether what the turn left may be handed to a task opened now. It keeps
      * nothing: the turn's words stand as they are. What cannot be told is
      * `CLOSED`, as is a turn whose reads cannot be read.
@@ -425,16 +452,28 @@ export function createChannelReadGate(deps: {
           await deps.store.channelsRead(turnId),
         );
         const before = await deps.store.foundBefore(turnId);
-        return { ...stands, found: withFoundBefore(stands.found, before) };
+        const found = withFoundBefore(stands.found, before);
+        const updates = await deps.store.updatesTold(turnId);
+        if (updates === null) return { ...stands, found };
+        return {
+          ...stands,
+          elsewhere: true,
+          channels:
+            stands.channels === null || updates.channels === null
+              ? null
+              : [...new Set([...stands.channels, ...updates.channels])],
+          found,
+        };
       } catch {
         return CLOSED;
       }
     },
     /**
-     * Judges again all the turn read of other channels, and how long ago it
-     * searched. Null while its words may go where the turn answers; else they
-     * are withheld, and this is what is said in their place, with the reason
-     * kept. Once withheld, always so, for the same reason.
+     * Judges again all the turn read of other channels and was told of other
+     * work, and how long ago it searched. Null while its words may go where
+     * the turn answers; else they are withheld, and this is what is said in
+     * their place, with the reason kept. Once withheld, always so, for the
+     * same reason.
      */
     async recheck(turnId: ConversationTurnId): Promise<{
       text: string;

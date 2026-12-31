@@ -1,7 +1,8 @@
 /**
  * The release pull request: one commit on main that collects the changelog
  * fragments and the upgrade notes into the next version. release-pr.yml keeps
- * it, and its merge is the release (images.yml release-detect).
+ * it, and its merge starts the release (images.yml release-detect), which goes
+ * out once a person has written in its text what they confirmed.
  *
  *   bun .github/scripts/release-pr.ts refresh [<sizes dir>]
  *       makes the commit on this checkout of main, pushes it to release/next
@@ -13,18 +14,28 @@
  *   bun .github/scripts/release-pr.ts check <merge commit>
  *       for the pull request's CI, on the merge's first parent and with its
  *       scripts: the merge holds exactly what `prepare` makes here, and
- *       PR_BODY's number and ticks allow the release
+ *       PR_BODY's number and ticks allow the merge
+ *   bun .github/scripts/release-pr.ts candidate <published dir> <chart dir>
+ *       prints, for the run's summary, what GITHUB_SHA would release and what
+ *       to write in the merged pull request once it is confirmed
+ *   bun .github/scripts/release-pr.ts confirmed vX.Y.Z <published dir> <chart dir>
+ *       fails unless the merged pull request of that version says that this
+ *       GITHUB_SHA and exactly these images and this chart were confirmed.
+ *       Writes them to GITHUB_OUTPUT as `candidate`.
  *   bun .github/scripts/release-pr.ts previous
  *       prints the newest release
  *   bun .github/scripts/release-pr.ts notes vX.Y.Z
  *       prints that version's text for its GitHub Release
  *
- * All but `previous` and `notes` ask GitHub which releases are published
- * (GH_REPO, GH_TOKEN). It imports no package, so the job that may push installs none.
+ * `refresh`, `prepare`, `check` and `confirmed` ask GitHub (GH_REPO, GH_TOKEN).
+ * It imports no package, so the job that may push installs none.
  */
+import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -55,6 +66,12 @@ import {
 } from "./changelog-release.ts";
 
 const BRANCH = "release/next";
+/**
+ * A branch on each commit a release still running may tag. GitHub refuses a
+ * GITHUB_TOKEN a tag on a commit whose workflow files no branch has as they
+ * are there, which is so once main changes one. No tag or other ref will do.
+ */
+const CANDIDATE = "release/candidate-";
 const ACCEPTED_DIR = "scripts/lib/worker-protocol-accepted";
 const UPGRADE_GUIDE =
   "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/";
@@ -99,19 +116,25 @@ export function nextVersion(
 }
 
 const CHOICE = ["<!-- 번호 고르기 -->", "<!-- 번호 고르기 끝 -->"] as const;
-const CONFIRM = ["<!-- 사람의 확인 -->", "<!-- 사람의 확인 끝 -->"] as const;
+const BEFORE_MERGE = [
+  "<!-- 병합 전 확인 -->",
+  "<!-- 병합 전 확인 끝 -->",
+] as const;
+const BEFORE_TAG = [
+  "<!-- 태그 전 확인 -->",
+  "<!-- 태그 전 확인 끝 -->",
+] as const;
 const AUTOMATIC = "자동";
+const COMPLETE = "이 판에 함께 나가야 할 것이 모두 main에 있다";
+const TESTED = "태그 전 확인 묶음을 통과했다";
 const DEMO = "데모에서 확인했다";
-const CONFIRMATIONS = [
-  "태그 전 확인 묶음을 이 PR이 담은 main에서 통과했다",
-  DEMO,
-  "이 판에 함께 나가야 할 것이 모두 main에 있다",
-];
 /** Ticked instead of `DEMO`, with every field under it filled. */
 const NO_DEMO = "데모에서 확인하지 못했다";
 const LINK_FIELD = "대신 본 것(링크)";
 const NO_DEMO_FIELDS = ["까닭", LINK_FIELD, "못 본 것"];
-const NO_DEMO_LINES = [
+const BEFORE_TAG_LINES = [
+  `- [ ] ${TESTED}:`,
+  `- [ ] ${DEMO}:`,
   `- [ ] ${NO_DEMO}(데모를 볼 수 없을 때만 씁니다):`,
   ...NO_DEMO_FIELDS.map((name) => `  - ${name}:`),
 ].join("\n");
@@ -325,13 +348,6 @@ export function renderBody(
   sizes: { before: Sizes; now: Sizes },
 ): string {
   const choice = readChoice(old);
-  const kept =
-    between(old, CONFIRM) ||
-    CONFIRMATIONS.map((what) => `- [ ] ${what}:`).join("\n");
-  // A body written before the second demo line existed gets it at the end.
-  const confirm = new RegExp(`^- \\[[ x]\\] ${NO_DEMO}`, "im").test(kept)
-    ? kept
-    : `${kept}\n${NO_DEMO_LINES}`;
   const why = [...plan.fragments, ...plan.unpublished].flatMap(
     ({ name, kinds }) =>
       kinds
@@ -366,13 +382,14 @@ export function renderBody(
           `**릴리스로 세지 않은 \`v*\` 태그가 있습니다.** 다음 번호와 호환 기준에 쓰지 않았습니다: ${plan.others.map((line) => `\`${line.split(":")[0]}\``).join(", ")}`,
         ]),
   ];
-  return `이 PR을 병합하면 \`${plan.version}\`이 나갑니다. main이 바뀔 때마다 저절로 다시 맞춰지므로 파일을 직접 고치지 않습니다.
+  return `이 PR을 병합한 commit이 \`${plan.version}\`의 후보입니다. 후보를 확인하고 승인하면 확인한 그대로 나갑니다. main이 바뀔 때마다 저절로 다시 맞춰지므로 파일을 직접 고치지 않습니다.
 
 ## 내는 법
 
-1. 아래 "번호"와 "사람의 확인"을 채웁니다.
-2. **Enable auto-merge**를 누릅니다. 그때 검사가 시작되고, 모두 초록이면 병합되어 릴리스가 시작됩니다.
-3. 검사가 시작되지 않으면 **Approve workflows to run**을 누릅니다. 누른 뒤 main에 새 조각이 들어와 PR이 바뀌었을 때도 같습니다.
+1. 아래 "번호"와 "병합 전 확인"을 채웁니다.
+2. **Enable auto-merge**를 누릅니다. 그때 검사가 시작되고, 모두 초록이면 병합됩니다. 검사가 시작되지 않으면 **Approve workflows to run**을 누릅니다. 누른 뒤 main에 새 조각이 들어와 PR이 바뀌었을 때도 같습니다.
+3. 병합한 push의 Images run 요약에 후보의 이미지와 chart가 나옵니다. 그것으로 확인합니다. 그동안 main에는 계속 병합해도 됩니다.
+4. 확인이 끝나면 병합된 이 PR의 "태그 전 확인"을 채우고, 그 run에서 \`release\`를 승인합니다. 고칠 것이 나오면 거절합니다.
 
 ## 번호
 
@@ -385,15 +402,23 @@ ${CHOICE[0]}
 까닭: ${choice.reason}
 ${CHOICE[1]}
 
-## 사람의 확인
+## 병합 전 확인
 
-데모 줄 둘은 하나만, 나머지는 모두 표시해야 검사가 통과합니다. 줄 끝에 결과의 링크나 commit을 적습니다.
+표시해야 검사가 통과합니다.
+
+${BEFORE_MERGE[0]}
+${between(old, BEFORE_MERGE) || `- [ ] ${COMPLETE}:`}
+${BEFORE_MERGE[1]}
+
+## 태그 전 확인
+
+병합한 뒤에 채웁니다. 데모 줄 둘은 하나만 표시합니다. 표시한 줄의 끝에는 확인한 commit을, 맨 아래에는 확인한 이미지와 chart를 Images run의 요약에서 옮겨 적습니다. 그 run의 것과 다르면 승인해도 나가지 않습니다.
 
 데모를 볼 수 없을 때만 "${NO_DEMO}"를 표시하고, 그 아래 세 칸을 같은 줄에 채웁니다.
 
-${CONFIRM[0]}
-${confirm}
-${CONFIRM[1]}
+${BEFORE_TAG[0]}
+${between(old, BEFORE_TAG) || BEFORE_TAG_LINES}
+${BEFORE_TAG[1]}
 
 ## 담은 것
 
@@ -407,15 +432,52 @@ ${sizeTable(plan.previous, sizes.before, sizes.now)}
 `;
 }
 
-/** Why the pull request's text does not allow the release. */
-export function bodyProblems(plan: Plan, body: string): string[] {
-  const lines = between(body, CONFIRM)?.split("\n") ?? [];
-  const ticked = (what: string) =>
-    lines.some((line) => /^- \[x\] /i.test(line) && line.includes(what));
-  // At the start only: a note after another line may name it.
-  const noDemo = lines.some((line) =>
-    new RegExp(`^- \\[x\\] ${NO_DEMO}`, "i").test(line),
-  );
+const linesOf = (body: string, markers: readonly [string, string]) =>
+  between(body, markers)?.split("\n") ?? [];
+// At the start only: a note after another line may name it.
+const ticked = (lines: string[], what: string) =>
+  lines.find((line) => new RegExp(`^- \\[x\\] ${what}`, "i").test(line));
+const unconfirmed = (what: string) => `사람의 확인이 남았습니다: ${what}`;
+
+/** Why the pull request's text does not allow the merge. */
+function bodyProblems(plan: Plan, body: string): string[] {
+  return [
+    ...(plan.refused === undefined ? [] : [plan.refused]),
+    ...(ticked(linesOf(body, BEFORE_MERGE), COMPLETE) === undefined
+      ? [unconfirmed(COMPLETE)]
+      : []),
+  ];
+}
+
+/** What a run would release: a line for each image, and the chart's file. */
+function candidateOf(publishedDir: string, chartDir: string): string[] {
+  const images = readdirSync(publishedDir).map((name) => {
+    const { image, digest } = JSON.parse(
+      readFileSync(join(publishedDir, name), "utf8"),
+    );
+    return `${image}@${digest}`;
+  });
+  const charts = readdirSync(chartDir)
+    .filter((name) => name.endsWith(".tgz"))
+    .map((name) => {
+      const file = readFileSync(join(chartDir, name));
+      return `${name}@sha256:${createHash("sha256").update(file).digest("hex")}`;
+    });
+  return [...images, ...charts].sort();
+}
+
+/** Why the merged pull request's text does not allow the tag. */
+export function tagProblems(
+  body: string,
+  commit: string,
+  candidate: string[],
+): string[] {
+  const lines = linesOf(body, BEFORE_TAG);
+  const noDemo = ticked(lines, NO_DEMO) !== undefined;
+  const written = lines
+    .map((line) => line.replace(/^[-\s`]+|[\s`]+$/g, ""))
+    .filter((line) => line.includes("@sha256:"))
+    .sort();
   const value = (name: string) =>
     lines
       .map((line) => line.trim())
@@ -423,8 +485,7 @@ export function bodyProblems(plan: Plan, body: string): string[] {
       ?.slice(`- ${name}:`.length)
       .trim() ?? "";
   return [
-    ...(plan.refused === undefined ? [] : [plan.refused]),
-    ...(noDemo && ticked(DEMO)
+    ...(noDemo && ticked(lines, DEMO) !== undefined
       ? [`"${DEMO}"와 "${NO_DEMO}" 가운데 하나만 표시합니다.`]
       : []),
     ...(noDemo
@@ -434,9 +495,19 @@ export function bodyProblems(plan: Plan, body: string): string[] {
             : value(name) === "",
         ).map((name) => `"${NO_DEMO}" 아래 "${name}" 칸을 채웁니다.`)
       : []),
-    ...CONFIRMATIONS.filter(
-      (what) => !(what === DEMO && noDemo) && !ticked(what),
-    ).map((what) => `사람의 확인이 남았습니다: ${what}`),
+    ...[TESTED, noDemo ? NO_DEMO : DEMO].flatMap((what) => {
+      const line = ticked(lines, what);
+      if (line === undefined) return [unconfirmed(what)];
+      const commits = line.match(/\b[0-9a-f]{40}\b/g) ?? [];
+      return commits.length > 0 && commits.every((named) => named === commit)
+        ? []
+        : [`"${what}" 줄에 이 run의 commit ${commit}만 적어야 합니다.`];
+    }),
+    ...(written.join("\n") === candidate.join("\n")
+      ? []
+      : [
+          `확인했다고 적은 이미지와 chart가 이 run의 것과 다릅니다. 이 run의 것: ${candidate.join(", ")}`,
+        ]),
   ];
 }
 
@@ -494,41 +565,111 @@ function check(root: string, merge: string, body: string): string[] {
   ];
 }
 
-type PullRequest = { number: number; body: string | null };
+type PullRequest = {
+  number: number;
+  title: string;
+  body: string | null;
+  merged_at: string | null;
+};
+const titleOf = (version: string) => `chore(release): ${version}`;
+
+function pulls(root: string, query: string): PullRequest[] {
+  const repo = process.env.GH_REPO ?? "";
+  const path = `repos/${repo}/pulls?${query}&base=main&head=${repo.split("/")[0]}:${BRANCH}`;
+  return JSON.parse(must("gh", ["api", path], root));
+}
+
+/** Fails unless a person confirmed the candidate this commit would release. */
+function confirmed(root: string, version: string, candidate: string[]): void {
+  // A version refused before its tag has a merged pull request for each try.
+  const pull = pulls(
+    root,
+    "state=closed&sort=updated&direction=desc&per_page=100",
+  )
+    .filter((one) => one.merged_at !== null && one.title === titleOf(version))
+    .sort((a, b) => String(b.merged_at).localeCompare(String(a.merged_at)))[0];
+  if (pull === undefined) {
+    throw new Error(`no merged release pull request of ${version}`);
+  }
+  const commit = process.env.GITHUB_SHA ?? "";
+  const problems = tagProblems(pull.body ?? "", commit, candidate);
+  if (problems.length > 0) {
+    throw new Error(
+      [
+        ...problems,
+        `병합된 릴리스 PR #${pull.number}의 "태그 전 확인"을 고친 뒤 이 run의 "Re-run failed jobs"를 누르고 다시 승인합니다.`,
+      ].join("\n::error::"),
+    );
+  }
+  appendFileSync(
+    process.env.GITHUB_OUTPUT ?? "/dev/null",
+    `candidate<<END\n${candidate.join("\n")}\nEND\n`,
+  );
+  console.log(`#${pull.number} confirms ${version} of ${commit}`);
+}
+
+const candidateSummary = (candidate: string[]): string =>
+  `## 확인할 후보
+
+commit \`${process.env.GITHUB_SHA}\`의 이미지와 chart입니다. 아직 태그는 없고, 승인하면 이것이 그대로 나갑니다. chart는 \`gh run download ${process.env.GITHUB_RUN_ID} -n chart-release\`로 받습니다.
+
+확인이 끝나면 병합된 릴리스 PR의 "태그 전 확인"에 위 commit과 아래 줄을 적은 뒤 이 run을 승인합니다.
+
+\`\`\`text
+${candidate.join("\n")}
+\`\`\``;
 
 function refresh(root: string, sizesDir: string | undefined): void {
   const repo = process.env.GH_REPO;
   if (!repo) throw new Error("GH_REPO is not set");
   const api = (...args: string[]) => must("gh", ["api", ...args], root);
   const main = git("rev-parse", "HEAD");
-  const previous = newestRelease(root);
-  if (git("rev-parse", `${previous}^{commit}`) === main) {
-    console.log(`main is ${previous}; nothing to release`);
-    return;
-  }
   // A version CHANGELOG.md lists and nobody can install is one whose release
   // still runs, or stopped. Only then may its entries go into the next one.
   const top = /^## (v\S+)$/m.exec(
     readFileSync(join(root, "CHANGELOG.md"), "utf8"),
   )?.[1];
-  if (top !== newestPublished(root)) {
-    const commit = git("log", "-1", "--format=%H", "--", "CHANGELOG.md");
-    const running = api(
-      `repos/${repo}/actions/workflows/images.yml/runs?branch=main&per_page=100`,
-      "--jq",
-      `[.workflow_runs[] | select(.status != "completed" and (.head_sha == "${commit}" or .event == "workflow_dispatch")) | .html_url] | first // ""`,
-    ).trim();
-    if (running !== "") {
-      console.log(`the release of ${top} still runs: ${running}`);
+  const published = newestPublished(root);
+  if (top === published) {
+    const left = git("ls-remote", "origin", `refs/heads/${CANDIDATE}*`);
+    for (const [ref] of left.matchAll(/refs\S+/g)) {
+      git("push", "--quiet", "origin", "--delete", ref);
+    }
+  }
+  const previous = newestRelease(root);
+  if (git("rev-parse", `${previous}^{commit}`) === main) {
+    console.log(`main is ${previous}; nothing to release`);
+    return;
+  }
+  if (top !== published) {
+    // Asked by commit: a run may wait days for its approval, longer than a
+    // list of the newest runs holds it. By each commit, since the last one may
+    // only have corrected an older section.
+    const range = `${published}..HEAD`;
+    const commits = git("log", "--format=%H", range, "--", "CHANGELOG.md");
+    const running = [
+      ...commits.split("\n").map((commit) => `head_sha=${commit}`),
+      "event=workflow_dispatch",
+    ].flatMap((query) =>
+      api(
+        `repos/${repo}/actions/workflows/images.yml/runs?branch=main&per_page=100&${query}`,
+        "--jq",
+        `.workflow_runs[] | select(.status != "completed") | "\\(.head_sha) \\(.html_url)"`,
+      )
+        .split("\n")
+        .filter(Boolean),
+    );
+    if (running.length > 0) {
+      console.log(`the release of ${top} still runs: ${running.join(", ")}`);
+      for (const commit of running.map((run) => run.slice(0, 40))) {
+        const branch = `${CANDIDATE}${commit.slice(0, 12)}`;
+        git("push", "--quiet", "origin", `${commit}:refs/heads/${branch}`);
+      }
       return;
     }
   }
 
-  const [open] = JSON.parse(
-    api(
-      `repos/${repo}/pulls?state=open&base=main&head=${repo.split("/")[0]}:${BRANCH}`,
-    ),
-  ) as PullRequest[];
+  const [open] = pulls(root, "state=open");
   const body = open?.body ?? "";
   const plan = prepare(root, previous, body);
   for (const line of plan.others) {
@@ -541,7 +682,7 @@ function refresh(root: string, sizesDir: string | undefined): void {
     );
     return;
   }
-  const title = `chore(release): ${plan.version}`;
+  const title = titleOf(plan.version);
   git(
     ...["-c", "user.name=github-actions[bot]"],
     ...[
@@ -616,7 +757,7 @@ function refresh(root: string, sizesDir: string | undefined): void {
 }
 
 if (import.meta.main) {
-  const [command, argument] = process.argv.slice(2);
+  const [command, argument, ...dirs] = process.argv.slice(2);
   const root = process.cwd();
   const body = process.env.PR_BODY ?? "";
   try {
@@ -635,6 +776,18 @@ if (import.meta.main) {
         console.log("the release pull request is what main makes");
         break;
       }
+      case "candidate":
+        console.log(
+          candidateSummary(candidateOf(argument ?? "", dirs[0] ?? "")),
+        );
+        break;
+      case "confirmed":
+        confirmed(
+          root,
+          argument ?? "",
+          candidateOf(dirs[0] ?? "", dirs[1] ?? ""),
+        );
+        break;
       case "previous":
         console.log(newestRelease(root));
         break;
@@ -648,7 +801,7 @@ if (import.meta.main) {
         break;
       default:
         console.error(
-          "usage: release-pr.ts refresh [<sizes dir>] | prepare | check <merge commit> | previous | notes vX.Y.Z",
+          "usage: release-pr.ts refresh [<sizes dir>] | prepare | check <merge commit> | candidate <published dir> <chart dir> | confirmed vX.Y.Z <published dir> <chart dir> | previous | notes vX.Y.Z",
         );
         process.exit(2);
     }

@@ -83,9 +83,28 @@ const HAND_WRITTEN = [
   // 0442: a set_agent_workspace_mcp receipt, whichever release wrote it,
   // carries its word into the off pairs.
   "function agent_workspace_mcp_receipt_word() trigger language plpgsql volatility=v parallel=u body md5 5928f62983394c4dd1c2eab6714ec4fb",
+  // An agent never becomes the assistant, nor the assistant an agent, and the
+  // assistant's row keeps the archived team it is given.
+  "function agents_keep_kind() trigger language plpgsql volatility=v parallel=u body md5 39f98e6d9fa94db8624fe41e6bebde92",
+  "function assistant_names_archived_team() trigger language plpgsql volatility=v parallel=u body md5 ef4440e4608f66331b3bea8b14e07ab1",
+  "trigger CREATE TRIGGER assistant_names_archived_team BEFORE INSERT ON public.agents FOR EACH ROW WHEN ((new.kind = 'assistant'::text)) EXECUTE FUNCTION assistant_names_archived_team() enabled=O",
   "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 f434237a3126c21bab918af2558fbc88",
-  // An agent is made with a manager row; checked at commit.
-  "function agents_start_with_admin() trigger language plpgsql volatility=v parallel=u body md5 dbbc9dfae62c0f6988a6c3ff88729d5f",
+  // An agent is made with a manager row; checked at commit. The assistant has none.
+  "function agents_start_with_admin() trigger language plpgsql volatility=v parallel=u body md5 4ff5dacf72d9e356ab8161b0873c5729",
+  // The rows the assistant never has, and its sessions, which stay private.
+  "function assistant_refuses_row() trigger language plpgsql volatility=v parallel=u body md5 f1648c80dde2a1b31b2a6120e5e0659d",
+  "function session_shares_keep_assistant_private() trigger language plpgsql volatility=v parallel=u body md5 af8e758044b92ead5c14b39241c4edb6",
+  "trigger CREATE TRIGGER agent_admin_teams_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id ON public.agent_admin_teams FOR EACH ROW EXECUTE FUNCTION assistant_refuses_row('agent_id') enabled=O",
+  "trigger CREATE TRIGGER agent_admins_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id ON public.agent_admins FOR EACH ROW EXECUTE FUNCTION assistant_refuses_row('agent_id') enabled=O",
+  "trigger CREATE TRIGGER agent_github_settings_not_of_assistant BEFORE INSERT ON public.agent_github_settings FOR EACH ROW EXECUTE FUNCTION assistant_refuses_row('agent_id') enabled=O",
+  "trigger CREATE TRIGGER agent_handoffs_not_to_assistant BEFORE INSERT OR UPDATE OF receiver_agent_id ON public.agent_handoffs FOR EACH ROW EXECUTE FUNCTION assistant_refuses_row('receiver_agent_id') enabled=O",
+  "trigger CREATE TRIGGER api_connection_keys_not_of_assistant BEFORE INSERT OR UPDATE OF subject ON public.api_connection_keys FOR EACH ROW WHEN ((new.subject ~ '^agent:[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'::text)) EXECUTE FUNCTION assistant_refuses_row('subject') enabled=O",
+  "trigger CREATE TRIGGER api_keys_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id ON public.api_keys FOR EACH ROW WHEN ((new.agent_id IS NOT NULL)) EXECUTE FUNCTION assistant_refuses_row('agent_id') enabled=O",
+  "trigger CREATE TRIGGER conversations_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id, kind ON public.conversations FOR EACH ROW WHEN ((new.kind <> 'dm'::text)) EXECUTE FUNCTION assistant_refuses_row('agent_id') enabled=O",
+  "trigger CREATE TRIGGER memory_folders_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id, kind ON public.memory_folders FOR EACH ROW WHEN ((new.kind <> 'person'::text)) EXECUTE FUNCTION assistant_refuses_row('agent_id') enabled=O",
+  "trigger CREATE TRIGGER session_shares_keep_assistant_private BEFORE INSERT OR UPDATE OF scope ON public.session_shares FOR EACH ROW WHEN ((new.scope <> 'private'::text)) EXECUTE FUNCTION session_shares_keep_assistant_private() enabled=O",
+  "trigger CREATE TRIGGER surface_bindings_not_of_assistant BEFORE INSERT OR UPDATE OF agent_id, surface_kind ON public.surface_bindings FOR EACH ROW WHEN (((new.surface = 'slack'::text) AND (new.surface_kind IS DISTINCT FROM 'dm'::text))) EXECUTE FUNCTION assistant_refuses_row('agent_id') enabled=O",
+  "trigger CREATE TRIGGER workspace_mcp_connections_not_of_assistant BEFORE INSERT OR UPDATE OF subject ON public.workspace_mcp_connections FOR EACH ROW WHEN ((new.subject ~ '^agent:[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$'::text)) EXECUTE FUNCTION assistant_refuses_row('subject') enabled=O",
   // 0255: a restore names only checkpoints it verified.
   "function assert_checkpoint_restore_verified(retained text[]) void language plpgsql volatility=v parallel=u body md5 64da19d35e4bc31cabef612fb0cf91cf",
   // 0572: once the export has started, an audit row is marked for export as
@@ -124,6 +143,8 @@ const HAND_WRITTEN = [
   // 0375: a remembered bundle verdict goes with its checkpoint and with the
   // checkpoints it builds on, whichever write removes them.
   "function checkpoints_forget_bundle_verdicts() trigger language plpgsql volatility=v parallel=u body md5 51ee9d3f7a50cb11454d910627e52424",
+  // A talk is in a channel and in no thread, whatever an older image sets.
+  "function conversation_topics_keep_floor() trigger language plpgsql volatility=v parallel=u body md5 3959754aaedc754ed50d05e65f9f6c51",
   // 0143: an agent identity's credential name is never an agent's.
   "function credential_bindings_exclusive_target() trigger language plpgsql volatility=v parallel=u body md5 55270e3870adbfee5a5edd2ab0daf6a8",
   // 0634: an inbound event row changes once, to how it ended.
@@ -144,9 +165,9 @@ const HAND_WRITTEN = [
   // 0291: a decision model turned on with none other on starts the judging window.
   "function primary_owner_stays_admin() trigger language plpgsql volatility=v parallel=u body md5 efb37f941b5fd3e93ea31edc9a7123f0",
   "function provider_connections_judging_since() trigger language plpgsql volatility=v parallel=u body md5 7e25c026fad58f740bc09a4cd195d22c",
-  "function provider_usage_totals_add() trigger language plpgsql volatility=v parallel=u body md5 51a5dbe75562562eb9d0788546a19357",
+  "function provider_usage_totals_add() trigger language plpgsql volatility=v parallel=u body md5 f7d73d0c7ca4ac0eace2bf8d0132093f",
   "function provider_usage_totals_clear() trigger language plpgsql volatility=v parallel=u body md5 85a0b1f735cb692332ac4baaa297ba69",
-  "function provider_usage_totals_recount() trigger language plpgsql volatility=v parallel=u body md5 21f013ae13ff4eeb4ca390ed5296bf34",
+  "function provider_usage_totals_recount() trigger language plpgsql volatility=v parallel=u body md5 523bf52f19be1d2a568bafcdd36f2151",
   // 0285: a binding written after a credential carry is stored as the new one.
   "function push_requests_carried_binding() trigger language plpgsql volatility=v parallel=u body md5 1465c4cb3cdcbef3ad8805665fceb678",
   // 0000: the queue's admission count.
@@ -239,7 +260,8 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER agent_versions_catalog_mcp_retired BEFORE INSERT ON public.agent_versions FOR EACH ROW WHEN (card_names_catalog_mcp(new.card)) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
   "trigger CREATE TRIGGER agent_versions_insert_only BEFORE DELETE OR UPDATE ON public.agent_versions FOR EACH ROW EXECUTE FUNCTION agents_reject_mutation() enabled=O",
   "trigger CREATE TRIGGER agents_draft_catalog_mcp_retired BEFORE UPDATE OF draft_version_id ON public.agents FOR EACH ROW WHEN (((new.draft_version_id IS DISTINCT FROM old.draft_version_id) AND version_names_catalog_mcp(new.draft_version_id))) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
-  "trigger CREATE TRIGGER agents_team_period_insert AFTER INSERT ON public.agents FOR EACH ROW EXECUTE FUNCTION agent_team_periods_follow() enabled=O",
+  "trigger CREATE TRIGGER agents_keep_kind BEFORE UPDATE OF kind, managing_team_id ON public.agents FOR EACH ROW WHEN (((new.kind IS DISTINCT FROM old.kind) OR ((old.kind = 'assistant'::text) AND (new.managing_team_id IS DISTINCT FROM old.managing_team_id)))) EXECUTE FUNCTION agents_keep_kind() enabled=O",
+  "trigger CREATE TRIGGER agents_team_period_insert AFTER INSERT ON public.agents FOR EACH ROW WHEN ((new.kind <> 'assistant'::text)) EXECUTE FUNCTION agent_team_periods_follow() enabled=O",
   "trigger CREATE TRIGGER agents_team_period_update AFTER UPDATE OF managing_team_id ON public.agents FOR EACH ROW WHEN ((old.managing_team_id IS DISTINCT FROM new.managing_team_id)) EXECUTE FUNCTION agent_team_periods_follow() enabled=O",
   "trigger CREATE TRIGGER authz_decision_repeats_audit_export_mark AFTER UPDATE ON public.authz_decision_repeats FOR EACH ROW EXECUTE FUNCTION authz_decision_repeats_audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER authz_decision_repeats_count_up BEFORE UPDATE ON public.authz_decision_repeats FOR EACH ROW EXECUTE FUNCTION authz_decision_repeats_count_up() enabled=O",
@@ -251,6 +273,7 @@ const HAND_WRITTEN = [
   "trigger CREATE TRIGGER checkpoint_outputs_count_truncate AFTER TRUNCATE ON public.checkpoint_outputs FOR EACH STATEMENT EXECUTE FUNCTION checkpoint_output_objects_clear() enabled=O",
   "trigger CREATE TRIGGER checkpoints_count_release AFTER UPDATE ON public.checkpoints REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION checkpoint_output_objects_release() enabled=O",
   "trigger CREATE TRIGGER checkpoints_forget_bundle_verdicts AFTER DELETE OR UPDATE OF manifest_ref, manifest_sha256, manifest_version, collected_at ON public.checkpoints FOR EACH ROW EXECUTE FUNCTION checkpoints_forget_bundle_verdicts() enabled=O",
+  "trigger CREATE TRIGGER conversation_topics_keep_floor BEFORE UPDATE OF slack_thread_ts ON public.conversation_topics FOR EACH ROW WHEN ((new.floor AND (new.slack_thread_ts IS NOT NULL))) EXECUTE FUNCTION conversation_topics_keep_floor() enabled=O",
   "trigger CREATE TRIGGER credential_bindings_exclusive_target BEFORE INSERT OR UPDATE ON public.credential_bindings FOR EACH ROW EXECUTE FUNCTION credential_bindings_exclusive_target() enabled=O",
   "trigger CREATE TRIGGER egress_accesses_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_accesses FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER egress_denials_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_denials FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",

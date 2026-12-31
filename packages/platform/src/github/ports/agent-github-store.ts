@@ -1,6 +1,8 @@
 import type {
+  AgentGitHubPushBlock,
   AgentGitHubSettings,
   AgentGitHubSettingsRow,
+  NamedPerson,
   PushAttached,
   ReceiptListItem,
   RepositoryCeiling,
@@ -67,6 +69,14 @@ export interface AgentGitHubStore {
   enabled(workspaceId: string, agentId: string): Promise<boolean | null>;
   /** The agent's own GitHub settings; null without a row. */
   settings(agentId: string): Promise<AgentGitHubSettingsRow | null>;
+  /**
+   * How the `deny` in the agent's settings row came to be, as the receipts of
+   * its changes tell; null where they do not.
+   */
+  pushBlockReason(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<AgentGitHubPushBlock | null>;
   /** Null allows none. */
   repositoryCeiling(workspaceId: string): Promise<RepositoryCeiling | null>;
   /** Writes `set_agent_github` only when the value changes. */
@@ -156,4 +166,9 @@ export interface AgentGitHubStore {
    * (their ids are never reused). An id no row ever held is left out.
    */
   repositoryNames(ids: readonly string[]): Promise<Map<string, string>>;
+  /** The workspace's members among `ids`, those of receipts the reader is shown. */
+  namedPeople(
+    workspaceId: string,
+    ids: readonly (string | null)[],
+  ): Promise<NamedPerson[]>;
 }

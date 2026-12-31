@@ -1,11 +1,13 @@
 import {
-  HANDOFF_END_REASON_VALUES,
+  HANDOFF_END_DETAIL_VALUES,
+  HANDOFF_KEPT_END_VALUES,
   HANDOFF_MESSAGE_KIND_VALUES,
   HANDOFF_STATE_VALUES,
   HANDOFF_TEXT_MAX,
   HANDOFF_TITLE_MAX,
-  type HandoffEndReason,
+  type HandoffEndDetail,
   type HandoffId,
+  type HandoffKeptEnd,
   type HandoffMessageKind,
   type HandoffState,
   type RequesterAuth,
@@ -91,12 +93,16 @@ export const agentHandoffs = pgTable(
     // Set each time the pass takes it up, so that one it can do nothing for
     // yet lets the others by; null once it moves on, to be looked at at once.
     lookAgainAt: timestamp("look_again_at", { withTimezone: true }),
+    // How often the answer the work came to could not be checked for secrets.
+    answerTries: integer("answer_tries").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
     openedAt: timestamp("opened_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
-    endReason: text("end_reason").$type<HandoffEndReason>(),
+    endReason: text("end_reason").$type<HandoffKeptEnd>(),
+    // Says more of `no_budget`; of any other reason, left from before it.
+    endDetail: text("end_detail").$type<HandoffEndDetail>(),
     // When a turn of the giver took the end, or it was settled that none will;
     // of `giver_stopped`, when the session that did the work was ended too.
     endToldAt: timestamp("end_told_at", { withTimezone: true }),
@@ -182,9 +188,13 @@ export const agentHandoffs = pgTable(
       "agent_handoffs_ended_check",
       sql`CASE ${table.state}
         WHEN 'ended' THEN ${table.endedAt} IS NOT NULL AND ${table.endReason} IS NOT NULL
-          AND ${table.endReason} IN (${sqlLiterals(HANDOFF_END_REASON_VALUES)})
+          AND ${table.endReason} IN (${sqlLiterals(HANDOFF_KEPT_END_VALUES)})
         ELSE num_nonnulls(${table.endedAt}, ${table.endReason}, ${table.endToldAt}) = 0
       END`,
+    ),
+    check(
+      "agent_handoffs_end_detail_check",
+      sql`${table.endDetail} IS NULL OR ${table.endDetail} IN (${sqlLiterals(HANDOFF_END_DETAIL_VALUES)})`,
     ),
   ],
 );

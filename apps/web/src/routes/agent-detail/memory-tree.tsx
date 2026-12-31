@@ -25,6 +25,7 @@ import {
 import { type ReactNode, useId, useState } from "react";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
+  apartBy,
   type Folder,
   filesIn,
   isNew,
@@ -227,7 +228,7 @@ export function MemoryTree({
           type="button"
           variant="link"
           size="sm"
-          className="px-1 max-md:min-h-11"
+          className="px-1"
           aria-expanded={every}
           onClick={() => setEvery(!every)}
         >
@@ -290,7 +291,6 @@ export function MemoryTree({
       {picked === null ? (
         <div className="flex min-h-8 min-w-0 flex-wrap items-center justify-between gap-1.5">
           <SegmentedControl
-            size="sm"
             aria-label={t("agent.memory.files.shown")}
             value={fresh ? "fresh" : "all"}
             onValueChange={(value) => onFresh(value === "fresh")}
@@ -308,7 +308,7 @@ export function MemoryTree({
             type="button"
             variant="link"
             size="sm"
-            className="px-0 max-md:min-h-11"
+            className="px-0"
             onClick={() => onPick(new Set())}
           >
             {t("agent.memory.files.pickMany")}
@@ -423,7 +423,7 @@ function GroupTitle({
 }
 
 const ROW_BUTTON =
-  "flex min-h-8.5 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2 py-1 text-left text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11";
+  "flex min-h-8.5 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2 py-1 text-left text-control focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11";
 
 function PageRow({
   Icon,
@@ -621,7 +621,7 @@ function TreeFolder({
                 type="button"
                 variant="link"
                 size="sm"
-                className="relative h-auto px-0 text-caption max-md:after:absolute max-md:after:-inset-x-1 max-md:after:-inset-y-3"
+                className="h-auto px-0 text-caption"
                 onClick={() => onPick(new Set(ids))}
               >
                 {t("agent.memory.files.unplacedPickAll")}
@@ -638,6 +638,7 @@ function TreeFolder({
             <FileRow
               key={file.document_id}
               file={file}
+              apart={apartBy(file, all)}
               current={file.document_id === open}
               onOpen={onOpen}
               rowId={rowId}
@@ -653,6 +654,7 @@ function TreeFolder({
 
 function FileRow({
   file,
+  apart,
   current,
   onOpen,
   rowId,
@@ -660,6 +662,8 @@ function FileRow({
   onPick,
 }: {
   readonly file: MemoryFile;
+  /** What tells it from another file of its name in the folder. */
+  readonly apart: string | null;
   readonly current: boolean;
   readonly onOpen: (id: string) => void;
   readonly rowId: string;
@@ -678,7 +682,9 @@ function FileRow({
     >
       {picked === null ? null : (
         <Checkbox
-          aria-label={t("agent.memory.files.pickOne", { name })}
+          aria-label={t("agent.memory.files.pickOne", {
+            name: apart === null ? name : `${name}, ${apart}`,
+          })}
           checked={picked.has(id)}
           onCheckedChange={(checked) => {
             const next = new Set(picked);
@@ -708,7 +714,14 @@ function FileRow({
             strokeWidth={1.5}
           />
         ) : null}
-        <span className="min-w-0 flex-1 wrap-anywhere">{name}</span>
+        <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
+          {name}
+          {apart === null ? null : (
+            <Text as="span" variant="meta">
+              {apart}
+            </Text>
+          )}
+        </span>
         {isNew(file) ? <New title={t("agent.memory.files.isNew")} /> : null}
       </button>
     </li>

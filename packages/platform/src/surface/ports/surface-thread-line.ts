@@ -10,7 +10,8 @@ import type { SurfaceLinkedTurnTarget } from "../../ports/surface-outbox-store.t
  * waits on a person (its public status; the lowest turn with a request still
  * answerable, parked or not, its kind, and the one person who answers it), `queued`, `start_late`, `running`, `provider_wait`,
  * `reconnecting` or `fresh` for the first unfinished turn, `stopped:<turn>:<at>`
- * for work a person stopped, `source_deleted`, `recovery`, `paused` or
+ * for work a person stopped, `denied:<turn>:<at>` for work that stopped at a
+ * call they denied, `source_deleted`, `recovery`, `paused` or
  * `halted` for a session held, and once a message is up and no turn is
  * unfinished `waiting:<last turn>:<what>[:<Slack user>]` or `idle:<last turn>`.
  * `^<count>` follows when the agent could not read that many of the work's
@@ -29,10 +30,10 @@ export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
   sourcesTurn: number | null;
   /**
    * The person `state` names, by their name: whom the work waits on, or who
-   * stopped it. Null where the thread may not be told a name, whoever reads it.
+   * stopped it or denied its call. Null where the thread may not be told a name, whoever reads it.
    */
   personName: string | null;
-  /** When a stop was made, in epoch seconds; null for any other state. */
+  /** When a stop or a denial was made, in epoch seconds; null for any other. */
   since: number | null;
   /** Whether a person may move the work to a code channel from here. */
   movable: boolean;
@@ -52,6 +53,21 @@ export function readProgressState(state: string): {
     unreadFiles: Number(tail?.[1] ?? 0),
   };
 }
+
+type LineLink = { url: string; label: string };
+
+/** What the one Werft line under a post says of the work, as escaped mrkdwn. */
+export type SurfaceFootLine = {
+  text: string;
+  /** In place of `text` where only members read the channel. */
+  for_members?: string;
+  /** After the words, a way to another post of this channel's. */
+  link?: LineLink;
+  /** Last, the same work on the web. */
+  web?: LineLink;
+  /** Above the post's words, those it answers, on one line. */
+  quote?: string;
+};
 
 /** What the line under an agent's post says of the work, read as it is drawn. */
 export type SurfacePostFoot = {
@@ -76,4 +92,8 @@ export type SurfacePostFoot = {
   progressTs: string | null;
   /** How many files of the work its agent could not read, though its app may read files. */
   unreadFiles: number;
+  /** The post is the thread's first answer: the session it links to on the web. */
+  opensSession: string | null;
+  /** The person's words of the talk the post answers, where it stands apart from them. */
+  answers: string | null;
 };

@@ -4,6 +4,10 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresSessionFleet,
+  createSessionUnitOfWorkWithoutSurface,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
@@ -15,12 +19,18 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { leavesWork } from "../testing/left-work.ts";
 import { person } from "../testing/people.ts";
 import {
   type RoutineWorld,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import {
+  makeFixtureRelease,
+  releaseAgent,
+  TEST_MODEL,
+} from "../testing/spec-pins.ts";
 import { agentSummaries } from "./agent-summaries.ts";
 
 let client: PGlite;
@@ -65,12 +75,13 @@ afterEach(async () => {
   await client.close();
 });
 
-async function summaryOf(agentId = world.agentId) {
+async function summaryOf(agentId = world.agentId, guest = false) {
   const viewer = await person(db, world.workspaceId, "owner");
   const summaries = await agentSummaries(db, world.workspaceId, [agentId], {
     userId: viewer.actor?.userId ?? "",
     apiKeyId: null,
     agentIds: [],
+    ...(guest && { guest: { publicIn: [], dms: false } }),
   });
   return summaries.get(agentId);
 }
@@ -131,6 +142,47 @@ test("an agent with nothing connected counts zero for each", async () => {
   expect(summary?.routine_count).toBe(0);
 });
 
+test("a session at rest with work running behind it counts by itself, and to no one who does not see it", async () => {
+  const theirs = await person(db, world.workspaceId, "owner");
+  const other = await person(db, world.workspaceId, "owner");
+  const agentReleaseId = await makeFixtureRelease(db, {
+    workspaceId: world.workspaceId,
+    card: { capabilities: { mcp: null } },
+  });
+  const { agentId } = await releaseAgent(db, agentReleaseId);
+  const begun = await createSessionUnitOfWorkWithoutSurface(
+    db,
+  ).acceptInputAtomic({
+    principal: theirs,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    repository: "none",
+    agentReleaseId,
+    model: TEST_MODEL,
+    message: "watch the build",
+    shareScope: "private",
+    limits: { storageLimitBytes: 1e15 },
+  });
+  if (begun.outcome !== "accepted") throw new Error(begun.outcome);
+  await leavesWork(db, begun.response.session_id);
+  const counts = async (viewer: typeof theirs) => {
+    const seen = {
+      userId: viewer.actor?.userId ?? "",
+      apiKeyId: null,
+      agentIds: [],
+    };
+    const read = [world.workspaceId, [agentId], seen] as const;
+    const fleet = await createPostgresSessionFleet(db).agentFleet(...read);
+    const summaries = await agentSummaries(db, ...read);
+    return [
+      fleet.get(agentId)?.backgroundCount,
+      summaries.get(agentId)?.running_count,
+    ];
+  };
+  expect(await counts(theirs)).toEqual([1, 0]);
+  expect(await counts(other)).toEqual([0, 0]);
+});
+
 test("Slack channels count by the ready channel bindings: a DM, a channel waiting for approval and a revoked one do not", async () => {
   await binding({
     externalSurfaceId: "C0PUBLIC",
@@ -180,4 +232,19 @@ test("routines count the agent's own that are not deleted", async () => {
   // A deleted routine stays as the record of its runs.
   await store.remove(gone.id);
   expect((await summaryOf())?.routine_count).toBe(2);
+});
+
+test("[보안] a guest's count leaves out a routine made of a package update", async () => {
+  const store = createPostgresRoutineStore(db);
+  await store.create(routineInput(world));
+  await store.create(
+    routineInput(world, {
+      name: "second",
+      toldUpdates: [
+        { work_id: randomUUID(), channel_ids: [], told_words: true },
+      ],
+    }),
+  );
+  expect((await summaryOf())?.routine_count).toBe(2);
+  expect((await summaryOf(world.agentId, true))?.routine_count).toBe(1);
 });

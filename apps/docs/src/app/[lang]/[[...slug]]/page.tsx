@@ -13,11 +13,12 @@ import { createRelativeLink } from "fumadocs-ui/mdx";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ComponentType } from "react";
+import { AccessPicker } from "@/components/access-picker";
 import { OpenAPIPage } from "@/components/api-page";
-import { HomeHero } from "@/components/home-hero";
 import { LocaleRedirect } from "@/components/locale-redirect";
 import { getMDXComponents } from "@/components/mdx";
 import { AnchorRedirect, MovedRedirect } from "@/components/moved-redirect";
+import { FlowPicture, ServerMap } from "@/components/picture";
 import mascot from "@/images/werft-mascot-480.webp";
 import {
   i18n,
@@ -115,7 +116,9 @@ export default async function Page(props: Props) {
             components={getMDXComponents({
               a: createRelativeLink(source, page, localized(Link, lang)),
               Card: localized(Card, lang),
-              HomeHero: localizedHomeHero(lang),
+              AccessPicker: inLanguage(AccessPicker, lang),
+              FlowPicture: inLanguage(FlowPicture, lang),
+              ServerMap: inLanguage(ServerMap, lang),
             })}
           />
         </div>
@@ -138,9 +141,9 @@ function localized<P extends { href?: string }>(
   };
 }
 
-function localizedHomeHero(lang: Locale) {
-  return function LocalizedHomeHero() {
-    return <HomeHero lang={lang} />;
+function inLanguage(Component: ComponentType<{ lang: Locale }>, lang: Locale) {
+  return function InLanguage() {
+    return <Component lang={lang} />;
   };
 }
 

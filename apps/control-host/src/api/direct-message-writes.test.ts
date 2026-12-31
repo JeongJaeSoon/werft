@@ -5,12 +5,15 @@ import {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationInputId,
   clientMessageIdSchema,
+  conversationTopicIdSchema,
   conversationTurnIdSchema,
   conversationTurnScopeSchema,
   type PostDmMessageRequest,
   parseUserId,
   scopesForRole,
+  type WebSessionId,
   type WorkspaceRole,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
@@ -29,6 +32,7 @@ import {
   createMemoryConversationTurnQueue,
   createMemoryService,
   createWebInputService,
+  type DmMoves,
   type EnqueueConversationTurn,
   SecretKey,
   SessionServiceError,
@@ -54,7 +58,11 @@ const catalog = {
   },
 } as never;
 
-const callerOf = (userId: string, role: WorkspaceRole = "member") =>
+const callerOf = (
+  userId: string,
+  role: WorkspaceRole = "member",
+  signIn?: WebSessionId,
+) =>
   callerFor(
     {
       kind: "user",
@@ -65,6 +73,8 @@ const callerOf = (userId: string, role: WorkspaceRole = "member") =>
     },
     { kind: "web" },
     randomUUID(),
+    undefined,
+    signIn,
   );
 
 async function person(): Promise<string> {
@@ -109,6 +119,23 @@ async function joinManagingTeam(agentId: string, userId: string) {
   );
 }
 
+/** A thread of the person's DM, from before the DM was one talk. */
+async function olderThread(agentId: string, userId: string) {
+  const store = schema.createPostgresConversationStore(db);
+  const dm = await store.findOrCreateConversation({
+    kind: "dm",
+    workspaceId,
+    agentId,
+    personUserId: userId,
+  });
+  const thread = await store.findOrCreateThreadTopic(dm.id, {
+    teamId: "T1",
+    channelId: `D${userId.slice(0, 8)}`,
+    threadTs: "1700000000.000100",
+  });
+  return thread.id;
+}
+
 async function count(table: string, agentId: string, extra = "") {
   return (
     await client.query<{ n: number }>(
@@ -147,6 +174,7 @@ function world(
     logger,
   });
   const queued: EnqueueConversationTurn[] = [];
+  const moved: Parameters<DmMoves["move"]>[1][] = [];
   const queue = options.dbQueue
     ? schema.createPostgresConversationTurnQueue(
         db,
@@ -226,7 +254,7 @@ function world(
     conversations: schema.createPostgresConversationStore(db),
     dms: schema.createPostgresDirectMessageReadStore(db),
     files: schema.createPostgresMessageFiles(db),
-    drafts: schema.createPostgresWebTaskDrafts(db),
+    drafts: schema.createPostgresWebTaskDrafts(db, null),
     inputs: options.keepFails
       ? {
           ...inputs,
@@ -235,6 +263,12 @@ function world(
           },
         }
       : inputs,
+    moves: {
+      async move(_caller, dm) {
+        moved.push(dm);
+        return { topic_id: null };
+      },
+    },
     turns: options.offInStart
       ? {
           async start(request) {
@@ -249,6 +283,7 @@ function world(
   });
   const reads = createDirectMessageReads({
     store: schema.createPostgresDirectMessageReadStore(db),
+    talks: schema.createPostgresDmTalkReadStore(db),
     postTexts: { texts: async () => new Map() },
     agents,
     catalog,
@@ -275,7 +310,7 @@ function world(
     const found = read?.messages.find((m) => m.id === kept.id);
     return { not_started: found?.not_started, turns: found?.turns.length };
   }
-  return { service, queued, readBack };
+  return { service, queued, moved, readBack };
 }
 
 const message = (
@@ -399,6 +434,21 @@ describe("writing to an agent in the person's own DM", () => {
     expect(JSON.stringify(handed)).not.toContain("note.md");
   });
 
+  test("a message keeps the sign-in it was written in", async () => {
+    const agentId = await agent();
+    const signIn = webSessionIdSchema.parse(randomUUID());
+    const sent = await world().service.post(
+      callerOf(await person(), "member", signIn),
+      agentId,
+      async () => message(),
+    );
+    const { rows: kept } = await client.query(
+      "SELECT web_session_id FROM conversation_inputs WHERE id = $1",
+      [sent.id],
+    );
+    expect(kept).toEqual([{ web_session_id: signIn }]);
+  });
+
   test("the same client_message_id twice with the same body answers the same message and one turn; with another body 409 IDEMPOTENCY_CONFLICT, nothing kept", async () => {
     const agentId = await agent();
     const me = await person();
@@ -432,14 +482,16 @@ describe("writing to an agent in the person's own DM", () => {
     const agentId = await agent();
     const me = await person();
     const { service, queued } = world();
-    const a = await service.post(callerOf(me), agentId, async () => message());
-    const b = await service.post(callerOf(me), agentId, async () => message());
-    const sent = message({ topic_id: a.topic_id, body: "and the rollback?" });
+    const talk = await service.post(callerOf(me), agentId, async () =>
+      message(),
+    );
+    const thread = await olderThread(agentId, me);
+    const sent = message({ topic_id: thread, body: "and the rollback?" });
     const first = await service.post(callerOf(me), agentId, async () => sent);
-    expect([first.topic_id, first.seq]).toEqual([a.topic_id, 2]);
+    expect([first.topic_id, first.seq]).toEqual([thread, 1]);
     const again = await service.post(callerOf(me), agentId, async () => sent);
     expect(again).toEqual(first);
-    for (const topic_id of [b.topic_id, null]) {
+    for (const topic_id of [talk.topic_id, null]) {
       expect(
         await refusal(
           service.post(callerOf(me), agentId, async () => ({
@@ -456,8 +508,8 @@ describe("writing to an agent in the person's own DM", () => {
     }
     expect(await rows(agentId)).toEqual({
       conversations: 1,
-      inputs: 3,
-      turns: 3,
+      inputs: 2,
+      turns: 2,
     });
     expect(await count("conversation_topics", agentId)).toBe(2);
     expect(
@@ -467,23 +519,30 @@ describe("writing to an agent in the person's own DM", () => {
           [first.id],
         )
       ).rows,
-    ).toEqual([{ topic_id: a.topic_id, seq: 2 }]);
-    expect(queued).toHaveLength(3);
+    ).toEqual([{ topic_id: thread, seq: 1 }]);
+    expect(queued).toHaveLength(2);
   });
 
-  test("a client_message_id that opened a topic (topic_id null): null again answers the same message and topic; the topic it opened is 409 IDEMPOTENCY_CONFLICT, one input and one topic kept", async () => {
+  test("a client_message_id sent with no topic_id: null again, or the talk it went to, answers the same message; a thread is 409 IDEMPOTENCY_CONFLICT, the one input kept", async () => {
     const agentId = await agent();
     const me = await person();
     const { service, queued } = world();
     const sent = message();
     const first = await service.post(callerOf(me), agentId, async () => sent);
-    const again = await service.post(callerOf(me), agentId, async () => sent);
-    expect(again).toEqual(first);
+    for (const topic_id of [null, first.topic_id]) {
+      expect(
+        await service.post(callerOf(me), agentId, async () => ({
+          ...sent,
+          topic_id,
+        })),
+      ).toEqual(first);
+    }
+    const thread = await olderThread(agentId, me);
     expect(
       await refusal(
         service.post(callerOf(me), agentId, async () => ({
           ...sent,
-          topic_id: first.topic_id,
+          topic_id: thread,
         })),
       ),
     ).toEqual({
@@ -497,7 +556,6 @@ describe("writing to an agent in the person's own DM", () => {
       inputs: 1,
       turns: 1,
     });
-    expect(await count("conversation_topics", agentId)).toBe(1);
     expect(queued).toHaveLength(1);
   });
 
@@ -927,6 +985,7 @@ describe("writing to an agent in the person's own DM", () => {
       workspaceId,
       agentId,
       requesterUserId: parseUserId(me),
+      webSessionId: null,
       place: { kind: "dm" },
       topicId: null,
       clientMessageId: `web-${randomUUID()}`,
@@ -934,6 +993,68 @@ describe("writing to an agent in the person's own DM", () => {
     });
     expect(answer).toEqual({ outcome: "refused", reason: "not_allowed" });
     expect((await rows(agentId)).inputs).toBe(1);
+  });
+});
+
+describe("[보안] moving a message of the DM", () => {
+  const out = async () => ({
+    from_topic_id: conversationTopicIdSchema.parse(randomUUID()),
+    to: { kind: "talk" as const },
+  });
+  const messageId = randomUUID() as ConversationInputId;
+
+  test("is done in the caller's own DM", async () => {
+    const agentId = await agent();
+    const [me, other] = [await person(), await person()];
+    const { service, moved } = world();
+    await service.post(callerOf(other), agentId, async () => message());
+    // One with no DM of their own moves nothing of another's.
+    expect(
+      (await refusal(service.move(callerOf(me), agentId, messageId, out))).code,
+    ).toBe("NOT_FOUND");
+    await service.post(callerOf(me), agentId, async () => message());
+    await service.move(callerOf(me), agentId, messageId, out);
+    const { rows: mine } = await client.query(
+      "SELECT id FROM conversations WHERE agent_id = $1 AND person_user_id = $2",
+      [agentId, me],
+    );
+    expect(moved.map(({ conversationId: id }) => ({ id }))).toEqual(
+      mine as never,
+    );
+  });
+
+  test("is refused as writing there is: the agent no longer the caller's to use, its DMs off, a key's call", async () => {
+    const agentId = await agent();
+    const me = await person();
+    await joinManagingTeam(agentId, me);
+    await world().service.post(callerOf(me), agentId, async () => message());
+    const { service, moved } = world([me]);
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: randomUUID(),
+        owner_id: workspaceId,
+        workspace_id: workspaceId,
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "api" },
+      randomUUID(),
+      { creatorId: me },
+    );
+    expect(
+      await refusal(service.move(callerOf(me), agentId, messageId, out)),
+    ).toMatchObject({ details: { reason_code: "agent_private" } });
+    expect(
+      (await refusal(service.move(key, agentId, messageId, out))).code,
+    ).toBe("FORBIDDEN");
+    await client.query("UPDATE agents SET dm_enabled = false WHERE id = $1", [
+      agentId,
+    ]);
+    const now = world();
+    expect(
+      await refusal(now.service.move(callerOf(me), agentId, messageId, out)),
+    ).toMatchObject({ details: { reason_code: "dm_off" } });
+    expect([...moved, ...now.moved]).toEqual([]);
   });
 });
 

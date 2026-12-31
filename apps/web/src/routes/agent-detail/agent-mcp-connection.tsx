@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentMcpConnection,
@@ -8,19 +8,30 @@ import type {
   DisconnectAgentMcpConnectionResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { Badge, ConfirmDialog, RowAction, Text } from "@werft-ai/ui";
+import {
+  Badge,
+  ConfirmDialog,
+  RowAction,
+  Text,
+  Link as TextLink,
+} from "@werft-ai/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { refusalText, useRole } from "../../auth/guard.tsx";
+import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
 import { McpImpactLine } from "../../components/mcp-impact.tsx";
 import {
   isGoogleDrive,
   mcpServerTitle,
 } from "../../components/mcp-server-mark.tsx";
+import {
+  McpToolChangesNotice,
+  mcpToolsReadOutcome,
+} from "../../components/mcp-tool-changes.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { isMessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { useLeave } from "../../services.tsx";
 import { DriveConnect, type DriveStep } from "../google-drive-connect.tsx";
+import { DriveFolder, DriveSlidesOff } from "../google-drive-folder.tsx";
 import { markMcpSignIn } from "../mcp-sign-in-mark.ts";
 import { FormDialog } from "../settings-entries.tsx";
 import { MCP_STATE_BADGE, TokenInput } from "../workspace-mcp-servers.tsx";
@@ -100,6 +111,7 @@ export function AgentConnection({
   const { t } = useI18n();
   const { client } = useWerft();
   const role = useRole();
+  const managesWorkspace = useHasPermission("workspace.manage");
   const [held, leaveFor] = useLeave();
   const [dialog, setDialog] = useState<
     "none" | "token" | "signIn" | "disconnect"
@@ -182,11 +194,70 @@ export function AgentConnection({
     },
     onError: refused,
   });
+  const refresh = useMutation<AgentWorkspaceMcpServerList, ApiError>({
+    mutationFn: async () => {
+      const answer = await unwrap(
+        client.POST(
+          "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools/refresh",
+          { params },
+        ),
+      );
+      return answer.servers;
+    },
+    onMutate: () => onOutcome(null),
+    onSuccess: (servers) => {
+      onServers(servers);
+      onOutcome(
+        mcpToolsReadOutcome(
+          t,
+          name,
+          changesIn(servers),
+          t("personalMcp.refreshed", { name }),
+        ),
+      );
+    },
+    onError: refused,
+  });
+  const changesIn = (servers: AgentWorkspaceMcpServerList | undefined) =>
+    servers?.items.find((one) => one.server_id === server.server_id)
+      ?.agent_connection?.tool_changes;
   // `held`: another start is on its way out; a second would replace its flow.
   const busy =
-    held || start.isPending || save.isPending || disconnect.isPending;
+    held ||
+    start.isPending ||
+    save.isPending ||
+    refresh.isPending ||
+    disconnect.isPending;
   const { state, accepted_auth_kinds: accepted } = connection;
-  if (accepted.length === 0) return null;
+  const off = server.tools.flatMap(({ name: tool, off: reason }) =>
+    reason ? [{ name: tool, reason, turnsOn: false }] : [],
+  );
+  const read =
+    manages && state === "active" ? () => refresh.mutate() : undefined;
+  const changed = (
+    <McpToolChangesNotice
+      unread={connection.tools_unread}
+      changes={changesIn(refresh.data)}
+      off={off}
+      busy={busy}
+      onRead={read}
+      note={
+        managesWorkspace ? (
+          <TextLink asChild>
+            <Link
+              to="/settings/workspace/mcp-servers/$serverId"
+              params={{ serverId: server.server_id }}
+            >
+              {t("mcpToolChanges.turnOnInSettings")}
+            </Link>
+          </TextLink>
+        ) : (
+          t("mcpToolChanges.ownerTurnsOn")
+        )
+      }
+    />
+  );
+  if (accepted.length === 0) return changed;
   const fresh = state === "none";
   // A later server may name a kind this console does not know.
   const kind = `workspaceMcp.auth.${connection.auth_kind}`;
@@ -208,62 +279,88 @@ export function AgentConnection({
   ].filter((line) => line !== null);
 
   const notReady = connection.sign_in_ready === false;
+  // What changed, above, asks for it itself.
+  const readAgain =
+    read && !connection.tools_unread ? (
+      <RowAction
+        disabled={busy}
+        aria-label={t("agentMcpConnection.refreshFor", { name })}
+        onClick={read}
+      >
+        {t("workspaceMcp.refresh")}
+      </RowAction>
+    ) : null;
   return (
     <div className="flex flex-col gap-1">
+      <div className="my-2 flex flex-col gap-3 empty:hidden">{changed}</div>
       {drive ? (
-        <DriveAccount
-          server={server}
-          connection={connection}
-          manages={manages}
-          actions={
-            manages && connection.allowed ? (
-              <>
-                <RowAction
-                  {...(state === "active"
-                    ? {}
-                    : { variant: "default" as const })}
-                  disabled={busy}
-                  onClick={(event) => {
-                    onOutcome(null);
-                    setOpener(event.currentTarget);
-                    setStep("how");
-                  }}
-                >
-                  {t(
-                    start.isPending || held
-                      ? "workspaceMcp.connecting"
-                      : fresh
-                        ? "drive.connect.agent"
-                        : state === "active"
-                          ? "drive.details.again"
-                          : "workspaceMcp.reconnect",
-                  )}
-                </RowAction>
-                {connection.account?.service_account && state === "active" ? (
+        <>
+          <DriveAccount
+            server={server}
+            connection={connection}
+            manages={manages}
+            actions={
+              manages && connection.allowed ? (
+                <>
                   <RowAction
+                    {...(state === "active"
+                      ? {}
+                      : { variant: "default" as const })}
                     disabled={busy}
                     onClick={(event) => {
                       onOutcome(null);
                       setOpener(event.currentTarget);
-                      setStep("share");
+                      setStep("how");
                     }}
                   >
-                    {t("drive.details.folders")}
+                    {t(
+                      start.isPending || held
+                        ? "workspaceMcp.connecting"
+                        : fresh
+                          ? "drive.connect.agent"
+                          : state === "active"
+                            ? "drive.details.again"
+                            : "workspaceMcp.reconnect",
+                    )}
                   </RowAction>
-                ) : null}
-                {fresh ? null : (
-                  <RowAction
-                    variant="danger"
-                    disabled={busy}
-                    onClick={() => setDialog("disconnect")}
-                  >
-                    {t("personalMcp.disconnect")}
-                  </RowAction>
-                )}
-              </>
-            ) : null
-          }
-        />
+                  {connection.account?.service_account && state === "active" ? (
+                    <RowAction
+                      disabled={busy}
+                      onClick={(event) => {
+                        onOutcome(null);
+                        setOpener(event.currentTarget);
+                        setStep("share");
+                      }}
+                    >
+                      {t("drive.details.folders")}
+                    </RowAction>
+                  ) : null}
+                  {readAgain}
+                  {fresh ? null : (
+                    <RowAction
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => setDialog("disconnect")}
+                    >
+                      {t("personalMcp.disconnect")}
+                    </RowAction>
+                  )}
+                </>
+              ) : null
+            }
+          />
+          {manages && state === "active" ? (
+            <>
+              <DriveFolder
+                serverId={server.server_id}
+                subject={{ kind: "agent", agentId }}
+                connectedAt={connection.connected_at}
+                onOutcome={onOutcome}
+              />
+              <DriveSlidesOff kind="agent" tools={server.tools} />
+            </>
+          ) : null}
+        </>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -317,13 +414,13 @@ export function AgentConnection({
             <RowAction
               disabled={busy || notReady}
               aria-label={t("agentMcpConnection.signInFor", { name })}
+              busy={(start.isPending || held) && t("workspaceMcp.connecting")}
               onClick={() => setDialog("signIn")}
             >
-              {start.isPending || held
-                ? t("workspaceMcp.connecting")
-                : t("agentMcpConnection.signIn")}
+              {t("agentMcpConnection.signIn")}
             </RowAction>
           ) : null}
+          {readAgain}
           {fresh ? null : (
             <RowAction
               variant="danger"

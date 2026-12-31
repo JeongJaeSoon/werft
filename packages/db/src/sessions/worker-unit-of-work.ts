@@ -7,6 +7,7 @@ import {
   ENDED_ATTEMPT_STATES,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
+  STOPPED_BY_PERSON_FIELD,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
@@ -115,7 +116,6 @@ import {
   quarantineLaunch,
 } from "../scheduler/index.ts";
 import {
-  achievementJudgments,
   approvalCheckpoints,
   attempts,
   checkpointOutputs,
@@ -142,11 +142,17 @@ import {
   turnEndedLastBy,
   turnWroteEvents,
 } from "./attempt-stream.ts";
+import {
+  backgroundStopAsked,
+  settleBackgroundStops,
+  stopsByPerson,
+} from "./background-stop.ts";
 import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { turnEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
+  outputsAreEvidence,
   parentRevisionOf,
   warnNearTranscriptLimit,
 } from "./checkpoint-changes.ts";
@@ -289,7 +295,7 @@ import {
 } from "./worker-change.ts";
 import type { WorkerSources } from "./worker-sources.ts";
 import {
-  sessionMcpGoneWithoutOf,
+  claimedMcpFieldsOf,
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
@@ -520,49 +526,6 @@ async function probeFinalize(
  */
 const OUTPUT_ROWS_PER_INSERT = 5_000;
 
-/**
- * Whether this checkpoint's out/ list is new evidence: it differs from the
- * parent revision's, path by path, or the session's latest judgment could not
- * read out/ and gave up.
- */
-async function outputsAreEvidence(
-  tx: Database,
-  sessionId: string,
-  parentRevision: number | null,
-  digest: string | null,
-): Promise<boolean> {
-  const [parent] =
-    parentRevision === null
-      ? []
-      : await tx
-          .select({
-            digest: checkpoints.outputsDigest,
-            recorded: checkpoints.outputsRecorded,
-          })
-          .from(checkpoints)
-          .where(
-            and(
-              eq(checkpoints.sessionId, sessionId),
-              eq(checkpoints.revision, parentRevision),
-            ),
-          );
-  // A parent that recorded no list is read as differing.
-  if (parent !== undefined && !parent.recorded) return true;
-  if ((parent?.digest ?? null) !== digest) return true;
-  const [latest] = await tx
-    .select({
-      status: achievementJudgments.status,
-      errorCode: achievementJudgments.errorCode,
-    })
-    .from(achievementJudgments)
-    .where(eq(achievementJudgments.sessionId, sessionId))
-    .orderBy(desc(achievementJudgments.createdAt))
-    .limit(1);
-  return (
-    latest?.status === "failed" && latest.errorCode === "outputs_unavailable"
-  );
-}
-
 export async function advanceCheckpointPointer(
   tx: Database,
   input: {
@@ -574,7 +537,7 @@ export async function advanceCheckpointPointer(
     now: Date;
     versionsHeld: boolean;
     transcriptBytes?: number | undefined;
-    runtime?: RuntimeFingerprint;
+    runtime?: RuntimeFingerprint | undefined;
     // Absent when the verifier did not read the manifest's outputs; the row
     // then stays outputs_recorded = false and usage reports itself partial.
     outputs?: readonly { key: string; bytes: number }[];
@@ -582,6 +545,7 @@ export async function advanceCheckpointPointer(
     outputsDigest?: string | null | undefined;
     changedOutputs?: readonly ChangedOutput[] | undefined;
     remoteBaseCommit?: string | undefined;
+    remoteBaseAttached?: string[] | null | undefined;
     changes?: CheckpointChanges | undefined;
   },
 ): Promise<
@@ -622,6 +586,7 @@ export async function advanceCheckpointPointer(
       input.outputs === undefined ? null : (input.outputsDigest ?? null),
     changedOutputs: input.changedOutputs ? [...input.changedOutputs] : null,
     remoteBaseCommit: input.remoteBaseCommit ?? null,
+    remoteBaseAttached: input.remoteBaseAttached ?? null,
   });
   // A manifest may name up to DEFAULT_MAX_MANIFEST_OBJECTS objects; one
   // statement for all of them would pass PostgreSQL's 65,535 bind parameters.
@@ -847,9 +812,8 @@ async function parkOnApprovalCheckpoint(
       ? {}
       : { transcriptBytes: checkpoint.transcriptBytes }),
     ...(promotedRuntime === null ? {} : { runtime: promotedRuntime }),
-    ...(checkpoint.remoteBaseCommit === null
-      ? {}
-      : { remoteBaseCommit: checkpoint.remoteBaseCommit }),
+    remoteBaseCommit: checkpoint.remoteBaseCommit ?? undefined,
+    remoteBaseAttached: checkpoint.remoteBaseAttached,
   });
   if (advanced.outcome !== "committed") return false;
   // No out/ list is kept for an approval checkpoint, so whether it changed is
@@ -1257,9 +1221,7 @@ async function bindingOf(
     ...(await volumeOf(tx, session)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
-    workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
-    ...sessionMcpGoneWithoutOf(session),
-    githubMcp: await sessionGitHubMcpOf(tx, session),
+    ...(await claimedMcpFieldsOf(tx, session)),
     ...(await releaseRunOf(tx, session)),
     ...(await builtinToolsOf(tx, session)),
     platformPrompt: session.platformPrompt,
@@ -1310,6 +1272,7 @@ async function workerCannotCarry(
     | "workspaceRestore"
     | "workspaceStale"
     | "remoteBaseRestore"
+    | "attachedBaseRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
@@ -1484,7 +1447,7 @@ export function createPostgresWorkerUnitOfWork(
   options: Parameters<typeof heartbeatLane>[1] & {
     // A lane made outside, so its caller can read how many beats wait.
     beats?: BeatBatcher;
-    /** Makes a claim's API connection stand-ins; none without it. */
+    /** Makes a claim's API connection stand-ins; none without it. Opens the key for web addresses. */
     secretKey?: SecretBox | null;
     /** `LEAVES_UNSAVED` unless a test says otherwise. */
     leavesUnsaved?: boolean;
@@ -1960,7 +1923,7 @@ export function createPostgresWorkerUnitOfWork(
           .select({ id: sessions.id })
           .from(sessions)
           .where(eq(sessions.id, input.sessionId))
-          .for("update");
+          .for("no key update");
         // Then the attempt row, which serializes the exchanges the proxy
         // refuses at once, so the check below and the insert see each other.
         const [attempt] = await tx
@@ -1973,7 +1936,7 @@ export function createPostgresWorkerUnitOfWork(
             ),
           )
           .limit(1)
-          .for("update");
+          .for("no key update");
         if (!attempt) return { recorded: false };
         const [seen] = await tx
           .select({ id: events.id })
@@ -2050,6 +2013,17 @@ export function createPostgresWorkerUnitOfWork(
           return { ...none, draining: true as const };
         }
         if (await pauseForTokens(tx, sources, fenced, input, now)) return none;
+        // Ahead of a turn in line too: that one waits for the save, or for the
+        // next worker.
+        if (
+          !draining &&
+          !modelGone &&
+          !overBudget &&
+          head?.turn.attemptId !== fence.attemptId &&
+          (await backgroundStopAsked(tx, fence.attemptId))
+        ) {
+          return { ...none, stopBackground: true, stoppedByPerson: true };
+        }
         // A seat handover asked of this launch: told on a poll that hands
         // out nothing, taken back for a turn. A worker already going goes.
         const handover =
@@ -2114,13 +2088,9 @@ export function createPostgresWorkerUnitOfWork(
           const leaves = await leavesAtBoundary(tx, sources, boundary);
           if (leaves !== null) return { ...none, ...leaves };
         }
-        const handoff = await prepareTurnHandoff(tx, sources, {
-          session,
-          attempt,
-          turn,
-          redelivery,
-          now,
-        });
+        const box = options.secretKey;
+        const given = { session, attempt, turn, redelivery, now, box };
+        const handoff = await prepareTurnHandoff(tx, sources, given);
         if (handoff === "lease_expired") return { outcome: handoff };
         if (handoff === "revoked") return none;
         // Left queued: this worker goes, and the one started for the turn is
@@ -2131,7 +2101,7 @@ export function createPostgresWorkerUnitOfWork(
         const { delivered, memory, preface } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
-          await recordCutOff(tx, turn.id, delivered.record);
+          await recordCutOff(tx, turn.id, delivered);
           await tx
             .update(queueMessages)
             .set({
@@ -2269,7 +2239,8 @@ export function createPostgresWorkerUnitOfWork(
         (row.attempt.model !== null &&
           row.attempt.model !== row.session.model) ||
         budgetExceeded(row.session, input.budget) ||
-        row.headDeliverable === true
+        row.headDeliverable === true ||
+        (await backgroundStopAsked(db, fence.attemptId))
       );
     },
 
@@ -2410,6 +2381,7 @@ export function createPostgresWorkerUnitOfWork(
         }
         if (fresh.length > 0) {
           let floor = await streamClock(tx, fence.sessionId);
+          const byPerson = await stopsByPerson(tx, fence.attemptId, fresh);
           const rows = fresh.map((event) => {
             floor = notBefore(new Date(event.occurred_at), floor);
             return {
@@ -2419,7 +2391,13 @@ export function createPostgresWorkerUnitOfWork(
               neutral:
                 afterTurn === null
                   ? (input.neutral?.(event) ?? null)
-                  : { ...input.neutral?.(event), [AFTER_TURN_FIELD]: true },
+                  : {
+                      ...input.neutral?.(event),
+                      ...(byPerson.has(event) && {
+                        [STOPPED_BY_PERSON_FIELD]: true,
+                      }),
+                      [AFTER_TURN_FIELD]: true,
+                    },
               sentHash: event.sent_as === undefined ? null : sentHashOf(event),
               turnId: turnRowId,
               attemptId: fence.attemptId,
@@ -2428,7 +2406,8 @@ export function createPostgresWorkerUnitOfWork(
             };
           });
           await tx.insert(events).values(rows);
-          await tellSeatStop(tx, notices, fence, fresh);
+          const seatStops = fresh.filter((event) => !byPerson.has(event));
+          await tellSeatStop(tx, notices, fence, seatStops);
           if (afterTurn === null && turnRowId !== null) {
             await recordFirstReply(tx, turnRowId, rows, input.now);
           }
@@ -2566,9 +2545,8 @@ export function createPostgresWorkerUnitOfWork(
             outputsDigest: input.checkpointOutputsDigest,
             changedOutputs: input.checkpointChangedOutputs,
             remoteBaseCommit: input.checkpointRemoteBaseCommit,
-            ...(input.checkpointRuntime === undefined
-              ? {}
-              : { runtime: input.checkpointRuntime }),
+            remoteBaseAttached: input.checkpointRemoteBaseAttached,
+            runtime: input.checkpointRuntime,
             changes: input.checkpointChanges,
           });
           if (advanced.outcome === "not_next") {
@@ -2586,6 +2564,10 @@ export function createPostgresWorkerUnitOfWork(
             };
           }
           checkpointRevision = advanced.revision;
+          await settleBackgroundStops(tx, sources, {
+            attemptId: fence.attemptId,
+            at: now,
+          });
         }
 
         const ended = await turnEnded(tx, input, fenced.session, turn.id);
@@ -2869,9 +2851,8 @@ export function createPostgresWorkerUnitOfWork(
           outputsDigest: input.checkpointOutputsDigest,
           changedOutputs: input.checkpointChangedOutputs,
           remoteBaseCommit: input.checkpointRemoteBaseCommit,
-          ...(input.checkpointRuntime === undefined
-            ? {}
-            : { runtime: input.checkpointRuntime }),
+          remoteBaseAttached: input.checkpointRemoteBaseAttached,
+          runtime: input.checkpointRuntime,
           changes: input.checkpointChanges,
         });
         if (advanced.outcome === "not_next") {
@@ -2880,6 +2861,10 @@ export function createPostgresWorkerUnitOfWork(
             currentRevision: advanced.currentRevision,
           };
         }
+        await settleBackgroundStops(tx, sources, {
+          attemptId: fence.attemptId,
+          at: now,
+        });
         // The session's durability changed with no turn event to say so.
         await notifyAfterCommit(tx, "session_events", fence.sessionId);
         return {
@@ -2918,7 +2903,7 @@ export function createPostgresWorkerUnitOfWork(
           pendingReason = input.pendingReason;
           const refused = { ...input, pendingReason };
           expectFenced(
-            await recordPendingReason(tx, notices, fenced, refused),
+            await recordPendingReason(tx, notices, sources, fenced, refused),
             "session pending reason",
           );
         }
@@ -3220,7 +3205,7 @@ export function confirmExecutionGone(
         await deleteUnassignedWarm(tx, executionId);
         return { sessionReleased: false, slotReleased: true };
       }
-      const bound = await lockSessionForExit(tx, input);
+      const bound = await lockSessionForExit(tx, input, sources);
       if ("settled" in bound) return bound.settled;
       const { found, ownership } = bound;
       const slotReleased = await releaseLaunchSlot(tx, executionId, now);
@@ -3249,6 +3234,12 @@ export function confirmExecutionGone(
         endReason: input.endReason,
         now,
       });
+      if (session.checkpointPendingAttemptId !== null) {
+        await settleBackgroundStops(tx, sources, {
+          attemptId: session.checkpointPendingAttemptId,
+          at: now,
+        });
+      }
       const lost = await failLostWorkerTurns(tx, {
         session,
         now,

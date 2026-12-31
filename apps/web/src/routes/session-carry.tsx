@@ -25,6 +25,7 @@ import { useSession, useWerft } from "@werft-ai/react";
 import {
   CarriedConversation,
   CarryingSessionInfo,
+  type SessionHostMenu,
 } from "@werft-ai/react/blocks";
 import {
   AgentFace,
@@ -43,6 +44,7 @@ import {
   PageFrame,
   PHONE_QUERY,
   PhoneHeaderButton,
+  RowMenuItem,
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
@@ -72,6 +74,7 @@ const REFUSALS = {
   private_channel: "sessionCarry.refused.place",
   nothing_said: "sessionCarry.refused.nothingSaid",
   not_private: "sessionCarry.refused.notPrivate",
+  stays_private: "sessionCarry.refused.staysPrivate",
   no_team: "sessionCarry.refused.noTeam",
   not_in_team: "sessionCarry.refused.notInTeam",
 } as const satisfies Record<Refusal, MessageKey>;
@@ -82,6 +85,7 @@ const NEVER: ReadonlySet<Refusal | null> = new Set<Refusal>([
   "handed_work",
   "preview",
   "private_channel",
+  "stays_private",
 ]);
 
 export interface SessionCarrySearch {
@@ -192,8 +196,8 @@ function CarryButton({
     variant: main ? "default" : "outline",
     size: main ? "default" : "sm",
     className: main
-      ? "max-md:min-h-11 max-md:w-full"
-      : "h-auto min-h-[var(--werft-control-height-sm)] max-w-full whitespace-normal py-0.5 text-start",
+      ? "max-md:w-full"
+      : "h-auto min-h-[var(--werft-button-sm-height)] max-w-full whitespace-normal py-0.5 text-start",
   } as const;
   return reason === undefined ? (
     <Button asChild {...look}>
@@ -213,7 +217,7 @@ function CarryButton({
 }
 
 /** Where the message box would be, for one who may only view the session. */
-function CarryFoot({ session }: { readonly session: SessionDetail }) {
+export function CarryFoot({ session }: { readonly session: SessionDetail }) {
   const { t } = useI18n();
   const whyId = useId();
   const agent = useAgentHere(session);
@@ -261,23 +265,17 @@ function CarryFoot({ session }: { readonly session: SessionDetail }) {
   );
 }
 
-/** Beside the session's other commands, for one who may go on here too. */
-function CarryCommand({
-  session,
-  scope,
-}: {
-  readonly session: SessionDetail;
-  readonly scope: NewSessionShareScope;
-}) {
+/** Beside who sees the session, for whoever may change that. */
+function CarryTeamCommand({ session }: { readonly session: SessionDetail }) {
   const whyId = useId();
   const agent = useAgentHere(session);
   return (
-    <CarryReason session={session} scope={scope} agent={agent}>
+    <CarryReason session={session} scope="workspace" agent={agent}>
       {(reason) => (
         <>
           <CarryButton
             sessionId={session.id}
-            scope={scope}
+            scope="workspace"
             reason={reason}
             whyId={whyId}
           />
@@ -297,19 +295,47 @@ function CarryCommand({
   );
 }
 
-export function carryOnOf(
-  session: SessionDetail,
-  at: "foot" | "tab",
-): ReactNode {
-  if (at === "foot") return <CarryFoot session={session} />;
-  if (
+function CarryMenuItem({
+  session,
+  close,
+}: {
+  readonly session: SessionDetail;
+  readonly close: () => void;
+}) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const agent = useAgentHere(session);
+  return (
+    <CarryReason session={session} scope="private" agent={agent}>
+      {(reason) => (
+        <RowMenuItem
+          reason={reason}
+          onSelect={() => {
+            close();
+            void navigate({
+              to: "/sessions/$id/carry",
+              params: { id: session.id },
+              search: {},
+            });
+          }}
+        >
+          {t("sessionCarry.go")}
+        </RowMenuItem>
+      )}
+    </CarryReason>
+  );
+}
+
+/** In the ⋯ menu of a session's head, for one who may go on here too. */
+export function carryOnItem(
+  session: SessionDetail | undefined,
+): SessionHostMenu["beforeEnd"] {
+  return session === undefined ||
     session.view_only === true ||
     session.carry_on === undefined ||
     NEVER.has(session.carry_on.private_refused)
-  ) {
-    return null;
-  }
-  return <CarryCommand session={session} scope="private" />;
+    ? undefined
+    : (close) => <CarryMenuItem session={session} close={close} />;
 }
 
 /** From a private session to one of the team's. */
@@ -319,7 +345,7 @@ export function CarryToTeam({ session }: { readonly session: SessionDetail }) {
     refused === "not_in_team" ||
     refused === "not_private" ||
     NEVER.has(refused) ? null : (
-    <CarryCommand session={session} scope="workspace" />
+    <CarryTeamCommand session={session} />
   );
 }
 

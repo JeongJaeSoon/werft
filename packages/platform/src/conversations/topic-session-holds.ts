@@ -10,13 +10,14 @@ import {
 /** What an entry says its session may hold: messages, answers and tasks. */
 export type TopicSessionHolds = Pick<
   TopicSessionEntry,
-  "keys" | "unposted" | "unseen" | "since"
+  "keys" | "toldWork" | "unposted" | "unseen" | "since"
 >;
 
 // Ids, places and times alone.
 const storedSchema = z
   .object({
     messages: z.custom<StoredSourceSet>(isStoredSourceSet).nullable(),
+    told_work: z.boolean(),
     unposted: z.boolean(),
     unseen: z.union([
       z.literal("all"),
@@ -39,6 +40,7 @@ export const storedTopicSessionHolds = (
     inherited: [],
     overflow: false,
   }),
+  told_work: holds.toldWork,
   unposted: holds.unposted,
   unseen:
     holds.unseen === "all"
@@ -61,6 +63,7 @@ export function topicSessionHoldsOf(stored: unknown): TopicSessionHolds | null {
   if (messages.overflow) return null;
   return {
     keys: [...messages.direct, ...messages.inherited],
+    toldWork: held.told_work,
     unposted: held.unposted,
     unseen:
       held.unseen === "all"

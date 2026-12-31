@@ -52,6 +52,15 @@ function markedWordsOf(error: unknown): string | undefined {
     : undefined;
 }
 
+/** What a log line keeps of git's own words: a status or a passed deadline. */
+export function causeIn(said: string): string {
+  const [cause, status] =
+    /returned error: (\d{3})\b|git ran past its \d+ms deadline/.exec(said) ??
+    [];
+  if (cause === undefined) return "";
+  return status === undefined ? `: ${cause}` : ` (HTTP ${status})`;
+}
+
 /** Runs a step whose errors are in the worker's own words, as its settings' are. */
 export function inOwnWords<T>(step: () => T): T {
   try {

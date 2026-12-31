@@ -161,6 +161,7 @@ export const MEMORY_EDIT_REFUSAL_VALUES = [
   "folder_size",
   "check_failed",
   "no_such_line",
+  "head",
 ] as const;
 export type MemoryEditRefusal = (typeof MEMORY_EDIT_REFUSAL_VALUES)[number];
 

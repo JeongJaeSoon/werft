@@ -14,7 +14,6 @@ import {
   conversationInputIdSchema,
   conversationRepositoryReadTools,
   conversationTurnIdSchema,
-  SCHEDULED_WORK_TOOL,
   SLACK_FEATURES,
   type SlackAppGrant,
   slackAppCan,
@@ -23,6 +22,7 @@ import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AgentRecord,
   type AgentStore,
   type ConversationCalls,
   type ConversationHandoffTools,
@@ -46,10 +46,12 @@ import {
   type MentionTurnStatusStore,
   OVERHEARD_FRESH_MS,
   PERSON_TURN_TAKE_MS,
+  personTurnToolDefinitions,
   type RequesterRefusal,
   type ScheduledWorkTool,
   type SessionCatalog,
   storedRuntimeRuns,
+  talkRecordToolDefinition,
   UNTOLD_TURN_TAKE_MS,
   type UnaskedTurnRetryRequests,
   type UnaskedTurnRetryStart,
@@ -101,6 +103,10 @@ const tasksReadFiles = (app: SlackAppGrant | null) =>
   slackAppCan(app ?? {}, SLACK_FEATURES.files)
     ? { tasks_read_files: true as const }
     : {};
+
+/** The assistant's tasks set reminders and draft routines: no team manages it. */
+const tasksKeepTimes = ({ agent }: AgentRecord) =>
+  agent.managing_team_id === null ? { tasks_keep_times: true as const } : {};
 
 /** Whether the folder Compose mounts for the enrolment socket is there. */
 export function enrollmentSocketMounted(
@@ -327,10 +333,15 @@ export function createMentionConversationTurns(deps: {
           ...(waking === "on" && issued.place === "channel"
             ? { follow_up_tools: [FOLLOW_UP_TOOL] }
             : {}),
+          ...(issued.place === "channel" ? { reply_calls_asker: true } : {}),
           // In a DM too, where it is refused with what works instead.
           ...(WAITS === "on" ? { wait_tools: [CONVERSATION_WAIT_TOOL] } : {}),
-          scheduled_work_tools: [SCHEDULED_WORK_TOOL],
-          handoff_tools: givingToolDefinitions(),
+          handoff_tools: [
+            ...givingToolDefinitions(),
+            ...personTurnToolDefinitions(),
+            ...(issued.place === "dm" ? [talkRecordToolDefinition()] : []),
+          ],
+          ...(issued.place === "dm" ? tasksKeepTimes(agent) : {}),
           channel_read_tools: givenChannelReadTools(app),
           ...tasksReadFiles(app),
         },
@@ -553,9 +564,13 @@ export function createWebInputConversationTurns(deps: {
         decision_tools: [...WEB_INPUT_TURN_DECISIONS],
         // What it was sent with goes with the task, Slack or none.
         tasks_read_files: true,
-        draft_unclear_tasks: true,
         // Slack lets no one search from the web.
         channel_read_tools: ["read_channel"],
+        handoff_tools: [
+          talkRecordToolDefinition(),
+          ...personTurnToolDefinitions(),
+        ],
+        ...(agent === null ? {} : tasksKeepTimes(agent)),
       },
       {
         inputId: request.inputId,
@@ -735,11 +750,12 @@ export function createUnsolicitedConversationTurns(deps: {
           ...(repositoryReadTools.length === 0
             ? {}
             : { repository_read_tools: [...repositoryReadTools] }),
-          // Someone wrote in a thread the agent is in; a post it only
-          // overheard gives it no reason to look elsewhere.
-          ...(request.priorityClass === "engaged"
-            ? { channel_read_tools: givenChannelReadTools(app) }
-            : {}),
+          // Someone wrote in a thread the agent is in, or asked By The Way in
+          // one of work going on; a post it only overheard gives it no reason
+          // to look elsewhere.
+          ...(request.priorityClass === "overheard"
+            ? {}
+            : { channel_read_tools: givenChannelReadTools(app) }),
           ...tasksReadFiles(app),
         },
         {

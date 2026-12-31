@@ -39,6 +39,8 @@ export function handoffMoveAllowed(
 export type HandingTurn = {
   /** Its session does work another agent handed it. */
   handed: boolean;
+  /** Its agent is the workspace's assistant. */
+  assistant: boolean;
   /** Whether a person's word began the work, however the turn was woken. */
   begunByPerson: boolean;
   /** Whether that person is known by an account of theirs here. */
@@ -56,6 +58,7 @@ export type HandingTurn = {
  * may do is not judged here: that is the policy's, at every handoff.
  */
 export function handOffRefusal(turn: HandingTurn): HandOffRefusal | null {
+  if (turn.assistant) return "assistant";
   if (turn.handed) return "handed_work";
   if (!turn.begunByPerson) return "not_asked_by_person";
   if (turn.wokenBy === "other") return "not_a_person_turn";
@@ -151,13 +154,14 @@ export type HandoffWakeState = (typeof HANDOFF_WAKE_STATES)[number];
 
 /** How often the work of such a turn may fail before it is left. */
 export const HANDOFF_WAKE_FAILURES = 3;
-/** How long the words of one not run, or refused by the budget, are kept trying. */
+/** How long the words of one not run are kept trying. */
 export const HANDOFF_WAKE_AGAIN_FOR_MS = 60 * 60_000;
 
 /**
  * What an ended turn's wake becomes. `stopped`: a person or an owner ended
  * it, and it is not brought back. One not run counts as no failure, and waits
- * a while before the next, as null says.
+ * a while before the next, as null says; one the budget refused does too, and
+ * is kept until there is room.
  */
 export function handoffWakeMove(wake: {
   end: "done" | "not_run" | "budget" | "failed" | "stopped";
@@ -180,7 +184,10 @@ export function handoffWakeMove(wake: {
     };
   }
   const since = (at: Date) => now.getTime() - at.getTime();
-  if (since(wake.firstWokenAt) >= HANDOFF_WAKE_AGAIN_FOR_MS) {
+  if (
+    end === "not_run" &&
+    since(wake.firstWokenAt) >= HANDOFF_WAKE_AGAIN_FOR_MS
+  ) {
     return { state: "given_up", failures };
   }
   return since(wake.endedAt) >= wake.againInMs

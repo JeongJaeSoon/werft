@@ -1,9 +1,14 @@
 import {
   createPostgresExtensionBundleStore,
   createPostgresSkillDefaultInstallStore,
+  createPostgresSkillGitSourceStore,
   type Database,
 } from "@werft-ai/db";
-import type { SessionExtensionsDeps } from "@werft-ai/platform";
+import {
+  createSkillService,
+  type SessionExtensionsDeps,
+  type SkillServiceDeps,
+} from "@werft-ai/platform";
 import { installedRuntimes } from "./catalog-config.ts";
 
 /**
@@ -19,10 +24,37 @@ export function extensionDepsFor(db: Database): SessionExtensionsDeps {
   };
 }
 
-/** The stores the skills service reads and writes. */
-export function skillStoresFor(db: Database) {
-  return {
+/** The skills service; none without the object store the bundles are in. */
+export function skillServiceOn(
+  db: Database,
+  {
+    objects,
+    repositories,
+    ...deps
+  }: Required<Pick<SkillServiceDeps, "authorization" | "gate" | "hosts">> & {
+    objects: SkillServiceDeps["objects"] | undefined;
+    repositories:
+      | {
+          readableForApproval: NonNullable<
+            SkillServiceDeps["repositoryAccess"]
+          >;
+        }
+      | undefined;
+  },
+) {
+  if (objects === undefined) return undefined;
+  const gitSources = createPostgresSkillGitSourceStore(db);
+  return createSkillService({
+    ...deps,
+    objects,
     store: createPostgresExtensionBundleStore(db),
     defaultInstalls: createPostgresSkillDefaultInstallStore(db),
-  };
+    gitSources: (workspaceId) => gitSources.list(workspaceId),
+    ...(repositories === undefined
+      ? {}
+      : {
+          repositoryAccess: (workspaceId, name) =>
+            repositories.readableForApproval(workspaceId, name),
+        }),
+  });
 }

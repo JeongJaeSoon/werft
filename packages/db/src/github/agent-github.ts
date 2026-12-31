@@ -16,7 +16,7 @@ import type {
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import { namedPeople, sessionVisibleTo } from "../access-control/index.ts";
 import { lockAgentToChange } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -46,6 +46,7 @@ import {
   workspaceRepositoryCeiling,
 } from "./github-settings.ts";
 import { agentGitHubSettingsColumns } from "./live-columns.ts";
+import { pushBlockReason } from "./push-block-reason.ts";
 
 const AGENT_OPERATIONS = [
   "set_agent_github",
@@ -349,6 +350,8 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
   const pinStore = createPostgresGitHubPinStore(db);
   return {
     settings: (agentId) => agentGitHubSettingsOf(db, agentId),
+    pushBlockReason: (workspaceId, agentId) =>
+      pushBlockReason(db, workspaceId, agentId),
     repositoryCeiling: (workspaceId) =>
       workspaceRepositoryCeiling(db, workspaceId),
 
@@ -690,5 +693,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
         .where(inArray(catalogRepositories.id, [...ids]));
       return new Map(rows.map((row) => [row.id, `${row.owner}/${row.name}`]));
     },
+
+    namedPeople: (workspaceId, ids) => namedPeople(db, workspaceId, ids),
   };
 }

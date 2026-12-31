@@ -23,6 +23,7 @@ import {
   type ArchiveObjectStore,
   decodeArchiveChunk,
   encodeArchiveChunk,
+  LOST_VERSION,
 } from "./archive-objects.ts";
 import {
   ARCHIVE_CHUNK_EVENTS,
@@ -362,15 +363,14 @@ describe("session event archiving", () => {
     ).toEqual([NO_ACTIVITY, NO_ACTIVITY]);
   });
 
-  test("leaves sessions alone that are recent, running, waiting, pushing or past the projections", async () => {
+  test("leaves sessions alone that are recent, running, waiting or past the projections", async () => {
     await projectionsCaughtUp();
     const recent = await session(100);
     const running = await session();
     const waiting = await session();
-    const pushing = await session();
     const undecided = await session();
     const beyond = await session();
-    for (const id of [recent, running, waiting, pushing, undecided, beyond]) {
+    for (const id of [recent, running, waiting, undecided, beyond]) {
       await seedEvents(id, 20);
     }
     await client.query(
@@ -393,11 +393,6 @@ describe("session event archiving", () => {
        SELECT 'req-1', $1, id, 'att', 'permission', '{}', 'h', now() + interval '1 day'
        FROM turns WHERE session_id = $1 LIMIT 1`,
       [waiting],
-    );
-    await client.query(
-      `INSERT INTO push_requests (id, owner_id, session_id, repository_id, checkpoint_revision, git_commit, target_branch, state, requested_by, request_receipt_id)
-       VALUES ($1, $2, $3::uuid, 'repo', 1, repeat('a', 40), 'agent/' || $3::text, 'requested', '{}', $1)`,
-      [crypto.randomUUID(), OWNER, pushing],
     );
     await client.query(`SET session_replication_role = origin`);
     // The projections have read up to the beyond session's tenth event.
@@ -431,7 +426,7 @@ describe("session event archiving", () => {
       events: 20,
     });
     expect(await eventRows(beyond)).toHaveLength(0);
-    for (const id of [recent, running, waiting, pushing, undecided]) {
+    for (const id of [recent, running, waiting, undecided]) {
       expect(
         await rows(
           `SELECT 1 FROM session_event_archives WHERE session_id = $1`,
@@ -553,6 +548,62 @@ describe("session event archiving", () => {
     expect(await eventRows(id)).toHaveLength(left);
     expect(await rows(`SELECT 1 FROM session_event_archives`)).toEqual([]);
   });
+
+  test("a chunk given up as lost is one event in its place, and what is around it reads on", async () => {
+    await projectionsCaughtUp();
+    const id = await session();
+    await seedEvents(id, 2_100);
+    const all = (await eventRows(id)).map(
+      ({ row }) => JSON.parse(row) as { id: number; created_at: string },
+    );
+    const store = memoryBucket();
+    await archive(store);
+    await client.query(
+      `UPDATE session_event_archives SET version_id = $2
+       WHERE session_id = $1 AND from_id = $3`,
+      [id, LOST_VERSION, all[1_000]?.id],
+    );
+    const read = async (after?: string) =>
+      (
+        JSON.parse(await allPages(id, store, after, 500, 10_000_000)) as {
+          items: { id: string; event: string; data: { data: unknown } }[];
+        }[]
+      ).flatMap((page) => page.items);
+    const items = await read();
+    expect(items).toHaveLength(1_000 + 1 + 100);
+    expect(items[1_000]).toMatchObject({
+      id: encodeEventCursor(all[1_999]?.id ?? 0),
+      event: "system",
+      data: { data: { subtype: "archived_events_lost", event_count: 1_000 } },
+    });
+    // A reader that stopped inside it, while it could be read, goes on.
+    expect(await read(encodeEventCursor(all[1_500]?.id ?? 0))).toEqual(
+      items.slice(1_000),
+    );
+
+    // A page of one turn cannot say what it lacks, so it is refused. A turn
+    // that ended before the lost chunk, or began after it, has all of its own.
+    const turnPage = async (from: number, to: number, after: number) => {
+      await client.query(
+        `UPDATE turns SET created_at = $2, ended_at = $3
+         WHERE session_id = $1 AND sequence = 1`,
+        [id, all[from]?.created_at, all[to]?.created_at],
+      );
+      const page = await reader(store).readEvents(OWNER, id, {
+        after: encodeEventCursor(all[after]?.id ?? 0),
+        limit: 100,
+        maxBytes: 1_000_000,
+        turnId: "1",
+      });
+      return page?.items.length;
+    };
+    await expect(turnPage(0, 1_500, 989)).rejects.toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      details: { reason_code: "archived_events_lost" },
+    });
+    expect(await turnPage(0, 900, 989)).toBeGreaterThan(0);
+    expect(await turnPage(2_050, 2_099, 989)).toBeGreaterThan(0);
+  }, 30_000);
 
   test("a cursor that names no row of the session, archived or not, is refused", async () => {
     await projectionsCaughtUp();

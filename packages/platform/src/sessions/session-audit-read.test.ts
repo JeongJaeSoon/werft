@@ -409,6 +409,8 @@ test("a result a person's own connection may have brought back is not sent, nor 
       { server: "docs", tool: "list files", account: "personal" },
       { server: "docs", tool: "read", account: "shared" },
       { server: "wiki", tool: "search", account: "unrecorded" },
+      { server: "github_", tool: "search", account: "personal" },
+      { server: "werft_", tool: "search", account: "unrecorded" },
     ],
     beforeOrIn: true,
   };
@@ -422,6 +424,8 @@ test("a result a person's own connection may have brought back is not sent, nor 
       ["mcp__gone__search"],
       ["mcp__github__open_pull_request"],
       ["mcp__werft__ask"],
+      ["mcp__github___search"],
+      ["mcp__werft___search"],
       ["Bash", { command: "ls" }],
     ]),
   ).toEqual([
@@ -433,6 +437,8 @@ test("a result a person's own connection may have brought back is not sent, nor 
     "connection_not_recorded",
     "shown",
     "shown",
+    "personal_connection",
+    "connection_not_recorded",
     "may_hold_personal",
   ]);
 });

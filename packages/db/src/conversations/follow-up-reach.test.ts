@@ -15,7 +15,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { cleanupKeepOf } from "../sessions/cleanup-keep.ts";
-import { hideSessions } from "../sessions/index.ts";
+import { putAway } from "../sessions/index.ts";
 import {
   createPostgresLateFollowUps,
   createPostgresToldFollowUps,
@@ -258,15 +258,16 @@ describe("what a due follow-up may still reach", () => {
       [sessionId],
     );
 
+  /** "Only me", as a share change writes it. */
+  const narrowed = (sessionId: string) =>
+    client.query(
+      `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, revision)
+       SELECT id, owner_id, workspace_id, 'private', 1 FROM sessions WHERE id = $1`,
+      [sessionId],
+    );
+
   test.each([
-    [
-      "narrowed to its person alone",
-      (sessionId: string) =>
-        client.query(
-          "UPDATE sessions SET handed_share_scope = 'private' WHERE id = $1",
-          [sessionId],
-        ),
-    ],
+    ["narrowed to its person alone", narrowed],
     [
       "taken off its thread",
       (sessionId: string) =>
@@ -279,7 +280,11 @@ describe("what a due follow-up may still reach", () => {
     [
       "hidden by an owner",
       (sessionId: string) =>
-        hideSessions(db, randomUUID(), [{ sessionId, relation: "own" }]),
+        putAway(db, {
+          cause: "person_hid",
+          hiddenId: randomUUID(),
+          sessions: [{ sessionId, relation: "own" }],
+        }),
     ],
   ])("the thread's session %s closes it", async (_what, change) => {
     const sessionId = await followUpSession(db, world, THREAD_TS, 5 * MINUTE);
@@ -292,10 +297,7 @@ describe("what a due follow-up may still reach", () => {
   test("a session that had left the thread before it was set is not what was talked of there: it wakes", async () => {
     const sessionId = await followUpSession(db, world, THREAD_TS, 60 * MINUTE);
     const followUp = await due({ threadTs: THREAD_TS });
-    await client.query(
-      `UPDATE sessions SET handed_share_scope = 'private' WHERE id = $1`,
-      [sessionId],
-    );
+    await narrowed(sessionId);
     await client.query(
       `UPDATE session_links SET revoked_at =
          (SELECT created_at - interval '1 minute' FROM conversation_follow_ups
@@ -321,7 +323,11 @@ describe("what a due follow-up may still reach", () => {
       saw: true,
       at: new Date(Date.now() - agoMs),
     });
-    await hideSessions(db, id, [{ sessionId, relation: "own" }]);
+    await putAway(db, {
+      cause: "person_hid",
+      hiddenId: id,
+      sessions: [{ sessionId, relation: "own" }],
+    });
   };
   const cleanedUpAgo = (sessionId: string, state = "deleted") =>
     client.query(

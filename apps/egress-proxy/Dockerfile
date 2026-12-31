@@ -10,8 +10,8 @@ ARG BUN_IMAGE=oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6
 
 # Installed for the one package of npm the proxy ships, the secret filter,
 # which `runtime` copies out. The proxy imports nothing else but Bun, its own
-# files and the files of @werft-ai/system copied below: tests/images.test.ts
-# fails when that list and the proxy's imports differ.
+# files and the files of @werft-ai/system and @werft-ai/contracts copied below:
+# tests/images.test.ts fails when those lists and the proxy's imports differ.
 FROM ${BUN_IMAGE} AS deps
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
@@ -21,7 +21,7 @@ RUN --mount=type=bind,source=apps,target=/src/apps \
 RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
     --mount=type=bind,source=scripts/image-prune.sh,target=/tmp/image-prune.sh \
   sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \
-  && sh /tmp/image-prune.sh --delete /app
+  && sh /tmp/image-prune.sh --delete /app egress-proxy
 
 FROM ${BUN_IMAGE} AS runtime
 # Debian's security fixes: see APT_UPGRADE_KEY in apps/worker/Dockerfile.
@@ -40,8 +40,10 @@ COPY apps/egress-proxy/package.json ./
 COPY LICENSE LICENSE-FREEE.md package-advisories-v1.g[z] THIRD_PARTY_NOTICES.md ./
 COPY --from=deps /app/node_modules/@94soon/secret-filter ./node_modules/@94soon/secret-filter
 COPY apps/egress-proxy/src ./src
+COPY packages/contracts/package.json ./node_modules/@werft-ai/contracts/
+COPY packages/contracts/src/shared/agent-error-rows.ts packages/contracts/src/shared/agent-error.ts packages/contracts/src/shared/agent-screens.ts packages/contracts/src/shared/agent-tool-rows.ts packages/contracts/src/shared/error-definitions.ts ./node_modules/@werft-ai/contracts/src/shared/
 COPY packages/system/package.json ./node_modules/@werft-ai/system/
-COPY packages/system/src/company-rules.ts packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/log-forward.ts packages/system/src/log-record.ts packages/system/src/mcp-confirm.ts packages/system/src/package-advisories.ts packages/system/src/redaction.ts packages/system/src/secret-filter.ts packages/system/src/secret-rules.ts packages/system/src/text-language.ts packages/system/src/trace-id.ts packages/system/src/upstream-http.ts packages/system/src/values-after-names.ts packages/system/src/wire-values.ts ./node_modules/@werft-ai/system/src/
+COPY packages/system/src/approval-input-hash.ts packages/system/src/canonical-json.ts packages/system/src/company-rules.ts packages/system/src/entry-rules.ts packages/system/src/ip-address.ts packages/system/src/log-forward.ts packages/system/src/log-record.ts packages/system/src/mcp-confirm.ts packages/system/src/package-advisories.ts packages/system/src/redaction.ts packages/system/src/secret-filter.ts packages/system/src/secret-rules.ts packages/system/src/trace-id.ts packages/system/src/upstream-http.ts packages/system/src/values-after-names.ts packages/system/src/web-addresses.ts packages/system/src/wire-values.ts ./node_modules/@werft-ai/system/src/
 # The corresponding source of every Debian package in this image;
 # see apps/worker/Dockerfile.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/third-party-notices.ts \

@@ -141,7 +141,7 @@ main에 있을 때만 돈다. 지금 이 job이 쓰는 `release` environment는 
 | 폰(768px 미만)의 글자 | 12→13, 13→14, 14→16, 16→18. 24와 32는 그대로. 줄 높이는 어느 크기든 글자의 1.5배 이상 |
 | 굵기 | 본문 400, 단추와 지금 줄 500, 제목과 숫자 600 |
 | 간격 | 4·8·12·16·24·32. 2·6·10·20·64는 아래 "세로 리듬과 좌측선"의 자리에만 |
-| 모서리 | 키 표시 4, 작은 표지와 구간 6, 컨트롤 8, 행 바탕과 코드 상자 10, 카드·메뉴·창·말풍선 16, 알약 |
+| 모서리 | 키 표시 4, 작은 표지와 구간 6, 컨트롤 8, 행 바탕과 코드 상자 10, 메뉴 12(`rounded-menu`), 카드·창·말풍선 16, 알약 |
 | 바탕 | 페이지 `canvas` 하나. 홀로 서는 것(숫자, 차트, 설정 묶음, 목록 옆 패널)만 `surface` 카드이고 다크에서 한 단계 밝다. 회색에는 푸른 기가 없다 |
 | 파랑 | 누를 수 있거나 고른 것, 그리고 진행 중인 일의 점에만 |
 | 그림자 | 카드 `shadow-card`, 단추와 입력칸 `shadow-control`, 떠 있는 것 `shadow-pop`, 창 끝에 붙은 패널 `shadow-drawer` |
@@ -161,7 +161,8 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - 개수·상태는 제목 옆 배지로, 대상 이름·기한은 카드 첫 줄 한 줄로 둔다.
 - 짧은 항목이 여러 개면 가로로 놓는다(한 줄 메타, 2~3열 그리드, 오른쪽 정렬 버튼). 세로로 나열하는 것은 순서에 의미가 있을 때뿐이다.
 - 같은 정보를 한 화면에 두 번 보이지 않는다.
-- 버튼은 내용 폭이고 높이는 `--werft-control-height`(32px)다. 폭을 채우는 버튼은 390px 폭 화면의 주 동작에만 쓴다.
+- 버튼·드롭다운·입력칸·분할 단추는 높이가 같다: `--werft-control-height`(PC와 태블릿 32px, 폰 36px). 줄 안의 것은 `--werft-control-height-sm`(28px, 폰 32px)다. `size="sm"` 버튼은 줄(표의 줄, 목록의 `li`, `data-slot`이 `-row`로 끝나는 것) 안에서만 낮고 밖에서는 다른 버튼과 같은 높이로 선다(`styles.css`). 드롭다운과 분할 단추의 `sm`은 줄 안에서만 쓴다. 화면에서 높이를 따로 적지 않는다. 태블릿과 폰에서는 그림보다 넓게 44px까지 눌리고(`TOUCH_CLASS`, 입력칸은 `werft-line-field`), 아이콘 단추 둘이 나란하면 `TOUCH_GAP`으로 띄워 누를 자리가 겹치지 않게 한다. 폰의 글자는 버튼과 드롭다운이 15px, 입력칸이 16px이다(더 작으면 iPhone이 화면을 확대한다).
+- 버튼은 내용 폭이다. 폭을 채우는 버튼은 390px 폭 화면의 주 동작에만 쓴다.
 - 섹션 사이는 `--werft-space-section`(32px), 같은 섹션 안 블록 사이는 `--werft-space-block`(16px)이다. 한 섹션 안에 블록이 셋을 넘으면 묶을 수 있는지 먼저 본다.
 - PR마다 1440px 스크린샷에서 위에서 아래로 나열만 된 곳이 있는지 보고, PR의 검증 sticky comment에 적는다.
 
@@ -179,7 +180,29 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - 화면 전체로 열리는 창의 제목은 화살표 옆에 두 줄까지 선다. `DialogTitle`이 스스로 그리로 간다.
 - 닫는 자리는 창마다 꼭 하나다. 취소 단추가 있으면 ×를 두지 않고, 없으면 폰에서 `closeLabel`로 ×를 둔다. 글을 적기 시작한 창은 바깥을 눌러도 닫히지 않는다. 되돌릴 수 없는 창은 빨간 단추를 고른 채로 열지 않고, 열린 뒤 0.3초 동안 누름을 받지 않는다.
 
-새 창은 `apps/web/src/phone-windows.test.ts`의 목록에 적어야 통과한다. 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다. 32px·40px로 그린 단추는 `TOUCH_CLASS`가 44px까지 눌리게 한다.
+새 창은 `apps/web/src/phone-windows.test.ts`의 목록에 적어야 통과한다. 선 자리와 글자 크기, 누를 자리(44px)는 `tests/web-e2e/phone.web.ts`가 390과 360에서 잰다.
+
+### 폭에 따라 놓는 법
+
+768px과 1024px에서 갈린다. 아래는 모두 공용 부품이 스스로 하며, 화면에서 다시 적지 않는다. `tests/web-e2e/sizes.web.ts`가 390, 820, 1440에서 잰다.
+
+- 설정 행(`SettingRow`)의 값과 [변경]은 이름 오른쪽에 선다. `stackOnPhone`인 행은 창이 아니라 **카드**가 544px보다 좁으면 설명 아래로 내려가 값은 왼쪽, 단추는 오른쪽 끝에 선다. 설명이 없거나 스위치 하나뿐인 행은 어느 폭이든 한 줄이다.
+- 필터는 `FilterBar`에 담는다. 폰에서는 검색과 구간 단추가 한 줄씩, 나머지는 한 줄에 둘씩 서고 홀로 남은 마지막 것은 한 줄을 쓴다.
+- 페이지 제목의 단추(`PageHeader`의 `actions`)는 폰에서 제목 아래로 내려간다. 둘이면 반씩, 하나면 내용 폭이다.
+- `stackOnPhone`인 표는 1024px 미만에서 열이 다 들어가지 않을 때만 줄로 바뀐다. 폰에서는 이름 말고 잘리는 칸이 하나라도 있으면 줄이다. 폭이 아니라 내용을 재서 정하므로, 줄일 때의 모양은 `max-md:`가 아니라 `as-rows:`로 적는다. PC 표의 얼굴과 아이콘은 `TableCell`의 `lead`로 주면 줄에서도 이름 앞에 남는다. 태블릿의 줄에도 남길 칸에는 `keepOnTablet`을 준다.
+
+### 버튼을 눌렀을 때
+
+누르는 동안에도, 거절된 뒤에도 버튼은 제자리에 있다. `tests/web-e2e/steady.web.ts`가 1440과 390에서 잰다. 누르는 동안 버튼만 0.96배(폭을 채우는 버튼은 0.98배)로 작게 그려지고 누를 자리는 그대로다. 글처럼 보이는 `link` 버튼과 움직임을 줄인 설정에서는 작아지지 않는다.
+
+- 기다리는 동안 글을 바꾸지 않는다. `Button`의 `busy`가 같은 크기 안에서 표시를 돌린다.
+- 미리 알 수 있는 거절은 누르기 전에 말한다. 칸의 규칙은 `packages/contracts`의 것을 서버와 함께 쓴다.
+- 거절된 이유는 `RefusalNote`로 누른 버튼 곁에, 고칠 칸이 하나면 `over`로 그 칸 위에 띄운다. 떠 있어서 아무것도 밀지 않는다. 붉은 줄이나 상자를 화면 안에 새로 넣지 않는다.
+- 쪽지는 다시 누르거나, Escape를 누르거나, 보낸 값을 고치면 사라진다. 칸의 붉은 표시도 고치면 함께 사라진다.
+- 누른 버튼이 화면에서 사라졌으면 이유는 아래 알림에 나오고, 닫을 때까지 남는다.
+- mutation이 아닌 쓰기는 `apps/web`의 `useSentPress`가 누른 버튼을 기억한다.
+
+`tests/architecture.refusal-places.test.ts`가 다른 방법으로 거절을 그리는 곳의 수를 센다.
 
 ### 긴 목록
 
@@ -213,7 +236,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - 화면마다 콘텐츠 왼쪽 선은 하나다. 제목, 설명, 탭 글자, 표 첫 열 글자, 카드 테두리가 같은 x에 선다. line 탭은 좌우 padding 없이 20px씩 띄워 첫 탭 글자가 선 위에 온다. 표는 행의 바탕이 글자보다 12px 넓게 칠해지도록 양쪽으로 12px씩 나가고, 글자는 그 선에 남는다.
 - 768px부터 화면 위를 가로지르는 줄(topbar)은 없다. 페이지 머리가 화면 위 24px에서 시작한다. 768px 미만에는 위에 화면 이름과 뒤로 가기가 있는 줄, 아래에 탭 줄(`phone-nav.tsx`)이 선다.
 - 위로 올라갈 곳은 제목 위 경로 한 줄(`PageBreadcrumb`)에 둔다. 위쪽 길만 적고 지금 쪽은 적지 않는다(바로 아래 제목이 그 이름이다). 사이드바 항목 자신의 화면에는 경로가 없어 제목이 첫 줄이고, 그 아래 상세·설정 화면은 경로만큼 제목이 24px 내려온다. 콘솔 셸은 주소에서 구한 경로를 `PageBreadcrumbProvider`로 넘기고, 자기 경로를 주는 화면은 그것이 셸의 것을 대신해 늘 한 줄이다. 대화 화면(세션 상세, DM)의 머리 `ChatHead`에는 경로가 없다. 목록은 사이드바에 있고, 폰에서는 윗줄의 뒤로 가기가 맡는다.
-- 사이드바(`AppNav`)는 안쪽 8px에서 머리(높이 36px, 아래 선 없음)로 시작하고, 전환·검색 줄·목록이 8px씩 떨어져 선다. 줄은 높이 32px·모서리 8px·줄 사이 2px이고, 묶음 머리말은 위 24px(높이 44px)로 줄과 구분한다. 줄 가운데 굵게(500) 쓰는 것은 지금 쪽 줄과 채운 줄 단추뿐이고, 그 밖에는 조직 이름·고른 전환 칸·제목 줄·묶음 머리말이 굵다. 접으면 폭이 `--werft-layout-sidebar-width`(236px)에서 `--werft-layout-sidebar-rail-width`(48px)로 줄고, 글자는 옅어진다. 오른쪽 선 1px이 48px 안에 있으므로 접으면 오른쪽 안쪽을 7px로 줄여 칸(줄 폭 32px)의 가운데를 x24에 두고, 조직 표지, 접기 단추, 전환 칸, 줄의 16px 아이콘은 그 한 세로선에 그대로 선다. 24px 아바타만 왼쪽으로 4px 옮겨(펼칠 때 같은 길이로 돌아온다) 그 선에 선다. 펼친 꼴에서는 줄 안쪽 8px에서 시작한다(표지는 위 14px·왼쪽 12px). 발은 접으면 아바타 하나다. 답을 기다리는 일은 알림 종이 아니라 수신함 줄의 배지가 알린다. 접기 단추는 표지 아래로 내려가 머리가 68px가 되고, 전환은 아이콘 두 칸 세로(62px)가 되며, 펼친 때만 있는 줄은 닫힌다. 폭·글자·닫히는 줄이 같은 `--werft-motion-normal`로 움직인다. 접은 줄의 개수 배지(높이 14px)는 자리 계산에서 빠져(절대 위치) 아이콘 오른쪽 위에 얹히므로 배지가 있어도 아이콘 자리는 같고, 접었을 때만 있는 목록 줄의 배지는 한 자리 배지의 왼쪽 끝에서 빈 쪽으로 자라며 세 글자부터는 사이드바 끝 2px 안쪽에 멈춘다. 머리말 아래 목록은 묶음마다 줄을 6개까지 보이고, 넘칠 때만 끝에 "N개 더 보기" 줄(`AppNavMore`, 흐린 보통 굵기 글자, ⋯는 24px 아바타 자리 가운데라 글자가 이름들과 같은 x에서 시작)을 두며 그 줄은 머리말의 "전체 N"과 같은 곳으로 간다. 다 보일 때는 그 줄이 없다. 창이 낮아 목록이 스크롤되면 `useAppNavRows`가 모든 묶음의 보이는 줄 수를 함께 하나씩(1개까지) 줄여 끝 줄이 목록 안에 남게 하고, N은 그만큼 늘어난다. 접힌 꼴에서는 이 줄도 닫힌다.
+- 사이드바(`AppNav`)는 안쪽 8px에서 머리(높이 36px, 아래 선 없음)로 시작하고, 전환·검색 줄·목록이 8px씩 떨어져 선다. 줄은 높이 32px(태블릿은 접은 꼴도 44px)·모서리 8px·줄 사이 2px이고, 묶음 머리말은 위 24px(높이 44px)로 줄과 구분한다. 줄 가운데 굵게(500) 쓰는 것은 지금 쪽 줄과 채운 줄 단추뿐이고, 그 밖에는 조직 이름·고른 전환 칸·제목 줄·묶음 머리말이 굵다. 접으면 폭이 `--werft-layout-sidebar-width`(236px)에서 `--werft-layout-sidebar-rail-width`(48px)로 줄고, 글자는 옅어진다. 오른쪽 선 1px이 48px 안에 있으므로 접으면 오른쪽 안쪽을 7px로 줄여 칸(줄 폭 32px)의 가운데를 x24에 두고, 조직 표지, 접기 단추, 전환 칸, 줄의 16px 아이콘은 그 한 세로선에 그대로 선다. 24px 아바타만 왼쪽으로 4px 옮겨(펼칠 때 같은 길이로 돌아온다) 그 선에 선다. 펼친 꼴에서는 줄 안쪽 8px에서 시작한다(표지는 위 14px·왼쪽 12px). 발은 접으면 아바타 하나다. 답을 기다리는 일은 알림 종이 아니라 수신함 줄의 배지가 알린다. 접기 단추는 표지 아래로 내려가 머리가 68px가 되고, 전환은 아이콘 두 칸 세로(62px)가 되며, 펼친 때만 있는 줄은 닫힌다. 폭·글자·닫히는 줄이 같은 `--werft-motion-normal`로 움직인다. 접은 줄의 개수 배지(높이 14px)는 자리 계산에서 빠져(절대 위치) 아이콘 오른쪽 위에 얹히므로 배지가 있어도 아이콘 자리는 같고, 접었을 때만 있는 목록 줄의 배지는 한 자리 배지의 왼쪽 끝에서 빈 쪽으로 자라며 세 글자부터는 사이드바 끝 2px 안쪽에 멈춘다. 머리말 아래 목록은 묶음마다 줄을 6개까지 보이고, 넘칠 때만 끝에 "N개 더 보기" 줄(`AppNavMore`, 흐린 보통 굵기 글자, ⋯는 24px 아바타 자리 가운데라 글자가 이름들과 같은 x에서 시작)을 두며 그 줄은 머리말의 "전체 N"과 같은 곳으로 간다. 다 보일 때는 그 줄이 없다. 창이 낮아 목록이 스크롤되면 `useAppNavRows`가 모든 묶음의 보이는 줄 수를 함께 하나씩(1개까지) 줄여 끝 줄이 목록 안에 남게 하고, N은 그만큼 늘어난다. 접힌 꼴에서는 이 줄도 닫힌다.
 - 표의 열은 글이면 시작(`GridTable` `align="start"` / `Table` `default`·`text`·`nowrap`), 숫자(`align="end"` / `numeric`, `tabular-nums`)·설정 스위치(`align="end"` / `switch`)·행 동작(`align="action"` / `actions`)이면 끝에 붙고, 머리글은 그 열의 셀과 같은 쪽에 선다(가운데 정렬 금지). 짧은 열은 `max-content`, 가장 긴 글 열은 `minmax(0,1fr)`로 두고, `narrowCards`로 카드를 쌓을 때는 모든 열을 시작에 붙인다.
 - 실측은 verify 스킬의 `browser.mjs measure`와 `layout-report.mjs`로 한다([web-console.md](../../.claude/skills/verify-werft/features/web-console.md)).
 
@@ -226,7 +249,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 |---|---|---|
 | foundations · `src/foundations/` | 없음 | `tokens.css`·`styles.css`·`theme.css`·`fonts.css`(+`fonts/`), `cn`, `useReducedMotion`, `useMediaQuery`, `formatTimestamp` |
 | primitives · `src/primitives/` | foundations | shadcn 항목 `Button`·`Badge`·`Card*`·`Input`·`Textarea`·`NativeSelect*`·`Checkbox`·`RadioGroup*`·`Tabs*`·`Dialog*`·`Field*`, 그리고 `Skeleton`. 도메인을 모른다. 의미 있는 상태는 `Badge`가 아니라 `StatusLabel`로 |
-| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1440px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(제목 위 경로 + h1 + 설명 + 동작 여러 개), `Stepper`, 대화 머리 `ChatHead`, 채팅 `ChatList`·`ChatMessage`(보는 사람의 글만 오른쪽 회색 말풍선이고 시간은 그 왼쪽. 에이전트와 다른 사람의 글은 바탕 없이 왼쪽에 얼굴, 이름, 시간)·`ChatNotice`(대화에서 Werft가 알리는 말. 얼굴과 이름 없이 가운데에 작은 회색 글자로 서고, 누를 링크가 있으면 보통 글자다)·`ChatDay`(날이 바뀌는 곳의 줄)·`CHAT_INDENT`(말이 아닌 줄을 글과 같은 자리에서 시작시키는 여백)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 기다리는 요청의 상자 `RequestStack`(입력칸 바로 위에 붙고 창의 3분의 2를 넘지 않는다)과 그 안의 요청 한 줄 `RequestLine`(제목을 누르면 접고 편다. 답은 `RequestAnswers`·`RequestAnswer`·`RequestSplitAnswer`이고, 넓으면 제목 옆에, 좁으면 카드 맨 아래에 반씩 선다)·`RequestCommand`(한 줄에서 잘리는 명령)·`RequestMark`(누구 차례인지, 어떻게 끝났는지의 아이콘)·`RequestPages`(여럿을 하나씩 넘긴다)·`RequestNotice`(요청은 아니지만 보는 사람이 할 일이 있는 안내. 답 하나, 접지 않음. 링크로 답하면 `REQUEST_ANSWER_LINK`), 명령과 결과 `CallBox`·`CommandPart`·`OutputPart`(명령은 글자 그대로 전체, 긴 결과는 앞을 접는다), 눈에 안 보이는 글자를 드러내는 `VisibleText`, 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 앱 사이드바 `AppNav`(머리 `AppNavHead`, 전환 `AppNavSwitch`·`AppNavSwitchItem`, 목록 `AppNavList`와 줄 `AppNavItem`(기본·채움·검색·돌아가기 꼴)·키 표시 `AppNavKey`, 묶음 `AppNavGroup`, 묶음 끝 "N개 더 보기" 줄 `AppNavMore`와 창 높이에 맞춘 보이는 줄 수 `useAppNavRows`, 제목 줄 `AppNavTitle`, 발 `AppNavFoot`. 줄 구성·주소·접힘 기억은 쓰는 쪽이 준다. 쓰는 쪽이 접힘을 정할 때 볼 두 폭은 `useMediaQuery`에 넘길 미디어 쿼리로 내보낸다: 본문 옆에 서는 폭 `APP_NAV_BESIDE`(Tailwind `md`, 48rem), 펼친 꼴이 들어가는 폭 `APP_NAV_ROOMY`(`xl`, 80rem. 더 좁으면 접고 접기 단추를 주지 않는다)) |
+| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1440px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(제목 위 경로 + h1 + 설명 + 동작 여러 개), 목록 위 필터 줄 `FilterBar`, `Stepper`, 대화 머리 `ChatHead`, 채팅 `ChatList`·`ChatMessage`(보는 사람의 글만 오른쪽 회색 말풍선이고 시간은 그 왼쪽. 에이전트와 다른 사람의 글은 바탕 없이 왼쪽에 얼굴, 이름, 시간)·`ChatNotice`(대화에서 Werft가 알리는 말. 얼굴과 이름 없이 가운데에 작은 회색 글자로 서고, 누를 링크가 있으면 보통 글자다)·`ChatDay`(날이 바뀌는 곳의 줄)·`CHAT_INDENT`(말이 아닌 줄을 글과 같은 자리에서 시작시키는 여백)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 기다리는 요청의 상자 `RequestStack`(입력칸 바로 위에 붙고 창의 3분의 2를 넘지 않는다)과 그 안의 요청 한 줄 `RequestLine`(제목을 누르면 접고 편다. 답은 `RequestAnswers`·`RequestAnswer`·`RequestSplitAnswer`이고, 넓으면 제목 옆에, 좁으면 카드 맨 아래에 반씩 선다)·`RequestCommand`(한 줄에서 잘리는 명령)·`RequestMark`(누구 차례인지, 어떻게 끝났는지의 아이콘)·`RequestPages`(여럿을 하나씩 넘긴다)·`RequestNotice`(요청은 아니지만 보는 사람이 할 일이 있는 안내. 답 하나, 접지 않음. 링크로 답하면 `REQUEST_ANSWER_LINK`), 명령과 결과 `CallBox`·`CommandPart`·`OutputPart`(명령은 글자 그대로 전체, 긴 결과는 앞을 접는다), 눈에 안 보이는 글자를 드러내는 `VisibleText`, 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 앱 사이드바 `AppNav`(머리 `AppNavHead`, 전환 `AppNavSwitch`·`AppNavSwitchItem`, 목록 `AppNavList`와 줄 `AppNavItem`(기본·채움·검색·돌아가기 꼴)·키 표시 `AppNavKey`, 묶음 `AppNavGroup`, 묶음 끝 "N개 더 보기" 줄 `AppNavMore`와 창 높이에 맞춘 보이는 줄 수 `useAppNavRows`, 제목 줄 `AppNavTitle`, 발 `AppNavFoot`. 줄 구성·주소·접힘 기억은 쓰는 쪽이 준다. 쓰는 쪽이 접힘을 정할 때 볼 두 폭은 `useMediaQuery`에 넘길 미디어 쿼리로 내보낸다: 본문 옆에 서는 폭 `APP_NAV_BESIDE`(Tailwind `md`, 48rem), 펼친 꼴이 들어가는 폭 `APP_NAV_ROOMY`(`xl`, 80rem. 더 좁으면 접고 접기 단추를 주지 않는다)) |
 
 계약 타입을 받는 도메인 조각은 `packages/react/src/components`(`@werft-ai/react/components`)에 있다: `StatusLabel`(admission·turn·receipt·execution **네 축**을 따로 그린다), `ReceiptSummary`·`ReceiptLink`(`unknown`은 성공으로 그리지 않는다), `ApiErrorState`(`error.code`별 "할 일"을 채운 `ErrorState`), `Session*`·`Timeline`·`Message`·`Composer`·`ApprovalCard`·`ApprovalRow`·`QuestionCard`·`StageIndicator`.
 

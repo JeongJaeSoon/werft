@@ -478,47 +478,53 @@ integration("achievement judgments on PostgreSQL", () => {
     expect(await deadline()).toBe(later);
   });
 
-  test("the session row is locked before the queued entry, so a checkpoint's fence and a refresher's queue do not deadlock", async () => {
-    const { workspaceId } = await workspace();
-    const sessionId = await session(workspaceId);
-    let fenced: () => void = () => {};
-    const locked = new Promise<void>((resolve) => {
-      fenced = resolve;
-    });
-    let proceed: () => void = () => {};
-    const go = new Promise<void>((resolve) => {
-      proceed = resolve;
-    });
-    // As a checkpoint commit: the fence locks the session, then it queues.
-    const checkpoint = db.transaction(async (tx) => {
-      await tx.execute(
-        sql`SELECT 1 FROM sessions WHERE id = ${sessionId} FOR UPDATE`,
+  // How a run's end and a fence (lockFenceRows) hold the session.
+  const SESSION_LOCKS = ["FOR UPDATE", "FOR NO KEY UPDATE"];
+
+  test.each(SESSION_LOCKS)(
+    "the session row is locked before the queued entry, so a holder of the session (%s) and a refresher's queue do not deadlock",
+    async (lock) => {
+      const { workspaceId } = await workspace();
+      const sessionId = await session(workspaceId);
+      let fenced: () => void = () => {};
+      const locked = new Promise<void>((resolve) => {
+        fenced = resolve;
+      });
+      let proceed: () => void = () => {};
+      const go = new Promise<void>((resolve) => {
+        proceed = resolve;
+      });
+      // As a checkpoint commit: the fence locks the session, then it queues.
+      const checkpoint = db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT 1 FROM sessions WHERE id = ${sessionId} ${sql.raw(lock)}`,
+        );
+        fenced();
+        await go;
+        await queueAchievementJudgment(tx, sessionId);
+      });
+      await locked;
+      // As the refresher: queues with no lock of its own first.
+      const refresher = db.transaction((tx) =>
+        queueAchievementJudgment(tx, sessionId),
       );
-      fenced();
-      await go;
-      await queueAchievementJudgment(tx, sessionId);
-    });
-    await locked;
-    // As the refresher: queues with no lock of its own first.
-    const refresher = db.transaction((tx) =>
-      queueAchievementJudgment(tx, sessionId),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    proceed();
-    const results = await Promise.allSettled([checkpoint, refresher]);
-    expect(
-      results.map((result) =>
-        result.status === "rejected"
-          ? findPgError(result.reason, "40P01")
-            ? "deadlock"
-            : "error"
-          : "ok",
-      ),
-    ).toEqual(["ok", "ok"]);
-    expect((await judgmentsOf(sessionId)).map((row) => row.status)).toEqual([
-      "queued",
-    ]);
-  });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      proceed();
+      const results = await Promise.allSettled([checkpoint, refresher]);
+      expect(
+        results.map((result) =>
+          result.status === "rejected"
+            ? findPgError(result.reason, "40P01")
+              ? "deadlock"
+              : "error"
+            : "ok",
+        ),
+      ).toEqual(["ok", "ok"]);
+      expect((await judgmentsOf(sessionId)).map((row) => row.status)).toEqual([
+        "queued",
+      ]);
+    },
+  );
 
   /** A claimed judgment of a session with a pull request, and its retry. */
   async function claimedRetry() {
@@ -636,34 +642,52 @@ integration("achievement judgments on PostgreSQL", () => {
     expect(await achievementsOf(during.sessionId)).toHaveLength(1);
   });
 
-  test("a retry's finish and a checkpoint's fence and queue do not deadlock", async () => {
-    const { sessionId, claimed, retry } = await claimedRetry();
-    // As a checkpoint commit: the fence locks the session, then it queues.
-    const checkpoint = held(
-      (tx) =>
-        tx
-          .execute(
-            sql`SELECT 1 FROM sessions WHERE id = ${sessionId} FOR UPDATE`,
-          )
-          .then(() => {}),
-      (tx) => queueAchievementJudgment(tx, sessionId).then(() => {}),
-    );
-    await checkpoint.started;
-    const finishing = judgments.finish(claimed, retry);
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    checkpoint.release();
-    const results = await Promise.allSettled([checkpoint.done, finishing]);
-    expect(
-      results.map((result) =>
-        result.status === "rejected"
-          ? findPgError(result.reason, "40P01")
-            ? "deadlock"
-            : "error"
-          : "ok",
-      ),
-    ).toEqual(["ok", "ok"]);
-    expect(await achievementsOf(sessionId)).toHaveLength(1);
-  });
+  test.each(
+    SESSION_LOCKS.flatMap((lock) => [
+      { write: "finish", lock },
+      { write: "late usage report", lock },
+    ]),
+  )(
+    "a retry's $write and a holder of the session ($lock) that queues do not deadlock",
+    async ({ write, lock }) => {
+      const { sessionId, claimed, retry } = await claimedRetry();
+      // The report of a call comes once its judgment is queued again.
+      if (write !== "finish") await judgments.finish(claimed, retry);
+      // As a checkpoint commit: the fence locks the session, then it queues.
+      const checkpoint = held(
+        (tx) =>
+          tx
+            .execute(
+              sql`SELECT 1 FROM sessions WHERE id = ${sessionId} ${sql.raw(lock)}`,
+            )
+            .then(() => {}),
+        (tx) => queueAchievementJudgment(tx, sessionId).then(() => {}),
+      );
+      await checkpoint.started;
+      const writing =
+        write === "finish"
+          ? judgments.finish(claimed, retry)
+          : createPostgresJudgmentEgress(db).recordUsage({
+              exchangeId: randomUUID(),
+              judgmentId: claimed.id,
+              inputTokens: 1,
+              costUsd: 0.01,
+            });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      checkpoint.release();
+      const results = await Promise.allSettled([checkpoint.done, writing]);
+      expect(
+        results.map((result) =>
+          result.status === "rejected"
+            ? findPgError(result.reason, "40P01")
+              ? "deadlock"
+              : "error"
+            : "ok",
+        ),
+      ).toEqual(["ok", "ok"]);
+      expect(await achievementsOf(sessionId)).toHaveLength(1);
+    },
+  );
 
   test("new evidence makes a waiting retry a first try again", async () => {
     const { sessionId, claimed, retry } = await claimedRetry();
@@ -1347,6 +1371,7 @@ integration("achievement judgments on PostgreSQL", () => {
       actor: ws.owner,
       receiptId: randomUUID(),
       familyId: first.family_id,
+      expectedVersion: first.version,
       rule: {
         category_id: ws.categoryId,
         title: "Counted, renamed",

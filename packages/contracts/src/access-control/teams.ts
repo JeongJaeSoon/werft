@@ -7,6 +7,7 @@ import {
   paginationQuerySchema,
   photoUrlSchema,
   receiptIdSchema,
+  TEAM_SLACK_CHANNEL_ID,
   timestampSchema,
   userIdSchema,
   workspaceIdSchema,
@@ -34,7 +35,7 @@ export const teamMemberParamsSchema = z
   .object({ team_id: teamIdSchema, user_id: userIdSchema })
   .strict();
 
-/** A Slack channel's id (`C…`, `G…`); a direct message (`D…`) is no channel. */
+/** A saved managing channel: ids shorter than one named now were taken before. */
 export const teamSlackChannelIdSchema = z
   .string()
   .regex(/^[CG][A-Z0-9]{1,63}$/);
@@ -53,7 +54,19 @@ export const teamViewSchema = z
       .optional()
       .meta({
         description:
-          "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field.",
+          "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent, with `managing_slack_channel` in its place, where the caller may not see the channel: a private one they are not in, or one Slack could not say anything of. Also absent from an API older than this field.",
+      }),
+    managing_slack_channel: z
+      .object({
+        name: z.string().min(1).max(255).nullable(),
+        is_private: z.boolean().nullable(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "The same channel by name; null until one is named. `name` is null for a private channel the caller is not in, and `is_private` too where Slack could not say what the channel is. Absent from an API older than this field.",
       }),
   })
   .strict();
@@ -124,7 +137,7 @@ export const createTeamRequestSchema = z
 export const updateTeamRequestSchema = createTeamRequestSchema;
 /** `null` takes the channel off. */
 export const setTeamManagingChannelRequestSchema = z
-  .object({ channel_id: teamSlackChannelIdSchema.nullable() })
+  .object({ channel_id: z.string().regex(TEAM_SLACK_CHANNEL_ID).nullable() })
   .strict();
 export const addTeamMemberRequestSchema = z
   .object({

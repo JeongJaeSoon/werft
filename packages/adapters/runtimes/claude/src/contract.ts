@@ -9,6 +9,12 @@ import {
   writesToAgent,
 } from "@werft-ai/contracts";
 import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+  withOutsideText,
+} from "@werft-ai/contracts/agent-error";
+import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
   CLAUDE_DESCRIPTOR,
@@ -238,11 +244,14 @@ function mcpConfig(
           name: s.name,
           url: s.url,
           ...(s.parts === undefined ? {} : { parts: s.parts }),
+          ...(s.fileInstead === true ? { fileInstead: true } : {}),
           token: s.token,
           tools: exposedMcpTools(s),
           ...(s.platform === true
             ? { platform: true }
             : { files: { workspaceRoot } }),
+          ...(s.asks === undefined ? {} : { asks: s.asks }),
+          ...(s.confirms === true ? { confirms: true } : {}),
         }),
       ]),
     ),
@@ -277,6 +286,10 @@ function servedToolsOf(
   const served = servers.flatMap(servedMcpTools);
   return served.length === 0 ? {} : { servedTools: served };
 }
+
+/** The tools of its servers a person is asked about before each call. */
+export const askedEachCallOf = ({ bundle }: RuntimeStart): string[] =>
+  bundle.mcpServers.flatMap((server) => server.asks ?? []);
 
 export function claudeStartConfig(
   start: RuntimeStart,
@@ -396,8 +409,8 @@ export class ClaudeAgentRuntime implements AgentRuntime {
       undefined,
       start.toolDecisions,
     );
-    const { precheckTool, endsTurn } = this.deps;
-    const { repositoryEnvironments } = start;
+    const { precheckTool, endsTurn, commandEnded } = this.deps;
+    const { privateRepositories, repositoryEnvironments, takeNotes } = start;
     return claudeContractRun(
       (hooks) =>
         driver.start(config, {
@@ -406,7 +419,10 @@ export class ClaudeAgentRuntime implements AgentRuntime {
           ...(repositoryEnvironments === undefined
             ? {}
             : { repositoryEnvironments }),
+          ...(takeNotes === undefined ? {} : { takeNotes }),
+          ...(privateRepositories === undefined ? {} : { privateRepositories }),
           ...(endsTurn === undefined ? {} : { endsTurn }),
+          ...(commandEnded === undefined ? {} : { commandEnded }),
         }),
       {
         ...(this.deps.toolCallWaitMs === undefined
@@ -415,6 +431,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
         ...(start.toolDecisions === undefined
           ? {}
           : { toolDecisions: start.toolDecisions }),
+        askedEachCall: askedEachCallOf(start),
       },
     );
   }
@@ -494,12 +511,15 @@ export function claudeContractRun(
   options: {
     toolCallWaitMs?: number;
     toolDecisions?: ToolDecisionObserver;
+    /** Tools whose every call its person is asked about (`asks`). */
+    askedEachCall?: readonly string[];
   } = {},
 ): AgentRun {
   return new ClaudeContractRun(
     start,
     options.toolCallWaitMs ?? TOOL_CALL_WAIT_MS,
     options.toolDecisions,
+    options.askedEachCall,
   );
 }
 
@@ -518,6 +538,8 @@ class ClaudeContractRun implements AgentRun {
   private readonly unaskedCalls = new Map<string, number>();
   /** Calls whose event went out and that a person was asked about. */
   private readonly askedCalls = new Set<string>();
+  /** Calls of `askedEachCall` a person allowed, till they go out. */
+  private readonly allowedCalls = new Set<string>();
   private readonly emitted = new Set<string>();
   private readonly answered = new Set<string>();
   /** Notes handed to the engine whose call has not settled yet: tool by call id. */
@@ -531,10 +553,12 @@ class ClaudeContractRun implements AgentRun {
     start: (hooks: RuntimeHooks) => DriverRun,
     private readonly toolCallWaitMs: number,
     private readonly toolDecisions?: ToolDecisionObserver,
+    private readonly askedEachCall: readonly string[] = [],
   ) {
     this.driver = start({
       onPermission: (request) => this.ask(request),
       onMcpAsk: (ask) => this.askForServer(ask),
+      takeAllowed: (toolUseId) => this.allowedCalls.delete(toolUseId),
       noteSettled: (toolUseId, delivered) => {
         const tool = this.notes.get(toolUseId);
         if (tool === undefined) return;
@@ -715,7 +739,10 @@ class ClaudeContractRun implements AgentRun {
     } catch {
       return {
         behavior: "deny",
-        message: "The tool arguments cannot be identified for an approval",
+        message: notRun(
+          "Its arguments could not be read for an approval",
+          "fix_call",
+        ),
       };
     }
     const suggested =
@@ -729,8 +756,10 @@ class ClaudeContractRun implements AgentRun {
       if (!(error instanceof SecretFilterError)) throw error;
       return {
         behavior: "deny",
-        message:
-          "Not run, and nobody was asked: the arguments could not be checked for secrets, so a person cannot be shown them. Call it again; if it is refused again, call it with less text.",
+        message: notRun(
+          "Its arguments could not be checked for secrets in time, so a person cannot be shown them and nobody was asked. Less text is checked faster",
+          "retry_later",
+        ),
       };
     }
     // A question the engine cannot show as one is malformed input, not a
@@ -738,37 +767,40 @@ class ClaudeContractRun implements AgentRun {
     if (request.tool === QUESTION_TOOL && view.kind !== "question") {
       return {
         behavior: "deny",
-        message:
-          "The AskUserQuestion arguments are not a question that can be shown",
+        message: notRun(
+          "Its arguments are not a question that can be shown to a person",
+          "fix_call",
+        ),
       };
     }
     // An allow posts or sends the text as the model wrote it. Where the person
     // would not see all of it, they are not asked, and nothing leaves.
-    const refusal =
-      request.tool === THREAD_POST_REQUEST_TOOL
-        ? { not: "Not posted", again: " and post that" }
-        : writesToAgent(request.tool)
-          ? { not: "Not sent", again: "" }
-          : null;
+    const oneCall = this.askedEachCall.includes(request.tool);
+    const leaves =
+      oneCall ||
+      request.tool === THREAD_POST_REQUEST_TOOL ||
+      writesToAgent(request.tool);
     if (
-      refusal !== null &&
-      Object.values(request.input).some(
+      leaves &&
+      (Object.values(request.input).some(
         (value) => typeof value === "string" && holdsUnseen(value),
-      )
+      ) ||
+        // Another server's input may hold text at any depth, and in its keys.
+        (oneCall && holdsUnseen(JSON.stringify(request.input))))
     ) {
       return {
         behavior: "deny",
-        message: `${refusal.not}, and nobody was asked: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them${refusal.again}.`,
+        message: agentErrorJson(agentError("TEXT_UNSEEN")),
       };
     }
     if (
-      refusal !== null &&
+      leaves &&
       view.kind === "permission" &&
       approvalInputHash(request.tool, view.display) !== inputHash
     ) {
       return {
         behavior: "deny",
-        message: `${refusal.not}, and nobody was asked: part of this text is hidden from people, as a password, key or token is. Write it again without that part${refusal.again}.`,
+        message: agentErrorJson(agentError("TEXT_HIDDEN")),
       };
     }
     // What the person is offered is the redacted copy; what the engine is
@@ -778,7 +810,7 @@ class ClaudeContractRun implements AgentRun {
     // rules can redact to the same text, so the copy shown would not tell a
     // later answer or a resumed turn which one the person agreed to.
     const offered =
-      view.kind === "permission" && sameRules(suggested, redacted)
+      !oneCall && view.kind === "permission" && sameRules(suggested, redacted)
         ? suggested
         : [];
     const shown = offered.length === 0 ? [] : redacted;
@@ -810,6 +842,9 @@ class ClaudeContractRun implements AgentRun {
       ...(view.kind === "permission" && request.held === true
         ? { held: true as const }
         : {}),
+      ...(view.kind === "permission" && oneCall
+        ? { oneCall: true as const }
+        : {}),
       ...(view.kind === "permission" && request.refusedBefore === true
         ? { refusedBefore: true as const }
         : {}),
@@ -830,6 +865,9 @@ class ClaudeContractRun implements AgentRun {
     if (decision.behavior === "allow" && decision.note !== undefined) {
       this.notes.set(request.toolUseId, request.tool);
     }
+    if (decision.behavior === "allow" && oneCall) {
+      this.allowedCalls.add(request.toolUseId);
+    }
     if (
       decision.behavior === "allow" &&
       request.classifier !== undefined &&
@@ -846,9 +884,12 @@ class ClaudeContractRun implements AgentRun {
       (answer.kind === "selected" ||
         (answer.kind === "cancelled" && answer.reason === "expired"))
     ) {
+      // It is told beside the engine's own refusal, in words that follow it.
       return { ...decision, byPeople: true };
     }
-    return decision;
+    return decision.behavior === "deny"
+      ? { ...decision, message: refusalOf(answer) }
+      : decision;
   }
 
   /** What an MCP server asks about a call that is already out. */
@@ -864,16 +905,20 @@ class ClaudeContractRun implements AgentRun {
     } catch (error) {
       if (!(error instanceof SecretFilterError)) throw error;
       return {
-        refused:
-          "The server asked for a person's confirmation, and nobody was asked: the call or the question could not be checked for secrets, so a person cannot be shown it. Call it again; if it is refused again, call it with less text.",
+        refused: notConfirmed(
+          "The call or the question could not be checked for secrets, so nobody was asked. A call with less text can pass",
+          "fix_call",
+        ),
       };
     }
     // What a person agrees to is the call as it goes out, and an option as
     // the server wrote it.
     if (canonicalJson(shown) !== canonicalJson(whole)) {
       return {
-        refused:
-          "The server asked for a person's confirmation, and nobody was asked: part of the call or of the question is hidden from people, as a password, key or token is.",
+        refused: notConfirmed(
+          "Part of the call or of the question is hidden from people, as a password, key or token is, so nobody was asked",
+          "ask_person",
+        ),
       };
     }
     const approval: ApprovalRequested = {
@@ -899,17 +944,17 @@ class ClaudeContractRun implements AgentRun {
     }
     if (answer.kind === "selected") {
       if (answer.optionKind === "reject_once") {
-        return { refused: personDenial(answer.message) };
+        return { refused: deniedBy(answer.message) };
       }
       if (answer.choice !== undefined) return { choice: answer.choice };
     }
-    const why =
-      answer.kind === "cancelled"
-        ? (answer.message ?? CANCELLED[answer.reason])
-        : CANCELLED.refused;
-    return {
-      refused: `The server asked for a person's confirmation, and nobody gave it: ${why}.`,
-    };
+    if (answer.kind === "cancelled" && answer.error !== undefined) {
+      return { refused: answer.error };
+    }
+    const { why, next } = unanswered(
+      answer.kind === "cancelled" ? answer : { reason: "refused" },
+    );
+    return { refused: notConfirmed(why, next) };
   }
 
   private noteUndelivered(
@@ -1203,6 +1248,67 @@ function rememberedBy(
   if (remember === undefined || offer.offered.length === 0) return {};
   if (!sameRules(remember.rules, offer.shown)) return {};
   return { updatedPermissions: sessionRuleUpdate(offer.offered) };
+}
+
+type NotRunNext = "stop" | "ask_person" | "fix_call" | "retry_later";
+
+const notConfirmed = (why: string, next: NotRunNext) =>
+  agentError("MCP_NOT_CONFIRMED", {
+    fill: { why: why.replace(/\.$/, "") },
+    next,
+  });
+
+/** Why a request ended with no person's answer, and what is left to do. */
+const unanswered = ({
+  message,
+  reason,
+}: {
+  message?: string | undefined;
+  reason: CancelReason;
+}): { why: string; next: NotRunNext } => ({
+  why: message ?? CANCELLED[reason],
+  next:
+    reason === "expired"
+      ? "ask_person"
+      : reason === "refused"
+        ? "retry_later"
+        : "stop",
+});
+
+const notRun = (why: string, next: NotRunNext): string =>
+  agentErrorJson(
+    agentError("CALL_NOT_RUN", {
+      fill: { why: why.replace(/\.$/, "") },
+      next,
+    }),
+  );
+
+/** What the model is told of a call that got no allow. */
+function refusalOf(answer: ApprovalAnswer): string {
+  if (answer.kind === "cancelled") {
+    if (answer.error !== undefined) return agentErrorJson(answer.error);
+    const { why, next } = unanswered(answer);
+    return notRun(why, next);
+  }
+  return agentErrorJson(
+    deniedBy(answer.kind === "selected" ? answer.message : undefined),
+  );
+}
+
+function deniedBy(reason: string | undefined): AgentError {
+  const said = reason?.trim() ?? "";
+  return withOutsideText(
+    agentError("REQUEST_DENIED", {
+      fill: {
+        how:
+          said === ""
+            ? " without giving a reason"
+            : ". Their own words are in outside_text",
+      },
+    }),
+    said,
+    (text) => maskOrWithhold(text) ?? "",
+  );
 }
 
 // A bare reason reaches the model as a tool error, which real models took for

@@ -10,12 +10,15 @@ import {
   mergeSources,
   type SourceKey,
   type StoredSourceSet,
+  sameSource,
   sourceSetOf,
   storedSourceSet,
+  type TalkHeld,
+  type TalkToldStore,
   type WebTaskDrafted,
   type WebTaskDraftStart,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { memoryLevelsOf } from "../agents/index.ts";
 import type { MemoryReaders } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
@@ -23,13 +26,18 @@ import {
   conversationMemory,
   creditedRequesterKindOf,
   sessionAlias,
+  type WebAddressBox,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { textAuthorsFor } from "../surface/index.ts";
+import { keepStartedAddresses } from "./assistant-words.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { JUDGMENT_BUFFER_TTL_MS } from "./judgment-buffer.ts";
+import { handedUnknownMemory } from "./talk-messages.ts";
+import { wokenTurns } from "./turn-asks.ts";
+import { takeWords } from "./work-reads.ts";
 
 /** A web turn whose task its person starts from a draft. */
 type DraftingTurn = {
@@ -46,13 +54,21 @@ type DraftingTurn = {
  * conversation_turns `ct`: each is given what the ones before it said. One
  * that ended before it called its model saw nothing.
  */
-const turnsBehind = ({ turnId, topicId }: DraftingTurn) => sql`
+const turnsBehind = ({
+  turnId,
+  topicId,
+}: Pick<DraftingTurn, "turnId" | "topicId">) => sql`
   FROM conversation_turns ct
   JOIN conversation_turns asked ON asked.id = ${turnId}::uuid
     AND (ct.created_at, ct.id) <= (asked.created_at, asked.id)
   WHERE ct.topic_id = ${topicId}::uuid AND ct.origin = 'm2'
     AND NOT (ct.state = 'no_decision' AND NOT EXISTS (
       SELECT 1 FROM conversation_turn_permits p WHERE p.turn_id = ct.id))`;
+
+/** Whether the turn `ct` read other channels, or was told of the agent's work. */
+const READ_FROM_OTHERS = sql`(EXISTS (
+    SELECT 1 FROM conversation_turn_channel_reads r WHERE r.turn_id = ct.id)
+  OR EXISTS (SELECT 1 FROM agent_work_reads w WHERE w.turn_id = ct.id))`;
 
 /**
  * All those turns came from: their own sources, and the Slack messages of the
@@ -120,8 +136,7 @@ export async function webTaskDrafted(
   const readIn = rowsOf<{ id: ConversationTurnId }>(
     await db.execute(sql`
       SELECT ct.id ${turnsBehind(turn)}
-        AND EXISTS (SELECT 1 FROM conversation_turn_channel_reads r
-          WHERE r.turn_id = ct.id)
+        AND ${READ_FROM_OTHERS}
       ORDER BY ct.created_at, ct.id`),
   ).map(({ id }) => id);
   if (shown === undefined) {
@@ -137,6 +152,23 @@ export async function webTaskDrafted(
   };
 }
 
+/** The draft its person's DM shows; the first one written stands. */
+export async function recordTaskDraft(
+  tx: Database,
+  turnId: ConversationTurnId,
+  draft: {
+    readonly body: string;
+    readonly repository: string | null;
+    readonly sources: StoredSourceSet;
+  },
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO web_task_drafts (turn_id, body, repository, sources)
+    VALUES (${turnId}::uuid, ${draft.body}, ${draft.repository},
+      ${JSON.stringify(draft.sources)}::jsonb)
+    ON CONFLICT (turn_id) DO NOTHING`);
+}
+
 /**
  * `WebTaskStore.readsItsMemory`, the one place it is judged: the folders whose
  * files those turns, and the DM's sessions they are told of, were handed must
@@ -150,6 +182,18 @@ export async function draftMemoryRead(
   standings: readonly AuthorStanding[],
   readers: MemoryReaders,
 ): Promise<boolean> {
+  return handedMemoryRead(db, turn, sources, standings, readers, sql`true`);
+}
+
+/** `draftMemoryRead`, of the DM's sessions `s` that `told` picks. */
+async function handedMemoryRead(
+  db: Database,
+  turn: DraftingTurn,
+  sources: StoredSourceSet,
+  standings: readonly AuthorStanding[],
+  readers: MemoryReaders,
+  told: SQL,
+): Promise<boolean> {
   const { workspaceId, agentId, conversationId, requesterUserId } = turn;
   const s = sessionAlias("s");
   const handed = rowsOf<{ folder_ids: string[] | null }>(
@@ -160,7 +204,7 @@ export async function draftMemoryRead(
         ELSE t.memory_folder_ids END
       FROM sessions ${s} JOIN turns t ON t.session_id = ${s}.id
       WHERE ${s}.parent_conversation_id = ${conversationId}::uuid
-        AND t.started_at IS NOT NULL`),
+        AND t.started_at IS NOT NULL AND ${told}`),
   );
   if (handed.some(({ folder_ids: ids }) => ids === null)) return false;
   const seen = new Set(handed.flatMap(({ folder_ids: ids }) => ids ?? []));
@@ -207,10 +251,88 @@ export async function draftMemoryRead(
   return [...seen].every((id) => reads.has(id));
 }
 
-/** A person starting the draft their DM shows. */
-export function createPostgresWebTaskDrafts(db: Database): {
-  start: WebTaskDraftStart;
+/** What a DM's turn held when it was handed out, and may give its thread. */
+export function createTalkToldStoreWith(
+  db: Database,
+  readers: MemoryReaders,
+): TalkToldStore & {
+  keepTold(turnId: ConversationTurnId, held: TalkHeld): Promise<void>;
 } {
+  return {
+    keepTold(turnId, { sources, notes, work }) {
+      const listed = storedSourceSet(sources) ?? { direct: [], inherited: [] };
+      return db.transaction(async (tx) => {
+        // What woke a turn, work handed on or its own plan, may be made of what
+        // an earlier turn held; and one handed out again may have read the notes.
+        await tx.execute(sql`
+          UPDATE conversation_turns ct SET told = jsonb_build_object(
+            'sources', ${JSON.stringify(listed)}::jsonb,
+            'notes', ${notes}::boolean
+              OR coalesce((ct.told->>'notes')::boolean, false)
+              OR EXISTS (SELECT 1 FROM ${wokenTurns} woke
+                WHERE woke.turn_id = ct.id))
+          WHERE ct.id = ${turnId}::uuid`);
+        await takeWords(tx, { turnId }, { sessions: work });
+      });
+    },
+
+    async told(turnId) {
+      const [turn] = rowsOf<{
+        told: { sources: unknown; notes: boolean } | null;
+        topic_id: ConversationTopicId | null;
+      }>(
+        await db.execute(sql`
+          SELECT told, topic_id FROM conversation_turns
+          WHERE id = ${turnId}::uuid`),
+      );
+      if (!turn?.told || turn.topic_id === null) return null;
+      if (!isStoredSourceSet(turn.told.sources)) return null;
+      const sources = sourceSetOf(turn.told.sources);
+      const keys = [...sources.direct, ...sources.inherited];
+      // Told of by the message it answered: what it said goes along with that.
+      const reading = rowsOf<{ id: ConversationTurnId; sources: unknown }>(
+        await db.execute(sql`
+          SELECT ct.id, ct.sources
+          ${turnsBehind({ turnId, topicId: turn.topic_id })}
+            AND ct.id <> asked.id
+            AND ${READ_FROM_OTHERS}
+          ORDER BY ct.created_at, ct.id`),
+      );
+      return {
+        sources,
+        notes: turn.told.notes,
+        readIn: reading
+          .filter(({ sources: of }) => {
+            const { direct, inherited, overflow } = sourceSetOf(of);
+            return (
+              overflow ||
+              [...direct, ...inherited].some((key) =>
+                keys.some((each) => sameSource(each, key)),
+              )
+            );
+          })
+          .map(({ id }) => id),
+      };
+    },
+
+    // The talk is told no result of a session whose memory is not known.
+    readsItsMemory: (ask, sources, standings) =>
+      handedMemoryRead(
+        db,
+        ask,
+        sources,
+        standings,
+        readers,
+        sql`NOT ${handedUnknownMemory(sql`t.session_id`)}`,
+      ),
+  };
+}
+
+/** A person starting the draft their DM shows. */
+export function createPostgresWebTaskDrafts(
+  db: Database,
+  box: WebAddressBox,
+): { start: WebTaskDraftStart } {
   return {
     start: (request) =>
       db.transaction(async (tx) => {
@@ -251,9 +373,11 @@ export function createPostgresWebTaskDrafts(db: Database): {
           UPDATE web_task_drafts
           SET accepted_body = ${request.text}, accepted_at = now()
           WHERE turn_id = ${request.turnId}::uuid`);
+        await keepStartedAddresses(tx, box, request.turnId, request.text);
         // Back in the pass that opens a turn's task.
         await tx.execute(sql`
-          UPDATE conversation_turns SET slack_status_reset_at = NULL
+          UPDATE conversation_turns
+          SET slack_status_reset_at = NULL, web_effects_due = true
           WHERE id = ${request.turnId}::uuid`);
         await wakeSlack(tx, "turn_ended");
         return "started";

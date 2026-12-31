@@ -45,6 +45,8 @@ export const WIRE_VALUES = {
   passwordResetToken: { kind: "token", prefix: "apr_", masked: true },
   inviteToken: { kind: "token", prefix: "apv_", masked: true },
   setupToken: { kind: "token", prefix: "apb_", masked: true },
+  /** A sign-in provider's, to say over SCIM which accounts are off. */
+  directoryToken: { kind: "token", prefix: "wdt_", masked: true },
   /** OIDC state, nonce and PKCE verifier. */
   oidcCheck: { kind: "token", prefix: "", masked: true },
   /** The state and PKCE verifier of connecting a Slack, GitHub or MCP app. */
@@ -65,6 +67,7 @@ export const WIRE_VALUES = {
   conversationCallToken: { kind: "token", prefix: "wec_", masked: true },
   titleToken: { kind: "token", prefix: "wet_", masked: true },
   judgmentToken: { kind: "token", prefix: "wej_", masked: true },
+  webReadToken: { kind: "token", prefix: "wew_", masked: true },
   /** Of one of the server's processes, to hand its logs and spans to the api. */
   telemetrySenderToken: { kind: "token", prefix: "wts_", masked: true },
   /** Between a conversation runtime and the engine beside it. */

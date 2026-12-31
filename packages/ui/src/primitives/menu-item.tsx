@@ -20,8 +20,8 @@ export type MenuItemProps =
     });
 
 /*
- * One choice in a popover menu: a 32px row with the control's corner and
- * type. The pointer and the keyboard land on the same hover surface; the
+ * One choice in a popover menu: a 32px row (44px where a finger presses it)
+ * with the control's corner and type. The pointer and the keyboard land on the same hover surface; the
  * keyboard also gets the focus outline drawn inside the row, so it never
  * spills past the menu's edge. A withheld item (disabled, or aria-disabled
  * so it keeps its place in the arrow order) fades to 0.5 and does not hover.
@@ -40,7 +40,7 @@ export function MenuItem({
       data-tone={tone}
       {...(asChild ? {} : { type: "button" as const })}
       className={cn(
-        "flex h-[var(--werft-control-height)] w-full items-center gap-2 max-md:h-11 rounded-control border-0 bg-transparent px-2 text-start text-control text-foreground no-underline transition-[background-color] not-disabled:not-aria-disabled:hover:bg-hover focus-visible:bg-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:opacity-50 aria-disabled:opacity-50 motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0",
+        "flex h-[var(--werft-control-height)] w-full items-center gap-2 max-lg:h-11 rounded-control border-0 bg-transparent px-2 text-start text-control text-foreground no-underline transition-[background-color] not-disabled:not-aria-disabled:hover:bg-hover focus-visible:bg-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring disabled:opacity-50 aria-disabled:opacity-50 motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:shrink-0",
         tone === "danger" && "text-destructive",
         className,
       )}

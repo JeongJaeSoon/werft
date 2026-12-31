@@ -1,5 +1,4 @@
 import {
-  type AnswerChannelsRead,
   BOUNDARY_STOP_REASON_VALUES,
   type BoundaryStopReason,
   GITHUB_POLICY_SOURCE_VALUES,
@@ -71,16 +70,15 @@ import {
   sqlList,
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { memberNoticeIndex } from "./member-notice-index.ts";
-import {
-  PREPEND_SKIP_REASONS,
-  type PrependSkipReason,
-} from "./prepend-skip-reasons.ts";
+import { PREPEND_SKIP_REASONS } from "./prepend-skip-reasons.ts";
+import { receiptOperationIndexes } from "./receipt-operation-indexes.ts";
 import { sessionRestoreColumns } from "./restore-columns.ts";
 import type { SaveHeld } from "./save-held.ts";
 import { beganFromColumns } from "./schema-began-from.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
+import { toldColumns } from "./schema-told.ts";
+import { toldFirstColumns } from "./schema-told-first.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
 
 /**
@@ -126,6 +124,9 @@ export const sessions = pgTable(
     })
       .notNull()
       .default("user"),
+    // When a person last changed the title, not one given at create. Null if
+    // before this column; archiving a routine's session fills it from events.
+    titleRenamedAt: timestamp("title_renamed_at", { withTimezone: true }),
     // 'none' marks a session accepted without a repository. A null
     // repository_id alone cannot say that: it already means a row from
     // before the catalog, which no pair matches.
@@ -283,13 +284,7 @@ export const sessions = pgTable(
     // shared with no one, and every input and answer is judged again against
     // the agent's managers. Fixed at create.
     preview: boolean().notNull().default(false),
-    closedToGuests: boolean("closed_to_guests").notNull().default(false),
-    // The Slack channels whose posts it was told of, by id alone, on a session
-    // closed to guests. Null there: which ones is not known.
-    toldChannelIds: text("told_channel_ids").array(),
-    // The channels a search found posts in that the session was started with,
-    // and when. Never what a post said.
-    foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
+    ...toldColumns,
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same
@@ -510,6 +505,13 @@ export const sessions = pgTable(
     index("sessions_collection_unsettled_idx")
       .on(table.id)
       .where(sql`${table.checkpointCollectionSettledAt} IS NULL`),
+    // The reconciler's sweep for statuses the turns do not say
+    // (settleStaleStatuses): a session at rest is `idle`, so few are here.
+    index("sessions_status_unsettled_idx")
+      .on(table.id)
+      .where(
+        sql`${table.admissionState} = 'active' AND ${table.status} IN ('stopped', 'queued')`,
+      ),
     // Lets a later table reference (session_id, owner_id, workspace_id) as
     // one FK. That only pins the row to its session's workspace when the
     // referencing side declares workspace_id NOT NULL (or MATCH FULL): with
@@ -584,6 +586,10 @@ export const turns = pgTable(
     // Public turn_id: 1-based position within the session, not the global id.
     sequence: integer().notNull(),
     message: text().notNull(),
+    // How much of the message, from its start, its person wrote, in UTF-16
+    // units; what follows the platform added for the agent. Null where nothing
+    // is known to be added, as on turns from before the column.
+    ownMessageLength: integer("own_message_length"),
     status: text().notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -641,12 +647,7 @@ export const turns = pgTable(
     memoryWriteFolderId: uuid("memory_write_folder_id"),
     // sha256 of the agent instructions it was handed out under; null: none.
     agentsMdDigest: text("agents_md_digest"),
-    // The turn right before, which its worker's lost lease cut off, as the
-    // first delivery of this turn judged it: its input went in front of this
-    // turn's, or, with a skip reason, was left out. A redelivery reads it
-    // and decides the same. Null when no cut-off turn came right before.
-    prependedTurn: integer("prepended_turn"),
-    prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
+    ...toldFirstColumns,
     // The turn whose work this one goes on with, by its sequence, at the first
     // of them: what is said now goes where that one was asked. Null for a
     // turn that began work of its own, and on turns from before the column.
@@ -814,19 +815,6 @@ export const sessionOutcomes = pgTable(
     ),
   ],
 );
-
-// One GitHub rate-limit unit the outcome refresher spends from, shared by
-// every API replica: an App installation, or the user behind a PAT.
-export const outcomeRefreshQuotas = pgTable("outcome_refresh_quotas", {
-  quotaKey: text("quota_key").primaryKey(),
-  // The last x-ratelimit-limit seen; null before the first.
-  rateLimit: integer("rate_limit"),
-  windowStart: timestamp("window_start", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  used: integer().notNull().default(0),
-  pausedUntil: timestamp("paused_until", { withTimezone: true }),
-});
 
 export const events = pgTable(
   "events",
@@ -1013,7 +1001,9 @@ export const toolDescriptions = pgTable(
       "tool_descriptions_description_check",
       sql`char_length(${table.description}) BETWEEN 1 AND 200`,
     ),
-    index("tool_descriptions_name_idx").on(table.name, table.eventId.desc()),
+    // Without event_id, which every newer init moves: an update then leaves
+    // the index alone.
+    index("tool_descriptions_by_name_idx").on(table.name),
   ],
 );
 
@@ -1176,7 +1166,13 @@ export const receipts = pgTable(
   (table) => [
     index("receipts_owner_created_at_idx").on(table.ownerId, table.createdAt),
     index("receipts_request_idx").on(table.requestId),
-    memberNoticeIndex(table),
+    // A session's receipts and a turn's own, open or ended: both are named in
+    // target_ref alone.
+    index("receipts_target_turn_idx").on(
+      sql`(${table.targetRef} ->> 'session_id')`,
+      sql`(${table.targetRef} ->> 'turn_id')`,
+    ),
+    ...receiptOperationIndexes(table),
     // The terminate deadline sweep runs every scheduler and reconciler pass
     // and must not read the whole receipt history to find the few open ones.
     // An execution revocation is swept the same way.
@@ -1236,8 +1232,6 @@ export const toolCallAudits = pgTable(
     uniqueIndex("tool_call_audits_approval_once_idx")
       .on(table.pendingRequestId)
       .where(sql`${table.phase} = 'decided' AND ${table.basis} = 'approval'`),
-    index("tool_call_audits_session_at_idx").on(table.sessionId, table.at),
-    index("tool_call_audits_workspace_at_idx").on(table.workspaceId, table.at),
     index("tool_call_audits_at_idx").on(table.at),
     check(
       "tool_call_audits_phase_check",
@@ -1415,8 +1409,7 @@ export const pendingRequests = pgTable(
 // A checkpoint captured while a turn waited on a person, committed with the
 // request it covers. It reaches the session pointer only when the execution
 // goes with that wait intact (confirmExecutionGoneAtomic); otherwise the turn's
-// own checkpoint takes its revision and garbage collection removes its objects
-// like any other attempt directory.
+// own checkpoint takes its revision and garbage collection removes its objects.
 export const approvalCheckpoints = pgTable("approval_checkpoints", {
   manifestRef: text("manifest_ref").primaryKey(),
   sessionId: uuid("session_id")
@@ -1428,6 +1421,7 @@ export const approvalCheckpoints = pgTable("approval_checkpoints", {
   versionsHeld: boolean("versions_held").notNull(),
   transcriptBytes: bigint("transcript_bytes", { mode: "number" }),
   remoteBaseCommit: text("remote_base_commit"),
+  remoteBaseAttached: text("remote_base_attached").array(),
   runtimeEngine: text("runtime_engine"),
   runtimeSdkVersion: text("runtime_sdk_version"),
   runtimeCliVersion: text("runtime_cli_version"),
@@ -1471,20 +1465,24 @@ export const approvalCheckpointVoids = pgTable(
 // An answer to a parked permission request, to be spent once by the turn
 // that resumes it. The tool, input hash and who answered stay on the
 // request row; copying them here would let the two disagree.
-export const permissionGrants = pgTable("permission_grants", {
-  requestId: text("request_id")
-    .primaryKey()
-    .references(() => pendingRequests.requestId, { onDelete: "cascade" }),
-  sessionId: uuid("session_id")
-    .notNull()
-    .references(() => sessions.id, { onDelete: "cascade" }),
-  turnId: bigint("turn_id", { mode: "number" })
-    .notNull()
-    .references(() => turns.id),
-  // The attempt whose claim last carried it; null until one has.
-  attemptId: text("attempt_id").references(() => attempts.id),
-  consumedAt: timestamp("consumed_at", { withTimezone: true }),
-});
+export const permissionGrants = pgTable(
+  "permission_grants",
+  {
+    requestId: text("request_id")
+      .primaryKey()
+      .references(() => pendingRequests.requestId, { onDelete: "cascade" }),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    turnId: bigint("turn_id", { mode: "number" })
+      .notNull()
+      .references(() => turns.id),
+    // The attempt whose claim last carried it; null until one has.
+    attemptId: text("attempt_id").references(() => attempts.id),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  },
+  (table) => [index("permission_grants_session_idx").on(table.sessionId)],
+);
 
 // The turn that carries a parked one on with its answers, delivered ahead of
 // the session's other queued turns. Its own table, so turns rows stay as

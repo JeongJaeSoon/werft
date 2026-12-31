@@ -7,6 +7,7 @@
 import { SLACK_BINDING_LIST_LIMIT } from "@werft-ai/contracts";
 import {
   agentNameOf,
+  createPostgresAccessEnds,
   createPostgresAgentStore,
   createPostgresBoundReplyStore,
   createPostgresChannelIntroductionStore,
@@ -16,12 +17,14 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresMcpAccountAskStore,
   createPostgresMemberNoticeStore,
+  createPostgresSessionLinkStore,
   createPostgresSessionPlaceChannels,
   createPostgresSessionStops,
   createPostgresSessionToolsStore,
   createPostgresSlackAppStore,
   createPostgresSlackEmojiStore,
   createPostgresSlackFinishTells,
+  createPostgresSlackHomePlaces,
   createPostgresSlackInboundEventStore,
   createPostgresSlackInstallStore,
   createPostgresSlackOutboxStore,
@@ -39,6 +42,7 @@ import {
   type StructuredLogger,
 } from "@werft-ai/observability";
 import {
+  type AccessEnds,
   type AgentIdentityStore,
   type AgentStore,
   type AuditThreadReader,
@@ -66,6 +70,7 @@ import {
   type SessionToolsGate,
   type SurfaceAppApprovalStore,
   type SurfaceAppStore,
+  type SurfaceBindingReads,
   type SurfaceBindingStore,
   type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
@@ -109,6 +114,7 @@ import {
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
   type createSlackStartChannels,
+  createSlackSystemAppApi,
   createSlackThreadFiles,
   createSlackThreadReader,
   createSlackTokenRevoked,
@@ -123,6 +129,7 @@ import {
 import { wireCompanyMasking } from "./masking-rules.ts";
 import { releaseStartableIn } from "./release-startable.ts";
 import { wireOwnAccountWork } from "./slack-account-asks.ts";
+import { slackAddressAsker } from "./slack-address-ask.ts";
 import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackHandoffViewer } from "./slack-handoff-view.ts";
 import { slackHome } from "./slack-home.ts";
@@ -131,8 +138,10 @@ import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
 } from "./slack-proposal-start.ts";
+import { slackRoutineCardPresser } from "./slack-routine-card.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
+import { slackRunContinuer } from "./slack-run-continue.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 import { slackStartChannels } from "./slack-start-channels.ts";
 import { slackWaitRearmer } from "./slack-wait-rearm.ts";
@@ -232,12 +241,14 @@ export function wireSlackChannelMembers(deps: {
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   store: ChannelMemberStore;
+  storeForOneRead?: () => ChannelMemberStore;
   checks?: SurfaceMemberCheckStore;
   logger: StructuredLogger;
   storageUnavailable?: (error: unknown) => boolean;
 }): SlackChannelMembers {
   return createSlackChannelMembers({
     store: deps.store,
+    ...(deps.storeForOneRead && { storeForOneRead: deps.storeForOneRead }),
     ...(deps.checks === undefined ? {} : { checks: deps.checks }),
     ...(deps.storageUnavailable === undefined
       ? {}
@@ -501,13 +512,25 @@ export interface SlackConfigStageDeps {
 export interface SlackConfigStage {
   api: ReturnType<typeof createSlackConfigApi>;
   tokens: ReturnType<typeof createSlackConfigTokens>;
+  assistantIcon: NonNullable<
+    Param<typeof createSlackAppService>["assistantIcon"]
+  >;
 }
+
+// The image carries this picture beside the sources.
+const ASSISTANT_ICON = new URL(
+  "../../../../assets/branding/assistant-512.png",
+  import.meta.url,
+);
 
 export function wireSlackConfig(deps: SlackConfigStageDeps): SlackConfigStage {
   const api = createSlackConfigApi(slackApiOptions(deps));
+  const { setAppIcon } = createSlackSystemAppApi(slackApiOptions(deps));
   return {
     api,
     tokens: createSlackConfigTokens({ store: deps.tokenStore, api }),
+    assistantIcon: async (configToken, appId) =>
+      setAppIcon(configToken, appId, await Bun.file(ASSISTANT_ICON).bytes()),
   };
 }
 
@@ -528,6 +551,7 @@ export interface SlackServicesStageDeps {
   emoji: NonNullable<Param<typeof createSlackEventsService>["emoji"]>;
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
   people: Param<typeof createSlackEventsService>["people"];
+  accountsSeen: AccessEnds["slackAccountsSeen"];
   searchPasses: Param<typeof createSlackEventsService>["searchPasses"];
   codeChannels: NonNullable<
     Param<typeof createSlackEventsService>["codeChannels"]
@@ -571,6 +595,7 @@ export function slackEventsStores(
   | "emoji"
   | "mirrorEchoes"
   | "people"
+  | "accountsSeen"
   | "codeChannels"
   | "memberNotices"
 > {
@@ -589,6 +614,7 @@ export function slackEventsStores(
     },
     mirrorEchoes: createPostgresSlackOutboxStore(db),
     people: createPostgresSlackPeopleKindStore(db),
+    accountsSeen: createPostgresAccessEnds(db).slackAccountsSeen,
     codeChannels: createPostgresCodeChannelStore(db),
   };
 }
@@ -730,6 +756,7 @@ export function wireSlackServices(
     eventsPublicUrl: deps.eventsPublicUrl,
     logger: deps.logger,
     onAgentAppChanged: (agentId) => signingSecrets.invalidate(agentId),
+    assistantIcon: config.assistantIcon,
     activeReleaseWarning: deps.activeReleaseWarning,
     bots: { secrets: secrets(), api: deps.botApi },
   });
@@ -741,6 +768,16 @@ export function wireSlackServices(
     emoji: deps.emoji,
     mirrorEchoes: deps.mirrorEchoes,
     people: deps.people,
+    accountsSeen(seen) {
+      // Whether Slack sends these at all, and nothing of whose they are.
+      if (seen.accounts.some((account) => account.deactivated)) {
+        deps.logger.info("Slack said an account is deactivated", {
+          received_at: new Date().toISOString(),
+          deleted: true,
+        });
+      }
+      return deps.accountsSeen(seen);
+    },
     searchPasses: deps.searchPasses,
     codeChannels: deps.codeChannels,
     apps: appStore,
@@ -800,8 +837,9 @@ export interface SlackInteractionsStageDeps {
   answerPress: ReturnType<typeof createSlackPressAnswer>;
   authorization: Param<typeof createSlackInteractionService>["authorization"];
   agents: AgentIdentityStore;
-  bindings: SurfaceBindingStore;
+  bindings: SurfaceBindingStore & SurfaceBindingReads;
   sharing: ChannelSharingReadable;
+  guestsIn: ChannelGuestsReadable["guestsIn"];
   pending: Param<typeof createSlackInteractionService>["pending"];
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
@@ -818,6 +856,7 @@ export interface SlackInteractionsStageDeps {
     typeof slackTaskProposalStarter
   >[0]["lookAroundTargets"];
   channelReads: Parameters<typeof slackTaskProposalStarter>[0]["channelReads"];
+  routineCards: Parameters<typeof slackRoutineCardPresser>[0]["routineCards"];
   logger: StructuredLogger;
   /** What a press of [Block] on the Docker notice saves the agent through. */
   agentSettings: Parameters<typeof slackDockerBlocker>[0]["agentSettings"];
@@ -826,6 +865,7 @@ export interface SlackInteractionsStageDeps {
 export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
   const { secrets } = deps;
   const links = createPostgresLinkedAccountStore(deps.db);
+  const routineProposals = slackRoutineProposalStarter({ ...deps, links });
   return createSlackInteractionService({
     signingSecrets: deps.signingSecrets,
     gate: deps.gate,
@@ -843,12 +883,27 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links }),
     docker: slackDockerBlocker({ ...deps, links }),
-    routineProposals: slackRoutineProposalStarter({ ...deps, links }),
+    addresses: slackAddressAsker({ ...deps, links }),
+    routineProposals,
+    routineDrafts: routineProposals,
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
+    routineCards: slackRoutineCardPresser({
+      ...deps,
+      links,
+      botTokenOf: (workspaceId, slackAppId) =>
+        slackBotToken(secrets(), workspaceId, slackAppId),
+    }),
+    continues: slackRunContinuer({
+      ...deps,
+      links,
+      threads: createPostgresSessionLinkStore(deps.db),
+      codeChannels: deps.channelReads.codeChannels,
+    }),
     hides: createPostgresHideAsks(deps.db),
     rearm: slackWaitRearmer({ ...deps, links }),
     home: slackHome(deps),
+    asked: createPostgresSlackHomePlaces(deps.db).askedOf,
     handoffs: slackHandoffViewer({ ...deps, links }),
     emoji: {
       asks: createPostgresSlackEmojiStore(deps.db),

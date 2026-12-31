@@ -132,6 +132,7 @@ async function up(
   row: {
     kind?: string;
     channel?: string;
+    thread?: string;
     ofSession?: boolean;
     turn?: number;
     body?: SurfaceOutboxBody | Record<string, unknown>;
@@ -153,7 +154,7 @@ async function up(
       world.installationId,
       row.kind ?? "failure_notice",
       row.channel ?? CHANNEL,
-      row.channel === undefined ? THREAD : "",
+      row.thread ?? (row.channel === undefined ? THREAD : ""),
       row.ofSession === false ? null : sessionId,
       key,
       row.turn ?? null,
@@ -212,17 +213,17 @@ async function routine(state: "on" | "paused" | "ended") {
     state,
   );
 }
-const account = (state: string, expires: string) =>
+const account = (state: string, expires: string, offered = "review,decline") =>
   run(
     `INSERT INTO mcp_account_asks (id, workspace_id, agent_id, server_id,
        session_id, turn_sequence, requester_user_id, requester_slack_user_id,
        slack_team_id, slack_channel_id, slack_thread_ts, offered, state,
        opened_at, expires_at)
      VALUES ($1, $2, $3, gen_random_uuid(), $4, 1, $5, 'U0ASKER', 'T0ASKING',
-       $6, $7, '{personal}', $8, now() - interval '2 hours',
+       $6, $7, string_to_array($10, ','), $8, now() - interval '2 hours',
        now() + $9::interval)
      ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state,
-       expires_at = EXCLUDED.expires_at`,
+       expires_at = EXCLUDED.expires_at, offered = EXCLUDED.offered`,
     ASK,
     world.workspaceId,
     agentId,
@@ -232,6 +233,7 @@ const account = (state: string, expires: string) =>
     THREAD,
     state,
     expires,
+    offered,
   );
 
 const wait = (state: "waiting" | "held" | "ended") => () =>
@@ -285,19 +287,21 @@ async function mention(state: "queued" | "ended", dealtWith: boolean) {
   );
 }
 
-const lookBack = (state: "pending" | "cancelled") => () =>
+const lookBack = (state: "pending" | "held" | "cancelled") => () =>
   run(
     `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
        conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
-       source_ts, due_at, state, note, end_reason, ended_at)
+       source_ts, due_at, state, note, end_reason, held_at, ended_at)
      VALUES ($1, $2, $3, $1, $1, $1, 'user', $4, '900.000100',
        now() + interval '1 day', $5,
-       CASE WHEN $5 = 'pending' THEN 'look again' END,
-       CASE WHEN $5 = 'cancelled' THEN 'cancelled_by_person' END,
+       CASE WHEN $5 <> 'cancelled' THEN 'look again' END,
+       CASE $5 WHEN 'cancelled' THEN 'cancelled_by_person'
+         WHEN 'held' THEN 'work_stopped' END,
+       CASE WHEN $5 = 'held' THEN now() END,
        CASE WHEN $5 = 'cancelled' THEN now() END)
      ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state,
        note = EXCLUDED.note, end_reason = EXCLUDED.end_reason,
-       ended_at = EXCLUDED.ended_at`,
+       held_at = EXCLUDED.held_at, ended_at = EXCLUDED.ended_at`,
     LOOK_BACK,
     world.workspaceId,
     agentId,
@@ -338,7 +342,7 @@ type Scene = {
   key: () => string;
   row?: () => Parameters<typeof up>[2];
   after: () => Promise<unknown>;
-  comes: "went_on" | "over" | null;
+  comes: "went_on" | "lapsed" | "held" | "over" | null;
   /** The end may be taken back. */
   back?: true;
 };
@@ -385,6 +389,17 @@ const waiting = {
   tells: "mentionWaiting",
   key: () => `mention_retry_notice:wait:${MENTION}`,
   row: () => ({ ofSession: false }),
+} as const;
+const looksBack = {
+  before: lookBack("pending"),
+  tells: "schedule.stop_asked",
+  key: () => `scheduled_line:${LOOK_BACK}`,
+  row: () => ({
+    kind: "routine_notice",
+    ofSession: false,
+    body: { stop_follow_up_id: LOOK_BACK },
+  }),
+  after: lookBack("cancelled"),
 } as const;
 const docker = {
   before: askedOfDocker,
@@ -592,8 +607,28 @@ const SCENES: [string, Scene][] = [
     { ...everyone, after: () => account("dropped", "1 hour"), comes: "over" },
   ],
   [
-    "a person's account awaited, expired",
-    { ...everyone, after: () => account("open", "-1 minute"), comes: "over" },
+    "a person's account awaited, not connected in time",
+    {
+      ...everyone,
+      before: () => account("open", "1 hour", "decline"),
+      after: () => account("open", "-1 minute", "decline"),
+      comes: "over",
+    },
+  ],
+  [
+    "a person's account awaited, whether to use it still unanswered",
+    { ...everyone, after: () => account("open", "-1 minute"), comes: null },
+  ],
+  [
+    "a connection's that no work waits by, a day on",
+    {
+      tells: "tool.reconnect",
+      key: () => `mcp_refused:${sessionId}:1:linear:not_connected`,
+      row: () => ({ turn: 1 }),
+      after: () =>
+        run("UPDATE slack_outbox SET created_at = now() - interval '25 hours'"),
+      comes: "lapsed",
+    },
   ],
   [
     "a wait's, over",
@@ -618,20 +653,10 @@ const SCENES: [string, Scene][] = [
     "a mention's that waits, between two tries",
     { ...waiting, after: () => mention("ended", false), comes: null },
   ],
+  ["a look back's, let go", { ...looksBack, comes: "over" }],
   [
-    "a look back's, let go",
-    {
-      before: lookBack("pending"),
-      tells: "schedule.stop_asked",
-      key: () => `scheduled_line:${LOOK_BACK}`,
-      row: () => ({
-        kind: "routine_notice",
-        ofSession: false,
-        body: { stop_follow_up_id: LOOK_BACK },
-      }),
-      after: lookBack("cancelled"),
-      comes: "over",
-    },
+    "a look back's, stopped with its work",
+    { ...looksBack, after: lookBack("held"), comes: "held", back: true },
   ],
   [
     "a session's up for cleanup, kept",
@@ -686,6 +711,114 @@ test.each(SCENES)("%s", async (_, scene) => {
     scene.comes === null ? [] : [scene.back],
   );
   expect(await settledNotices(db)).toEqual([]);
+});
+
+test("a cut-off turn's says it goes on while it does, how that came out, and no more once it is done", async () => {
+  await up(cut.tells, cut.key(), cut.row());
+  const drawn = async () =>
+    (await settledNotices(db)).map(({ standing, forNow }) =>
+      forNow ? `${standing} for now` : standing,
+    );
+  await turn("queued", false)();
+  expect(await drawn()).toEqual(["went_on for now"]);
+  for (const [status, said] of [
+    ["running", []],
+    ["failed", ["broke_off for now"]],
+    // The platform runs it again.
+    ["queued", ["went_on for now"]],
+    ["interrupted", ["broke_off for now"]],
+    ["running", ["went_on for now"]],
+    ["cancelled", ["broke_off for now"]],
+    ["needs_input", ["went_on for now"]],
+    ["completed", ["finished"]],
+    ["failed", []],
+  ] as const) {
+    await nextTurnIs(status, status !== "queued")();
+    expect([status, await drawn()]).toEqual([status, [...said]]);
+  }
+});
+
+test("a cut-off turn's says it was carried on though its session closed right after", async () => {
+  await up(cut.tells, cut.key(), cut.row());
+  await turn("completed", true)();
+  await session("closed")();
+  expect(await settledNotices(db)).toMatchObject([{ standing: "finished" }]);
+});
+
+test("a look back's post reads as before once its work goes on, and one still to go is sent while it is held", async () => {
+  await lookBack("held")();
+  await up(looksBack.tells, looksBack.key(), looksBack.row());
+  expect(await settledNotices(db)).toMatchObject([
+    { standing: "held", forNow: true },
+  ]);
+  await lookBack("pending")();
+  expect(await settledNotices(db)).toMatchObject([{ standing: "up" }]);
+
+  await lookBack("held")();
+  await up(looksBack.tells, `${looksBack.key()}:next`, {
+    ...looksBack.row(),
+    status: "pending",
+  });
+  const outbox = createPostgresSlackOutboxStore(db);
+  expect(await outbox.claim({ limit: 5, leaseMs: 30_000 })).toHaveLength(1);
+});
+
+test("one in a DM's own talk goes once the talk goes on, not by a turn in a thread of that DM", async () => {
+  const channel = "D0TALK";
+  const turnIn = async (
+    thread: string | null,
+    { in: at = channel, of: agent = agentId } = {},
+  ) => {
+    const conversation = randomUUID();
+    const topic = randomUUID();
+    await run(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+         conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+         slack_thread_ts, floor, slack_placed_at)
+       VALUES ($1, $2, $3, $4, 'dm', 'T0ASKING', $5, $6, $6::text IS NULL,
+         CASE WHEN $6::text IS NULL THEN now() END)`,
+      topic,
+      world.workspaceId,
+      agent,
+      conversation,
+      at,
+      thread,
+    );
+    await run(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, 'm2', 'running', 'user', $5)`,
+      world.workspaceId,
+      agentId,
+      conversation,
+      topic,
+      idOf(asker),
+    );
+  };
+  const inTalk = `failure:${randomUUID()}`;
+  const at = { channel, ofSession: false };
+  await up("turnStalled", inTalk, at);
+  await up("turnStalled", `failure:${randomUUID()}`, {
+    ...at,
+    thread: "900.000300",
+  });
+  await turnIn("900.000200");
+  // Another person's talk with the agent, and another agent's.
+  await turnIn(null, { in: "D0OTHER" });
+  await turnIn(null, { of: randomUUID() });
+  expect(await settledNotices(db)).toEqual([]);
+
+  await turnIn(null);
+  expect(await settledNotices(db)).toMatchObject([
+    { key: inTalk, standing: "went_on" },
+  ]);
+});
+
+test("the card of a push an earlier version asked about comes down though its session waits on a person", async () => {
+  const push = `push:${LINK}:${randomUUID()}`;
+  await up(null, push, { kind: "input_notice" });
+  await up(null, `prompt:${LINK}:${requestId}`, { kind: "input_notice" });
+  expect((await settledNotices(db)).map(({ key }) => key)).toEqual([push]);
 });
 
 test("a redraw Slack never answered is made again, and then no more", async () => {
@@ -867,7 +1000,7 @@ test.each([
   "storageUnavailable",
   "cutTurnGaveUp",
 ] as const)(
-  "%s: a next turn cancelled before it began brings the notice back, and one that begins ends it for good",
+  "%s: a next turn cancelled before it began brings the notice back, and one that completes ends it for good",
   async (tells) => {
     await up(tells, `failure:${LINK}:1`, { turn: 1 });
     await turn("queued", false)();
@@ -885,14 +1018,63 @@ test.each([
     expect(await settledNotices(db)).toMatchObject([{ standing: "up" }]);
     expect(await settledNotices(db)).toEqual([]);
 
-    await next("status = 'running', started_at = now()");
+    await next("status = 'completed', started_at = now()");
     const [ended] = await settledNotices(db);
-    expect(ended).toMatchObject({ standing: "went_on" });
+    expect(ended).toMatchObject({ standing: "finished" });
     expect(ended?.forNow).toBeUndefined();
     await next("status = 'cancelled', started_at = NULL");
     expect(await settledNotices(db)).toEqual([]);
   },
 );
+
+test("the line about work a run left undone ends once a person asks for it, comes back if the session took nothing, and ends for good as the run's session goes on or is over", async () => {
+  const leftUndone = async () => {
+    await run("DELETE FROM slack_outbox");
+    await run("DELETE FROM routine_runs");
+    await run(
+      `INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
+         session_id, turn_sequence, ended_at)
+       VALUES ($1, $2, now(), 'ended', $3, 1, now())`,
+      RUN,
+      ROUTINE,
+      sessionId,
+    );
+    await up("routine.not_done", `routine-continue:${RUN}`, {
+      kind: "routine_notice",
+      ofSession: false,
+      body: { continue_run_id: RUN },
+    });
+    expect(await settledNotices(db)).toEqual([]);
+  };
+  await run(
+    "UPDATE turns SET started_at = now() - interval '2 hours' WHERE session_id = $1",
+    sessionId,
+  );
+  const continued = (at: "now()" | "NULL") =>
+    run(`UPDATE routine_runs SET continued_at = ${at} WHERE id = $1`, RUN);
+
+  await leftUndone();
+  await continued("now()");
+  expect(await settledNotices(db)).toMatchObject([
+    { standing: "went_on", forNow: true },
+  ]);
+  await continued("NULL");
+  expect(await settledNotices(db)).toMatchObject([{ standing: "up" }]);
+  // Where the work goes on is the run's session, wherever its thread is now.
+  await run("DELETE FROM session_links");
+  await turn("running", true)();
+  const [gone] = await settledNotices(db);
+  expect([gone?.standing, gone?.forNow]).toEqual(["went_on", undefined]);
+
+  await run(
+    "DELETE FROM turns WHERE sequence = 2 AND session_id = $1",
+    sessionId,
+  );
+  await leftUndone();
+  await session("closed")();
+  const [over] = await settledNotices(db);
+  expect([over?.standing, over?.forNow]).toEqual(["over", undefined]);
+});
 
 test("a session hidden and restored has its notices back, and one that would be taken down stays", async () => {
   const hidden = (state: "deleted" | "restored") =>

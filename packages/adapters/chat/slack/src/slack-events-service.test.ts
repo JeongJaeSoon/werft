@@ -108,6 +108,7 @@ function world(
   const inbox = createMemorySlackInboundEventStore();
   const marks = createMemorySlackSourceMarkStore();
   const people = createMemorySlackPeopleKindStore(() => clock.getTime());
+  const accountsSeen: unknown[] = [];
   const signingSecrets = createSlackSigningSecrets({
     apps: counted,
     secrets: secrets.store,
@@ -164,6 +165,10 @@ function world(
       },
     },
     people: people.store,
+    accountsSeen: (seen) => {
+      accountsSeen.push(seen);
+      return Promise.resolve();
+    },
     searchPasses: {
       seal: async (agentId, value) => `${agentId}:${value.length}`,
     },
@@ -271,6 +276,7 @@ function world(
     inbox,
     marks,
     people,
+    accountsSeen,
     installs,
     identities,
     apps,
@@ -2320,6 +2326,33 @@ describe("Slack edits and deletes", () => {
     expect(w.marks.editedBodies).toEqual(["<@U0A> and <\u2060@U0B>"]);
   });
 
+  test("an edit's text for the agent's turn has the agent's own mention taken out, one with no words left has none, and who edited it is told", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const mention = `<@${BOT_USER}>`;
+    const { ts } = EDITED.message.edited;
+    for (const [text, edited] of [
+      [`${mention} ship it to &lt;prod&gt;`, EDITED.message.edited],
+      [mention, { user: "U0Q", ts }],
+      ["ship it", { ts }],
+    ] as const) {
+      await w.service.receive(
+        w.signed(
+          w.event(
+            { ...EDITED, message: { ...EDITED.message, text, edited } },
+            { eventId: `Ev${text.length}` },
+          ),
+        ),
+      );
+    }
+    expect(w.marks.editedInputs).toEqual([
+      { by: "U0P", text: "ship it to <prod>" },
+      { by: "U0Q", text: null },
+      { by: null, text: "ship it" },
+    ]);
+  });
+
   test("an edit without its own time takes the envelope's", async () => {
     const w = world();
     await w.install();
@@ -2482,6 +2515,36 @@ describe("user_change and team_join", () => {
     );
     expect(kept).not.toContain(address);
     expect(kept).not.toContain("In a meeting");
+  });
+
+  test("whether the account is deactivated is told on, with when and nothing of the profile", async () => {
+    const w = world();
+    await readWhole(w);
+    const send = (deleted: boolean, eventTime: number) =>
+      w.service.receive(
+        w.signed(
+          w.event(
+            slackUserEvent("user_change", "U0PERSON", {
+              teamId: TEAM,
+              email: email(),
+              deleted,
+            }),
+            { eventTime },
+          ),
+        ),
+      );
+    await send(true, NOW_SECONDS);
+    await send(false, NOW_SECONDS + 5);
+    const seen = (deactivated: boolean, second: number) => ({
+      workspaceId: WORKSPACE,
+      teamId: TEAM,
+      at: new Date((second + 1) * 1000),
+      accounts: [{ slackUserId: "U0PERSON", deactivated }],
+    });
+    expect(w.accountsSeen).toEqual([
+      seen(true, NOW_SECONDS),
+      seen(false, NOW_SECONDS + 5),
+    ]);
   });
 
   test("a word older than the kind kept does not replace it", async () => {

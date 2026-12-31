@@ -1,9 +1,18 @@
 import {
+  type PendingRequestKind,
   type PushRoot,
   ROOTED_REQUESTER_METHODS,
   type SessionShareScope,
 } from "@werft-ai/contracts";
 import type { ApprovalPlace, RequestPlace } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import {
+  behindPrivateChannel,
+  channelKindOf,
+} from "../access-control/index.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
+import type { Database } from "../queries.ts";
+import { pendingRequests, sessions } from "../schema.ts";
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -72,6 +81,95 @@ function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
 }
 
 /**
+ * Whether the turn is a routine's run, or the agent's own that carries one
+ * on (`carriesRoutine`): no person waits on it.
+ */
+export function askedUnattended(row: {
+  turnKind: string | null;
+  turnAuth: unknown;
+  carriesRoutine?: boolean;
+}): boolean {
+  const asking = askingKind(row);
+  return (
+    asking === "routine" || (asking === "agent" && row.carriesRoutine === true)
+  );
+}
+
+/**
+ * Each session's own row says the people or team choice its share row keeps,
+ * and nothing where it keeps none: a release that does not read the kept
+ * choice takes the session for a shared one by it, not for its starter's own.
+ * The caller holds the sessions and just wrote their shares. Work handed on
+ * says its own share there.
+ */
+export async function repeatKeptShares(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE sessions s SET handed_share_scope = sh.chosen_scope
+    FROM session_shares sh
+    WHERE s.id = ANY(${sql.param(sessionIds)}::uuid[]) AND sh.session_id = s.id
+      AND s.handed_by_agent_id IS NULL
+      AND s.handed_share_scope IS DISTINCT FROM sh.chosen_scope`);
+}
+
+/** The channel a session's own conversation is in, by whether it is private. */
+const channelOfSession = (kind: "private" | "public") =>
+  readEach(async (db, asked: [ownerId: string, sessionId: string][]) => {
+    const answers = await rowsOfEach<{
+      conversationId: string;
+      agentId: string;
+      channelId: string;
+      kindKnown: boolean;
+    }>(
+      db,
+      {
+        owner_id: ["text", asked.map(([owner]) => owner)],
+        session_id: ["uuid", asked.map(([, session]) => session)],
+      },
+      sql`SELECT c.id AS "conversationId", c.agent_id AS "agentId",
+          c.channel_id AS "channelId",
+          (${channelKindOf(sql`c`)} IS NOT NULL) AS "kindKnown"
+        FROM ${sessions}
+        JOIN conversations c ON c.id = ${sessions.parentConversationId}
+        WHERE ${sessions.id} = asked.session_id
+          AND ${sessions.ownerId} = asked.owner_id
+          AND ${kind === "private" ? sql`` : sql`NOT`} ${behindPrivateChannel}
+          AND c.kind = 'channel' AND c.channel_id IS NOT NULL`,
+    );
+    return answers.map((rows) =>
+      rows.map(({ kindKnown, ...place }) =>
+        kindKnown ? place : { ...place, kindUnknown: true as const },
+      ),
+    );
+  });
+// Apart, so the one is never answered with the other's channels.
+export const privateChannelOf = channelOfSession("private");
+export const publicChannelOf = channelOfSession("public");
+
+export const kindOfRequest = readEach(
+  async (
+    db,
+    asked: [ownerId: string, sessionId: string, requestId: string][],
+  ) =>
+    (
+      await rowsOfEach<{ kind: PendingRequestKind }>(
+        db,
+        {
+          owner_id: ["text", asked.map(([owner]) => owner)],
+          session_id: ["uuid", asked.map(([, session]) => session)],
+          request_id: ["text", asked.map(([, , request]) => request)],
+        },
+        sql`SELECT p.kind FROM ${pendingRequests} p
+          JOIN ${sessions} s ON s.id = p.session_id
+          WHERE s.owner_id = asked.owner_id AND s.id = asked.session_id
+            AND p.request_id = asked.request_id`,
+      )
+    ).map(([row]) => row?.kind ?? null),
+);
+
+/**
  * The place a session's requests are asked in. A routine's run is asked
  * where no one waits on it, wherever it runs, and so is the agent's own turn
  * that carries a routine's run on (`carriesRoutine`). The agent's own turn
@@ -98,10 +196,7 @@ export function approvalPlaceOf(row: {
   carriesRoutine?: boolean;
 }): ApprovalPlace {
   if (row.handed || row.shareScope === "private") return "private_session";
-  const asking = askingKind(row);
-  if (asking === "routine" || (asking === "agent" && row.carriesRoutine)) {
-    return "scheduled";
-  }
+  if (askedUnattended(row)) return "scheduled";
   if (row.conversationKind === "dm") return "dm";
   if (row.behind) return "private_channel";
   if (row.conversationKind === "channel") return "public_channel";
@@ -153,6 +248,23 @@ export function requesterOfPlace(row: {
   return row.turnActor ?? row.creatorUserId ?? row.creatorKeyCreator;
 }
 
+/** The place and its people as the approver table reads them, channels aside. */
+export function placeRead(
+  row: Parameters<typeof approvalPlaceOf>[0] &
+    Parameters<typeof requesterOfPlace>[0] &
+    Pick<RequestPlace, "workspaceId" | "agentId">,
+): Omit<RequestPlace, "channels"> {
+  const place = approvalPlaceOf(row);
+  return {
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    place,
+    requesterUserId: requesterOfPlace(row),
+    ...(place === "private_session" && { holderUserId: row.creatorUserId }),
+    ...(askedUnattended(row) && { unattended: true as const }),
+  };
+}
+
 /**
  * Whether an allow kept for the session, given on the request `granted` was
  * asked in, covers a call of the turn asked at `asked`: only a turn of the
@@ -171,5 +283,24 @@ export function sessionAllowCovers(
     asked.requesterUserId !== null &&
     granted.requesterUserId.toLowerCase() ===
       asked.requesterUserId.toLowerCase()
+  );
+}
+
+/**
+ * Whether an allow of one call covers that call where the turn carrying it on
+ * makes it: as an allow kept for the session does, and also where no person
+ * asked for either turn, as with a routine's run.
+ */
+export function onceAllowCovers(
+  granted: RequestPlace | null,
+  asked: RequestPlace | null,
+): boolean {
+  return (
+    sessionAllowCovers(granted, asked) ||
+    (granted !== null &&
+      asked !== null &&
+      granted.place === asked.place &&
+      granted.requesterUserId === null &&
+      asked.requesterUserId === null)
   );
 }

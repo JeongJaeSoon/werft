@@ -8,7 +8,18 @@ import type {
   ScheduledWorkToolArgs,
   SlackChannelSharing,
 } from "@werft-ai/contracts";
-import type { ConversationToolTurn } from "./ports/conversation-read-tool-store.ts";
+import { agentError, readAgentError } from "@werft-ai/contracts/agent-error";
+import { userPrincipal } from "@werft-ai/testkit/callers";
+import { callerFor } from "../access-control/index.ts";
+import type {
+  RoutineRequest,
+  RoutineRequestRefusal,
+} from "../routines/routine-cards.ts";
+import type { RoutineLastRun } from "../routines/told-routines.ts";
+import type {
+  ConversationToolTurn,
+  ConversationTurnAskers,
+} from "./ports/conversation-read-tool-store.ts";
 import {
   createScheduledWorkTool,
   type LookBack,
@@ -31,11 +42,19 @@ const DM: ConversationToolTurn["place"] = { kind: "dm", personUserId: ASKER };
 const routine = (
   name: string,
   channelId: string,
-  more: { public?: boolean; paused?: boolean; timeZone?: string } = {},
+  more: {
+    public?: boolean;
+    paused?: boolean;
+    timeZone?: string;
+    running?: boolean;
+    last?: RoutineLastRun;
+    closedToGuests?: boolean;
+  } = {},
 ): ScheduledWork => ({
   kind: "routine",
   id: id(),
   name,
+  closedToGuests: more.closedToGuests ?? false,
   channelId,
   public: more.public ?? false,
   madeBy: "Dana",
@@ -43,6 +62,8 @@ const routine = (
   timeZone: more.timeZone ?? "UTC",
   nextRunAt: more.paused ? null : new Date("2026-12-27T09:00:00.000Z"),
   paused: more.paused ?? false,
+  running: more.running ?? false,
+  last: more.last ?? null,
 });
 const lookBack = (note: string, askedBy = ASKER): LookBack => ({
   kind: "follow_up",
@@ -64,19 +85,33 @@ function rig(
     shown?: string[];
     unread?: boolean;
     manages?: boolean;
-    stop?: Awaited<ReturnType<ScheduledWorkAsker["stop"]>>;
+    /** What stopping a look back answers. */
+    stop?: Awaited<ReturnType<ScheduledWorkAsker["stopLookBack"]>>;
+    /** What the console refuses the person with. */
+    refusal?: RoutineRequestRefusal;
+    /** Whose words the turn answers beside its requester's. */
+    askers?: ConversationTurnAskers["kind"] | "unread";
     sharing?: SlackChannelSharing | null | "unbound";
     outsiders?: "absent" | "present" | "unknown";
     inChannel?: boolean;
     marked?: boolean;
+    kept?: boolean;
     zone?: string | null;
+    assistant?: boolean;
   } = {},
 ) {
   const seen = {
+    /** The routines the turn was kept as told of. */
+    kept: [] as string[],
     stopped: [] as string[],
+    ran: [] as string[],
+    /** The cards that went up. */
+    offered: [] as RoutineRequest[],
     said: [] as [string, string][],
     /** The private channels whose people were read first. */
     read: [] as string[],
+    /** The turns taken to have held the agent's notes of a DM. */
+    notes: [] as string[],
   };
   const turn: ConversationToolTurn = {
     turnId: id() as ConversationTurnId,
@@ -92,7 +127,19 @@ function rig(
   const tool = createScheduledWorkTool({
     store: {
       admit: async () => ({ outcome: "admitted", turn }),
+      askersOf: async () => {
+        const kind = options.askers ?? "none";
+        if (kind === "unread") throw new Error("not read");
+        return kind === "members" ? { kind, userIds: [id()] } : { kind };
+      },
+      keepUpdatesTold: async (_turnId, { routineIds = [] }) => {
+        seen.kept.push(...routineIds);
+        return options.kept ?? true;
+      },
       markInternalRead: async () => options.marked ?? true,
+      markNotesRead: async (turnId) => {
+        seen.notes.push(turnId);
+      },
     },
     door: {
       membership: async () =>
@@ -110,8 +157,38 @@ function rig(
     timeZoneOf: async () =>
       options.zone === undefined ? "Asia/Seoul" : options.zone,
     now: () => new Date("2026-12-26T00:00:00.000Z"),
+    consoleOrigin: "https://werft.example/",
+    ofAssistant: async () => options.assistant ?? false,
+    routineCards: {
+      offer: async (_caller, request) => {
+        if (options.refusal !== undefined) {
+          return { outcome: "refused", reason: options.refusal };
+        }
+        seen.offered.push(request);
+        return {
+          outcome: "shown",
+          edited: false,
+          card: { act: request.act } as never,
+        };
+      },
+      doNow: async (_caller, act, routineId) => {
+        if (options.refusal !== undefined) {
+          return { outcome: "refused", reason: options.refusal };
+        }
+        (act === "stop" ? seen.stopped : seen.ran).push(routineId);
+        return { outcome: "done" };
+      },
+    },
     askerOf: async () => ({
       standing: options.standing ?? "confirmed",
+      caller:
+        (options.standing ?? "confirmed") === "confirmed"
+          ? callerFor(
+              userPrincipal(ASKER, turn.workspaceId, "member"),
+              { kind: "web" },
+              "r1",
+            )
+          : null,
       shown: async (channels) => {
         seen.read.push(...channels);
         return {
@@ -121,7 +198,7 @@ function rig(
       },
       asked: ({ askedBy }) => askedBy.id === ASKER,
       manages: async () => options.manages ?? false,
-      stop: async (one) => {
+      stopLookBack: async (one) => {
         seen.stopped.push(one.id);
         return options.stop ?? "stopped";
       },
@@ -143,11 +220,21 @@ function rig(
     return JSON.parse(answer.text) as {
       covers: string;
       time_zone: string;
+      page_of_a_routine?: string;
       may_be_missing?: boolean;
       work: Record<string, unknown>[];
     };
   };
-  return { call, list, seen };
+  /** As the turn's engine calls it now. */
+  const use = async (args: Record<string, unknown>) => {
+    const { content, isError } = await tool.tool.call(args, { turn });
+    const [text = ""] = content.map((one) => one.text);
+    const answer = JSON.parse(text) as Record<string, unknown>;
+    return isError
+      ? { refused: readAgentError(answer.error ?? answer)?.code }
+      : answer;
+  };
+  return { call, list, seen, use };
 }
 
 const here = routine("Here", HERE);
@@ -157,11 +244,71 @@ const ALL = [here, open, hidden];
 const names = ({ work }: { work: Record<string, unknown>[] }) =>
   work.map(({ name }) => name);
 
+describe("a routine no guest is to know of", () => {
+  const closed = routine("Members", HERE, {
+    public: true,
+    closedToGuests: true,
+  });
+  const work = [here, closed];
+
+  test("is told in a channel whose readers are known to be members alone, and the turn kept as told of it", async () => {
+    const members = rig(work);
+    expect(names(await members.list())).toEqual(["Here", "Members"]);
+    expect(members.seen.kept).toEqual([closed.id]);
+  });
+
+  test("is not told once the turn is over", async () => {
+    const over = await rig(work, { kept: false }).call({ action: "list" });
+    expect(over).toEqual({ outcome: "not_holder" });
+  });
+
+  test.each(["present", "unknown"] as const)(
+    "is neither told nor stopped in a channel where guests are %s",
+    async (outsiders) => {
+      const mixed = rig(work, { outsiders });
+      expect(names(await mixed.list())).toEqual(["Here"]);
+      expect(mixed.seen.kept).toEqual([]);
+      expect(await mixed.call({ action: "stop", id: closed.id })).toEqual({
+        outcome: "refused",
+        reason: "not_found",
+      });
+      expect(mixed.seen.stopped).toEqual([]);
+    },
+  );
+
+  test("is told in a direct message to whoever is known to be a member, whether or not the console lists it for them", async () => {
+    for (const asker of [
+      { shown: [here.id] },
+      { shown: [here.id, closed.id] },
+      { standing: "unlinked" as const },
+    ]) {
+      const told = rig([{ ...here, public: true }, closed], {
+        place: DM,
+        ...asker,
+      });
+      expect(names(await told.list())).toEqual(["Here", "Members"]);
+      expect(told.seen.kept).toEqual([closed.id]);
+    }
+    const unknown = rig([closed], { place: DM, standing: "unconfirmed" });
+    expect(await unknown.call({ action: "list" })).toEqual({
+      outcome: "refused",
+      reason: "person_unconfirmed",
+    });
+  });
+});
+
 describe("what is told", () => {
   test("a routine and a look back are told with their name, time, channel and maker", async () => {
     const back = lookBack("See how the release went");
-    const { covers, time_zone, work } = await rig([here, back]).list();
+    const { covers, time_zone, work, page_of_a_routine } = await rig([
+      here,
+      back,
+    ]).list();
     expect(covers).toBe("public_channels");
+    // Where its channel is changed, which is not done in words.
+    expect(page_of_a_routine).toMatch(
+      /^https:\/\/werft\.example\/agents\/[0-9a-f-]+\/routines\/\{id\}$/,
+    );
     expect(time_zone).toBe("Asia/Seoul");
     expect(work).toEqual([
       {
@@ -174,6 +321,7 @@ describe("what is told", () => {
         time_zone: "UTC",
         next_run_at: "2026-12-27 09:00",
         stopped: false,
+        last_run: null,
       },
       {
         id: back.id,
@@ -184,6 +332,45 @@ describe("what is told", () => {
         due_at: "2026-12-27 19:00",
         asked_by_this_person: true,
       },
+    ]);
+  });
+
+  test("a routine is told with how its last run went, and why one that did not finish did not", async () => {
+    const at = new Date("2026-12-26T09:00:00.000Z");
+    const runs: [Omit<RoutineLastRun, "at">, Record<string, unknown>][] = [
+      [{ outcome: "ended", reason: null, error: null }, { result: "finished" }],
+      [
+        {
+          outcome: "failed",
+          reason: null,
+          error: agentError("TURN_TIMED_OUT"),
+        },
+        { result: "failed", why: agentError("TURN_TIMED_OUT").message },
+      ],
+      [
+        { outcome: "failed", reason: null, error: null },
+        { result: "failed", why: "the cause is not known" },
+      ],
+      [
+        { outcome: "stopped", reason: null, error: null },
+        { result: "stopped", why: "a person stopped it" },
+      ],
+      [
+        { outcome: "skipped", reason: "budget_zero", error: null },
+        { result: "skipped", why: "the agent had no budget" },
+      ],
+    ];
+    const { work } = await rig([
+      ...runs.map(([last]) => routine("Ran", HERE, { last: { at, ...last } })),
+      routine("Runs now", HERE, { running: true }),
+    ]).list();
+    expect(work.map(({ last_run }) => last_run)).toEqual([
+      ...runs.map(([, told]) => ({ at: "2026-12-26 09:00", ...told })),
+      null,
+    ]);
+    expect(work.map(({ running_now }) => running_now)).toEqual([
+      ...runs.map(() => undefined),
+      true,
     ]);
   });
 
@@ -262,6 +449,14 @@ describe("what is told", () => {
     expect([told.covers, names(told)]).toEqual(["this_channel", ["Here"]]);
   });
 
+  test("[보안] a turn of a direct message told the list is taken to know the agent's notes of it, a channel's is not", async () => {
+    const [direct, channel] = [rig(ALL, { place: DM }), rig(ALL)];
+    await Promise.all([direct.list(), channel.list()]);
+    expect([direct.seen.notes.length, channel.seen.notes.length]).toEqual([
+      1, 0,
+    ]);
+  });
+
   test("how far it goes is said whether or not something was left out", async () => {
     expect((await rig([here]).list()).covers).toBe("public_channels");
     expect((await rig(ALL).list()).covers).toBe("public_channels");
@@ -274,6 +469,18 @@ describe("what is told", () => {
       "In a public channel",
       "In a private channel",
     ]);
+  });
+
+  test("the assistant is told that its person's own routines are not in the list, and given no page of an agent's", async () => {
+    const own = await rig([], { place: DM, assistant: true }).list();
+    expect(own).toHaveProperty(
+      "own_routines",
+      expect.stringContaining("Start a task to read or change them"),
+    );
+    expect(own).not.toHaveProperty("page_of_a_routine");
+    expect(await rig([], { place: DM }).list()).not.toHaveProperty(
+      "own_routines",
+    );
   });
 
   test("who is in each private channel is read before the list, and one that could not be is said", async () => {
@@ -360,19 +567,19 @@ describe("a stop in words", () => {
   });
 
   test.each([
-    ["refused", "confirmed", "no_right"],
-    ["refused", "unlinked", "account_not_linked"],
-    ["unavailable", "confirmed", "unavailable"],
-    ["already_stopped", "confirmed", "already_stopped"],
+    [{ refusal: "no_right" }, "no_right"],
+    [{ refusal: "already_stopped" }, "already_stopped"],
+    [{ standing: "unlinked" }, "account_not_linked"],
+    [{ standing: "unconfirmed" }, "no_right"],
   ] as const)(
-    "a rule that answers %s to a person %s leaves no line and says %s",
-    async (stop, standing, reason) => {
-      const { call, seen } = rig(ALL, { stop, standing });
+    "what the console refuses (%p) leaves no line and says %s",
+    async (options, reason) => {
+      const { call, seen } = rig(ALL, options);
       expect(await call({ action: "stop", id: here.id })).toEqual({
         outcome: "refused",
         reason,
       });
-      expect(seen.said).toEqual([]);
+      expect(seen).toMatchObject({ stopped: [], said: [] });
     },
   );
 
@@ -414,27 +621,118 @@ describe("a stop in words", () => {
   });
 });
 
-describe("turning back on in words", () => {
-  const paused = routine("Paused", HERE, { paused: true });
-
-  test("turns nothing on: it leaves the button a person presses", async () => {
-    const { call, seen } = rig([paused]);
-    expect(await call({ action: "resume", id: paused.id })).toEqual({
-      outcome: "asked",
-    });
-    expect(seen).toMatchObject({ stopped: [], said: [[paused.id, "asked"]] });
+describe("what one person's words do at once, and what waits for a button", () => {
+  const asked = (action: string) => ({
+    action,
+    id: here.id,
+    ...(action === "change" ? { changes: { name: "Morning notes" } } : {}),
   });
 
-  test("one that is on already, and a stop of one that is paused, say so", async () => {
-    const { call, seen } = rig([paused, here]);
+  test("a stop and a run are done as they are said, and say so", async () => {
+    const { use, seen } = rig(ALL);
+    expect(await use(asked("stop"))).toMatchObject({ state: "stopped" });
+    expect(await use(asked("run_now"))).toMatchObject({ state: "started" });
+    expect(seen).toMatchObject({
+      stopped: [here.id],
+      ran: [here.id],
+      offered: [],
+      said: [[here.id, "stopped"]],
+    });
+  });
+
+  test.each(["change", "resume"])(
+    "[보안] %s is a card, and nothing is done",
+    async (action) => {
+      const { use, seen } = rig(ALL);
+      expect(await use(asked(action))).toMatchObject({
+        state: "card_shown",
+        action,
+      });
+      expect(seen).toMatchObject({
+        stopped: [],
+        ran: [],
+        said: [],
+        offered: [{ act: action, routineId: here.id }],
+      });
+    },
+  );
+
+  test.each(["members", "others", "unread"] as const)(
+    "[보안] in a turn that may answer other people's words (%s), a stop and a run are cards too",
+    async (askers) => {
+      const { use, seen } = rig(ALL, { askers });
+      for (const action of ["stop", "run_now"]) {
+        expect(await use(asked(action))).toMatchObject({
+          state: "card_shown",
+          action,
+        });
+      }
+      expect(seen).toMatchObject({ stopped: [], ran: [], said: [] });
+    },
+  );
+
+  test("only what is to change is on the card", async () => {
+    const { use, seen } = rig(ALL);
+    await use({
+      action: "change",
+      id: here.id,
+      changes: {
+        schedule: { kind: "daily", time: "10:00" },
+        time_zone: "Asia/Tokyo",
+      },
+    });
+    expect(seen.offered).toMatchObject([
+      {
+        changes: {
+          schedule: { kind: "daily", time: "10:00" },
+          timeZone: "Asia/Tokyo",
+        },
+      },
+    ]);
+    expect(Object.keys((seen.offered[0] as never)["changes"])).toHaveLength(2);
+  });
+
+  test.each([
+    { action: "change", id: here.id },
+    { action: "change", id: here.id, changes: {} },
+    { action: "stop" },
+    { action: "stop", id: here.id, changes: { name: "Else" } },
+    { action: "list", id: here.id },
+  ])("%p is no call of it, and does nothing", async (args) => {
+    const { use, seen } = rig(ALL);
+    expect(await use(args)).toMatchObject({ refused: expect.any(String) });
+    expect(seen).toMatchObject({ stopped: [], ran: [], offered: [] });
+  });
+
+  test("[보안] a card is not put up for one the console refuses, nor for one it does not know", async () => {
+    const no = rig(ALL, { refusal: "no_right" });
+    expect(await no.use(asked("change"))).toEqual({
+      refused: "schedule_not_theirs",
+    });
+    const unlinked = rig(ALL, { standing: "unlinked" });
+    expect(await unlinked.use(asked("change"))).toEqual({
+      refused: "account_not_linked",
+    });
+    expect([no.seen.offered, unlinked.seen.offered]).toEqual([[], []]);
+  });
+
+  test("[보안] a routine out of sight is answered as one there is not, whatever is asked of it", async () => {
+    const { use, seen } = rig(ALL, { shown: [hidden.id] });
+    const answers = await Promise.all(
+      ["change", "stop", "resume", "run_now"].flatMap((action) =>
+        [hidden.id, id()].map((one) => use({ ...asked(action), id: one })),
+      ),
+    );
+    expect(new Set(answers.map((one) => JSON.stringify(one))).size).toBe(1);
+    expect(answers[0]).toHaveProperty("refused");
+    expect(seen).toMatchObject({ stopped: [], ran: [], offered: [] });
+  });
+
+  test("a runtime from before the card is told that a button waits", async () => {
+    const { call, seen } = rig(ALL);
     expect(await call({ action: "resume", id: here.id })).toEqual({
-      outcome: "refused",
-      reason: "already_on",
+      outcome: "asked",
     });
-    expect(await call({ action: "stop", id: paused.id })).toEqual({
-      outcome: "refused",
-      reason: "already_stopped",
-    });
-    expect(seen).toMatchObject({ stopped: [], said: [] });
+    expect(seen.offered).toHaveLength(1);
   });
 });

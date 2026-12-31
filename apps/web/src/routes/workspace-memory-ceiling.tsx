@@ -13,7 +13,7 @@ import {
 import type { MemoryAccess, MemoryCeiling } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  FieldError,
+  RefusalNote,
   SegmentedControl,
   SegmentedControlItem,
   SettingRow,
@@ -98,12 +98,27 @@ export function MemoryCeilingSetting() {
           <SettingRow
             stackOnPhone
             title={t("memoryAccess.ceiling.row")}
-            description={DOES[value] && t(DOES[value])}
+            description={
+              // Each keeps its room, so a pick moves nothing.
+              <span className="grid *:[grid-area:1/1]">
+                {MEMORY_ACCESS_VALUES.map((access) => {
+                  const does = DOES[access];
+                  return does ? (
+                    <span
+                      key={access}
+                      className={access === value ? undefined : "invisible"}
+                    >
+                      {t(does)}
+                    </span>
+                  ) : null;
+                })}
+              </span>
+            }
             meta={
               save.error ? (
-                <FieldError>
+                <RefusalNote>
                   {refusalText(t, save.error, "workspace.manage", role)}
-                </FieldError>
+                </RefusalNote>
               ) : null
             }
             actions={

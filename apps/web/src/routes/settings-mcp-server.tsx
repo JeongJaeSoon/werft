@@ -32,8 +32,10 @@ import { UsingAgentsSection } from "../components/using-agents.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { GoogleDriveServer } from "./google-drive-server.tsx";
 import {
+  ReadToolsAgain,
   RemovalDialogs,
   ServerAlert,
+  ServerToolChanges,
   ServerToolRules,
   StoppedNotices,
   useMcpServerActions,
@@ -229,14 +231,13 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                             : "workspaceMcp.connectFor",
                           { name },
                         )}
+                        busy={actions.leaving && t("workspaceMcp.connecting")}
                         onClick={signIn}
                       >
                         {t(
-                          actions.leaving
-                            ? "workspaceMcp.connecting"
-                            : connected
-                              ? "workspaceMcp.reconnect"
-                              : "workspaceMcp.connect",
+                          connected
+                            ? "workspaceMcp.reconnect"
+                            : "workspaceMcp.connect",
                         )}
                       </RowAction>
                     ) : (
@@ -261,13 +262,10 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                       <RowAction
                         disabled={busy || needsClient}
                         aria-label={t("workspaceMcp.useOauthFor", { name })}
+                        busy={actions.leaving && t("workspaceMcp.connecting")}
                         onClick={signIn}
                       >
-                        {t(
-                          actions.leaving
-                            ? "workspaceMcp.connecting"
-                            : "workspaceMcp.useOauth",
-                        )}
+                        {t("workspaceMcp.useOauth")}
                       </RowAction>
                     ) : null}
                   </>
@@ -277,6 +275,12 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
             <SettingRow
               title={t("workspaceMcp.toolNames")}
               description={<Code>{`mcp__${name}__*`}</Code>}
+              actions={
+                // The notice above asks for it once the tools changed.
+                supported && !server.tools_unread ? (
+                  <ReadToolsAgain server={server} actions={actions} />
+                ) : null
+              }
               meta={
                 <Text as="span" variant="meta" className="wrap-anywhere">
                   {[
@@ -328,6 +332,9 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
               <ServerAlert tone="blue">
                 {t("workspaceMcp.identityNotice")}
               </ServerAlert>
+            ) : null}
+            {supported ? (
+              <ServerToolChanges server={server} actions={actions} />
             ) : null}
           </>
         )}

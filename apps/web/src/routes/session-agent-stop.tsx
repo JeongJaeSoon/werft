@@ -8,12 +8,12 @@ import {
   AlertDescription,
   Button,
   formatTableDateTime,
+  RefusalNote,
   Text,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useScopeReason } from "../auth/guard.tsx";
-import { FormError } from "../components/auth-page.tsx";
 import { errorKey, isolatedLine, useI18n } from "../i18n/i18n.tsx";
 import { SessionStopBand } from "./session-stop-band.tsx";
 
@@ -110,7 +110,7 @@ function ResumeAction({ session }: { readonly session: SessionDetail }) {
         {t("session.control.resume")}
       </Button>
       {control.error ? (
-        <FormError>{t(errorKey(control.error.code))}</FormError>
+        <RefusalNote>{t(errorKey(control.error.code))}</RefusalNote>
       ) : null}
     </>
   );
@@ -190,7 +190,7 @@ export function useAgentStopOnSession(id: string): {
           data-status="agent-emergency-stopped"
           title={t("agent.estop.noticeText")}
           meta={stopLine(t, stop, at)}
-          // The one way on, shown off until the agent is on again.
+          // A paused session's one way on, shown off until the agent is on.
           action={
             <>
               <Text
@@ -201,16 +201,18 @@ export function useAgentStopOnSession(id: string): {
               >
                 {why}
               </Text>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="border-border-strong"
-                disabled={true}
-                aria-describedby={whyId}
-              >
-                {t("session.control.resume")}
-              </Button>
+              {paused ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="border-border-strong"
+                  disabled={true}
+                  aria-describedby={whyId}
+                >
+                  {t("session.control.resume")}
+                </Button>
+              ) : null}
             </>
           }
         />

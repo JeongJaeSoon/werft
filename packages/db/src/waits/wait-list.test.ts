@@ -44,6 +44,7 @@ import {
   armedWait,
   checksSeen,
   endTurn,
+  pushWait,
   turnsOf,
   WAIT_SESSION_BUDGET,
   type WaitWorld,
@@ -437,7 +438,12 @@ test("a commit is shown by its sha, with its pull request's link once there is o
     });
     return (await page()).map(({ row }) => row.target);
   };
-  const target = { kind: "pr_checks", repository: "Acme/web", branch: null };
+  const target = {
+    kind: "pr_checks",
+    dueAt: null,
+    repository: "Acme/web",
+    branch: null,
+  };
   const alone = {
     ...target,
     commitSha,
@@ -467,14 +473,14 @@ test("a pull request an earlier version had not opened yet is shown by its branc
     url: "https://github.com/acme/api.git",
     source: "seed",
   });
-  const push = { intentId: randomUUID(), branch: "agent/x" };
-  const { kind, repositoryId } = target(1);
   const shown = async () => (await page())[0]?.row.target;
-  const id = await armedWait(db, world, {
-    target: { kind, repositoryId, pullRequestNumber: null, push },
+  const id = await pushWait(db, world, {
+    target: target(1),
+    branch: "agent/x",
   });
   const repository = {
-    kind,
+    kind: target(1).kind,
+    dueAt: null,
     repository: "Acme/api",
     commitSha: null,
     branch: "agent/x",

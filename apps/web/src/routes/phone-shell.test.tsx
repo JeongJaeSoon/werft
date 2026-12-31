@@ -272,13 +272,16 @@ describe("the phone's header line", () => {
 
   test("the line asks for nothing: it reads the cache the screen's own read fills", async () => {
     const summary = workSession("캐시만 읽는 세션", "idle");
-    const { services } = renderAt(`/sessions/${summary.id}`, {
+    const { api, services } = renderAt(`/sessions/${summary.id}`, {
       ...signedIn,
       [`GET /v1/sessions/${summary.id}`]: () =>
         json(200, workSessionDetail(summary)),
     });
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("캐시만 읽는 세션"));
+    expect(
+      api.calls.filter(({ path }) => path === `/v1/sessions/${summary.id}`),
+    ).toHaveLength(1);
     const detail = services.queryClient
       .getQueryCache()
       .getAll()
@@ -288,14 +291,14 @@ describe("the phone's header line", () => {
           queryKey[1] === "sessions" &&
           queryKey[2] === summary.id,
       );
-    // Only the screen asks: its detail, its agent-stop notice, its budget
-    // notice, whether its controls are open, and what it watches with who may
-    // turn that off. The line, the trail and the sidebar watch the cache those
-    // fill.
+    // Only the screen asks: whether it is work of the reader's own talk, its
+    // detail, its agent-stop notice, its budget notice, whether its controls
+    // are open, and what it watches with who may turn that off. The line, the
+    // trail and the sidebar watch the cache those fill.
     expect(
       detail?.observers.filter((observer) => observer.options.enabled !== false)
         .length,
-    ).toBe(6);
+    ).toBe(7);
   });
 
   // The design's task screen reads its own session; the line never says the

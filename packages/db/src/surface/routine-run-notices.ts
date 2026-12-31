@@ -28,8 +28,20 @@ export const routineRunDownKey = (runId: string) => `routine-run-down:${runId}`;
 /** One line per run that was kept from its thread's work. */
 export const routineRunHeldKey = (runId: string) => `routine-run-held:${runId}`;
 
+/** One line per run that began a stretch the budget took none of. */
+export const routineBudgetShortKey = (runId: string) =>
+  `routine-budget-short:${runId}`;
+
 /** One "paused itself" line per run that paused its routine. */
 export const routinePausedKey = (runId: string) => `routine-paused:${runId}`;
+
+/** A line about a routine no guest is to know of goes up for members alone. */
+export const membersOnlyLine = (routine: {
+  closedToGuests: boolean;
+  channelId: string;
+}) =>
+  routine.closedToGuests &&
+  !routine.channelId.startsWith("D") && { members_only: true as const };
 
 const pauseMember = alias(memberships, "pause_member");
 const pauseUser = alias(users, "pause_user");
@@ -90,6 +102,79 @@ export async function routinePauseMentions(
   return rows.map((row) => row.slackUserId);
 }
 
+/** The agent's Slack app where the routine posts, and the line's language. */
+async function lineWriter(
+  db: Database,
+  routine: RoutineRecord,
+): Promise<{ appId: string; locale: UserLocale }> {
+  const [where] = rowsOf<{ app_id: string; locale: UserLocale | null }>(
+    await db.execute(sql`
+      SELECT sa.id AS app_id, ${noticeLocale(
+        sql`a.active_release_id`,
+        sql`(SELECT u.locale FROM users u
+          WHERE u.id = ${routine.createdByUserId}::uuid)`,
+      )} AS locale
+      FROM slack_installations i
+      JOIN slack_apps sa ON sa.app_id = i.app_id
+      JOIN agents a ON a.id = sa.agent_id
+      WHERE i.id = ${routine.installationId}::uuid
+        AND sa.agent_id = ${routine.agentId}::uuid`),
+  );
+  if (where === undefined) {
+    throw new Error("routine line: the agent has no Slack app there");
+  }
+  return { appId: where.app_id, locale: where.locale ?? DEFAULT_USER_LOCALE };
+}
+
+/**
+ * The line of a run the budget did not take, where the routine's runs go. The
+ * runs after it say nothing until one gets past the budget: it did work, or
+ * was let pass for what is only read once the budget has room.
+ */
+export function createPostgresRoutineBudgetLines(
+  db: Database,
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">,
+): RoutinePassDeps["budgetShort"] {
+  return async (routine, run) => {
+    const [before] = rowsOf<{ short: boolean }>(
+      await db.execute(sql`
+        SELECT coalesce(b.reason IN ('budget_refused', 'budget_zero'), false)
+          AS short
+        FROM routine_runs b, routine_runs r
+        WHERE r.id = ${run.id}::uuid AND b.routine_id = r.routine_id
+          AND b.id <> r.id AND b.created_at <= r.created_at
+          AND (b.state IN ('ended', 'failed') OR b.reason IN (
+            'budget_refused', 'budget_zero', 'provider_refused',
+            'source_unreadable', 'unchanged'))
+        ORDER BY b.created_at DESC, b.scheduled_at DESC LIMIT 1`),
+    );
+    if (before?.short) return;
+    const { appId, locale } = await lineWriter(db, routine);
+    await outbox.enqueue({
+      workspaceId: routine.workspaceId,
+      agentId: routine.agentId.toLowerCase(),
+      appId,
+      installationId: routine.installationId,
+      kind: "routine_notice",
+      channelId: routine.channelId,
+      threadTs: routine.threadTs ?? "",
+      surfaceUserId: null,
+      sessionLinkId: null,
+      sessionId: null,
+      body: {
+        ...routineNoticeSaid(locale, {
+          kind: "budget_short",
+          name: routine.name,
+          once: routine.schedule.kind === "once",
+        }),
+        locale,
+        ...membersOnlyLine(routine),
+      },
+      dedupeKey: routineBudgetShortKey(run.id),
+    });
+  };
+}
+
 /**
  * The line a routine that paused itself leaves where its runs go: the top of
  * its channel, or its thread for one made in a thread. One paused for its
@@ -103,28 +188,12 @@ export function createPostgresRoutinePausedLines(
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): RoutinePassDeps["pausedMissed"] {
   return async (routine, run, cause) => {
-    const [where] = rowsOf<{ app_id: string; locale: UserLocale | null }>(
-      await db.execute(sql`
-        SELECT sa.id AS app_id, ${noticeLocale(
-          sql`a.active_release_id`,
-          sql`(SELECT u.locale FROM users u
-            WHERE u.id = ${routine.createdByUserId}::uuid)`,
-        )} AS locale
-        FROM slack_installations i
-        JOIN slack_apps sa ON sa.app_id = i.app_id
-        JOIN agents a ON a.id = sa.agent_id
-        WHERE i.id = ${routine.installationId}::uuid
-          AND sa.agent_id = ${routine.agentId}::uuid`),
-    );
-    if (where === undefined) {
-      throw new Error("routine paused line: the agent has no Slack app there");
-    }
-    const locale = where.locale ?? DEFAULT_USER_LOCALE;
+    const { appId, locale } = await lineWriter(db, routine);
     const mentionUserIds = await routinePauseMentions(db, routine);
     await outbox.enqueue({
       workspaceId: routine.workspaceId,
       agentId: routine.agentId.toLowerCase(),
-      appId: where.app_id,
+      appId,
       installationId: routine.installationId,
       kind: "routine_notice",
       channelId: routine.channelId,
@@ -155,6 +224,7 @@ export function createPostgresRoutinePausedLines(
           : { mention_user_ids: mentionUserIds }),
         // Its people may turn it back on from Slack: nothing failed.
         ...(cause === "ignored" ? { resume_routine_id: routine.id } : {}),
+        ...membersOnlyLine(routine),
       },
       dedupeKey: routinePausedKey(run.id),
     });
@@ -199,6 +269,7 @@ export function createPostgresRoutineRunLines(
         ...routineNoticeSaid(locale, notice),
         locale,
         ...work,
+        ...membersOnlyLine(routine),
       },
       dedupeKey,
     });
@@ -291,6 +362,7 @@ export function createPostgresRoutineRunNotices(
           }),
           locale,
           routine_id: routine.id,
+          ...membersOnlyLine(routine),
         },
         dedupeKey,
       });

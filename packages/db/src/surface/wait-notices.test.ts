@@ -38,9 +38,9 @@ import { sendInput } from "../testing/sessions.ts";
 import { TEST_CONNECTION_ID } from "../testing/spec-pins.ts";
 import {
   armedWait,
-  askedPush,
   checksSeen,
   endTurn,
+  pushWait,
   saveSessionLimit,
   setWaitBudget,
   turnsOf,
@@ -483,14 +483,14 @@ describe("a wait that goes no further", () => {
       ]);
     });
 
-    test("a push that did not go through is told as that", async () => {
+    test("a push an update ended is told as one not known to have gone through", async () => {
       await read(await afterGuest(), {
         ...checksSeen(),
-        facts: { push_failure: "head_moved" },
+        facts: { push_failure: "server_updated" },
       });
       await wake();
       expect((await lines()).map((line) => line.text)).toEqual([
-        `<@${ASKER}> The push for PR #412 did not go through. Write here and I'll carry on.`,
+        `<@${ASKER}> I can't tell whether the push for PR #412 went through. Write here and I'll carry on.`,
       ]);
     });
 
@@ -762,15 +762,7 @@ describe("a wait that goes no further", () => {
   });
 
   test("a pull request never opened by the end date is told as that, not as checks that did not finish", async () => {
-    const { intentId, branch } = await askedPush(db, world.sessionId);
-    const id = await armedWait(db, world, {
-      target: {
-        kind: "pr_checks",
-        repositoryId: "acme/api",
-        pullRequestNumber: null,
-        push: { intentId, branch },
-      },
-    });
+    const id = await pushWait(db, world);
     await waitPastEnd(db, id);
     await wake();
     expect((await lines()).map(({ text }) => text)).toEqual([
@@ -868,6 +860,31 @@ describe("a wait armed", () => {
     expect(await lines()).toEqual([]);
   });
 
+  test("for a time, says that time once for each, and names its own row for [Turn off]", async () => {
+    const attemptId = randomUUID();
+    await db.update(turns).set({ status: "running", attemptId });
+    const call = { sessionId: world.sessionId, attemptId };
+    const ids = [randomUUID(), randomUUID()] as WaitId[];
+    for (const id of ids) {
+      const outcome = await createPostgresWaitArmStore(db).armTime(
+        call,
+        { id, at: { afterMinutes: 180 }, note: "look again" },
+        async () => "Asia/Seoul",
+      );
+      expect(outcome.outcome).toBe("armed");
+    }
+    const told = await db
+      .select()
+      .from(slackOutbox)
+      .orderBy(asc(slackOutbox.createdAt));
+    expect(
+      told.map(({ body }) => (body as { wait_id?: string }).wait_id),
+    ).toEqual(ids);
+    for (const { text } of await lines()) {
+      expect(text).toMatch(/^I'll look at this again on <!date\^/);
+    }
+  });
+
   /** Moves the armed wait along. */
   const move = async (to: WaitMove) => {
     const [wait] = await db.select().from(schema.agentWaits);
@@ -901,6 +918,7 @@ describe("a wait armed", () => {
       endReason: "needs_person",
       expiresAt: expect.any(Date),
       stopped: false,
+      heldForWords: false,
     });
     await cards.beginSend(card, 0);
     await cards.finish(card, {

@@ -41,8 +41,12 @@ describe("[보안] whether everyone in the code channel is in the origin", () =>
   let together: boolean;
   let reads: string[];
   let forgot: string[];
+  let refused: string | null;
+  let kinds: string;
 
   beforeEach(() => {
+    refused = null;
+    kinds = "absent";
     held = {
       C0CODE: { ids: ["U1"], ageMs: 0 },
       C0ORIGIN: { ids: ["U1"], ageMs: 0 },
@@ -80,7 +84,8 @@ describe("[보안] whether everyone in the code channel is in the origin", () =>
       if (ids === undefined) throw new Error("Slack did not answer");
       held[channelId] = { ids, ageMs: 0 };
     },
-    readKinds: async () => {},
+    refused: ({ channelId }) => channelId === refused,
+    readKinds: async () => kinds,
     logger: { warn() {} },
   });
 
@@ -108,6 +113,24 @@ describe("[보안] whether everyone in the code channel is in the origin", () =>
     held = {};
     says = {};
     expect(await gate.ofLink("link-2")).toBe("unknown");
+  });
+
+  test.each(["C0CODE", "C0ORIGIN"])(
+    "is refused when Slack will not say of %s until a person puts the app right",
+    async (channelId) => {
+      held = {};
+      says = { C0CODE: ["U1"], C0ORIGIN: ["U1"], [channelId]: null };
+      refused = channelId;
+      expect(await gate.ofLink("link-2")).toBe("refused");
+    },
+  );
+
+  test("someone not in the origin whose kind Slack did not say is not known", async () => {
+    together = false;
+    kinds = "unknown";
+    expect(await gate.ofLink("link-2")).toBe("unknown");
+    together = true;
+    expect(await gate.ofLink("link-2")).toBe("yes");
   });
 
   test("no other row or link is asked about", async () => {

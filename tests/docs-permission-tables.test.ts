@@ -11,29 +11,20 @@ import {
   AUTHORIZATION_ACTION_VALUES,
   RELATION_VALUES,
   relationHolds,
-  type SessionShareScope,
 } from "../packages/contracts/src/index.ts";
 import { createPostgresSessionShareStore } from "../packages/db/src/access-control/session-shares.ts";
 import type { Database } from "../packages/db/src/queries.ts";
 import * as schema from "../packages/db/src/schema.ts";
 import {
-  channelContexts,
-  conversations,
   memberships,
   memberTeamMembers,
   memberTeams,
   sessionShares,
-  sessionShareTargets,
   sessions,
-  slackInstallations,
-  surfaceBindings,
   users,
   workspaces,
 } from "../packages/db/src/schema.ts";
-import {
-  joinFixtureTeam,
-  managedAllAlong,
-} from "../packages/db/src/testing/fixture-team.ts";
+import { managedAllAlong } from "../packages/db/src/testing/fixture-team.ts";
 import {
   makeFixtureRelease,
   sessionPinColumns,
@@ -45,12 +36,6 @@ import {
 import { decideUsage } from "../packages/platform/src/access-control/agent-usage-decision.ts";
 import { approves } from "../packages/platform/src/access-control/approvers.ts";
 import { permissionSources } from "../packages/platform/src/access-control/permission-policy.ts";
-import {
-  MEMORY_FOLDER_TABLE,
-  type MemoryAudience,
-  type MemoryFolderKey,
-  memoryFoldersFor,
-} from "../packages/platform/src/memory/memory-folders.ts";
 import {
   AGENT,
   on,
@@ -96,7 +81,7 @@ const pageOf = (name: string) =>
     ]),
   ) as Record<Locale, string>;
 const roles = pageOf("roles-and-permissions");
-const agentPermissions = pageOf("agents/permissions");
+const agentPermissions = pageOf("agents/managers");
 
 /** The body rows of every table under the `##` heading with this id. */
 function rowsUnder(locale: Locale, id: string): string[][] {
@@ -243,6 +228,7 @@ test("what each relation to an agent lets a person do", async () => {
           scope: "private",
           agentKey: false,
           personless: false,
+          assistant: false,
           workspaceAdmin: who.role === "owner",
           named: who.userId === PEOPLE.agent_admin,
           usageTeams:
@@ -451,113 +437,6 @@ test("the relations of the architecture page are the code's, in its order", () =
   }
 });
 
-describe("the folders of an agent's memory", () => {
-  const memory = pageOf("agents/memory");
-  const HEADINGS: Record<Locale, string> = {
-    ko: "폴더 [#folders]",
-    en: "Folders [#folders]",
-    ja: "フォルダ [#folders]",
-  };
-  const at = { slackTeamId: "T1", channelId: "C1" };
-  // In the order of the pages' rows.
-  const PLACES: MemoryAudience[] = [
-    { kind: "workspace" },
-    { kind: "managing_team", teamId: "team" },
-    { kind: "person", userId: "user", teamId: "team" },
-    { kind: "person", userId: "user", teamId: null },
-    { kind: "channel", ...at },
-    { kind: "shared_channel", ...at },
-    { kind: "members" },
-    { kind: "unknown" },
-  ];
-  type Folder = MemoryFolderKey["kind"];
-  const WORDS: Record<Locale, Record<Folder | "none", string>> = {
-    ko: {
-      everyone: "모두",
-      team: "담당 팀",
-      person: "나",
-      channel: "그 채널",
-      shared_channel: "그 채널(회사 밖 사람이 있을 때의 것)",
-      none: "없음",
-    },
-    en: {
-      everyone: "everyone",
-      team: "managing team",
-      person: "me",
-      channel: "that channel",
-      shared_channel:
-        "that channel (its folder for when someone from outside is there)",
-      none: "none",
-    },
-    ja: {
-      everyone: "全員",
-      team: "担当チーム",
-      person: "自分",
-      channel: "そのチャンネル",
-      shared_channel: "そのチャンネル（社外の人がいるときのもの）",
-      none: "なし",
-    },
-  };
-  const cell = (locale: Locale, folders: readonly Folder[]) =>
-    folders.length === 0
-      ? WORDS[locale].none
-      : folders
-          .map((folder) => WORDS[locale][folder])
-          .join(locale === "ja" ? "、" : ", ");
-
-  test("each page's table is the one a turn is judged by", () => {
-    for (const locale of LOCALES) {
-      const rows = tableRows(
-        sectionOf(memory[locale], `## ${HEADINGS[locale]}`, /\n###+ /),
-      );
-      expect({
-        locale,
-        cells: rows.map(([, ...cells]) =>
-          cells.map((text) => text.toLowerCase()),
-        ),
-      }).toEqual({
-        locale,
-        cells: PLACES.map((audience) => {
-          const { read, write } = memoryFoldersFor([audience]);
-          return [
-            cell(
-              locale,
-              read.map(({ kind }) => kind),
-            ),
-            cell(locale, write === null ? [] : [write.kind]),
-          ];
-        }),
-      });
-    }
-  });
-
-  test("so is the architecture page's, by the audience's own name", () => {
-    const rows = tableRows(
-      sectionOf(
-        readFileSync(
-          join(import.meta.dir, "../docs/architecture/permissions.md"),
-          "utf8",
-        ),
-        "## 기억의 폴더",
-        /\n## /,
-      ),
-    );
-    expect(
-      rows.map(([, audience, reads, writes]) => [
-        audience,
-        reads?.replace("(안쪽일 때)", ""),
-        writes,
-      ]),
-    ).toEqual(
-      Object.entries(MEMORY_FOLDER_TABLE).map(([audience, row]) => [
-        `\`${audience}\``,
-        cell("ko", row.reads),
-        cell("ko", row.writes === null ? [] : [row.writes]),
-      ]),
-    );
-  });
-});
-
 describe("who sees a session", () => {
   let client: PGlite;
   let db: Database;
@@ -582,162 +461,6 @@ describe("who sees a session", () => {
     }
   }, 60_000);
   afterAll(() => client.close());
-
-  test("by its share, for its maker, whom it names, and everyone else", async () => {
-    const maker = PEOPLE.outside;
-    const named = PEOPLE.team_member;
-    const releaseId = await makeFixtureRelease(db, { workspaceId: WORKSPACE });
-    await joinFixtureTeam(db, WORKSPACE, PEOPLE.agent_admin);
-    const bystander = randomUUID();
-    await db.insert(users).values({
-      id: bystander,
-      email: `${bystander}@example.invalid`,
-      passwordHash: "argon2id$placeholder",
-      displayName: "bystander",
-    });
-    await db
-      .insert(memberships)
-      .values({ workspaceId: WORKSPACE, userId: bystander, role: "member" });
-    const teamId = randomUUID();
-    await db
-      .insert(memberTeams)
-      .values({ id: teamId, workspaceId: WORKSPACE, name: "named" });
-    await db.insert(memberTeamMembers).values({
-      id: randomUUID(),
-      workspaceId: WORKSPACE,
-      teamId,
-      userId: named,
-    });
-
-    const [release] = await db
-      .select({ agentId: schema.agentReleases.agentId })
-      .from(schema.agentReleases);
-    const agentId = release?.agentId as string;
-    const installationId = randomUUID();
-    await db.insert(slackInstallations).values({
-      id: installationId,
-      workspaceId: WORKSPACE,
-      appId: "A0DOCS",
-      teamId: "T0DOCS",
-    });
-    const channel = async (
-      channelId: string,
-      surfaceKind: "private_channel" | "public_channel",
-    ) => {
-      const id = randomUUID();
-      await db.insert(surfaceBindings).values({
-        id: randomUUID(),
-        workspaceId: WORKSPACE,
-        agentId,
-        surface: "slack",
-        installationId,
-        externalSurfaceId: channelId,
-        surfaceKind,
-        mode: "on",
-        ceilingActions: [],
-        ceilingDisclosure: "summary",
-      });
-      await db.insert(channelContexts).values({
-        id: randomUUID(),
-        workspaceId: WORKSPACE,
-        teamId: "T0DOCS",
-        channelId,
-      });
-      await db.insert(conversations).values({
-        id,
-        workspaceId: WORKSPACE,
-        agentId,
-        kind: "channel",
-        teamId: "T0DOCS",
-        channelId,
-      });
-      return id;
-    };
-    const session = async (
-      scope: SessionShareScope,
-      parentConversationId?: string,
-    ) => {
-      const id = randomUUID();
-      await db.insert(sessions).values({
-        id,
-        ownerId: WORKSPACE,
-        workspaceId: WORKSPACE,
-        repoUrl: "https://example.invalid/repo.git",
-        branch: "main",
-        ...sessionPinColumns(),
-        agentReleaseId: releaseId,
-        createdByUserId: maker,
-        ...(parentConversationId ? { parentConversationId } : {}),
-      });
-      await db.insert(sessionShares).values({
-        sessionId: id,
-        ownerId: WORKSPACE,
-        workspaceId: WORKSPACE,
-        scope,
-      });
-      if (scope === "people" || scope === "team") {
-        await db.insert(sessionShareTargets).values({
-          id: randomUUID(),
-          workspaceId: WORKSPACE,
-          sessionId: id,
-          ...(scope === "people" ? { userId: named } : { teamId }),
-        });
-      }
-      return id;
-    };
-    const made = [
-      await session("private"),
-      await session("people"),
-      await session("team"),
-      await session("workspace"),
-      await session(
-        "private_channel",
-        await channel("C0PRIV", "private_channel"),
-      ),
-      await session("workspace", await channel("C0OPEN", "public_channel")),
-    ];
-    const store = createPostgresSessionShareStore(db);
-    // Asked through the policy, in the channel and out of it.
-    const worlds = [true, false].map(
-      (inChannel): World => ({
-        sessions: store,
-        agents: { usableAgents: async () => [agentId] },
-        channelMembers: { isMember: async () => inChannel },
-      }),
-    );
-    // The policy asks as `outside`; the store is told who that is here.
-    const as = (userId: string, world: World): World => ({
-      ...world,
-      sessions: {
-        ...store,
-        visibleTo: (owner, id, viewer) =>
-          store.visibleTo(owner, id, { ...viewer, userId }),
-      },
-    });
-    holds(
-      "session-viewers",
-      await Promise.all(
-        made.map((id) =>
-          Promise.all(
-            [maker, named, PEOPLE.agent_admin, PEOPLE.admin, bystander].map(
-              (userId) =>
-                across(
-                  userId === PEOPLE.admin ? "admin" : "outside",
-                  worlds,
-                  (person, world) =>
-                    reason(
-                      person,
-                      "session.read",
-                      on("session", id),
-                      as(userId, world),
-                    ),
-                ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }, 60_000);
 
   test("after its agent's managing team changed, went back, and was deleted", async () => {
     const maker = PEOPLE.outside;

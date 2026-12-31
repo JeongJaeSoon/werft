@@ -1,8 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { isApiError } from "@werft-ai/client";
+import { isApiError, unwrap } from "@werft-ai/client";
 import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
-import { agentSessionsQuery, usageAgentCostsQuery } from "@werft-ai/core";
+import {
+  agentSessionsQuery,
+  queryKeysOf,
+  usageAgentCostsQuery,
+} from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   costWithUnknownPrice,
@@ -41,7 +45,7 @@ import { useManagesAgent } from "../../components/agent-access.tsx";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import { useAgentManagers } from "../../components/agent-manager-names.ts";
 import { GitHubTileMark, SlackMark } from "../../components/brand-marks.tsx";
-import { lookedUpText } from "../../components/channel-text.ts";
+import { homeChannelText } from "../../components/channel-text.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { useWaits } from "../now-figures.tsx";
@@ -73,6 +77,7 @@ export function OverviewTab({
   return (
     <>
       <Figures agentId={agent.id} />
+      <SpokeFirst agentId={agent.id} />
       <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-8">
           <NewestSessions agentId={agent.id} />
@@ -262,6 +267,35 @@ function Figure({
           )
         : card}
     </li>
+  );
+}
+
+/** How what it said first was received; nothing for one in no channel. */
+function SpokeFirst({ agentId }: { readonly agentId: string }) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const { data } = useQuery({
+    queryKey: [...queryKeysOf(client).agent(agentId), "spoke-first"],
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/spoke-first", {
+          params: { path: { id: agentId } },
+        }),
+      ),
+    retry: false,
+  });
+  if (!data?.counts) return null;
+  const { spoke_first, answered, quieted } = data.counts;
+  const number = new Intl.NumberFormat(locale);
+  return (
+    <Text variant="sub">
+      {t("agent.spokeFirst", {
+        days: data.window_days,
+        first: number.format(spoke_first),
+        answered: number.format(answered),
+        quieted: number.format(quieted),
+      })}
+    </Text>
   );
 }
 
@@ -469,9 +503,20 @@ function Connections({ agentId }: { readonly agentId: string }) {
   const bindings = slackBindings?.items.filter(
     (row) => row.surface_kind !== "dm",
   );
-  const home = bindings?.find((row) => row.home)?.external_surface_id;
-  const channels = useSlackChannelNames(agentId, home ? [home] : [], installed);
-  const homeName = home && lookedUpText(t, channels.data?.items, home);
+  const home = bindings?.find((row) => row.home);
+  const homeId = home?.external_surface_id;
+  const channels = useSlackChannelNames(
+    agentId,
+    homeId ? [homeId] : [],
+    installed,
+  );
+  const homeText =
+    homeId &&
+    channels.data &&
+    homeChannelText(t, channels.data.items, {
+      id: homeId,
+      isPrivate: home.surface_kind === "private_channel",
+    }).join(" ");
   const github = useQuery(agentGitHubQuery(client, agentId));
   const on = github.data?.enabled === true;
   const repositoryCount = github.data?.selected_repositories?.length ?? 0;
@@ -505,7 +550,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
                   bindings.length +
                   (slackBindings?.hidden_private_channels ?? 0),
               }),
-            homeName && `${t("slack.home")} ${homeName}`,
+            homeText,
           ]
         : [],
     },

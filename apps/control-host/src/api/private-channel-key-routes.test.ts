@@ -347,6 +347,7 @@ function app(reached: Record<string, unknown> = {}) {
           restarts: store("restarts"),
         }),
         unreached("endingNotices"),
+        unreached("accountNotices"),
       );
       registerMemberRoutes(
         router,
@@ -412,6 +413,7 @@ const ROUTES: Record<string, Call> = {
   listSessionAchievements: {},
   listSessionEgressAccesses: {},
   listSessionEgressDenials: {},
+  listSessionRefusedAddresses: {},
   listSessionLaunchRecords: {},
   rejudgeSession: { body: {} },
   submitPullRequestReview: { body: { event: "APPROVE", commit_id: COMMIT } },

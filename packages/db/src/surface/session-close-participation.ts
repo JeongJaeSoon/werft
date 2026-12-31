@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  endFollowUpsOfClosed,
   sessionLookedBackAt,
   threadTopicInputs,
   threadTopicKeepsUnansweredInput,
@@ -20,6 +21,7 @@ import { sessionHasOpenWait } from "../waits/index.ts";
  * part's type names it.
  */
 export const slackSessionCloseParticipation: SessionCloseParticipation = {
+  workClosed: endFollowUpsOfClosed,
   threadActivityAt(_s, threads) {
     const inputs = threadTopicInputs({
       agentId: sql.raw("l.agent_id"),

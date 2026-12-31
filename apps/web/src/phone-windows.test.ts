@@ -24,19 +24,19 @@ const PAGES: Readonly<Record<string, number>> = {
   "apps/web/src/routes/agent-detail/memory.tsx": 1,
   "apps/web/src/routes/agent-detail/settings-changes-view.tsx": 1,
   "apps/web/src/routes/decision-model.tsx": 1,
+  "apps/web/src/routes/dm-panel.tsx": 1,
   "apps/web/src/routes/model-connections.tsx": 1,
   "apps/web/src/routes/model-prices.tsx": 1,
   "apps/web/src/routes/operations.tsx": 2,
   "apps/web/src/routes/slack-app-approvals.tsx": 1,
   "apps/web/src/routes/workspace-github-repositories.tsx": 1,
   "packages/react/src/components/operations/model-calls/call-detail.tsx": 1,
-  // The panel beside a list, drawn by the nine below.
+  // The panel beside a list, drawn by the eight below.
   "packages/ui/src/patterns/detail-panel.tsx": 1,
 };
 
 const PANELS = [
   "apps/web/src/routes/audit-log-table.tsx",
-  "apps/web/src/routes/dm.tsx",
   "apps/web/src/routes/inbox.tsx",
   "apps/web/src/routes/my-sessions.tsx",
   "apps/web/src/routes/permissions/entry.tsx",
@@ -69,9 +69,11 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/agent-detail/slack/emergency-stop.tsx": 1,
   "apps/web/src/routes/hidden-conversations.tsx": 1,
   "apps/web/src/routes/invite-dialog.tsx": 1,
+  "apps/web/src/routes/member-dialogs.tsx": 1,
   "apps/web/src/routes/model-calls.tsx": 1,
   "apps/web/src/routes/ownerless-agents.tsx": 1,
-  "apps/web/src/routes/session-share-change.tsx": 1,
+  "apps/web/src/routes/package-security-windows.tsx": 1,
+  "apps/web/src/routes/session-share-change.tsx": 2,
   "apps/web/src/routes/settings-entries.tsx": 1,
   "apps/web/src/routes/team-create-dialog.tsx": 1,
   "apps/web/src/routes/team-members.tsx": 1,
@@ -80,6 +82,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/workspace-github-app-dialogs.tsx": 2,
   "apps/web/src/routes/workspace-github-repositories.tsx": 2,
   "apps/web/src/routes/workspace-github-user-link.tsx": 2,
+  "packages/react/src/blocks/talk-move-menu.tsx": 1,
   "packages/ui/src/patterns/command-search.tsx": 1,
   // Every ConfirmDialog and FormDialog.
   "packages/ui/src/patterns/confirm-dialog.tsx": 1,

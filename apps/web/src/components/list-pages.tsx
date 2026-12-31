@@ -262,7 +262,14 @@ export function ListFrame({
 }
 
 /** Which rows these are and the way on, gone when every row fits on one page. */
-export function ListPagination({ list }: { readonly list: ListPage<unknown> }) {
+export function ListPagination({
+  list,
+  lead = 0,
+}: {
+  readonly list: ListPage<unknown>;
+  /** Rows the screen puts before the list's first, on the first page only. */
+  readonly lead?: number | undefined;
+}) {
   const { t, locale } = useI18n();
   const mark = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
@@ -279,8 +286,8 @@ export function ListPagination({ list }: { readonly list: ListPage<unknown> }) {
   if (!isPaged(list)) return null;
   const count = new Intl.NumberFormat(locale);
   const place = {
-    start: count.format(start),
-    end: count.format(start + list.items.length - 1),
+    start: count.format(start > 1 ? start + lead : 1),
+    end: count.format(start + list.items.length - 1 + lead),
   };
   const go = (from: number) => () => {
     pressed.current = true;
@@ -296,7 +303,7 @@ export function ListPagination({ list }: { readonly list: ListPage<unknown> }) {
             : list.total !== undefined
               ? t("pagination.range", {
                   ...place,
-                  total: count.format(list.total),
+                  total: count.format(list.total + lead),
                 })
               : list.over !== undefined
                 ? t("pagination.rangeOver", {

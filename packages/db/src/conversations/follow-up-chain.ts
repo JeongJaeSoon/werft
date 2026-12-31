@@ -10,9 +10,10 @@ import { rowsOf } from "../statement-rows.ts";
 
 /**
  * When a person last posted in the topic's thread, as a SQL value: any post
- * the inbox took in that is not a bot's. Null when none is known.
+ * the inbox took in that is not a bot's. In a DM with no Slack thread, when
+ * its person last wrote. Null when none is known.
  */
-export const personPostedAt = (agentId: SQL, topicId: SQL) => sql`(
+export const personPostedAt = (agentId: SQL, topicId: SQL) => sql`greatest((
   SELECT max(e.received_at)
   FROM conversation_topics tp
   JOIN slack_apps sa ON sa.agent_id = ${agentId}
@@ -20,7 +21,17 @@ export const personPostedAt = (agentId: SQL, topicId: SQL) => sql`(
     AND e.from_bot IS NOT TRUE
     AND e.conversation_key = sa.id::text || ':' || tp.slack_channel_id
       || ':' || tp.slack_thread_ts
-  WHERE tp.id = ${topicId})`;
+  WHERE tp.id = ${topicId}), (
+  SELECT greatest(
+    (SELECT max(i.received_at) FROM conversation_inputs i
+      WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL),
+    (SELECT max(to_timestamp(e.ts::float8)) FROM conversation_turns et
+      JOIN conversation_engagements e ON e.conversation_turn_id = et.id
+        AND e.kind = 'mention'
+      WHERE et.topic_id = tp.id))
+  FROM conversation_topics tp
+  WHERE tp.id = ${topicId} AND tp.conversation_kind = 'dm'
+    AND tp.slack_thread_ts IS NULL))`;
 
 /**
  * A thread's chain of woken turns: when a person last posted there or set a

@@ -5,6 +5,7 @@ import type {
   SessionDetail as SessionDetailData,
 } from "@werft-ai/contracts";
 import {
+  CLOSING_ADMISSION_STATES,
   ENDED_ADMISSION_STATES,
   MOVING_ADMISSION_STATES,
 } from "@werft-ai/contracts/admission-sets";
@@ -12,9 +13,11 @@ import {
   Button,
   ConfirmDialog,
   cn,
+  formatTableDateTime,
   formatTimestamp,
-  RequestPages,
   RequestStack,
+  RowMenu,
+  RowMenuItem,
   Text,
   Tooltip,
   TooltipContent,
@@ -42,6 +45,7 @@ import {
   useAttaching,
 } from "../components/index.ts";
 import { useMe } from "../me.ts";
+import { stopSentKey } from "../messages/session-control.ts";
 import {
   type RecoveryChoice,
   type SessionControl,
@@ -53,18 +57,36 @@ import {
 import { useSlowPending } from "../slow-pending.ts";
 import { useArrived } from "./arrived-request.ts";
 import { focusLost } from "./focus-lost.ts";
-import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
+import {
+  RECOVERY_TEXT,
+  recoveryChoices,
+  waitsForDecision,
+} from "./recovery-choices.ts";
+import { listTitle, nextRequest } from "./request-focus.ts";
 import {
   type PermissionAllow,
   PermissionRow,
   QuestionRow,
 } from "./request-row.tsx";
 import {
+  type RequestView,
+  RequestViewPages,
+  useRequestView,
+} from "./request-view.tsx";
+import {
   classifierMessages,
   requestTitle,
   waitedWords,
 } from "./request-words.tsx";
+import {
+  actionsFor,
+  type ControlAction,
+  commandFor,
+} from "./session-commands.ts";
+import type { MenuClose, SessionHostMenu } from "./session-host-menu.ts";
+import { useAnswerRefusal, useRefusal } from "./session-refusal.ts";
+import { unopenedOf, unopenedWords } from "./session-unopened.ts";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
@@ -99,26 +121,6 @@ export interface SessionActionProps {
  */
 export type ApprovalLayout = "card" | "row" | "summary" | "composer";
 
-// While another answer is on its way the buttons are off; the next card's
-// folded input still takes focus.
-function nextRequest(root: HTMLElement | null) {
-  const shown = (selector: string) =>
-    Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? []).find(
-      (node) => node.closest("[hidden]") === null,
-    );
-  return (
-    shown("li button:not(:disabled), li input:not(:disabled)") ??
-    shown("li summary")
-  );
-}
-
-/** The title of the section the list sits in, made able to take focus. */
-function listTitle(root: HTMLElement | null) {
-  const title = root?.closest("section")?.querySelector<HTMLElement>("h2, h3");
-  if (title && !title.hasAttribute("tabindex")) title.tabIndex = -1;
-  return title ?? undefined;
-}
-
 // The run an answer started is over; "the session continues" no longer holds.
 const RUN_ENDED: ReadonlySet<SessionDetailData["status"]> = new Set([
   "idle",
@@ -126,32 +128,22 @@ const RUN_ENDED: ReadonlySet<SessionDetailData["status"]> = new Set([
   "stopped",
 ]);
 
-function Reason({ text }: { readonly text: string }) {
-  return <p className="m-0 text-muted-foreground text-body">{text}</p>;
+function Reason({
+  text,
+  padded = false,
+}: {
+  readonly text: string;
+  readonly padded?: boolean;
+}) {
+  return (
+    <p className={cn("m-0 text-muted-foreground text-body", padded && IN_CARD)}>
+      {text}
+    </p>
+  );
 }
 
-// Refusals that read the same on any host; the rest are the host's words.
-const SESSION_REFUSALS = [
-  "REQUEST_EXPIRED",
-  "REQUEST_STALE",
-  "TURN_NOT_STARTED",
-  "REVISION_CONFLICT",
-  "PAUSE_COMMITTING",
-  "SESSION_PAUSED",
-  "SESSION_RESUMING",
-  "SESSION_STOPPED",
-  "SESSION_CLOSED",
-  "RECOVERY_REQUIRED",
-  "CHECKPOINT_UNAVAILABLE",
-] as const;
-
-// Somebody decided the request first: how, rather than only that it is over.
-const DECIDED = [
-  ["already_allowed", "request.alreadyAllowed"],
-  ["already_allowed_session", "request.alreadyAllowedSession"],
-  ["already_denied", "request.alreadyDenied"],
-  ["already_answered", "request.alreadyAnswered"],
-] as const;
+/** A line of its own inside the card several sessions share. */
+const IN_CARD = "px-3 not-empty:pt-2";
 
 // A command the server took whose parked turn a caller limit held back: the
 // one line says both.
@@ -170,41 +162,6 @@ function useHeldBack() {
   ) => t(key, { reason: t(CALLER_LIMITED[refused.dimension]) });
 }
 
-export function useRefusal(refusal: SessionActionProps["refusal"]) {
-  const { t } = useBlockText();
-  return (error: ApiError) => {
-    const note = noteRefusal(error);
-    if (note) return t(`session.refused.note.${note}`);
-    if (
-      error.code === "FORBIDDEN" &&
-      reasonCode(error) === "requester_inactive"
-    )
-      return t("session.refused.requester_inactive");
-    const decided = DECIDED.find(([how]) => how === reasonCode(error));
-    if (error.code === "REQUEST_EXPIRED" && decided) return t(decided[1]);
-    const code = SESSION_REFUSALS.find((known) => known === error.code);
-    if (code) return t(`session.refused.${code}`);
-    return refusal?.(error) ?? t("session.command.refused");
-  };
-}
-
-type RecoveryKey = "abandon" | "retryRestore" | "startFresh";
-
-const RECOVERY_TEXT = {
-  abandon: {
-    label: "session.recovery.abandon",
-    hint: "session.recovery.abandon.hint",
-  },
-  retryRestore: {
-    label: "session.recovery.retryRestore",
-    hint: "session.recovery.retryRestore.hint",
-  },
-  startFresh: {
-    label: "session.recovery.startFresh",
-    hint: "session.recovery.startFresh.hint",
-  },
-} as const satisfies Record<RecoveryKey, { label: string; hint: string }>;
-
 /**
  * The decisions a session waiting on a person offers whoever may write to it:
  * give up the turn whose outcome is unknown and resume, or, where no
@@ -212,6 +169,8 @@ const RECOVERY_TEXT = {
  * offers its retry to whoever holds sessions:recover, and going on without
  * the checkpoint. The server judges who may press; a start_fresh it would
  * refuse over an unknown turn is not offered.
+ * Over a saved workspace that did not open, the box says why to whoever only
+ * reads the session too.
  * The outcome stays after the session moved on, as when the resume that
  * follows an abandon was refused.
  */
@@ -225,7 +184,7 @@ export function RecoveryDecisions({
   /** The earliest turn whose outcome is unknown, if any. */
   readonly unknownTurnId: string | null;
 }) {
-  const { t } = useBlockText();
+  const { t, locale } = useBlockText();
   const decide = useRecoveryDecision(session.id);
   const mayRecover = useMe().data?.scopes.includes("sessions:recover") === true;
   const refused = useRefusal(refusal);
@@ -239,66 +198,9 @@ export function RecoveryDecisions({
   const [decidedOn, setDecidedOn] = useState<number | null>(null);
   const hintIds = useId();
   const titleId = useId();
-  // A server that lists what the session takes is believed; for an older one
-  // it is read off the session's state.
-  const taken = session.available_actions;
-  const waiting =
-    session.revision !== decidedOn &&
-    // Stopped before its first answer, it goes on from its own notice.
-    session.stopped_before_answer == null &&
-    // Cut off after its last save, it goes on with the next message.
-    session.continues_from_save == null &&
-    (taken !== undefined || session.admission_state === "recovery_required");
-  const restoreGivenUp =
-    taken?.includes("retry_restore") ??
-    (session.attention?.code === "RESTORE_FAILED" &&
-      session.attention.retry_at === null);
-  const freshOffered =
-    taken?.includes("start_fresh") ??
-    ((session.attention?.code === "CONTEXT_GAP" && unknownTurnId === null) ||
-      (restoreGivenUp &&
-        (session.start_fresh_available ?? unknownTurnId === null)));
-  const abandonOffered = taken?.includes("abandon") ?? true;
-  const choices: readonly {
-    readonly key: RecoveryKey;
-    readonly choice: RecoveryChoice;
-  }[] = waiting
-    ? [
-        ...(unknownTurnId === null || !abandonOffered
-          ? []
-          : [
-              {
-                key: "abandon" as const,
-                choice: {
-                  decision: "abandon" as const,
-                  turnId: unknownTurnId,
-                  revision: session.revision,
-                },
-              },
-            ]),
-        ...(restoreGivenUp && mayRecover
-          ? [
-              {
-                key: "retryRestore" as const,
-                choice: {
-                  decision: "retry_restore" as const,
-                  revision: session.revision,
-                },
-              },
-            ]
-          : []),
-        ...(freshOffered
-          ? [
-              {
-                key: "startFresh" as const,
-                choice: {
-                  decision: "start_fresh" as const,
-                  revision: session.revision,
-                },
-              },
-            ]
-          : []),
-      ]
+  const waiting = session.revision !== decidedOn && waitsForDecision(session);
+  const choices = waiting
+    ? recoveryChoices(session, unknownTurnId, mayRecover)
     : [];
   const shown = choices.length;
 
@@ -317,8 +219,20 @@ export function RecoveryDecisions({
     drawn.current = false;
   }, [shown]);
 
+  const reader = (unavailable?.send ?? unavailable?.recover) !== undefined;
+  const unopened = waiting ? unopenedOf(session) : null;
+  const endsAt =
+    session.revision !== decidedOn &&
+    session.admission_state === "recovery_required"
+      ? session.task?.estimated_close_at
+      : null;
+  const deadline = endsAt ? (
+    <Text variant="meta">
+      {t("session.decideBy", { at: formatTableDateTime(endsAt, locale) })}
+    </Text>
+  ) : null;
   // A credential that may not send has nothing to press.
-  if ((unavailable?.send ?? unavailable?.recover) !== undefined) return null;
+  if (reader && !unopened) return deadline;
 
   const press = (choice: RecoveryChoice) => {
     if (pressing.current) return;
@@ -345,23 +259,38 @@ export function RecoveryDecisions({
 
   return (
     <>
-      {shown === 0 ? null : (
+      {shown === 0 && !unopened ? (
+        deadline
+      ) : (
         <div
           data-slot="recovery-decisions"
-          {...(unknownTurnId === null
-            ? undefined
-            : { role: "group", "aria-labelledby": titleId })}
+          {...(unopened || unknownTurnId !== null
+            ? { role: "group", "aria-labelledby": titleId }
+            : undefined)}
           className="flex flex-col gap-3 rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-3"
         >
-          {unknownTurnId === null ? null : (
+          {unopened ? (
             <div className="flex flex-col gap-1">
               <p id={titleId} className="m-0 font-medium text-control">
+                {t("session.unopened.title")}
+              </p>
+              <Text variant="meta">{unopenedWords(t, unopened)}</Text>
+            </div>
+          ) : null}
+          {reader ? (
+            <Text variant="meta">{t("session.unopened.reader")}</Text>
+          ) : unknownTurnId === null ? null : (
+            <div className="flex flex-col gap-1">
+              <p
+                id={unopened ? undefined : titleId}
+                className="m-0 font-medium text-control"
+              >
                 {t("session.recovery.unknown")}
               </p>
               <Text variant="meta">{t("session.recovery.unknown.hint")}</Text>
             </div>
           )}
-          {choices.map(({ key, choice }, index) => {
+          {(reader ? [] : choices).map(({ key, choice }, index) => {
             const hintId = `${hintIds}-${key}`;
             return (
               <div
@@ -385,13 +314,16 @@ export function RecoveryDecisions({
               </div>
             );
           })}
+          {deadline}
         </div>
       )}
-      <OutcomeLine
-        ref={outcomeRef}
-        outcome={outcome}
-        className={outcome === null ? "sr-only" : undefined}
-      />
+      {reader ? null : (
+        <OutcomeLine
+          ref={outcomeRef}
+          outcome={outcome}
+          className={outcome === null ? "sr-only" : undefined}
+        />
+      )}
     </>
   );
 }
@@ -402,6 +334,7 @@ const NO_REQUESTS: readonly PendingRequest[] = [];
 export function PendingAnswers({
   sessionId,
   items,
+  first,
   unavailable,
   refusal,
   onAnswered,
@@ -418,9 +351,12 @@ export function PendingAnswers({
   title,
   typed = false,
   joined = true,
+  among,
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
+  /** `composer`: the request in view to begin with; else the first listed. */
+  readonly first?: string | undefined;
   /** The session's work status: the sent notice leaves once its run ends. */
   readonly status?: SessionDetailData["status"] | undefined;
   /** False when the reader only sees the session and may not answer for it. */
@@ -458,23 +394,18 @@ export function PendingAnswers({
   readonly typed?: boolean;
   /** `composer`: a message box stands right under the requests. */
   readonly joined?: boolean;
+  /** `composer`: the card is `SharedRequests`, which other sessions' are in. */
+  readonly among?: RequestView | undefined;
 }) {
   const { t, locale } = useBlockText();
   const summary = layout === "summary";
   const stacked = layout === "composer";
   const arrived = useArrived(stacked ? items : NO_REQUESTS);
-  // The one in view, of several; once it goes, the one that takes its place.
-  const [viewed, setViewed] = useState<{ id: string; at: number } | null>(null);
-  const viewedAt = (() => {
-    const found = items.findIndex((one) => one.request_id === viewed?.id);
-    return found >= 0
-      ? found
-      : Math.max(0, Math.min(viewed?.at ?? 0, items.length - 1));
-  })();
-  const view = (at: number) => {
-    const request = items[at];
-    if (stacked && request) setViewed({ id: request.request_id, at });
-  };
+  const ownView = useRequestView(
+    items.map(({ request_id }) => request_id),
+    first,
+  );
+  const view = among ?? ownView;
   const [titleHeld, setTitleHeld] = useState(false);
   const Approval = layout === "card" ? ApprovalCard : ApprovalRow;
   const short = shortSessionId(sessionId);
@@ -526,25 +457,44 @@ export function PendingAnswers({
   const noticeRef = useRef<HTMLOutputElement>(null);
   // The request just answered, whose card may still hold the keyboard.
   const answered = useRef<string | null>(null);
-  // The answered request leaves the list as its answer goes. Its card stays,
-  // hidden, until the answer settles: a refused one comes back as it was
-  // left, the refusal on it.
+  // The answered request leaves the list as its answer goes. Its card stays
+  // until the answer settles: a refused one is as it was left, the refusal on
+  // it. Over the message box it stays in sight, its pressed button at work: a
+  // button that goes from under the finger moves the page.
   const sentRequest = useRef<PendingRequest | null>(null);
-  const goingId = sentRequest.current?.request_id;
+  const lastSent = sentRequest.current;
+  const goingId = lastSent?.request_id;
   const going =
-    goingId !== undefined &&
-    answer.variables?.request_id === goingId &&
-    // Refused, it stays for one render more: the list that brings it back
-    // may come a render after the refusal does.
-    (answer.isPending || answer.isError) &&
+    lastSent !== null &&
+    (stacked
+      ? view.ids.includes(lastSent.request_id)
+      : answer.variables?.request_id === goingId &&
+        // Refused, it stays for one render more: the list that brings it back
+        // may come a render after the refusal does.
+        (answer.isPending || answer.isError)) &&
     !items.some((request) => request.request_id === goingId)
-      ? sentRequest.current
+      ? lastSent
       : null;
+  const goingHidden = stacked ? null : going;
+  const { letGo } = view;
+  // After every render: an answer may settle before one shows it on its way.
   useLayoutEffect(() => {
-    if (answer.isError) sentRequest.current = null;
-  }, [answer.isError]);
-  // First, where a list's dividers do not reach it.
+    const id = sentRequest.current?.request_id;
+    if (id === undefined || answer.isPending) return;
+    if (stacked) letGo(id, answer.isError ? "later" : undefined);
+    else if (answer.isError) sentRequest.current = null;
+  });
+  // Gone from a shared card, it leaves nothing of its own there.
+  useLayoutEffect(
+    () => () => {
+      const id = sentRequest.current?.request_id;
+      if (id !== undefined) letGo(id);
+    },
+    [letGo],
+  );
+  // First, where a list's dividers do not reach a hidden one.
   const drawnItems = going === null ? items : [going, ...items];
+  const inView = drawnItems.find(({ request_id }) => request_id === view.id);
   // The request whose refused answer brought its card back, and the control
   // the answer was sent from.
   const returned = useRef<{ id: string; from: Element | null } | null>(null);
@@ -553,7 +503,11 @@ export function PendingAnswers({
   // hand the keyboard to the next request, or to the notice when none is left.
   useLayoutEffect(() => {
     const id = answered.current;
-    if (id === null || items.some((request) => request.request_id === id)) {
+    if (
+      id === null ||
+      (stacked && going?.request_id === id) ||
+      items.some((request) => request.request_id === id)
+    ) {
       return;
     }
     if (!focusLost(listRef.current)) {
@@ -566,7 +520,8 @@ export function PendingAnswers({
     if (busyId !== undefined && items.length > 0 && !nextRequest(root)) return;
     answered.current = null;
     const next =
-      nextRequest(root) ??
+      // In a shared card the next may be another session's.
+      nextRequest(root?.closest("[data-slot=request-stack]") ?? root) ??
       // The box under the requests is where the reader goes on.
       (stacked
         ? root
@@ -582,7 +537,7 @@ export function PendingAnswers({
             root?.querySelectorAll<HTMLElement>("li [tabindex='-1']") ?? [],
           ).find((notice) => notice.closest("[hidden]") === null));
     next?.focus();
-  }, [items, announceSent, busyId, stacked]);
+  }, [items, announceSent, busyId, going, stacked]);
 
   // The keyboard goes back to a refused answer's card, where its refusal is.
   useLayoutEffect(() => {
@@ -638,7 +593,7 @@ export function PendingAnswers({
     returned.current = null;
     sentRequest.current =
       items.find((request) => request.request_id === body.request_id) ?? null;
-    view(items.findIndex((request) => request.request_id === body.request_id));
+    if (stacked) view.hold(body.request_id);
     const from = listRef.current?.ownerDocument.activeElement ?? null;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {
@@ -664,13 +619,7 @@ export function PendingAnswers({
       onError: (error) => {
         answered.current = null;
         returned.current = { id: body.request_id, from };
-        setViewed({
-          id: body.request_id,
-          at: Math.max(
-            0,
-            items.findIndex((one) => one.request_id === body.request_id),
-          ),
-        });
+        view.see(body.request_id);
         setOutcome({
           kind: "error",
           requestId: body.request_id,
@@ -684,7 +633,7 @@ export function PendingAnswers({
   const errorFor = (request: PendingRequest) =>
     outcome?.kind === "error" &&
     outcome.requestId === request.request_id &&
-    request !== going
+    request !== goingHidden
       ? outcome.text
       : undefined;
   // One that lapsed while its session stays paused on it still takes an
@@ -791,21 +740,44 @@ export function PendingAnswers({
       />
     );
   };
+  const stackedInView = (
+    <>
+      {subject === undefined || inView === undefined ? null : (
+        <div className="flex min-w-0 px-3 pt-2">{subject}</div>
+      )}
+      <ul className="m-0 flex list-none flex-col p-0">
+        {inView === undefined ? null : (
+          <li key={inView.request_id} data-request={inView.request_id}>
+            {stackedRow(inView)}
+          </li>
+        )}
+      </ul>
+    </>
+  );
+  // What holds for the whole list; in a shared card, while it is in view.
+  const listNote = (text: string | undefined) =>
+    text === undefined || summary || (among && !inView) ? null : (
+      <Reason text={text} padded={among !== undefined} />
+    );
   // An error shows on its card; once the card is gone, it shows here.
   const shownHere =
     outcome !== null &&
     (outcome.kind === "notice"
       ? announceSent && !passed
-      : !items.some((request) => request.request_id === outcome.requestId));
+      : !drawnItems.some(
+          (request) =>
+            request !== goingHidden && request.request_id === outcome.requestId,
+        ));
 
   const list = (
     <div
       ref={listRef}
       data-slot="pending-answers"
-      className={cn("flex flex-col", summary ? null : "gap-2")}
+      className={cn("flex flex-col", summary || among ? null : "gap-2")}
     >
       <OutcomeLine
         ref={noticeRef}
+        settled={true}
         outcome={
           shownHere
             ? outcome
@@ -819,9 +791,13 @@ export function PendingAnswers({
             ? "px-[var(--werft-row-padding-x)] [&:not(:empty)]:pt-[var(--werft-row-padding-y)]"
             : // The row that went says it was answered; the words are for whom
               // cannot see that, and for the keyboard when it lands here.
-              stacked && shownHere && outcome?.kind === "notice"
-              ? "not-focus:sr-only"
-              : undefined
+              cn(
+                among && IN_CARD,
+                stacked &&
+                  shownHere &&
+                  outcome?.kind === "notice" &&
+                  "not-focus:sr-only",
+              )
         }
       />
       <output className="sr-only">
@@ -829,20 +805,18 @@ export function PendingAnswers({
           ? null
           : t("request.arrived", { request: requestTitle(t, arrived).text })}
       </output>
-      {reason === undefined || summary ? null : <Reason text={reason} />}
-      {parkedUntil === undefined || summary ? null : (
-        <Reason
-          text={
-            parkHeld
-              ? t("session.pending.parkedHeld", {
-                  at: formatTimestamp(parkedUntil, locale),
-                })
-              : t("session.pending.parked", {
-                  at: formatTimestamp(parkedUntil, locale),
-                  continue: goOn,
-                })
-          }
-        />
+      {listNote(reason)}
+      {listNote(
+        parkedUntil === undefined
+          ? undefined
+          : parkHeld
+            ? t("session.pending.parkedHeld", {
+                at: formatTimestamp(parkedUntil, locale),
+              })
+            : t("session.pending.parked", {
+                at: formatTimestamp(parkedUntil, locale),
+                continue: goOn,
+              }),
       )}
       {items.length === 0 && showEmpty ? (
         <p className="m-0 text-muted-foreground text-body">
@@ -850,38 +824,16 @@ export function PendingAnswers({
         </p>
       ) : null}
       {drawnItems.length === 0 ? null : stacked ? (
-        <RequestStack
-          hidden={items.length === 0}
-          joined={joined}
-          pages={
-            items.length > 1 ? (
-              <RequestPages
-                label={t("request.waiting", { count: items.length })}
-                at={viewedAt + 1}
-                total={items.length}
-                previousLabel={t("request.previous")}
-                nextLabel={t("request.next")}
-                onMove={(at) => view(at - 1)}
-              />
-            ) : undefined
-          }
-        >
-          <ul className="m-0 flex list-none flex-col p-0">
-            {drawnItems
-              .filter(
-                (request) => request === going || request === items[viewedAt],
-              )
-              .map((request) => (
-                <li
-                  key={request.request_id}
-                  data-request={request.request_id}
-                  hidden={request === going}
-                >
-                  {stackedRow(request)}
-                </li>
-              ))}
-          </ul>
-        </RequestStack>
+        among ? (
+          stackedInView
+        ) : (
+          <RequestStack
+            joined={joined}
+            pages={<RequestViewPages view={view} />}
+          >
+            {stackedInView}
+          </RequestStack>
+        )
       ) : (
         <ul
           className={cn(
@@ -974,7 +926,11 @@ export function PendingAnswers({
   if (title === undefined) return list;
   // `outcome`, not `shownHere`: the render in which a notice passes must still
   // hold the title the effect hands the keyboard to.
-  const titled = items.length > 0 || outcome !== null || titleHeld;
+  const titled =
+    items.length > 0 ||
+    (stacked && going !== null) ||
+    outcome !== null ||
+    titleHeld;
   return (
     <section
       aria-labelledby={titled ? title.id : undefined}
@@ -1003,67 +959,28 @@ export function PendingAnswers({
   );
 }
 
-/** The commands with a button; stopping the running turn is the composer's. */
-type ControlAction = Exclude<SessionControl["action"], "interrupt">;
-
-const CONTROL_ACTIONS = ["pause", "resume", "restart", "terminate"] as const;
-
-/** What each admission state takes, for a server that does not say. */
-const ACTIONS_BY_ADMISSION: Partial<
-  Record<SessionDetailData["admission_state"], readonly ControlAction[]>
-> = {
-  active: ["pause", "restart", "terminate"],
-  pausing: ["resume", "terminate"],
-  // A restart leaves it paused: the new context starts with the resume.
-  paused: ["resume", "restart", "terminate"],
-  resuming: ["terminate"],
-  recovery_required: ["terminate"],
-  closing: ["terminate"],
-  stopped: ["resume", "restart"],
-};
-
-/** The commands the session takes now; recovery has its own screen. */
-function actionsFor(session: SessionDetailData): readonly ControlAction[] {
-  const taken = session.available_actions;
-  if (taken) return CONTROL_ACTIONS.filter((action) => taken.includes(action));
-  // An owner's stop is not resumed or restarted: only a new session goes on.
-  if (session.termination) return [];
-  return ACTIONS_BY_ADMISSION[session.admission_state] ?? [];
-}
-
-function commandFor(
-  action: ControlAction,
-  session: SessionDetailData,
-  // The admission a terminate's dialog was opened on, when it was.
-  decidedOn: SessionDetailData["admission_state"] = session.admission_state,
-  discardUnsaved = false,
-): SessionControl {
-  const expected_revision = session.revision;
-  if (action === "restart") return { action, discardUnsaved };
-  if (action !== "terminate") return { action, body: { expected_revision } };
-  return {
-    action,
-    body: { expected_revision, expected_admission_state: decidedOn },
-  };
-}
-
 export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
   /** The session was started over: the chat has a line of it now. */
   readonly onRestarted?: () => void;
-  /** Starting over gives up unsaved work, as is said beside the button. */
-  readonly discards?: boolean;
+  /** Said under the start-over's name; only with it is unsaved work given up. */
+  readonly loses?: string | undefined;
   /** What else its end stops, said after what an end does. */
   readonly endsToo?: string | undefined;
   /** Drawn before the commands, on their line. */
   readonly lead?: ReactNode;
-  /** Drawn among the commands, ahead of the one that ends the session. */
-  readonly beforeEnd?: ReactNode;
   /**
-   * `head`: the one of pause and resume it takes now, in the session's head.
-   * `tab`: the others, at the details tab's foot. Absent, all of them.
+   * In the session's head: the one of pause and resume it takes now is a
+   * button, and the others are in the ⋯ menu with the host's. Absent, all of
+   * them are buttons.
    */
-  readonly at?: "head" | "tab" | undefined;
+  readonly head?:
+    | {
+        readonly menu: SessionHostMenu | undefined;
+        /** For a reader who may do nothing to the session: the host's alone. */
+        readonly hostOnly?: boolean;
+      }
+    | undefined;
 }
 
 const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
@@ -1072,12 +989,11 @@ const HEAD_ACTIONS: readonly ControlAction[] = ["pause", "resume"];
 export function SessionControls({
   session,
   lead,
-  beforeEnd,
-  at,
+  head,
   unavailable,
   refusal,
   onRestarted,
-  discards,
+  loses,
   endsToo,
 }: SessionControlsProps) {
   const { t } = useBlockText();
@@ -1096,10 +1012,11 @@ export function SessionControls({
   const confirming = confirmingFor?.id === session.id;
   const confirmingOn = confirmingFor?.on ?? session.admission_state;
   const reason = unavailable?.control;
-  const actions = actionsFor(session).filter(
-    (action) =>
-      at === undefined || HEAD_ACTIONS.includes(action) === (at === "head"),
-  );
+  const taken = head?.hostOnly ? [] : actionsFor(session);
+  const actions = head
+    ? taken.filter((action) => HEAD_ACTIONS.includes(action))
+    : taken;
+  const inMenu = taken.filter((action) => !actions.includes(action));
   const actionSet = actions.join(" ");
   const groupRef = useRef<HTMLDivElement>(null);
   const outcomeRef = useRef<HTMLOutputElement>(null);
@@ -1145,7 +1062,8 @@ export function SessionControls({
   // and the terminate button that opened it may be gone by now; the outcome
   // line stays.
   const settle = (next: Outcome) => {
-    if (confirming) outcomeRef.current?.focus();
+    // Refused, the button is still there to go back to.
+    if (confirming && next.kind !== "error") outcomeRef.current?.focus();
     setConfirmingFor(null);
     setOutcome(next);
   };
@@ -1158,7 +1076,7 @@ export function SessionControls({
   const run = (action: ControlAction) => {
     setOutcome(null);
     ranOn.current = actionSet;
-    control.mutate(commandFor(action, session, confirmingOn, discards), {
+    control.mutate(commandFor(action, session, confirmingOn, !!loses), {
       onSuccess: (response) => {
         if (action === "restart") onRestarted?.();
         settle(
@@ -1230,31 +1148,59 @@ export function SessionControls({
       data-slot="session-controls"
       className="flex flex-wrap gap-2"
     >
-      {buttons.filter((_, at) => actions[at] !== "terminate")}
-      {beforeEnd}
-      {buttons.filter((_, at) => actions[at] === "terminate")}
+      {buttons}
     </div>
   );
+  const { beforeEnd, items, adminItems } = head?.menu ?? {};
+  const own = inMenu.length > 0 || beforeEnd || items;
+  const command = (action: ControlAction, close: MenuClose) => (
+    <RowMenuItem
+      key={action}
+      tone={action === "terminate" ? "danger" : undefined}
+      reason={unavailable?.[action] ?? reason}
+      note={action === "restart" ? loses : undefined}
+      onSelect={() => {
+        close()?.focus();
+        choose(action);
+      }}
+    >
+      {t(`session.control.${action}`)}
+    </RowMenuItem>
+  );
+  const menu =
+    head && (own || adminItems) ? (
+      <RowMenu label={t("session.menu")} disabled={control.isPending}>
+        {(close) => (
+          <>
+            {inMenu
+              .filter((action) => action !== "terminate")
+              .map((action) => command(action, close))}
+            {beforeEnd?.(close)}
+            {inMenu.includes("terminate") ? command("terminate", close) : null}
+            {items?.(close)}
+            {adminItems && own ? <hr className="-mx-1 my-1 border-t" /> : null}
+            {adminItems?.(close)}
+          </>
+        )}
+      </RowMenu>
+    ) : null;
 
   return (
     <>
       <div className="flex min-w-0 flex-col items-start gap-1">
         <div className="flex flex-wrap items-center gap-2 self-stretch">
           {lead}
-          {actions.length === 0 && !beforeEnd ? null : group}
+          {actions.length === 0 ? null : group}
+          {menu}
         </div>
         {/* No say in the width: a long outcome would widen the panel's
             column right after a press. In the head the state itself tells a
-            command that was taken, so only a refusal is drawn. */}
+            command that was taken, so nothing is drawn. */}
         <OutcomeLine
           ref={outcomeRef}
           outcome={outcome}
           className={
-            at !== "head"
-              ? "w-0 min-w-full"
-              : outcome?.kind === "error"
-                ? "max-w-64"
-                : "not-focus:sr-only"
+            head === undefined ? "w-0 min-w-full" : "not-focus:sr-only"
           }
         />
       </div>
@@ -1286,7 +1232,10 @@ export function SessionComposer({
   startsOver = false,
   question,
   joined = false,
+  placeholder,
 }: SessionActionProps & {
+  /** The host's words for the empty box, while no question waits. */
+  readonly placeholder?: string | undefined;
   /** The question that waits: what is typed is its answer, not a message. */
   readonly question?: Extract<PendingRequest, { kind: "question" }> | undefined;
   /** What waits for an answer stands right on the box. */
@@ -1309,6 +1258,8 @@ export function SessionComposer({
   const failure = decide.error ?? answer.error ?? send.error;
   const waiting = useSlowPending(sending);
   const refused = useRefusal(refusal);
+  const answerRefused = useAnswerRefusal(refusal);
+  const sendRefused = waits === undefined ? refused : answerRefused;
   const [notice, setNotice] = useState<Outcome | null>(null);
   // A session parked for a person's answer still takes messages: they run
   // once the answer carries its work on.
@@ -1325,11 +1276,14 @@ export function SessionComposer({
       ? t("session.composer.adminStopped")
       : inactive
         ? t(
-            session.admission_state === "closed"
+            CLOSING_ADMISSION_STATES.includes(session.admission_state)
               ? "session.composer.closed"
-              : ENDED_ADMISSION_STATES.includes(session.admission_state)
+              : ENDED_ADMISSION_STATES.includes(session.admission_state) ||
+                  session.available_actions?.includes("resume")
                 ? "session.composer.inactive"
-                : "session.composer.held",
+                : unopenedOf(session)
+                  ? "session.composer.unopened"
+                  : "session.composer.held",
           )
         : undefined);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1341,7 +1295,16 @@ export function SessionComposer({
   }, []);
   const noticeRef = useRef<HTMLOutputElement>(null);
   const control = useSessionControl(session.id);
-  const turnId = session.current_turn_id;
+  // With no turn open, what the last one left running is what stops.
+  const background =
+    session.current_turn_id === null ? session.background_work : null;
+  const behind = Boolean(background);
+  // What was last sent is done by then: its word would hide the work's line.
+  useEffect(() => {
+    if (behind)
+      setNotice((current) => (current?.kind === "error" ? current : null));
+  }, [behind]);
+  const turnId = session.current_turn_id ?? background?.turn_id ?? null;
   const stop =
     session.admission_state === "active" &&
     turnId !== null &&
@@ -1349,17 +1312,20 @@ export function SessionComposer({
     unavailable?.interrupt === undefined
       ? {
           label: t("session.control.interrupt"),
-          pending: control.isPending,
+          pending: control.isPending || background?.stopping === true,
           onStop: () => {
             setNotice(null);
             control.mutate(
               { action: "interrupt", body: { target_turn_id: turnId } },
               {
+                // How the background work goes has a line of its own.
                 onSuccess: () =>
-                  setNotice({
-                    kind: "notice",
-                    text: t("session.control.sent"),
-                  }),
+                  background
+                    ? undefined
+                    : setNotice({
+                        kind: "notice",
+                        text: t(stopSentKey(session)),
+                      }),
                 onError: (error) =>
                   setNotice({ kind: "error", text: refused(error) }),
               },
@@ -1393,7 +1359,8 @@ export function SessionComposer({
     const field = root?.querySelector<HTMLElement>("textarea:not(:disabled)");
     // A refusal shows under the field; with the field off (the session
     // stopped meanwhile) it shows on the notice, where focus goes.
-    if (refusal && !field) setNotice({ kind: "error", text: refused(refusal) });
+    if (refusal && !field)
+      setNotice({ kind: "error", text: sendRefused(refusal) });
     // Focus must land on something seen.
     if (!field) {
       setNotice((current) =>
@@ -1417,13 +1384,15 @@ export function SessionComposer({
           ),
           queued: t("session.composer.queued"),
         }}
-        placeholder={t(
+        placeholder={
           waits === undefined
-            ? "session.composer.placeholder"
-            : waits.options.length === 0
-              ? "request.directOnly"
-              : "request.direct",
-        )}
+            ? (placeholder ?? t("session.composer.placeholder"))
+            : t(
+                waits.options.length === 0
+                  ? "request.directOnly"
+                  : "request.direct",
+              )
+        }
         joined={joined}
         stop={stop}
         value={draft}
@@ -1435,7 +1404,7 @@ export function SessionComposer({
           failure && notice?.kind !== "error"
             ? filesUnavailable(failure)
               ? t("attach.lost")
-              : refused(failure)
+              : sendRefused(failure)
             : undefined
         }
         attaching={attaching}
@@ -1480,13 +1449,23 @@ export function SessionComposer({
           page's last control. */}
       <OutcomeLine
         ref={noticeRef}
+        settled={reason !== undefined}
         outcome={
           notice ??
           (waiting
             ? { kind: "notice", text: t("session.wait.queued") }
             : waitsAfterDrain
               ? { kind: "notice", text: t("session.composer.drained") }
-              : null)
+              : background
+                ? {
+                    kind: "notice",
+                    text: t(
+                      background.stopping
+                        ? "session.background.stopping"
+                        : "session.background.running",
+                    ),
+                  }
+                : null)
         }
         className="not-empty:mt-2"
       />

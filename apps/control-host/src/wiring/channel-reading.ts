@@ -81,6 +81,7 @@ export function wireChannelReads(
     ...reads,
     recheck: gate.recheck,
     standing: gate.standing,
+    outsidersRead: gate.outsidersRead,
     outsidersIn,
     codeChannels: wireCodeChannelGate(deps),
   };
@@ -246,13 +247,14 @@ export function wireCodeChannelGate(
     store: createPostgresCodeChannelStore(deps.db),
     lists: createPostgresChannelMemberStore(deps.db),
     fill: (ref) => deps.access.channelMembers.fill(ref),
+    refused: (ref) => deps.access.channelMembers.refused(ref),
     readKinds: wireOutboxOutsiders(deps),
     logger: deps.logger,
   });
 }
 
 /** The same of an outbox row's channel, in its install's own team. */
-function wireOutboxOutsiders(
+export function wireOutboxOutsiders(
   deps: Parameters<typeof wireChannelReadAudience>[0],
 ): NonNullable<Parameters<typeof drainSlackOutbox>[0]["outsidersIn"]> {
   const audience = wireChannelReadAudience(deps);

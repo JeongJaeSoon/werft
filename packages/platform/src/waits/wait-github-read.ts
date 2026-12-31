@@ -23,10 +23,19 @@ import {
   type GitHubWork,
 } from "../github/ports/github-gate.ts";
 import type { SessionOutcomeStore } from "../sessions/ports/session-outcomes.ts";
+import {
+  type FollowedLook,
+  type FollowedReading,
+  failureFact,
+  readFollowedPullRequest,
+} from "./followed-read.ts";
 import { ciFailureShape, type InboundSeen } from "./wait-rules.ts";
 
 /** What a wait on a pull request waits for. */
-export type PullRequestWaitKind = Exclude<WaitTargetKind, "slack_reply">;
+export type PullRequestWaitKind = Exclude<
+  WaitTargetKind,
+  "slack_reply" | "time"
+>;
 
 /** How often GitHub is read for a wait, by what it waits for. */
 export const WAIT_READ_EVERY_MS: Readonly<Record<PullRequestWaitKind, number>> =
@@ -46,8 +55,18 @@ const FAILED_NAME_MAX = 120;
 /** All of them together, escaped, well inside what a row of facts may take. */
 const FAILED_NAMES_BYTES = 6_000;
 
-/** The newest review seen, by when it was submitted. Numbers, never text. */
-export type WaitBaseline = { submitted_at?: number; review_id?: number };
+/**
+ * What was seen last: the newest review, by when it was submitted, and of a
+ * pull request a session has as its work the newest comment and the failed
+ * checks (`checksKey`) too. Numbers, never text.
+ */
+export type WaitBaseline = {
+  submitted_at?: number;
+  review_id?: number;
+  commented_at?: number;
+  comment_id?: number;
+  checks?: number;
+};
 
 /** What was seen, without the text of anything anyone wrote. */
 export type WaitFacts = Record<string, unknown>;
@@ -80,15 +99,15 @@ export type WaitAnswer =
 
 export type WaitReading =
   | WaitAnswer
-  /**
-   * Nothing is known: the share is spent, GitHub gave no answer, or the push
-   * it waits on first is still on its way.
-   */
+  | FollowedReading
+  /** Nothing is known: the share is spent, or GitHub gave no answer. */
   | { kind: "unread"; againInMs: number }
   /** The pull request was merged or closed, and no person waits for more. */
-  | { kind: "over" }
-  /** The push it waits on first did not go through. */
-  | { kind: "push_failed"; pushIntentId: string; facts: WaitFacts }
+  | { kind: "over"; merged?: boolean }
+  /** The push an earlier version's wait hangs on is sent by no one. */
+  | { kind: "push_failed"; waitId: string; facts: WaitFacts }
+  /** The time it was set for has come: no read of GitHub's. */
+  | { kind: "due"; dueAt: Date }
   /** The agent, not a session, was refused the read: it waits in vain. */
   | { kind: "refused" };
 
@@ -118,15 +137,15 @@ export type WaitSubject =
 type OnPullRequest = PullRequestWaitTarget & { pullRequestNumber: number };
 
 /** What the reader needs of the gate's answer. */
-type ReadGrant = Pick<GitHubGrant, "api" | "unit">;
+export type ReadGrant = Pick<GitHubGrant, "api" | "unit">;
 
 /** Throws once the unit's share is spent or paused: the read stops there. */
-type Spend = (
+export type Spend = (
   grant: Pick<GitHubGrant, "unit">,
   requests: number,
 ) => Promise<void>;
 
-const isAfter = (
+export const isReviewAfter = (
   review: GitHubPullRequestReview,
   baseline: WaitBaseline,
 ): boolean => {
@@ -140,7 +159,10 @@ const baselineOf = (review: GitHubPullRequestReview): WaitBaseline => ({
   review_id: review.id,
 });
 
-const runsOf = (ci: GitHubCommitCi) => [...ci.checkRuns, ...ci.workflowRuns];
+export const runsOf = (ci: GitHubCommitCi) => [
+  ...ci.checkRuns,
+  ...ci.workflowRuns,
+];
 
 /**
  * Some run is reported, every one is completed, and none is left out: a
@@ -170,7 +192,7 @@ function failedNames(ci: GitHubCommitCi): string[] {
  * The names a row of facts keeps. PostgreSQL refuses half an emoji or a NUL
  * in them, and with it the whole read, so neither gets there.
  */
-function keptNames(failed: readonly string[]): string[] {
+export function keptNames(failed: readonly string[]): string[] {
   const kept: string[] = [];
   let bytes = 0;
   for (const name of failed.slice(0, FAILED_NAMES_KEPT)) {
@@ -248,7 +270,9 @@ export function createWaitGitHubReader(deps: {
         number,
         page,
       );
-      found.push(...reviews.filter((review) => isAfter(review, baseline)));
+      found.push(
+        ...reviews.filter((review) => isReviewAfter(review, baseline)),
+      );
       if (!more) break;
     }
     // By when each was submitted: one started first may be submitted last.
@@ -272,15 +296,11 @@ export function createWaitGitHubReader(deps: {
       : "not_repository_writer";
   }
 
-  /**
-   * The first review after `baseline` by a person who may write, passing one
-   * that says nothing, as a bare approval, where no person waits for it.
-   */
+  /** The first review after `baseline` by a person who may write. */
   async function readReviews(
     target: OnPullRequest,
     baseline: WaitBaseline,
     spend: Spend,
-    unasked: boolean,
   ): Promise<WaitAnswer> {
     const number = target.pullRequestNumber;
     const grant = await granted(target, "pull_request_read");
@@ -296,13 +316,6 @@ export function createWaitGitHubReader(deps: {
       };
       const reviewId = String(review.id);
       const reason = await ignoredFor(grant, review.author, spend);
-      if (reason === null && unasked && !review.hasBody) {
-        await spend(grant, 1);
-        if (!(await grant.api.reviewHasComments(number, review.id))) {
-          seen = baselineOf(review);
-          continue;
-        }
-      }
       if (reason === null) {
         return {
           kind: "happened",
@@ -391,6 +404,7 @@ export function createWaitGitHubReader(deps: {
         ...(failed.length === 0
           ? {}
           : { failure_shape: ciFailureShape(failed) }),
+        ...failureFact(sha, ci),
       },
       baseline: {},
       ignored: [],
@@ -407,23 +421,8 @@ export function createWaitGitHubReader(deps: {
       throw new Error(`a wait for ${target.kind} names a commit`);
     }
     return target.kind === "pr_review"
-      ? readReviews(target, baseline, spend, false)
+      ? readReviews(target, baseline, spend)
       : readMerge(target, spend);
-  }
-
-  /** The reviews no person waits for: none is, once the pull request is over. */
-  async function readUnasked(
-    target: PullRequestWaitTarget,
-    baseline: WaitBaseline,
-    spend: Spend,
-  ): Promise<WaitAnswer | { kind: "over" }> {
-    if (target.commitSha !== undefined) {
-      throw new Error(`a wait for ${target.kind} names a commit`);
-    }
-    const merge = await readMerge(target, spend);
-    return merge.kind === "happened"
-      ? { kind: "over" }
-      : readReviews(target, baseline, spend, true);
   }
 
   /**
@@ -451,23 +450,42 @@ export function createWaitGitHubReader(deps: {
     /**
      * Reads for a wait already armed, within the hourly share the outcome
      * refresher spends from. Nothing is refused for the share: a read it has
-     * no room for comes later. `unasked`: a wait for reviews the server armed
-     * by itself, and no person asked for.
+     * no room for comes later. `followed`: the pull request is the session's
+     * work, and everything new on it is read at once.
      */
     async read(
       target: PullRequestWaitTarget,
       baseline: WaitBaseline,
-      unasked = false,
+      followed: FollowedLook | null = null,
     ): Promise<WaitReading> {
       let unit: string | null = null;
-      const readBy = unasked ? readUnasked : readAs;
+      const spend: Spend = async (grant, requests) => {
+        unit = await grant.unit();
+        if (!(await deps.quota.spend(unit, requests))) {
+          throw new GitHubUnavailableError("The hourly share is spent");
+        }
+      };
       try {
-        return await readBy(target, baseline, async (grant, requests) => {
-          unit = await grant.unit();
-          if (!(await deps.quota.spend(unit, requests))) {
-            throw new GitHubUnavailableError("The hourly share is spent");
-          }
-        });
+        if (followed === null) return await readAs(target, baseline, spend);
+        if (target.commitSha !== undefined) {
+          throw new Error(`a wait for ${target.kind} names a commit`);
+        }
+        return await readFollowedPullRequest(
+          {
+            granted: (purpose) => granted(target, purpose),
+            ignoredFor,
+            spend,
+            giveBack: async (grant) => {
+              const unchanged = grant.api.unchangedReads();
+              if (unchanged > 0) {
+                await deps.quota.spend(await grant.unit(), -unchanged);
+              }
+            },
+          },
+          target.pullRequestNumber,
+          baseline,
+          followed,
+        );
       } catch (error) {
         if (error instanceof GitHubGateError) {
           return "sessionId" in target

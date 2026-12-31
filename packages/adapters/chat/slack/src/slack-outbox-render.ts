@@ -14,19 +14,23 @@ import {
   surfaceOutboxFrom,
   surfaceOutboxLook,
 } from "@werft-ai/platform";
+import { addressAskActions } from "./slack-address-ask.ts";
 import {
   type SlackAiLabel,
   slackWerftCardLabel,
   withSlackAiLabel,
 } from "./slack-ai-label.ts";
-import { slackApprovalButton } from "./slack-approval-button.ts";
+import { slackLinkButton } from "./slack-approval-button.ts";
 import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { slackChartBlock } from "./slack-chart.ts";
 import { slackCutLine } from "./slack-cut-line.ts";
 import { withDockerActions } from "./slack-docker-block.ts";
+import { slackGoogleFileBlock } from "./slack-google-file.ts";
 import { stripSlackGroupMentions } from "./slack-group-mentions.ts";
 import { slackListenChangeBlocks } from "./slack-listen-change.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
+import { slackNotStarted } from "./slack-not-started.ts";
+import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import {
   escapeSlackControls,
   isSafeLink,
@@ -36,9 +40,10 @@ import {
   slackProgressActions,
   slackProgressNoteBlocks,
 } from "./slack-progress-message.ts";
+import { slackRoutineCardRowBlocks } from "./slack-routine-card.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
-import { slackTextSections } from "./slack-sections.ts";
+import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 import { SLACK_USERNAME_MAX, slackNameWithin } from "./slack-sender-name.ts";
 import { slackFactLines } from "./slack-turn-facts.ts";
 import { slackUrlRefs } from "./slack-url-refs.ts";
@@ -101,14 +106,12 @@ export function slackInstructionSender(
   return `${slackNameWithin(name, SLACK_USERNAME_MAX - suffix.length)}${suffix}`;
 }
 
-/**
- * What goes to Slack: the body's Markdown as mrkdwn with every control
- * escaped, cut to fit with its link kept whole after it.
- */
+/** The links a body ends with, whole: the asks it names, then its own. */
 function outboxLink(body: SurfaceOutboxBody): string {
-  if (body.link_url === undefined || !isSafeLink(body.link_url)) return "";
+  const asks = slackNotStarted(body);
+  if (body.link_url === undefined || !isSafeLink(body.link_url)) return asks;
   const { link } = SLACK_OUTBOX_MESSAGES[body.locale ?? DEFAULT_USER_LOCALE];
-  return `<${body.link_url}|${link}>`;
+  return `${asks && `${asks}\n\n`}<${body.link_url}|${link}>`;
 }
 
 /** A last pass over the text as Slack will read it, before escaping. */
@@ -121,6 +124,7 @@ function outboxEscaper(
   return (value: string) =>
     escapeSlackControls(guard(value), {
       maskedLinks: "expand",
+      ...(body.own_links === undefined ? {} : { links: body.own_links }),
       ...(body.mention_user_ids === undefined
         ? {}
         : { userIds: body.mention_user_ids }),
@@ -129,8 +133,10 @@ function outboxEscaper(
 }
 
 /**
- * The reply as Slack blocks when it holds a table that fits a table block, or
- * charts: the text around them in sections, each of them, then the link. Null
+ * The reply as Slack blocks when it holds a table that fits a table block,
+ * charts or a link to a Google file on a line of its own, which is a button
+ * under what the link was called:
+ * the text around them in sections, each of them, then the link. Null
  * when the reply has none or too many blocks; the plain text then carries
  * each table as one line per row.
  */
@@ -157,6 +163,12 @@ export function slackReplyBlocks(
       const chart = slackChartBlock(part.chart, guard);
       if (chart === null) return null;
       blocks.push(chart);
+      continue;
+    }
+    if ("google" in part) {
+      if (guard(part.google.url) !== part.google.url) return null;
+      const locale = body.locale ?? DEFAULT_USER_LOCALE;
+      blocks.push(slackGoogleFileBlock(part.google, locale));
       continue;
     }
     // The text after a table opens with the break that closed the table.
@@ -211,7 +223,9 @@ export function slackOutboxText(
     // A cut can open a code fence whose close fell away, and Slack shows an
     // unclosed fence as plain text: what it held must be escaped too.
     piece = escaped(text.slice(0, cut));
-    cut -= piece.length - room;
+    // Down to none of it, where its last lines leave the body no room.
+    if (cut <= 0) return `${said.trimStart()}${after}`;
+    cut = Math.max(0, cut - (piece.length - room));
   }
   return `${piece}…${said}${after}`;
 }
@@ -224,21 +238,17 @@ export const slackAnswerBlocks = (
   slackReplyBlocks(body, guard) ??
   slackTextSections(slackOutboxText(body, guard), !body.unasked);
 
-export function sessionUrl(consoleOrigin: string | null, sessionId: string) {
+/** The session on the web, at the request that waits there when one is named. */
+export function sessionUrl(
+  consoleOrigin: string | null,
+  sessionId: string,
+  requestId?: string,
+) {
+  const at =
+    requestId === undefined ? "" : `#request=${encodeURIComponent(requestId)}`;
   return consoleOrigin === null
     ? undefined
-    : new URL(`/sessions/${sessionId}`, consoleOrigin).toString();
-}
-
-export function routineUrl(
-  consoleOrigin: string,
-  agentId: string,
-  routineId: string,
-) {
-  return new URL(
-    `/agents/${agentId}/routines/${routineId}`,
-    consoleOrigin,
-  ).toString();
+    : new URL(`/sessions/${sessionId}${at}`, consoleOrigin).toString();
 }
 
 /**
@@ -289,22 +299,6 @@ export function slackWerftNoticeEphemeral(
   const text = slackOutboxText(body, guard);
   const said = slackWerftSaid(body.tells, text, guard);
   return said === null ? { text } : { text, blocks: said };
-}
-
-/**
- * What Werft says of the work under the post, its words guarded as the text
- * is. The link is Werft's own, to a post of the same channel.
- */
-export function slackOutboxFoot(
-  body: SurfaceOutboxBody,
-  guard: SlackTextGuard = (text) => text,
-): string | undefined {
-  if (body.foot === undefined) return undefined;
-  const { text, link } = body.foot;
-  return [
-    ...(text === "" ? [] : [guard(text)]),
-    ...(link === undefined ? [] : [`<${link.url}|${link.label}>`]),
-  ].join(" · ");
 }
 
 export function slackOutboxPresentation(
@@ -370,7 +364,9 @@ export function slackOutboxPresentation(
       ? (["pause", claim.body.routine_id] as const)
       : claim.body.resume_routine_id !== undefined
         ? (["resume", claim.body.resume_routine_id] as const)
-        : (["stop", claim.body.stop_follow_up_id] as const);
+        : claim.body.continue_run_id !== undefined
+          ? (["continue", claim.body.continue_run_id] as const)
+          : (["stop", claim.body.stop_follow_up_id] as const);
   if (claim.kind === "routine_notice" && id !== undefined) {
     const said = slackWerftSaid(
       claim.body.tells,
@@ -425,12 +421,14 @@ export function slackOutboxPresentation(
   const card =
     slackStartCardBlocks(claim) ??
     slackRoutineProposalRowBlocks(claim) ??
+    slackRoutineCardRowBlocks(claim) ??
     claim.body.blocks;
   if (card !== undefined) {
     return {
       kind: "blocks",
       blocks: withSlackAiLabel(card, locale, label, foot),
-      fallback: claim.kind === "handoff_line",
+      fallback:
+        claim.kind === "handoff_line" || claim.kind === "routine_notice",
     };
   }
   const escaped = outboxEscaper(claim.body, guard);
@@ -440,7 +438,7 @@ export function slackOutboxPresentation(
     guard,
   );
   if (slackNoticeLook(claim)) {
-    const button = slackApprovalButton(claim, locale ?? DEFAULT_USER_LOCALE);
+    const button = slackLinkButton(claim, locale ?? DEFAULT_USER_LOCALE);
     const { link_url: _, ...unlinked } = above;
     // A notice may be its facts alone.
     const said =
@@ -451,16 +449,19 @@ export function slackOutboxPresentation(
             slackOutboxText(button.length === 0 ? above : unlinked, guard),
             guard,
           );
-    return said === null
-      ? { kind: "text" }
-      : {
-          kind: "blocks",
-          blocks: [
-            ...withDockerActions([...said, ...lines], claim.body, locale),
-            ...button,
-          ],
-          fallback: true,
-        };
+    if (said === null) return { kind: "text" };
+    return {
+      kind: "blocks",
+      blocks: [
+        ...withDockerActions([...said, ...lines], claim.body, locale),
+        ...button,
+        ...addressAskActions(claim.body, locale),
+        ...(claim.body.by_dm && foot !== undefined
+          ? [slackContextLine(foot)]
+          : []),
+      ],
+      fallback: true,
+    };
   }
   const reply =
     claim.kind === "reply" ||

@@ -80,7 +80,8 @@ export function repositoryOf(
   };
 }
 
-const ruleColumns = {
+/** A function: access-control can load this module before it is ready itself. */
+const ruleColumns = () => ({
   id: maskingRules.id,
   name: maskingRules.name,
   regex: maskingRules.regex,
@@ -89,7 +90,7 @@ const ruleColumns = {
   updatedByUserId: maskingRules.updatedBy,
   updatedByName: userDisplayName(sql`${maskingRules.updatedBy}`),
   updatedAt: maskingRules.updatedAt,
-};
+});
 
 /** The screen's rules, by name; the one rule where `id` is named. */
 async function rulesOf(
@@ -98,7 +99,7 @@ async function rulesOf(
   id?: MaskingRuleId,
 ): Promise<MaskingRuleRecord[]> {
   const rows = await db
-    .select(ruleColumns)
+    .select(ruleColumns())
     .from(maskingRules)
     .where(
       and(

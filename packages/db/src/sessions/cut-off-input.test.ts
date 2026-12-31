@@ -4,6 +4,7 @@ import {
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
+import type { ErrorCode } from "@werft-ai/contracts/errors";
 import {
   guestUse,
   type SessionCatalog,
@@ -21,6 +22,11 @@ import {
   createPostgresWorkerUnitOfWork,
   createPostgresSessionUnitOfWork as createSurfaceSessionUnitOfWork,
 } from "../index.ts";
+import { saveBudgetLimit } from "../limits/budget-accounts.ts";
+import {
+  recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
+} from "../limits/exchange-budget.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
@@ -35,8 +41,9 @@ import {
   workspaces,
 } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import { launchSession } from "../testing/launches.ts";
-import { person } from "../testing/people.ts";
+import { idOf, person } from "../testing/people.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { attemptRequestersOf } from "./attempt-requesters.ts";
@@ -45,9 +52,12 @@ import {
   CUT_OFF_INPUT_LINE,
   EDITED_INPUT_LINE,
   LEFT_TRACE_LINE,
+  LEFT_TRACES_LINE,
   NEW_WORKER_LINE,
+  stoppedInputLines,
 } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
+import { LAST_TURN_LINE } from "./last-turn-error.ts";
 
 /**
  * The turn right after one its worker's lost lease cut off is handed the
@@ -167,11 +177,13 @@ async function nextWorker(sessionId: string) {
   return workerOf(claimed, executionId);
 }
 
-/** The input, without the line every new worker's first one starts with. */
+/** The input, without the lines on the worker and the turn before. */
 async function delivered(worker: Awaited<ReturnType<typeof nextWorker>>) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
-  const message = next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, "");
+  const message = withoutLastTurn(
+    next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, ""),
+  );
   return { ...next.input, message };
 }
 
@@ -209,6 +221,144 @@ async function sourceOfFirstTurn(sessionId: string, source: object) {
     .set({ sources: { direct: [source], inherited: [] } as never })
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
 }
+
+type RefusedTurn = { sessionId: string; attemptId: string; turnId: string };
+
+describe("a turn starts with why the one before it did not finish", () => {
+  const afterEnd = async (
+    end: Partial<Pick<typeof turns.$inferSelect, "status" | "terminalReason">> &
+      Partial<Pick<typeof turns.$inferSelect, "errorCode">>,
+    before:
+      | ((turn: RefusedTurn) => Promise<unknown>)
+      | "purged" = async () => {},
+  ) => {
+    const worker = await runningTurn();
+    if (before !== "purged") {
+      await before({
+        sessionId: worker.sessionId,
+        attemptId: worker.scope.attempt_id,
+        turnId: "1",
+      });
+    }
+    await cutOff(worker);
+    await send(worker.sessionId, "second input");
+    const next = await nextWorker(worker.sessionId);
+    // Only a turn no checkpoint covers keeps the next worker out, so the end
+    // is written once that worker is in.
+    await db
+      .update(turns)
+      .set(end)
+      .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 1)));
+    if (before === "purged") {
+      await db.execute(
+        sql`DELETE FROM events WHERE session_id = ${worker.sessionId}::uuid`,
+      );
+    }
+    const said = async () =>
+      (await gateway.nextInput(next.principal, next.scope)).input?.message;
+    const message = await said();
+    expect(await said()).toBe(message);
+    if (!message?.startsWith(LAST_TURN_LINE)) return null;
+    return JSON.parse(message.split("\n")[1] ?? "").error;
+  };
+
+  test.each<[string, ErrorCode | null, string, string]>([
+    ["worker_gone", null, "turn_cut_off", "check_first"],
+    ["worker_ownership_lost", null, "turn_cut_off", "check_first"],
+    [
+      "storage_unavailable",
+      "BACKEND_UNAVAILABLE",
+      "turn_not_saved",
+      "check_first",
+    ],
+    ["emergency_stopped", "SESSION_STOPPED", "turn_stopped", "check_first"],
+    ["conversation_hidden", "SESSION_STOPPED", "turn_stopped", "check_first"],
+    ["api_error", "PROVIDER_BUSY", "provider_busy", "retry_later"],
+    ["api_error", "PROVIDER_REFUSED", "provider_refused", "ask_person"],
+    ["turn_stalled", null, "turn_stalled", "check_first"],
+    ["turn_timeout", null, "turn_timed_out", "check_first"],
+    // Nothing the table has a code of, and a code worded for a refused call.
+    ["api_error", null, "turn_failed", "check_first"],
+    ["permission_revoked", "FORBIDDEN", "turn_failed", "check_first"],
+  ])("%s, %s", async (terminalReason, errorCode, code, next) => {
+    const error = await afterEnd({ terminalReason, errorCode });
+    expect(error).toMatchObject({ code, next });
+    expect(error.message).not.toContain("{");
+  });
+
+  const agentBudget =
+    (over: Partial<Parameters<typeof recordBudgetAccountRefusal>[1]> = {}) =>
+    (turn: RefusedTurn) =>
+      recordBudgetAccountRefusal(db, { ...turn, owner: "agent", ...over });
+  /** Something the turn's engine said, which refuses nothing. */
+  const said = ({ sessionId }: RefusedTurn) =>
+    db.execute(sql`
+      INSERT INTO events (session_id, turn_id, type, payload)
+      SELECT session_id, id, 'text', '{"text": "On it."}' FROM turns
+      WHERE session_id = ${sessionId}::uuid AND sequence = 1`);
+  const short = { reserveCostUsd: 1, budgetLeftUsd: 0.5 };
+  test.each<[string, ((turn: RefusedTurn) => Promise<unknown>) | "purged"]>([
+    ["budget_exceeded", agentBudget()],
+    ["budget_zero", agentBudget({ budgetZero: true })],
+    ["budget_too_small", agentBudget(short)],
+    ["budget_held", agentBudget({ ...short, budgetHeld: true })],
+    [
+      "session_limit",
+      (turn) => recordSessionLimitRefusal(db, { ...turn, limit: "spend" }),
+    ],
+    [
+      "model_price_unknown",
+      (turn) =>
+        recordSessionLimitRefusal(db, {
+          ...turn,
+          limit: "unknown_price_tokens",
+        }),
+    ],
+    // The session's own total ended it, and no call was refused.
+    ["session_limit", (turn) => said(turn)],
+    ["turn_out_of_budget", "purged"],
+    // The refusal went into the archive, with some of its events left.
+    [
+      "turn_out_of_budget",
+      async (turn) => {
+        await said(turn);
+        await db.insert(schema.sessionEventArchives).values({
+          sessionId: turn.sessionId,
+          fromId: 0,
+          throughId: 0,
+          objectKey: "chunk",
+          versionId: "1",
+          sha256: "0",
+          eventCount: 1,
+          bytes: 1,
+          lastCreatedAt: sql`now()`,
+          lastOccurredAt: sql`now()`,
+        });
+      },
+    ],
+  ])("a budget that ended it is named: %s", async (code, refused) => {
+    const error = await afterEnd(
+      { terminalReason: "budget_exceeded", errorCode: "BUDGET_EXCEEDED" },
+      refused,
+    );
+    expect(error.code).toBe(code);
+    expect(error.message).not.toContain("{");
+  });
+
+  test("one whose end is not known says so", async () => {
+    expect(await afterEnd({ status: "outcome_unknown" })).toMatchObject({
+      code: "recovery_required",
+      reason: "unknown",
+    });
+  });
+
+  test.each(["completed", "interrupted", "cancelled"])(
+    "not one that ended %s",
+    async (status) => {
+      expect(await afterEnd({ status, terminalReason: null })).toBeNull();
+    },
+  );
+});
 
 describe("the turn right after a cut-off turn", () => {
   test("a message sent after the cut gets the cut-off input first, recorded on the turn", async () => {
@@ -786,12 +936,12 @@ describe("a cut-off routine's run", () => {
       terminalReason: TURN_EMERGENCY_STOPPED_REASON,
     });
     expect((await delivered(await nextWorker(stopped))).message).toBe(
-      "second input",
+      `${stoppedInputLines("emergency")[0]}\n\nfirst input\n\nThe new request:\n\nsecond input`,
     );
 
     const reached = await runCutOffBehind({ forwardAllowedAt: new Date() });
     expect((await delivered(await nextWorker(reached))).message).toBe(
-      `${LEFT_TRACE_LINE}\n\nthe run's input\n\nThe new request:\n\nsecond input`,
+      `${LEFT_TRACES_LINE}\n\nfirst input\n\n---\n\nthe run's input\n\nThe new request:\n\nsecond input`,
     );
     expect(await recordOf(reached, 3)).toMatchObject({
       turn: 2,
@@ -947,9 +1097,214 @@ describe("a cut-off input whose message was edited", () => {
     });
   }
 
-  test("on the web a turn that names no one is not gone on from", async () => {
-    const { sessionId } = await cutOffFromPlace();
-    expect(await continueOf(sessionId, 1, "web")).toBe("writer_unnamed");
-    expect(await continueOf(sessionId, 1)).toBe("accepted");
+  describe("what a turn is read with is what a press on the web comes to", () => {
+    type Cut = Awaited<ReturnType<typeof cutOffFromPlace>>;
+    const first = (
+      { sessionId }: Cut,
+      set: Partial<typeof turns.$inferInsert>,
+    ) =>
+      db
+        .update(turns)
+        .set(set)
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+    const ofRoutine = (cut: Cut, kind: "member" | "guest" | "unknown") =>
+      first(cut, {
+        actorId: null,
+        requesterKind: "routine",
+        requesterId: crypto.randomUUID(),
+        requesterAuth: { method: "routine", slack_user_kind: kind } as never,
+      });
+    const session = (
+      { sessionId }: Cut,
+      set: Partial<typeof sessions.$inferInsert>,
+    ) => db.update(sessions).set(set).where(eq(sessions.id, sessionId));
+    const agent = (
+      { workspaceId }: Cut,
+      set: Partial<typeof agents.$inferInsert>,
+    ) => db.update(agents).set(set).where(eq(agents.workspaceId, workspaceId));
+    const byPerson = (cut: Cut) =>
+      first(cut, { actorId: idOf(asker), requesterKind: "user" });
+
+    const CASES: [
+      name: string,
+      arrange: (cut: Cut) => Promise<unknown>,
+      refused: string | null,
+      onWeb: string,
+      inSlack: string,
+    ][] = [
+      ["a person's", byPerson, null, "accepted", "accepted"],
+      [
+        "a member's routine's",
+        (cut) => ofRoutine(cut, "member"),
+        null,
+        "accepted",
+        "accepted",
+      ],
+      [
+        "a routine's whose writer is a guest",
+        (cut) => ofRoutine(cut, "guest"),
+        "writer_unnamed",
+        "writer_unnamed",
+        "accepted",
+      ],
+      [
+        "a routine's whose writer is not known",
+        (cut) => ofRoutine(cut, "unknown"),
+        "writer_unnamed",
+        "writer_unnamed",
+        "accepted",
+      ],
+      [
+        "one that names no one",
+        async () => {},
+        "writer_unnamed",
+        "writer_unnamed",
+        "accepted",
+      ],
+      [
+        "one whose message was edited",
+        async (cut) => {
+          await byPerson(cut);
+          await markEdited(cut.workspaceId);
+        },
+        "source_edited",
+        "source_edited",
+        "source_edited",
+      ],
+      [
+        "one that carries a message deleted since",
+        async (cut) => {
+          await byPerson(cut);
+          await first(cut, {
+            sources: { direct: [], inherited: [PLACE] } as never,
+          });
+          await markDeleted(cut.workspaceId);
+        },
+        "source_deleted",
+        "source_deleted",
+        "source_deleted",
+      ],
+      [
+        "of a session started over",
+        async (cut) => {
+          await byPerson(cut);
+          await session(cut, { contextRestartRequestedAt: new Date() });
+        },
+        "context_restarted",
+        "superseded",
+        "superseded",
+      ],
+      [
+        "of an agent with a budget of 0",
+        async (cut) => {
+          await byPerson(cut);
+          const [row] = await db
+            .select({ id: agents.id })
+            .from(agents)
+            .where(eq(agents.workspaceId, cut.workspaceId));
+          if (!row) throw new Error("no agent");
+          await saveBudgetLimit(
+            db,
+            cut.workspaceId,
+            { kind: "agent", agentId: row.id },
+            { costUsd: 0 },
+          );
+        },
+        "agent_budget_zero",
+        "agent_budget_zero",
+        "agent_budget_zero",
+      ],
+      [
+        "of a deleted agent",
+        async (cut) => {
+          await byPerson(cut);
+          await agent(cut, { status: "archived" });
+        },
+        "agent_deleted",
+        "agent_deleted",
+        "agent_deleted",
+      ],
+      [
+        "of an agent under an emergency stop",
+        async (cut) => {
+          await byPerson(cut);
+          await agent(cut, {
+            status: "paused",
+            emergencyStoppedAt: new Date(),
+            emergencyStoppedBy: idOf(asker),
+            emergencyStopReason: "stop",
+          });
+        },
+        "emergency_stopped",
+        "emergency_stopped",
+        "emergency_stopped",
+      ],
+      [
+        "of a session whose requester was deactivated",
+        async (cut) => {
+          await byPerson(cut);
+          await session(cut, { takeoverRequiredAt: new Date() });
+        },
+        "requester_inactive",
+        "awaiting_takeover",
+        "awaiting_takeover",
+      ],
+      [
+        "of a session that cannot be saved",
+        async (cut) => {
+          await byPerson(cut);
+          await session(cut, { checkpointPendingReason: "of a newer release" });
+        },
+        "checkpoint_unavailable",
+        "checkpoint_unavailable",
+        "checkpoint_unavailable",
+      ],
+      [
+        "of a session that does another agent's work",
+        async (cut) => {
+          await byPerson(cut);
+          await session(cut, { handedByAgentId: crypto.randomUUID() });
+        },
+        "handed_work",
+        "handed_work",
+        "handed_work",
+      ],
+    ];
+    test.each(CASES)("%s", async (_name, arrange, refused, onWeb, inSlack) => {
+      const cut = await cutOffFromPlace();
+      await arrange(cut);
+      expect((await publicTurn(cut.sessionId, "1"))?.continue_refused).toBe(
+        refused as never,
+      );
+      expect(await continueOf(cut.sessionId, 1, "web")).toBe(onWeb as never);
+      // Taken once already, the same press answers again.
+      expect(await continueOf(cut.sessionId, 1, "slack")).toBe(
+        (onWeb === "accepted" ? "replayed" : inSlack) as never,
+      );
+    });
+
+    test("one a later turn goes on from, or whose own message was deleted, is read with nothing to press", async () => {
+      const behind = await cutOffFromPlace();
+      await byPerson(behind);
+      await send(behind.sessionId, "second input", asker);
+      const deleted = await cutOffFromPlace();
+      await byPerson(deleted);
+      await markDeleted(deleted.workspaceId);
+      for (const { sessionId } of [behind, deleted]) {
+        const read = await publicTurn(sessionId, "1");
+        expect(read && "continue_refused" in read).toBe(false);
+      }
+    });
+
+    test("the turn that goes on from a routine's is the presser's", async () => {
+      const cut = await cutOffFromPlace();
+      await ofRoutine(cut, "member");
+      expect(await continueOf(cut.sessionId, 1, "web")).toBe("accepted");
+      expect(await publicTurn(cut.sessionId, "2")).toMatchObject({
+        message: "first input",
+        created_by: { user_id: idOf(asker) },
+        requester: { kind: "user", id: idOf(asker) },
+      });
+    });
   });
 });

@@ -1,0 +1,1061 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Locator, Page } from "playwright-core";
+import {
+  type Console,
+  DEMO_FIXTURES,
+  openPage,
+  startConsole,
+} from "./harness.ts";
+
+/*
+ * What only a drawn page can say of the shared parts: how high they stand at
+ * each width, how far a finger reaches, what gives way first, how they move.
+ */
+
+const AGENT = "00000000-0000-4000-8000-000200000001";
+const NOW = Date.parse(DEMO_FIXTURES.recorded_at);
+const LONG_AGENT = "환불과 배송 문의를 맡는 고객지원 도우미";
+const LONG_PERSON = "아주 긴 이름을 쓰는 고객지원 담당자";
+
+const MCP_SERVER = "00000000-0000-4000-8000-001200000001";
+const THREADS = [
+  ["3bb67940-0000-4000-8000-000000000000", "waiting", "needs_input"],
+  ["3ecd8e9d-0000-4000-8000-000000000000", "resting", "stopped"],
+] as const;
+
+/** The demo, with a talk that has threads and a server whose tools changed. */
+function withThreadsAndChanges() {
+  const fixtures = structuredClone(DEMO_FIXTURES);
+  const answer = (path: string) => {
+    const found = fixtures.responses[path];
+    if (!found || !("json" in found)) throw new Error(`no answer for ${path}`);
+    // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+    return found.json as any;
+  };
+  const talk = answer(`/v1/agents/${AGENT}/dm/talk`);
+  const [first] = talk.items;
+  talk.items.push({
+    ...first,
+    id: "00000000-0000-4000-8000-000900000031",
+    sent_at: "2026-12-16T03:10:00.000Z",
+    body: "이 둘을 봐 주세요.",
+    threads: THREADS.map(([id]) => ({ topic_id: id, placed_by: "agent" })),
+    turns: [{ ...first.turns[0], decision: "spawn_task", answer: null }],
+  });
+  answer(`/v1/agents/${AGENT}/dm/threads`).items = THREADS.map(
+    ([id, group, status]) => ({
+      id,
+      started_at: "2026-12-16T03:10:00.000Z",
+      last_activity_at: "2026-12-16T03:20:00.000Z",
+      first_message: { source: "web", preview: null, body_state: null },
+      open: false,
+      slack_thread: null,
+      group,
+      session: {
+        id,
+        title: "결제 웹훅이 실패하면 다시 보내기",
+        status,
+        admission_state: "active",
+        pause_reason: null,
+        awaiting: [],
+        last_turn_cut_off: false,
+        closed_unfinished: false,
+      },
+      from_talk: [],
+    }),
+  );
+  const [server] = answer("/v1/workspace/mcp-servers").items;
+  server.tools_unread = { added: 1, now_writes: 0, now_reads: 0, removed: 0 };
+  server.tools.push({
+    name: "close_ticket",
+    description: null,
+    read_only: false,
+    choice: null,
+    allowed: false,
+    off: "new",
+  });
+  return fixtures;
+}
+
+let site: Console;
+let longNames: Console;
+beforeAll(async () => {
+  const renamed = JSON.parse(
+    JSON.stringify(DEMO_FIXTURES)
+      .replaceAll("배포 지기", LONG_AGENT)
+      .replaceAll("김도현", LONG_PERSON)
+      .replaceAll("정서윤", "아주 긴 이름을 쓰는 첫 번째 관리자")
+      .replaceAll("박하린", "아주 긴 이름을 쓰는 두 번째 관리자"),
+  ) as typeof DEMO_FIXTURES;
+  [site, longNames] = await Promise.all([
+    startConsole({ fixtures: withThreadsAndChanges(), now: () => NOW }),
+    startConsole({ fixtures: renamed, now: () => NOW }),
+  ]);
+});
+afterAll(async () => {
+  await Promise.all([site?.close(), longNames?.close()]);
+});
+
+/**
+ * What a screen draws once an answer comes, with no placeholder until then:
+ * nothing else on the page says it is still to come.
+ */
+const COMES_LATE: readonly (readonly [path: RegExp, parts: string[]])[] = [
+  // The teams to filter by.
+  [/^\/agents$/, ['main [data-slot="native-select"] >> nth=1']],
+  // Who may use it, with the teams to choose from.
+  [/\?tab=permissions$/, ['main [data-slot="checkbox"] >> nth=2']],
+  [/^\/my-sessions/, ['main button[aria-label*="끄기 ("] >> nth=1']],
+  [
+    /^\/my-sessions\?session=/,
+    [
+      '[data-slot="my-session-panel"] [data-slot="copy-button"]',
+      '[data-slot="my-session-panel"] button:has-text("이름 바꾸기")',
+    ],
+  ],
+  // The threads of the last message, and what one of them asks.
+  [
+    /^\/dm\/[^?]*$/,
+    [
+      'main button[aria-label="다른 스레드로 옮기기"] >> nth=1',
+      'main [data-slot="request-answers"]',
+    ],
+  ],
+  [/^\/dm\/.*\?topic=/, ['main [data-slot="request-answers"]']],
+];
+
+async function open(
+  path: string,
+  width: number,
+  { on = site, still = false, locale = "ko-KR" } = {},
+) {
+  const page = await openPage(on, { width, locale, trace: false });
+  page.setDefaultTimeout(10_000);
+  // How wide a time is depends on how long ago it was.
+  await page.clock.setFixedTime(NOW);
+  await page.emulateMedia({
+    reducedMotion: still ? "reduce" : "no-preference",
+  });
+  await page.goto(`${on.url}${path}`);
+  // On a phone a thread covers the talk, title and all.
+  await page.locator("h1").first().waitFor({ state: "attached" });
+  for (const [screen, parts] of COMES_LATE)
+    if (screen.test(path))
+      for (const part of parts) await page.locator(part).waitFor();
+  // A window stands outside main.
+  await page.waitForFunction(
+    () => !document.querySelector('[aria-busy="true"]'),
+  );
+  return page;
+}
+
+const box = async (part: Locator) => {
+  const at = await part.boundingBox();
+  if (!at) throw new Error("not drawn");
+  return at;
+};
+
+describe("one set of sizes on every screen", () => {
+  /** Each shared part's height and, where it has words, the size of them. */
+  const drawn = (page: Page) =>
+    page.evaluate(() =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          '[data-werft-button]:not([data-variant="link"]), [data-slot="input"], [data-slot="native-select"], [data-slot="segmented-control"]:not([data-stacked]), [data-slot="switch"], [data-slot="checkbox"]',
+        ),
+      ]
+        .filter((part) => part.checkVisibility() && part.offsetWidth > 1)
+        // Allow, deny and what stands beside them have a size of their own.
+        .filter(
+          (part) =>
+            !part.closest(
+              '[data-slot="request-answers"], [data-window-buttons]',
+            ),
+        )
+        .map((part) => {
+          const style = getComputedStyle(part);
+          // A field's own 44px holds a clear border around the line drawn.
+          const clear = Number.parseFloat(style.borderTopWidth);
+          const height =
+            part.offsetHeight -
+            (part.matches("input, select") && clear > 1 ? 2 * clear + 2 : 0);
+          return [
+            part.hasAttribute("data-werft-button")
+              ? `button ${part.dataset.size ?? "default"}${part.dataset.size === "sm" && part.closest("tr, li, [data-slot$='-row']") ? " in a row" : ""}`
+              : `${part.dataset.slot}${part.matches('select[data-size="sm"]') ? " sm" : ""}`,
+            part.matches("[data-werft-button], input, select")
+              ? `${height}/${Number.parseFloat(style.fontSize)}`
+              : `${height}`,
+          ] as const;
+        }),
+    );
+
+  // An `sm` button stands as high as any other; only a row's are lower.
+  test.each([
+    [
+      390,
+      {
+        "button default": ["36/15"],
+        "button icon": ["36/15"],
+        "button icon-sm": ["32/15"],
+        "button sm": ["36/15"],
+        "button sm in a row": ["32/15"],
+        input: ["36/16"],
+        "native-select": ["36/15"],
+        "native-select sm": ["32/15"],
+        "segmented-control": ["36"],
+        switch: ["26"],
+        checkbox: ["20"],
+      },
+    ],
+    [
+      820,
+      {
+        "button default": ["32/14"],
+        "button icon": ["32/14"],
+        "button icon-sm": ["28/14"],
+        "button sm": ["32/14"],
+        "button sm in a row": ["28/14"],
+        input: ["32/14"],
+        "native-select": ["32/14"],
+        "native-select sm": ["28/13"],
+        "segmented-control": ["32"],
+        switch: ["24"],
+        checkbox: ["18"],
+      },
+    ],
+    [
+      1440,
+      {
+        "button default": ["32/14"],
+        "button icon": ["32/14"],
+        "button icon-sm": ["28/14"],
+        "button sm": ["32/14"],
+        "button sm in a row": ["28/14"],
+        input: ["32/14"],
+        "native-select": ["32/14"],
+        "native-select sm": ["28/13"],
+        "segmented-control": ["32"],
+        switch: ["20"],
+        checkbox: ["16"],
+      },
+    ],
+  ])("at %i", async (width, sizes) => {
+    const seen: Record<string, Set<string>> = {};
+    await Promise.all(
+      [
+        "/settings/workspace/model-connections",
+        "/agents",
+        "/members",
+        "/sessions",
+        "/account",
+        "/agents/new",
+        "/audit-log",
+        // Beside a request's command stands the icon that copies it.
+        "/my-sessions?session=3bb67940-0000-4000-8000-000000000000",
+        "/operations/model-calls",
+        "/operations/tools?tool=Read",
+        "/operations/usage",
+        "/settings/workspace/integrations/github?repositories=open",
+        "/settings/workspace/integrations/slack",
+        "/settings/workspace/model-connections?connection=anthropic",
+        "/settings/workspace/monitoring",
+        `/agents/${AGENT}?tab=permissions`,
+        `/agents/${AGENT}?tab=general`,
+        `/agents/${AGENT}?tab=memory`,
+        `/agents/${AGENT}?tab=mcp`,
+        `/settings/workspace/mcp-servers/${MCP_SERVER}`,
+        `/dm/${AGENT}`,
+        `/dm/${AGENT}?topic=${THREADS[0][0]}`,
+      ].map(async (path) => {
+        const page = await open(path, width, { still: true });
+        for (const [kind, size] of await drawn(page)) {
+          seen[kind] ??= new Set();
+          seen[kind].add(size);
+        }
+        await page.context().close();
+      }),
+    );
+    expect(
+      Object.fromEntries(
+        Object.entries(seen).map(([kind, all]) => [kind, [...all].sort()]),
+      ),
+    ).toEqual(sizes);
+  });
+});
+
+describe("under a finger", () => {
+  test.each([
+    ["two icons in a row", "/sessions", /^오너 종료: /, /^대화 숨기기: /],
+    [
+      "two icons of a conversation's head",
+      "/sessions/3bb67940-0000-4000-8000-000000000000",
+      "세션 메뉴",
+      "옆 칸 열기",
+    ],
+    [
+      "a menu beside a switch",
+      `/agents/${AGENT}?tab=slack`,
+      "#dev 메뉴",
+      "#dev에서 사용",
+    ],
+  ])("%s take 44px each and none of the other's", async (_, path, a, b) => {
+    const page = await open(path, 820);
+    for (const name of [a, b]) {
+      const part = page.getByLabel(name).first();
+      await part.scrollIntoViewIfNeeded();
+      const missed = await part.evaluate((element) => {
+        const at = element.getBoundingClientRect();
+        const x = (at.left + at.right) / 2;
+        const y = (at.top + at.bottom) / 2;
+        return [
+          [x - 21, y],
+          [x + 21, y],
+          [x, y - 21],
+          [x, y + 21],
+        ].filter(
+          ([left = 0, top = 0]) =>
+            !element.contains(document.elementFromPoint(left, top)),
+        ).length;
+      });
+      expect(`${name} misses ${missed}`).toBe(`${name} misses 0`);
+    }
+    await page.context().close();
+  });
+
+  test.each([390, 820])(
+    "at %i a press anywhere in what is drawn is its own",
+    async (width) => {
+      const taken = await Promise.all(
+        [
+          `/agents/${AGENT}?tab=permissions`,
+          `/agents/${AGENT}?tab=memory`,
+          "/agents/new",
+          "/my-sessions",
+          "/operations/tools",
+          "/settings/workspace/monitoring",
+          "/settings/workspace/network-access",
+          "/settings/workspace/permissions?tab=roles",
+          `/settings/workspace/mcp-servers/${MCP_SERVER}`,
+          `/dm/${AGENT}`,
+        ].map(async (path) => {
+          const page = await open(path, width, { still: true });
+          const found = await page.evaluate(() => {
+            const CONTROL =
+              "[data-werft-button], [role=checkbox], [role=radio], [role=switch], [data-slot=segmented-control-item]";
+            return [
+              ...document.querySelectorAll<HTMLElement>(`main :is(${CONTROL})`),
+            ].flatMap((part) => {
+              if (!part.checkVisibility() || part.offsetWidth < 3) return [];
+              part.scrollIntoView({ block: "center" });
+              const at = part.getBoundingClientRect();
+              const x = (at.left + at.right) / 2;
+              const y = (at.top + at.bottom) / 2;
+              return [
+                [x, at.top + 1],
+                [x, at.bottom - 1],
+                [at.left + 1, y],
+                [at.right - 1, y],
+              ].flatMap(([left = 0, top = 0]) => {
+                const hit = document
+                  .elementFromPoint(left, top)
+                  ?.closest(`main :is(${CONTROL})`);
+                return hit && hit !== part
+                  ? [`${part.outerHTML.slice(0, 80)} → ${hit.id}`]
+                  : [];
+              });
+            });
+          });
+          await page.context().close();
+          return found.map((one) => `${path} ${one}`);
+        }),
+      );
+      expect(taken.flat()).toEqual([]);
+    },
+  );
+
+  test.each([390, 820])(
+    "at %i the edge of a stacked checkbox changes that one",
+    async (width) => {
+      const page = await open(`/agents/${AGENT}?tab=permissions`, width);
+      const boxes = page.locator("main [role=checkbox]");
+      const states = () =>
+        boxes.evaluateAll((all) =>
+          all.map((one) => one.getAttribute("aria-checked")),
+        );
+      const before = await states();
+      await boxes.first().scrollIntoViewIfNeeded();
+      const at = await box(boxes.first());
+      await page.mouse.click(at.x + at.width / 2, at.y + at.height - 1);
+      expect(await states()).toEqual(
+        before.map((state, index) =>
+          index > 0 ? state : state === "true" ? "false" : "true",
+        ),
+      );
+      await page.context().close();
+    },
+  );
+});
+
+describe("room", () => {
+  test.each([
+    ["ko-KR", true],
+    ["en-US", false],
+    ["ja-JP", false],
+  ])(
+    "a title's two buttons hold their words in %s, on one line: %p",
+    async (locale, oneLine) => {
+      const page = await open(`/agents/${AGENT}`, 390, { locale });
+      const buttons = page.locator(
+        '[data-slot="page-actions"] [data-werft-button]',
+      );
+      expect(await buttons.count()).toBe(2);
+      const [first, second] = await Promise.all([
+        box(buttons.first()),
+        box(buttons.last()),
+      ]);
+      expect(first.y === second.y).toBe(oneLine);
+      for (const button of await buttons.all()) {
+        const spare = await button.evaluate((element) => {
+          const words = document.createRange();
+          words.selectNodeContents(element);
+          return (
+            element.getBoundingClientRect().width -
+            words.getBoundingClientRect().width
+          );
+        });
+        expect(spare).toBeGreaterThan(20);
+      }
+      await page.context().close();
+    },
+  );
+
+  test("one dropdown on a setting row has the shared width, a pair is as wide as its words", async () => {
+    const page = await open(`/agents/${AGENT}?tab=routines`, 1440);
+    const [from, to] = ["모으기 시작하는 시각", "끝나고 올리는 시각"].map(
+      (name) => page.getByRole("combobox", { name, exact: true }),
+    ) as [Locator, Locator];
+    expect((await box(from)).width).toBeLessThan(120);
+    expect((await box(to)).width).toBeLessThan(120);
+
+    // The demo has no row with one: this row without its second.
+    await to.evaluate((select) =>
+      select.closest('[data-slot="native-select-wrapper"]')?.remove(),
+    );
+    expect((await box(from)).width).toBe(256);
+    await page.context().close();
+  });
+
+  test("a value goes under its description where the card is narrow, not the window", async () => {
+    const page = await open(`/agents/${AGENT}?tab=general`, 1440);
+    const row = page
+      .locator('[data-slot="setting-row"]')
+      .filter({ has: page.getByText("식별자", { exact: true }) })
+      .first();
+    const end = row.locator('[data-slot="setting-row-end"]');
+    const button = row.getByRole("button");
+    const name = row.getByText("식별자", { exact: true }).first();
+    const middle = (at: { y: number; height: number }) => at.y + at.height / 2;
+
+    expect((await box(end)).x).toBeGreaterThan((await box(name)).x + 200);
+
+    await page.locator("main").evaluate((main) => {
+      main.style.width = "30rem";
+    });
+    const [under, label, pressed, card] = await Promise.all([
+      box(end),
+      box(name),
+      box(button),
+      box(row),
+    ]);
+    expect(under.y).toBeGreaterThan(label.y + label.height);
+    expect(Math.abs(under.x - label.x)).toBeLessThan(1);
+    expect(Math.abs(middle(pressed) - middle(under))).toBeLessThan(1);
+    // The button ends where the row's words may.
+    expect(card.x + card.width - pressed.x - pressed.width).toBeLessThan(18);
+    await page.context().close();
+  });
+
+  test.each([
+    ["/sessions", 768, false],
+    ["/sessions", 1023, false],
+    ["/sessions", 390, true],
+    ["/agents", 768, true],
+    ["/members/teams", 390, true],
+  ])(
+    "%s at %i: rows only where the columns do not fit",
+    async (path, width, rows) => {
+      const page = await open(path, width);
+      const table = page.locator('[data-slot="table"]').first();
+      await table.waitFor();
+      expect(await table.evaluate((t) => t.hasAttribute("data-narrow"))).toBe(
+        rows,
+      );
+      if (path === "/sessions" && !rows)
+        expect(
+          await table
+            .locator("thead th")
+            .evaluateAll((all) =>
+              all
+                .filter((head) => head.checkVisibility())
+                .map((head) => head.textContent),
+            ),
+        ).toEqual(["제목", "에이전트", "상태", "시작", "비용", "오너 종료"]);
+      await page.context().close();
+    },
+  );
+
+  test.each([
+    ["ko-KR", false],
+    ["en-US", true],
+  ])(
+    "on a phone a time that would be cut takes a row, %s: %p",
+    async (locale, rows) => {
+      const page = await open(`/agents/${AGENT}`, 390, { locale });
+      const table = page.locator('[data-slot="table"]').first();
+      await table.waitFor();
+      expect(await table.evaluate((t) => t.hasAttribute("data-narrow"))).toBe(
+        rows,
+      );
+      expect(await table.locator("[data-cut]").count()).toBe(0);
+      await page.context().close();
+    },
+  );
+
+  /** What reaches past the page, and past the place a table scrolls in. */
+  const sideways = (page: Page) =>
+    page.evaluate(() => {
+      const wide = (element: Element) =>
+        element.scrollWidth > element.clientWidth + 1;
+      return [document.documentElement, ...document.querySelectorAll("*")]
+        .filter(
+          (element) =>
+            wide(element) &&
+            /auto|scroll/.test(getComputedStyle(element).overflowX) &&
+            !element.matches(
+              '[data-slot="table-container"], [data-slot="link-tabs"]',
+            ),
+        )
+        .map((element) => `${element.tagName} ${element.className}`);
+    });
+
+  test("a wide table in an answer scrolls in its own place, its dates and numbers whole", async () => {
+    const fixtures = withThreadsAndChanges();
+    const answer = [
+      "| 날짜 | 모델 | 입력 토큰 | 출력 토큰 | 캐시 읽기 | 메모 |",
+      "|---|---|---:|---:|---:|---|",
+      "| 2026-12-30 | sample-model | 192,400,000 | 8,120,400 | 1,204,000,000 | 환불 문의가 몰린 날입니다 |",
+    ].join("\n");
+    const session = "3bb67940-0000-4000-8000-000000000000";
+    // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+    const responses = fixtures.responses as any;
+    const events = responses[`/v1/sessions/${session}/events`];
+    events.sse = events.sse.replace(
+      /("type":"assistant","text":)"[^"]*"/,
+      (_: string, start: string) => start + JSON.stringify(answer),
+    );
+    const talk = responses[`/v1/agents/${AGENT}/dm/talk`].json.items;
+    talk[0].turns[0].answer = answer;
+    const on = await startConsole({ fixtures, now: () => NOW });
+    try {
+      for (const path of [`/dm/${AGENT}`, `/sessions/${session}`]) {
+        const page = await open(path, 390, { on });
+        const cells = page.locator('[data-slot="markdown"] td');
+        await cells.first().waitFor();
+        expect([path, await sideways(page)]).toEqual([path, []]);
+        const lines = await cells.evaluateAll((all) =>
+          all.map((cell) => {
+            const words = document.createRange();
+            words.selectNodeContents(cell);
+            return new Set(
+              [...words.getClientRects()].map((rect) => Math.round(rect.top)),
+            ).size;
+          }),
+        );
+        // All but the model's name and the note, which are words.
+        expect([path, [0, 2, 3, 4].map((at) => lines[at])]).toEqual([
+          path,
+          [1, 1, 1, 1],
+        ]);
+        const place = page
+          .locator('[data-slot="markdown"] [data-slot="table-container"]')
+          .first();
+        expect(
+          await place.evaluate((at) => at.scrollWidth > at.clientWidth),
+        ).toBe(true);
+        await page.context().close();
+      }
+    } finally {
+      await on.close();
+    }
+  });
+
+  test("the longest tool name ends in … in its card, and the page stays as wide", async () => {
+    const tool = `mcp__customer_support__${"list_every_ticket_with_its_".repeat(4)}notes`;
+    const on = await startConsole({
+      fixtures: JSON.parse(
+        JSON.stringify(DEMO_FIXTURES).replaceAll("WebFetch", tool),
+      ),
+      now: () => NOW,
+    });
+    try {
+      for (const width of [1440, 1280, 1024, 390]) {
+        const page = await open("/operations/tools", width, { on });
+        const named = page.locator(`main span[title="${tool}"]`);
+        await named.first().waitFor();
+        const cut = await named.evaluateAll((all) =>
+          all.map(
+            (name) =>
+              name.scrollWidth > name.clientWidth &&
+              getComputedStyle(name).textOverflow,
+          ),
+        );
+        expect([width, cut, await sideways(page)]).toEqual([
+          width,
+          ["ellipsis", "ellipsis"],
+          [],
+        ]);
+        await page.context().close();
+      }
+    } finally {
+      await on.close();
+    }
+  });
+
+  test("a carried conversation is one line, and its first message is in view once opened", async () => {
+    const session = "/v1/sessions/3bb67940-0000-4000-8000-000000000000";
+    const source = "3cf2e832-0000-4000-8000-000000000000";
+    const asked = `환불 사유 칸을 더해 주세요. ${"되돌리는 방법도 적어 주세요. ".repeat(6)}`;
+    const fixtures = structuredClone(DEMO_FIXTURES);
+    // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+    const responses = fixtures.responses as any;
+    responses[session].json.carried_from = {
+      session_id: source,
+      title: "환불 사유 칸을 더하고 지난 분기 자료를 옮기는 차례 정하기",
+      readable: true,
+    };
+    responses[`/v1/sessions/${source}/restarts`] = {
+      status: 200,
+      json: { can_rearm: false, items: [] },
+    };
+    responses[`${session}/carried-turns`] = {
+      status: 200,
+      json: {
+        items: [
+          {
+            asked,
+            asked_by: "정서윤",
+            answered: "칸을 비운 채로 먼저 더합니다.\n\n".repeat(12),
+            said_at: "2026-12-16T03:02:00.000Z",
+            withheld: false,
+          },
+        ],
+      },
+    };
+    const on = await startConsole({ fixtures, now: () => NOW });
+    try {
+      for (const width of [390, 1440]) {
+        const page = await open(session.slice(3), width, { on });
+        const line = page.locator('[data-slot="session-carried"] summary');
+        await line.waitFor();
+        expect([width, (await box(line)).height]).toEqual([
+          width,
+          width < 1024 ? 44 : 32,
+        ]);
+        await line.click();
+        const first = page.getByText(asked.trim());
+        await first.waitFor();
+        await page.waitForTimeout(200);
+        expect([
+          width,
+          await first.evaluate((words) => {
+            const { top, bottom } = words.getBoundingClientRect();
+            const seen = (y: number) =>
+              document.elementFromPoint(
+                words.getBoundingClientRect().left + 4,
+                y,
+              ) === words;
+            return seen(top + 4) && seen(bottom - 4);
+          }),
+        ]).toEqual([width, true]);
+        await page.context().close();
+      }
+    } finally {
+      await on.close();
+    }
+  });
+
+  test("on a phone a tool's name goes on after a _, and its description opens to all that was kept", async () => {
+    const tool = "mcp__customer_support__list_open_tickets_by_teams";
+    const kept = `Lists tickets. Give \`team\` and \`state\`. ${"Closed ones are left out. ".repeat(5)}Pass \`with_not…`;
+    const on = await startConsole({
+      fixtures: JSON.parse(
+        JSON.stringify(DEMO_FIXTURES)
+          .replaceAll("mcp__helpdesk__get_ticket", tool)
+          .replaceAll("문의 하나를 읽습니다", kept),
+      ),
+      now: () => NOW,
+    });
+    try {
+      const page = await open("/operations/tools", 390, { on });
+      await page.getByRole("button", { name: tool, exact: true }).click();
+      const title = page.getByRole("dialog").getByRole("heading", {
+        name: tool,
+      });
+      await title.waitFor();
+      const lines = await title.evaluate((heading) => {
+        const found: string[] = [];
+        let top: number | undefined;
+        const walk = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+        for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+          for (let at = 0; at < (node.nodeValue?.length ?? 0); at += 1) {
+            const letter = document.createRange();
+            letter.setStart(node, at);
+            letter.setEnd(node, at + 1);
+            const line = Math.round(letter.getBoundingClientRect().top);
+            if (line !== top) found.push("");
+            top = line;
+            found[found.length - 1] += letter.toString();
+          }
+        }
+        return found;
+      });
+      expect(lines.join("")).toBe(tool);
+      expect(lines.length).toBe(2);
+      expect(lines[0]?.endsWith("_")).toBe(true);
+
+      const words = page.locator('[data-slot="tool-detail"] > div').first();
+      const whole = () =>
+        words
+          .locator("[id]")
+          .first()
+          .evaluate((at) => at.scrollHeight <= at.clientHeight + 2);
+      expect(await whole()).toBe(false);
+      await words.getByRole("button", { name: "더 보기" }).click();
+      expect(await whole()).toBe(true);
+      expect(await words.locator("[id]").first().textContent()).toBe(
+        kept.replaceAll("`", ""),
+      );
+      expect(await words.locator("code").allTextContents()).toEqual([
+        "team",
+        "state",
+        "with_not…",
+      ]);
+      await page.context().close();
+    } finally {
+      await on.close();
+    }
+  });
+
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "on a phone a session's time is whole beside the longest names: %s",
+    async (locale) => {
+      const page = await open("/sessions", 390, { on: longNames, locale });
+      for (const path of ["/sessions", "/my-sessions"]) {
+        await page.goto(`${longNames.url}${path}`);
+        // When it was, or how long it has waited.
+        const waits = '[data-slot="row-wait"]:visible';
+        const times = page.locator(
+          `[data-slot="table-summary"] time:visible, ${waits}`,
+        );
+        for (const width of [390, 360]) {
+          await page.setViewportSize({ width, height: 844 });
+          await times.first().waitFor();
+          if (path === "/sessions") await page.locator(waits).first().waitFor();
+          const cut = await times.evaluateAll((all) =>
+            all.flatMap((time) => {
+              const words = document.createRange();
+              words.selectNodeContents(time);
+              const { right } = words.getBoundingClientRect();
+              for (let at = time.parentElement; at; at = at.parentElement)
+                if (
+                  getComputedStyle(at).overflowX !== "visible" &&
+                  at.getBoundingClientRect().right + 1 < right
+                )
+                  return [time.textContent];
+              return [];
+            }),
+          );
+          expect(await times.count()).toBeGreaterThan(5);
+          expect([path, width, cut]).toEqual([path, width, []]);
+        }
+      }
+      await page.context().close();
+    },
+  );
+
+  test("the longest permission's code is all there to read, on a PC and a phone", async () => {
+    const code = "agent.without_manager.assign";
+    const fixtures = structuredClone(DEMO_FIXTURES);
+    // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+    const responses = fixtures.responses as any;
+    responses["/v1/workspace/permissions"] = {
+      status: 200,
+      json: {
+        revision: 1,
+        policy: {
+          version: 1,
+          workspace_id: "00000000-0000-4000-8000-000000000002",
+          groups: [],
+          roles: [],
+          assignments: [],
+        },
+        matrix: [
+          {
+            action: code,
+            roles: ["admin"],
+            scope: "workspace",
+            check: "role",
+            assignable: true,
+            primary_owner: false,
+            outside_share: false,
+            agent_admin: false,
+          },
+        ],
+        users: [],
+        teams: [],
+      },
+    };
+    const on = await startConsole({ fixtures, now: () => NOW });
+    try {
+      for (const width of [1440, 1024, 390]) {
+        const page = await open("/settings/workspace/permissions", width, {
+          on,
+        });
+        const words = page.getByText(code);
+        if (width === 390)
+          await page.getByRole("button", { name: /^에이전트/ }).click();
+        await words.waitFor();
+        expect([
+          width,
+          await words.evaluate((at) => {
+            const cell = at.closest("td") as HTMLElement;
+            return (
+              at.getBoundingClientRect().right <=
+                cell.getBoundingClientRect().right &&
+              cell.scrollWidth <= cell.clientWidth
+            );
+          }),
+          await sideways(page),
+        ]).toEqual([width, true, []]);
+        await page.context().close();
+      }
+    } finally {
+      await on.close();
+    }
+  });
+
+  test("on a phone an agent's description stands in its row as its name does, however long", async () => {
+    const path = `/v1/agents/${AGENT}`;
+    for (const description of [
+      "문의를 나눕니다",
+      "",
+      "들어온 문의를 종류별로 나누고 급한 것부터 담당 팀에 넘깁니다. ".repeat(
+        3,
+      ),
+    ]) {
+      const fixtures = structuredClone(DEMO_FIXTURES);
+      // biome-ignore lint/suspicious/noExplicitAny: recorded answers of any shape
+      const responses = fixtures.responses as any;
+      responses[path].json.agent.description = description;
+      const on = await startConsole({ fixtures, now: () => NOW });
+      try {
+        const page = await open(`/agents/${AGENT}?tab=general`, 360, {
+          on,
+          locale: "en-US",
+        });
+        const places = await page
+          .locator('main [data-slot="setting-row"]')
+          .evaluateAll((rows) =>
+            rows
+              .filter((row) =>
+                /^(Name|Description)/.test(row.textContent ?? ""),
+              )
+              .map((row) => {
+                const [title, value, button] = [
+                  row.firstElementChild,
+                  ...(row.querySelector("[data-slot=setting-row-end]")
+                    ?.children ?? []),
+                ].map((part) => {
+                  const words = document.createRange();
+                  words.selectNodeContents(part as Element);
+                  return words.getBoundingClientRect();
+                });
+                if (!title || !value || !button) return null;
+                return {
+                  apart: title.right <= value.left,
+                  beside:
+                    value.right <= button.left &&
+                    value.top < button.bottom &&
+                    button.top < value.bottom,
+                };
+              }),
+          );
+        expect([description, places]).toEqual([
+          description,
+          [
+            { apart: true, beside: true },
+            { apart: true, beside: true },
+          ],
+        ]);
+        await page.context().close();
+      } finally {
+        await on.close();
+      }
+    }
+  });
+
+  test("a requester's name gives way before the agent's", async () => {
+    const page = await open("/sessions", 390, { on: longNames });
+    const cut = (slot: string) =>
+      page
+        .locator('[data-slot="session-admin-row"]')
+        .filter({ hasText: LONG_PERSON })
+        .filter({ hasText: LONG_AGENT })
+        .first()
+        .locator(`[data-slot="${slot}"]`)
+        .evaluate(
+          (part) =>
+            [part, ...part.querySelectorAll<HTMLElement>("*")].some(
+              (inner) => inner.scrollWidth > inner.clientWidth + 1,
+            ) && part.getBoundingClientRect().width,
+        );
+    const requester = await cut("row-requester");
+    const agent = await cut("row-agent");
+    // Down to its least before the agent's gives any.
+    expect(requester).toBe(20);
+    expect(agent === false || agent > 100).toBe(true);
+    await page.context().close();
+  });
+
+  test.each(["ko-KR", "en-US", "ja-JP"])(
+    "a long name gives way before the role beside it: %s",
+    async (locale) => {
+      const page = await open("/members", 768, { on: longNames, locale });
+      for (const width of [768, 820, 1023, 1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        // The table is fitted in a frame of its own.
+        await page.evaluate(
+          () =>
+            new Promise((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(done)),
+            ),
+        );
+        const roles = await page
+          .locator('main tbody [data-slot="badge"]')
+          .evaluateAll((all) =>
+            all.map((badge) => {
+              const cell = badge.closest("td") as HTMLElement;
+              const name = cell.querySelector("[data-gives]") as HTMLElement;
+              return {
+                past: Math.max(
+                  0,
+                  badge.getBoundingClientRect().right -
+                    cell.getBoundingClientRect().right,
+                ),
+                cut: badge.scrollWidth > badge.clientWidth,
+                name: name.clientWidth >= 48 && name.title.length > 10,
+              };
+            }),
+          );
+        // The primary owner, who is the reader ("(나)"), and another owner.
+        expect([width, roles]).toEqual([
+          width,
+          [
+            { past: 0, cut: false, name: true },
+            { past: 0, cut: false, name: true },
+          ],
+        ]);
+      }
+      await page.context().close();
+    },
+  );
+});
+
+describe("motion", () => {
+  const scaleOf = (part: Locator) =>
+    part.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((a) => a.finished));
+      return getComputedStyle(element).scale;
+    });
+
+  test("a press on a button's edge shrinks it, moves nothing else and still counts", async () => {
+    const page = await open("/members", 1440);
+    const button = page.getByRole("button", { name: "초대", exact: true });
+    const others = () =>
+      page
+        .locator("main :is(h1, a[href], button, input, select)")
+        .filter({ hasNotText: /^초대$/ })
+        .evaluateAll((all) =>
+          all.map((element) => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return [x, y, width, height].join();
+          }),
+        );
+    // The tab's count comes last.
+    await page.locator('[data-slot="item-count"]').first().waitFor();
+    const before = await others();
+    const at = await box(button);
+    await page.mouse.move(at.x + 1, at.y + at.height / 2);
+    await page.mouse.down();
+    expect(await scaleOf(button)).toBe("0.96");
+    expect(await others()).toEqual(before);
+    await page.mouse.up();
+    await page.getByRole("dialog").waitFor();
+    await page.context().close();
+  });
+
+  const TITLE_BUTTON = '[data-slot="page-actions"] [data-werft-button]';
+  test.each([
+    ["one of two that share a line", 390, "", TITLE_BUTTON, false, "0.98"],
+    [
+      "words that press like a link",
+      1440,
+      "?tab=memory",
+      'main [data-werft-button][data-variant="link"]',
+      false,
+      "1",
+    ],
+    ["under reduced motion", 1440, "", TITLE_BUTTON, true, "none"],
+  ])("%s, pressed", async (_, width, tab, selector, still, scale) => {
+    const page = await open(`/agents/${AGENT}${tab}`, width, { still });
+    const part = page.locator(selector).first();
+    await part.scrollIntoViewIfNeeded();
+    const at = await box(part);
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    expect(await scaleOf(part)).toBe(scale);
+    await page.context().close();
+  });
+
+  test.each([
+    [false, "0.3s", "0.15s"],
+    [true, "none", "none"],
+  ])("a toast comes and goes (reduced: %p)", async (still, comes, goes) => {
+    const page = await open("/members/invites", 1440, { still });
+    await page.route("**/v1/invites/*", (route) =>
+      route.fulfill({ status: 204 }),
+    );
+    // The page's own clock: a toast stays for seconds.
+    await page.clock.install();
+    await page.getByRole("button", { name: /초대 거두기$/ }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "거두기" })
+      .click();
+    const toast = page.locator("[data-toast-box]");
+    const motion = () =>
+      toast.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return style.animationName === "none"
+          ? "none"
+          : style.animationDuration;
+      });
+    await toast.waitFor();
+    expect(await motion()).toBe(comes);
+    await page.clock.pauseAt(Date.now() + 3_600_000);
+    await page.locator("[data-toast-box][data-leaving]").waitFor();
+    expect(await motion()).toBe(goes);
+    await page.context().close();
+  });
+});

@@ -1,9 +1,11 @@
 import type { SessionTrigger } from "@werft-ai/contracts";
 import type { SessionAttributionStore } from "@werft-ai/platform";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { characterOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
+  agents,
   apiKeys,
   catalogRepositoryGitHubApps,
   githubApps,
@@ -121,10 +123,17 @@ export function createPostgresSessionAttributionStore(
           >`coalesce((SELECT t.actor_id FROM ${turns} t WHERE t.session_id = ${sessions.id} AND t.sequence = 1), ${sessions.createdByUserId})`,
           agentId: agentReleases.agentId,
           agentReleaseId: sessions.agentReleaseId,
+          agent: {
+            id: agents.id,
+            name: agents.name,
+            characterKind: agents.characterKind,
+            characterColor: agents.characterColor,
+          },
         })
         .from(sessions)
         .leftJoin(apiKeys, eq(apiKeys.id, sessions.createdByApiKeyId))
         .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+        .leftJoin(agents, eq(agents.id, agentReleases.agentId))
         .where(eq(sessions.id, sessionId))
         .limit(1);
       if (row === undefined) return null;
@@ -176,6 +185,10 @@ export function createPostgresSessionAttributionStore(
         trigger: triggerOf(row),
         agentId: row.agentId,
         agentReleaseId: row.agentReleaseId,
+        agent: row.agent && {
+          name: row.agent.name,
+          character: characterOf(row.agent),
+        },
         starter:
           row.startedBy === null ? null : { userId: row.startedBy, github },
       };

@@ -25,6 +25,10 @@ export const SAVE_BLOCK_KINDS = [
   "program_running",
   "too_large",
   "git_limit",
+  // Contents the workspace was cloned without and a save needs: the
+  // session's repository does not have them, or could not be asked.
+  "contents_missing",
+  "repository_unreachable",
   "storage",
   "unknown",
 ] as const;
@@ -38,6 +42,7 @@ const MAY_END_BY_ITSELF: readonly SaveBlockKind[] = [
   "changing",
   "program_running",
   "git_limit",
+  "repository_unreachable",
   "storage",
   "unknown",
 ];
@@ -131,6 +136,9 @@ const AGENT_FIX: Record<SaveBlockKind, ((it: string) => string) | null> = {
     "the workspace is larger than what a save may hold. Delete large files that are not needed or move them out of the workspace; a commit that added one has to be undone too",
   git_limit: () =>
     "git ran past the memory, time or size it may use for a save. Remove very large files or changes that are not needed",
+  contents_missing: () =>
+    "a save needs contents of old files that are not on disk and that this session's repository does not have. `git rev-list --objects --missing=print --all` lists them. Fetch them with `git fetch --refetch --no-filter` from a remote that has them, or drop the commits that need them",
+  repository_unreachable: null,
   storage: null,
   unknown: null,
 };

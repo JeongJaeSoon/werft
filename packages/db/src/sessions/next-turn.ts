@@ -1,8 +1,10 @@
-import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull, lt, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, turns } from "../schema.ts";
-import { notBeforeInput } from "./cut-off-input.ts";
+import { workLeftUnsaved } from "./cut-off-input.ts";
+import { notBeforeInput } from "./status-sets.ts";
 import { settleRest } from "./taken-along.ts";
+import { unstartedReason } from "./unstarted-request.ts";
 
 /**
  * The head of a session's queue, its row locked: what an attempt is handed
@@ -27,10 +29,15 @@ export async function queueHead(tx: Database, sessionId: string) {
   return head;
 }
 
+/** Work whose requests a turn is told: the turns after one, through another. */
+export type QuotedWork = { after: number; through: number };
+
 /**
  * The turn an attempt takes next, before it is handed out, with its session;
- * null when nothing waits. `prepended` is the failed turn before it, whose
- * input it may be delivered with (`cutOffInput`).
+ * null when nothing waits. `prepended` are the turns before it whose input it
+ * may be delivered with (`cutOffRecord`): the requests no engine was given, and
+ * the failed turn before those. `quoted` is the work whose requests it may be
+ * told of (`workLeftUnsaved`).
  */
 export async function nextTurnOf(db: Database, sessionId: string) {
   const [next] = await db
@@ -60,6 +67,25 @@ export async function nextTurnOf(db: Database, sessionId: string) {
     )
     .orderBy(desc(turns.sequence))
     .limit(1);
-  const prepended = before?.status === "failed" ? before.sequence : null;
-  return { ...next, prepended };
+  const unstarted = await db
+    .select({ sequence: turns.sequence })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        lt(turns.sequence, next.turn.sequence),
+        gt(turns.sequence, before?.sequence ?? 0),
+        isNotNull(unstartedReason(sql.raw('"turns"'))),
+      ),
+    );
+  const prepended = [
+    ...unstarted.map(({ sequence }) => sequence),
+    ...(before?.status === "failed" ? [before.sequence] : []),
+  ];
+  const unsaved = await workLeftUnsaved(db, next.session);
+  const quoted: QuotedWork | null = unsaved && {
+    after: unsaved.after,
+    through: unsaved.turn,
+  };
+  return { ...next, prepended, quoted };
 }

@@ -1,11 +1,16 @@
 import type {
-  AdmissionState,
   ExecutionState,
   ReceiptStatus,
-  SessionStatus,
   SessionSummary,
   TurnStatus,
 } from "@werft-ai/contracts";
+import {
+  type SessionState,
+  type SessionStateFacts,
+  type SessionStateReason,
+  sessionStateOf,
+  sessionStateReasonOf,
+} from "@werft-ai/contracts/session-state";
 import type { StatusDotStatus } from "@werft-ai/ui";
 
 import {
@@ -15,12 +20,11 @@ import {
 } from "../../messages/index.ts";
 
 /**
- * session·admission·turn·receipt·execution are separate axes and are never merged into
+ * session·turn·receipt·execution are separate axes and are never merged into
  * one badge. A tone is a meaning; the hex lives in tokens.css.
  */
 export const STATUS_AXIS_VALUES = [
   "session",
-  "admission",
   "turn",
   "receipt",
   "execution",
@@ -38,26 +42,13 @@ export const STATUS_TONE_VALUES = [
 ] as const;
 export type StatusTone = (typeof STATUS_TONE_VALUES)[number];
 
-/**
- * What a session is at, as every screen says it. Three states are not in
- * `status`: a wait for an approval, one closed after its work is done, and
- * an idle one whose last turn was cut off.
- */
-export type SessionStateName =
-  | SessionStatus
-  | "needs_approval"
-  | "finished"
-  | "cut_off";
-
 export type StatusStateOf<A extends StatusAxis> = A extends "session"
-  ? SessionStateName
-  : A extends "admission"
-    ? AdmissionState
-    : A extends "turn"
-      ? TurnStatus
-      : A extends "receipt"
-        ? ReceiptStatus
-        : ExecutionState;
+  ? SessionState
+  : A extends "turn"
+    ? TurnStatus
+    : A extends "receipt"
+      ? ReceiptStatus
+      : ExecutionState;
 
 export interface StatusDescriptor {
   readonly tone: StatusTone;
@@ -66,34 +57,24 @@ export interface StatusDescriptor {
 }
 
 /*
- * What the session is doing, as the session list reports it. `idle` is not a
- * finished turn: the session is open and waiting for the next message, so it
- * reads as rest, not success.
+ * What the session is at. `idle` is not a finished turn: the session is open
+ * and waiting for the next message, so it reads as rest, not success.
  */
-const session: Record<SessionStateName, StatusDescriptor> = {
-  queued: { tone: "neutral", inFlight: false },
-  running: { tone: "progress", inFlight: true },
-  needs_approval: { tone: "attention", inFlight: false },
-  needs_input: { tone: "attention", inFlight: false },
-  idle: { tone: "neutral", inFlight: false },
-  // Someone has to write again for it to go on.
-  cut_off: { tone: "attention", inFlight: false },
-  finished: { tone: "positive", inFlight: false },
-  failed: { tone: "danger", inFlight: false },
-  stopped: { tone: "neutral", inFlight: false },
-};
-
-// An open session takes work; that is the state worth a colour.
-const admission: Record<AdmissionState, StatusDescriptor> = {
-  active: { tone: "positive", inFlight: false },
-  pausing: { tone: "caution", inFlight: true },
-  paused: { tone: "caution", inFlight: false },
-  resuming: { tone: "progress", inFlight: true },
+const session: Record<SessionState, StatusDescriptor> = {
+  ended: { tone: "neutral", inFlight: false },
+  ending: { tone: "neutral", inFlight: true },
   stopping: { tone: "neutral", inFlight: true },
   stopped: { tone: "neutral", inFlight: false },
-  recovery_required: { tone: "danger", inFlight: false },
-  closing: { tone: "neutral", inFlight: true },
-  closed: { tone: "neutral", inFlight: false },
+  resuming: { tone: "progress", inFlight: true },
+  needs_approval: { tone: "attention", inFlight: false },
+  needs_input: { tone: "attention", inFlight: false },
+  needs_look: { tone: "danger", inFlight: false },
+  // Someone has to write again for it to go on.
+  cut_off: { tone: "attention", inFlight: false },
+  background: { tone: "progress", inFlight: true },
+  idle: { tone: "neutral", inFlight: false },
+  queued: { tone: "neutral", inFlight: false },
+  running: { tone: "progress", inFlight: true },
 };
 
 const turn: Record<TurnStatus, StatusDescriptor> = {
@@ -129,7 +110,6 @@ const execution: Record<ExecutionState, StatusDescriptor> = {
 
 export const STATUS_VOCABULARY = {
   session,
-  admission,
   turn,
   receipt,
   execution,
@@ -151,10 +131,9 @@ export function describeStatus<A extends StatusAxis>(
   return { tone: "unknown", inFlight: false };
 }
 
-// The session list already names these two axes; the rest live in status.ts.
+// The session list already names its own; the rest live in status.ts.
 const LABEL_PREFIX: Record<StatusAxis, string> = {
   session: "sessions.status.",
-  admission: "sessions.admission.",
   turn: "status.turn.",
   receipt: "status.receipt.",
   execution: "status.execution.",
@@ -201,64 +180,25 @@ export function statusDot<A extends StatusAxis>(
   return TONE_DOT[describeStatus(axis, state).tone];
 }
 
-export type SessionStateFields = Pick<
-  SessionSummary,
-  "status" | "admission_state"
-> &
+export type SessionStateFields = SessionStateFacts &
   Partial<
     Pick<
       SessionSummary,
-      | "last_turn_cut_off"
-      | "awaiting"
-      | "pause_reason"
-      | "termination"
-      | "closed_unfinished"
+      "state" | "state_reason" | "closed_unfinished" | "wait_reason"
     >
   >;
 
-export function sessionStateName(
-  session: SessionStateFields,
-): SessionStateName {
-  const { status } = session;
-  // An owner's stop outlasts whatever the work was at when it came, and a
-  // stopped session at rest is not one waiting for the next message.
-  if (
-    session.pause_reason === "emergency_stopped" ||
-    session.termination ||
-    (session.admission_state === "stopped" && status === "idle")
-  )
-    return "stopped";
-  if (session.admission_state === "closed")
-    return status === "failed" || session.closed_unfinished
-      ? "failed"
-      : "finished";
-  if (status === "idle" && session.last_turn_cut_off) return "cut_off";
-  if (status === "needs_input" && session.awaiting?.includes("permission"))
-    return "needs_approval";
-  return status;
-}
+/** What the session is at: the server's word, judged here for an older one. */
+export const sessionStateName = (session: SessionStateFields): SessionState =>
+  session.state ?? sessionStateOf(session);
 
-/**
- * Whether the session's state has said its admission already. A session waiting
- * for an answer is soon paused for it, which is no news. One at rest in
- * `recovery_required` goes on from its last save with the next message: it
- * owes nobody a decision. A stopped session may still owe a recovery
- * decision, or be paused by a person.
- */
-export function stateSaysAdmission(session: SessionStateFields): boolean {
-  if (sessionStateName(session) !== "stopped")
-    return (
-      (session.status === "needs_input" &&
-        session.pause_reason === "awaiting_input") ||
-      (session.status === "idle" &&
-        session.admission_state === "recovery_required")
-    );
-  return (
-    session.admission_state === "stopped" ||
-    session.pause_reason === "emergency_stopped" ||
-    Boolean(session.termination)
-  );
-}
+/** Why it is at that, for the few whose word alone does not say. */
+export const sessionStateReason = (
+  session: SessionStateFields,
+): SessionStateReason | null =>
+  session.state_reason === undefined
+    ? sessionStateReasonOf(sessionStateName(session), session)
+    : session.state_reason;
 
 /**
  * A session's dot and the message its state reads as. The message is null for
@@ -267,7 +207,7 @@ export function stateSaysAdmission(session: SessionStateFields): boolean {
  */
 export function sessionState(session: SessionStateFields): {
   readonly dot: StatusDotStatus;
-  readonly label: `sessions.status.${SessionStateName}` | null;
+  readonly label: `sessions.status.${SessionState}` | null;
 } {
   const name = sessionStateName(session);
   return {

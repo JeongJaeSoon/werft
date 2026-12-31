@@ -101,6 +101,7 @@ export function agentServer({
   afterActivate,
   settingsRefusal,
   activity = [],
+  people = [],
   settingsRepository = null,
   ownerlessSince,
   card = CARD,
@@ -122,6 +123,8 @@ export function agentServer({
   afterActivate?: (settings: SavedSettings) => void;
   settingsRefusal?: string;
   activity?: readonly unknown[];
+  /** The people the activity names. */
+  people?: AgentDetail["people"];
   settingsRepository?: string | null;
 } = {}) {
   const versions: AgentVersion[] = [version(1, card)];
@@ -214,6 +217,7 @@ export function agentServer({
     };
   }
   let previousActive: string | null = null;
+  let behaviorRevision = 0;
   function stamp(rev: number) {
     const at = `2026-10-11T02:0${rev}:00.000Z`;
     for (const saved of history) {
@@ -267,7 +271,7 @@ export function agentServer({
       settings_history: [...history],
       active_settings: history.find((r) => r.id === active) ?? null,
       unreadable_settings: [],
-      behavior_revision: 0,
+      behavior_revision: behaviorRevision,
       draft: draftId
         ? {
             version_id: draftId,
@@ -345,7 +349,8 @@ export function agentServer({
             );
       return json(201, { ...detail(), settings_save });
     },
-    [`GET ${path}/github/activity`]: () => json(200, { items: activity }),
+    [`GET ${path}/github/activity`]: () =>
+      json(200, { items: activity, people }),
     [`PUT ${path}/managing-team`]: async (request: Request) => {
       const body = (await request.json()) as { team_id: string };
       if (body.team_id !== TEAM.id)
@@ -399,7 +404,20 @@ export function agentServer({
         connection_id?: string;
         activate?: boolean;
         packages_enabled?: boolean;
+        expected_revisions?: {
+          behavior_revision: number;
+          activation_revision: number;
+        };
       };
+      const seen = body.expected_revisions;
+      if (
+        seen &&
+        (seen.behavior_revision !== behaviorRevision ||
+          seen.activation_revision !== revision)
+      )
+        return settingsChangedError();
+      if (body.card !== undefined || body.connection_id !== undefined)
+        behaviorRevision += 1;
       if (body.name !== undefined) name = body.name;
       if (body.packages_enabled !== undefined) {
         packagesEnabled = body.packages_enabled;
@@ -521,6 +539,16 @@ export function seedSettings(
     deactivated_at: null,
   };
 }
+
+/** What a save made to settings that are not the agent's any more gets. */
+const settingsChangedError = () =>
+  apiError(
+    409,
+    "REVISION_CONFLICT",
+    "The agent's settings are not the ones this change was made to; read the agent again",
+    false,
+    { reason_code: "settings_changed" },
+  );
 
 /** The same agent as someone reads it who manages nothing on it. */
 export const asReader = (server: ReturnType<typeof agentServer>) => ({

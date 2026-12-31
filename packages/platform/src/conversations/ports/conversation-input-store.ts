@@ -5,6 +5,7 @@ import type {
   ConversationInputSlackMirror,
   ConversationTopicId,
   DmNotStartedReason,
+  WebSessionId,
 } from "@werft-ai/contracts";
 
 /** A web input as the server took it. */
@@ -22,8 +23,10 @@ export type TakeWebInputRequest = {
   agentId: string;
   /** The signed-in person, a Werft user id. */
   requesterUserId: string;
+  /** The sign-in it was written in; null when the caller names none. */
+  webSessionId?: WebSessionId | null;
   conversationId: ConversationId;
-  /** Null opens a topic with no Slack alias. */
+  /** Null is no thread: a DM's own talk, or a new topic in a channel. */
   topicId: ConversationTopicId | null;
   clientMessageId: ClientMessageId;
   body: string;
@@ -36,7 +39,8 @@ export type TakeWebInputRequest = {
 export type TakeWebInputResult =
   | { outcome: "taken"; receipt: WebInputReceipt }
   // The key was taken before with the same text, files and topic: that receipt
-  // again. Null and a topic id differ, even the topic the null one opened.
+  // again. Null and a topic id differ, even the topic the null one opened; a
+  // DM's own talk is named either way.
   | { outcome: "replayed"; receipt: WebInputReceipt }
   | { outcome: "body_mismatch" }
   | { outcome: "topic_mismatch" }

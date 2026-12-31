@@ -21,7 +21,7 @@ async function holds(constraint: string, row: Record<string, unknown>) {
   const columns = Object.keys(row).map((name, index) => {
     const type = /(?<!channel)_id$/.test(name)
       ? "uuid"
-      : name.endsWith("_draft")
+      : name.endsWith("_draft") || name === "body"
         ? "jsonb"
         : "text";
     return `$${index + 1}::${type} AS ${name}`;
@@ -145,6 +145,7 @@ describe("each CHECK takes the values every feature writes", () => {
       kind: string,
       conversation_turn_id: string | null,
       thread_ts: string,
+      body = "{}",
     ) =>
       holds("slack_outbox_conversation_reply_check", {
         kind,
@@ -152,6 +153,7 @@ describe("each CHECK takes the values every feature writes", () => {
         session_id: null,
         session_link_id: null,
         thread_ts,
+        body,
       });
     for (const kind of [
       "conversation_reply",
@@ -161,6 +163,13 @@ describe("each CHECK takes the values every feature writes", () => {
       expect(await post(kind, randomUUID(), "1.1"), kind).toBe(true);
       expect(await post(kind, null, "1.1"), kind).toBe(false);
       expect(await post(kind, randomUUID(), ""), kind).toBe(false);
+      // Only what is said in a DM's own talk stands in no thread.
+      for (const [body, stands] of [
+        ['{"in_talk": true}', true],
+        ['{"in_talk": false}', false],
+      ] as const) {
+        expect(await post(kind, randomUUID(), "", body), kind).toBe(stands);
+      }
     }
     expect(await post("channel_introduction", randomUUID(), "")).toBe(true);
     expect(await post("channel_introduction", null, "")).toBe(true);

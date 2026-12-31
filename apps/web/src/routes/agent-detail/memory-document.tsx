@@ -14,6 +14,7 @@ import {
   CodeBlock,
   cn,
   Heading,
+  RefusalNote,
   SegmentedControl,
   SegmentedControlItem,
   Skeleton,
@@ -41,7 +42,6 @@ import {
   useState,
 } from "react";
 import { useRole } from "../../auth/guard.tsx";
-import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
@@ -69,9 +69,24 @@ const REFUSED: Readonly<Record<string, MessageKey>> = {
   folder_size: "agent.memory.files.refused.folder_size",
   check_failed: "agent.memory.files.refused.check_failed",
   no_such_line: "agent.memory.files.refused.no_such_line",
+  head: "agent.memory.files.badHead",
   deletion_record_not_written: "agent.memory.held.eraseNotRecorded",
   deletion_record_unconfirmed: "agent.memory.held.eraseUnconfirmed",
 };
+
+/** The lines a refused save names, as `2, 5–30`; empty when it names none. */
+function secretLines({ details }: ApiError): string {
+  const { lines = [] } = (details ?? {}) as { lines?: readonly number[] };
+  const runs: [first: number, last: number][] = [];
+  for (const line of lines) {
+    const run = runs.at(-1);
+    if (run && line === run[1] + 1) run[1] = line;
+    else runs.push([line, line]);
+  }
+  return runs
+    .map(([first, last]) => (first === last ? first : `${first}–${last}`))
+    .join(", ");
+}
 
 /** Lines above the text itself: its name and description between two rules. */
 const headLines = (body: string) =>
@@ -242,7 +257,6 @@ export function MemoryDocument({
           </Text>
           {changing ? null : (
             <SegmentedControl
-              size="sm"
               aria-label={t("agent.memory.files.view")}
               value={view.as}
               onValueChange={(as) => setView({ as: as as "read" | "source" })}
@@ -557,7 +571,7 @@ function EditText({
         }}
       />
       {badHead ? (
-        <FormError>{t("agent.memory.files.badHead")}</FormError>
+        <RefusalNote>{t("agent.memory.files.badHead")}</RefusalNote>
       ) : changed ? (
         <Changed
           text={t("agent.memory.files.changed")}
@@ -568,9 +582,13 @@ function EditText({
           }}
         />
       ) : save.error ? (
-        <FormError>
-          {reasonRefusal(t, save.error, REFUSED, "agent.manage", role)}
-        </FormError>
+        <RefusalNote>
+          {secretLines(save.error) === ""
+            ? reasonRefusal(t, save.error, REFUSED, "agent.manage", role)
+            : t("agent.memory.files.refused.secretLines", {
+                lines: secretLines(save.error),
+              })}
+        </RefusalNote>
       ) : null}
       <Text variant="meta" id={hintId}>
         {t("agent.memory.files.editHint")}
@@ -680,7 +698,7 @@ function CutLines({
             <label
               // biome-ignore lint/suspicious/noArrayIndexKey: a read text's pieces are never reordered
               key={at}
-              className="flex min-h-10 min-w-0 cursor-pointer items-start gap-3 px-3 py-2.5 text-control leading-5 hover:bg-hover has-data-[state=checked]:bg-(--werft-tone-danger-bg) max-md:min-h-11"
+              className="flex min-h-10 min-w-0 cursor-pointer items-start gap-3 px-3 py-2.5 text-control leading-5 hover:bg-hover has-data-[state=checked]:bg-(--werft-tone-danger-bg) max-lg:min-h-11"
             >
               <Checkbox
                 className="mt-0.5"
@@ -716,9 +734,9 @@ function CutLines({
           }}
         />
       ) : cut.error ? (
-        <FormError>
+        <RefusalNote>
           {reasonRefusal(t, cut.error, REFUSED, "agent.manage", role)}
-        </FormError>
+        </RefusalNote>
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button

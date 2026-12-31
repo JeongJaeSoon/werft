@@ -209,6 +209,56 @@ describe("담당 팀을 바꾸는 확인 창", () => {
     ).toHaveLength(1);
   });
 
+  test("본 뒤에 목록이 바뀌었으면 알리고 지금 목록을 보이며, 고른 것은 남는다", async () => {
+    const late = secret("LATE_HOOK_KEY");
+    const [seen, now] = [crypto.randomUUID(), crypto.randomUUID()];
+    let revision = seen;
+    const { api } = renderAt(
+      `${DETAIL}?tab=permissions`,
+      world({
+        [`GET ${PATH}/managing-team/change`]: () =>
+          json(200, {
+            ...PREVIEW,
+            revision,
+            connections:
+              revision === seen
+                ? own
+                : { ...own, secrets: [...own.secrets, late] },
+          }),
+        [`PUT ${PATH}/managing-team`]: () => {
+          revision = now;
+          return apiError(409, "REVISION_CONFLICT", "changed", false, {
+            reason_code: "preview_changed",
+          });
+        },
+      }),
+    );
+    const { user, dialog } = await choosing();
+    const box = (name: RegExp) =>
+      within(dialog).getByRole("checkbox", { name }) as HTMLInputElement;
+    await user.click(
+      within(dialog).getByRole("button", { name: "넘길 것 고르기" }),
+    );
+    await user.click(box(/DEPLOY_HOOK_KEY/));
+    const submit = () =>
+      user.click(
+        within(dialog).getByRole("button", { name: "담당 팀 바꾸기" }),
+      );
+    await submit();
+    await screen.findByText("다른 곳에서 바뀌었습니다. 새 값을 불러왔습니다.");
+    expect(box(/LATE_HOOK_KEY/).getAttribute("aria-checked")).toBe("false");
+    expect(box(/DEPLOY_HOOK_KEY/).getAttribute("aria-checked")).toBe("true");
+    await submit();
+    const sent = () =>
+      api.calls
+        .filter((call) => call.method === "PUT")
+        .map(
+          (call) =>
+            (call.body as { expected_revision: string }).expected_revision,
+        );
+    await waitFor(() => expect(sent()).toEqual([seen, now]));
+  });
+
   test("바뀔 것을 읽지 못하면 까닭을 말하고 바꿀 수 없다", async () => {
     renderAt(
       `${DETAIL}?tab=permissions`,
@@ -456,14 +506,14 @@ describe("담당 팀이 바뀌며 끊긴 연결", () => {
   });
 
   test("값을 저장하지 못하면 만든 연결을 거두고 까닭을 창에 남긴다", async () => {
-    const { api, dialog } = await reconnecting({
+    const { api } = await reconnecting({
       [`POST ${CONNECTIONS}`]: () => json(201, { id: CONNECTION_ID }),
       [`PUT ${CONNECTIONS}/${CONNECTION_ID}/key`]: () =>
         apiError(503, "BACKEND_UNAVAILABLE", "down"),
       [`DELETE ${CONNECTIONS}/${CONNECTION_ID}`]: () =>
         json(200, { id: CONNECTION_ID }),
     });
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     expect(
       api.calls
         .filter((call) => call.method !== "GET")

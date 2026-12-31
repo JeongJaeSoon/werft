@@ -47,6 +47,7 @@ import {
 import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
 import { useMe } from "../auth/guard.tsx";
 import { SessionAgentTile } from "../components/agent-avatar.tsx";
+import { useHeldRequests } from "../components/held-requests.ts";
 import {
   COUNT_STOPS,
   CursorListFailure,
@@ -74,8 +75,9 @@ import {
 } from "./session-overview.tsx";
 import {
   loadError,
+  SESSION_TAB_LABEL,
   type SessionTabCounts,
-  TAB_READ,
+  tabRead,
   useListedSessions,
   useSessionTabCounts,
   useUnavailable,
@@ -84,10 +86,11 @@ import {
 /** What each tab asks the API for; every one is a single read. */
 const TAB_FILTER = {
   all: {},
-  waiting: TAB_READ.needs_input,
-  running: { status: "queued,running" },
-  idle: TAB_READ.idle,
-  ended: TAB_READ.ended,
+  waiting: tabRead("needs_input"),
+  running: tabRead("running"),
+  idle: tabRead("idle"),
+  needs_look: tabRead("needs_look"),
+  ended: tabRead("ended"),
   // Lists what is watched, not sessions; the table's read stays "all".
   watching: {},
 } as const;
@@ -118,8 +121,9 @@ function tabCounts(
       ? {
           all: listed.all,
           waiting: listed.needs_input,
-          running: listed.queued + listed.running,
+          running: listed.running,
           idle: listed.idle,
+          needs_look: listed.needs_look,
           ended: listed.ended,
         }
       : {}),
@@ -286,10 +290,11 @@ export function MySessionsScreen() {
 
 const TAB_LABEL = {
   all: "sessionList.filter.all",
-  waiting: "sessions.status.needs_input",
-  running: "sessions.status.running",
-  idle: "sessions.status.idle",
-  ended: "mySessions.tab.ended",
+  waiting: SESSION_TAB_LABEL.needs_input,
+  running: SESSION_TAB_LABEL.running,
+  idle: SESSION_TAB_LABEL.idle,
+  needs_look: SESSION_TAB_LABEL.needs_look,
+  ended: SESSION_TAB_LABEL.ended,
   watching: "agent.followUps.title",
 } as const satisfies Record<MySessionsTab, string>;
 
@@ -329,13 +334,13 @@ function MarkWords({
   return (
     <>
       {marks.watched.has(session.id) ? (
-        <span className="text-subtle-foreground max-md:-ml-1">
+        <span className="text-subtle-foreground as-rows:-ml-1">
           {" "}
           · {t("mySessions.watching")}
         </span>
       ) : null}
       {stopped ? (
-        <span className="text-foreground max-md:-ml-1">
+        <span className="text-foreground as-rows:-ml-1">
           {" "}
           · {t("mySessions.stopped")} · {stoppedWhy(t, stopped)}
         </span>
@@ -402,8 +407,8 @@ function MySessionsTable({
             />
           ))}
         </TableBody>
-        {/* A phone's rows show no cost, so a sum there would be of nothing seen. */}
-        <TableFooter className="max-md:hidden!">
+        {/* Rows show no cost, so a sum there would be of nothing seen. */}
+        <TableFooter className="as-rows:hidden">
           <TableRow>
             <TableCell />
             <TableCell />
@@ -464,25 +469,31 @@ function MySessionRow({
     >
       <TableCell
         summary={
-          <span className="*:mr-1.5 *:last:mr-0">
-            <StatusText status={dot}>{status}</StatusText>
-            {detail}
-            <MarkWords session={session} marks={marks} />
+          // Too narrow, the agent's name gives way first, then the state; the
+          // time stays whole.
+          <span className="flex min-w-0 items-center gap-1.5 *:flex-none">
+            <span className="min-w-0 shrink! truncate *:mr-1.5 *:last:mr-0">
+              <StatusText status={dot}>{status}</StatusText>
+              {detail}
+              <MarkWords session={session} marks={marks} />
+            </span>
             {session.agent || session.agent_hidden ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span>{session.agent?.name ?? t("session.agent.hidden")}</span>
+                <span className="min-w-5 shrink-[1e4]! truncate">
+                  {session.agent?.name ?? t("session.agent.hidden")}
+                </span>
               </>
             ) : null}
             <span aria-hidden="true">·</span>
             {when}
           </span>
         }
-        // A phone's face is as tall as the two lines it stands beside.
-        className="max-md:relative max-md:group-data-[stack]/table:pl-11"
+        // A row's face is as tall as the two lines it stands beside.
+        className="as-rows:relative as-rows:pl-11"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <span className="flex flex-none max-md:absolute max-md:top-1/2 max-md:left-0 max-md:-translate-y-1/2 max-md:*:size-8">
+          <span className="flex flex-none as-rows:absolute as-rows:top-1/2 as-rows:left-0 as-rows:-translate-y-1/2 as-rows:*:size-8">
             <SessionAgentTile session={session} />
           </span>
           {/* The row is picked, not opened; the link still holds the address. */}
@@ -546,8 +557,14 @@ function SessionPanel({
   const stopped = marks.stopped.filter(
     (wait) => wait.session_id === session.id,
   );
-  const asked =
-    session.status === "needs_input" ? (pending.data?.items ?? []) : [];
+  const { asked, hold, release } = useHeldRequests(
+    session.status === "needs_input"
+      ? (pending.data?.items ?? []).map((request) => ({
+          session_id: session.id,
+          request,
+        }))
+      : [],
+  );
   const openChat = (
     <Button asChild={true} size="sm" variant="outline" className="px-2.5">
       <Link to="/sessions/$id" params={{ id: session.id }}>
@@ -559,7 +576,7 @@ function SessionPanel({
   const besideAnswers =
     stopped.length === 0 &&
     asked.length === 1 &&
-    asked[0]?.kind === "permission";
+    asked[0]?.request.kind === "permission";
   return (
     <div
       className="flex min-w-0 flex-col gap-3"
@@ -568,15 +585,16 @@ function SessionPanel({
       data-window-body={stopped.length + asked.length === 1 || undefined}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <Heading
-          ref={heading}
-          level={2}
-          tabIndex={-1}
-          className="[overflow-wrap:anywhere]"
-        >
-          {title}
-        </Heading>
-        <div className="flex">
+        {/* Beside the title; its field, once open, on a line of its own. */}
+        <div className="flex items-start gap-2 max-lg:min-h-11 max-lg:items-center has-[form]:flex-wrap">
+          <Heading
+            ref={heading}
+            level={2}
+            tabIndex={-1}
+            className="min-w-0 [overflow-wrap:anywhere]"
+          >
+            {title}
+          </Heading>
           <SessionGlanceRename sessionId={session.id} />
         </div>
         <Text as="div" variant="meta">
@@ -596,7 +614,7 @@ function SessionPanel({
       {stopped.map((wait) => (
         <StoppedWait key={wait.wait_id} wait={wait} />
       ))}
-      {asked.map((request) => (
+      {asked.map(({ request }) => (
         <InboxRequest
           key={request.request_id}
           sessionId={session.id}
@@ -606,6 +624,8 @@ function SessionPanel({
           }}
           unavailable={unavailable}
           refusal={(error) => t(errorKey(error.code))}
+          onSend={() => hold({ session_id: session.id, request })}
+          onSettled={() => release({ session_id: session.id, request })}
           titled={true}
           beside={besideAnswers ? openChat : undefined}
         />

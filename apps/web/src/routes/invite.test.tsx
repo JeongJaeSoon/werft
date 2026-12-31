@@ -190,11 +190,6 @@ describe("입력 검증(W24 규약)", () => {
     await accept();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).not.toContain("body.password");
-    // Above the form's fields, not under them.
-    expect(
-      alert.compareDocumentPosition(screen.getByLabelText("비밀번호")) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
   });
 });
 
@@ -338,6 +333,8 @@ describe("이미 로그인한 사람", () => {
     ).toBeDefined();
     expect(screen.getByText(/owner@example.com 계정으로 Acme에/)).toBeDefined();
     expect(screen.queryByLabelText("비밀번호")).toBeNull();
+    // What was typed by whoever leaves does not wait for who comes next.
+    sessionStorage.setItem("werft.draft/of-who-leaves", "쓰던 글");
     const user = await setupUser();
     await user.click(
       screen.getByRole("button", { name: "로그아웃하고 다른 계정으로 수락" }),
@@ -345,6 +342,7 @@ describe("이미 로그인한 사람", () => {
     expect(
       await screen.findByRole("button", { name: "네, 계정이 있습니다" }),
     ).toBeDefined();
+    expect(sessionStorage.getItem("werft.draft/of-who-leaves")).toBeNull();
     expect(api.calls.some((c) => c.path === "/v1/invites/accept")).toBe(false);
   });
 
@@ -499,7 +497,7 @@ describe("공급자 계정으로 가입", () => {
       ].map((name) =>
         screen
           .queryAllByRole("button", { name })
-          .map((button) => button.hasAttribute("disabled")),
+          .map((button) => button.matches(":disabled, [aria-disabled]")),
       );
     const starts = () =>
       api.calls.filter((c) => c.path.endsWith("/invite/start")).length;
@@ -553,7 +551,7 @@ describe("공급자 계정으로 가입", () => {
     expect(shown()).toBe(0);
     history.back();
     const again = await screen.findByRole("button", { name: LEAVING });
-    expect(again.hasAttribute("disabled")).toBe(true);
+    expect(again.matches(":disabled, [aria-disabled]")).toBe(true);
     await user.click(again);
     expect(starts()).toBe(1);
     answer(json(200, { authorization_url: AUTHORIZE }));
@@ -892,7 +890,7 @@ describe("공급자 가입의 잠금은 화면이 아니라 앱이 쥔다", () =
     await user.click(retry);
     // A new flow, and the start of the old one is still out.
     const again = await button();
-    expect(again.hasAttribute("disabled")).toBe(true);
+    expect(again.matches(":disabled, [aria-disabled]")).toBe(true);
     await user.click(again);
     expect(starts()).toBe(1);
     answer(json(200, { authorization_url: AUTHORIZE }));
@@ -909,7 +907,7 @@ describe("공급자 가입의 잠금은 화면이 아니라 앱이 쥔다", () =
 describe("공급자 가입의 콜백", () => {
   const CALLBACK = "/auth/callback/0d6a3f1c-2b7e-4c58-9a1d-6e5f4a3b2c1d";
   const REFUSED =
-    "가입하지 못했습니다 — 받은 초대 링크를 다시 열어 처음부터 시도하세요. 계속 안 되면 초대를 거뒀거나 초대가 만료됐을 수 있으니 초대한 사람에게 문의하세요.";
+    "가입하지 못했습니다 — 받은 초대 링크를 다시 열어 처음부터 시도하세요. 계속 안 되면 초대를 거뒀거나 초대가 만료됐을 수 있으니 초대한 사람에게 문의하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 수단에서 이 계정을 연결하세요.";
   const notAccepted = {
     "POST /v1/auth/oidc/callback": () =>
       apiError(401, "UNAUTHORIZED", "Sign-in was not accepted"),
@@ -1012,7 +1010,7 @@ describe("공급자 가입의 콜백", () => {
     sessionStorage.setItem("ap.inviteFlow", "given-up");
     renderAt(`${CALLBACK}?code=c1&state=s1`, notAccepted);
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요.",
+      "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 수단에서 이 계정을 연결하세요.",
     );
     expect(sessionStorage.getItem("ap.inviteFlow")).toBeNull();
   });

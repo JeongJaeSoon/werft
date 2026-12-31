@@ -26,6 +26,7 @@ import {
   lookAroundPostKey,
   lookAroundProposalKey,
 } from "./look-around-posts.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 const HOUR = 3_600_000;
 const ISSUES: LookAroundSource = {
@@ -201,6 +202,49 @@ describe("which places a look-around run read, and what its channel is told", ()
     expect(await said()).toHaveLength(1);
   });
 
+  test("[보안] a routine told of a package update says it to members alone, in the agent's home channel, though its run had no session", async () => {
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, home,
+         ceiling_actions, ceiling_disclosure)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, 'C0HOME',
+         'public_channel', 'on', true, '{}', 'summary')`,
+      [world.workspaceId, world.agentId, world.installationId],
+    );
+    off = [ISSUES.id];
+    const told = await lookAround();
+    await client.query(
+      "UPDATE routines SET told_updates = $2::jsonb WHERE id = $1",
+      [
+        told.id,
+        JSON.stringify([
+          { work_id: randomUUID(), channel_ids: [], told_words: true },
+        ]),
+      ],
+    );
+    const own = await lookAround();
+    const skipped = { state: "skipped", reason: "source_unreadable" } as const;
+    const runs = [await run(told.id, skipped), await run(own.id, skipped)];
+    await judge();
+    await post();
+    const { rows } = await client.query(
+      `SELECT dedupe_key, channel_id, body ? 'members_only' AS alone
+       FROM slack_outbox ORDER BY channel_id`,
+    );
+    expect(rows).toEqual([
+      {
+        dedupe_key: `look_around_unread:${runs[0]}`,
+        channel_id: "C0HOME",
+        alone: true,
+      },
+      {
+        dedupe_key: `look_around_unread:${runs[1]}`,
+        channel_id: "C1",
+        alone: false,
+      },
+    ]);
+  });
+
   test("what the card the routine was started from said is not said again", async () => {
     const { id } = await lookAround();
     await recorded(
@@ -257,6 +301,50 @@ describe("which places a look-around run read, and what its channel is told", ()
         "Not looked at this time: workspace MCP server tracker (reading it failed)",
     });
   });
+
+  test.each([
+    ["a post of its own", 0],
+    ["the last line of a card", 1],
+    ["the last line of the post over several", 2],
+  ])(
+    "[보안] a channel it did not read goes unnamed on the row, beside what the send names it from: %s",
+    async (_, proposals) => {
+      const channel: LookAroundSource = {
+        id: randomUUID(),
+        kind: "channel",
+        channelId: "C1",
+      };
+      const { id } = await lookAround([channel]);
+      const runId = await run(id);
+      await client.query(
+        `INSERT INTO look_around_channels (run_id, source_id, channel_id,
+           channel_name, state, reason)
+         VALUES ($1, $2, 'C1', 'dev', 'skipped', 'channel_off')`,
+        [runId, channel.id],
+      );
+      for (let n = 0; n < proposals; n += 1) await proposal(runId);
+      await judge();
+      await post();
+      const [{ body } = { body: null }] = await said();
+      const line = proposals === 0 ? body : body?.foot;
+      expect(line?.for_members).toContain(
+        "a Slack channel (the agent is turned off there)",
+      );
+      expect(line?.for_members).not.toContain("dev");
+      expect(body?.look_around_news).toEqual({
+        unread: [
+          {
+            kind: "channel",
+            name: "#dev",
+            channelId: "C1",
+            reason: "channel_off",
+          },
+        ],
+        readable: [],
+        ...(proposals === 0 && { routine: "morning rounds" }),
+      });
+    },
+  );
 
   test("of several proposals only the post over them says it, and one posted before it was judged leaves it to a post of its own", async () => {
     const { id } = await lookAround();
@@ -735,6 +823,50 @@ describe("which places a look-around run read, and what its channel is told", ()
       [`look_around_unread:${runId}`],
     );
     expect(rows).toEqual([{ channel_id: "C0HOME", members_only: true }]);
+
+    // Those it read, and its routine's own, are all public or it is not told.
+    const known = (channelId: string, kind: string | null) =>
+      client.query(
+        `UPDATE surface_bindings SET surface_kind = $2, status =
+           CASE WHEN $2::text IS NULL THEN 'pending_approval' ELSE 'ready' END
+         WHERE external_surface_id = $1`,
+        [channelId, kind],
+      );
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, home,
+         listen, ceiling_actions, ceiling_disclosure, status)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, 'C2',
+         'public_channel', 'on', false, 'mention', '{}', 'full', 'ready')`,
+      [world.workspaceId, world.agentId, world.installationId],
+    );
+    await client.query(
+      `UPDATE look_around_channels SET state = 'read', reason = NULL,
+         turn_id = gen_random_uuid() WHERE run_id = $1`,
+      [runId],
+    );
+    const outbox = createPostgresSlackOutboxStore(db);
+    const claim = () => outbox.claim({ limit: 10, leaseMs: 30_000 });
+    for (const channelId of ["C1", "C2"]) {
+      for (const kind of ["private_channel", null]) {
+        await client.query("DELETE FROM slack_outbox");
+        await known(channelId, kind);
+        await post();
+        expect(await said()).toEqual([]);
+        await known(channelId, "public_channel");
+        await post();
+        expect(await said()).toHaveLength(1);
+        await known(channelId, kind);
+        expect(await claim()).toEqual([]);
+        await known(channelId, "public_channel");
+        const [row] = await claim();
+        if (row === undefined) throw new Error("not claimed");
+        await known(channelId, kind);
+        expect(await outbox.beginSend(row)).toBe(false);
+        await known(channelId, "public_channel");
+        expect(await outbox.beginSend(row)).toBeTruthy();
+      }
+    }
   });
 
   test("a run that did not open names the place taken from the agent alone, and past tasks are told of once", async () => {
@@ -752,11 +884,12 @@ describe("which places a look-around run read, and what its channel is told", ()
     );
     off = [];
     await asked("/repos/acme/app/issues", 200);
+    await called("mcp__werft__find_work", "failed");
     await run(id);
     await judge();
     await post();
     expect((await said())[1]?.body.for_members).toBe(
-      "The 'morning rounds' look-around could not look at: this agent's past tasks (it cannot be read yet)",
+      "The 'morning rounds' look-around could not look at: this agent's past tasks (reading it failed)",
     );
     await run(id);
     await judge();
@@ -807,8 +940,10 @@ describe("which places a look-around run read, and what its channel is told", ()
     await watched(["private_channel", "unavailable", "not_in_channel"]);
     const [told] = await said();
     expect(told?.body.for_members).toBe(
-      "The 'morning rounds' look-around could not look at: a Slack channel (it is private, or the agent cannot see it), a Slack channel (it could not be read in time), Slack channel #name-2 (the agent is not in it)",
+      "The 'morning rounds' look-around could not look at: a Slack channel (it is private, or the agent cannot see it), a Slack channel (it could not be read in time), a Slack channel (the agent is not in it)",
     );
+    // The name goes beside the line, for the post to use if it still may.
+    expect(JSON.stringify(told?.body.look_around_news)).toContain("name-2");
     expect(JSON.stringify(told)).not.toMatch(/name-[01]|C0SECRET|C0LATE/);
   });
 

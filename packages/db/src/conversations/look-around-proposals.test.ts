@@ -661,7 +661,7 @@ describe("any other turn", () => {
 });
 
 /** A conversation proposal's own columns: its thread, its turn and message. */
-async function conversationColumns() {
+async function conversationColumns(threadTs = "100.000100") {
   const conversations = createPostgresConversationStore(db);
   const conversation = await conversations.findOrCreateConversation({
     kind: "channel",
@@ -673,7 +673,7 @@ async function conversationColumns() {
   const topic = await conversations.findOrCreateThreadTopic(conversation.id, {
     teamId: "T1",
     channelId: "C1",
-    threadTs: "100.000100",
+    threadTs,
   });
   const turnId = crypto.randomUUID() as ConversationTurnId;
   await db.execute(sql`
@@ -686,9 +686,139 @@ async function conversationColumns() {
     conversationId: conversation.id as ConversationId,
     topicId: topic.id as ConversationTopicId,
     turnId,
-    sourceTs: "100.000100",
+    sourceTs: threadTs,
   };
 }
+
+describe("a proposal of the agent's about the same thing, open in the channel", () => {
+  const issue = { sourceId: "", item: { kind: "issue", number: 7 } as const };
+  /** Another routine of the agent's, on the same issues under its own id. */
+  const lookAround = async (
+    overrides: Partial<RoutineCreateInput> = {},
+    input: Partial<LookAroundProposalInput> = {},
+  ) => {
+    const id = crypto.randomUUID();
+    const { routineId } = await routineRun({
+      sources: [{ id, kind: "issues", repositoryId: REPO }],
+      ...overrides,
+    });
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    const outcome = await store().propose(
+      callOf(attemptId),
+      proposal({ ...issue, sourceId: id, ...input }),
+    );
+    // The next routine's run is of the same session's turn.
+    await db.update(routineRuns).set({ sessionId: null });
+    return outcome;
+  };
+  const inThread = async (
+    goal: string,
+    { at = "100.000100", repository = REPO as string | null } = {},
+  ) => {
+    const columns = await conversationColumns(at);
+    const { turnId, topicId, conversationId, sourceTs } = columns;
+    const proposalId = crypto.randomUUID() as TaskProposalId;
+    const outcome = await createPostgresTaskProposalStore(db).openAtomic({
+      proposalId,
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      conversationId,
+      topicId,
+      turnId,
+      sourceTs,
+      draft: { goal, doneWhen: "d", repository },
+      openForMs: DAY,
+      skip: () => null,
+    });
+    return { outcome, topicId };
+  };
+  const already = { outcome: "skipped", reason: "open_proposal" } as const;
+  const opened = expect.objectContaining({ outcome: "opened" });
+
+  test("keeps another routine from proposing it, until it ends", async () => {
+    expect(await lookAround()).toEqual(opened);
+    expect(await lookAround()).toEqual(already);
+    expect(
+      await lookAround({}, { item: { kind: "issue", number: 8 } }),
+    ).toEqual(opened);
+    await db
+      .update(taskProposals)
+      .set({ state: "withdrawn", endedAt: new Date() });
+    expect(await lookAround()).toEqual(opened);
+  });
+
+  test("is not told of from another channel", async () => {
+    expect(await lookAround({ channelId: "C2" })).toEqual(opened);
+    expect(await lookAround()).toEqual(opened);
+  });
+
+  test("[보안] of a routine told of a package update, is told of in the agent's home channel alone", async () => {
+    await db.execute(sql`
+      INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+        installation_id, external_surface_id, surface_kind, mode, home,
+        ceiling_actions, ceiling_disclosure)
+      VALUES (gen_random_uuid(), ${world.workspaceId}, ${world.agentId},
+        'slack', ${world.installationId}, 'C0HOME', 'public_channel', 'on',
+        true, '{}', 'summary')`);
+    expect(await lookAround()).toEqual(opened);
+    await db.update(schema.routines).set({
+      toldUpdates: [
+        { work_id: crypto.randomUUID(), channel_ids: [], told_words: true },
+      ],
+    });
+    expect(await lookAround({ channelId: "C0HOME" })).toEqual(already);
+    expect(await lookAround()).toEqual(opened);
+  });
+
+  test("made in a thread, keeps a look-around from proposing it", async () => {
+    expect((await inThread("Fix #7")).outcome).toEqual(opened);
+    expect(await lookAround()).toEqual(already);
+    expect(
+      await lookAround({}, { item: { kind: "issue", number: 8 } }),
+    ).toEqual(opened);
+  });
+
+  test("made by a look-around or in another thread, keeps a thread from proposing it", async () => {
+    expect(await lookAround()).toEqual(opened);
+    expect((await inThread("Fix #7")).outcome).toEqual(already);
+    expect((await inThread("Fix #8")).outcome).toEqual(opened);
+    const later = { at: "200.000100" };
+    expect((await inThread("Fix #8", later)).outcome).toEqual(already);
+    expect(
+      (await inThread("Fix #8", { ...later, repository: "docs" })).outcome,
+    ).toEqual(opened);
+  });
+
+  test("[보안] is not told of once an owner hid its thread, or one a look-around read it from", async () => {
+    const hide = (
+      topicId: string,
+      thread: Parameters<typeof insertHiddenConversation>[1]["thread"],
+    ) =>
+      insertHiddenConversation(db, {
+        id: crypto.randomUUID(),
+        workspaceId: world.workspaceId,
+        sessionId: null,
+        topicId,
+        thread,
+        reason: "mistake",
+        userId: null,
+        saw: false,
+        at: new Date(),
+      });
+    await hide((await inThread("Fix #7")).topicId, null);
+    expect(await lookAround()).toEqual(opened);
+    const place = { teamId: "T1", channelId: "C1" };
+    await db.execute(sql`
+      INSERT INTO task_proposal_sources
+        (proposal_id, workspace_id, team_id, channel_id, ts)
+      SELECT id, workspace_id, ${place.teamId}, ${place.channelId}, '300.000100'
+      FROM task_proposals WHERE source_kind = 'look_around'`);
+    expect(await lookAround()).toEqual(already);
+    await hide(crypto.randomUUID(), { ...place, threadTs: "300.000100" });
+    expect(await lookAround()).toEqual(opened);
+  });
+});
 
 describe("the row's shape by where it came from", () => {
   const insert = async (values: Partial<typeof taskProposals.$inferInsert>) => {

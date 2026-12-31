@@ -1,4 +1,5 @@
 import {
+  type ContinueRefusal,
   type PendingRequest,
   TURN_WORKER_GONE_REASON,
   type TurnNotice,
@@ -17,15 +18,54 @@ import { useWerft } from "../provider.tsx";
 import { cutTurnNotes, cutTurnWords } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
 
-const standingOf = (turn: TurnSummary) =>
-  turn.notices?.find(({ name }) => name === "cut_off")?.standing;
+const cutOffOf = (turn: TurnSummary) =>
+  turn.notices?.find(({ name }) => name === "cut_off");
+
+const CAME_TO = {
+  finished: "session.notice.finished",
+  broke_off: "session.notice.brokeOff",
+} as const;
 
 /**
  * Whether a cut-off turn still asks to be carried on. A server from before
  * the field says nothing, and refuses a press that comes too late.
  */
 export const cutTurnAsks = (turn: TurnSummary): boolean =>
-  (standingOf(turn) ?? "up") === "up";
+  (cutOffOf(turn)?.standing ?? "up") === "up";
+
+const NO_CONTINUE = {
+  writer_unnamed: "session.refused.note.writer_unnamed",
+  source_edited: "session.refused.note.source_edited",
+  source_deleted: "session.notice.noContinue.source_deleted",
+  context_restarted: "session.notice.noContinue.context_restarted",
+  agent_budget_zero: "session.notice.noContinue.agent_budget_zero",
+  agent_deleted: "session.notice.noContinue.agent_deleted",
+  emergency_stopped: "session.notice.noContinue.emergency_stopped",
+  requester_inactive: "session.refused.requester_inactive",
+  checkpoint_unavailable: "session.refused.CHECKPOINT_UNAVAILABLE",
+} as const satisfies Record<Exclude<ContinueRefusal, "handed_work">, string>;
+
+/**
+ * Why the reader cannot carry a cut-off turn on, as a message key; null when
+ * they can. Undefined where nothing is to be said of it: a server from before
+ * the field tells only the turns with a writer apart.
+ */
+export function noContinueWords(
+  turn: TurnSummary,
+  { agent_hidden }: { readonly agent_hidden: boolean },
+) {
+  const why = turn.continue_refused;
+  if (why === undefined) {
+    return turn.created_by?.display_name ? null : undefined;
+  }
+  // The session says whose work it is in the place of the message box.
+  if (why === "handed_work") return undefined;
+  if (agent_hidden) return "session.notice.noContinue.agent_private";
+  if (why === null) return null;
+  return why in NO_CONTINUE
+    ? NO_CONTINUE[why as keyof typeof NO_CONTINUE]
+    : "session.notice.noContinue";
+}
 
 /** Where a turn was cut off, once nobody is asked to carry it on. */
 export function CutTurnLine({
@@ -45,16 +85,21 @@ export function CutTurnLine({
     t,
     locale,
   );
-  const wentOn = standingOf(turn) === "went_on";
+  const cut = cutOffOf(turn);
+  const wentOn = cut?.standing === "went_on";
   return (
     <ChatNotice
       data-slot="session-cut"
-      mark={<RequestMark of={wentOn ? "told" : "cut"} />}
+      mark={<RequestMark of={wentOn ? "told" : "ended"} />}
       time={time}
       detail={
         <>
           {lost ? <p className="m-0">{lost}</p> : null}
-          {wentOn ? <p className="m-0">{t("session.notice.wentOn")}</p> : null}
+          {wentOn ? (
+            <p className="m-0">
+              {t(cut.came_to ? CAME_TO[cut.came_to] : "session.notice.wentOn")}
+            </p>
+          ) : null}
         </>
       }
     >
@@ -77,17 +122,20 @@ export const accountsAsked = (
 
 /**
  * What waits on the reader over the message box besides the requests: a turn
- * cut off, with `goOn` to carry it on, and accounts of their own to connect.
+ * cut off, with `goOn` to carry it on or `stays`, why nobody can, and accounts
+ * of their own to connect.
  */
 export function StandingNotices({
   cut,
   goOn,
+  stays,
   accounts,
   alone,
   joined,
 }: {
   readonly cut: TurnSummary | undefined;
   readonly goOn: ReactNode;
+  readonly stays: string | null;
   readonly accounts: readonly TurnNotice[];
   /** Nobody else sees the session, so nothing in it is for them alone. */
   readonly alone: boolean;
@@ -107,11 +155,12 @@ export function StandingNotices({
           <RequestNotice
             key="cut"
             rowId={`${id}-cut`}
-            mark="cut"
+            mark="ended"
             title={cutTitle}
             answer={goOn}
           >
-            <CutTurnFacts turn={cut} />
+            <CutTurnFacts turn={cut} goesOn={stays === null} />
+            {stays === null ? null : <p className="m-0">{stays}</p>}
           </RequestNotice>,
         ]),
     ...accounts.map((notice) => (
@@ -158,14 +207,20 @@ export function StandingNotices({
 }
 
 /** Why a turn was cut off and what to know of it, under the card's title. */
-function CutTurnFacts({ turn }: { readonly turn: TurnSummary }) {
+function CutTurnFacts({
+  turn,
+  goesOn,
+}: {
+  readonly turn: TurnSummary;
+  readonly goesOn: boolean;
+}) {
   const { t, locale } = useBlockText();
   const gone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
   const notes = cutTurnNotes(
     {
       workerGone: gone,
       outside: turn.may_have_reached_outside,
-      goesOn: true,
+      goesOn,
     },
     t,
     locale,

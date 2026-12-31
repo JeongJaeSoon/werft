@@ -75,10 +75,19 @@ export function slackMaskedBody(
   body: SurfaceOutboxBody,
   approved = body.proposal_id !== undefined,
 ): SurfaceOutboxBody {
-  // The link is Werft's own, and its blocks hold what their buttons send back.
-  const { link_url, blocks, routine_proposal, proposals, ...words } = body;
+  // The links are Werft's own, and its blocks hold what their buttons send back.
+  const {
+    link_url,
+    not_started,
+    blocks,
+    routine_proposal,
+    routine_card,
+    proposals,
+    ...words
+  } = body;
   const offered = {
     ...(routine_proposal === undefined ? {} : { routine_proposal }),
+    ...(routine_card === undefined ? {} : { routine_card }),
     ...(proposals === undefined ? {} : { proposals }),
   };
   return inOneLimit(() => ({
@@ -87,6 +96,7 @@ export function slackMaskedBody(
       : maskAnswer(words, body.locale)),
     ...maskForReader(offered, body.locale),
     ...(link_url === undefined ? {} : { link_url }),
+    ...(not_started === undefined ? {} : { not_started }),
     ...(blocks === undefined
       ? {}
       : { blocks: maskedBlocks(blocks, body.locale) as unknown[] }),
@@ -172,6 +182,16 @@ const HAS_WORDS: Readonly<Record<keyof SurfaceOutboxBody, boolean>> = {
   called: false,
   moved_to_dm: false,
   called_in: false,
+  own_links: false,
+  connects: true,
+  in_talk: false,
+  look_around_news: true,
+  not_started: false,
+  continue_run_id: false,
+  run_ids: false,
+  asked_in_session_id: false,
+  routine_card: true,
+  address_ask: true,
 };
 
 /** Within those parts, what is no words by its name. */
@@ -201,6 +221,12 @@ const NO_WORDS_IN_PART: ReadonlySet<string> = new Set([
   "schedule",
   "kept_to",
   "found_by_search",
+  "account",
+  "channelId",
+  "reason",
+  "act",
+  "by",
+  "host",
 ]);
 
 function wordsMasked(value: unknown, mask: (text: string) => string): unknown {

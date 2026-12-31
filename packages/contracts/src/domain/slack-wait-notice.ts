@@ -13,11 +13,13 @@ export type WaitNoticeSubject = {
   kind: WaitTargetKind;
   /**
    * Null where the commit has none, or it is still to be opened, and for a
-   * reply.
+   * reply and a time.
    */
   pullRequestNumber: number | null;
   /** The commit whose checks it waits for. */
   commitSha?: string | null | undefined;
+  /** The time it was set for; only for `time`. */
+  dueAt?: Date | undefined;
   expiresAt: Date;
 };
 
@@ -33,11 +35,17 @@ export type WaitNoticeSubject = {
  * read; `asker_gone`, the person it was for may no longer give the agent
  * work or go on in its session; `channel_shared`, another organization may read its thread, so the
  * line names nothing; `repository_gone`, the agent may no longer read its
- * repository; and `needs_person`, what it waited for came (`seen`) and the
- * agent goes on only once a person writes.
+ * repository; `needs_person`, what it waited for came (`seen`) and the
+ * agent goes on only once a person writes; `ci_stopped`, fixes of failed
+ * checks failed too often in a row, so no more is made till a person writes,
+ * `asked` where a person had asked for something once checks pass; and
+ * `checks_over`, checks of one commit they had asked so of kept failing.
+ * `followed`: it is armed for all that is new on a session's pull request.
  */
 export type WaitNotice =
-  | { is: "armed" }
+  | { is: "armed"; followed?: boolean }
+  | { is: "ci_stopped"; asked?: boolean }
+  | { is: "checks_over" }
   | {
       is: "held";
       reason: WaitHeldReason;
@@ -58,7 +66,8 @@ export type WaitSeen =
   | "review"
   | "merged"
   | "closed"
-  | "push_failed";
+  | "push_failed"
+  | "time";
 
 /**
  * What came of a press of [Turn off]; `turned_off_at_work`: a turn the wait
@@ -79,6 +88,12 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     UserLocale,
     {
       armed: ByTarget;
+      /** Instead of `armed.pr_review`, for a session's own pull request. */
+      followed: string;
+      ciStopped: string;
+      /** The same where a person had asked for something once checks pass. */
+      ciStoppedAsked: string;
+      checksOver: string;
       held: Readonly<Record<WaitHeldReason, string>>;
       /** Instead of `held.same_failure`. */
       refused: Readonly<Record<WaitHeldCause, string>>;
@@ -87,6 +102,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       newPullRequest: string;
       /** For a wait for a reply, where the others name a pull request. */
       reply: string;
+      /** The same for one for a time. */
+      time: string;
       expired: {
         waiting: ByTarget;
         not_opened: string;
@@ -99,6 +116,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       channelShared: string;
       repositoryGone: string;
       needsPerson: Readonly<Record<WaitSeen, string>>;
+      /** Of one for a time, in place of `armed`, while its work is stopped. */
+      heldForWords: string;
       turnOff: string;
       /** What the presser of [Turn off] alone is told. */
       told: Readonly<Record<WaitTurnOffResult, string>>;
@@ -112,7 +131,16 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       pr_merged: "{pr}의 병합이 끝나면 이어서 할게요. {until}까지 기다려요.",
       slack_reply:
         "이 스레드에 답글이 오면 이어서 할게요. {until}까지 기다려요.",
+      time: "{due}에 다시 볼게요.",
     },
+    followed:
+      "{pr}에 리뷰가 오거나 CI가 실패하면 이어서 할게요. {until}까지 기다려요.",
+    ciStopped:
+      "고쳐 올려도 {pr}의 CI가 세 번 이어 실패해서 CI 고치기를 멈췄어요. 실패한 체크는 PR에 적어 둘게요. 여기에 글을 쓰면 다시 고쳐 볼게요.",
+    ciStoppedAsked:
+      "고쳐 올려도 {pr}의 CI가 세 번 이어 실패해서 CI 고치기를 멈췄어요. 실패한 체크는 PR에 적어 둘게요. 여기에 글을 쓰면 다시 고쳐 볼게요. CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않아요. 고친 뒤 다시 말해 주세요.",
+    checksOver:
+      "{pr}의 같은 커밋에서 CI가 거듭 실패했어요. CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않아요. 고친 뒤 다시 말해 주세요.",
     held: {
       same_failure:
         "같은 실패가 세 번 이어져 {pr} 일을 멈췄어요. 이 스레드에 글을 쓰면 {until}까지 이어서 해요.",
@@ -139,6 +167,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     newPullRequest: "새 PR",
     reply: "답글 뒤의",
+    time: "다시 보기로 한",
     resumed: {
       budget: "{held} 예산 부족으로 멈췄다가 {now} 예산이 열려 이어서 해요.",
       session_limit:
@@ -154,6 +183,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{until}까지 {pr}의 병합이 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
         slack_reply:
           "{until}까지 이 스레드에 답글이 없어서 그만 기다려요. 더 기다리려면 말해 주세요.",
+        time: "{due}에 다시 보기로 했는데 보지 못했어요. 지금 보려면 말해 주세요.",
       },
       not_opened:
         "{until}까지 PR이 열리지 않아 그만 기다려요. 더 기다리려면 말해 주세요.",
@@ -178,8 +208,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       merged: "{pr}의 병합이 끝났어요. 여기에 글을 쓰면 이어서 해요.",
       closed: "{pr}: 병합하지 않고 닫혔어요. 여기에 글을 쓰면 이어서 해요.",
       push_failed:
-        "{pr} 일의 push가 되지 않았어요. 여기에 글을 쓰면 이어서 해요.",
+        "{pr} 일의 push가 됐는지 알 수 없어요. 여기에 글을 쓰면 이어서 해요.",
+      time: "다시 보기로 한 때가 됐어요. 여기에 글을 쓰면 이어서 해요.",
     },
+    heldForWords:
+      "{due} 리마인드는 멈춰 있어요. 다시 말하면 그 말과 함께 전해요.",
     turnOff: "끄기",
     told: {
       turned_off: "껐어요. 이제 기다리지 않아요",
@@ -199,7 +232,16 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       pr_review: "{pr} のレビューが届いたら続けます。{until} まで待ちます。",
       pr_merged: "{pr} のマージが終わったら続けます。{until} まで待ちます。",
       slack_reply: "このスレッドに返信が来たら続けます。{until} まで待ちます。",
+      time: "{due} にもう一度確認します。",
     },
+    followed:
+      "{pr} にレビューが届くか CI が失敗したら続けます。{until} まで待ちます。",
+    ciStopped:
+      "直してプッシュしても {pr} の CI が3回続けて失敗したため、CI の修正を止めました。失敗したチェックは PR に書いておきます。ここに書き込むと、もう一度直してみます。",
+    ciStoppedAsked:
+      "直してプッシュしても {pr} の CI が3回続けて失敗したため、CI の修正を止めました。失敗したチェックは PR に書いておきます。ここに書き込むと、もう一度直してみます。CI が通ったら行う予定だったこと（マージなど）は、もう待ちません。直したあとに、もう一度知らせてください。",
+    checksOver:
+      "{pr} の同じコミットで CI が繰り返し失敗しました。CI が通ったら行う予定だったこと（マージなど）は、もう待ちません。直したあとに、もう一度知らせてください。",
     held: {
       same_failure:
         "同じ失敗が3回続いたため、{pr} の対応を止めました。このスレッドに書き込むと、{until} まで続けます。",
@@ -226,6 +268,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     newPullRequest: "新しい PR",
     reply: "返信",
+    time: "一度だけの見直し",
     resumed: {
       budget:
         "{held} に予算不足で止まりましたが、{now} に予算が使えるようになったため続けます。",
@@ -242,6 +285,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{until} までに {pr} がマージされなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
         slack_reply:
           "{until} までにこのスレッドに返信がなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
+        time: "{due} にもう一度確認する予定でしたが、できませんでした。今確認する場合は知らせてください。",
       },
       not_opened:
         "{until} までに PR が作成されなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
@@ -266,8 +310,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       merged: "{pr} がマージされました。ここに書き込むと続けます。",
       closed: "{pr} はマージされずに閉じられました。ここに書き込むと続けます。",
       push_failed:
-        "{pr} のプッシュができませんでした。ここに書き込むと続けます。",
+        "{pr} のプッシュができたかどうか分かりません。ここに書き込むと続けます。",
+      time: "もう一度確認する時刻になりました。ここに書き込むと続けます。",
     },
+    heldForWords:
+      "{due} のリマインドは停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます。",
     turnOff: "オフにする",
     told: {
       turned_off: "オフにしました。もう待ちません",
@@ -291,7 +338,16 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       pr_merged: "I'll carry on once {pr} is merged. I'll wait until {until}.",
       slack_reply:
         "I'll carry on once someone replies in this thread. I'll wait until {until}.",
+      time: "I'll look at this again on {due}.",
     },
+    followed:
+      "I'll carry on when {pr} gets a review or its CI fails. I'll wait until {until}.",
+    ciStopped:
+      "CI on {pr} failed three times in a row after my fixes, so I've stopped fixing it. I'll note the failed checks on the pull request. Write here and I'll try again.",
+    ciStoppedAsked:
+      "CI on {pr} failed three times in a row after my fixes, so I've stopped fixing it. I'll note the failed checks on the pull request. Write here and I'll try again. I no longer wait to do what was to follow once CI passes, such as merging. Tell me again after it is fixed.",
+    checksOver:
+      "CI kept failing on the same commit of {pr}. I no longer wait to do what was to follow once CI passes, such as merging. Tell me again after it is fixed.",
     held: {
       same_failure:
         "The same failure came three times in a row, so work on {pr} has stopped. Write in this thread and it carries on, until {until}.",
@@ -318,6 +374,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
     },
     newPullRequest: "the new PR",
     reply: "the reply",
+    time: "the follow-up",
     resumed: {
       budget:
         "This stopped on {held} for lack of budget. The budget opened again on {now}, so work carries on.",
@@ -334,6 +391,7 @@ export const SLACK_WAIT_MESSAGES: Readonly<
           "{pr} was not merged by {until}, so I've stopped waiting. Tell me if I should wait longer.",
         slack_reply:
           "No one replied in this thread by {until}, so I've stopped waiting. Tell me if I should wait longer.",
+        time: "I was to look at this again on {due}, but could not. Tell me if I should look now.",
       },
       not_opened:
         "The pull request was not opened by {until}, so I've stopped waiting. Tell me if I should wait longer.",
@@ -359,8 +417,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       closed:
         "{pr} was closed without being merged. Write here and I'll carry on.",
       push_failed:
-        "The push for {pr} did not go through. Write here and I'll carry on.",
+        "I can't tell whether the push for {pr} went through. Write here and I'll carry on.",
+      time: "It's time to look at this again. Write here and I'll carry on.",
     },
+    heldForWords:
+      "The reminder for {due} is paused. Write again, and it goes to the agent with your message.",
     turnOff: "Turn off",
     told: {
       turned_off: "Turned off. The agent no longer waits for this",
@@ -397,7 +458,11 @@ function messageOf(
   const messages = SLACK_WAIT_MESSAGES[locale];
   switch (notice.is) {
     case "armed":
-      return messages.armed[kind];
+      return notice.followed ? messages.followed : messages.armed[kind];
+    case "ci_stopped":
+      return notice.asked ? messages.ciStoppedAsked : messages.ciStopped;
+    case "checks_over":
+      return messages.checksOver;
     case "held":
       if (notice.cause === "withheld") {
         return SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(false)];
@@ -428,10 +493,13 @@ export function namingTarget(
   { kind, pullRequestNumber, commitSha }: Omit<WaitNoticeSubject, "expiresAt">,
   text: string,
 ): string {
-  const { reply, newPullRequest } = SLACK_WAIT_MESSAGES[locale];
-  if (kind === "slack_reply") {
+  const { reply, time, newPullRequest } = SLACK_WAIT_MESSAGES[locale];
+  if (kind === "slack_reply" || kind === "time") {
     // Japanese spaces off a Latin name alone.
-    return text.replaceAll(locale === "ja" ? "{pr} " : "{pr}", reply);
+    return text.replaceAll(
+      locale === "ja" ? "{pr} " : "{pr}",
+      kind === "time" ? time : reply,
+    );
   }
   const named =
     pullRequestNumber !== null
@@ -446,6 +514,8 @@ export function waitNoticeName(notice: WaitNotice): SlackNoticeName {
   switch (notice.is) {
     case "armed":
       return "wait.armed";
+    case "ci_stopped":
+      return "wait.fixes_stopped";
     case "held":
       return notice.reason === "same_failure" &&
         notice.cause &&
@@ -459,11 +529,18 @@ export function waitNoticeName(notice: WaitNotice): SlackNoticeName {
     case "asker_gone":
     case "channel_shared":
     case "repository_gone":
+    case "checks_over":
       return "wait.ended";
     case "needs_person":
       return "wait.needs_person";
   }
 }
+
+/** What the line of a wait for `dueAt` says while it goes with the next words. */
+export const waitHeldForWordsText = (locale: UserLocale, dueAt: Date): string =>
+  SLACK_WAIT_MESSAGES[locale].heldForWords.replaceAll("{due}", () =>
+    slackDate(dueAt, "time"),
+  );
 
 /** The line's words in one language. */
 export function waitNoticeText(
@@ -476,6 +553,9 @@ export function waitNoticeText(
     text = text.replaceAll("{held}", slackDate(notice.heldAt));
   }
   if ("now" in notice) text = text.replaceAll("{now}", slackDate(notice.now));
+  if (subject.dueAt) {
+    text = text.replaceAll("{due}", slackDate(subject.dueAt, "time"));
+  }
   return namingTarget(locale, subject, text).replaceAll(
     "{until}",
     slackDate(subject.expiresAt),

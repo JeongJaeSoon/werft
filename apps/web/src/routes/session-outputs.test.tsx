@@ -10,7 +10,7 @@ import type {
   SessionUsageResponse,
 } from "@werft-ai/contracts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "@werft-ai/react/components";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -167,8 +167,8 @@ describe("session outputs", () => {
   });
 
   const FILE = `GET /v1/sessions/${SESSION_ID}/outputs/${encodeURIComponent("out/report.md")}`;
-  const files = async () =>
-    within(await screen.findByRole("region", { name: /^결과 파일/ }));
+  /** The note beside the link: other areas of the panel have alerts too. */
+  const note = () => document.querySelector("[data-refusal-note]");
   const heldBack = (details: object) => () =>
     apiError(403, "FORBIDDEN", "server words", false, details);
 
@@ -205,9 +205,7 @@ describe("session outputs", () => {
       await user.click(
         await screen.findByRole("link", { name: "report.md 내려받기" }),
       );
-      const alert = await (await files()).findByRole("alert");
-      expect(alert.textContent).toBe(words);
-      expect(alert.closest("li")?.textContent).toContain("report.md");
+      await waitFor(() => expect(note()?.textContent).toBe(words));
     },
   );
 
@@ -238,8 +236,7 @@ describe("session outputs", () => {
         name: "report.md 내려받기",
       });
       await user.click(link);
-      const section = await files();
-      await section.findByRole("alert");
+      await waitFor(() => expect(note() !== null).toBe(true));
       answer = () =>
         new Response("# 보고서", {
           headers: { "content-type": "application/octet-stream" },
@@ -247,7 +244,7 @@ describe("session outputs", () => {
       await user.click(link);
       await waitFor(() => expect(names).toEqual(["report.md"]));
       expect(await Promise.all(saved)).toEqual(["# 보고서"]);
-      expect(section.queryByRole("alert")).toBeNull();
+      expect(note() === null).toBe(true);
     } finally {
       create.mockRestore();
       revoke.mockRestore();
@@ -277,9 +274,9 @@ describe("session outputs", () => {
         .getAllByRole("listitem")
         .map((row) => row.textContent),
     ).toEqual([
-      "[가린 값: 사번].csv12byte이름이 가림 규칙에 걸려 내려받을 수 없습니다",
-      "[가린 값: 사번].csv12byte이름이 가림 규칙에 걸려 내려받을 수 없습니다",
-      "이름12byte이름이 가림 규칙에 걸리는지 확인하지 못해 내려받을 수 없습니다",
+      "[가린 값: 사번].csv12B이름이 가림 규칙에 걸려 내려받을 수 없습니다",
+      "[가린 값: 사번].csv12B이름이 가림 규칙에 걸려 내려받을 수 없습니다",
+      "이름12B이름이 가림 규칙에 걸리는지 확인하지 못해 내려받을 수 없습니다",
     ]);
     expect(within(section).queryByRole("link")).toBeNull();
   });
@@ -1552,7 +1549,7 @@ describe("the session's GitHub work", () => {
     const user = await setupUser();
     const not = () => within(area).getByRole("button", { name: "push 안 됨" });
     await user.click(not());
-    await within(area).findByRole("alert");
+    await refusalNote();
     refuse = false;
     await user.click(not());
     await waitFor(() =>

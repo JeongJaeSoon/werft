@@ -1,14 +1,24 @@
-import type {
-  ApiErrorCode,
-  AttemptState,
-  HeartbeatRequest,
-  HeartbeatResponse,
-  WorkerScope,
+import {
+  type ApiErrorCode,
+  type AttemptState,
+  EGRESS_TURN_STOPPED_REASON,
+  type HeartbeatRequest,
+  type HeartbeatResponse,
+  WORKSPACE_STOPPED_MESSAGE,
+  WORKSPACE_STOPPED_REASON,
+  type WorkerScope,
 } from "@werft-ai/contracts";
+import {
+  type AgentError,
+  agentError,
+  type PlainAgentErrorCode,
+} from "@werft-ai/contracts/agent-error";
 import type { RetryCase } from "@werft-ai/contracts/errors";
 import { CodedError } from "@werft-ai/runtime-core";
+import type { PackageNotice } from "../package-security/ports/package-records.ts";
 import type { McpEgressDecision } from "./mcp-egress/mcp-egress.ts";
 import type {
+  EgressAuthorization,
   FenceRejection,
   TokenRefusal,
   WorkerFence,
@@ -29,6 +39,9 @@ export const HEARTBEAT_STATES = new Set<AttemptState>([
 ]);
 
 export class WorkerGatewayError extends CodedError<ApiErrorCode> {
+  /** What the egress proxy tells the agent of it, where it refused a request. */
+  agent?: AgentError;
+
   constructor(
     readonly status: WorkerGatewayStatus,
     code: ApiErrorCode,
@@ -42,6 +55,11 @@ export class WorkerGatewayError extends CodedError<ApiErrorCode> {
     readonly retryCase?: RetryCase,
   ) {
     super(code, message, { reason: retryCase ?? reasonCode });
+  }
+
+  tells(agent: AgentError | undefined): this {
+    if (agent !== undefined) this.agent = agent;
+    return this;
   }
 }
 
@@ -90,6 +108,65 @@ export function unanswerable(
   );
 }
 
+type EgressRefusal = Exclude<EgressAuthorization["outcome"], "ok">;
+
+type RefusalRow = {
+  status: WorkerGatewayStatus;
+  code: ApiErrorCode;
+  message: string;
+  reasonCode?: string;
+  told?: PlainAgentErrorCode;
+};
+
+const FORBIDDEN = { status: 403, code: "FORBIDDEN" } as const;
+
+const NOT_ITS_SESSION: RefusalRow = {
+  ...FORBIDDEN,
+  message: "The attempt this token belongs to no longer owns its session",
+  told: "STALE_EPOCH",
+};
+
+const EGRESS_REFUSALS: Record<EgressRefusal, RefusalRow> = {
+  invalid_token: {
+    status: 401,
+    code: "UNAUTHORIZED",
+    message: "Egress token is missing, expired, revoked or for another route",
+  },
+  stale_epoch: NOT_ITS_SESSION,
+  lease_expired: NOT_ITS_SESSION,
+  turn_stopped: {
+    ...FORBIDDEN,
+    message: "The turn this token's attempt was running was stopped",
+    reasonCode: EGRESS_TURN_STOPPED_REASON,
+    told: "SESSION_STOPPED",
+  },
+  workspace_stopped: {
+    ...FORBIDDEN,
+    message: WORKSPACE_STOPPED_MESSAGE,
+    reasonCode: WORKSPACE_STOPPED_REASON,
+    told: "WORKSPACE_STOPPED",
+  },
+  closed_to_assistant: {
+    ...FORBIDDEN,
+    message:
+      "The assistant's sessions reach no repository and no package registry",
+    told: "ASSISTANT_REACHES_NEITHER",
+  },
+};
+
+/** What an egress token that stands for nothing now is told. */
+export function egressRefusal(outcome: EgressRefusal): WorkerGatewayError {
+  const { status, code, message, reasonCode, told } = EGRESS_REFUSALS[outcome];
+  const refusal = new WorkerGatewayError(
+    status,
+    code,
+    message,
+    undefined,
+    reasonCode,
+  );
+  return told === undefined ? refusal : refusal.tells(agentError(told));
+}
+
 /** A refused MCP exchange as the egress proxy is told it. */
 export function mcpRefused(
   decision: Extract<McpEgressDecision, { kind: "refused" }>,
@@ -100,7 +177,7 @@ export function mcpRefused(
     decision.message,
     decision.receiptId,
     decision.reasonCode,
-  );
+  ).tells(decision.agent);
 }
 
 const TOKEN_REFUSALS: Record<
@@ -139,6 +216,9 @@ export function tokenRefused(refusal: TokenRefusal): never {
   const [status, code, message] = TOKEN_REFUSALS[refusal];
   throw new WorkerGatewayError(status, code, message);
 }
+
+const packageNote = (of: PackageNotice): string =>
+  `${of.name} ${of.version}, added in this session, has a known ${of.severity} vulnerability (${of.advisoryId}). It is fixed in ${of.fixed}, which can be installed now.`;
 
 /**
  * A heartbeat. Its token is judged in the statement that writes it, so the
@@ -196,6 +276,9 @@ export function heartbeatCall(deps: {
       lease_expires_at: result.leaseExpiresAt.toISOString(),
       lease_remaining_ms: result.leaseRemainingMs,
       control_pending: result.controlPending,
+      ...(result.packageNotices === undefined
+        ? {}
+        : { notes: result.packageNotices.map(packageNote) }),
     };
   };
 }

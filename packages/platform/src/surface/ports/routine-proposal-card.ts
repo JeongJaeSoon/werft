@@ -24,6 +24,11 @@ export type SurfaceRoutineProposalCard = {
   on_count: number;
   runs_within_day: number;
   run_token_max: number | null;
+  /**
+   * No guest is to know of the routine. Where anyone but members may read the
+   * card it says only that there is one, and a member opens the draft from it.
+   */
+  members_only?: true;
   /** Put on as it is sent where members alone read it; never stored. */
   says_why?: true;
   sources?:
@@ -40,6 +45,12 @@ export type SurfaceRoutineProposalCard = {
         | { kind: "past_tasks" }
       )[]
     | undefined;
+  /**
+   * The channels it was asked to watch, none of which it watches yet: `here`
+   * is the card's own, and any other has the name the person wrote, or an
+   * empty one where they gave only its id.
+   */
+  asked_channels?: ({ here: "public" | "private" } | { name: string })[];
   /** The channels a search found what the draft was written from in. */
   found_by_search?: AnswerChannelsRead;
 };

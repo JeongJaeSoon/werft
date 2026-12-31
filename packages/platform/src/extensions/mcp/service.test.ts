@@ -101,6 +101,7 @@ function setup(
       },
     }),
     store: memory.store,
+    tokenRevocations: memory.tokenRevocations,
     secretStoreOn: options.secretStoreOn ?? true,
     remote: {
       http: async (request) => {
@@ -296,6 +297,10 @@ describe("who may change workspace MCP servers", () => {
       });
     }
     expect(remote.requests).toHaveLength(0);
+    for (const name of ["github_", "werft_"]) {
+      const created = await service.create(admin, { ...oauthBody, name });
+      expect(created.name).toBe(name);
+    }
   });
 });
 

@@ -1,5 +1,5 @@
 ---
-title: "SSO provider values and reason codes"
+title: "SSO provider values"
 description: "Find the values to enter per provider and the reason codes on screen"
 pageId: "P36"
 docType: "Reference"
@@ -10,7 +10,7 @@ outcome: "Find the values to enter per provider and the reason codes on screen"
 <a id="계약" />
 ## Contract
 
-This page is where you look up the values of [Configure SSO sign-in](/run-server/self-hosting/sso) per provider. werft-side values (screen names, states, reason codes) are set by the werft code. IdP-side screens and menu names can be changed by each provider, so read the provider's own documentation alongside.
+This page is where you look up the values of [SSO sign-in](/run-server/self-hosting/sso) per provider. werft-side values (screen names, states, reason codes) are set by the werft code. IdP-side screens and menu names can be changed by each provider, so read the provider's own documentation alongside.
 
 <a id="확인-상태" />
 ### Verification status
@@ -54,15 +54,24 @@ A provider that had **Join without an invite** on with no allowed domains before
 
 ### Signing in again to confirm it is you [#reauth]
 
-A primary owner who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the role](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows 1 second. Without `auth_time`, or with one from before the request, the role is not transferred. Only this value decides, not the provider's name. Signing in again once counts for one transfer.
+A person who signs in only with SSO, without a password, signs in again to prove who they are: a primary owner when they [transfer the role](/members#primary-owner), and an owner or primary owner when they schedule the [deletion of a hidden conversation](/hidden-conversations#once-deleted). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows 1 second. Without `auth_time`, or with one from before the request, the role is not transferred and no deletion is scheduled. Only this value decides, not the provider's name. Signing in again once counts for one transfer or one scheduling.
+
+An owner or primary owner who has no password and signs in only with a service that does not send `auth_time` (Google, for example) first creates a password and confirms with that. **Create** for a password in the console asks for the same confirmation, so they create it this way:
+
+1. The owner asks the server's operator for a link to create a password.
+2. The operator checks some other way that the person asking is that owner, then makes the link with `reset-password` of [login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) and sends it.
+3. The owner opens the link, creates a password, and signs in again through the company login as before.
+4. They enter that password when they transfer the role or schedule the deletion of a hidden conversation.
+
+This also works while password login is off. An owner who is not the primary owner then cannot sign in with the password and uses it only to confirm it is them.
 
 A person without a password is confirmed the same way when they [link a sign-in method](/run-server/self-hosting/sso#8-계정-연결과-끊기), with one difference. Without `auth_time` the method is still linked, but it is **not confirmed** and cannot be used for the confirmation described here. With an `auth_time` from before the request, nothing is linked. A method [linked automatically](/run-server/self-hosting/sso#8-계정-연결과-끊기) because the email matched, and every method linked to an existing account before this feature, are **not confirmed** either. A primary owner who cannot sign in with their original method transfers the role with the [operator command](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
 
 | Provider | `auth_time` |
 | --- | --- |
-| Google Workspace | Google sends `auth_time` only to an app that asks for it with `claims` in the authentication request and has it enabled in its settings. werft does not ask with `claims`, so it does not come. Use the [operator command](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때) |
+| Google Workspace | Google sends `auth_time` only to an app that asks for it with `claims` in the authentication request and has it enabled in its settings. werft does not ask with `claims`, so it does not come. Confirm with a password created in the steps above |
 | Microsoft Entra ID | Comes only after you add `auth_time` to the optional claims (ID token) of the app registration |
-| Other OIDC providers | The standard has a provider that receives `max_age` send `auth_time`. If yours does not, use the operator command |
+| Other OIDC providers | The standard has a provider that receives `max_age` send `auth_time`. If yours does not, confirm with a password created in the steps above |
 
 ### Google Workspace
 
@@ -95,7 +104,7 @@ What to create at the IdP: create an OpenID Connect app in the OneLogin admin sc
 | Verified email | **Not required** with the default setup. If required, every sign-in is refused with `email_unverified` |
 | Allowed domains | Leave empty with the default setup |
 
-By default OneLogin does not send `email_verified`, so people from a OneLogin with the default setup have no proven address. They join through invite links, and existing accounts link after signing in. **Join without an invite** cannot be used. If a OneLogin manager creates a custom attribute `email_verified` (value `true`) and adds it to the id_token as an app parameter, addresses are proven, so you can require **Verified email** and use allowed domains and **Join without an invite**. Check which case applies from `email_verified` in the test sign-in result.
+By default OneLogin does not send `email_verified`, so people from a OneLogin with the default setup have no proven address. They join through invite links, and existing accounts link after signing in. **Join without an invite** cannot be used. If a OneLogin manager creates a custom attribute `email_verified` (value `true`) and adds it to the id_token as an app parameter, addresses are proven, so you can require **Verified email** and use allowed domains and **Join without an invite**. Add this attribute only if users cannot change their own email in OneLogin. Check which case applies from `email_verified` in the test sign-in result.
 
 ### Microsoft Entra ID
 
@@ -246,6 +255,8 @@ Changes to providers and sign-in settings are recorded in the database's `receip
 | `refresh_login_provider_discovery` | Reading the configuration document again |
 | `test_login_provider` | A test sign-in that passed |
 | `enable_login_provider`, `disable_login_provider` | Turning on, turning off (with the number of sessions ended) |
+| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | Turning [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) on (including a new token or a Google administrator's connection), agreeing to who is already deactivated, turning it off. The token's value is not recorded. When connecting another company's Google leaves enabled members apart from their company account, `result` of `connect_login_directory` has how many as `members_unlinked` |
+| `unlink_company_account` | A member came apart from the company account they were matched to. Recorded once until they are linked again. Those who came apart by connecting another company's Google are only in the number above |
 | `set_password_login` | Opening or closing password sign-in |
 | `set_emergency_admin` | Changing the emergency login holder (earlier setting). No longer written; only records of earlier versions have it |
 | `set_credential_lifetimes` | Changing the maximum lifetime of sign-ins and API keys |

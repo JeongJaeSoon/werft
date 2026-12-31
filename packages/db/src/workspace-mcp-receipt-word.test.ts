@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { type Principal, SecretKey } from "@werft-ai/platform";
+import { type ListChange, type Principal, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -109,7 +109,10 @@ const saveHere = (serverIds: string[]) =>
   store().put({
     workspaceId,
     agentId: agent,
-    serverIds,
+    change: {
+      add: serverIds,
+      remove: [s1, s2].filter((id) => !serverIds.includes(id)),
+    },
     userId: admin,
     principal,
   });
@@ -245,6 +248,33 @@ test("saves from this release and from an earlier console in turn leave the pair
   await olderSave([s2]);
   expect(await pairs()).toEqual({ on: ["s2"], off: ["s1"] });
   expect(await start()).toEqual(["s2"]);
+});
+
+test("two people's switches both stay", async () => {
+  const save = (change: ListChange, seenServerIds?: string[]) =>
+    store().put({
+      workspaceId,
+      agentId: agent,
+      change,
+      seenServerIds,
+      userId: admin,
+      principal,
+    });
+  await save({ add: [], remove: [s1] });
+  await save({ add: [], remove: [s2] });
+  expect(await start()).toEqual([]);
+  await save({ add: [s1], remove: [] });
+  expect(await start()).toEqual(["s1"]);
+
+  // A whole list is taken only when it is the one saved already.
+  const changed = { outcome: "list_changed" as const };
+  expect(await save({ whole: [s2] })).toEqual(changed);
+  expect(await save({ whole: [s1, s2] }, [s1, s2])).toEqual(changed);
+  expect(await save({ whole: [] }, [s1])).toEqual(changed);
+  const same = { outcome: "saved" as const, receiptId: null };
+  expect(await save({ whole: [s1] })).toEqual(same);
+  expect(await save({ whole: [] }, [s2])).toEqual(same);
+  expect(await start()).toEqual(["s1"]);
 });
 
 test("a failed save's receipt moves no pair", async () => {

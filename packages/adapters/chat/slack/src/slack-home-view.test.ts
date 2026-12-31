@@ -107,6 +107,7 @@ const running: HomeRunning = {
   sessionId: S1,
   title: "영수증 글꼴 바꾸기",
   place: { kind: "channel", channelId: "C0CS" },
+  state: "running",
   since: new Date(NOW.getTime() - 12 * 60_000),
   permalink: "https://hanbit.slack.example/archives/C0CS/p1",
   webUrl: null,
@@ -173,7 +174,7 @@ describe("the Home tab of a confirmed person", () => {
         { type: "divider" },
         mrkdwn("*지금 하는 일*"),
         mrkdwn(
-          "<https://hanbit.slack.example/archives/C0CS/p1|영수증 글꼴 바꾸기>\n<#C0CS> · 12분째",
+          "<https://hanbit.slack.example/archives/C0CS/p1|영수증 글꼴 바꾸기>\n<#C0CS> · 진행 중 · 12분째",
           pressed("멈추기", "home.stop_work", JSON.stringify({ s: S1, r: L1 })),
         ),
         { type: "divider" },
@@ -408,6 +409,81 @@ describe("the Home tab of a confirmed person", () => {
     expect(words(all).at(-1)).toBe("25 more. See them all on the web.");
   });
 
+  const account: Extract<HomeWaiting, { kind: "account" }> = {
+    kind: "account",
+    id: T2,
+    need: "choose",
+    answers: ["use", "decline"],
+    serverName: "Linear <!here>",
+    sessionId: S1 as never,
+    askedAt: ASKED,
+    place: { kind: "channel", channelId: "C0PAY" },
+    connectUrl: "https://console.example.test/account",
+  };
+  type Buttons = { elements: { action_id: string; value?: string }[] };
+
+  test.each(LOCALES)(
+    "%s: an account the work stopped for is answered, or connected, or only read of by one who cannot",
+    (locale) => {
+      const drawnOf = (over: Partial<typeof account>) =>
+        blocksOf(
+          view(
+            {
+              kind: "confirmed",
+              work: { ...NO_WORK, waiting: [{ ...account, ...over }] },
+              accounts: accountsOf(null),
+            },
+            { locale },
+          ),
+        ).slice(1);
+      const [asks, answers] = drawnOf({ connectUrl: null });
+      expect(asks?.text?.text).toContain("Linear &lt;!here&gt;");
+      expect(asks?.accessory).toBeUndefined();
+      expect(
+        (answers as unknown as Buttons).elements.map(({ action_id, value }) => [
+          action_id,
+          JSON.parse(value ?? ""),
+        ]),
+      ).toEqual([
+        ["mcp_ask.review", { a: T2, c: "review" }],
+        ["mcp_ask.decline", { a: T2, c: "decline" }],
+      ]);
+      // One of their own to connect may be declined too.
+      const [, both] = drawnOf({ need: "connect", answers: ["decline"] });
+      expect(
+        (both as unknown as Buttons).elements.map((one) => one.action_id),
+      ).toEqual(["home.link", "mcp_ask.decline"]);
+      const [again] = drawnOf({ need: "reconnect", answers: [] });
+      expect(again?.accessory).toMatchObject({
+        action_id: "home.link",
+        url: account.connectUrl as string,
+      });
+      const [others, next] = drawnOf({
+        need: "reconnect",
+        answers: [],
+        connectUrl: null,
+      });
+      expect(others?.accessory).toBeUndefined();
+      expect(next?.type).toBe("divider");
+      expect(
+        new Set([asks, again].map((block) => block?.text?.text)).size,
+      ).toBe(2);
+    },
+  );
+
+  test("rows with answers below them keep a window within what Slack takes, none cut in two", () => {
+    const all = slackHomeListView({
+      locale: "en",
+      list: "waiting",
+      work: { ...NO_WORK, waiting: Array.from({ length: 60 }, () => account) },
+      webUrl: null,
+      now: NOW,
+    });
+    expect(blocksOf(all).length).toBeLessThanOrEqual(100);
+    expect(blocksOf(all).at(-2)?.type).toBe("actions");
+    expect(words(all).at(-1)).toBe("13 more. See them all on the web.");
+  });
+
   test("a request with no card in Slack is opened on the web, and what one may not stop has no button", () => {
     const drawn = view({
       kind: "confirmed",
@@ -435,7 +511,7 @@ describe("the Home tab of a confirmed person", () => {
       action_id: "home.link",
       url: question.webUrl as string,
     });
-    expect(rows[3]?.text?.text).toContain("\n1:1 대화 · 12분째");
+    expect(rows[3]?.text?.text).toContain("\n1:1 대화 · 진행 중 · 12분째");
     expect(rows[3]?.accessory).toBeUndefined();
     expect(rows[5]?.accessory).toBeUndefined();
   });
@@ -445,13 +521,13 @@ describe("the Home tab of a confirmed person", () => {
       kind: "confirmed",
       work: {
         waiting: [],
-        running: [{ ...running, since: null }],
+        running: [{ ...running, state: "queued", since: null }],
         scheduled: [],
         unread: false,
       },
       accounts: accountsOf(null),
     });
-    expect(words(drawn)[1]).toEndWith("\n<#C0CS> · 차례를 기다리고 있어요");
+    expect(words(drawn)[1]).toEndWith("\n<#C0CS> · 대기 중");
   });
 
   test("nothing someone wrote mentions anyone, links anywhere or breaks a line", () => {

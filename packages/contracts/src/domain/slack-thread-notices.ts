@@ -13,6 +13,8 @@ const ko = {
     "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 다시 하려면 새로 맡겨 주세요.",
   taskStoppedBeforeStartQueued:
     "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
+  taskLate:
+    "시작하기로 한 지 24시간이 지나 시작하지 않았어요. 아직 필요하면 다시 부탁해 주세요.",
   nothingToStop: "지금 멈출 작업이 없어요.",
   // To whoever put an emoji on a message to ask an agent for it.
   noAgentHere: "지금 이 채널에서 부를 수 있는 에이전트가 없어요.",
@@ -20,6 +22,11 @@ const ko = {
     "게스트나 다른 회사 사람이 쓴 글이라 에이전트가 읽지 않아요. 부탁할 내용을 직접 적어 멘션해 주세요.",
   menuPostByApp:
     "앱이 올린 글은 에이전트에게 맡길 수 없어요. 부탁할 내용을 직접 적어 멘션해 주세요.",
+  // To someone who may stop the running turn and not the session.
+  turnStopped:
+    "요청하신 대로 하던 작업만 멈췄어요. 다른 사람의 글이나 다른 일이 오면 다시 움직일 수 있어요. 이어서 하려면 저를 다시 불러 주세요.",
+  turnStoppedQueued:
+    "요청하신 대로 멈췄어요. 보내신 글 가운데 기다리던 {count}개는 처리하지 않아요. 다른 사람의 글이나 다른 일이 오면 다시 움직일 수 있어요. 이어서 하려면 저를 다시 불러 주세요.",
   // The same three, to someone who may not control the session, when turns
   // they did not ask for are still queued. `{count}` is their own messages.
   sessionStoppedOthersWait:
@@ -38,13 +45,13 @@ const ko = {
   commandUnknown:
     "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
   // `!status`: its writer alone reads it, one line after another.
-  statusRunning: "일하는 중이에요. 이번 턴 {count}분째예요.",
+  statusRunning: "이번 턴 {count}분째예요.",
   statusStarting: "곧 시작해요.",
   statusQueued: "기다리는 글 {count}개.",
   // The platform's own run again of a cut-off turn: the request's `{count}`th run.
   statusRetrying: "다시 시도하는 중이에요({count}번째).",
   statusNeedsInput:
-    "승인을 기다리고 있어요({count}건). 이 스레드의 카드나 웹에서 답해 주세요.",
+    "답이 필요한 요청이 {count}건 있어요. 이 스레드의 카드나 웹에서 답해 주세요.",
   statusCutOff:
     "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
   statusHeld: "하던 턴이 끊겨 있어요. 답하면 하던 곳에서 이어 갑니다.",
@@ -156,12 +163,18 @@ export const SLACK_THREAD_NOTICES = {
       "ご依頼どおり、作業を始める前に止めて閉じました。もう一度行うには、新しく依頼してください。",
     taskStoppedBeforeStartQueued:
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
+    taskLate:
+      "始めると決めてから24時間が過ぎたため、始めませんでした。まだ必要でしたら、もう一度頼んでください。",
     nothingToStop: "今止める作業はありません。",
     noAgentHere: "今このチャンネルで呼べるエージェントはいません。",
     emojiPostUnread:
       "ゲストや他社の方が書いた投稿なので、エージェントは読みません。依頼の内容を書いてメンションしてください。",
     menuPostByApp:
       "アプリが投稿したメッセージは、エージェントに任せられません。依頼の内容を書いてメンションしてください。",
+    turnStopped:
+      "ご依頼どおり、実行中の作業だけを止めました。ほかの人のメッセージやほかの用件が届くと、また動くことがあります。続けるには、もう一度私を呼んでください。",
+    turnStoppedQueued:
+      "ご依頼どおり止めました。お送りいただいたメッセージのうち、待っていた{count}件は処理しません。ほかの人のメッセージやほかの用件が届くと、また動くことがあります。続けるには、もう一度私を呼んでください。",
     sessionStoppedOthersWait:
       "ご依頼どおり実行中の作業を止めました。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
     sessionStoppedQueuedOthersWait:
@@ -174,12 +187,12 @@ export const SLACK_THREAD_NOTICES = {
       "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（保存済みの作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 非表示を依頼する: 会話を始めた人が、そのスレッドに `この会話を非表示にして` とだけ書く\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
     commandUnknown:
       "知らないコマンドです。`!help`で使えるコマンドを見られます。",
-    statusRunning: "実行中です。このターンは{count}分目です。",
+    statusRunning: "このターンは{count}分目です。",
     statusStarting: "まもなく始めます。",
     statusQueued: "待っているメッセージ{count}件。",
     statusRetrying: "もう一度試しています（{count}回目）。",
     statusNeedsInput:
-      "承認を待っています（{count}件）。このスレッドのカードかWebで答えてください。",
+      "回答が必要なリクエストが{count}件あります。このスレッドのカードかWebで答えてください。",
     statusCutOff:
       "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
     statusHeld:
@@ -277,12 +290,18 @@ export const SLACK_THREAD_NOTICES = {
       "Stopped and closed the task before it started, as you asked. To do it again, ask for it as a new task.",
     taskStoppedBeforeStartQueued:
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
+    taskLate:
+      "Not started, as more than 24 hours had passed since it was taken on. If you still need it, please ask again.",
     nothingToStop: "There's nothing to stop right now.",
     noAgentHere: "There is no agent to call in this channel right now.",
     emojiPostUnread:
       "A guest or someone from another company wrote this message, so the agent does not read it. Mention the agent and write what you need.",
     menuPostByApp:
       "An app posted this message, so it can't be handed to the agent. Mention the agent and write what you need.",
+    turnStopped:
+      "Stopped only what was running, as you asked. A message from someone else, or anything else that comes in, can start me again. Mention me again to carry on.",
+    turnStoppedQueued:
+      "Stopped, as you asked. {count} of your messages that were waiting will not be processed. A message from someone else, or anything else that comes in, can start me again. Mention me again to carry on.",
     sessionStoppedOthersWait:
       "Stopped what was running, as you asked. Other requests are still waiting, so the task goes on with those.",
     sessionStoppedQueuedOthersWait:
@@ -295,12 +314,12 @@ export const SLACK_THREAD_NOTICES = {
       "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (saved work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Ask to hide: the person who started a conversation writes only `hide this conversation` in its thread\n• Stop: the person who asked for a task writes only `stop` in its thread",
     commandUnknown:
       "I don't know that command. Write `!help` to see the commands you can use.",
-    statusRunning: "Working on it. This turn has run {count} min.",
+    statusRunning: "This turn has run {count} min.",
     statusStarting: "Starting soon.",
     statusQueued: "{count} messages waiting.",
     statusRetrying: "Trying again (run {count}).",
     statusNeedsInput:
-      "Waiting for approval ({count}). Answer on the card in this thread or on the web.",
+      "Requests that need an answer: {count}. Answer on the card in this thread or on the web.",
     statusCutOff:
       "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
     statusHeld:

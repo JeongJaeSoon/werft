@@ -30,7 +30,12 @@ import { RemoteBaseUnreachable } from "./remote-base.ts";
  * the restore plan's, when the gateway gave one.
  */
 export class RestoreRefused extends CodedError<RestoreRefusalCode> {
-  constructor(code: RestoreRefusalCode, reason: string | Quoting) {
+  constructor(
+    code: RestoreRefusalCode,
+    reason: string | Quoting,
+    /** The attached repository a `REMOTE_BASE_REFUSED` is of. */
+    readonly attachedId?: string,
+  ) {
     super(code, restoreRefusedReason(code, textOf(reason)));
     loggedAs(this, restoreRefusedReason(code, loggedOf(reason)));
   }

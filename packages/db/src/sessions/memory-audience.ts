@@ -12,6 +12,7 @@ import {
   openToWorkspace,
   readScope,
 } from "../access-control/index.ts";
+import { isAssistant } from "../agents/index.ts";
 import type { MemoryReaders, SlackAudience } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
@@ -60,6 +61,9 @@ async function personAudience(
   userId: string | null,
 ): Promise<MemoryAudience> {
   if (userId === null) return UNKNOWN;
+  if (await isAssistant(db, agent.workspaceId, agent.agentId)) {
+    return { kind: "assistant", userId };
+  }
   const team = await managingTeamOf(db, agent, userId);
   return { kind: "person", userId, teamId: team.inside ? team.id : null };
 }
@@ -84,7 +88,12 @@ export async function sessionAudiences(
   session: typeof sessions.$inferSelect,
   agent: Agent,
   readers: MemoryReaders,
-): Promise<{ audiences: MemoryAudience[]; personUserId: string | null }> {
+): Promise<{
+  audiences: MemoryAudience[];
+  /** Those in Slack, who may not all open the session. */
+  inSlack: MemoryAudience[];
+  personUserId: string | null;
+}> {
   const [row] = rowsOf<{
     scope: string;
     behind: boolean;
@@ -110,7 +119,7 @@ export async function sessionAudiences(
   const personUserId =
     row?.parent_kind === "dm" ? row.person_user_id : session.createdByUserId;
   if (row === undefined || row.cleaned_up) {
-    return { audiences: [UNKNOWN], personUserId };
+    return { audiences: [UNKNOWN], inSlack: [UNKNOWN], personUserId };
   }
   const person = () => personAudience(db, agent, personUserId);
   const slack = withPerson(
@@ -123,10 +132,18 @@ export async function sessionAudiences(
   );
   // Its door holds everyone else out, whatever its share says.
   if (row.parent_kind === "dm") {
-    return { audiences: [await person(), ...slack], personUserId };
+    return {
+      audiences: [await person(), ...slack],
+      inSlack: slack,
+      personUserId,
+    };
   }
   const web = await sharedAudience(scopeOf(row.scope));
-  return { audiences: web === null ? slack : [web, ...slack], personUserId };
+  return {
+    audiences: web === null ? slack : [web, ...slack],
+    inSlack: slack,
+    personUserId,
+  };
 
   /** Who its share lets in past a channel's door; null for no one but those in the channel. */
   async function sharedAudience(

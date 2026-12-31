@@ -31,6 +31,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresMaskingRuleStore, moveSet } from "./masking-rules.ts";
 
 let pool: PGlite;
@@ -339,6 +340,8 @@ describe("who reads and changes masking rules", () => {
   test("nobody but an owner, and only from the console", async () => {
     const rules = service();
     const { rule } = await rules.add(callerOf(admin), CUSTOMER);
+    // Managing a team, and its agents, is no part of this.
+    await joinFixtureTeam(db, ws, member, "manager");
     for (const caller of [
       callerOf(member, "member"),
       callerOf(admin, "owner", "api"),
@@ -555,6 +558,50 @@ describe("the rules a text is checked by", () => {
       "고객 [가린 값: 고객 번호], 담당 [가린 값: employee]",
     );
     expect(await shownBy(company, other)).toBe(TEXT);
+  });
+
+  test("hold for every text sent while they change", async () => {
+    const company = masking({});
+    const rules = service();
+    let { rule } = await rules.add(callerOf(admin), CUSTOMER);
+    const shown: string[] = [];
+    let changing = true;
+    const sending = (async () => {
+      while (changing) {
+        shown.push(await shownBy(company));
+        // The database here answers without leaving the changes a turn.
+        await Bun.sleep(0);
+      }
+    })();
+    try {
+      for (const regex of ["HB-\\d{6}", "HB-[0-9]+", "HB-[0-9]{6}"]) {
+        const saved = await rules.update(
+          callerOf(admin),
+          rule.id,
+          { ...CUSTOMER, regex },
+          String(rule.revision),
+        );
+        rule = saved.rule;
+      }
+      // From the screen to the company file, and back.
+      await db.transaction(async (tx) => {
+        await tx.update(maskingRuleSets).set(COMPANY);
+        await tx.delete(maskingRules);
+        await moveSet(tx as unknown as Database, ws);
+      });
+      const before = shown.length;
+      while (shown.length < before + 3) await Bun.sleep(1);
+      await rules.add(callerOf(admin), CUSTOMER);
+      await followed({ file: "version = 1" });
+      await db.transaction((tx) => moveSet(tx as unknown as Database, ws));
+    } finally {
+      changing = false;
+      await sending;
+    }
+    expect(shown.length).toBeGreaterThan(5);
+    expect(
+      shown.filter((text) => !text.startsWith("고객 [가린 값: 고객 번호],")),
+    ).toEqual([]);
   });
 
   test("have one of a name, the company file's", async () => {

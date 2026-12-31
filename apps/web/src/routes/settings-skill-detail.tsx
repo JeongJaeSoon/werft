@@ -1,8 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type {
-  PutSkillAttachmentRequest,
   Skill,
   SkillAttachmentResponse,
   SkillGitSource,
@@ -36,13 +35,15 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useHasPermission, useRole } from "../auth/guard.tsx";
+import { settingsChanged } from "../components/agent-settings-conflict.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { SettingsConflict } from "../components/settings-conflict.tsx";
 import { SkillSourceIcon } from "../components/skill-source.tsx";
 import { UsingAgentsSection } from "../components/using-agents.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import { useSkillWrite } from "./settings-skills.tsx";
+import { skillRefusalText, useSkillWrite } from "./settings-skills.tsx";
 import {
   type AttachMode,
   attachable,
@@ -50,6 +51,7 @@ import {
   givenToAll,
   MODE_LABEL,
   MODES,
+  type PutSkillAttachmentRequest,
   REVIEW_BADGE,
   REVIEW_LABEL,
   skillsQuery,
@@ -190,8 +192,13 @@ function RepositorySource({
 function WorkspaceAttachment({ skill }: { readonly skill: Skill }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const role = useRole();
   const manages = useHasPermission("workspace.manage");
+  const cache = useQueryClient();
   const attached = skill.workspace_attachment;
+  // What the choice below was begun on; the skill may be read again meanwhile.
+  const [seen, setSeen] = useState(attached);
+  const [conflict, setConflict] = useState(false);
   const version = skill.versions.find(
     (item) => item.id === attached?.version_id,
   );
@@ -225,12 +232,15 @@ function WorkspaceAttachment({ skill }: { readonly skill: Skill }) {
         }),
       ) as Promise<SkillAttachmentResponse>,
     {
-      onDone: () =>
+      onDone: ({ attachment }) => {
+        setSeen(attachment);
         setOutcome({
           kind: "notice",
           text: t("agentSkills.saved", { name: skill.name }),
-        }),
-      onRefused: refused,
+        });
+      },
+      onRefused: (text, error) =>
+        settingsChanged(error) ? setConflict(true) : refused(text),
     },
   );
   const detach = useSkillWrite(
@@ -241,11 +251,14 @@ function WorkspaceAttachment({ skill }: { readonly skill: Skill }) {
         }),
       ) as Promise<SkillAttachmentResponse>,
     {
-      onDone: () =>
+      onDone: () => {
+        setSeen(null);
+        setConflict(false);
         setOutcome({
           kind: "notice",
           text: t("agentSkills.removed", { name: skill.name }),
-        }),
+        });
+      },
       onRefused: refused,
     },
   );
@@ -256,12 +269,14 @@ function WorkspaceAttachment({ skill }: { readonly skill: Skill }) {
       description={t("skills.workspace.description")}
       onSubmit={(event) => {
         event.preventDefault();
-        if (picked === "" || busy) return;
-        save.mutate(
-          picked === FOLLOW && mode !== "forbidden"
-            ? { follow: true, mode }
-            : { version_id: picked, mode },
-        );
+        if (picked === "" || busy || conflict) return;
+        setOutcome(null);
+        save.mutate({
+          ...(picked === FOLLOW && mode !== "forbidden"
+            ? { follow: true as const, mode }
+            : { version_id: picked, mode }),
+          expected_attachment: seen,
+        });
       }}
       rows={
         <SettingRow
@@ -297,6 +312,21 @@ function WorkspaceAttachment({ skill }: { readonly skill: Skill }) {
         manages ? (
           <div className="flex w-full min-w-0 flex-col gap-3">
             <OutcomeLine outcome={outcome} live />
+            {conflict ? (
+              <SettingsConflict
+                read={() =>
+                  cache.fetchQuery({ ...skillsQuery(client), staleTime: 0 })
+                }
+                refusal={(error) => skillRefusalText(t, error, role)}
+                onReloaded={({ items }) => {
+                  setSeen(
+                    items.find(({ name }) => name === skill.name)
+                      ?.workspace_attachment ?? null,
+                  );
+                  setConflict(false);
+                }}
+              />
+            ) : null}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field>
                 <FieldLabel>{t("agentSkills.version")}</FieldLabel>
@@ -337,11 +367,10 @@ function WorkspaceAttachment({ skill }: { readonly skill: Skill }) {
               <Button
                 type="submit"
                 variant="outline"
-                disabled={picked === "" || busy}
+                disabled={picked === "" || busy || conflict}
+                busy={save.isPending && t("agentSkills.saving")}
               >
-                {save.isPending
-                  ? t("agentSkills.saving")
-                  : t("agentSkills.save")}
+                {t("agentSkills.save")}
               </Button>
             </div>
           </div>
@@ -369,29 +398,19 @@ function Versions({
       description={t("skills.versions.description")}
     >
       <TableContainer label={t("skills.versions.title")} framed>
-        <Table aria-label={t("skills.versions.title")}>
+        <Table aria-label={t("skills.versions.title")} stackOnPhone>
           <TableHeader>
             <TableRow>
               <TableHead scope="col" ratio={1}>
                 {t("skills.versions.column.version")}
               </TableHead>
-              <TableHead scope="col" ratio={1} className="max-md:hidden">
+              <TableHead scope="col" ratio={1}>
                 {t("skills.versions.column.source")}
               </TableHead>
-              <TableHead
-                scope="col"
-                ratio={0}
-                variant="nowrap"
-                className="max-md:hidden"
-              >
+              <TableHead scope="col" ratio={0} variant="nowrap">
                 {t("skills.versions.column.review")}
               </TableHead>
-              <TableHead
-                scope="col"
-                ratio={0}
-                variant="nowrap"
-                className="max-md:hidden"
-              >
+              <TableHead scope="col" ratio={0} variant="nowrap">
                 {t("skills.versions.column.registered")}
               </TableHead>
               <TableHead scope="col" ratio={0} variant="actions">
@@ -413,18 +432,18 @@ function Versions({
                 version.review === "pending" && version.archived_at === null;
               return (
                 <TableRow key={version.id}>
-                  <TableCell className="whitespace-normal py-2">
+                  <TableCell
+                    className="whitespace-normal py-2"
+                    summary={review}
+                  >
                     <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
                       <Code className="wrap-anywhere">{label}</Code>
-                      <div className="flex flex-wrap gap-1 md:hidden">
-                        {review}
-                      </div>
                       {version.archived_at ? (
                         <Badge>{t("skills.archived")}</Badge>
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell className="whitespace-normal max-md:hidden">
+                  <TableCell className="whitespace-normal">
                     <Text as="span" variant="meta" className="wrap-anywhere">
                       {version.git
                         ? t("skills.versions.commit", {
@@ -433,10 +452,8 @@ function Versions({
                         : t("skills.versions.upload")}
                     </Text>
                   </TableCell>
-                  <TableCell variant="nowrap" className="max-md:hidden">
-                    {review}
-                  </TableCell>
-                  <TableCell variant="nowrap" className="max-md:hidden">
+                  <TableCell variant="nowrap">{review}</TableCell>
+                  <TableCell variant="nowrap">
                     <Text as="span" variant="meta">
                       <RelativeTime
                         value={version.registered_at}
@@ -445,7 +462,7 @@ function Versions({
                       />
                     </Text>
                   </TableCell>
-                  <TableCell variant="actions">
+                  <TableCell variant="actions" keepOnPhone>
                     {manages ? (
                       <RowAction
                         asChild

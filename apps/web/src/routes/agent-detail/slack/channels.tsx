@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { unwrap } from "@werft-ai/client";
+import { isApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
+import { DoneNotice } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
@@ -16,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
   Field,
-  FieldError,
   FieldLabel,
   formatTableDateTime,
   Input,
@@ -26,6 +26,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  RefusalNote,
   RowAction,
   RowList,
   RowListItem,
@@ -62,7 +63,7 @@ import {
 } from "../../../i18n/i18n.tsx";
 import { reasonCodeOf } from "../../workspace-slack.tsx";
 import type { SlackApp } from "./actions.ts";
-import { Outcome, RecheckButton, RecheckError } from "./app.tsx";
+import { Outcome, RecheckButton, RecheckResult } from "./app.tsx";
 import {
   ChannelSettingsWindow,
   type SharedUse,
@@ -75,12 +76,14 @@ import {
   EmergencyStopLine,
   type EmergencyStopTarget,
 } from "./emergency-stop.tsx";
+import { JoinTrouble, joinTroubleOf } from "./join-trouble.tsx";
 import {
   slackKey,
   useSlackBindings,
   useSlackChannelNames,
   useSlackChannels,
   useSlackConversation,
+  useSlackHome,
 } from "./queries.ts";
 import { RemoveChannel } from "./remove-channel.tsx";
 import { type BindingEdit, bindChannel, saveBinding } from "./save-binding.ts";
@@ -88,6 +91,7 @@ import {
   type Binding,
   type BindingChange,
   eventSubscriptionsUrl,
+  isLive,
   SECTION,
   SECTION_TARGET,
   slackFailure,
@@ -115,72 +119,6 @@ function awaitsInvite(
 /** Slack's error code for joining an archived channel. */
 const ARCHIVED_ERROR = "is_archived";
 
-const JOIN_TROUBLE = {
-  join_failed: {
-    badge: "slack.joinFailed",
-    variant: "red",
-    why: "slack.joinFailedWhy",
-    retry: "slack.joinFailedRetry",
-  },
-  config_error: {
-    badge: "slack.configError",
-    variant: "amber",
-    why: "slack.configErrorWhy",
-    retry: "slack.configErrorRetry",
-  },
-} as const;
-
-/**
- * A live binding whose bot Slack kept out. A channel the bot left or Slack
- * deleted already says so with its status.
- */
-function joinTroubleOf(
-  binding: Binding | undefined,
-): keyof typeof JOIN_TROUBLE | null {
-  const state = binding?.membership?.state;
-  if (binding?.status === "left" || binding?.status === "gone") return null;
-  return state === "join_failed" || state === "config_error" ? state : null;
-}
-
-/** The trouble in a badge; why, with Slack's code, and how to retry, on a press. */
-function JoinTrouble({
-  kind,
-  error,
-  name,
-}: {
-  readonly kind: keyof typeof JOIN_TROUBLE;
-  readonly error: string | null | undefined;
-  readonly name: string;
-}) {
-  const { t } = useI18n();
-  const copy = JOIN_TROUBLE[kind];
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Badge asChild variant={copy.variant}>
-          <button
-            type="button"
-            aria-label={t("slack.joinTroubleOf", {
-              state: t(copy.badge),
-              channel: name,
-            })}
-          >
-            {t(copy.badge)}
-          </button>
-        </Badge>
-      </PopoverTrigger>
-      <PopoverContent>
-        <p className="m-0 [overflow-wrap:anywhere]">
-          {error
-            ? `${t(copy.why)} ${t("slack.slackErrorCode", { code: error })}`
-            : t(copy.why)}
-        </p>
-        <p className="m-0">{t(copy.retry)}</p>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 /** Copies the `/invite` line for a channel the bot has not joined. */
 function InviteCopy({
   command,
@@ -200,8 +138,7 @@ function InviteCopy({
       <CopyButton
         value={command}
         variant="ghost"
-        size="sm"
-        className="h-5 min-w-5 px-1"
+        size="icon-sm"
         aria-label={t("slack.copyInvite")}
         title={command}
         icon="copy"
@@ -219,7 +156,7 @@ function InviteCopy({
           value={command}
           size={command.length}
           aria-label={t("slack.inviteCommand")}
-          className="h-6 w-auto px-2 font-mono text-caption"
+          className="w-auto max-w-full font-mono"
           onFocus={(event) => event.currentTarget.select()}
         />
       ) : null}
@@ -335,9 +272,6 @@ function ListenRow({
                 </NativeSelectOption>
               ) : null}
             </NativeSelect>
-            {refusalId ? (
-              <Badge variant="red">{t("slack.listenRefused")}</Badge>
-            ) : null}
           </span>
           {changed ? (
             <Text as="span" variant="sub">
@@ -410,9 +344,6 @@ function ReportRow({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            {refusalId ? (
-              <Badge variant="red">{t("slack.listenRefused")}</Badge>
-            ) : null}
           </span>
           {now ? (
             <Text as="span" id={nowId} variant="sub">
@@ -529,9 +460,6 @@ function AgentAccountRow({
       title={t("slack.agentAccount.column")}
       actions={
         <>
-          {refusalId ? (
-            <Badge variant="red">{t("slack.listenRefused")}</Badge>
-          ) : null}
           {guestPausedAt(row) ? (
             <RowAction
               aria-label={t("slack.agentAccount.resumeOf", { channel: name })}
@@ -674,16 +602,15 @@ export function SlackChannels({
                   ? "agentSlack.listen.saved"
                   : change.kind === "account"
                     ? "slack.agentAccount.saved"
-                    : "slack.saved",
+                    : change.kind === "no_home"
+                      ? "slack.homeCleared"
+                      : "slack.saved",
           ),
         );
       setPicking(false);
       await cache.invalidateQueries({ queryKey: [...key, "bindings"] });
     },
-    onError: (failure, change) => {
-      // The picker's FieldError already announces it.
-      if (change.kind === "connect")
-        notify(slackFailure(failure, t), { silent: true });
+    onError: (_failure, change) => {
       // Slack may have shared the channel since it was read.
       if (change.kind === "listen")
         void cache.invalidateQueries({ queryKey: [...key, "bindings"] });
@@ -740,6 +667,9 @@ export function SlackChannels({
     unnamedIds,
     !manages || !channels.isPending,
   );
+  const home = rows.find((row) => row.home);
+  const homeId = home?.external_surface_id;
+  const homeInfo = useSlackHome(agentId, home, true);
   const hidden = bindings.data?.hidden_private_channels ?? 0;
   const listed = [
     ...new Map(
@@ -820,25 +750,27 @@ export function SlackChannels({
   // On again is also how a guest's pause ends.
   const changeAccount = (row: Binding, name: string, on: boolean) =>
     edit("account", row, name, { agent_account: on });
+  const homeArchived = (row: Binding) =>
+    row.home &&
+    (homeInfo?.archived === true || row.membership?.error === ARCHIVED_ERROR);
   const nameOf = (row: Binding): string => {
     const known = row.external_surface_id
       ? names[row.external_surface_id]
       : undefined;
-    const lookedUp = lookedUpNames.data?.items.find(
-      (item) => item.id === row.external_surface_id,
-    );
-    const archived = row.membership?.error === ARCHIVED_ERROR;
+    const lookedUp =
+      lookedUpNames.data?.items.find(
+        (item) => item.id === row.external_surface_id,
+      ) ?? (row.home ? homeInfo : undefined);
+    const archived =
+      homeArchived(row) || row.membership?.error === ARCHIVED_ERROR;
     const name =
       known?.name ?? (lookedUp?.state === "known" ? lookedUp.name : undefined);
     if (name)
       return archived ? t("slack.archivedChannel", { name }) : `#${name}`;
-    return t(
-      row.surface_kind === "private_channel" ||
-        (archived && lookedUp?.state === "unknown")
-        ? "slack.privateChannel"
-        : "slack.channelId",
-      { id: row.external_surface_id ?? "" },
-    );
+    return row.surface_kind === "private_channel" ||
+      (archived && lookedUp?.state === "unknown")
+      ? t("slack.privateChannel")
+      : t("slack.channelId", { id: row.external_surface_id ?? "" });
   };
   /** The row's second line: what stops the channel, and what mends it. */
   const whyOf = (row: Binding, name: string): ReactNode => {
@@ -851,6 +783,7 @@ export function SlackChannels({
         </span>
       );
     if (row.emergency_stop) return <EmergencyStopLine row={row} />;
+    if (homeArchived(row)) return t("slack.homeArchivedWhy");
     const trouble = joinTroubleOf(row);
     if (trouble)
       return (
@@ -884,6 +817,9 @@ export function SlackChannels({
           <Badge variant="gray">{t("sharedChannels.badge")}</Badge>
         ) : null}
         {row.home ? <Badge variant="gray">{t("slack.home")}</Badge> : null}
+        {row.code_channel ? (
+          <Badge variant="gray">{t("slack.codeChannel")}</Badge>
+        ) : null}
         {pausedAt ? <GuestPause at={pausedAt} name={name} /> : null}
         {row.status === "left" ? (
           <StatusText status="wait" className="text-control">
@@ -977,39 +913,34 @@ export function SlackChannels({
   const openName = openRow ? nameOf(openRow) : "";
   const messages = (
     <>
-      <output
-        aria-live="polite"
-        className={notice ? "text-control" : "sr-only"}
-      >
-        {notice}
-      </output>
+      <DoneNotice>{notice}</DoneNotice>
       {update.error ? (
-        <div>
-          <FieldError id={refusalId}>
-            {refusedRow === undefined || refusedUse
-              ? slackFailure(update.error, t)
-              : update.variables?.kind === "account"
-                ? t("slack.agentAccount.failed", {
+        <RefusalNote id={refusalId}>
+          {refusedRow === undefined || refusedUse
+            ? slackFailure(update.error, t)
+            : update.variables?.kind === "account"
+              ? t("slack.agentAccount.failed", {
+                  channel: refusedRow.name,
+                  reason: agentAccountRefusal(update.error, t),
+                })
+              : t(
+                  update.variables?.kind === "listen"
+                    ? "agentSlack.listen.failed"
+                    : "slack.reportFailed",
+                  {
                     channel: refusedRow.name,
-                    reason: agentAccountRefusal(update.error, t),
-                  })
-                : t(
-                    update.variables?.kind === "listen"
-                      ? "agentSlack.listen.failed"
-                      : "slack.reportFailed",
-                    {
-                      channel: refusedRow.name,
-                      reason: slackFailure(update.error, t),
-                    },
-                  )}
-          </FieldError>
-        </div>
+                    reason: slackFailure(update.error, t),
+                  },
+                )}
+        </RefusalNote>
       ) : null}
-      {/* FieldError is an alert, so a failed answer is announced too. */}
       {resolve.error ? (
-        <div>
-          <FieldError>{slackFailure(resolve.error, t)}</FieldError>
-        </div>
+        <RefusalNote>
+          {/* The one channel action a workspace owner may not do either. */}
+          {isApiError(resolve.error, "FORBIDDEN")
+            ? t("slack.approveManagersOnly")
+            : slackFailure(resolve.error, t)}
+        </RefusalNote>
       ) : null}
     </>
   );
@@ -1282,7 +1213,7 @@ export function SlackChannels({
             />
           ) : null}
           {update.error ? (
-            <FieldError>{slackFailure(update.error, t)}</FieldError>
+            <RefusalNote>{slackFailure(update.error, t)}</RefusalNote>
           ) : null}
           <Field>
             <FieldLabel>{t("slack.search")}</FieldLabel>
@@ -1296,6 +1227,27 @@ export function SlackChannels({
             className="max-h-80 overflow-y-auto"
             aria-busy={channels.isFetching || input.trim() !== query}
           >
+            {pickHome && homeId ? (
+              <RowList variant="joined" className="mb-2">
+                <SettingRow
+                  title={t("slack.noHome")}
+                  description={t("slack.noHomeHint")}
+                  actions={
+                    <RowAction
+                      disabled={update.isPending}
+                      onClick={() =>
+                        update.mutate({
+                          kind: "no_home",
+                          edit: { channel_id: homeId, home: false },
+                        })
+                      }
+                    >
+                      {t("slack.clearHome")}
+                    </RowAction>
+                  }
+                />
+              </RowList>
+            ) : null}
             {listed.length > 0 ? (
               <RowList variant="joined">
                 {listed.map((channel) => {
@@ -1396,7 +1348,6 @@ export function SlackChannels({
 
 // A channel that hears nothing is not in use, whatever its mode says.
 const inUse = (row: Binding) => row.mode !== "off" && row.listen !== "off";
-const isLive = (row: Binding) => row.status !== "left" && row.status !== "gone";
 
 /** The `/invite` line, for any channel the bot should join. */
 function InviteRow({
@@ -1474,7 +1425,6 @@ function ChannelsLock({
             : "slack.channelsLocked.body",
         )}
       </AlertDescription>
-      {slack ? <RecheckError slack={slack} site="channels" /> : null}
       <AlertActions>
         {slack ? <RecheckButton slack={slack} site="channels" /> : null}
         <Link
@@ -1486,6 +1436,7 @@ function ChannelsLock({
           {t("slack.channelsLocked.open")}
         </Link>
       </AlertActions>
+      {slack ? <RecheckResult slack={slack} site="channels" /> : null}
     </Alert>
   );
 }

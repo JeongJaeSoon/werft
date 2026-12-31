@@ -31,6 +31,11 @@ import {
   githubRefusalCode,
   leftUnanswered,
 } from "../../github/ports/github-gate.ts";
+import {
+  type AgentLineOf,
+  withAgentLine,
+  withoutAgentLine,
+} from "../change-request/agent-line.ts";
 import { readMergeStanding } from "../change-request/merge-standing.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
@@ -54,11 +59,6 @@ import { ciJobOf, ciLogTail } from "./ci-log.ts";
 
 /** How long GitHub is given to work out whether a pull request can merge. */
 const MERGE_STATE_WAIT_MS = 1_000;
-
-const CI_LOG_LATE =
-  "The log did not arrive from GitHub in the time one call has. Ask for it once more. If it does not arrive then either, say that you could not read the log and give the person the run's address on GitHub";
-const CI_LOG_GONE =
-  "GitHub has the job but gives no log for it. Say so, and do not guess what the log says: whether the job has ended yet, or its log is no longer kept, the run's page on GitHub tells";
 
 /** The grant this service holds: workflow runs and their logs, and the read and review of one pull request. */
 type WorkGrant = GrantWith<
@@ -122,8 +122,10 @@ export function createGitHubWorkService(deps: {
   /** Redacts one line of a review body, as for a pull request body. */
   redact: (line: string) => string;
   checkText: WrittenTextCheck;
+  /** The first line of a review. */
+  lineOf: AgentLineOf;
 }) {
-  const { authorization, gate, store, redact, checkText } = deps;
+  const { authorization, gate, store, redact, checkText, lineOf } = deps;
 
   async function granted(
     actor: PushActor,
@@ -152,16 +154,19 @@ export function createGitHubWorkService(deps: {
       });
     } catch (error) {
       if (error instanceof GitHubGateError) throw refusedByGate(error);
-      if (error instanceof GitHubUnavailableError) {
-        throw unavailable(error.receiptId);
-      }
-      if (error instanceof ForgeCredentialError) {
-        throw unavailable(error.receiptId);
+      if (
+        error instanceof GitHubUnavailableError ||
+        error instanceof ForgeCredentialError
+      ) {
+        throw unavailable(error.receiptId, error);
       }
       throw error;
     }
     if (grant === null) {
-      throw unavailable(null);
+      throw unavailable(
+        null,
+        new GitHubUnavailableError("No GitHub App reaches the repository"),
+      );
     }
     return grant;
   }
@@ -202,13 +207,14 @@ export function createGitHubWorkService(deps: {
     if (error.unsent) {
       const message =
         "Nothing was started: other writes to GitHub were ahead of this one for too long. Ask for the run again";
-      throw githubWriteNotTaken("BACKEND_UNAVAILABLE", message, {
-        receipt_id: receiptId,
-        // A tool's answer has the details alone.
-        hint: message,
-      });
+      throw githubWriteNotTaken(
+        "BACKEND_UNAVAILABLE",
+        message,
+        { receipt_id: receiptId, hint: message },
+        error,
+      );
     }
-    throw unavailable(receiptId);
+    throw unavailable(receiptId, error);
   }
 
   /** Refuses a call whose text may not go; its receipt says only why. */
@@ -313,7 +319,7 @@ export function createGitHubWorkService(deps: {
         return await grant.api.getWorkflowRun(runId);
       } catch (error) {
         if (!(error instanceof GitHubCallError)) throw error;
-        throw error.status === 404 ? NOT_FOUND() : unavailable(null);
+        throw error.status === 404 ? NOT_FOUND() : unavailable(null, error);
       }
     },
 
@@ -368,7 +374,9 @@ export function createGitHubWorkService(deps: {
         };
       } catch (error) {
         if (!(error instanceof GitHubCallError)) throw error;
-        throw error.status === 404 ? NOT_FOUND() : unavailable(null);
+        throw error.status === 404
+          ? NOT_FOUND().withDetails({ reason_code: "no_pull_request" })
+          : unavailable(null, error);
       }
     },
 
@@ -438,17 +446,17 @@ export function createGitHubWorkService(deps: {
         if (late.aborted) {
           throw new SessionServiceError(
             "BACKEND_UNAVAILABLE",
-            CI_LOG_LATE,
+            "The log did not arrive from GitHub in time",
             undefined,
-            { hint: CI_LOG_LATE },
+            { reason_code: "ci_log_late" },
           );
         }
         if (!(error instanceof GitHubCallError)) throw error;
         if (error.status !== 404 && error.status !== 410) {
-          throw unavailable(null);
+          throw unavailable(null, error);
         }
         throw askedForLog
-          ? NOT_FOUND().withDetails({ hint: CI_LOG_GONE })
+          ? NOT_FOUND().withDetails({ reason_code: "ci_log_gone" })
           : NOT_FOUND();
       }
     },
@@ -583,13 +591,20 @@ export function createGitHubWorkService(deps: {
             },
           );
         }
+        const line = await lineOf(grant.context);
+        const text = withAgentLine(
+          line,
+          cleanBody(
+            withoutAgentLine(body.body ?? ""),
+            grant.api.maxBodyLength - withAgentLine(line, " ").length,
+            redact,
+          ),
+        );
         review = await grant.api.submitReview({
           number,
           commitId: body.commit_id,
           event: body.event,
-          ...(body.body === undefined
-            ? {}
-            : { body: cleanBody(body.body, grant.api.maxBodyLength, redact) }),
+          ...(text === "" ? {} : { body: text }),
         });
       } catch (error) {
         if (error instanceof GitHubGateError) throw refusedByGate(error);
@@ -631,7 +646,6 @@ function refusedByGate(error: GitHubGateError): SessionServiceError {
     {
       reason_code: reasonCode,
       receipt_id: receiptId,
-      // A tool's answer has the details alone.
       ...(reasonCode === "pushed_ref_refused" ||
       reasonCode === "session_stopped"
         ? { hint: message }
@@ -640,11 +654,15 @@ function refusedByGate(error: GitHubGateError): SessionServiceError {
   );
 }
 
-function unavailable(receiptId: string | null): SessionServiceError {
+function unavailable(
+  receiptId: string | null,
+  cause: Error,
+): SessionServiceError {
   return githubWriteNotTaken(
     "BACKEND_UNAVAILABLE",
     "GitHub did not take the call",
     receiptId === null ? null : { receipt_id: receiptId },
+    cause,
   );
 }
 

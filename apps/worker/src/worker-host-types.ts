@@ -39,6 +39,7 @@ import {
   type ParkedApproval,
   type RuntimeEvent,
   type RuntimeStart,
+  remoteBaseRefusedReason,
   type TelemetryExport,
   type ToolDecisionObserver,
   type TurnEnded,
@@ -66,6 +67,7 @@ import {
   type Quoting,
   textOf,
 } from "./message-of.ts";
+import { RestoreRefused } from "./restore-plan-parts.ts";
 import type { EngineTelemetryRelay } from "./telemetry/engine-relay.ts";
 import type { TelemetryFactory } from "./telemetry/session.ts";
 import type { TurnSpans } from "./telemetry/turn-spans.ts";
@@ -128,6 +130,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
   repositoryEnvironments?: RuntimeStart["repositoryEnvironments"];
+  takeNotes?: RuntimeStart["takeNotes"];
+  privateRepositories?: RuntimeStart["privateRepositories"];
   /** The claim's; absent is a session with a repository. */
   workspace?: WorkspaceDescriptor;
 };
@@ -608,7 +612,7 @@ export type OwedCheckpoint = {
   /** The idle worker's captures of it that failed, and when the next is due. */
   idleFailures?: number;
   idleRetryAt?: number;
-  /** The stop of the last poll was a `worker_change`, and was tried. */
+  /** The stop of the last poll was no seat handover, and was tried. */
   changeTried?: boolean;
 };
 
@@ -917,7 +921,9 @@ export function releaseReason(error: unknown): string {
     "code" in error &&
     error.code === "REMOTE_BASE_REFUSED"
   ) {
-    return "remote_base_refused";
+    return remoteBaseRefusedReason(
+      error instanceof RestoreRefused ? error.attachedId : undefined,
+    );
   }
   return describe(error);
 }

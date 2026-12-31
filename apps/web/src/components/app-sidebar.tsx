@@ -29,6 +29,7 @@ import {
   Book,
   BookOpen,
   Bot,
+  Box,
   Briefcase,
   Check,
   ChevronRight,
@@ -99,7 +100,6 @@ type NavPath =
   | "/"
   | "/inbox"
   | "/sessions"
-  | "/sessions/cleanups"
   | "/sessions/hidden"
   | "/agents"
   | "/agents/ownerless"
@@ -111,6 +111,7 @@ type NavPath =
   | "/achievements/rules"
   | "/members"
   | "/audit-log"
+  | "/package-security"
   | "/settings/workspace"
   | "/settings/workspace/integrations/slack"
   | "/settings/workspace/api-keys"
@@ -180,16 +181,6 @@ function KeyIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-function TrashIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg aria-hidden="true" {...RAIL_SVG} {...props}>
-      <path d="M3 6h18" />
-      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-    </svg>
-  );
-}
-
 function SettingsIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg aria-hidden="true" {...RAIL_SVG} {...props}>
@@ -251,7 +242,12 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   if (auditRead || workspaceManage) {
     admin.push({ to: "/audit-log", label: "auditLog.nav", icon: FileText });
   }
-  if (workspaceManage) admin.push(WORKSPACE_SETTINGS_ITEM);
+  if (workspaceManage) {
+    admin.push(
+      { to: "/package-security", label: "packageSecurity.nav", icon: Box },
+      WORKSPACE_SETTINGS_ITEM,
+    );
+  }
   // The work side draws its own rows (work-nav.tsx); the inbox is the one
   // the switch opens.
   return [
@@ -419,13 +415,7 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
       icon: MessageSquare,
       under: "nav.agents",
     },
-    cleanups && {
-      to: "/sessions/cleanups",
-      label: "sessionCleanups.nav",
-      icon: TrashIcon,
-      under: "nav.sessions",
-    },
-    hides && {
+    (hides || cleanups) && {
       to: "/sessions/hidden",
       label: "hiddenConversations.nav",
       icon: EyeOff,
@@ -765,7 +755,7 @@ const THEME_ICONS: Record<Theme, LucideIcon> = {
 
 const ICON = "size-4 shrink-0";
 const MENU_CARD =
-  "absolute z-20 flex flex-col rounded-card bg-popover p-1 text-popover-foreground shadow-pop";
+  "absolute z-20 flex flex-col rounded-menu bg-popover p-1 text-popover-foreground shadow-pop";
 const MENU_ICON = cn(ICON, "text-muted-foreground");
 const MENU_RULE = "-mx-1 my-1 border-0 border-t";
 

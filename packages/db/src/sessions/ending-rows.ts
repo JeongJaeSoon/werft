@@ -47,8 +47,10 @@ import {
   turns,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { sessionAlias } from "./session-fragments.ts";
+import { silentSince } from "./silent-worker.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /**
@@ -245,12 +247,24 @@ export const causeOf = (ending: {
       ? "closed"
       : ending.work?.length === 0
         ? "saves_failing"
-        : "wait_expired";
+        : ending.work === null
+          ? "handed_unconfirmed"
+          : "wait_expired";
 
 /** `causeOf` a `session_endings` row is `saves_failing`, in SQL. */
 const tellsSavesFail = () => sql`COALESCE(${sessionEndings.goneAt} IS NULL
   AND ${sessionEndings.savedAt} IS NULL
   AND jsonb_array_length(${sessionEndings.work}) = 0, false)`;
+
+/**
+ * `causeOf` a `session_endings` row that was told is `handed_unconfirmed`,
+ * in SQL.
+ */
+export const tellsHandedUnconfirmed =
+  () => sql`(${sessionEndings.goneAt} IS NULL
+  AND ${sessionEndings.savedAt} IS NULL
+  AND ${sessionEndings.work} IS NULL
+  AND ${sessionEndings.toldAt} IS NOT NULL)`;
 
 /**
  * Over a `session_endings` row joined to its session: it tells that saves
@@ -435,48 +449,52 @@ export function createPostgresEndingNoticeStore(
     async list(input) {
       const visible = sessionVisibleTo(db, input.viewer);
       const agentId = agentIdOfRelease(sql`${sessions}.agent_release_id`);
-      const rows = await db
-        .select({
-          id: receiptId,
-          sessionId: sessionEndings.sessionId,
-          as: sessionEndingNotices.askedAs,
-          agentId,
-          agentName: agentNameOfRelease(sql`${sessions}.agent_release_id`),
-          visible: sql<boolean>`${visible}`,
-          title: sql<
-            string | null
-          >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions")} END`,
-          endedAt: sessionEndings.createdAt,
-          goneAt: sessionEndings.goneAt,
-          savedAt: sessionEndings.savedAt,
-          work: sessionEndings.work,
-          handedByAgentId: sessions.handedByAgentId,
-          repositoryMode: sessions.repositoryMode,
-          checkpointPendingReason: sessions.checkpointPendingReason,
-          toldAt,
-        })
-        .from(sessionEndingNotices)
-        .innerJoin(sessionEndings, eq(sessionEndings.receiptId, receiptId))
-        .innerJoin(sessions, eq(sessions.id, sessionEndings.sessionId))
-        .where(
-          and(
-            eq(userId, input.userId),
-            isNull(seenAt),
-            eq(sessions.workspaceId, input.workspaceId),
-            sql`NOT ${sessionCleanedUp(sessions.id)}`,
-            sql`(NOT ${tellsSavesFail()} OR ${savesStillFail()})`,
-            sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
+      const rows = await withoutJit(db, (tx) =>
+        tx
+          .select({
+            id: receiptId,
+            sessionId: sessionEndings.sessionId,
+            as: sessionEndingNotices.askedAs,
+            agentId,
+            agentName: agentNameOfRelease(sql`${sessions}.agent_release_id`),
+            visible: sql<boolean>`${visible}`,
+            title: sql<
+              string | null
+            >`CASE WHEN ${visible} THEN ${parts.servedTitle("sessions", { db, viewer: input.viewer })} END`,
+            endedAt: sessionEndings.createdAt,
+            goneAt: sessionEndings.goneAt,
+            savedAt: sessionEndings.savedAt,
+            work: sessionEndings.work,
+            handedByAgentId: sessions.handedByAgentId,
+            repositoryMode: sessions.repositoryMode,
+            checkpointPendingReason: sessions.checkpointPendingReason,
+            toldAt,
+          })
+          .from(sessionEndingNotices)
+          .innerJoin(sessionEndings, eq(sessionEndings.receiptId, receiptId))
+          .innerJoin(sessions, eq(sessions.id, sessionEndings.sessionId))
+          .where(
+            and(
+              eq(userId, input.userId),
+              isNull(seenAt),
+              eq(sessions.workspaceId, input.workspaceId),
+              sql`NOT ${sessionCleanedUp(sessions.id)}`,
+              sql`(NOT ${tellsSavesFail()} OR ${savesStillFail()})`,
+              sql`(NOT ${tellsHandedUnconfirmed()}
+              OR ${silentSince(sessionAlias("sessions"))} IS NOT NULL)`,
+              sql`((${way} = 'inbox' AND ${parts.readsExpiredLine(notice, visible)} IS NOT TRUE)
               OR ${parts.messageFailed(notice)})`,
-            noticeRecipientHolds(db, {
-              workspaceId: sql`${sessions.workspaceId}`,
-              agentId: sql`${agentId}`,
-              userId: sql`${userId}`,
-              as: sql`${sessionEndingNotices.askedAs}`,
-            }),
-          ),
-        )
-        .orderBy(asc(toldAt), asc(receiptId))
-        .limit(input.limit);
+              noticeRecipientHolds(db, {
+                workspaceId: sql`${sessions.workspaceId}`,
+                agentId: sql`${agentId}`,
+                userId: sql`${userId}`,
+                as: sql`${sessionEndingNotices.askedAs}`,
+              }),
+            ),
+          )
+          .orderBy(asc(toldAt), asc(receiptId))
+          .limit(input.limit),
+      );
       const named = await agentsNamedInSessions(
         db,
         input.viewer,

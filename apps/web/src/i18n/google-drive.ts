@@ -1,7 +1,41 @@
 /** MCP servers > Google Drive, and the windows that connect an account to it. */
 export const googleDriveKo = {
-  "drive.about": "파일을 찾고 읽고 올리고, 문서와 시트를 고칩니다.",
-  "drive.kinds": "파일, 문서, 시트",
+  "drive.about":
+    "파일을 찾고 읽고 올리고, 문서와 시트와 슬라이드를 만들고 고칩니다.",
+  "drive.kinds": "파일, 문서, 시트, 슬라이드",
+  "drive.newFiles": "새 파일",
+  "drive.folder": "기본 저장 폴더",
+  "drive.folder.about":
+    "공개 채널에서 부탁한 표, 문서, 발표 자료를 여기에 만듭니다. 누가 볼 수 있는지는 Google Drive에서 정합니다.",
+  "drive.folder.none":
+    "정하지 않았습니다. 표나 발표 자료를 부탁하면 파일로 줍니다.",
+  "drive.folder.on":
+    "{name}. 공개 채널에서 부탁한 표, 문서, 발표 자료를 여기에 만듭니다.",
+  "drive.folder.closed":
+    "{name}. 이 계정으로는 이 폴더에 만들 수 없어 파일로 줍니다. 다른 폴더를 고르세요.",
+  "drive.folder.reading": "폴더를 읽는 중…",
+  "drive.folder.pick": "폴더 고르기",
+  "drive.folder.change": "변경",
+  "drive.folder.no": "정하지 않음",
+  "drive.folder.noBody": "부탁한 표나 발표 자료를 파일로 줍니다.",
+  "drive.folder.search": "폴더 이름으로 찾기",
+  "drive.folder.sharedDrive": "공유 드라이브",
+  "drive.folder.readers": "볼 수 있는 사람: {who}",
+  "drive.folder.anyone": "링크가 있는 누구나",
+  "drive.folder.domain": "{name} 모두",
+  "drive.folder.group": "{name} 그룹",
+  "drive.folder.people": "따로 추가한 {count}명(이 계정 포함)",
+  "drive.folder.unread": "누가 볼 수 있는지 읽지 못했습니다.",
+  "drive.folder.noChoice":
+    "이 계정으로 새 파일을 만들 수 있는 폴더가 없습니다. Google Drive에서 폴더에 이 계정을 추가한 뒤 다시 여세요.",
+  "drive.folder.noMatch": "이 이름으로 새 파일을 만들 수 있는 폴더가 없습니다.",
+  "drive.folder.more": "폴더가 더 있습니다. 이름으로 찾으세요.",
+  "drive.folder.saved": "{name} 폴더를 기본 저장 폴더로 정했습니다.",
+  "drive.folder.savedNone":
+    "기본 저장 폴더를 정하지 않음으로 바꿨습니다. 부탁한 표나 발표 자료는 파일로 줍니다.",
+  "drive.slides": "발표 자료를 쓰려면",
+  "drive.slides.body":
+    "이 계정에서 Google Slides 도구를 읽지 못했습니다. Google Cloud에서 Google Slides API와 Google Slides MCP API를 켠 뒤 도구를 다시 읽으세요. 지금 쓰는 도구는 그대로 됩니다.",
   "drive.accounts": "계정",
   "drive.accounts.body":
     "에이전트 계정을 켠 채널과 그 채널의 루틴에서는 에이전트 계정을, 다른 채널에서는 워크스페이스 계정을 씁니다. 개인 대화에서는 내 계정을 먼저 씁니다.",
@@ -33,8 +67,9 @@ export const googleDriveKo = {
   "drive.key.title": "서비스 계정 연결",
   "drive.key.about":
     "Google Cloud 프로젝트에서 서비스 계정을 만들고 그 키 파일을 올립니다.",
-  "drive.apis": "Google Drive, 문서, 스프레드시트에 필요한 API를 켭니다",
-  "drive.apis.body": "모두 6개이고 한 화면에서 함께 켭니다.",
+  "drive.apis":
+    "Google Drive, 문서, 스프레드시트, 슬라이드에 필요한 API를 켭니다",
+  "drive.apis.body": "모두 8개이고 한 화면에서 함께 켭니다.",
   "drive.apis.open": "API 켜기",
   "drive.key.make": "서비스 계정을 만들고 JSON 키를 내려받습니다",
   "drive.key.makeBody":
@@ -152,8 +187,41 @@ export const googleDriveKo = {
 
 export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.about":
-    "Finds, reads and uploads files, and edits documents and spreadsheets.",
-  "drive.kinds": "Files, Docs, Sheets",
+    "Finds, reads and uploads files, and makes and edits documents, spreadsheets and slides.",
+  "drive.kinds": "Files, Docs, Sheets, Slides",
+  "drive.newFiles": "New files",
+  "drive.folder": "Default folder",
+  "drive.folder.about":
+    "Tables, documents and slides asked for in public channels are made here. Who can open them is decided in Google Drive.",
+  "drive.folder.none": "Not set. Tables and slides are handed over as files.",
+  "drive.folder.on":
+    "{name}. Tables, documents and slides asked for in public channels are made here.",
+  "drive.folder.closed":
+    "{name}. This account cannot make files in this folder, so they are handed over as files. Pick another folder.",
+  "drive.folder.reading": "Reading folders…",
+  "drive.folder.pick": "Pick a folder",
+  "drive.folder.change": "Change",
+  "drive.folder.no": "No folder",
+  "drive.folder.noBody": "Tables and slides are handed over as files.",
+  "drive.folder.search": "Find a folder by name",
+  "drive.folder.sharedDrive": "Shared drive",
+  "drive.folder.readers": "Who can see it: {who}",
+  "drive.folder.anyone": "anyone with the link",
+  "drive.folder.domain": "everyone at {name}",
+  "drive.folder.group": "the group {name}",
+  "drive.folder.people": "{count} added one by one, this account included",
+  "drive.folder.unread": "Could not read who can see it.",
+  "drive.folder.noChoice":
+    "There is no folder this account can make new files in. Add the account to a folder in Google Drive, then open this again.",
+  "drive.folder.noMatch":
+    "No folder with this name takes new files from this account.",
+  "drive.folder.more": "There are more folders. Find one by its name.",
+  "drive.folder.saved": "{name} is now the default folder.",
+  "drive.folder.savedNone":
+    "No default folder is set now. Tables and slides are handed over as files.",
+  "drive.slides": "To use slides",
+  "drive.slides.body":
+    "No Google Slides tools were read with this account. Turn on the Google Slides API and the Google Slides MCP API in Google Cloud, then read the tools again. The tools in use now keep working.",
   "drive.accounts": "Accounts",
   "drive.accounts.body":
     "Channels with the agent account on, and their routines, use the agent's account. Other channels use the workspace account. Direct conversations use your own account first.",
@@ -186,8 +254,8 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
   "drive.key.title": "Connect a service account",
   "drive.key.about":
     "Make a service account in a Google Cloud project and upload its key file.",
-  "drive.apis": "Turn on the APIs that Drive, Docs and Sheets need",
-  "drive.apis.body": "There are 6, turned on together on one page.",
+  "drive.apis": "Turn on the APIs that Drive, Docs, Sheets and Slides need",
+  "drive.apis.body": "There are 8, turned on together on one page.",
   "drive.apis.open": "Turn on APIs",
   "drive.key.make": "Make a service account and download its JSON key",
   "drive.key.makeBody":
@@ -306,8 +374,41 @@ export const googleDriveEn: Record<keyof typeof googleDriveKo, string> = {
 
 export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.about":
-    "ファイルを探して読み、アップロードし、ドキュメントとシートを編集します。",
-  "drive.kinds": "ファイル、ドキュメント、シート",
+    "ファイルを探して読み、アップロードし、ドキュメント、シート、スライドを作って編集します。",
+  "drive.kinds": "ファイル、ドキュメント、シート、スライド",
+  "drive.newFiles": "新しいファイル",
+  "drive.folder": "既定の保存フォルダ",
+  "drive.folder.about":
+    "公開チャンネルで頼まれた表、文書、発表資料をここに作ります。誰が見られるかはGoogle Driveで決めます。",
+  "drive.folder.none": "未設定です。表や発表資料を頼むと、ファイルで渡します。",
+  "drive.folder.on":
+    "{name}。公開チャンネルで頼まれた表、文書、発表資料をここに作ります。",
+  "drive.folder.closed":
+    "{name}。このアカウントではこのフォルダに作れないため、ファイルで渡します。別のフォルダを選んでください。",
+  "drive.folder.reading": "フォルダを読んでいます…",
+  "drive.folder.pick": "フォルダを選ぶ",
+  "drive.folder.change": "変更",
+  "drive.folder.no": "設定しない",
+  "drive.folder.noBody": "頼まれた表や発表資料をファイルで渡します。",
+  "drive.folder.search": "フォルダを名前で探す",
+  "drive.folder.sharedDrive": "共有ドライブ",
+  "drive.folder.readers": "見られる人: {who}",
+  "drive.folder.anyone": "リンクを知っている全員",
+  "drive.folder.domain": "{name}の全員",
+  "drive.folder.group": "{name}グループ",
+  "drive.folder.people": "個別に追加した{count}人（このアカウントを含む）",
+  "drive.folder.unread": "誰が見られるかを読み取れませんでした。",
+  "drive.folder.noChoice":
+    "このアカウントで新しいファイルを作れるフォルダがありません。Google Driveでフォルダにこのアカウントを追加してから、もう一度開いてください。",
+  "drive.folder.noMatch":
+    "この名前で新しいファイルを作れるフォルダがありません。",
+  "drive.folder.more": "フォルダはほかにもあります。名前で探してください。",
+  "drive.folder.saved": "{name}を既定の保存フォルダにしました。",
+  "drive.folder.savedNone":
+    "既定の保存フォルダを設定しないようにしました。頼まれた表や発表資料はファイルで渡します。",
+  "drive.slides": "発表資料を使うには",
+  "drive.slides.body":
+    "このアカウントではGoogle スライドのツールを読み取れませんでした。Google CloudでGoogle Slides APIとGoogle Slides MCP APIをオンにしてから、ツールを読み直してください。今使っているツールはそのまま使えます。",
   "drive.accounts": "アカウント",
   "drive.accounts.body":
     "エージェントアカウントをオンにしたチャンネルとそのルーティンではエージェントのアカウントを、ほかのチャンネルではワークスペースのアカウントを使います。個人の会話では自分のアカウントを先に使います。",
@@ -342,8 +443,8 @@ export const googleDriveJa: Record<keyof typeof googleDriveKo, string> = {
   "drive.key.about":
     "Google Cloudのプロジェクトでサービスアカウントを作り、そのキーファイルをアップロードします。",
   "drive.apis":
-    "Google Drive、ドキュメント、スプレッドシートに必要なAPIをオンにします",
-  "drive.apis.body": "全部で6つあり、1つの画面でまとめてオンにします。",
+    "Google Drive、ドキュメント、スプレッドシート、スライドに必要なAPIをオンにします",
+  "drive.apis.body": "全部で8つあり、1つの画面でまとめてオンにします。",
   "drive.apis.open": "APIをオンにする",
   "drive.key.make": "サービスアカウントを作り、JSONキーをダウンロードします",
   "drive.key.makeBody":

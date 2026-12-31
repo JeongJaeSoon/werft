@@ -18,7 +18,6 @@ import {
   type IssuePasswordResetResult,
   type IssueSetupLinkInput,
   type IssueSetupLinkResult,
-  type LiveMembership,
   type MembershipRole,
   SetupLinkEmailMismatchError,
   SetupLinkInvalidError,
@@ -58,16 +57,31 @@ import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+import { joinedByVerifiedEmail } from "./account-links.ts";
+import {
+  holdAsTheyReturn,
+  listedAsMember,
+  workspaceToJoin,
+} from "./company-accounts.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
-  type LockedLoginSettings,
+  emergencyLoginOf,
+  liftBlockAsSystem,
   lockLoginSettings,
   moveEmergencyLogin,
   passwordOpenTo,
 } from "./login-settings.ts";
+import {
+  landingOf,
+  MEMBERSHIP_ON,
+  revokePasswordLinks,
+  signInBlocked,
+} from "./member-blocks.ts";
 import { newAdminResult } from "./new-admins.ts";
 import {
+  livePasswordReset,
+  operatorLinkOpenTo,
   recordPrimaryOwnerReset,
   resetVerdictOn,
 } from "./password-reset-verdict.ts";
@@ -259,8 +273,9 @@ export async function bootstrapAdmin(
       .values({ workspaceId: workspace.id, userId: user.id, role: "owner" })
       .onConflictDoUpdate({
         target: [memberships.workspaceId, memberships.userId],
-        set: { role: "owner", disabledAt: null },
+        set: { role: "owner", ...MEMBERSHIP_ON },
       });
+    if (recovered) await holdAsTheyReturn(tx, user.id);
     // The only live owner, and one with a password: the primary owner, who
     // signs in with it also while passwords are closed.
     await tx
@@ -458,16 +473,7 @@ export async function issuePasswordReset(
     if (verdict === "primary_owner") {
       return { outcome: "primary_owner" };
     }
-    await tx
-      .update(passwordResets)
-      .set({ revokedAt: DB_NOW })
-      .where(
-        and(
-          eq(passwordResets.userId, input.userId),
-          isNull(passwordResets.usedAt),
-          isNull(passwordResets.revokedAt),
-        ),
-      );
+    await revokePasswordLinks(tx, input.userId);
     const [row] = await tx
       .insert(passwordResets)
       .values({
@@ -517,8 +523,8 @@ export async function issueOperatorPasswordReset(
   | { outcome: "issued"; userId: string; workspaceId: string; expiresAt: Date }
   /** No live owner has this address. */
   | { outcome: "not_found" }
-  /** Passwords are closed, and only the primary owner signs in with one. */
-  | { outcome: "not_primary_owner" }
+  /** Another owner has to unblock them first (`operatorLinkOpenTo`). */
+  | { outcome: "blocked" }
 > {
   return db.transaction(async (tx) => {
     const settings = await lockLoginSettings(tx, "share");
@@ -528,25 +534,16 @@ export async function issueOperatorPasswordReset(
       .where(and(eq(users.email, input.email), isNull(users.disabledAt)))
       .for("update");
     if (!user) return { outcome: "not_found" };
-    // An owner where their sign-in lands: it is to let them back in as one.
+    // An owner where their sign-in lands: that is where they act as one.
     const owned = await adminBySignIn(tx, user.id);
     if (!owned) return { outcome: "not_found" };
     const person = { userId: user.id, workspaceId: owned.workspaceId };
-    if (!(await passwordUsableBy(tx, settings, person)))
-      return { outcome: "not_primary_owner" };
+    if (!(await operatorLinkOpenTo(tx, settings, person)))
+      return { outcome: "blocked" };
     const expiresAt = await writeOperatorPasswordLink(tx, person, input);
     return { outcome: "issued", ...person, expiresAt };
   });
 }
-
-/** Whether a password set now lets this owner in: any owner while passwords are open, else the primary owner. */
-const passwordUsableBy = async (
-  tx: Database,
-  settings: LockedLoginSettings,
-  person: { userId: string; workspaceId: string },
-): Promise<boolean> =>
-  settings.passwordLogin === "on" ||
-  (await isPrimaryOwner(tx, person.userId, person.workspaceId));
 
 export type OperatorPasswordLink = {
   id: string;
@@ -561,16 +558,7 @@ export async function writeOperatorPasswordLink(
   { userId, workspaceId }: { userId: string; workspaceId: string },
   link: OperatorPasswordLink,
 ): Promise<Date> {
-  await tx
-    .update(passwordResets)
-    .set({ revokedAt: DB_NOW })
-    .where(
-      and(
-        eq(passwordResets.userId, userId),
-        isNull(passwordResets.usedAt),
-        isNull(passwordResets.revokedAt),
-      ),
-    );
+  await revokePasswordLinks(tx, userId);
   const [row] = await tx
     .insert(passwordResets)
     .values({
@@ -664,21 +652,13 @@ export async function consumePasswordReset(
         issuedBy: passwordResets.issuedBy,
       })
       .from(passwordResets)
-      .where(
-        and(
-          eq(passwordResets.tokenHash, input.tokenHash),
-          isNull(passwordResets.usedAt),
-          isNull(passwordResets.revokedAt),
-          gt(passwordResets.expiresAt, DB_NOW),
-        ),
-      )
+      .where(livePasswordReset(input.tokenHash))
       .for("update");
     if (!reset) {
       return null;
     }
-    // A password nobody can log in with is not worth setting. Read without a
-    // lock: recovery holds the membership before the user row, the reverse
-    // of this transaction.
+    // Only a live member sets one. Read without a lock: recovery holds the
+    // membership before the user row, the reverse of this transaction.
     const roles = await tx
       .select({
         userId: memberships.userId,
@@ -721,13 +701,12 @@ export async function consumePasswordReset(
         .where(eq(passwordResets.id, reset.id));
       return { outcome: "withdrawn" };
     }
-    // The operator's link is for an owner, and still for one when used; while
-    // passwords are closed, for the primary owner alone, who signs in with one.
+    // The operator's link is for an owner, and still for one when used.
     if (
       byOperator &&
       ((await adminBySignIn(tx, reset.userId))?.workspaceId !==
         reset.workspaceId ||
-        !(await passwordUsableBy(tx, settings, reset)))
+        !(await operatorLinkOpenTo(tx, settings, reset)))
     ) {
       return null;
     }
@@ -749,7 +728,11 @@ export async function consumePasswordReset(
             ON CONFLICT DO NOTHING`,
       );
     }
-    const moved = await moveEmergencyLogin(tx, settings, reset.userId);
+    // The link is the server operator's word that they may come back in.
+    if (byOperator) await liftBlockAsSystem(tx, reset, "password_reset");
+    const moved = (await isPrimaryOwner(tx, reset.userId, reset.workspaceId))
+      ? await moveEmergencyLogin(tx, settings, reset.userId)
+      : null;
     await receiptWrites.insertRequestReceipt(tx, {
       id: input.receiptId,
       ownerId: reset.workspaceId,
@@ -798,21 +781,6 @@ export async function findUserForLogin(
   return row ?? null;
 }
 
-// One workspace per installation for now; with several the oldest membership
-// wins so the choice is stable across logins.
-export async function findLiveMembership(
-  db: Database,
-  userId: string,
-): Promise<LiveMembership | null> {
-  const [row] = await db
-    .select({ workspaceId: memberships.workspaceId, role: memberships.role })
-    .from(memberships)
-    .where(and(eq(memberships.userId, userId), isNull(memberships.disabledAt)))
-    .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
-    .limit(1);
-  return row ? { ...row, role: row.role as MembershipRole } : null;
-}
-
 /**
  * Inserts the session and keeps the user's rows bounded in the same
  * transaction: expired and revoked rows are deleted, and only the newest
@@ -847,6 +815,13 @@ export async function createWebSession(
       .where(and(eq(users.id, input.userId), isNull(users.disabledAt)))
       .for("update");
     if (current?.passwordHash !== input.verifiedPasswordHash) {
+      return null;
+    }
+    // A block leaves the one way in that closed passwords leave.
+    if (
+      emergencyLoginOf(settings) !== input.userId &&
+      (await signInBlocked(tx, input.userId))
+    ) {
       return null;
     }
     // Every account with a password has this row since 0138; the insert
@@ -945,87 +920,36 @@ async function insertWebSession(
 }
 
 /**
- * Whether an enabled account may have an external account of `issuer`
- * linked to it by its verified address, and the membership it then signs
- * in through. Also what a provider test previews, so the two cannot drift.
- */
-export async function verifiedEmailJoinOf(
-  db: Database,
-  userId: string,
-  issuer: string,
-): Promise<LiveMembership | "rejected" | "link_required"> {
-  const membership = await findLiveMembership(db, userId);
-  if (!membership) return "rejected";
-  // The primary owner is joined too: the link adds a way in and leaves
-  // the password, so the break-glass sign-in stays as it was.
-  const [sameIssuer] = await db
-    .select({ id: loginMethods.id })
-    .from(loginMethods)
-    .where(
-      and(
-        eq(loginMethods.userId, userId),
-        eq(loginMethods.kind, "oidc"),
-        eq(loginMethods.issuer, issuer),
-        notDeleted(loginMethods),
-      ),
-    );
-  return sameIssuer ? "link_required" : membership;
-}
-
-type VerifiedEmailLink =
-  | {
-      outcome: "signed_in";
-      userId: string;
-      workspaceId: string;
-      role: MembershipRole;
-      expiresAt: Date;
-    }
-  | { outcome: "no_account" }
-  | { outcome: "link_required" }
-  | { outcome: "rejected" };
-
-/**
- * Links an external account with no link yet to the one account that has
- * the address the provider vouches for, unconfirmed, and signs that account
- * in. The only path that joins by email, for a sign-in and an invite's
- * sign-up alike. `vouchedEmail` must be normalized and owned by the person by
- * the provider's word (ownsAddress); without one nothing is joined.
- *
- * The caller holds the subject lock, the provider row FOR SHARE and the
- * address lock; this locks the user, then writes method, receipt, session.
- *
- * Refused: a disabled account or one with no live membership (`rejected`,
- * which says nothing of the account); an account that already has another
- * subject of this issuer, as a link refuses (`link_required`).
+ * Links the account, unconfirmed, to whom its address says
+ * (`joinedByVerifiedEmail`), and signs them in: writes method, receipt,
+ * session.
  */
 async function linkByVerifiedEmail(
   tx: Database,
   input: Pick<
     ExternalSignInInput,
-    "issuer" | "subject" | "newLoginMethodId" | "receiptId" | "requestId"
+    | "issuer"
+    | "subject"
+    | "accountId"
+    | "newLoginMethodId"
+    | "receiptId"
+    | "requestId"
   > & {
     vouchedEmail: string;
     providerId: string;
     session: Omit<WebSessionInput, "userId" | "loginMethodId">;
   },
-): Promise<VerifiedEmailLink> {
-  const [user] = await tx
-    .select({ id: users.id, disabledAt: users.disabledAt })
-    .from(users)
-    .where(eq(users.email, input.vouchedEmail))
-    .for("update");
-  if (!user) return { outcome: "no_account" };
-  if (user.disabledAt !== null) return { outcome: "rejected" };
-  const membership = await verifiedEmailJoinOf(tx, user.id, input.issuer);
-  if (membership === "rejected" || membership === "link_required") {
-    return { outcome: membership };
-  }
+) {
+  const joined = await joinedByVerifiedEmail(tx, input);
+  if (typeof joined === "string") return { outcome: joined };
+  const { userId, membership } = joined;
   await tx.insert(loginMethods).values({
     id: input.newLoginMethodId,
-    userId: user.id,
+    userId,
     kind: "oidc",
     issuer: input.issuer,
     subject: input.subject,
+    accountId: input.accountId,
     emailAtLink: input.vouchedEmail,
     lastLoginAt: DB_NOW,
     confirmed: false,
@@ -1048,19 +972,19 @@ async function linkByVerifiedEmail(
       via: "verified_email",
     },
     actor: {
-      principal: { kind: "user", id: user.id },
-      actor_user_id: user.id,
+      principal: { kind: "user", id: userId },
+      actor_user_id: userId,
       agent_id: null,
     },
   });
   const { expiresAt } = await insertWebSession(tx, {
     ...input.session,
-    userId: user.id,
+    userId,
     loginMethodId: input.newLoginMethodId,
   });
   return {
-    outcome: "signed_in",
-    userId: user.id,
+    outcome: "signed_in" as const,
+    userId,
     ...membership,
     expiresAt,
   };
@@ -1142,7 +1066,8 @@ async function insertInviteTaken(
  * (issuer, subject) signs in as its user; otherwise an address the provider
  * vouches for that already has an account is linked to it
  * (linkByVerifiedEmail), and only an address with no account may be admitted by
- * a live invite or by JIT. Concurrent first logins of one external account
+ * a live invite or by JIT, unless the provider's list has the account as a
+ * member's (listedAsMember). Concurrent first logins of one external account
  * are serialised by the advisory lock, so the second one finds the link the
  * first made.
  *
@@ -1176,7 +1101,7 @@ export async function signInWithExternalIdentity(
         .from(users)
         .where(and(eq(users.id, linked.userId), isNull(users.disabledAt)))
         .for("update");
-      const membership = user ? await findLiveMembership(tx, user.id) : null;
+      const membership = user ? await landingOf(tx, user.id) : null;
       if (!membership) {
         return { outcome: "rejected" };
       }
@@ -1184,7 +1109,10 @@ export async function signInWithExternalIdentity(
       // while this waited.
       const [stillLinked] = await tx
         .update(loginMethods)
-        .set({ lastLoginAt: DB_NOW })
+        .set({
+          lastLoginAt: DB_NOW,
+          ...(input.accountId && { accountId: input.accountId }),
+        })
         .where(and(eq(loginMethods.id, linked.id), notDeleted(loginMethods)))
         .returning({ id: loginMethods.id });
       if (!stillLinked) {
@@ -1231,12 +1159,12 @@ export async function signInWithExternalIdentity(
       if (joined.outcome !== "signed_in") {
         // The account was read before its row lock; one removed meanwhile
         // admits nobody by the rules below either.
-        return joined.outcome === "no_account"
-          ? { outcome: "rejected" }
-          : joined;
+        const { outcome } = joined;
+        return { outcome: outcome === "no_account" ? "rejected" : outcome };
       }
       return { ...joined, via: "verified_email" };
     }
+    if (await listedAsMember(tx, input)) return { outcome: "listed_as_member" };
     const [invite] = !input.ownsEmail
       ? []
       : await tx
@@ -1273,24 +1201,11 @@ export async function signInWithExternalIdentity(
         role: invite.role as MembershipRole,
       };
     } else {
-      // One workspace per installation: JIT joins the oldest. An address the
-      // provider does not vouch for joins nothing by itself.
+      // An address the provider does not vouch for joins nothing by itself.
       const jitRole = input.ownsEmail ? input.jitRole : null;
-      const [workspace] = jitRole
-        ? await tx
-            .select({ id: workspaces.id })
-            .from(workspaces)
-            .orderBy(asc(workspaces.createdAt), asc(workspaces.id))
-            .limit(1)
-        : [];
-      if (!workspace || !jitRole) {
-        return { outcome: "rejected" };
-      }
-      admission = {
-        via: "jit",
-        workspaceId: workspace.id,
-        role: jitRole,
-      };
+      const workspaceId = jitRole && (await workspaceToJoin(tx, email));
+      if (!workspaceId || !jitRole) return { outcome: "rejected" };
+      admission = { via: "jit", workspaceId, role: jitRole };
     }
     await tx.insert(users).values({
       id: input.newUserId,
@@ -1309,6 +1224,7 @@ export async function signInWithExternalIdentity(
       kind: input.kind,
       issuer: input.issuer,
       subject: input.subject,
+      accountId: input.accountId,
       emailAtLink: email,
       lastLoginAt: DB_NOW,
     });
@@ -1406,6 +1322,14 @@ export async function signUpWithInvite(
           ),
         );
       if (linked) return { outcome: "already_linked" };
+      // Ahead of the insert, whose account would stay.
+      const address = eq(users.email, invite.email);
+      if (
+        (await tx.$count(users, address)) === 0 &&
+        (await listedAsMember(tx, input))
+      ) {
+        return { outcome: "listed_as_member" };
+      }
       const role = invite.role as MembershipRole;
       const created = await tx
         .insert(users)
@@ -1443,8 +1367,10 @@ export async function signUpWithInvite(
           vouchedEmail: invite.email,
           providerId: input.provider.id,
         });
-        // The insert above found the account, so it cannot be missing; a
-        // disabled one stays as before, a refusal the token holder may see.
+        // The insert above found the account; the token holder may see a refusal.
+        if (joined.outcome === "address_held") {
+          return { outcome: "address_held" };
+        }
         if (joined.outcome !== "signed_in") return { outcome: "link_required" };
         return { ...joined, via: "verified_email" };
       }
@@ -1459,6 +1385,7 @@ export async function signUpWithInvite(
         kind: "oidc",
         issuer: input.issuer,
         subject: input.subject,
+        accountId: input.accountId,
         emailAtLink: input.vouchedEmail,
         lastLoginAt: DB_NOW,
       });

@@ -20,7 +20,11 @@ import { drizzle } from "drizzle-orm/pglite";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { createApiApp } from "./app.ts";
 import { buildOpenApiDocument } from "./openapi.ts";
-import { JUDGED_BY_ITSELF, refuseUnseenAgents } from "./unseen-agents.ts";
+import {
+  ASSISTANT_OPERATIONS,
+  JUDGED_BY_ITSELF,
+  refuseUnseenAgents,
+} from "./unseen-agents.ts";
 
 // What each `/v1/agents/{id}` route answers someone the agent is not shown to:
 // `404` is the gate's, before the route; `itself` is the route's own answer,
@@ -46,6 +50,8 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/conversation-turns/{turn_id}": "404",
   "GET /v1/agents/{id}/departed-requester-sessions": "404",
   "GET /v1/agents/{id}/dm/messages": "itself",
+  "GET /v1/agents/{id}/dm/talk": "itself",
+  "GET /v1/agents/{id}/dm/threads": "itself",
   "GET /v1/agents/{id}/dm/topics": "itself",
   "GET /v1/agents/{id}/dm/topics/{topic_id}": "itself",
   "GET /v1/agents/{id}/egress-accesses": "404",
@@ -64,6 +70,8 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/managing-team/change": "404",
   "GET /v1/agents/{id}/managing-team/review": "404",
   "GET /v1/agents/{id}/mcp/workspace-servers": "404",
+  "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/default-folder": "404",
+  "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/folder-choices": "404",
   "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/folders": "404",
   "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/impact": "404",
   "GET /v1/agents/{id}/memory-access": "404",
@@ -76,6 +84,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/memory/unplaced": "404",
   "GET /v1/agents/{id}/memory/unplaced/{document_id}": "404",
   "GET /v1/agents/{id}/public-web-read": "404",
+  "GET /v1/agents/{id}/routine-digest": "404",
   "GET /v1/agents/{id}/routines": "404",
   "GET /v1/agents/{id}/skills": "404",
   "GET /v1/agents/{id}/slack-bindings": "404",
@@ -90,6 +99,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/slack/judgments": "404",
   "GET /v1/agents/{id}/slack/notice": "404",
   "GET /v1/agents/{id}/slack/proactive": "404",
+  "GET /v1/agents/{id}/spoke-first": "404",
   "GET /v1/agents/{id}/usage": "404",
   "GET /v1/agents/{id}/web-search": "404",
   "PATCH /v1/agents/{id}": "404",
@@ -100,8 +110,9 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "POST /v1/agents/{id}/api-connections": "404",
   "POST /v1/agents/{id}/dm/messages": "itself",
   "POST /v1/agents/{id}/dm/messages/{message_id}/mirror": "itself",
+  "POST /v1/agents/{id}/dm/messages/{message_id}/move": "itself",
   "POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start": "itself",
-  "POST /v1/agents/{id}/egress-allow-requests": "404",
+  "POST /v1/agents/{id}/egress-allow-requests": "itself",
   "POST /v1/agents/{id}/emergency-stop": "404",
   "POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel": "404",
   "POST /v1/agents/{id}/github/repositories": "404",
@@ -143,6 +154,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "PUT /v1/agents/{id}/github/settings": "404",
   "PUT /v1/agents/{id}/managing-team": "404",
   "PUT /v1/agents/{id}/mcp/workspace-servers": "404",
+  "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/default-folder": "404",
   "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/service-account":
     "404",
   "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/token": "404",
@@ -150,6 +162,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "PUT /v1/agents/{id}/memory-access": "404",
   "PUT /v1/agents/{id}/memory/files/{document_id}": "404",
   "PUT /v1/agents/{id}/public-web-read": "404",
+  "PUT /v1/agents/{id}/routine-digest": "404",
   "PUT /v1/agents/{id}/skills/{name}": "404",
   "PUT /v1/agents/{id}/slack-bindings": "404",
   "PUT /v1/agents/{id}/slack/app/bots": "404",
@@ -177,6 +190,8 @@ const workspaceId = randomUUID();
 const agentId = randomUUID();
 const manager = randomUUID();
 const outsider = randomUUID();
+const assistantId = randomUUID();
+const owner = randomUUID();
 let client: PGlite;
 let policy: AuthorizationPolicy;
 let app: ReturnType<typeof createApiApp>;
@@ -184,6 +199,7 @@ const web = fakeWebSessions(workspaceId);
 const cookies = {
   manager: web.cookieFor("member", { userId: manager }),
   outsider: web.cookieFor("member", { userId: outsider }),
+  owner: web.cookieFor("owner", { userId: owner }),
 };
 
 const ask = async (
@@ -215,10 +231,11 @@ beforeAll(async () => {
   await db
     .insert(schema.workspaces)
     .values({ id: workspaceId, slug: "acme", name: "Acme" });
-  for (const id of [manager, outsider]) {
+  for (const id of [manager, outsider, owner]) {
     await db
       .insert(schema.users)
       .values({ id, email: `${id}@example.com`, displayName: "u" });
+    if (id === owner) continue;
     await db
       .insert(schema.memberships)
       .values({ workspaceId, userId: id, role: "member" });
@@ -235,6 +252,16 @@ beforeAll(async () => {
     },
     { userId: manager },
   );
+  await fixtureAgent(db, {
+    id: assistantId,
+    workspaceId,
+    kind: "assistant",
+    slug: "assistant",
+    name: "Assistant",
+  });
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId, userId: owner, role: "owner" });
   policy = createAuthorizationPolicy({
     identity: schema.createDatabaseIdentityReader(db),
     agents: schema.createDatabaseAgentAuthority(db),
@@ -245,7 +272,7 @@ beforeAll(async () => {
     authorization: policy,
     logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
     registerRoutes: (router) => {
-      refuseUnseenAgents(router, policy, async () => false);
+      refuseUnseenAgents(router, policy, schema.agentDoorOf(db));
       // Stands for every route behind the gate, refusing whoever reaches it.
       router.all("/agents/:id/*", (context) =>
         context.json(
@@ -295,6 +322,40 @@ describe("an agent the caller may not see", () => {
     }
     // Three requests a route: past the default 5 s on a loaded machine.
   }, 60_000);
+
+  test("the assistant is no agent on any route but its own few, not even to a workspace owner", async () => {
+    for (const { route, operationId } of documented()) {
+      const answer = await ask("owner", route, assistantId);
+      expect(answer.status, route).toBe(
+        ASSISTANT_OPERATIONS.has(operationId as never) ? 403 : 404,
+      );
+    }
+  }, 60_000);
+
+  test("a person's own talk with the assistant has every route an agent's has", () => {
+    // Its channels and the addresses it is refused are not part of the talk.
+    const talk = [...JUDGED_BY_ITSELF].filter(
+      (operation) =>
+        operation !== "reenableSlackBinding" &&
+        operation !== "createEgressAllowRequest",
+    );
+    expect(talk.filter((id) => !ASSISTANT_OPERATIONS.has(id))).toEqual([]);
+  });
+
+  test("what the assistant remembers of a person has the routes to read, change and delete it, and none that moves it", () => {
+    const memory = documented()
+      .map(({ operationId }) => operationId)
+      .filter((id) => /memory/i.test(id))
+      .filter((id) => ASSISTANT_OPERATIONS.has(id as never));
+    expect(memory.sort()).toEqual([
+      "deleteMemoryFileLines",
+      "deleteMemoryFiles",
+      "editMemoryFile",
+      "getMemoryFile",
+      "listMemoryFiles",
+      "previewMemoryFiles",
+    ]);
+  });
 
   test("a stopped channel of it is turned on by no one who sees neither, as if it were not there", async () => {
     let reached = 0;

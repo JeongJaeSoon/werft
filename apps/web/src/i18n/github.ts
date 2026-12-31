@@ -1,6 +1,6 @@
 export const githubKo = {
   "github.description":
-    "에이전트가 저장소를 clone하고, 승인된 결과를 push하고, PR을 열 때 쓰는 GitHub 연결입니다. 에이전트마다 쓸 저장소는 에이전트의 GitHub 화면에서 고릅니다.",
+    "에이전트가 저장소를 clone하고, 작업한 결과를 push하고, PR을 열 때 쓰는 GitHub 연결입니다. 에이전트마다 쓸 저장소는 에이전트의 GitHub 화면에서 고릅니다.",
   "github.newTab": "(새 탭에서 열림)",
   "github.copied": "복사했습니다",
   "github.card.counts": "App {apps}개 · 계정 {accounts}곳",
@@ -52,11 +52,19 @@ export const githubKo = {
   "github.apps.copyInstallNote": "owner에게 보낼 안내 복사",
   "github.apps.installNote":
     "GitHub App {name}의 권한 승인이 필요합니다: {permissions}.\n계정마다 설치 설정에서 승인해 주세요.\n{lines}",
+  "github.follow.need":
+    "에이전트가 연 PR의 리뷰와 CI 소식을 바로 받으려면 이 App에 아래를 더해 주세요. 더하기 전에도 조금 늦게 이어서 일합니다.",
+  "github.follow.permissions": "권한: {permissions}",
+  "github.follow.events": "이벤트: {events}",
+  "github.follow.add": "GitHub에서 더하기",
   "github.apps.rejected":
     "GitHub가 이 App의 키를 받지 않습니다. 키가 지워졌다면 ⋯ 메뉴에서 새 키를 등록하고, App이 삭제됐다면 새 App을 추가해 저장소 고정을 옮기세요. 고정이 없는 저장소의 요청도 실패합니다.",
   "github.apps.removeTitle": "App 연결을 해제할까요?",
   "github.apps.removeUsage":
-    "이 App에 고정된 저장소 {pinned}개, 지금 설정에서 쓰는 에이전트 적어도 {agents}개, 끝나지 않은 세션 {sessions}개가 있습니다.",
+    "이 App에 고정된 저장소 {pinned}개, 지금 설정에서 쓰는 에이전트 {agents}, 끝나지 않은 세션 {sessions}개가 있습니다.",
+  "github.apps.removeAgents.exact": "{count}개",
+  "github.apps.removeAgents.atLeast": "적어도 {count}개",
+  "github.apps.removeAgents.unknown": "(다 세지 못함)",
   "github.apps.removeUserLink":
     "멤버가 새로 GitHub 계정을 연결할 수 없게 됩니다(이미 연결한 계정은 그대로입니다).",
   "github.apps.removeHint":
@@ -167,6 +175,8 @@ export const githubKo = {
   "github.table.repositories": "저장소",
   "github.table.app": "App",
   "github.table.connectedBy": "연결한 사람",
+  "github.table.connected": "연결",
+  "github.table.connectedAt": "연결 {at}",
   "github.table.status": "상태",
   "github.table.menu": "메뉴",
   "github.table.type.organization": "조직",
@@ -289,6 +299,7 @@ export const githubKo = {
   "github.permissions.name.issues": "Issues",
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
+  "github.permissions.name.vulnerability_alerts": "Dependabot alerts",
   "github.webhook.title": "GitHub 알림을 받는 주소",
   "github.webhook.hint":
     "저장소에 새 변경이 올라오면 GitHub가 이 주소(웹훅)로 알립니다. 비우면 스킬 저장소의 새 버전을 하루 한 번만 확인합니다.",
@@ -334,7 +345,7 @@ export const githubKo = {
 
 export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.description":
-    "The GitHub connection agents use to clone repositories, push approved results and open pull requests. Each agent picks its repositories on its own GitHub page.",
+    "The GitHub connection agents use to clone repositories, push their work and open pull requests. Each agent picks its repositories on its own GitHub page.",
   "github.newTab": "(opens in a new tab)",
   "github.copied": "Copied",
   "github.card.counts": "{apps} Apps · {accounts} accounts",
@@ -386,11 +397,19 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.apps.copyInstallNote": "Copy a note for the owners",
   "github.apps.installNote":
     "The GitHub App {name} is waiting for approval of: {permissions}.\nPlease approve it in each account's installation settings.\n{lines}",
+  "github.follow.need":
+    "To hear of reviews and CI on the pull requests agents open right away, add these to this App. Agents carry on without them too, a little later.",
+  "github.follow.permissions": "Permissions: {permissions}",
+  "github.follow.events": "Events: {events}",
+  "github.follow.add": "Add on GitHub",
   "github.apps.rejected":
     "GitHub does not accept this App's key. If the key was deleted, register a new one from the ⋯ menu; if the App was deleted, add a new App and move the repository pins to it. Requests for repositories without a pin fail too.",
   "github.apps.removeTitle": "Disconnect this App?",
   "github.apps.removeUsage":
-    "{pinned} repositories are pinned to it, at least {agents} agents use it in their current settings and {sessions} sessions on it have not ended.",
+    "Repositories pinned to it: {pinned}. Agents using it in their current settings: {agents}. Sessions on it not ended: {sessions}.",
+  "github.apps.removeAgents.exact": "{count}",
+  "github.apps.removeAgents.atLeast": "at least {count}",
+  "github.apps.removeAgents.unknown": "not all could be counted",
   "github.apps.removeUserLink":
     "Members can no longer link new GitHub accounts (accounts already linked stay).",
   "github.apps.removeHint":
@@ -504,6 +523,8 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.table.repositories": "Repositories",
   "github.table.app": "App",
   "github.table.connectedBy": "Connected by",
+  "github.table.connected": "Connection",
+  "github.table.connectedAt": "Connected {at}",
   "github.table.status": "Status",
   "github.table.menu": "Menu",
   "github.table.type.organization": "Organization",
@@ -628,6 +649,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.permissions.name.issues": "Issues",
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
+  "github.permissions.name.vulnerability_alerts": "Dependabot alerts",
   "github.webhook.title": "Address that receives GitHub events",
   "github.webhook.hint":
     "GitHub tells this address (a webhook) when a repository gets a new change. Left empty, skill repositories are checked for new versions once a day.",
@@ -673,7 +695,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
 
 export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.description":
-    "エージェントがリポジトリを clone し、承認された結果を push し、PR を開くときに使う GitHub 連携です。エージェントごとに使うリポジトリは、エージェントの GitHub 画面で選びます。",
+    "エージェントがリポジトリを clone し、作業した結果を push し、PR を開くときに使う GitHub 連携です。エージェントごとに使うリポジトリは、エージェントの GitHub 画面で選びます。",
   "github.newTab": "(新しいタブで開きます)",
   "github.copied": "コピーしました",
   "github.card.counts": "App {apps} 件 · アカウント {accounts} 件",
@@ -725,11 +747,19 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.apps.copyInstallNote": "owner に送る案内をコピー",
   "github.apps.installNote":
     "GitHub App {name} が権限の承認を待っています: {permissions}。\nアカウントごとにインストール設定で承認してください。\n{lines}",
+  "github.follow.need":
+    "エージェントが開いた PR のレビューや CI の知らせをすぐに受け取るには、この App に次を追加してください。追加する前でも、少し遅れて続けます。",
+  "github.follow.permissions": "権限: {permissions}",
+  "github.follow.events": "イベント: {events}",
+  "github.follow.add": "GitHub で追加",
   "github.apps.rejected":
     "GitHub がこの App の鍵を受け付けません。鍵が削除された場合は ⋯ メニューから新しい鍵を登録し、App が削除された場合は新しい App を追加してリポジトリの固定を移してください。固定のないリポジトリのリクエストも失敗します。",
   "github.apps.removeTitle": "App の接続を解除しますか?",
   "github.apps.removeUsage":
-    "この App に固定されたリポジトリ {pinned} 件、現在の設定で使うエージェント 少なくとも {agents} 件、終わっていないセッション {sessions} 件があります。",
+    "この App に固定されたリポジトリ {pinned} 件、現在の設定で使うエージェント {agents}、終わっていないセッション {sessions} 件があります。",
+  "github.apps.removeAgents.exact": "{count} 件",
+  "github.apps.removeAgents.atLeast": "少なくとも {count} 件",
+  "github.apps.removeAgents.unknown": "(数えきれず)",
   "github.apps.removeUserLink":
     "メンバーは新しく GitHub アカウントを連携できなくなります (連携済みのアカウントはそのままです)。",
   "github.apps.removeHint":
@@ -841,6 +871,8 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.table.repositories": "リポジトリ",
   "github.table.app": "App",
   "github.table.connectedBy": "接続した人",
+  "github.table.connected": "接続",
+  "github.table.connectedAt": "接続 {at}",
   "github.table.status": "状態",
   "github.table.menu": "メニュー",
   "github.table.type.organization": "組織",
@@ -966,6 +998,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.permissions.name.issues": "Issues",
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
+  "github.permissions.name.vulnerability_alerts": "Dependabot alerts",
   "github.webhook.title": "GitHub の通知を受け取るアドレス",
   "github.webhook.hint":
     "リポジトリに新しい変更が入ると、GitHub がこのアドレス(Webhook)に知らせます。空にすると、スキルリポジトリの新しいバージョンは 1 日 1 回だけ確認します。",

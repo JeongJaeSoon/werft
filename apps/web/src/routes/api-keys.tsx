@@ -40,6 +40,7 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RelativeTime,
   RowAction,
   RowLines,
@@ -75,7 +76,6 @@ import {
 import { API_KEY_NAME_MAX } from "../auth/limits.ts";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useAgentsAllowing } from "../components/assigned-agents.ts";
-import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SummaryDot } from "../components/member-table.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -91,10 +91,9 @@ import {
 import { credentialLifetimesQuery } from "./login-settings.tsx";
 
 const ICON = "size-3.5 shrink-0";
-// 24px, inside a 40px row.
-const KEY_COPY = "-my-1 h-6 min-w-6 shrink-0 gap-1 px-1 text-caption";
+const KEY_COPY = "-my-1 shrink-0 gap-1 px-1 text-caption";
 // Room for a second line; a cell with one line keeps the 40px row.
-const TWO_LINES = "md:py-1.5";
+const TWO_LINES = "py-1.5";
 
 type IssueRequest = Pick<CreateApiKeyRequest, "kind" | "scopes"> & {
   name?: string;
@@ -439,7 +438,7 @@ function KeyId({
   return (
     <span className="inline-flex max-w-full items-center gap-1">
       {/* The start tells keys apart; the name needs the room more. */}
-      <Code className="min-w-0 truncate max-md:whitespace-normal max-md:wrap-anywhere md:max-w-20">
+      <Code className="min-w-0 truncate as-rows:whitespace-normal as-rows:wrap-anywhere md:max-w-20">
         {id}
       </Code>
       <CopyButton
@@ -503,7 +502,7 @@ function Expiry({
       className="inline-flex max-w-full items-center gap-1 align-bottom font-medium text-[var(--werft-tone-fg)]"
     >
       <Icon aria-hidden="true" className={ICON} />
-      <span className="min-w-0 truncate max-md:whitespace-normal">
+      <span className="min-w-0 truncate as-rows:whitespace-normal">
         {withNodes((vars) => t(text, vars), { at: date })}
       </span>
     </span>
@@ -630,7 +629,7 @@ function KeyList({
                         <Text
                           as="span"
                           weight="medium"
-                          className="max-w-full truncate max-md:whitespace-normal max-md:wrap-anywhere"
+                          className="max-w-full truncate as-rows:whitespace-normal as-rows:wrap-anywhere"
                           data-key-name
                         >
                           {title}
@@ -702,7 +701,7 @@ function KeyList({
                       }
                     />
                     {copyFailed.has(key.id) ? (
-                      <FormError>{t("apiKeys.copyIdFailed")}</FormError>
+                      <RefusalNote>{t("apiKeys.copyIdFailed")}</RefusalNote>
                     ) : null}
                   </TableCell>
                   <TableCell keepOnPhone variant="actions">
@@ -901,7 +900,7 @@ function NewKeyScreen({ kind }: { readonly kind: KeyKind }) {
         </PageBreadcrumb>
       }
     >
-      {outcome?.kind === "error" ? <FormError>{outcome.text}</FormError> : null}
+      {outcome?.kind === "error" ? <OutcomeLine outcome={outcome} /> : null}
       {issued ? (
         <IssuedSecret issued={issued} />
       ) : (
@@ -977,7 +976,7 @@ function IssuedSecret({ issued }: { readonly issued: CreateApiKeyResponse }) {
           />
         </div>
       </Field>
-      {failed ? <FormError>{t("apiKeys.copyFailed")}</FormError> : null}
+      {failed ? <RefusalNote>{t("apiKeys.copyFailed")}</RefusalNote> : null}
       <Text variant="meta" className="[overflow-wrap:anywhere]">
         {t("apiKeys.keyId", { id: issued.key.id })}
       </Text>

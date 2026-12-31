@@ -22,6 +22,7 @@ import {
   formatRelativeTime,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   Sheet,
   SheetContent,
   Skeleton,
@@ -53,6 +54,8 @@ import { reasonCode } from "./refusal.ts";
 import type { Notify } from "./toast.tsx";
 
 const PREVIEW = "managing-team-change";
+/** The `reason_code` of a change decided on other lists than there are now. */
+const CHANGED = "preview_changed";
 
 /** The lists a change may keep something of, as the request names them. */
 type KeepKind = keyof ManagingTeamKeep;
@@ -180,8 +183,9 @@ function ChangeForm({
   const team = choices.find((one) => one.id === teamId);
   const refusal = (error: ApiError) => {
     const reason = reasonCode(error);
-    return reason === "team_not_allowed"
-      ? t("managingTeam.notAllowed")
+    if (reason === "team_not_allowed") return t("managingTeam.notAllowed");
+    return reason === CHANGED
+      ? t("agentBudget.conflict")
       : refusalText(t, error, "agent.managers.manage", role);
   };
 
@@ -203,16 +207,26 @@ function ChangeForm({
   const change = useMutation<
     SetAgentManagingTeamResponse,
     ApiError,
-    { readonly team: TeamChoice; readonly keep: Keep }
+    { readonly team: TeamChoice; readonly shown: ManagingTeamChangePreview }
   >({
-    mutationFn: ({ team: to, keep }) =>
+    mutationFn: ({ team: to, shown }) =>
       unwrap(
         client.PUT("/v1/agents/{id}/managing-team", {
           params: { path: { id: agent.id } },
-          body: { team_id: to.id, keep },
+          body: {
+            team_id: to.id,
+            keep: keepOf(shown, chosen),
+            // A server that answers none refuses the field.
+            ...(shown.revision === undefined
+              ? {}
+              : { expected_revision: shown.revision }),
+          },
         }),
       ),
     onMutate: () => onBusy(true),
+    onError: async (error) => {
+      if (reasonCode(error) === CHANGED) await preview.refetch();
+    },
     onSettled: () => onBusy(false),
     onSuccess: async (_answer, { team: to }) => {
       onClose();
@@ -240,7 +254,7 @@ function ChangeForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!team || !preview.data || change.isPending) return;
-        change.mutate({ team, keep: keepOf(preview.data, chosen) });
+        change.mutate({ team, shown: preview.data });
       }}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
@@ -275,14 +289,7 @@ function ChangeForm({
           ))}
         </NativeSelect>
       </div>
-      {teamId === "" ? null : preview.data ? (
-        <Consequences
-          preview={preview.data}
-          chosen={chosen}
-          disabled={change.isPending}
-          onToggle={toggle}
-        />
-      ) : preview.error ? (
+      {teamId === "" ? null : preview.error ? (
         reasonCode(preview.error) === undefined ? (
           <LoadFailure
             error={preview.error}
@@ -291,22 +298,20 @@ function ChangeForm({
         ) : (
           <FormError>{refusal(preview.error)}</FormError>
         )
+      ) : preview.data ? (
+        <Consequences
+          preview={preview.data}
+          chosen={chosen}
+          disabled={change.isPending}
+          onToggle={toggle}
+        />
       ) : (
         <Skeleton lines={4} label={t("teamChange.loading")} />
       )}
-      {change.error ? <FormError>{refusal(change.error)}</FormError> : null}
-      <div data-window-foot className="flex flex-wrap gap-2">
-        <Button
-          type="submit"
-          className="max-md:order-last"
-          disabled={!preview.data || change.isPending}
-        >
-          {change.isPending
-            ? t("managingTeam.saving")
-            : team
-              ? t("teamChange.submit")
-              : t("teamChange.submitEmpty")}
-        </Button>
+      {change.error && !preview.error ? (
+        <RefusalNote>{refusal(change.error)}</RefusalNote>
+      ) : null}
+      <div data-window-foot className="flex flex-wrap justify-end gap-2">
         <Button
           type="button"
           variant="outline"
@@ -314,6 +319,13 @@ function ChangeForm({
           onClick={onClose}
         >
           {t("common.cancel")}
+        </Button>
+        <Button
+          type="submit"
+          disabled={!preview.data || !!preview.error || change.isPending}
+          busy={change.isPending && t("managingTeam.saving")}
+        >
+          {team ? t("teamChange.submit") : t("teamChange.submitEmpty")}
         </Button>
       </div>
     </form>
@@ -588,7 +600,7 @@ function Consequences({
         />
       </Part>
       <details className="group flex flex-col">
-        <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-sm text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
           <ChevronRight
             aria-hidden="true"
             className="size-3 transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -669,7 +681,7 @@ function Line({
         <Button
           type="button"
           variant="link"
-          className="relative h-5 px-0 font-normal max-md:after:absolute max-md:after:-inset-x-1 max-md:after:-inset-y-3"
+          className="h-5 px-0 font-normal"
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => setOpen((before) => !before)}
@@ -723,7 +735,7 @@ function Choices({
               <Field
                 key={item.id}
                 orientation="horizontal"
-                className="min-h-8 items-center gap-2.5 max-md:min-h-11"
+                className="min-h-8 items-center gap-2.5 max-lg:min-h-11"
               >
                 <Checkbox
                   checked={chosen[group.kind].has(item.id)}

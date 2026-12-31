@@ -201,6 +201,8 @@ export type AskedRequest =
       rememberOffer?: { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call: its allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** It is allowed only where all of its input is shown. */
+      readWhole?: true;
       /** The engine's notice in `classifier.reason`, where the run knew it. */
       classifierLimit?: ClassifierLimit;
       /** The MCP server itself asks about the call, with its own options. */
@@ -360,6 +362,8 @@ export interface PendingRequestStore {
     sessionId: string,
     requestId: string,
   ): Promise<StoredMcpConfirm | undefined>;
+  /** The same for one read, dropped with it: many go together. */
+  forOneRead?(): Pick<PendingRequestStore, "confirmOf">;
 }
 
 export type RegisterPendingInput = {
@@ -386,8 +390,9 @@ export type RegisterPendingInput = {
   checkpointFailure?: RegisterPendingRequest["checkpoint_failure"];
   // Nobody may answer it where it was asked: a new row is refused with
   // `no_approver`, and only the people's notice of the refusal is written,
-  // once per request; a replay of a row already written stands.
-  noApprover?: { place: ApprovalPlace };
+  // once per request; a replay of a row already written stands. `unattended`:
+  // no one was there to ask at all, which the session's record alone says.
+  noApprover?: { place: ApprovalPlace; unattended?: true };
   // An MCP server's question. Only a turn a person asked for waits on one: a
   // new row of any other is refused with `no_approver`, and nobody is told,
   // since the turn goes on and says so itself.
@@ -412,6 +417,7 @@ export type ApprovalCheckpointCommit = {
   versionsHeld: boolean;
   transcriptBytes?: number;
   runtime?: RuntimeFingerprint;
+  remoteBaseAttached?: string[];
   remoteBaseCommit?: string;
   answersThrough: number;
 };
@@ -425,7 +431,9 @@ export type RegisterPendingResult =
   | { outcome: "turn_not_found" }
   // The turn has an interrupt waiting on it: nothing new may hold it open.
   | { outcome: "turn_interrupted" }
-  | { outcome: "no_approver" }
+  // `scheduled`: the turn is a run of a person's routine, which asks no one,
+  // and nobody is told of the refusal but its result.
+  | { outcome: "no_approver"; scheduled?: true }
   | { outcome: "switched_off" }
   // The id is taken by a different request, or by this one after it closed.
   | { outcome: "conflict" }
@@ -501,21 +509,6 @@ export type ParkDeclinedResult =
   | { outcome: "ok"; reverted: boolean }
   | FenceRejection;
 
-export type RequestParkInput = {
-  fence: WorkerFence;
-  // The public turn id the worker is parking.
-  turnId: string;
-};
-
-// `refused`: the session is not one this park may pause (a person's pause,
-// a close, another state), or the turn has nothing left that only a person
-// can end: no open request, or an answer the worker has not settled yet.
-export type RequestParkResult =
-  | { outcome: "ok"; pauseControlId: string }
-  | { outcome: "not_found" }
-  | { outcome: "refused"; reason: string }
-  | FenceRejection;
-
 export type InvalidateApprovalCheckpointInput = {
   fence: WorkerFence;
   manifestRef: string;
@@ -540,12 +533,6 @@ export type SessionAllowInput = {
   inputHash: string;
   /** Where the call is made: a grant that names its folder allows it there. */
   folder?: string | null;
-  /**
-   * An older worker's /session-allow, which asks before the report of a
-   * grant it spent lands: only a grant it gave up keeps a parked allow from
-   * covering the call.
-   */
-  olderWorker?: true;
 };
 
 // `grant` is null when the request is not such an allow of this session
@@ -592,7 +579,6 @@ export interface WorkerPendingStore {
     input: PendingControlInput & { tokenHash: WorkerTokenHash },
   ): Promise<PendingControlQuiet>;
   parkDeclinedAtomic(input: ParkDeclinedInput): Promise<ParkDeclinedResult>;
-  requestParkAtomic(input: RequestParkInput): Promise<RequestParkResult>;
   invalidateApprovalCheckpointAtomic(
     input: InvalidateApprovalCheckpointInput,
   ): Promise<InvalidateApprovalCheckpointResult>;

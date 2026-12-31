@@ -28,7 +28,11 @@ import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import { cancelTurnsOfWait, sessionCleanedUp } from "../sessions/index.ts";
+import {
+  cancelTurnsOfWait,
+  sessionCleanedUp,
+  timeWaitsForWord,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
@@ -58,9 +62,10 @@ type ListedRow = WaitRow & {
   thread_ts: string | null;
   connection_refused: boolean;
   held_cause: WaitHeldCause | null;
+  waits_for_word: boolean;
 };
 
-const listedRows = (where: SQL, tail: SQL = sql``) => sql`
+const listedRows = (db: Database, where: SQL, tail: SQL = sql``) => sql`
   SELECT w.*, w.created_at::text AS cursor_at,
     extract(epoch FROM w.created_at)::text AS at,
     r.owner || '/' || r.name AS repository, r.url AS repository_url,
@@ -72,7 +77,10 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
     -- agent has not gone on.
     (w.state = 'waiting' AND w.next_check_at IS NULL
       AND ${nextCallRefused(sql`w.session_id`)}) AS connection_refused,
-    ${heldCauseOfWait} AS held_cause
+    ${heldCauseOfWait} AS held_cause,
+    -- A time stopped with its session, come or not yet.
+    (w.state IN ('waiting', 'waking')
+      AND ${timeWaitsForWord(db, sql`w.id`)}) AS waits_for_word
   FROM agent_waits w
   LEFT JOIN catalog_repositories r ON r.id = w.repository_id
   LEFT JOIN conversation_topics tp ON tp.id = w.topic_id
@@ -119,6 +127,19 @@ function inScope(db: Database, scope: WaitListScope): SQL {
   );
 }
 
+export const targetNames = (
+  row: Pick<WaitRow, "due_at" | "pull_request_number" | "repository_id"> & {
+    repository: string | null;
+  },
+) =>
+  row.due_at === null
+    ? {
+        repository: row.repository ?? row.repository_id,
+        // 0 is a commit with no pull request (schema.ts).
+        pullRequestNumber: row.pull_request_number || null,
+      }
+    : { repository: null, pullRequestNumber: null };
+
 function targetUrl(row: ListedRow): string | null {
   const page = row.pull_request_number
     ? `pull/${row.pull_request_number}`
@@ -150,29 +171,36 @@ async function listedOf(
     cursor: encodeCreatedAtCursor({ created_at: row.cursor_at, id: row.id }),
     row: {
       ...recordOf(row),
+      ...(row.waits_for_word &&
+        ({ state: "held", heldReason: "work_stopped" } as const)),
       place: listedPlace(row),
       connectionRefused: row.connection_refused,
       heldCause: row.held_cause,
       target: {
-        kind: row.target_kind,
-        repository: row.repository ?? row.repository_id,
-        // 0 is a commit with no pull request (schema.ts).
-        pullRequestNumber: row.pull_request_number || null,
+        kind: row.due_at === null ? row.target_kind : "time",
+        ...targetNames(row),
+        dueAt: row.due_at === null ? null : new Date(row.due_at),
         commitSha: row.commit_sha,
         branch: row.push_branch,
         url: targetUrl(row),
       },
-      // The three come of one joined row, all or none.
+      // The three come of one joined row; a DM's own talk is in no thread.
       thread:
-        row.team_id === null
+        row.team_id === null || row.thread_ts === null
           ? null
           : {
               teamId: row.team_id,
               channelId: row.channel_id ?? "",
-              ts: row.thread_ts ?? "",
+              ts: row.thread_ts,
             },
       events: events
         .filter(({ target }) => target.kind === "wait" && target.id === row.id)
+        // Set aside for the next words: no turn has it yet.
+        .map((event) =>
+          row.waits_for_word && event.state === "delivered"
+            ? { ...event, state: "received" as const, turn: null }
+            : event,
+        )
         .reverse(),
     },
   }));
@@ -186,6 +214,7 @@ async function findListed(
   const rows = rowsOf<ListedRow>(
     await db.execute(
       listedRows(
+        db,
         sql`w.workspace_id = ${workspaceId}::uuid AND w.id = ${id}::uuid`,
       ),
     ),
@@ -231,6 +260,7 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
         await db
           .execute(
             listedRows(
+              db,
               sql`${inScope(db, input)}
                 AND ${input.state === "open" ? sql`w.state <> 'ended'` : sql`w.state = 'ended'`}
                 ${

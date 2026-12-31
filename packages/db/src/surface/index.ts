@@ -37,8 +37,14 @@ export {
   syncDmRowModes,
   tellDmTurnedOff,
 } from "./dm-rows.ts";
+export { requestsBehind } from "./file-origins.ts";
 export { handedPostTaken } from "./handed-posts.ts";
 export { recordIntroductionDrafts } from "./introduction-drafts.ts";
+export {
+  afterTurnAnswerLate,
+  replyLate,
+  sessionAnswerLate,
+} from "./late-answers.ts";
 export { reportsTurns } from "./link-posting.ts";
 export {
   repliesJudgedOnTopic,
@@ -71,4 +77,9 @@ export {
   touchSlackPostAuthors,
 } from "./slack-post-authors.ts";
 export { openSlackRequestMark } from "./slack-request-marks.ts";
-export { withoutWithheldNames } from "./withheld-files.ts";
+export { threadOfRoutineRun } from "./talk-threads.ts";
+export { keepWebReadRefusal } from "./web-read-refusals.ts";
+export {
+  withoutWithheldFiles,
+  withoutWithheldNames,
+} from "./withheld-files.ts";

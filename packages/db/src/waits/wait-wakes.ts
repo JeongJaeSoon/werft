@@ -1,19 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import {
-  type InboundDropReason,
-  type PushRoot,
-  type RequesterAuth,
-  type TurnStatus,
-  UNFINISHED_TURN_STATUSES,
-  WAIT_TARGET_KIND_VALUES,
-  type WaitEndReason,
-  type WaitHeldCause,
-  type WaitHeldReason,
-  type WaitId,
-  type WaitNotice,
-  type WaitSeen,
-  type WorkspaceId,
+import type {
+  InboundDropReason,
+  PushRoot,
+  RequesterAuth,
+  TurnStatus,
+  WaitEndReason,
+  WaitHeldCause,
+  WaitHeldReason,
+  WaitId,
+  WaitNotice,
+  WorkspaceId,
 } from "@werft-ai/contracts";
 import {
   budgetExceeded,
@@ -21,22 +18,21 @@ import {
   budgetHeldVerdict,
   budgetTakesAgentWork,
   type DueWait,
+  followedTurnInput,
+  hasReview,
   type InboundEvent,
   inboundDedupeKey,
   nextFailureShapes,
   outcomeSeenIn,
-  pushFailureShape,
-  pushStands,
+  PUSH_FAILED_SHAPE,
   type SessionBudget,
   sessionWorkClosed,
   WAIT_AUTHOR_CHECK_OVERDUE_MS,
   WAIT_AUTHOR_CHECKS,
-  WAIT_PUSH_LOOK_EVERY_MS,
   type WaitReadStore,
   type WaitRefusal,
   type WaitSubject,
   waitExpired,
-  waitLength,
   waitTurnInput,
   wakeVerdict,
   wokenTurnsFailed,
@@ -48,7 +44,6 @@ import {
   workspaceStopHolds,
   workspaceStoppedOf,
 } from "../access-control/index.ts";
-import { sessionPushOf } from "../action/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { newTurnSources } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -68,19 +63,28 @@ import {
   type CutTurnRequesterParticipation,
   carryingOnNeedsPerson,
   enqueueWithin,
+  heldWithTurn,
   leftUnknown,
   newTurnQueue,
   personWaitsOnTurn,
   requesterRootOf,
   requesterStands,
-  sessionCleanedUpAt,
+  sessionOutOfSight,
+  takesSetAside,
+  timeWaitsForWord,
   turnAwaitsInput,
   turnCallerRefusal,
   turnStopsWait,
   withinBudget,
 } from "../sessions/index.ts";
-import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  endFollowed,
+  followedLookOf,
+  followedStands,
+  followedUnread,
+  recordFollowed,
+} from "./followed-waits.ts";
 import {
   heldCauseOf,
   type WokenTurnCause,
@@ -92,21 +96,29 @@ import {
   mayGoOnAfterStop,
   sessionGoneOnSinceStop,
 } from "./stop-holds.ts";
+import { followLeftOver, type WaitArmParts } from "./wait-arm.ts";
 import {
-  cancelWait,
   dropOpenEvent,
   isSessionWait,
   isTopicWait,
   isUnasked,
   moveWait,
+  nextLookColumns,
+  ofNoPerson,
+  pullRequestOf,
   recordOf,
   type SessionWait,
+  seenOf,
   type TopicWait,
   timestamp,
   type WaitNotices,
   type WaitRow,
 } from "./wait-store.ts";
-import { wokenSessionTurns } from "./woken-session-turns.ts";
+import {
+  sessionIdle,
+  wokenSessionTurns,
+  wokenTurnUnfinished,
+} from "./woken-session-turns.ts";
 
 // What reads the waits on pull requests, and wakes those armed in sessions. A
 // wait read as happened is `waiting` with an event `received` and nothing more
@@ -251,7 +263,10 @@ const EVENT_DROPPED_AT_END: Readonly<
   needs_person: "needs_person",
 };
 
-/** Tells the person who asked that the wait goes no further for now. */
+/**
+ * Tells the person who asked that the wait goes no further for now. Of a time
+ * that waits for their words nothing is said: its row says how it stands.
+ */
 async function tellStopped(
   tx: Database,
   wait: PlacedWait,
@@ -259,6 +274,7 @@ async function tellStopped(
   parts: Pick<WaitWakeParts, "tell">,
   now: Date,
 ): Promise<void> {
+  if (isSessionWait(wait) && (await waitsForWords(tx, wait))) return;
   await tx.execute(sql`
     UPDATE agent_waits SET told_at = ${timestamp(now)}
     WHERE id = ${wait.id}::uuid`);
@@ -292,14 +308,6 @@ async function refusedCause(
   return row?.cause ?? null;
 }
 
-/** What came for the wait, as its line says it. */
-function seenOf({ kind, facts }: InboundEvent): WaitSeen {
-  if ("push_failure" in facts) return "push_failed";
-  if (kind === "pr_checks") return "checks";
-  if (kind === "pr_review") return "review";
-  return facts.merged === true ? "merged" : "closed";
-}
-
 /** What the line of an expired wait says of it, as it stood till then. */
 async function expiredNotice(
   tx: Database,
@@ -322,11 +330,11 @@ async function expiredNotice(
       (await callRefusedNow(tx, wait.place.sessionId));
     return { is: "expired", while: refused ? "connection" : "unfinished" };
   }
-  const { target } = wait;
+  const pullRequest = pullRequestOf(wait.target);
   const opened =
-    target.kind === "slack_reply" ||
-    target.pullRequestNumber !== null ||
-    target.commitSha != null;
+    pullRequest === null ||
+    pullRequest.pullRequestNumber !== null ||
+    pullRequest.commitSha != null;
   return { is: "expired", while: opened ? "waiting" : "not_opened" };
 }
 
@@ -382,9 +390,11 @@ type Leased = Pick<DueWait, "id" | "workspaceId" | "leasedUntil"> & {
 
 export function createPostgresWaitReadStore(
   db: Database,
-  parts: WaitWakeParts,
-  /** One wait that could not be claimed: the others due with it are. */
-  onError: (waitId: WaitId, error: unknown) => void,
+  parts: WaitWakeParts & WaitArmParts,
+  /** One wait or session that failed: the others due with it go on. */
+  onError: (id: string, error: unknown) => void,
+  /** Without it, what happened waits for the reconciler's pass to judge it. */
+  sessionBudget?: () => Promise<SessionBudget>,
 ): WaitReadStore {
   const shares = createPostgresSessionShareStore(db);
 
@@ -398,21 +408,33 @@ export function createPostgresWaitReadStore(
       const due = rowsOf<{ id: string }>(
         await tx.execute(sql`
           SELECT w.id FROM agent_waits w
-          JOIN agents a ON a.id = w.agent_id
-          WHERE w.state = 'waiting' AND w.next_check_at <= ${timestamp(now)}
-            -- A reply is no reading of GitHub's (topic-wakes.ts).
-            AND w.target_kind <> 'slack_reply'
-            AND w.expires_at > ${timestamp(now)}
-            AND a.status = 'active'
-            AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
-          ORDER BY w.next_check_at
+          JOIN LATERAL (
+            SELECT row_number() OVER (PARTITION BY due.agent_id
+              ORDER BY coalesce(due.due_check_at, due.next_check_at)) AS turn, due.id
+            FROM agent_waits due JOIN agents a ON a.id = due.agent_id
+            WHERE due.state = 'waiting'
+              AND (due.next_check_at <= ${timestamp(now)}
+                OR (due.due_at IS NOT NULL AND due.next_check_at IS NOT NULL
+                  AND due.due_check_at <= ${timestamp(now)}))
+              -- A reply is no reading of GitHub's (topic-wakes.ts).
+              AND (due.target_kind <> 'slack_reply' OR due.due_at IS NOT NULL)
+              AND due.expires_at > ${timestamp(now)}
+              AND a.status = 'active'
+              AND NOT ${workspaceStoppedOf(sql`due.workspace_id`)}
+          ) in_line ON in_line.id = w.id
+          -- One of each agent's before the second of any: no agent's many
+          -- keep another's waiting. Seen again once locked, as it may be
+          -- another reader's by then.
+          WHERE w.state = 'waiting' AND coalesce(w.due_check_at, w.next_check_at)
+            <= ${timestamp(now)}
+          ORDER BY in_line.turn, coalesce(w.due_check_at, w.next_check_at)
           LIMIT ${limit}
           FOR UPDATE OF w SKIP LOCKED`),
       );
       if (due.length === 0) return { waits: [], leasedUntil };
       const leased = rowsOf<WaitRow>(
         await tx.execute(sql`
-          UPDATE agent_waits SET next_check_at = ${timestamp(leasedUntil)}
+          UPDATE agent_waits SET ${nextLookColumns(leasedUntil)}
           WHERE id IN (${sql.join(
             due.map(({ id }) => sql`${id}::uuid`),
             sql`, `,
@@ -448,111 +470,46 @@ export function createPostgresWaitReadStore(
       : null;
   }
 
-  const endLeased = (due: Leased, reason: "asker_gone" | "push_cancelled") =>
+  const endAskerGone = (due: Leased) =>
     db.transaction(async (tx) => {
       // What it tells the thread holds the session too.
       await lockSession(tx, due.sessionId);
       const wait = await lockLeased(tx, due);
       if (wait === null) return;
-      await endWait(tx, wait, reason, parts, await dbNow(tx));
+      await endWait(tx, wait, "asker_gone", parts, await dbNow(tx));
     });
 
-  /**
-   * Gives the wait the number its pull request got. Where the session has
-   * another open one for it, the one armed later stays and the other ends
-   * with no word. False when this one is not open under the lease any more.
-   */
-  const numbered = (due: Leased, number: number) =>
-    db.transaction(async (tx) => {
-      await lockSession(tx, due.sessionId);
-      const wait = await lockLeased(tx, due);
-      if (wait === null || !isSessionWait(wait)) return false;
-      const [row] = rowsOf<WaitRow>(
-        await tx.execute(sql`
-          SELECT * FROM agent_waits
-          WHERE session_id = ${due.sessionId}::uuid AND state <> 'ended'
-            AND target_kind = ${wait.target.kind}
-            AND repository_id = ${wait.target.repositoryId}
-            AND pull_request_number = ${number}
-          FOR UPDATE`),
-      );
-      const other = row === undefined ? null : recordOf(row);
-      const otherIsLater =
-        other !== null &&
-        isSessionWait(other) &&
-        (other.place.armedTurnSequence - wait.place.armedTurnSequence ||
-          other.createdAt.getTime() - wait.createdAt.getTime()) > 0;
-      const replaced = otherIsLater ? wait : other;
-      if (replaced !== null) {
-        const now = await dbNow(tx);
-        const { workspaceId, id } = replaced;
-        await cancelWait(tx, workspaceId, id, "agent", now);
-        await dropOpenEvent(tx, workspaceId, id, "superseded", now);
-      }
-      if (otherIsLater) return false;
-      await tx.execute(sql`
-        UPDATE agent_waits SET pull_request_number = ${number}
-        WHERE id = ${wait.id}::uuid`);
-      return true;
-    });
-
-  /** What to read of the wait now, or null when it went no further. */
-  async function lookOf(
-    due: Leased,
-    wait: SessionWait,
-  ): Promise<DueWait["look"] | null> {
+  /** What to read of the wait now. */
+  async function lookOf(wait: SessionWait): Promise<DueWait["look"]> {
     const { target, baseline } = wait;
+    if (target.kind === "time") {
+      return { at: "time", reading: { kind: "due", dueAt: target.dueAt } };
+    }
     const { kind, repositoryId } = target;
+    const followed = await followedLookOf(db, wait);
     const readAt = (subject: WaitSubject) => ({
       at: "github" as const,
       target: { kind, repositoryId, ...subject },
       baseline,
-      unasked: isUnasked(wait),
+      followed,
     });
-    const readOf = (pullRequestNumber: number) => readAt({ pullRequestNumber });
     if (target.commitSha) return readAt({ commitSha: target.commitSha });
-    if (!target.push) {
-      if (target.pullRequestNumber === null) {
-        throw new Error(`wait ${due.id} names nothing to read`);
-      }
-      return readOf(target.pullRequestNumber);
+    if (target.pullRequestNumber !== null) {
+      return readAt({ pullRequestNumber: target.pullRequestNumber });
     }
-    const { intentId, branch } = target.push;
-    const { sessionId } = due;
-    const pushed = await sessionPushOf(db, { sessionId, intentId });
-    if (pushed === null) throw new Error(`wait ${due.id} has no push`);
-    const stands = pushStands(target.pullRequestNumber, pushed);
-    switch (stands.next) {
-      case "later":
-        return {
-          at: "push",
-          reading: { kind: "unread", againInMs: WAIT_PUSH_LOOK_EVERY_MS },
-        };
-      case "end":
-        await endLeased(due, "push_cancelled");
-        return null;
-      case "failed":
-        return {
-          at: "push",
-          reading: {
-            kind: "push_failed",
-            pushIntentId: intentId,
-            facts: {
-              ...(target.pullRequestNumber === null
-                ? {}
-                : { pull_request_number: target.pullRequestNumber }),
-              branch,
-              push_failure: stands.code,
-              failure_shape: pushFailureShape(stands.code),
-            },
-          },
-        };
-      case "read":
-        return target.pullRequestNumber !== null ||
-          (await numbered(due, stands.pullRequestNumber))
-          ? readOf(stands.pullRequestNumber)
-          : null;
-    }
+    // An earlier version's, whose push the update ended.
+    return {
+      at: "push",
+      reading: {
+        kind: "push_failed",
+        waitId: wait.id,
+        facts: {
+          branch: target.branch,
+          push_failure: "server_updated",
+          failure_shape: PUSH_FAILED_SHAPE,
+        },
+      },
+    };
   }
 
   /** A leased wait as it is to be read, or null when it went no further. */
@@ -579,7 +536,7 @@ export function createPostgresWaitReadStore(
           at: "github",
           target: { kind, repositoryId, pullRequestNumber },
           baseline: wait.baseline,
-          unasked: false,
+          followed: null,
         },
       };
     }
@@ -616,13 +573,14 @@ export function createPostgresWaitReadStore(
           : null,
     };
     const { stands } = await askerStands(db, wait, session, armedBy, parts);
-    if (stands === "no") await endLeased(claimed, "asker_gone");
+    if (stands === "no") await endAskerGone(claimed);
     if (stands !== "yes") return null;
-    const look = await lookOf(claimed, wait);
-    return look === null ? null : { ...claimed, look };
+    return { ...claimed, look: await lookOf(wait) };
   }
 
   return {
+    armLeftOver: () => followLeftOver(db, parts, onError),
+
     async claimDue({ limit, leaseMs }) {
       const due: DueWait[] = [];
       const { waits, leasedUntil } = await leaseDue(limit, leaseMs);
@@ -639,23 +597,35 @@ export function createPostgresWaitReadStore(
 
     async endAskerGone({ sessionId, ...due }) {
       if (sessionId === null) throw new Error("no channel was asked of it");
-      await endLeased({ ...due, sessionId }, "asker_gone");
+      await endAskerGone({ ...due, sessionId });
     },
 
-    record: (due, reading) =>
-      db.transaction(async (tx) => {
+    async record(due, reading) {
+      let happened = false;
+      await db.transaction(async (tx) => {
+        // What it may tell the thread holds the session too.
+        if (due.sessionId !== null) await lockSession(tx, due.sessionId);
         const wait = await lockLeased(tx, due);
         if (wait === null) return;
         const now = await dbNow(tx);
         const next = async (nextCheckAt: Date | null, baseline?: object) => {
+          happened = nextCheckAt === null;
           await tx.execute(sql`
             UPDATE agent_waits
-            SET next_check_at = ${nextCheckAt === null ? null : timestamp(nextCheckAt)},
+            SET ${nextLookColumns(nextCheckAt)},
               baseline = ${JSON.stringify(baseline ?? wait.baseline)}::jsonb
             WHERE id = ${wait.id}::uuid`);
         };
         if (reading.kind === "unread") {
+          if (isSessionWait(wait)) await followedUnread(tx, wait);
           return next(new Date(now.getTime() + reading.againInMs));
+        }
+        if (reading.kind === "followed") {
+          if (!isSessionWait(wait)) throw new Error("no session follows it");
+          const kept = await recordFollowed(tx, wait, reading, parts.tell, now);
+          return kept.is === "elsewhere"
+            ? endWait(tx, wait, "place_gone", parts, now)
+            : next(kept.nextCheckAt, kept.baseline);
         }
         if (reading.kind === "refused") {
           return endWait(tx, wait, "repository_gone", parts, now);
@@ -663,6 +633,9 @@ export function createPostgresWaitReadStore(
         if (reading.kind === "over") {
           const { workspaceId, id } = wait;
           await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
+          if (isSessionWait(wait)) {
+            await endFollowed(tx, wait, reading.merged === true, now);
+          }
           return endWait(tx, wait, "done", parts, now);
         }
         const events = createPostgresInboundEventStore(tx);
@@ -686,6 +659,17 @@ export function createPostgresWaitReadStore(
           if (event === null) throw new Error(`wait ${wait.id}: event refused`);
           return event;
         };
+        if (reading.kind === "due") {
+          const { dueAt } = reading;
+          // Held and let go on: the same time is the same event, going on.
+          if (open === null) {
+            await record(
+              { source: "werft_clock", armNumber: ended, dueAt },
+              { due_at: dueAt.toISOString() },
+            );
+          }
+          return next(null);
+        }
         const ignored = reading.kind === "push_failed" ? [] : reading.ignored;
         for (const { reviewId, reason, facts } of ignored) {
           const event = await record(
@@ -721,12 +705,9 @@ export function createPostgresWaitReadStore(
         }
         const armNumber = ended + (open === null ? 0 : 1);
         if (reading.kind === "push_failed") {
-          const { pushIntentId, facts } = reading;
+          const { waitId, facts } = reading;
           if (!same) {
-            await record(
-              { source: "werft_push", armNumber, pushIntentId },
-              facts,
-            );
+            await record({ source: "werft_push", armNumber, waitId }, facts);
           }
           return next(null);
         }
@@ -737,27 +718,39 @@ export function createPostgresWaitReadStore(
           );
         }
         return next(null, reading.baseline);
-      }),
+      });
+      if (!happened || due.sessionId === null || !sessionBudget) return;
+      await judgeWait(db, await sessionBudget(), parts, {
+        id: due.id,
+        workspace_id: due.workspaceId,
+        session_id: due.sessionId,
+      });
+    },
   };
 }
-
-/** A turn of the outer `w`'s wait that has not ended yet, in its session. */
-const wokenTurnUnfinished = () => sql`EXISTS (
-  SELECT 1 FROM ${wokenSessionTurns()} t WHERE t.session_id = w.session_id
-    AND t.requester_auth ->> 'wait_id' = w.id::text
-    AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
 
 /**
  * Whether the session (`s`) cannot take the turn of the wait now: it is not
  * active, a person has to act on it first, or its last turn was cut off or
- * taken back in a way that stops the wait (`turnStopsWait`). One that does
+ * taken back in a way that stops the wait (`turnStopsWait`). One that rests
+ * takes it, to be set aside for the word that ends that. One that does
  * not says nothing: the turn before it does. What a restart stopped is no
  * stop: a person asked for the session to go on without it. Nor is a turn
- * of unknown outcome it went on from its last save without. Read when asked,
- * as what follows.
+ * of unknown outcome it went on from its last save without. A stop of the
+ * turn that armed the wait, and of nothing else, holds it though others go on.
+ * One for a time that waits for a person's words is no such: it starts nothing,
+ * and goes with those. Reads `time_rule` (`timeRule`). Read when asked, as what
+ * follows.
  */
-const workStopped = (waitId: SQL) => sql<boolean>`(s.admission_state <> 'active'
+const workStopped = (
+  db: Database,
+  waitId: SQL,
+) => sql<boolean>`(NOT time_rule.waits AND (
+  (NOT time_rule.timed AND EXISTS (
+    SELECT 1 FROM agent_waits aw WHERE aw.id = ${waitId}
+    AND ${heldWithTurn(db, sql`s.id`, sql`aw.armed_turn_sequence`)}))
   OR s.takeover_required_at IS NOT NULL OR s.source_deleted_at IS NOT NULL
+  OR (NOT ${takesAside()} AND (s.admission_state <> 'active'
   OR ${turnAwaitsInput(sql`s.id`)}
   OR coalesce((
     SELECT t.status IN ('interrupted', 'cancelled')
@@ -766,7 +759,7 @@ const workStopped = (waitId: SQL) => sql<boolean>`(s.admission_state <> 'active'
       AND (s.context_restart_requested_at IS NULL
         OR t.created_at > s.context_restart_requested_at)
       AND ${turnStopsWait(waitId)}
-    ORDER BY t.sequence DESC LIMIT 1), false))`;
+    ORDER BY t.sequence DESC LIMIT 1), false)))))`;
 
 // Read when asked: `surface` may load this module before `sessions` is.
 const personWroteSinceHeld = () => sql`EXISTS (
@@ -775,12 +768,28 @@ const personWroteSinceHeld = () => sql`EXISTS (
     AND ${personWaitsOnTurn})`;
 
 /**
- * Whether the session has no turn left to end. What is under way does what it
- * can first, and a woken turn in line behind it would start after a stop.
+ * What a statement about the wait reads as `time_rule`: whether it is for a
+ * time, and whether it then waits for a person's words, looked at where `asked`
+ * holds. Kept apart (`OFFSET 0`), so the rule is planned and read once.
  */
-const sessionIdle = (sessionId: SQL) => sql<boolean>`NOT EXISTS (
-  SELECT 1 FROM turns t WHERE t.session_id = ${sessionId}
-    AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
+const timeRule = (db: Database, waitId: SQL, asked: SQL) => sql`LATERAL (
+  SELECT tw.due_at IS NOT NULL AS timed, tw.due_at IS NOT NULL AND ${asked}
+    AND ${timeWaitsForWord(db, sql`tw.id`)} AS waits
+  FROM agent_waits tw WHERE tw.id = ${waitId} OFFSET 0) time_rule`;
+
+/** The same of a wait known to be for anything else. */
+const NO_TIME = sql`(SELECT false AS timed, false AS waits) time_rule`;
+
+/**
+ * Whether the turn of the wait would be set aside in session `s`, for the words
+ * it goes with: one for a time by its own rule, any other as the session rests.
+ */
+const takesAside = () => sql<boolean>`(CASE WHEN time_rule.timed
+  THEN time_rule.waits ELSE ${takesSetAside("s")} END)`;
+
+/** Whether the session `s` takes the wait's turn now: none runs before it. */
+const takesWokenTurn = () =>
+  sql<boolean>`(${sessionIdle(sql`s.id`)} OR ${takesAside()})`;
 
 const sessionWithinLimit = (budget: SessionBudget) => sql`EXISTS (
   SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id
@@ -816,6 +825,7 @@ async function waitsToJudge(
       FROM agent_waits w
       JOIN sessions s ON s.id = w.session_id
       JOIN agents a ON a.id = w.agent_id
+      CROSS JOIN ${timeRule(db, sql`w.id`, sql`(w.next_check_at IS NULL OR w.state = 'held')`)}
       WHERE w.state <> 'ended' AND (
         (w.expires_at <= ${timestamp(now)} AND w.state <> 'waking')
         OR s.admission_state IN ('closing', 'closed')
@@ -825,14 +835,14 @@ async function waitsToJudge(
           AND ((w.state = 'waiting' AND w.next_check_at IS NULL
               AND (w.author_check_at IS NULL OR w.author_check_at
                 <= ${timestamp(authorCheckOverdue(now))})
-              AND (${sessionIdle(sql`s.id`)} OR ${workStopped(sql`w.id`)}
+              AND (${takesWokenTurn()} OR${workStopped(db, sql`w.id`)}
                 OR NOT ${sessionWithinLimit(sessionBudget)}))
             OR (w.state = 'held' AND CASE w.held_reason
               WHEN 'budget' THEN w.next_check_at <= ${timestamp(now)}
               WHEN 'session_limit' THEN ${sessionLimitLifted(sessionBudget)}
-              WHEN 'work_stopped' THEN ${sessionIdle(sql`s.id`)} AND NOT ${workStopped(sql`w.id`)}
+              WHEN 'work_stopped' THEN ${takesWokenTurn()} AND NOT ${workStopped(db, sql`w.id`)}
               WHEN 'emergency_stopped' THEN ${sessionIdle(sql`s.id`)}
-                AND NOT ${workStopped(sql`w.id`)} AND ${sessionGoneOnSinceStop()}
+                AND NOT ${workStopped(db, sql`w.id`)} AND ${sessionGoneOnSinceStop()}
               ELSE ${sessionIdle(sql`s.id`)} AND ${personWroteSinceHeld()} END))))
       ORDER BY w.created_at, w.id`),
   );
@@ -845,13 +855,17 @@ async function queueWokenTurn(
   tx: Database,
   wait: SessionWait,
   { armedBy, root }: { armedBy: typeof turns.$inferSelect; root: PushRoot },
-  event: InboundEvent,
+  events: readonly InboundEvent[],
 ): Promise<number> {
   const { sessionId } = wait.place;
   const requesterAuth: RequesterAuth = {
     method: "wait",
     wait_id: wait.id,
     root,
+    // What a person asked of the reviews asks for nothing else.
+    ...(ofNoPerson(wait) || (wait.followsReviews && !hasReview(events))
+      ? { unasked: true as const }
+      : {}),
     carried_from: { turn: String(armedBy.sequence), reason: "wait" },
   };
   // The agent's own turn: no person sent it.
@@ -860,15 +874,13 @@ async function queueWokenTurn(
     requesterId: wait.agentId,
     requesterAuth,
   };
-  const message = waitTurnInput(
-    {
-      ...wait.target,
-      note: wait.note,
-      unasked: isUnasked(wait),
-      createdAt: wait.createdAt,
-    },
-    event,
-  );
+  const [event] = events;
+  if (event === undefined) throw new Error(`wait ${wait.id} has no event`);
+  const repositoryId = pullRequestOf(wait.target)?.repositoryId ?? null;
+  const message =
+    wait.followsReviews && repositoryId !== null
+      ? followedTurnInput({ ...wait, repositoryId }, events)
+      : waitTurnInput({ ...wait, repositoryId }, event);
   const [last] = await tx
     .select({ sequence: max(turns.sequence) })
     .from(turns)
@@ -899,6 +911,8 @@ type WokenTurn = {
   status: TurnStatus;
   /** Why it did none of its work; null for one that worked. */
   cause: WokenTurnCause | null;
+  /** Whether it is a person's, that took along what woke none. */
+  taken_along: boolean;
   createdAt: Date;
 };
 
@@ -915,7 +929,8 @@ async function lastWokenTurn(
     Omit<WokenTurn, "createdAt"> & { created_at: Date | string }
   >(
     await tx.execute(sql`
-      SELECT t.sequence, t.status, t.created_at, ${wokenTurnCause} AS cause
+      SELECT t.sequence, t.status, t.created_at, t.taken_along,
+        ${wokenTurnCause} AS cause
       FROM ${wokenSessionTurns()} t
       WHERE t.session_id = ${wait.place.sessionId}::uuid
         AND (t.requester_auth ->> 'wait_id' = ${wait.id}
@@ -1010,16 +1025,55 @@ export async function holdWait(
   return "held";
 }
 
-/** Whether its session has work left to end, and was stopped for the wait. */
-async function workOf(tx: Database, { id, place }: SessionWait) {
+/**
+ * Whether its session has work left to end, takes a woken turn now, and was
+ * stopped for the wait, and whether that is for a time and waits for a
+ * person's words.
+ */
+async function workOf(tx: Database, { id, place, target }: SessionWait) {
   const { sessionId } = place;
-  const [work] = rowsOf<{ idle: boolean; stopped: boolean }>(
+  const waitId = sql`${id}::uuid`;
+  const rule =
+    target.kind === "time" ? timeRule(tx, waitId, sql`true`) : NO_TIME;
+  const [work] = rowsOf<{
+    idle: boolean;
+    takes: boolean;
+    stopped: boolean;
+    waits: boolean;
+  }>(
     await tx.execute(sql`
-      SELECT ${sessionIdle(sql`s.id`)} AS idle, ${workStopped(sql`${id}`)} AS stopped
-      FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+      SELECT ${sessionIdle(sql`s.id`)} AS idle,
+        ${takesWokenTurn()} AS takes,
+        ${workStopped(tx, waitId)} AS stopped, time_rule.waits
+      FROM sessions s, ${rule} WHERE s.id = ${sessionId}::uuid`),
   );
   if (work === undefined) throw new Error(`session ${sessionId} is not there`);
   return work;
+}
+
+const waitsForWords = async (tx: Database, wait: SessionWait) =>
+  wait.target.kind === "time" && (await workOf(tx, wait)).waits;
+
+/** A wait whose event was told: over, or on to the next review. */
+async function dealtWith(
+  tx: Database,
+  wait: SessionWait,
+  shapes: readonly string[],
+  parts: WaitWakeParts,
+  now: Date,
+): Promise<WaitStep> {
+  if (!wait.followsReviews) {
+    await endWait(tx, wait, "done", parts, now);
+    return "ended";
+  }
+  // The next review, read now: one may have come while this one was dealt with.
+  await moveWait(tx, wait.workspaceId, wait.id, {
+    to: "waiting",
+    nextCheckAt: now,
+    dealtWith: true,
+    failureShapes: nextFailureShapes(shapes, { kind: "turn_done" }),
+  });
+  return "waiting";
 }
 
 /** A wait whose woken turn ended without arming it again. */
@@ -1036,21 +1090,7 @@ async function afterWokenTurn(
   switch (turn.status) {
     case "completed":
     case "failed": {
-      if (turn.cause === null) {
-        if (!wait.followsReviews) {
-          await endWait(tx, wait, "done", parts, now);
-          return "ended";
-        }
-        // The next review, read now: one may have come while this one was
-        // dealt with.
-        await moveWait(tx, wait.workspaceId, wait.id, {
-          to: "waiting",
-          nextCheckAt: now,
-          dealtWith: true,
-          failureShapes: nextFailureShapes(shapes, { kind: "turn_done" }),
-        });
-        return "waiting";
-      }
+      if (turn.cause === null) return dealtWith(tx, wait, shapes, parts, now);
       const refusal = refusalOf(turn);
       if (refusal !== null) {
         const held = { reason: refusal, cause: refusal };
@@ -1067,6 +1107,10 @@ async function afterWokenTurn(
     case "interrupted":
     case "cancelled":
     case "outcome_unknown": {
+      // A person's own words had it with them, and it was those they stopped.
+      if (turn.status === "interrupted" && turn.taken_along) {
+        return dealtWith(tx, wait, shapes, parts, now);
+      }
       const armedBy = await armingTurnOf(tx, wait);
       const { stands } = await askerStands(tx, wait, session, armedBy, parts);
       if (stands === "no") {
@@ -1075,9 +1119,9 @@ async function afterWokenTurn(
       }
       // Work still in line goes on after the stop: how that ends says whether
       // the session stopped.
-      const { idle, stopped } = await workOf(tx, wait);
+      const { takes, stopped } = await workOf(tx, wait);
       if (!stopped) {
-        if (!idle) return null;
+        if (!takes) return null;
         await moveWait(tx, wait.workspaceId, wait.id, {
           to: "waiting",
           nextCheckAt: now,
@@ -1207,6 +1251,7 @@ async function resumeHeld(
     const { sessionId } = wait.place;
     if (
       wait.heldAt !== null &&
+      !(await waitsForWords(tx, wait)) &&
       !(await carryingOnNeedsPerson(tx, { sessionId, root }))
     ) {
       const { heldAt } = wait;
@@ -1233,13 +1278,28 @@ async function judgeHappened(
 ): Promise<WaitStep> {
   const { workspaceId, agentId, id } = wait;
   const events = createPostgresInboundEventStore(tx);
-  const { open: event } = await events.ofWait(workspaceId, id);
+  const { open: event, allOpen } = await events.ofWait(workspaceId, id);
   if (event === null) throw new Error(`wait ${id} has no event to judge`);
   const facts = await workOf(tx, wait);
   // Past its limit nothing of the session is launched, what is in line included.
   const overLimit = budgetExceeded(session, sessionBudget);
   // The turn before it may do this one's work too: judged once it ended.
-  if (!(facts.idle || facts.stopped || overLimit)) return null;
+  if (!(facts.takes || facts.stopped || overLimit)) return null;
+  const stands = await followedStands(tx, wait, event, parts.tell, now);
+  if (stands === "gone") {
+    await endWait(tx, wait, "place_gone", parts, now);
+    return "ended";
+  }
+  if (stands === "fix_limit" || stands === "commit_limit") {
+    await dropOpenEvent(tx, workspaceId, id, stands, now);
+    await endWait(tx, wait, "done", parts, now);
+    return "ended";
+  }
+  if (stands === "read_again") {
+    await tx.execute(sql`
+      UPDATE agent_waits SET ${nextLookColumns(now)} WHERE id = ${id}::uuid`);
+    return "waiting";
+  }
   const armedBy = await armingTurnOf(tx, wait);
   const asker = await askerStands(tx, wait, session, armedBy, parts);
   if (asker.stands === "agent_paused") return null;
@@ -1250,7 +1310,13 @@ async function judgeHappened(
   // about it since.
   const seen =
     refusal === null
-      ? nextFailureShapes(counted, outcomeSeenIn(event.kind, event.facts))
+      ? nextFailureShapes(
+          counted,
+          // Of its own pull request the failed fixes are counted by its work.
+          wait.followsReviews
+            ? { kind: "happened" }
+            : outcomeSeenIn(event.kind, event.facts),
+        )
       : counted;
   // One that armed the wait before it was refused has not held it for that.
   const armedRefused =
@@ -1261,7 +1327,8 @@ async function judgeHappened(
   const place =
     asker.stands === "no"
       ? "asker_gone"
-      : (await carryingOnNeedsPerson(tx, { sessionId, root: asker.root }))
+      : !facts.waits &&
+          (await carryingOnNeedsPerson(tx, { sessionId, root: asker.root }))
         ? "needs_person"
         : facts.stopped
           ? "work_stopped"
@@ -1272,17 +1339,22 @@ async function judgeHappened(
   ) {
     return null;
   }
-  const verdict = wakeVerdict({
-    now,
-    expiresAt: wait.expiresAt,
-    place,
-    budgetTakesAgentWork: budgetTakesAgentWork(
-      await parts.budgetOf(tx, workspaceId, agentId),
-    ),
-    refusedBy,
-    failureShapes: seen,
-    turnsFailed: wokenTurnsFailed(counted),
-  });
+  // One that goes with a person's words starts nothing, so what a turn of its
+  // own needs is not asked.
+  const verdict =
+    facts.waits && place === "open"
+      ? ({ outcome: "wake" } as const)
+      : wakeVerdict({
+          now,
+          expiresAt: wait.expiresAt,
+          place,
+          budgetTakesAgentWork: budgetTakesAgentWork(
+            await parts.budgetOf(tx, workspaceId, agentId),
+          ),
+          refusedBy,
+          failureShapes: seen,
+          turnsFailed: wokenTurnsFailed(counted),
+        });
   switch (verdict.outcome) {
     case "end": {
       const reason = place === "needs_person" ? place : "asker_gone";
@@ -1303,18 +1375,22 @@ async function judgeHappened(
     case "wake": {
       // No call nobody asked for goes there: the wait goes on with this same
       // event once the refusal is over, or ends on its date.
-      if (await callRefusedNow(tx, wait.place.sessionId)) return null;
+      if (!facts.waits && (await callRefusedNow(tx, wait.place.sessionId))) {
+        return null;
+      }
       const sequence = await queueWokenTurn(
         tx,
         wait,
         { armedBy, root: asker.root },
-        event,
+        allOpen,
       );
-      await events.settle(workspaceId, event.id, {
-        state: "delivered",
-        turn: { sessionId: wait.place.sessionId, sequence },
-        now,
-      });
+      for (const { id: eventId } of allOpen) {
+        await events.settle(workspaceId, eventId, {
+          state: "delivered",
+          turn: { sessionId: wait.place.sessionId, sequence },
+          now,
+        });
+      }
       await moveWait(tx, workspaceId, id, {
         to: "waking",
         now,
@@ -1378,8 +1454,8 @@ function judgeWait(
       return afterWokenTurn(tx, wait, session, shapes, parts, now);
     }
     if (workspaceStopped || !(await agentActive(tx, wait.agentId))) return null;
-    // Hidden by the cleanup: what happened stays until it is restored.
-    if (await sessionCleanedUpAt(tx, session.ownerId, session.id)) return null;
+    // Hidden: what happened stays until it is restored.
+    if (await sessionOutOfSight(tx, session.ownerId, session.id)) return null;
     if (wait.state === "held") {
       return resumeHeld(tx, wait, sessionBudget, parts, now);
     }
@@ -1417,58 +1493,3 @@ export async function runWaitWakes(
   }
   return applied;
 }
-
-/**
- * Has the agent's waits held for its budget judged now, not when the next
- * budget month starts: in the transaction that set a budget which takes the
- * agent's work again. In id order, as an emergency stop locks them.
- */
-export async function recheckBudgetHeldWaits(
-  tx: Database,
-  workspaceId: string,
-  agentId: string,
-): Promise<void> {
-  await tx.execute(sql`
-    UPDATE agent_waits w SET next_check_at = clock_timestamp()
-    FROM (SELECT id FROM agent_waits
-      WHERE workspace_id = ${workspaceId}::uuid AND agent_id = ${agentId}::uuid
-        AND state = 'held' AND held_reason = 'budget'
-      ORDER BY id FOR UPDATE) held
-    WHERE w.id = held.id`);
-}
-
-/**
- * The last end date among a session's short waits still waiting, so its
- * worker can stay for them; null when it has none.
- */
-export async function shortWaitUntil(
-  db: Database,
-  sessionId: string,
-): Promise<Date | null> {
-  const short = WAIT_TARGET_KIND_VALUES.filter(
-    (kind) => waitLength(kind) === "short",
-  );
-  const [row] = rowsOf<{ until: Date | string | null }>(
-    await db.execute(sql`
-      SELECT max(expires_at) AS until FROM agent_waits
-      WHERE session_id = ${sessionId}::uuid AND state = 'waiting'
-        AND target_kind IN (${sqlLiterals(short)})`),
-  );
-  return row?.until ? new Date(row.until) : null;
-}
-
-/**
- * Whether session `s` has a wait open: its work goes on once the wait does,
- * so a merged pull request does not close it before. One no person asked for
- * counts only while its turn is at work, or `unaskedToo`.
- */
-export const sessionHasOpenWait = (
-  session: "s",
-  unaskedToo = false,
-): SQL<boolean> =>
-  sql<boolean>`EXISTS (
-    SELECT 1 FROM agent_waits w
-    WHERE w.session_id = ${sql.raw(session)}.id AND w.state <> 'ended'
-      AND (${unaskedToo} OR w.state = 'waking'
-        OR NOT (w.follows_reviews AND w.note IS NULL))
-      AND w.expires_at > now())`;

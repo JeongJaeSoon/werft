@@ -6,8 +6,9 @@ export const sessionListKo = {
   "sessionList.admin.turnTimeHint": "끝난 턴의 합, 지금 도는 턴은 빠짐",
   "sessionList.filter.label": "상태로 보기",
   "sessionList.filter.all": "전체",
+  "sessionList.filter.idle": "쉬는 중·멈춤",
   "sessionList.filter.empty": "이 상태의 세션이 없습니다.",
-  "sessionList.search": "제목이나 ID로 찾기",
+  "sessionList.search": "제목, ID, PR로 찾기",
   "sessionList.noMatch": "조건에 맞는 세션이 없습니다",
   "sessionList.noMatchHint": "필터나 검색어를 바꿔 보세요.",
   "sessionList.clearFilters": "필터 지우기",
@@ -36,7 +37,6 @@ export const sessionListKo = {
   "sessionList.admin.costSum": "비용 합계",
   "sessionList.source.routine": "루틴",
   "mySessions.intro": "내가 시작한 세션입니다.",
-  "mySessions.tab.ended": "끝남",
   "mySessions.watching": "지켜보는 중",
   "mySessions.watching.hint":
     "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나, 기다리던 답글이 달리거나, 스레드를 다시 보기로 한 때가 되면 이어서 합니다.",
@@ -108,6 +108,8 @@ export const sessionListKo = {
   "session.shareChange.teamsOther.one": "목록에 없는 팀 1개는 그대로 둡니다.",
   "session.shareChange.teamsRequired": "팀을 하나 이상 고르세요.",
   "session.shareChange.peopleRequired": "사람을 한 명 이상 고르세요.",
+  "session.shareChange.tooMany":
+    "{max}개까지 고를 수 있습니다. 몇 개를 빼세요.",
   "session.shareChange.peopleInvalid":
     "저장하지 못했습니다. 사람은 100명까지 고를 수 있고, 지금 워크스페이스에 없는 사람이나 팀은 고를 수 없습니다. 목록을 확인하고 다시 저장하세요.",
   "session.shareChange.peopleChosen": "고른 사람",
@@ -141,6 +143,16 @@ export const sessionListKo = {
     "나만 보는 세션은 넓힐 수 없습니다. 팀과 이어가려면 새 팀 세션을 엽니다.",
   "session.shareChange.conflict":
     "그사이 누가 보나가 바뀌었습니다. 창을 닫고 지금 값을 확인한 뒤 다시 하세요.",
+  "session.shareChange.teamInChannelHint":
+    "고른 팀에 있는 사람 가운데 지금 채널에 있는 사람만 봅니다.",
+  "session.shareChange.peopleInChannelHint":
+    "고른 사람 가운데 지금 채널에 있는 사람만 봅니다.",
+  "session.shareChange.channelLater":
+    "지금 채널이 비공개라서 ‘채널을 따름’은 고를 수 없습니다. 채널이 다시 공개되면 고를 수 있습니다.",
+  "session.shareChange.channelFixed":
+    "이 세션은 채널을 따릅니다. 채널이 비공개인 동안에는 이 에이전트를 쓸 수 있는 채널 멤버가 보며, 볼 사람을 바꿀 수 없습니다. 채널이 공개되면 바꿀 수 있습니다.",
+  "session.shareChange.channelRefused":
+    "채널이 비공개라서 저장하지 못했습니다. 창을 닫고 지금 값을 확인한 뒤 다시 하세요.",
 };
 
 export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
@@ -152,8 +164,9 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "Sum of finished turns; the turn running now is not counted",
   "sessionList.filter.label": "Show by status",
   "sessionList.filter.all": "All",
+  "sessionList.filter.idle": "Idle or stopped",
   "sessionList.filter.empty": "No sessions in this status.",
-  "sessionList.search": "Find by title or ID",
+  "sessionList.search": "Find by title, ID or PR",
   "sessionList.noMatch": "No sessions match",
   "sessionList.noMatchHint": "Try another filter or search.",
   "sessionList.clearFilters": "Clear filters",
@@ -183,7 +196,6 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.costSum": "Total cost",
   "sessionList.source.routine": "Routine",
   "mySessions.intro": "Sessions you started.",
-  "mySessions.tab.ended": "Ended",
   "mySessions.watching": "Watching",
   "mySessions.watching.hint":
     "What agents set for themselves while working. They go on when a pull request has news, a reply they wait for comes, or it is time to look at a thread again.",
@@ -259,6 +271,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "1 team not in the list stays as it is.",
   "session.shareChange.teamsRequired": "Choose at least one team.",
   "session.shareChange.peopleRequired": "Choose at least one person.",
+  "session.shareChange.tooMany": "You can choose up to {max}. Take some out.",
   "session.shareChange.peopleInvalid":
     "Not saved. You can choose up to 100 people, and no person or team that is not in the workspace now. Check the list and save again.",
   "session.shareChange.peopleChosen": "Chosen people",
@@ -292,6 +305,16 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "A session only you see cannot be widened. To carry on with your team, open a new team session.",
   "session.shareChange.conflict":
     "Who can see it changed meanwhile. Close this, check the current value and try again.",
+  "session.shareChange.teamInChannelHint":
+    "Of the people in the chosen teams, only those in the channel now can see it.",
+  "session.shareChange.peopleInChannelHint":
+    "Of the chosen people, only those in the channel now can see it.",
+  "session.shareChange.channelLater":
+    "The channel is private now, so “Follows the channel” cannot be chosen. You can choose it once the channel is public again.",
+  "session.shareChange.channelFixed":
+    "This session follows the channel. While the channel is private, channel members who can use this agent see it, and you cannot change who does. You can once the channel is public.",
+  "session.shareChange.channelRefused":
+    "Not saved, because the channel is private. Close this, check the current value and try again.",
 };
 
 export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
@@ -303,8 +326,9 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "終わったターンの合計。今動いているターンは含みません",
   "sessionList.filter.label": "状態で表示",
   "sessionList.filter.all": "すべて",
+  "sessionList.filter.idle": "待機中・停止",
   "sessionList.filter.empty": "この状態のセッションはありません。",
-  "sessionList.search": "タイトルやIDで探す",
+  "sessionList.search": "タイトル、ID、PRで探す",
   "sessionList.noMatch": "条件に合うセッションはありません",
   "sessionList.noMatchHint": "フィルターや検索語を変えてみてください。",
   "sessionList.clearFilters": "フィルターをクリア",
@@ -334,7 +358,6 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.costSum": "費用合計",
   "sessionList.source.routine": "ルーティン",
   "mySessions.intro": "自分が開始したセッションです。",
-  "mySessions.tab.ended": "終了",
   "mySessions.watching": "見守り中",
   "mySessions.watching.hint":
     "エージェントが作業の途中で見守ると決めたものです。PRに動きがあったとき、待っていた返信が来たとき、スレッドをもう一度見る時刻になったときに続けます。",
@@ -411,6 +434,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "一覧にないチーム 1 件はそのままにします。",
   "session.shareChange.teamsRequired": "チームを 1 つ以上選んでください。",
   "session.shareChange.peopleRequired": "1 人以上選んでください。",
+  "session.shareChange.tooMany":
+    "選べるのは {max} 件までです。いくつか外してください。",
   "session.shareChange.peopleInvalid":
     "保存できませんでした。選べるのは 100 人までで、今ワークスペースにいない人やチームは選べません。一覧を確認して、もう一度保存してください。",
   "session.shareChange.peopleChosen": "選んだ人",
@@ -444,4 +469,14 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "自分だけのセッションは広げられません。チームと続けるには新しいチームのセッションを開きます。",
   "session.shareChange.conflict":
     "その間に表示できる人が変わりました。閉じて現在の値を確認し、もう一度行ってください。",
+  "session.shareChange.teamInChannelHint":
+    "選んだチームの人のうち、今チャンネルにいる人だけが見られます。",
+  "session.shareChange.peopleInChannelHint":
+    "選んだ人のうち、今チャンネルにいる人だけが見られます。",
+  "session.shareChange.channelLater":
+    "今はチャンネルが非公開のため、「チャンネルに従う」は選べません。チャンネルが再び公開になると選べます。",
+  "session.shareChange.channelFixed":
+    "このセッションはチャンネルに従います。チャンネルが非公開の間は、このエージェントを使えるチャンネルメンバーが見られ、見られる人は変更できません。チャンネルが公開になると変更できます。",
+  "session.shareChange.channelRefused":
+    "チャンネルが非公開のため保存できませんでした。閉じて現在の値を確認し、もう一度行ってください。",
 };

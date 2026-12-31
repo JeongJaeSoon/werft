@@ -1,6 +1,7 @@
 import {
   eventToolCall,
   type FilesWithheld,
+  isUnattendedRefusal,
   type ReceiptRead,
   type SessionEventPayload,
   type SseEvent,
@@ -47,8 +48,12 @@ type Judged = {
   held: HeldOutputs;
 };
 
-const whyOfTurn = (own: JudgedTurns, turn: number): FilesWithheld | null =>
-  own.all ?? (own.turns.has(turn) ? "later_request" : null);
+const whyOfTurn = (
+  own: JudgedTurns,
+  turn: number,
+  of: "turns" | "messages" = "turns",
+): FilesWithheld | null =>
+  own.all ?? (own[of].has(turn) ? "later_request" : null);
 
 /** Null when no file of the session is withheld, as of most. */
 async function judged(db: Database, sessionId: string): Promise<Judged | null> {
@@ -201,18 +206,23 @@ async function whyOfTurns(
   );
   return rows.flatMap(
     ({ turn, path }) =>
-      whyOfTurn(own, turn) ??
-      (path === null ? null : outputWithheld(held, path, { turn })) ??
-      [],
+      (path === null
+        ? whyOfTurn(own, turn, "messages")
+        : (whyOfTurn(own, turn) ?? outputWithheld(held, path, { turn }))) ?? [],
   );
 }
 
-type Answer = Pick<WithheldFiles, "turn" | "output">;
-const NONE: Answer = { turn: () => null, output: () => null };
+type Answer = Pick<WithheldFiles, "message" | "turn" | "output">;
+const NONE: Answer = {
+  message: () => null,
+  turn: () => null,
+  output: () => null,
+};
 const answerOf = (found: Judged | null): Answer =>
   found === null
     ? NONE
     : {
+        message: (sequence) => whyOfTurn(found.own, sequence, "messages"),
         turn: (sequence) => whyOfTurn(found.own, sequence),
         output: (path, of) => outputWithheld(found.held, path, of),
       };
@@ -246,7 +256,7 @@ export const judgedTurnsOf = async (
 ): Promise<JudgedTurns> => {
   const session = await requestsOf(db, sessionId);
   return session === null
-    ? { all: null, turns: new Set() }
+    ? { all: null, turns: new Set(), messages: new Set() }
     : judgeTurns(session, await deletedIn(db, session));
 };
 
@@ -258,17 +268,23 @@ export async function standingTurns(
   db: Database,
   sessionId: string,
 ): Promise<(sequence: SQL) => SQL> {
-  const { all, turns } = await judgedTurnsOf(db, sessionId);
+  const { all, messages } = await judgedTurnsOf(db, sessionId);
   if (all === "session_request") return () => sql`false`;
-  return (sequence) => sql`${sequence} <> ALL(${array(turns, "int")})`;
+  return (sequence) => sql`${sequence} <> ALL(${array(messages, "int")})`;
 }
 
 /** The turns without the files, and their names, that nobody is given. */
-export async function withoutWithheldFiles<T extends TurnRecord>(
-  db: Database,
-  sessionId: string,
-  records: T[],
-): Promise<T[]> {
+export async function withoutWithheldFiles<
+  T extends Pick<
+    TurnRecord,
+    | "turn_id"
+    | "files"
+    | "unread_files"
+    | "sent_files"
+    | "unsent_files"
+    | "files_withheld"
+  >,
+>(db: Database, sessionId: string, records: T[]): Promise<T[]> {
   if (
     records.every(
       (turn) =>
@@ -285,9 +301,10 @@ export async function withoutWithheldFiles<T extends TurnRecord>(
     const turn = Number(record.turn_id);
     const shown = { ...record };
     const own = withheld.turn(turn);
+    const message = withheld.message(turn);
     const why: FilesWithheld[] = [];
-    if (own !== null && (record.files || record.unread_files)) {
-      why.push(own);
+    if (message !== null && (record.files || record.unread_files)) {
+      why.push(message);
       delete shown.files;
       delete shown.unread_files;
     }
@@ -384,7 +401,11 @@ export async function saveBlockTold<
 function withoutToolWords({ event, data }: SseEvent): object | null {
   const shown = data.data as Record<string, unknown>;
   if (event === "system") {
-    return unrestoredPathsOf(shown) === null ? null : { ...shown, paths: [] };
+    if (unrestoredPathsOf(shown) !== null) return { ...shown, paths: [] };
+    // Auto mode's reason tells of what the call was told.
+    if (!isUnattendedRefusal(shown) || shown.reason === undefined) return null;
+    const { reason: _reason, ...rest } = shown;
+    return rest;
   }
   // What the agent asked in words stays, like what it said.
   if (event === "question") {

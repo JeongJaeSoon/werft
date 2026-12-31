@@ -507,6 +507,42 @@ describe("workspace skills", () => {
   });
 });
 
+test("[보안] an attachment is handed on with what was read, and is 409 when it is refused for it", async () => {
+  const asked: unknown[] = [];
+  const moved = async (...args: unknown[]): Promise<never> => {
+    asked.push(args.at(-1));
+    return fail("REVISION_CONFLICT", "settings_changed")();
+  };
+  const bodies = [
+    {
+      version_id: VERSION_ID,
+      mode: "required",
+      expected_attachment: {
+        version_id: null,
+        follows: true,
+        mode: "required",
+      },
+    },
+    { follow: true, mode: "required", expected_attachment: null },
+  ];
+  for (const path of [
+    `${base}/research/attachment`,
+    `/v1/agents/${AGENT_ID}/skills/research`,
+  ])
+    for (const body of bodies)
+      expect(
+        await status(
+          send(
+            { putWorkspaceAttachment: moved, putAgentAttachment: moved },
+            "PUT",
+            path,
+            JSON.stringify(body),
+          ),
+        ),
+      ).toEqual([409, "REVISION_CONFLICT", "settings_changed"]);
+  expect(asked).toEqual([...bodies, ...bodies]);
+});
+
 describe("routes of skills registered by GitHub path", () => {
   test("are gone: each is 404 NOT_FOUND, with no alias", async () => {
     for (const [method, path] of [

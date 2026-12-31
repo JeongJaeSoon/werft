@@ -1,4 +1,8 @@
 import {
+  agentError,
+  type PlainAgentErrorCode,
+} from "@werft-ai/contracts/agent-error";
+import {
   type CheckedForWorkspace,
   checkedByWerft,
   maskForReader,
@@ -11,6 +15,7 @@ import type {
   ThreadPostTarget,
 } from "../../ports/thread-post-store.ts";
 import {
+  errorResult,
   type WerftMcpPart,
   type WerftMcpToolResult,
   werftTool,
@@ -32,35 +37,32 @@ const DELIVERY =
   "This session is private to the person who asked. Their request came from a Slack thread, and nothing you answer here is seen there: only what you post there through this server is. Once you have the result, post it there once, written for everyone in that channel: the result alone, saying nothing of accounts or of how it got there. If the post is held back or refused, say so here in one line and put its text nowhere else. If you need to know more, or there is nothing to post, say so here, where that person alone reads it. After posting, end the turn with one short line.";
 
 // What the model is told. Fixed sentences: nothing read for the post is in them.
-const SAID: Record<ThreadPostOutcome, string> = {
+const ACCEPTED = {
   posted:
     "Accepted: the text is on its way to the thread. The requester is told if it does not get there.",
   duplicate:
     "This text was accepted for the thread before. It is not posted again.",
-  undelivered:
-    "Not posted: this text was accepted before and did not get to the thread. It is not sent again unless the requester is shown this text and approves it. Tell the requester it was not posted.",
-  unsure:
-    "This text was sent to the thread before, and Slack never confirmed it, so whether it is there is not known. It is not sent again. The requester is told to look.",
-  masked:
-    "Not posted: part of this text is hidden from people, as a password, key or token is. Write it again without that part and post that.",
-  unseen:
-    "Not posted: this text holds characters people cannot see, or that change the order they read it in, such as zero-width, direction and tag characters. Write it again without them and post that.",
-  unapproved:
-    "Not posted: the requester approves each post of this session, and there is no approval of this text that was not used already.",
-  not_attached: "Not posted: this session is attached to no thread to post to.",
-  fenced: "Not posted: this run no longer holds the session.",
-  external:
-    "Not posted: the thread's channel is shared with another organization, so results from the requester's own accounts are not posted there. Do not try again.",
-  unconfirmed:
-    "Not posted: Slack could not confirm that the thread's channel is not shared with another organization. Do not try again in this turn.",
-  unreviewed:
-    "Not posted: this session's posts now wait for the requester's review, and this result was not posted. The requester has been told.",
 };
+const NOT_POSTED = {
+  undelivered: "POST_BEFORE_UNDELIVERED",
+  unsure: "POST_BEFORE_UNSURE",
+  masked: "TEXT_HIDDEN",
+  unseen: "TEXT_UNSEEN",
+  unapproved: "POST_NOT_APPROVED",
+  not_attached: "THREAD_NOT_ATTACHED",
+  fenced: "TURN_OVER",
+  external: "POST_PLACE_SHARED",
+  unconfirmed: "AUDIENCE_UNCONFIRMED",
+  unreviewed: "POST_IN_REVIEW",
+} as const satisfies Record<
+  Exclude<ThreadPostOutcome, keyof typeof ACCEPTED>,
+  PlainAgentErrorCode
+>;
 
-const said = (outcome: ThreadPostOutcome): WerftMcpToolResult => ({
-  ...(outcome === "posted" || outcome === "duplicate" ? {} : { isError: true }),
-  content: [{ type: "text", text: SAID[outcome] }],
-});
+const said = (outcome: ThreadPostOutcome): WerftMcpToolResult =>
+  outcome === "posted" || outcome === "duplicate"
+    ? { content: [{ type: "text", text: ACCEPTED[outcome] }] }
+    : errorResult(agentError(NOT_POSTED[outcome]));
 
 /**
  * The tool an attached personal session posts its results to its thread

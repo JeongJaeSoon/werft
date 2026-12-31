@@ -280,6 +280,7 @@ export async function a2Statements(
       agentId,
       conversationId: dm as ConversationId,
       topicId: randomUUID() as ConversationTopicId,
+      floor: false,
       sessionId,
       thread: {
         installationId,
@@ -296,6 +297,7 @@ export async function a2Statements(
       dm: { personUserId: person, surfaceBindingId: dmBinding },
       traceContext: null,
       stopped: false,
+      late: false,
     };
   };
 
@@ -930,9 +932,13 @@ export async function a2Statements(
         agentId,
         conversationId: dm,
         installationId,
-        place: { kind: "dm", personUserId: person },
+        place: {
+          kind: "dm",
+          personUserId: person,
+          channel: { teamId: TEAM, channelId: DM_CHANNEL },
+        },
         requester: { kind: "user", id: person },
-        thread: { channelId: DM_CHANNEL },
+        thread: null,
       } as never,
       viewer: null,
       limit: 10,
@@ -1151,9 +1157,7 @@ export async function a2Statements(
       inherited: [],
     },
   });
-  // One with a turn running; one whose turn's end is unknown. The queued
-  // and the running ones had their execution revoked, so no two facts read
-  // the same across the three.
+  // One with a turn running; one whose turn's end is unknown.
   const busy = await standalone();
   const lost = await standalone();
   await db
@@ -1161,8 +1165,6 @@ export async function a2Statements(
     .set({
       status: sql`(CASE WHEN ${sessions.id} = ${busy}::uuid
         THEN 'running' ELSE 'queued' END)::session_status`,
-      executionRevokedAt: new Date(),
-      executionRevokedReason: "agent_archived",
     })
     .where(inArray(sessions.id, [busy, queued]));
   await db
@@ -1187,17 +1189,13 @@ export async function a2Statements(
   const busyFacts = await statuses.facts(busy);
   const lostFacts = await statuses.facts(lost);
   if (
-    queuedFacts?.admissionState !== "active" ||
-    queuedFacts.status !== "queued" ||
-    queuedFacts.unknownTurn ||
-    !queuedFacts.executionRevoked ||
-    busyFacts?.status !== "running" ||
-    busyFacts.unknownTurn ||
-    !busyFacts.executionRevoked ||
-    !lostFacts?.unknownTurn ||
-    lostFacts.status !== "idle" ||
-    lostFacts.executionRevoked ||
-    (await statuses.facts(answered))?.status !== "needs_input"
+    queuedFacts?.state !== "queued" ||
+    queuedFacts.undecided ||
+    busyFacts?.state !== "running" ||
+    busyFacts.undecided ||
+    lostFacts?.state !== "idle" ||
+    !lostFacts.undecided ||
+    (await statuses.facts(answered))?.state !== "needs_approval"
   ) {
     throw new Error("the thread's status read another session's turns");
   }

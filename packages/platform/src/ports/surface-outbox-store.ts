@@ -6,8 +6,8 @@ import type {
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
+  LookAroundPlaceNews,
   ProgressNoteText,
-  PushRequestState,
   SessionRefusedLimit,
   SlackEmojiAsk,
   SlackMirrorCorrelationId,
@@ -27,6 +27,7 @@ import type {
   SurfacePendingPrompt,
 } from "../surface/ports/surface-pending-prompt.ts";
 import type {
+  SurfaceFootLine,
   SurfacePostFoot,
   SurfaceProgressDue,
 } from "../surface/ports/surface-thread-line.ts";
@@ -37,6 +38,7 @@ import type { SurfaceCardWait } from "../waits/ports/wait-list-store.ts";
 import type {
   SurfaceOutboxEntry,
   SurfaceOutboxFact,
+  SurfaceOutboxPresses,
 } from "./surface-outbox-said.ts";
 
 /**
@@ -54,7 +56,7 @@ export type SurfacePromptCard = {
   deciderName?: string | null;
   /** Whom the card may call, whoever asked for the work first. */
   mentionUserIds?: string[];
-  display: PendingRequestDisplay | ({ kind: "push" } & SurfacePushDisplay);
+  display: PendingRequestDisplay;
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
   /** More than its person sees the session. */
@@ -110,11 +112,11 @@ export type SurfacePromptCard = {
  * line.
  * `routine_notice`: Werft's own line about a routine, with no AI line. A
  * run's first line names the routine (`body.routine_id`) and carries its
- * [Pause]; the others are grey lines with no button. A routine made in a
- * channel posts at the top of it (`threadTs` ""), one made in a thread
- * replies in that thread and never at the top. Where a person asked in words
- * to stop or turn back on a routine or a look back, its line and button go in
- * that thread.
+ * [Pause]; an agent's digest is blocks (`body.blocks`) at a channel's top; the
+ * others are grey lines, with no button but `continue_run_id`'s. One made in a
+ * channel posts at its top (`threadTs` ""), one made in a thread in that thread
+ * alone. Where a person asked in words to stop or turn back on a routine or a
+ * look back, its line and button go in that thread.
  * `routine_proposal`: the draft of a routine a person asked for, the effect
  * of their turn's "propose_routine" decision, with no session: its turn
  * (`conversationTurnId`) names it, keyed once per turn. It goes in the
@@ -149,9 +151,10 @@ export type SurfacePromptCard = {
  * person and run of lowered launches (`isolationLoweredDmKey`), once per
  * person and guest pause of a channel's agent account, or once per person and
  * window of a session (`sessionSignalsDmKey`), which names the session only to
- * who is sure to be able to open it. The one telling a
- * person that the addresses they asked for were cancelled goes to them as
- * the asker, an owner still or not (`addressRequestsCancelledDmKey`).
+ * who is sure to be able to open it. The one telling a person that the
+ * addresses they asked for were cancelled or decided goes to them as the asker,
+ * an owner still or not (`addressRequestsCancelledDmKey`,
+ * `addressRequestsDecidedDmKey`).
  * `look_around_post`: the one post at the top of a look-around routine's
  * channel (`threadTs` "") listing what its run proposed, when it proposed
  * more than one, with no session; keyed once per run. Each proposal's card
@@ -356,26 +359,6 @@ export type SurfaceOutboxUnderStopTable = Record<
 >;
 
 /**
- * The sends a reaction gets, its lease running out included: asking again
- * is safe (Slack answers `already_reacted` to one it holds).
- */
-export const SURFACE_REACTION_MAX_ATTEMPTS = 5;
-
-/** The least time between two sends of one progress message. */
-export const SURFACE_PROGRESS_EDIT_INTERVAL_MS = 10_000;
-/**
- * What each progress edit an install begins adds to the wait before its next
- * one, from every replica, so its edits average one per this long; edits
- * begun side by side are paid for after. Slack takes about 50 chat.update a
- * minute per app and workspace (Tier 3). It is the ceiling, not the pace: an
- * edit held back by it is taken by a later pass, once woken or on the pass
- * loop's interval.
- */
-export const SURFACE_PROGRESS_EDIT_SPACING_MS = 1_300;
-/** The longest a surface is taken to sit on a card edit before applying it. */
-export const SURFACE_CARD_SETTLE_WINDOW_MS = 5 * 60_000;
-
-/**
  * `uncertain`: the send was under way when its lease ran out or its answer
  * never came, so Slack may hold the message; it is never sent again.
  * `voided_by_delete`: one of its sources was deleted in Slack before its
@@ -396,7 +379,7 @@ export type SurfaceOutboxStatus =
  * image goes with it. `locale`: the language of the words the platform adds,
  * the link's label included; rows from before it have none and read English.
  */
-export type SurfaceOutboxBody = {
+export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   text: string;
   /**
    * The last lines of `text`, Werft's own, kept whole where a long `text` is
@@ -414,12 +397,30 @@ export type SurfaceOutboxBody = {
   /** The receipts that count this line as told, set right if it is not sent. */
   receipt_ids?: string[];
   link_url?: string;
+  /**
+   * The addresses Werft itself links in `text`, shown by their labels. Any
+   * other link that has a label is written out with where it goes.
+   */
+  own_links?: readonly string[];
+  /**
+   * On the line to a person who can connect the server their work waits for:
+   * whose connection it is, for its button. `again`: one that had ended.
+   * `server` is its name; rows of an earlier release have none.
+   */
+  connects?: {
+    account: "own" | "agent" | "workspace";
+    again: boolean;
+    server?: string;
+  };
   locale?: UserLocale;
   mention_user_ids?: string[];
   /** Block Kit, shown in place of `text`, which stays the notification. */
   blocks?: unknown[];
-  /** A line of Werft's own in a kind that is otherwise the agent's words. */
-  look?: "notice" | undefined;
+  /**
+   * A line of Werft's own in a kind that is otherwise the agent's words, or
+   * the agent's own in a kind that is otherwise Werft's.
+   */
+  look?: SurfaceOutboxLook | undefined;
   /** The agent's own question, in a kind whose other cards are Werft's. */
   from?: "agent" | undefined;
   /** The notice a row of Werft's is; rows from before it have none. */
@@ -463,25 +464,16 @@ export type SurfaceOutboxBody = {
   held_from_ts?: string;
   held_turns?: number;
   held_kind?: "hidden" | "bot_talk";
-  /**
-   * On a `notice`: a line its person must read either way, posted in the
-   * thread when Slack will not show it to them alone.
-   */
+  /** On a `notice`: in the thread when Slack will not show it to its person alone. */
   thread_if_refused?: true;
   /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
   alone_in_channel?: true;
+  /** Of a DM's own talk, at the top of the DM: every other row is refused there. */
+  in_talk?: true;
   /** On a `notice`: posted in the app's DM with its person (`surfaceDmRow`). */
   by_dm?: true;
-  /**
-   * What the one grey Werft line under the post says of the work, as escaped
-   * mrkdwn; `for_members` as above, for the line alone.
-   */
-  foot?: {
-    text: string;
-    for_members?: string;
-    /** After the words, a way to another post of this channel's. */
-    link?: { url: string; label: string };
-  };
+  /** The one grey Werft line under the post; `for_members` as above. */
+  foot?: SurfaceFootLine;
   /**
    * On a `progress` row: what its blocks are drawn from as it is sent. `stage`
    * is the state's first word (`SurfaceProgressDue`); `stop` names the session
@@ -504,10 +496,15 @@ export type SurfaceOutboxBody = {
   /** On a `look_around_proposal`: the channels its run read, for its last line. */
   looked_at?: string[];
   /**
+   * On either: what the line for members, which names no channel as stored,
+   * says of the places; the channels public as it is sent are named from it.
+   */
+  look_around_news?: LookAroundPlaceNews & { routine?: string };
+  /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
-   * other than its own: it goes up only where nobody is a guest or of another
-   * organization, judged at each try to send. On a `thread_post`, an earlier
-   * release's mark that no person approved it: it does not go up.
+   * other than its own, and on a `routine_notice` of a routine no guest is to
+   * know of: it goes up only where nobody is a guest or an outsider, judged at
+   * each try. An earlier release's on a `thread_post` never goes up.
    */
   members_only?: true;
   /**
@@ -521,6 +518,11 @@ export type SurfaceOutboxBody = {
    * written once the post has its ts; `text` is the agent's words above them.
    */
   proposals?: { proposal_id: TaskProposalId; title: string; goal: string }[];
+  /**
+   * On a `taskLate` line: the asks it names, each with when it was written and
+   * the link to its post.
+   */
+  not_started?: { at: string; url: string }[];
   /** On a `channel_introduction`: the line the card ends with, if it owes one. */
   notice?: string;
   /**
@@ -550,23 +552,21 @@ export type SurfaceOutboxBody = {
    */
   work_session_id?: string;
   /**
-   * On an `agent_admin_dm` that a repository file turned Docker on: the agent
-   * its [Block] names and its link opens.
-   */
-  docker_agent_id?: string;
-  /**
    * On an `agent_admin_dm` about a channel's agent account: the agent whose
    * channel settings its link opens.
    */
   channels_agent_id?: string;
   /**
-   * On the `routine_notice` line of a look-around routine that paused itself
-   * for runs ignored in a row, or of one a person asked about in words: the
-   * routine its [Turn back on] names.
+   * On the `routine_notice` line of a look-around that paused itself for runs
+   * ignored, or of a routine asked about in words: what [Turn back on] names.
    */
   resume_routine_id?: string;
   /** On the `routine_notice` line of a look back: the one its [Stop] names. */
   stop_follow_up_id?: string;
+  /** On the line under a run that left work undone: the run its button names. */
+  continue_run_id?: string;
+  /** On a digest: every run it tells of or counts, checked before it goes. */
+  run_ids?: string[];
   /**
    * On a `finish_dm`: the channel its work was asked in, and the session it
    * went on in, if any, whose thread there is checked again before it goes.
@@ -586,9 +586,15 @@ export type SurfaceOutboxBody = {
    */
   session_id?: string;
   /**
-   * On an `approval_dm` about work of private channels: the sender asks Slack
-   * before it goes and sends only to a member of every one. Without it, no
-   * such message about work of a private channel goes.
+   * On an `agent_admin_dm` that tells someone what an owner answered about an
+   * address they asked for: the session they asked from, which they have to see
+   * as it goes. Absent for one who has to manage the agent instead.
+   */
+  asked_in_session_id?: string;
+  /**
+   * On an `approval_dm` or `agent_admin_dm` about work of private channels: the
+   * sender asks Slack before it goes and sends only to a member of every one.
+   * Without it, no such message about work of a private channel goes.
    */
   member_of?: {
     user_id: string;
@@ -750,10 +756,11 @@ export type SurfaceAiLabel = {
  * row: the ts of the post its update edits, null when it posts, and whether
  * the message was already put up again once. `aiLabel`: absent while the
  * rollout is `off` or `shadow`. `text`: what goes out in place of the row's
- * own, whose words no longer hold.
+ * own, whose words no longer hold. `alsoInTalk`: the DM shows it once as well.
  */
 export type SurfaceOutboxBegun = SurfaceOutboxPostedAs & {
   text?: string;
+  alsoInTalk?: true;
   progress?: { ts: string | null; reposted: boolean };
   aiLabel?: SurfaceAiLabel;
 };
@@ -805,6 +812,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget &
      * after it whose people were not told as it was cut off; else absent.
      */
     wentOnFrom?: Date;
+    /**
+     * Of the first answer after an emergency stop cut the session off before
+     * its work was saved: the save it went on from, or null for a new start.
+     */
+    stoppedUnsaved?: { savedAt: Date | null };
     /**
      * Of a turn whose worker went away: `again`, its input runs again by
      * itself, so its notice says that in place of [Continue]; `gave_up`, the
@@ -1003,12 +1015,10 @@ export type UnmirroredWebInput = {
 
 /**
  * Which card a pressed message is said to be: a permission or question
- * card by its request, a push card by its push request, a turn's notice by
- * the turn's public id.
+ * card by its request, a turn's notice by the turn's public id.
  */
 export type SurfacePostedCardKey =
   | { kind: "prompt"; requestId: string }
-  | { kind: "push"; pushRequestId: string }
   | { kind: "turn"; turnId: number };
 
 /** Where a session's progress message is: its link, the agent and the thread. */
@@ -1019,18 +1029,6 @@ export type SurfaceProgressLink = {
   threadId: string;
 };
 
-/** A push request of an earlier version as its card shows it. */
-export type SurfacePushDisplay = {
-  repositoryId: string;
-  repositoryName: string | null;
-  targetBranch: string;
-  gitCommit: string;
-  state: PushRequestState;
-  /** It waited for a decision until an update ended it, and was not sent. */
-  endedUnsent: boolean;
-  decidedByUserId: string | null;
-};
-
 export type SurfaceOutboxSettle =
   | { status: "sent"; slackTs: string }
   /** `retryInMs`: the wait Slack asked for, kept for a progress message's next update. */
@@ -1039,28 +1037,26 @@ export type SurfaceOutboxSettle =
   | { status: "pending"; retryInMs: number; errorCode: string };
 
 /**
- * What a posted card shows: its buttons (`open`), only Reject for a push
- * that can no longer be approved (`reject_only`), either one with a private
- * channel push's requester gone from it (`*_requester_left`), or how it ended
- * (`done` for a turn's notice from before the cards).
+ * What a posted card shows: its buttons (`open`, and the three words an
+ * earlier version wrote for a push's), or how it ended (`done` for a turn's
+ * notice from before the cards, and for a push's).
  */
 export type SurfaceCardRendered =
   | CardChoice
   // A wait's line while an emergency stop holds the wait: it may open again.
   | "waitStopped"
+  // The same while it goes with a person's next words.
+  | "waitForWords"
   | "allowed"
   | "allowedSession"
   | "denied"
   | "answered"
-  | "approved"
-  | "rejected"
   | "expired"
   | "waitEnded"
   | "besideDenied"
   | "closed"
   | "stopped"
   | "workspaceStopped"
-  | "notPushed"
   | "done"
   | "started"
   // A routine draft's card whose routine ended with its deleted agent.
@@ -1073,6 +1069,8 @@ export type SurfaceCardRendered =
   // A channel introduction's card: each task's state in its order, so the
   // card drawn when the second task started is not the one the first drew.
   | `items:${string}`
+  // A routine's card: which of what it has shown.
+  | `card:${number}:${"open" | "done"}`
   // A reply's line of whom the work waits for, or that it names nobody.
   | `foot:${string}`;
 
@@ -1103,6 +1101,7 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   channelId: string;
   /** Whose channel it is; without it, who reads the card is not known. */
   install?: { agentId: string; installationId: string };
+  threadTs?: string;
   messageTs: string;
   dedupeKey: string;
   body: SurfaceOutboxBody;

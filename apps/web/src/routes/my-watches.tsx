@@ -28,6 +28,7 @@ import {
 import {
   type allWatchesQuery,
   askerText,
+  comesDue,
   followUpSince,
   lineOf,
   useAskerNames,
@@ -151,7 +152,7 @@ function WatchItems({
               <span>
                 {watch.type === "wait" ? (
                   waitWhen(t, locale, watch.wait)
-                ) : watch.follow_up.state === "pending" ? (
+                ) : comesDue(watch.follow_up) ? (
                   <>
                     {t("agent.followUps.nextReminder")}{" "}
                     <b className="font-medium whitespace-nowrap text-foreground">
@@ -263,7 +264,7 @@ function WatchActions({
     : [];
   return (
     <>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-md:mt-4">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 max-lg:mt-4 max-lg:gap-y-4">
         {children}
         <Button
           type="button"

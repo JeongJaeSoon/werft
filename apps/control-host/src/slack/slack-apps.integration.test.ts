@@ -179,6 +179,29 @@ integration("Slack apps and the config token on PostgreSQL", () => {
   }
 
   describe("config token", () => {
+    test("two people putting in a workspace's first token at once: one is stored, the other is told to try again shortly", async () => {
+      const store = createPostgresSlackConfigTokenStore(db, key);
+      for (let round = 0; round < 5; round += 1) {
+        const slack = slowSlack(500);
+        const tokens = createSlackConfigTokens({ store, api: slack.api });
+        const workspaceId = await workspace();
+        const owners = [
+          await person(workspaceId, "owner"),
+          await person(workspaceId, "owner"),
+        ];
+        const outcomes = await Promise.all(
+          owners.map(({ audit }) =>
+            tokens.register(workspaceId, slack.issueRefresh(), audit).then(
+              ({ outcome }) => outcome,
+              (error: { code?: string }) => error.code,
+            ),
+          ),
+        );
+        expect(outcomes.sort()).toEqual(["BACKEND_UNAVAILABLE", "stored"]);
+        expect((await store.describe(workspaceId)).state).toBe("active");
+      }
+    });
+
     test("two processes needing a rotation at once make one Slack call and keep one row", async () => {
       const slack = slowSlack(150);
       const { workspaceId } = await registered(
@@ -477,13 +500,14 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         actor: Parameters<
           ReturnType<typeof store>["putAllowedBots"]
         >[0]["actor"],
-        allowedBotUserIds: string[],
+        add: string[],
+        ...remove: string[]
       ) =>
         store().putAllowedBots({
           workspaceId,
           agentId,
           actor,
-          allowedBotUserIds,
+          change: { add, remove },
         });
 
       test("adding and removing a bot leaves one receipt each, naming the user", async () => {
@@ -495,10 +519,12 @@ integration("Slack apps and the config token on PostgreSQL", () => {
           action: "binding.manage" as const,
         };
 
-        expect(await put(workspaceId, agentId, actor, ["U0A", "U0B"])).toBe(
-          "saved",
-        );
-        expect(await put(workspaceId, agentId, actor, ["U0B"])).toBe("saved");
+        expect(await put(workspaceId, agentId, actor, ["U0A", "U0B"])).toEqual({
+          allowedBotUserIds: ["U0A", "U0B"],
+        });
+        expect(await put(workspaceId, agentId, actor, [], "U0A")).toEqual({
+          allowedBotUserIds: ["U0B"],
+        });
 
         const rows = (await receiptsOf(workspaceId)).sort((a, b) =>
           a.result.count_after < b.result.count_after ? 1 : -1,
@@ -527,7 +553,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         });
       });
 
-      test("saving the same list, or one reordered, leaves no receipt", async () => {
+      test("a change that changes nothing leaves no receipt", async () => {
         const workspaceId = await workspace();
         const agentId = await agent(workspaceId, false);
         const owner = await person(workspaceId, "owner");
@@ -537,9 +563,9 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         };
         await put(workspaceId, agentId, actor, ["U0A", "U0B"]);
         await put(workspaceId, agentId, actor, ["U0A", "U0B"]);
-        await put(workspaceId, agentId, actor, ["U0B", "U0A"]);
-        await put(workspaceId, agentId, actor, []);
-        await put(workspaceId, agentId, actor, []);
+        await put(workspaceId, agentId, actor, [], "U0C");
+        await put(workspaceId, agentId, actor, [], "U0A", "U0B");
+        await put(workspaceId, agentId, actor, [], "U0A", "U0B");
         expect(await receiptsOf(workspaceId)).toHaveLength(2);
       });
 
@@ -607,13 +633,13 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         }
         release();
         await other;
-        expect(await save).toBe("saved");
+        // Without the lock the save would have read [] and dropped the other's.
+        expect(await save).toEqual({ allowedBotUserIds: ["U0A", "U0B"] });
         const [row] = await receiptsOf(workspaceId);
-        // Without the lock the save would have read [] and recorded count_before 0.
         expect(row?.result).toMatchObject({
           count_before: 1,
-          count_after: 1,
-          removed: ["U0A"],
+          count_after: 2,
+          removed: [],
         });
       });
     });
@@ -1091,8 +1117,10 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       ]);
       const begun = results.find((result) => result.outcome === "begun");
       expect(begun).toMatchObject({
-        workspaceName: "Acme",
         app: { kind: "link", agentId: null, state: "creating" },
+      });
+      expect(await store().linkAppNaming(workspaceId)).toMatchObject({
+        workspaceName: "Acme",
       });
       expect(await beginLink(randomUUID())).toEqual({
         outcome: "workspace_not_found",
@@ -1195,7 +1223,9 @@ integration("Slack apps and the config token on PostgreSQL", () => {
     const gone = await named("Gone");
     const zedApp = await row("agent", "created", zed);
     const alphaApp = await row("agent", "creating", alpha);
-    const betaApp = await row("agent", "deleting", beta);
+    const betaApp = await row("agent", "created", beta);
+    // Listed with what is left in Slack instead.
+    await row("agent", "deleting", gone);
     await row("agent", "failed", gone);
     await row("agent", "deleted", gone);
     await row("manual", "created");
@@ -1249,7 +1279,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       ],
       [
         betaApp,
-        "deleting",
+        "created",
         expect.objectContaining({ id: beta, name: "Beta", installed: false }),
       ],
       [

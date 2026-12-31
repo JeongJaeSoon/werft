@@ -8,6 +8,7 @@ import {
   achievementRuleChangeResponseSchema,
   achievementRuleFamilyParamsSchema,
   achievementRuleRequestSchema,
+  achievementRuleVersionRequestSchema,
   achievementTypeChangeResponseSchema,
   achievementTypeParamsSchema,
   createAchievementCategoryRequestSchema,
@@ -168,7 +169,10 @@ export function registerAchievementRoutes(
 
   apiRoute(router, "createAchievementRuleVersion", async (context) => {
     const params = requireParams(context, achievementRuleFamilyParamsSchema);
-    const body = await parseJsonBody(context, achievementRuleRequestSchema);
+    const body = await parseJsonBody(
+      context,
+      achievementRuleVersionRequestSchema,
+    );
     const created = await mapped(() =>
       achievements.createRuleVersion(
         context.get("caller"),

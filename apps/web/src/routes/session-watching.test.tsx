@@ -117,6 +117,70 @@ describe("what a session watches", () => {
     ).toBe("/my-sessions?tab=watching");
   });
 
+  test.each([
+    ["not due yet", {}],
+    [
+      "due while it was stopped",
+      {
+        state: "held",
+        end_reason: "work_stopped",
+        held_at: "2026-12-17T00:00:00.000Z",
+      },
+    ],
+  ] as const)(
+    "a follow-up whose work was stopped, %s, says it goes with the next message, and can be turned off",
+    async (_, over) => {
+      renderAt(
+        PATH,
+        routes(
+          watchServer([followUp({ ...over, work_stopped: true }, SESSION.id)]),
+        ),
+      );
+      const [card] = within(await cards()).getAllByRole("article");
+      const words = card?.textContent ?? "";
+      expect(words).toContain("멈춤다시 말하면 그 말과 함께 전합니다");
+      expect(words).toContain("PR 리뷰가 달렸는지 본다");
+      expect(words).not.toContain("지켜보는 중");
+      expect(words).not.toContain("다음 리마인드");
+      expect(
+        within(card as HTMLElement).getAllByRole("button", { name: /끄기/ }),
+      ).toHaveLength(1);
+    },
+  );
+
+  test("a follow-up that ended as the stopped session closed stays: why, what and when, with nothing to turn off", async () => {
+    const over = { state: "dropped", ended_at: "2026-12-16T03:00:00.000Z" };
+    renderAt(
+      PATH,
+      routes(
+        watchServer(
+          [],
+          [
+            followUp(
+              { ...over, end_reason: "work_closed" } as never,
+              SESSION.id,
+            ),
+            followUp(
+              { ...over, end_reason: "restarted", note: null } as never,
+              SESSION.id,
+            ),
+          ],
+        ),
+      ),
+    );
+    const [card, ...others] = within(await cards()).getAllByRole("article");
+    expect(others).toEqual([]);
+    const words = card?.textContent ?? "";
+    expect(words).toContain("PR 리뷰가 달렸는지 본다");
+    expect(words).toContain(
+      "12월 16일 · 멈춘 뒤 다시 말하기 전에 세션이 닫혀 끝났습니다 · 다시 보기로 한 때 12월 17일 09:00",
+    );
+    expect(words).not.toContain("다시 말하면");
+    expect(
+      within(card as HTMLElement).queryByRole("button", { name: /끄기/ }),
+    ).toBeNull();
+  });
+
   test("turning a follow-up off asks first and ends it; without the right there is no button", async () => {
     const mine = followUp({}, SESSION.id);
     const theirs = followUp(
@@ -172,6 +236,91 @@ describe("what a session watches", () => {
       ).toContain("꺼짐12월 16일 · 사람이 껐습니다"),
     );
     expect(within(box).queryByRole("button", { name: /끄기/ })).toBeNull();
+  });
+
+  test("a pull request that is the session's work says so, lists what came in, newest first, and its auto-replies turn off", async () => {
+    const own = wait({
+      session_id: SESSION.id,
+      follows: true,
+      note: null,
+      target: { ...wait().wait.target, kind: "pr_review" },
+      events: [
+        waitEvent({
+          kind: "pr_review",
+          state: "delivered",
+          turn_id: "4",
+          review: { author: "mona", state: "CHANGES_REQUESTED" },
+        }),
+        waitEvent({
+          state: "dropped",
+          drop_reason: "not_own_commit",
+          checks: { failed_count: 1, failed: ["unit"] },
+        }),
+        waitEvent({
+          state: "dropped",
+          drop_reason: "nothing_to_do",
+          checks: { failed_count: 0, failed: [] },
+        }),
+        waitEvent({ kind: "pr_review", comment: { author: "hubot" } }),
+      ],
+    });
+    let open: Watch[] = [own];
+    let ended: Watch[] = [];
+    renderAt(
+      PATH,
+      routes((request) => watchServer(open, ended)(request), {
+        [`POST /v1/waits/${own.wait.id}/cancel`]: () => {
+          const off = {
+            ...own.wait,
+            state: "ended" as const,
+            end_reason: "cancelled_by_person",
+            ended_at: "2026-12-16T03:00:00.000Z",
+          };
+          open = [];
+          ended = [{ type: "wait", wait: off }];
+          return json(200, { wait: off, receipt_id: crypto.randomUUID() });
+        },
+      }),
+    );
+    const box = await cards();
+    const card = within(box).getByRole("article", {
+      name: "PR #491 · 이 PR 담당",
+    });
+    const lines = () =>
+      within(within(card).getByRole("list", { name: "들어온 것" }))
+        .getAllByRole("listitem")
+        .map((line) =>
+          (line.textContent ?? "").replace(/^.*\d\d:\d\d12월 14일/, ""),
+        );
+    const recent = [
+      "댓글이 달림 (hubot)다음 턴에서 함께 봄",
+      "CI 끝남: 모두 통과넘기지 않음 · 고칠 것이 없음",
+      "CI 끝남: 실패 1 (unit)넘기지 않음 · 다른 사람이 올린 commit",
+    ];
+    expect(lines()).toEqual(recent);
+    const user = await setupUser();
+    await user.click(
+      within(card).getByRole("button", { name: "이전 소식 1개 더 보기" }),
+    );
+    expect(lines()).toEqual([
+      ...recent,
+      "리뷰가 달림: 수정 요청 (mona)이어서 일함",
+    ]);
+
+    await user.click(
+      within(card).getByRole("button", { name: "PR #491 자동 응답 끄기" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "이 PR의 자동 응답을 끌까요?",
+    });
+    expect(dialog.textContent).toContain("세션은 멈추지 않고");
+    await user.click(
+      within(dialog).getByRole("button", { name: "자동 응답 끄기" }),
+    );
+    await within(box).findByText("자동 응답을 껐습니다.");
+    expect(
+      within(box).queryByRole("button", { name: /자동 응답 끄기/ }),
+    ).toBeNull();
   });
 
   test("a wait set again after a restart is on the card at once, with no turn between", async () => {
@@ -264,6 +413,47 @@ describe("what a session watches", () => {
     });
     expect(reminded).toBe("리마인드 · 12월 15일 10:30스레드를 다시 보기");
   });
+
+  test.each([
+    ["fix_limit", "세 번 고쳐도 실패해 멈춤"],
+    ["commit_limit", "같은 commit의 실패를 이미 두 번 봄"],
+  ] as const)(
+    "the log says of checks waited for no more why (%s), and not that the work is done",
+    async (reason, why) => {
+      renderAt(
+        `${PATH}?tab=activity`,
+        routes(
+          watchServer(
+            [],
+            [
+              wait({
+                state: "ended",
+                end_reason: "done",
+                ended_at: "2026-12-16T03:00:00.000Z",
+                note: null,
+                events: [
+                  waitEvent({
+                    state: "dropped",
+                    drop_reason: reason,
+                    checks: { failed_count: 1, failed: ["integration"] },
+                  }),
+                ],
+              }),
+            ],
+          ),
+        ),
+      );
+      const line = await waitFor(async () => {
+        const [ended] = (await logLines()).filter((one) =>
+          one.startsWith("지켜보는 중"),
+        );
+        expect(ended).toBeDefined();
+        return ended;
+      });
+      expect(line).toContain(`12월 16일 · ${why}`);
+      expect(line).not.toContain("할 일을 마침");
+    },
+  );
 
   test("the log says of each line its state, when it was set, when and why it ended, and its own asker", async () => {
     renderAt(

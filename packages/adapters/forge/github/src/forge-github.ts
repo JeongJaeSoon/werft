@@ -22,7 +22,6 @@ import {
   type GitHubAppDirectory,
   type GitHubAppInstallationView,
   type GitHubAppManifestConversion,
-  type GitHubAppOwner,
   type GitHubAppStore,
   GitHubCallError,
   type GitHubConnection,
@@ -34,6 +33,7 @@ import {
   type GitHubSkillRepository,
   type GitHubTreeEntry,
   type GitTreeEntry,
+  MERGE_RESULT_READ,
   type RegisteredGitHubConnection,
   type RepoBundle,
   type RepoRef,
@@ -42,17 +42,25 @@ import {
 } from "@werft-ai/platform";
 import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
+import { keptReadsOf } from "./conditional-reads.ts";
 import { githubReason } from "./github-reason.ts";
 import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
+import { installationOf, ownerOf, permissionsOf } from "./installation-view.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { mergeReadsOf } from "./merge-reads.ts";
-import { failure, onceFailure, statusOf } from "./once-failure.ts";
-import { mergeMethodsOf, pullRequestOf } from "./pull-request-of.ts";
+import {
+  answeredFailure,
+  failure,
+  onceFailure,
+  statusOf,
+} from "./once-failure.ts";
+import { pullRequestOf, repositoryOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { reviewRepliesOf } from "./review-replies.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
+import { REQUEST_TIMEOUT_MS, sendOnce, sendTimed } from "./timed-send.ts";
 
 export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
 
@@ -60,7 +68,6 @@ export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
 const GITHUB_MAX_BODY_LENGTH = 65_536;
 export const RATE_LIMIT_RETRIES = 2;
 const RATE_LIMIT_MAX_WAIT_SECONDS = 60;
-const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_COMMENT_PAGES = 10;
 const COMMENTS_PER_PAGE = 100;
 
@@ -106,15 +113,6 @@ function clientsByBase(
     return client;
   };
 }
-
-/** One request, given `REQUEST_TIMEOUT_MS` from when it is sent. */
-const sendTimed =
-  (send: typeof fetch | undefined) => (url: string, init: RequestInit) =>
-    (send ?? fetch)(url, {
-      ...init,
-      redirect: "error",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
 
 function clientOf(
   apiBase: string,
@@ -211,15 +209,9 @@ export function createGitHubConnection(
     baseUrl: apiBase,
     userAgent: "Werft",
     log: { debug() {}, info() {}, warn() {}, error() {} },
-    request: {
-      fetch: (url: string, init: RequestInit) =>
-        (options.fetch ?? fetch)(url, {
-          ...init,
-          redirect: init.redirect ?? "error",
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        }),
-    },
+    request: { fetch: sendOnce(options.fetch) },
   });
+  const keptReads = keptReadsOf(client, once, options.fetch);
   const { issue, findInstallation, granted } = issuer(
     client,
     credentials,
@@ -274,7 +266,7 @@ export function createGitHubConnection(
       try {
         return await send();
       } catch (error) {
-        throw failure(logger, what, error);
+        throw answeredFailure(logger, what, error);
       }
     }
     // One that reads before it writes counts as the write: which of the two
@@ -286,11 +278,11 @@ export function createGitHubConnection(
       try {
         return await send();
       } catch (error) {
-        throw failure(logger, what, error, true);
+        throw answeredFailure(logger, what, error, true);
       }
     }
     // The work added with the gate: its errors keep GitHub's status and
-    // request id only, never the body, which may echo what was sent.
+    // request id, and its words for the caller alone, never for a log.
     async function quiet<T>(what: string, send: () => Promise<T>): Promise<T> {
       try {
         return await send();
@@ -301,6 +293,7 @@ export function createGitHubConnection(
     const failed = (what: string, error: unknown) =>
       onceFailure(logger, what, error);
     const reads = { once, failed, apiBase, target, headers };
+    const { again, unchangedReads } = keptReads();
     async function findPullRequestForBranch(
       branch: string,
     ): Promise<ForgePullRequest | null> {
@@ -363,12 +356,7 @@ export function createGitHubConnection(
         const { data } = await quiet("repository lookup", () =>
           client.request("GET /repos/{owner}/{repo}", { ...target, headers }),
         );
-        return {
-          id: Number(data.id),
-          defaultBranch: data.default_branch,
-          private: data.private,
-          ...mergeMethodsOf(data),
-        };
+        return repositoryOf(data);
       },
       ...branchReadsOf(client, target, headers, quiet),
       async readTree(treeSha) {
@@ -449,12 +437,13 @@ export function createGitHubConnection(
             );
             if (open?.state === "open") return { ...open, created: false };
           }
-          throw failure(logger, "pull request create", error, true);
+          throw answeredFailure(logger, "pull request create", error, true);
         }
       },
+      unchangedReads,
       async getPullRequest(number) {
         try {
-          const { data, headers: answered } = await once.request(
+          const { data, headers: answered } = await again.once.request(
             "GET /repos/{owner}/{repo}/pulls/{pull_number}",
             { ...target, pull_number: number, headers },
           );
@@ -539,12 +528,7 @@ export function createGitHubConnection(
         ).catch((error: unknown) => {
           // 409 is the request already pending, answered with its options.
           if (statusOf(error) !== 409) {
-            throw onceFailure(
-              logger,
-              "pull request merge",
-              error,
-              githubReason(error).github_reason,
-            );
+            throw onceFailure(logger, "pull request merge", error);
           }
           const { response } = error as { response?: { data?: unknown } };
           return { status: 409, data: response?.data };
@@ -575,16 +559,15 @@ export function createGitHubConnection(
         const pause = options.retryAfterBaseMs ?? MERGE_POLL_MS;
         for (let poll = 0; poll < MERGE_POLLS; poll += 1) {
           await new Promise((resolve) => setTimeout(resolve, pause));
-          const result = await quiet("pull request merge result", () =>
+          const result = await quiet(MERGE_RESULT_READ, () =>
             request(
               "GET /repos/{owner}/{repo}/pulls/{pull_number}/merge-async/{uuid}",
               { ...target, pull_number: number, uuid: first.uuid, headers },
             ),
           );
           const polled = mergeAsyncOf(result.data);
-          if (polled === null) {
-            throw new GitHubCallError("pull request merge result", null, null);
-          }
+          if (polled === null)
+            throw new GitHubCallError(MERGE_RESULT_READ, null, null);
           if (polled.status !== "pending") {
             return joined && polled.status === "merged"
               ? { ...mergedOf(polled), already: true }
@@ -704,6 +687,7 @@ export function createGitHubConnection(
       ...ciReadsOf({
         ...reads,
         client,
+        again,
         quiet,
         send: options.fetch ?? fetch,
         timeoutMs: REQUEST_TIMEOUT_MS,
@@ -1060,6 +1044,7 @@ export function createGitHubAppDirectory(
           name: data.name,
           htmlUrl: data.html_url,
           permissions: permissionsOf(data.permissions),
+          events: Array.isArray(data.events) ? data.events : null,
           owner: ownerOf(data.owner),
           clientId:
             typeof data.client_id === "string" && data.client_id !== ""
@@ -1654,71 +1639,6 @@ export function createAppBotUsers(
     }
     return pending;
   };
-}
-
-/** `GET /app`'s permissions, keeping only the levels GitHub names. */
-function permissionsOf(
-  raw: unknown,
-): Record<string, "read" | "write" | "admin"> {
-  if (typeof raw !== "object" || raw === null) return {};
-  return Object.fromEntries(
-    Object.entries(raw).filter(
-      (entry): entry is [string, "read" | "write" | "admin"] =>
-        entry[1] === "read" || entry[1] === "write" || entry[1] === "admin",
-    ),
-  );
-}
-
-function ownerOf(raw: unknown): GitHubAppOwner | null {
-  const { login, type } = (raw ?? {}) as { login?: unknown; type?: unknown };
-  const { accountId: id } = accountOf(raw);
-  if (id === null || typeof login !== "string" || login === "") return null;
-  return { id, login, type: type === "Organization" ? "organization" : "user" };
-}
-
-// An enterprise account has no type GitHub names; it reads as an organization.
-function accountOf(raw: unknown): {
-  accountType: "organization" | "user";
-  accountId: number | null;
-} {
-  const { type, id } = (raw ?? {}) as { type?: unknown; id?: unknown };
-  return {
-    accountType: type === "User" ? "user" : "organization",
-    accountId:
-      typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null,
-  };
-}
-
-function installationOf(installation: {
-  id: number;
-  account: unknown;
-  repository_selection: "all" | "selected";
-  html_url?: string | null;
-  permissions?: unknown;
-  created_at?: string;
-  suspended_at?: string | null;
-}): GitHubAppInstallationView {
-  // A user or an organization has a login, an enterprise a slug.
-  const account = installation.account as {
-    login?: string;
-    slug?: string;
-  } | null;
-  return {
-    id: Number(installation.id),
-    account: account?.login ?? account?.slug ?? String(installation.id),
-    ...accountOf(installation.account),
-    repositorySelection: installation.repository_selection,
-    htmlUrl: installation.html_url ?? null,
-    permissions: permissionsOf(installation.permissions),
-    createdAt: dateOf(installation.created_at),
-    suspendedAt: dateOf(installation.suspended_at),
-  };
-}
-
-function dateOf(raw: unknown): Date | null {
-  if (typeof raw !== "string") return null;
-  const date = new Date(raw);
-  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 /** Holds no connections until the first `refresh`. */

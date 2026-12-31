@@ -219,7 +219,9 @@ describe("after the turn that opened the pull request", () => {
 describe("a review", () => {
   test("wakes one turn on that review alone, as the agent for who asked, and the next review wakes another", async () => {
     await opened();
-    expect((await read(reviewed(5))).look).toMatchObject({ unasked: true });
+    expect((await read(reviewed(5))).look).toMatchObject({
+      followed: { asked: false },
+    });
     expect((await wake()).woken).toBe(1);
     const [first] = await wokenTurns();
     expect(first).toMatchObject({
@@ -277,7 +279,9 @@ describe("a review", () => {
       followsReviews: true,
       note: "translate what the review says",
     });
-    expect((await read(reviewed(5))).look).toMatchObject({ unasked: false });
+    expect((await read(reviewed(5))).look).toMatchObject({
+      followed: { asked: true },
+    });
     expect((await wake()).woken).toBe(1);
     expect((await wokenTurns())[0]?.message).toContain(
       "translate what the review says",

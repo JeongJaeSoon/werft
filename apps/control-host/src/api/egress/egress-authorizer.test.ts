@@ -2168,6 +2168,7 @@ describe("egress authorizer: remote MCP", () => {
       {
         ...body,
         regrant: false,
+        toolInput: false,
         registeredUpstream: false,
         registeredPrivateUpstream: false,
         registeredPublicDeny: false,
@@ -2175,6 +2176,7 @@ describe("egress authorizer: remote MCP", () => {
       {
         ...body,
         regrant: true,
+        toolInput: false,
         registeredUpstream: false,
         registeredPrivateUpstream: false,
         registeredPublicDeny: false,
@@ -2207,6 +2209,38 @@ describe("egress authorizer: remote MCP", () => {
     };
     expect((await ask({ ...body, confirm })).status).toBe(200);
     expect(asked).toMatchObject([{ confirm }]);
+  });
+
+  test("[보안] passes what the proxy says of a call's input and exchange, and takes no other form of it", async () => {
+    const asked: Record<string, unknown>[] = [];
+    authorize = withMcp(async (request) => {
+      asked.push(request as unknown as Record<string, unknown>);
+      return {
+        session_id: "s",
+        attempt_id: "a",
+        upstream: { url: "u", headers: [] },
+      };
+    });
+    const digest = "ab".repeat(32);
+    const exchange = crypto.randomUUID();
+    const told = (features: string, input: string, id: string) =>
+      ask(body, {
+        headers: {
+          [EGRESS_FEATURES_HEADER]: features,
+          "x-werft-tool-input": input,
+          "x-werft-exchange-id": id,
+        },
+      });
+    expect((await told("x,tool-input", digest, exchange)).status).toBe(200);
+    expect((await told("tool-input-v2", "1", "1")).status).toBe(200);
+    expect(asked[0]).toMatchObject({
+      toolInput: true,
+      inputHash: digest,
+      exchangeId: exchange,
+    });
+    for (const name of ["toolInput", "inputHash", "exchangeId"]) {
+      expect(asked[1]?.[name] ?? false).toBe(false);
+    }
   });
 
   test("says whether the proxy keeps to the registered-upstream mark", async () => {
@@ -2535,6 +2569,69 @@ describe("egress authorizer: an MCP server's own refusal", () => {
       .from(schema.receipts)
       .where(eq(schema.receipts.operation, "call_mcp"));
     expect(kept?.n).toBe(0);
+  });
+});
+
+describe("egress authorizer: the tools an MCP server listed to a session", () => {
+  const PATH = "/mcp-tool-lists";
+  const report = () => ({
+    token: `wet_${crypto.randomUUID()}`,
+    server: "linear",
+    account: crypto.randomUUID(),
+    tools: [{ name: "create_issue", readOnly: false }],
+  });
+
+  test("a list goes to the gateway as sent, one of more than 16 KiB too", async () => {
+    const seen: unknown[] = [];
+    authorize = createEgressAuthorizer({
+      gateway: {
+        ...gateway,
+        recordMcpToolList: async (list) => {
+          seen.push(list);
+          return "noted";
+        },
+      },
+      logger: createLogger({ sinks: [] }),
+      token: AUTHORIZER_TOKEN,
+    });
+    const long = {
+      ...report(),
+      part: "docs",
+      tools: Array.from({ length: 600 }, (_, n) => ({
+        name: `tool_${n}`,
+        readOnly: true,
+      })),
+    };
+    expect(JSON.stringify(long).length).toBeGreaterThan(16 * 1024);
+    for (const sent of [report(), long]) {
+      expect((await ask(sent, { path: PATH })).status).toBe(200);
+      expect(seen.pop()).toEqual(sent);
+    }
+
+    const refused: [unknown, number][] = [
+      [{ ...report(), server: "a__b" }, 400],
+      [{ ...report(), session_id: crypto.randomUUID() }, 400],
+      [
+        {
+          ...report(),
+          tools: [{ name: "a", readOnly: true, description: "text" }],
+        },
+        400,
+      ],
+      ["not json", 400],
+      [{ ...report(), account: "x".repeat(70 * 1024) }, 413],
+    ];
+    for (const [bad, status] of refused) {
+      expect((await ask(bad, { path: PATH })).status).toBe(status);
+    }
+    expect(
+      (await ask(report(), { path: PATH, bearer: crypto.randomUUID() })).status,
+    ).toBe(401);
+    expect(seen).toEqual([]);
+  });
+
+  test("on the gateway, a token no attempt holds is refused", async () => {
+    expect((await ask(report(), { path: PATH })).status).toBe(401);
   });
 });
 

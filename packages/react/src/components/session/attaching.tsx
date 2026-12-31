@@ -234,7 +234,7 @@ export function AttachBox({
           type="button"
           variant="ghost"
           size="icon"
-          className="flex-none rounded-row max-md:size-10 max-md:rounded-xl"
+          className="flex-none rounded-row"
           aria-label={t("attach.add")}
           title={refused?.why ?? t("attach.add")}
           disabled={refused !== undefined}
@@ -385,7 +385,7 @@ function AttachedCard({
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="flex-none max-md:size-10"
+            className="flex-none"
             aria-label={t("attach.remove", { name })}
             onClick={onRemove}
           >
@@ -415,24 +415,26 @@ function KeptFileCard({
     <FileCard
       {...card}
       name={name}
-      failed={refusal !== null}
-      detail={refusal ?? detail}
+      detail={detail}
       actions={
         sessionId === undefined ? null : (
-          <Button
-            asChild
-            variant="ghost"
-            size="icon"
-            className={cn(TOUCH_CLASS, "flex-none")}
-          >
-            <Link {...link} aria-label={label} title={label}>
-              <Download
-                className="size-4.5"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-            </Link>
-          </Button>
+          <>
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className={cn(TOUCH_CLASS, "flex-none")}
+            >
+              <Link {...link} aria-label={label} title={label}>
+                <Download
+                  className="size-4.5"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </Link>
+            </Button>
+            {refusal}
+          </>
         )
       }
     />
@@ -472,6 +474,9 @@ export function MessageFileCards({
           sessionId={sessionId}
           id={id}
           name={name}
+          // As wide as a phone's message may be: a name in wide letters is
+          // told by its start as well as its end.
+          className="max-md:w-80"
           detail={formatBytes(bytes, LOCALE_TAG[locale])}
         />
       ))}

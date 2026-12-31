@@ -6,7 +6,6 @@ import {
   rmSync,
   symlinkSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { buildSdkOptions } from "./runtime.ts";
@@ -44,7 +43,9 @@ const TOOLS = [
 ];
 
 function workspaces(): { cases: [string, string][]; root: string } {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "settings-golden-")));
+  // The rules repeat the folder's path and have a size to keep to, so a short
+  // one everywhere: macOS's own temporary folder is long.
+  const root = realpathSync(mkdtempSync("/tmp/settings-golden-"));
   // A root the rule syntax cannot carry literally drops the Edit rules and
   // would make the hashes depend on where the test runs.
   if (!/^\/[\w./-]+$/.test(root)) {

@@ -54,6 +54,7 @@ import type {
   SessionBudget,
 } from "../../limits/index.ts";
 import type { MemoryFolderDirectory } from "../../memory/index.ts";
+import type { PackageNotice } from "../../package-security/ports/package-records.ts";
 
 // The identity every post-claim write is fenced on. The storage adapter puts
 // these values in the WHERE clause of each write; a row that no longer
@@ -175,6 +176,8 @@ export type WorkerBinding = {
   // True when WebSearch is off for the session's agent (its workspace's
   // switch or the agent's own), read at every claim. Absent or false: on.
   webSearchOff?: boolean;
+  // True for a session of the assistant, whose worker reaches no address.
+  webFetchOff?: boolean;
   // The session row's platform prompt as stored. Null, or absent, for a
   // revision 0 session.
   platformPrompt?: PlatformPrompt | null;
@@ -277,6 +280,9 @@ export type ClaimInput = {
   // names a remote base is not bound to one that did not: that worker could
   // not open the bundles, which leave out what the remote has.
   remoteBaseRestore?: true;
+  // The worker announced `attached_base_restore`: the same, for a remote base
+  // that is partly of repositories the session attached.
+  attachedBaseRestore?: true;
   // The worker announced `session_shell_environment`: its claim may carry the
   // public values of its repositories' configuration files.
   sessionEnvironment?: true;
@@ -357,6 +363,8 @@ export type EgressAuthorization =
       // Read with the answer, so a switch turned off holds at the next call.
       // Absent: nothing is asked of the session's web search.
       webSearch?: WebSearchState;
+      // The session is a person's with the assistant.
+      ofAssistant?: true;
     }
   // Unknown, revoked, expired, or presented for another purpose.
   | { outcome: "invalid_token" }
@@ -367,7 +375,9 @@ export type EgressAuthorization =
   | { outcome: "turn_stopped"; sessionId: string; attemptId: string }
   // The attempt still owns its session, but an owner emergency-stopped the
   // session's whole workspace: nothing goes out until it is turned on again.
-  | { outcome: "workspace_stopped"; sessionId: string; attemptId: string };
+  | { outcome: "workspace_stopped"; sessionId: string; attemptId: string }
+  // The session is the assistant's, which has no use of the route.
+  | { outcome: "closed_to_assistant" };
 
 // One Messages call the egress proxy metered. The ids are the ones the
 // proxy's grant carried, so the attempt may have ended since. `priceFor` is
@@ -456,6 +466,8 @@ export type ClaimResult =
   // The session's checkpoint names a remote base and this worker did not
   // announce `remote_base_restore`. Nothing was bound, counted or marked.
   | { outcome: "remote_base_restore_unsupported" }
+  // As above, for `attached_base_restore`.
+  | { outcome: "attached_base_restore_unsupported" }
   // The worker runs another combination than its launch was reserved under:
   // the image's configured runtime is wrong. Nothing was bound and the
   // session is untouched; the launch was asked to go and the image refused
@@ -567,6 +579,8 @@ export type NextInputResult =
        * it. One that stays, its capture failed, is handed it at its next poll.
        */
       workerChange?: true;
+      /** With `stopBackground`: a person stopped that work. */
+      stoppedByPerson?: true;
       /**
        * The saves of the worker, idle, keep failing and its session's thread
        * was told so: it captures once more and goes even when that fails.
@@ -613,6 +627,8 @@ export type HeartbeatResult =
       // A hint read with the beat: something waits for the worker's
       // pendingControl poll, or its session is draining.
       controlPending: boolean;
+      /** The vulnerable versions its session added that its agent is told of. */
+      packageNotices?: PackageNotice[];
     }
   | { outcome: "token_refused"; refusal: TokenRefusal }
   | FenceRejection;
@@ -681,6 +697,7 @@ export type FinalizeInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointChangedOutputs?: readonly ChangedOutput[];
+  checkpointRemoteBaseAttached?: string[];
   checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;
@@ -728,6 +745,7 @@ export type CommitCheckpointInput = {
   checkpointOutputs?: readonly CheckpointOutputObject[];
   checkpointOutputsDigest?: string | null;
   checkpointChangedOutputs?: readonly ChangedOutput[];
+  checkpointRemoteBaseAttached?: string[];
   checkpointRemoteBaseCommit?: string;
   checkpointRuntime?: RuntimeFingerprint;
   checkpointChanges?: CheckpointChanges | undefined;

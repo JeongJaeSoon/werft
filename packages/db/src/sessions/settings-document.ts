@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
+  CONNECTION_MODELS_MAX,
   canonicalJson,
-  canonicalJsonOfJson,
   connectionKindSchema,
   ENDED_ADMISSION_STATES,
   isRecord,
@@ -10,6 +10,7 @@ import {
   storedWorkspaceSettingsSchema,
 } from "@werft-ai/contracts";
 import {
+  changedList,
   connectionNetworkOf,
   credentialSourceOf,
   type ExistingSettings,
@@ -21,6 +22,7 @@ import {
   planSettingsImport,
   type RoleAction,
   receiptActorOf,
+  requireSeen,
   type SecretBox,
   type SettingsConsoleResult,
   type SettingsDocumentStore,
@@ -66,7 +68,6 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { TxSignal } from "../tx-abort.ts";
 import {
   raiseSettingsGeneration,
-  rebindCarriedPushes,
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
 import { providerConnectionColumns } from "./live-columns.ts";
@@ -518,7 +519,7 @@ function consoleWrites(
     if (workspaceId === null) {
       throw new Error("no workspace yet to keep a stored value under");
     }
-    const changed = await writeSecretInTx(
+    return writeSecretInTx(
       tx,
       keys,
       {
@@ -529,10 +530,6 @@ function consoleWrites(
       value,
       actor.userId,
     );
-    if (owner.kind === "repository") {
-      await rebindCarriedPushes(tx, owner.id);
-    }
-    return changed;
   };
 
   /** The locks, then the actor's role for `kind`, then `write`. */
@@ -655,7 +652,7 @@ function consoleWrites(
       });
     },
 
-    setConnectionModels(id, models, actor) {
+    setConnectionModels(id, change, actor) {
       return asWriter("connection", actor, async (tx) => {
         const held = await heldRow(tx, "connection", id);
         if (held === null) return { outcome: "not_found" as const };
@@ -672,20 +669,27 @@ function consoleWrites(
           })
           .from(providerConnections)
           .where(eq(providerConnections.id, id));
+        const before = stored?.models ?? [];
+        const after = changedList(before, change);
+        if (after === null) {
+          return { outcome: "conflict" as const, reason: "list_changed" };
+        }
+        const added = after.filter((model) => !before.includes(model));
+        const removed = before.filter((model) => !after.includes(model));
+        if (added.length > 0 && after.length > CONNECTION_MODELS_MAX) {
+          return { outcome: "conflict" as const, reason: "too_many_models" };
+        }
         // The list it already holds: no row write, so its trigger leaves
         // the generation and no other replica reads the settings again.
-        const same =
-          canonicalJsonOfJson(stored?.models ?? null) ===
-          canonicalJsonOfJson(models.models);
-        if (!same) {
+        if (added.length + removed.length > 0) {
           await tx
             .update(providerConnections)
-            .set({ models: [...models.models] })
+            .set({ models: after })
             .where(eq(providerConnections.id, id));
         }
         // A connection that charges nothing for a priced model it now lists
         // says so, as setting that model's charge would.
-        const zeroedModels = paidModelsZeroed(models.models, {
+        const zeroedModels = paidModelsZeroed(after, {
           ...billingOf(held, stored?.overrides),
           rates: undefined,
         });
@@ -695,7 +699,8 @@ function consoleWrites(
           "set_connection_models",
           {
             connection_id: id,
-            models: [...models.models],
+            added,
+            removed,
             ...(zeroedModels.length === 0
               ? {}
               : { zeroed_models: zeroedModels }),
@@ -728,6 +733,11 @@ function consoleWrites(
         const before = billingOf(held, stored?.overrides);
         const previous = modelBillingOf(set.model, before).billing;
         const previousRates = stored?.overrides?.[set.model]?.rates;
+        requireSeen(
+          { billing: previous, rates: previousRates ?? null },
+          { billing: set.billing, rates: set.rates ?? null },
+          set.seen,
+        );
         // What the definition says already, with no rates, is no setting of
         // its own: the model is charged as that and the price data say again.
         const own =
@@ -861,8 +871,10 @@ function consoleWrites(
 
     retryConnection(id, actor) {
       return asWriter("connection", actor, async (tx) => {
-        if ((await heldRow(tx, "connection", id)) === null) {
-          return { outcome: "not_found" as const };
+        const held = await heldRow(tx, "connection", id);
+        if (held === null) return { outcome: "not_found" as const };
+        if (held.disabled) {
+          return { outcome: "conflict" as const, reason: "disabled" };
         }
         await clearProviderRefusals(tx, id);
         const receiptId = await consoleReceipt(tx, actor, "retry_connection", {

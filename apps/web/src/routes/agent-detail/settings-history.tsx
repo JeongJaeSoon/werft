@@ -26,6 +26,11 @@ import { useManagesAgent } from "../../components/agent-access.tsx";
 import { MemberPhoto } from "../../components/agent-avatar.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
 import { settingsLine } from "../../components/settings-id.tsx";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../components/stacked-cells.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 import {
   mcpChange,
@@ -42,6 +47,10 @@ import {
   SettingsChangeList,
   SettingsChangesSummary,
 } from "./settings-changes-view.tsx";
+
+// Drawn as rows, the time and the row's button share the first line.
+const WHEN_CELL =
+  "whitespace-normal py-2 tabular-nums as-rows:order-first as-rows:first:pl-0";
 
 /** The connection the agent runs on now: its active settings', else its newest. */
 export function settingsConnection(detail: AgentDetail): string | undefined {
@@ -155,11 +164,30 @@ export function SettingsHistory({
   const [confirming, setConfirming] = useState<SavedSettings | null>(null);
   const used = everUsed(detail);
   const labels = used.flatMap((item) => (item.label ? [item.label] : []));
-  const names = usePeopleNames(detail.people);
-  const people = new Map(
-    (detail.people ?? []).map((person) => [person.user_id, person]),
-  );
   const activity = useAgentGitHubActivity(detail.agent.id, shown);
+  const known = [...(detail.people ?? []), ...(activity.data?.people ?? [])];
+  const names = usePeopleNames(known);
+  const people = new Map(known.map((person) => [person.user_id, person]));
+  const nameOf = (userId: string | null | undefined) =>
+    userId
+      ? (names.get(userId) ?? t("agent.settingsHistory.byMember"))
+      : t("agent.settingsHistory.byUnknown");
+  const madeBy = (by: string, userId?: string | null) => {
+    const maker = userId ? people.get(userId) : undefined;
+    return (
+      <TableCell keepOnPhone className={PHONE_LINE}>
+        <span className="flex min-w-0 items-center gap-2">
+          {maker ? (
+            <MemberPhoto
+              name={maker.display_name ?? by}
+              photo={maker.photo_url}
+            />
+          ) : null}
+          <span className="truncate">{by}</span>
+        </span>
+      </TableCell>
+    );
+  };
   const entries: Entry[] = [
     ...used.map(
       (item): Entry => ({ kind: "settings", at: item.created_at, item }),
@@ -214,13 +242,13 @@ export function SettingsHistory({
         />
       ) : (
         <TableContainer label={t("agent.settingsHistory.title")} framed>
-          <Table aria-label={t("agent.settingsHistory.title")}>
+          <Table aria-label={t("agent.settingsHistory.title")} stackOnPhone>
             <TableHeader>
               <TableRow>
-                <TableHead scope="col" ratio={1} className="max-md:hidden">
+                <TableHead scope="col" ratio={1}>
                   {t("agent.settingsHistory.colWhen")}
                 </TableHead>
-                <TableHead scope="col" ratio={1} className="max-md:hidden">
+                <TableHead scope="col" ratio={1}>
                   {t("agent.settingsHistory.colBy")}
                 </TableHead>
                 <TableHead scope="col" ratio={3}>
@@ -236,18 +264,28 @@ export function SettingsHistory({
             <TableBody>
               {entries.map((entry) => {
                 if (entry.kind === "access") {
+                  const { actor } = entry.item;
                   return (
-                    <TableRow key={entry.item.id} data-kind="access">
-                      <TableCell className="tabular-nums max-md:hidden">
+                    <TableRow
+                      key={entry.item.id}
+                      data-kind="access"
+                      className={PHONE_ROW}
+                    >
+                      <TableCell className={WHEN_CELL}>
                         {at(entry.item.created_at)}
                       </TableCell>
-                      {/* The activity feed names no one. */}
-                      <TableCell className="max-md:hidden">—</TableCell>
-                      <TableCell className="whitespace-normal py-2">
+                      {actor?.principal.kind === "api_key"
+                        ? madeBy(
+                            t("auditLog.actor.apiKey", {
+                              id: actor.principal.id.slice(0, 8),
+                            }),
+                          )
+                        : madeBy(
+                            nameOf(actor?.actor_user_id),
+                            actor?.actor_user_id,
+                          )}
+                      <TableCell keepOnPhone className={WRAPPED_CELL}>
                         <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
-                          <span className="block text-caption tabular-nums md:hidden">
-                            {at(entry.item.created_at)}
-                          </span>
                           <Text as="span" weight="medium">
                             {receiptTitle(entry.item, t)}
                           </Text>
@@ -275,13 +313,7 @@ export function SettingsHistory({
                   settings: name,
                   connection: item.connection_id,
                 });
-                const maker = item.created_by
-                  ? people.get(item.created_by)
-                  : undefined;
-                const by = item.created_by
-                  ? (names.get(item.created_by) ??
-                    t("agent.settingsHistory.byMember"))
-                  : t("agent.settingsHistory.byUnknown");
+                const by = nameOf(item.created_by);
                 // Against the settings listed before it, not a hidden save.
                 const previous = previousSettings(used, item);
                 const when = (
@@ -293,28 +325,15 @@ export function SettingsHistory({
                   </span>
                 );
                 return (
-                  <TableRow key={item.id} data-active={active}>
-                    <TableCell className="whitespace-normal py-2 max-md:hidden">
-                      {when}
-                    </TableCell>
-                    <TableCell className="max-md:hidden">
-                      <span className="flex min-w-0 items-center gap-2">
-                        {maker ? (
-                          <MemberPhoto
-                            name={maker.display_name ?? by}
-                            photo={maker.photo_url}
-                          />
-                        ) : null}
-                        <span className="truncate">{by}</span>
-                      </span>
-                    </TableCell>
-                    <TableCell className="whitespace-normal py-2">
+                  <TableRow
+                    key={item.id}
+                    data-active={active}
+                    className={PHONE_ROW}
+                  >
+                    <TableCell className={WHEN_CELL}>{when}</TableCell>
+                    {madeBy(by, item.created_by)}
+                    <TableCell keepOnPhone className={WRAPPED_CELL}>
                       <div className="flex min-w-0 flex-col gap-[var(--werft-row-line-gap)]">
-                        {/* A phone drops the first two columns. */}
-                        <span className="flex flex-col text-caption md:hidden">
-                          {when}
-                          {by}
-                        </span>
                         <SettingsChangesSummary
                           settings={item}
                           previous={previous}
@@ -328,18 +347,24 @@ export function SettingsHistory({
                         <InstructionsNote settings={item} />
                       </div>
                     </TableCell>
-                    <TableCell variant="actions">
+                    <TableCell
+                      variant="actions"
+                      keepOnPhone
+                      className="as-rows:order-first"
+                    >
                       {active || !manages ? null : (
                         <RowAction
                           disabled={activating !== undefined}
+                          busy={
+                            activating === item.id &&
+                            t("agent.settingsHistory.rollingBack")
+                          }
                           aria-label={t("agent.settingsHistory.rollbackFor", {
                             settings: label,
                           })}
                           onClick={() => setConfirming(item)}
                         >
-                          {activating === item.id
-                            ? t("agent.settingsHistory.rollingBack")
-                            : t("agent.settingsHistory.rollback")}
+                          {t("agent.settingsHistory.rollback")}
                         </RowAction>
                       )}
                     </TableCell>

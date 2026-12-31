@@ -19,6 +19,8 @@ import {
   stagedRefs,
   stageSubmodules,
 } from "./checkpoint-restore.ts";
+import { restoreStashes } from "./checkpoint-stash.ts";
+import { moveCommits } from "./moved-commits.ts";
 import { unwritten } from "./restore-plan-parts.ts";
 import { check, type Git } from "./workspace.ts";
 
@@ -30,14 +32,13 @@ export type ReplacedWorkspace = {
   kept: string[];
   /** Files with content that was only staged, which is beside them. */
   staged: string[];
-  /** The subjects of the commits that are uncommitted changes now. */
+  /** The subjects of the commits that could not be moved, whose changes are
+   * uncommitted now. */
   commits: string[];
-  /** The local branch the session was on, when the clone is on another. */
-  head?: string;
-  /** Other local branches whose commits stay in the old checkpoint only. */
+  /** Other local branches with commits that stay in the old checkpoint only. */
   branches: string[];
-  /** Stash entries that stay in the old checkpoint only. */
-  stashes: number;
+  /** The messages of stash entries that stay in the old checkpoint only. */
+  stashes: string[];
   /**
    * Branches the session merged or built on whose commits the remote dropped
    * and the checkpoint does not hold.
@@ -200,8 +201,10 @@ function changesOf(listed: string): Change[] {
 }
 
 /**
- * Puts what the checkpoint changed onto the fresh clone at `root`, file by
- * file, and leaves it uncommitted. A file the branch did not touch takes the
+ * Puts the checkpoint onto the fresh clone at `root`. The session's commits,
+ * local branches and stash entries are moved first (`moveCommits`). What the
+ * checkpoint changed past the last commit moved on its branch then goes on top,
+ * file by file, uncommitted. A file the branch did not touch takes the
  * checkpoint's; one both changed is merged (`git merge-file`), conflicts
  * marked; where no merge can be written (a binary file, a link, a deletion on
  * one side) the branch's stays and the checkpoint's goes beside it.
@@ -215,6 +218,11 @@ export async function mergeOntoClone(input: {
   scratch: string;
   bundles: readonly string[];
   needs: readonly string[];
+  /**
+   * What an attached repository has now in place of a need it lost. Any other
+   * lost one is replaced by the clone's commit.
+   */
+  onto: ReadonlyMap<string, string>;
   /** The manifest's `remoteBase.merged`: commits that are not the session's. */
   merged?: readonly CheckpointMergedCommit[];
   gitCommit: string;
@@ -239,11 +247,9 @@ export async function mergeOntoClone(input: {
     "rev-list",
   );
   // The commit the branch was on when it left what the remote had.
-  const base = history.trim().split("\n").at(-1) as string;
-  const log = async (...range: string[]) =>
-    (await required(opened.git(["log", "--format=%s", ...range]), "log"))
-      .split("\n")
-      .filter((line) => line !== "");
+  const left = history.trim().split("\n").at(-1) as string;
+  const within = async (commit: string, tip: string) =>
+    (await opened.git(["merge-base", "--is-ancestor", commit, tip])).code === 0;
   const diff = async (from: string, to: string) =>
     changesOf(
       await required(
@@ -266,57 +272,100 @@ export async function mergeOntoClone(input: {
     GIT_DIR: join(root, ".git"),
     GIT_WORK_TREE: root,
   });
-  const onRemote = async (commit: string) =>
-    (await remote(["cat-file", "-e", `${commit}^{commit}`])).code === 0;
+  // One that is not in this history is not taken at the manifest's word.
+  const merged: CheckpointMergedCommit[] = [];
+  for (const one of input.merged ?? []) {
+    if (
+      input.needs.includes(one.commit) ||
+      (await within(one.commit, staged.head))
+    ) {
+      merged.push(one);
+    }
+  }
+  const theirs = merged
+    .map(({ commit }) => commit)
+    .filter((commit) => !input.needs.includes(commit));
+  const cloned = (
+    await required(remote(["rev-parse", "HEAD"]), "rev-parse")
+  ).trim();
+  const moves = await moveCommits({
+    root,
+    repository,
+    tips: [staged.head, ...staged.sources.map(({ commit }) => commit)],
+    stashes: staged.stashes,
+    needs: input.needs,
+    onto: (need) => input.onto.get(need) ?? cloned,
+    foreign: new Set(
+      theirs.length === 0
+        ? []
+        : (await required(opened.git(["rev-list", ...theirs]), "rev-list"))
+            .trim()
+            .split("\n"),
+    ),
+    signal,
+  });
+  const { from: base, to: head } = moves.landing(staged.head);
+  await check(
+    remote([
+      "checkout",
+      "--quiet",
+      ...(staged.branch === null
+        ? ["--detach"]
+        : ["-B", staged.branch.slice("refs/heads/".length)]),
+      head,
+    ]),
+    "checkout",
+  );
   // What the merged commits changed. A file the checkpoint has exactly as one
   // of them does is the remote's, not the session's.
-  const theirs: string[] = [];
   const remoteChanges = new Set<string>();
   const lost = new Branches();
   const elsewhere = new Branches();
   const current = await entriesOf(remote);
-  for (const { commit: tip, branch } of input.merged ?? []) {
+  for (const { commit: tip, branch } of merged) {
+    // Told from what is on top of it, which was moved without it.
+    const below = await within(tip, base);
+    const leaveOut = async (from: string) => {
+      if (below) return;
+      for (const change of await diff(from, tip)) {
+        remoteChanges.add(same(change));
+      }
+    };
     // Left to the remote with whatever the session had pushed below it, which
     // a branch other than HEAD's may be on.
     if (input.needs.includes(tip)) {
-      if (await onRemote(tip)) continue;
+      if (moves.onRemote(tip)) continue;
       lost.add(branch);
       // Its folders are in the bundle and its files are not: what is as it
       // had them cannot be put back.
-      for (const change of await diff(base, tip)) {
-        remoteChanges.add(same(change));
-      }
+      await leaveOut(left);
       continue;
     }
-    // One that is not in this history is not taken at the manifest's word.
-    const held = await opened.git([
-      "merge-base",
-      "--is-ancestor",
-      tip,
-      staged.head,
-    ]);
-    if (held.code !== 0) continue;
-    theirs.push(`^${tip}`);
-    const fork = await opened.git(["merge-base", base, tip]);
+    const fork = await opened.git(["merge-base", left, tip]);
     // Its files are then the session's changes, which are put back.
     if (fork.code !== 0) continue;
-    const changes = await diff(fork.stdout.trim(), tip);
-    for (const change of changes) remoteChanges.add(same(change));
-    if (!(await onRemote(tip))) {
-      lost.add(branch);
-      continue;
-    }
-    const inClone = await remote(["merge-base", "--is-ancestor", tip, "HEAD"]);
-    // One the branch took as a new commit is there all the same.
-    if (
-      inClone.code !== 0 &&
-      changes.some(({ path, after }) => current.get(path)?.oid !== after?.oid)
-    ) {
-      elsewhere.add(branch);
-    }
+    await leaveOut(fork.stdout.trim());
+    if (!moves.onRemote(tip)) lost.add(branch);
+    // Merged on top of what could not be moved.
+    else if (!below) elsewhere.add(branch);
   }
-  // Without their commits, merging them left nothing to name either.
-  const own = theirs.length === 0 ? [] : ["--no-merges", ...theirs];
+  const unmoved = (
+    await required(
+      opened.git([
+        "rev-list",
+        staged.head,
+        `^${base}`,
+        // Without their commits, merging them left nothing to name either.
+        ...(theirs.length === 0 ? [] : ["--no-merges"]),
+        ...theirs.map((tip) => `^${tip}`),
+      ]),
+      "rev-list",
+    )
+  )
+    .split("\n")
+    .filter((commit) => commit !== "" && moves.movedTo(commit) === undefined);
+  const subject = (commit: string) =>
+    (moves.commits.get(commit)?.message ?? "").split("\n", 1)[0] as string;
 
   const alternates = {
     GIT_DIR: join(root, ".git"),
@@ -328,21 +377,31 @@ export async function mergeOntoClone(input: {
     conflicts: 0,
     kept: [],
     staged: [],
-    commits: await log(`${base}..${staged.head}`, ...own),
+    commits: unmoved.map(subject),
     branches: [],
-    stashes: staged.stashes.length,
+    stashes: [],
   };
-  const cloned = (
-    await required(git(["symbolic-ref", "--quiet", "HEAD"]), "symbolic-ref")
-  ).trim();
-  if (staged.branch !== null && staged.branch !== cloned) {
-    result.head = staged.branch.slice("refs/heads/".length);
-  }
   for (const source of staged.sources) {
-    if (`refs/heads/${source.name}` === staged.branch) continue;
-    if (await onRemote(source.commit)) continue;
-    const left = await log(source.commit, `^${base}`, `^${staged.head}`);
-    if (left.length > 0) result.branches.push(source.name);
+    const ref = `refs/heads/${source.name}`;
+    if (ref === staged.branch) continue;
+    const { from, to } = moves.landing(source.commit);
+    if (from !== source.commit) {
+      result.branches.push(source.name);
+      // With none of its commits it would only look like the branch.
+      if (input.needs.includes(from) || moves.onRemote(from)) continue;
+    }
+    await check(remote(["update-ref", ref, to]), "update-ref");
+  }
+  const stashes = new Map<string, string>();
+  for (const stash of staged.stashes) {
+    const now = moves.movedTo(stash);
+    if (now === undefined) result.stashes.push(subject(stash));
+    else stashes.set(now, stash);
+  }
+  for (const skipped of await restoreStashes([...stashes.keys()], (env) =>
+    localGit(root, signal, env),
+  )) {
+    result.stashes.push(subject(stashes.get(skipped) as string));
   }
   const gone = lost.told();
   if (gone !== undefined) result.lost = gone;
@@ -539,5 +598,12 @@ export async function mergeOntoClone(input: {
     }
   }
   await rm(repository, { force: true, recursive: true });
+  // What `fetchRemoteBases` left on commits that a branch has by now.
+  for (const refs of ["remote-base", "remote-branches"]) {
+    await rm(join(root, ".git", "refs", refs), {
+      force: true,
+      recursive: true,
+    });
+  }
   return result;
 }

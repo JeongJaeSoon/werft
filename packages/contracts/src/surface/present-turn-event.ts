@@ -24,7 +24,7 @@ import {
   stoppedForSeatHandover,
   stoppedForWorkerChange,
   stoppedWithTurn,
-  type UnsavedLeftFor,
+  type UnsavedFor,
   unrestoredPathsOf,
   unsavedWorkOf,
   WORKSPACE_STARTED_OVER_SUBTYPE,
@@ -32,6 +32,7 @@ import {
 import type { SessionStatus } from "../api/session.ts";
 import type { BudgetOwnerKind } from "../domain/budget.ts";
 import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
+import type { SessionState } from "../domain/session-state.ts";
 import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
 
 /*
@@ -46,7 +47,7 @@ import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
  */
 
 export type TurnEventMessageKey =
-  | `sessions.status.${SessionStatus}`
+  | `sessions.status.${SessionState}`
   | "session.event.phase.interrupting"
   | "session.event.phase.engine_stopped"
   | "session.event.kind.status"
@@ -103,6 +104,7 @@ export type TurnEventMessageKey =
   | "session.event.commandResult.refused.reason"
   | "session.event.commandsStopped"
   | "session.event.checkpointRestoreFallback"
+  | "session.event.archivedEventsLost"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
   | "session.event.workspacePathsNotRestoredUnnamed.one"
@@ -134,6 +136,10 @@ export type TurnEventMessageKey =
   | "session.event.unsavedWorkDropped.serverStopped.neverSaved"
   | "session.event.unsavedWorkDropped.serverStopped.noRepository"
   | "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository"
+  | "session.event.unsavedWorkDropped.emergencyStopped"
+  | "session.event.unsavedWorkDropped.emergencyStopped.neverSaved"
+  | "session.event.unsavedWorkDropped.emergencyStopped.noRepository"
+  | "session.event.unsavedWorkDropped.emergencyStopped.neverSaved.noRepository"
   | "session.event.continuedFromSave"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
@@ -145,6 +151,9 @@ export type TurnEventMessageKey =
   | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
   | "session.event.noApproverChannel"
+  | "session.event.unattendedRefusal"
+  | "session.event.unattendedRefusal.tool"
+  | "session.event.unattendedRefusal.toolWhy"
   | `session.event.githubFailed.${GitHubActionFailure}`
   | `session.githubFailure.${GitHubFailureWhy}`
   | "session.githubFailure.files"
@@ -321,8 +330,20 @@ const UNSAVED_WORK_KEYS = {
         "session.event.unsavedWorkDropped.serverStopped.neverSaved.noRepository",
     },
   },
+  emergency_stopped: {
+    repository: {
+      saved: "session.event.unsavedWorkDropped.emergencyStopped",
+      neverSaved:
+        "session.event.unsavedWorkDropped.emergencyStopped.neverSaved",
+    },
+    noRepository: {
+      saved: "session.event.unsavedWorkDropped.emergencyStopped.noRepository",
+      neverSaved:
+        "session.event.unsavedWorkDropped.emergencyStopped.neverSaved.noRepository",
+    },
+  },
 } as const satisfies Record<
-  UnsavedLeftFor,
+  UnsavedFor,
   Record<
     "repository" | "noRepository",
     Record<"saved" | "neverSaved", TurnEventMessageKey>
@@ -350,7 +371,10 @@ const CONTROL_PHASES = new Set<string>([
 function phaseMessage(phase: unknown): TurnEventMessage | null {
   if (typeof phase !== "string") return null;
   if (SESSION_STATUSES.has(phase)) {
-    return { key: `sessions.status.${phase as SessionStatus}` };
+    const status = phase as SessionStatus;
+    return {
+      key: `sessions.status.${status === "failed" ? "needs_look" : status}`,
+    };
   }
   if (CONTROL_PHASES.has(phase)) {
     return {
@@ -572,6 +596,15 @@ export function isNoApproverNotice(data: Record<string, unknown>): boolean {
   );
 }
 
+/** A routine's work was refused it with nobody asked. */
+export function isUnattendedRefusal(data: Record<string, unknown>): boolean {
+  return (
+    data.subtype === "unattended_refusal" &&
+    eventEngineEvent(data) === null &&
+    typeof data.request_id === "string"
+  );
+}
+
 const GITHUB_ACTION_FAILURES: Record<GitHubActionFailure, true> = {
   push_failed: true,
   push_cancelled: true,
@@ -730,6 +763,19 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
       return {
         label,
         summary: [message("session.event.checkpointRestoreFallback")],
+      };
+    }
+    if (
+      data.subtype === "archived_events_lost" &&
+      typeof data.event_count === "number"
+    ) {
+      return {
+        label,
+        summary: [
+          message("session.event.archivedEventsLost", {
+            count: String(data.event_count),
+          }),
+        ],
       };
     }
     if (
@@ -953,6 +999,24 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           ),
         ],
         error: true,
+      };
+    }
+    if (isUnattendedRefusal(data)) {
+      const { tool, reason } = data;
+      return {
+        label,
+        summary: [
+          typeof tool !== "string"
+            ? message("session.event.unattendedRefusal")
+            : typeof reason !== "string"
+              ? message("session.event.unattendedRefusal.tool", {
+                  tool: clip(tool),
+                })
+              : message("session.event.unattendedRefusal.toolWhy", {
+                  tool: clip(tool),
+                  reason: clip(reason),
+                }),
+        ],
       };
     }
     return { label, summary: text(String(data.subtype ?? "")) };

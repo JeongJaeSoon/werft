@@ -79,11 +79,17 @@ import {
   testWorkerGateway,
   workerOf,
 } from "../testing/gateway.ts";
+import { withoutLastTurn } from "../testing/last-turn.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { issueTurnPermit } from "../testing/turn-permit.ts";
-import { CONTINUED_TRACE_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
+import {
+  CONTINUED_TRACE_LINE,
+  NEW_WORKER_LINE,
+  STOPPED_REQUEST_LINE,
+  stoppedUnsavedLine,
+} from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
 import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
 import {
@@ -419,7 +425,9 @@ async function delivered(worker: Awaited<ReturnType<typeof nextWorker>>) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   // What a new worker is told ahead of an input is cut-off-input's to test.
-  const message = next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, "");
+  const message = withoutLastTurn(
+    next.input.message.replace(`${NEW_WORKER_LINE}\n\n`, ""),
+  );
   return { ...next.input, message };
 }
 
@@ -681,16 +689,24 @@ describe("going on after an emergency stop", () => {
     expect(continued.outcome).toBe("accepted");
     const input = await delivered(back);
     // Its worker held no token, so what it did outside is not known.
-    expect(input.message).toBe(`${CONTINUED_TRACE_LINE}\n\nfirst input`);
+    expect(input.message).toBe(
+      `${stoppedUnsavedLine(true)}\n\n${CONTINUED_TRACE_LINE}\n\nfirst input`,
+    );
   });
 
-  test("the next message is not given the stopped turn's input, and the skip is recorded", async () => {
+  /** What a new worker is told of the stop, with what was asked before it. */
+  const toldOf = (asked: string) =>
+    `${stoppedUnsavedLine(true)}\n${STOPPED_REQUEST_LINE}\n\n${asked}`;
+
+  test("the next message is told of the stopped turn's request, not to be taken up unasked, and the record says it may have reached outside", async () => {
     const s = await stage();
     const worker = await stoppedAndBack(s);
     const sent = await send(s, { message: "second input" });
     expect(sent.outcome).toBe("accepted");
     const { queued_at: queuedAt, ...first } = await delivered(worker);
-    expect(first.message).toBe("second input");
+    expect(first.message).toBe(
+      `${toldOf("first input")}\n\nThe new request:\n\nsecond input`,
+    );
     // Only the first hand-out says when the turn was queued.
     expect(queuedAt).toBeDefined();
     expect(await delivered(worker)).toEqual(first);
@@ -703,10 +719,10 @@ describe("going on after an emergency stop", () => {
       .where(
         and(eq(turns.sessionId, s.worker.sessionId), eq(turns.sequence, 2)),
       );
-    expect(second).toEqual({ prepended: 1, skipped: "emergency_stopped" });
+    expect(second).toEqual({ prepended: 1, skipped: "left_trace" });
   });
 
-  test("the next message after input the stop cancelled is not given the stopped turn's input either", async () => {
+  test("input nobody known sent, which the stop cancelled, is passed over: the next message is told of the stopped turn's", async () => {
     const s = await stage();
     expect((await send(s, { message: "queued behind" })).outcome).toBe(
       "accepted",
@@ -719,7 +735,9 @@ describe("going on after an emergency stop", () => {
     expect((await send(s, { message: "third input" })).outcome).toBe(
       "accepted",
     );
-    expect((await delivered(worker)).message).toBe("third input");
+    expect((await delivered(worker)).message).toBe(
+      `${toldOf("first input")}\n\nThe new request:\n\nthird input`,
+    );
     const [third] = await db
       .select({
         prepended: turns.prependedTurn,
@@ -729,7 +747,7 @@ describe("going on after an emergency stop", () => {
       .where(
         and(eq(turns.sessionId, s.worker.sessionId), eq(turns.sequence, 3)),
       );
-    expect(third).toEqual({ prepended: 1, skipped: "emergency_stopped" });
+    expect(third).toEqual({ prepended: 1, skipped: "left_trace" });
   });
 
   test("a session with no checkpoint yet is not paused, and takes no input until the channel is on", async () => {

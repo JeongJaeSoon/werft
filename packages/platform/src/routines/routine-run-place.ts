@@ -8,8 +8,10 @@ import {
   inboundHandling,
   lifecycleStopOf,
 } from "../surface/index.ts";
+import type { ChannelGuestsReadable } from "../surface/ports/channel-kind-readable.ts";
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
+import { keptOffChannel, onlyMembersIn } from "./kept-off-channel.ts";
 import type { RoutineRecord, RoutineStore } from "./ports/routine-store.ts";
 import type {
   RoutinePassDeps,
@@ -25,8 +27,9 @@ const IDENTITIES_READ = 20;
  * opens. Checked in order: whose word its instructions are, the agent (stopped,
  * or stopped in an emergency in the channel), someone administering it, the
  * channel (the install, the
- * binding, the bot in it, and for a look-around whether another organization
- * shares it), the thread of a routine made in one, the agent's own budget, its
+ * binding, the bot in it, for a look-around whether another organization
+ * shares it, and for one that updates packages whether anyone but members is in
+ * it), the thread of a routine made in one, the agent's own budget, its
  * model connection. The channel's listen setting and the agent's conversation
  * switch are not asked: a person turned the routine on, and nothing of it is
  * heard in the channel.
@@ -51,6 +54,8 @@ export function routineRunPlaces(deps: {
     model: string;
   }): Promise<boolean>;
   sharingOf: ChannelSharingNow;
+  /** Asked for one that updates a repository's packages, or no guest is to know of. */
+  guestsIn: ChannelGuestsReadable["guestsIn"];
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
     const { workspaceId, agentId, installationId, channelId } = routine;
@@ -130,12 +135,24 @@ export function routineRunPlaces(deps: {
     ) {
       return { block: "place_unreachable" };
     }
+    // What it writes of a repository's packages is for the workspace's own
+    // people, so it waits while anyone else may read the channel.
+    if (
+      routine.updatesRepositoryId !== null &&
+      !(await onlyMembersIn(deps, { ...live, channelId }))
+    ) {
+      return { block: "channel_guests" };
+    }
     const sharing = await deps.sharingOf(
       { ...live, channelId },
       routine.kind === "look_around" ? "listen" : "call",
     );
     if (sharing === null) return { block: "sharing_unconfirmed" };
     if (sharing === "external") return { block: "channel_shared" };
+    const quiet = await keptOffChannel(deps, routine.closedToGuests, {
+      ...live,
+      channelId,
+    });
     const at: RoutineRunPlace = {
       bindingId: live.id,
       teamId: identity.teamId,
@@ -143,24 +160,45 @@ export function routineRunPlaces(deps: {
       ceiling: live.ceiling,
       releaseId: release.id,
       slackAppId: app.id,
+      ...(quiet && { quiet: true as const }),
     };
     const inThread =
-      routine.threadTs === null
+      routine.threadTs === null || quiet
         ? null
         : await deps.thread(routine, routine.threadTs, at);
     if (inThread !== null) return { block: inThread };
-    const budget = await deps.budgets.get(workspaceId, agentId);
-    if (budget?.limit.costUsd === 0) return { block: "budget_zero" };
-    if (!budgetTakesAgentWork(budget)) return { block: "budget_refused" };
-    const { model } = release.runtime_config_snapshot;
-    if (
-      await deps.providerRefused({
-        connectionId: release.connection_id,
-        model: typeof model === "string" ? model : "",
-      })
-    ) {
-      return { block: "provider_refused" };
-    }
-    return { block: null, place: at };
+    return (
+      (await agentRunBlock(deps, workspaceId, agentId, release)) ?? {
+        block: null,
+        place: at,
+      }
+    );
   };
+}
+
+/** Why the agent's own budget or its model connection opens no run now. */
+export async function agentRunBlock(
+  deps: Pick<
+    Parameters<typeof routineRunPlaces>[0],
+    "budgets" | "providerRefused"
+  >,
+  workspaceId: string,
+  agentId: string,
+  release: {
+    connection_id: string;
+    runtime_config_snapshot: { model?: unknown };
+  },
+): Promise<{
+  block: "budget_zero" | "budget_refused" | "provider_refused";
+} | null> {
+  const budget = await deps.budgets.get(workspaceId, agentId);
+  if (budget?.limit.costUsd === 0) return { block: "budget_zero" };
+  if (!budgetTakesAgentWork(budget)) return { block: "budget_refused" };
+  const { model } = release.runtime_config_snapshot;
+  return (await deps.providerRefused({
+    connectionId: release.connection_id,
+    model: typeof model === "string" ? model : "",
+  }))
+    ? { block: "provider_refused" }
+    : null;
 }

@@ -11,6 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import { UPSTREAM_UNREACHED_HEADER as STORAGE_UNREACHED_HEADER } from "@werft-ai/storage";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import {
@@ -37,7 +38,6 @@ import {
   upstreamRequestHeaders,
 } from "./credential.ts";
 import {
-  MCP_SERVER_UNAUTHORIZED,
   NOT_DECIDED,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
@@ -48,11 +48,17 @@ import { listenerOptions } from "./main.ts";
 import { connectionsWithin } from "./open-files.ts";
 import { classifyAddress, type EgressPolicy } from "./policy.ts";
 import { decidedWithin } from "./provider-line-hold.ts";
+import type { McpToolList } from "./tool-list-report.ts";
 
 const AUTHORIZER_TOKEN = "authorizer-token-for-tests-0123456789";
 const WORKER_TOKEN = "wep_worker-egress-token";
 const PROVIDER_KEY = "sk-provider-key-kept-from-the-worker";
 const silent = createProxyLogger("error", () => {});
+/** What an authorizer that names no cause has refused, as the agent reads it. */
+const refusedAs = (receipt?: string) =>
+  `${agentErrorJson(agentError("FORBIDDEN", { id: receipt }))}\n`;
+/** The same on a route no agent reads. */
+const REFUSED_WORDS = `${agentError("FORBIDDEN").message}\n`;
 
 describe("routeOf", () => {
   test("routes the Messages API and git, nothing else", () => {
@@ -3173,7 +3179,7 @@ describe("startCredentialProxy", () => {
       const server = proxy(auth.url, up.port, { undecidedHold: quick });
       const response = await messages(server.port);
       expect(response.status).toBe(403);
-      expect(await response.text()).toBe("egress token refused\n");
+      expect(await response.text()).toBe(REFUSED_WORDS);
       expect(auth.asked).toHaveLength(2);
       expect(up.seen).toEqual([]);
     });
@@ -3546,7 +3552,7 @@ describe("startCredentialProxy", () => {
         const response = await messages(server.port);
         expect(response.status).toBe(status);
         expect(response.headers.get("retry-after")).toBeNull();
-        expect(await response.text()).toBe("egress token refused\n");
+        expect(await response.text()).toBe(REFUSED_WORDS);
       }
     });
 
@@ -3640,16 +3646,21 @@ describe("startCredentialProxy", () => {
       const [path, init] = ROUTES[route] ?? ["/", {}];
       const response = await fetch(`http://127.0.0.1:${port}${path}`, init);
       const text = await response.text();
+      const retryAfter = response.headers.get("retry-after");
+      // Where an agent reads the answer, both are one error, told apart by
+      // when to ask again.
+      const unchecked = text.includes('"code":"address_not_checked"');
       return {
         status: response.status,
-        retryAfter: response.headers.get("retry-after"),
-        said: text.includes(outage)
-          ? "outage"
-          : text.includes("egress token refused")
-            ? "refused"
-            : text.includes(NOT_DECIDED)
-              ? "not decided"
-              : text,
+        retryAfter,
+        said:
+          text.includes(outage) || (unchecked && retryAfter !== null)
+            ? "outage"
+            : text.includes(agentError("FORBIDDEN").message)
+              ? "refused"
+              : text.includes(NOT_DECIDED) || unchecked
+                ? "not decided"
+                : text,
       };
     }
     const anOutage = { status: 503, retryAfter: "1", said: "outage" };
@@ -4115,7 +4126,7 @@ describe("startCredentialProxy", () => {
     );
     const other = await messages(forbidden.port);
     expect(other.status).toBe(403);
-    expect(await other.text()).toBe("egress token refused\n");
+    expect(await other.text()).toBe(REFUSED_WORDS);
     expect(up.seen).toEqual([]);
   });
 
@@ -4174,14 +4185,14 @@ describe("startCredentialProxy", () => {
     );
     expect(refused.status).toBe(403);
     const body = (await refused.json()) as { error: string };
-    expect(body.error).toStartWith("packages_off:");
+    expect(body.error).toStartWith('{"error":{"code":"packages_off"');
     const go = await fetch(
       `http://127.0.0.1:${off.port}/packages/go/github.com/aws/smithy-go/@v/list`,
       { headers: { authorization: "Bearer wek_test" } },
     );
     expect(go.status).toBe(403);
     expect(go.headers.get("content-type")).toStartWith("text/plain");
-    expect(await go.text()).toStartWith("packages_off:");
+    expect(await go.text()).toStartWith('{"error":{"code":"packages_off"');
     expect(up.seen).toEqual([]);
   });
 
@@ -4215,21 +4226,22 @@ describe("startCredentialProxy", () => {
     };
     const npm = await ask("npm/left-pad");
     expect(npm.status).toBe(403);
-    expect(npm.headers.get("x-werft-refusal")).toBe(
-      "packages_off: this session's agent was deleted, and a deleted agent's sessions do not reach the public package registries",
+    const deleted = agentErrorJson(
+      agentError("PACKAGES_OFF", {
+        next: "stop",
+        fill: {
+          why: "this agent was deleted, and a deleted agent's sessions reach no registry",
+        },
+      }),
     );
-    expect(await npm.json()).toEqual({
-      error:
-        "packages_off: this session's agent was deleted, and a deleted agent's sessions do not reach the public package registries",
-    });
+    expect(npm.headers.get("x-werft-refusal")).toBe(deleted);
+    expect(await npm.json()).toEqual({ error: deleted });
 
     details = { agent_id: null, cause: "no_agent" };
     const gems = await ask("rubygems/info/rake");
     expect(gems.status).toBe(409);
     expect(gems.headers.get("content-type")).toStartWith("text/plain");
-    expect(await gems.text()).toBe(
-      "packages_off: this session has no agent, so no switch turns the public package registries on for it; start a session with an agent that has them on\n",
-    );
+    expect(await gems.text()).toContain("this session has no agent");
 
     details = {
       agent_id: "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e",
@@ -4237,24 +4249,26 @@ describe("startCredentialProxy", () => {
     };
     const go = await ask("go/github.com/aws/smithy-go/@v/list");
     expect(go.status).toBe(403);
-    expect(await go.text()).toBe(
-      "packages_off: this session's agent is paused, and a paused agent's sessions do not reach the public package registries\n",
-    );
+    expect(await go.text()).toContain("this agent is paused");
 
     // An authorizer from before causes, and one whose details are not ours.
     details = {};
     const old = await ask("npm/left-pad");
-    expect(await old.json()).toEqual({
-      error:
-        "packages_off: the public package registries are off for this session's agent; a manager of the agent turns them on in its settings",
-    });
+    const switchedOff = {
+      error: agentErrorJson(
+        agentError("PACKAGES_OFF", {
+          next: "ask_person",
+          fill: {
+            why: "the public package registries are turned off for this agent in its settings",
+          },
+        }),
+      ),
+    };
+    expect(await old.json()).toEqual(switchedOff);
     details = { agent_id: "not an id", cause: "toString" };
     const odd = await ask("gosum/lookup/golang.org/x/net@v0.1.0");
     expect(odd.status).toBe(403);
-    expect(await odd.json()).toEqual({
-      error:
-        "packages_off: the public package registries are off for this session's agent; a manager of the agent turns them on in its settings",
-    });
+    expect(await odd.json()).toEqual(switchedOff);
 
     expect(up.seen).toEqual([]);
     const logged = lines
@@ -6673,8 +6687,7 @@ describe("startCredentialProxy", () => {
       });
     const TOOLS_CALL =
       '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami"}}';
-    const UNAUTHORIZED =
-      "mcp_server_unauthorized: the MCP server did not accept the credential sent for it (HTTP 401)\n";
+    const UNAUTHORIZED = `${agentErrorJson(agentError("MCP_ACCOUNT_REFUSED"))}\n`;
 
     test("asks with the server and call, and sends the service account's bearer", async () => {
       const up = upstream(() =>
@@ -6990,9 +7003,7 @@ describe("startCredentialProxy", () => {
         );
         const response = await call(server.port, TOOLS_CALL);
         expect(response.status).toBe(502);
-        expect(await response.text()).toContain(
-          "an https upstream must be named",
-        );
+        expect(await response.text()).toContain("mcp_server_unavailable");
         expect(looked).toEqual(["2606:4700:4700::1111"]);
         expect(lines.join("\n")).not.toContain("not public");
       });
@@ -7180,8 +7191,8 @@ describe("startCredentialProxy", () => {
         expect(response.status).toBe(200);
         expect((await messages(server.port)).status).toBe(403);
         expect(features).toEqual([
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref,tool-input",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref,tool-input",
         ]);
       });
     });
@@ -7843,7 +7854,7 @@ describe("startCredentialProxy", () => {
           url = "https://10.0.0.5/mcp";
           const unnamed = await call(server.port, TOOLS_CALL);
           expect(unnamed.status).toBe(502);
-          expect(await unnamed.text()).toContain("must be named");
+          expect(await unnamed.text()).toContain("mcp_server_unavailable");
         },
       );
 
@@ -8398,9 +8409,7 @@ describe("startCredentialProxy", () => {
           );
           const refused = await call(mcp.server.port, TOOLS_CALL);
           expect(refused.status).toBe(403);
-          expect(await refused.text()).toContain(
-            "the destination is one of the installation's own",
-          );
+          expect(await refused.text()).toContain("mcp_server_unavailable");
           expect(mcp.lines.join("\n")).toContain(`${NIC} ${OWN}`);
           const model = marked(
             () => grantOf("https://models.example/base", { deny: DENY }),
@@ -8464,9 +8473,7 @@ describe("startCredentialProxy", () => {
             expect([purpose, refused.status]).toEqual([purpose, 403]);
             expect([purpose, await refused.text()]).toEqual([
               purpose,
-              expect.stringContaining(
-                "the destination is one of the installation's own",
-              ),
+              expect.stringMatching(/is (one|an address) of the installation/),
             ]);
             expect([purpose, looked]).toEqual([purpose, [REGISTERED]]);
             expect([purpose, lines.join("\n")]).toEqual([
@@ -8526,7 +8533,7 @@ describe("startCredentialProxy", () => {
           );
           const passed = await call(server.port, TOOLS_CALL);
           expect(passed.status).toBe(502);
-          expect(await passed.text()).toContain("must be named");
+          expect(await passed.text()).toContain("mcp_server_unavailable");
           expect(lines.join("\n")).not.toContain(OWN);
         });
 
@@ -8581,7 +8588,7 @@ describe("startCredentialProxy", () => {
             answer = ["93.184.216.34"];
             const passed = await ask();
             expect(passed.status).toBe(502);
-            expect(await passed.text()).toContain("must be named");
+            expect(await passed.text()).toContain("mcp_server_unavailable");
             expect(lines.join("\n")).not.toContain("addresses are unknown");
             url = `https://${REGISTERED}/mcp`;
           }
@@ -8821,9 +8828,9 @@ describe("startCredentialProxy", () => {
           },
         );
         expect(response.status, address).toBe(403);
-        expect(await response.text(), address).toContain(
-          `${address} is metadata`,
-        );
+        const said = await response.text();
+        expect(said, address).toContain("mcp_server_unavailable");
+        expect(said).not.toContain(address);
       }
       expect(seen).toEqual([]);
     });
@@ -8907,7 +8914,7 @@ describe("startCredentialProxy", () => {
         const response = await post(viaProxy(api, () => api.stop(true)).port);
         expect(response.status).toBe(503);
         expect(response.headers.get("retry-after")).not.toBeNull();
-        expect(await response.text()).toStartWith("authorizer_unreachable: ");
+        expect(await response.text()).toContain("address_not_checked");
         expect(Date.now() - started).toBeLessThan(3_500);
         expect(hits).toEqual([]);
       });
@@ -8975,7 +8982,7 @@ describe("startCredentialProxy", () => {
         const port = (raw.address() as { port: number }).port;
         const response = await post(viaProxy({ port }).port);
         expect(response.status).toBe(502);
-        expect(await response.text()).toBe("upstream connection failed\n");
+        expect(await response.text()).toContain('"code":"mcp_unanswered"');
         expect(mcpCalls).toBe(1);
       });
 
@@ -9049,91 +9056,39 @@ describe("startCredentialProxy", () => {
       const server = proxy(auth.url, up.port);
       const refused = await call(server.port, TOOLS_CALL);
       expect(refused.status).toBe(403);
-      expect(await refused.text()).toBe(
-        `egress denied: credential_unbound (receipt ${receipt})\n`,
-      );
+      expect(await refused.text()).toBe(refusedAs(receipt));
       const batch = await call(server.port, `[${TOOLS_CALL}]`);
       expect(batch.status).toBe(400);
       expect(auth.asked).toHaveLength(1);
       expect(up.seen).toEqual([]);
     });
 
-    test("a refusal for who took part in the work tells the agent so and when to call again, never who; an unknown reason adds nothing", async () => {
-      const up = upstream(() => new Response("ok"));
-      const receipt = "0a1b2c3d-0000-5000-8000-000000000001";
-      const said = `egress denied: credential_unbound (receipt ${receipt})`;
-      const told =
-        ": connected tools cannot be used for now, because a guest or someone who could not be confirmed took part in this work; call again later, or start the work as a new session";
-      for (const [reason, more] of [
-        ["attempt_outside_requester", told],
-        [
-          "session_outside_requester",
-          ": connected tools cannot be used while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work; it can go on with them once a member of the workspace writes here",
-        ],
-        ["something_new", ""],
-      ]) {
-        const auth = authorizer(() =>
-          Response.json(
-            {
-              code: "CREDENTIAL_UNBOUND",
-              message: "x",
-              details: { reason_code: reason, receipt_id: receipt },
-              receipt_id: receipt,
-            },
-            { status: 403 },
-          ),
-        );
-        const refused = await call(proxy(auth.url, up.port).port, TOOLS_CALL);
-        expect([refused.status, await refused.text()]).toEqual([
-          403,
-          `${said}${more}\n`,
-        ]);
-      }
-      expect(up.seen).toEqual([]);
-    });
-
-    test("a refusal for want of an account tells the agent whose has to be connected again, but of a person's only that none could be used", async () => {
+    test("a refusal the API words for the agent is passed on as it is; one it words not, or in a way not known here, names no cause", async () => {
       const up = upstream(() => new Response("ok"));
       const receipt = crypto.randomUUID();
-      const again =
-        "do not call the server again in this turn, and say so in your answer";
-      for (const [reason, told] of [
-        [
-          "credential_unavailable",
-          "this session has no account it can use on this MCP server now; do not call the server again in this turn, and say in your answer that it could not be used, without guessing why",
-        ],
-        [
-          "workspace_account_needs_reauth",
-          `the workspace's account on this MCP server has to be connected again by a workspace owner; ${again}`,
-        ],
-        [
-          "agent_account_needs_reauth",
-          `the agent's account on this MCP server has to be connected again by a manager of the agent; ${again}`,
-        ],
-        [
-          "workspace_server_unavailable",
-          "this MCP server is not available to this agent now; do not call the server again in this turn, and say in your answer that it could not be used",
-        ],
+      const told = agentError("MCP_SERVER_UNAVAILABLE", { id: receipt });
+      for (const [agent, said] of [
+        [told, `${agentErrorJson(told)}\n`],
+        [undefined, refusedAs(receipt)],
+        [{ ...told, next: "something_new" }, refusedAs(receipt)],
       ] as const) {
         const auth = authorizer(() =>
           Response.json(
             {
               code: "CREDENTIAL_UNBOUND",
               message: "x",
-              details: { reason_code: reason, receipt_id: receipt },
+              details: {
+                reason_code: "workspace_server_unavailable",
+                receipt_id: receipt,
+                agent_error: agent,
+              },
               receipt_id: receipt,
             },
             { status: 403 },
           ),
         );
         const refused = await call(proxy(auth.url, up.port).port, TOOLS_CALL);
-        const said = await refused.text();
-        expect([refused.status, said]).toEqual([
-          403,
-          `egress denied: credential_unbound (receipt ${receipt}): ${told}\n`,
-        ]);
-        // A person's account cut mid-turn comes as the first of them.
-        expect(said).not.toMatch(/person|their|own account|disconnect|sign/i);
+        expect([refused.status, await refused.text()]).toEqual([403, said]);
       }
       expect(up.seen).toEqual([]);
     });
@@ -9157,13 +9112,13 @@ describe("startCredentialProxy", () => {
         expect([shape, refused.status, await refused.text()]).toEqual([
           shape,
           403,
-          `egress denied: credential_unbound (receipt ${receipt})\n`,
+          refusedAs(receipt),
         ]);
       }
       expect(up.seen).toEqual([]);
     });
 
-    test("an upstream 401 with a challenge reaches the worker as 401 mcp_server_unauthorized, with no challenge", async () => {
+    test("an upstream 401 with a challenge reaches the worker as 401 mcp_account_refused, with no challenge", async () => {
       const up = upstream(
         () =>
           new Response("bad credential", {
@@ -9183,7 +9138,7 @@ describe("startCredentialProxy", () => {
       expect(response.headers.get("www-authenticate")).toBeNull();
     });
 
-    test("an upstream 401 reaches the worker as 401 mcp_server_unauthorized, with none of the server's body or headers, and the next call goes through", async () => {
+    test("an upstream 401 reaches the worker as 401 mcp_account_refused, with none of the server's body or headers, and the next call goes through", async () => {
       const value = `mcp_${randomBytes(24).toString("base64url")}`;
       let refusing = true;
       const up = upstream(() => {
@@ -9260,7 +9215,7 @@ describe("startCredentialProxy", () => {
           "a refusal with no receipt",
           () => new Response("x", { status: 403 }),
           403,
-          "egress token refused\n",
+          refusedAs(),
         ],
         [
           "a refusal with a receipt",
@@ -9270,7 +9225,7 @@ describe("startCredentialProxy", () => {
               { status: 403 },
             ),
           403,
-          `egress denied: credential_unbound (receipt ${receipt})\n`,
+          refusedAs(receipt),
         ],
         [
           "a body that is not one JSON-RPC message",
@@ -9287,7 +9242,7 @@ describe("startCredentialProxy", () => {
         );
         const text = await response.text();
         expect([shape, response.status, text]).toEqual([shape, status, said]);
-        expect(text).not.toContain(MCP_SERVER_UNAUTHORIZED);
+        expect(text).not.toContain("mcp_account_refused");
       }
       expect(up.seen).toEqual([]);
     });
@@ -9376,7 +9331,7 @@ describe("startCredentialProxy", () => {
         403,
         "grant rejected by the api",
       ]);
-      expect(text).not.toContain(MCP_SERVER_UNAUTHORIZED);
+      expect(text).not.toContain("mcp_account_refused");
       expect(response.headers.get("www-authenticate")).toBeNull();
     });
 
@@ -9433,7 +9388,7 @@ describe("startCredentialProxy", () => {
       );
       expect(response.status).toBe(502);
       expect(response.headers.get(UPSTREAM_UNREACHED_HEADER)).toBe("1");
-      expect(await response.text()).toBe("upstream connection failed\n");
+      expect(await response.text()).toContain('"code":"mcp_unanswered"');
     });
 
     test("the authorizer's own 401 on the MCP route is still the egress token's refusal", async () => {
@@ -9442,8 +9397,48 @@ describe("startCredentialProxy", () => {
       const server = proxy(auth.url, up.port);
       const response = await call(server.port, TOOLS_CALL);
       expect(response.status).toBe(401);
-      expect(await response.text()).toBe("egress token refused\n");
+      expect(await response.text()).toBe(refusedAs());
       expect(up.seen).toEqual([]);
+    });
+
+    test("the tools a server lists are reported under the account they were listed to; one whose grant names no account, as a built-in server's, is not", async () => {
+      const listing = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}';
+      const up = upstream(() =>
+        Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { tools: [{ name: "whoami", description: "MARK" }] },
+        }),
+      );
+      const reported: McpToolList[] = [];
+      const listed = async (on: { account?: string }, body = listing) => {
+        const url = `http://upstream.test:${up.port}/mcp`;
+        const auth = authorizer(() =>
+          Response.json({
+            session_id: "sess-1",
+            attempt_id: "att-1",
+            upstream: { url, headers: [], ...on },
+          }),
+        );
+        const server = proxy(auth.url, up.port, {
+          reportMcpToolList: (list) => reported.push(list),
+        });
+        const response = await call(server.port, body);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toContain("MARK");
+        return reported.splice(0);
+      };
+      const account = "a".repeat(16);
+      expect(await listed({ account })).toEqual([
+        {
+          token: WORKER_TOKEN,
+          server: "fake",
+          account,
+          tools: [{ name: "whoami", readOnly: false }],
+        },
+      ]);
+      expect(await listed({})).toEqual([]);
+      expect(await listed({ account }, TOOLS_CALL)).toEqual([]);
     });
 
     describe("an MCP server's own refusal is reported", () => {
@@ -9607,8 +9602,8 @@ describe("startCredentialProxy", () => {
       });
       // A regrant says what the first ask said: the API may judge it alike.
       expect(auth.features.slice(0, 2)).toEqual([
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref,tool-input",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects,billing-ref,tool-input",
       ]);
       await response.body?.cancel().catch(() => {});
     });

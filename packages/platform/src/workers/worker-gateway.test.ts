@@ -742,6 +742,35 @@ describe("WorkerGateway", () => {
     expect(idle.slept).toHaveLength(10);
   });
 
+  test("a person's stop is told at once to a poll that waits, and two seconds later to one that finds it", async () => {
+    let asked = false;
+    const { instance, slept } = gateway(
+      {
+        nextInputAtomic: async ({ now }) => ({
+          outcome: "ok",
+          input: null,
+          leaseExpiresAt: now,
+          ...(asked ? { stopBackground: true, stoppedByPerson: true } : {}),
+        }),
+        nextInputPending: async () => {
+          const was = asked;
+          asked = true;
+          return was;
+        },
+      },
+      undefined,
+      { maxWaitMs: 25_000 },
+    );
+    const poll = () =>
+      instance.nextInput(principal, { ...scope, wait_ms: 60_000 });
+    const told = { stop_background: true, stopped_by_person: true };
+    expect(await poll()).toMatchObject(told);
+    expect(slept).toEqual([100]);
+    // A worker of an older release asks again with no pause.
+    expect(await poll()).toMatchObject(told);
+    expect(slept.slice(1)).toEqual([2_000]);
+  });
+
   test.each([
     ["no input and a wait", false, SOON, SOON.toISOString()],
     ["no input and no wait", false, null, undefined],
@@ -1774,6 +1803,13 @@ describe("WorkerGateway", () => {
               trigger: starter === null ? "agent_key" : "web",
               agentId: null,
               agentReleaseId: null,
+              agent:
+                starter === null
+                  ? null
+                  : {
+                      name: "Dev\nhelper",
+                      character: { kind: "gull", color: "red" },
+                    },
               starter,
               authorApp,
               authorPinned: true,
@@ -1831,6 +1867,7 @@ describe("WorkerGateway", () => {
       session_url: sessionUrl,
     });
     expect(linked.git_strip).toEqual(["noreply@anthropic.com"]);
+    expect(linked.git_agent).toBe("Dev helper");
     // The claim's author is also issued with each earlier turn's co-author.
     const claimAuthor = (recordedBundles[0] as { author: unknown }).author;
     expect(recordedBundles).toContainEqual({
@@ -1906,6 +1943,7 @@ describe("WorkerGateway", () => {
               trigger: "personal_key",
               agentId: null,
               agentReleaseId: null,
+              agent: null,
               starter,
               authorApp,
               authorPinned: true,
@@ -2025,6 +2063,7 @@ describe("WorkerGateway", () => {
               trigger: "web",
               agentId: null,
               agentReleaseId: null,
+              agent: null,
               starter: null,
               authorApp: pinned
                 ? { slug: "pinned-app", apiBase: "https://api.github.com" }
@@ -3422,6 +3461,34 @@ describe("WorkerGateway", () => {
         mirrorError: "batch 3 dropped",
       },
     });
+  });
+
+  test("a heartbeat answer says what is wrong with a package the session added, and what fixes it", async () => {
+    const { instance } = gateway({
+      heartbeatAtomic: async (input) => ({
+        outcome: "ok",
+        leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+        leaseRemainingMs: 30_000,
+        authRevision: 7,
+        controlPending: false,
+        packageNotices: [
+          {
+            name: "foo-utils",
+            version: "1.0.6",
+            severity: "high",
+            advisoryId: "GHSA-xxxx-xxxx-xxxx",
+            fixed: "1.0.8",
+          },
+        ],
+      }),
+    });
+    const beat = await instance.heartbeat(BEARER, {
+      ...scope,
+      attempt_state: "running",
+    });
+    expect(beat.notes).toEqual([
+      "foo-utils 1.0.6, added in this session, has a known high vulnerability (GHSA-xxxx-xxxx-xxxx). It is fixed in 1.0.8, which can be installed now.",
+    ]);
   });
 
   test("a heartbeat answer no longer carries auth_revision", async () => {

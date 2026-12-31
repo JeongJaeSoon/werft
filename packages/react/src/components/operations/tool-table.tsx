@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
+import { withCode } from "../session/cut-words.tsx";
 import type { ToolSort, ToolTableMessages } from "./messages.ts";
 import { Rows } from "./placeholders.tsx";
 import type { UsageTool } from "./tools.ts";
@@ -121,7 +122,7 @@ export function ToolTable({
                       >
                         <button
                           type="button"
-                          className="max-w-full cursor-pointer rounded-sm text-left font-mono max-md:whitespace-normal max-md:break-all md:truncate text-link hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
+                          className="max-w-full cursor-pointer rounded-sm text-left font-mono truncate as-rows:whitespace-normal as-rows:break-all text-link hover:underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
                           onClick={() => onOpen(tool.name)}
                         >
                           {tool.name}
@@ -133,7 +134,7 @@ export function ToolTable({
                         </TableCell>
                       ))}
                       <TableCell className="text-muted-foreground">
-                        {describe(tool.name)}
+                        {withCode(describe(tool.name) ?? "")}
                       </TableCell>
                     </TableRow>
                   );

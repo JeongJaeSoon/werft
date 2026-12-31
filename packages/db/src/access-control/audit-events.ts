@@ -120,10 +120,13 @@ const notPairedGitHubStart = sql`NOT (
   )
 )`;
 
-// What a session's agent did, whose result names that agent as `agent_id`
-// (receipt-agent-refs.ts). On a session nobody created they carry no actor
-// at all. Elsewhere `agent_id` is the agent a command was about.
-const SESSION_AGENT_OPERATIONS = [
+// What an agent did in its session, or its conversation, whose result names
+// that agent as `agent_id` (receipt-agent-refs.ts). On a session nobody created
+// they carry no actor at all. Elsewhere `agent_id` is the agent a command was
+// about.
+const AGENT_OPERATIONS = [
+  "arm_wait",
+  "hand_off_work",
   "call_mcp",
   "fetch_github_package",
   "fetch_package",
@@ -150,7 +153,7 @@ const pushAgentId = sql<string | null>`(
 const receiptAgentId = sql<string | null>`coalesce(
   ${receipts.actor} ->> 'agent_id',
   CASE
-    WHEN ${inArray(receipts.operation, [...SESSION_AGENT_OPERATIONS])}
+    WHEN ${inArray(receipts.operation, [...AGENT_OPERATIONS])}
       THEN ${receipts.result} ->> 'agent_id'
     WHEN ${receipts.operation} = 'push' THEN ${pushAgentId}
   END
@@ -349,6 +352,13 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                     ('allow_egress_destination', 'remove_egress_destination')
                     AND ${receipts.result} ->> 'kind' = 'block'
                   THEN true END`,
+                package: sql<AuditEvent["package"] | null>`CASE
+                  WHEN ${receipts.operation} = 'fetch_package'
+                  THEN jsonb_build_object(
+                    'registry', ${receipts.result} ->> 'registry',
+                    'name', ${receipts.result} ->> 'package',
+                    'version', ${receipts.result} ->> 'version',
+                    'reason', ${receipts.result} ->> 'reason_code') END`,
                 renamed: sql<AuditEvent["renamed"] | null>`CASE
                   WHEN ${receipts.operation} = 'rename_workspace'
                   THEN jsonb_build_object(
@@ -427,6 +437,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               key_revocation: { name: row.keyName, reason: row.adminReason },
             }),
             ...(row.egressBlock && { egress_block: true as const }),
+            ...(row.package && { package: row.package }),
             ...(row.renamed && { renamed: row.renamed }),
           };
         }),

@@ -9,8 +9,21 @@ import {
 } from "../components/slack-channel-picker.tsx";
 import { useSetTeamManagingChannel } from "../components/team-channel.ts";
 import { useNotify } from "../components/toast.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
+
+/**
+ * The team's managing channel as this reader may be told of it; null when it
+ * has none. A server older than the names sends the id alone.
+ */
+function channelOf(t: Translate, team: TeamView): string | null {
+  const channel = team.managing_slack_channel;
+  if (!channel) return team.managing_slack_channel_id ?? null;
+  if (channel.name !== null) return `#${channel.name}`;
+  return t(
+    channel.is_private ? "slack.privateChannel" : "teams.channel.unnamed",
+  );
+}
 
 /**
  * The Slack channel where the agents this team manages announce themselves.
@@ -27,7 +40,8 @@ export function TeamChannel({
   const { t } = useI18n();
   const notify = useNotify();
   const role = useRole();
-  const saved = team.managing_slack_channel_id ?? null;
+  const saved = team.managing_slack_channel_id;
+  const shown = channelOf(t, team);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   // Null while the dialog is closed.
   const [pick, setPick] = useState<ChannelPick | null>(null);
@@ -36,6 +50,10 @@ export function TeamChannel({
 
   const submit = () => {
     if (pick === null) return;
+    if (pick.untold) {
+      setPick(null);
+      return;
+    }
     const blank = pick.text.trim() === "";
     // Text that names no channel yet: an unpicked name, or not a channel id.
     if (!blank && pick.channelId === null) {
@@ -43,17 +61,18 @@ export function TeamChannel({
       return;
     }
     const next = blank ? null : pick.channelId;
-    if (next === saved) {
+    if (next === (shown === null ? null : saved)) {
       setPick(null);
       return;
     }
     set.mutate(next, {
-      onSuccess: () => {
+      onSuccess: (changed) => {
         setPick(null);
+        const channel = channelOf(t, changed.team);
         notify(
-          next === null
+          channel === null
             ? t("teams.channel.cleared")
-            : t("teams.channel.saved", { channel: next }),
+            : t("teams.channel.saved", { channel }),
         );
       },
     });
@@ -65,10 +84,10 @@ export function TeamChannel({
         title={t("teams.channel.title")}
         description={t("teams.channel.description")}
         meta={
-          <StatusText status={saved === null ? "wait" : "done"}>
-            {saved === null
+          <StatusText status={shown === null ? "wait" : "done"}>
+            {shown === null
               ? t("teams.channel.none")
-              : t("teams.channel.current", { channel: saved })}
+              : t("teams.channel.current", { channel: shown })}
           </StatusText>
         }
         actions={
@@ -79,7 +98,13 @@ export function TeamChannel({
                 set.reset();
                 setInvalid(false);
                 setOpener(event.currentTarget);
-                setPick(pickOf(saved ?? ""));
+                setPick(
+                  shown === null
+                    ? pickOf("")
+                    : saved
+                      ? { text: shown, channelId: saved }
+                      : { text: shown, channelId: null, untold: true },
+                );
               }}
             >
               {t("teams.change")}

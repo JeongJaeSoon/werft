@@ -12,7 +12,16 @@ import {
   REQUEST_DENIED,
   returnsDue,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { uuidIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -21,17 +30,25 @@ import {
   pendingRequests,
   users,
 } from "../schema.ts";
-import { cutOffWork } from "../sessions/index.ts";
+import {
+  cutOffWork,
+  heldWithTurn,
+  takesSetAside,
+  type WordsOf,
+} from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { takeUp } from "./handoff-looks.ts";
 import {
   askerOf,
+  endReasonOf,
   endTold,
   type HandoffMessageRow,
   type HandoffRow,
   lockHandoff,
   markTaken,
   moveHandoff,
+  uncheckedAnswerOf,
 } from "./handoff-rows.ts";
 
 // What the receivers wrote back, as the giver is told of it: once for each,
@@ -58,15 +75,34 @@ export const UNTOLD = sql`((u.state = 'ended' AND u.end_told_at IS NULL
     SELECT 1 FROM handoff_messages q WHERE q.handoff_id = u.id
       AND q.kind = 'question' AND q.delivered_at IS NULL)))`;
 
-/** Those of a session's turn that is over by now, with word of them to take. */
-const DUE = {
+/** How much came back to the session that it has not been told. */
+export async function untoldAnswers(
+  tx: Database,
+  sessionId: string,
+): Promise<number> {
+  const [row] = rowsOf<{ untold: number }>(
+    await tx.execute(sql`
+      SELECT count(*)::integer AS untold FROM agent_handoffs u
+      WHERE u.giver_session_id = ${sessionId}::uuid AND ${UNTOLD}`),
+  );
+  return row?.untold ?? 0;
+}
+
+/**
+ * Those of a session's turn that is over by now, with word of them to take, or
+ * whose session rests: its input is then kept for the word that ends that.
+ * Read when asked: this module may load before `sessions` does.
+ */
+const dueReturns = (db: Database) => ({
   joins: sql`JOIN sessions s ON s.id = u.giver_session_id
     JOIN turns t ON t.session_id = u.giver_session_id
       AND t.sequence = u.giver_turn_sequence`,
-  which: sql`${UNTOLD} AND s.admission_state = 'active'
-    AND s.source_deleted_at IS NULL
-    AND t.status NOT IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)})`,
-};
+  which: sql`${UNTOLD} AND s.source_deleted_at IS NULL
+    AND ((s.admission_state = 'active'
+        AND t.status NOT IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))
+      OR ${takesSetAside("s")})
+    AND NOT ${heldWithTurn(db, sql`u.giver_session_id`, sql`u.giver_turn_sequence`)}`,
+});
 
 type Made = {
   handoff: HandoffRow;
@@ -225,9 +261,10 @@ function backOf({
     title: handoff.title,
     receiverAgentId: handoff.receiverAgentId,
     receiverAgentName,
-    endReason: handoff.endReason,
+    endReason: endReasonOf(handoff),
     cutOff,
     denied,
+    unchecked: uncheckedAnswerOf(handoff),
     text: word?.body ?? null,
     // An emptied word says nothing of the deleted post it came from.
     sources: word?.body == null ? null : word.sources,
@@ -239,7 +276,10 @@ const cameAt = ({ handoff, word }: Made): Date | null =>
   handoff.endedAt ?? word?.createdAt ?? null;
 
 /** What the handoffs of one turn wake its giver with. */
-export type ReturnsOfTurn = Omit<HandoffReturns, "sessionId"> & {
+export type ReturnsOfTurn = Omit<
+  HandoffReturns,
+  "sessionId" | "turnSequence"
+> & {
   /** One of those in `back`: they share their giver, turn and asker. */
   handoff: HandoffRow;
 };
@@ -263,7 +303,7 @@ export async function returnsOfTurns(
         ofTurn.map((one) => ({
           id: one.handoff.id,
           state: one.handoff.state,
-          endReason: one.handoff.endReason,
+          endReason: endReasonOf(one.handoff),
           told: isTold(one),
         })),
       ),
@@ -275,11 +315,21 @@ export async function returnsOfTurns(
       {
         handoff: first.handoff,
         workspaceId: first.handoff.workspaceId,
+        giverAgentId: first.handoff.giverAgentId,
         asker: askerOf(first.handoff),
         back: back.map(backOf),
-        goingOn: ofTurn.filter(
-          ({ handoff }) => handoff.state !== "ended" && !ids.has(handoff.id),
-        ).length,
+        others: ofTurn
+          .filter(({ handoff }) => !ids.has(handoff.id))
+          .map((one) => {
+            const { id, title, state, endReason } = one.handoff;
+            const over = endReason === "done" ? "done" : "not_done";
+            return {
+              id,
+              title,
+              is:
+                state !== "ended" ? "going_on" : isTold(one) ? over : "to_tell",
+            };
+          }),
         late: back.some((one) => (cameAt(one)?.getTime() ?? 0) < lateBefore),
       },
     ];
@@ -291,7 +341,7 @@ export async function returnsToTell(
   { limit, lateAfterMs }: { limit: number; lateAfterMs: number },
 ): Promise<HandoffReturns[]> {
   while (true) {
-    const taken = await takeUp(db, DUE, limit);
+    const taken = await takeUp(db, dueReturns(db), limit);
     if (taken.length === 0) return [];
     const theirTurns = sql`(SELECT o.giver_session_id, o.giver_turn_sequence
       FROM agent_handoffs o WHERE ${uuidIn(sql`o.id`, taken)})`;
@@ -305,8 +355,13 @@ export async function returnsToTell(
       AND (u.giver_session_id, u.giver_turn_sequence) IN ${theirTurns}`;
     await takeUp(db, { which: rest }, null);
     const told = due.flatMap(
-      ({ handoff: { giverSessionId: sessionId }, ...returns }) =>
-        sessionId === null ? [] : [{ ...returns, sessionId }],
+      ({
+        handoff: { giverSessionId: sessionId, giverTurnSequence: turnSequence },
+        ...returns
+      }) =>
+        sessionId === null || turnSequence === null
+          ? []
+          : [{ ...returns, sessionId, turnSequence }],
     );
     // An empty list says that none is left: a result that waits for the
     // others of its turn is not that.
@@ -318,6 +373,13 @@ export type UntoldReturn = {
   handoff: HandoffRow;
   word: HandoffMessageRow | null;
 };
+
+/** The sessions that did the work: what came back is made of what they held. */
+export const writtenIn = (
+  back: readonly { handoff: Pick<HandoffRow, "receiverSessionId"> }[],
+): WordsOf => ({
+  sessions: back.flatMap(({ handoff }) => handoff.receiverSessionId ?? []),
+});
 
 /**
  * The handoff, held, and the word it came back with, as long as it stands as
@@ -364,6 +426,24 @@ export async function untoldReturns(
     back.push(one);
   }
   return back;
+}
+
+/** Whether any of these, its title included, was told of a channel's posts. */
+export async function anyToldOfChannels(
+  tx: Database,
+  ids: readonly HandoffId[],
+): Promise<boolean> {
+  const [one] = await tx
+    .select({ id: agentHandoffs.id })
+    .from(agentHandoffs)
+    .where(
+      and(
+        inArray(agentHandoffs.id, [...ids]),
+        isNotNull(agentHandoffs.toldChannels),
+      ),
+    )
+    .limit(1);
+  return one !== undefined;
 }
 
 export async function markTold(

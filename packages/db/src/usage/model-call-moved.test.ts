@@ -25,7 +25,7 @@ import type {
   ModelCallStore,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   archiveModelCalls,
@@ -58,6 +58,7 @@ import {
   turns,
   workspaces,
 } from "../schema.ts";
+import { LOST_VERSION } from "../sessions/archive-objects.ts";
 import { projectToolCalls } from "../sessions/tool-calls.ts";
 import { memoryBucket } from "../testing/archive-bucket.ts";
 import { createPostgresModelCallStore } from "./model-call-store.ts";
@@ -441,7 +442,7 @@ describe("what is told of a day is the same before and after it is moved", () =>
         expect(new Set(idsOf(all))).toEqual(
           new Set(ids.filter((_, nth) => seen.includes(nth % 5))),
         );
-        const names = await store.names(all);
+        const names = await store.names(reader, all);
         const told: Told = {
           since: await store.recordedSince(it.workspaceId),
           every: all,
@@ -634,6 +635,131 @@ describe("a file that cannot be read", () => {
       expect((await store.summary(ann, today, {}, 1)).counts.all).toBe(0);
     },
   );
+});
+
+test("a file given up as lost is told of by its day, and the days around it are read", async () => {
+  const it = await world();
+  const { ann } = it.readers;
+  for (const day of [0, 1]) {
+    await it.call(at(day * DAY + HOUR), { sessionId: it.places.open });
+  }
+  await moved();
+  const lost = at(0).toISOString().slice(0, 10);
+  await db
+    .update(modelCallArchives)
+    .set({ versionId: LOST_VERSION })
+    .where(eq(modelCallArchives.day, lost));
+  const day = (n: number) => ({ since: at(n * DAY), until: at((n + 1) * DAY) });
+  await expect(store.summary(ann, day(0), {}, 1)).rejects.toMatchObject({
+    code: "BACKEND_UNAVAILABLE",
+    details: { reason_code: "archived_calls_lost", day: lost },
+  });
+  expect((await store.summary(ann, day(1), {}, 1)).counts.all).toBe(1);
+});
+
+test("the calls that remain are read beside a lost day, and what cannot be counted is told as unknown", async () => {
+  const it = await world();
+  const { ann } = it.readers;
+  const { open, own } = it.places;
+  const attemptId = "att-1";
+  const asked = async (ms: number, sessionId: string, nth: number) => {
+    const providerMessageId = `msg_${nth}`;
+    const call = await it.call(at(ms), {
+      sessionId,
+      turnSequence: 1,
+      attemptId,
+      providerMessageId,
+    });
+    const [use] = await db
+      .insert(events)
+      .values({
+        sessionId,
+        type: "tool_use",
+        attemptId,
+        sourceSequence: nth,
+        createdAt: at(ms),
+        payload: {
+          type: "assistant",
+          tool_call: { id: `use-${nth}`, name: "Bash", input: {} },
+        },
+        neutral: { provider_message_id: providerMessageId },
+      })
+      .returning({ id: events.id });
+    return { call, use: Number(use?.id) };
+  };
+  await asked(DAY - HOUR / 2, open, 1);
+  const older = await it.call(at(-HOUR / 4), { sessionId: open });
+  await it.charge(older, open, at(-HOUR / 4));
+  // Of the turn the lost day began, within the hour and hours later.
+  const soon = await asked(DAY + HOUR / 4, open, 2);
+  const later = await asked(DAY + 5 * HOUR, open, 3);
+  const apart = await asked(DAY + 6 * HOUR, own, 4);
+  await projectToolCalls(db, {
+    batchSize: 1000,
+    budgetMs: 60_000,
+    marginSeconds: 0,
+  });
+  await moved();
+  await db
+    .update(turns)
+    .set({ createdAt: at(35 * DAY - HOUR) })
+    .where(and(eq(turns.sessionId, open), eq(turns.sequence, 2)));
+  const kept = await it.call(at(35 * DAY), {
+    sessionId: open,
+    turnSequence: 2,
+  });
+  await db
+    .update(modelCallArchives)
+    .set({ versionId: LOST_VERSION })
+    .where(eq(modelCallArchives.day, at(0).toISOString().slice(0, 10)));
+
+  const second = { since: at(DAY), until: at(2 * DAY) };
+  const rows = await listed(ann, second);
+  for (const told of [rows, await filed(ann, second)]) {
+    expect(new Map(told.map((row) => [row.exchangeId, row.turnCall]))).toEqual(
+      new Map([
+        [soon.call, null],
+        [later.call, null],
+        [apart.call, 1],
+      ]),
+    );
+  }
+  const row = (id: string) =>
+    rows.find(({ exchangeId }) => exchangeId === id) as (typeof rows)[number];
+
+  const [recent] = (
+    await store.numbered(ann, { exchangeId: kept }, { limit: 1 })
+  ).rows;
+  if (recent === undefined) throw new Error("The kept call was not found");
+  expect(recent.turnCall).toBe(1);
+  const near = await store.near(ann, recent, 5);
+  expect(near).toMatchObject({ calls: null, position: null });
+  expect(idsOf(near.rows)).toEqual([older, soon.call, later.call, kept]);
+  expect(await store.near(ann, row(apart.call), 5)).toMatchObject({
+    calls: 1,
+    position: 1,
+  });
+  // One from before the lost day is found by its number.
+  const found = await store.numbered(ann, { exchangeId: older }, { limit: 1 });
+  expect(idsOf(found.rows)).toEqual([older]);
+
+  // Another call of the number may have been among the lost ones.
+  expect(await store.ofTools(ann, [soon.use, later.use, apart.use])).toEqual(
+    new Map([
+      [later.use, later.call],
+      [apart.use, apart.call],
+    ]),
+  );
+  expect(await store.tools(ann, row(soon.call))).toEqual([]);
+  expect(await store.tools(ann, row(later.call))).toHaveLength(1);
+
+  // What is newer than the lost day is told before it is refused.
+  const first = await store.numbered(ann, { sessionId: open }, { limit: 5 });
+  expect(idsOf(first.rows)).toEqual([kept, later.call, soon.call]);
+  const next = { limit: 5, after: first.next ?? "" };
+  await expect(
+    store.numbered(ann, { sessionId: open }, next),
+  ).rejects.toMatchObject({ details: { reason_code: "archived_calls_lost" } });
 });
 
 describe("[보안] who sees a moved call", () => {

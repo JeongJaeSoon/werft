@@ -5,6 +5,7 @@ import type {
   ListAgentApiConnectionsResponse,
   ListApiConnectionsResponse,
 } from "@werft-ai/contracts";
+import { API_CONNECTION_HOST } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { scopedKey } from "../api/queries.ts";
 import { addressOf } from "./egress-allow-requests-data.ts";
@@ -109,13 +110,12 @@ export const covers = (row: AddressRow, address: Address) =>
 
 /** "api.example.com", "https://api.example.com:8443/"; null for anything else. */
 export function parseAddress(text: string): Address | null {
-  const match =
-    /^(?:https:\/\/)?((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?::(\d{1,5}))?\/?$/.exec(
+  const [, host = "", given = "443"] =
+    /^(?:https:\/\/)?([^:/]+)(?::(\d{1,5}))?\/?$/.exec(
       text.trim().toLowerCase(),
-    );
-  const host = match?.[1];
-  const port = Number(match?.[2] ?? 443);
-  if (host === undefined || host.length > 253 || port < 1 || port > 65_535)
-    return null;
+    ) ?? [];
+  const port = Number(given);
+  if (!API_CONNECTION_HOST.test(host) || host.length > 253) return null;
+  if (port < 1 || port > 65_535) return null;
   return { host, port };
 }

@@ -164,6 +164,7 @@ describe("label values", () => {
   test("an MCP tool folds to its server", () => {
     expect(toolLabel("mcp__github__create_pull_request")).toBe("mcp__github");
     expect(toolLabel("mcp__my_server__do")).toBe("mcp__my_server");
+    expect(toolLabel("mcp__github___do")).toBe("mcp__github_");
     expect(toolLabel("mcp__bare")).toBe("mcp__bare");
     expect(toolLabel("Bash")).toBe("Bash");
   });
@@ -379,14 +380,25 @@ describe("exposition", () => {
           { name: 'we"ird\\name', outcome: "denied", count: 2, firstAt: at(0) },
         ],
         providerUsage: [
+          // One pair kept in two slots of the totals: one sample, summed.
           {
             model: "claude-sonnet-5",
             pricedBy: "table",
-            inputTokens: 100,
-            outputTokens: 20,
+            inputTokens: 60,
+            outputTokens: 15,
             cacheReadInputTokens: 7,
+            cacheCreationInputTokens: 0,
+            costUsd: "0.060001",
+            firstAt: at(2),
+          },
+          {
+            model: "claude-sonnet-5",
+            pricedBy: "table",
+            inputTokens: 40,
+            outputTokens: 5,
+            cacheReadInputTokens: 0,
             cacheCreationInputTokens: 3,
-            costUsd: "0.100001",
+            costUsd: "0.04",
             firstAt: at(0),
           },
           {
@@ -439,6 +451,15 @@ describe("exposition", () => {
     expect(lines).toContain(
       'werft_provider_cost_usd_total{model="claude-sonnet-5",priced_by="fallback"} 12.500000',
     );
+    expect(
+      lines.filter((line) =>
+        line.startsWith(
+          'werft_provider_cost_usd_total{model="claude-sonnet-5",priced_by="table"}',
+        ),
+      ),
+    ).toEqual([
+      'werft_provider_cost_usd_total{model="claude-sonnet-5",priced_by="table"} 0.100001',
+    ]);
     expect(lines).toContain(
       'werft_provider_tokens_total{model="claude-sonnet-5",priced_by="table",kind="cache_read"} 7',
     );

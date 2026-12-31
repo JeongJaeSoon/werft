@@ -14,6 +14,7 @@ import {
   DEFAULT_USER_LOCALE,
   EGRESS_PURPOSE_VALUES,
   endingNoticeText,
+  type HandoffId,
   parseSessionId,
   RECEIPT_OPERATION_VALUES,
   type ReceiptOperation,
@@ -48,6 +49,7 @@ import {
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { setWorkspaceStopped } from "./access-control/workspace-stop.ts";
+import { stopWorkspaceHandoffs } from "./handoffs/index.ts";
 import {
   createPostgresEgressForwardRead,
   createPostgresEndingNoticeStore,
@@ -57,6 +59,7 @@ import {
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   createSessionUnitOfWorkWithoutSurface,
+  reconcileExpiredLeases,
   recordEgressAccess,
   settleSessionEndings,
 } from "./index.ts";
@@ -67,6 +70,7 @@ import {
   agentIdentities,
   agentUsage,
   apiKeys,
+  attempts,
   catalogRepositories,
   channelContexts,
   conversations,
@@ -126,6 +130,7 @@ import {
   type TestWorker,
   testWorkerGateway,
 } from "./testing/gateway.ts";
+import { withoutLastTurn } from "./testing/last-turn.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
 import { idOf, person } from "./testing/people.ts";
 import {
@@ -157,6 +162,7 @@ afterAll(async () => {
 
 // One test's endings are not another's to settle.
 afterEach(async () => {
+  await db.delete(schema.agentHandoffs);
   await db.delete(sessionEndings);
 });
 
@@ -1398,6 +1404,26 @@ describe("who is told", () => {
     );
   });
 
+  test("[보안] whoever asked, with a routine's name as the session's title only inside its agent", async () => {
+    const textOf = async (inside: boolean) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await working(w);
+      await db
+        .update(sessions)
+        .set({ requesterKind: "routine", requesterId: randomUUID() })
+        .where(eq(sessions.id, s.sessionId));
+      if (inside) await joinFixtureTeam(db, w.workspaceId, idOf(w.requester));
+      await called(s, await trackerServer(w), "create_issue");
+      await end(s, "terminate");
+      await pass();
+      const [dm] = await dmsOf(w);
+      return (dm?.body as { text: string }).text.split("\n")[0];
+    };
+    expect(await textOf(true)).toContain("Fix the build");
+    expect(await textOf(false)).not.toContain("Fix the build");
+  });
+
   test.each([
     ["is still a member who sees the session", null],
     ["is no longer a member", leaves],
@@ -1606,6 +1632,180 @@ describe("who is told", () => {
         },
       });
     }
+  });
+
+  describe("whoever asked for work another agent handed on, once its worker is silent", () => {
+    const FOR_LONG = 15;
+
+    /** Another agent handed the session its work. */
+    async function handedOn(w: World): Promise<Working> {
+      const s = await working(w);
+      const giver = await world();
+      const now = new Date();
+      await db.transaction(async (tx) => {
+        // The giver's session and its agent are not looked at here.
+        await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+        await tx.insert(schema.agentHandoffs).values({
+          id: randomUUID() as HandoffId,
+          workspaceId: w.workspaceId,
+          giverAgentId: giver.agentId,
+          receiverAgentId: w.agentId,
+          giverSessionId: parseSessionId(randomUUID()),
+          giverTurnSequence: 1,
+          sendKey: "one",
+          title: "Fix the build",
+          state: "working",
+          askedByUserId: idOf(w.requester),
+          personWroteAt: now,
+          receiverSessionId: s.sessionId,
+          openedAt: now,
+        });
+      });
+      await db
+        .update(sessions)
+        .set({ handedByAgentId: giver.agentId })
+        .where(eq(sessions.id, s.sessionId));
+      return s;
+    }
+
+    /** Its worker lost its lease `minutes` ago, and nobody saw it gone. */
+    async function silentFor(s: Working, minutes: number) {
+      await db
+        .update(attempts)
+        .set({ leaseExpiresAt: sql`now() - interval '1 second'` })
+        .where(eq(attempts.id, s.attemptId));
+      await reconcileExpiredLeases(db, {});
+      await db
+        .update(attempts)
+        .set({ endedAt: sql`now() - ${minutes} * interval '1 minute'` })
+        .where(eq(attempts.id, s.attemptId));
+    }
+
+    const standing = async (s: Working) => ({
+      session: (await sessionRow(db, s.sessionId)).admissionState,
+      handoff: await db
+        .select({ state: schema.agentHandoffs.state })
+        .from(schema.agentHandoffs)
+        .where(eq(schema.agentHandoffs.receiverSessionId, s.sessionId)),
+      turns: await db
+        .select({ status: turns.status })
+        .from(turns)
+        .where(eq(turns.sessionId, s.sessionId)),
+    });
+
+    test("in one direct message, not before 15 minutes, and nothing is ended by it", async () => {
+      const w = await world();
+      for (const one of [w.requester, w.admin]) await linkSlack(w, one);
+      const s = await handedOn(w);
+      await silentFor(s, FOR_LONG - 1);
+      const before = await standing(s);
+      expect(await pass()).toBe(0);
+      expect(await dmsOf(w)).toEqual([]);
+
+      await silentFor(s, FOR_LONG);
+      expect(await pass()).toBe(1);
+      for (let again = 0; again < 2; again++) expect(await pass()).toBe(0);
+      const [dm, ...others] = await dmsOf(w);
+      expect(others).toEqual([]);
+      expect(dm).toMatchObject({
+        channelId: slackIdOf(w.requester),
+        sessionId: s.sessionId,
+        body: { tells: "ending.unconfirmed" },
+      });
+      expect(dm?.body.text).toBe(
+        endingNoticeText("en", {
+          cause: "handed_unconfirmed",
+          as: "requester",
+          agentName: "builder",
+          session: { title: "Fix the build" },
+          sessionId: s.sessionId,
+          endedAt: "",
+          kinds: [],
+        }),
+      );
+      expect(await standing(s)).toEqual(before);
+    });
+
+    test("in the inbox with no Slack account, till it is seen gone, and not of that again", async () => {
+      const w = await world();
+      const s = await handedOn(w);
+      await silentFor(s, FOR_LONG);
+      expect(await pass()).toBe(1);
+      expect(await inbox(w, w.requester)).toMatchObject([
+        { cause: "handed_unconfirmed", session: { title: "Fix the build" } },
+      ]);
+      expect(await inbox(w, w.admin)).toEqual([]);
+      await confirmExecutionGone(db, s.executionId);
+      expect(await inbox(w, w.requester)).toEqual([]);
+      await pass();
+      expect(
+        (await inbox(w, w.requester)).map(({ cause }) => cause),
+      ).not.toContain("handed_unconfirmed");
+    });
+
+    test("[보안] with neither title nor link where they cannot see the session", async () => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await handedOn(w);
+      await inPrivateChannel(s, []);
+      await silentFor(s, FOR_LONG);
+      await pass();
+      const [dm] = await dmsOf(w);
+      expect(dm?.sessionId).toBeNull();
+      expect(dm?.body.text).not.toContain("Fix the build");
+      expect(dm?.body.text).not.toContain("End session");
+    });
+
+    test.each<[string, (s: Working) => Promise<unknown>]>([
+      [
+        "[보안] once an owner hid the session",
+        (s) =>
+          db.insert(sessionCleanups).values({
+            sessionId: s.sessionId,
+            state: "deleted",
+            noticeId: randomUUID(),
+            periodDays: 30,
+            lastUsedAt: new Date(),
+            notifiedAt: new Date(),
+            slackNotice: "sent",
+            deletedAt: new Date(),
+            purgeAfter: new Date(),
+          }),
+      ],
+      ["once a person ended the session", (s) => ask(s, "terminate")],
+      [
+        "once an emergency stop ended the work",
+        (s) => db.transaction((tx) => stopWorkspaceHandoffs(tx, s.workspaceId)),
+      ],
+      [
+        "while the worker is heard from",
+        (s) =>
+          db
+            .update(attempts)
+            .set({ state: "active", endedAt: null })
+            .where(eq(attempts.id, s.attemptId)),
+      ],
+    ])("but not %s", async (_, first) => {
+      const w = await world();
+      await linkSlack(w, w.requester);
+      const s = await handedOn(w);
+      await silentFor(s, FOR_LONG);
+      await first(s);
+      await pass();
+      expect(
+        (await dmsOf(w)).filter(
+          ({ body }) =>
+            (body as { tells?: string }).tells === "ending.unconfirmed",
+        ),
+      ).toEqual([]);
+    });
+
+    test("but not of a session no agent handed its work", async () => {
+      const w = await world();
+      const s = await working(w);
+      await silentFor(s, FOR_LONG);
+      expect(await pass()).toBe(0);
+    });
   });
 });
 
@@ -2333,7 +2533,7 @@ describe("a session cut off after its last save", () => {
     return {
       restored: claimed.restore?.revision,
       turn: input?.turn_id,
-      message: input?.message ?? "",
+      message: withoutLastTurn(input?.message ?? ""),
       executionId: worker.executionId,
       gateway,
       worker,

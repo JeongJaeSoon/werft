@@ -3,6 +3,7 @@ import {
   cn,
   FieldError,
   formatTimestamp,
+  RefusalNote,
   RowAction,
   Text,
 } from "@werft-ai/ui";
@@ -13,10 +14,9 @@ import type {
   ApprovalCardMessages,
   ApprovalCardProps,
 } from "./approval-card.tsx";
-import { Busy } from "./busy.tsx";
 import { ClassifierNote } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
-import { readWhole } from "./input-text.ts";
+import { opensWhole } from "./input-text.ts";
 import { FolderLine, InputView } from "./input-view.tsx";
 import { ToAgentNote } from "./to-agent-note.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
@@ -65,7 +65,7 @@ export function ApprovalRow({
 }: ApprovalRowProps): JSX.Element {
   const titleId = useId();
   const inputId = useId();
-  const [inputOpen, setInputOpen] = useState(readWhole(request.tool));
+  const [inputOpen, setInputOpen] = useState(opensWhole(request));
   const [denying, setDenying] = useState(false);
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
@@ -207,8 +207,8 @@ export function ApprovalRow({
                 setDenying(false);
                 onAllow();
               }}
+              busy={pending && !denying && messages.allow}
             >
-              <Busy shown={pending && !denying} />
               {messages.allow}
             </RowAction>
             <RowAction
@@ -220,8 +220,8 @@ export function ApprovalRow({
                 setDenying(true);
                 onDeny();
               }}
+              busy={pending && denying && messages.deny}
             >
-              <Busy shown={pending && denying} />
               {messages.deny}
             </RowAction>
           </div>
@@ -244,7 +244,11 @@ export function ApprovalRow({
           />
         </div>
       ) : null}
-      <FieldError>{error}</FieldError>
+      {expired ? (
+        <FieldError>{error}</FieldError>
+      ) : (
+        <RefusalNote>{error}</RefusalNote>
+      )}
     </article>
   );
 }

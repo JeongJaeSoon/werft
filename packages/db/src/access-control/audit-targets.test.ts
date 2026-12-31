@@ -321,7 +321,7 @@ test("audit targets of a person list their conversations and sessions", async ()
   // Work handed on is stored `private` and listed as its own row has it.
   await db
     .update(schema.sessions)
-    .set({ handedShareScope: "workspace" })
+    .set({ handedByAgentId: randomUUID(), handedShareScope: "workspace" })
     .where(eq(schema.sessions.id, unshared));
   expect((await ws.targets(ws.person)).items[1]).toMatchObject({
     id: unshared,

@@ -559,11 +559,15 @@ describe("a person's stop", () => {
       payloadHash: randomUUID(),
     });
     expect(stopped.outcome).toBe("accepted");
+    // It is kept for their next words.
+    expect((await wake()).woken).toBe(1);
+    await endTurn(db, world.sessionId, 2, "interrupted", "user_interrupt");
     expect((await wake()).woken).toBe(0);
-    await end("interrupted", "user_interrupt");
-    expect((await wake()).woken).toBe(0);
-    expect(await standsAt(id)).toEqual(["held", "work_stopped"]);
-    expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
+    expect(await standsAt(id)).toEqual(["waking", null]);
+    const inLine = (await turnsOf(db, world.sessionId)).filter(
+      ({ status }) => status === "queued",
+    );
+    expect(inLine).toEqual([]);
   });
 
   /** The woken turn cut off with someone's message in line behind it. */
@@ -676,7 +680,7 @@ test("one wait that cannot be claimed leaves the others due with it", async () =
   const other = { ...world, sessionId: await waitSession(db, world) };
   const fine = await armedWait(db, other);
   await db.delete(turns).where(eq(turns.sessionId, world.sessionId));
-  const failed: WaitId[] = [];
+  const failed: string[] = [];
   const store = createPostgresWaitReadStore(db, (id) => failed.push(id));
   const due = await store.claimDue({ limit: 10, leaseMs: 120_000 });
   expect(due.map(({ id }) => id)).toEqual([fine]);

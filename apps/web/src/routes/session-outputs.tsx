@@ -747,8 +747,6 @@ function OutputFileRow({
     name.slice(name.lastIndexOf("/") + 1),
   );
   const download = t("session.outputs.download", { name });
-  const why =
-    item.held === undefined ? refusal : <HeldFileName held={item.held} />;
   return (
     <OutputRow
       icon={FileText}
@@ -766,24 +764,27 @@ function OutputFileRow({
                 })
       }
       note={
-        why === null ? null : (
+        item.held === undefined ? null : (
           <Text as="span" variant="meta">
-            {why}
+            <HeldFileName held={item.held} />
           </Text>
         )
       }
       aside={
         item.omitted === null && item.held === undefined ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <RowAction asChild size="icon-sm">
-                <Link {...link} aria-label={download}>
-                  <Download className="size-3.5" aria-hidden="true" />
-                </Link>
-              </RowAction>
-            </TooltipTrigger>
-            <TooltipContent>{download}</TooltipContent>
-          </Tooltip>
+          <>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <RowAction asChild size="icon-sm">
+                  <Link {...link} aria-label={download}>
+                    <Download className="size-3.5" aria-hidden="true" />
+                  </Link>
+                </RowAction>
+              </TooltipTrigger>
+              <TooltipContent>{download}</TooltipContent>
+            </Tooltip>
+            {refusal}
+          </>
         ) : null
       }
     />

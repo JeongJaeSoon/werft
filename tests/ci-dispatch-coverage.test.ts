@@ -81,7 +81,8 @@ test("turning on auto-merge starts every workflow with a required check", () => 
 });
 
 describe("release-pr.yml", () => {
-  const { jobs = {} } = parse("release-pr.yml") as {
+  const workflow = parse("release-pr.yml");
+  const { jobs = {} } = workflow as {
     jobs?: Record<
       string,
       {
@@ -106,6 +107,14 @@ describe("release-pr.yml", () => {
     expect(jobs.refresh?.steps.flatMap((step) => step.run ?? [])).toEqual([
       'bun .github/scripts/release-pr.ts refresh "$RUNNER_TEMP/sizes"',
     ]);
+  });
+
+  test("a release that starts gets its branch, and one that ended its next pull request", () => {
+    expect(triggers(workflow).workflow_run).toEqual({
+      workflows: ["Images"],
+      types: ["requested", "completed"],
+      branches: ["main"],
+    });
   });
 
   test("it runs main's code alone, and for no pull request but this repository's own release/next", () => {
@@ -155,6 +164,28 @@ describe("ci.yml `only` choices", () => {
   }
 });
 
+test("main's full manual run, and no pull request, tests the docs as the release pull request will hold them", () => {
+  const { jobs = {} } = parse("ci.yml");
+  const job = jobs["release-docs"];
+  expect(job?.if).toBe(
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.only == 'all'",
+  );
+  const runs = ((job?.steps ?? []) as { run?: string }[]).flatMap(
+    (step) => step.run ?? [],
+  );
+  // The release pull request's own collecting, then the docs tests.
+  const collect = runs.findIndex((run) =>
+    run.includes("release-pr.ts prepare"),
+  );
+  const tests = runs.findIndex((run) => run.includes("unit-part.ts docs"));
+  expect(collect).toBeGreaterThan(-1);
+  expect(tests).toBeGreaterThan(collect);
+  // No job waits for it, so no required check does.
+  for (const other of Object.values(jobs)) {
+    expect([other.needs ?? []].flat()).not.toContain("release-docs");
+  }
+});
+
 // tests/package-routes.test.ts fails in CI without `bundle`, which the runner
 // image ships off PATH.
 test("every ci.yml job that can pick tests/package-routes puts Ruby on PATH", () => {
@@ -174,6 +205,7 @@ test("every ci.yml job that can pick tests/package-routes puts Ruby on PATH", ()
     "check-part",
     "docs-checks",
     "integration-domain",
+    "release-docs",
   ]);
   for (const [name, steps] of picking) {
     expect([name, steps.some((run) => run?.includes("/Ruby/3.3."))]).toEqual([

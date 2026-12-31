@@ -822,11 +822,9 @@ describe("session writes under a stopped installation", () => {
               secret: webhookSecret,
             },
           ],
-          gate: {
-            lookup: () => ({ ok: true }),
-            admit: async () => ({ ok: true }),
-          },
+          gate: { lookup: () => ({ ok: true }) },
           pushed: async () => {},
+          pullRequestSignalled: async () => {},
           installationChanged: (change) =>
             connection.installationChanged?.(
               change.installationId,
@@ -1333,6 +1331,7 @@ describe("createGitHubAppDirectory", () => {
         metadata: "read",
         pull_requests: "write",
       },
+      events: ["push"],
       owner: { id: 9000, login: "fake-owner", type: "organization" },
     });
     github.setPermissions({ actions: "write", contents: "read" });

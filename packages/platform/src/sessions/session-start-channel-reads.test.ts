@@ -5,6 +5,7 @@ import type { StartChannelQuestion } from "./ports/session-start-channels.ts";
 import type { TurnRecord } from "./ports/session-unit-of-work.ts";
 import {
   channelNameGate,
+  conversationChannels,
   startChannelReads,
 } from "./session-start-channel-reads.ts";
 
@@ -69,6 +70,35 @@ describe("whose channel names a caller is told", () => {
     );
     await names(key, AGENT, ["CTOLD"]);
     expect(asked.map(({ viewerUserId }) => viewerUserId)).toEqual([null]);
+  });
+
+  test("given a time to wait, a channel Slack has not named by then is not known, and the rest are", async () => {
+    const channels = conversationChannels({
+      named: ({ channelId }) =>
+        channelId === "CSLOW"
+          ? new Promise(() => {})
+          : Promise.resolve({ name: "told", is_private: false }),
+      botName: async () => null,
+    });
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: crypto.randomUUID(),
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes,
+      },
+      { kind: "api" },
+      "r",
+    );
+    const places = ["CSLOW", "CTOLD"].map((channelId) => ({
+      agentId: AGENT,
+      channelId,
+    }));
+    expect(await channels(key, places, 20)).toEqual([
+      null,
+      { name: "told", is_private: false },
+    ]);
   });
 });
 

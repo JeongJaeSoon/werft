@@ -1,12 +1,14 @@
 import {
+  type ConversationTopicId,
   DEFAULT_USER_LOCALE,
   type SlackNoticeMessage,
   slackNoticeText,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { FollowUpHoldReason } from "@werft-ai/contracts/follow-ups";
+import type { FollowUpChainHold } from "@werft-ai/contracts/follow-ups";
 import {
   asWerftNotice,
+  type FollowUpAskedBy,
   type FollowUpLine,
   type FollowUpRecord,
   type FollowUpStore,
@@ -14,9 +16,13 @@ import {
   type FollowUpWakeInput,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { createPostgresFollowUpStore } from "../conversations/index.ts";
+import {
+  createPostgresFollowUpStore,
+  lockFollowUpThread,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { cancelTimeOfThread, threadTimeOpen } from "../waits/index.ts";
 import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./mention-turn-retries.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -43,7 +49,7 @@ export const followUpHeldKey = (armedTurnId: string) =>
 const HELD_LINES = {
   thread_quiet: "followUpHeldQuiet",
   waits_for_person: "followUpHeldSame",
-} as const satisfies Record<FollowUpHoldReason, string>;
+} as const satisfies Record<FollowUpChainHold, string>;
 
 type Followed = Pick<
   FollowUpRecord,
@@ -60,21 +66,44 @@ type Said = {
 /**
  * The follow-ups as their thread hears of them: each cancel by its agent's
  * turn, each held for a person and each the server let pass leaves its grey
- * line there with the change, both or neither, as no turn may say it.
+ * line there with the change, both or neither, as no turn may say it. A set
+ * takes the place of the time the thread's session has for the same person.
  */
-export function createPostgresToldFollowUps(db: Database): FollowUpStore {
+export function createPostgresToldFollowUps(db: Database): FollowUpStore & {
+  /** Ends the time the thread's session has for `askedBy`; false for none. */
+  cancelInSession(
+    thread: { agentId: string; topicId: ConversationTopicId },
+    askedBy: FollowUpAskedBy,
+  ): Promise<boolean>;
+} {
   return {
     ...createPostgresFollowUpStore(db),
     armAtomic: (input) =>
       db.transaction(async (tx) => {
         const armed = await createPostgresFollowUpStore(tx).armAtomic(input);
-        if (armed.outcome === "armed" && input.hold !== null) {
-          const { followUp } = armed;
+        if (armed.outcome !== "armed") return armed;
+        const { followUp } = armed;
+        if (input.hold !== null) {
           const line = await lineOfThread(tx, followUp);
           if (line !== null) await held(tx, followUp, line, input.hold);
+          return armed;
         }
-        return armed;
+        const inSession = await cancelTimeOfThread(tx, followUp, input.askedBy);
+        return inSession === null || armed.replacedNote !== null
+          ? armed
+          : {
+              ...armed,
+              replacedNote: `The task in this thread was to look again at ${inSession.toISOString()}.`,
+            };
       }),
+    cancelInSession: (thread, askedBy) =>
+      db.transaction(async (tx) => {
+        await tx.execute(lockFollowUpThread(thread.topicId));
+        return (await cancelTimeOfThread(tx, thread, askedBy)) !== null;
+      }),
+    openIn: async (thread) =>
+      (await createPostgresFollowUpStore(db).openIn(thread)) ||
+      threadTimeOpen(db, thread),
     cancelAtomic: (input) =>
       db.transaction(async (tx) => {
         const cancelled =
@@ -171,7 +200,7 @@ const held = async (
   tx: Database,
   followUp: Followed & Pick<FollowUpRecord, "askedBy">,
   line: FollowUpLine,
-  reason: FollowUpHoldReason,
+  reason: FollowUpChainHold,
 ) =>
   tell(tx, followUp, line, {
     message: HELD_LINES[reason],

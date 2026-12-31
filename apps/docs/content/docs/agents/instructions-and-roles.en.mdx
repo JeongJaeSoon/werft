@@ -1,6 +1,6 @@
 ---
 title: "Instructions and description"
-description: Write an agent's role and tone in its agent instructions, a repository's working rules in AGENTS.md, and save changes to the card.
+description: Write and change who the agent is and what it takes on, in its instructions and description.
 ---
 
 Who the agent is and what it takes on go in the **Agent instructions** (`agents_md`) in the console. An agent that works without a repository needs nothing else. If the agent works in a repository, the rules for that repository go in its `AGENTS.md` or `CLAUDE.md`.
@@ -52,7 +52,7 @@ The name and description belong to the agent, not the card. Send `name` (1–120
 
 The **reply language** is the one chosen on the card, then the one named in the instructions, then the language of the user's last message. Tool results or repository files in another language do not change it. When someone asks for a result in some language ("write this in English"), the result is in that language.
 
-You do not pick **tools**. Saved settings include every built-in tool ([Permissions](/agents/permissions)). Set MCP servers and tool permissions under [workspace MCP servers](/agents/permissions#workspace-mcp-servers), and turn them off for an agent on its **MCP servers** page.
+You do not pick **tools**. Saved settings include every built-in tool ([Tool permissions and approval](/agents/permissions)). Set MCP servers and tool permissions under [workspace MCP servers](/agents/mcp-servers#workspace-mcp-servers), and turn them off for an agent on its **MCP servers** page.
 
 The **agent instructions** say who the agent is, its role and tone, the work it takes on and what it must not do. Over 256 KiB of UTF-8 is refused with `400`. The request body may be up to 320 KiB for a workspace owner and 64 KiB for a member; past that it is `413`. Only a signed-in console session can save them: an API key is refused with `403 web_session_required`.
 
@@ -102,5 +102,7 @@ Earlier instructions are in **Change history**, where the **Agent instructions**
 
 ## Next steps
 
-- [Configure model connections](/run-server/self-hosting/model-connections): Connections and model lists agents choose from
-- [Permissions](/agents/permissions): Tool permission modes, workspace MCP servers, and agent managers
+- [Connect a model](/run-server/self-hosting/model-connections): Connections and model lists agents choose from
+- [Tool permissions and approval](/agents/permissions): tool permission modes
+- [Connect MCP servers](/agents/mcp-servers): workspace MCP servers
+- [Agent managers and agent members](/agents/managers): agent managers

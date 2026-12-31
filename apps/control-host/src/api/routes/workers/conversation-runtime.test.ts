@@ -693,7 +693,10 @@ describe("the conversation runtime's routes", () => {
     ] as const) {
       h.answerFollowUps(answer);
       const answered = await setOne({ ...call, args: { action: "cancel" } });
-      expect([answered.status, await answered.json()]).toEqual([200, answer]);
+      expect([answered.status, await answered.json()]).toMatchObject([
+        200,
+        answer,
+      ]);
     }
 
     // Arguments the follow-ups contract does not take are a bad request,
@@ -755,7 +758,7 @@ describe("the conversation runtime's routes", () => {
     ] as const) {
       h.answerWaits(answer);
       const answered = await wait(call);
-      expect<unknown>([answered.status, await answered.json()]).toEqual([
+      expect([answered.status, await answered.json()]).toMatchObject([
         200,
         answer,
       ]);
@@ -806,7 +809,7 @@ describe("the conversation runtime's routes", () => {
     ] as const) {
       h.answerWork(answer);
       const answered = await ask(call);
-      expect<unknown>([answered.status, await answered.json()]).toEqual([
+      expect([answered.status, await answered.json()]).toMatchObject([
         200,
         answer,
       ]);
@@ -853,7 +856,7 @@ describe("the conversation runtime's routes", () => {
     ] as const) {
       h.answerHandoffs(answer);
       const answered = await hand(call);
-      expect<unknown>([answered.status, await answered.json()]).toEqual([
+      expect([answered.status, await answered.json()]).toMatchObject([
         200,
         answer,
       ]);
@@ -897,9 +900,13 @@ describe("the conversation runtime's routes", () => {
         lease_id: crypto.randomUUID(),
         ...call,
       });
-      expect([answered.status, await answered.json()]).toEqual([
+      expect([answered.status, await answered.json()]).toMatchObject([
         200,
-        { outcome: "refused", reason: "tool_not_allowed" },
+        {
+          outcome: "refused",
+          reason: "tool_not_allowed",
+          error: { code: "tool_not_in_turn", next: "stop" },
+        },
       ]);
     }
   });
@@ -939,9 +946,13 @@ describe("the conversation runtime's routes", () => {
         reason: "needs work",
       },
     });
-    expect([refused.status, await refused.json()]).toEqual([
+    expect([refused.status, await refused.json()]).toMatchObject([
       200,
-      { outcome: "refused", reason: "tool_not_allowed" },
+      {
+        outcome: "refused",
+        reason: "tool_not_allowed",
+        error: { code: "tool_not_in_turn" },
+      },
     ]);
 
     // Another tool, a field another tool takes, none of reason, or a bad task id.
@@ -997,9 +1008,13 @@ describe("the conversation runtime's routes", () => {
 
     h.answerReads({ outcome: "refused", reason: "thread_read_limit" });
     const refused = await read(call);
-    expect([refused.status, await refused.json()]).toEqual([
+    expect([refused.status, await refused.json()]).toMatchObject([
       200,
-      { outcome: "refused", reason: "thread_read_limit" },
+      {
+        outcome: "refused",
+        reason: "thread_read_limit",
+        error: { code: "thread_reads_used" },
+      },
     ]);
 
     // A tool off the list, or anything the call adds, is refused before the service.
@@ -1008,10 +1023,15 @@ describe("the conversation runtime's routes", () => {
       { ...call, tool: "mcp__conversation__read_thread" },
       { ...call, arguments: { channel: "C0OTHER" } },
       { ...call, thread_ts: "1700000000.000100" },
+      { ...call, args: { post: "1700000000.000100" } },
+      { ...call, tool: "read_turns", args: { post: "1700000000.000100" } },
     ]) {
       expect((await errorOf(await read(body))).status).toBe(400);
     }
     expect(h.readCalls).toHaveLength(2);
+    const args = { post: "1700000000.000100", from: 2_000 };
+    await read({ ...call, args });
+    expect(h.readCalls.at(-1)).toMatchObject({ tool: "read_thread", args });
 
     for (const [outcome, status, code] of [
       ["unknown_turn", 404, "NOT_FOUND"],
@@ -1047,9 +1067,10 @@ describe("the conversation runtime's routes", () => {
       "sharing_unconfirmed",
     ] as const) {
       h.answerReads({ outcome: "refused", reason });
-      expect(await (await read(call)).json()).toEqual({
+      expect(await (await read(call)).json()).toMatchObject({
         outcome: "refused",
         reason,
+        error: { code: expect.any(String) },
       });
     }
     const served = h.readCalls.length;
@@ -1106,9 +1127,9 @@ describe("the conversation runtime's routes", () => {
     ] as const) {
       h.answerReads({ outcome: "refused", reason });
       const refused = await read({ tool: "list_repositories", args: {} });
-      expect([refused.status, await refused.json()]).toEqual([
+      expect([refused.status, await refused.json()]).toMatchObject([
         200,
-        { outcome: "refused", reason },
+        { outcome: "refused", reason, error: { code: expect.any(String) } },
       ]);
     }
 
@@ -1214,7 +1235,7 @@ describe("the conversation runtime's routes", () => {
       ...extra,
     });
 
-    test("read_task_progress is a listed read tool, and takes no session of the turn's choosing", async () => {
+    test("a tool an older runtime still names reaches the service, and takes no session of the turn's choosing", async () => {
       const h = harness();
       const read = (body: unknown) =>
         h.post("/conversation-runtime/read-tool", CURRENT, body);

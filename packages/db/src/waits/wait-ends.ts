@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  askedByPerson,
   conversationTurnHoldsPlace,
   ofSessionThread,
   stopUnstartedTry,
@@ -14,7 +15,12 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { wokenTurnDone } from "./stop-holds.ts";
-import { dropOpenEvent, moveWait, reviewDealtWith } from "./wait-store.ts";
+import {
+  dropOpenEvent,
+  moveWait,
+  noteAfterTurn,
+  reviewDealtWith,
+} from "./wait-store.ts";
 
 // The waits that end with what they rest on: their session's start-over, a
 // deleted post, a closed Slack app.
@@ -90,7 +96,7 @@ export async function endWaitsOfRestart(
   const which = waitOfSession(sessionId);
   // One armed again goes on after the last review dealt with, as a stop's does.
   await tx.execute(sql`
-    UPDATE agent_waits SET note = NULL, baseline = ${reviewDealtWith}
+    UPDATE agent_waits SET note = ${noteAfterTurn}, baseline = ${reviewDealtWith}
     WHERE id IN (SELECT w.id FROM agent_waits w
       WHERE ${which} AND w.follows_reviews AND ${wokenTurnDone()})`);
   await endOpenWaits(tx, which, "restarted", now);
@@ -151,7 +157,26 @@ const waitOfAgent = (agent: { workspaceId: string; agentId: string }) =>
   sql`w.workspace_id = ${agent.workspaceId}::uuid
     AND w.agent_id = ${agent.agentId}::uuid`;
 
-async function endThoseGone(tx: Database, which: SQL): Promise<void> {
+/**
+ * Ends every wait a person asked for, as they are disabled; one a restart
+ * ended is not armed again. Under the locks of the sessions they are in.
+ */
+export const endWaitsOfPerson = (
+  tx: Database,
+  person: { workspaceId: string; userId: string },
+): Promise<void> =>
+  endThoseGone(
+    tx,
+    sql`w.workspace_id = ${person.workspaceId}::uuid
+      AND ${askedByPerson(sql`w.asked_by_kind`, sql`w.asked_by_id`, person)}`,
+    "asker_gone",
+  );
+
+async function endThoseGone(
+  tx: Database,
+  which: SQL,
+  reason: WaitEndReason = "place_gone",
+): Promise<void> {
   await forgetKeptNotes(tx, which);
-  await endOpenWaits(tx, which, "place_gone", await dbNow(tx));
+  await endOpenWaits(tx, which, reason, await dbNow(tx));
 }

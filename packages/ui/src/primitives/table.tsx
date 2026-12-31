@@ -1,6 +1,7 @@
 import {
   type ComponentProps,
   type FocusEvent,
+  Fragment,
   type JSX,
   type ReactNode,
   useCallback,
@@ -98,6 +99,24 @@ export function fitColumnWidths(
   return widths;
 }
 
+/**
+ * What each column needs to say something: its words, or the floor of its kind
+ * when that is less. The first column names the row, so its floor is the long
+ * one. A stacked table with no room for these draws rows instead.
+ */
+export function leastColumnWidths(
+  measured: readonly number[],
+  ratios: readonly number[],
+  headings: readonly number[],
+): number[] {
+  return measured.map((w, i) => {
+    const ratio = ratios[i] ?? 0;
+    if (ratio === 0) return w;
+    const floor = i === 0 || ratio >= 2 ? LONG_FLOOR : COLUMN_FLOOR;
+    return Math.min(w, Math.max(floor, headings[i] ?? 0));
+  });
+}
+
 /** Columns of fixed-size things (numbers, buttons, a switch): at the end of their cell. */
 const NO_SHARE = new Set(["numeric", "actions", "switch"]);
 
@@ -168,24 +187,28 @@ export function markCutCells(table: HTMLTableElement, stacked: boolean): void {
   }
 }
 
-function isWide(): boolean {
+function isFrom(width: "48rem" | "64rem"): boolean {
   return typeof window.matchMedia !== "function"
     ? true
-    : window.matchMedia("(min-width: 48rem)").matches;
+    : window.matchMedia(`(min-width: ${width})`).matches;
 }
 
 /*
  * Writes the column widths into a <colgroup> of its own (React renders none),
- * measured with the table laid out by content. Under 768px a stacked table has
- * no columns, and any other table is left to its content and scrolls.
+ * measured with the table laid out by content. Under 1024px a stacked table
+ * whose columns do not fit draws rows instead (`data-narrow`); under 768px any
+ * other table is left to its content and scrolls.
  */
 function fitTable(table: HTMLTableElement): void {
   table.querySelector(":scope > colgroup[data-fit]")?.remove();
   table.removeAttribute("data-fitted");
-  const heads: HTMLElement[] = Array.from(
-    table.querySelectorAll(":scope > thead > tr:first-child > th"),
-  );
-  if (!isWide() || heads.length === 0) return;
+  table.removeAttribute("data-narrow");
+  const stacks = table.hasAttribute("data-stack") && !isFrom("64rem");
+  // A column a screen hides at this width has no place in the colgroup.
+  const heads = Array.from(
+    table.querySelectorAll<HTMLElement>(":scope > thead > tr:first-child > th"),
+  ).filter((th) => getComputedStyle(th).display !== "none");
+  if ((!stacks && !isFrom("48rem")) || heads.length === 0) return;
   const ratios = heads.map((th, index) =>
     columnRatio({
       index,
@@ -196,13 +219,27 @@ function fitTable(table: HTMLTableElement): void {
     }),
   );
   table.setAttribute("data-measuring", "");
+  // Else a narrow place would press the columns before they are measured.
+  if (stacks) table.style.width = "max-content";
   // 1px over: the share of the table each width becomes is cut to 1/64px, and a
   // column left that much under its words would wrap them.
   const measured = heads.map(
     (th) => Math.ceil(th.getBoundingClientRect().width) + 1,
   );
   const headings = heads.map((th) => Math.ceil(headingWidth(th)));
+  // What stands beside a name keeps its width: the column is never less than
+  // the widest of its cells once each name is at its own least.
+  const names = Array.from(
+    table.querySelectorAll<HTMLElement>("td:first-child [data-gives]"),
+  );
+  if (names.length > 0) {
+    for (const name of names)
+      name.style.maxWidth = getComputedStyle(name).minWidth;
+    headings[0] = Math.ceil(heads[0]?.getBoundingClientRect().width ?? 0) + 1;
+    for (const name of names) name.style.maxWidth = "";
+  }
   table.removeAttribute("data-measuring");
+  table.style.width = "";
   // Laid out by content, a table of uncut cells is wider than its place;
   // fixed, it is as wide as its place.
   table.setAttribute("data-fitted", "");
@@ -211,10 +248,21 @@ function fitTable(table: HTMLTableElement): void {
     table.removeAttribute("data-fitted");
     return;
   }
+  // A finger has no hover to read a cut cell by: on a phone only the row's
+  // name may give way.
+  const give = isFrom("48rem")
+    ? ratios
+    : ratios.map((ratio, index) => (index === 0 ? ratio : 0));
+  const least = stacks ? leastColumnWidths(measured, give, headings) : headings;
+  if (stacks && least.reduce((a, b) => a + b, 0) > room) {
+    table.removeAttribute("data-fitted");
+    table.setAttribute("data-narrow", "");
+    return;
+  }
   const gaps = heads.some((th) => th.dataset.ratio !== undefined)
     ? undefined
     : gapShares(heads.map((th) => NO_SHARE.has(th.dataset.variant ?? "")));
-  const widths = fitColumnWidths(measured, ratios, room, headings, gaps);
+  const widths = fitColumnWidths(measured, ratios, room, least, gaps);
   const all = widths.reduce((a, b) => a + b, 0);
   const group = document.createElement("colgroup");
   group.setAttribute("data-fit", "");
@@ -240,7 +288,7 @@ function headingWidth(th: HTMLElement): number {
 }
 
 /** Fits the table and marks its cut cells, again whenever its place, faces or content change. */
-function useFitTable(stacked: boolean) {
+function useFitTable() {
   const ref = useRef<HTMLTableElement | null>(null);
   useLayoutEffect(() => {
     const table = ref.current;
@@ -249,7 +297,7 @@ function useFitTable(stacked: boolean) {
     const content = new MutationObserver(() => soon());
     const fit = () => {
       fitTable(table);
-      markCutCells(table, stacked && !isWide());
+      markCutCells(table, table.hasAttribute("data-narrow"));
       // Our own colgroup and marks are not a content change.
       content.takeRecords();
     };
@@ -276,13 +324,13 @@ function useFitTable(stacked: boolean) {
       place?.disconnect();
       document.fonts?.removeEventListener?.("loadingdone", soon);
     };
-  }, [stacked]);
+  }, []);
   return ref;
 }
 
-/* 40px rows and a 36px heading, from the width where a table has columns. */
+/* 40px rows and a 36px heading, where a pointer presses them and not a finger. */
 const COMPACT =
-  "md:[--werft-row-min-height:--spacing(10)] md:[--werft-row-head-min-height:--spacing(9)]";
+  "lg:[--werft-row-min-height:--spacing(10)] lg:[--werft-row-head-min-height:--spacing(9)]";
 
 export type TableContainerProps = ComponentProps<"section"> & {
   readonly label: string;
@@ -319,7 +367,8 @@ export function TableContainer({
         framed
           ? ["rounded-card bg-card shadow-card", COMPACT]
           : // On a phone, room for a control's hairline at the scroller's edge.
-            "max-md:-mx-1 max-md:px-1 md:-mx-(--werft-table-padding-x)",
+            // Rows drawn on a tablet stand there too.
+            "max-md:-mx-1 max-md:px-1 md:-mx-(--werft-table-padding-x) md:has-[>[data-narrow]]:-mx-1 md:has-[>[data-narrow]]:px-1",
         className,
       )}
       {...props}
@@ -329,9 +378,11 @@ export function TableContainer({
 
 export type TableProps = ComponentProps<"table"> & {
   /**
-   * Under 768px each row becomes its first cell's line and the summary under
-   * it (TableCell `summary`); the other cells hide but `keepOnPhone` ones.
-   * Off, the table keeps its columns and scrolls sideways.
+   * On a phone or a tablet whose width does not hold the columns, each row
+   * becomes its first cell's line and the summary under it (TableCell
+   * `summary`); the other cells hide but `keepOnPhone` ones. A table that fits
+   * stays a table. Style such a row with the `as-rows:` variant, not by the
+   * screen's width. Off, the table keeps its columns and scrolls sideways.
    */
   readonly stackOnPhone?: boolean | undefined;
   /**
@@ -355,7 +406,7 @@ export function Table({
   onBlur,
   ...props
 }: TableProps): JSX.Element {
-  const own = useFitTable(stackOnPhone);
+  const own = useFitTable();
   const setRef = useCallback(
     (node: HTMLTableElement | null) => {
       own.current = node;
@@ -415,7 +466,7 @@ export function Table({
         onBlur={hideTip}
         className={cn(
           "group/table w-full border-separate border-spacing-0 text-control data-[fitted]:table-fixed data-[measuring]:table-auto data-[measuring]:w-auto",
-          stackOnPhone && "max-md:block",
+          "data-[narrow]:block",
           compact && COMPACT,
           className,
         )}
@@ -442,7 +493,7 @@ export function TableHeader({
   return (
     <thead
       data-slot="table-header"
-      className={cn("max-md:group-data-[stack]/table:hidden", className)}
+      className={cn("as-rows:hidden", className)}
       {...props}
     />
   );
@@ -457,7 +508,7 @@ export function TableBody({
       data-slot="table-body"
       className={cn(
         // The motion token is 0ms under reduced motion.
-        "max-md:group-data-[stack]/table:block md:[&>tr:hover>td]:bg-surface-sunken [&>tr>td]:transition-colors [&>tr>td]:duration-[var(--werft-motion-normal)]",
+        "as-rows:block md:group-not-data-[narrow]/table:[&>tr:hover>td]:bg-surface-sunken [&>tr>td]:transition-colors [&>tr>td]:duration-[var(--werft-motion-normal)]",
         className,
       )}
       {...props}
@@ -477,7 +528,7 @@ export function TableFooter({
     <tfoot
       data-slot="table-footer"
       className={cn(
-        "text-caption text-subtle-foreground [&>tr>td]:h-[var(--werft-row-head-min-height)] [&>tr>td]:border-b-0 max-md:group-data-[stack]/table:block max-md:group-data-[stack]/table:[&>tr]:border-b-0 max-md:group-data-[stack]/table:[&>tr]:pt-2 max-md:group-data-[stack]/table:[&>tr]:pb-0",
+        "text-caption text-subtle-foreground [&>tr>td]:h-[var(--werft-row-head-min-height)] [&>tr>td]:border-b-0 as-rows:block as-rows:[&>tr]:border-b-0 as-rows:[&>tr]:pt-2 as-rows:[&>tr]:pb-0",
         className,
       )}
       {...props}
@@ -502,9 +553,7 @@ export function TableSum({
   return (
     <>
       {label === undefined ? null : (
-        <span className="sr-only max-md:group-data-[stack]/table:not-sr-only">
-          {label}{" "}
-        </span>
+        <span className="sr-only as-rows:not-sr-only">{label} </span>
       )}
       <span
         data-slot="table-sum"
@@ -546,9 +595,9 @@ export function TableRow({
       data-inactive={inactive || undefined}
       data-selected={selected || undefined}
       className={cn(
-        "max-md:group-data-[stack]/table:flex max-md:group-data-[stack]/table:items-center max-md:group-data-[stack]/table:gap-3 max-md:group-data-[stack]/table:border-b max-md:group-data-[stack]/table:py-3",
+        "as-rows:flex as-rows:items-center as-rows:gap-3 as-rows:border-b as-rows:py-3",
         // The row's, not its last cell's: that one may be hidden there.
-        "max-md:group-data-[stack]/table:group-data-[framed]/frame:pr-[var(--werft-space-4)]",
+        "as-rows:group-data-[framed]/frame:pr-[var(--werft-space-4)]",
         // The second class keeps the ground under the pointer: without the
         // attribute in it, the body's hover rule would win.
         selected &&
@@ -624,18 +673,20 @@ export function TableHead({
 export type TableCellProps = ComponentProps<"td"> & {
   readonly variant?: TableCellVariant;
   /**
-   * In a stacked table under 768px, the one line under the first cell that
+   * In a stacked table drawn as rows, the one line under the first cell that
    * stands for the hidden cells, e.g. status · time · cost. Give it to the
    * first cell only; it ends in "…" when long.
    */
   readonly summary?: ReactNode;
   /**
    * A face before the cell's words: 24px beside them, and 32px beside both
-   * the words and the summary in a stacked table under 768px.
+   * the words and the summary in a stacked table drawn as rows.
    */
   readonly lead?: ReactNode;
-  /** In a stacked table under 768px, stays beside the first cell (a switch, a button, a sum). */
+  /** In a stacked table drawn as rows, stays beside the first cell (a switch, a button, a sum). */
   readonly keepOnPhone?: boolean | undefined;
+  /** The same on a tablet alone, whose rows have the room. */
+  readonly keepOnTablet?: boolean | undefined;
 };
 
 export function TableCell({
@@ -643,6 +694,7 @@ export function TableCell({
   summary,
   lead,
   keepOnPhone = false,
+  keepOnTablet = false,
   className,
   children,
   ...props
@@ -654,7 +706,7 @@ export function TableCell({
         <div
           data-slot="table-summary"
           // Cut sideways only: a small button's 44px reaches out up and down.
-          className="mt-1 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground leading-5 max-md:group-data-[stack]/table:block"
+          className="mt-1 hidden truncate overflow-x-clip overflow-y-visible font-normal text-description text-subtle-foreground leading-5 as-rows:block"
         >
           {summary}
         </div>
@@ -670,11 +722,12 @@ export function TableCell({
         CELL,
         "h-[var(--werft-row-min-height)] text-left leading-5 group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
         CELL_VARIANT[variant],
-        "max-md:group-data-[stack]/table:hidden max-md:group-data-[stack]/table:h-auto max-md:group-data-[stack]/table:border-0 max-md:group-data-[stack]/table:p-0 max-md:group-data-[stack]/table:group-data-[framed]/frame:last:pr-0",
-        "max-md:group-data-[stack]/table:first:block max-md:group-data-[stack]/table:first:min-w-0 max-md:group-data-[stack]/table:first:max-w-none max-md:group-data-[stack]/table:first:flex-1",
+        "as-rows:hidden as-rows:h-auto as-rows:border-0 as-rows:p-0 as-rows:group-data-[framed]/frame:last:pr-0",
+        "as-rows:first:block as-rows:first:min-w-0 as-rows:first:max-w-none as-rows:first:flex-1",
         // On the baseline a button would leave the room of a letter's tail under it.
         keepOnPhone &&
-          "max-md:group-data-[stack]/table:block max-md:group-data-[stack]/table:flex-none max-md:group-data-[stack]/table:overflow-visible max-md:group-data-[stack]/table:*:align-middle",
+          "as-rows:block as-rows:flex-none as-rows:overflow-visible as-rows:*:align-middle",
+        keepOnTablet && "md:as-rows:block md:as-rows:flex-none",
         className,
       )}
       {...props}
@@ -682,9 +735,9 @@ export function TableCell({
       {lead === undefined ? (
         words
       ) : (
-        <div className="flex min-w-0 items-center gap-2 max-md:group-data-[stack]/table:items-start max-md:group-data-[stack]/table:gap-3">
+        <div className="flex min-w-0 items-center gap-2 as-rows:items-start as-rows:gap-3">
           {/* The middle of two lines, and the top of more. */}
-          <span className="flex flex-none max-md:group-data-[stack]/table:mt-1.5 max-md:group-data-[stack]/table:*:size-8 max-md:group-data-[stack]/table:*:text-caption">
+          <span className="flex flex-none as-rows:mt-1.5 as-rows:*:size-8 as-rows:*:text-caption">
             {lead}
           </span>
           <div className="min-w-0 flex-1 truncate overflow-x-clip overflow-y-visible">
@@ -698,16 +751,32 @@ export function TableCell({
 
 /**
  * A stacked row's facts, a dot between two. One that does not fit starts a new
- * line and leaves its dot behind; empty ones are left out.
+ * line and leaves its dot behind; empty ones are left out. `oneLine` keeps every
+ * row of a list as tall as the next: what does not fit is cut from the end.
  */
 export function TableFacts({
   facts,
+  oneLine = false,
 }: {
   readonly facts: readonly ReactNode[];
+  readonly oneLine?: boolean;
 }): JSX.Element {
   const shown = facts.filter(
     (fact) => fact !== null && fact !== undefined && fact !== "",
   );
+  if (oneLine)
+    return (
+      // A state's dot and words, set on the baseline, would add a pixel.
+      <span className="block truncate *:align-top">
+        {shown.map((fact, at) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a row's facts keep their order
+          <Fragment key={at}>
+            {at === 0 ? null : <span aria-hidden="true">{" · "}</span>}
+            {fact}
+          </Fragment>
+        ))}
+      </span>
+    );
   return (
     // The first fact of each line has its dot in the margin, which is clipped.
     <span className="block overflow-x-clip">

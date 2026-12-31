@@ -15,11 +15,18 @@ export {
   setLine,
 } from "./handoff-lines.ts";
 export { createPostgresHandoffReader } from "./handoff-reader.ts";
-export { giveUpReturn, untoldReturns } from "./handoff-returns.ts";
+export {
+  anyToldOfChannels,
+  giveUpReturn,
+  untoldAnswers,
+  untoldReturns,
+  writtenIn,
+} from "./handoff-returns.ts";
 export {
   stopAgentHandoffs,
   stopChannelHandoffs,
   stopHiddenHandoffs,
+  stoppedHandoffsLine,
   stopsHandedOn,
   stopWorkspaceHandoffs,
 } from "./handoff-stops.ts";
@@ -43,3 +50,4 @@ export {
   emptyHandoffWordsOfSource,
   forgetHandoffsOfTurns,
 } from "./handoff-words.ts";
+export { tellSilentHandoffs } from "./silent-handoffs.ts";

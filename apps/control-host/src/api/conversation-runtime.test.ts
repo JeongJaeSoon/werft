@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { TALK_RECORD_TOOL } from "@werft-ai/contracts";
 import {
   FOLLOW_UP_WAKING,
   givingToolDefinitions,
+  personTurnToolDefinitions,
   type QueuedConversationTurn,
 } from "@werft-ai/platform";
 import {
@@ -273,6 +275,7 @@ describe("a mention's conversation turn", () => {
       place: "channel" | "dm",
       waking?: typeof FOLLOW_UP_WAKING,
       botScopes: readonly string[] = [],
+      managingTeam: string | null = "team-1",
     ) =>
       createMentionConversationTurns({
         ...(waking === undefined ? {} : { waking }),
@@ -298,6 +301,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
+            agent: { managing_team_id: managingTeam },
             active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
@@ -345,18 +349,16 @@ describe("a mention's conversation turn", () => {
       wait,
       wait,
     ]);
-    const work = ["scheduled_work"];
-    expect(queuedTurns.map((turn) => turn.scheduled_work_tools)).toEqual([
-      work,
-      work,
-      work,
-    ]);
-    // Refused there too where it may not, with why.
-    const handing = givingToolDefinitions().map(({ name }) => name);
-    expect(handing.length).toBeGreaterThan(0);
+    // Each is refused where it may not, with why.
+    const handing = [
+      ...givingToolDefinitions(),
+      ...personTurnToolDefinitions(),
+    ].map(({ name }) => name);
+    expect(handing).toContain("scheduled_work");
+    expect(handing).toContain("stop_work");
     expect(
       queuedTurns.map((turn) => turn.handoff_tools?.map(({ name }) => name)),
-    ).toEqual([handing, handing, handing]);
+    ).toEqual([handing, handing, [...handing, TALK_RECORD_TOOL]]);
     // One who called may ask of another channel, from a channel or their DM.
     // This agent's app was approved for no search, nor for files.
     expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([
@@ -371,6 +373,12 @@ describe("a mention's conversation turn", () => {
       [...four, "propose_routine"],
       [...four, "propose_routine"],
       [...four],
+    ]);
+    // Its question calls who asked in a channel's thread, not in their DM.
+    expect(queuedTurns.map((turn) => turn.reply_calls_asker)).toEqual([
+      true,
+      true,
+      undefined,
     ]);
     // A person's turn reads no repository, wherever it is.
     for (const turn of queuedTurns) {
@@ -393,6 +401,17 @@ describe("a mention's conversation turn", () => {
     ).toEqual([
       [["read_channel", "search_channels"], undefined],
       [["read_channel"], true],
+    ]);
+
+    // Its tasks keep a time only for the assistant, which no team manages.
+    queuedTurns.length = 0;
+    for (const team of ["team-1", null]) {
+      const dm = mentionsIn("dm", undefined, [], team);
+      await dm.start(mention as never, async () => {});
+    }
+    expect(queuedTurns.map((turn) => turn.tasks_keep_times)).toEqual([
+      undefined,
+      true,
     ]);
   });
 });

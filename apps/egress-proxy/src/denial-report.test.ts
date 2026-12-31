@@ -5,6 +5,7 @@ import type { TCPSocketListener } from "bun";
 import {
   createDenialReporter,
   createMcpServerRefusalReporter,
+  createMcpToolListReporter,
   type EgressDenial,
   egressTraceIdOf,
 } from "./denial-report.ts";
@@ -154,7 +155,7 @@ describe("the forward port reports what it refused", () => {
     );
     expect(answer).toStartWith("HTTP/1.1 403");
     expect(answer).toContain(
-      "egress denied: destination is not allowlisted (blocked.test:443)",
+      "connect to blocked.test: the address is not on this agent's allowed list",
     );
     expect(reported).toEqual([
       { token: TOKEN, host: "blocked.test", port: 443 },
@@ -168,7 +169,7 @@ describe("the forward port reports what it refused", () => {
       `GET http://Blocked.test/private/path?key=hidden HTTP/1.1\r\nhost: blocked.test\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
-    expect(answer).toContain("(blocked.test:80)");
+    expect(answer).toContain("connect to blocked.test:");
     expect(answer).not.toContain("private/path");
     expect(answer).not.toContain("hidden");
     expect(reported).toEqual([
@@ -184,7 +185,7 @@ describe("the forward port reports what it refused", () => {
         proxy.port,
         `CONNECT blocked.test:443 HTTP/1.1${extra}`,
       );
-      expect(answer).toContain("destination is not allowlisted");
+      expect(answer).toContain('"code":"address_not_allowed"');
     }
     expect(reported).toEqual([]);
   });
@@ -215,7 +216,7 @@ describe("the forward port reports what it refused", () => {
       `CONNECT private.test:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
-    expect(answer).toContain("10.0.0.7 is private");
+    expect(answer).toContain('"code":"address_reserved"');
     expect(reported).toEqual([]);
   });
 
@@ -230,7 +231,7 @@ describe("the forward port reports what it refused", () => {
         `CONNECT ${authority} HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
       );
       expect(answer).toStartWith("HTTP/1.1 403");
-      expect(answer).toContain("destination is not allowlisted");
+      expect(answer).toContain('"code":"address_not_allowed"');
       expect(answer).not.toContain(raw);
     }
     const portZero = await exchange(
@@ -261,7 +262,7 @@ describe("the forward port reports what it refused", () => {
       proxy.port,
       `CONNECT [2001:db8::1]:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
-    expect(answer).toContain("([2001:db8::1]:443)");
+    expect(answer).toContain("connect to [2001:db8::1]:");
     expect(reported).toEqual([
       { token: TOKEN, host: "2001:db8::1", port: 443 },
     ]);
@@ -273,6 +274,53 @@ describe("the forward port reports what it refused", () => {
       `CONNECT blocked.test:443 HTTP/1.1\r\nproxy-authorization: ${basic(TOKEN, "none")}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
+  });
+});
+
+describe("createMcpToolListReporter", () => {
+  test("posts the list to the authorizer's tool list path; one an older API refuses is logged by its number of tools", async () => {
+    const bearer = randomBytes(24).toString("hex");
+    const received: unknown[] = [];
+    let status = 200;
+    const authorizer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        received.push([
+          new URL(request.url).pathname,
+          request.headers.get("authorization"),
+          await request.json(),
+        ]);
+        return Response.json({}, { status });
+      },
+    });
+    try {
+      const { lines, logger } = recordingLogger();
+      const report = createMcpToolListReporter({
+        authorizerUrl: `http://127.0.0.1:${authorizer.port}/`,
+        token: bearer,
+        logger,
+      });
+      const list = {
+        token: `wet_${randomBytes(24).toString("base64url")}`,
+        server: "linear",
+        account: "a1",
+        tools: [{ name: "create_issue", readOnly: false }],
+      };
+      const until = Date.now() + 5_000;
+      report(list);
+      while (received.length === 0 && Date.now() < until) await Bun.sleep(10);
+      expect(received).toEqual([["/mcp-tool-lists", `Bearer ${bearer}`, list]]);
+      expect(lines).toEqual([]);
+      status = 404;
+      report(list);
+      while (lines.length === 0 && Date.now() < until) await Bun.sleep(10);
+      expect(lines).toMatchObject([[expect.any(String), { tools: 1 }]]);
+      expect(JSON.stringify(lines)).not.toContain(list.token);
+      expect(JSON.stringify(lines)).not.toContain("create_issue");
+    } finally {
+      authorizer.stop(true);
+    }
   });
 });
 

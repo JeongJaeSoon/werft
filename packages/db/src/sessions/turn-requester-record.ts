@@ -11,7 +11,11 @@ import { usageRecord } from "./usage-record.ts";
  */
 export async function turnRequesterRecord(
   tx: Database,
-  { principal, wokenBy }: { principal: Principal; wokenBy?: WokenBy },
+  {
+    principal,
+    wokenBy,
+    undoes,
+  }: { principal: Principal; wokenBy?: WokenBy; undoes?: number },
   by: {
     usage: UsageDecision | null;
     requester: Requester;
@@ -19,16 +23,26 @@ export async function turnRequesterRecord(
   },
 ) {
   const { actor } = principal;
+  const auth = await requesterAuthOf(tx, actor, by.requester);
   const asked = {
     ...usageRecord(by.usage, by.requester),
-    requesterAuth: await requesterAuthOf(tx, actor, by.requester),
+    requesterAuth: auth && { ...auth, ...(undoes && { undoes }) },
   };
-  return wokenBy === undefined || wokenBy.method === "handoff_turn"
-    ? { actorId: actor?.userId ?? null, ...asked }
-    : {
-        actorId: null,
-        requesterKind: "agent",
-        requesterId: by.agentId,
-        requesterAuth: { ...wokenBy, root: requesterRootOf(asked) },
-      };
+  if (wokenBy === undefined || wokenBy.method === "handoff_turn") {
+    return { actorId: actor?.userId ?? null, ...asked };
+  }
+  const own = {
+    actorId: null,
+    requesterKind: "agent",
+    requesterId: by.agentId,
+  };
+  if (wokenBy.method === "person_routine") {
+    const { asked_on: requesterAuth, ...woken } = wokenBy;
+    const root = requesterRootOf({ ...asked, requesterAuth });
+    return { ...own, requesterAuth: { ...woken, root } };
+  }
+  return {
+    ...own,
+    requesterAuth: { ...wokenBy, root: requesterRootOf(asked) },
+  };
 }

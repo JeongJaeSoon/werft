@@ -153,6 +153,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
       description:
         "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn, or in the turn that continues it when the session parked first; it is never remembered for the session. The third call in a row that auto mode refuses waits for the answer itself: unless the session parked first, an allow runs that call.",
     }),
+    read_whole: z.literal(true).optional().meta({
+      description:
+        "Present on a call the assistant makes to a connected tool: an allow is for this one call with exactly this input, so show all of `input` where it is allowed. It is never remembered for the session.",
+    }),
     classifier_limit: classifierLimitSchema.optional().meta({
       description:
         "Beside `classifier`, when its `reason` opens with the engine's own notice of how many calls it refused: `kind` is `in_a_row` or `in_all`, `count` is how many, and `reason` is what follows the notice, why this call was refused. Absent when the engine gave no such notice or its words were not recognised: show `classifier.reason` whole then.",
@@ -261,11 +265,14 @@ export const stoppedWaitItemSchema = z.object({
   agent_name: z.string().nullable(),
   reason: z.string(),
   held_cause: z.string().optional(),
+  // Empty for one that waited for a time.
   repository: z.string(),
   // Null where the commit has none, or it was never opened.
   pull_request_number: z.number().int().positive().nullable(),
   // The commit whose checks it waited for; absent from an older server.
   commit_sha: z.string().nullable().optional(),
+  // The time it waited for; absent for any other.
+  due_at: timestampSchema.optional(),
   stopped_at: timestampSchema,
 });
 export const endingNoticeItemSchema = z.object({
@@ -288,10 +295,34 @@ export const endingNoticeItemSchema = z.object({
   told_at: timestampSchema,
 });
 export const endingNoticeParamsSchema = z.object({ id: z.guid() });
+/** `use`: the person's own account, each answer shown to them first. */
+export const ACCOUNT_ASK_ANSWERS = ["use", "decline"] as const;
+export const accountNoticeItemSchema = z.object({
+  id: z.guid(),
+  need: z.enum(["choose", "connect", "reconnect"]),
+  // Null when someone else has to connect it.
+  account: z.enum(["own", "agent", "workspace"]).nullable(),
+  // Empty for one that takes no answer: it goes once the account is there.
+  answers: z.array(z.enum(ACCOUNT_ASK_ANSWERS)),
+  server_name: z.string(),
+  session_id: sessionIdSchema,
+  session_title: z.string().nullable(),
+  // Both null for an agent GET /v1/sessions does not name to the caller.
+  agent_id: agentIdSchema.nullable(),
+  agent_name: z.string().nullable(),
+  asked_at: timestampSchema,
+  // Null for a question open until it is answered.
+  expires_at: timestampSchema.nullable(),
+});
+export const accountAskParamsSchema = z.object({ id: z.guid() });
+export const answerAccountAskRequestSchema = z
+  .object({ choice: z.enum(ACCOUNT_ASK_ANSWERS) })
+  .strict();
 export const listAnswerablePendingRequestsResponseSchema = z.object({
   items: z.array(answerablePendingRequestSchema),
   stopped_waits: z.array(stoppedWaitItemSchema).optional(),
   session_endings: z.array(endingNoticeItemSchema).optional(),
+  account_notices: z.array(accountNoticeItemSchema).optional(),
   more: z.boolean().meta({
     description: `True when not every request is listed: with \`session_count\`, more than ${ANSWERABLE_PENDING_REQUESTS_MAX} are the caller's to answer and the oldest are listed; without it, the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests and only the oldest of them were looked through.`,
   }),
@@ -307,6 +338,10 @@ export type AnswerablePendingRequest = z.infer<
 >;
 export type StoppedWaitItem = z.infer<typeof stoppedWaitItemSchema>;
 export type EndingNoticeItem = z.infer<typeof endingNoticeItemSchema>;
+export type AccountNoticeItem = z.infer<typeof accountNoticeItemSchema>;
+export type AnswerAccountAskRequest = z.infer<
+  typeof answerAccountAskRequestSchema
+>;
 export type ListAnswerablePendingRequestsResponse = z.infer<
   typeof listAnswerablePendingRequestsResponseSchema
 >;

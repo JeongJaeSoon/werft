@@ -1558,6 +1558,7 @@ export async function startFakeGitHub(
         html_url: `${origin()}/apps/${app.slug}`,
         client_id: `Iv23li${app.slug}`,
         permissions: app.permissions,
+        events: ["push"],
         owner: { id: 9000, login: "fake-owner", type: "Organization" },
       });
     }

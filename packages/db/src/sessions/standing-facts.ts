@@ -1,6 +1,8 @@
+import { type TurnStatus, UNFINISHED_TURN_STATUSES } from "@werft-ai/contracts";
 import type { StandingFact } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { turns } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { sessionHidden } from "./hidden-session.ts";
 import { type Expression, expression } from "./session-fragments.ts";
 
@@ -42,6 +44,15 @@ export const laterTurnBegan = (
     AND CASE WHEN ${turn} IS NULL THEN lt.started_at > ${at}
       ELSE lt.sequence > ${turn} END)`;
 
+/** Whether a turn of `session` after turn `turn` is at one of `statuses`. */
+export const laterTurnAt = (
+  session: Expression,
+  turn: Expression,
+  statuses: readonly TurnStatus[],
+) => sql`EXISTS (
+  SELECT 1 FROM turns st WHERE st.session_id = ${session}
+    AND st.sequence > ${turn} AND st.status IN (${sqlLiterals(statuses)}))`;
+
 /**
  * Whether a turn after `turn` goes on from it, still queued or not, so that a
  * [Continue] of it makes none (`continuedTurn`).
@@ -79,6 +90,12 @@ const factOfTurn = (turn: {
   return {
     session_over: over,
     later_turn: later,
+    later_turn_open: laterTurnAt(
+      turn.session,
+      turn.sequence,
+      UNFINISHED_TURN_STATUSES,
+    ),
+    later_turn_done: laterTurnAt(turn.session, turn.sequence, ["completed"]),
     gone_on: goneOnFrom(turn.session, turn.sequence),
     ask_over: sql`(${over} OR ${later})`,
   } satisfies { [fact in StandingFact]?: SQL };
@@ -103,6 +120,34 @@ export const sessionSourceDeletedBy = (session: Expression, at: Expression) =>
   sql`EXISTS (
   SELECT 1 FROM sessions ds WHERE ds.id = ${session}
     AND ds.source_deleted_at <= ${at})`;
+
+/**
+ * Whether nobody has to ask for `host`:`port` for `agent` any more: a request
+ * of its own is open or was decided after `at`, an owner allowed the address,
+ * or a block shuts it.
+ */
+export const addressSettled = ({
+  agent,
+  host,
+  port,
+  at,
+}: Record<"agent" | "host" | "port" | "at", Expression>) => sql`(EXISTS (
+  SELECT 1 FROM egress_allow_requests ar
+  JOIN egress_allow_request_agents ra ON ra.request_id = ar.id
+  WHERE ra.agent_id = ${agent} AND ar.host = ${host} AND ar.port = ${port}
+    AND (ar.state = 'open'
+      OR (ar.state IN ('allowed', 'returned') AND ar.decided_at >= ${at})))
+  OR EXISTS (
+  SELECT 1 FROM agents sa
+  JOIN egress_bundle_entries be ON be.workspace_id = sa.workspace_id
+  JOIN egress_bundle_places bp ON bp.bundle_id = be.bundle_id
+  WHERE sa.id = ${agent} AND be.port = ${port}
+    AND (bp.agent_id IS NULL OR bp.agent_id = sa.id)
+    AND CASE be.kind WHEN 'block' THEN be.host = ${host}
+        OR (be.host LIKE '*.%'
+          AND right(${host}, length(be.host) - 1) = substr(be.host, 2))
+      WHEN 'allow' THEN be.host = ${host} AND be.methods IS NULL
+        AND cardinality(be.path_patterns) = 0 END))`;
 
 /** Whether the work of `session` was saved after `at`. */
 export const sessionSavedAfter = (session: Expression, at: Expression) =>

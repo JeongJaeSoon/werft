@@ -4,6 +4,7 @@ import {
   isRecord,
   isStorableIdentifier,
   mcpPartsOf,
+  OPTIONAL_MCP_PARTS,
   SESSION_EXTENSIONS_BYTES,
   unlistableToolHint,
   WORKSPACE_MCP_TOOL_DESCRIPTION_MAX,
@@ -11,6 +12,7 @@ import {
 } from "@werft-ai/contracts";
 import { OutsideError } from "@werft-ai/runtime-core";
 import { mint } from "@werft-ai/system";
+import type { McpTokenRevocationOutcome } from "../ports/mcp-token-revocations.ts";
 import {
   type ClientAuthMethod,
   type ListedWorkspaceMcpTool,
@@ -704,16 +706,24 @@ export function refreshTokens(
   );
 }
 
+type RevokeInput = ClientCredentials & {
+  pin: WorkspaceMcpOAuthPin;
+  token: string;
+  hint: "refresh_token" | "access_token";
+};
+
 /** RFC 7009, best effort: true when the server took it. */
-export async function revokeToken(
+export const revokeToken = async (
   deps: WorkspaceMcpRemoteDeps,
-  input: ClientCredentials & {
-    pin: WorkspaceMcpOAuthPin;
-    token: string;
-    hint: "refresh_token" | "access_token";
-  },
-): Promise<boolean> {
-  if (input.pin.revocationEndpoint === null) return false;
+  input: RevokeInput,
+): Promise<boolean> => (await askToRevoke(deps, input)) === "revoked";
+
+/** The same, and whether asking again later may end otherwise. */
+export async function askToRevoke(
+  deps: WorkspaceMcpRemoteDeps,
+  input: RevokeInput,
+): Promise<McpTokenRevocationOutcome> {
+  if (input.pin.revocationEndpoint === null) return "refused";
   const form = new URLSearchParams({
     token: input.token,
     token_type_hint: input.hint,
@@ -743,10 +753,16 @@ export async function revokeToken(
       headers,
       body: form.toString(),
     });
-    return response.status === 200;
+    if (response.status === 200) return "revoked";
+    return response.status >= 500 || [408, 425, 429].includes(response.status)
+      ? "later"
+      : "refused";
   } catch (error) {
-    if (error instanceof WorkspaceMcpRemoteError) return false;
-    throw error;
+    if (!(error instanceof WorkspaceMcpRemoteError)) throw error;
+    return error.reason === "unreachable" ||
+      error.reason === "installation_hosts_pending"
+      ? "later"
+      : "refused";
   }
 }
 
@@ -792,9 +808,11 @@ export async function listTools(
   // fails fails the read, so no list is kept that lacks its tools.
   const [{ readBytes, ...first }, ...others] = await Promise.all([
     listToolsAt(deps, input),
-    ...Object.values(mcpPartsOf(input.url)).map((url) =>
-      listToolsAt(deps, { ...input, url }),
-    ),
+    ...Object.entries(mcpPartsOf(input.url)).map(([part, url]) => {
+      const known = OPTIONAL_MCP_PARTS[part];
+      const listed = listToolsAt(deps, { ...input, url });
+      return known === undefined ? listed : listedIfAny(listed, known, input);
+    }),
   ]);
   let bytes = readBytes;
   const names = new Set(first.tools.map(({ name }) => name));
@@ -811,8 +829,34 @@ export async function listTools(
   return first;
 }
 
+/**
+ * What a part the server works without lists. While it does not answer, its
+ * tools are as they were read before, so one bad moment takes none away.
+ */
+async function listedIfAny(
+  listed: ReturnType<typeof listToolsAt>,
+  known: readonly string[],
+  { before = [] }: ListInput,
+): ReturnType<typeof listToolsAt> {
+  try {
+    const read = await listed;
+    if (read.incomplete === null && read.unlistable === null) return read;
+  } catch (error) {
+    if (!(error instanceof WorkspaceMcpRemoteError)) throw error;
+  }
+  return {
+    tools: before.filter(({ name }) => known.includes(name)),
+    skipped: 0,
+    unlistable: null,
+    incomplete: null,
+    readBytes: 0,
+  };
+}
+
 type ListInput = {
   url: string;
+  /** The tools last read for the same connection. */
+  before?: readonly ListedWorkspaceMcpTool[];
   serverName: string;
   /** Null for a server that takes no credential: no Authorization goes. */
   token: string | null;
@@ -898,30 +942,47 @@ export async function callTool(
     args: Record<string, unknown>;
   },
 ): Promise<Record<string, unknown>> {
+  const call = await toolCaller(deps, input);
+  return call(input.name, input.args);
+}
+
+/** `callTool` for several calls over one handshake, under one deadline. */
+export async function toolCaller(
+  deps: WorkspaceMcpRemoteDeps,
+  input: Pick<ListInput, "url" | "token">,
+) {
   const deadline = Date.now() + TOOLS_LIST_DEADLINE_MS;
   const { call } = await opened(deps, input, () => deadline - Date.now());
-  const response = await call(
-    JSON.stringify({
-      jsonrpc: "2.0",
-      id: 2,
-      method: "tools/call",
-      params: { name: input.name, arguments: input.args },
-    }),
-  );
-  const answer = bodiesOf(response).find(
-    (message) => isRecord(message) && message.id === 2,
-  );
-  const result = isRecord(answer) ? answer.result : null;
-  if (!isRecord(result) || result.isError === true) {
-    throw fail(
-      "tool_refused",
-      "The server did not carry out a call with this account",
+  let last = 1;
+  return async (
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> => {
+    last += 1;
+    const id = last;
+    const response = await call(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name, arguments: args },
+      }),
     );
-  }
-  if (isRecord(result.structuredContent)) return result.structuredContent;
-  const [first] = Array.isArray(result.content) ? result.content : [];
-  const said = isRecord(first) ? jsonOf(stringOf(first.text) ?? "") : null;
-  return isRecord(said) ? said : {};
+    const answer = bodiesOf(response).find(
+      (message) => isRecord(message) && message.id === id,
+    );
+    const result = isRecord(answer) ? answer.result : null;
+    if (!isRecord(result) || result.isError === true) {
+      throw fail(
+        "tool_refused",
+        "The server did not carry out a call with this account",
+      );
+    }
+    if (isRecord(result.structuredContent)) return result.structuredContent;
+    const [first] = Array.isArray(result.content) ? result.content : [];
+    const said = isRecord(first) ? jsonOf(stringOf(first.text) ?? "") : null;
+    return isRecord(said) ? said : {};
+  };
 }
 
 async function listToolsAt(
@@ -1039,6 +1100,19 @@ async function listToolsAt(
     // A last page can take the read past what a session carries too.
     readBytes,
   };
+}
+
+/** The tools of a list a server gave a session that a session could call. */
+export function seenMcpTools(
+  server: string,
+  tools: readonly { name: string; readOnly: boolean }[],
+): (readonly [string, boolean])[] {
+  const names = new Set<string>();
+  return tools.flatMap(({ name, readOnly }) => {
+    if (names.has(name) || !isMcpToolName(`mcp__${server}__${name}`)) return [];
+    names.add(name);
+    return [[name, readOnly] as const];
+  });
 }
 
 function utf8Bytes(text: string): number {

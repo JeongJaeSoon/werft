@@ -3,7 +3,7 @@ import {
   requesterAuthSchema,
   saveBlockLine,
 } from "@werft-ai/contracts";
-import type { MemorySaving } from "@werft-ai/platform";
+import { type MemorySaving, UPDATE_NOT_SAVED } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { endedByUpdateLine } from "../action/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
@@ -18,6 +18,7 @@ import { contextCoverage } from "./context-gap.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
 import {
   deliveredTurnInput,
+  type EditedWords,
   type InputSources,
   workLeftUnsaved,
 } from "./cut-off-input.ts";
@@ -35,14 +36,20 @@ import {
 import { deniedLine } from "./request-denial.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { saveBlockOfRow } from "./save-block-row.ts";
-import { carriedInput } from "./session-carries.ts";
+import { carriedInput, hearsFromTheStart } from "./session-carries.ts";
 import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { nameTakenAlong, takenAlongLine } from "./taken-along.ts";
+import { talkToldFirst } from "./talk-told.ts";
+import type { WebAddressBox } from "./web-address-key.ts";
+import { keepSentAddresses } from "./web-addresses.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
-  Pick<SessionSourceParticipation, "alsoInheriting" | "directSourceDeletedAt"> &
+  Pick<
+    SessionSourceParticipation,
+    "alsoInheriting" | "directSourceDeletedAt" | "remindersToldWith"
+  > &
   Pick<SessionPlaceParticipation, "place"> &
   MemoryReaders &
   CutTurnRequesterParticipation &
@@ -57,6 +64,17 @@ export type HandoffSources = InputSources &
       tx: Database,
       turn: { sessionId: string; sequence: number },
       held: { attemptId: string; through: number },
+    ) => Promise<string | null>;
+    /** What the session handed on that was stopped since its last turn. */
+    stoppedHandoffs: (
+      tx: Database,
+      turn: { sessionId: string; sequence: number },
+    ) => Promise<string | null>;
+    /** Which MCP servers the turn has no account for, and what to do then. */
+    absentConnections: (
+      tx: Database,
+      turn: { sessionId: string; sequence: number },
+      attemptId: string,
     ) => Promise<string | null>;
     /** Which language to answer the turn in, where that needs saying. */
     askedLanguage: (
@@ -97,7 +115,11 @@ async function wokenTurnNow(
     const now = { ...turn, requesterAuth };
     return { turn: now, judged: now };
   }
-  if (auth?.method !== "wait" && auth?.method !== "follow_up") {
+  if (
+    auth?.method !== "wait" &&
+    auth?.method !== "follow_up" &&
+    auth?.method !== "person_routine"
+  ) {
     return { turn, judged: turn };
   }
   const now = await askerNow(tx, workspaceId, auth.root, sources);
@@ -148,13 +170,15 @@ export const WITHDRAWN_MEMORY_LINE =
 /**
  * What goes ahead of an input whose turn saves nothing to the agent's memory,
  * so that it is never said to be saved. It gives no reason, and has none
- * given: why would tell of who spoke here, or of memory kept for others.
+ * given: why would tell of who spoke here, or of memory kept for others. A
+ * package update's is no secret to who reads the session.
  */
 export function unsavedMemoryLine(
   saving: MemorySaving | null,
   place: "thread" | "session",
 ): string | null {
   if (saving === null || saving === "here") return null;
+  if (saving === "update") return UPDATE_NOT_SAVED;
   const answer =
     saving === "new_thread"
       ? `say only that you cannot save to memory in this ${place}, and ask them to say it again in a new ${place}`
@@ -169,14 +193,17 @@ export function unsavedMemoryLine(
  */
 export async function prepareTurnHandoff(
   tx: Database,
-  sources: HandoffSources,
+  of: HandoffSources,
   {
     session,
     attempt,
     turn: queued,
     redelivery,
     now,
+    box,
   }: {
+    /** For the web addresses in a request edited since, of the assistant's. */
+    box: WebAddressBox;
     session: SessionRow;
     attempt: AttemptRow;
     turn: typeof turns.$inferSelect;
@@ -184,6 +211,11 @@ export async function prepareTurnHandoff(
     now: Date;
   },
 ) {
+  const edited: EditedWords[] = [];
+  const sources: HandoffSources = {
+    ...of,
+    gaveEdited: (given) => edited.push(given),
+  };
   const { turn, judged } = redelivery
     ? { turn: queued, judged: queued }
     : await wokenTurnNow(tx, sources, session.workspaceId, queued);
@@ -199,13 +231,18 @@ export async function prepareTurnHandoff(
     },
     sources,
   );
-  const carried = await carriedInput(tx, sources, session, turn, attempt.id);
-  if (carried !== null) {
-    delivered.message = `${carried}\n\n${delivered.message}`;
+  if (await hearsFromTheStart(tx, session, turn, attempt.id)) {
+    const carried = await carriedInput(tx, sources, session);
+    if (carried !== null) {
+      delivered.message = `${carried}\n\n${delivered.message}`;
+    }
+    const talk = await talkToldFirst(tx, sources, session);
+    if (talk !== null) delivered.message += `\n\n${talk}`;
   }
   const named = await agentsNamedIn(tx, session.id, [delivered.message]);
   delivered.message = named(delivered.message);
-  await nameTakenAlong(tx, turn, sources);
+  const reminders = await sources.remindersToldWith(tx, turn);
+  await nameTakenAlong(tx, turn, sources, reminders);
   const block = saveBlockOfRow(session);
   for (const line of [
     await sources.threadPosts(tx, turn, {
@@ -220,8 +257,10 @@ export async function prepareTurnHandoff(
     session.checkpointPendingAttemptId === attempt.id && block !== null
       ? saveBlockLine(block)
       : null,
-    await takenAlongLine(tx, turn, session.workspaceId, sources),
+    await takenAlongLine(tx, turn, session.workspaceId, sources, reminders),
+    await sources.stoppedHandoffs(tx, turn),
     await deniedLine(tx, turn),
+    await sources.absentConnections(tx, turn, attempt.id),
   ]) {
     if (line !== null) delivered.message = `${line}\n\n${delivered.message}`;
   }
@@ -235,10 +274,8 @@ export async function prepareTurnHandoff(
     {
       session,
       turn,
-      prepended:
-        !redelivery && delivered.record?.prependSkipReason === null
-          ? delivered.record.prependedTurn
-          : null,
+      prepended: delivered.putFirst === null ? [] : [delivered.putFirst],
+      quoted: delivered.quoted,
     },
     sources,
   );
@@ -274,6 +311,11 @@ export async function prepareTurnHandoff(
   // A source deletion can hold the input read past the end of the lease.
   if (!leaseHeld(attempt, await dbNow(tx))) return "lease_expired";
   if (!revoked) {
+    // Its asker's own words, as when it came, and only now that they are given.
+    for (const { requesterId, text } of edited) {
+      const asked = { sessionId: session.id, requesterId };
+      await keepSentAddresses(tx, box, asked, [text]);
+    }
     // A worker that was handed none reads none, whatever the turn may.
     const handed = held === "none" ? NO_MEMORY : memory;
     return { delivered, memory: handed, preface };

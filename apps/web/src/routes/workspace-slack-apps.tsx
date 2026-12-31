@@ -12,7 +12,10 @@ import {
   Button,
   buttonVariants,
   Code,
+  ConfirmDialog,
   EmptyState,
+  FieldError,
+  RowAction,
   RowList,
   RowListItem,
   SettingsSection,
@@ -33,10 +36,10 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { type Outcome, ResultLine } from "../components/outcome.tsx";
 import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
-import { slackFailure } from "./agent-detail/slack/shared.ts";
+import { appDeletedKey, slackFailure } from "./agent-detail/slack/shared.ts";
 import { sectionTarget } from "./integration-sections.tsx";
 
 type MadeApp = ListWorkspaceSlackAppsResponse["items"][number];
@@ -104,10 +107,8 @@ export function SlackApps() {
       titleAs="h3"
       title={t("workspace.slackApps")}
       box={apps.isPending || apps.isError || none}
+      result={<ResultLine outcome={outcome} />}
     >
-      {left.length > 0 || outcome ? (
-        <OutcomeLine outcome={outcome} live />
-      ) : null}
       {apps.isPending ? (
         <Skeleton width="50%" label={t("status.loading.title")} />
       ) : apps.isError ? (
@@ -119,17 +120,18 @@ export function SlackApps() {
           {left.length > 0 ? (
             <LeftInSlack items={left} onOutcome={setOutcome} />
           ) : null}
-          {items.length > 0 ? <AppTable items={items} /> : null}
+          {items.length > 0 ? (
+            <AppTable items={items} onOutcome={setOutcome} />
+          ) : null}
         </>
       )}
     </SettingsSection>
   );
 }
 
-/** What Slack lists the app under. */
-const nameInSlack = (item: MadeApp, workspace: string, t: Translate) =>
+const nameOfApp = (item: MadeApp, t: Translate) =>
   item.slack_app.kind === "link"
-    ? `Werft · ${workspace}`
+    ? t("slackSystem.title")
     : (item.agent?.name ?? t("workspace.slackAppsNoAgent"));
 
 /** Apps deleted here that wait for an owner to take them out of Slack. */
@@ -143,11 +145,11 @@ function LeftInSlack({
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
-  const workspace = useMe()?.workspace;
-  const workspaceId = workspace?.id ?? "";
-  const nameOf = (item: MadeApp) => nameInSlack(item, workspace?.name ?? "", t);
+  const workspaceId = useMe()?.workspace?.id ?? "";
+  const nameOf = (item: MadeApp) => nameOfApp(item, t);
   const recheck = useMutation({
-    onMutate: () => onOutcome(null),
+    onMutate: () =>
+      onOutcome({ kind: "notice", text: t("slack.eventsUrl.checking") }),
     mutationFn: (item: MadeApp) =>
       unwrap(
         client.POST("/v1/workspaces/{id}/slack/apps/{app_id}/cleanup", {
@@ -159,7 +161,7 @@ function LeftInSlack({
       await cache.invalidateQueries({
         queryKey: scopedKey(client, "workspace", workspaceId, "slack-apps"),
       });
-      if (slack_cleanup === null) return;
+      if (slack_cleanup === null) return onOutcome(null);
       onOutcome(
         slack_cleanup.outcome === "done"
           ? { kind: "notice", text: t("slack.appCheck.gone", { name }) }
@@ -182,13 +184,14 @@ function LeftInSlack({
               <Button
                 type="button"
                 disabled={recheck.isPending}
+                busy={
+                  recheck.isPending &&
+                  recheck.variables === item &&
+                  t("slack.working")
+                }
                 onClick={() => recheck.mutate(item)}
               >
-                {t(
-                  recheck.isPending && recheck.variables === item
-                    ? "slack.working"
-                    : "slack.appCheck.recheck",
-                )}
+                {t("slack.appCheck.recheck")}
               </Button>
             }
           >
@@ -204,7 +207,79 @@ function LeftInSlack({
   );
 }
 
-function AppTable({ items }: { readonly items: readonly MadeApp[] }) {
+/** Takes a deleted agent's app out of Slack: no page of the agent is left to. */
+function DeleteApp({
+  item,
+  name,
+  onOutcome,
+}: {
+  readonly item: MadeApp;
+  readonly name: string;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const workspaceId = useMe()?.workspace?.id ?? "";
+  const [asking, setAsking] = useState(false);
+  const remove = useMutation({
+    onMutate: () => onOutcome(null),
+    mutationFn: () =>
+      unwrap(
+        client.DELETE("/v1/workspaces/{id}/slack/apps/{app_id}", {
+          params: { path: { id: workspaceId, app_id: item.slack_app.id } },
+        }),
+      ),
+    onSuccess: async ({ slack_cleanup }) => {
+      onOutcome({ kind: "notice", text: t(appDeletedKey(slack_cleanup)) });
+      setAsking(false);
+      await cache.invalidateQueries({
+        queryKey: scopedKey(client, "workspace", workspaceId, "slack-apps"),
+      });
+    },
+  });
+  return (
+    <>
+      <RowAction
+        aria-label={`${t("slack.delete")}: ${name}`}
+        onClick={() => {
+          remove.reset();
+          setAsking(true);
+        }}
+      >
+        {t("slack.delete")}
+      </RowAction>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t("workspace.slackAppsDeleteTitle", { name })}
+        consequence={t("workspace.slackAppsDeleteWarning")}
+        target={
+          item.slack_app.app_id
+            ? `${t("slack.appId")} ${item.slack_app.app_id}`
+            : undefined
+        }
+        confirmLabel={t("slack.delete")}
+        cancelLabel={t("common.cancel")}
+        tone="danger"
+        busy={remove.isPending}
+        onConfirm={() => remove.mutate()}
+      >
+        {remove.error ? (
+          <FieldError>{slackFailure(remove.error, t)}</FieldError>
+        ) : null}
+      </ConfirmDialog>
+    </>
+  );
+}
+
+function AppTable({
+  items,
+  onOutcome,
+}: {
+  readonly items: readonly MadeApp[];
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
   const { t, locale } = useI18n();
   return (
     <TableContainer label={t("workspace.slackAppsList")} framed>
@@ -262,7 +337,15 @@ function AppTable({ items }: { readonly items: readonly MadeApp[] }) {
                 </TableCell>
                 <TableCell>{updated}</TableCell>
                 <TableCell variant="actions" keepOnPhone>
-                  {item.agent ? (
+                  {item.agent?.deleted ? (
+                    item.slack_app.state === "created" ? (
+                      <DeleteApp
+                        item={item}
+                        name={name}
+                        onOutcome={onOutcome}
+                      />
+                    ) : null
+                  ) : item.agent ? (
                     <Link
                       to="/agents/$id"
                       params={{ id: item.agent.id }}
@@ -292,7 +375,11 @@ function AppState({ item }: { readonly item: MadeApp }) {
   const connected = state === "created" && !!item.agent?.installed;
   return (
     <>
-      {item.slack_app.uncertain ? (
+      {item.agent?.deleted ? (
+        <StatusText status="idle">
+          {t("workspace.slackAppsAgentDeleted")}
+        </StatusText>
+      ) : item.slack_app.uncertain ? (
         <StatusText status="wait">{t("slack.state.uncertain")}</StatusText>
       ) : state === "creating" ? (
         <StatusText status="run">{t("workspace.slackAppsCreating")}</StatusText>

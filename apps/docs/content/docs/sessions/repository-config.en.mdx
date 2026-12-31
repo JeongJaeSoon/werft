@@ -1,5 +1,5 @@
 ---
-title: "Repository configuration file (.werft) (partly working)"
+title: "Repository configuration file (.werft)"
 description: "Put environment variables and setup and start commands in .werft/config.yaml, and the agent in a session gets them. Docker and choosing a tool image do not work yet."
 ---
 
@@ -83,7 +83,7 @@ These names cannot be used under `env`. The line is left out, and the repository
 
 A line whose value looks like a secret is also dropped and reported. A value that starts with a URL whose host is `localhost`, `127.0.0.1` or `[::1]`, such as a database inside the session, is not dropped for the login in that URL. The exception does not apply when the login itself looks like a secret, when the URL changes the target with `host`, `hostaddr` or `service`, or when the value contains whitespace.
 
-[Look-around runs](/integrations/slack-use#routine) get no commands or values. A session opened with **Start** on a look-around proposal is an ordinary session.
+[Look-around runs](/autonomy/routines) get no commands or values. A session opened with **Start** on a look-around proposal is an ordinary session.
 
 ## What goes in the file and what goes in the console
 

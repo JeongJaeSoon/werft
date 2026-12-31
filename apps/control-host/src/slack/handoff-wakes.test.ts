@@ -18,6 +18,7 @@ import {
   followUpQueuedTry,
   followUpTurn,
 } from "@werft-ai/db/testing/follow-ups";
+import { setWaitBudget, spendBudget } from "@werft-ai/db/testing/waits";
 import {
   ANSWER_HANDOFF_TOOL,
   ASK_GIVER_TOOL,
@@ -171,6 +172,99 @@ describe("work handed on from a thread", () => {
     expect(await wokenTurns()).toBe(1);
   });
 
+  test("[보안] what the other agent was told of a package update is told to the turn it wakes, and to one that reads it again", async () => {
+    const toldOf = async (id: HandoffId, turnId: ConversationTurnId) => {
+      const sessionId = await receiverSessionOf(w.db, id);
+      const { rows } = await sql(
+        `SELECT r.work_id = $2::uuid AS it, s.closed_to_guests AS closed
+         FROM agent_work_reads r JOIN sessions s ON s.id = r.work_id
+         WHERE r.turn_id = $1::uuid`,
+        turnId,
+        sessionId,
+      );
+      return rows;
+    };
+    const updates = async (id: HandoffId) => {
+      const sessionId = await receiverSessionOf(w.db, id);
+      await sql(
+        "UPDATE sessions SET closed_to_guests = true, told_channel_ids = '{}' WHERE id = $1",
+        sessionId,
+      );
+      await w.db.insert(schema.catalogRepositories).values({
+        id: "app",
+        owner: "acme",
+        name: "app",
+        url: "https://example.invalid/acme/app.git",
+        branch: "main",
+        authKind: "none",
+        source: "console",
+      });
+      await w.db
+        .insert(schema.packageUpdateSessions)
+        .values({ sessionId, repositoryId: "app" });
+    };
+    const { thread, id } = await handedOn();
+    await updates(id);
+    await h.done(id, "2.3.0 is held.");
+    await h.apiPass();
+    await h.wakes();
+    const { turnId } = await w.runNext(REPLY);
+    expect(await toldOf(id, turnId)).toEqual([{ it: true, closed: true }]);
+
+    const again = await w.askedTurn(thread.topicId);
+    await h.within(again.turnId, async (held) => {
+      await h.call(held, READ_HANDOFFS_TOOL);
+      expect(await toldOf(id, again.turnId)).toEqual([]);
+      const read = await h.call(held, READ_HANDOFFS_TOOL, { handoff_id: id });
+      expect(read.text).toContain("2.3.0 is held.");
+    });
+    expect(await toldOf(id, again.turnId)).toEqual([
+      { it: true, closed: true },
+    ]);
+  });
+
+  test("past where the agent's own work stops it comes back still, as the person's; with the whole budget used the thread hears so once, and it comes once there is room, however late", async () => {
+    const said = async () =>
+      (
+        await w.client.query<{ thread_ts: string }>(
+          "SELECT thread_ts FROM slack_outbox WHERE body ->> 'text' = $1",
+          [SLACK_NOTICE_MESSAGES.en.returnsBudget],
+        )
+      ).rows;
+    const world = w.world as never;
+    await spendBudget(w.db, world, 8.5);
+    await cameBack();
+    expect(await h.wakes()).toEqual({ ...QUIET, queued: 1 });
+    const { rows } = await w.client.query(
+      `SELECT p.root_kind, p.requester_user_id FROM handoff_wakes k
+       JOIN conversation_turn_permits p ON p.turn_id = k.turn_id`,
+    );
+    expect(rows).toEqual([
+      { root_kind: "user", requester_user_id: w.person.userId },
+    ]);
+    await w.runNext(REPLY);
+    await w.endings();
+
+    await spendBudget(w.db, world, 1.5);
+    const { thread } = await cameBack();
+    expect(await said()).toEqual([]);
+    expect(await h.wakes()).toEqual(QUIET);
+    await sql(
+      "UPDATE agent_handoffs SET ended_at = now() - make_interval(secs => $1)",
+      RETURNS_LATE_MS / 1000 + 1,
+    );
+    expect(await h.wakes()).toEqual(QUIET);
+    // Not given up for what Slack does not say meanwhile either.
+    h.now.sharing = null;
+    expect(await h.wakes()).toEqual(QUIET);
+    h.now.sharing = "internal";
+    expect(await said()).toEqual([{ thread_ts: thread.threadTs }]);
+
+    await setWaitBudget(w.db, world, 20);
+    expect(await h.wakes()).toEqual({ ...QUIET, queued: 1 });
+    expect(await said()).toHaveLength(1);
+  });
+
   test("given to two agents, waits for both and wakes one turn with both answers", async () => {
     const { ids } = await handedOn([receiver, await h.receiver()]);
     const [first, second] = ids as [HandoffId, HandoffId];
@@ -218,7 +312,7 @@ describe("work handed on from a thread", () => {
     await w.runNext(REPLY);
     const other = { kind: "slack_user", id: "U0OTHER" } as const;
     const told: string[] = [];
-    for (const words of ["Say here, once", "do not say it again"]) {
+    for (const toldBefore of [false, true]) {
       const { turnId } = await w.askedTurn(thread.topicId, other);
       told.push(turnId);
       await h.within(turnId, async (held) => {
@@ -227,7 +321,8 @@ describe("work handed on from a thread", () => {
           answer: "Last year.",
         });
         expect(answer.isError).toBe(true);
-        expect(answer.text).toContain(words);
+        expect(answer.text).toContain('"code":"handoff_not_theirs"');
+        expect(answer.text.includes("was said here before")).toBe(toldBefore);
       });
       await w.answered(turnId);
     }
@@ -439,9 +534,9 @@ describe("a woken turn that decided nothing", () => {
 });
 
 describe("[보안] which turn of a conversation hands work on", () => {
-  const refusedWith = (answer: ToolAnswer, words: string) => {
+  const refusedWith = (answer: ToolAnswer, code: string) => {
     expect(answer.isError).toBe(true);
-    expect(answer.text).toContain(words);
+    expect(answer.text).toContain(`"code":"${code}"`);
   };
 
   test.each([
@@ -450,7 +545,7 @@ describe("[보안] which turn of a conversation hands work on", () => {
   ])("none in a channel %s", async (_name, sharing) => {
     h.now.sharing = sharing;
     const { answer } = await askedToHand(await w.newThread());
-    refusedWith(answer, "another organization may read the channel");
+    refusedWith(answer, "shared_channel");
     expect(await h.given()).toEqual([]);
   });
 
@@ -466,7 +561,7 @@ describe("[보안] which turn of a conversation hands work on", () => {
     );
     refusedWith(
       await h.within(turnId, (held) => h.handOff(held, receiver)),
-      "has not linked their Werft account",
+      "account_not_linked",
     );
     expect(await h.given()).toEqual([]);
   });
@@ -477,7 +572,7 @@ describe("[보안] which turn of a conversation hands work on", () => {
     await sql("DELETE FROM conversation_engagements");
     refusedWith(
       await h.within(turnId, (held) => h.handOff(held, receiver)),
-      "no person asked for this work",
+      "no_person_asked",
     );
   });
 
@@ -497,7 +592,7 @@ describe("[보안] which turn of a conversation hands work on", () => {
     await sql("UPDATE conversation_follow_ups SET woken_turn_id = $1", turnId);
     refusedWith(
       await h.within(turnId, (held) => h.handOff(held, receiver)),
-      "something you waited for started this turn",
+      "started_by_a_wait",
     );
     expect(await h.given()).toEqual([]);
   });
@@ -531,36 +626,42 @@ describe("[보안] which turn of a conversation hands work on", () => {
     );
     refusedWith(
       await h.within(turnId, (held) => h.handOff(held, receiver)),
-      "one-to-one conversation on the web",
+      "web_conversation",
     );
   });
 
-  test("none that read another channel this thread may not be told of; one it may keeps guests out of the work", async () => {
+  test("none that read another channel this thread may not be told of", async () => {
     const thread = await w.newThread();
     h.now.reads = { open: false, elsewhere: true, channels: ["C0OTHER"] };
-    refusedWith(
-      (await askedToHand(thread)).answer,
-      "you read messages of another channel",
-    );
+    refusedWith((await askedToHand(thread)).answer, "read_elsewhere");
     expect(await h.given()).toEqual([]);
-    h.now.reads = { open: true, elsewhere: true, channels: ["C0OTHER"] };
-    const { turnId, answer } = await askedToHand(await w.newThread());
-    expect(answer.isError).toBe(false);
-    const [given] = await h.given();
-    expect(given?.toldChannels).toEqual({ channels: ["C0OTHER"] });
-    await w.answered(turnId);
-    await h.apiPass();
-    const [session] = await w.db
-      .select({ closedToGuests: schema.sessions.closedToGuests })
-      .from(schema.sessions)
-      .where(
-        eq(
-          schema.sessions.id,
-          await receiverSessionOf(w.db, given?.id as HandoffId),
-        ),
-      );
-    expect(session?.closedToGuests).toBe(true);
   });
+
+  test.each([[["C0OTHER"]], [[]]])(
+    "[보안] work handed on from what is closed to guests is closed to them, told of the channels %j",
+    async (channels) => {
+      h.now.reads = { open: true, elsewhere: true, channels };
+      const { turnId, answer } = await askedToHand(await w.newThread());
+      expect(answer.isError).toBe(false);
+      const [given] = await h.given();
+      expect(given?.toldChannels).toEqual({ channels });
+      await w.answered(turnId);
+      await h.apiPass();
+      const [session] = await w.db
+        .select({
+          closed: schema.sessions.closedToGuests,
+          channels: schema.sessions.toldChannelIds,
+        })
+        .from(schema.sessions)
+        .where(
+          eq(
+            schema.sessions.id,
+            await receiverSessionOf(w.db, given?.id as HandoffId),
+          ),
+        );
+      expect(session).toEqual({ closed: true, channels });
+    },
+  );
 
   test("none that ended, or whose agent was stopped, after its call came in", async () => {
     const handedBy = async (turnId: ConversationTurnId, topicId: string) =>
@@ -889,6 +990,96 @@ describe("what the giver's thread is shown of it", () => {
       [turnId],
     );
     expect(rows).toEqual([{ channel_id: "C0HELD" }, { channel_id: "C0OTHER" }]);
+  });
+
+  test.each([
+    ["the one that comes back", 1, 0],
+    ["one still going", 0, 0],
+    ["one left for the next message", 40, 39],
+  ])(
+    "[보안] a turn told the title of work that was told of another channel answers for it: %s",
+    async (_, titled, before) => {
+      const title = "What the other channel plans";
+      const thread = await w.newThread();
+      const asked = await w.askedTurn(thread.topicId);
+      const other = await h.receiver();
+      await h.within(asked.turnId, async (held) => {
+        for (let n = 0; n <= before; n += 1) {
+          expect(
+            await h.handOff(held, receiver, { request: `Add up part ${n}.` }),
+          ).toMatchObject({ isError: false });
+          // One turn's calls do not reach what one message holds.
+          await sql(
+            "UPDATE conversation_turn_permits SET tool_calls = 0 WHERE turn_id = $1",
+            asked.turnId,
+          );
+        }
+        await sql(
+          `INSERT INTO conversation_turn_channel_reads
+           (turn_id, team_id, channel_id, method, posts)
+         VALUES ($1, $2, 'C0OTHER', 'history', 2)`,
+          asked.turnId,
+          FOLLOW_UP_TEAM,
+        );
+        h.now.reads = { open: true, elsewhere: true, channels: ["C0OTHER"] };
+        expect(await h.handOff(held, other, { title })).toMatchObject({
+          isError: false,
+        });
+      });
+      await w.answered(asked.turnId);
+      await h.apiPass();
+      const given = await h.given();
+      expect(given.map(({ toldChannels }) => toldChannels)).toEqual([
+        ...Array(before + 1).fill(null),
+        { channels: ["C0OTHER"] },
+      ]);
+      const asks = async (id: HandoffId) => {
+        await h.receiverCalls(id, ASK_GIVER_TOOL, { question: "Which year?" });
+        await h.done(id, "I asked.");
+      };
+      if (before === 0) {
+        const back = given[titled];
+        if (back === undefined) throw new Error("not handed on");
+        await asks(back.id);
+      } else {
+        for (const { id } of given) await h.done(id);
+      }
+      await h.apiPass();
+      expect(await h.wakes()).toMatchObject({ queued: 1 });
+      const { turn, turnId } = await w.runNext(REPLY);
+      expect(turn.input.text).toContain(title);
+      const { rows } = await w.client.query(
+        "SELECT channel_id FROM conversation_turn_channel_reads WHERE turn_id = $1",
+        [turnId],
+      );
+      expect(rows).toEqual([{ channel_id: "C0OTHER" }]);
+    },
+  );
+
+  test.each([
+    ["of another channel", ["C0OTHER"], false],
+    ["of its own channel alone", [FOLLOW_UP_CHANNEL], null],
+    ["of a place that is not known", null, false],
+    ["of a package update", [], true],
+  ])("[보안] and for the work it was told of: %s", async (_, channels, of) => {
+    const { asked } = await cameBack();
+    const workId = crypto.randomUUID();
+    await sql(
+      "INSERT INTO agent_work_reads (turn_id, work_id, channel_ids, of_update) VALUES ($1, $2, $3, $4)",
+      asked.turnId,
+      workId,
+      channels,
+      of,
+    );
+    expect(await h.wakes()).toMatchObject({ queued: 1 });
+    const { turnId } = await w.runNext(REPLY);
+    const { rows } = await w.client.query(
+      "SELECT work_id, channel_ids, of_update FROM agent_work_reads WHERE turn_id = $1",
+      [turnId],
+    );
+    expect(rows).toEqual([
+      { work_id: workId, channel_ids: channels, of_update: of },
+    ]);
   });
 });
 

@@ -15,6 +15,8 @@ export const membersKo = {
   "members.noTeams": "속한 팀 없음",
   "members.tableLabel": "멤버 표",
   "members.you": "나",
+  "members.primaryOwnerDoes":
+    "프라이머리 오너는 오너가 하는 일에 더해 감사 보기, 기록 설정, 로그인 방법을 맡습니다. 한 명입니다.",
   "members.state.active": "활성",
   "members.state.suspended": "비활성",
   "members.menuFor": "{name} 관리",
@@ -35,10 +37,10 @@ export const membersKo = {
   "members.noPrimaryOwner":
     "이 워크스페이스에는 프라이머리 오너가 없습니다. 운영자 명령으로 프라이머리 오너를 정하세요.",
   "members.disableLastAdmin":
-    "하나뿐인 오너는 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+    "로그인할 수 있는 다른 오너가 없어 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
   "members.roleSelf": "자기 자신의 역할은 바꿀 수 없습니다.",
   "members.roleLastAdmin":
-    "하나뿐인 오너의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+    "로그인할 수 있는 다른 오너가 없어 역할을 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
   "members.roleAccountDisabled":
     "계정이 정지된 사람의 역할은 바꿀 수 없습니다 — 계정 정지를 먼저 풀어야 합니다.",
   "members.enableAccountDisabled":
@@ -46,13 +48,46 @@ export const membersKo = {
   "members.disable": "비활성화",
   "members.disableTitle": "{name} 계정을 비활성화할까요?",
   "members.disableStops":
-    "이 사람의 웹 로그인과 개인 API 키가 바로 끊기고, 돌던 턴이 멈춥니다.",
-  "members.disableFreezes": '"나만 보기" 세션은 얼어서 더 실행되지 않습니다.',
-  "members.disableShared": "공유한 세션은 다른 멤버가 이어 씁니다.",
-  "members.disableInvites":
-    "이 사람이 보낸 기다리는 초대 {count}개도 함께 거둡니다.",
-  "members.disableUndo":
-    "다시 활성화하면 얼린 세션이 풀립니다. 끊긴 로그인과 키, 멈춘 턴은 돌아오지 않습니다. 그 전에는 멤버 줄의 '얼린 세션'에서 내용을 열지 않고 끝낼 수 있습니다.",
+    "웹 로그인과 개인 API 키, 개인 연결이 바로 끊기고 돌던 턴이 멈춥니다.",
+  "members.disableConnections":
+    "개인 연결은 Slack·GitHub 계정 연결과 개인 MCP 연결입니다. 다시 활성화해도 돌아오지 않아 본인이 다시 연결해야 합니다.",
+  "members.disableSessions":
+    '"나만 보기" 세션은 얼고, 공유한 세션은 다른 멤버가 이어 씁니다.',
+  "members.disableMemory":
+    "에이전트가 이 사람만을 위해 기억한 내용은 {days}일 뒤 삭제됩니다.",
+  "members.toSee": "팀에서 챙길 것",
+  "members.toSeeReading": "확인하고 있습니다…",
+  "members.toSeeUnknown":
+    "확인하지 못했습니다. 관리자가 없어지는 에이전트나 취소되는 초대가 있을 수 있습니다.",
+  "members.toSeeAgents": "에이전트 {count}개에 관리자가 없어집니다: {agents}",
+  "members.toSeeInvites": "이 사람이 보낸 초대 {count}개가 취소됩니다",
+  "members.demoteInvites":
+    "이 사람이 보낸 초대 {count}개는 더는 받을 수 없게 됩니다.",
+  "members.demoteInvitesReading": "이 사람이 보낸 초대를 확인하고 있습니다…",
+  "members.demoteInvitesUnknown":
+    "이 사람이 보낸 초대를 확인하지 못했습니다. 기다리는 초대가 있으면 더는 받을 수 없게 됩니다.",
+  "members.enableTitle": "{name} 계정을 다시 활성화할까요?",
+  "members.enableRole": "돌아오는 역할: {role}",
+  "members.enableTeams": "돌아오는 팀: {teams}",
+  "members.enableNoTeams": "돌아오는 팀: 없음",
+  "members.enableSessions": '얼린 "나만 보기" 세션이 풀립니다.',
+  "members.enableGone":
+    "개인 API 키, 개인 연결, 멈춘 턴, 보낸 초대는 돌아오지 않습니다.",
+  "members.enableReconnect":
+    "로그인은 다시 하고, Slack·GitHub 계정과 개인 MCP 서버는 본인이 다시 연결해야 합니다.",
+  "members.state.blocked": "로그인 막힘",
+  "members.unblock": "로그인 막은 것 풀기",
+  "members.unblocked":
+    "{name}님이 다시 로그인할 수 있습니다. 개인 API 키는 돌아오지 않아 새로 만들어야 합니다.",
+  "members.tokens.revoking": "정리 중",
+  "members.tokens.unconfirmed": "확인 필요",
+  "members.tokens.openFor": "{name}: 확인 필요",
+  "members.tokens.title": "직접 끊어야 하는 연결",
+  "members.tokens.intro":
+    "{name}님의 개인 연결입니다. Werft에서는 지웠지만, 아래 서비스가 토큰을 폐기했는지 확인하지 못했습니다. 서비스에서 직접 끊은 뒤 눌러 주세요.",
+  "members.tokens.confirm": "직접 끊었음",
+  "members.tokens.confirmFor": "{service} 직접 끊었음",
+  "members.tokens.confirmed": "직접 끊은 것으로 기록했습니다.",
   "members.frozen.title": "얼린 세션",
   "members.frozen.intro":
     "이 멤버의 비공개 세션 가운데 얼어 있는 것입니다. 끝낸 세션은 열린 PR이 남아 있는 동안만 보입니다. 제목과 글은 여기에 나오지 않습니다. 다시 활성화하면 풀립니다.",
@@ -107,7 +142,7 @@ export const membersKo = {
   "members.invite.alreadyMember":
     "이미 이 워크스페이스의 멤버인 주소입니다. 초대하지 않아도 됩니다.",
   "members.invite.disabledHint":
-    "{name}님은 비활성 상태의 멤버입니다. 다시 초대하지 말고 목록에서 다시 활성화하세요. SSO로만 로그인하던 계정은 비밀번호가 없어 초대를 수락할 수 없습니다.",
+    "{name} 님이 쓰던 이메일입니다. 같은 사람이면 목록에서 다시 활성화하고, 다른 사람이면 다른 주소로 초대하세요.",
   "members.invite.link": "초대 링크",
   "members.invite.linkOnce":
     "이 링크는 지금 한 번만 보입니다. {expires}까지 쓸 수 있습니다.",
@@ -195,6 +230,8 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.noTeams": "In no team",
   "members.tableLabel": "Members table",
   "members.you": "You",
+  "members.primaryOwnerDoes":
+    "The primary owner does what owners do, and also handles audit views, record settings and sign-in methods. There is one.",
   "members.state.active": "Active",
   "members.state.suspended": "Disabled",
   "members.menuFor": "Manage {name}",
@@ -213,10 +250,10 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.noPrimaryOwner":
     "This workspace has no primary owner. Name one with the operator command.",
   "members.disableLastAdmin":
-    "The only owner cannot be disabled — make someone else an owner first.",
+    "No other owner can log in, so this one cannot be disabled — make someone else an owner first.",
   "members.roleSelf": "You cannot change your own role.",
   "members.roleLastAdmin":
-    "The only owner's role cannot change — make someone else an owner first.",
+    "No other owner can log in, so this one's role cannot change — make someone else an owner first.",
   "members.roleAccountDisabled":
     "A suspended account's role cannot change — lift the suspension first.",
   "members.enableAccountDisabled":
@@ -224,14 +261,46 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.disable": "Disable",
   "members.disableTitle": "Disable {name}?",
   "members.disableStops":
-    "Their web logins and personal API keys stop working right away, and their running turns stop.",
-  "members.disableFreezes":
-    'Their "Only me" sessions freeze and do not run again.',
-  "members.disableShared": "Sessions they shared stay usable by other members.",
-  "members.disableInvites":
-    "Invites they sent that are still waiting are withdrawn too ({count}).",
-  "members.disableUndo":
-    "Re-enabling them releases the frozen sessions. It does not restore logins, keys or stopped turns. Until then, you can end them from Frozen sessions on their row without opening their content.",
+    "Their web logins, personal API keys and personal connections stop working right away, and their running turns stop.",
+  "members.disableConnections":
+    "Personal connections are their linked Slack and GitHub accounts and their own MCP connections. Re-enabling them does not bring these back: they have to connect again themselves.",
+  "members.disableSessions":
+    'Their "Only me" sessions freeze. Other members can carry on with the sessions they shared.',
+  "members.disableMemory":
+    "What agents remember for them alone is deleted after {days} days.",
+  "members.toSee": "For the team to see to",
+  "members.toSeeReading": "Checking…",
+  "members.toSeeUnknown":
+    "This could not be checked. Some agents may be left without a manager, and invites may be canceled.",
+  "members.toSeeAgents": "Agents left without a manager ({count}): {agents}",
+  "members.toSeeInvites": "Invites they sent that are canceled: {count}",
+  "members.demoteInvites":
+    "Invites they sent that can no longer be accepted: {count}.",
+  "members.demoteInvitesReading": "Checking the invites they sent…",
+  "members.demoteInvitesUnknown":
+    "The invites they sent could not be checked. Any still waiting can no longer be accepted.",
+  "members.enableTitle": "Re-enable {name}?",
+  "members.enableRole": "Role they come back to: {role}",
+  "members.enableTeams": "Teams they come back to: {teams}",
+  "members.enableNoTeams": "Teams they come back to: none",
+  "members.enableSessions": 'Their frozen "Only me" sessions are released.',
+  "members.enableGone":
+    "Personal API keys, personal connections, stopped turns and invites they sent do not come back.",
+  "members.enableReconnect":
+    "They log in again, and connect their Slack and GitHub accounts and their own MCP servers again themselves.",
+  "members.state.blocked": "Login blocked",
+  "members.unblock": "Lift login block",
+  "members.unblocked":
+    "{name} can log in again. Their personal API keys do not come back, so they need to create new ones.",
+  "members.tokens.revoking": "Cleaning up",
+  "members.tokens.unconfirmed": "Needs a check",
+  "members.tokens.openFor": "{name}: needs a check",
+  "members.tokens.title": "Connections to cut off by hand",
+  "members.tokens.intro":
+    "These were {name}'s own connections. Werft deleted them, but could not confirm that the services below revoked their tokens. Cut each one off at the service, then say so here.",
+  "members.tokens.confirm": "I cut it off",
+  "members.tokens.confirmFor": "{service}: I cut it off",
+  "members.tokens.confirmed": "Recorded as cut off by hand.",
   "members.frozen.title": "Frozen sessions",
   "members.frozen.intro":
     "This member's private sessions that are frozen. An ended one stays only while a pull request of it is open. No titles or text appear here. Re-enabling the member releases them.",
@@ -286,7 +355,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.invite.alreadyMember":
     "This address already belongs to a member of this workspace. No invite is needed.",
   "members.invite.disabledHint":
-    "{name} is a disabled member. Re-enable them in the list instead of inviting again: an account that only logs in with SSO has no password and cannot accept an invite.",
+    "{name} used this email. If it is the same person, re-enable them in the list. If it is someone else, invite them with another address.",
   "members.invite.link": "Invite link",
   "members.invite.linkOnce":
     "This link is shown only now and works until {expires}.",
@@ -375,6 +444,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.noTeams": "所属チームなし",
   "members.tableLabel": "メンバー一覧表",
   "members.you": "自分",
+  "members.primaryOwnerDoes":
+    "プライマリーオーナーは、オーナーの仕事に加えて監査閲覧、記録設定、ログイン方法を担当します。1 人です。",
   "members.state.active": "有効",
   "members.state.suspended": "無効",
   "members.menuFor": "{name}の管理",
@@ -394,10 +465,10 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.noPrimaryOwner":
     "このワークスペースにはプライマリーオーナーがいません。運用者コマンドでプライマリーオーナーを決めてください。",
   "members.disableLastAdmin":
-    "唯一のオーナーは無効化できません。先にほかの人をオーナーにしてください。",
+    "ログインできるオーナーがほかにいないため、無効化できません。先にほかの人をオーナーにしてください。",
   "members.roleSelf": "自分自身のロールは変更できません。",
   "members.roleLastAdmin":
-    "唯一のオーナーのロールは変更できません。先にほかの人をオーナーにしてください。",
+    "ログインできるオーナーがほかにいないため、ロールを変更できません。先にほかの人をオーナーにしてください。",
   "members.roleAccountDisabled":
     "アカウントが停止中のユーザーのロールは変更できません。先にアカウントの停止を解除してください。",
   "members.enableAccountDisabled":
@@ -405,15 +476,48 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.disable": "無効化",
   "members.disableTitle": "{name}のアカウントを無効化しますか？",
   "members.disableStops":
-    "この人の Web ログインと個人 API キーはすぐに使えなくなり、実行中のターンは停止します。",
-  "members.disableFreezes":
-    "「自分だけ」のセッションは凍結され、それ以上実行されません。",
-  "members.disableShared":
-    "共有したセッションは他のメンバーが引き続き使えます。",
-  "members.disableInvites":
-    "この人が送った招待中の招待 {count}件も取り消されます。",
-  "members.disableUndo":
-    "再有効化すると凍結は解除されます。ログイン、キー、停止したターンは元に戻りません。それまでは、メンバーの行の「凍結セッション」から内容を開かずに終了できます。",
+    "Web ログイン、個人 API キー、個人の接続はすぐに使えなくなり、実行中のターンは停止します。",
+  "members.disableConnections":
+    "個人の接続とは、Slack・GitHub アカウントの連携と個人の MCP 接続です。再有効化しても元に戻らないため、本人がもう一度接続する必要があります。",
+  "members.disableSessions":
+    "「自分だけ」のセッションは凍結され、共有したセッションは他のメンバーが引き続き使えます。",
+  "members.disableMemory":
+    "エージェントがこの人だけのために記憶した内容は、{days}日後に削除されます。",
+  "members.toSee": "チームで対応すること",
+  "members.toSeeReading": "確認しています…",
+  "members.toSeeUnknown":
+    "確認できませんでした。管理者がいなくなるエージェントや、取り消される招待があるかもしれません。",
+  "members.toSeeAgents":
+    "{count}個のエージェントに管理者がいなくなります: {agents}",
+  "members.toSeeInvites": "この人が送った招待 {count}件が取り消されます",
+  "members.demoteInvites":
+    "この人が送った招待 {count}件は承諾できなくなります。",
+  "members.demoteInvitesReading": "この人が送った招待を確認しています…",
+  "members.demoteInvitesUnknown":
+    "この人が送った招待を確認できませんでした。招待中のものがあれば、承諾できなくなります。",
+  "members.enableTitle": "{name}のアカウントを再有効化しますか？",
+  "members.enableRole": "元に戻るロール: {role}",
+  "members.enableTeams": "元に戻るチーム: {teams}",
+  "members.enableNoTeams": "元に戻るチーム: なし",
+  "members.enableSessions":
+    "凍結された「自分だけ」のセッションは解除されます。",
+  "members.enableGone":
+    "個人 API キー、個人の接続、停止したターン、送った招待は元に戻りません。",
+  "members.enableReconnect":
+    "本人がもう一度ログインし、Slack・GitHub アカウントと個人の MCP サーバーを接続し直す必要があります。",
+  "members.state.blocked": "ログイン停止中",
+  "members.unblock": "ログインの停止を解除",
+  "members.unblocked":
+    "{name}さんは再びログインできます。個人 API キーは元に戻らないため、新しく作成する必要があります。",
+  "members.tokens.revoking": "整理中",
+  "members.tokens.unconfirmed": "要確認",
+  "members.tokens.openFor": "{name}: 要確認",
+  "members.tokens.title": "手動で切断が必要な接続",
+  "members.tokens.intro":
+    "{name}さんの個人の接続です。Werft からは削除しましたが、以下のサービスがトークンを失効させたか確認できませんでした。サービス側で切断してから押してください。",
+  "members.tokens.confirm": "切断しました",
+  "members.tokens.confirmFor": "{service}を切断しました",
+  "members.tokens.confirmed": "手動で切断したことを記録しました。",
   "members.frozen.title": "凍結セッション",
   "members.frozen.intro":
     "このメンバーの非公開セッションのうち、凍結されているものです。終了したセッションは、オープン中の PR がある間だけ表示されます。タイトルと本文はここには表示されません。再有効化すると解除されます。",
@@ -468,7 +572,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.invite.alreadyMember":
     "このアドレスはすでにこのワークスペースのメンバーです。招待は不要です。",
   "members.invite.disabledHint":
-    "{name}さんは無効化されたメンバーです。招待し直さずに、一覧から再有効化してください。SSO ログインのみで利用していたアカウントにはパスワードがないため、招待を承諾できません。",
+    "{name} さんが使っていたメールアドレスです。同じ人の場合は一覧で再有効化し、別の人の場合は別のアドレスで招待してください。",
   "members.invite.link": "招待リンク",
   "members.invite.linkOnce":
     "このリンクは今回のみ表示されます。{expires}まで使えます。",

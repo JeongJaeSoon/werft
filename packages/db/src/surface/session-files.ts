@@ -13,7 +13,7 @@ import {
   messageTurnIs,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { givenUnnoted, noteGiven } from "./file-origins.ts";
+import { noteGiven, unnotedFiles } from "./file-origins.ts";
 import { standingTurns } from "./withheld-files.ts";
 
 // The files attached to the Slack posts a session's turns took as their own
@@ -24,7 +24,62 @@ import { standingTurns } from "./withheld-files.ts";
 // session's from then on. With them, the files of messages sent from the
 // console (`message_files`).
 
-const filesOf = (sessionId: SQL) => sql`
+const onlyReadIn = (sources: SQL) => sql`coalesce(${sources}->'inherited'
+  @> jsonb_build_array(jsonb_build_object('team_id', p.team_id,
+    'channel_id', p.channel_id, 'ts', p.ts)), false)`;
+
+// The Slack threads session `s` is of: its own, and the one whose agent handed
+// it the work.
+const threadsOfSession = sql`
+  SELECT l.channel_id, l.thread_id FROM session_links l
+  WHERE l.session_id = s.id
+  UNION ALL
+  SELECT l.channel_id, l.thread_id FROM agent_handoffs h
+  JOIN session_links l ON l.session_id = h.giver_session_id
+  WHERE h.receiver_session_id = s.id
+  UNION ALL
+  SELECT given.slack_channel_id, given.slack_thread_ts FROM agent_handoffs h
+  JOIN conversation_topics given ON given.id = h.giver_topic_id
+  WHERE h.receiver_session_id = s.id`;
+
+/**
+ * Whether post `p` asked an agent in a thread of session `s`, or in a DM. A
+ * post with files has asked one somewhere: they are kept for no other.
+ */
+const askedInItsThread = sql`EXISTS (
+  SELECT 1 FROM agents a
+  JOIN conversation_topics tp ON tp.agent_id = a.id
+    AND tp.slack_team_id = p.team_id AND tp.slack_channel_id = p.channel_id
+  WHERE a.workspace_id = s.workspace_id
+    AND (tp.conversation_kind = 'dm'
+      OR (tp.slack_channel_id, tp.slack_thread_ts) IN (${threadsOfSession}))
+    AND (EXISTS (SELECT 1 FROM conversation_inputs i
+        WHERE i.topic_id = tp.id AND i.workspace_id = s.workspace_id
+          AND i.slack_team_id = p.team_id
+          AND i.slack_channel_id = p.channel_id AND i.slack_ts = p.ts)
+      OR EXISTS (SELECT 1 FROM conversation_turns ct
+        WHERE ct.topic_id = tp.id AND ct.requester_kind <> 'agent'
+          AND ct.sources->'direct' @> jsonb_build_array(jsonb_build_object(
+            'team_id', p.team_id, 'channel_id', p.channel_id, 'ts', p.ts))
+          AND NOT ${onlyReadIn(sql`ct.sources`)})))`;
+
+// Whether turn `t` was asked by post `p`, or the post asked in its thread. The
+// posts a proposal was made from are named as if they had asked.
+const asksFor = sql`(
+  (NOT ${onlyReadIn(sql`t.sources`)} AND NOT EXISTS (
+    SELECT 1 FROM task_proposal_sources ps
+    WHERE (ps.workspace_id, ps.team_id, ps.channel_id, ps.ts)
+      = (p.workspace_id, p.team_id, p.channel_id, p.ts)))
+  OR (t.slack_message->>'channel_id', t.slack_message->>'ts')
+    = (p.channel_id, p.ts)
+  OR ${askedInItsThread})`;
+
+/**
+ * The session's files: those of the posts that asked for its turns. `all`
+ * counts in those of a post that was only read, which are still to be deleted
+ * with what the turn took.
+ */
+const filesOf = (sessionId: SQL, all = false) => sql`
   SELECT t.sequence, s.workspace_id, s.agent_release_id, p.ts, file.position,
     file.id, file.name, file.held
   FROM turns t
@@ -46,6 +101,7 @@ const filesOf = (sessionId: SQL) => sql`
   ) file
   WHERE t.session_id = ${sessionId}
     AND jsonb_typeof(t.sources->'direct') = 'array'
+    ${all ? sql`` : sql`AND ${asksFor}`}
   UNION ALL
   SELECT o.turn_sequence, o.workspace_id, s.agent_release_id, o.ts, 1,
     o.file_id, o.name, NULL
@@ -138,15 +194,26 @@ export function createPostgresSessionFiles(db: Database) {
             held: row.held,
           };
     },
-    /** Whether what is in the file is still to be noted (`noteGiven`). */
-    givenUnnoted: (sessionId: string, fileId: string) =>
-      givenUnnoted(db, sessionId, fileId),
+    /**
+     * The files whose content is still to be noted (`noteGiven`), by id, each
+     * with whether it is noted that it could not be read.
+     */
+    unnoted: async (sessionId: string): Promise<ReadonlyMap<string, boolean>> =>
+      new Map(
+        [...(await unnotedFiles(db, sessionId))].map(([id, { unread }]) => [
+          id,
+          unread,
+        ]),
+      ),
     /**
      * Keeps the digest of what is in the file, by which a copy of it goes
-     * once each request that had it attached is deleted.
+     * once each request that had it attached is deleted; null for one that
+     * could not be read, when all written since then does.
      */
-    noteGiven: (sessionId: string, file: { id: string; sha256: string }) =>
-      noteGiven(db, sessionId, file),
+    noteGiven: (
+      sessionId: string,
+      file: { id: string; sha256: string | null },
+    ) => noteGiven(db, sessionId, file),
     /** Keeps why the file could not be read, or that it was (null). */
     async noteUnread(
       sessionId: string,
@@ -167,7 +234,7 @@ export function createPostgresSessionFiles(db: Database) {
     async kept(sessionId: string): Promise<ReadonlySet<string>> {
       const rows = rowsOf<{ id: string }>(
         await db.execute(
-          sql`SELECT DISTINCT id FROM (${filesOf(idOf(sessionId))}) f
+          sql`SELECT DISTINCT id FROM (${filesOf(idOf(sessionId), true)}) f
             WHERE held IS NULL`,
         ),
       );

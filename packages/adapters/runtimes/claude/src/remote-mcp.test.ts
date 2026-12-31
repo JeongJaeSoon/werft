@@ -2,6 +2,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import {
   type FakeMcp,
   sha256Hex,
@@ -23,13 +24,18 @@ afterEach(async () => {
   fake = undefined;
 });
 
-async function through(options: { token: string; tools: string[] }) {
+async function through(options: {
+  token: string;
+  tools: string[];
+  asks?: string[];
+}) {
   fake = await startFakeMcp({ bearer: BEARER, marker: "m1" });
   const relay = remoteMcpRelay({
     name: "fake",
     url: `http://127.0.0.1:${fake.port}/mcp`,
     token: options.token,
     tools: options.tools,
+    ...(options.asks === undefined ? {} : { asks: options.asks }),
   });
   const [engineSide, relaySide] = InMemoryTransport.createLinkedPair();
   await relay.instance.connect(relaySide);
@@ -153,6 +159,22 @@ describe("remoteMcpRelay", () => {
     });
   });
 
+  test("[보안] marks the tools a person is asked about before each call, and no other", async () => {
+    const { engine } = await through({
+      token: BEARER,
+      tools: ["mcp__fake__whoami", "mcp__fake__other"],
+      asks: ["mcp__fake__other", "mcp__docs__whoami"],
+    });
+    const marks = (await engine.listTools()).tools.map((tool) => [
+      tool.name,
+      tool._meta?.["anthropic/requiresUserInteraction"],
+    ]);
+    expect(marks).toEqual([
+      ["whoami", undefined],
+      ["other", true],
+    ]);
+  });
+
   test("keeps the descriptions of the tools it last listed, by engine name", async () => {
     const { engine, relay } = await through({
       token: BEARER,
@@ -204,9 +226,8 @@ describe("remoteMcpRelay", () => {
     }
   });
 
-  test("the egress proxy's mcp_server_unauthorized (401) fails the listing instead of emptying it, and a call is a tool error naming it", async () => {
-    const said =
-      "mcp_server_unauthorized: the MCP server did not accept the credential sent for it (HTTP 401)";
+  test("the egress proxy's error for a refused account (401) fails the listing instead of emptying it, and a call is a tool error of that error alone", async () => {
+    const said = agentErrorJson(agentError("MCP_ACCOUNT_REFUSED"));
     const unauthorized = Bun.serve({
       port: 0,
       fetch: () => new Response(`${said}\n`, { status: 401 }),
@@ -225,7 +246,7 @@ describe("remoteMcpRelay", () => {
       await expect(engine.listTools()).rejects.toThrow(said);
       const result = await engine.callTool({ name: "whoami" });
       expect(result.isError).toBe(true);
-      expect(JSON.stringify(result.content)).toContain(said);
+      expect(result.content).toEqual([{ type: "text", text: said }]);
     } finally {
       await unauthorized.stop(true);
     }

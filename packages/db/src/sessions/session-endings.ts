@@ -21,7 +21,17 @@ import {
   WORKER_OWNERSHIP_LOST_REASON,
   WORKSPACE_MCP_WORKSPACE_REF,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, lte, min, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  lte,
+  min,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import {
   approverCandidatePages,
   createPostgresSessionShareStore,
@@ -76,6 +86,8 @@ import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { ranOutLive } from "./pending-status.ts";
 import { askedNoMore, goOnFromSave, savedPointOf } from "./saved-point.ts";
 import { recordStatus } from "./session-events.ts";
+import { sessionAlias } from "./session-fragments.ts";
+import { silentSince, toldSilent } from "./silent-worker.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { usedSubjectOf } from "./workspace-mcp-egress.ts";
 
@@ -455,6 +467,7 @@ async function closeAgain(
     turnRowId: null,
     now,
   });
+  await parts.workClosed(tx, session.id);
   if (!(await recordDrainedTaskClose(tx, session, receipt.id))) {
     await parts.stoppedOutside(tx, {
       sessionId: session.id,
@@ -853,6 +866,55 @@ export async function tellWaitEnded(
 }
 
 /**
+ * Tells whoever the work another agent handed the session was for, once, that
+ * nobody can say yet whether it finished: its worker is silent and was not
+ * seen gone (`silentSince`). Nothing is ended by it. True when it told anyone.
+ */
+export async function tellSilentHanded(
+  db: Database,
+  parts: SessionEndingParts,
+  sessionId: string,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [session] = await tx
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, sessionId))
+      .for("update");
+    if (!session) return false;
+    const [silent] = await tx
+      .select({ since: silentSince(sessionAlias("sessions")) })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          sql`NOT ${toldSilent(sessionAlias("sessions"))}`,
+        ),
+      );
+    const [turn] = await tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId))
+      .orderBy(desc(turns.sequence))
+      .limit(1);
+    if (!silent?.since || !turn || (await hidden(tx, sessionId))) return false;
+    const [ending] = await tx
+      .insert(sessionEndings)
+      .values({
+        receiptId: randomUUID(),
+        sessionId,
+        turnId: turn.id,
+        openPushIds: [],
+        toldAt: DB_NOW,
+        nextLookAt: null,
+        createdAt: silent.since,
+      })
+      .returning();
+    return ending !== undefined && tell(tx, parts, session, ending, [], []);
+  });
+}
+
+/**
  * Tells whoever the work that is left was for (`askersOf`): one notice each,
  * however much of it was theirs. One who reads an expired request's line has
  * that for their message; while nobody can say whether they do, the inbox
@@ -876,6 +938,10 @@ async function tell(
       return turnId === null ? [] : [turnId];
     }),
   );
+  const cause = causeOf({ ...session, ...ending });
+  if (cause === "handed_unconfirmed" && ending.turnId !== null) {
+    turnIds.add(ending.turnId);
+  }
   const people = new Map<UserId, EndingAskedAs>();
   for (const turnId of turnIds) {
     for (const { as, userId } of await askersOf(tx, turnId)) {
@@ -886,7 +952,6 @@ async function tell(
   if (people.size === 0 || workspaceId === null) return false;
   const [facts] = await tx
     .select({
-      title: sql<string | null>`${parts.servedTitle("sessions")}`,
       agentName: agentNameOfRelease(sql`${sessions}.agent_release_id`),
       agentId: sql<
         string | null
@@ -903,7 +968,6 @@ async function tell(
     "url" in item && item.url !== null ? [item.url] : [],
   );
   const { subjects, members } = parts.people(tx);
-  const cause = causeOf({ ...session, ...ending });
   const note = async (
     userId: UserId,
     askedAs: EndingAskedAs,
@@ -941,6 +1005,15 @@ async function tell(
       agentId === null || as === "workspace_admin"
         ? null
         : await subjects({ workspaceId, agentId, userId });
+    const [told] = await tx
+      .select({
+        title: sql<string | null>`${parts.servedTitle("sessions", {
+          db: tx,
+          viewer: { userId, apiKeyId: null },
+        })}`,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, session.id));
     const sent =
       agentId === null || as === "workspace_admin" || subject === null
         ? "no_app"
@@ -959,7 +1032,7 @@ async function tell(
                 cause,
                 as,
                 agentName: facts?.agentName ?? "",
-                session: sees ? { title: facts?.title ?? null } : null,
+                session: sees ? { title: told?.title ?? null } : null,
                 sessionId: session.id,
                 endedAt: slackDateTime(ending.createdAt),
                 kinds: kindsOf(left),

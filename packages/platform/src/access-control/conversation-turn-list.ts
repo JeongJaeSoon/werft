@@ -84,12 +84,18 @@ export interface ConversationTurnListStore {
     /** Those the items' requesters name, of this workspace. */
     people: NamedPerson[];
   }>;
-  /** A turn of the agent's list by id, whoever may see it; null for any other. */
+  /**
+   * A turn of the agent's list by id, whoever may see it; null for any other.
+   * `toldOfUpdate`: it was told of a package update, so a guest reads neither
+   * why it decided so nor what it proposed, and no routine it proposed.
+   */
   turn(input: {
     workspaceId: string;
     agentId: string;
     turnId: ConversationTurnId;
-  }): Promise<StoredConversationTurnDetail | null>;
+  }): Promise<
+    (StoredConversationTurnDetail & { toldOfUpdate: boolean }) | null
+  >;
   /** Werft's own text: web messages' kept text and a turn's answer. */
   texts(input: {
     inputIds: readonly ConversationInputId[];
@@ -228,6 +234,13 @@ export function createConversationTurnListService(deps: {
         kind: "conversation",
         id: row.conversationId,
       });
+      const viewer = await conversationViewerFor(authorization, caller, [
+        agentId,
+      ]);
+      const membersAlone = row.toldOfUpdate && viewer.guest !== undefined;
+      if (membersAlone && row.item.decision === "propose_routine") {
+        throw NOT_FOUND();
+      }
       const [channel = null] = await channelsOf(caller, agentId, [row]);
       if (!tells(row, channel)) return withheldView(row, channel);
       const view = await opened(row, async ({ ts, sentAt }) =>
@@ -247,10 +260,15 @@ export function createConversationTurnListService(deps: {
       return {
         ...view,
         turn: inChannel(view.turn, channel),
-        channel_reads: await store.channelReads(
-          row.item.id,
-          await conversationViewerFor(authorization, caller, [agentId]),
-        ),
+        channel_reads: await store.channelReads(row.item.id, viewer),
+        ...(membersAlone && {
+          turn: { ...inChannel(view.turn, channel), decision_reason: null },
+          // A reply is in the channel as it was posted.
+          ...(row.item.decision !== "reply" && {
+            answer: view.answer && WITHHELD,
+            proposal: null,
+          }),
+        }),
       };
     },
 
@@ -450,7 +468,7 @@ export function createConversationTurnListService(deps: {
     row: StoredConversationTurnDetail,
     channel: SlackStartChannel | null,
   ): ReadConversationTurnResponse {
-    const said = { body: null, body_state: "withheld" as const };
+    const said = WITHHELD;
     // Each link names its channel.
     const linkTold = (post: Parameters<typeof linkOf>[0]) =>
       unseen(channel) ? null : linkOf(post);
@@ -532,6 +550,8 @@ export function createConversationTurnListService(deps: {
     };
   }
 }
+
+const WITHHELD = { body: null, body_state: "withheld" as const };
 
 const THREADS_AT_ONCE = 8;
 

@@ -14,8 +14,10 @@ import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
 } from "@werft-ai/db/testing/follow-ups";
+import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
 import { idOf } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
+import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import {
   ANSWER_HANDOFF_TOOL,
   ASK_GIVER_TOOL,
@@ -24,12 +26,14 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { approvalWait } from "../testing/approval-wait.ts";
+import { testCatalog } from "../testing/catalog.ts";
 import {
   endLastTurn,
   handIn,
   hidingBy,
   makeReceiverPrivate,
   receiverSessionOf,
+  silentFor,
 } from "../testing/handoffs.ts";
 import {
   type ThreadHandoffs,
@@ -539,6 +543,22 @@ describe("the line of handed-on work", () => {
     }
   });
 
+  test("says so once nobody can tell whether the work goes on, and is edited again at its end", async () => {
+    const { id } = await working();
+    const sessionId = await receiverSessionOf(w.db, id);
+    await claimLaunch(w.db, testWorkerGateway(w.db, testCatalog()), sessionId);
+    await silentFor(w.db, sessionId, 14);
+    expect(plansOf(await soon())).toEqual([]);
+    await silentFor(w.db, sessionId, 15);
+    const said = only(await soon());
+    expect(said.edits).not.toBeNull();
+    expect(said.title).toStartWith("Checking whether the work");
+    expect(said.tasks.map(({ status }) => status)).toEqual(["complete"]);
+    expect(plansOf(await soon())).toEqual([]);
+    await finished(id);
+    expect(holds(only(await soon()), RESULT)).toBe(true);
+  });
+
   describe("while the work waits for an approval", () => {
     async function waiting() {
       const made = await working();
@@ -547,13 +567,29 @@ describe("the line of handed-on work", () => {
       return { ...made, sessionId, wait };
     }
 
-    test("is not edited, and says no more than that it was handed on", async () => {
+    test("says in its one post that a person is waited for, and no longer once they allowed it", async () => {
       const { post, wait } = await waiting();
       expect(post.title).toContain(HANDED);
-      expect(post.tasks.map(({ status }) => status)).toEqual(["complete"]);
+      const waits = only(await soon());
+      expect(waits.edits).toBe(post.edits);
+      expect(waits.title).toContain(
+        words.head.approval.replace(/^.*\{agents\}/, ""),
+      );
+      expect(holds(waits, "|Open on the web>")).toBe(true);
+      expect(waits.tasks.map(({ status }) => status)).toEqual(["complete"]);
+      // What is to be allowed is not for the thread.
+      expect(holds(waits, "the-old-report")).toBe(false);
+      expect(holds(waits, "Bash")).toBe(false);
       expect(await soon()).toEqual([]);
       await wait.park();
       await h.apiPass();
+      expect(await soon()).toEqual([]);
+
+      await wait.answer(askerNow(), "allow");
+      const allowed = only(await soon());
+      expect(allowed.edits).toBe(post.edits);
+      expect(allowed.title).toBe(post.title);
+      expect(holds(allowed, "|Open on the web>")).toBe(false);
       expect(await soon()).toEqual([]);
     });
 
@@ -1119,6 +1155,38 @@ describe("[보안] what the button opens", () => {
     }
     expect(await view("U0NOBODY")).toBe("unlinked");
   });
+
+  test.each([
+    [["U0ASKER", "U0BOT"], true],
+    [["U0ASKER", "U0GUEST", "U0BOT"], false],
+  ])(
+    "a budget is why the work was not done to the company's own people alone: %p",
+    async (people, told) => {
+      await w.linkedPerson("U0GUEST");
+      await membersNow(people);
+      const { id } = await working();
+      await sql(
+        `UPDATE agent_handoffs SET state = 'ended', end_reason = 'no_budget',
+           end_detail = 'budget_held', ended_at = now() WHERE id = $1`,
+        id,
+      );
+      await answered();
+      expect(
+        holds(
+          only(await soon()),
+          SLACK_HANDOFF_MESSAGES.en.failure.budget_held,
+        ),
+      ).toBe(told);
+      for (const [person, failure] of [
+        ["U0ASKER", "budget_held"],
+        ["U0GUEST", null],
+      ] as const) {
+        expect(await view(person)).toMatchObject({
+          works: [{ standing: "failed", failure }],
+        });
+      }
+    },
+  );
 
   test("is nothing from another channel, or of another agent", async () => {
     await working();

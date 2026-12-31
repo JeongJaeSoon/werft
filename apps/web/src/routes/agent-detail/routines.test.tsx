@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   SESSION_TITLE_MAX_CHARS,
   SESSION_TITLE_MAX_GRAPHEMES,
@@ -312,6 +312,22 @@ describe("에이전트 루틴 쪽", () => {
     // Channel names are the managers' to read: the id stands in.
     expect(first.textContent).toContain("C0DEPLOY, 회차마다 새 스레드");
   });
+
+  test.each([
+    ["task", "비공개 채널, 회차마다 새 스레드"],
+    ["look_around", "비공개 채널 맨 위, 그 채널 사람의 수신함"],
+  ] as const)(
+    "[보안] a %s in a channel the reader is not told of is listed as in a private one",
+    async (kind, place) => {
+      renderAt(TAB, {
+        ...agentServer({ actions: [] }).routes,
+        ...memberRoutes,
+        [`GET ${LIST}`]: () => listed([routine({ kind, channel_id: null })]),
+      });
+      const [row] = await bodyRows(await table(), 1);
+      expect(row?.textContent).toContain(place);
+    },
+  );
 
   test("a state, reason or schedule a later server adds still lists, as unknown", async () => {
     // Production only warns on an answer outside the contract. A name that
@@ -644,8 +660,12 @@ describe("에이전트 루틴 쪽", () => {
       );
       await user.selectOptions(form.getByLabelText("채널"), BINDING_ID);
       await user.selectOptions(form.getByLabelText("반복"), "once");
+      // A day the form does not hold back for being past.
+      const date = form.getByLabelText("날짜");
+      await user.clear(date);
+      await user.type(date, "2999-01-01");
       await user.click(form.getByRole("button", { name: "시작" }));
-      expect(await form.findByText(words)).toBeDefined();
+      expect((await refusalNote()).textContent).toBe(words);
     },
   );
 

@@ -72,6 +72,9 @@ export * from "./release-instructions.ts";
 export const AGENT_STATUS_VALUES = ["active", "paused", "archived"] as const;
 export const agentStatusSchema = z.enum(AGENT_STATUS_VALUES);
 
+/** `assistant` is the workspace's one assistant; every other agent is `agent`. */
+export const AGENT_KIND_VALUES = ["agent", "assistant"] as const;
+
 export const agentSlugSchema = z
   .string()
   .min(1)
@@ -474,6 +477,12 @@ export const agentSummarySchema = z
     needs_input_count: z.number().int().nonnegative(),
     running_count: z.number().int().nonnegative(),
     /**
+     * Of the agent's sessions the caller can see, those with no turn open
+     * whose last one left work running. Absent from a server older than the
+     * field.
+     */
+    background_count: z.number().int().nonnegative().optional(),
+    /**
      * Of the agent's sessions the caller can see, those paused on a request
      * the clock parked that no one has answered yet.
      */
@@ -740,10 +749,21 @@ export const updateAgentRequestSchema = z
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),
     activate: saveActivateSchema,
+    expected_revisions: z
+      .object({
+        behavior_revision: z.number().int().min(0),
+        activation_revision: z.number().int().min(-1),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "The agent's `behavior_revision` and `activation_revision` as they were read when the edit began. The save is 409 when either has moved. A `card` or `connection_id` without this is taken only when it is what is saved already.",
+      }),
   })
   .strict()
   .refine(
-    (patch) => Object.keys(patch).length > 0,
+    ({ expected_revisions: _seen, ...patch }) => Object.keys(patch).length > 0,
     "at least one field is required",
   );
 

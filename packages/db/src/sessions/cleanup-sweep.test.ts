@@ -28,7 +28,6 @@ import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
-import { hideSessions } from "./admin-hidden.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { createPostgresSessionPurge } from "./cleanup-purge.ts";
 import {
@@ -37,6 +36,8 @@ import {
   DELETE_INACTIVE_SESSION,
   SESSION_DEFER_REASON_SQL,
 } from "./cleanup-sweep.ts";
+import { putAway } from "./put-away.ts";
+import { sessionStateIs } from "./session-state-sql.ts";
 
 const SECOND = 1_000;
 const HOUR = 3_600 * SECOND;
@@ -170,7 +171,11 @@ const awaitingRecovery = (sessionId: string) =>
     WHERE id = ${sessionId}::uuid`);
 
 const hiddenByAnAdmin = (sessionId: string) =>
-  hideSessions(db, randomUUID(), [{ sessionId, relation: "own" }]);
+  putAway(db, {
+    cause: "person_hid",
+    hiddenId: randomUUID(),
+    sessions: [{ sessionId, relation: "own" }],
+  });
 
 /** The session is a task's: its time rules close it. */
 const aTask = (sessionId: string) =>
@@ -179,32 +184,28 @@ const aTask = (sessionId: string) =>
     .set({ taskClosing: TASK_CLOSING_DEFAULT })
     .where(eq(sessions.id, sessionId));
 
-/** A push request's receipts and repository are not the point here. */
-async function withoutForeignKeys(write: SQL) {
+/** The session's recovery decision is made. */
+const recoveryDecided = (sessionId: string) =>
+  db.execute(sql`
+    UPDATE sessions SET admission_state = 'paused'
+    WHERE id = ${sessionId}::uuid`);
+
+/** A push request an earlier version left the session undecided. */
+async function pushRequested(sessionId: string) {
+  // Its receipts and repository are not the point here.
   await client.exec("SET session_replication_role = replica");
   try {
-    await db.execute(write);
+    await db.execute(sql`
+      INSERT INTO push_requests (id, owner_id, session_id, repository_id,
+        checkpoint_revision, git_commit, target_branch, requested_by,
+        request_receipt_id)
+      VALUES (${randomUUID()}::uuid, ${randomUUID()}, ${sessionId}::uuid,
+        'sample-app', 1, ${randomBytes(20).toString("hex")},
+        ${`agent/${sessionId}`}, '{}'::jsonb, ${randomUUID()}::uuid)`);
   } finally {
     await client.exec("SET session_replication_role = origin");
   }
 }
-
-/** A push request of the session waiting on a decision. */
-const pushRequested = (sessionId: string) =>
-  withoutForeignKeys(sql`
-    INSERT INTO push_requests (id, owner_id, session_id, repository_id,
-      checkpoint_revision, git_commit, target_branch, requested_by,
-      request_receipt_id)
-    VALUES (${randomUUID()}::uuid, ${randomUUID()}, ${sessionId}::uuid,
-      'sample-app', 1, ${randomBytes(20).toString("hex")},
-      ${`agent/${sessionId}`}, '{}'::jsonb, ${randomUUID()}::uuid)`);
-
-/** The session's push requests are decided: rejected. */
-const pushDecided = (sessionId: string) =>
-  withoutForeignKeys(sql`
-    UPDATE push_requests SET state = 'rejected', decided_at = now(),
-      decided_by = '{}'::jsonb, decision_receipt_id = gen_random_uuid()
-    WHERE session_id = ${sessionId}::uuid AND state = 'requested'`);
 
 /** A checkpoint of the session naming two output files. */
 async function withCheckpoint(sessionId: string) {
@@ -948,11 +949,11 @@ describe("closing a deleted session as its restore days run out", () => {
 
   test("a deleted session an owner hid too is neither closed nor put back, however many of its days run out", async () => {
     const sessionId = await keptPastItsDays(async (sessionId) => {
-      await pushRequested(sessionId);
+      await awaitingRecovery(sessionId);
       await hiddenByAnAdmin(sessionId);
-    }, "waiting");
+    }, "held");
     await pass(7 * DAY + HOUR);
-    expect(await run(30)).toMatchObject({ closed: 0, waiting: 1 });
+    expect(await run(30)).toMatchObject({ closed: 0, deferred: 0, held: 1 });
     expect((await rowOf(sessionId))?.state).toBe("deleted");
   });
 
@@ -1122,23 +1123,41 @@ describe("putting back a deleted session with a decision still open", () => {
           AND target_ref ->> 'session_id' = ${sessionId}`),
     );
 
-  test("an open session with a push request undecided as its restore days ran out is put back, not closed: shown again and open as it was, to go on", async () => {
-    const sessionId = await deletedWith("paused", pushRequested);
+  test("a session not a task waiting on a recovery decision as its restore days ran out is put back still waiting on it: shown again, to go on", async () => {
+    const sessionId = await deletedWith("paused", awaitingRecovery);
     const before = await sessionRow(sessionId);
 
-    expect(await run(30)).toMatchObject({ deferred: 1, closed: 0, held: 0 });
+    expect(await run(30)).toMatchObject({ deferred: 1, held: 0, closed: 0 });
     expect(await sessionRow(sessionId)).toEqual(before);
-    expect(before?.admission_state).toBe("paused");
+    expect(before?.admission_state).toBe("recovery_required");
     expect(await hidden(sessionId)).toBe(false);
     expect(await deferredRowOf(sessionId)).toMatchObject({
       state: "restored",
-      deferred_reason: "push_request_undecided",
+      deferred_reason: "recovery_required",
       restored_by_user_id: null,
     });
     const row = await deferredRowOf(sessionId);
     expect(ms(row?.restored_at ?? null)).toBe(ms(row?.deferred_at ?? null));
 
+    // Found where a person looks for what waits on them, and never told or
+    // hidden while it does, however long that is.
+    const found = async () =>
+      (
+        await db
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(sessionStateIs(db, "needs_look"))
+      ).map(({ id }) => id);
+    expect(await found()).toEqual([sessionId]);
+    for (let month = 0; month < 3; month += 1) {
+      await pass(31 * DAY);
+      expect(await run(30)).toMatchObject({ notified: 0, deleted: 0 });
+    }
+    expect(await found()).toEqual([sessionId]);
+    expect(await hidden(sessionId)).toBe(false);
+
     // Put back, it is a session like any other: used, nothing closes it.
+    await recoveryDecided(sessionId);
     await use(sessionId);
     await pass(7 * DAY + HOUR);
     expect(await run(30)).toMatchObject({ deferred: 0, closed: 0 });
@@ -1147,33 +1166,10 @@ describe("putting back a deleted session with a decision still open", () => {
     });
   });
 
-  test("a closed session with a push request undecided is put back closed", async () => {
-    const sessionId = await deletedWith("closed", pushRequested);
-    const before = await sessionRow(sessionId);
-
-    expect(await run(30)).toMatchObject({ deferred: 1, closed: 0 });
-    expect(await sessionRow(sessionId)).toEqual(before);
-    expect(before?.admission_state).toBe("closed");
-    expect(await hidden(sessionId)).toBe(false);
-    expect((await deferredRowOf(sessionId))?.deferred_reason).toBe(
-      "push_request_undecided",
-    );
-  });
-
-  test("a session not a task waiting on a recovery decision is put back still waiting on it", async () => {
-    const sessionId = await deletedWith("paused", awaitingRecovery);
-    const before = await sessionRow(sessionId);
-
-    expect(await run(30)).toMatchObject({ deferred: 1, held: 0, closed: 0 });
-    expect(await sessionRow(sessionId)).toEqual(before);
-    expect(before?.admission_state).toBe("recovery_required");
-    expect(await hidden(sessionId)).toBe(false);
-    expect((await deferredRowOf(sessionId))?.deferred_reason).toBe(
-      "recovery_required",
-    );
-    expect((await deferReceiptsOf(sessionId))[0]?.result).toMatchObject({
-      reason: "recovery_required",
-    });
+  test("a push request an earlier version left undecided puts nothing back: the session is closed for its purge", async () => {
+    const sessionId = await deletedWith("paused", pushRequested);
+    expect(await run(30)).toMatchObject({ deferred: 0, waiting: 0, closed: 1 });
+    expect((await sessionRow(sessionId))?.admission_state).toBe("closed");
   });
 
   test("put back only once its restore days are over: not six days and 23 hours after its delete, but seven days and an hour", async () => {
@@ -1181,7 +1177,7 @@ describe("putting back a deleted session with a decision still open", () => {
     await toldAndSent(sessionId, 30);
     await pass(7 * DAY + HOUR);
     expect(await run(30)).toMatchObject({ deleted: 1 });
-    await pushRequested(sessionId);
+    await awaitingRecovery(sessionId);
 
     await pass(6 * DAY + 23 * HOUR);
     expect(await run(30)).toMatchObject({ deferred: 0 });
@@ -1195,16 +1191,14 @@ describe("putting back a deleted session with a decision still open", () => {
   test("the defer reason as text, which a restore reads, picks the sessions the run puts back, and binds nothing", async () => {
     expect(SESSION_DEFER_REASON_SQL).not.toContain("$");
     const ids = {
-      pushRequest: await idleSession(40 * DAY, "paused"),
       recovery: await idleSession(40 * DAY, "paused"),
       taskRecovery: await idleSession(40 * DAY, "paused"),
       nothing: await idleSession(40 * DAY, "paused"),
     };
-    expect((await run(30))?.notified).toBe(4);
+    expect((await run(30))?.notified).toBe(3);
     await pass(7 * DAY + HOUR);
-    expect(await run(30)).toMatchObject({ deleted: 4 });
+    expect(await run(30)).toMatchObject({ deleted: 3 });
     await pass(7 * DAY + HOUR);
-    await pushRequested(ids.pushRequest);
     await awaitingRecovery(ids.recovery);
     await aTask(ids.taskRecovery);
     await awaitingRecovery(ids.taskRecovery);
@@ -1220,15 +1214,15 @@ describe("putting back a deleted session with a decision still open", () => {
       sql`c.state = 'deleted' AND c.purge_after <= now()
         AND (${sql.raw(SESSION_DEFER_REASON_SQL)}) IS NOT NULL`,
     );
-    expect(await run(30)).toMatchObject({ deferred: 2 });
+    expect(await run(30)).toMatchObject({ deferred: 1 });
     expect(await idsWhere(sql`c.deferred_at IS NOT NULL`)).toEqual(chosen);
-    expect(chosen).toEqual([ids.pushRequest, ids.recovery].sort());
+    expect(chosen).toEqual([ids.recovery]);
   });
 
   test("a session put back keeps its checkpoints and their output files", async () => {
     const sessionId = await deletedWith("paused", async (id) => {
       await withCheckpoint(id);
-      await pushRequested(id);
+      await awaitingRecovery(id);
     });
     const before = await checkpointsOf(sessionId);
     expect(before).toEqual({ checkpoints: 1, outputs: 2 });
@@ -1238,7 +1232,7 @@ describe("putting back a deleted session with a decision still open", () => {
   });
 
   test("a session put back gets one line in its thread and one receipt, however many runs", async () => {
-    const sessionId = await deletedWith("paused", pushRequested, {
+    const sessionId = await deletedWith("paused", awaitingRecovery, {
       thread: true,
     });
 
@@ -1266,14 +1260,14 @@ describe("putting back a deleted session with a decision still open", () => {
     ]);
     expect(receipts[0]?.result).toMatchObject({
       by: "inactive_cleanup",
-      reason: "push_request_undecided",
-      admission_state: "paused",
+      reason: "recovery_required",
+      admission_state: "recovery_required",
       thread_told: true,
     });
   });
 
   test("a session put back with no thread is put back all the same, with its receipt and no line", async () => {
-    const sessionId = await deletedWith("paused", pushRequested);
+    const sessionId = await deletedWith("paused", awaitingRecovery);
     expect(await run(30)).toMatchObject({ deferred: 1 });
     expect(await deferLinesOf(sessionId)).toEqual([]);
     expect((await deferReceiptsOf(sessionId))[0]?.result).toMatchObject({
@@ -1282,9 +1276,9 @@ describe("putting back a deleted session with a decision still open", () => {
   });
 
   test("a session put back is not told again before a whole period from then, and its put-off marks go when it is", async () => {
-    const sessionId = await deletedWith("paused", pushRequested);
+    const sessionId = await deletedWith("paused", awaitingRecovery);
     expect(await run(30)).toMatchObject({ deferred: 1 });
-    await pushDecided(sessionId);
+    await recoveryDecided(sessionId);
 
     await pass(23 * DAY - HOUR);
     expect(await run(30)).toMatchObject({ notified: 0 });
@@ -1300,9 +1294,9 @@ describe("putting back a deleted session with a decision still open", () => {
   });
 
   test("once its decision is made, the next period hides it as any other", async () => {
-    const sessionId = await deletedWith("paused", pushRequested);
+    const sessionId = await deletedWith("paused", awaitingRecovery);
     expect(await run(30)).toMatchObject({ deferred: 1 });
-    await pushDecided(sessionId);
+    await recoveryDecided(sessionId);
 
     await pass(23 * DAY + HOUR);
     await toldAndSent(sessionId, 30);

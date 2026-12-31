@@ -9,6 +9,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { Principal, RoleAction } from "../../access-control/index.ts";
+import type { ListChange } from "../../list-change.ts";
 import type { SecretSummary } from "../../secrets/ports/secret-store.ts";
 import type { MemberNoticeClaim } from "./member-notice-store.ts";
 import type {
@@ -73,11 +74,19 @@ export type SurfaceAppAgent = {
   questions?: readonly StarterQuestion[] | null;
   /** The language the active release answers in; null when it follows the reader. */
   language?: UserLocale | null;
+  /** The assistant alone: its app goes by Werft's words for it. */
+  assistant?: SurfaceLinkAppNaming;
 };
 
 export type MadeSurfaceApp = {
   app: SurfaceAppRecord;
-  agent: { id: string; name: string; slug: string; installed: boolean } | null;
+  agent: {
+    id: string;
+    name: string;
+    slug: string;
+    installed: boolean;
+    deleted: boolean;
+  } | null;
 };
 
 /**
@@ -102,14 +111,23 @@ export type BeginAgentAppResult =
         | "outranked";
     };
 
-/** As for an agent's app; the name is what the link app is called after. */
+/** What the workspace's link app is called after. */
+export type SurfaceLinkAppNaming = {
+  workspaceName: string;
+  workspaceSlug: string;
+  language: UserLocale;
+  /**
+   * Whether an older link app, of another workspace here, is in the Slack
+   * that this workspace's config token is of.
+   */
+  shared: boolean;
+  /** The workspace has an assistant, and it is not paused. */
+  assistantOn?: boolean;
+};
+
+/** As for an agent's app. */
 export type BeginLinkAppResult =
-  | {
-      outcome: "begun";
-      app: SurfaceAppRecord;
-      workspaceName: string;
-      workspaceSlug: string;
-    }
+  | { outcome: "begun"; app: SurfaceAppRecord }
   | { outcome: "exists"; app: SurfaceAppRecord }
   | { outcome: "creating"; app: SurfaceAppRecord; uncertain: boolean }
   | { outcome: "workspace_not_found" | "actor_inactive" | "outranked" };
@@ -183,10 +201,14 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
   ): Promise<void>;
   /**
    * Every workspace's `created` agent apps, for the manifest check a start
-   * of the API runs.
+   * of the API runs; the assistants' alone when `only` says so.
    */
-  listAgentAppsForManifestCheck(): Promise<
-    { workspaceId: string; slackAppId: string; agentId: string }[]
+  listAgentAppsForManifestCheck(
+    only?: "assistant",
+  ): Promise<{ workspaceId: string; slackAppId: string; agentId: string }[]>;
+  /** Every workspace's `created` link app, the oldest first, for the same. */
+  listLinkAppsForManifestCheck(): Promise<
+    { workspaceId: string; slackAppId: string; appId: string }[]
   >;
   /**
    * Takes the app for one manifest check by setting its check time to `at`,
@@ -233,16 +255,23 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
     agentId: string,
   ): Promise<AgentBotAllowList | null>;
   /**
-   * The console's save of the whole list, replaced under the row's lock. When
-   * the list changed, a `set_slack_allowed_bots` receipt for the acting user
-   * is written in the same transaction; the same list writes none.
+   * The console's change of the list, made under the row's lock to the list as
+   * it is then, and the list after it. When the list changed, a
+   * `set_slack_allowed_bots` receipt for the acting user is written in the
+   * same transaction; the same list writes none.
    */
   putAllowedBots(input: {
     workspaceId: string;
     agentId: string;
     actor: SurfaceAppActor;
-    allowedBotUserIds: readonly string[];
-  }): Promise<"saved" | "not_found" | "actor_inactive" | "outranked">;
+    change: ListChange;
+  }): Promise<
+    | { allowedBotUserIds: string[] }
+    | "list_changed"
+    | "not_found"
+    | "actor_inactive"
+    | "outranked"
+  >;
   beginAgentApp(input: {
     workspaceId: string;
     agentId: string;
@@ -332,12 +361,17 @@ export interface SurfaceAppStore extends SurfaceAppCleanupStore {
   linkAppClient(
     workspaceId: string,
   ): Promise<{ app: SurfaceAppRecord; clientSecret: string } | null>;
+  /** Null when the workspace is gone. */
+  linkAppNaming(workspaceId: string): Promise<SurfaceLinkAppNaming | null>;
   /**
    * The workspace's live agent and link apps, the link app first, then by
    * agent name; `installed` is whether the agent's bot identity is active.
    */
   listMade(workspaceId: string): Promise<MadeSurfaceApp[]>;
-  /** Apps Werft closed that wait for an owner to take them out of Slack. */
+  /**
+   * Apps Werft closed that wait for an owner to take them out of Slack, and
+   * those whose delete an earlier release left unfinished (`deleting`).
+   */
   listLeftInSlack(workspaceId: string): Promise<MadeSurfaceApp[]>;
   /** The Slack user whose token made the workspace's newest app. */
   lastTokenUser(workspaceId: string): Promise<string | null>;
@@ -390,6 +424,7 @@ export type SurfaceAppLookup = Pick<
   | "listMade"
   | "listLeftInSlack"
   | "linkAppClient"
+  | "linkAppNaming"
 >;
 
 /** An app's events URL and manifest, set, checked and seen working. */
@@ -400,6 +435,7 @@ export type SurfaceAppEvents = Pick<
   | "setEventsUnlessVerified"
   | "markEventsReceived"
   | "listAgentAppsForManifestCheck"
+  | "listLinkAppsForManifestCheck"
   | "claimManifestCheck"
   | "setManifestSync"
 >;

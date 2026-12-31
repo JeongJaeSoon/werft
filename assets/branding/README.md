@@ -12,6 +12,7 @@ Werft's mascot is a cheerful shipwright otter with a cream work cap, blue denim 
 | `avatar/` | Round repository avatars in four sizes. |
 | `favicon/` | Face crop (16, 32, 180 px), served by the console as is. It and the docs site use 16 and 32 for the tab and 180 as the apple-touch-icon. |
 | `werft-face-512.png` | The same face crop. The API sends it to Slack as the icon of the workspace's own app. |
+| `assistant-512.png` | The assistant's face, an orange lifebuoy. The API sends it to Slack as the icon of the assistant's app. |
 | `mascot/` | Full-body mascot. |
 | `banners/` | 1200 × 400 README banner, scene and editable SVG. |
 | `wordmark/` | Transparent wordmark PNG and editable SVG. |
@@ -20,6 +21,8 @@ Werft's mascot is a cheerful shipwright otter with a cream work cap, blue denim 
 | `styles/heads/` | Line, duotone, flat, bumpy and glossy head variants in four sizes. |
 
 The docs site's own smaller copies of `werft-face-512.png` and the mascot are in [`apps/docs/src/images`](../../apps/docs/src/images), and that of the README banner is in [`apps/docs/public`](../../apps/docs/public). Make them again when one of these changes.
+
+`apps/docs/public` also has `werft-face-512.png` as it is here: Slack fetches it from the docs site as the picture of Werft's own notices. Keep `werft-notice-512.png` beside it, which installations up to v0.7.0 and the notices they posted still point at.
 
 ## Design guidelines
 

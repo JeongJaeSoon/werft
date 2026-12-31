@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
+import { CutWords, withCode } from "../session/cut-words.tsx";
 import type {
   ToolCallPick,
   ToolCallSort,
@@ -106,8 +107,15 @@ export function ToolDetail({
   return (
     <div data-slot="tool-detail" className="flex min-w-0 flex-col gap-6">
       {note ? (
-        <Text as="p" variant="meta" className="m-0">
-          {note}
+        <Text as="div" variant="meta" className="wrap-anywhere">
+          <CutWords
+            key={note}
+            more={messages.noteMore}
+            less={messages.noteLess}
+            height="max-h-[3lh]"
+          >
+            {withCode(note)}
+          </CutWords>
         </Text>
       ) : null}
       <KeyValueList
@@ -164,7 +172,6 @@ export function ToolDetail({
             <div className="mb-3 flex flex-wrap gap-2">
               <SegmentedControl
                 aria-label={messages.callPick}
-                size="sm"
                 value={callPick}
                 onValueChange={(value) =>
                   onCallPickChange(value as ToolCallPick)
@@ -178,7 +185,6 @@ export function ToolDetail({
               </SegmentedControl>
               <SegmentedControl
                 aria-label={messages.callSort}
-                size="sm"
                 value={callSort}
                 onValueChange={(value) =>
                   onCallSortChange(value as ToolCallSort)

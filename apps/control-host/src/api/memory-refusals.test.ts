@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { generateKeyPairSync } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type MemoryDocumentId,
@@ -41,6 +40,7 @@ import {
 } from "@werft-ai/platform";
 import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 import { drizzle } from "drizzle-orm/pglite";
 
 describe("an agent's memory refusals over the real policy and store", () => {
@@ -645,22 +645,54 @@ describe("an agent's memory refusals over the real policy and store", () => {
         body: "- mine still\n",
       })),
     ).toEqual({ document_id: mine, revision: 2 });
-    const key = generateKeyPairSync("ed25519").privateKey;
     ownRules = companyRules({ name: "own", regex: /staff-\d+/g });
-    for (const [body, reason_code] of [
-      ["- staff-17\n", "secret"],
-      [key.export({ type: "pkcs8", format: "pem" }).toString(), "secret"],
-      ["", "size"],
+    const setting = fakeSecret("strong-password");
+    const inCode = fakeSecret("strong-password", 1);
+    const password = `password: ${setting}\n`;
+    for (const [body, details, message] of [
+      [`# DB\n${password}`, { reason_code: "secret", lines: [2] }, /line 2$/],
+      [
+        `${password}\n- host: db\npassword = "${inCode}"\n`,
+        { reason_code: "secret", lines: [1, 4] },
+        /line 1, 4$/,
+      ],
+      ["- staff-17\n", { reason_code: "secret" }, /secret/i],
+      ["", { reason_code: "size" }, /too long/],
     ] as const) {
-      expect(
-        await said(
-          memory.editMemoryFile(member, agents.a, mine, async () => ({
-            revision: 2,
-            body,
-          })),
-        ),
-      ).toMatchObject({ code: "BAD_REQUEST", details: { reason_code } });
+      const error = (await said(
+        memory.editMemoryFile(member, agents.a, mine, async () => ({
+          revision: 2,
+          body,
+        })),
+      )) as SessionServiceError;
+      expect([error.code, error.details]).toEqual(["BAD_REQUEST", details]);
+      expect(error.message).toMatch(message);
+      const told = Bun.inspect(error);
+      expect([told.includes(setting), told.includes(inCode)]).toEqual([
+        false,
+        false,
+      ]);
     }
+    expect(await memory.getMemoryFile(member, agents.a, mine)).toMatchObject({
+      revision: 2,
+      body: "- mine still\n",
+    });
+    // The console and the API take the same text: a name and description at
+    // its top stay between their two rules.
+    const head = "---\nname: mine\ndescription: what I like\n---\n";
+    const write = (revision: number, body: string) =>
+      memory.editMemoryFile(member, agents.a, mine, async () => ({
+        revision,
+        body,
+      }));
+    expect(await write(2, `${head}- one\n`)).toMatchObject({ revision: 3 });
+    expect(
+      await said(write(3, "name: mine\ndescription: what I like\n- one\n")),
+    ).toMatchObject({ code: "BAD_REQUEST", details: { reason_code: "head" } });
+    expect(await said(write(2, "- late\n"))).toMatchObject({
+      code: "REVISION_CONFLICT",
+    });
+    expect(await write(3, `${head}- two\n`)).toMatchObject({ revision: 4 });
     await pool.query(
       "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
       [ids.member],

@@ -47,9 +47,14 @@ export const waitEventSchema = z.object({
   review: z
     .object({ author: z.string().nullable(), state: z.string() })
     .nullable(),
+  /** For a comment on the pull request, which starts no turn by itself. */
+  comment: z.object({ author: z.string().nullable() }).optional(),
   /** For `pr_merged`: false when it was closed unmerged. */
   merged: z.boolean().nullable(),
-  /** Why the push it waited on did not go through; null for any other. */
+  /**
+   * Why the push it waited on did not go through, or `server_updated` where
+   * that is not known; null for any other.
+   */
   push_failure: z.string().nullable(),
 });
 
@@ -60,6 +65,8 @@ export const waitItemSchema = z.object({
   /** The session that carries on; null where the agent does in its thread. */
   session_id: sessionIdSchema.nullable(),
   state: z.enum(WAIT_STATE_VALUES),
+  /** Its pull request is the session's work: it goes on by itself. */
+  follows: z.literal(true).optional(),
   /** A {@link WaitHeldReason}, or any word a later server adds. */
   held_reason: z.string().nullable(),
   /**
@@ -74,14 +81,16 @@ export const waitItemSchema = z.object({
   connection_refused: z.boolean(),
   /** A {@link WaitEndReason}, or any word a later server adds. */
   end_reason: z.string().nullable(),
-  /** What it waits for: a pull request, or a reply in its own thread. */
+  /** What it waits for: a pull request, a reply in its own thread, or a time. */
   target: z.object({
     kind: z.enum(WAIT_TARGET_KIND_VALUES),
-    /** `owner/name`; null for a reply. */
+    /** The time it was set for; only for `time`. */
+    due_at: timestampSchema.optional(),
+    /** `owner/name`; null for a reply and a time. */
     repository: z.string().nullable(),
     /**
      * Null where the commit has none, or it is still to be opened, and for a
-     * reply.
+     * reply and a time.
      */
     pull_request_number: z.number().int().positive().nullable(),
     /** The commit whose checks it waits for; absent from an older server. */

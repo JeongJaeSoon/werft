@@ -1,5 +1,6 @@
 import {
   DEFAULT_USER_LOCALE,
+  lookAroundUnreadNotice,
   type SlackSaid,
   slackNoticeSaid,
 } from "@werft-ai/contracts";
@@ -18,6 +19,7 @@ import type {
   SurfaceOutboxLost,
   SurfaceOutboxSettle,
   SurfaceOutboxWriter,
+  SurfacePostRemovalStore,
 } from "@werft-ai/platform";
 import {
   CHANNEL_READ_WITHHELD_REASON,
@@ -79,6 +81,8 @@ import {
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
 import { enqueueSlackOwnerPrompts } from "./slack-owner-prompts.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
+import { takeDownSlackPosts } from "./slack-post-removals.ts";
+import { escapeMrkdwn } from "./slack-prompts.ts";
 import {
   faultOf,
   orderedThread,
@@ -155,11 +159,12 @@ export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
 /** What tells who reads the channel a body goes to. */
 type RowForReaders = Pick<
   SurfaceOutboxClaim,
-  "workspaceId" | "agentId" | "installationId" | "channelId" | "body"
+  "workspaceId" | "agentId" | "appId" | "installationId" | "channelId" | "body"
 >;
 
 const saysToMembers = (body: SurfaceOutboxBody) =>
   body.for_members !== undefined ||
+  body.routine_proposal?.members_only === true ||
   body.foot?.for_members !== undefined ||
   body.facts?.some((fact) => fact.for_members !== undefined) === true ||
   body.routine_proposal?.sources?.some(
@@ -178,6 +183,7 @@ function bodyForMembers(body: SurfaceOutboxBody): SurfaceOutboxBody {
       foot: {
         text: foot.for_members ?? foot.text,
         ...(foot.link && { link: foot.link }),
+        ...(foot.web && { web: foot.web }),
       },
     }),
   };
@@ -269,6 +275,8 @@ export async function drainSlackOutbox(
     codeChannels?: CodeChannelGate | undefined;
     /** The lines threads have for handed-on work; absent, none is written. */
     handoffLines?: HandoffLineStore;
+    /** The notices of emptied sessions; absent, none is taken down. */
+    removals?: SurfacePostRemovalStore;
     /**
      * Whether an error says the store is away for every row, not one: the pass
      * then ends on it. Without it every error is its row's own.
@@ -417,7 +425,8 @@ export async function drainSlackOutbox(
       ? input
       : { ...input, row: { ...input.row, body } };
   };
-  // What a look-around says of other channels goes only where, as of this try,
+  // What a look-around says of other channels, and a line about a routine no
+  // guest is to know of, goes only where, as of this try,
   // nobody is a guest or of another organization; null lets it go. A post of a
   // person's own session that they never approved, which an earlier release
   // queued, goes nowhere.
@@ -585,6 +594,38 @@ export async function drainSlackOutbox(
     }
     return asked;
   };
+  // A look-around's line for members, with a name for each channel it did not
+  // read that is seen to be public now. Its stored line names none.
+  const namingChannels = async (
+    row: RowForReaders,
+  ): Promise<SurfaceOutboxBody> => {
+    const { look_around_news: news, ...body } = row.body;
+    if (news === undefined) return body;
+    const places = [...news.unread, ...news.readable];
+    const token = await Promise.resolve(
+      deps.botToken?.(row.workspaceId, row.appId),
+    ).catch(() => null);
+    const open = await publicChannelsOf(
+      deps.slack,
+      token ?? null,
+      places.flatMap(({ channelId }) => channelId ?? []),
+    );
+    const named = <Place extends (typeof places)[number]>(of: Place): Place =>
+      of.kind === "channel" && !(of.channelId && open.includes(of.channelId))
+        ? { ...of, name: "" }
+        : of;
+    const { forMembers } = lookAroundUnreadNotice(
+      body.locale ?? DEFAULT_USER_LOCALE,
+      { unread: news.unread.map(named), readable: news.readable.map(named) },
+      news.routine,
+    );
+    return body.foot === undefined
+      ? { ...body, for_members: forMembers }
+      : {
+          ...body,
+          foot: { ...body.foot, for_members: escapeMrkdwn(forMembers) },
+        };
+  };
   // The row as it goes out: with its line for members where, as of now, they
   // alone read the channel.
   const forReaders = async <Row extends RowForReaders>(
@@ -610,9 +651,10 @@ export async function drainSlackOutbox(
       readersUntold.set(key, now() + SLACK_MEMBERS_UNTOLD_HOLD_MS);
       return row;
     }
+    const body = await namingChannels(row);
     // Someone may have joined since the answer: the stored list says so.
     if (!(await deps.readByMembersOnly?.(row))) return row;
-    return { ...row, body: bodyForMembers(row.body) };
+    return { ...row, body: bodyForMembers(body) };
   };
   // A look-around's card names the channels that are public as it is sent.
   const namingPublic = async (
@@ -697,7 +739,11 @@ export async function drainSlackOutbox(
             )
           );
         }
-        return deps.delivery.notifiable.notify(await keptAlone(input));
+        // So does one that names the private channels its person has to be in.
+        return (
+          (await approvalCalls.notMember(input)) ??
+          deps.delivery.notifiable.notify(await keptAlone(input))
+        );
       case "decision":
         return deps.delivery.approvable.requestDecision(input);
       case "direct":
@@ -706,6 +752,7 @@ export async function drainSlackOutbox(
           input.row.kind === "budget_notice" ||
           input.row.kind === "file_post" ||
           input.row.kind === "thread_post" ||
+          input.row.kind === "routine_notice" ||
           input.row.kind === "look_around_post" ||
           input.row.kind === "look_around_proposal"
         ) {
@@ -717,7 +764,9 @@ export async function drainSlackOutbox(
         return (
           (await (input.row.kind === "finish_dm"
             ? finishHeld
-            : channelReadHeld)(input)) ?? deps.delivery.direct(input)
+            : channelReadHeld)(input)) ??
+          (await outsidersHeld(input)) ??
+          deps.delivery.direct(input)
         );
     }
   };
@@ -902,6 +951,24 @@ export async function drainSlackOutbox(
     const cards = deps.outbox.cards;
     const { updateMessage, removeMessage, channelPlace, openDirectMessage } =
       deps.slack;
+    if (
+      deps.removals !== undefined &&
+      removeMessage !== undefined &&
+      updateMessage !== undefined
+    ) {
+      try {
+        await takeDownSlackPosts({
+          store: deps.removals,
+          slack: { removeMessage, updateMessage, openDirectMessage },
+          botToken: botTokenOf,
+          logger: deps.logger,
+          deadline: statusesUntil,
+          now,
+        });
+      } catch (error) {
+        deps.logger.warn("Slack notice removal failed; going on", { error });
+      }
+    }
     if (cards === undefined || updateMessage === undefined) return;
     try {
       const settled = await settleSlackCards({

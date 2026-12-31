@@ -4,16 +4,20 @@ import {
   type HandoffState,
   type SessionId,
 } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import type { CheckedForWorkspace } from "@werft-ai/system";
 import { z } from "zod";
 import {
+  errorResult,
   type WerftMcpCall,
   type WerftMcpPart,
   type WerftMcpTool,
   type WerftMcpToolResult,
   werftTool,
 } from "../extensions/index.ts";
+import { UPDATE_NOT_SAVED } from "../memory/index.ts";
 import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
+import type { WorkReadStore } from "../sessions/ports/work-store.ts";
 import {
   askedInputs,
   type GivingDeps,
@@ -22,7 +26,6 @@ import {
   handoffWriting,
   maskedIn,
   noTurn,
-  refused,
   said,
   showsOthersWork,
   writingOf,
@@ -60,6 +63,7 @@ export function handoffPart(deps: {
   agents: GivingDeps["agents"];
   place: SessionPlaceObserver;
   checked?: CheckedForWorkspace;
+  updateNotSaved: WorkReadStore["updateNotSaved"];
 }): WerftMcpPart {
   const { store } = deps;
   const holds = handoffConfirmation(store, deps.checked);
@@ -77,11 +81,18 @@ export function handoffPart(deps: {
       const given = await store.givenBy({ sessionId }, id);
       if (!showsOthersWork(given, id)) return given;
       await deps.place.observe({ sessionId }, { asked: [], staleOnly: false });
-      return (await store.readersOf(sessionId as SessionId)) === "company"
-        ? given
-        : given.map((one) => ({ ...one, wordWithheld: true }));
+      if ((await store.readersOf(sessionId as SessionId)) !== "company") {
+        return given.map((one) => ({ ...one, wordWithheld: true }));
+      }
+      await store.toldOf(
+        { sessionId },
+        given.map((one) => one.id),
+      );
+      return given;
     },
     requestIdOf: ({ requestId }) => requestId,
+    memoryNote: async (call) =>
+      (await deps.updateNotSaved(call)) ? UPDATE_NOT_SAVED : null,
     holds: holds.unasked,
   };
   const giving = givingTools(deps, place);
@@ -113,9 +124,7 @@ export function handoffPart(deps: {
       );
       return written.outcome === "written"
         ? said(told(written.state))
-        : refused(
-            "Not sent: you asked something already and its answer has not come, or this work is over. End the turn.",
-          );
+        : errorResult(agentError("HANDOFF_NOT_OPEN"));
     };
   const ask = writeBack("ask", (state) =>
     state === "held"

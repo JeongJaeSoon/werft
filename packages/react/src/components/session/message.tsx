@@ -72,7 +72,7 @@ export function Message({
             </span>
           ) : null}
           {error ? (
-            <p className="text-caption text-destructive leading-4[overflow-wrap:anywhere]">
+            <p className="text-caption text-destructive leading-4 [overflow-wrap:anywhere]">
               {error}
             </p>
           ) : null}

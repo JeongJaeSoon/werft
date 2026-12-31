@@ -13,6 +13,7 @@ import {
   createApiKey,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
+  createPostgresAgentBudgetStore,
   createPostgresAgentGitHubStore,
   createPostgresAgentStore,
   createPostgresAgentWorkspaceMcpStore,
@@ -154,18 +155,22 @@ describe("routines, with the real stores and policy", () => {
       github: createPostgresAgentGitHubStore(db),
       workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
       threads: { find: async () => "found" },
+      budgets: createPostgresAgentBudgetStore(db),
       channelNames: async () => new Set(),
       sharingOf: async () => "internal",
+      guestsIn: async () => "absent",
       watchChannel: async () => null,
       runs: {
         placeOf: async () =>
           block === null ? { block, place: {} as RoutineRunPlace } : { block },
         watched: async () => [],
+        packageUpdates: async () => ({ block: "unchanged" }),
       },
       members: {
         answerMembership: async ({ userId }) =>
           userId === agentAdminId ? "member" : "not_member",
         cachedMembership: async () => "member",
+        forOneRead: () => ({ cachedMembership: async () => "member" }),
       },
     });
     app = createApiApp({

@@ -1,4 +1,8 @@
 export {
+  type AccessEndsParts,
+  createPostgresAccessEnds,
+} from "./access-ends.ts";
+export {
   actorMayManage,
   managingTeamAllowed,
 } from "./agent-admins.ts";
@@ -27,18 +31,23 @@ export {
 } from "./agent-identities.ts";
 export { holdsRight, lockAgentKeyIssue } from "./api-keys.ts";
 export {
+  addressAskerTold,
   agentAdminDmHolds,
   agentAdminDmReaderHolds,
   approvalDmRecipientHolds,
+  managesAgent,
   noticeRecipientHolds,
   repositoryNoticeFallback,
+  sessionPageOpens,
   userLocale,
 } from "./approval-wait-recipients.ts";
 export { approverCandidatePages } from "./approver-candidates.ts";
 export {
   authzDecisionsAuditSource,
+  decidedTransaction,
   recordDecisionIn,
 } from "./authz-decisions.ts";
+export { openToChannel } from "./channel-audience.ts";
 export { CLEANED_UP, sessionCleanupHid } from "./cleaned-sessions.ts";
 export {
   codeChannelAsked,
@@ -53,6 +62,8 @@ export {
   conversationsSeenBy,
   uuidIn,
 } from "./conversation-visibility.ts";
+export { departedPastKeeping, holdPastKeeping } from "./departed-traces.ts";
+export type { HeldAs } from "./directory-news.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
 export { handedScope } from "./handed-scope.ts";
@@ -61,6 +72,7 @@ export {
   guestTurnClosed,
   heldRequesterKind,
   linkSpeaks,
+  memberNow,
   personalKeyOwner,
   slackAccountOf,
   storedRequester,
@@ -70,10 +82,14 @@ export {
   readAgentStanding,
   relationColumns,
 } from "./locked-relations.ts";
+export { createPostgresLoginDirectoryStore } from "./login-directories.ts";
+export { createPostgresLoginDirectoryAdminStore } from "./login-directory-admin.ts";
+export { providerSecrets } from "./login-providers.ts";
 export {
   lockTeamsForRule,
   teamHasManager,
 } from "./managing-team-keep-one.ts";
+export { memberSignsIn } from "./member-blocks.ts";
 export {
   hearsMemoryFolder,
   memoryFolderReadBy,
@@ -93,6 +109,7 @@ export {
   oldMemoryReadBy,
 } from "./memory-source-readers.ts";
 export { newAdminTold } from "./new-admins.ts";
+export { insertAgentUsage } from "./new-agent-usage.ts";
 export {
   actorStillMember,
   holdWorkspaceSettings,
@@ -109,6 +126,7 @@ export {
   readPermissionSources,
 } from "./permission-store.ts";
 export { callerKindOf, userKindNow } from "./person-kind.ts";
+export { conversationToldTo, sessionToldTo } from "./place-readers.ts";
 export { namedLoginMethod } from "./primary-owner.ts";
 export { onceProven } from "./reauth.ts";
 export {
@@ -147,13 +165,16 @@ export {
   andOfGiver,
   behindPrivateChannel,
   channelsToAnswer,
+  controlledByWriter,
   conversationVisibleTo,
   createPostgresSessionShareStore,
   inPublicChannel,
+  keepChosenShares,
   ownerPrivateChannels,
   placeMostlySeen,
   readScope,
   requestPlace,
+  scopeOfShare,
   seenGivers,
   sessionAudienceCount,
   sessionCostSeenBy,
@@ -170,6 +191,7 @@ export {
   turnPlacesWithoutChannels,
   turnRowPlace,
 } from "./session-shares.ts";
+export { sessionShownToPerson } from "./session-shown-to-person.ts";
 export {
   agentSpans,
   openedToLiveTeam,

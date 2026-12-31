@@ -12,6 +12,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { sessionCommand } from "../test-support/session-parts.ts";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
@@ -177,7 +178,9 @@ function open(
     turns = [turn("1", 0, "릴리스를 준비해 주세요")],
     path = "",
     routes = {},
+    locale = "ko",
   }: {
+    locale?: "ko" | "en" | "ja";
     session?: Partial<SessionDetail>;
     turns?: TurnSummary[];
     path?: string;
@@ -185,7 +188,7 @@ function open(
   } = {},
 ) {
   const own = `/v1/sessions/${SESSION_ID}`;
-  return renderAt(`/sessions/${SESSION_ID}${path}`, {
+  const answers = {
     ...agentServer().routes,
     "GET /v1/auth/me": () => json(200, me()),
     [`GET ${own}`]: () => json(200, detail(SESSION_ID, session)),
@@ -205,7 +208,8 @@ function open(
             }),
         }),
     ...routes,
-  });
+  };
+  return renderAt(`/sessions/${SESSION_ID}${path}`, answers, locale);
 }
 
 const line = () =>
@@ -269,12 +273,67 @@ describe("the session that handed work on", () => {
     );
   });
 
-  test("says why one did not start, in place of an answer", async () => {
+  test.each([
+    ["ko", "에이전트 둘에게 맡긴 일 끝남 · 1개는 하지 못함 · 메시지 3개"],
+    ["en", "Work handed to 2 agents is over · 1 not done · 3 messages"],
+    ["ja", "2つのエージェントへの依頼が終了 · 1件は未完了 · メッセージ 3件"],
+  ] as const)(
+    "says how many of several were not done: %s",
+    async (locale, words) => {
+      const refused = docs({
+        state: "ended",
+        end_reason: "stopped",
+        ended_at: at(9),
+      });
+      open({ given: [done(), refused] }, { locale });
+      expect((await line()).querySelector("summary")?.textContent).toBe(words);
+    },
+  );
+
+  test.each([
+    ["ko", "문서 지기에게 맡긴 일이 사람의 답을 기다리는 중 · 메시지 2개"],
+    ["en", "Work handed to 문서 지기 waits for a person · 2 messages"],
+    ["ja", "문서 지기に依頼した作業が人の回答を待っています · メッセージ 2件"],
+  ] as const)(
+    "names the work that waits for a person, also to one who may not see its session: %s",
+    async (locale, words) => {
+      const waits = docs({
+        waits_for_person: true,
+        readable: false,
+        title: null,
+        messages: null,
+        message_count: 1,
+        receiver: {
+          agent_id: randomUUID(),
+          name: "문서 지기",
+          session: null,
+        } as HandoffView["receiver"],
+      });
+      open({ given: [handoff(), waits] }, { locale });
+      expect((await line()).querySelector("summary")?.textContent).toBe(words);
+      const row = document.querySelectorAll(
+        "[data-slot=session-handoffs] li [data-slot=handoff-standing]",
+      )[1];
+      expect(row?.textContent).toBe(
+        { ko: "답변 대기", en: "Waiting for an answer", ja: "回答待ち" }[
+          locale
+        ],
+      );
+    },
+  );
+
+  test.each([
+    ["no_budget", "남은 예산이 없어"],
+    ["budget_too_small", "한 번 부르기에는 모자라"],
+    ["budget_held", "다른 일이 남은 예산을 잡아 두고"],
+    ["session_limit", "정해진 한도에 닿아"],
+    ["unknown_price", "모델의 단가를 알 수 없어"],
+  ] as const)("says why one was not done: %s", async (end_reason, words) => {
     open({
       given: [
         handoff({
           state: "ended",
-          end_reason: "no_budget",
+          end_reason,
           ended_at: at(1),
           receiver: {
             agent_id: randomUUID(),
@@ -290,9 +349,7 @@ describe("the session that handed work on", () => {
       "리뷰 도우미에게 맡긴 일을 하지 못함",
     );
     if (summary) await (await setupUser()).click(summary);
-    await waitFor(() =>
-      expect(handed.textContent).toContain("남은 예산이 없어"),
-    );
+    await waitFor(() => expect(handed.textContent).toContain(words));
   });
 
   test("tells whoever may not see the other session only who and how often", async () => {
@@ -408,17 +465,18 @@ describe("the session that handed work on", () => {
     );
   });
 
-  test("reads as in progress while an answer is awaited, and idle when a person is", async () => {
-    const head = async () =>
-      (await screen.findByRole("heading", { level: 1 })).closest("header")
-        ?.textContent;
-    open({ given: [docs()] });
-    await line();
-    expect(await head()).toContain("진행 중");
-    cleanup();
-    open({ given: [docs({ state: "held" })] });
-    expect((await line()).dataset.standing).toBe("held");
-    expect(await head()).toContain("쉬는 중");
+  test("reads as every list says it, and its line tells what is awaited", async () => {
+    for (const [given, standing] of [
+      [docs(), "waiting"],
+      [docs({ state: "held" }), "held"],
+    ] as const) {
+      open({ given: [given] });
+      expect((await line()).dataset.standing).toBe(standing);
+      const title = await screen.findByRole("heading", { level: 1 });
+      const head = title.closest("header")?.textContent;
+      expect(head).toContain("쉬는 중");
+      cleanup();
+    }
   });
 
   test("the outputs stay a press away, and the address opens on them", async () => {
@@ -491,11 +549,9 @@ describe("the session that handed work on", () => {
   });
 
   test("ending the session says that the work it handed on stops too", async () => {
-    open({ given: [docs()] }, { path: "?tab=info" });
+    open({ given: [docs()] });
     await line();
-    await (await setupUser()).click(
-      await screen.findByRole("button", { name: "세션 끝내기" }),
-    );
+    await (await setupUser()).click(await sessionCommand("세션 종료"));
     expect((await screen.findByRole("alertdialog")).textContent).toContain(
       "맡긴 일도 함께 멈춥니다.",
     );

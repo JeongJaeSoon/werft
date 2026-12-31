@@ -45,8 +45,9 @@ export async function putWords(
       ${topicId}::uuid, 'web_input', 'received', 'user', ${randomUUID()},
       ${word})`);
   await run(sql`
-    UPDATE turns SET message = ${word}, terminal_reason = ${word},
-      result_json = ${said}::jsonb WHERE session_id = ${sessionId}::uuid`);
+    UPDATE turns SET message = ${word}, edited_message = ${word},
+      terminal_reason = ${word},
+      talk_before = ${said}::jsonb, result_json = ${said}::jsonb WHERE session_id = ${sessionId}::uuid`);
   await run(sql`
     UPDATE sessions SET title = ${word}, task_request = ${said}::jsonb,
       task_interpretation = ${said}::jsonb, restore_failure_reason = ${word},
@@ -198,6 +199,9 @@ export async function putWords(
     ON CONFLICT (workspace_id, team_id, channel_id, ts, file_id)
       DO UPDATE SET name = excluded.name`);
   await run(sql`
+    INSERT INTO conversation_topic_summaries (id, topic_id, text, from_at)
+    VALUES (gen_random_uuid(), ${topicId}::uuid, ${word}, now())`);
+  await run(sql`
     INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
       conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
       source_ts, due_at, note, state)
@@ -250,6 +254,18 @@ export async function putWords(
       ${idOf(world.member)}::uuid, now(), ${routine.id}::uuid
     FROM conversation_turns ct
     WHERE ct.topic_id = ${topicId}::uuid AND ct.decision = 'propose_routine'`);
+  for (const [columns, values] of [
+    [sql`session_id, turn_sequence`, sql`${sessionId}::uuid, 1`],
+    [sql`topic_id, turn_id`, sql`${topicId}::uuid, ${turnId}::uuid`],
+  ] as const) {
+    await run(sql`
+      INSERT INTO routine_cards (id, workspace_id, agent_id, act, subject,
+        routine_id, ${columns}, before, revision, changes, channel_id,
+        closed_to_guests)
+      VALUES (gen_random_uuid(), ${own}, 'change', ${routine.id},
+        ${routine.id}::uuid, ${values}, ${said}::jsonb, 1, ${said}::jsonb,
+        ${HIDING_CHANNEL}, false)`);
+  }
   const proposalId = randomUUID();
   await run(sql`
     INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
@@ -458,20 +474,17 @@ export async function rowsHolding(
     await db.execute(sql`
       SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'`),
   );
-  const found: { name: string; n: number }[] = [];
-  // One statement over every table is more than PGlite has memory to plan.
-  for (let at = 0; at < tables.length; at += 50) {
-    const some = tables.slice(at, at + 50).map(
-      ({ name }) => sql`
-        SELECT ${`${name}.`} || kv.key AS name, count(*)::int AS n
+  const found: Record<string, number> = {};
+  // Not one UNION ALL of them: each nests the ones before, and near 300 that
+  // is deeper than PGlite's stack.
+  for (const { name } of tables) {
+    const columns = rowsOf<{ name: string; n: number }>(
+      await db.execute(sql`
+        SELECT kv.key AS name, count(*)::int AS n
         FROM ${sql.identifier(name)} t, jsonb_each_text(to_jsonb(t)) kv
-        WHERE strpos(kv.value, ${text}) > 0 GROUP BY kv.key`,
+        WHERE strpos(kv.value, ${text}) > 0 GROUP BY kv.key`),
     );
-    found.push(
-      ...rowsOf<(typeof found)[number]>(
-        await db.execute(sql.join(some, sql` UNION ALL `)),
-      ),
-    );
+    for (const column of columns) found[`${name}.${column.name}`] = column.n;
   }
-  return Object.fromEntries(found.map(({ name, n }) => [name, n]));
+  return found;
 }

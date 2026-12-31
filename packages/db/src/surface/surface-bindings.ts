@@ -11,19 +11,11 @@ import type {
   ResolveSurfaceBindingInput,
   ResolveSurfaceBindingResult,
   SetSurfaceBindingResult,
+  SurfaceBindingReads,
   SurfaceBindingRecord,
   SurfaceBindingStore,
 } from "@werft-ai/platform";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  notInArray,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import {
   callerHoldsRight,
   holdsRight,
@@ -38,6 +30,7 @@ import {
   lockBindingAgents,
 } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   agentIdentities,
@@ -47,7 +40,7 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { findBinding } from "./binding-reads.ts";
+import { findBinding, listBindings, liveChannel } from "./binding-reads.ts";
 import { noteChosenChannel } from "./channel-introductions.ts";
 import {
   askChannelKind,
@@ -64,7 +57,7 @@ import {
   lockStopScope,
   stopChannelWork,
 } from "./channel-stop.ts";
-import { heardListen, insertDmBindingRow } from "./dm-rows.ts";
+import { insertDmBindingRow } from "./dm-rows.ts";
 import { externalSharingRecords } from "./external-sharing.ts";
 import { closeWaitingOf, removeGoneBinding } from "./gone-bindings.ts";
 import {
@@ -88,6 +81,7 @@ import {
   switchesWrite,
   webListenChange,
   writeReceipt,
+  writesOverUnseen,
 } from "./surface-binding-record.ts";
 
 // Lock order: the actor's membership, the agent, its identity, then the
@@ -181,6 +175,7 @@ async function save(
       if (current && current.agentId !== agentId) {
         return { outcome: "conflict" };
       }
+      if (writesOverUnseen(input, current)) return { outcome: "conflict" };
       const settings = settingsOver(input, current);
       if (!settings) return NEVER_BOUND;
       const { mode, home, ceiling } = settings;
@@ -557,7 +552,7 @@ async function endEmergencyStop(
 
 export function createPostgresSurfaceBindingStore(
   db: Database,
-): SurfaceBindingStore {
+): SurfaceBindingStore & SurfaceBindingReads {
   return {
     set: (input) => set(db, input),
     change: (input) => save(db, input),
@@ -566,26 +561,8 @@ export function createPostgresSurfaceBindingStore(
     removeGone: (input) => removeGoneBinding(db, input),
     findBinding: (workspaceId, bindingId) =>
       findBinding(db, workspaceId, bindingId),
-    async list(workspaceId, agentId, limit) {
-      if (!UUID.test(agentId) || !UUID.test(workspaceId)) return [];
-      const rows = await db
-        .select(columns)
-        .from(surfaceBindings)
-        .where(
-          and(
-            eq(surfaceBindings.workspaceId, workspaceId),
-            eq(surfaceBindings.agentId, agentId.toLowerCase()),
-            isNull(surfaceBindings.revokedAt),
-          ),
-        )
-        .orderBy(
-          desc(surfaceBindings.home),
-          asc(surfaceBindings.createdAt),
-          asc(surfaceBindings.id),
-        )
-        .limit(limit);
-      return rows.map(recordOf);
-    },
+    list: (workspaceId, agentId, limit) =>
+      listBindings(db, workspaceId, agentId, limit),
     resolveSlackChannel: (installationId, channelId) =>
       resolveSlackChannel(db, installationId, channelId),
     async ensureDmBinding(installationId) {
@@ -676,6 +653,13 @@ export function createPostgresSurfaceBindingStore(
     },
     findLiveSlackChannel: (installationId, channelId) =>
       liveChannel(db, installationId, channelId),
+    forOneRead() {
+      const one = oneRead(db);
+      return {
+        findLiveSlackChannel: (installationId, channelId) =>
+          liveChannel(one, installationId, channelId),
+      };
+    },
     async wasRejected(installationId, channelId) {
       const [last] = await db
         .select({
@@ -786,20 +770,6 @@ export function createPostgresSurfaceBindingStore(
       });
     },
   };
-}
-
-async function liveChannel(
-  db: Database,
-  installationId: string,
-  channelId: string | null,
-): Promise<SurfaceBindingRecord | null> {
-  if (!UUID.test(installationId)) return null;
-  const [row] = await db
-    .select({ ...columns, listen: heardListen("surface_bindings") })
-    .from(surfaceBindings)
-    .where(channelOf(installationId.toLowerCase(), channelId))
-    .limit(1);
-  return row ? recordOf(row) : null;
 }
 
 async function resolveSlackChannel(

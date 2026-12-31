@@ -205,6 +205,7 @@ export function useMemoryActions({
       ) : asking?.what === "delete" ? (
         <DeleteFiles
           agentId={agentId}
+          folders={folders}
           files={asking.files}
           onClose={() => setAsking(null)}
           onDeleted={(answers) => {
@@ -350,8 +351,8 @@ export function useUnsaved(openedBy?: string): {
       unsaved.current &&
       (current.pathname !== next.pathname ||
         (openedBy !== undefined &&
-          openedBy in current.search &&
-          !(openedBy in next.search))),
+          (current.search as Record<string, unknown>)[openedBy] !==
+            (next.search as Record<string, unknown>)[openedBy])),
     enableBeforeUnload: () => unsaved.current,
     withResolver: true,
   });

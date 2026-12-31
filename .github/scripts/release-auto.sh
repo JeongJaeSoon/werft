@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The release steps of a main Images run (a push, or a manual retry), one subcommand each, in the
-# order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suites|person|free|tag`,
+# order the jobs run them: `release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suites|person|reviewers|free|tag`,
 # and `image-version` for the publish jobs.
 #
 #   detect  EVENT push: BEFORE and AFTER (the push's two commits): AFTER's top
@@ -35,6 +35,8 @@
 #   suites  every one of those
 #   person  this run, and its attempt, was started by a person's account, not by
 #           an App or a bot; one that cannot be read is refused
+#   reviewers  the `release` environment asks someone before a job of it runs;
+#           settings that cannot be read are refused
 #   free   TAG has no Release, and no tag but one on GITHUB_SHA that no run made
 #           (also run again right before tagging)
 #   tag     creates the annotated tag TAG at GITHUB_SHA and reads it back; one
@@ -302,6 +304,16 @@ person() {
   echo "started by ${who}"
 }
 
+reviewers() {
+  local count
+  count="$(gh api "repos/${repo}/environments/release" \
+    --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length')" \
+    || fail "could not read the release environment, so this run releases nothing"
+  [[ "$count" =~ ^[1-9][0-9]*$ ]] \
+    || fail "the release environment has no required reviewer, so nothing would wait for the confirmation. Add one in Settings > Environments > release, then re-run the failed jobs"
+  echo "the release environment asks ${count} reviewer(s)"
+}
+
 free() {
   local why
   why="$(taken "${TAG:?}")"
@@ -565,7 +577,7 @@ tag() {
     --jq .sha)" || fail "could not create the tag object for ${tag}"
   # 422 means another run made the ref first: nothing is overwritten.
   gh api -X POST "repos/${repo}/git/refs" -f ref="refs/tags/${tag}" -f sha="$obj" >/dev/null \
-    || fail "could not create refs/tags/${tag}"
+    || fail "could not create refs/tags/${tag}. If GitHub answered 403, main has changed a workflow file and no branch holds this commit's. Make one, then re-run the failed jobs: git push origin ${sha}:refs/heads/release/candidate-${sha:0:12}"
   peeled="$(gh api "repos/${repo}/git/tags/${obj}" --jq .object.sha)" || fail "could not read tag ${tag} back"
   [ "$peeled" = "$sha" ] || fail "tag ${tag} points at ${peeled}, not the approved ${sha}"
   echo "tagged ${tag} at ${sha}"
@@ -601,10 +613,11 @@ case "${1:-}" in
   suite) suite "${2:-}" ;;
   suites) suites ;;
   person) person ;;
+  reviewers) reviewers ;;
   free) free ;;
   tag) tag ;;
   *)
-    echo "usage: release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suite <only>|suites|person|free|tag|image-version" >&2
+    echo "usage: release-auto.sh detect|ci|main-chain|conformance|k8s-smoke|k8s-upgrade|suite <only>|suites|person|reviewers|free|tag|image-version" >&2
     exit 2
     ;;
 esac

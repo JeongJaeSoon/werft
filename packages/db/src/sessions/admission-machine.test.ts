@@ -80,6 +80,8 @@ const SCENES: readonly (readonly LifecycleStep[])[] = [
   [...IDLE, "input", ...DIES, ...DIES, ...DIES],
   [...RESUMING, "worker_claimed"],
   [...RESUMING, ...DIES, ...DIES, "worker_claimed"],
+  [...RESUMING, ...DIES, ...DIES, ...DIES],
+  [...RESUMING, "worker_claimed", "restore_mismatch"],
   [...RUNS_AGAIN, "interrupt"],
   [...RUNS_AGAIN, "turn_unknown"],
   [...RUNS_AGAIN, "turn_unknown", "worker_gone"],
@@ -90,6 +92,15 @@ const SCENES: readonly (readonly LifecycleStep[])[] = [
   [...RUNS_AGAIN, "push_sent", "turn_unknown", "worker_gone"],
   [...RUNS_AGAIN, "push_sent", "turn_unknown", "worker_gone", "input"],
   [...RUNS_AGAIN, "push_sent", "turn_unknown_saved", "worker_gone"],
+  // Settled by a person, whose wait's row stays, and then failed to resume.
+  [
+    ...RUNS_AGAIN,
+    ...(["push_sent", "turn_unknown_saved", "worker_gone"] as const),
+    ...(["confirm_completed", "resume", "pause", "resume"] as const),
+    ...DIES,
+    ...DIES,
+    ...DIES,
+  ],
   [...RUNS_AGAIN, "interrupt", "pause"],
   [...RUNS_AGAIN, "turn_failed", "pause"],
   [...RUNS_AGAIN, "turn_failed", "input", "input_taken", "push_sent", "pause"],
@@ -194,6 +205,13 @@ test.each(
     const facts = await lifecycle.factsOf(tx, session);
     const goesOn = await continuesFromSave(tx, row);
     const offered = await availableActions(tx, row, 0, goesOn);
+    // The console draws no button of a session either of these speaks for.
+    if (
+      offered.available_actions?.includes("retry_restore") &&
+      (goesOn !== null || offered.stopped_before_answer !== null)
+    ) {
+      wrong.push({ scene, got: "retry_restore, which the console hides" });
+    }
     for (const [step, event] of STEPS) {
       const { observed } = await lifecycle.undone(tx, (inner) =>
         lifecycle.fire(inner, step, session),

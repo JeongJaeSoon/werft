@@ -1,4 +1,8 @@
-import type { AdmissionState, SessionSummary } from "@werft-ai/contracts";
+import type { SessionSummary } from "@werft-ai/contracts";
+import type {
+  SessionState,
+  SessionStateReason,
+} from "@werft-ai/contracts/session-state";
 import {
   GridTableCell,
   GridTableRow,
@@ -8,35 +12,32 @@ import {
 } from "@werft-ai/ui";
 import { Fragment, isValidElement, type JSX, type ReactNode } from "react";
 
-import { StatusLabel } from "../status/status-label.tsx";
-import {
-  type SessionStateName,
-  sessionStateName,
-} from "../status/vocabulary.ts";
+import { sessionStateName } from "../status/vocabulary.ts";
 import {
   SessionStatusLabel,
-  type SessionWaitLabel,
+  useSessionStateReason,
 } from "./session-status-label.tsx";
 import { useMinute } from "./use-minute.ts";
 
 /**
- * SessionTable's column template. The state columns fit their longest label
- * on one line: "Waiting for an answer" and "Needs recovery" in English. At
- * 820px of table width and below, admission and runtime drop out for
- * SESSION_NARROW_TEMPLATE, where a long status label wraps.
+ * SessionTable's column template. The state column fits its longest label on
+ * one line: "Waiting for an answer" in English. At 820px of table width and
+ * below, runtime drops out for SESSION_NARROW_TEMPLATE, where a long label
+ * wraps.
  */
 export const SESSION_TEMPLATE =
-  "minmax(0,5fr) 160px 136px minmax(0,3fr) minmax(120px,2fr)";
+  "minmax(0,5fr) minmax(160px,2fr) minmax(0,3fr) minmax(120px,2fr)";
 export const SESSION_NARROW_TEMPLATE = "minmax(0,1fr) 120px 72px";
 
-export interface SessionRowMessages {
-  readonly status: (status: SessionStateName) => string;
-  readonly admission: (state: AdmissionState) => string;
-  /** The axis names a screen reader hears before each state. */
+/** The words of the one state a session is at, for a row. */
+export interface SessionStateMessages {
+  readonly status: (state: SessionState) => string;
+  readonly reason: (reason: SessionStateReason) => string;
+  /** The axis name a screen reader hears before the state. */
   readonly statusAxis: string;
-  /** Read in place of the status once the session has waited long. */
-  readonly wait?: SessionWaitLabel | undefined;
-  readonly admissionAxis: string;
+}
+
+export interface SessionRowMessages extends SessionStateMessages {
   /** Heard before the runtime; the row shows only its value. */
   readonly runtime: string;
   readonly lastEvent: string;
@@ -112,6 +113,7 @@ export function SessionRow({
   const clock = useMinute(now === undefined);
   const { runtime } = session;
   const state = sessionStateName(session);
+  const reason = useSessionStateReason(session);
   return (
     <GridTableRow
       data-slot="session-row"
@@ -128,22 +130,12 @@ export function SessionRow({
       </GridTableCell>
       {/* flex, not a line box: an inline badge would sit on the baseline and
           make the row 1–2px taller than its padding says. */}
-      <GridTableCell>
+      <GridTableCell className="flex-wrap gap-1">
         <SessionStatusLabel
-          status={state}
+          state={state}
           label={messages.status(state)}
-          wait={session}
-          waitLabel={messages.wait}
+          reason={reason ? messages.reason(reason) : undefined}
           axisLabel={messages.statusAxis}
-        />
-      </GridTableCell>
-      <GridTableCell hideNarrow={true}>
-        <StatusLabel
-          className="whitespace-nowrap"
-          axis="admission"
-          state={session.admission_state}
-          label={messages.admission(session.admission_state)}
-          axisLabel={messages.admissionAxis}
         />
       </GridTableCell>
       <GridTableCell hideNarrow={true} className="text-muted-foreground">

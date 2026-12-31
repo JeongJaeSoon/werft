@@ -36,7 +36,14 @@ export type ManagingTeamKeep = z.infer<typeof managingTeamKeepSchema>;
  * this changes which. What `keep` does not name is cut, all of it without one.
  */
 export const setAgentManagingTeamRequestSchema = z
-  .object({ team_id: teamIdSchema, keep: managingTeamKeepSchema.optional() })
+  .object({
+    team_id: teamIdSchema,
+    keep: managingTeamKeepSchema.optional(),
+    expected_revision: z.string().min(1).max(128).optional().meta({
+      description:
+        "The `revision` of the preview this change was decided on. What the change cuts being another list now is 409.",
+    }),
+  })
   .strict();
 export type SetAgentManagingTeamRequest = z.infer<
   typeof setAgentManagingTeamRequestSchema

@@ -30,7 +30,10 @@ import {
   SURFACE_OUTBOX_KIND_VALUES,
   type SurfaceOutboxKind,
 } from "../packages/platform/src/ports/surface-outbox-store.ts";
+import { sessionAddressAskPart } from "../packages/platform/src/sessions/address-ask-part.ts";
+import { findWorkPart } from "../packages/platform/src/sessions/find-work-part.ts";
 import { createSessionOutputService } from "../packages/platform/src/sessions/output-service.ts";
+import { sessionStatusPart } from "../packages/platform/src/sessions/status-part.ts";
 import { migratedPGlite } from "../packages/testkit/src/pglite.ts";
 import { typescriptFiles } from "./typescript-files.ts";
 
@@ -97,15 +100,28 @@ const TOOL_WAYS: Record<string, string> = {
     "commands of the repository, seen by who may open its settings",
   propose_task: "a look-around run alone has it",
   wait_for: "a wait of the session, seen by who sees the session",
+  set_follow_up: "a wait of the session, seen by who sees the session",
   needs_own_account: "a turn answering in a channel alone has it",
+  needs_connection:
+    "names a server of the agent's, told to its person alone; carries no result",
+  offer_address_request:
+    "the person who asked alone is shown the text, and sends it by pressing",
   move_to_code_channel: "a session answering in a channel alone has it",
   send_files:
     "to the console, seen by who sees the session; to a thread with a link to it alone",
+  draft_routine: "the person's own routines, which nobody else reads",
+  reschedule_routine: "the person's own routines, which nobody else reads",
+  pause_routine: "the person's own routines, which nobody else reads",
   // Only what the call answers the session itself.
+  list_routines: "reads",
   search_docs: "reads",
   get_status: "reads",
+  find_work: "reads",
+  document_place: "reads",
   read_skill: "reads",
   people_in_thread: "reads",
+  read_web_page: "reads",
+  read_web_page_confirmed: "reads",
   thread_files: "reads",
   open_thread_file: "reads",
 };
@@ -128,7 +144,6 @@ const GITHUB_WAYS: Record<string, string> = {
   read_ci_log: "reads",
   read_merge_status: "reads",
   submit_review: REPOSITORY,
-  check_github_switches: "reads",
   list_repositories: "reads",
   attach_repository: "reads",
 };
@@ -142,6 +157,11 @@ const FIGURES = "no words";
 
 const READER_WAYS: Record<string, string> = {
   "checkpoints/checkpoint-store.ts": ITSELF,
+  "conversations/dm-talk-reads.ts": SEEN,
+  // The threads its person sees, told to that person's DM.
+  "conversations/talk-messages.ts": SEEN,
+  "handoffs/handoff-ends.ts": "the session that handed the work over",
+  "conversations/find-work.ts": SEEN,
   "handoffs/handoff-withheld.ts": SEEN,
   "limits/exchange-budget.ts": ITSELF,
   "limits/workspace-limit.ts": ITSELF,
@@ -162,6 +182,7 @@ const READER_WAYS: Record<string, string> = {
   "sessions/release-follow.ts": ITSELF,
   "sessions/restore-failures.ts": ITSELF,
   "sessions/result-parts.ts": SEEN,
+  "sessions/routine-titles.ts": FIGURES,
   "sessions/schema.ts": ITSELF,
   "sessions/session-endings.ts": SEEN,
   "sessions/session-events.ts": SEEN,
@@ -180,8 +201,11 @@ const READER_WAYS: Record<string, string> = {
   "sessions/turn-timing.ts": FIGURES,
   "sessions/worker-unit-of-work.ts": ITSELF,
   "surface/bot-talk-facts.ts": ITSELF,
+  // Which event the answer was, and nothing in it.
+  "surface/late-answers.ts": FIGURES,
   "usage/session-figures.ts": FIGURES,
   "waits/held-cause.ts": FIGURES,
+  "waits/wait-arm.ts": ITSELF,
 };
 
 /**
@@ -298,7 +322,7 @@ test("each file that reads what a session said is listed with whom it is read fo
       ({ path, text }) =>
         /^(?:[\w-]+\/)+?src\//.test(path) &&
         !/\/(?:testing|node_modules|dist)\//.test(path) &&
-        /from\(events\)|(?:FROM|JOIN) events\b|innerJoin\(\s*events\b|\bresult_json\b|\bresultJson\b/.test(
+        /from\(events\)|(?:FROM|JOIN) events\b|innerJoin\(\s*events\b|\bresult_json\b|\bresultJson\b|\bfinalAnswers\(|\blastTextOfTurn\(/.test(
           text,
         ),
     )
@@ -313,11 +337,16 @@ test("each file that reads what a session said is listed with whom it is read fo
 
 test("each tool of the built-in server is listed with what its call lets out", () => {
   expect(
-    werftMcpParts({ version: "test" }, {
-      waits: "on",
-      fileSender: {},
-      threadFiles: {},
-    } as never)
+    [
+      ...werftMcpParts({ version: "test" }, {
+        waits: "on",
+        fileSender: {},
+        threadFiles: {},
+      } as never),
+      findWorkPart({} as never),
+      sessionStatusPart({} as never),
+      sessionAddressAskPart({} as never),
+    ]
       .flatMap(({ tools }) => (tools ?? []).map(({ name }) => name))
       .sort(),
   ).toEqual(Object.keys(TOOL_WAYS).sort());

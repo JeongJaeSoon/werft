@@ -119,6 +119,7 @@ function listed(
     endedAt: null,
     heldAt: null,
     sessionId: SESSION,
+    workStopped: false,
     thread: {
       teamId: "T0FOLLOW",
       channelId: "C0FOLLOW",
@@ -227,6 +228,39 @@ describe("who reads an agent's follow-ups", () => {
       ]);
       expect(page.pending_count).toBe(2);
     }
+  });
+
+  test("one that ended as its stopped work closed is read with its note, by whoever may view its conversation alone; any other ended one has none", async () => {
+    const over = (
+      conversationId: ConversationId,
+      endReason: FollowUpListed["endReason"],
+    ) =>
+      listed(conversationId, {
+        state: "dropped",
+        endReason,
+        endedAt: Date.UTC(2026, 11, 15, 2),
+      });
+    const kept = over(PUBLIC, "work_closed");
+    const unseen = over(PRIVATE, "work_closed");
+    const others = (["restarted", "thread_left"] as const).map((reason) =>
+      over(PUBLIC, reason),
+    );
+    const { followUps } = service([kept, unseen, ...others]);
+    const page = await followUps.list(person(MEMBER), AGENT, { limit: 50 });
+    expect(page.items.map((item) => [item.id, item.note])).toEqual([
+      [kept.id, "check whether the pull request merged"],
+      ...others.map((row) => [row.id, null]),
+    ]);
+    const cards = await followUps.rows(
+      person(MEMBER),
+      { agentId: AGENT },
+      { state: null, cursor: undefined, limit: 50 },
+    );
+    expect(cards.rows.map(({ row }) => row.follow_up.note)).toEqual([
+      "check whether the pull request merged",
+      null,
+      null,
+    ]);
   });
 
   test("an answer that leaves some out is the one there would be without them", async () => {
@@ -424,6 +458,15 @@ describe("who reads an agent's follow-ups", () => {
       ["held", "2026-12-14T03:04:05.000Z"],
       ["pending", null],
     ]);
+  });
+
+  test("an item says that its work was stopped, and nothing of it where it was not", async () => {
+    const { followUps } = service([
+      listed(PUBLIC, { workStopped: true }),
+      listed(PUBLIC),
+    ]);
+    const { items } = await followUps.list(person(ADMIN), AGENT, { limit: 50 });
+    expect(items.map((item) => item.work_stopped)).toEqual([true, undefined]);
   });
 });
 

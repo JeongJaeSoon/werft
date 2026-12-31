@@ -63,6 +63,12 @@ export const CSRF_HEADER_NAME = "x-requested-with";
 export const CSRF_HEADER_VALUE = "werft-web";
 /** On an answer to a request whose written reason had a key in it, stored masked. */
 export const MASKED_HEADER_NAME = "x-werft-masked";
+/**
+ * On every /v1 answer of a server that serves the console: the build it
+ * serves, `<ms it was built at>-<digest>`, as the page's own meta tag has it.
+ */
+export const WEB_BUILD_HEADER_NAME = "x-werft-web-build";
+export const WEB_BUILD_META_NAME = "werft-build";
 
 export const LOGIN_LOCKOUT_ATTEMPTS = 5;
 export const LOGIN_LOCKOUT_WINDOW_MINUTES = 15;
@@ -168,10 +174,15 @@ export const startProviderLoginResponseSchema = z
 /**
  * `details.reason_code` of a callback's 401 when the browser brought back no
  * flow cookie, or no session of the test it started: the usual cause is a
- * flow started on another origin than the redirect URI's. Every other 401
- * of the callback has no details.
+ * flow started on another origin than the redirect URI's.
  */
 export const PROVIDER_FLOW_ELSEWHERE = "flow_elsewhere";
+/**
+ * `details.reason_code` of a callback's 401 that an owner of the workspace has
+ * to settle, and trying again does not. It says nothing of whose the address
+ * is. Every other 401 of the callback has no details.
+ */
+export const PROVIDER_ASK_OWNER = "ask_owner";
 export const providerLoginCallbackRequestSchema = z
   .object({
     /** From the path the provider sent the browser back to. */
@@ -711,6 +722,15 @@ export const issuePasswordResetResponseSchema = z
   .strict();
 export const passwordResetRequestSchema = z
   .object({ token: passwordResetTokenSchema, password: passwordSchema })
+  .strict();
+export const passwordResetCheckRequestSchema = passwordResetRequestSchema.pick({
+  token: true,
+});
+export const passwordResetCheckResponseSchema = z
+  .object({
+    /** Whether the link is for the primary owner, who also signs in with it in an emergency. */
+    primary_owner: z.boolean(),
+  })
   .strict();
 export const passwordResetResponseSchema = z
   .object({ user_id: userIdSchema, receipt_id: receiptIdSchema })

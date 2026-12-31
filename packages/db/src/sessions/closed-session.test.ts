@@ -23,6 +23,7 @@ import {
 } from "../testing/sessions.ts";
 import { TEST_MODEL, testSessionCatalog } from "../testing/spec-pins.ts";
 import { closeAtomic, IDLE_RULE, PULL_REQUEST_EVENT } from "./close-control.ts";
+import { closeWithoutSurface } from "./close-participation.ts";
 
 let client: PGlite;
 let db: Database;
@@ -48,6 +49,7 @@ async function close(sessionId: string, by: Closer) {
     expectedRevision: revision,
     reason: null,
     now: new Date(),
+    work: closeWithoutSurface,
     ...(by === undefined ? {} : { by }),
     taskClosedReason: "completed",
   });
@@ -182,6 +184,63 @@ describe("closed_unfinished", () => {
     },
   );
 
+  test("the workspace is on, then saved, and gone when its keep ends", async () => {
+    const workspaceOf = async (sessionId: string) => {
+      const { ownerId } = await sessionRow(db, sessionId);
+      const session = await createPostgresSessionReader(db).getSession(
+        ownerId,
+        sessionId,
+      );
+      return session?.workspace;
+    };
+    const keep = (sessionId: string, workspaceRetainedUntil: Date | null) =>
+      db
+        .update(sessions)
+        .set({ workspaceRetainedUntil })
+        .where(eq(sessions.id, sessionId));
+    const inAnHour = () => new Date(Date.now() + 3_600_000);
+
+    const untouched = await newPartitionedSession(db, "1");
+    expect(await workspaceOf(untouched.sessionId)).toBeNull();
+
+    const gateway = testWorkerGateway(
+      db,
+      testSessionCatalog({
+        models: [TEST_MODEL],
+        repositories: {
+          "sample-app": {
+            url: "https://example.invalid/app.git",
+            branch: "main",
+            auth: { kind: "github_app", registered: true },
+          },
+        },
+      }),
+    );
+    const { sessionId, ...worker } = await claimedSession(
+      db,
+      gateway,
+      testCaller(randomUUID()),
+    );
+    expect(await workspaceOf(sessionId)).toBe("on");
+    await confirmExecutionGone(db, worker.executionId);
+    expect(await workspaceOf(sessionId)).toBe("saved");
+
+    expect(await close(sessionId, undefined)).toBe("closed");
+    await keep(sessionId, inAnHour());
+    expect(await workspaceOf(sessionId)).toBe("saved");
+    await keep(sessionId, new Date(Date.now() - 1_000));
+    expect(await workspaceOf(sessionId)).toBe("gone");
+    await keep(sessionId, null);
+    expect(await workspaceOf(sessionId)).toBe("gone");
+    // Its removal began while it still had time left.
+    await keep(sessionId, inAnHour());
+    await db
+      .update(sessions)
+      .set({ workspaceReclaimedAt: new Date() })
+      .where(eq(sessions.id, sessionId));
+    expect(await workspaceOf(sessionId)).toBe("gone");
+  });
+
   test("every write that closes a session goes through closedSession", () => {
     const root = join(import.meta.dir, "..");
     const writes = readdirSync(root, { recursive: true, encoding: "utf8" })
@@ -210,5 +269,26 @@ describe("closed_unfinished", () => {
       "sessions/emergency-stop.ts",
       "sessions/source-deletion.ts",
     ]);
+  });
+
+  test("whatever closes a session ends what its stop held there", () => {
+    const root = join(import.meta.dir, "..");
+    const without = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter(
+        (file) =>
+          file.endsWith(".ts") &&
+          !file.endsWith(".test.ts") &&
+          !file.startsWith("testing/"),
+      )
+      .filter((file) => {
+        const source = readFileSync(join(root, file), "utf8");
+        return (
+          /(?<!function )\b(?:closedSession|closeSessionRow)\(/.test(source) &&
+          !source.includes("workClosed(tx, ")
+        );
+      })
+      .sort();
+    // It closes what is hidden, whose reminders were cancelled as it was.
+    expect(without).toEqual(["sessions/purge-again.ts"]);
   });
 });

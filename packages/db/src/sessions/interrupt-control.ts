@@ -11,8 +11,9 @@ import type {
   TurnInterrupts,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
 import { lockSessionWriter } from "../access-control/index.ts";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import {
   controlReplay,
   findIdempotent,
@@ -26,18 +27,28 @@ import type { Database } from "../queries.ts";
 import {
   controlIntents,
   pendingRequests,
+  sessionStops,
   sessions,
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { backgroundWorkOf } from "./background-stop.ts";
 import { endingReplay } from "./control-locks.ts";
 import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
-import type { HandingSessionParticipation } from "./handed-participation.ts";
+import type {
+  AccountWaitsParticipation,
+  HandingSessionParticipation,
+  RemindersParticipation,
+} from "./handed-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
-import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
+import {
+  type ContinuationSources,
+  closeParkedGroup,
+  goesOnWithWaiting,
+} from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import {
   insertIdempotencyKey,
@@ -46,14 +57,44 @@ import {
 } from "./receipt-writes.ts";
 import { announceInputWaitEnded, inputWaitBefore } from "./session-events.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
+import { settleRest } from "./taken-along.ts";
 import { interruptReceiptResult } from "./turn-interrupts.ts";
 
 const INTERRUPT = "interrupt";
 
 /**
- * Interrupts an open turn, or gives up the resume an ended one is parked for,
- * and returns the receipt. The caller holds the session's row lock and has
- * checked that an open turn has an attempt.
+ * Whether the stop of this person's asked for under this key stopped that turn.
+ * Else the key says nothing: it is unique among interrupts alone, so the row of
+ * one is kept under its receipt's.
+ */
+async function stopHolds(
+  tx: Database,
+  stop: { sessionId: string; runningTurnId: string; askedBy: string | null },
+  idempotencyKey: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ kind: sessionStops.kind })
+    .from(sessionStops)
+    .where(
+      and(
+        eq(sessionStops.sessionId, stop.sessionId),
+        eq(sessionStops.idempotencyKey, idempotencyKey),
+        eq(sessionStops.kind, "stop"),
+        eq(sessionStops.runningTurnId, stop.runningTurnId),
+        stop.askedBy === null
+          ? isNull(sessionStops.askedBy)
+          : eq(sessionStops.askedBy, stop.askedBy),
+        or(isNotNull(sessionStops.heldBy), isNotNull(sessionStops.ownInputOf)),
+      ),
+    );
+  return row !== undefined;
+}
+
+/**
+ * Interrupts an open turn or the work an ended one left running, or gives up
+ * the resume an ended one is parked for, and returns the receipt. The caller
+ * holds the session's row lock and has checked that an open turn has an
+ * attempt.
  */
 export async function interruptTurn(
   tx: Database,
@@ -76,12 +117,14 @@ export async function interruptTurn(
      * ended turn's requests, and the resume they wait for, stay.
      */
     keepParked?: boolean;
+    /** The turn has ended and left work running, which this stops. */
+    leftWork?: boolean;
   },
   sources: ContinuationSources,
 ): Promise<string> {
   const { session, turn, actor, at } = input;
   const sessionId = session.id;
-  const open = OPEN_TURN_STATUSES.includes(turn.status);
+  const open = OPEN_TURN_STATUSES.includes(turn.status) || input.leftWork;
   const receiptId = randomUUID();
   await insertReceipt(
     tx,
@@ -179,15 +222,23 @@ export function createPostgresTurnInterrupts(
   db: Database,
   sources: ContinuationSources &
     OutsideStopParticipation &
-    HandingSessionParticipation,
+    AccountWaitsParticipation &
+    HandingSessionParticipation &
+    RemindersParticipation,
   options: { logger?: StructuredLogger } = {},
 ): TurnInterrupts {
   refuseWithoutSources(sources, ["continuedSources"]);
   if (typeof sources.stoppedOutside !== "function") {
     throw new Error("the interrupts need the part of the surface that tells");
   }
+  if (typeof sources.accountWaitsStopped !== "function") {
+    throw new Error("the interrupts need the part of what waits for accounts");
+  }
   if (typeof sources.handingSessionStopped !== "function") {
     throw new Error("the interrupts need the part of the work handed on");
+  }
+  if (typeof sources.remindersStopped !== "function") {
+    throw new Error("the interrupts need the part of the thread's reminders");
   }
   return {
     async interruptAtomic(
@@ -241,6 +292,7 @@ export function createPostgresTurnInterrupts(
                 .select({
                   id: turns.id,
                   sequence: turns.sequence,
+                  askedSequence: turns.askedSequence,
                   status: turns.status,
                   attemptId: turns.attemptId,
                 })
@@ -291,11 +343,32 @@ export function createPostgresTurnInterrupts(
                 ),
               )
               .limit(1);
+        const leftWork =
+          !open &&
+          !input.ofRestart &&
+          !input.ofMessage &&
+          (await backgroundWorkOf(tx, session))?.turn_id ===
+            String(turn.sequence);
+        const runs = open || leftWork;
         const turnOnly = writer.turnOnly();
-        const keepParked = turnOnly !== null;
+        const stop = {
+          sessionId,
+          kind: INTERRUPT,
+          cancelled: 0,
+          runningTurnId: String(turn.sequence),
+          askedBy: input.principal.actor?.userId ?? null,
+        } as const;
+        // The stop this is the second half of; it parked in between, maybe.
+        const held =
+          input.ofRestart === true ||
+          (await stopHolds(tx, stop, input.idempotencyKey));
+        const keepParked = turnOnly !== null && !held;
         await sources.handingSessionStopped(tx, {
           sessionId,
           askedBy: turnOnly,
+          ...(input.ofMessage && {
+            asked: turn.askedSequence ?? turn.sequence,
+          }),
         });
         if (!input.fromThread && (open || (parked && !keepParked))) {
           await sources.stoppedOutside(tx, {
@@ -315,13 +388,44 @@ export function createPostgresTurnInterrupts(
             actor: scope.actor,
             at,
             keepParked,
+            leftWork,
           },
           sources,
         );
+        // It stays stopped until the word it waits for (session-rest.ts).
+        const whole = turnOnly === null && scope.actor !== null;
+        const stops = whole ? runs || parked !== undefined : runs;
+        if (!held && stops && (whole || turnOnly !== null)) {
+          await sources.accountWaitsStopped(tx, {
+            sessionId,
+            askedBy: turnOnly,
+          });
+          await tx.insert(sessionStops).values({
+            ...stop,
+            idempotencyKey: `${INTERRUPT}:${receiptId}`,
+            // The session goes on; what this turn hung on outside waits for
+            // their word (heldWithTurn).
+            ...(turnOnly === null
+              ? { heldBy: scope.actor }
+              : { ownInputOf: turnOnly }),
+            createdAt: at,
+          });
+        }
+        if (whole && stops) {
+          await settleRest(tx, sessionId);
+          if (parked) {
+            const { actor, requestId } = scope;
+            const by = { at, actor, requestId: requestId ?? null };
+            await goesOnWithWaiting(tx, sessionId, by, sources);
+          }
+        }
+        if (stops) await sources.remindersStopped(tx, sessionId);
         const response: ControlAcceptedResponse = {
           receipt_id: receiptId,
-          receipt_status: open ? "accepted" : "succeeded",
+          receipt_status: runs ? "accepted" : "succeeded",
         };
+        // Its worker waits for input, and no control poll tells an idle one.
+        if (leftWork) await notifyAfterCommit(tx, "session_events", sessionId);
         await insertIdempotencyKey(tx, {
           principal: scope.principal,
           operation: scope.operation,
@@ -330,7 +434,7 @@ export function createPostgresTurnInterrupts(
           payloadHash: input.payloadHash,
           receiptId,
         });
-        if (!open) {
+        if (!runs) {
           completed = {
             acceptedAt: at,
             controlId: receiptId,

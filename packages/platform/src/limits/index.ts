@@ -2,9 +2,11 @@
 // only the names other domains use, not a barrel over the directory.
 
 export {
+  agentWorkBudget,
   type BudgetChoice,
   type BudgetRoot,
   budgetTakesAgentWork,
+  budgetTakesAskedWork,
   microsOf,
 } from "./budget-accounts.ts";
 export {

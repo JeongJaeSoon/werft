@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseUserId } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import type { SessionToolsGate } from "../../access-control/index.ts";
 import type { WorkspaceMcpSubject } from "../../extensions/index.ts";
 import { openTools } from "../../testing/session-tools.ts";
@@ -91,6 +92,7 @@ function world(
       refusals.push(record);
       return record.id;
     },
+    async noteTools() {},
     async recordCall(record) {
       calls.push(record);
       return "recorded";
@@ -444,7 +446,15 @@ describe("whose connection a workspace MCP call goes out on", () => {
       kind: "refused",
       reasonCode: "credential_unavailable",
     });
-    expect(JSON.stringify(refused)).not.toMatch(/person|user|own/i);
+    // The agent is told what it is told whenever no account can be used.
+    const { agent, receiptId, ...said } = refused as Extract<
+      typeof refused,
+      { kind: "refused" }
+    >;
+    expect(agent).toEqual(
+      agentError("MCP_ACCOUNT_UNAVAILABLE", { id: receiptId }),
+    );
+    expect(JSON.stringify(said)).not.toMatch(/person|user|own/i);
     expect(at.calls).toHaveLength(1);
   });
 

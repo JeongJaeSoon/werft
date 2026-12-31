@@ -4,6 +4,7 @@ import type {
   NamedPerson,
   RoutineHold,
   RoutineKind,
+  RoutineRunReadReason,
   RoutineRunReason,
   RoutineSchedule,
   RoutineSkipReason,
@@ -12,7 +13,8 @@ import type {
   TurnStatus,
 } from "@werft-ai/contracts";
 import { CodedError } from "@werft-ai/runtime-core";
-import type { Principal } from "../../access-control/index.ts";
+import type { Principal, RoleAction } from "../../access-control/index.ts";
+import type { ListChange } from "../../list-change.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 import type { LookAroundChannel } from "./look-around-channel-store.ts";
@@ -55,6 +57,11 @@ export type RoutineRecord = {
    * written from; null for none, and once a person changes them.
    */
   foundBySearch: AnswerChannelsRead | null;
+  /**
+   * An agent told of a package update proposed it: no guest is to know of it,
+   * whoever edited it since.
+   */
+  closedToGuests: boolean;
   schedule: RoutineSchedule;
   timeZone: RoutineTimeZone;
   installationId: string;
@@ -64,8 +71,15 @@ export type RoutineRecord = {
   /** Tokens one run may use before its session pauses; null: no such pause. */
   runTokenMax: number | null;
   kind: RoutineKind;
-  /** The places a `look_around` routine watches, one or more; null otherwise. */
+  /**
+   * The places a `look_around` routine watches; empty while no one chose any,
+   * and null for any other.
+   */
   sources: LookAroundSource[] | null;
+  /** The repository whose packages a `task` routine keeps updated. */
+  updatesRepositoryId: string | null;
+  /** Whether those are also the ones Dependabot alerts of. */
+  includesDependabotAlerts: boolean;
   state: RoutineState;
   pausedReason: RoutinePausedReason | null;
   /** Null once no run is left, as after a one-time routine's run. */
@@ -100,7 +114,24 @@ export type RoutineCreateInput = Pick<
   | "sources"
   | "nextRunAt"
 > &
-  Partial<Pick<RoutineRecord, "foundBySearch">>;
+  Partial<
+    Pick<
+      RoutineRecord,
+      "foundBySearch" | "updatesRepositoryId" | "includesDependabotAlerts"
+    >
+  > & {
+    /** Those the turn that proposed it was told of; none for a person's own. */
+    toldUpdates?: RoutineToldUpdate[];
+  };
+
+/** A package update a routine holds what is said of, never the words. */
+export type RoutineToldUpdate = {
+  work_id: string;
+  /** Where it was said; null where that is not known. */
+  channel_ids: string[] | null;
+  /** False where only that there is such work was told. */
+  told_words: boolean;
+};
 
 export type RoutineRunRecord = {
   id: string;
@@ -135,8 +166,7 @@ export type RoutineRunRecord = {
 
 /** A run as the console reads it. */
 export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
-  /** The stored reason, or the deleted source that closed the run. */
-  reason: RoutineRunReason | null;
+  reason: RoutineRunReadReason | null;
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
   /**
@@ -152,6 +182,8 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
    * joined was paused so.
    */
   pausedForInput: boolean;
+  /** How many of its requests were refused, as no one could answer them. */
+  unansweredCalls: number;
   /**
    * The proposals it made, by how each stands, and how many of them all never
    * went up in the channel and will not, with those held back for who shares
@@ -201,8 +233,20 @@ export type RoutineRunPage = {
   nextCursor: string | null;
 };
 
-/** Who changed a routine, for the receipt the change writes with it. */
-export type RoutineAudit = { principal: Principal; receiptId: string };
+export type RoutineRight = RoleAction | "session.submit";
+
+/**
+ * Who changed a routine, for the receipt the change writes with it. A change
+ * carries the `rights` its person was let make it by: one who no longer holds
+ * them where it is saved, or is no longer active, is refused.
+ */
+export type RoutineAudit = {
+  principal: Principal;
+  receiptId: string;
+  rights?: readonly RoutineRight[];
+  /** Asked of an agent in words: how it was done, for the receipt. */
+  asked?: Record<string, string>;
+};
 
 export type RoutineCreateAudit = RoutineAudit & {
   idempotencyKey: string;
@@ -231,6 +275,7 @@ export type RoutineSave = {
   name?: string;
   /** Another schedule than it had, with that one's next time. */
   times?: Pick<RoutineRecord, "schedule" | "timeZone" | "nextRunAt">;
+  includesDependabotAlerts?: boolean;
   /** The revision the person read; with another now, nothing is saved. */
   revision?: number | undefined;
 };
@@ -350,6 +395,8 @@ export interface RoutineStore {
    */
   holdOf(routineId: string): Promise<RoutineHold | null>;
   teamOf(routineId: string): Promise<RoutineTeam>;
+  /** The same two for one read, dropped with it: many go together. */
+  forOneRead?(): Pick<RoutineStore, "holdOf" | "teamOf">;
   /** When the agent's managing team last changed; null when it never did. */
   teamChangedAt(agentId: string): Promise<string | null>;
   /**
@@ -390,6 +437,11 @@ export interface RoutineStore {
   skipsBefore(run: RoutineRunRecord): Promise<RoutineSkipCount[]>;
   /** The session a run would join; null when there is none. */
   joinedSession(sessionId: string): Promise<RoutineJoinedSession | null>;
+  /** The session made under the run's own key; null when none was. */
+  openedSession(
+    run: Pick<RoutineRunRecord, "id">,
+    workspaceId: string,
+  ): Promise<string | null>;
   /** `on` to `paused`. */
   /** Never `channel_shared`: recording a share pauses its channel's routines. */
   pause(
@@ -407,7 +459,10 @@ export interface RoutineStore {
   ): Promise<RoutineRecord>;
   /** `on`, `paused` or `ended` to `deleted`. */
   remove(routineId: string): Promise<RoutineRecord>;
-  /** Notes the session an `open` run put its turn in. */
+  /**
+   * Notes the session an `open` run put its turn in, and what repository that
+   * session updates when its routine does.
+   */
   attachRunSession(
     runId: string,
     session: RoutineRunSession,
@@ -432,13 +487,19 @@ export interface RoutineStore {
    */
   runBudgetRefused(run: RoutineRunRecord): Promise<boolean>;
   /**
-   * `open` to `skipped`, as one time the server was down or for a Slack that
-   * could not say who shares the channel: the misses in a row stay as they
-   * are.
+   * `open` to `skipped`, as one time the server was down, for who is in the
+   * channel or could not be told to be, or with nothing left to do that is
+   * known of: the misses in a row stay as they are.
    */
   skipRun(
     runId: string,
-    reason: "server_down" | "sharing_unconfirmed",
+    reason:
+      | "server_down"
+      | "sharing_unconfirmed"
+      | "membership_unconfirmed"
+      | "channel_guests"
+      | "unchanged"
+      | "source_unreadable",
   ): Promise<RoutineRunRecord>;
   /** The routine's runs, newest scheduled time first. */
   runs(routineId: string): Promise<RoutineRunRecord[]>;
@@ -462,7 +523,8 @@ export interface RoutineStore {
    * `create` with a `create_routine` receipt, once per idempotency key: the
    * key again with the same payload answers the routine it made. It was judged
    * as of `teamChangedAt`: `team_changed` when the agent's managing team
-   * changed since, nothing made.
+   * changed since, nothing made. One that updates a repository takes the place
+   * of the workspace's present one, which is deleted with its own receipt.
    */
   createAudited(
     input: RoutineCreateInput,
@@ -482,17 +544,17 @@ export interface RoutineStore {
     audit: RoutineAudit,
   ): Promise<RoutineMoveResult | "team_changed" | null>;
   /**
-   * Makes these the channels a look-around routine watches, its other places
-   * as they are; one it watched already keeps its id. Writes a
+   * Changes the channels a look-around routine watches as they are then, its
+   * other places as they are; one it watched already keeps its id. Writes a
    * `set_routine_channels` receipt with the ids before and after, or none
    * when they are the same. Null when the workspace has no such routine.
    */
   setChannelsAudited(
     workspaceId: string,
     routineId: string,
-    channelIds: readonly string[],
+    change: ListChange,
     audit: RoutineAudit,
-  ): Promise<RoutineMoveResult | null>;
+  ): Promise<RoutineMoveResult | "list_changed" | null>;
   /**
    * The one way a routine's instructions are saved: they are the word of
    * whoever saves them from then on, changed or not, and whatever else is
@@ -523,9 +585,9 @@ export interface RoutineStore {
   runNowAudited(
     workspaceId: string,
     routineId: string,
-    way: { block: RoutineSkipReason | null; marks?: LookAroundRunMark[] },
+    way: { block: RoutineRunReadReason | null; marks?: LookAroundRunMark[] },
     audit: RoutineAudit & { teamChangedAt: string | null },
   ): Promise<
-    { runId: string } | { block: RoutineSkipReason } | "team_changed" | null
+    { runId: string } | { block: RoutineRunReadReason } | "team_changed" | null
   >;
 }

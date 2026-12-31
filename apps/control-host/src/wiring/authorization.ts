@@ -1,4 +1,5 @@
 import {
+  agentsBoundTo,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresAgentAdminStore,
@@ -16,14 +17,17 @@ import {
   createPostgresSurfaceGuestPauseStore,
   createPostgresTeamStore,
   type Database,
+  oneRead,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  conversationChannels,
   createAgentAdminService,
   createManagingTeamService,
   createPermissionService,
   createReadingPolicy,
   createTeamService,
+  type SessionStartChannels,
   type SurfaceAppStore,
 } from "@werft-ai/platform";
 import { isStorageUnavailable } from "../api/app.ts";
@@ -86,28 +90,45 @@ export function wireAuthorization(deps: {
     appStore: deps.appStore,
     secrets: deps.secrets,
     store: members,
+    storeForOneRead: () => createPostgresChannelMemberStore(oneRead(db)),
     ...(deps.endsReads ? {} : { checks: createPostgresMemberCheckStore(db) }),
     storageUnavailable: isStorageUnavailable,
     logger,
   });
   const permissionReader = createPostgresPermissionStore(db);
-  const authorization = createReadingPolicy({
-    identity: createDatabaseIdentityReader(db),
-    permissions: permissionReader,
-    agents: createDatabaseAgentAuthority(db),
-    slackGuests: createPostgresSlackGuestSetting(db),
-    linkedSlack: wireLinkedSlackKinds(deps),
-    sessions: createPostgresSessionShareStore(db),
-    channelMembers,
-    conversations: createPostgresConversationAccess(db, {
-      members,
-      channelMembers,
-    }),
-    bindings: createPostgresSurfaceBindingStore(db),
-    decisions: createPostgresDecisionLog(db),
-    storageUnavailable: isStorageUnavailable,
-    logger,
+  const linkedSlack = wireLinkedSlackKinds(deps);
+  const judgedBy = (from: Database) => ({
+    identity: createDatabaseIdentityReader(from),
+    permissions: createPostgresPermissionStore(from),
+    agents: createDatabaseAgentAuthority(from),
+    slackGuests: createPostgresSlackGuestSetting(from),
+    sessions: createPostgresSessionShareStore(from),
   });
+  const authorization = createReadingPolicy(
+    {
+      ...judgedBy(db),
+      linkedSlack,
+      channelMembers,
+      conversations: createPostgresConversationAccess(db, {
+        members,
+        channelMembers,
+      }),
+      bindings: createPostgresSurfaceBindingStore(db),
+      decisions: createPostgresDecisionLog(db),
+      storageUnavailable: isStorageUnavailable,
+      logger,
+    },
+    () => {
+      const one = oneRead(db);
+      return {
+        ...judgedBy(one),
+        linkedSlack: linkedSlack.forOneRead(
+          createPostgresLinkedSlackAccountStore(one),
+        ),
+        channelMembers: channelMembers.forOneRead(),
+      };
+    },
+  );
   const guestPauses = createPostgresSurfaceGuestPauseStore(db);
   return {
     authorization,
@@ -129,10 +150,27 @@ export function wireAuthorization(deps: {
       authorization,
       store: permissionReader,
     }),
-    teams: createTeamService({
-      authorization,
-      store: createPostgresTeamStore(db),
-    }),
+    teams: (startChannels: SessionStartChannels) =>
+      createTeamService({
+        authorization,
+        store: createPostgresTeamStore(db),
+        // Asked with an agent that is in the channel, where there is one: no
+        // other can say what a private channel is.
+        async channels(caller, channelIds, waitMs) {
+          const bound = await agentsBoundTo(db, caller.ownerId, channelIds);
+          const other = channelIds.every((id) => bound.has(id))
+            ? null
+            : await deps.appStore.findInstalledAgentApp(caller.ownerId);
+          return conversationChannels(startChannels)(
+            caller,
+            channelIds.map((channelId) => {
+              const agentId = bound.get(channelId) ?? other?.agentId;
+              return agentId ? { agentId, channelId } : null;
+            }),
+            waitMs,
+          );
+        },
+      }),
     agentAdmins: createAgentAdminService({
       authorization,
       store: createPostgresAgentAdminStore(db),

@@ -1,11 +1,17 @@
 import { useMutation } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { ConfirmDialog, FieldError } from "@werft-ai/ui";
+import { ConfirmDialog, RefusalNote } from "@werft-ai/ui";
 import { useRole } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
-import { onReply, type Watch, waitTitle } from "./watched-wait.tsx";
+import {
+  followedPull,
+  onReply,
+  onTime,
+  type Watch,
+  waitTitle,
+} from "./watched-wait.tsx";
 
 /**
  * Asks once before one thing an agent watches is turned off. It stays open
@@ -29,6 +35,7 @@ export function TurnOffWatchDialog({
   const { client } = useWerft();
   const role = useRole();
   const isWait = watch.type === "wait";
+  const replies = followedPull(watch) !== null;
   const turnOff = useMutation<
     { receipt_id: string | null; turn_goes_on?: true },
     ApiError
@@ -58,9 +65,13 @@ export function TurnOffWatchDialog({
           isWait
             ? ended
               ? "waits.off.alreadyEnded"
-              : turn_goes_on
-                ? "waits.off.doneAtWork"
-                : "waits.off.done"
+              : replies
+                ? turn_goes_on
+                  ? "waits.off.doneRepliesAtWork"
+                  : "waits.off.doneReplies"
+                : turn_goes_on
+                  ? "waits.off.doneAtWork"
+                  : "waits.off.done"
             : ended
               ? "agent.followUps.alreadyEnded"
               : "agent.followUps.cancelled",
@@ -75,23 +86,27 @@ export function TurnOffWatchDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t("waits.off.title")}
+      title={t(replies ? "waits.off.titleReplies" : "waits.off.title")}
       target={isWait ? waitTitle(t, watch.wait) : watch.follow_up.note}
       consequence={t(
         !isWait
           ? "agent.followUps.cancelBody"
-          : onReply(watch.wait)
-            ? "waits.off.bodyReply"
-            : "waits.off.body",
+          : replies
+            ? "waits.off.bodyReplies"
+            : onReply(watch.wait)
+              ? "waits.off.bodyReply"
+              : onTime(watch.wait)
+                ? "waits.off.bodyTime"
+                : "waits.off.body",
       )}
-      confirmLabel={t("waits.off")}
+      confirmLabel={t(replies ? "waits.off.replies" : "waits.off")}
       cancelLabel={t("common.cancel")}
       busy={turnOff.isPending}
       onConfirm={() => turnOff.mutate()}
       fallbackFocus={fallbackFocus}
     >
       {turnOff.error ? (
-        <FieldError>{agentRefusal(t, turnOff.error, role)}</FieldError>
+        <RefusalNote>{agentRefusal(t, turnOff.error, role)}</RefusalNote>
       ) : null}
     </ConfirmDialog>
   );

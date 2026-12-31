@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { ASSISTANT_NAMES } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxClaim,
   SurfaceOutboxPostedAs,
@@ -109,6 +110,31 @@ describe("Werft's own sender", () => {
     )?.username;
     expect([...(long ?? "")]).toHaveLength(50);
     expect(long).toEndWith("t…]");
+  });
+
+  test("says Werft once ahead of the assistant's name", () => {
+    const named = Object.values(ASSISTANT_NAMES).map((agentName) => [
+      slackPostSender("agent", { agentName, taskTitle: "Fix the login" }, "ko"),
+      slackPostSender("werft", { agentName, taskTitle: "Fix the login" }, "ko"),
+      slackPostSender("werft", { agentName }, "ko"),
+    ]);
+    expect(named.map((of) => of.map((sender) => sender?.username))).toEqual([
+      [
+        "Werft 비서 [Fix the login]",
+        "Werft · 비서 [Fix the login]",
+        "Werft · 비서",
+      ],
+      [
+        "Werft Assistant [Fix the login]",
+        "Werft · Assistant [Fix the login]",
+        "Werft · Assistant",
+      ],
+      [
+        "Werft アシスタント [Fix the login]",
+        "Werft · アシスタント [Fix the login]",
+        "Werft · アシスタント",
+      ],
+    ]);
   });
 
   test("is Werft alone for a line of no one agent", () => {
@@ -232,6 +258,16 @@ describe("posting over the fake Slack", () => {
       null,
       SLACK_WERFT_ICON_URL,
     ]);
+  });
+
+  test("an answer the DM shows too is posted to both", async () => {
+    await usernames([
+      [claim({}), { ...TASK, alsoInTalk: true } as SurfaceOutboxPostedAs],
+      [claim({}), TASK],
+    ]);
+    expect(
+      fakeSlack.messages.map(({ options }) => options.reply_broadcast ?? null),
+    ).toEqual(["true", null]);
   });
 
   test("an untitled task and a row outside any task go out as the agent", async () => {

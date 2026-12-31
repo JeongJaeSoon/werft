@@ -14,6 +14,7 @@ import {
 import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
+  changedList,
   createAgentWorkspaceMcpService,
   createAuthorizationPolicy,
   SessionServiceError,
@@ -104,14 +105,16 @@ function appWith(
     list: async (_workspaceId, agentId) => (agentId === AGENT ? rows() : null),
     async put(input) {
       if (input.agentId !== AGENT) return { outcome: "not_found" };
-      const at = input.serverIds.findIndex((id) => !known.has(id));
+      const { change } = input;
+      const named = "whole" in change ? change.whole : change.add;
+      const at = named.findIndex((id) => !known.has(id));
       if (at >= 0) return { outcome: "server_unknown", at };
-      puts.push([...input.serverIds]);
-      const same =
-        input.serverIds.length === on.size &&
-        input.serverIds.every((id) => on.has(id));
+      const after = changedList([...on], change);
+      if (after === null) return { outcome: "list_changed" };
+      puts.push(after);
+      const same = after.length === on.size && after.every((id) => on.has(id));
       on.clear();
-      for (const id of input.serverIds) on.add(id);
+      for (const id of after) on.add(id);
       return {
         outcome: "saved",
         receiptId: same ? null : crypto.randomUUID(),
@@ -234,12 +237,15 @@ describe("the agent workspace MCP servers API", () => {
     expect(read.text).not.toContain("url");
   });
 
-  test("an owner saves the whole set; the same set again writes no receipt", async () => {
+  test("an owner turns servers on and off; the same set again writes no receipt, and a whole list that is not the saved one is 409", async () => {
     const { call, puts } = appWith();
     const admin = cookieFor("owner");
     const saved = await call("PUT", serversPath(), {
       cookie: admin,
-      body: { server_ids: [WIKI.toUpperCase()] },
+      body: {
+        add_server_ids: [WIKI.toUpperCase()],
+        remove_server_ids: [TRACKER],
+      },
     });
     expect(saved.status).toBe(200);
     const parsed = putAgentWorkspaceMcpServersResponseSchema.parse(saved.json);
@@ -256,12 +262,13 @@ describe("the agent workspace MCP servers API", () => {
     expect(
       putAgentWorkspaceMcpServersResponseSchema.parse(again.json).receipt_id,
     ).toBeNull();
-    const cleared = await call("PUT", serversPath(), {
+    const other = await call("PUT", serversPath(), {
       cookie: admin,
       body: { server_ids: [] },
     });
-    expect(cleared.status).toBe(200);
-    expect(puts.at(-1)).toEqual([]);
+    expect(other.status).toBe(409);
+    expect(reason(other.json)).toBe("list_changed");
+    expect(puts.at(-1)).toEqual([WIKI]);
   });
 
   test("an owner turns on a ninth server: servers are not counted, all nine are saved and listed on", async () => {
@@ -270,7 +277,7 @@ describe("the agent workspace MCP servers API", () => {
     const nine = [TRACKER, WIKI, ...more];
     const saved = await call("PUT", serversPath(), {
       cookie: cookieFor("owner"),
-      body: { server_ids: nine },
+      body: { add_server_ids: nine },
     });
     expect(saved.status).toBe(200);
     expect(puts).toEqual([nine]);
@@ -306,12 +313,12 @@ describe("the agent workspace MCP servers API", () => {
     const owner = cookieFor("owner");
     const unknown = await call("PUT", serversPath(), {
       cookie: owner,
-      body: { server_ids: [TRACKER, ELSEWHERE] },
+      body: { add_server_ids: [TRACKER, ELSEWHERE] },
     });
     expect(unknown.status).toBe(400);
     expect(reason(unknown.json)).toBe("server_unknown");
     expect(apiErrorResponseSchema.parse(unknown.json).error.details).toEqual(
-      expect.objectContaining({ field: "server_ids.1" }),
+      expect.objectContaining({ field: "add_server_ids.1" }),
     );
     const twice = await call("PUT", serversPath(), {
       cookie: owner,
@@ -341,6 +348,8 @@ describe("the agent workspace MCP servers API", () => {
       { server_ids: "tracker" },
       { server_ids: ["tracker"] },
       { server_ids: [], extra: 1 },
+      { server_ids: [], add_server_ids: [] },
+      { seen_server_ids: [] },
     ]) {
       expect(
         (await call("PUT", serversPath(), { cookie: owner, body: bad })).status,
@@ -539,6 +548,34 @@ describe("the agent's own MCP connection API", () => {
     expect(saved.text).not.toContain(token);
   });
 
+  test("reading the tools again answers what changed on that server's agent connection alone", async () => {
+    const tool_changes = {
+      added: ["export_issues"],
+      now_writes: [],
+      now_reads: [],
+      removed: ["old_search"],
+    };
+    const { call } = appWith(
+      [],
+      { refreshAgentTools: async () => ({ tool_changes }) },
+      [agentConnected, { ...agentConnected, id: WIKI }],
+    );
+    const read = await call("POST", connectionPath("tools/refresh"), {
+      cookie: cookieFor("owner"),
+    });
+    expect(read.status).toBe(200);
+    const { items } = agentMcpConnectionResponseSchema.parse(read.json).servers;
+    expect(
+      items.map((item) => [
+        item.server_id,
+        item.agent_connection?.tool_changes,
+      ]),
+    ).toEqual([
+      [TRACKER, tool_changes],
+      [WIKI, undefined],
+    ]);
+  });
+
   test("a service account's key, its folders and what uses it go to the writer with the agent and the server", async () => {
     const seen: unknown[][] = [];
     const { call } = appWith([], {
@@ -552,6 +589,18 @@ describe("the agent's own MCP connection API", () => {
       async getAgentImpact(_caller, agentId, serverId) {
         seen.push(["impact", agentId, serverId]);
         return { agents: 1, channels: 2, routines: 3 };
+      },
+      async agentFolderChoices(_caller, agentId, serverId, named) {
+        seen.push(["choices", agentId, serverId, named]);
+        return { folders: [], more: false };
+      },
+      async getAgentDefaultFolder(_caller, agentId, serverId) {
+        seen.push(["default", agentId, serverId]);
+        return { folder: null };
+      },
+      async putAgentDefaultFolder(_caller, agentId, serverId, body) {
+        seen.push(["set", agentId, serverId, body]);
+        return { folder: null, receipt_id: null };
       },
     });
     const cookie = cookieFor("owner");
@@ -569,10 +618,29 @@ describe("the agent's own MCP connection API", () => {
     expect(
       (await call("GET", connectionPath("impact"), { cookie })).json,
     ).toEqual({ agents: 1, channels: 2, routines: 3 });
+    const folder = connectionPath("default-folder");
+    const body = { folder_id: "sales", expected_folder_id: null };
+    for (const [method, path, sent, answer] of [
+      [
+        "GET",
+        `${connectionPath("folder-choices")}?name=sal`,
+        undefined,
+        { folders: [], more: false },
+      ],
+      ["GET", folder, undefined, { folder: null }],
+      ["PUT", folder, body, { folder: null, receipt_id: null }],
+    ] as const) {
+      expect((await call(method, path, { cookie, body: sent })).json).toEqual(
+        answer,
+      );
+    }
     expect(seen).toEqual([
       ["put", AGENT, TRACKER, { key: "{}" }],
       ["folders", AGENT, TRACKER],
       ["impact", AGENT, TRACKER],
+      ["choices", AGENT, TRACKER, "sal"],
+      ["default", AGENT, TRACKER],
+      ["set", AGENT, TRACKER, body],
     ]);
   });
 
@@ -635,6 +703,13 @@ describe("the agent's own MCP connection API", () => {
       ["PUT", "service-account", { key: "{}" }],
       ["GET", "folders", undefined],
       ["GET", "impact", undefined],
+      ["GET", "folder-choices", undefined],
+      ["GET", "default-folder", undefined],
+      [
+        "PUT",
+        "default-folder",
+        { folder_id: null, expected_folder_id: "sales" },
+      ],
       ["POST", "oauth/start", undefined],
       ["POST", "oauth/complete", { code: "c", state: "s" }],
       ["POST", "tools/refresh", undefined],
@@ -649,6 +724,9 @@ describe("the agent's own MCP connection API", () => {
         putAgentServiceAccount: no,
         listAgentFolders: no,
         getAgentImpact: no,
+        agentFolderChoices: no,
+        getAgentDefaultFolder: no,
+        putAgentDefaultFolder: no,
         putAgentBearerToken: fail,
         startAgentOAuth: fail,
         completeAgentOAuth: fail,
@@ -666,6 +744,16 @@ describe("the agent's own MCP connection API", () => {
         );
       }
     }
+
+    const { call: late } = appWith([], {
+      putAgentDefaultFolder: () =>
+        Promise.reject(new SessionServiceError("VERSION_MISMATCH", "no")),
+    });
+    const overlapped = await late("PUT", connectionPath("default-folder"), {
+      cookie: cookieFor("owner"),
+      body: { folder_id: null, expected_folder_id: "sales" },
+    });
+    expect(overlapped.status).toBe(412);
 
     const reached: string[] = [];
     const { call } = appWith([], {
@@ -694,6 +782,7 @@ describe("the agent's own MCP connection API", () => {
       ["token", {}],
       ["token", { token: crypto.randomUUID(), extra: 1 }],
       ["service-account", { key: "" }],
+      ["default-folder", { folder_id: "sales" }],
       ["oauth/complete", { code: "c" }],
     ] as const) {
       const method = end === "oauth/complete" ? "POST" : "PUT";

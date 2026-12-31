@@ -3,6 +3,7 @@ import {
   type AuthorizationAction,
   type Principal,
   scopesForRole,
+  type TeamView,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
@@ -27,7 +28,11 @@ import type {
   TeamStore,
 } from "./ports/team-store.ts";
 import { SessionServiceError } from "./service-errors.ts";
-import { createTeamService, type TeamService } from "./team-service.ts";
+import {
+  createTeamService,
+  type ManagingChannels,
+  type TeamService,
+} from "./team-service.ts";
 
 // An owner makes, deletes and changes any team; its own manager changes that
 // one. An agent's manager and a team's plain members do not.
@@ -645,6 +650,7 @@ describe("every member reads the teams (item 2014)", () => {
     created_at: "2026-10-11T00:00:00.000Z",
     revision: 1,
     managing_slack_channel_id: null,
+    managing_slack_channel: null,
   };
   const WHOLE = {
     ...TEAM_VIEW,
@@ -1031,11 +1037,105 @@ describe("naming the channel a team's agents announce themselves in", () => {
     });
     expect(s.calls).toEqual([`channel:${USERS.admin}:null`]);
   });
+});
 
-  test("the team it answers with carries the channel", async () => {
-    const s = services();
-    const answer = await name(s, caller("admin"));
-    expect(answer.team.managing_slack_channel_id).toBe("C0123ABCD");
+describe("every answer names a team's managing channel as its reader may see it", () => {
+  const ID = "C0123ABCD";
+  const OPEN_ID = "C0456EFGH";
+  const OPEN = { name: "ops", is_private: false };
+  const PRIVATE = { name: "deals", is_private: true };
+  const HIDDEN = { name: null, is_private: true };
+  const UNKNOWN = { name: null, is_private: null };
+
+  /**
+   * Every answer that carries the team, read by one owner: the list has it
+   * after one of a public channel and one of none.
+   */
+  async function answers(channels?: ManagingChannels) {
+    const { store } = recordingStore();
+    const team = { ...TEAM_ROW, managingSlackChannelId: ID };
+    const teams = createTeamService({
+      authorization: createAuthorizationPolicy({ agents }),
+      store: {
+        ...store,
+        create: async () => ({ outcome: "created", team }),
+        rename: async () => ({ outcome: "renamed", team }),
+        addMember: async () => ({ outcome: "added", team }),
+        removeMember: async () => ({ outcome: "removed", team }),
+        setMemberRole: async () => ({ outcome: "changed", team }),
+        list: async () => ({
+          items: [
+            { ...LISTED_ROW, managingSlackChannelId: OPEN_ID },
+            LISTED_ROW,
+            { ...LISTED_ROW, managingSlackChannelId: ID },
+          ],
+          nextCursor: null,
+          total: 3,
+        }),
+        get: async () => ({ ...team, members: PEOPLE, hasAssignment: true }),
+      },
+      ...(channels && { channels }),
+    });
+    const who = caller("admin");
+    const person = USERS.member;
+    const changes = await Promise.all([
+      teams.createTeam(who, { name: "research" }),
+      teams.renameTeam(who, TEAM, { name: "research" }),
+      teams.setManagingChannel(who, TEAM, { channel_id: ID }),
+      teams.addTeamMember(who, TEAM, { user_id: person }),
+      teams.removeTeamMember(who, TEAM, person),
+      teams.setTeamMemberRole(who, TEAM, person, { role: "member" }),
+    ]);
+    const [open, none, listed] = (await teams.listTeams(who, PAGE)).items;
+    const read = [
+      listed,
+      await teams.getTeam(who, TEAM),
+      await teams.getTeam(caller("member"), TEAM),
+      ...changes.map((change) => change.team),
+    ];
+    return { read, beside: [open, none].map(told) };
+  }
+  const told = (team?: TeamView) => [
+    team?.managing_slack_channel,
+    team?.managing_slack_channel_id,
+  ];
+
+  for (const [what, channel, id] of [
+    ["a public channel", OPEN, ID],
+    ["a private channel they are in", PRIVATE, ID],
+    ["a private channel they are not in", HIDDEN, undefined],
+    ["a channel Slack could say nothing of", null, undefined],
+  ] as const) {
+    test(what, async () => {
+      const { read, beside } = await answers(async (_caller, ids) =>
+        ids.map((asked) => (asked === OPEN_ID ? OPEN : channel)),
+      );
+      expect(read.map(told)).toEqual(read.map(() => [channel ?? UNKNOWN, id]));
+      if (id === undefined) expect(JSON.stringify(read)).not.toContain(ID);
+      expect(beside).toEqual([
+        [OPEN, OPEN_ID],
+        [null, null],
+      ]);
+    });
+  }
+
+  test("with nothing to ask, the channel is told of as unknown", async () => {
+    const { read } = await answers();
+    expect(read.map((team) => team?.managing_slack_channel)).toEqual(
+      read.map(() => UNKNOWN),
+    );
+    expect(JSON.stringify(read)).not.toContain(ID);
+  });
+
+  test("the list alone waits only so long for Slack", async () => {
+    const waits: [asked: number, waitMs: number | undefined][] = [];
+    await answers(async (_caller, ids, waitMs) => {
+      waits.push([ids.length, waitMs]);
+      return ids.map(() => OPEN);
+    });
+    expect(waits.filter(([, waitMs]) => waitMs !== undefined)).toEqual([
+      [2, 2_000],
+    ]);
   });
 });
 

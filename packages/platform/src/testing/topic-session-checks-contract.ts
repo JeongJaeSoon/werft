@@ -23,11 +23,13 @@ import {
   type TurnProgress,
 } from "../conversations/conversation-read-tools.ts";
 import type { ConversationTopicTurn } from "../conversations/ports/conversation-read-tool-store.ts";
+import type { AnswerHeld } from "../conversations/ports/talk-fold-store.ts";
 import type { TopicSessionLedger } from "../conversations/ports/topic-session-ledger.ts";
 import {
   SOURCE_SET_LIMIT,
   type SourceKey,
 } from "../conversations/source-sets.ts";
+import { TALK_GOES_ON_WITH_SOURCES } from "../conversations/talk-told.ts";
 import {
   createTopicSessionChecks,
   INSTRUCTIONS_LEFT_OUT_EVENT,
@@ -84,7 +86,7 @@ function turnOf(topicId = scope.topic_id): ConversationRuntimeTurn {
 }
 
 /** A turn told all of the tasks around it. */
-const ALL: TurnProgress = { threadOnly: false, leftOut: [], unseen: [] };
+const ALL: TurnProgress = { threadOnly: false, unseen: [] };
 
 /** Contexts whose sources and deleted places the test sets as it goes. */
 function contexts() {
@@ -102,6 +104,7 @@ function contexts() {
     result: null as TopicTurnContext | "throw" | null,
     checkThrows: false,
     recordsDeletedAt: null as number | null | "throw",
+    dm: null as Extract<TopicTurnContext, { outcome: "assembled" }>["dm"],
   };
   const value: Pick<
     TopicTurnContexts,
@@ -121,6 +124,7 @@ function contexts() {
         sources: { keys: state.sources, overflow: state.overflow },
         instructionsLeftOut: state.leftOut,
         internal: state.internal,
+        dm: state.dm,
       };
     },
     async recordsDeletedAt() {
@@ -163,6 +167,7 @@ function setup(
   const told = {
     now: ALL as TurnProgress | "throw",
     since: [] as Date[],
+    outsiders: false as boolean | "throw",
   };
   const warned: Record<string, unknown>[] = [];
   const moves = { count: 0 };
@@ -199,6 +204,10 @@ function setup(
       if (told.now === "throw") throw new Error("database down");
       return told.now;
     },
+    async outsidersRead() {
+      if (told.outsiders === "throw") throw new Error("Slack down");
+      return told.outsiders;
+    },
     async instructions() {
       if (agent.instructions === "throw") throw new Error("database down");
       return agent.instructions;
@@ -209,6 +218,10 @@ function setup(
     },
     logger: {
       warn: (message, fields) => warned.push({ message, ...fields }),
+    },
+    async keepTold(turnId, { notes }) {
+      const row = rowOf(turnId);
+      if (row !== undefined) row.toldNotes = notes;
     },
     now: () => clock,
     ...(options.clockNote === undefined
@@ -223,6 +236,8 @@ function setup(
       sources: [],
       overflow: false,
       readInternal: false,
+      toldNotes: true,
+      toldWork: false,
     });
   return {
     ...c,
@@ -350,11 +365,7 @@ export function topicSessionChecksContract(
 
     describe("a topic session that may have read how a task goes", () => {
       const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
-      const LESS: TurnProgress = {
-        threadOnly: true,
-        leftOut: ["read_task_progress"],
-        unseen: [],
-      };
+      const LESS: TurnProgress = { threadOnly: true, unseen: [] };
       /** A turn some of whose people may not see these tasks. */
       const hidden = (...tasks: [sessionId: string, createdAt: number][]) => ({
         ...ALL,
@@ -422,17 +433,12 @@ export function topicSessionChecksContract(
         expect((anew?.getTime() ?? 0) - (first?.getTime() ?? 0)).toBe(180_000);
       });
 
-      test("a turn told only what its thread shows starts anew after one told more, without the tools; its like go on in it, and so does one told more", async () => {
+      test("a turn told only what its thread shows starts anew after one told more; its like go on in it, and so does one told more", async () => {
         const s = setup();
-        const more = await s.serve();
-        expect(more).not.toHaveProperty("left_out_tools");
+        await s.serve();
         expect((await s.serve()).topic_session).toBe("keep");
         s.told.now = LESS;
-        const less = await s.serve();
-        expect(less).toMatchObject({
-          topic_session: "drop",
-          left_out_tools: ["read_task_progress"],
-        });
+        expect((await s.serve()).topic_session).toBe("drop");
         expect((await s.serve()).topic_session).toBe("keep");
         s.told.now = ALL;
         expect((await s.serve()).topic_session).toBe("keep");
@@ -452,20 +458,32 @@ export function topicSessionChecksContract(
         const s = setup();
         await s.serve();
         s.told.now = "throw";
-        expect(await s.serve()).toMatchObject({
-          topic_session: "drop",
-          left_out_tools: ["list_open_tasks", "read_task_progress"],
-        });
+        expect((await s.serve()).topic_session).toBe("drop");
         expect(s.state.threadOnly.at(-1)).toBe(true);
       });
 
-      test("a turn whose context cannot be assembled still leaves its tools out, and the next told less starts anew only after one told more", async () => {
+      test("one told of the agent's other work, by any of its turns, goes on only while nobody from outside reads there", async () => {
+        for (const outsiders of [true, "throw"] as const) {
+          const s = setup();
+          await s.serve();
+          s.told.outsiders = outsiders;
+          expect((await s.serve()).topic_session).toBe("keep");
+          s.told.outsiders = false;
+          const last = s.rows.at(-1);
+          if (last !== undefined) last.toldWork = true;
+          expect((await s.serve()).topic_session).toBe("keep");
+          s.told.outsiders = outsiders;
+          expect((await s.serve()).topic_session).toBe("drop");
+          // The new one was told of none.
+          expect((await s.serve()).topic_session).toBe("keep");
+        }
+      });
+
+      test("after a turn whose context could not be assembled, the next told less starts anew only after one told more", async () => {
         const s = setup();
         s.told.now = LESS;
         s.state.result = "throw";
-        expect((await s.serve()).left_out_tools).toEqual([
-          "read_task_progress",
-        ]);
+        await s.serve();
         s.state.result = null;
         s.told.now = ALL;
         await s.serve();
@@ -920,6 +938,58 @@ export function topicSessionChecksContract(
         expect((await s.serve()).topic_session).toBe("drop");
       });
 
+      test("a DM's session holds the agent's notes of it from the turn told them until it starts anew", async () => {
+        const s = setup();
+        const held = async (notes: boolean) => {
+          s.state.dm = { notes, said: [], work: [] };
+          const { topic_session } = await s.serve();
+          return [topic_session, s.rows.at(-1)?.toldNotes];
+        };
+        expect(await held(false)).toEqual(["drop", false]);
+        expect(await held(true)).toEqual(["keep", true]);
+        expect(await held(false)).toEqual(["keep", true]);
+        s.tick(CONVERSATION_TOPIC_SESSION_IDLE_MS);
+        expect(await held(false)).toEqual(["drop", false]);
+      });
+
+      test("a DM's turn told an answer that held the notes, or a source not told now, holds what may say them", async () => {
+        const known = place("1.1");
+        for (const [said, notes] of [
+          [[], false],
+          [[{ sources: [known], notes: false }], false],
+          [[{ sources: [], notes: true }], true],
+          [[{ sources: [known, place("9.9")], notes: false }], true],
+        ] as [AnswerHeld[], boolean][]) {
+          const s = setup();
+          scope = await subject.topic();
+          s.state.sources = [known];
+          s.state.dm = { notes: false, said, work: [] };
+          await s.serve();
+          expect(s.rows.at(-1)?.toldNotes).toBe(notes);
+        }
+      });
+
+      test("a DM's session starts anew before work opened from it could not be told of all it holds, a channel's goes on", async () => {
+        const s = setup();
+        for (const dm of [{ notes: false, said: [], work: [] }, null]) {
+          s.state.dm = dm;
+          const scope = await subject.topic();
+          await s.serve(turnOf(scope.topic_id));
+          const reads = turnOf(scope.topic_id);
+          await s.handOut(reads);
+          s.read(
+            reads,
+            Array.from({ length: TALK_GOES_ON_WITH_SOURCES }, (_, i) =>
+              place(`${i + 10}.0`),
+            ),
+          );
+          await s.end(reads);
+          expect((await s.serve(turnOf(scope.topic_id))).topic_session).toBe(
+            dm === null ? "keep" : "drop",
+          );
+        }
+      });
+
       test("drops on the first turn after the channel is no longer known to be internal, goes on from the next, and goes on once it is internal again", async () => {
         const s = setup();
         await s.serve();
@@ -958,6 +1028,7 @@ export function topicSessionChecksContract(
           );
           const checks = createTopicSessionChecks({
             progress: async () => ALL,
+            outsidersRead: async () => false,
             contexts,
             ledger: subject.ledger,
             turns: { previousTurn: async () => last },
@@ -973,6 +1044,8 @@ export function topicSessionChecksContract(
               sources: [],
               overflow: false,
               readInternal: false,
+              toldNotes: true,
+              toldWork: false,
             };
             const tools = createConversationReadTools({
               contexts,

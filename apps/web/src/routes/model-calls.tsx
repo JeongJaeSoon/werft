@@ -113,6 +113,12 @@ const NO_RANGE = { from: undefined, to: undefined };
 const isOverADay = (error: Error) =>
   error instanceof ApiError && reasonCode(error) === "moved_calls_over_a_day";
 
+/** The day whose calls the server's file storage lost, when it says so. */
+const lostDay = (error: Error) =>
+  error instanceof ApiError && reasonCode(error) === "archived_calls_lost"
+    ? (error.details as { day: string }).day
+    : undefined;
+
 function fileAddress(query: Record<string, string | readonly string[]>) {
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(query)) {
@@ -360,12 +366,15 @@ export function OperationsModelCallsScreen() {
 
   const overADay = shown.error && isOverADay(shown.error) && shown.error;
   const folded = isFolded || Boolean(overADay);
-  const failure = (error: Error, retry: () => unknown) =>
-    isOverADay(error) ? (
-      <EmptyState size="sm" title={m.oneDayOnly} />
-    ) : (
+  const failure = (error: Error, retry: () => unknown) => {
+    if (isOverADay(error)) return <EmptyState size="sm" title={m.oneDayOnly} />;
+    const lost = lostDay(error);
+    return lost === undefined ? (
       <LoadFailure error={error} onRetry={() => void retry()} />
+    ) : (
+      <EmptyState size="sm" title={m.dayLost(lost)} />
     );
+  };
   const empty = (
     title: string,
     action?: { words: string; go: () => void },
@@ -513,17 +522,18 @@ export function OperationsModelCallsScreen() {
             go({ period: "30d", ...NO_RANGE, ...rangeQuery(dayRange(day)) })
           }
         />
+        {/* In the room beside these, where a pick pushes nothing down. */}
+        <CallChips
+          chips={chipsOf(
+            picks,
+            filters,
+            placeCall?.place_label ?? null,
+            (part) => intervalWords(part.from, part.to, now, locale),
+            m,
+          )}
+          onPicksChange={setPicks}
+        />
       </UsageFilterRow>
-      <CallChips
-        chips={chipsOf(
-          picks,
-          filters,
-          placeCall?.place_label ?? null,
-          (part) => intervalWords(part.from, part.to, now, locale),
-          m,
-        )}
-        onPicksChange={setPicks}
-      />
       {answer ? (
         <UsageClock>
           {m.asOf(`${dateWords(now, locale)} ${clock(now)}`)}
@@ -595,7 +605,7 @@ export function OperationsModelCallsScreen() {
         />
       )}
       <section aria-label={m.list} className={CALL_CARD}>
-        <div className="mb-3 flex min-h-7 items-center justify-between gap-3">
+        <div className="mb-3 flex min-h-8 items-center justify-between gap-3 max-md:min-h-9">
           <h2 className="m-0 font-semibold text-control leading-5">{m.list}</h2>
           {total ? (
             <Button asChild variant="outline" size="sm">
@@ -756,7 +766,7 @@ function DayField({
       value={typed}
       min={first}
       max={last}
-      className="h-8 w-auto px-2 text-description max-md:h-11 max-md:grow"
+      className="w-auto px-2 max-md:grow"
       onChange={({ currentTarget: { value } }) => {
         setTyped(value);
         // A year is typed a figure at a time: 0002 comes before 2026.
@@ -795,6 +805,7 @@ function OpenCall({
   const { data, error, refetch } = detail;
   const agent = data?.call.agent_id;
   const none = error instanceof ApiError && error.status === 404;
+  const lost = error ? lostDay(error) : undefined;
   return (
     <CallDetail
       open={call !== undefined}
@@ -807,6 +818,8 @@ function OpenCall({
             title={m.noneWithNumber}
             description={m.noneWithNumberNote}
           />
+        ) : lost ? (
+          <EmptyState size="sm" title={m.dayLost(lost)} />
         ) : error ? (
           <LoadFailure error={error} onRetry={() => void refetch()} />
         ) : undefined

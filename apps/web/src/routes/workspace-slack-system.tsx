@@ -41,7 +41,11 @@ import { scopedKey } from "../api/queries.ts";
 import { worthAsking } from "../api/retry.ts";
 import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import {
+  type Outcome,
+  OutcomeLine,
+  ResultLine,
+} from "../components/outcome.tsx";
 import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
@@ -85,12 +89,10 @@ export const systemMissing = (error: unknown) => isApiError(error, "NOT_FOUND");
 function useWorkspace() {
   const { client } = useWerft();
   const cache = useQueryClient();
-  const workspace = useMe()?.workspace;
-  const id = workspace?.id ?? "";
+  const id = useMe()?.workspace?.id ?? "";
   return {
     client,
     id,
-    name: workspace?.name ?? "",
     /** Making the app also adds it to the list of apps the console made. */
     refresh: () =>
       cache.invalidateQueries({ queryKey: scopedKey(client, "workspace", id) }),
@@ -112,6 +114,20 @@ const REASON_KEY: Readonly<Record<string, MessageKey>> = {
   slack_no_answer: "slackSystem.error.noAnswer",
   not_connected: "slackSystem.error.gone",
   not_linked: "slackSystem.test.unlinked",
+};
+
+/** An older API does not say what the app is called. */
+const appNameOf = (app: SlackSystemApp | undefined, t: Translate) =>
+  app?.app_name ?? t("slackSystem.title");
+
+type NameError = NonNullable<
+  NonNullable<SlackSystemApp["manifest_sync"]>["error"]
+>;
+const NAME_KEPT_KEY: Readonly<Record<NameError, MessageKey>> = {
+  config_token_inactive: "slackSystem.nameKept.token",
+  events_url_unset: "slackSystem.nameKept.refused",
+  slack_refused: "slackSystem.nameKept.refused",
+  no_answer: "slackSystem.nameKept.noAnswer",
 };
 
 type LastNotice = NonNullable<SlackSystemApp["last_notice"]>;
@@ -149,6 +165,7 @@ export function SlackSystemSections({
 }) {
   const { t } = useI18n();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [tested, setTested] = useState<Outcome | null>(null);
   const apps = useWorkspaceSlackApps();
   const cutShort =
     app.data?.state !== "connected" &&
@@ -164,13 +181,16 @@ export function SlackSystemSections({
         description={t("slackSystem.hint")}
         rows={
           app.data ? (
-            app.data.state === "connected" ? (
-              <ConnectedRows app={app.data} onOutcome={setOutcome} />
-            ) : cutShort ? (
-              <CutShortRow app={app.data} onOutcome={setOutcome} />
-            ) : (
-              <InstallRow app={app.data} onOutcome={setOutcome} />
-            )
+            <>
+              <NameKeptRow app={app.data} />
+              {app.data.state === "connected" ? (
+                <ConnectedRows app={app.data} onTested={setTested} />
+              ) : cutShort ? (
+                <CutShortRow app={app.data} onOutcome={setOutcome} />
+              ) : (
+                <InstallRow app={app.data} onOutcome={setOutcome} />
+              )}
+            </>
           ) : (
             <RowListItem>
               {app.isError ? (
@@ -184,6 +204,7 @@ export function SlackSystemSections({
             </RowListItem>
           )
         }
+        result={<ResultLine outcome={tested} />}
       >
         {app.data && !cutShort ? (
           <Head app={app.data} issuerTeam={issuerTeam} />
@@ -203,7 +224,6 @@ function Head({
   readonly issuerTeam: string | null;
 }) {
   const { t, locale } = useI18n();
-  const { name } = useWorkspace();
   const { install, state } = app;
   const team = install ? (install.team_name ?? install.team_id) : issuerTeam;
   const at = install ? formatTableDateTime(install.installed_at, locale) : "";
@@ -225,7 +245,7 @@ function Head({
       <div className="flex min-w-0 flex-col">
         <span className="flex flex-wrap items-center gap-2">
           <Text as="span" weight="medium" className="wrap-anywhere">
-            Werft · {name}
+            {appNameOf(app, t)}
           </Text>
           {state === "connected" ? (
             <StatusText status="done">{t("slackSystem.connected")}</StatusText>
@@ -242,8 +262,22 @@ function Head({
             {parts.join(" · ")}
           </Text>
         ) : null}
+        <Text variant="meta">{t("slackSystem.nameRule")}</Text>
       </div>
     </div>
+  );
+}
+
+/** The app may still go by an earlier name; its notices go on either way. */
+function NameKeptRow({ app }: { readonly app: SlackSystemApp }) {
+  const { t } = useI18n();
+  const error = app.manifest_sync?.error;
+  if (!error) return null;
+  return (
+    <SettingRow
+      title={t("slackSystem.nameKept.title")}
+      description={t(NAME_KEPT_KEY[error])}
+    />
   );
 }
 
@@ -281,7 +315,7 @@ function CutShortRow({
   readonly onOutcome: OnOutcome;
 }) {
   const { t } = useI18n();
-  const name = `Werft · ${useWorkspace().name}`;
+  const name = appNameOf(app, t);
   const start = useInstallStart(onOutcome);
   const ready = app.config_token === "active";
   return (
@@ -292,13 +326,10 @@ function CutShortRow({
           <Button
             type="button"
             disabled={start.isPending || !ready}
+            busy={start.isPending && t("slackSystem.install.starting")}
             onClick={() => start.mutate(true)}
           >
-            {t(
-              start.isPending
-                ? "slackSystem.install.starting"
-                : "slack.appCheck.recreate",
-            )}
+            {t("slack.appCheck.recreate")}
           </Button>
         }
       >
@@ -343,14 +374,11 @@ function InstallRow({
           type="button"
           size="sm"
           disabled={start.isPending || app.config_token !== "active"}
+          busy={start.isPending && t("slackSystem.install.starting")}
           onClick={() => start.mutate(false)}
         >
           {t(
-            start.isPending
-              ? "slackSystem.install.starting"
-              : broken
-                ? "slackSystem.broken.action"
-                : "slackSystem.install.action",
+            broken ? "slackSystem.broken.action" : "slackSystem.install.action",
           )}
         </Button>
       }
@@ -360,10 +388,10 @@ function InstallRow({
 
 function ConnectedRows({
   app,
-  onOutcome,
+  onTested,
 }: {
   readonly app: SlackSystemApp;
-  readonly onOutcome: OnOutcome;
+  readonly onTested: OnOutcome;
 }) {
   const { t, locale } = useI18n();
   const { client, id, refresh } = useWorkspace();
@@ -375,13 +403,11 @@ function ConnectedRows({
           params: { path: { id } },
         }),
       ),
-    onMutate: () => onOutcome(null),
-    onSuccess: () => {
-      onOutcome({ kind: "notice", text: t("slackSystem.test.queued") });
-      return refresh();
-    },
+    onMutate: () =>
+      onTested({ kind: "notice", text: t("slackSystem.test.queued") }),
+    onSuccess: refresh,
     onError: (error) => {
-      onOutcome({ kind: "error", text: slackSystemFailure(error, t) });
+      onTested({ kind: "error", text: slackSystemFailure(error, t) });
       void refresh();
     },
   });
@@ -546,7 +572,8 @@ export function SlackSystemDisconnect({
   readonly onOutcome: OnOutcome;
 }) {
   const { t } = useI18n();
-  const { client, id, name, refresh } = useWorkspace();
+  const { client, id, refresh } = useWorkspace();
+  const app = useSlackSystemApp().data;
   const [asking, setAsking] = useState(false);
   const disconnect = useMutation<{ token_revoked: boolean }, ApiError>({
     mutationFn: () =>
@@ -585,7 +612,7 @@ export function SlackSystemDisconnect({
         onOpenChange={setAsking}
         title={t("slackSystem.off.title")}
         consequence={t("slackSystem.off.hint")}
-        target={`Werft · ${name}`}
+        target={appNameOf(app, t)}
         confirmLabel={t("slackSystem.off.action")}
         cancelLabel={t("common.cancel")}
         tone="danger"

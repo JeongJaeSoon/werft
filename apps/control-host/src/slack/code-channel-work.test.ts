@@ -152,6 +152,8 @@ type Way = {
   /** Up to the last step before the work is given it. */
   asks(work: Moved, origin: Origin): Promise<() => Promise<string | undefined>>;
   kept: string;
+  /** The same where Slack did not say who is there, when that is another. */
+  unsaid?: string;
   /** What is said of it when it is kept: to the person alone, or in the thread. */
   alone: string[];
   inThread: string[];
@@ -236,6 +238,7 @@ const WAYS: Record<string, Way> = {
       };
     },
     kept: "failed",
+    unsaid: "skipped",
     alone: [],
     inThread: [
       routineNoticeText("en", {
@@ -460,7 +463,7 @@ describe.each(["public_channel", "private_channel"] as const)(
           const step = await way.asks(work, origin);
           await OUTSIDE[who]();
           const out = await outcomeOf(work, step);
-          expect(out.came).toBe(way.kept);
+          expect(out.came).toBe((who === SILENT && way.unsaid) || way.kept);
           expect(out.taken).toBe(0);
           expect(out.sessions).toHaveLength(1);
           expect(out.alone).toEqual(

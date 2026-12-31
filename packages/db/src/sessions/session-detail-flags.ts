@@ -3,6 +3,7 @@ import { sessionReadsOnly } from "../github/index.ts";
 import { budgetAccountRefused, sessionLimitRefused } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases } from "../schema.ts";
+import { backgroundWorkOf } from "./background-stop.ts";
 import { sessionCleanups } from "./schema-cleanups.ts";
 
 /** The session detail's flags that each read on their own, in this order. */
@@ -11,6 +12,7 @@ export async function sessionDetailFlags(
   session: { id: string; agentReleaseId: string | null },
 ) {
   return {
+    background_work: await backgroundWorkOf(tx, session),
     budget_account_refused: await budgetAccountRefused(tx, session.id),
     session_limit_refused: await sessionLimitRefused(tx, session.id),
     reads_only: await readsOnly(tx, session),

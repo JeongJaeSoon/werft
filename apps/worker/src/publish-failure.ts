@@ -10,6 +10,7 @@ import {
   quoting,
   textOf,
 } from "./message-of.ts";
+import { RemoteBaseUnreachable } from "./remote-base.ts";
 import type { UntrackedCapture } from "./workspace-capture.ts";
 
 /** One read of an untracked part on its way to the store. */
@@ -76,6 +77,9 @@ export function causeOfFailure(
   notStored: WeakSet<Error>,
   mayName: (path: string) => boolean = () => true,
 ): Refusal["cause"] {
+  if (error instanceof RemoteBaseUnreachable) {
+    return { kind: "repository_unreachable" };
+  }
   if (!(error instanceof PublishFailure)) {
     return error instanceof Error && notStored.has(error)
       ? { kind: "storage" }

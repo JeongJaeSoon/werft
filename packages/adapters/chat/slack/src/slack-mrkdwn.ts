@@ -146,6 +146,8 @@ function keepTildeFences(text: string, kept: Kept): string {
 
 const LINK =
   /!?\[([^[\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"\n]*")?\)/g;
+/** A link to nowhere is its label. */
+const EMPTY_LINK = /!?\[([^[\]\n]+)\]\(\s*\)/g;
 const CONTROL = /<[^<>\n]+>/g;
 const BARE_URL = /\bhttps?:\/\/[^\s<>]+/g;
 
@@ -184,9 +186,31 @@ function wrap(text: string, pattern: RegExp, marker: string): string {
 const BOLD = /\*\*(?![\s*])([^*\n]*[^\s*])\*\*/g;
 const STRIKE = /~~(?![\s~])([^~\n]*[^\s~])~~/g;
 
+// One `*` on each side is left as written, which Slack formats too.
+const EMPHASIS = /(?<![*\\])\*(?![\s*])([^*\n]*[^\s*])\*(?!\*)/g;
+const CJK = /[\p{scx=Hangul}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Han}]/u;
+
+/**
+ * `*x*` with CJK text right at it, set apart as `wrap` does. Not where the `*`
+ * may be a times sign: one inside a word, or between a word and a bracket.
+ */
+function setEmphasisApart(text: string): string {
+  return text.replace(
+    EMPHASIS,
+    (whole, inner: string, offset: number, all: string) => {
+      const before = all[offset - 1] ?? "";
+      const after = all[offset + whole.length] ?? "";
+      const lead = WORD.test(before);
+      if (lead && (!CJK.test(before) || /^[\p{L}\p{N}([{（［｛]/u.test(inner)))
+        return whole;
+      return `${lead ? ZWSP : ""}${whole}${CJK.test(after) ? ZWSP : ""}`;
+    },
+  );
+}
+
 function marks(text: string, mode: Inline["marks"]): string {
   if (mode === "strip") return text.replace(BOLD, "$1").replace(STRIKE, "$1");
-  return wrap(wrap(text, BOLD, "*"), STRIKE, "~");
+  return wrap(wrap(setEmphasisApart(text), BOLD, "*"), STRIKE, "~");
 }
 
 function inline(text: string, kept: Kept, mode: Inline): string {
@@ -199,6 +223,7 @@ function inline(text: string, kept: Kept, mode: Inline): string {
         ? kept.keep(`\`${inner}\``)
         : token;
     })
+    .replace(EMPTY_LINK, "$1")
     .replace(LINK, (_whole, label: string, url: string) => {
       const shown = marks(label, mode.marks);
       // Slack refuses a link whose label holds a control or code.
@@ -311,6 +336,26 @@ export type SlackTable = { rows: string[][] };
 
 type LiftedTable = { table: SlackTable } | { chart: SlackChart };
 
+export const GOOGLE_FILE_KINDS = [
+  "spreadsheets",
+  "presentation",
+  "document",
+] as const;
+export type GoogleFileLink = {
+  kind: (typeof GOOGLE_FILE_KINDS)[number];
+  url: string;
+};
+type Lifted = LiftedTable | { google: GoogleFileLink };
+
+/** A line that is a link to a file of Google's and nothing else. */
+const GOOGLE_FILE_LINE = new RegExp(
+  `^\\[([^\\]]+)\\]\\((https://docs\\.google\\.com/(${GOOGLE_FILE_KINDS.join("|")})/d/[A-Za-z0-9_-]+(?:[/?#][A-Za-z0-9_\\-./?=&#%]*)?)\\)$`,
+);
+
+/** A label that says to open it in Google and nothing of which file it is. */
+const OPENS_ONLY =
+  /^(?:open (?:it |this )?(?:in|with) )?(?:google|구글) ?(?:sheets?|slides?|docs?|시트|스프레드시트|슬라이드|프레젠테이션|문서|スプレッドシート|シート|スライド|ドキュメント)(?:(?:에서|로|で)? ?(?:열기|보기|開く|見る)|を開く)?$/i;
+
 function fitsTableBlock(rows: readonly string[][]): boolean {
   const columns = rows[0]?.length ?? 0;
   return (
@@ -339,7 +384,7 @@ const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 function convertLines(
   text: string,
   kept: Kept,
-  lifted: LiftedTable[] | null,
+  lifted: Lifted[] | null,
 ): string {
   const lines = text.split("\n");
   const output: string[] = [];
@@ -401,6 +446,22 @@ function convertLines(
       continue;
     }
 
+    const google = lifted === null ? null : GOOGLE_FILE_LINE.exec(line.trim());
+    if (lifted !== null && google !== null) {
+      const [, label, url, kind] = google as unknown as [
+        string,
+        string,
+        string,
+        GoogleFileLink["kind"],
+      ];
+      // The button is in Werft's words, so which file it opens stays above it.
+      if (!OPENS_ONLY.test(label.trim())) output.push(label);
+      lifted.push({ google: { kind, url } });
+      output.push(`${TABLE_OPEN}${lifted.length - 1}${TABLE_CLOSE}`);
+      indents = [];
+      continue;
+    }
+
     const asked = CHART_MARK.exec(line);
     if (asked !== null) {
       line = line.replace(CHART_MARK, "").trimEnd();
@@ -454,7 +515,7 @@ function convertLines(
   return output.join("\n");
 }
 
-function convert(markdown: string, lifted: LiftedTable[] | null): string {
+function convert(markdown: string, lifted: Lifted[] | null): string {
   const kept = keeper();
   const spans = keepDoubleBacktickSpans(markdown, kept);
   const masked = mapCodeAndText(
@@ -483,16 +544,17 @@ export function markdownToSlackMrkdwn(markdown: string): string {
   return hasReserved(markdown) ? markdown : convert(markdown, null);
 }
 
-export type SlackPart = { text: string } | LiftedTable;
+export type SlackPart = { text: string } | Lifted;
 
 /**
- * The same conversion with the first table that fits a Slack table block, and
- * those asked for as charts, lifted out of the text, so the text around them
- * and each of them can be sent as separate blocks. Null when there is none.
+ * The same conversion with the first table that fits a Slack table block,
+ * those asked for as charts, and links to Google files on lines of their own
+ * lifted out of the text, so the text around them and each of them can be
+ * sent as separate blocks. Null when there is none.
  */
 export function markdownToSlackParts(markdown: string): SlackPart[] | null {
   if (hasReserved(markdown)) return null;
-  const lifted: LiftedTable[] = [];
+  const lifted: Lifted[] = [];
   const pieces = convert(markdown, lifted).split(TABLE_MARK);
   if (lifted.length === 0) return null;
   // Split on a mark that holds its number: text, number, text, and so on.

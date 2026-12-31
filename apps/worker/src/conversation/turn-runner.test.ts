@@ -17,6 +17,7 @@ import {
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTurnIdSchema,
+  TALK_RECORD_TOOL,
 } from "@werft-ai/contracts";
 import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
@@ -47,6 +48,7 @@ import {
   DECISION_ASKED_AGAIN,
   FILES_IN_TASKS_INSTRUCTIONS,
   laterInstructions,
+  NO_MEMORY_IN_TALK_INSTRUCTIONS,
   NO_MEMORY_INSTRUCTIONS,
   REMEMBER_BY_TASK_INSTRUCTIONS,
   turnInstructions,
@@ -112,6 +114,30 @@ describe("what a turn is told of a later time", () => {
       expect(text.includes("wait_for is not for a set time")).toBe(wait);
       expect(text.includes("wait_for")).toBe(wait);
     }
+  });
+
+  test("a one-to-one talk points to a channel's thread, and the assistant's to a task of its own", () => {
+    const inTalk = (tasks_keep_times?: true) =>
+      turnInstructions(
+        conversationRuntimeTurnSchema.parse({
+          ...turn,
+          decision_tools: CALLED,
+          handoff_tools: [
+            {
+              name: TALK_RECORD_TOOL,
+              description: "Reads the talk.",
+              input_schema: { type: "object" },
+            },
+          ],
+          tasks_keep_times,
+        }),
+      )[1]?.text;
+    const channel = "mentioning you in a thread of a channel you are in";
+    expect(inTalk()).toContain(channel);
+    expect(inTalk(true)).toContain("start a task for it with spawn_task");
+    expect(inTalk(true)).not.toContain("channel");
+    // Where it is no one-to-one talk, it says no more than that it cannot.
+    expect(told(...CALLED)).toEndWith("that you cannot do that here.");
   });
 
   test("a turn that cannot answer, or that nobody asked and only proposes tasks, is told nothing of it", () => {
@@ -639,7 +665,7 @@ describe("a conversation turn of an input tried before", () => {
 
     expect(
       await runner.run(
-        retried(["read_thread", "read_turns", "list_open_tasks"]),
+        retried(["read_thread", "read_turns", "read_channel_summary"]),
         live(),
       ),
     ).toEqual({ outcome: "completed", text: "ok" });
@@ -648,8 +674,8 @@ describe("a conversation turn of an input tried before", () => {
       (seen.sent[0] as { attachments: unknown[] }).attachments,
     ).toStrictEqual([
       {
-        title: "list_open_tasks — read again 12:03 UTC",
-        text: resultOf("list_open_tasks"),
+        title: "read_channel_summary — read again 12:03 UTC",
+        text: resultOf("read_channel_summary"),
       },
     ]);
   });
@@ -666,7 +692,7 @@ describe("a conversation turn of an input tried before", () => {
             : resultOf(tool, tool === "read_turns" ? "y".repeat(4_000) : ""),
       });
       await runner.run(
-        retried(["read_thread", "read_turns", "list_open_tasks"]),
+        retried(["read_thread", "read_turns", "read_channel_summary"]),
         live(),
       );
       return (
@@ -680,12 +706,12 @@ describe("a conversation turn of an input tried before", () => {
     expect(await sentWith(exact)).toEqual(["read_thread"]);
     // Room for the third alone, which is after the one that did not fit.
     expect(
-      await sentWith(exact + bytesOf(resultOf("list_open_tasks"))),
+      await sentWith(exact + bytesOf(resultOf("read_channel_summary"))),
     ).toEqual(["read_thread"]);
     expect(await sentWith(exact + 100_000)).toEqual([
       "read_thread",
       "read_turns",
-      "list_open_tasks",
+      "read_channel_summary",
     ]);
   });
 
@@ -879,8 +905,6 @@ describe("createConversationTurnRunner", () => {
         "mcp__conversation__read_thread",
         "mcp__conversation__read_channel_summary",
         "mcp__conversation__read_turns",
-        "mcp__conversation__list_open_tasks",
-        "mcp__conversation__read_task_progress",
         "mcp__conversation__reply",
         "mcp__conversation__no_reply",
       ],
@@ -923,8 +947,6 @@ describe("createConversationTurnRunner", () => {
           "read_thread",
           "read_channel_summary",
           "read_turns",
-          "list_open_tasks",
-          "read_task_progress",
           "reply",
           "no_reply",
         ],
@@ -1125,13 +1147,7 @@ describe("a conversation turn's decision tools", () => {
   const ALL = ["reply", "route_to_task", "spawn_task", "no_reply"] as const;
   const named = (tools: readonly string[]) =>
     tools.map((tool) => `mcp__conversation__${tool}`);
-  const READS = named([
-    "read_thread",
-    "read_channel_summary",
-    "read_turns",
-    "list_open_tasks",
-    "read_task_progress",
-  ]);
+  const READS = named(["read_thread", "read_channel_summary", "read_turns"]);
 
   test("a turn is given the decision tools the server chose, and ends with the one the control host accepted", async () => {
     const { module, seen } = deciding("reply", {
@@ -1156,14 +1172,7 @@ describe("a conversation turn's decision tools", () => {
     expect(seen.start?.config.tools).toEqual([...READS, ...named(ALL)]);
     expect(
       seen.start?.bundle.localToolServers?.[0]?.tools.map((each) => each.name),
-    ).toEqual([
-      "read_thread",
-      "read_channel_summary",
-      "read_turns",
-      "list_open_tasks",
-      "read_task_progress",
-      ...ALL,
-    ]);
+    ).toEqual(["read_thread", "read_channel_summary", "read_turns", ...ALL]);
     expect(tools.decisions).toEqual([
       {
         turnId: turn.turn_id,
@@ -1268,13 +1277,7 @@ describe("a conversation turn's repository read tools", () => {
   };
   const named = (tools: readonly string[]) =>
     tools.map((tool) => `mcp__conversation__${tool}`);
-  const READS = [
-    "read_thread",
-    "read_channel_summary",
-    "read_turns",
-    "list_open_tasks",
-    "read_task_progress",
-  ];
+  const READS = ["read_thread", "read_channel_summary", "read_turns"];
   const OWN = ["reply", "no_reply", "propose_task"] as const;
   const own = (repositoryReadTools?: string[]): ConversationRuntimeTurn =>
     conversationRuntimeTurnSchema.parse({
@@ -1320,24 +1323,41 @@ describe("a conversation turn's repository read tools", () => {
     expect(told(["introduce", "no_reply"])).toBe(false);
   });
 
-  test("a turn that opens tasks is told how something is remembered: by a task when it reads its memory, not at all when that is off", () => {
+  test("a turn that opens tasks is told how something is remembered: by a task when it reads its memory, when that is off, not at all or by the talk that goes on", () => {
     const told = (
       decision_tools: ConversationRuntimeTurn["decision_tools"],
       memory_folders?: ConversationRuntimeTurn["memory_folders"],
+      handoff_tools?: ConversationRuntimeTurn["handoff_tools"],
     ) =>
-      turnInstructions({ ...turn, decision_tools, memory_folders })
+      turnInstructions({
+        ...turn,
+        decision_tools,
+        memory_folders,
+        handoff_tools,
+      })
         .map(({ text }) => text)
         .filter((text) =>
-          [REMEMBER_BY_TASK_INSTRUCTIONS, NO_MEMORY_INSTRUCTIONS].includes(
-            text,
-          ),
+          [
+            REMEMBER_BY_TASK_INSTRUCTIONS,
+            NO_MEMORY_INSTRUCTIONS,
+            NO_MEMORY_IN_TALK_INSTRUCTIONS,
+          ].includes(text),
         );
+    const record = [
+      { name: TALK_RECORD_TOOL, description: "Reads it.", input_schema: {} },
+    ];
     const folders = { key: "a", folders: ["me"], index: "# Memory", files: [] };
     expect(told(["reply", "spawn_task", "no_reply"], folders)).toEqual([
       REMEMBER_BY_TASK_INSTRUCTIONS,
     ]);
     expect(told(["reply", "spawn_task", "no_reply"])).toEqual([
       NO_MEMORY_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "spawn_task"], folders, record)).toEqual([
+      REMEMBER_BY_TASK_INSTRUCTIONS,
+    ]);
+    expect(told(["reply", "spawn_task"], undefined, record)).toEqual([
+      NO_MEMORY_IN_TALK_INSTRUCTIONS,
     ]);
     expect(told(["reply", "no_reply", "propose_task"], folders)).toEqual([]);
   });
@@ -1457,32 +1477,6 @@ describe("a conversation turn's repository read tools", () => {
         args,
       },
     ]);
-  });
-
-  test("a turn's engine has none of the read tools it is given without, and does not go on in a session that had them", async () => {
-    const { module, seen } = reading("no_reply", { reason: "quiet" });
-    const { runner, tools } = runnerWith(module);
-    await runner.run(own(), live());
-    const first = seen.start;
-    const left_out_tools = ["list_open_tasks", "read_task_progress"];
-    const given = {
-      ...own(),
-      topic_session: "keep" as const,
-      left_out_tools,
-      reads_first: ["read_task_progress", "read_thread"],
-    };
-    expect(await runner.run(given, live())).toMatchObject({
-      outcome: "completed",
-    });
-    const kept = READS.filter((tool) => !left_out_tools.includes(tool));
-    expect(seen.start).not.toBe(first);
-    expect(seen.start?.config.tools).toEqual([...named(kept), ...named(OWN)]);
-    expect(toolsOf(seen)).toEqual([...kept, ...OWN]);
-    expect(turnTools(given)).toEqual([...(seen.start?.config.tools ?? [])]);
-    // Nor is one read again for it.
-    expect(tools.calls.map(({ tool }) => tool)).not.toContain(
-      "read_task_progress",
-    );
   });
 
   test("a turn given other repository read tools does not go on in the topic's live session", async () => {
@@ -1691,7 +1685,7 @@ describe("a conversation turn that ends with no decision", () => {
     // Asked again, the engine may call a decision tool and nothing else.
     expect(checks).toEqual({
       firstRead: null,
-      askedRead: "Only a decision tool can be called now.",
+      askedRead: expect.stringContaining("decision_only"),
       askedReply: null,
     });
     expect(await engine()?.precheck("read_thread")).toBeNull();
@@ -1738,8 +1732,6 @@ describe("a By The Way turn's engine tools", () => {
       "mcp__conversation__read_thread",
       "mcp__conversation__read_channel_summary",
       "mcp__conversation__read_turns",
-      "mcp__conversation__list_open_tasks",
-      "mcp__conversation__read_task_progress",
       "mcp__conversation__reply",
       "mcp__conversation__no_reply",
     ]);
@@ -1809,8 +1801,6 @@ describe("what a conversation turn's engine can reach", () => {
       "mcp__conversation__read_thread",
       "mcp__conversation__read_channel_summary",
       "mcp__conversation__read_turns",
-      "mcp__conversation__list_open_tasks",
-      "mcp__conversation__read_task_progress",
       "mcp__conversation__list_repositories",
       "mcp__conversation__read_repository_tree",
       "mcp__conversation__read_repository_file",
@@ -1836,8 +1826,6 @@ describe("what a conversation turn's engine can reach", () => {
         "read_thread",
         "read_channel_summary",
         "read_turns",
-        "list_open_tasks",
-        "read_task_progress",
         "list_repositories",
         "read_repository_tree",
         "read_repository_file",

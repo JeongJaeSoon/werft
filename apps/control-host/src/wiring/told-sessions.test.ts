@@ -75,6 +75,9 @@ let edits: string[];
 
 beforeEach(async () => {
   client = await migratedPGlite();
+  // Planning the outbox's statements is most of a pass. No join order is worth
+  // the search over these few rows.
+  await client.exec("SET join_collapse_limit = 1; SET from_collapse_limit = 1");
   db = drizzle(client, { schema }) as unknown as Database;
   slack = {
     in: { [HERE]: ["U0PERSON", "U0MATE"], C0PRIV: ["U0PERSON"] },
@@ -412,17 +415,19 @@ describe("[보안] a session told of another channel, in its thread", () => {
     );
   });
 
-  test("says none of them once someone else reads it, and the thread is told once where the work goes on", async () => {
-    for (const change of [
-      () => membersNow(HERE, ["U0PERSON", "U0MATE", "U0GUEST"]),
-      () => membersNow(HERE, ["U0PERSON", "U0PARTNER"]),
+  test.each([
+    ["a guest", () => membersNow(HERE, ["U0PERSON", "U0MATE", "U0GUEST"])],
+    ["a partner", () => membersNow(HERE, ["U0PERSON", "U0PARTNER"])],
+    [
+      "another organization",
       async () => {
         slack.shared = true;
       },
-    ]) {
-      slack.shared = false;
+    ],
+  ])(
+    "says none of them once %s reads it, and the thread is told once where the work goes on",
+    async (_, change) => {
       await membersNow(HERE, ["U0PERSON", "U0MATE"]);
-      await clear();
       const at = await work(["C0PUB"]);
       await line(at, "before");
       expect(await pass()).toEqual(["before"]);
@@ -433,8 +438,8 @@ describe("[보안] a session told of another channel, in its thread", () => {
       expect(await errors(at)).toEqual([WITHHELD]);
       await line(at, "after");
       expect(await pass()).toEqual([]);
-    }
-  }, 30_000);
+    },
+  );
 
   test("goes on speaking once they left, and never says late what was held", async () => {
     const at = await work(["C0PUB"]);
@@ -513,7 +518,7 @@ describe("[보안] a session told of another channel, in its thread", () => {
     ).toEqual([]);
   });
 
-  test("while Slack does not say who is there its lines wait in order, then are given up and the thread is told once", async () => {
+  test("while Slack does not say who is there its lines wait in order", async () => {
     const at = await work(["C0PUB"]);
     slack.up = false;
     await line(at, "first");
@@ -523,9 +528,11 @@ describe("[보안] a session told of another channel, in its thread", () => {
     slack.up = true;
     expect(await pass()).toEqual([]);
     expect(await later()).toEqual(["first", "second"]);
+  });
 
+  test("a line Slack never says who would read is given up and the thread is told once", async () => {
+    const at = await work(["C0PUB"]);
     slack.up = false;
-    await membersNow(HERE, ["U0PERSON"]);
     await line(at, "third");
     for (let attempt = 1; attempt < 5; attempt += 1) {
       expect(await later()).toEqual([]);
@@ -563,21 +570,28 @@ describe("[보안] a session told of another channel, in its thread", () => {
     expect(await pass()).toEqual([ON_WEB]);
   });
 
-  test("one told of a channel the agent is not in now waits until Slack shows that one as public", async () => {
-    for (const away of [
-      "UPDATE surface_bindings SET membership = 'awaiting_invite' WHERE external_surface_id = 'C0PUB'",
-      "UPDATE surface_bindings SET membership = 'join_failed' WHERE external_surface_id = 'C0PUB'",
-      "UPDATE surface_bindings SET status = 'gone' WHERE external_surface_id = 'C0PUB'",
-      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id, channel_state)
-       VALUES (gen_random_uuid(), '${WORKSPACE}', '${AGENT}', 'channel', 'T0TOLD', 'C0PUB', 'archived')`,
-      "UPDATE conversations SET channel_state = 'deleted' WHERE channel_id = 'C0PUB'",
-    ]) {
-      await client.exec(
-        `UPDATE surface_bindings SET membership = 'joined', status = 'ready'; ${away}`,
-      );
-      for (const channel of [HERE, DM]) {
-        await clear();
-        slack.shows = {};
+  const binding = (set: string) =>
+    `UPDATE surface_bindings SET ${set} WHERE external_surface_id = 'C0PUB'`;
+  const archived = `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id, channel_state)
+    VALUES (gen_random_uuid(), '${WORKSPACE}', '${AGENT}', 'channel', 'T0TOLD', 'C0PUB', 'archived')`;
+
+  describe.each([
+    ["a channel thread", HERE],
+    ["a direct message", DM],
+  ])("in %s", (_, channel) => {
+    test.each([
+      ["its invite is awaited", binding("membership = 'awaiting_invite'")],
+      ["joining it failed", binding("membership = 'join_failed'")],
+      ["it is gone", binding("status = 'gone'")],
+      ["it is archived", archived],
+      [
+        "it is deleted",
+        `${archived}; UPDATE conversations SET channel_state = 'deleted' WHERE channel_id = 'C0PUB'`,
+      ],
+    ])(
+      "one told of a channel the agent is not in now, as %s, waits until Slack shows that one as public",
+      async (_, away) => {
+        await client.exec(away);
         const at = await work(["C0PUB"], channel);
         await line(at, "held");
         expect(await pass()).toEqual([]);
@@ -585,9 +599,9 @@ describe("[보안] a session told of another channel, in its thread", () => {
         expect(await later()).toEqual([]);
         slack.shows = { C0PUB: "public" };
         expect(await later()).toEqual(["held"]);
-      }
-    }
-  }, 30_000);
+      },
+    );
+  });
 
   test("one told of a private channel says nothing anywhere but there", async () => {
     const at = await work(["C0PUB", "C0PRIV"]);
@@ -701,7 +715,7 @@ describe("[보안] the card of a request, of a session told of another channel",
 
 describe("an answer made from another channel that is not posted", () => {
   const NOT_POSTED =
-    "I did not post this answer: what I read in other channels could not be confirmed as fine to show here now. Please ask again.";
+    "I did not post this answer: what I read in other conversations could not be confirmed as fine to show here now. Please ask again.";
 
   /** A person's turn in a thread that read another channel, its answer queued. */
   async function answered() {
@@ -1035,7 +1049,7 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
     expect(rows).toEqual([{ state: "open" }, { state: "open" }]);
   });
 
-  test("an answer goes within ten minutes of the search, and after them the thread is told once that it did not", async () => {
+  test("an answer goes within ten minutes of the search", async () => {
     slack.shows = { C0PUB: "public" };
     slack.limited = true;
     await answered();
@@ -1043,10 +1057,10 @@ describe("what a turn that searched has posted, kept waiting by Slack", () => {
     await wait(9);
     slack.limited = false;
     expect(await pass()).toEqual(["the answer"]);
+  });
 
-    await client.exec(
-      "DELETE FROM slack_outbox; DELETE FROM conversation_turns; DELETE FROM conversation_topics; DELETE FROM conversations; DELETE FROM conversation_turn_channel_reads; DELETE FROM conversation_engagements",
-    );
+  test("after ten minutes the thread is told once that the answer did not go", async () => {
+    slack.shows = { C0PUB: "public" };
     slack.limited = true;
     const late = await answered();
     expect(await pass()).toEqual([]);
@@ -1097,13 +1111,11 @@ test("a line working on which throws for an hour ends and its thread is told so 
   expect(await throwing()).toEqual(["reply:first:1", "reply:last:1"]);
   const waits = { status: "pending", attempts: 0, error_code: "row_error" };
   expect(await faults()).toEqual([waits]);
-  // Six more tries, 54 minutes in all.
-  for (let tries = 0; tries < 6; tries += 1) {
-    await waitsOver(9);
-    expect(await throwing()).toEqual([]);
-    expect(await faults()).toEqual([waits]);
-  }
-  await waitsOver(9);
+  // A try a minute short of the hour still waits, and does not restart it.
+  await waitsOver(59);
+  expect(await throwing()).toEqual([]);
+  expect(await faults()).toEqual([waits]);
+  await waitsOver(2);
   expect(await throwing()).toEqual([
     "reply:faulty:2",
     "We couldn't confirm the answer was sent. Check it on the web",

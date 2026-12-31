@@ -4,11 +4,12 @@ import type { Caller } from "./policy.ts";
 /**
  * The channels at `places` as the caller may see them now: no name for a
  * private one they are not in, and null for no place or one Slack could not
- * say anything of.
+ * say anything of, within `waitMs` when it is given.
  */
 export type ConversationChannels = (
   caller: Caller,
   places: readonly ({ agentId: string; channelId: string } | null)[],
+  waitMs?: number,
 ) => Promise<(SlackStartChannel | null)[]>;
 
 /**
@@ -25,11 +26,15 @@ export type SearchedChannels = (
  * channel's, and a private one's while they are in it. One whose kind or
  * members cannot be confirmed is left out.
  */
-export type ChannelNameGate = (
-  caller: Caller,
-  agentId: string,
-  channelIds: readonly string[],
-) => Promise<ReadonlySet<string>>;
+export type ChannelNameGate = {
+  (
+    caller: Caller,
+    agentId: string,
+    channelIds: readonly string[],
+  ): Promise<ReadonlySet<string>>;
+  /** The same for one read, dropped with it: many calls go together. */
+  forOneRead?(): ChannelNameGate;
+};
 
 type KeptChannel = { readonly id: string; readonly name: string | null };
 

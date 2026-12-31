@@ -3,8 +3,15 @@ export { useAttachments } from "./attachments.ts";
 export {
   CONSOLE_ALIGN_MS,
   CONSOLE_COVER_MS,
+  type TalkFrame,
   useConsoleStream,
 } from "./console-stream.ts";
+export {
+  draftKey,
+  forgetDrafts,
+  keepDraft,
+  keptDraft,
+} from "./draft-store.ts";
 export {
   type FormMessageKey,
   type IssueFacts,
@@ -75,6 +82,7 @@ export {
   type SessionEventFrame,
   useAdminTerminateSession,
   useAnswer,
+  useAnswering,
   usePendingRequests,
   useSendMessage,
   useSession,

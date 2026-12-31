@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { surfaceOutboxSaid } from "@werft-ai/platform";
 import { and, eq, like, ne, sql } from "drizzle-orm";
+import { endFollowUpsOfClosed } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox, turns, users } from "../schema.ts";
 import type {
@@ -112,7 +113,8 @@ async function enqueueOutsideStopNotice(
     stop.kind === "interrupted" && (await messageWaiting(tx, stop.sessionId))
       ? "interruptedNext"
       : stop.kind;
-  if (await progressSaysIt(tx, link.id, message)) return;
+  // The progress message says how the turn ended, and nothing of what it left.
+  if (!stop.leftWork && (await progressSaysIt(tx, link.id, message))) return;
   const [actor] =
     stop.actorUserId === null || stop.kind === "stopped"
       ? []
@@ -170,4 +172,5 @@ async function enqueueOutsideStopNotice(
 
 export const slackOutsideStopNotices: OutsideStopParticipation = {
   stoppedOutside: enqueueOutsideStopNotice,
+  workClosed: endFollowUpsOfClosed,
 };

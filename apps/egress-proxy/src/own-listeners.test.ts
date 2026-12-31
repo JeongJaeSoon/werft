@@ -199,7 +199,7 @@ describe("the forward listener", () => {
       "GET http://self.test:3129/mcp HTTP/1.1\r\nhost: self.test:3129\r\nproxy-authorization: Basic d2VyZnQ6d2VkX3g=\r\n\r\n",
     );
     expect(statusOf(answer)).toBe("HTTP/1.1 403 Forbidden");
-    expect(answer).toContain("egress denied: the destination is this proxy");
+    expect(answer).toContain('"code":"address_reserved"');
     expect(reported).toEqual([]);
   });
 
@@ -311,7 +311,7 @@ describe("the forward listener", () => {
       "GET http://two.test:3129/mcp HTTP/1.1\r\nhost: two.test:3129\r\n\r\n",
     );
     expect(statusOf(answer)).toBe("HTTP/1.1 403 Forbidden");
-    expect(answer).toContain("the destination is this proxy");
+    expect(answer).toContain('"code":"address_reserved"');
     expect(dialled).toEqual(["10.244.46.10:3129"]);
   });
 

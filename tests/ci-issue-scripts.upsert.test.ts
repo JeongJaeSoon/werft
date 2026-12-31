@@ -233,14 +233,13 @@ describe("upsert-ci-issue.sh", () => {
     ) as { jobs: Record<string, { steps: { run?: string }[] }> };
     const step = jobs["vulnerability-report"]?.steps.at(-1)?.run ?? "exit 1";
     symlinkSync(join(root, ".github"), join(directory, ".github"));
-    const daily = (runId: number, dockerSlot: string) => {
+    const daily = (runId: number, result: string) => {
       const { code, err } = script(
         ["bash", "-ec", `cd "${directory}"\n${step}`],
         {
-          DOCKER_SLOT_SCAN: dockerSlot,
           GITHUB_RUN_ATTEMPT: "1",
           GITHUB_RUN_ID: String(runId),
-          SUPPLY_CHAIN: "success",
+          RESULT: result,
         },
       );
       expect({ code, err }).toEqual({ code: 0, err: "" });
@@ -254,7 +253,7 @@ describe("upsert-ci-issue.sh", () => {
       comments: ["an old one"],
     });
     expect(table(issues()[0])).toEqual([
-      ["docker-slot-scan", "**failing**", "2", "1", "2"],
+      ["supply-chain", "**failing**", "2", "1", "2"],
     ]);
     daily(3, "success");
     expect(issues()[0]?.state).toBe("CLOSED");
@@ -443,6 +442,19 @@ describe("main-run-issue.sh", () => {
       [label, "OPEN"],
       ["ci-k8s-netpol-failure", "CLOSED"],
     ]);
+  });
+
+  test("the other scheduled runs share one issue, apart from the push runs'", () => {
+    const nightly = (id: number, workflow: string, conclusion: string) =>
+      finish(id, workflow, conclusion, [[conclusion, "job"]], {}, "schedule");
+    nightly(1, "property daily", "failure");
+    nightly(2, "Package retention (dry run)", "failure");
+    nightly(3, "property daily", "success");
+    expect(issues().map((one) => [one.label, one.state])).toEqual([
+      ["ci-scheduled-failure", "OPEN"],
+    ]);
+    nightly(4, "Package retention (dry run)", "success");
+    expect(issues()[0]?.state).toBe("CLOSED");
   });
 });
 

@@ -35,8 +35,10 @@ describe("styles.css", () => {
     );
   });
 
-  test("Japanese wraps between characters, not only at spaces", () => {
-    expect(css).toMatch(/:lang\(ja\) body \{\s*word-break: normal;/);
+  test("Japanese wraps between phrases or characters, not only at spaces", () => {
+    expect(css).toMatch(
+      /:lang\(ja\) body \{\s*word-break: normal;\s*@supports \(word-break: auto-phrase\) \{\s*word-break: auto-phrase;/,
+    );
   });
 
   test("Japanese takes a Japanese face before Pretendard, so no word mixes faces", () => {
@@ -63,7 +65,9 @@ describe("styles.css", () => {
   test("shows keyboard focus on every interactive element", () => {
     const rule =
       css.match(/([^}]*):focus-visible\s*\{[^}]*outline:[^}]*\}/)?.[0] ?? "";
-    for (const selector of ["a", "button", "input", "select"]) {
+    // A line field is ringed around what is drawn of it (packages/ui).
+    const line = ":not(.werft-line-field)";
+    for (const selector of ["a", "button", `input${line}`, `select${line}`]) {
       expect(rule).toContain(`${selector}:focus-visible`);
     }
   });

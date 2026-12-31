@@ -20,6 +20,7 @@ export {
   type ButtonProps,
   buttonVariants,
   holdRepeats,
+  iconFirst,
 } from "./button.tsx";
 export {
   Card,
@@ -104,6 +105,12 @@ export {
   PopoverTrigger,
 } from "./popover.tsx";
 export { RadioGroup, RadioGroupItem, RadioGroupTile } from "./radio-group.tsx";
+export {
+  RefusalNote,
+  type RefusalNoteProps,
+  type SayAside,
+  SayAsideContext,
+} from "./refusal-note.tsx";
 export { RelativeTime, type RelativeTimeProps } from "./relative-time.tsx";
 export { RemoveButton, type RemoveButtonProps } from "./remove-button.tsx";
 export {

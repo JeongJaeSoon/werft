@@ -7,6 +7,8 @@ import {
   type CompanyRules,
   checkedAside,
   checkedWith,
+  type Found,
+  findSecrets,
   HIDDEN,
 } from "@werft-ai/system";
 import { INSTRUCTION_PATTERNS, maskSecrets, nfkc } from "../text-checks.ts";
@@ -19,6 +21,8 @@ export type MemoryFileVerdict =
       reason: MemoryHarvestRefusalReason;
       /** By the workspace's rules, which a check by Werft's alone cannot lift. */
       byWorkspace?: true;
+      /** Where the secrets are, for the person who writes the file. */
+      lines?: number[];
     };
 
 const encoder = new TextEncoder();
@@ -31,9 +35,9 @@ const NUL = String.fromCharCode(0);
 /**
  * What one file a session wrote to its agent's memory folder earns, checked
  * in this order: its path (hidden or control characters refuse it too), a NUL
- * in its body, its size, a secret's shape, then instruction patterns and
- * hidden text, which hold the revision back rather than refuse it. A check
- * that throws refuses.
+ * in its body, its size, a secret, then instruction patterns and hidden text,
+ * which hold the revision back rather than refuse it. A check that throws
+ * refuses.
  */
 export function checkMemoryFile(input: {
   path: string;
@@ -53,8 +57,10 @@ export function checkMemoryFile(input: {
     if (bytes === 0 || bytes > MEMORY_BODY_MAX_BYTES) {
       return { kind: "refused", reason: "size" };
     }
-    if (maskSecrets(input.body) !== input.body) {
-      return { kind: "refused", reason: "secret" };
+    const secrets = findSecrets(input.body, "file");
+    if (secrets.length > 0) {
+      const lines = linesOf(input.body, secrets);
+      return { kind: "refused", reason: "secret", lines };
     }
     const findings = instructionFindings(input.body);
     return findings.length > 0
@@ -84,6 +90,16 @@ export async function checkMemoryFileBy(
   } catch {
     return { kind: "refused", reason: "check_failed", byWorkspace: true };
   }
+}
+
+/** The 1-based numbers of every line that holds a part of `secrets`. */
+function linesOf(body: string, secrets: readonly Found[]): number[] {
+  const lines = new Set<number>();
+  for (const { line, start, end } of secrets) {
+    const parts = body.slice(start, end).trimEnd().split("\n");
+    for (const at of parts.keys()) lines.add(line + at);
+  }
+  return [...lines].sort((a, b) => a - b);
 }
 
 function instructionFindings(body: string): string[] {

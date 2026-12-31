@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { userLocaleSchema } from "../../access-control/auth.ts";
 import { agentIdSchema } from "../../shared/index.ts";
+import { ADDRESS_ASK_WHY_MAX } from "../../shared/present-action.ts";
 import { REARM_TYPE_VALUES } from "../../waits/wait-words.ts";
 
 /** Slack sends a modal's whole state on submit; the same bound as events. */
@@ -26,10 +27,10 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   permissionAllowChoice: "permission.allow_choice",
   permissionDeny: "permission.deny",
+  /** Opens a window with all of a request its card could not hold. */
+  permissionSeeAll: "permission.see_all",
   questionOption: "question.option",
   questionOpen: "question.open",
-  pushApprove: "push.approve",
-  pushReject: "push.reject",
   /** Goes on from a turn its worker's lost lease ended; `r` is the turn id. */
   turnContinue: "turn.continue",
   /**
@@ -64,6 +65,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   dockerBlock: "docker.block",
   /**
+   * [Ask to allow] on the card about an address the session was refused: the
+   * presser asks the workspace's owners for it. Its value is a
+   * {@link slackAddressAskValueSchema}.
+   */
+  addressAsk: "address.ask",
+  /**
    * [Turn back on] on the line of a routine that paused itself: the presser
    * asks to resume it. Its value is a {@link slackRoutineValueSchema}.
    */
@@ -73,6 +80,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    * to cancel it. Its value is a {@link slackRoutineValueSchema} naming it.
    */
   followUpStop: "follow_up.stop",
+  /**
+   * [Ask to continue] under a routine run that left work undone: the presser
+   * asks the run's session for it. Its value is a
+   * {@link slackRoutineValueSchema} naming the run.
+   */
+  routineContinue: "routine.continue",
   /**
    * [Turn off] on the line telling a thread what its agent waits for. Its
    * value is a {@link slackWaitValueSchema}.
@@ -105,6 +118,11 @@ export const SLACK_INTERACTION_ACTIONS = {
   mcpAskDecline: "mcp_ask.decline",
   mcpAskConnect: "mcp_ask.connect",
   /**
+   * The one button of a routine's card: the presser asks that what it shows be
+   * done. Its value is a {@link slackRoutineCardValueSchema}.
+   */
+  routineCardPress: "routine_card.press",
+  /**
    * On the answer a personal session shows its person before the thread sees
    * it: post it, or not. Their value is a {@link slackInteractionValueSchema};
    * the third opens the session on the web, and its press does nothing.
@@ -117,6 +135,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    * it on. Its value is a {@link slackProposalValueSchema} naming the draft.
    */
   routineProposalStart: "routine_proposal.start",
+  /**
+   * [View] on such a card where its words are for members alone: opens the
+   * draft for the presser, with its [Start]. Its value is the same.
+   */
+  routineProposalView: "routine_proposal.view",
   /**
    * [View the exchange] on the line of work handed to other agents: opens
    * what was said for the presser alone, if they may read it. Its value is a
@@ -185,6 +208,11 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
 
+/** A routine's card, and which of what it has shown the presser saw. */
+export const slackRoutineCardValueSchema = z
+  .object({ c: z.uuid(), v: z.int().min(1) })
+  .strict();
+
 /** [View the exchange]'s value: the line it stands on. */
 export const slackHandoffValueSchema = z.object({ h: z.uuid() }).strict();
 
@@ -205,6 +233,15 @@ export const slackRearmValueSchema = z
   .strict();
 
 export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
+
+/** [Ask to allow]'s value: the address, and the reason its card showed. */
+export const slackAddressAskValueSchema = z
+  .object({
+    h: z.string().min(1).max(253),
+    p: z.number().int().min(1).max(65_535),
+    w: z.string().min(1).max(ADDRESS_ASK_WHY_MAX),
+  })
+  .strict();
 
 /** [Undo]'s value: the binding it changes back, the line's own row says more. */
 export const slackListenUndoValueSchema = z.object({ b: z.uuid() }).strict();
@@ -227,6 +264,17 @@ export const slackMcpAskValueSchema = z
   .object({ a: z.uuid(), c: z.enum(MCP_ASK_CHOICES) })
   .strict();
 
+/** The window [View] opens on a routine draft; its submit is the [Start]. */
+export const SLACK_ROUTINE_PROPOSAL_VIEW_CALLBACK = "routine_proposal.window";
+
+/** What that window carries back: the proposal and its card's place. */
+export const slackRoutineProposalViewMetadataSchema = z
+  .object({ p: z.uuid(), c: slackId, m: slackTs, t: slackTs })
+  .strict();
+export type SlackRoutineProposalViewMetadata = z.infer<
+  typeof slackRoutineProposalViewMetadataSchema
+>;
+
 /** What a modal carries back: its request and the card to update. */
 export const slackQuestionViewMetadataSchema = z
   .object({
@@ -237,6 +285,8 @@ export const slackQuestionViewMetadataSchema = z
     t: slackTs,
     /** Opened from the Home tab, which is drawn again once it is answered. */
     h: z.literal(true).optional(),
+    /** Where Slack changes the card, of one that a single person sees. */
+    u: z.string().max(512).optional(),
   })
   .strict();
 
@@ -355,10 +405,12 @@ export const slackInteractionResponseSchema = z.union([
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
+export type SlackRoutineCardValue = z.infer<typeof slackRoutineCardValueSchema>;
 export type SlackHandoffValue = z.infer<typeof slackHandoffValueSchema>;
 export type SlackWaitValue = z.infer<typeof slackWaitValueSchema>;
 export type SlackRearmValue = z.infer<typeof slackRearmValueSchema>;
 export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;
+export type SlackAddressAskValue = z.infer<typeof slackAddressAskValueSchema>;
 export type SlackListenUndoValue = z.infer<typeof slackListenUndoValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;
 export type SlackEphemeralBlockActionsPayload = z.infer<

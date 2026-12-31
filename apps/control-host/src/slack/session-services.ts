@@ -74,7 +74,7 @@ export function slackSessionServices(deps: {
   const sessions = createSessionService({
     originWording: slackOriginWording,
     authorization,
-    inputs: createPostgresSessionUnitOfWork(db),
+    inputs: createPostgresSessionUnitOfWork(db, deps.secretKey),
     controls,
     reader: createPostgresSessionReader(db, {
       logger,

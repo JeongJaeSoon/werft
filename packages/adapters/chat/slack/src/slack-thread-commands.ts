@@ -317,7 +317,11 @@ async function statusOf(
     work.sessionId,
   );
   return [
-    { ...first, ...(linkUrl === undefined ? {} : { link_url: linkUrl }) },
+    {
+      ...first,
+      ...(detail.state === undefined ? {} : { state: detail.state }),
+      ...(linkUrl === undefined ? {} : { link_url: linkUrl }),
+    },
     ...rest,
   ];
 }

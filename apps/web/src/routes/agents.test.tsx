@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import type { ApiError } from "@werft-ai/client";
 import type { AgentCard, AgentDetail } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { letPass, refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { permissionReason } from "../auth/guard.tsx";
 import type { Locale } from "../i18n/i18n.tsx";
 import { assignedAgents } from "../test-support/agent-admins.ts";
@@ -30,6 +30,7 @@ import {
   RECEIPT_ID,
   USER_ID,
 } from "../test-support/fake-api.ts";
+import { ASSISTANT_ID, fakeAssistant } from "../test-support/fake-assistant.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { act, fireEvent, render, renderAt, screen, waitFor, within } =
@@ -37,6 +38,9 @@ const { act, fireEvent, render, renderAt, screen, waitFor, within } =
 // After the DOM exists: Radix picks a no-op layout effect when loaded before
 // it, and its dialogs then never reach the page.
 const { agentRefusal } = await import("../components/agent-refusal.ts");
+const { revisionsOf } = await import(
+  "../components/agent-settings-conflict.tsx"
+);
 const { translate } = await import("../i18n/i18n.tsx");
 const { formatSettingLabel } = await import("@werft-ai/ui");
 const { createBrowserHistory } = await import("@tanstack/react-router");
@@ -267,6 +271,22 @@ async function saveSettings(
   );
 }
 
+/** Someone else's save of an agent that is not published yet. */
+const saveUnpublished = (
+  server: ReturnType<typeof agentServer>,
+  card: AgentCard,
+) =>
+  server.routes[`PATCH /v1/agents/${AGENT_ID}`](
+    new Request("https://console.test/", {
+      method: "PATCH",
+      body: JSON.stringify({
+        card,
+        connection_id: CONNECTION,
+        activate: false,
+      }),
+    }),
+  );
+
 /** A save whose answer waits until `release()`; the request is recorded as soon as it is sent. */
 function heldSave(server: ReturnType<typeof agentServer>) {
   let release = () => {};
@@ -282,6 +302,11 @@ function heldSave(server: ReturnType<typeof agentServer>) {
   };
 }
 const patchesOf = (api: Api) => api.calls.filter((c) => c.method === "PATCH");
+
+const CHANGED_ELSEWHERE = "다른 곳에서 지금 설정을 먼저 바꿨습니다";
+const changedElsewhere = () => screen.findByText(CHANGED_ELSEWHERE);
+const reloadButton = () =>
+  screen.getByRole("button", { name: "최신 상태 불러오기" });
 
 const FORBIDDEN_ISSUE = (code: string) => ({
   issues: [
@@ -524,14 +549,14 @@ describe("에이전트 목록", () => {
       on.querySelector("[data-slot=avatar]")?.getAttribute("aria-hidden"),
     ).toBe("true");
     // As designed: a plus on the new-agent button, a search that says
-    // "이름으로 찾기", a phone toolbar with the search on top and no sum row on a
-    // phone, whose rows show no cost.
+    // "이름으로 찾기", a phone toolbar with the search on top and no sum where
+    // the table is drawn as rows.
     const add = screen.getByRole("button", { name: "새 에이전트" });
     expect(add.querySelector("svg.lucide-plus")).not.toBeNull();
     expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
       "이름으로 찾기",
     );
-    expect(table.querySelector("tfoot")?.className).toContain("max-md:hidden!");
+    expect(table.querySelector("tfoot")?.className).toContain("as-rows:hidden");
     // A draft knows no sessions or settings: each a dash read as "없음". Its
     // model is the one it names. Its cost is 0, not withheld: the design's
     // dash, read as the amount.
@@ -582,6 +607,113 @@ describe("에이전트 목록", () => {
     expect(cells[7]?.dataset.variant).toBe("numeric");
   });
 
+  describe("비서가 있는 목록", () => {
+    const { agents, costs } = costedAgents();
+    const spent = 5_250_000;
+    const routes = (
+      assistant: ReturnType<typeof fakeAssistant> | null,
+      listed: readonly unknown[] = agents,
+    ) => ({
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: listed, next_cursor: null }),
+      "GET /v1/agents/counts": () =>
+        json(200, {
+          counts: {
+            all: listed.length,
+            assigned: 0,
+            active: 0,
+            draft: 0,
+            inactive: 0,
+            without_manager: 0,
+            awaiting_budget: 1,
+          },
+        }),
+      "GET /v1/assistant": () => json(200, { assistant }),
+      "GET /v1/usage/agent-costs": async (request: Request) => {
+        const read = (await costs(request).json()) as {
+          items: { agent_id: string; cost_micros: number }[];
+        };
+        if (request.url.includes(ASSISTANT_ID))
+          read.items.push({ agent_id: ASSISTANT_ID, cost_micros: spent });
+        return json(200, read);
+      },
+    });
+    const rows = () =>
+      screen.getByRole("table").querySelectorAll("tbody tr").length;
+    const wholeList = () =>
+      within(
+        screen.getByRole("navigation", { name: "에이전트 관리" }),
+      ).getByRole("link", { name: /^전체/ }).textContent;
+    const sum = () =>
+      document.querySelector("tfoot [data-slot=table-sum]")?.textContent;
+
+    test("켜져 있으면 전체의 수는 비서까지 센 줄의 수이고, 비서의 비용은 그 줄과 합계에 든다", async () => {
+      renderAt("/agents", routes(fakeAssistant()));
+      await waitFor(() => expect(cellsOf("비서")[7]).toBe("$5.25"));
+      expect(rows()).toBe(5);
+      expect(wholeList()).toBe("전체 5");
+      expect(
+        screen.getByRole("button", { name: /^전체/ }).textContent,
+      ).toContain("5");
+      // 96.40 + 0 + 36.35, and the assistant's 5.25.
+      expect(sum()).toBe("$138.00");
+    });
+
+    test("켜지 않았어도 켜러 가는 줄이 보이면 전체의 수에 들고, 합계는 에이전트만의 것이다", async () => {
+      renderAt("/agents", routes(null));
+      await waitFor(() => expect(wholeList()).toBe("전체 5"));
+      await waitFor(() => expect(sum()).toBe("$132.75"));
+      expect(rows()).toBe(5);
+      expect(
+        screen.getByRole("button", { name: /^전체/ }).textContent,
+      ).toContain("5");
+      fireEvent.change(screen.getByRole("combobox", { name: "예산" }), {
+        target: { value: "0" },
+      });
+      await waitFor(() => expect(rows()).toBe(4));
+    });
+
+    test("켜지 않았고 에이전트도 없으면 줄이 없으니 전체는 0이다", async () => {
+      renderAt("/agents", routes(null, []));
+      await screen.findByRole("link", { name: "비서 설정" });
+      expect(wholeList()).toBe("전체 0");
+    });
+
+    test("비서의 줄이 없는 멤버에게는 전체의 수에도 없다", async () => {
+      renderAt("/agents", {
+        ...routes(fakeAssistant()),
+        "GET /v1/auth/me": () => json(200, memberMe()),
+      });
+      await waitFor(() => expect(rows()).toBe(4));
+      expect(
+        screen.getByRole("button", { name: /^전체/ }).textContent,
+      ).toContain("4");
+    });
+
+    test("예산으로 거르면 비서는 예산이 0이어도 줄과 합계에서 빠지고, 고르기의 수에도 없다", async () => {
+      renderAt(
+        "/agents",
+        routes(
+          fakeAssistant({ awaiting_budget: { owners: [], more_owners: 0 } }),
+        ),
+      );
+      await waitFor(() => expect(sum()).toBe("$138.00"));
+      fireEvent.change(screen.getByRole("combobox", { name: "예산" }), {
+        target: { value: "0" },
+      });
+      await waitFor(() => expect(sum()).toBe("$132.75"));
+      expect(document.querySelector("[data-slot=assistant-row]")).toBeNull();
+      expect(screen.getByRole("option", { name: "예산 0 (1)" })).toBeDefined();
+    });
+
+    test("에이전트가 없어도 켜진 비서는 한 줄로 나오고 전체는 1이다", async () => {
+      renderAt("/agents", routes(fakeAssistant(), []));
+      await waitFor(() => expect(cellsOf("비서")[7]).toBe("$5.25"));
+      expect(rows()).toBe(1);
+      expect(wholeList()).toBe("전체 1");
+    });
+  });
+
   test("the agents list keeps search and team on the left", async () => {
     const { agents, costs } = costedAgents();
     const user = await setupUser();
@@ -599,29 +731,14 @@ describe("에이전트 목록", () => {
     search.focus();
     await user.tab();
     expect(document.activeElement === team).toBe(true);
-    // One row from the left: search, team, then the tabs, which wrap under the
-    // search on a phone, where it takes the whole first row.
-    const classes = (node: Element | null | undefined) =>
-      node?.className.split(" ") ?? [];
-    const bar = document.querySelector("[data-slot=agents-toolbar]");
-    expect(classes(bar)).toEqual([
-      "flex",
-      "flex-wrap",
-      "gap-2",
-      "max-sm:*:data-[slot=native-select-wrapper]:min-w-32",
-      "max-sm:*:data-[slot=native-select-wrapper]:flex-1",
-    ]);
-    const wrapper = search.parentElement;
-    const parts = [...(bar?.children ?? [])];
-    expect(parts[0] === wrapper).toBe(true);
+    // From the left: search, team, then the tabs. The shared bar sizes them.
+    const parts = [
+      ...(document.querySelector("[data-slot=filter-bar]")?.children ?? []),
+    ];
+    expect(parts[0] === search.parentElement).toBe(true);
     expect(
       parts.at(-1)?.contains(screen.getByRole("button", { name: /^전체/ })),
     ).toBe(true);
-    expect(classes(wrapper)).toEqual(
-      expect.arrayContaining(["max-sm:w-full", "sm:w-60"]),
-    );
-    // The picker keeps the design's 10px start and 28px end padding.
-    expect(classes(team)).toEqual(expect.arrayContaining(["px-2.5", "pr-7"]));
   });
 
   test("에이전트 옆에는 그 에이전트의 캐릭터가 24px로 서고, 멈춰 있다", async () => {
@@ -683,9 +800,9 @@ describe("에이전트 목록", () => {
     const table = await screen.findByRole("table");
     await waitFor(() =>
       expect(
-        [...table.querySelectorAll("tbody tr")].map(
-          (row) => row.querySelector("td:last-child")?.textContent,
-        ),
+        [
+          ...table.querySelectorAll("tbody tr:not([data-slot=assistant-row])"),
+        ].map((row) => row.querySelector("td:last-child")?.textContent),
       ).toEqual(["$0.50", "—$0.00", "$0.50", "$0.50"]),
     );
   });
@@ -1086,12 +1203,14 @@ describe("에이전트 목록", () => {
         }),
     });
     await screen.findByRole("table");
+    // The seven and the assistant.
+    await screen.findByRole("button", { name: "전체 8" });
     const tabs = screen.getByRole("group", { name: "보여 줄 에이전트" });
     expect(
       within(tabs)
         .getAllByRole("button")
         .map((tab) => tab.textContent),
-    ).toEqual(["전체 7", "맡은 에이전트 2"]);
+    ).toEqual(["전체 8", "맡은 에이전트 2"]);
     expect(screen.queryByRole("list", { name: "세션 요약" })).toBeNull();
     expect(document.body.textContent).not.toContain("예상 비용");
     // Nothing on this screen reads the sessions' counts any more.
@@ -1198,7 +1317,7 @@ describe("에이전트 목록 탭과 검색", () => {
       "GET /v1/assigned-agents": () => assignedAgents([server.detail().agent]),
     });
     expect(
-      (await screen.findByRole("button", { name: "전체 2" })).getAttribute(
+      (await screen.findByRole("button", { name: "전체 3" })).getAttribute(
         "aria-pressed",
       ),
     ).toBe("true");
@@ -1238,7 +1357,7 @@ describe("에이전트 목록 탭과 검색", () => {
       },
       "GET /v1/assigned-agents": () => assignedAgents([other]),
     });
-    const all = await screen.findByRole("button", { name: "전체 2" });
+    const all = await screen.findByRole("button", { name: "전체 3" });
     const search = screen.getByRole("searchbox", {
       name: "이름으로 찾기",
     });
@@ -1259,7 +1378,7 @@ describe("에이전트 목록 탭과 검색", () => {
       true,
     );
     expect(screen.getByRole("link", { name: "다른 에이전트" })).toBeDefined();
-    expect(screen.getByRole("button", { name: "전체 2" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "전체 3" })).toBeDefined();
     expect(
       listReads(api).map((c) => new URLSearchParams(c.search).get("q")),
     ).toEqual([null, "REFUND"]);
@@ -1346,7 +1465,7 @@ describe("에이전트 목록 탭과 검색", () => {
       ),
     ).toEqual([null, support.id]);
     // The tab counts stay the server's, which know no team.
-    expect(screen.getByRole("button", { name: "전체 3" })).toBeDefined();
+    expect(await screen.findByRole("button", { name: "전체 4" })).toBeDefined();
 
     await showList(user, "맡은 에이전트 2");
     await screen.findByRole("link", { name: "지원 담당" });
@@ -1671,7 +1790,9 @@ describe("에이전트 목록 페이지", () => {
     [
       ...screen
         .getByRole("table")
-        .querySelectorAll("tbody tr a[href^='/agents/']"),
+        .querySelectorAll(
+          "tbody tr:not([data-slot=assistant-row]) a[href^='/agents/']",
+        ),
     ].map((link) => link.textContent);
   const nav = () => screen.queryByRole("navigation", { name: "페이지 이동" });
   const range = (from: number, to: number) =>
@@ -1687,20 +1808,26 @@ describe("에이전트 목록 페이지", () => {
     });
     await screen.findByRole("link", { name: "에이전트 10" });
     expect(listedNames()).toEqual(range(1, 10));
-    expect(screen.getByText("55개 가운데 1–10")).toBeDefined();
+    // The assistant's row stands before them, on this page only.
+    const assistantRow = () =>
+      document.querySelector("[data-slot=assistant-row]") !== null;
+    expect(await screen.findByText("56개 가운데 1–11")).toBeDefined();
+    expect(assistantRow()).toBe(true);
     expect(screen.getAllByText("이 쪽 비용 합계").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: "에이전트 20" });
     expect(listedNames()).toEqual(range(11, 20));
     expect(history.location.search).toBe("?from=11");
-    expect(screen.getByText("55개 가운데 11–20")).toBeDefined();
+    expect(screen.getByText("56개 가운데 12–21")).toBeDefined();
+    expect(assistantRow()).toBe(false);
 
     for (const last of [30, 40, 50, 55]) {
       await user.click(screen.getByRole("button", { name: "다음" }));
       await screen.findByRole("link", { name: `에이전트 ${last}` });
     }
     expect(listedNames()).toEqual(range(51, 55));
+    expect(screen.getByText("56개 가운데 52–56")).toBeDefined();
     expect(history.location.search).toBe("?from=51");
 
     await user.click(screen.getByRole("button", { name: "이전" }));
@@ -2399,21 +2526,28 @@ describe("새 에이전트", () => {
     const rules = [
       { id: "r1", text: " 환불은 사람에게 넘긴다 ", source: "user" as const },
     ];
-    server.versions.push({
-      ...first,
-      id: "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
-      version_no: 2,
-      card: { ...first.card, rules },
-    });
+    await saveUnpublished(server, { ...first.card, rules });
 
     act(() => history.back());
     await atStep("하는 일");
     await user.selectOptions(screen.getByLabelText("답변 언어"), "en");
-    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
+    const save = () =>
+      user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
+    await save();
+    await changedElsewhere();
+    await user.click(reloadButton());
+    await waitFor(() =>
+      expect(screen.queryAllByText(CHANGED_ELSEWHERE)).toHaveLength(0),
+    );
+    await save();
     await atStep("시험");
-    const patch = api.calls.find((c) => c.method === "PATCH");
-    const card = (patch?.body as { card: { rules?: unknown } }).card;
+    const card = (
+      patchesOf(api).at(-1)?.body as {
+        card: { rules?: unknown; language: string };
+      }
+    ).card;
     expect(card.rules).toEqual(rules);
+    expect(card.language).toBe("en");
   });
 
   test("지침을 비워 두면 보내지 않고, 돌아와 적으면 그 지침으로 다시 저장하며, 손대지 않으면 다른 곳에서 고친 지침을 그대로 둔다", async () => {
@@ -2449,16 +2583,22 @@ describe("새 에이전트", () => {
     expect(sent().at(-1)?.agents_md).toBe("문의를 분류한다.");
 
     const last = server.versions.at(-1) as (typeof server.versions)[number];
-    server.versions.push({
-      ...last,
-      id: "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
-      version_no: last.version_no + 1,
-      card: { ...last.card, agents_md: "다른 오너가 고친 지침" },
+    await saveUnpublished(server, {
+      ...last.card,
+      agents_md: "다른 오너가 고친 지침",
     });
     act(() => history.back());
     await atStep("하는 일");
     expect(field().value).toBe("문의를 분류한다.");
     await user.selectOptions(screen.getByLabelText("답변 언어"), "en");
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
+    await changedElsewhere();
+    await user.click(reloadButton());
+    // Not changed here, it takes what is there now; the language typed stays.
+    await waitFor(() => expect(field().value).toBe("다른 오너가 고친 지침"));
+    expect(screen.getByLabelText<HTMLSelectElement>("답변 언어").value).toBe(
+      "en",
+    );
     await again();
     expect(sent().at(-1)?.agents_md).toBe("다른 오너가 고친 지침");
   });
@@ -2797,7 +2937,7 @@ describe("새 에이전트", () => {
     const user = await setupUser();
     await toJobStep(user);
     await fillJob(user);
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     expect(currentStep()).toBe("2. 하는 일");
@@ -2864,7 +3004,7 @@ describe("새 에이전트: 첫 릴리스", () => {
     const user = await setupUser();
     await toJobStep(user);
     await fillJob(user);
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "에이전트는 저장했지만 첫 설정을 만들지 못했습니다: 켜진 연결이 아닙니다. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
     );
     expect(currentStep()).toBe("2. 하는 일");
@@ -3124,7 +3264,7 @@ describe("게시 전 에이전트", () => {
     await within(preview).findByRole("link", { name: "세션 열기" });
     await user.type(field, "다음");
     await user.click(sendButton);
-    await within(preview).findByRole("alert");
+    await screen.findByRole("alert");
     await user.click(sendButton);
     await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(""));
     const keys = api.calls
@@ -3164,7 +3304,7 @@ describe("게시 전 에이전트", () => {
     await user.type(within(preview).getByLabelText("보낼 메시지"), "처음");
     await user.click(within(preview).getByRole("button", { name: "보내기" }));
     expect(await within(preview).findByText("실시간 쉬는 중")).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(opened).toHaveLength(1);
 
     await user.click(
@@ -3597,13 +3737,11 @@ describe("게시 전 에이전트", () => {
     });
     const user = await setupUser();
     await pickLanguage(user, "en");
-    const basics = document.getElementById("set-model") as HTMLElement;
-    expect((await within(basics).findByRole("alert")).textContent).toBe(
+    expect((await refusalNote()).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     const language = screen.getByLabelText("답변 언어") as HTMLSelectElement;
     expect(language.value).toBe("ko");
-    expect(language.closest("li")?.textContent).toContain("MCP 도구는");
   });
 
   test("상세는 게시 전이라고 알리고, 거기서 미리 써 보고 게시한다", async () => {
@@ -3757,6 +3895,7 @@ describe("게시 전 에이전트", () => {
     const server = agentServer();
     await saveSettings(server);
     const on = server.detail().agent.active_settings_id;
+    const seen = revisionsOf(server.detail());
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     await pickLanguage(user, "en");
@@ -3770,6 +3909,7 @@ describe("게시 전 에이전트", () => {
       card: { ...CARD, language: "en" },
       connection_id: CONNECTION,
       activate: true,
+      expected_revisions: seen,
     });
     expect(server.detail().agent.active_settings_id).not.toBe(on);
   });
@@ -3947,7 +4087,7 @@ describe("게시 전 에이전트", () => {
         "C0123ABCD",
       );
       await user.click(publishButton(confirm));
-      await confirm.findByRole("alert");
+      await screen.findByRole("alert");
       expect(calls(api)).not.toContain(`POST /v1/agents/${AGENT_ID}/activate`);
       expect(server.detail().agent.active_settings_id).toBeNull();
       expect(publishButton(confirm).disabled).toBe(false);
@@ -4044,6 +4184,7 @@ describe("게시 전 에이전트", () => {
 describe("에이전트 상세", () => {
   test("게시 전 에이전트의 카드를 고치면 저장했다고 하고 버전 번호는 말하지 않는다", async () => {
     const server = agentServer();
+    const seen = revisionsOf(server.detail());
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     await pickLanguage(user, "en");
@@ -4061,6 +4202,7 @@ describe("에이전트 상세", () => {
     expect(patch?.body).toEqual({
       card: { ...CARD, language: "en" },
       activate: false,
+      expected_revisions: seen,
     });
     // A number, before or after the word: the Docker row says "이 버전은".
     expect(screen.queryByText(/버전 ?\d|\d ?버전/)).toBeNull();
@@ -4116,7 +4258,7 @@ describe("에이전트 상세", () => {
     expect(patchesOf(api)).toHaveLength(0);
     await user.type(name, "새 이름");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).not.toBe("");
+    expect((await refusalNote()).textContent).not.toBe("");
     expect(name.value).toBe("새 이름");
     expect(patchesOf(api).map((call) => call.body)).toEqual([
       { name: "새 이름" },
@@ -4380,8 +4522,10 @@ describe("에이전트 상세", () => {
       n: number,
       status: "succeeded" | "failed",
       result: unknown,
+      actor?: unknown,
     ) => ({
       id: `00000000-0000-4000-8000-0000000000e${n}`,
+      ...(actor ? { actor } : {}),
       operation: "set_agent_mcp",
       target_ref: {
         resource: { kind: "agent", id: AGENT_ID },
@@ -4396,25 +4540,46 @@ describe("에이전트 상세", () => {
       created_at: `2026-10-11T01:00:${10 + n}.000Z`,
       updated_at: `2026-10-11T01:00:${10 + n}.000Z`,
     });
+    const saver = crypto.randomUUID();
+    const by = (kind: "user" | "api_key") => ({
+      principal: { kind, id: saver },
+      actor_user_id: saver,
+      agent_id: null,
+    });
     const server = agentServer({
+      people: [{ user_id: saver, display_name: "김미소", active: true }],
       activity: [
-        receipt(1, "succeeded", {
+        receipt(4, "succeeded", {
           before: null,
-          after: {
-            server: "docs",
-            allowed_tools: ["mcp__docs__read"],
-            credential_refs: ["docs-key"],
-            token: "sk-LEAKED-VALUE",
-          },
+          after: { server: "wiki", allowed_tools: [], credential_refs: [] },
         }),
-        receipt(2, "succeeded", {
-          before: {
-            server: "docs",
-            allowed_tools: ["mcp__docs__read"],
-            credential_refs: ["docs-key"],
+        receipt(
+          1,
+          "succeeded",
+          {
+            before: null,
+            after: {
+              server: "docs",
+              allowed_tools: ["mcp__docs__read"],
+              credential_refs: ["docs-key"],
+              token: "sk-LEAKED-VALUE",
+            },
           },
-          after: { server: null, allowed_tools: [], credential_refs: [] },
-        }),
+          by("user"),
+        ),
+        receipt(
+          2,
+          "succeeded",
+          {
+            before: {
+              server: "docs",
+              allowed_tools: ["mcp__docs__read"],
+              credential_refs: ["docs-key"],
+            },
+            after: { server: null, allowed_tools: [], credential_refs: [] },
+          },
+          by("api_key"),
+        ),
         receipt(3, "failed", {}),
       ],
     });
@@ -4425,8 +4590,13 @@ describe("에이전트 상세", () => {
       [
         ...screen.getByRole("table").querySelectorAll('[data-kind="access"]'),
       ] as HTMLElement[];
-    await waitFor(() => expect(rows()).toHaveLength(2));
-    const [second, first] = rows();
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    const [unrecorded, second, first] = rows();
+    // Who saved it: a person by name, a key as a key, no record as the others.
+    expect(first?.textContent).toContain("김미소");
+    expect(second?.textContent).toContain(`API key ${saver.slice(0, 8)}`);
+    expect(second?.textContent).not.toContain("김미소");
+    expect(unrecorded?.textContent).toContain("작성자 정보 없음");
     expect(first?.textContent).toContain("MCP 설정 저장");
     expect(first?.textContent).toContain("되돌리기에 들지 않음");
     expect(first?.textContent).toContain("처음 저장");
@@ -4504,7 +4674,7 @@ describe("에이전트 상세", () => {
     expect(within(oldRow).getByText("첫 설정")).toBeTruthy();
     await user.click(
       within(newRow).getByRole("button", {
-        name: "바뀐 것: 허용 저장소 · 자격 증명",
+        name: "허용 저장소 · 자격 증명",
       }),
     );
     const dialog = await screen.findByRole("dialog", {
@@ -4526,7 +4696,7 @@ describe("에이전트 상세", () => {
     expect(
       document.activeElement ===
         within(newRow).getByRole("button", {
-          name: "바뀐 것: 허용 저장소 · 자격 증명",
+          name: "허용 저장소 · 자격 증명",
         }),
     ).toBe(true);
   });
@@ -4600,7 +4770,7 @@ describe("두 탭 동시 되돌리기", () => {
     const rollbackB = await b.findByRole("button", rollbackTo(1));
     await user.click(await a.findByRole("button", rollbackTo(1)));
     await confirmRollback(user);
-    expect(await a.findByText(/되돌렸습니다/)).toBeDefined();
+    expect(await screen.findByText(/되돌렸습니다/)).toBeDefined();
 
     await user.click(rollbackB);
     await confirmRollback(user);
@@ -4639,7 +4809,9 @@ describe("두 탭 동시 되돌리기", () => {
     await user.click(await b.findByRole("button", rollbackTo(2)));
     await confirmRollback(user);
     expect(
-      await b.findByText(new RegExp(`${label(2)}의 설정으로 되돌렸습니다`)),
+      await screen.findByText(
+        new RegExp(`${label(2)}의 설정으로 되돌렸습니다`),
+      ),
     ).toBeDefined();
     const retry = tabB.api.calls.filter((c) => c.path.endsWith("/activate"));
     expect(retry.at(-1)?.body).toEqual({
@@ -4934,11 +5106,9 @@ describe("릴리스 되돌리기", () => {
         name: "이 설정으로 되돌리기",
       }),
     );
-    const refusal = await within(await findHistorySection()).findByRole(
-      "alert",
-    );
-    expect(refusal.textContent).toContain(
-      "anthropic-fast 연결이 카드 모델로 정한 claude-sonnet-5 모델을 제공하지 않아",
+    // The window it was pressed in is closed, so it stands over the page's foot.
+    const refusal = await screen.findByText(
+      /anthropic-fast 연결이 카드 모델로 정한 claude-sonnet-5 모델을 제공하지 않아/,
     );
     expect(refusal.textContent).toContain(
       "되돌리지 않았습니다. 지금 설정이 유지됩니다.",
@@ -4954,34 +5124,134 @@ describe("릴리스 되돌리기", () => {
 });
 
 describe("편집 중 다른 곳의 저장", () => {
-  function otherTabSaves(
-    server: ReturnType<typeof agentServer>,
-    saved: Partial<AgentCard> = { role: "다른 탭이 고친 역할" },
-  ) {
-    server.versions.push({
-      ...(server.versions[0] as (typeof server.versions)[number]),
-      id: "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
-      version_no: 2,
-      card: { ...CARD, ...saved },
-      content_sha256: "e".repeat(64),
-    });
-  }
-
-  test("화면을 연 뒤 다른 사람이 다른 칸을 저장했으면, 고른 칸만 그 최신 카드에 얹어 저장한다", async () => {
+  test("화면을 연 뒤 다른 사람이 저장했으면 저장하지 않고 알리고, 불러온 뒤에 고르면 그 카드에 얹어 저장한다", async () => {
     const server = agentServer();
+    await saveSettings(server);
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     await screen.findByLabelText("답변 언어");
-    otherTabSaves(server);
+    const theirs = { ...CARD, role: "다른 탭이 고친 역할" };
+    await saveSettings(server, { card: theirs });
     await pickLanguage(user, "en");
-    await screen.findByText(/^저장했지만 지금 설정으로 쓰지 못했습니다/);
-    expect(patchesOf(api).map((call) => call.body)).toEqual([
-      {
-        card: { ...CARD, role: "다른 탭이 고친 역할", language: "en" },
-        activate: false,
-      },
-    ]);
+    await changedElsewhere();
+    expect(server.versions.at(-1)?.card).toEqual(theirs);
+    await user.click(reloadButton());
+    await waitFor(() =>
+      expect(screen.queryAllByText(CHANGED_ELSEWHERE)).toHaveLength(0),
+    );
+    await pickLanguage(user, "en");
+    await waitFor(() => expect(patchesOf(api)).toHaveLength(2));
+    await waitFor(() =>
+      expect(server.versions.at(-1)?.card).toEqual({
+        ...theirs,
+        language: "en",
+      }),
+    );
   });
+
+  test("지침을 고치는 사이 다른 사람이 저장했으면 저장하지 않고 알리고, 쓰던 글은 남는다", async () => {
+    const server = agentServer();
+    await saveSettings(server);
+    renderAt(CARD_TAB, { ...meOk, ...server.routes });
+    const user = await setupUser();
+    const instructions = within(
+      (await screen.findByRole("heading", { name: "에이전트 지침" })).closest(
+        "section",
+      ) as HTMLElement,
+    );
+    await user.click(instructions.getByRole("button", { name: "변경" }));
+    const field = () =>
+      screen.getByLabelText<HTMLTextAreaElement>("지침 (Markdown)");
+    fireEvent.change(field(), { target: { value: "내가 쓰던 글" } });
+    const theirs = {
+      ...CARD,
+      role: "다른 탭이 고친 역할",
+      agents_md: "다른 사람이 쓴 글",
+    };
+    await saveSettings(server, { card: theirs });
+    const save = () =>
+      instructions.getByRole<HTMLButtonElement>("button", { name: "저장" });
+    await user.click(save());
+    await changedElsewhere();
+    expect(field().value).toBe("내가 쓰던 글");
+    expect(save().disabled).toBe(true);
+    expect(server.versions.at(-1)?.card).toEqual(theirs);
+
+    await user.click(reloadButton());
+    // What the save would put in the place of what is there now.
+    await waitFor(() =>
+      expect(instructions.getByText("다른 사람이 쓴 글").dataset.kind).toBe(
+        "removed",
+      ),
+    );
+    expect(field().value).toBe("내가 쓰던 글");
+    await user.click(save());
+    await waitFor(() =>
+      expect(server.versions.at(-1)?.card).toEqual({
+        ...theirs,
+        agents_md: "내가 쓰던 글",
+      }),
+    );
+  });
+
+  test("지침을 고치는 사이 에이전트를 다시 읽어도, 저장은 고치기 시작할 때 읽은 것에 얹는다", async () => {
+    const server = agentServer();
+    await saveSettings(server);
+    const { api, services } = renderAt(CARD_TAB, {
+      ...meOk,
+      ...server.routes,
+    });
+    const user = await setupUser();
+    const instructions = within(
+      (await screen.findByRole("heading", { name: "에이전트 지침" })).closest(
+        "section",
+      ) as HTMLElement,
+    );
+    const began = server.detail();
+    await user.click(instructions.getByRole("button", { name: "변경" }));
+    fireEvent.change(screen.getByLabelText("지침 (Markdown)"), {
+      target: { value: "내가 쓰던 글" },
+    });
+    const theirs = { ...CARD, role: "다른 탭이 고친 역할" };
+    await saveSettings(server, { card: theirs });
+    await act(() => services.queryClient.refetchQueries());
+    await user.click(instructions.getByRole("button", { name: "저장" }));
+    await changedElsewhere();
+    expect(patchesOf(api).at(-1)?.body).toMatchObject({
+      expected_revisions: {
+        behavior_revision: began.behavior_revision,
+        activation_revision: began.agent.activation_revision,
+      },
+    });
+    expect(server.versions.at(-1)?.card).toEqual(theirs);
+  });
+
+  for (const button of ["다시 시도", "버리기"])
+    test(`${button}: 그 사이 다른 사람이 저장했으면 저장하지 않고 알린다`, async () => {
+      const server = agentServer();
+      await saveSettings(server);
+      await saveSettings(server, {
+        card: { ...CARD, language: "en" },
+        connection: "connection_gone",
+      });
+      const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
+      const user = await setupUser();
+      const held = await screen.findByRole("button", { name: button });
+      const theirs = { ...CARD, role: "다른 탭이 고친 역할" };
+      await saveSettings(server, { card: theirs });
+      await user.click(held);
+      await changedElsewhere();
+      expect(patchesOf(api)).toHaveLength(1);
+      expect(server.detail().draft).toBeNull();
+      expect(server.versions.at(-1)?.card).toEqual(theirs);
+      // Read again, nothing waits any more.
+      await user.click(reloadButton());
+      await waitFor(() =>
+        expect(screen.queryAllByRole("button", { name: button })).toHaveLength(
+          0,
+        ),
+      );
+    });
 
   test("모델을 고르면 그 모델을 제공하는 연결로 함께 저장한다", async () => {
     const server = agentServer();
@@ -5146,7 +5416,7 @@ describe("편집 중 다른 곳의 저장", () => {
         : screen.findByText(/^모델 목록을 불러오지 못해/));
       expect(judge.value).toBe(judgment_model);
       expect(
-        screen.queryAllByText(/^이 판단 모델은 연결의 모델 목록에 없어/),
+        screen.queryAllByText(/^이 판단 모델은 이 연결에서 쓸 수 없어/),
       ).toHaveLength(warned);
     });
   }
@@ -5195,7 +5465,42 @@ describe("편집 중 다른 곳의 저장", () => {
     ]);
   });
 
-  test("카탈로그에 없는 카드 모델은 '카탈로그에 없음'으로 남고, 손대지 않으면 그대로 저장한다", async () => {
+  test.each([
+    [
+      "ko",
+      "claude-legacy-4 · 쓸 수 없음",
+      "이 모델은 이 연결에서 쓸 수 없어 새 세션을 시작하지 못합니다. 다른 모델을 고르세요.",
+      "이 판단 모델은 이 연결에서 쓸 수 없어 판단하지 못합니다. 다른 모델을 고르거나 위의 모델과 같게 하세요.",
+    ],
+    [
+      "en",
+      "claude-legacy-4 · not available",
+      "This connection doesn't offer this model, so new sessions can't start. Choose another model.",
+      "This connection doesn't offer this judgment model, so no judgment runs. Choose another model, or use the same one as above.",
+    ],
+    [
+      "ja",
+      "claude-legacy-4 · 利用不可",
+      "この接続ではこのモデルを使えないため、新しいセッションを開始できません。別のモデルを選んでください。",
+      "この接続ではこの判断モデルを使えないため、判断は実行されません。別のモデルを選ぶか、上のモデルと同じにしてください。",
+    ],
+  ] as const)(
+    "연결에 없는 모델 둘은 무엇이 안 되고 무엇을 할지 말한다: %s",
+    async (locale, option, model, judgment) => {
+      const legacy = "claude-legacy-4";
+      const server = agentServer({
+        card: { ...CARD, model: legacy, judgment_model: legacy },
+      });
+      await saveSettings(server);
+      renderAt(CARD_TAB, { ...meOk, ...server.routes }, locale);
+      for (const sentence of [model, judgment]) {
+        const row = (await screen.findByText(sentence)).closest("li");
+        expect(row?.textContent).toContain(option);
+      }
+    },
+  );
+
+  test("연결에 없는 카드 모델은 그대로 남고, 손대지 않으면 그대로 저장한다", async () => {
     const server = agentServer();
     const legacy = (body: ReturnType<typeof server.detail>) => ({
       ...body,
@@ -5223,10 +5528,9 @@ describe("편집 중 다른 곳의 저장", () => {
     const model = (await screen.findByLabelText("모델")) as HTMLSelectElement;
     await waitFor(() =>
       expect(model.selectedOptions[0]?.textContent).toBe(
-        "claude-legacy-4 · 카탈로그에 없음",
+        "claude-legacy-4 · 쓸 수 없음",
       ),
     );
-    expect(model.closest("li")?.textContent).toContain("카탈로그에 없어");
     await pickLanguage(user, "en");
     await screen.findByText(/저장했습니다/);
     const patch = api.calls.find((c) => c.method === "PATCH");
@@ -5341,9 +5645,11 @@ describe("식별자와 상태 문구", () => {
 describe("새 에이전트: 브라우저 history", () => {
   const LEAVE_TITLE = "저장하지 않고 나갈까요?";
   const back = async () => {
-    act(() => window.history.back());
-    // happy-dom delivers popstate on a timer.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await act(async () => {
+      window.history.back();
+      // happy-dom delivers popstate on a timer.
+      await Bun.sleep(20);
+    });
   };
 
   test("초안 저장 뒤 뒤로 가면 하는 일 → 이름 → 목록이고, 새로고침 뒤에도 같은 길이다", async () => {

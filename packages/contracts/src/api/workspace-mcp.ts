@@ -9,12 +9,16 @@ import { usingAgentSchema } from "../agents/using-agent.ts";
 import {
   mcpConnectionAccountSchema,
   mcpServerIconSchema,
+  mcpToolChangesSchema,
+  mcpToolOffReasonSchema,
+  mcpToolsUnreadSchema,
 } from "../extensions/index.ts";
 import {
   personSchema,
   receiptIdSchema,
   timestampSchema,
 } from "../shared/index.ts";
+import { LIST_OR_CHANGE, listOrChange } from "../shared/setting-change.ts";
 
 // Remote MCP servers a workspace registers and authenticates once; every
 // agent that turns one on calls it with that one credential. No value of a credential is ever in a response.
@@ -190,6 +194,14 @@ const toolChoicesSchema = z.record(
   workspaceMcpToolChoiceSchema,
 );
 
+/** What a connection's answers say of its server's changed tools. */
+const toolChangeFields = {
+  /** Absent when the lists are the same, and from a release before it. */
+  tools_unread: mcpToolsUnreadSchema.optional(),
+  /** Only in the answer to reading the tools again. */
+  tool_changes: mcpToolChangesSchema.optional(),
+};
+
 export const workspaceMcpToolSchema = z
   .object({
     name: z.string().min(1),
@@ -200,6 +212,8 @@ export const workspaceMcpToolSchema = z
     choice: workspaceMcpToolChoiceSchema.nullable(),
     /** Agents may call it, unless an agent manager blocks it for one. */
     allowed: z.boolean(),
+    /** Set while it waits for an owner's word, which its `choice` then is. */
+    off: mcpToolOffReasonSchema.optional(),
     /**
      * The server lists it to agents' own accounts and not to the workspace's:
      * sent to whoever manages the workspace alone.
@@ -281,6 +295,20 @@ export const workspaceMcpServerSchema = z
       .strict(),
     tool_default: workspaceMcpToolDefaultSchema,
     tools: z.array(workspaceMcpToolSchema),
+    unlisted_tools_off: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1),
+            reason: mcpToolOffReasonSchema,
+          })
+          .strict(),
+      )
+      .optional()
+      .meta({
+        description:
+          "Tools off until an owner gives a word for them that are not in `tools` now. An account may still have one, or be listed it again. Absent when there is none.",
+      }),
     /**
      * Absent when a save drops none, and from a release before it, which says
      * nothing of what its save drops.
@@ -292,6 +320,7 @@ export const workspaceMcpServerSchema = z
     /** Tools the server listed that no session can call: a bad or repeated name. */
     tools_skipped: z.number().int().nonnegative(),
     tools_read_at: timestampSchema.nullable(),
+    ...toolChangeFields,
     /**
      * `server_too_large` when its tool list (names and descriptions) is more
      * than a session carries (SESSION_EXTENSIONS_BYTES), `tools_unfinished`
@@ -554,9 +583,34 @@ export const personalMcpConnectionSchema = z
      * it can be, and from a release before it.
      */
     unusable: z.enum(["layer_off", "no_agent"]).optional(),
+    ...toolChangeFields,
+    /**
+     * The tools that are off in the caller's own list until they turn them
+     * on. `can_turn_on` is false where the workspace's rules would block the
+     * tool still. Absent when there is none.
+     */
+    tools_off: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1),
+            reason: mcpToolOffReasonSchema,
+            can_turn_on: z.boolean(),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 export type PersonalMcpConnection = z.infer<typeof personalMcpConnectionSchema>;
+
+/** Turns on tools of the caller's own `tools_off`, by name. */
+export const turnOnPersonalMcpToolsRequestSchema = z
+  .object({ tools: z.array(toolNameSchema).min(1) })
+  .strict();
+export type TurnOnPersonalMcpToolsRequest = z.infer<
+  typeof turnOnPersonalMcpToolsRequestSchema
+>;
 
 export const personalMcpConnectionListSchema = z
   .object({ items: z.array(personalMcpConnectionSchema) })
@@ -713,6 +767,7 @@ export const agentMcpConnectionSchema = z
     sign_in_ready: z.boolean().optional(),
     /** As a person's `tool_count`, of the agent's own connection. */
     tool_count: z.number().int().nonnegative().nullable().optional(),
+    ...toolChangeFields,
   })
   .strict();
 export type AgentMcpConnection = z.infer<typeof agentMcpConnectionSchema>;
@@ -744,6 +799,8 @@ export const agentWorkspaceMcpServerSchema = z
           read_only: z.boolean(),
           /** The workspace's rules let agents call it. */
           workspace_allowed: z.boolean(),
+          /** Set while it waits for a workspace owner to turn it on. */
+          off: mcpToolOffReasonSchema.optional(),
           /** An agent manager blocked it for this agent. */
           agent_blocked: z.boolean(),
           /**
@@ -779,17 +836,27 @@ export type AgentWorkspaceMcpServerList = z.infer<
   typeof agentWorkspaceMcpServerListSchema
 >;
 
-/**
- * The servers the agent uses. With `seen_server_ids` (the servers the client
- * last read), only a seen server not named is turned off and one it never saw
- * stays as it is; without it every other server of the workspace is turned off.
- */
+/** The servers to turn on and off for the agent; the rest stay as they are. */
 export const putAgentWorkspaceMcpServersRequestSchema = z
   .object({
-    server_ids: z.array(workspaceMcpServerIdSchema),
-    seen_server_ids: z.array(workspaceMcpServerIdSchema).optional(),
+    add_server_ids: z.array(workspaceMcpServerIdSchema).optional(),
+    remove_server_ids: z.array(workspaceMcpServerIdSchema).optional(),
+    server_ids: z.array(workspaceMcpServerIdSchema).optional().meta({
+      deprecated: true,
+      description:
+        "The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.",
+    }),
+    seen_server_ids: z.array(workspaceMcpServerIdSchema).optional().meta({
+      deprecated: true,
+      description:
+        "With `server_ids`: the servers it is the whole list of. One outside both is left out of the comparison.",
+    }),
   })
-  .strict();
+  .strict()
+  .refine(
+    listOrChange("server_ids", "add_server_ids", "remove_server_ids"),
+    LIST_OR_CHANGE,
+  );
 export type PutAgentWorkspaceMcpServersRequest = z.infer<
   typeof putAgentWorkspaceMcpServersRequestSchema
 >;

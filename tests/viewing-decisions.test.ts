@@ -19,6 +19,7 @@ const spec: {
 
 const DB = "packages/db/src";
 const PLATFORM = "packages/platform/src";
+const ROUTINE_CARDS = "apps/control-host/src/wiring/console-routine-cards.ts";
 
 type Call = readonly [file: string, call: string];
 
@@ -82,6 +83,20 @@ const READS: Record<string, readonly Call[] | string> = {
     ],
     [`${DB}/conversations/direct-message-reads.ts`, "sessionVisibleTo("],
   ],
+  "/v1/agents/{id}/dm/talk": [
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
+    [`${DB}/conversations/dm-talk-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/dm/threads": [
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
+    [`${DB}/conversations/dm-talk-reads.ts`, "sessionVisibleTo("],
+  ],
   "/v1/agents/{id}/dm/topics": [
     [
       `${PLATFORM}/conversations/direct-message-reads.ts`,
@@ -95,6 +110,16 @@ const READS: Record<string, readonly Call[] | string> = {
       '"conversation.view"',
     ],
     [`${DB}/conversations/direct-message-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/routine-cards": [
+    [`${PLATFORM}/routines/routine-card-views.ts`, "deps.readable("],
+    [ROUTINE_CARDS, "deps.sessions.getSession("],
+    [`${PLATFORM}/sessions/session-reads.ts`, '"session.read"'],
+    [ROUTINE_CARDS, "deps.directMessages.readTopic("],
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
   ],
   "/v1/routines/{id}": [
     [`${DB}/routines/routine-store.ts`, "sessionVisibleTo("],
@@ -124,6 +149,21 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/workspace/session-cleanups": [
     [`${DB}/sessions/cleanup-admin.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/workspace/package-security/updates": [
+    [`${DB}/package-security/repository-updates.ts`, "shownTo("],
+  ],
+  "/v1/workspace/package-security/update": [
+    [`${DB}/package-security/repository-updates.ts`, "shownTo("],
+  ],
+  "/v1/workspace/package-security/alerts": [
+    [`${DB}/package-security/package-sessions.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/workspace/package-security/block": [
+    [`${DB}/package-security/package-sessions.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/workspace/package-security/install": [
+    [`${DB}/package-security/package-sessions.ts`, "sessionVisibleTo("],
   ],
   "/v1/workspace/sessions":
     "session.workspace_list: who made each session and its state, no title",
@@ -155,6 +195,8 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
+  "/v1/assistant/routines":
+    "the reader's own routines, read by their own id alone, with their runs",
   "/v1/workspace/egress-requests": [
     [`${DB}/sessions/egress-access-reads.ts`, "sessionVisibleTo("],
   ],

@@ -25,8 +25,10 @@ import { agentSettingsEn } from "./agent-settings.ts";
 import { agentSettingsHistoryEn } from "./agent-settings-history.ts";
 import { agentSkillsEn } from "./agent-skills.ts";
 import { agentSlackEn } from "./agent-slack.ts";
+import { agentSpokeFirstEn } from "./agent-spoke-first.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
+import { assistantEn } from "./assistant.ts";
 import { auditExportEn } from "./audit-export.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
@@ -36,6 +38,7 @@ import { characterEn } from "./character.ts";
 import { commonEn } from "./common.ts";
 import { conversationRuntimesEn } from "./conversation-runtimes.ts";
 import { dmEn } from "./dm.ts";
+import { dmTalkEn } from "./dm-talk.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
@@ -47,25 +50,29 @@ import { homeEn } from "./home.ts";
 import { inboxEn } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedEn } from "./linked.ts";
+import { loginDirectoryEn } from "./login-directory.ts";
 import { loginMethodsEn } from "./login-methods.ts";
 import { loginProvidersEn } from "./login-providers.ts";
 import { loginSessionsEn } from "./login-sessions.ts";
 import { managingTeamChangeEn } from "./managing-team-change.ts";
 import { maskingRulesEn } from "./masking-rules.ts";
+import { mcpToolChangesEn } from "./mcp-tool-changes.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
 import { monitoringEn } from "./monitoring.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
+import { packageSecurityEn } from "./package-security.ts";
 import { permissionsEn } from "./permissions.ts";
 import { personalMcpEn } from "./personal-mcp.ts";
 import { preferencesEn } from "./preferences.ts";
 import { rosterEn } from "./roster.ts";
+import { routineCardsEn } from "./routine-cards.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
 import { secretsEn } from "./secrets.ts";
 import { sessionCarryEn } from "./session-carry.ts";
-import { sessionCleanupsEn } from "./session-cleanups.ts";
+import { sessionEmergencyStopEn } from "./session-emergency-stop.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
@@ -80,6 +87,7 @@ import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
 import { slackApprovalsEn } from "./slack-approvals.ts";
 import { teamsEn } from "./teams.ts";
+import { unusedSessionsEn } from "./unused-sessions.ts";
 import { usageEn } from "./usage.ts";
 import { usingAgentsEn } from "./using-agents.ts";
 import { watchedWaitsEn } from "./watched-waits.ts";
@@ -155,6 +163,7 @@ export const slackEn = {
   "slack.eventsUrl.failed": "Registration failed",
   "slack.eventsUrl.unsent": "Not sent yet",
   "slack.eventsUrl.recheck": "Recheck",
+  "slack.eventsUrl.checking": "Checking with Slack again.",
   "slack.eventsUrl.done": "Slack has checked the Request URL.",
   "slack.eventsUrl.reinstall":
     "The manifest was sent to Slack again. It adds permissions to the app, which apply once the app is installed again.",
@@ -215,8 +224,17 @@ export const slackEn = {
   "slack.creation": "Slack app creation",
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
+  "slack.noHome": "No home channel",
+  "slack.noHomeHint":
+    "Notices and proposals for the home channel are no longer posted.",
+  "slack.clearHome": "Remove home",
+  "slack.homeCleared": "Home channel removed.",
+  "slack.homeArchivedWhy":
+    "This channel is archived in Slack, so nothing can be posted there. Choose a new home channel.",
   "slack.channelConnected": "Channel connected.",
   "slack.home": "Home channel",
+  "slack.codeChannel": "Code channel",
+  "slack.homeShort": "Home",
   "slack.setHome": "Set home",
   "slack.homeStep": "Set a home channel",
   "slack.pickHome": "Choose home channel",
@@ -251,7 +269,6 @@ export const slackEn = {
   "slack.proactive.savedOn": "Propose first is on.",
   "slack.proactive.savedOff": "Propose first is off.",
   "slack.channelColumn": "Channel",
-  "slack.listenRefused": "Not saved",
   "slack.reportColumn": "Reports",
   "slack.report.notify_only": "Notifications only",
   "slack.report.progress": "One progress message",
@@ -372,10 +389,9 @@ export const slackEn = {
   "slack.judgments.reason.provider_error": "Provider error",
   "slack.judgments.reason.malformed": "Unreadable answer",
   "slack.advanced": "Advanced",
-  "slack.homeChannel": "Home channel",
-  "slack.homeUnset": "Not selected",
+  "slack.homeUnset": "Not set",
   "slack.channelId": "Channel ID: {id}",
-  "slack.privateChannel": "Private channel {id}",
+  "slack.privateChannel": "Private channel",
   "slack.archivedChannel": "#{name} (archived)",
   "slack.channelsLoading": "Loading channels",
   "slack.botId": "Bot ID",
@@ -425,6 +441,8 @@ export const slackEn = {
   "slack.approve": "Approve",
   "slack.approveChannel": "Approve channel: {channel}",
   "slack.approved": "Channel approved.",
+  "slack.approveManagersOnly":
+    "Only this agent's managers can approve or reject it. Ask an agent manager.",
   "slack.inactive": "Inactive",
   "slack.channelMenu": "{channel} menu",
   "slack.channelSettings": "Channel settings",
@@ -434,7 +452,7 @@ export const slackEn = {
   "slack.emergencyStop.badge": "Emergency-stopped",
   "slack.emergencyStop.by": "Stopped by {who} at {at}. Reason: {reason}",
   "slack.emergencyStop.byUnknown": "Stopped at {at}. Reason: {reason}",
-  "slack.emergencyStop.title": "Emergency stop in {channel}",
+  "slack.emergencyStop.title": "Emergency-stop this channel: {channel}",
   "slack.emergencyStop.description":
     "Stops what the agent is doing in this channel at once and turns the channel off. Work under way is cut off, and posts not sent yet are cancelled. The channel is told that an agent manager or an owner stopped the agent. A connection turned off on its own stays off when the stop is lifted.",
   "slack.emergencyStop.reason": "Reason",
@@ -447,12 +465,13 @@ export const slackEn = {
   "slack.emergencyStop.submitting": "Stopping",
   "slack.emergencyStop.done":
     "{channel}: stopped {sessions} sessions and {turns} tasks, and cancelled {posts} unsent posts.",
-  "slack.emergencyStop.resumeTitle": "Turn {channel} on again",
+  "slack.emergencyStop.resumeTitle":
+    "Lift the emergency stop of this channel: {channel}",
   "slack.emergencyStop.resumeDescription":
-    "Once it is on, the agent answers in this channel again. Stopped sessions do not go on by themselves: someone who can write to a session resumes it.",
-  "slack.emergencyStop.resumeSubmit": "Turn on",
-  "slack.emergencyStop.resumeSubmitting": "Turning on",
-  "slack.emergencyStop.resumed": "{channel} is on again.",
+    "Once the stop is lifted, the agent answers in this channel again. Stopped sessions do not go on by themselves: someone who can write to a session resumes it.",
+  "slack.emergencyStop.resumeSubmit": "Lift stop",
+  "slack.emergencyStop.resumeSubmitting": "Lifting",
+  "slack.emergencyStop.resumed": "The emergency stop of {channel} is lifted.",
   "slack.gone": "Deleted",
   "slack.add": "Connect",
   "slack.noChannels":
@@ -500,6 +519,7 @@ export const en: Record<MessageKey, string> = {
   ...agentPackagesEn,
   ...settingsTransferEn,
   ...agentOverviewEn,
+  ...agentSpokeFirstEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
   ...agentBudgetsEn,
@@ -516,10 +536,14 @@ export const en: Record<MessageKey, string> = {
   ...flowEn,
   ...linkedEn,
   ...personalMcpEn,
+  ...mcpToolChangesEn,
   ...loginMethodsEn,
+  ...loginDirectoryEn,
   ...loginProvidersEn,
   ...loginSessionsEn,
   ...dmEn,
+  ...dmTalkEn,
+  ...assistantEn,
   ...rosterEn,
   ...executionLimitsEn,
   ...budgetZeroEn,
@@ -527,10 +551,12 @@ export const en: Record<MessageKey, string> = {
   ...auditExportEn,
   ...auditLogEn,
   ...auditViewEn,
+  ...packageSecurityEn,
   ...outputsEn,
   ...sessionTaskEn,
   ...agentEmergencyStopEn,
-  ...sessionCleanupsEn,
+  ...sessionEmergencyStopEn,
+  ...unusedSessionsEn,
   ...hiddenConversationsEn,
   ...runtimePackagesEn,
   ...apiKeysEn,
@@ -562,6 +588,7 @@ export const en: Record<MessageKey, string> = {
   ...watchedWaitsEn,
   ...agentProposalsEn,
   ...agentRoutinesEn,
+  ...routineCardsEn,
   ...agentMemoryEn,
   ...memoryAccessEn,
   ...usageEn,

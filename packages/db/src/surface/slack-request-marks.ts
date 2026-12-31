@@ -6,6 +6,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { leftItsThread, topicIdHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { WAIT_KIND_OF_AW } from "../schema-shared.ts";
 import {
   closedReasonMark,
   endedTurnMark,
@@ -98,7 +99,9 @@ export const askedSession = (installationId: SQL) => sql`COALESCE(e.session_id,
     JOIN conversation_turns ot ON ot.id = e.conversation_turn_id
     JOIN conversation_topics otp ON otp.id = ot.topic_id
     WHERE ol.installation_id = ${installationId}
-      AND ol.surface_ref = e.channel_id || ':' || otp.slack_thread_ts
+      -- A message of a DM's talk opens the thread under itself.
+      AND ol.surface_ref = e.channel_id || ':'
+        || coalesce(otp.slack_thread_ts, e.ts)
       AND ol.opened_by_ts = e.ts AND ol.session_id IS NOT NULL
     LIMIT 1))`;
 
@@ -151,7 +154,7 @@ const standing = (db: Database) => {
       THEN 'needs_input' END,
     ${unfinishedTurnMark(id)},
     (SELECT CASE WHEN NOT (aw.follows_reviews AND aw.note IS NULL)
-          THEN 'waiting:0:' || aw.target_kind
+          THEN 'waiting:0:' || ${WAIT_KIND_OF_AW}
         WHEN (${endedTurnMark(id)}) NOT LIKE '%:cut' THEN '${FOLLOWING}' END
       FROM agent_waits aw
       WHERE aw.session_id = e.session_id AND aw.state <> 'ended'

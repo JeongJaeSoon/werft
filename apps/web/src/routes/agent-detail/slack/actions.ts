@@ -1,12 +1,35 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMe } from "../../../auth/guard.tsx";
 import { useSlackApprovalStart } from "../../../components/slack-approvals.tsx";
+import type { Notify } from "../../../components/toast.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import { useAppServices } from "../../../services.tsx";
 import { useSlackState } from "./queries.ts";
+import { appDeletedKey } from "./shared.ts";
+
+/** Says once that the install its page came back from is done. */
+export function useInstalledNotice(notify: Notify) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const justInstalled = useLocation({
+    select: (location) => location.state.slackInstalled === true,
+  });
+  useEffect(() => {
+    if (!justInstalled) return;
+    notify(t("slack.installed"));
+    // A reload or Back must not repeat the notice.
+    void navigate({
+      to: ".",
+      search: true,
+      replace: true,
+      state: ({ slackInstalled: _, ...rest }) => rest,
+    });
+  }, [justInstalled, notify, navigate, t]);
+}
 
 /**
  * The agent's Slack app and what can be done to it: make and install,
@@ -35,14 +58,17 @@ export function useSlackApp(agentId: string) {
   const connect = useMutation({
     onMutate: () => setNotice(""),
     mutationFn: async () => {
-      if (!record || record.uncertain)
+      if (!record || record.uncertain) {
         await unwrap(
           client.POST("/v1/agents/{id}/slack/app", {
             params: { path: { id: agentId } },
             body: { replace_uncertain: record?.uncertain === true },
           }),
         );
-      await refresh();
+        // Not waited for: among what it reads are Slack's own channels, and
+        // the button would say it is at work until Slack answers.
+        void refresh();
+      }
       return unwrap(
         client.POST("/v1/agents/{id}/slack/install/start", {
           params: { path: { id: agentId } },
@@ -66,18 +92,7 @@ export function useSlackApp(agentId: string) {
       );
     },
     onSuccess: async (deleted) => {
-      const cleanup = deleted?.slack_cleanup;
-      setNotice(
-        t(
-          cleanup?.bot_token_unreadable
-            ? "slack.deletedTokenUnreadable"
-            : cleanup?.retrying
-              ? "slack.deletedStillCleaning"
-              : cleanup?.outcome === "failed"
-                ? "slack.deletedCleanupFailed"
-                : "slack.deleted",
-        ),
-      );
+      setNotice(t(appDeletedKey(deleted?.slack_cleanup)));
       await refresh();
     },
   });

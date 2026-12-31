@@ -8,7 +8,12 @@ import {
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import { memberSummariesQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { Button, Link, type StatusDotStatus } from "@werft-ai/ui";
+import {
+  Button,
+  formatTableDateTime,
+  Link,
+  type StatusDotStatus,
+} from "@werft-ai/ui";
 import { type ReactNode, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
@@ -29,6 +34,7 @@ import { LoadFailure } from "./load-failure.tsx";
 import { TurnOffWatchDialog } from "./turn-off-watch.tsx";
 import {
   dayOf,
+  followedPull,
   labelOf,
   type Watch,
   waitState,
@@ -78,6 +84,8 @@ const REASON_LABEL = {
   server_down: "agent.followUps.reason.server_down",
   thread_quiet: "agent.followUps.reason.thread_quiet",
   restarted: "agent.followUps.reason.restarted",
+  work_stopped: "agent.followUps.reason.work_stopped",
+  work_closed: "agent.followUps.reason.work_closed",
 } as const satisfies Record<NonNullable<FollowUp["end_reason"]>, MessageKey>;
 
 // The states the server turns off.
@@ -172,15 +180,18 @@ export const watchTitle = (t: Translate, watch: Watch): string =>
     ? waitTitle(t, watch.wait)
     : (watch.follow_up.note ?? t("agent.followUps.look"));
 
+/** Whether it is looked at again at its time, with nothing in between. */
+export const comesDue = ({ state, work_stopped }: FollowUp): boolean =>
+  state === "pending" && !work_stopped;
+
 export function followUpState(
   t: Translate,
   followUp: FollowUp,
 ): { readonly dot: StatusDotStatus; readonly label: string } {
+  const state = followUp.work_stopped ? "held" : followUp.state;
   return {
-    dot: followUp.state === "pending" ? "run" : "idle",
-    label: t(
-      labelOf(STATE_LABEL, followUp.state) ?? "agent.followUps.state.unknown",
-    ),
+    dot: comesDue(followUp) ? "run" : "idle",
+    label: t(labelOf(STATE_LABEL, state) ?? "agent.followUps.state.unknown"),
   };
 }
 
@@ -189,19 +200,38 @@ export const watchState = (t: Translate, watch: Watch) =>
     ? waitState(t, watch.wait)
     : followUpState(t, watch.follow_up);
 
-/** Since when a held or an ended one is so, and why. */
+/** Whether it ended as the stopped work it waited with closed. */
+export const endedAsClosed = ({ end_reason }: FollowUp): boolean =>
+  end_reason === "work_closed";
+
+/**
+ * Since when a held or an ended one is so, and why; when it was to be looked
+ * at too, where its note stays for whoever asks for it anew.
+ */
 export function followUpSince(
   t: Translate,
   locale: Locale,
   followUp: FollowUp,
 ): readonly string[] {
+  // `held_at` is when it came due, not when the work was stopped.
+  if (followUp.work_stopped) return [t(REASON_LABEL.work_stopped)];
   const reason =
     followUp.end_reason && labelOf(REASON_LABEL, followUp.end_reason);
   const since = followUp.ended_at
     ? dayOf(followUp.ended_at, locale)
     : followUp.held_at &&
       t("agent.followUps.since", { date: dayOf(followUp.held_at, locale) });
-  return [...(since ? [since] : []), ...(reason ? [t(reason)] : [])];
+  return [
+    ...(since ? [since] : []),
+    ...(reason ? [t(reason)] : []),
+    ...(endedAsClosed(followUp)
+      ? [
+          t("agent.followUps.wasDue", {
+            time: formatTableDateTime(followUp.due_at, locale),
+          }),
+        ]
+      : []),
+  ];
 }
 
 /** Werft people by name where the reader may read them; the rest by id. */
@@ -322,18 +352,23 @@ function TurnOffButton({
   readonly onClick: () => void;
 }) {
   const { t, locale } = useI18n();
+  const pr = followedPull(watch);
   return (
     <Button
       variant="outline"
       size="sm"
-      aria-label={t("agent.followUps.cancelOf", {
-        name: watchTitle(t, watch),
-        time: new Date(lineOf(watch).created_at).toLocaleString(locale),
-      })}
+      aria-label={
+        pr
+          ? t("waits.off.repliesOf", { pr })
+          : t("agent.followUps.cancelOf", {
+              name: watchTitle(t, watch),
+              time: new Date(lineOf(watch).created_at).toLocaleString(locale),
+            })
+      }
       once={true}
       onClick={onClick}
     >
-      {t("waits.off")}
+      {t(pr ? "waits.off.replies" : "waits.off")}
     </Button>
   );
 }

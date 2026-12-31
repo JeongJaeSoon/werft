@@ -1,8 +1,10 @@
 import {
+  createPostgresAgentBudgetStore,
   createPostgresConversationHandingStore,
   type createPostgresConversationReadToolStore,
   createPostgresHandoffReader,
   createPostgresHandoffStore,
+  createPostgresWorkReadStore,
   type Database,
   endHandedSession,
 } from "@werft-ai/db";
@@ -69,7 +71,10 @@ export function wireConversationHandoffs({
   slack,
   turns,
   ...deps
-}: Pick<ConversationDeps, "agents" | "channelReads" | "sharingOf"> & {
+}: Pick<
+  ConversationDeps,
+  "agents" | "channelReads" | "others" | "sharingOf"
+> & {
   turns: ReturnType<typeof createPostgresConversationReadToolStore>;
   slack: Parameters<typeof slackApiOptions>[0] & {
     db: Database;
@@ -106,23 +111,26 @@ export function wireConversationHandoffs({
 export function wireHandoffs(
   db: Database,
   deps: Pick<PassDeps, "sessions" | "answerTtlMs" | "logger"> &
-    Omit<Parameters<typeof handoffPart>[0], "store"> & {
+    Omit<Parameters<typeof handoffPart>[0], "store" | "updateNotSaved"> & {
       controls: Parameters<typeof endHandedSession>[1];
     },
 ) {
   const { agents, answerTtlMs, controls, logger, place, sessions } = deps;
   const store = handoffStore(db, logger);
   return {
+    store,
     tools: handoffPart({
       store,
       agents,
       place,
       checked: wireCompanyMasking(db).checked,
+      updateNotSaved: createPostgresWorkReadStore(db).updateNotSaved,
     }),
     reader: createPostgresHandoffReader(db),
     pass: createHandoffPass({
       store,
       sessions,
+      budgets: createPostgresAgentBudgetStore(db),
       place,
       endSession: (sessionId) => endHandedSession(db, controls, sessionId),
       readBefore,

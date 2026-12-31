@@ -11,7 +11,9 @@ import { type SQL, sql } from "drizzle-orm";
 import { encodeModelCallCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import {
+  besideLost,
   type CallPart,
+  isLost,
   type Moved,
   type PartLines,
   partsInPeriod,
@@ -134,6 +136,19 @@ export async function movedInOrder(
           next: encodeModelCallCursor({ sort: "recent", ...next }),
         };
       }
+      // A lost one ends a page of the newest: what is newer is told, and the
+      // next page, which begins with it, is refused. A file is refused whole.
+      const newer = rows.filter(({ endedAt }) => sooner(endedAt, edge));
+      if (isLost(part) && !oldestFirst && newer.length > 0) {
+        return {
+          rows: newer,
+          next: encodeModelCallCursor({
+            sort: "recent",
+            at: part.past,
+            id: " ",
+          }),
+        };
+      }
     }
     const more = await read<ModelCallRow>(
       sql`${where} AND ${onward}`,
@@ -157,7 +172,7 @@ export async function movedPage(
 ): Promise<ModelCallRows> {
   const { sort, after, limit } = page;
   const where = sql`${await inReach(db, reader)} AND ${inPeriod(period)}
-    AND ${keptBy(reader, filter)}`;
+    AND ${keptBy(db, reader, filter)}`;
   if (sort === "recent") return movedInOrder(moved, where, { after, limit });
   const ordered = compare(sort);
   let rows: ModelCallRow[] = [];
@@ -193,9 +208,22 @@ export async function movedNumbered(
   },
 ): Promise<ModelCallRows> {
   const isOne =
-    "agentId" in of ? keptBy(reader, { agentIds: [of.agentId] }) : numbered(of);
+    "agentId" in of
+      ? keptBy(db, reader, { agentIds: [of.agentId] })
+      : numbered(of);
   const where = sql`${await inReach(db, reader)} AND ${isOne}
     AND ${period ? inPeriod(period) : sql`true`}`;
+  if (
+    ("exchangeId" in of || "exchangeIdStart" in of) &&
+    moved.parts.some(isLost)
+  ) {
+    // It is one call's: found, it is told whatever else was lost.
+    const shelves = moved.shelves.filter(
+      ({ part }) => part === null || !isLost(part),
+    );
+    const found = await movedInOrder({ ...moved, shelves }, where, page);
+    if (found.rows.length > 0) return found;
+  }
   return movedInOrder(moved, where, page);
 }
 
@@ -223,7 +251,10 @@ export const partsOfRows = async (
 ) =>
   ofTurns(rows).length === 0 ? [] : partsOfTurns(db, reader, turnsOf(rows));
 
-/** Counts, on every shelf, which of its turn's calls each of `rows` was. */
+/**
+ * Counts, on every shelf, which of its turn's calls each of `rows` was; null
+ * for one of a turn that may have calls in a lost part.
+ */
 export async function withTurnCalls(
   tx: Database,
   reader: ModelCallReader,
@@ -238,7 +269,15 @@ export async function withTurnCalls(
     return rows;
   }
   const given = turnsOf(rows);
-  const { shelves } = await shelvesOf(tx, reader, lines, parts);
+  const { shelves } = await shelvesOf(
+    tx,
+    reader,
+    lines,
+    parts.filter((part) => !isLost(part)),
+  );
+  const unsure = parts.some(isLost)
+    ? await besideLost(tx, reader, given, "turn")
+    : new Set<string>();
   const calls = new Map<string, number>();
   for (const { read } of shelves) {
     const told = await read<{ id: string; calls: number }>(
@@ -255,7 +294,9 @@ export async function withTurnCalls(
   }
   return rows.map((row) => ({
     ...row,
-    turnCall: calls.get(row.exchangeId) ?? row.turnCall,
+    turnCall: unsure.has(row.exchangeId)
+      ? null
+      : (calls.get(row.exchangeId) ?? row.turnCall),
   }));
 }
 
@@ -263,7 +304,8 @@ export async function withTurnCalls(
  * The calls about `row`: of its session, whenever they were, or of its
  * conversation, which has no end, on its day (UTC). `row` is one the reader
  * is told of. Others of its session or channel may not be: they are of no
- * count, place or row here.
+ * count, place or row here. With some of them in a lost part, how many there
+ * are is null, and so is its place when they may come before it.
  */
 export async function modelCallsNear(
   db: Database,
@@ -271,7 +313,11 @@ export async function modelCallsNear(
   lines: PartLines,
   row: ModelCallRow,
   limit: number,
-): Promise<{ calls: number; position: number; rows: ModelCallRow[] }> {
+): Promise<{
+  calls: number | null;
+  position: number | null;
+  rows: ModelCallRow[];
+}> {
   const since = Math.floor(new Date(row.endedAt).getTime() / DAY_MS) * DAY_MS;
   const day = { since: new Date(since), until: new Date(since + DAY_MS) };
   const ever = { since: new Date(0), until: new Date(8.64e13) };
@@ -282,7 +328,14 @@ export async function modelCallsNear(
     db,
     (at) => partsInPeriod(at, reader, period, place),
     async (tx, parts) => {
-      const { shelves } = await shelvesOf(tx, reader, lines, parts, place);
+      const lost = parts.filter(isLost);
+      const { shelves } = await shelvesOf(
+        tx,
+        reader,
+        lines,
+        parts.filter((part) => !isLost(part)),
+        place,
+      );
       const read = sql`${await inReach(tx, reader)} AND ${inPeriod(period)} AND ${
         sessionId === null
           ? sql`c.conversation_id = ${conversationId}::uuid`
@@ -323,7 +376,10 @@ export async function modelCallsNear(
       const rows = about.slice(before - first, before - first + limit);
       const turns = await partsOfRows(tx, reader, rows);
       return {
-        ...told,
+        calls: lost.length > 0 ? null : told.calls,
+        position: lost.some(({ first }) => first <= row.endedAt)
+          ? null
+          : told.position,
         rows: await withTurnCalls(tx, reader, lines, rows, turns),
       };
     },

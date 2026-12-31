@@ -259,6 +259,34 @@ describe("a wait armed in a thread", () => {
     expect(await said(thread)).toHaveLength(1);
   });
 
+  test("the audit log says who had which agent wait, and in which conversation", async () => {
+    const { asked } = await waitingThread();
+    const { items } = await schema
+      .createPostgresAuditLogReader(w.db)
+      .page(w.world.workspaceId, { action: "arm_wait" }, undefined, 10);
+    const [turn] = (
+      await w.client.query<{ conversation_id: string }>(
+        "SELECT conversation_id FROM conversation_turns WHERE id = $1",
+        [asked.turnId],
+      )
+    ).rows;
+    const [wait] = (
+      await w.client.query<{ asked_by_kind: string; asked_by_id: string }>(
+        "SELECT asked_by_kind, asked_by_id FROM agent_waits",
+      )
+    ).rows;
+    expect(wait?.asked_by_kind).toBe("user");
+    expect(items).toEqual([
+      expect.objectContaining({
+        actor: expect.objectContaining({
+          user_id: wait?.asked_by_id,
+          agent_id: w.world.agentId,
+        }),
+        target: { kind: "conversation", id: turn?.conversation_id },
+      }),
+    ]);
+  });
+
   test("the turn it wakes says what a search found for the one that armed it", async () => {
     const { asked } = await waitingThread();
     const foundAt = "2026-12-03T04:12:00.000Z";

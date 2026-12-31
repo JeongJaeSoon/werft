@@ -1,3 +1,11 @@
+/** What a sent stop says: whoever may not control the session stops one turn. */
+export const stopSentKey = (session: {
+  readonly controllable?: boolean | undefined;
+}) =>
+  session.controllable === false
+    ? "session.control.sent.turnOnly"
+    : "session.control.sent";
+
 /**
  * The session's control buttons, the dialogs that confirm them, and why a
  * press on [Continue] or an approval was refused.
@@ -17,16 +25,18 @@ export const sessionControlKo = {
   "session.control.interrupt": "지금 하는 일 멈추기",
   "session.control.pause": "일시 정지",
   "session.control.resume": "다시 시작",
-  "session.control.terminate": "세션 끝내기",
-  "session.control.terminate.title": "이 세션을 끝낼까요?",
+  "session.control.terminate": "세션 종료",
+  "session.control.terminate.title": "이 세션을 종료할까요?",
   "session.control.terminate.consequence":
-    "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다. 닫은 세션은 다시 이어 갈 수 없습니다. 나중에 이어 가려면 일시 정지를 쓰세요.",
-  "session.control.terminate.confirm": "세션 끝내기",
+    "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다. 종료하면 다시 이어 갈 수 없습니다. 나중에 이어 가려면 일시 정지를 쓰세요.",
+  "session.control.terminate.confirm": "세션 종료",
   "session.control.restart": "새로 시작",
   "session.control.restart.done":
     "새로 시작했습니다. 앞 대화는 이어받지 않고, 저장한 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
   "session.control.cancel": "취소",
   "session.control.sent": "요청을 보냈습니다. 바뀐 상태는 대화 끝에 보입니다.",
+  "session.control.sent.turnOnly":
+    "요청을 보냈습니다. 하던 작업만 멈춥니다. 다른 사람의 글이나 다른 일이 오면 다시 움직일 수 있습니다. 이어서 하려면 메시지를 보내세요.",
   "session.refused.requester_inactive":
     "요청자가 비활성화되어 이 세션은 더 받지 않습니다.",
 };
@@ -49,7 +59,7 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
   "session.control.terminate": "End session",
   "session.control.terminate.title": "End this session?",
   "session.control.terminate.consequence":
-    "Stops the agent and closes the session. The record stays. Nothing it already did outside (commits, pushes) is undone. A closed session can't be continued. To go on with it later, pause it instead.",
+    "Stops the agent and closes the session. The record stays. Nothing it already did outside (commits, pushes) is undone. Once you end this session, you can't resume it. To go on with it later, pause it instead.",
   "session.control.terminate.confirm": "End session",
   "session.control.restart": "Start over",
   "session.control.restart.done":
@@ -57,6 +67,8 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
   "session.control.cancel": "Cancel",
   "session.control.sent":
     "Request sent. The new state shows at the end of the conversation.",
+  "session.control.sent.turnOnly":
+    "Request sent. Only what is running stops. A message from someone else, or anything else that comes in, can start it again. Send a message to carry on.",
   "session.refused.requester_inactive":
     "The requester has been disabled, so this session takes nothing more.",
 };
@@ -79,7 +91,7 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
   "session.control.terminate": "セッションを終了",
   "session.control.terminate.title": "このセッションを終了しますか？",
   "session.control.terminate.consequence":
-    "エージェントの作業を止めてセッションを閉じます。記録は残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。閉じたセッションは再び続けることができません。後で続けるには一時停止を使ってください。",
+    "エージェントの作業を止めてセッションを閉じます。記録は残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。終了すると再開できません。後で続けるには一時停止を使ってください。",
   "session.control.terminate.confirm": "セッションを終了",
   "session.control.restart": "最初からやり直す",
   "session.control.restart.done":
@@ -87,6 +99,8 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
   "session.control.cancel": "キャンセル",
   "session.control.sent":
     "リクエストを送信しました。新しい状態は会話の最後に表示されます。",
+  "session.control.sent.turnOnly":
+    "リクエストを送信しました。実行中の作業だけを止めます。ほかの人のメッセージやほかの用件が届くと、また動くことがあります。続けるにはメッセージを送ってください。",
   "session.refused.requester_inactive":
     "依頼者が無効化されたため、このセッションはこれ以上受け付けません。",
 };

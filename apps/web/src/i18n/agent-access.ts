@@ -32,24 +32,32 @@ export const agentAccessKo = {
   "agentEgress.allow.body":
     "외부 사이트 접속 설정에서 주소를 더할 때와 같은 판정을 거칩니다. 열 수 없는 주소는 허용되지 않습니다.",
   "agentEgress.allow.askers": "요청한 에이전트만",
+  "agentEgress.card.body":
+    "이 세션에서 {address} 주소가 막혔습니다. 허용을 요청할 수 있으며, 누르기 전에는 요청이 가지 않습니다.",
+  "agentEgress.card.why": "에이전트가 적은 까닭: {why}",
   "agentEgress.request.action": "허용 요청",
   "agentEgress.request.for": "{address} 허용 요청",
   "agentEgress.request.title": "{address} 허용을 요청할까요?",
   "agentEgress.request.body":
     "워크스페이스 오너가 요청을 보고 허용하거나 거절합니다. 다른 에이전트가 같은 주소를 이미 요청했다면 그 요청에 함께 올라갑니다.",
+  "agentEgress.request.joinBody":
+    "이미 올라간 요청에 함께합니다. 워크스페이스 오너가 허용하거나 거절하면 결과를 함께 알립니다.",
   "agentEgress.request.note": "메모 (선택)",
   "agentEgress.request.noteHint": "오너에게 보일 한 줄입니다.",
   "agentEgress.request.submit": "요청",
   "agentEgress.request.pending": "요청하는 중…",
   "agentEgress.request.sent": "{address} 허용을 요청했습니다.",
   "agentEgress.request.alreadyRequested":
-    "이미 요청함: 이 에이전트가 {address} 주소를 이미 요청했습니다.",
-  "agentEgress.error.already_allowed":
-    "이미 허용됨: 워크스페이스 전체나 이 에이전트에 이 주소가 이미 허용되어 있습니다.",
+    "이미 요청함: 이 에이전트가 {address} 주소를 이미 요청했습니다. 결과를 함께 알립니다.",
+  "agentEgress.request.alreadyAllowed":
+    "이미 허용됨: 워크스페이스 전체나 이 에이전트에 {address} 주소가 이미 허용되어 있습니다.",
   "agentEgress.error.not_denied":
     "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
   "agentEgress.error.web_session_required":
     "허용 요청은 콘솔에 로그인한 세션에서만 보낼 수 있습니다.",
+  "agentEgress.refused.title": "막힌 주소",
+  "agentEgress.refused.notAllowed": "허용되지 않아 열지 못했습니다",
+  "agentEgress.refused.more": "막힌 주소 {count}개 더 보기",
   "agent.missing.title": "게시 전에 남은 것 {count}",
   "agent.missing.slack": "Slack이 아직 연결되지 않았습니다",
   "agent.missing.github": "GitHub가 아직 연결되지 않았습니다",
@@ -113,24 +121,32 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allow.body":
     "The address is judged as it is when you add one under Website access. An address that cannot be opened is not allowed.",
   "agentEgress.allow.askers": "The agents that asked",
+  "agentEgress.card.body":
+    "{address} was blocked in this session. You can ask to allow it; nothing is sent until you press.",
+  "agentEgress.card.why": "The agent's reason: {why}",
   "agentEgress.request.action": "Ask to allow",
   "agentEgress.request.for": "Ask to allow {address}",
   "agentEgress.request.title": "Ask to allow {address}?",
   "agentEgress.request.body":
     "The workspace owners see the request and allow or decline it. If another agent already asked for the same address, this agent joins that request.",
+  "agentEgress.request.joinBody":
+    "You join the request already sent. When a workspace owner allows or declines it, you are told too.",
   "agentEgress.request.note": "Note (optional)",
   "agentEgress.request.noteHint": "One line the owners see.",
   "agentEgress.request.submit": "Ask",
   "agentEgress.request.pending": "Asking…",
   "agentEgress.request.sent": "Asked to allow {address}.",
   "agentEgress.request.alreadyRequested":
-    "Already requested: this agent has already asked for {address}.",
-  "agentEgress.error.already_allowed":
-    "Already allowed: this address is allowed for the whole workspace or for this agent.",
+    "Already requested: this agent has already asked for {address}. You are told the result too.",
+  "agentEgress.request.alreadyAllowed":
+    "Already allowed: {address} is already allowed for the whole workspace or for this agent.",
   "agentEgress.error.not_denied":
     "This address has no recorded refusal. Once the agent is refused it again, you can ask for it.",
   "agentEgress.error.web_session_required":
     "Requests can be sent only from a signed-in console session.",
+  "agentEgress.refused.title": "Blocked addresses",
+  "agentEgress.refused.notAllowed": "Not opened: it isn't allowed",
+  "agentEgress.refused.more": "Show more blocked addresses ({count})",
   "agent.missing.title": "Left before publishing {count}",
   "agent.missing.slack": "Slack isn't connected yet",
   "agent.missing.github": "GitHub isn't connected yet",
@@ -196,24 +212,32 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allow.body":
     "「外部サイトへのアクセス」でアドレスを追加するときと同じ判定を行います。開けないアドレスは許可されません。",
   "agentEgress.allow.askers": "申請したエージェントのみ",
+  "agentEgress.card.body":
+    "このセッションで {address} がブロックされました。許可を申請できます。押すまで申請は送られません。",
+  "agentEgress.card.why": "エージェントが書いた理由: {why}",
   "agentEgress.request.action": "許可を申請",
   "agentEgress.request.for": "{address} の許可を申請",
   "agentEgress.request.title": "{address} の許可を申請しますか？",
   "agentEgress.request.body":
     "ワークスペースオーナーが申請を見て、許可または却下します。ほかのエージェントが同じアドレスをすでに申請していれば、その申請に加わります。",
+  "agentEgress.request.joinBody":
+    "すでに出ている申請に加わります。ワークスペースオーナーが許可または却下すると、結果をあわせて通知します。",
   "agentEgress.request.note": "メモ (任意)",
   "agentEgress.request.noteHint": "オーナーに表示される 1 行です。",
   "agentEgress.request.submit": "申請",
   "agentEgress.request.pending": "申請しています…",
   "agentEgress.request.sent": "{address} の許可を申請しました。",
   "agentEgress.request.alreadyRequested":
-    "申請済み: このエージェントは {address} をすでに申請しています。",
-  "agentEgress.error.already_allowed":
-    "許可済み: このアドレスはワークスペース全体かこのエージェントにすでに許可されています。",
+    "申請済み: このエージェントは {address} をすでに申請しています。結果はあわせて通知します。",
+  "agentEgress.request.alreadyAllowed":
+    "許可済み: {address} はワークスペース全体かこのエージェントにすでに許可されています。",
   "agentEgress.error.not_denied":
     "このアドレスが拒否された記録はありません。エージェントがもう一度このアドレスに接続しようとして拒否されれば、申請できます。",
   "agentEgress.error.web_session_required":
     "許可の申請は、コンソールにログインしたセッションからだけ送れます。",
+  "agentEgress.refused.title": "ブロックされたアドレス",
+  "agentEgress.refused.notAllowed": "許可されていないため開けませんでした",
+  "agentEgress.refused.more": "ブロックされたアドレスをさらに {count} 件表示",
   "agent.missing.title": "公開前に残っていること {count}",
   "agent.missing.slack": "Slackがまだ接続されていません",
   "agent.missing.github": "GitHubがまだ接続されていません",

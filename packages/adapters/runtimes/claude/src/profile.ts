@@ -207,8 +207,8 @@ export function runtimeEnvironment(
       ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
       : {}),
     // No ENABLE_TOOL_SEARCH or CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS here:
-    // the engine's tool search is what keeps a session's many workspace MCP
-    // tools out of its context until asked for, so it stays on.
+    // either would turn off the tool search that keeps the definitions of a
+    // session's MCP tools out of its context until asked for.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
     HOME: config.home,
@@ -244,11 +244,15 @@ export function runtimeEnvironment(
   if (host.NODE_USE_ENV_PROXY !== undefined) {
     environment.NODE_USE_ENV_PROXY = host.NODE_USE_ENV_PROXY;
   }
-  // Where the image keeps Node's headers: without it node-gyp would download
-  // them (apps/worker/Dockerfile).
+  // What the image tells tools of its own files (apps/worker/Dockerfile):
+  // Node's headers, which node-gyp would download, and the matplotlib
+  // settings that draw Korean and Japanese.
   if (host.npm_package_config_node_gyp_nodedir !== undefined) {
     environment.npm_package_config_node_gyp_nodedir =
       host.npm_package_config_node_gyp_nodedir;
+  }
+  if (host.MATPLOTLIBRC !== undefined) {
+    environment.MATPLOTLIBRC = host.MATPLOTLIBRC;
   }
   if (config.gitEnvironment !== undefined) {
     Object.assign(environment, assertGitEnvironment(config.gitEnvironment));

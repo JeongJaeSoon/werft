@@ -14,11 +14,11 @@ import {
   MEMORY_SEEN_FROM_HERE,
   SESSION_TOOLS,
   systemPromptAppend,
-  TMP_RUNS_NOTHING,
+  WHEN_SOMETHING_FAILS,
 } from "./repository-instructions.ts";
 
-/** What each session is told, whatever it is given. */
-const EVERY_SESSION = `${hidingIsAskedFor()}\n\n${MEMORY_SEEN_FROM_HERE}`;
+/** What every run is told, a session's and a conversation turn's alike. */
+const EVERY_RUN = `${hidingIsAskedFor()}\n\n${WHEN_SOMETHING_FAILS}\n\n${MEMORY_SEEN_FROM_HERE}`;
 
 describe("the appended system prompt of a profile", () => {
   const PLATFORM = "platform words";
@@ -59,12 +59,10 @@ describe("the appended system prompt of a profile", () => {
 
   test("it is the platform's words and then the repository's", () => {
     expect(appended([{ text: PLATFORM }])).toBe(
-      `${PLATFORM}\n\n${EVERY_SESSION}\n\n${REPO_HEADING}\n\nrepo rules`,
+      `${PLATFORM}\n\n${EVERY_RUN}\n\n${REPO_HEADING}\n\nrepo rules`,
     );
-    expect(appended([])).toBe(
-      `${EVERY_SESSION}\n\n${REPO_HEADING}\n\nrepo rules`,
-    );
-    expect(appended([], null)).toBe(EVERY_SESSION);
+    expect(appended([])).toBe(`${EVERY_RUN}\n\n${REPO_HEADING}\n\nrepo rules`);
+    expect(appended([], null)).toBe(EVERY_RUN);
   });
 });
 
@@ -89,6 +87,13 @@ describe("the words on hiding", () => {
     },
   );
 
+  test("where the mention is needed, the person is told that it is", () => {
+    const at = (mention: boolean) =>
+      hidingIsAskedFor({ locale: "ko", page: true, mention });
+    expect(at(true)).toContain("say that they must mention you");
+    expect(at(false)).not.toContain("mention");
+  });
+
   test("told of no language, they are in English", () => {
     expect(quoted(systemPromptAppend({}))).toEqual([...said.en]);
   });
@@ -96,9 +101,9 @@ describe("the words on hiding", () => {
 
 describe("systemPromptAppend", () => {
   test("adds nothing of the repository's unless the config lets it in", () => {
-    expect(systemPromptAppend({})).toBe(EVERY_SESSION);
+    expect(systemPromptAppend({})).toBe(EVERY_RUN);
     expect(systemPromptAppend({ appendSystemPrompt: "platform" })).toBe(
-      `platform\n\n${EVERY_SESSION}`,
+      `platform\n\n${EVERY_RUN}`,
     );
   });
 
@@ -109,7 +114,7 @@ describe("systemPromptAppend", () => {
         repositoryClaudeMd: { contents: "repo rules" },
       }),
     ).toBe(
-      `platform\n\n${EVERY_SESSION}\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules`,
+      `platform\n\n${EVERY_RUN}\n\nContents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\nrepo rules`,
     );
   });
 
@@ -121,11 +126,9 @@ describe("systemPromptAppend", () => {
         agentInstructions: "be brief",
       }),
     ).toStartWith(
-      `platform\n\n${EVERY_SESSION}\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
+      `platform\n\n${EVERY_RUN}\n\n${GITHUB_TOOLS_NOT_GH}\n\nYour instructions as this agent`,
     );
-    expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBe(
-      EVERY_SESSION,
-    );
+    expect(systemPromptAppend({ mcpServers: { werft: {} } })).toBe(EVERY_RUN);
   });
 
   // A mention, a DM, the web, a proposal and a routine all open their session
@@ -142,7 +145,7 @@ describe("systemPromptAppend", () => {
       "whether a person, a task or a routine asks",
       "when they want no pull request, only to see the change, or a push straight to a branch, do exactly that",
       "open the pull request with X as its `base`, and push nothing to X itself",
-      "open no other then, and push your commits to that pull request's own branch",
+      "open no other, and push your commits to that pull request's own branch",
       "answer it with no branch and no pull request",
       "one question, once",
       "that it is only in this session's workspace, which no person can open or push from",
@@ -176,38 +179,18 @@ describe("systemPromptAppend", () => {
         mcpServers: { github: {} },
       }),
     ).toBe(
-      `platform\n\n${EVERY_SESSION}\n\n${SESSION_TOOLS}\n\n${GITHUB_TOOLS_NOT_GH}`,
+      `platform\n\n${EVERY_RUN}\n\n${SESSION_TOOLS}\n\n${GITHUB_TOOLS_NOT_GH}`,
     );
-    expect(systemPromptAppend({ tools: ["Read"] })).toBe(EVERY_SESSION);
-  });
-
-  test("the word on /tmp is for a worker whose /tmp runs nothing, read from the mount seen there", () => {
-    const told = (...mounts: string[]) =>
-      systemPromptAppend({ tools: ["Bash"] }, mounts.join("\n")).replace(
-        `${EVERY_SESSION}\n\n`,
-        "",
-      );
-    const all = (...parts: string[]) =>
-      [SESSION_TOOLS, ...parts, CHANGE_STAYS_HERE].join("\n\n");
-    const root = "overlay / overlay ro,relatime 0 0";
-    const docker = "tmpfs /tmp tmpfs rw,nosuid,nodev,noexec,relatime 0 0";
-    const kubernetes = "tmpfs /tmp tmpfs rw,relatime,size=262144k 0 0";
-    expect(told(root, docker)).toBe(all(TMP_RUNS_NOTHING));
-    expect(told(root, kubernetes)).toBe(all());
-    expect(told(root, docker, kubernetes)).toBe(all());
-    // Another path's option, and no mount of its own.
-    expect(told(root, "tmpfs /tmp/x tmpfs rw,noexec 0 0")).toBe(all());
-    // Without a shell there is nothing to run.
-    expect(systemPromptAppend({ tools: ["Read"] }, docker)).toBe(EVERY_SESSION);
+    expect(systemPromptAppend({ tools: ["Read"] })).toBe(EVERY_RUN);
   });
 
   test("an empty or missing file adds nothing", () => {
     expect(systemPromptAppend({ repositoryClaudeMd: { contents: null } })).toBe(
-      EVERY_SESSION,
+      EVERY_RUN,
     );
     expect(
       systemPromptAppend({ repositoryClaudeMd: { contents: "  \n" } }),
-    ).toBe(EVERY_SESSION);
+    ).toBe(EVERY_RUN);
   });
 });
 

@@ -93,7 +93,7 @@ The server applies company rules when it takes text in.
 
 | Where | Every rule | Rules with **Also block git push** on, or without a `class` |
 | --- | --- | --- |
-| Answers, progress notes, tool calls and results, session titles made from text, posts to Slack | The value is masked | The value is masked |
+| Answers, progress notes, tool calls and results, session titles made from text, routine cards an agent puts up, posts to Slack | The value is masked | The value is masked |
 | Approval cards | Shown until someone decides, masked afterwards | Masked from the start |
 | `git push`, and text written to GitHub such as pull requests and comments | — | Not sent |
 | Names of files an agent made | — | Masked in the name |
@@ -104,6 +104,6 @@ Text that could not be checked is never treated as having no match. It is replac
 
 ## Read next
 
-- [Secrets and API connections](/agents/network-access#api-connections): register the keys agents use
-- [The secret check before a push](/integrations/github#secret-check)
+- [Secrets and API connections](/agents/secrets#api-connections): register the keys agents use
+- [The secret check before a push](/integrations/github-work#secret-check)
 - [Masking of logs and events](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)

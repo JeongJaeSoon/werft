@@ -280,15 +280,6 @@ async function allowedRequest(
       },
       requestId: named,
     });
-  // The same allow kept for the session, as an older worker asks for it.
-  const older = () =>
-    judging.sessionAllow(principal, {
-      ...scope,
-      turn_id: turnId,
-      grant_request_id: requestId,
-      tool_call_id: "toolu_later",
-      input_hash: HASH,
-    });
   // What parked-group writes for the turn that carries a parked allow on,
   // here for the asking turn and attempt themselves.
   const grantIt = async () => {
@@ -330,7 +321,6 @@ async function allowedRequest(
     requestId,
     by,
     check,
-    older,
     answered,
     report,
     withdraw,
@@ -824,21 +814,6 @@ describe("a grant judged again on /allow-check", () => {
     expect(await check("session")).toEqual({ allowed: true });
   });
 
-  test("an older worker's session allow covers a call before its grant's report lands, unless the grant was given up", async () => {
-    const { requestId, check, older, grantIt } =
-      await allowedRequest("session");
-    await grantIt();
-    // The grant spent, its report not landed yet.
-    expect(await older()).toEqual({ allowed: true });
-    expect(await check("session")).toEqual({ allowed: false });
-    // What a grant_unused report writes: settled, the grant left unspent.
-    await db
-      .update(pendingRequests)
-      .set({ settledAt: new Date(), settledOutcome: "answered" })
-      .where(eq(pendingRequests.requestId, requestId));
-    expect(await older()).toEqual({ allowed: false });
-  });
-
   test("a grant already spent, or never written, allows nothing", async () => {
     const { requestId, check, grantIt } = await allowedRequest();
     expect(await check("grant")).toEqual({ allowed: false });
@@ -848,6 +823,36 @@ describe("a grant judged again on /allow-check", () => {
       .set({ consumedAt: new Date() })
       .where(eq(permissionGrants.requestId, requestId));
     expect(await check("grant")).toEqual({ allowed: false });
+  });
+
+  test("in a routine's run, an allow covers the one call it was given for and is never kept for the session", async () => {
+    const run = async (remember?: "session") => {
+      const allowed = await allowedRequest(remember, { inWorkspace: true });
+      await db
+        .update(turns)
+        .set({
+          actorId: null,
+          requesterKind: "routine",
+          requesterId: crypto.randomUUID(),
+          requesterAuth: { method: "routine", slack_user_kind: "member" },
+        })
+        .where(eq(turns.sessionId, allowed.sessionId));
+      return allowed;
+    };
+    const once = await run();
+    await once.grantIt();
+    expect(await once.check("grant")).toEqual({ allowed: true });
+    expect(
+      await once.check("grant", approvalInputHash("Bash", { command: "ls" })),
+    ).toEqual({ allowed: false });
+    await db
+      .update(permissionGrants)
+      .set({ consumedAt: new Date() })
+      .where(eq(permissionGrants.requestId, once.requestId));
+    expect(await once.check("grant")).toEqual({ allowed: false });
+
+    const kept = await run("session");
+    expect(await kept.check("session")).toEqual({ allowed: false });
   });
 });
 

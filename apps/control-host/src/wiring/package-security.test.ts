@@ -12,8 +12,19 @@ import { type GitHubConfigRead, hashToken } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createApiApp } from "../api/app.ts";
+import {
+  asPerson,
+  bearerFor,
+  testKeyStore,
+  withTestPeople,
+} from "../api/test-support/bearer.ts";
 import { recordingLogger } from "../testing/listener-refusal.ts";
-import { defaultBranchVersionsOfToken } from "./package-security.ts";
+import { allowingPolicy } from "../testing/releases.ts";
+import {
+  defaultBranchVersionsOfToken,
+  wirePackageSecurity,
+} from "./package-security.ts";
 
 let client: PGlite;
 let db: schema.Database;
@@ -135,9 +146,12 @@ function asked() {
               },
               readBlob: async () => lockfile(name),
               history: {
-                files: async (commit) => [
-                  { path: "package-lock.json", sha: commit, size: 100 },
-                ],
+                files: async (commit) => ({
+                  files: [
+                    { path: "package-lock.json", sha: commit, size: 100 },
+                  ],
+                  whole: true,
+                }),
                 async headBefore(_branch, before) {
                   days.push(before);
                   return { commitSha: "before" };
@@ -184,6 +198,50 @@ test("[보안] a repository whose default branch an agent pushed to counts for n
     pushedAt: new Date(),
   });
   expect(names(await asked().read())).toEqual(["of-api"]);
+});
+
+test("a stop waits for no answer about alerts, and has them asked for again at the next start", async () => {
+  const opened = Promise.withResolvers<void>();
+  const never = () => new Promise<never>(() => {});
+  const wired = wirePackageSecurity({
+    db,
+    logger: recordingLogger().logger,
+    minReleaseAgeDays: async () => 9,
+    blocked: () => {},
+    gate: {
+      lockfileRead: never,
+      pullRequestChecksRead: never,
+      dependabotAlertsRead: () => {
+        opened.resolve();
+        return never();
+      },
+    },
+  });
+  const close = (name: string) =>
+    wired.loops.find((loop) => loop.name === name)?.close();
+  await close("package-advisories");
+  const api = createApiApp({
+    keyStore: testKeyStore,
+    identity: withTestPeople(),
+    registerRoutes: (router) =>
+      wired.screenRoutes(router, allowingPolicy, {
+        createSession: () => Promise.reject(new Error("starts none")),
+      }),
+  });
+  const screen = await api.request(
+    ...asPerson("/v1/workspace/package-security/updates", {
+      headers: { Authorization: bearerFor(workspaceId) },
+    }),
+  );
+  expect(screen.status).toBe(200);
+  await opened.promise;
+  await close("dependabot-alerts");
+  const { rows } = await client.query<{ due: boolean }>(
+    "SELECT tried_at = 'epoch' AS due FROM repository_dependabot_alerts",
+  );
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.every(({ due }) => due)).toBe(true);
+  await close("package-findings");
 });
 
 test("[보안] a token that ended asks GitHub nothing and gets no version", async () => {

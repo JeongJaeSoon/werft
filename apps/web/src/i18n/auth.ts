@@ -21,7 +21,9 @@ export const authKo = {
   "login.provider.starting": "로그인 화면으로 이동하는 중…",
   "login.provider.title": "SSO 로그인",
   "login.provider.rejected":
-    "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요.",
+    "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 수단에서 이 계정을 연결하세요.",
+  "login.provider.askOwner":
+    "이 계정으로 로그인하지 못했습니다 — 워크스페이스 오너에게 물어보세요.",
   "login.provider.elsewhere":
     "로그인을 시작한 주소와 돌아온 주소가 다릅니다 — 이 주소({origin})에서 처음부터 다시 시작하세요.",
   "login.provider.forbidden":
@@ -52,6 +54,19 @@ export const authKo = {
   "bootstrap.linkInvalid.title": "이 설정 링크는 쓸 수 없습니다",
   "bootstrap.linkInvalid.body":
     "이미 썼거나, {hours}시간이 지났거나, 더 새 링크로 바뀌었습니다. 아직 오너가 없다면 운영자에게 setup-link 명령을 다시 실행해 달라고 하세요.",
+
+  "passwordLink.title": "새 비밀번호 만들기",
+  "passwordLink.intro":
+    "만들면 모든 기기에서 로그아웃됩니다. 이 링크는 한 번만 쓸 수 있습니다.",
+  "passwordLink.closed":
+    "로그인은 지금처럼 회사 로그인으로 합니다. 이 비밀번호는 본인 확인에 입력합니다.",
+  "passwordLink.closed.emergency":
+    "회사 로그인이 안 될 때의 비상 로그인에도 씁니다.",
+  "passwordLink.submit": "비밀번호 만들기",
+  "passwordLink.done": "새 비밀번호를 만들었습니다. 다시 로그인하세요.",
+  "passwordLink.unusable.title": "이 링크는 쓸 수 없습니다",
+  "passwordLink.unusable.body":
+    "이미 썼거나, 60분이 지났거나, 새 링크로 바뀌었습니다. 링크를 준 사람에게 새 링크를 요청하세요.",
 
   "invite.title": "초대 수락",
   "invite.intro":
@@ -95,7 +110,7 @@ export const authKo = {
   "invite.closed.refused":
     "이 설치는 비밀번호 로그인을 꺼 두어 비밀번호로는 가입할 수 없습니다 — 받은 초대 링크를 다시 열어 로그인 공급자의 계정으로 가입하세요.",
   "invite.provider.refused":
-    "가입하지 못했습니다 — 받은 초대 링크를 다시 열어 처음부터 시도하세요. 계속 안 되면 초대를 거뒀거나 초대가 만료됐을 수 있으니 초대한 사람에게 문의하세요.",
+    "가입하지 못했습니다 — 받은 초대 링크를 다시 열어 처음부터 시도하세요. 계속 안 되면 초대를 거뒀거나 초대가 만료됐을 수 있으니 초대한 사람에게 문의하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 수단에서 이 계정을 연결하세요.",
   "invite.provider.cancelled":
     "가입을 마치지 못했습니다 — 받은 초대 링크를 다시 열어 시도하세요.",
   "invite.provider.elsewhere":
@@ -135,7 +150,9 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "login.provider.starting": "Going to the sign-in page…",
   "login.provider.title": "SSO login",
   "login.provider.rejected":
-    "Could not log in with this account — make sure it uses the email address you were invited with, then try again.",
+    "Could not log in with this account — make sure it uses the email address you were invited with, then try again. If you already use Werft, log in the way you do now and connect this account in My account > Sign-in methods.",
+  "login.provider.askOwner":
+    "Could not log in with this account — ask an owner of the workspace.",
   "login.provider.elsewhere":
     "The login started at a different address than the one it came back to — start over at this address ({origin}).",
   "login.provider.forbidden":
@@ -166,6 +183,19 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "bootstrap.linkInvalid.title": "This setup link can't be used",
   "bootstrap.linkInvalid.body":
     "It was already used, is more than {hours} hours old, or a newer link replaced it. If there is no owner yet, ask an operator to run the setup-link command again.",
+
+  "passwordLink.title": "Create a new password",
+  "passwordLink.intro":
+    "Creating it logs you out on every device. This link works once.",
+  "passwordLink.closed":
+    "Keep signing in through your company as you do now. You enter this password to confirm it is you.",
+  "passwordLink.closed.emergency":
+    "You also use it for the emergency login when company login does not work.",
+  "passwordLink.submit": "Create password",
+  "passwordLink.done": "Your new password is ready. Log in again.",
+  "passwordLink.unusable.title": "This link can't be used",
+  "passwordLink.unusable.body":
+    "It was already used, is more than 60 minutes old, or was replaced by a newer one. Ask the person who gave you the link for a new one.",
 
   "invite.title": "Accept invite",
   "invite.intro":
@@ -213,7 +243,7 @@ export const authEn: Record<keyof typeof authKo, string> = {
   "invite.closed.refused":
     "Password login is turned off on this installation, so you can't join with a password — open the invite link again and join with a sign-in provider's account.",
   "invite.provider.refused":
-    "Could not join — open your invite link again and start over. If it keeps failing, the invite may have been revoked or expired, so ask whoever invited you.",
+    "Could not join — open your invite link again and start over. If it keeps failing, the invite may have been revoked or expired, so ask whoever invited you. If you already use Werft, log in the way you do now and connect this account in My account > Sign-in methods.",
   "invite.provider.cancelled":
     "Joining was not completed — open your invite link again to retry.",
   "invite.provider.elsewhere":
@@ -253,7 +283,9 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "login.provider.starting": "ログインページに移動しています…",
   "login.provider.title": "SSO ログイン",
   "login.provider.rejected":
-    "このアカウントでログインできませんでした。招待されたメールアドレスのアカウントか確認して、もう一度お試しください。",
+    "このアカウントでログインできませんでした。招待されたメールアドレスのアカウントか確認して、もう一度お試しください。すでに Werft をお使いの場合は、今お使いの方法でログインし、アカウント > ログイン方法でこのアカウントを連携してください。",
+  "login.provider.askOwner":
+    "このアカウントでログインできませんでした。ワークスペースのオーナーにお問い合わせください。",
   "login.provider.elsewhere":
     "ログインを始めたアドレスと戻ってきたアドレスが異なります。このアドレス（{origin}）で最初からやり直してください。",
   "login.provider.forbidden":
@@ -285,6 +317,20 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "bootstrap.linkInvalid.title": "この設定リンクは使えません",
   "bootstrap.linkInvalid.body":
     "すでに使われたか、{hours}時間が過ぎたか、新しいリンクに置き換えられました。まだオーナーがいない場合は、運用者に setup-link コマンドをもう一度実行してもらってください。",
+
+  "passwordLink.title": "新しいパスワードの作成",
+  "passwordLink.intro":
+    "作成すると、すべての端末からログアウトされます。このリンクは 1回だけ使えます。",
+  "passwordLink.closed":
+    "ログインはこれまでどおり会社のログインで行います。このパスワードは本人確認で入力します。",
+  "passwordLink.closed.emergency":
+    "会社のログインが使えないときの緊急ログインにも使います。",
+  "passwordLink.submit": "パスワードを作成",
+  "passwordLink.done":
+    "新しいパスワードを作成しました。もう一度ログインしてください。",
+  "passwordLink.unusable.title": "このリンクは使えません",
+  "passwordLink.unusable.body":
+    "すでに使われたか、60分が過ぎたか、新しいリンクに置き換えられました。リンクを渡した人に、新しいリンクを依頼してください。",
 
   "invite.title": "招待を承諾",
   "invite.intro":
@@ -330,7 +376,7 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "invite.closed.refused":
     "このインストールではパスワードログインがオフになっているため、パスワードでは参加できません — 招待リンクをもう一度開き、ログインプロバイダーのアカウントで参加してください。",
   "invite.provider.refused":
-    "参加できませんでした。受け取った招待リンクをもう一度開いて、最初からお試しください。解決しない場合は、招待が取り消されたか期限切れの可能性があるため、招待した人にお問い合わせください。",
+    "参加できませんでした。受け取った招待リンクをもう一度開いて、最初からお試しください。解決しない場合は、招待が取り消されたか期限切れの可能性があるため、招待した人にお問い合わせください。すでに Werft をお使いの場合は、今お使いの方法でログインし、アカウント > ログイン方法でこのアカウントを連携してください。",
   "invite.provider.cancelled":
     "参加が完了しませんでした。受け取った招待リンクをもう一度開いてお試しください。",
   "invite.provider.elsewhere":

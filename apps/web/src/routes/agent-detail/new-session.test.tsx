@@ -12,7 +12,7 @@ import {
   waitingSessionsQuery,
   withQueryScope,
 } from "@werft-ai/core";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import {
   agentOverviewEn,
   agentOverviewJa,
@@ -42,7 +42,7 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 const agentsKo = {
   ...agentOverviewKo,
@@ -276,7 +276,7 @@ describe("이 에이전트로 새 세션", () => {
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    await within(dialog).findByText(
+    await screen.findByText(
       "이 에이전트의 엔진은 스킬을 받지 않는데 lint 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 lint 스킬을 빼야 세션을 시작할 수 있습니다.",
     );
   });
@@ -296,7 +296,7 @@ describe("이 에이전트로 새 세션", () => {
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    await within(dialog).findByText(
+    await screen.findByText(
       "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 에이전트나 워크스페이스의 스킬 지정을 확인하세요.",
     );
   });
@@ -310,10 +310,9 @@ describe("이 에이전트로 새 세션", () => {
     });
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "   ");
-    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect(
-      await within(dialog).findByText("메시지를 입력하세요."),
-    ).toBeDefined();
+      await whyNot(user, within(dialog).getByRole("button", { name: SUBMIT })),
+    ).toBe("메시지를 입력하세요.");
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
   });
 
@@ -329,12 +328,11 @@ describe("이 에이전트로 새 세션", () => {
     await user.click(field);
     // 10,923 three-byte characters: 32,769 bytes.
     await user.paste("가".repeat(10_923));
-    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect(
-      await within(dialog).findByText(
-        "메시지가 너무 깁니다. 32KB(UTF-8) 이하로 줄이세요. 한글은 한 글자가 3바이트입니다.",
-      ),
-    ).toBeDefined();
+      await whyNot(user, within(dialog).getByRole("button", { name: SUBMIT })),
+    ).toBe(
+      "메시지가 너무 깁니다. 32KB(UTF-8) 이하로 줄이세요. 한글은 한 글자가 3바이트입니다.",
+    );
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(api.calls.some((call) => call.method === "POST")).toBe(false);
   });
@@ -351,7 +349,7 @@ describe("이 에이전트로 새 세션", () => {
     const field = within(dialog).getByLabelText(MESSAGE) as HTMLTextAreaElement;
     await user.type(field, "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "에이전트 관리자에게 문의하세요",
     );
     expect(field.value).toBe("요약해 줘");
@@ -375,9 +373,7 @@ describe("이 에이전트로 새 세션", () => {
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
-      "연결",
-    );
+    expect((await screen.findByRole("alert")).textContent).toContain("연결");
   });
 
   test("스킬 지정 때문에 거절하면 그 스킬과 확인할 곳을 보인다", async () => {
@@ -394,7 +390,7 @@ describe("이 에이전트로 새 세션", () => {
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "notes 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 스킬에서 지정을 확인하세요.",
     );
   });
@@ -414,7 +410,7 @@ describe("이 에이전트로 새 세션", () => {
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "notes 스킬을 쓰려면 지금 설정의 도구에 Skill이 있어야 합니다.",
     );
   });
@@ -460,17 +456,17 @@ describe("이 에이전트로 새 세션", () => {
     const send = async () =>
       user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await send();
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     served = withSettings(first, { id: NEWER_SETTINGS });
     await services.queryClient.invalidateQueries();
     await send();
     await waitFor(() =>
-      expect(within(dialog).getByRole("alert").textContent).toBe(
+      expect(screen.getByRole("alert").textContent).toBe(
         "서버에서 처리하지 못했습니다 — 잠시 뒤 다시 시도하세요.",
       ),
     );
     await send();
-    await within(dialog).findByText(/요청이 몰렸습니다/);
+    await screen.findByText(/요청이 몰렸습니다/);
     await send();
     await waitFor(() =>
       expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`),
@@ -511,7 +507,7 @@ describe("이 에이전트로 새 세션", () => {
     const send = async () =>
       user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await send();
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     await user.type(field, " 짧게");
     await send();
     await waitFor(() =>
@@ -647,7 +643,7 @@ describe("이 에이전트로 새 세션", () => {
           }),
       });
       await expectBlocked(
-        "긴급 정지된 에이전트라 세션을 시작할 수 없습니다. 에이전트 관리자나 오너가 다시 켜면 시작할 수 있습니다.",
+        "긴급 정지된 에이전트라 세션을 시작할 수 없습니다. 에이전트 관리자나 오너가 풀면 시작할 수 있습니다.",
       );
     });
 
@@ -906,7 +902,7 @@ describe("새 세션의 누가 보나", () => {
         api.calls.filter((call) => call.path === "/v1/auth/me").length,
       ).toBeGreaterThan(1),
     );
-    history.push(DETAIL);
+    act(() => history.push(DETAIL));
     const second = await openDialog();
     await waitFor(() => expect(checked(second.dialog)).toEqual(["private"]));
   });
@@ -994,7 +990,7 @@ describe("새 세션의 누가 보나", () => {
     const send = async () =>
       user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await send();
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     await user.click(radio(dialog, ONLY_ME));
     await send();
     await waitFor(() =>
@@ -1154,7 +1150,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    expect(spoken(await within(dialog).findByRole("alert"))).toBe(
+    expect(spoken(await screen.findByRole("alert"))).toBe(
       agentsKo["newSession.settingsUnreadable"].replace("{settings}", OLDER),
     );
   });
@@ -1185,7 +1181,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     try {
       await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
       await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-      const alert = await within(dialog).findByRole("alert");
+      const alert = await screen.findByRole("alert");
       const shown = alert.querySelector("[data-settings-id]") as HTMLElement;
       // One whole text, clipped on screen to the prefix and 12 digits.
       expect(shown?.textContent).toBe(OLDER);
@@ -1362,15 +1358,11 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     const next = unreadableActive(detail, false);
     detail = next.detail;
     await services.queryClient.invalidateQueries();
+    const submit = within(dialog).getByRole("button", { name: SUBMIT });
     await waitFor(() =>
-      expect(within(dialog).getByRole("alert").textContent).toBe(
-        reasonFor(next.id),
-      ),
+      expect(submit.getAttribute("aria-disabled")).toBe("true"),
     );
-    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    expect(within(dialog).getByRole("alert").textContent).toBe(
-      reasonFor(next.id),
-    );
+    expect(await whyNot(user, submit)).toBe(reasonFor(next.id));
     expect(
       api.calls.filter(
         (call) => call.method === "POST" && call.path === "/v1/sessions",
@@ -1388,7 +1380,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       KEY_SERVICE_SAID,
     );
   });
@@ -1409,18 +1401,15 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     const { user, dialog } = await openDialog();
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    const lost = (await within(dialog).findByRole("alert")).textContent;
+    const lost = (await screen.findByRole("alert")).textContent;
     const next = unreadableActive(detail, false);
     detail = next.detail;
     await services.queryClient.invalidateQueries();
     await screen.findAllByText(reasonFor(next.id));
     // The request is still unanswered, not refused for the new settings.
-    expect(within(dialog).getByRole("alert").textContent).toBe(lost);
+    expect((await refusalNote()).textContent).toBe(lost);
     // A different message would be a new request, which has no settings.
     await user.type(within(dialog).getByLabelText(MESSAGE), "!");
-    expect(within(dialog).getByRole("alert").textContent).toBe(
-      reasonFor(next.id),
-    );
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect(posts).toBe(1);
     await user.type(within(dialog).getByLabelText(MESSAGE), "{backspace}");

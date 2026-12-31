@@ -760,7 +760,8 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     await user.click(
       await screen.findByRole("button", { name: "Slack에서 승인: 배포 봇" }),
     );
-    expect((await screen.findByRole("alert")).textContent).not.toBe("");
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(alert.textContent).not.toBe(""));
     await waitFor(() => expect(count("link", "배포 봇")).toBe(0));
     expect(button("Slack에서 승인: 분류 봇").disabled).toBe(false);
     expect(left).toEqual([]);
@@ -916,6 +917,16 @@ describe("Slack 앱 승인 › 새 목록을 기다리는 동안", () => {
     answer();
     await screen.findByText("찾는 앱이 없습니다.");
     expect(count("link", "봇 7")).toBe(0);
+
+    // That none was found is said of the search it was found for alone.
+    await user.clear(screen.getByRole("searchbox"));
+    await asked();
+    expect([
+      screen.queryAllByText("찾는 앱이 없습니다.").length,
+      loading(),
+    ]).toEqual([0, 1]);
+    answer();
+    await screen.findByRole("link", { name: "메신저 봇" });
   });
 
   test("the first list is waited for on the loading screen", async () => {

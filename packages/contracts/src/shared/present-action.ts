@@ -1,5 +1,9 @@
 import { MCP_TOOL_PREFIX } from "../agents/agents.ts";
-import { WERFT_MCP_SERVER } from "../agents/builtin-mcp.ts";
+import {
+  CONFIRMED_WEB_READ_TOOL,
+  WERFT_MCP_SERVER,
+} from "../agents/builtin-mcp.ts";
+import { mcpToolParts } from "../api/tool-names.ts";
 import { isRecord } from "./record.ts";
 
 /*
@@ -158,8 +162,16 @@ const URL_PATH_MAX = 40;
 const EXCERPT_LINES = 3;
 const EXCERPT_MAX = 300;
 const GITHUB = `${MCP_TOOL_PREFIX}github__`;
+/** The tool that offers to ask for an address the session was refused. */
+export const ADDRESS_ASK_TOOL = "offer_address_request";
+/** As a session's events name it. */
+export const ADDRESS_ASK_EVENT_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${ADDRESS_ASK_TOOL}`;
+/** As much of the agent's reason as a request's note and a button's value take. */
+export const ADDRESS_ASK_WHY_MAX = 300;
 /** The tool that posts to a session's thread, as a request about it names it. */
 export const THREAD_POST_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__post_to_thread`;
+/** The tool that reads one address its person allows, as a request names it. */
+export const CONFIRMED_WEB_READ_REQUEST_TOOL = `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${CONFIRMED_WEB_READ_TOOL}`;
 
 const clip = (value: string, max: number) => {
   const chars = [...value];
@@ -480,6 +492,8 @@ function lineOf(
       return of("searchContents", field(input, "pattern"));
     case "WebFetch":
       return of("readWebPage", webTarget(field(input, "url")));
+    case CONFIRMED_WEB_READ_REQUEST_TOOL:
+      return of("readWebPage", webTarget(field(input, "address")));
     case "WebSearch":
       return of("searchWeb", field(input, "query"));
     case THREAD_POST_REQUEST_TOOL:
@@ -501,19 +515,9 @@ function lineOf(
       excerpt: null,
     };
   }
-  if (tool.startsWith(MCP_TOOL_PREFIX)) {
-    const rest = tool.slice(MCP_TOOL_PREFIX.length);
-    const split = rest.indexOf("__");
-    if (split > 0 && split < rest.length - 2) {
-      return {
-        verb: verb("useMcpTool", {
-          server: rest.slice(0, split),
-          tool: rest.slice(split + 2),
-        }),
-        target: null,
-        excerpt: null,
-      };
-    }
+  const named = mcpToolParts(tool);
+  if (named !== null) {
+    return { verb: verb("useMcpTool", named), target: null, excerpt: null };
   }
   return { verb: verb("useTool", { tool }), target: null, excerpt: null };
 }

@@ -7,7 +7,7 @@ import {
   test,
 } from "bun:test";
 import type { SettingsConnection } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -69,37 +69,7 @@ const expectNarrowActions = (table: HTMLElement) => {
   }
 };
 
-/** Result lines mounted with nothing in them yet, so a later result is read out. */
-const emptyLiveRegions = (scope: HTMLElement = screen.getByRole("main")) =>
-  [...scope.querySelectorAll<HTMLElement>('output[data-slot="alert"]')].filter(
-    (region) => region.textContent === "",
-  );
-
 type User = Awaited<ReturnType<typeof setupUser>>;
-
-/**
- * The table's section has one result line, a status region above the table
- * that is there before anything happens; the notice is written into it.
- */
-async function expectNoticeInStandingRegion(
-  table: HTMLElement,
-  act: () => Promise<void>,
-  text: string,
-) {
-  // The table's own scroller is a section too; take the one around it.
-  const section =
-    table.parentElement?.parentElement?.closest("section") ??
-    screen.getByRole("main");
-  const [region] = emptyLiveRegions(section);
-  if (!region) throw new Error("no empty live region");
-  expect(within(section).getAllByRole("status").includes(region)).toBe(true);
-  expect(
-    region.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  await act();
-  await waitFor(() => expect(region.textContent).toBe(text));
-  expect(region.isConnected).toBe(true);
-}
 
 /** Opens the sheet a connection's row has everything else in, and returns it. */
 const openSheet = async (user: User, table: HTMLElement, id: string) => {
@@ -181,7 +151,7 @@ describe("모델 연결", () => {
     ]);
   });
 
-  test("a kind with no default address refuses an empty endpoint at the field, without a request", async () => {
+  test("a kind with no default address says so at the field, and is not made without one", async () => {
     const { api } = renderAt(CONNECTIONS_PAGE, {
       ...routes(me(), null, { anthropic: "https://api.anthropic.com" }),
       [`POST ${CONNECTIONS}`]: () => json(201, CHANGE("proxy")),
@@ -194,19 +164,33 @@ describe("모델 연결", () => {
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     const endpoint =
       within(dialog).getByLabelText<HTMLInputElement>("엔드포인트");
-    expect(endpoint.getAttribute("aria-invalid")).toBeNull();
-    await user.click(within(dialog).getByRole("button", { name: "만들기" }));
     expect(
-      await within(dialog).findByText(
+      within(dialog).getByText(
         "litellm에는 기본 주소가 없습니다. 엔드포인트를 입력하세요.",
       ),
     ).toBeTruthy();
-    expect(endpoint.getAttribute("aria-invalid")).toBe("true");
+    const make = within(dialog).getByRole("button", { name: "만들기" });
+    expect(await whyNot(user, make)).toBe(
+      "필요한 항목을 먼저 채우거나 고르세요.",
+    );
     expect(writes(api.calls)).toEqual([]);
 
-    // Typing clears the message.
+    // Filled wrong is not left empty: sending it, the browser says which.
+    for (const send of [
+      () => user.click(make),
+      () => user.type(endpoint, "{Enter}"),
+    ]) {
+      await user.clear(endpoint);
+      await user.type(endpoint, "llm.internal");
+      expect(make.getAttribute("aria-disabled")).toBeNull();
+      await send();
+      expect(endpoint.validity.typeMismatch).toBe(true);
+      expect(writes(api.calls)).toEqual([]);
+    }
+
+    await user.clear(endpoint);
     await user.type(endpoint, "https://llm.internal:8443/v1");
-    expect(endpoint.getAttribute("aria-invalid")).toBeNull();
+    expect(make.getAttribute("aria-disabled")).toBeNull();
   });
 
   test("a kind with an official address starts with it filled in; what the person typed survives a kind change", async () => {
@@ -512,9 +496,9 @@ describe("모델 연결", () => {
             reason_code: "address_not_allowed",
           }),
       });
-      const { dialog } = await send(endpoint);
+      await send(endpoint);
       expect(
-        await within(dialog).findByText(
+        await screen.findByText(
           /loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다/,
         ),
       ).toBeDefined();
@@ -787,7 +771,10 @@ describe("모델 연결", () => {
         ],
         [
           `${CONNECTIONS}/fresh-a/models`,
-          { models: ["claude-sonnet-5", "claude-opus-5"] },
+          {
+            add_models: ["claude-sonnet-5", "claude-opus-5"],
+            remove_models: [],
+          },
         ],
       ]);
     });
@@ -840,7 +827,7 @@ describe("모델 연결", () => {
       expect(writes(api.calls).map((call) => [call.path, call.body])).toEqual([
         [
           `${CONNECTIONS}/console-key/models`,
-          { models: ["claude-sonnet-5", "claude-haiku-5"] },
+          { add_models: ["claude-haiku-5"], remove_models: [] },
         ],
       ]);
     });
@@ -878,7 +865,7 @@ describe("모델 연결", () => {
       );
       await screen.findByText("console-key의 모델 1개를 저장했습니다.");
       expect(writes(api.calls).map((call) => call.body)).toEqual([
-        { models: ["claude-sonnet-5"] },
+        { add_models: [], remove_models: [] },
       ]);
     });
 
@@ -921,7 +908,7 @@ describe("모델 연결", () => {
       );
       await screen.findByText("console-key의 모델 2개를 저장했습니다.");
       expect(writes(api.calls).map((call) => call.body)).toEqual([
-        { models: ["claude-sonnet-5", "claude-opus-5"] },
+        { add_models: ["claude-opus-5"], remove_models: [] },
       ]);
     });
 
@@ -994,7 +981,7 @@ describe("모델 연결", () => {
       await user.click(
         within(dialog).getByRole("button", { name: "모델 저장" }),
       );
-      await within(dialog).findByText(
+      await screen.findByText(
         "모델은 64개까지 저장할 수 있습니다. 65개가 선택되어 있습니다.",
       );
       expect(writes(api.calls)).toEqual([]);
@@ -1359,6 +1346,38 @@ describe("모델 연결", () => {
       );
     });
 
+    test("one with no stored key says so before the press", async () => {
+      renderAt(CONNECTIONS_PAGE, {
+        ...routes(),
+        [`GET ${CONNECTIONS}`]: () =>
+          json(200, {
+            items: [
+              connection("off-key", {
+                state: "disabled",
+                disabled_at: AT,
+                credential: { source: "stored", last4: null },
+              }),
+            ],
+            credential_hosts: null,
+            endpoint_defaults: {},
+          }),
+      });
+      const user = await setupUser();
+      const table = await screen.findByRole("table", { name: "연결" });
+      const sheet = await openSheet(user, table, "off-key");
+      const enable = within(sheet).getByRole("button", { name: "다시 켜기" });
+      expect(enable.getAttribute("aria-disabled")).toBe("true");
+      await user.click(enable);
+      expect(
+        (
+          await screen.findAllByText(
+            "저장된 키가 없어 켤 수 없습니다. 먼저 옆의 버튼으로 키를 저장하세요.",
+          )
+        ).length,
+      ).toBeGreaterThan(0);
+      expect(screen.queryByRole("dialog") === null).toBe(true);
+    });
+
     for (const [reason, words] of [
       [
         "definition_active",
@@ -1390,7 +1409,7 @@ describe("모델 연결", () => {
           }),
         );
         const alert = await screen.findByRole("alert");
-        expect(alert.textContent).toContain(words);
+        await waitFor(() => expect(alert.textContent).toContain(words));
         expect(alert.textContent).not.toContain("server words");
         // The dialog is closed and the row is still there to try again.
         expect(screen.queryByRole("dialog") === null).toBe(true);
@@ -1512,7 +1531,7 @@ describe("모델 연결", () => {
     });
   });
 
-  test("a connection cannot be made without a key: create stays off until one of 8 characters is typed", async () => {
+  test("a connection cannot be made without a key: create stays off until one is typed, and one under 8 characters is not sent", async () => {
     const { api } = renderAt(CONNECTIONS_PAGE, {
       ...routes(me(), null, { anthropic: "https://api.anthropic.com" }),
       [`POST ${CONNECTIONS}`]: () => json(201, CHANGE("keyed")),
@@ -1526,7 +1545,7 @@ describe("모델 연결", () => {
     expect(create.getAttribute("aria-disabled")).toBe("true");
     const key = within(dialog).getByLabelText("키 값");
     await user.type(key, "1234567");
-    expect(create.getAttribute("aria-disabled")).toBe("true");
+    expect(create.getAttribute("aria-disabled")).toBeNull();
     await user.click(create);
     expect(writes(api.calls)).toEqual([]);
 
@@ -1556,13 +1575,7 @@ describe("모델 연결", () => {
     expect(writes(api.calls)).toEqual([]);
   });
 
-  test("the result line is a live region before the first result arrives", async () => {
-    renderAt(CONNECTIONS_PAGE, routes());
-    await screen.findByRole("table", { name: "연결" });
-    expect(emptyLiveRegions()).toHaveLength(1);
-  });
-
-  test("the result line sits above the table and the notice lands in the region already there", async () => {
+  test("what a row's action came to is said over the page's foot, not above the table", async () => {
     renderAt(CONNECTIONS_PAGE, {
       ...routes(),
       [`POST ${CONNECTIONS}/console-key/disable`]: () =>
@@ -1570,17 +1583,16 @@ describe("모델 연결", () => {
     });
     const user = await setupUser();
     const table = await screen.findByRole("table", { name: "연결" });
-    await expectNoticeInStandingRegion(
-      table,
-      async () => {
-        await choose(user, table, "console-key", "사용 중지");
-        const confirm = await screen.findByRole("dialog");
-        await user.click(
-          within(confirm).getByRole("button", { name: "사용 중지" }),
-        );
-      },
+    await choose(user, table, "console-key", "사용 중지");
+    const confirm = await screen.findByRole("dialog");
+    await user.click(
+      within(confirm).getByRole("button", { name: "사용 중지" }),
+    );
+    const said = await screen.findByText(
       "console-key 연결을 사용 중지했습니다.",
     );
+    expect(said.closest("[data-slot=toast]") === null).toBe(false);
+    expect(screen.getByRole("main").contains(said)).toBe(false);
   });
 
   test("a refusal names the server's reason", async () => {
@@ -1605,7 +1617,7 @@ describe("모델 연결", () => {
     );
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "이미 쓴 id입니다",
     );
   });

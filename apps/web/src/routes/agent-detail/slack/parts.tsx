@@ -6,8 +6,8 @@ import {
   Button,
   ConfirmDialog,
   DangerZoneRow,
-  FieldError,
   Link,
+  RefusalNote,
 } from "@werft-ai/ui";
 import { useHasPermission, useMe } from "../../../auth/guard.tsx";
 import { settingsLine } from "../../../components/settings-id.tsx";
@@ -91,9 +91,10 @@ export function SlackAppCutShort({
             type="button"
             disabled={busy}
             once={true}
+            busy={connect.isPending && t("slack.working")}
             onClick={() => connect.mutate()}
           >
-            {t(connect.isPending ? "slack.working" : "slack.appCheck.recreate")}
+            {t("slack.appCheck.recreate")}
           </Button>
         ) : null
       }
@@ -150,7 +151,7 @@ export function SlackRemovalDialog({
       }
     >
       {mutation.error ? (
-        <FieldError>{slackFailure(mutation.error, t)}</FieldError>
+        <RefusalNote>{slackFailure(mutation.error, t)}</RefusalNote>
       ) : null}
     </ConfirmDialog>
   );
@@ -173,7 +174,6 @@ export function SlackDangerRows({
     <>
       {identity ? (
         <DangerZoneRow
-          stackOnPhone
           title={t("slack.revokeTitle")}
           description={t("slack.revokeWarning")}
           actionLabel={t("slack.revoke")}
@@ -182,7 +182,6 @@ export function SlackDangerRows({
         />
       ) : null}
       <DangerZoneRow
-        stackOnPhone
         title={t("slack.deleteTitle")}
         description={t("slack.deleteWarning")}
         actionLabel={t("workspace.delete")}

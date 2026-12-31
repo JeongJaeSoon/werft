@@ -66,18 +66,16 @@ export type SlackEventsLimits = {
   botPerMinute: number;
 };
 
-/**
- * The GitHub webhook route's fixed limits, counted through the same gate as
- * Slack events (a gate of its own). GitHub sends no bot posts, so the bot
- * bucket is never used.
- */
-export const GITHUB_WEBHOOK_LIMITS = {
-  slackEventsLimits: async (): Promise<SlackEventsLimits> => ({
-    globalPerMinute: 1000,
-    agentPerMinute: 600,
-    botPerMinute: 120,
-  }),
-};
+/** Counts the secret reads that senders not known yet cause. */
+function secretLookupsOf(now: () => number): () => Admission {
+  const lookups = new WindowRateLimiter({ windowMs: 60_000, maxKeys: 1 });
+  return () => {
+    const at = now();
+    return lookups.take("lookup", SLACK_EVENTS_SECRET_LOOKUPS_PER_MINUTE, at)
+      ? { ok: true }
+      : { ok: false, retryAfter: lookups.retryAfterSeconds("lookup", at) };
+  };
+}
 
 /**
  * Counts Slack events once their signature holds. Another bot's posts fill
@@ -93,14 +91,8 @@ export function slackEventsGateOf(
   const global = minute(1);
   const people = minute(4096);
   const bots = minute(4096);
-  const lookups = minute(1);
   return {
-    lookup(): Admission {
-      const at = now();
-      return lookups.take("lookup", SLACK_EVENTS_SECRET_LOOKUPS_PER_MINUTE, at)
-        ? { ok: true }
-        : { ok: false, retryAfter: lookups.retryAfterSeconds("lookup", at) };
-    },
+    lookup: secretLookupsOf(now),
     async admit(input: { agentId: string; bot: boolean }): Promise<Admission> {
       const limits = await source.slackEventsLimits();
       const at = now();
@@ -124,11 +116,10 @@ export function slackEventsGateOf(
   };
 }
 
-/** The GitHub webhook route's gate: counters of its own, an App id counted as an agent id. */
-export function githubWebhookGateOf(now: () => number = Date.now) {
-  const gate = slackEventsGateOf(GITHUB_WEBHOOK_LIMITS, now);
-  return {
-    lookup: () => gate.lookup(),
-    admit: (appId: string) => gate.admit({ agentId: appId, bot: false }),
-  };
-}
+/**
+ * The GitHub webhook route's gate: the secret reads of Apps not known yet,
+ * counted apart from Slack's. A delivery whose signature holds is not counted.
+ */
+export const githubWebhookGateOf = (now: () => number = Date.now) => ({
+  lookup: secretLookupsOf(now),
+});

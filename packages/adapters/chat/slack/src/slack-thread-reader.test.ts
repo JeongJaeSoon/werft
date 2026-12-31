@@ -845,6 +845,9 @@ describe("a conversation turn's read_thread over the Slack API", () => {
       store: {
         toolTurn: unused,
         askersOf: unused,
+        beganHere: unused,
+        askedToStop: unused,
+        keepStopAsked: unused,
         threadHoldsTask: unused,
         admit: async () => ({ outcome: "admitted", turn }),
         recordDecision: unused,
@@ -853,15 +856,15 @@ describe("a conversation turn's read_thread over the Slack API", () => {
           writers.push(...written.map(({ writer }) => writer));
           return true;
         },
+        keepUpdatesTold: unused,
         readTooMuch: async () => false,
         markInternalRead: unused,
+        markNotesRead: async () => {},
         withheldAmong: async () => [],
         endedTurns: unused,
         openTasks: unused,
         threadTask: unused,
         unseenTasks: unused,
-        postedReplies: unused,
-        deletedReplyTurns: unused,
         previousTurn: unused,
         earlierReads: unused,
         channelBinding: unused,
@@ -892,7 +895,6 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         slackMembership: async () => "member",
       },
       contexts: { channelSummary: unused, sharing: unused },
-      events: { readEvents: unused },
       sharingOf: unused,
     });
     const answered = await tools.call({

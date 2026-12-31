@@ -12,10 +12,12 @@ export type HandoffLineStanding =
   | "receiver"
   | "giver"
   | "asker"
-  /** A person has to allow what the receiver's session is about to do. */
+  /** The receiver's session waits for a person to allow or answer something. */
   | "approval"
   /** The receiver asked back, whoever its question waits for. */
   | "asked"
+  /** The receiver's worker is silent, and nobody has seen it gone. */
+  | "unconfirmed"
   | "done"
   | "failed"
   | "stopped";
@@ -30,6 +32,8 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
     UserLocale,
     {
       head: Readonly<Record<HandoffLineStanding, string>>;
+      /** In place of `done`, where some of it was not: `{count}` of them. */
+      partly: string;
       /** Why it ended, after how it ended. */
       failure: Readonly<Record<HandoffFailure, string>>;
       /** Of one who asked but whose name is not known. */
@@ -66,16 +70,25 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       receiver: "{agents}의 답을 기다리는 중",
       giver: "{agents}의 답을 기다리는 중",
       asker: "{person} 님의 답을 기다리는 중",
-      approval: "{agents}에게 맡긴 일이 승인을 기다리는 중",
+      approval: "{agents}에게 맡긴 일이 사람의 답을 기다리는 중",
       asked: "{agents}에게 맡긴 일에 질문이 돌아옴",
+      unconfirmed: "{agents}에게 맡긴 일이 끝났는지 확인하는 중",
       done: "{agents}에게 맡긴 일 끝남",
       failed: "{agents}에게 맡긴 일을 하지 못함",
       stopped: "{agents}에게 맡긴 일이 멈춤",
     },
+    partly: "{agents}에게 맡긴 일 끝남 · {count}개는 하지 못함",
     failure: {
       agent_unavailable: "부탁한 사람이 쓸 수 없는 에이전트입니다.",
       agent_paused: "에이전트가 멈춰 있습니다.",
       no_budget: "에이전트에 남은 예산이 없습니다.",
+      budget_too_small:
+        "에이전트에 예산이 조금 남아 있지만 모델을 한 번 부르기에는 모자랍니다.",
+      budget_held:
+        "에이전트가 하고 있는 다른 일이 남은 예산을 잡아 두고 있었습니다. 그 일이 끝난 뒤 다시 맡겨 보세요.",
+      session_limit: "맡은 세션이 정해진 한도에 닿았습니다.",
+      unknown_price:
+        "모델의 단가를 알 수 없어 비용을 셀 수 없습니다. 워크스페이스 오너에게 알려 주세요.",
       asker_gone: "부탁한 사람이 이제 일을 맡길 수 없습니다.",
       could_not_start: "세션을 시작하지 못했습니다.",
       not_answered: "승인이나 답을 기한 안에 받지 못했습니다.",
@@ -119,16 +132,25 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       receiver: "Waiting for {agents}",
       giver: "Waiting for {agents}",
       asker: "Waiting for {person}",
-      approval: "Work handed to {agents} waits for an approval",
+      approval: "Work handed to {agents} waits for a person",
       asked: "{agents} asked a question about the work",
+      unconfirmed: "Checking whether the work handed to {agents} finished",
       done: "{agents} finished the work",
       failed: "{agents} could not do the work",
       stopped: "Work handed to {agents} stopped",
     },
+    partly: "Work handed to {agents} is over · {count} not done",
     failure: {
       agent_unavailable: "The person who asked cannot use the agent.",
       agent_paused: "The agent is paused.",
       no_budget: "The agent has no budget left.",
+      budget_too_small:
+        "The agent has a little budget left, but too little for one model call.",
+      budget_held:
+        "Other work the agent is doing held what is left of its budget. Hand it on again once that work ends.",
+      session_limit: "The agent's session reached a limit set for it.",
+      unknown_price:
+        "The model's price is not known, so its cost cannot be counted. Let a workspace owner know.",
       asker_gone: "The person who asked can no longer hand on work.",
       could_not_start: "Its session could not be started.",
       not_answered: "Nobody gave the approval or answer it needed in time.",
@@ -172,16 +194,25 @@ export const SLACK_HANDOFF_MESSAGES: Readonly<
       receiver: "{agents} の回答を待っています",
       giver: "{agents} の回答を待っています",
       asker: "{person} さんの回答を待っています",
-      approval: "{agents} に依頼した作業が承認を待っています",
+      approval: "{agents} に依頼した作業が人の回答を待っています",
       asked: "{agents} から質問がありました",
+      unconfirmed: "{agents} に依頼した作業が終わったか確認しています",
       done: "{agents} への依頼が完了",
       failed: "{agents} は依頼された作業を完了できませんでした",
       stopped: "{agents} に依頼した作業が止まりました",
     },
+    partly: "{agents} への依頼が終了 · {count}件は未完了",
     failure: {
       agent_unavailable: "依頼した方が使えないエージェントです。",
       agent_paused: "エージェントが停止しています。",
       no_budget: "エージェントの予算が残っていません。",
+      budget_too_small:
+        "エージェントの予算は少し残っていますが、モデルを1回呼び出すには足りません。",
+      budget_held:
+        "エージェントが進めているほかの作業が残りの予算を確保していました。その作業が終わってから、もう一度依頼してください。",
+      session_limit: "引き受けたセッションが、決められた上限に達しました。",
+      unknown_price:
+        "モデルの単価がわからず、費用を計算できません。ワークスペースオーナーに知らせてください。",
       asker_gone: "依頼した方は、もう作業を依頼できません。",
       could_not_start: "セッションを開始できませんでした。",
       not_answered: "承認や回答を期限までに受け取れませんでした。",
@@ -249,17 +280,22 @@ type HandoffHead = {
   standing: HandoffLineStanding;
   agents: readonly (string | null)[];
   person: string | null;
+  /** How many of several were not done. */
+  notDone?: number;
 };
 
 /** How work stands: whom it waits for, or how it ended. */
 export function handoffStandingText(
   locale: UserLocale,
-  { standing, agents, person }: HandoffHead,
+  { standing, agents, person, notDone = 0 }: HandoffHead,
 ): string {
   const words = SLACK_HANDOFF_MESSAGES[locale];
-  return filled(words.head[standing], {
+  const text =
+    standing === "done" && notDone > 0 ? words.partly : words.head[standing];
+  return filled(text, {
     agents: handoffLineAgents(locale, agents),
     person: person ?? words.someone,
+    count: String(notDone),
   });
 }
 

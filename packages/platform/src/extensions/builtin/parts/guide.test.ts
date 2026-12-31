@@ -6,15 +6,22 @@ import {
   checkSkillVersion,
   plainTextHostExtractor,
 } from "../../skills/skill-checks.ts";
-import { WERFT_FIRST_RULE, WERFT_MCP_INSTRUCTIONS } from "../instructions.ts";
+import { WERFT_MCP_INSTRUCTIONS } from "../instructions.ts";
 import { createWerftMcpServer } from "../server.ts";
 import {
   guidePart,
-  WERFT_SKILL,
+  readSkillTool,
   WERFT_SKILL_ENTRY,
-  WERFT_SKILL_NAME,
   WERFT_SKILL_URI,
 } from "./guide.ts";
+import {
+  GUIDE_TEXTS,
+  GUIDE_TOPICS,
+  guideFile,
+  TURN_GUIDE_TOPICS,
+  WERFT_SKILL,
+  WERFT_SKILL_NAME,
+} from "./guide-texts.ts";
 
 const GRANT = { sessionId: "session-1", attemptId: "att_1" };
 
@@ -49,49 +56,54 @@ function frontmatterOf(text: string): Record<string, unknown> {
 }
 
 describe("the guide part of the built-in werft server", () => {
-  test("the criteria are the instructions' first line, short enough for a Codex model to see before it searches", () => {
-    expect(WERFT_MCP_INSTRUCTIONS.split("\n")[0]).toBe(WERFT_FIRST_RULE);
-    // Codex 0.167.0 shows a deferred server's first line cut at about 247
-    // characters (werft-mcp-slots.integration.test.ts in its adapter).
-    expect(WERFT_FIRST_RULE.length).toBeLessThanOrEqual(240);
-    for (const said of [
-      "use it first",
-      "before general knowledge",
-      "what this agent is connected to in Werft",
-      "what it may do here",
-      "check its status here first",
-    ]) {
-      expect(WERFT_FIRST_RULE).toContain(said);
+  test("a conversation's turn is offered no guide to the machine of a work session, and refused one it names", async () => {
+    const tool = readSkillTool<null>();
+    const ofSession = GUIDE_TOPICS.filter(
+      (topic) => !TURN_GUIDE_TOPICS.includes(topic),
+    );
+    expect(ofSession).toEqual([
+      "cjk-fonts",
+      "excel-files",
+      "package-installs",
+      "github-pushes",
+    ]);
+    const index = await tool.call({}, null);
+    for (const topic of ofSession) {
+      // What a session is told to read, before it tries for itself.
+      expect(WERFT_MCP_INSTRUCTIONS).toContain(`\`${topic}\``);
+      expect(JSON.stringify([tool.inputSchema, index])).not.toContain(topic);
+      expect((await tool.call({ topic }, null)).isError).toBe(true);
     }
   });
 
-  test("serves its usage guide as a read-only tool whose description carries the criteria", async () => {
+  test("serves its usage guide as a read-only tool the engine has from its first request", async () => {
     const server = ask();
     const tools = (await server("tools/list")).result?.tools as {
       name: string;
-      description: string;
       annotations: unknown;
+      _meta: unknown;
     }[];
     expect(tools.map((tool) => tool.name)).toEqual(["read_skill"]);
     const [tool] = tools;
     expect(tool?.annotations).toEqual({ readOnlyHint: true });
-    // The criteria, as the instructions have them, for an engine that reads only descriptions.
-    expect(tool?.description).toContain(WERFT_FIRST_RULE);
-    expect(tool?.description).toContain("never returns a secret value");
-    expect(tool?.description).toContain('"Can you use GitHub?"');
-    expect(tool?.description).toContain(WERFT_SKILL_URI);
+    expect(tool?._meta).toEqual({ "anthropic/alwaysLoad": true });
+    const read = async (args: Record<string, unknown>) =>
+      (await server("tools/call", { name: "read_skill", arguments: args }))
+        .result as { isError?: boolean; content: { text: string }[] };
+    // One part at a time, with nothing of the others.
+    for (const topic of GUIDE_TOPICS) {
+      expect((await read({ topic })).content).toEqual([
+        { type: "text", text: GUIDE_TEXTS[topic].text } as never,
+      ]);
+    }
     // Arguments an engine adds on its own are no reason to refuse.
-    expect(
-      (
-        await server("tools/call", {
-          name: "read_skill",
-          arguments: { name: "werft" },
-        })
-      ).result,
-    ).toEqual({ content: [{ type: "text", text: WERFT_SKILL }] });
+    const first = await read({ name: "werft" });
+    expect(first.content[0]?.text).toBe(WERFT_SKILL);
+    for (const topic of GUIDE_TOPICS) expect(WERFT_SKILL).toContain(topic);
+    expect((await read({ topic: "other" })).isError).toBe(true);
   });
 
-  test("serves the same guide as the skill resource, with an entry that binds its bytes", async () => {
+  test("serves the same guide as the skill's files, with an entry that binds their bytes", async () => {
     const server = ask();
     expect((await server("resources/list")).result?.resources).toEqual([
       {
@@ -102,23 +114,29 @@ describe("the guide part of the built-in werft server", () => {
         mimeType: "text/markdown",
       },
     ]);
-    const read = (await server("resources/read", { uri: WERFT_SKILL_URI }))
-      .result?.contents as { uri: string; mimeType: string; text: string }[];
-    expect(read).toEqual([
-      { uri: WERFT_SKILL_URI, mimeType: "text/markdown", text: WERFT_SKILL },
+    expect(WERFT_SKILL_ENTRY.resources.map(({ uri }) => uri)).toEqual([
+      WERFT_SKILL_URI,
+      ...GUIDE_TOPICS.map(
+        (topic) => `skill://${WERFT_SKILL_NAME}/${guideFile(topic)}`,
+      ),
     ]);
     // What a host verifies: the bytes read match the manifest, and the
     // frontmatter the entry. The server masks on the way out, so the guide
     // holds nothing it would mask and change the digest of.
-    const bytes = new TextEncoder().encode(read[0]?.text);
-    expect(WERFT_SKILL_ENTRY.resources).toEqual([
-      {
-        uri: WERFT_SKILL_URI,
+    for (const { uri, digest, size } of WERFT_SKILL_ENTRY.resources) {
+      const read = (await server("resources/read", { uri })).result
+        ?.contents as { uri: string; mimeType: string; text: string }[];
+      expect(read).toEqual([
+        { uri, mimeType: "text/markdown", text: expect.any(String) },
+      ]);
+      const text = read[0]?.text ?? "";
+      const bytes = new TextEncoder().encode(text);
+      expect({ digest, size }).toEqual({
         digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
         size: bytes.byteLength,
-      },
-    ]);
-    expect(maskSecrets(WERFT_SKILL)).toBe(WERFT_SKILL);
+      });
+      expect(maskSecrets(text)).toBe(text);
+    }
     expect(frontmatterOf(WERFT_SKILL)).toEqual(WERFT_SKILL_ENTRY.frontmatter);
     // The URI ends in the skill's name, which is a valid Werft skill name.
     expect(WERFT_SKILL_URI).toBe(`skill://${WERFT_SKILL_NAME}/SKILL.md`);
@@ -131,20 +149,29 @@ describe("the guide part of the built-in werft server", () => {
   });
 
   test("the guide passes the checks a workspace skill gets before it is approved", () => {
-    const bytes = new TextEncoder().encode(WERFT_SKILL);
-    const file = {
-      path: "SKILL.md",
-      mode: 0o644 as const,
-      bytes,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-    };
-    expect(checkSkillVersion(null, [file], plainTextHostExtractor)).toEqual([]);
+    const texts = [
+      ["SKILL.md", WERFT_SKILL],
+      ...GUIDE_TOPICS.map((topic) => [
+        guideFile(topic),
+        GUIDE_TEXTS[topic].text,
+      ]),
+    ] as const;
+    const files = texts.map(([path = "", text]) => {
+      const bytes = new TextEncoder().encode(text);
+      return {
+        path,
+        mode: 0o644 as const,
+        bytes,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      };
+    });
+    expect(checkSkillVersion(null, files, plainTextHostExtractor)).toEqual([]);
     // Nothing that widens what a host lets it do.
     expect(Object.keys(frontmatterOf(WERFT_SKILL))).toEqual([
       "name",
       "description",
     ]);
-    for (const line of WERFT_SKILL.split("\n")) {
+    for (const line of texts.flatMap(([, text = ""]) => text.split("\n"))) {
       const normal = line.normalize("NFKC").toLowerCase();
       for (const { pattern } of INSTRUCTION_PATTERNS) {
         expect(normal).not.toMatch(pattern);
@@ -154,14 +181,14 @@ describe("the guide part of the built-in werft server", () => {
 
   test("the guide says to check status first, answer from the console's menus, and give no CLI setup", () => {
     for (const said of [
-      "Check this agent's status on the werft server first",
+      "Check this agent's status first",
       "connected, not connected, or not allowed for this agent",
       "Werft console menu",
-      "search the documentation on the werft server",
+      "search the documentation",
       "gh auth login",
       "never returns a secret value",
     ]) {
-      expect(WERFT_SKILL).toContain(said);
+      expect(GUIDE_TEXTS.your_status.text).toContain(said);
     }
   });
 

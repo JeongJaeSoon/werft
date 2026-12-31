@@ -18,7 +18,14 @@ import {
 import { uuidIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentHandoffs } from "../schema.ts";
-import type { HandingSessionParticipation } from "../sessions/index.ts";
+import {
+  doneForMessage,
+  doneWithMessage,
+  expression,
+  type HandingSessionParticipation,
+  handedInVain,
+} from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { SESSION_OVER } from "./handoff-ends.ts";
 import { endUnseenLines } from "./handoff-lines.ts";
 import { takeUp } from "./handoff-looks.ts";
@@ -28,15 +35,127 @@ import { endTold, moveHandoff } from "./handoff-rows.ts";
 // transaction, so no answer comes back after it, and the pass then ends the
 // session that does the work.
 
+const STOPPED_WORK_LINE =
+  "Work you handed to other agents was stopped before it was finished, and no answer from it will come. Do not wait for one, and do not say that it is done. Hand it on again only if the new request asks for it. It was:";
+
+const UNDONE_WORK_LINE =
+  "Work you handed to other agents for the message taken out is below. What they did outside, such as a pull request or a post, is still there: do not say that it was undone. Tell the person which of it is still being done, and what is left of the rest:";
+
+/** How many of them are named; there may be more, and the line says so. */
+const STOPPED_WORK_NAMED = 20;
+
+/**
+ * What goes ahead of the turn's input of work its session handed on that was
+ * stopped with it: said once, to the first turn that takes its input after. One
+ * the session was started over since says nothing. Null for none.
+ */
+async function stoppedLine(
+  tx: Database,
+  { sessionId, sequence }: { sessionId: string; sequence: number },
+): Promise<string | null> {
+  const stopped = rowsOf<{ title: string | null; agent: string | null }>(
+    await tx.execute(sql`
+      SELECT h.title, (SELECT a.name FROM agents a
+        WHERE a.id = h.receiver_agent_id) AS agent
+      FROM agent_handoffs h JOIN turns t ON t.session_id = h.giver_session_id
+        AND t.sequence = ${sequence}
+      WHERE h.giver_session_id = ${sessionId}::uuid
+        AND h.state = 'ended' AND h.end_reason = 'giver_stopped'
+        AND h.ended_at < coalesce(t.delivery_started_at, 'infinity')
+        AND NOT EXISTS (SELECT 1 FROM turns told
+          WHERE told.session_id = h.giver_session_id
+            AND told.sequence <> t.sequence
+            AND told.delivery_started_at > h.ended_at
+            AND told.delivery_started_at
+              < coalesce(t.delivery_started_at, 'infinity')
+            AND NOT ${handedInVain(sql.raw("told"))})
+        AND NOT EXISTS (SELECT 1 FROM session_stops over
+          WHERE over.session_id = h.giver_session_id AND over.kind = 'restart'
+            AND over.through_turn >= h.giver_turn_sequence)
+      ORDER BY h.created_at, h.id`),
+  );
+  if (stopped.length === 0) return null;
+  const named = stopped
+    .slice(0, STOPPED_WORK_NAMED)
+    .map(
+      ({ title, agent }) =>
+        `- ${JSON.stringify(title ?? "")} to ${JSON.stringify(agent ?? "")}`,
+    );
+  const more = stopped.length - named.length;
+  return [
+    STOPPED_WORK_LINE,
+    ...named,
+    ...(more > 0 ? [`- and ${more} more`] : []),
+  ].join("\n");
+}
+
+/**
+ * What goes ahead of the input of a turn that undoes a message taken out: the
+ * work handed to other agents for that message, or for it among others, and how
+ * each stands. Null where none was, and for any other turn.
+ */
+async function undoneLine(
+  tx: Database,
+  { sessionId, sequence }: { sessionId: string; sequence: number },
+): Promise<string | null> {
+  const handed = rowsOf<{
+    title: string | null;
+    agent: string | null;
+    end_reason: HandoffEndReason | null;
+  }>(
+    await tx.execute(sql`
+      SELECT h.title, h.end_reason, (SELECT a.name FROM agents a
+        WHERE a.id = h.receiver_agent_id) AS agent
+      FROM turns t JOIN agent_handoffs h ON h.giver_session_id = t.session_id
+      WHERE t.session_id = ${sessionId}::uuid AND t.sequence = ${sequence}
+        AND ${doneWithMessage(
+          expression(sql`h.giver_session_id`),
+          expression(sql`h.giver_turn_sequence`),
+          expression(sql`(t.requester_auth ->> 'undoes')::int`),
+        )}
+      ORDER BY h.end_reason IS NOT NULL, h.created_at, h.id`),
+  );
+  if (handed.length === 0) return null;
+  const more = handed.length - STOPPED_WORK_NAMED;
+  return [
+    UNDONE_WORK_LINE,
+    ...handed
+      .slice(0, STOPPED_WORK_NAMED)
+      .map(
+        ({ title, agent, end_reason }) =>
+          `- ${JSON.stringify(title ?? "")} to ${JSON.stringify(agent ?? "")}: ${
+            end_reason === null
+              ? "still being done, as it may be for other messages too"
+              : end_reason === "giver_stopped"
+                ? "stopped"
+                : "over"
+          }`,
+      ),
+    ...(more > 0 ? [`- and ${more} more`] : []),
+  ].join("\n");
+}
+
+/** What goes ahead of the turn's input of stopped work its session handed on. */
+export async function stoppedHandoffsLine(
+  tx: Database,
+  turn: { sessionId: string; sequence: number },
+): Promise<string | null> {
+  const lines = [await stoppedLine(tx, turn), await undoneLine(tx, turn)];
+  const said = lines.filter((line) => line !== null);
+  return said.length === 0 ? null : said.join("\n\n");
+}
+
 /**
  * Ends the handoffs `which` picks out that still go on. As `giver_stopped`,
- * what has ended is told to no one from here either. Held in id order, after
+ * what has ended is told to no one from here either, but where the giver
+ * `hears` it. Held in id order, after
  * the sessions the caller holds. True when there was any.
  */
 export async function stopHandoffs(
   tx: Database,
   which: SQL,
   reason: HandoffEndReason,
+  hears = false,
 ): Promise<boolean> {
   const going = ne(agentHandoffs.state, "ended");
   const stopped = await tx
@@ -45,7 +164,7 @@ export async function stopHandoffs(
     .where(
       and(
         which,
-        reason === "giver_stopped"
+        reason === "giver_stopped" && !hears
           ? or(
               going,
               and(
@@ -65,14 +184,41 @@ export async function stopHandoffs(
   return stopped.length > 0;
 }
 
-/** A stop of a session, or its restart, ends what it handed on. */
+/**
+ * A stop of a session, or its restart, ends what it handed on and is still
+ * being done. What came back before a stop waits for the word that takes the
+ * session on (session-rest.ts); one started over hears of none.
+ */
 export const stopsHandedOn: HandingSessionParticipation = {
-  handingSessionStopped: (tx, { sessionId, askedBy }) =>
+  handingSessionStopped: (
+    tx,
+    {
+      sessionId,
+      askedBy,
+      asked,
+      forgets,
+    }: {
+      sessionId: string;
+      askedBy: string | null;
+      asked?: number;
+      forgets?: true;
+    },
+  ) =>
     stopHandoffs(
       tx,
       sql`${agentHandoffs.giverSessionId} = ${sessionId}::uuid
-        ${askedBy === null ? sql`` : sql`AND ${agentHandoffs.askedByUserId} = ${askedBy}::uuid`}`,
+        ${askedBy === null ? sql`` : sql`AND ${agentHandoffs.askedByUserId} = ${askedBy}::uuid`}
+        ${
+          asked === undefined
+            ? sql``
+            : sql`AND ${doneForMessage(
+                expression(sql`${sessionId}::uuid`),
+                expression(sql`agent_handoffs.giver_turn_sequence`),
+                expression(sql`${asked}::int`),
+              )}`
+        }`,
       "giver_stopped",
+      forgets !== true,
     ),
 };
 
@@ -166,7 +312,11 @@ export async function stopWorkOfEndedGiver(
     .where(eq(agentHandoffs.id, id));
   const sessionId = handoff?.sessionId ?? null;
   if (sessionId === null) return;
-  await stopsHandedOn.handingSessionStopped(tx, { sessionId, askedBy: null });
+  await stopsHandedOn.handingSessionStopped(tx, {
+    sessionId,
+    askedBy: null,
+    forgets: true,
+  });
 }
 
 /** The stopped handoffs whose session is still to be ended. */

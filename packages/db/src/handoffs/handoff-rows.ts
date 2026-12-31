@@ -1,5 +1,7 @@
 import {
+  HANDOFF_END_DETAIL_VALUES,
   HANDOFF_TEXT_MAX,
+  type HandoffEndDetail,
   type HandoffEndReason,
   type HandoffId,
   type HandoffMessageKind,
@@ -52,6 +54,37 @@ export async function lockHandoff(
   return row ?? null;
 }
 
+const DETAILS: ReadonlySet<string> = new Set(HANDOFF_END_DETAIL_VALUES);
+const isDetail = (reason: HandoffEndReason): reason is HandoffEndDetail =>
+  DETAILS.has(reason);
+
+const keptEnd = (reason: HandoffEndReason) =>
+  isDetail(reason)
+    ? { endReason: "no_budget" as const, endDetail: reason }
+    : { endReason: reason, endDetail: null };
+
+/** Why a handoff ended, in full. A version that knows no detail leaves it as is. */
+export const endReasonOf = ({
+  endReason,
+  endDetail,
+}: Pick<HandoffRow, "endReason" | "endDetail">): HandoffEndReason | null =>
+  endReason === "no_budget" ? (endDetail ?? endReason) : endReason;
+
+/** How often an answer is checked before the work ends without it. */
+export const ANSWER_TRIES_MAX = 5;
+
+/** The session whose answer could not be checked, where the work ended so. */
+export const uncheckedAnswerOf = ({
+  endReason,
+  answerTries,
+  receiverSessionId,
+}: Pick<HandoffRow, "endReason" | "answerTries" | "receiverSessionId">) =>
+  endReason === "failed" &&
+  answerTries >= ANSWER_TRIES_MAX &&
+  receiverSessionId !== null
+    ? { sessionId: receiverSessionId }
+    : undefined;
+
 /**
  * Moves a held handoff; a move the rules do not allow is a mistake. A giver
  * that was stopped is told of no end, so `end_told_at` waits there for the
@@ -82,14 +115,14 @@ export async function moveHandoff(
       ...(to.state === "ended"
         ? {
             endedAt: DB_NOW,
-            endReason: to.reason,
+            ...keptEnd(to.reason),
             endToldAt:
               to.reason === "giver_stopped" &&
               handoff.receiverSessionId === null
                 ? DB_NOW
                 : null,
           }
-        : {}),
+        : { answerTries: 0 }),
       ...(to.state === "working" && to.receiverSessionId !== undefined
         ? { receiverSessionId: to.receiverSessionId, openedAt: DB_NOW }
         : {}),

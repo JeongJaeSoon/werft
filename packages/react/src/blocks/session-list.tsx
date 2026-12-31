@@ -7,7 +7,6 @@ import {
   SessionRow,
   type SessionRowMessages,
   SessionTable,
-  sessionWaitMessage,
 } from "../components/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useSessions } from "../sessions.ts";
@@ -128,13 +127,8 @@ function Sessions({
   const { renderLink } = useWerft();
   const messages: SessionRowMessages = {
     status: (status) => t(`sessions.status.${status}`),
-    admission: (state) => t(`sessions.admission.${state}`),
+    reason: (reason) => t(`sessions.reason.${reason}`),
     statusAxis: t("sessions.column.status"),
-    wait: (reason) => {
-      const key = sessionWaitMessage(reason);
-      return key && t(key);
-    },
-    admissionAxis: t("sessions.column.admission"),
     runtime: t("sessions.column.runtime"),
     lastEvent: t("sessions.column.lastEvent"),
     created: t("sessions.column.created"),
@@ -147,7 +141,6 @@ function Sessions({
       messages={{
         id: t("sessions.column.id"),
         status: t("sessions.column.status"),
-        admission: t("sessions.column.admission"),
         runtime: t("sessions.column.runtime"),
         lastEvent: t("sessions.column.lastEvent"),
         created: t("sessions.column.created"),

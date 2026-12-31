@@ -36,6 +36,7 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
   "/achievements": "shell.more.note.achievements",
   "/members": "shell.more.note.members",
   "/audit-log": "shell.more.note.auditLog",
+  "/package-security": "shell.more.note.packageSecurity",
   "/settings/workspace": "shell.more.note.workspaceSettings",
 };
 
@@ -58,7 +59,7 @@ export function MoreScreen() {
           type="button"
           variant="outline"
           aria-haspopup="dialog"
-          className="h-10 w-full justify-start gap-2 px-3 font-normal text-subtle-foreground md:hidden"
+          className="w-full justify-start font-normal text-subtle-foreground md:hidden"
           onClick={openMenuSearch}
         >
           <Search aria-hidden="true" />

@@ -14,6 +14,7 @@ import {
   type TurnFile,
   type WorkerScope,
 } from "@werft-ai/contracts";
+import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
 import {
   type AnswerResult,
   type ApprovalDecisionPayload,
@@ -512,6 +513,7 @@ describe("PendingRequestRegistry", () => {
           workspace_mcp_wide: true,
           workspace_mcp_ordered: true,
           workspace_mcp_sign_in_again: true,
+          workspace_mcp_asks: true,
           workspace_mcp_agent_account_off: true,
           qualified_extension_names: true,
           renamed_extension_plugins: true,
@@ -531,10 +533,12 @@ describe("PendingRequestRegistry", () => {
           workspace_restore: true,
           workspace_stale: true,
           remote_base_restore: true,
+          attached_base_restore: true,
           workspace_reuse: true,
           file_check: true,
           grant_folder: true,
           classifier_blocked: true,
+          contents_on_demand: true,
         });
       }
     });
@@ -902,6 +906,40 @@ describe("PendingRequestRegistry", () => {
     ).toContain("does not serve pending requests");
     // Nobody was told about a request nobody could answer.
     expect(harness.published).toHaveLength(0);
+  });
+
+  test("a call nobody can approve is refused in the server's own words, or in the table's", async () => {
+    const told = agentError("ROUTINE_ASKS_NO_ONE", {
+      fill: { rule: "Finish the rest." },
+    });
+    const refusedWith = async (message: string) => {
+      const harness = registry({
+        gateway: {
+          async registerPending(): Promise<RegisterPendingResponse> {
+            throw new WorkerGatewayRequestError(
+              409,
+              "NO_APPROVER",
+              message,
+              false,
+            );
+          },
+          async pendingControl(): Promise<PendingControlResponse> {
+            return { control: null, answers: [] };
+          },
+        },
+      });
+      const decision = await harness.ask(permission("req-nobody"));
+      return decision.kind === "cancelled" ? decision.error : undefined;
+    };
+
+    expect(
+      await refusedWith(
+        `POST /pending failed with NO_APPROVER: ${agentErrorJson(told)}`,
+      ),
+    ).toEqual(told);
+    expect(await refusedWith("Nobody here may approve this")).toEqual(
+      agentError("NO_APPROVER"),
+    );
   });
 
   test("gives up the session when registration learns it lost ownership", async () => {

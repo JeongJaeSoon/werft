@@ -21,10 +21,12 @@ export {
   guidanceFor,
 } from "./feedback/error-guidance.ts";
 export {
+  DoneNotice,
   FormError,
   Notice,
   type Outcome,
   OutcomeLine,
+  ResultLine,
 } from "./feedback/outcome-line.tsx";
 export {
   ListToolbar,
@@ -310,8 +312,7 @@ export {
 export {
   SessionStatusLabel,
   type SessionStatusLabelProps,
-  type SessionWaitLabel,
-  sessionWaitMessage,
+  useSessionStateReason,
   useShownWait,
   withWaitPlace,
 } from "./session/session-status-label.tsx";
@@ -347,7 +348,6 @@ export { useMinute } from "./session/use-minute.ts";
 export { StatusLabel, type StatusLabelProps } from "./status/status-label.tsx";
 export {
   describeStatus,
-  type SessionStateName,
   STATUS_AXIS_VALUES,
   STATUS_TONE_VALUES,
   STATUS_VOCABULARY,
@@ -356,7 +356,7 @@ export {
   type StatusStateOf,
   type StatusTone,
   sessionState,
-  stateSaysAdmission,
+  sessionStateName,
   statusAxisLabel,
   statusDot,
   statusLabel,

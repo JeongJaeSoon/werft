@@ -80,6 +80,13 @@ describe("deleting the sessions a removed install started", () => {
       rows,
       objects: { objects: 0, archiveObjects: 0, objectsLeft: 0 },
     });
+    const [told] = rowsOf<{ result: Record<string, unknown> }>(
+      await db.execute(sql`
+        SELECT result FROM receipts WHERE operation = 'purge_inactive_session'
+          AND target_ref ->> 'session_id' = ${id}`),
+    );
+    expect(told?.result.cause).toBe("slack_removed");
+    expect(told?.result).not.toHaveProperty("by");
     // The session stays, without what was said in it.
     expect(
       rowsOf(
@@ -146,6 +153,50 @@ describe("deleting the sessions a removed install started", () => {
     const [booking] = await db.select().from(schema.slackUninstallPurges);
     expect(booking?.counts.joined_turns).toBe(2);
   });
+
+  test.each([
+    ["web", "completed"],
+    ["web", "queued"],
+    ["slack", "completed"],
+  ])(
+    "takes the talk that a turn of a session kept was told: from %s, %s",
+    async (channel, status) => {
+      const id = await removedThread("web");
+      const talk = (team: string) =>
+        JSON.stringify({
+          text: `said in ${team}`,
+          direct: [{ team_id: team, channel_id: "D1", ts: "1.1" }],
+        });
+      for (const [sequence, team] of [
+        [2, "T1"],
+        [3, "T2"],
+      ] as const) {
+        const post = { team_id: team, channel_id: "D1", ts: `${sequence}.1` };
+        await db.execute(sql`
+          INSERT INTO turns (session_id, sequence, message, status, channel,
+            talk_before, edited_message, slack_message)
+          VALUES (${id}::uuid, ${sequence}, 'look into it', ${status},
+            ${channel}, ${talk(team)}::jsonb,
+            ${channel === "slack" ? "look into it now" : null},
+            ${channel === "slack" ? JSON.stringify(post) : null}::jsonb)`);
+      }
+      await purge();
+      expect(
+        rowsOf(
+          await db.execute(sql`
+            SELECT talk_before ->> 'text' AS told, edited_message AS edited
+            FROM turns WHERE session_id = ${id}::uuid ORDER BY sequence`),
+        ),
+      ).toEqual([
+        { told: null, edited: null },
+        { told: null, edited: null },
+        {
+          told: "said in T2",
+          edited: channel === "slack" ? "look into it now" : null,
+        },
+      ]);
+    },
+  );
 
   test("keeps the sessions of an install that was not removed", async () => {
     const id = await removedThread("slack");

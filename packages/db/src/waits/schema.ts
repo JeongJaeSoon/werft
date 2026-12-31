@@ -7,12 +7,10 @@ import {
   WAIT_END_REASON_VALUES,
   WAIT_HELD_REASON_VALUES,
   WAIT_STATE_VALUES,
-  WAIT_TARGET_KIND_VALUES,
   type WaitEndReason,
   type WaitHeldReason,
   type WaitId,
   type WaitState,
-  type WaitTargetKind,
 } from "@werft-ai/contracts";
 import { WAIT_FAILURE_SHAPES_KEPT } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -35,7 +33,18 @@ import {
   conversationTurns,
   sessions,
 } from "../schema.ts";
-import { sqlList } from "../schema-shared.ts";
+import {
+  STORED_WAIT_KIND_VALUES,
+  type StoredWaitKind,
+  sqlList,
+} from "../schema-shared.ts";
+
+/** What a wait for a time has in its target's columns (`dueAt`). */
+export const TIME_WAIT_NAMES = {
+  targetKind: "slack_reply",
+  repositoryId: "-",
+  slackThreadKey: "time",
+} as const;
 
 /**
  * What an agent hangs on to carry on once something outside happens: one row
@@ -63,7 +72,7 @@ export const agentWaits = pgTable(
     armedTurnId: uuid("armed_turn_id").$type<ConversationTurnId>(),
     // The mention in the thread it rests on, which a chain never changes.
     sourceTs: text("source_ts"),
-    targetKind: text("target_kind").$type<WaitTargetKind>().notNull(),
+    targetKind: text("target_kind").$type<StoredWaitKind>().notNull(),
     repositoryId: text("repository_id"),
     // 0 for a commit with no pull request: the version before this one reads
     // null as a wait on a push, and stops reading every wait at a row that
@@ -72,16 +81,27 @@ export const agentWaits = pgTable(
     // The commit whose checks it waits for; null for one armed before that.
     commitSha: text("commit_sha"),
     // The session's own push a wait of an earlier version waits on first, and
-    // the branch it goes to. Nothing writes them any more.
+    // the branch it goes to. Nothing writes them any more, and only the branch
+    // is read, to show such a wait by it.
     pushIntentId: uuid("push_intent_id"),
     pushBranch: text("push_branch"),
     slackThreadKey: text("slack_thread_key"),
+    // The time a wait for one was set for, and when it is looked at next while
+    // it waits: null once its time was seen to come. Till then its
+    // `next_check_at` is its end date. The version before this one takes the
+    // row for a reply's in a session, which it lists and never wakes; its
+    // inbox needs the name of a repository, so the row has one that is none.
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    dueCheckAt: timestamp("due_check_at", { withTimezone: true }),
     baseline: jsonb().$type<Record<string, number>>().notNull().default({}),
     note: text(),
     // Armed by the server on a pull request the session opened: it goes on
     // from review to review until that one is over. With no note, no person
     // asked for the review it waits for now.
     followsReviews: boolean("follows_reviews").notNull().default(false),
+    // Armed by a turn no person asked for, on what no person waits for: the
+    // turns it wakes are no person's either.
+    unasked: boolean().notNull().default(false),
     state: text().$type<WaitState>().notNull(),
     // The person who asked first; a chain of woken turns never changes it.
     askedByKind: text("asked_by_kind").$type<"user" | "slack_user">().notNull(),
@@ -136,7 +156,8 @@ export const agentWaits = pgTable(
       foreignColumns: [conversationTurns.id],
     }).onDelete("cascade"),
     // One open row for a place and a target, by the kind of target: a pull
-    // request is named by its repository and number, a thread by its key.
+    // request is named by its repository and number, a thread by its key. The
+    // times all have one name, so a session has one of them open.
     uniqueIndex("agent_waits_open_pull_request_uniq")
       .on(
         sql`coalesce(${table.sessionId}, ${table.topicId})`,
@@ -166,6 +187,9 @@ export const agentWaits = pgTable(
       .where(
         sql`${table.state} <> 'ended' AND ${table.slackThreadKey} IS NOT NULL`,
       ),
+    index("agent_waits_due_check_idx")
+      .on(table.dueCheckAt)
+      .where(sql`${table.state} = 'waiting' AND ${table.dueAt} IS NOT NULL`),
     index("agent_waits_next_check_idx")
       .on(table.nextCheckAt)
       .where(sql`${table.state} <> 'ended'`),
@@ -193,7 +217,7 @@ export const agentWaits = pgTable(
     ),
     check(
       "agent_waits_target_kind_check",
-      sql`${table.targetKind} IN (${sql.raw(sqlList(WAIT_TARGET_KIND_VALUES))})`,
+      sql`${table.targetKind} IN (${sql.raw(sqlList(STORED_WAIT_KIND_VALUES))})`,
     ),
     check(
       "agent_waits_held_reason_check",
@@ -213,6 +237,10 @@ export const agentWaits = pgTable(
     check(
       "agent_waits_target_check",
       sql`CASE
+        WHEN ${table.dueAt} IS NOT NULL
+          THEN ${table.sessionId} IS NOT NULL AND ${table.targetKind} = ${sql.raw(`'${TIME_WAIT_NAMES.targetKind}'`)}
+            AND ${table.pullRequestNumber} IS NULL
+            AND coalesce(${table.repositoryId} = ${sql.raw(`'${TIME_WAIT_NAMES.repositoryId}'`)} AND ${table.slackThreadKey} = ${sql.raw(`'${TIME_WAIT_NAMES.slackThreadKey}'`)}, false)
         WHEN ${table.targetKind} IN ('pr_checks', 'pr_review', 'pr_merged')
           THEN ${table.repositoryId} IS NOT NULL AND char_length(${table.repositoryId}) BETWEEN 1 AND 256
             AND coalesce(${table.pullRequestNumber} > 0 OR (${table.pullRequestNumber} = 0 AND ${table.commitSha} IS NOT NULL), ${table.pushIntentId} IS NOT NULL)
@@ -221,6 +249,10 @@ export const agentWaits = pgTable(
           THEN ${table.slackThreadKey} IS NOT NULL AND char_length(${table.slackThreadKey}) BETWEEN 1 AND 256
             AND ${table.repositoryId} IS NULL AND ${table.pullRequestNumber} IS NULL
       END`,
+    ),
+    check(
+      "agent_waits_due_check",
+      sql`${table.dueCheckAt} IS NULL OR ${table.dueAt} IS NOT NULL`,
     ),
     check(
       "agent_waits_push_check",

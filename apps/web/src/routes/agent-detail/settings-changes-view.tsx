@@ -1,4 +1,5 @@
 import type { SavedSettings } from "@werft-ai/contracts";
+import { toolLabel } from "@werft-ai/react/blocks";
 import {
   Badge,
   Button,
@@ -121,8 +122,9 @@ function valueText(
 function policyText(t: Translate, item: string): string {
   const at = item.lastIndexOf(": ");
   const words = POLICY[item.slice(at + 2)];
-  const tool = item.slice(0, at).replace(/^mcp__(.+?)__/, "$1 · ");
-  return words === undefined ? item : `${tool}: ${t(words)}`;
+  return words === undefined
+    ? item
+    : `${toolLabel(item.slice(0, at))}: ${t(words)}`;
 }
 
 // What a missing value means differs by field: no pin is the workspace's range.
@@ -181,7 +183,7 @@ export function SettingsChangesSummary({
           size="sm"
           className="h-auto min-w-0 justify-start whitespace-normal px-0 text-left text-caption"
         >
-          {t("agent.settingsHistory.changesSummary", { areas })}
+          {areas}
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -305,9 +307,12 @@ export function SettingsChangeList({
             aria-label={t(AREA[area])}
             className="flex min-w-0 flex-col gap-2"
           >
-            <Heading level={3} size="section">
-              {t(AREA[area])}
-            </Heading>
+            {/* An item of the area's own name heads it already. */}
+            {mine.some((one) => t(labelKey(one)) === t(AREA[area])) ? null : (
+              <Heading level={3} size="section">
+                {t(AREA[area])}
+              </Heading>
+            )}
             {area === "secrets" ? (
               <Text as="div" variant="meta">
                 {t("agent.settingsHistory.secretsHidden")}

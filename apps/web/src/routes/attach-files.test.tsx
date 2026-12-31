@@ -108,15 +108,19 @@ const SCREENS: Record<string, Screen> = {
         {
           "GET /v1/auth/me": () => json(200, me()),
           ...workRoutes({ agents: [dmAgent] }),
-          [`GET /v1/agents/${dmAgent.id}/dm/messages`]: () =>
+          [`GET /v1/agents/${dmAgent.id}/dm/talk`]: () =>
             json(200, {
-              messages: [],
+              items: [],
               next_cursor: null,
+              topic_id: null,
+              in_slack: null,
+              hidden_topics: [],
               open: false,
               dm_enabled: true,
+              rollout_on: true,
             }),
-          [`GET /v1/agents/${dmAgent.id}/dm/topics`]: () =>
-            json(200, { items: [], next_cursor: null, dm_enabled: true }),
+          [`GET /v1/agents/${dmAgent.id}/dm/threads`]: () =>
+            json(200, { items: [], next_cursor: null }),
           [this.send]: () =>
             json(201, {
               id: crypto.randomUUID(),
@@ -379,7 +383,7 @@ for (const [name, screenOf] of Object.entries(SCREENS)) {
       pick(root, [file("a.csv")]);
       await settled(root, 1);
       submit(root);
-      await within(root).findByText(
+      await screen.findByText(
         "붙인 파일을 서버에서 찾지 못했습니다. 다시 시도한 뒤 보내세요.",
       );
       expect(written(root)).toBe("정리해 주세요");

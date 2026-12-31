@@ -100,7 +100,7 @@ function fakeFleet(
     },
     outOfViewCounts: async (...args) => {
       seen.push(["outOfViewCounts", ...args]);
-      return { ...NO_COUNTS, failed: 2, idle: 3 };
+      return { out_of_view: { ...NO_COUNTS, failed: 2, idle: 3 } };
     },
     agentFleet: async (_owner, agentIds) =>
       new Map(
@@ -111,8 +111,14 @@ function fakeFleet(
                 costUsd: "2.000000",
                 currentTask: { session_id: "s-1", title: "fix" },
                 sessionCount: 74,
+                backgroundCount: 2,
               }
-            : { costUsd: "0", currentTask: null, sessionCount: 0 },
+            : {
+                costUsd: "0",
+                currentTask: null,
+                sessionCount: 0,
+                backgroundCount: 0,
+              },
         ]),
       ),
   };
@@ -433,6 +439,7 @@ describe("withFleet", () => {
       cost_usd: "2.000000",
       current_task: { session_id: "s-1", title: "fix" },
       session_count: 74,
+      background_count: 2,
       awaiting_me_count: 2,
       awaiting_me_more: false,
     } as unknown as AgentSummary);
@@ -441,6 +448,7 @@ describe("withFleet", () => {
       cost_usd: "0",
       current_task: null,
       session_count: 0,
+      background_count: 0,
       awaiting_me_count: 0,
       awaiting_me_more: false,
     } as unknown as AgentSummary);

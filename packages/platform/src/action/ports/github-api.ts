@@ -25,6 +25,8 @@ export type GitHubCiRun = {
   status: string | null;
   conclusion: string | null;
   html_url: string | null;
+  /** Which run it is: another once it was run again. */
+  ranAs?: string;
 };
 
 /** The first page of a commit's check runs and of its workflow runs. */
@@ -68,6 +70,13 @@ export type GitHubPullRequestReview = {
   submittedAt: Date;
   /** Whether it says anything as a whole, apart from its comments on lines. */
   hasBody: boolean;
+};
+
+/** A comment on a pull request as a whole, without what it says. */
+export type GitHubPullRequestComment = {
+  id: number;
+  author: GitHubPullRequestReview["author"];
+  createdAt: Date;
 };
 
 /** What a person may do in a repository, by every way they were given it. */
@@ -163,6 +172,21 @@ export type GitTreeEntry = {
   size: number | null;
 };
 
+/** An open Dependabot alert: one advisory of one package a manifest asks for. */
+export type GitHubDependabotAlert = {
+  /** GitHub's word for it: `NPM`, `PIP`, `RUST`. */
+  ecosystem: string;
+  name: string;
+  /** What the manifest asks for: `= 1.2.3` where a lockfile says, else a range. */
+  requirement: string | null;
+  severity: "CRITICAL" | "HIGH" | "MODERATE" | "LOW";
+  /** The first version without the flaw; null while there is none. */
+  fixed: string | null;
+  advisory: { id: string; summary: string };
+  /** The open pull request Dependabot made for it. */
+  pullRequest: { number: number; url: string } | null;
+};
+
 /** A pull request as the list of a branch's has it. */
 export type OpenedPullRequest = {
   number: number;
@@ -234,6 +258,12 @@ export interface GitHubApi {
     headSha: string,
   ): Promise<GitHubMergeConditions>;
   /**
+   * The open Dependabot alerts; null where the repository has them turned
+   * off. One request a page, never retried; needs `vulnerability_alerts: read`
+   * and `pull_requests: read`.
+   */
+  getDependabotAlerts(): Promise<GitHubDependabotAlert[] | null>;
+  /**
    * Issue or pull request `number` as its repository's issue list holds it.
    * No redirect is followed: "transferred" for an issue moved out of a
    * repository that reads, "renamed" when the repository itself moved.
@@ -294,6 +324,20 @@ export interface GitHubApi {
     number: number,
     page: number,
   ): Promise<{ reviews: GitHubPullRequestReview[]; more: boolean }>;
+  /**
+   * One page (from 1) of the comments on the pull request as a whole changed
+   * since `since`, and whether GitHub may hold more. One request, as above.
+   */
+  listPullRequestComments(
+    number: number,
+    since: Date,
+    page: number,
+  ): Promise<{ comments: GitHubPullRequestComment[]; more: boolean }>;
+  /**
+   * How many of this grant's reads GitHub answered as unchanged since they
+   * were last asked, which takes nothing of the rate limit.
+   */
+  unchangedReads(): number;
   /** Whether a review comments on any line. One request, as above. */
   reviewHasComments(number: number, reviewId: number): Promise<boolean>;
   /**

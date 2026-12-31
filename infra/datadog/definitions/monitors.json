@@ -6,7 +6,7 @@
       "name": "[Werft] readyz unavailable",
       "type": "service check",
       "query": "\"http.can_connect\".over(\"instance:werft-readyz\").by(\"env\").last(3).count_by_status()",
-      "message": "API readiness failed. Follow https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/operate/configuration/#api-settings.",
+      "message": "API readiness failed. Follow https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/reference/configuration/#계약.",
       "tags": ["service:werft-api", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 1, "warning": 1, "ok": 1 },
@@ -18,7 +18,7 @@
       "name": "[Werft] queue oldest age",
       "type": "metric alert",
       "query": "max(last_5m):max:werft.queue.oldest_age_seconds{*} > 30",
-      "message": "Input queue is not draining. Inspect scheduler health and capacity in https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#reconcilerscheduler와-worker-격리.",
+      "message": "Input queue is not draining. Inspect scheduler health and capacity in https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/explanation/isolation/#개요.",
       "tags": ["service:werft-scheduler", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 30 },
@@ -29,7 +29,7 @@
       "name": "[Werft] terminate acceptance latency",
       "type": "metric alert",
       "query": "avg(last_5m):p95:werft.terminate.acceptance.duration_ms{*} > 200",
-      "message": "Terminate acceptance p95 exceeded 200 ms. Correlate the API and control transaction logs by request_id; see https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/operate/configuration/#api-settings.",
+      "message": "Terminate acceptance p95 exceeded 200 ms. Correlate the API and control transaction logs by request_id; see https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/reference/configuration/#계약.",
       "tags": ["service:werft-api", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 200 },
@@ -40,7 +40,7 @@
       "name": "[Werft] unknown turn outcome",
       "type": "metric alert",
       "query": "max(last_5m):max:werft.turn.outcome_unknown_count{*} > 0",
-      "message": "A turn outcome is unknown. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#interrupt-뒤-결과를-알-수-없는-turn.",
+      "message": "A turn outcome is unknown. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#1-멈춘-세션-복구.",
       "tags": ["service:werft-worker", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 0 },
@@ -51,7 +51,7 @@
       "name": "[Werft] interrupt effect latency",
       "type": "metric alert",
       "query": "avg(last_5m):p95:werft.control.effect.duration_ms{operation:interrupt} > 5000",
-      "message": "Interrupt effect p95 exceeded 5 s. Correlate control.result and worker.turn.interrupt.stage by control_id; see https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#interrupt-뒤-결과를-알-수-없는-turn.",
+      "message": "Interrupt effect p95 exceeded 5 s. Correlate control.result and worker.turn.interrupt.stage by control_id; see https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#1-멈춘-세션-복구.",
       "tags": ["service:werft-worker", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 5000 },
@@ -62,7 +62,7 @@
       "name": "[Werft] checkpoint pending",
       "type": "metric alert",
       "query": "max(last_5m):max:werft.checkpoint.pending_age_seconds{*} > 300",
-      "message": "Checkpoint state has remained pending. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#checkpoint-복원이-계속-실패하는-세션.",
+      "message": "Checkpoint state has remained pending. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#1-멈춘-세션-복구.",
       "tags": ["service:werft-worker", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 300 },
@@ -73,7 +73,7 @@
       "name": "[Werft] checkpoint failure",
       "type": "metric alert",
       "query": "sum(last_5m):sum:werft.checkpoint.failed{*}.as_count() > 0",
-      "message": "Checkpoint capture or finalize failed. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#checkpoint-복원이-계속-실패하는-세션.",
+      "message": "Checkpoint capture or finalize failed. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#1-멈춘-세션-복구.",
       "tags": ["service:werft-worker", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 0 },
@@ -84,7 +84,7 @@
       "name": "[Werft] checkpoint capture late",
       "type": "metric alert",
       "query": "sum(last_5m):sum:werft.checkpoint.late{*}.as_count() > 0",
-      "message": "Checkpoint capture exceeded its interrupt budget. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#checkpoint-복원이-계속-실패하는-세션.",
+      "message": "Checkpoint capture exceeded its interrupt budget. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#1-멈춘-세션-복구.",
       "tags": ["service:werft-worker", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 0 },
@@ -95,7 +95,7 @@
       "name": "[Werft] checkpoint capture latency",
       "type": "metric alert",
       "query": "avg(last_5m):p95:werft.checkpoint.capture.duration_ms{*} > 20000",
-      "message": "Checkpoint capture p95 exceeded 20 s. Inspect durations_ms on worker.checkpoint.published; see https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#checkpoint-복원이-계속-실패하는-세션.",
+      "message": "Checkpoint capture p95 exceeded 20 s. Inspect durations_ms on worker.checkpoint.published; see https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#1-멈춘-세션-복구.",
       "tags": ["service:werft-worker", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 20000 },
@@ -139,7 +139,7 @@
       "name": "[Werft] stale execution lease",
       "type": "metric alert",
       "query": "max(last_5m):max:werft.lease.stale_count{*} > 0",
-      "message": "At least one live attempt is past lease expiry. Inspect reconciler health in https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#reconcilerscheduler와-worker-격리.",
+      "message": "At least one live attempt is past lease expiry. Inspect reconciler health in https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/explanation/isolation/#개요.",
       "tags": ["service:werft-reconciler", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 0 },
@@ -150,7 +150,7 @@
       "name": "[Werft] worker launch churn",
       "type": "metric alert",
       "query": "sum(last_10m):sum:werft.launch.failed{*}.as_count() > 3",
-      "message": "Worker resources are repeatedly failing to launch. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#시작-단계에서-계속-죽는-세션.",
+      "message": "Worker resources are repeatedly failing to launch. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#1-멈춘-세션-복구.",
       "tags": ["service:werft-scheduler", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 3 },
@@ -161,7 +161,7 @@
       "name": "[Werft] worker exit churn",
       "type": "metric alert",
       "query": "sum(last_10m):sum:werft.execution.exited{*}.as_count() > 5",
-      "message": "Worker resources are repeatedly exiting. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#시작-단계에서-계속-죽는-세션.",
+      "message": "Worker resources are repeatedly exiting. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#1-멈춘-세션-복구.",
       "tags": ["service:werft-scheduler", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 5 },
@@ -172,7 +172,7 @@
       "name": "[Werft] scheduler pass failed",
       "type": "metric alert",
       "query": "sum(last_5m):sum:werft.scheduler.pass_failed{*}.as_count() > 0",
-      "message": "A scheduler pass failed. Inspect its structured log and status file using https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#reconcilerscheduler와-worker-격리.",
+      "message": "A scheduler pass failed. Inspect its structured log and status file using https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/explanation/isolation/#개요.",
       "tags": ["service:werft-scheduler", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 0 },
@@ -183,7 +183,7 @@
       "name": "[Werft] provider fallback pricing",
       "type": "metric alert",
       "query": "max(last_1h):max:werft.provider.fallback_pricing_count_1h{*} > 0",
-      "message": "Provider usage had no known price: no price table or snapshot entry prices the call's model, or the call fell outside its model's rate card. Such a row (priced_by unknown) has no amount, so cost_usd leaves it out. Rows an older release recorded as fallback are counted here too, and cost_usd keeps the highest-rate amount it charged them. Find the model's real price before interpreting cost.",
+      "message": "Provider usage had no known price: no price table prices the call's model, or the call fell outside its model's rate card. Such a row (priced_by unknown) has no amount, so cost_usd leaves it out. Rows an older release recorded as fallback are counted here too, and cost_usd keeps the highest-rate amount it charged them. Find the model's real price before interpreting cost.",
       "tags": [
         "service:werft-egress-proxy",
         "threshold_stage:first-week-tuning"
@@ -197,7 +197,7 @@
       "name": "[Werft] provider hourly cost",
       "type": "metric alert",
       "query": "max(last_1h):max:werft.provider.cost_usd_1h{*} > 20",
-      "message": "Provider cost for the last hour exceeded the initial alpha threshold. Check installation and session limits in https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/operate/configuration/#installation-limits.",
+      "message": "Provider cost for the last hour exceeded the initial alpha threshold. Check installation and session limits in https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/reference/configuration/#계약.",
       "tags": [
         "service:werft-egress-proxy",
         "threshold_stage:first-week-tuning"
@@ -211,7 +211,7 @@
       "name": "[Werft] Docker disk pressure",
       "type": "metric alert",
       "query": "avg(last_10m):max:system.disk.in_use{*} by {host,device} > 0.8",
-      "message": "Docker host disk usage exceeded 80%. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/monitoring-datadog/.",
+      "message": "Docker host disk usage exceeded 80%. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/observability/.",
       "tags": ["service:docker", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 0.8 },
@@ -222,7 +222,7 @@
       "name": "[Werft] host inode pressure",
       "type": "metric alert",
       "query": "avg(last_10m):max:system.fs.inodes.in_use{*} by {host} > 0.8",
-      "message": "Host inode usage exceeded 80%. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/operate/execution/#worker-workspace의-상한과-회수.",
+      "message": "Host inode usage exceeded 80%. Follow https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/reference/storage/#계약.",
       "tags": ["service:docker", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 0.8 },

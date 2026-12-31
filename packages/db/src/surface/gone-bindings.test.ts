@@ -17,6 +17,7 @@ import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { reopenClosedByOlderImage } from "./attached-outbox-rows.ts";
+import { agentsBoundTo } from "./binding-reads.ts";
 import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const CHANNEL = "C0OLD";
@@ -177,6 +178,19 @@ beforeEach(async () => {
   });
   if (set.outcome !== "set") throw new Error(set.outcome);
   bindingId = set.binding.id;
+});
+
+test("a channel is asked of with an agent that is in it now, and only in its own workspace", async () => {
+  const boundTo = (workspace: string) =>
+    agentsBoundTo(db, workspace, [CHANNEL, "C0OTHER"]);
+  // Channels of the tests before stay bound to agents of their own.
+  await client.query("DELETE FROM surface_bindings WHERE id <> $1", [
+    bindingId,
+  ]);
+  expect(await boundTo(workspaceId)).toEqual(new Map([[CHANNEL, agentId]]));
+  expect(await boundTo(randomUUID())).toEqual(new Map());
+  await deleteChannel();
+  expect(await boundTo(workspaceId)).toEqual(new Map());
 });
 
 describe("what waits for a channel an owner gives up", () => {

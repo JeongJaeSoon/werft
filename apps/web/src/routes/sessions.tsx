@@ -5,26 +5,26 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
   ListSessionsResponse,
   SessionRelation,
-  SessionStatus,
+  SessionState,
+  SessionTab,
 } from "@werft-ai/contracts";
 import {
-  LISTED_ENDED_ADMISSION_STATES,
-  LISTED_OPEN_ADMISSION_STATES,
+  PILED_SESSION_STATES,
   queryKeysOf,
   readOnceMore,
+  SESSION_TAB_STATES,
   waitingSessionsQuery,
 } from "@werft-ai/core";
-import { useSession, useWerft } from "@werft-ai/react";
-import {
-  type SessionActionProps,
-  SessionDetail,
-  type SessionDetailTab,
+import { useWerft } from "@werft-ai/react";
+import type {
+  SessionActionProps,
+  SessionDetailTab,
 } from "@werft-ai/react/blocks";
 import { piledCountText } from "@werft-ai/react/components";
 import {
@@ -34,6 +34,7 @@ import {
   Button,
   cn,
   EmptyState,
+  FilterBar,
   Page,
   SearchInput,
   Tabs,
@@ -44,12 +45,7 @@ import {
 import { Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { agentsQuery } from "../api/queries.ts";
-import { useHasPermission, useMe, useScopeReason } from "../auth/guard.tsx";
-import {
-  budgetZeroRefusal,
-  useBudgetZeroOnSession,
-} from "../components/budget-zero.tsx";
-import { DockerGuide } from "../components/docker-guide.tsx";
+import { useHasPermission, useScopeReason } from "../auth/guard.tsx";
 import { hideRequestsQuery } from "../components/hidden-conversation.tsx";
 import {
   COUNT_STOPS,
@@ -62,39 +58,14 @@ import {
   useListFrom,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
-import {
-  HiddenSession,
-  SessionHideRequest,
-  SessionMenu,
-} from "../components/own-conversation-hiding.tsx";
-import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
-import { reasonCode, reasonKey } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
-import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
-import { useBackAfterLong } from "../components/session-seen.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
 import { ToastProvider } from "../components/toast.tsx";
-import { useOpened } from "../components/window-steps.tsx";
-import { errorKey, useI18n } from "../i18n/i18n.tsx";
-import { scheduleText } from "./agent-detail/routines.tsx";
-import { AdminStopNotice } from "./session-admin-stop.tsx";
-import {
-  useAgentStopOnSession,
-  useControlReason,
-} from "./session-agent-stop.tsx";
-import { carryOnOf } from "./session-carry.tsx";
-import { SessionOutputsPanel } from "./session-outputs.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { StopSessionById } from "./session-emergency-stop.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
-import { SessionShareAction } from "./session-share-change.tsx";
-import {
-  SessionTaskClosed,
-  SessionTaskNotice,
-  SessionTaskRules,
-} from "./session-task.tsx";
-import { useSessionWatching } from "./session-watching.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
   if (isApiError(error, "FORBIDDEN")) {
@@ -103,54 +74,53 @@ export function loadError(error: unknown, onRetry: () => void) {
   return <LoadFailure error={error} onRetry={onRetry} />;
 }
 
-/** The status tabs, in the order the design shows them. */
-export const SESSION_FILTERS = [
-  "needs_input",
-  "running",
-  "idle",
-  "failed",
-  "ended",
-] as const satisfies readonly (SessionStatus | "ended")[];
-export type SessionFilter = (typeof SESSION_FILTERS)[number];
+/** The tabs after the first, in the order they stand. */
+export const SESSION_FILTERS = Object.keys(SESSION_TAB_STATES) as SessionTab[];
 
-const OPEN = LISTED_OPEN_ADMISSION_STATES.join(",");
-const ENDED = LISTED_ENDED_ADMISSION_STATES.join(",");
+const statesOf = (tab: SessionTab): readonly SessionState[] =>
+  SESSION_TAB_STATES[tab];
 
-/**
- * What each tab asks the API for. A session closed or stopped can read `idle`
- * too; it waits for nothing, so it is under its own tab.
- */
-export const TAB_READ = {
-  needs_input: { status: "needs_input" },
-  running: { status: "running" },
-  idle: { status: "idle", admission_state: OPEN },
-  failed: { status: "failed" },
-  ended: { admission_state: ENDED },
-} as const satisfies Record<SessionFilter, SessionsFilter>;
+/** What a tab asks the API for. */
+export const tabRead = (tab: SessionTab) => ({
+  state: statesOf(tab).join(","),
+});
 
-/** The tab an address names. `cut_off` had a tab of its own; those sessions are idle. */
+export const SESSION_TAB_LABEL = {
+  needs_input: "sessions.status.needs_input",
+  running: "sessions.status.running",
+  idle: "sessionList.filter.idle",
+  needs_look: "sessions.status.needs_look",
+  ended: "sessions.status.ended",
+} as const satisfies Record<SessionTab, MessageKey>;
+
+// Tabs older addresses name.
+const FORMER_TABS: Readonly<Record<string, SessionTab>> = {
+  cut_off: "idle",
+  failed: "needs_look",
+};
+
+/** The tab an address names. */
 const filterNamed = (status: unknown) =>
-  SESSION_FILTERS.find(
-    (name) => name === (status === "cut_off" ? "idle" : status),
-  );
+  SESSION_FILTERS.find((name) => name === status) ??
+  (typeof status === "string" && Object.hasOwn(FORMER_TABS, status)
+    ? FORMER_TABS[status]
+    : undefined);
 
-type StatusCounts = CountSessionsResponse["counts"];
-type TabNumbers = Readonly<Record<SessionFilter | "all" | "queued", number>>;
+type TabNumbers = Readonly<Record<SessionTab | "all", number>>;
 
-/** Each tab's number, from the counts of the open sessions and of the ended. */
-function tabNumbers(open: StatusCounts, ended: StatusCounts): TabNumbers {
-  // `idle` counts the cut-off sessions too.
-  const sum = ({ cut_off: _, ...statuses }: StatusCounts) =>
-    Object.values(statuses).reduce((total, n) => total + n, 0);
-  const both = (status: SessionStatus) => open[status] + ended[status];
+/** Each tab's number, from how many sessions are at each of its states. */
+function tabNumbers(
+  states: CountSessionsResponse["states"],
+): TabNumbers | undefined {
+  if (!states) return undefined;
+  const of = (tab: SessionTab) =>
+    statesOf(tab).reduce((sum, state) => sum + states[state], 0);
+  const tabs = Object.fromEntries(
+    SESSION_FILTERS.map((tab) => [tab, of(tab)]),
+  ) as Record<SessionTab, number>;
   return {
-    all: sum(open) + sum(ended),
-    queued: both("queued"),
-    needs_input: both("needs_input"),
-    running: both("running"),
-    idle: open.idle,
-    failed: both("failed"),
-    ended: sum(ended),
+    ...tabs,
+    all: Object.values(tabs).reduce((sum, n) => sum + n, 0),
   };
 }
 
@@ -161,17 +131,12 @@ export interface SessionTabCounts {
   readonly hidden: TabNumbers | undefined;
 }
 
-// The tabs whose sessions pile up: the API stops their counts one past 1,000.
-const PILED_TABS: readonly (SessionFilter | "all")[] = [
-  "all",
-  "idle",
-  "failed",
-  "ended",
-];
-
 /** A tab's count as shown: "1,000+" past where the API stopped counting. */
-const countText = (count: number, status: SessionFilter | "all") =>
-  PILED_TABS.includes(status) ? piledCountText(count) : count;
+const countText = (count: number, tab: SessionTab | "all") =>
+  tab === "all" ||
+  statesOf(tab).some((state) => PILED_SESSION_STATES.includes(state))
+    ? piledCountText(count)
+    : count;
 
 /** The relation filter's choices past "all", in the design's order. */
 const SESSION_RELATIONS = [
@@ -183,7 +148,7 @@ export type SessionRelationFilter = (typeof SESSION_RELATIONS)[number];
 
 export interface SessionsSearch {
   /** Absent for every session, so a plain sessions link opens them all. */
-  readonly status?: SessionFilter;
+  readonly status?: SessionTab;
   /** Absent for every relation, the API's own default. */
   readonly relation?: SessionRelationFilter;
   /** One agent's sessions; absent for every agent's. */
@@ -211,7 +176,7 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function withSessionsFilter(
   current: SessionsSearch,
   change: {
-    readonly status?: SessionFilter | null;
+    readonly status?: SessionTab | null;
     readonly relation?: SessionRelationFilter | null;
     readonly agent_id?: string | null;
   },
@@ -272,18 +237,17 @@ export function sessionSearch(search: Record<string, unknown>): SessionSearch {
 
 /**
  * The sessions page's tabs: every session, each status, and last, for those
- * who may list them, the sessions the cleanup deletes and the conversations
- * hidden, each on a screen of its own.
+ * who may list them, what is hidden, on a screen of its own.
  */
 export function SessionTabs({
   value,
   counts,
   onPick,
 }: {
-  readonly value: SessionFilter | "all" | "cleanups" | "hidden";
+  readonly value: SessionTab | "all" | "hidden";
   readonly counts: SessionTabCounts | undefined;
-  /** A status picked, or null for every session. */
-  readonly onPick: (status: SessionFilter | null) => void;
+  /** A tab picked, or null for every session. */
+  readonly onPick: (tab: SessionTab | null) => void;
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -292,18 +256,16 @@ export function SessionTabs({
   const hides = useHasPermission("conversation.hide");
   const requests = useQuery({ ...hideRequestsQuery(client), enabled: hides });
   const waiting = requests.data?.length || undefined;
-  const kept = useCleanupCounts();
-  const expiring = kept && kept.notified + kept.deleted + kept.purging;
   const row = useActiveTabInView(value, counts ? "counted" : "");
   const trigger = "group-data-[variant=line]/tabs-list:h-9.25";
   return (
     <Tabs
       value={value}
-      // The arrows only move between the tabs: the last ones are other screens.
+      // The arrows only move between the tabs: the last one is another screen.
       activationMode="manual"
       onValueChange={(next) =>
-        next === "cleanups" || next === "hidden"
-          ? void navigate({ to: `/sessions/${next}` })
+        next === "hidden"
+          ? void navigate({ to: "/sessions/hidden" })
           : onPick(filterNamed(next) ?? null)
       }
     >
@@ -331,22 +293,11 @@ export function SessionTabs({
             {t(
               name === "all"
                 ? "sessionList.filter.all"
-                : name === "ended"
-                  ? "mySessions.tab.ended"
-                  : `sessions.status.${name}`,
+                : SESSION_TAB_LABEL[name],
             )}
           </TabsTrigger>
         ))}
-        {cleanups ? (
-          <TabsTrigger
-            value="cleanups"
-            count={expiring || undefined}
-            className={trigger}
-          >
-            {t("sessionCleanups.nav")}
-          </TabsTrigger>
-        ) : null}
-        {hides ? (
+        {hides || cleanups ? (
           <TabsTrigger
             value="hidden"
             count={waiting}
@@ -388,6 +339,7 @@ export function SessionsScreen() {
   const hidden = counts.data?.hidden?.[tab] ?? 0;
   // Everyone else's counts are of the sessions they can see.
   const countsAll = useHasPermission("session.workspace_list");
+  const stopsById = useHasPermission("session.execution_revoke");
   const [from, goTo] = useListFrom();
   // A new filter leaves `from` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
@@ -414,6 +366,13 @@ export function SessionsScreen() {
     <Page
       title={t("sessionList.adminTitle")}
       description={t(countsAll ? "sessionList.adminIntro" : "sessions.intro")}
+      actions={
+        stopsById ? (
+          <ToastProvider dismissLabel={t("common.dismiss")}>
+            <StopSessionById />
+          </ToastProvider>
+        ) : undefined
+      }
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -423,10 +382,7 @@ export function SessionsScreen() {
             onPick={(next) => go(withSessionsFilter(address, { status: next }))}
           />
           {/* 24px under the tabs from md; below it the column's own 16. */}
-          <div
-            data-slot="list-toolbar"
-            className="flex flex-wrap items-center gap-2.5 max-md:grid max-md:grid-cols-2 max-md:*:w-full max-md:*:max-w-none max-md:[&>:first-child]:col-span-2 md:mt-2 md:[&>*+*]:w-49.5 [&_[data-slot=native-select-wrapper]]:w-full"
-          >
+          <FilterBar className="md:mt-2">
             <SearchInput
               ref={search}
               type="search"
@@ -438,7 +394,6 @@ export function SessionsScreen() {
                 setQuery(event.target.value);
                 if (from > 1) goTo(1, { replace: true });
               }}
-              wrapperClassName="w-full max-w-none flex-none md:w-60.5"
             />
             <SelectFilter
               label={t("sessionList.relation.label")}
@@ -457,7 +412,7 @@ export function SessionsScreen() {
                 go(withSessionsFilter(address, { agent_id: next }))
               }
             />
-          </div>
+          </FilterBar>
           {left ? (
             <Alert>
               <AlertDescription>{t("sessionList.departed")}</AlertDescription>
@@ -477,7 +432,7 @@ export function SessionsScreen() {
           ) : null}
           <SessionsView
             filter={{
-              ...(status ? TAB_READ[status] : {}),
+              ...(status ? tabRead(status) : {}),
               ...narrowed,
             }}
             count={
@@ -594,9 +549,8 @@ function useFollowListRefresh() {
 }
 
 interface SessionsFilter extends Pick<SessionsSearch, "relation" | "agent_id"> {
-  /** One status, or several with commas between, as the API takes them. */
-  readonly status?: string;
-  readonly admission_state?: string;
+  /** One state, or several with commas between, as the API takes them. */
+  readonly state?: string;
   readonly requester_departed?: "true";
   readonly finished_since?: string;
   readonly failed_since?: string;
@@ -637,7 +591,7 @@ export function useListedSessions(filter: SessionsFilter) {
 /** The sessions' counts, for the filters the list is read with. */
 export function sessionCountsQuery(
   client: ApiClient,
-  filter: Omit<SessionsFilter, "status">,
+  filter: Omit<SessionsFilter, "state"> & { readonly by?: "state" },
 ) {
   return {
     queryKey: [...statusLists(client), "counts", filter],
@@ -652,9 +606,9 @@ export function sessionCountsQuery(
   };
 }
 
-/** Every tab's number, once both of the counts they are made of are read. */
+/** Every tab's number, all of one read. */
 export function useSessionTabCounts(
-  filter: Omit<SessionsFilter, "status" | "admission_state"> = {},
+  filter: Omit<SessionsFilter, "state"> = {},
 ): {
   readonly data: SessionTabCounts | undefined;
   readonly isPlaceholderData: boolean;
@@ -663,24 +617,16 @@ export function useSessionTabCounts(
   // Here, read whatever the tab: the counts follow every list refresh, and
   // so does the filtered list under the same key.
   useFollowListRefresh();
-  const open = useQuery(
-    sessionCountsQuery(client, { ...filter, admission_state: OPEN }),
+  const counts = useQuery(
+    sessionCountsQuery(client, { ...filter, by: "state" }),
   );
-  const ended = useQuery(
-    sessionCountsQuery(client, { ...filter, admission_state: ENDED }),
-  );
+  const listed = tabNumbers(counts.data?.states);
   return {
-    data:
-      open.data && ended.data
-        ? {
-            listed: tabNumbers(open.data.counts, ended.data.counts),
-            hidden:
-              open.data.out_of_view && ended.data.out_of_view
-                ? tabNumbers(open.data.out_of_view, ended.data.out_of_view)
-                : undefined,
-          }
-        : undefined,
-    isPlaceholderData: open.isPlaceholderData || ended.isPlaceholderData,
+    data: listed && {
+      listed,
+      hidden: tabNumbers(counts.data?.out_of_view_states),
+    },
+    isPlaceholderData: counts.isPlaceholderData,
   };
 }
 
@@ -745,7 +691,7 @@ export function SessionsView({
         ) : (
           <EmptyState
             title={
-              filter.status === undefined
+              filter.state === undefined
                 ? t("sessions.empty")
                 : t("sessionList.filter.empty")
             }
@@ -785,115 +731,4 @@ export function useUnavailable(): SessionActionProps["unavailable"] {
     ...(control ? { control } : {}),
     ...(send ? { send } : {}),
   };
-}
-
-const SESSION_REFUSALS = {
-  terminated: "session.adminStop.refused",
-  agent_deleted: "session.agentDeleted",
-  restricted_by_policy: "guard.restricted",
-  share_view_only: "session.viewOnly.send",
-} as const;
-
-export function SessionDetailScreen() {
-  const { t, locale } = useI18n();
-  const { id } = useParams({ from: "/authed/sessions/$id" });
-  const { tab } = sessionSearch(useSearch({ from: "/authed/sessions/$id" }));
-  const navigate = useNavigate({ from: "/sessions/$id" });
-  const unavailable = useUnavailable();
-  const agentStop = useAgentStopOnSession(id);
-  const budgetZero = useBudgetZeroOnSession(id);
-  const watching = useSessionWatching(id);
-  // Interrupting is not among them: whoever may write may also stop a turn.
-  const session = useSession(id).data;
-  const control = useControlReason(session);
-  const viewOnly =
-    session?.view_only === true ? t("session.viewOnly.control") : undefined;
-  const why = viewOnly ?? control;
-  const withheld: SessionActionProps["unavailable"] = {
-    ...(session?.controllable === false && why
-      ? { pause: why, resume: why, restart: why, terminate: why, recover: why }
-      : {}),
-    // Whoever started it still stops it, and does nothing more.
-    ...(viewOnly && {
-      send: t("session.viewOnly.send"),
-      resume: viewOnly,
-      restart: viewOnly,
-      recover: viewOnly,
-    }),
-    ...(viewOnly && session?.controllable === false && { interrupt: viewOnly }),
-  };
-  const principal = useMe()?.principal;
-  const phoneHeaderSlot = usePhoneHeaderSlot();
-  const longAway = useBackAfterLong(id);
-  const info = useOpened("panel");
-  return (
-    // The screen fills the shell's main area, so the chat reaches the bottom.
-    <div className="flex flex-1 flex-col">
-      <ToastProvider dismissLabel={t("common.dismiss")}>
-        <SessionDetail
-          id={id}
-          routineSchedule={({ schedule, time_zone }) =>
-            scheduleText(t, locale, schedule, time_zone)
-          }
-          budgetLink={budgetZero.link}
-          setsBudget={budgetZero.sets}
-          budgetZeroSaid={budgetZero.said}
-          longAway={longAway}
-          phoneHeaderSlot={phoneHeaderSlot}
-          viewerUserId={principal?.kind === "user" ? principal.id : undefined}
-          tab={tab}
-          onTabChange={(next) =>
-            void navigate({
-              search: (rest) => ({ ...rest, tab: next }),
-              replace: true,
-            })
-          }
-          loading={<StatusScreen kind="loading" />}
-          renderError={loadError}
-          panelOpen={info.open}
-          onPanelOpenChange={info.setOpen}
-          panel={(session, report) => (
-            <SessionOutputsPanel session={session} onSummary={report} />
-          )}
-          notice={(session) => (
-            <>
-              {agentStop.notice}
-              {budgetZero.notice}
-              {session ? <AdminStopNotice session={session} /> : null}
-              {session ? <SessionTaskNotice session={session} /> : null}
-              {session ? <SessionHideRequest sessionId={id} /> : null}
-            </>
-          )}
-          menu={<SessionMenu key={id} sessionId={id} />}
-          hidden={(notFound) => (
-            <HiddenSession sessionId={id} notFound={notFound} />
-          )}
-          info={(session) => <SessionTaskRules session={session} />}
-          finishedNote={(session) => <SessionTaskClosed session={session} />}
-          watching={watching}
-          shareAction={(session, share) => (
-            <SessionShareAction session={session} share={share} />
-          )}
-          carryOn={carryOnOf}
-          dockerGuide={<DockerGuide />}
-          noApproverAction={(session) =>
-            session.agent ? (
-              <NoApproverAdminsLink agentId={session.agent.id} />
-            ) : null
-          }
-          unavailable={{
-            ...budgetZero.unavailable,
-            ...agentStop.unavailable,
-            ...withheld,
-            ...unavailable,
-          }}
-          refusal={(error) =>
-            reasonCode(error) === "agent_budget_zero"
-              ? budgetZeroRefusal(t)
-              : t(reasonKey(error, SESSION_REFUSALS) ?? errorKey(error.code))
-          }
-        />
-      </ToastProvider>
-    </div>
-  );
 }

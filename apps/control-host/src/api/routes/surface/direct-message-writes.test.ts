@@ -35,10 +35,7 @@ const TAKEN = postDmMessageResponseSchema.parse({
   not_started: null,
 });
 
-type Service = Pick<
-  DirectMessageWriteService,
-  "post" | "resendMirror" | "startTaskDraft"
->;
+type Service = DirectMessageWriteService;
 
 function app(service: Partial<Service>) {
   const refuse = async () => {
@@ -49,6 +46,7 @@ function app(service: Partial<Service>) {
       registerDirectMessageWriteRoutes(router, {
         post: service.post ?? refuse,
         resendMirror: service.resendMirror ?? refuse,
+        move: service.move ?? refuse,
         startTaskDraft: service.startTaskDraft ?? refuse,
       }),
   });
@@ -198,6 +196,75 @@ describe("POST /v1/agents/{id}/dm/messages", () => {
       [409, "IDEMPOTENCY_CONFLICT", null],
       [503, "BACKEND_UNAVAILABLE", null],
     ]);
+  });
+});
+
+describe("POST /v1/agents/{id}/dm/messages/{message_id}/move", () => {
+  const topic = randomUUID();
+  const moveTo = (body: unknown) => {
+    const { url, init } = post(body, `${postPath}/${MESSAGE}/move`);
+    return app({
+      move: async (_caller, agentId, messageId, read) => {
+        expect([agentId, messageId]).toEqual([AGENT, MESSAGE]);
+        const { to } = await read();
+        return { topic_id: to.kind === "thread" ? to.topic_id : null };
+      },
+    }).request(url, init);
+  };
+
+  test("answers where the message is now", async () => {
+    const seen: unknown[] = [];
+    for (const body of [
+      { from_topic_id: null, to: { kind: "thread", topic_id: topic } },
+      { from_topic_id: topic, to: { kind: "talk" } },
+    ]) {
+      const response = await moveTo(body);
+      seen.push([response.status, await response.json()]);
+    }
+    expect(seen).toEqual([
+      [200, { topic_id: topic }],
+      [200, { topic_id: null }],
+    ]);
+  });
+
+  test("the service's refusals keep their status and reason, and a body too large is 413", async () => {
+    const { url, init } = post({}, `${postPath}/${MESSAGE}/move`);
+    const seen: unknown[] = [];
+    for (const error of [
+      new SessionServiceError("FORBIDDEN", "refused"),
+      new SessionServiceError("NOT_FOUND", "refused"),
+      new SessionServiceError("REVISION_CONFLICT", "refused", undefined, {
+        reason_code: "message_moved",
+      }),
+      new SessionServiceError("BACKEND_UNAVAILABLE", "refused"),
+    ]) {
+      const response = await app({
+        move: async () => {
+          throw error;
+        },
+      }).request(url, init);
+      const body = (await response.json()) as {
+        error: { details?: { reason_code?: string } };
+      };
+      seen.push([response.status, body.error.details?.reason_code ?? null]);
+    }
+    expect(seen).toEqual([
+      [403, null],
+      [404, null],
+      [409, "message_moved"],
+      [503, null],
+    ]);
+    const large = await moveTo({ pad: "x".repeat(REQUEST_BODY_MAX_BYTES) });
+    expect(large.status).toBe(413);
+  });
+
+  test("400 for a move to where the message is", async () => {
+    for (const body of [
+      { from_topic_id: null, to: { kind: "talk" } },
+      { from_topic_id: topic, to: { kind: "thread", topic_id: topic } },
+    ]) {
+      expect((await moveTo(body)).status).toBe(400);
+    }
   });
 });
 

@@ -411,6 +411,93 @@ describe("a routine's draft card", () => {
     },
   );
 
+  test("a card for members alone says the home channel is where a look-around proposes, and a task's as ever", () => {
+    const placeOf = (over: object) => {
+      const blocks = slackRoutineProposalRowBlocks({
+        kind: "routine_proposal",
+        body: {
+          text: "I can look every morning.",
+          locale: "en",
+          routine_proposal: {
+            id: crypto.randomUUID(),
+            name: "Rounds",
+            instructions: "Look around.",
+            schedule: { kind: "daily", time: time("09:00") },
+            time_zone: "Asia/Seoul",
+            next_run_at: "2026-12-21T00:00:00.000Z",
+            thread_ts: null,
+            on_count: 1,
+            runs_within_day: 1,
+            run_token_max: null,
+            says_why: true,
+            ...over,
+          },
+        },
+      });
+      return fieldsOf({ blocks: blocks ?? [] }).at(-1);
+    };
+    const sources = [{ kind: "past_tasks" }];
+    expect(placeOf({ sources, members_only: true })).toContain(
+      "The agent's home channel",
+    );
+    expect(placeOf({ sources })).toContain("This channel");
+    expect(placeOf({ members_only: true })).toContain(
+      "A new thread in this channel",
+    );
+  });
+
+  test.each([
+    [
+      "ko",
+      "이 채널",
+      "다른 채널",
+      "  ↳ 아직 보지 않아요. 켠 뒤에 에이전트 관리자가 콘솔의 이 루틴 화면에서 [볼 채널]로 골라야 봐요",
+      "  ↳ 비공개 채널은 볼 곳으로 고를 수 없어요",
+      "지금은 볼 수 있는 곳이 하나도 없어요. 이대로 켜면 아무 일도 찾지 못해요",
+    ],
+    [
+      "en",
+      "This channel",
+      "Another channel",
+      "  ↳ Not watched yet. Once it is started, a manager of the agent has to pick it with [Channels to watch] on this routine's page in the console",
+      "  ↳ A private channel can't be picked as a place to look at",
+      "None of these places can be read now. If you start it like this, it will find nothing",
+    ],
+    [
+      "ja",
+      "このチャンネル",
+      "ほかのチャンネル",
+      "  ↳ まだ見ません。開始後に、エージェントの管理者がコンソールのこのルーティンの画面の［見るチャンネル］で選ぶと見るようになります",
+      "  ↳ 非公開チャンネルは見る場所に選べません",
+      "いま確認できる場所が一つもありません。このまま開始しても、何も見つかりません",
+    ],
+  ] as const)(
+    "a look-around's says of each channel it was asked to watch that it does not yet, and who picks it where, before its [Start]: %s",
+    (locale, here, other, notYet, isPrivate, none) => {
+      const placesOf = (over: Partial<SlackRoutineDraft>) => {
+        const message = card(over, locale);
+        expect(blocksOf(message).at(-1)?.type).toBe("actions");
+        const { text } = blocksOf(message)[2]?.text as { text: string };
+        return text.split("\n").slice(1);
+      };
+      const code = { kind: "code" as const, name: "acme/app" };
+      expect(
+        placesOf({
+          sources: [code],
+          askedChannels: [{ here: "public" }, { name: "releases" }],
+        }).slice(1),
+      ).toEqual([here, notYet, "#releases", notYet]);
+      // With no place at all, everyone is told it finds nothing as it is.
+      expect(
+        placesOf({
+          sources: [],
+          askedChannels: [{ here: "private" }, { name: "" }],
+        }),
+      ).toEqual([here, isPrivate, other, notYet, none]);
+      expect(placesOf({ sources: [code] })).toHaveLength(1);
+    },
+  );
+
   test("everything the model wrote goes as plain text, and the notification text is escaped", () => {
     const loud = "<!channel> ping <@U0ALL>";
     const message = slackRoutineProposalMessage({
@@ -435,10 +522,30 @@ describe("a routine's draft card", () => {
     );
   });
 
-  test("a long task is cut to what one section holds", () => {
-    const long = card({ instructions: "x".repeat(5000) });
-    expect([...(blocksOf(long)[2]?.text?.text ?? "")].length).toBe(3000);
-  });
+  test.each([
+    ["one word", "x".repeat(4000), ""],
+    ["characters of two halves", "🗂".repeat(2000), ""],
+    ["such characters after one letter", `a${"🗂".repeat(2000)}`, ""],
+    ["sentences", `${"Look again. ".repeat(330)}The end.`, " "],
+    ["lines", `${"Look at one more place\n".repeat(170)}The end.`, "\n"],
+  ])(
+    "a long task of %s is read to its end, over as many sections as it takes",
+    (_, instructions, cut) => {
+      const texts = blocksOf(card({ instructions }))
+        .slice(2)
+        .flatMap(({ type, text }) => (type === "section" && text ? text : []));
+      expect(texts.length).toBeGreaterThan(1);
+      for (const { type, text } of texts) {
+        expect(type).toBe("plain_text");
+        expect(text.length).toBeLessThanOrEqual(3000);
+        // No half of a character on its own.
+        expect(text).not.toMatch(/\p{Surrogate}/u);
+      }
+      expect(texts.map(({ text }) => text).join(cut)).toBe(
+        `할 일\n${instructions}`,
+      );
+    },
+  );
 });
 
 describe("the card once its time to start passed", () => {

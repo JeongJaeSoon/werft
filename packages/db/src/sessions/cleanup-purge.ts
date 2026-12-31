@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { SessionRemovalCause } from "@werft-ai/contracts";
 import {
   type DeletionRecords,
   SESSION_PURGE_CLAIM_MS,
@@ -18,6 +19,7 @@ import { forgetMountsOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionHidingOf } from "./cleanup-hidden.ts";
 import { cleanupKeep } from "./cleanup-keep.ts";
 import {
   DENIED_REQUEST_SKELETON,
@@ -35,8 +37,10 @@ import {
 import { lockSessionForControl } from "./control-locks.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 import { recordSessionPurge } from "./purge-again.ts";
+import { removalCause } from "./put-away.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { failForksOf } from "./session-forks.ts";
+import { dropWebAddressesOfSession } from "./web-addresses.ts";
 
 /** The receipt of a deleted session purged. */
 export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
@@ -54,14 +58,6 @@ export type SessionPurgeParticipation = {
     tx: Database,
     session: { sessionId: string; turnIds: readonly number[] },
   ): Promise<number>;
-};
-
-/** For an installation no surface takes part in: nothing of its to delete. */
-export const purgeWithoutSurface: SessionPurgeParticipation = {
-  async begin() {},
-  async clear() {
-    return 0;
-  },
 };
 
 type Purged = {
@@ -99,14 +95,20 @@ export const PURGED_BY = {
   session_progress_notes: "session_id",
   session_unread_files: "session_id",
   session_opened_files: "session_id",
+  session_package_notices: "session_id",
   session_package_versions: "session_id",
   session_sent_files: "session_id",
+  told_errors: "session_id",
   session_file_origins: "session_id",
   message_files: "session_id",
   unassigned_sessions: "session_id",
+  web_addresses: "here",
+  web_read_grants: "session_id",
   no_approver_notices: "session_id",
   mcp_account_asks: "session_id",
+  mcp_connection_waits: "session_id",
   retired_catalog_mcp_notices: "session_id",
+  routine_cards: "session_id",
   session_shares: "session_id",
   session_share_targets: "cascade",
   turn_continuations: "here",
@@ -206,14 +208,15 @@ export function createPostgresSessionPurge(
       if (!takenOver && !row.ready) return "waiting" as const;
       const claimed = rowsOf(
         await tx.execute(sql`
-          UPDATE session_cleanups
-          SET state = 'purging', purge_claimed_at = now()${
-            // Of one taken over the share may be gone already.
-            takenOver
-              ? sql``
-              : sql`, share_scope = (SELECT ${readScope(sql`s`)}
+          UPDATE session_cleanups c
+          SET state = 'purging', cause = ${removalCause},
+            purge_claimed_at = now()${
+              // Of one taken over the share may be gone already.
+              takenOver
+                ? sql``
+                : sql`, share_scope = (SELECT ${readScope(sql`s`)}
                   FROM ${sessions} s WHERE s.id = ${sessionId}::uuid)`
-          }
+            }
           WHERE session_id = ${sessionId}::uuid AND state = ${row.state}
           RETURNING session_id`),
       );
@@ -290,7 +293,8 @@ export function createPostgresSessionPurge(
         DELETE FROM session_carried_turns WHERE ${of} AND position > 0`);
       await db.execute(sql`
         UPDATE session_carried_turns
-        SET asked = NULL, asked_by = NULL, answered = NULL, sources = NULL
+        SET asked = NULL, asked_by = NULL, answered = NULL,
+          answer_lost = false, sources = NULL
         WHERE ${of}`);
       done.other += await gone(sql`
         DELETE FROM turn_continuations
@@ -303,6 +307,7 @@ export function createPostgresSessionPurge(
         DELETE FROM worker_launches WHERE ${of}
           OR execution_id IN (SELECT e.id FROM executions e
             WHERE e.session_id = ${sessionId}::uuid)`);
+      done.other += await dropWebAddressesOfSession(db, sessionId);
       for (const [table, by] of Object.entries(PURGED_BY)) {
         if (by === "session_id") {
           done.other += await gone(
@@ -374,13 +379,14 @@ export function createPostgresSessionPurge(
         const session = await lockSessionForControl(tx, { sessionId, attempt });
         if (!session) return false;
         const [row] = rowsOf<{
+          cause: SessionRemovalCause;
           deleted_at: Date | string;
           purged_at: Date | string;
         }>(
           await tx.execute(sql`
-            UPDATE session_cleanups SET state = 'purged', purged_at = now()
+            UPDATE session_cleanups c SET state = 'purged', purged_at = now()
             WHERE session_id = ${sessionId}::uuid AND state = 'purging'
-            RETURNING deleted_at, purged_at`),
+            RETURNING ${removalCause} AS cause, deleted_at, purged_at`),
         );
         if (!row) return false;
         await tx.execute(sql`
@@ -394,7 +400,13 @@ export function createPostgresSessionPurge(
           status: "succeeded",
           // Ids, times and counts only: no title, text or name.
           result: {
-            by: INACTIVE_CLEANUP,
+            cause: row.cause,
+            ...(row.cause === "unused" ? { by: INACTIVE_CLEANUP } : {}),
+            // Whose deletion it was, and why, is said by that conversation's
+            // own receipts.
+            ...(row.cause === "person_deleted"
+              ? { hidden_id: await sessionHidingOf(tx, sessionId) }
+              : {}),
             deleted_at: iso(row.deleted_at),
             purged_at: iso(row.purged_at),
             // Its counts are then of the run that ended it alone.

@@ -11,6 +11,7 @@ import type {
   DmHiddenTopic,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import type { SessionHostMenu } from "@werft-ai/react/blocks";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
   Alert,
@@ -28,7 +29,7 @@ import {
   PageBreadcrumbLink,
   RadioGroup,
   RadioGroupItem,
-  RowMenu,
+  RefusalNote,
   RowMenuItem,
   Text,
 } from "@werft-ai/ui";
@@ -39,6 +40,7 @@ import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import {
   HIDE_REASONS,
   type HideReason,
+  hasMoved,
   reasonText,
 } from "./hidden-conversation.tsx";
 import { useNotify } from "./toast.tsx";
@@ -78,11 +80,15 @@ function useAt() {
   return (iso: string) => formatTableDateTime(iso, locale, { now: Date.now() });
 }
 
-/** Sends or calls off a request, then reads again what the caller is told. */
+/**
+ * Sends or calls off a request, then reads again what the caller is told.
+ * `noted` says a refusal itself, where the button is still there after it.
+ */
 function useOwnHidingChange<V>(
   conversationId: string,
   said: "hiddenConversations.ask.toast" | "hiddenConversations.ask.undone",
   change: (client: ApiClient, input: V) => Promise<unknown>,
+  noted = false,
 ) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -91,15 +97,11 @@ function useOwnHidingChange<V>(
   return useMutation<unknown, ApiError, V>({
     mutationFn: (input) => change(client, input),
     onSuccess: () => notify(t(said)),
-    onError: (error) =>
-      notify(
-        t(
-          error.code === "NOT_FOUND" || error.code === "REQUEST_STALE"
-            ? "hiddenConversations.ask.moved"
-            : errorKey(error.code),
-        ),
-        { tone: "error" },
-      ),
+    onError: (error) => {
+      if (hasMoved(error))
+        notify(t("hiddenConversations.ask.moved"), { tone: "error" });
+      else if (!noted) notify(t(errorKey(error.code)), { tone: "error" });
+    },
     onSettled: () =>
       cache.invalidateQueries({
         queryKey: ownHidingQuery(client, conversationId).queryKey,
@@ -193,18 +195,24 @@ function UndoRequest({
           params: { path: { id: requestId } },
         }),
       ),
+    true,
   );
   return (
-    <Button
-      type="button"
-      {...(inline ? INLINE : ({ variant: "outline", size: "sm" } as const))}
-      aria-busy={undo.isPending || undefined}
-      onClick={() => {
-        if (!undo.isPending) undo.mutate();
-      }}
-    >
-      {t("hiddenConversations.ask.undo")}
-    </Button>
+    <>
+      <Button
+        type="button"
+        {...(inline ? INLINE : ({ variant: "outline", size: "sm" } as const))}
+        aria-busy={undo.isPending || undefined}
+        onClick={() => {
+          if (!undo.isPending) undo.mutate();
+        }}
+      >
+        {t("hiddenConversations.ask.undo")}
+      </Button>
+      {undo.error && !hasMoved(undo.error) ? (
+        <RefusalNote>{t(errorKey(undo.error.code))}</RefusalNote>
+      ) : null}
+    </>
   );
 }
 
@@ -216,55 +224,55 @@ const INLINE = {
 } as const;
 
 /**
- * The ⋯ menu at the end of a session's head. It is not drawn while nothing in
- * it is the viewer's to do.
+ * What hiding adds to the ⋯ menu of a session's head: an owner hides the
+ * conversation, and whoever began it asks for that.
  */
-export function SessionMenu({ sessionId }: { readonly sessionId: string }) {
+export function useSessionHideMenu(sessionId: string): SessionHostMenu & {
+  readonly dialog: ReactNode;
+} {
   const { t } = useI18n();
   const navigate = useNavigate();
   const hides = useHasPermission("conversation.hide");
   const told = useOwnHiding(sessionId);
-  const [asking, setAsking] = useState(false);
+  const [askingFor, setAskingFor] = useState<string | null>(null);
   const asks = !hides && told?.may_request === true && told.request === null;
-  return (
-    <>
-      {hides || asks ? (
-        <RowMenu label={t("hiddenConversations.menu")}>
-          {(close) =>
-            hides ? (
-              <RowMenuItem
-                onSelect={() => {
-                  close();
-                  void navigate({
-                    to: "/sessions/hidden/new",
-                    search: { conversation: sessionId },
-                  });
-                }}
-              >
-                {t("hiddenConversations.hide")}
-              </RowMenuItem>
-            ) : (
-              <RowMenuItem
-                onSelect={() => {
-                  // The dialog gives the focus back to the menu's button.
-                  close()?.focus();
-                  setAsking(true);
-                }}
-              >
-                {t("hiddenConversations.ask")}
-              </RowMenuItem>
-            )
-          }
-        </RowMenu>
-      ) : null}
-      {asking ? (
+  return {
+    items: asks
+      ? (close) => (
+          <RowMenuItem
+            onSelect={() => {
+              // The dialog gives the focus back to the menu's button.
+              close()?.focus();
+              setAskingFor(sessionId);
+            }}
+          >
+            {t("hiddenConversations.ask")}
+          </RowMenuItem>
+        )
+      : undefined,
+    adminItems: hides
+      ? (close) => (
+          <RowMenuItem
+            onSelect={() => {
+              close();
+              void navigate({
+                to: "/sessions/hidden/new",
+                search: { conversation: sessionId },
+              });
+            }}
+          >
+            {t("hiddenConversations.hide")}
+          </RowMenuItem>
+        )
+      : undefined,
+    dialog:
+      askingFor === sessionId ? (
         <AskDialog
           conversationId={sessionId}
-          onClose={() => setAsking(false)}
+          onClose={() => setAskingFor(null)}
         />
-      ) : null}
-    </>
-  );
+      ) : null,
+  };
 }
 
 /** Under a session's head while the viewer's request waits. */

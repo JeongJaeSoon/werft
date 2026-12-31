@@ -6,6 +6,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { SharedToolsRefusal } from "../../access-control/index.ts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
+import type { McpSeenTools } from "../../extensions/index.ts";
 import type {
   AttemptRequesterRefusal,
   AttemptRequesters,
@@ -89,6 +90,8 @@ export type WorkspaceMcpCallableTools = {
   toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
   /** Of the same, the ones the server does not list to this connection now. */
   unlisted?: readonly string[] | undefined;
+  /** Of `tools`, the ones the server marked read-only. */
+  reads?: readonly string[] | undefined;
 };
 
 /**
@@ -100,6 +103,8 @@ export type WorkspaceMcpSessionState = WorkspaceMcpCallableTools & {
   workspaceId: string;
   agentId: string;
   releaseId: string;
+  /** The session is a person's with the assistant. */
+  ofAssistant?: boolean;
   /** The snapshot's server by the route's name. */
   serverId: string;
   /**
@@ -220,6 +225,16 @@ export type WorkspaceMcpServerRefusalRecord = RoutineRefusalRecord<{
   reason: "mcp_server_unauthorized" | "mcp_server_forbidden";
 }>;
 
+/** A call that goes only on its person's allow for this very call. */
+export type AllowedWrite = {
+  /** The tool as a request about it names it. */
+  tool: string;
+  /** `approvalInputHash` of the tool and what goes out; null when untold. */
+  inputHash: string | null;
+  /** The egress proxy's exchange that asks; absent for a call made here. */
+  exchangeId?: string | undefined;
+};
+
 /**
  * A tool call forwarded to a workspace server, under the connection whose
  * credential it carries. Whether the server ran it is not seen.
@@ -230,6 +245,8 @@ export type WorkspaceMcpCallRecord = {
   sessionId: string;
   turnId: string | null;
   actor: ReceiptActor | null;
+  /** Set on the assistant's call of a tool not marked read-only. */
+  write?: AllowedWrite;
   result: {
     attempt_id: string;
     agent_id: string;
@@ -251,6 +268,11 @@ export type WorkspaceMcpCallRecord = {
 };
 
 /** The reads behind a workspace server's grant, and its receipts. */
+/** The workspace servers a session started with, by name and address. */
+export interface SessionMcpServersReader {
+  sessionServers(sessionId: string): Promise<{ name: string; url: string }[]>;
+}
+
 export interface WorkspaceMcpEgressStore {
   /**
    * Null when the session's snapshot names no workspace server called
@@ -270,12 +292,24 @@ export interface WorkspaceMcpEgressStore {
     cap?: McpRefusalCap,
   ): Promise<RefusalReceiptId>;
   /**
+   * Keeps the tools the server just listed to a session by the connection
+   * (`subject`, at `generation`), for its page to say what changed since they
+   * were read there. `part` is the server's, `""` its own address. It turns
+   * no tool on or off.
+   */
+  noteTools(input: {
+    connection: { serverId: string; subject: string; generation: number };
+    part: string;
+    tools: McpSeenTools["parts"][string];
+  }): Promise<void>;
+  /**
    * An `accepted` receipt for a tool call sent upstream, written only while
    * the call's attempt still holds its fence and lease, judged under the
    * session and attempt row locks a fence takes, and while the connection is
    * still active at the generation named. Nothing is written otherwise:
    * `fenced` when the attempt was fenced out, `reconnected` when the
-   * connection moved.
+   * connection moved, and `not_allowed` when the call's `write` has no allow
+   * of its person's left, which a recorded one uses up.
    */
   recordCall(record: WorkspaceMcpCallRecord): Promise<WorkspaceMcpCallOutcome>;
 }
@@ -295,4 +329,8 @@ export interface McpConfirmStore {
   spend(input: { sessionId: string; requestId: string }): Promise<boolean>;
 }
 
-export type WorkspaceMcpCallOutcome = "recorded" | "fenced" | "reconnected";
+export type WorkspaceMcpCallOutcome =
+  | "recorded"
+  | "fenced"
+  | "reconnected"
+  | "not_allowed";

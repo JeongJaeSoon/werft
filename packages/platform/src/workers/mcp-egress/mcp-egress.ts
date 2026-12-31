@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import {
+  type AgentError,
+  agentError,
+  agentErrorIdOf,
+} from "@werft-ai/contracts/agent-error";
 import type { McpConfirmReply } from "@werft-ai/system/mcp-confirm";
 import type {
   EgressUpstream,
@@ -46,6 +51,12 @@ export type McpEgressRequest = {
    * begun on; absent for one in no session, or from a proxy before the mark.
    */
   sessionAccount?: string;
+  /** Of a tool call, `approvalInputHash` of it as it goes out. */
+  inputHash?: string | undefined;
+  /** The proxy says it (it sent `tool-input`). */
+  toolInput?: boolean;
+  /** The proxy's id for the exchange asking, the same while it asks again. */
+  exchangeId?: string | undefined;
 };
 
 export type McpEgressDecision =
@@ -56,8 +67,13 @@ export type McpEgressDecision =
       code: "CREDENTIAL_UNBOUND" | "FORBIDDEN";
       message: string;
       receiptId?: string;
-      /** Told to the egress proxy, which has its own words for the agent. */
+      /** Told to the egress proxy: one from before `agent` words these itself. */
       reasonCode?: string;
+      /**
+       * What the agent is told. It may go into an answer others see, so it
+       * never says that a person's own account is what ended.
+       */
+      agent?: AgentError;
     }
   /** Not decided this once (a private server's deny list); asked again. */
   | { kind: "unavailable"; reasonCode: string; message: string };
@@ -96,6 +112,7 @@ export async function recordAndRefuse<Result>(
     ): Promise<RefusalReceiptId>;
   },
   record: RefusalRecord<Result>,
+  agent: AgentError,
   deps: { onReceiptError?: (error: unknown) => void },
   cap?: McpRefusalCap,
 ): Promise<McpEgressDecision> {
@@ -113,7 +130,9 @@ export async function recordAndRefuse<Result>(
     status: 403,
     code,
     message,
-    ...(receiptId === null ? {} : { receiptId }),
+    ...(receiptId === null
+      ? { agent }
+      : { receiptId, agent: { ...agent, id: agentErrorIdOf(receiptId) } }),
   };
 }
 
@@ -124,9 +143,19 @@ export async function recordAndRefuse<Result>(
  */
 export const MCP_REFUSALS_PER_TURN = 50;
 
-export function forbidden(message: string): McpEgressDecision {
-  return { kind: "refused", status: 403, code: "FORBIDDEN", message };
+export function forbidden(
+  message: string,
+  agent: AgentError,
+): McpEgressDecision {
+  return { kind: "refused", status: 403, code: "FORBIDDEN", message, agent };
 }
+
+export const methodNotRouted = (method: string | null) => ({
+  message: `JSON-RPC method ${method} is not routed`,
+  agent: agentError("BAD_REQUEST", {
+    fill: { problem: "This method of the MCP server is not carried." },
+  }),
+});
 
 /** Who and what a session's MCP refusal names in its receipt. */
 export type McpRefusalSubject = {
@@ -158,6 +187,7 @@ export function refuseMcpCall(
   refusal: {
     reason: McpCallRefusalReason;
     message: string;
+    agent: AgentError;
     blockedBy?: WorkspaceMcpToolBlocker | undefined;
   },
   deps: { onReceiptError?: (error: unknown) => void },
@@ -205,6 +235,7 @@ export function refuseMcpCall(
       },
       message: refusal.message,
     },
+    refusal.agent,
     deps,
     {
       limit: MCP_REFUSALS_PER_TURN,
@@ -245,11 +276,18 @@ export function createMcpEgress(deps: {
     request: McpEgressRequest,
   ): Promise<McpEgressDecision> {
     const state = await store.sessionState(fenced);
+    const unavailable = agentError("MCP_SERVER_UNAVAILABLE");
     if (state === null || state.server === null) {
-      return forbidden("This session's settings name no MCP server");
+      return forbidden(
+        "This session's settings name no MCP server",
+        unavailable,
+      );
     }
     if (request.server !== state.server) {
-      return forbidden("The egress token is for another MCP server");
+      return forbidden(
+        "The egress token is for another MCP server",
+        unavailable,
+      );
     }
     const why = "catalog_moved";
     const status = request.regrant ? "unknown" : "failed";
@@ -281,6 +319,7 @@ export function createMcpEgress(deps: {
         },
         message: CATALOG_MOVED_MESSAGE,
       },
+      unavailable,
       deps,
     );
   };

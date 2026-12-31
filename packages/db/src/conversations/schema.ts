@@ -53,15 +53,12 @@ import {
   type EngagementKind,
   type SessionId,
   SLACK_CHANNEL_NAME_MAX,
+  type WebSessionId,
 } from "@werft-ai/contracts";
 import {
-  CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
-  type ConversationRepositoryReadTool,
   REPOSITORY_PATH_CHARS,
   REPOSITORY_READ_KIND_VALUES,
-  REPOSITORY_READ_OUTCOME_VALUES,
   type RepositoryReadKind,
-  type RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
 import type {
   ConversationRoutineDraft,
@@ -266,8 +263,39 @@ export const conversationTopics = pgTable(
       .defaultNow(),
     /** Since when `!mute` keeps the agent's answers out of its thread; null: they go. */
     mutedAt: timestamp("muted_at", { withTimezone: true }),
+    /**
+     * The conversation's own continuing talk, which every message written
+     * outside a thread is in. A conversation has one at a time; every other
+     * topic is a thread. In Slack it is the DM itself: a team and a channel,
+     * and no thread.
+     */
+    floor: boolean().notNull().default(false),
+    /** When Slack last showed the talk to be in that channel. */
+    slackPlacedAt: timestamp("slack_placed_at", { withTimezone: true }),
+    /**
+     * The session that is the work of a thread opened from the talk, in Slack
+     * or not; the turn that opened it is the talk's. Null in any other topic.
+     */
+    sessionId: uuid("session_id").$type<SessionId>(),
+    /** Until when one pass sums the talk up, so that no other does. */
+    summaryHeldUntil: timestamp("summary_held_until", { withTimezone: true }),
   },
   (table) => [
+    uniqueIndex("conversation_topics_floor_uniq")
+      .on(table.conversationId)
+      .where(sql`${table.floor}`),
+    uniqueIndex("conversation_topics_session_uniq")
+      .on(table.sessionId)
+      .where(sql`${table.sessionId} IS NOT NULL`),
+    foreignKey({
+      name: "conversation_topics_session_fk",
+      columns: [table.sessionId],
+      foreignColumns: [sessions.id],
+    }).onDelete("set null"),
+    check(
+      "conversation_topics_floor_check",
+      sql`(NOT ${table.floor} OR (${table.slackThreadTs} IS NULL AND ${table.sessionId} IS NULL)) AND (${table.slackPlacedAt} IS NOT NULL) = (${table.floor} AND ${table.slackChannelId} IS NOT NULL)`,
+    ),
     foreignKey({
       name: "conversation_topics_conversation_fk",
       columns: [
@@ -308,7 +336,7 @@ export const conversationTopics = pgTable(
     // A NULL operand makes "~" NULL, which a CHECK passes; hence IS NOT NULL.
     check(
       "conversation_topics_slack_check",
-      sql`(${table.slackTeamId} IS NULL AND ${table.slackChannelId} IS NULL AND ${table.slackThreadTs} IS NULL) OR (${table.slackTeamId} IS NOT NULL AND ${table.slackChannelId} IS NOT NULL AND ${table.slackThreadTs} IS NOT NULL AND ${table.slackTeamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')`,
+      sql`(${table.slackTeamId} IS NULL AND ${table.slackChannelId} IS NULL AND ${table.slackThreadTs} IS NULL) OR (${table.slackTeamId} IS NOT NULL AND ${table.slackChannelId} IS NOT NULL AND (${table.floor} OR ${table.slackThreadTs} IS NOT NULL) AND ${table.slackTeamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND (${table.slackThreadTs} IS NULL OR ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'))`,
     ),
   ],
 );
@@ -338,8 +366,14 @@ export const conversationTurns = pgTable(
     decision: text().$type<ConversationTurnDecision>(),
     decisionReason: text("decision_reason"),
     answerText: text("answer_text"),
+    // A reply's: it asks what the work cannot go on without, so its post calls
+    // whoever asked. Null for any other.
+    needsAnswer: boolean("needs_answer"),
     // Slack places and input ids (`StoredSourceSet`), never text.
     sources: jsonb().$type<StoredSourceSet>(),
+    // `TalkTold` of a DM's turn as it was last handed out: places and ids,
+    // never text. Null where that was not kept.
+    told: jsonb().$type<{ sources: StoredSourceSet; notes: boolean }>(),
     // The Slack ts of the posts in the turn's text beside its requester's own,
     // each in its topic's channel: whose words it answers. Its sources grow as
     // it reads, these do not. Null where no post but the requester's is.
@@ -350,6 +384,7 @@ export const conversationTurns = pgTable(
     // The memory folders whose files the turn was last handed. Null where that
     // was not kept: before the column, or the folders could not be read.
     memoryFolderIds: uuid("memory_folder_ids").array(),
+    stopAskedSessionIds: uuid("stop_asked_session_ids").array(),
     // A spawn_task decision's goal, end and repository: the model's reading
     // of the request, never the request; or a propose_task decision's, of
     // the task it proposes. Set with those decisions alone.
@@ -398,6 +433,11 @@ export const conversationTurns = pgTable(
     slackStatusResetAt: timestamp("slack_status_reset_at", {
       withTimezone: true,
     }),
+    // A web input's turn: what it decided is still to be done. The database
+    // sets it, whichever version writes the turn, and only a pass that does
+    // all of it clears it: a turn an earlier version's pass marked ended is
+    // found by it. Null for turns before the column.
+    webEffectsDue: boolean("web_effects_due").default(true),
     // Who holds the turn's thread status: its writer from the write until
     // it is queued, then a Slack role pass setting it back. One that died
     // holding it is passed over once the claim runs out.
@@ -461,6 +501,12 @@ export const conversationTurns = pgTable(
       .on(table.createdAt)
       .where(
         sql`${table.slackStatusResetAt} IS NULL AND ${table.slackInstallationId} IS NULL AND ${table.origin} = 'm2' AND ${table.requesterKind} = 'user'`,
+      ),
+    // Those marked ended with something of them still to be done.
+    index("conversation_turns_web_effects_due_idx")
+      .on(table.createdAt)
+      .where(
+        sql`${table.webEffectsDue} AND ${table.slackStatusResetAt} IS NOT NULL AND ${table.slackInstallationId} IS NULL AND ${table.origin} = 'm2' AND ${table.requesterKind} = 'user'`,
       ),
     // Which turns a delete mark's place is in, as on turns.
     index("conversation_turns_sources_idx")
@@ -701,27 +747,6 @@ export const conversationTurnSessions = pgTable(
 );
 
 /**
- * What the conversation runtime last said asking any API process for a turn:
- * one row (id always true), overwritten as its id changes with each start.
- */
-export const conversationRuntimeReports = pgTable(
-  "conversation_runtime_reports",
-  {
-    id: boolean().primaryKey().default(true),
-    /** Null when the runtime is older than saying it. */
-    turnsAtOnce: integer("turns_at_once"),
-    reportedAt: timestamp("reported_at", { withTimezone: true }).notNull(),
-  },
-  (table) => [
-    check("conversation_runtime_reports_single_row_check", sql`${table.id}`),
-    check(
-      "conversation_runtime_reports_turns_at_once_check",
-      sql`${table.turnsAtOnce} >= 1`,
-    ),
-  ],
-);
-
-/**
  * The conversation turns waiting for a runtime and held by one, for every API
  * process alike. A row is one attempt at one input: `queued` until a runtime
  * leases it, `leased` until its report or its lease's end, then `ended`,
@@ -877,6 +902,11 @@ export const conversationInputs = pgTable(
     notStartedReason: text("not_started_reason"),
     /** As on turns, of a web input. */
     timeZone: text("time_zone"),
+    /**
+     * The sign-in a web input was written in; null on one from before this was
+     * kept. No foreign key: the input outlives the sign-in's row.
+     */
+    webSessionId: uuid("web_session_id").$type<WebSessionId>(),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1061,6 +1091,7 @@ export const judgmentBatches = pgTable(
       table.closedAt,
     ),
     index("judgment_batches_closed_idx").on(table.closedAt),
+    index("judgment_batches_conversation_idx").on(table.conversationId),
   ],
 );
 
@@ -1179,34 +1210,6 @@ export const conversationEngagements = pgTable(
     check(
       "conversation_engagements_slack_check",
       sql`${table.teamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.channelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.ts} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
-    ),
-  ],
-);
-
-// Counts span all agents and survive deletion, so a tally only grows.
-export const conversationRepositoryReadTallies = pgTable(
-  "conversation_repository_read_tallies",
-  {
-    tool: text().$type<ConversationRepositoryReadTool>().notNull(),
-    outcome: text().$type<RepositoryReadOutcome>().notNull(),
-    count: bigint({ mode: "number" }).notNull(),
-  },
-  (table) => [
-    primaryKey({
-      name: "conversation_repository_read_tallies_pk",
-      columns: [table.tool, table.outcome],
-    }),
-    check(
-      "conversation_repository_read_tallies_tool_check",
-      sql`${table.tool} IN (${sql.raw(sqlList(CONVERSATION_REPOSITORY_READ_TOOL_VALUES))})`,
-    ),
-    check(
-      "conversation_repository_read_tallies_outcome_check",
-      sql`${table.outcome} IN (${sql.raw(sqlList(REPOSITORY_READ_OUTCOME_VALUES))})`,
-    ),
-    check(
-      "conversation_repository_read_tallies_count_check",
-      sql`${table.count} > 0`,
     ),
   ],
 );

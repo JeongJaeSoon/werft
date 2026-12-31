@@ -25,8 +25,10 @@ import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSettingsHistoryJa } from "./agent-settings-history.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
 import { agentSlackJa } from "./agent-slack.ts";
+import { agentSpokeFirstJa } from "./agent-spoke-first.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
+import { assistantJa } from "./assistant.ts";
 import { auditExportJa } from "./audit-export.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { auditViewJa } from "./audit-view.ts";
@@ -36,6 +38,7 @@ import { characterJa } from "./character.ts";
 import { commonJa } from "./common.ts";
 import { conversationRuntimesJa } from "./conversation-runtimes.ts";
 import { dmJa } from "./dm.ts";
+import { dmTalkJa } from "./dm-talk.ts";
 import { errorsJa } from "./errors.ts";
 import { executionLimitsJa } from "./execution-limits.ts";
 import { githubJa } from "./github.ts";
@@ -47,25 +50,29 @@ import { homeJa } from "./home.ts";
 import { inboxJa } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedJa } from "./linked.ts";
+import { loginDirectoryJa } from "./login-directory.ts";
 import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
 import { loginSessionsJa } from "./login-sessions.ts";
 import { managingTeamChangeJa } from "./managing-team-change.ts";
 import { maskingRulesJa } from "./masking-rules.ts";
+import { mcpToolChangesJa } from "./mcp-tool-changes.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
 import { modelsJa } from "./models.ts";
 import { monitoringJa } from "./monitoring.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
+import { packageSecurityJa } from "./package-security.ts";
 import { permissionsJa } from "./permissions.ts";
 import { personalMcpJa } from "./personal-mcp.ts";
 import { preferencesJa } from "./preferences.ts";
 import { rosterJa } from "./roster.ts";
+import { routineCardsJa } from "./routine-cards.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
 import { secretsJa } from "./secrets.ts";
 import { sessionCarryJa } from "./session-carry.ts";
-import { sessionCleanupsJa } from "./session-cleanups.ts";
+import { sessionEmergencyStopJa } from "./session-emergency-stop.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
@@ -80,6 +87,7 @@ import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
 import { slackApprovalsJa } from "./slack-approvals.ts";
 import { teamsJa } from "./teams.ts";
+import { unusedSessionsJa } from "./unused-sessions.ts";
 import { usageJa } from "./usage.ts";
 import { usingAgentsJa } from "./using-agents.ts";
 import { watchedWaitsJa } from "./watched-waits.ts";
@@ -154,6 +162,7 @@ export const slackJa = {
   "slack.eventsUrl.failed": "登録に失敗",
   "slack.eventsUrl.unsent": "まだ送っていません",
   "slack.eventsUrl.recheck": "再確認",
+  "slack.eventsUrl.checking": "Slack にもう一度確認しています。",
   "slack.eventsUrl.done": "Slack が Request URL を確認しました。",
   "slack.eventsUrl.reinstall":
     "manifest を Slack にもう一度送りました。アプリに新しい権限が加わり、アプリを再インストールすると適用されます。",
@@ -214,8 +223,17 @@ export const slackJa = {
   "slack.creation": "Slack アプリの作成",
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
+  "slack.noHome": "ホームチャンネルなし",
+  "slack.noHomeHint":
+    "ホームチャンネル向けのお知らせと提案は投稿されなくなります。",
+  "slack.clearHome": "ホームを解除",
+  "slack.homeCleared": "ホームチャンネルを解除しました。",
+  "slack.homeArchivedWhy":
+    "Slack でアーカイブされたチャンネルのため、投稿できません。ホームチャンネルを選び直してください。",
   "slack.channelConnected": "チャンネルを接続しました。",
   "slack.home": "ホームチャンネル",
+  "slack.codeChannel": "コードチャンネル",
+  "slack.homeShort": "ホーム",
   "slack.setHome": "ホームに設定",
   "slack.homeStep": "ホームチャンネルの設定",
   "slack.pickHome": "ホームチャンネルを選ぶ",
@@ -250,7 +268,6 @@ export const slackJa = {
   "slack.proactive.savedOn": "「先に提案する」をオンにしました。",
   "slack.proactive.savedOff": "「先に提案する」をオフにしました。",
   "slack.channelColumn": "チャンネル",
-  "slack.listenRefused": "保存されていません",
   "slack.reportColumn": "報告方式",
   "slack.report.notify_only": "通知のみ",
   "slack.report.progress": "進行メッセージ1件",
@@ -369,10 +386,9 @@ export const slackJa = {
   "slack.judgments.reason.provider_error": "モデル提供元のエラー",
   "slack.judgments.reason.malformed": "回答を読めない",
   "slack.advanced": "詳細",
-  "slack.homeChannel": "ホームチャンネル",
-  "slack.homeUnset": "未選択",
+  "slack.homeUnset": "未設定",
   "slack.channelId": "チャンネル ID: {id}",
-  "slack.privateChannel": "非公開チャンネル {id}",
+  "slack.privateChannel": "非公開チャンネル",
   "slack.archivedChannel": "#{name}(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",
@@ -424,6 +440,8 @@ export const slackJa = {
   "slack.approve": "承認",
   "slack.approveChannel": "チャンネルを承認: {channel}",
   "slack.approved": "チャンネルを承認しました。",
+  "slack.approveManagersOnly":
+    "承認や却下はこのエージェントの管理者だけができます。エージェント管理者に依頼してください。",
   "slack.inactive": "無効",
   "slack.channelMenu": "{channel} のメニュー",
   "slack.channelSettings": "チャンネルの設定",
@@ -433,7 +451,7 @@ export const slackJa = {
   "slack.emergencyStop.badge": "緊急停止中",
   "slack.emergencyStop.by": "{who} が {at} に停止しました。理由: {reason}",
   "slack.emergencyStop.byUnknown": "{at} に停止しました。理由: {reason}",
-  "slack.emergencyStop.title": "{channel} で緊急停止",
+  "slack.emergencyStop.title": "このチャンネルを緊急停止: {channel}",
   "slack.emergencyStop.description":
     "このチャンネルでエージェントが行っている作業をすぐに止め、チャンネルでの使用をオフにします。進行中の作業は中断され、まだ送っていない投稿は取り消されます。チャンネルにはエージェント管理者かオーナーがエージェントを止めたことを知らせます。個別にオフにしていた接続は、停止を解除してもオフのままです。",
   "slack.emergencyStop.reason": "理由",
@@ -446,12 +464,13 @@ export const slackJa = {
   "slack.emergencyStop.submitting": "停止中",
   "slack.emergencyStop.done":
     "{channel}: セッション {sessions} 件と作業 {turns} 件を止め、未送信の投稿 {posts} 件を取り消しました。",
-  "slack.emergencyStop.resumeTitle": "{channel} を再びオンにする",
+  "slack.emergencyStop.resumeTitle":
+    "このチャンネルの緊急停止を解除: {channel}",
   "slack.emergencyStop.resumeDescription":
-    "オンにすると、このチャンネルでエージェントが再び応答します。止めたセッションは自動では続きません。セッションに書き込める人が再開します。",
-  "slack.emergencyStop.resumeSubmit": "オンにする",
-  "slack.emergencyStop.resumeSubmitting": "オンにしています",
-  "slack.emergencyStop.resumed": "{channel} を再びオンにしました。",
+    "解除すると、このチャンネルでエージェントが再び応答します。止めたセッションは自動では続きません。セッションに書き込める人が再開します。",
+  "slack.emergencyStop.resumeSubmit": "解除",
+  "slack.emergencyStop.resumeSubmitting": "解除中",
+  "slack.emergencyStop.resumed": "{channel} の緊急停止を解除しました。",
   "slack.gone": "削除済み",
   "slack.add": "接続",
   "slack.noChannels":
@@ -499,6 +518,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentPackagesJa,
   ...settingsTransferJa,
   ...agentOverviewJa,
+  ...agentSpokeFirstJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
   ...agentBudgetsJa,
@@ -515,10 +535,14 @@ export const ja: Record<MessageKey, string> = {
   ...flowJa,
   ...linkedJa,
   ...personalMcpJa,
+  ...mcpToolChangesJa,
   ...loginMethodsJa,
+  ...loginDirectoryJa,
   ...loginProvidersJa,
   ...loginSessionsJa,
   ...dmJa,
+  ...dmTalkJa,
+  ...assistantJa,
   ...rosterJa,
   ...executionLimitsJa,
   ...budgetZeroJa,
@@ -526,10 +550,12 @@ export const ja: Record<MessageKey, string> = {
   ...auditExportJa,
   ...auditLogJa,
   ...auditViewJa,
+  ...packageSecurityJa,
   ...outputsJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,
-  ...sessionCleanupsJa,
+  ...sessionEmergencyStopJa,
+  ...unusedSessionsJa,
   ...hiddenConversationsJa,
   ...runtimePackagesJa,
   ...apiKeysJa,
@@ -561,6 +587,7 @@ export const ja: Record<MessageKey, string> = {
   ...watchedWaitsJa,
   ...agentProposalsJa,
   ...agentRoutinesJa,
+  ...routineCardsJa,
   ...agentMemoryJa,
   ...memoryAccessJa,
   ...usageJa,

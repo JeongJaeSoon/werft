@@ -15,6 +15,7 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   ne,
   notExists,
@@ -42,8 +43,45 @@ import {
   secretOwnerWorkspace,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { holdAsTheyReturn } from "./company-accounts.ts";
+import { BLOCK_OFF } from "./member-blocks.ts";
 import { holdPrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
+
+/**
+ * Lifts a block with nobody acting, and writes its receipt: Slack said the
+ * account is back, which lifts only what Slack did, or a password was set
+ * through the operator's link. No key comes back with it.
+ */
+export async function liftBlockAsSystem(
+  tx: Database,
+  { workspaceId, userId }: { workspaceId: string; userId: string },
+  by: "slack" | "password_reset",
+): Promise<void> {
+  const lifted = await tx
+    .update(memberships)
+    .set(BLOCK_OFF)
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.userId, userId),
+        isNotNull(memberships.blockedAt),
+        by === "slack" ? eq(memberships.blockedVia, "slack") : undefined,
+      ),
+    )
+    .returning({ userId: memberships.userId });
+  if (lifted.length === 0) return;
+  await holdAsTheyReturn(tx, userId);
+  await insertSystemReceipt(tx, {
+    id: randomUUID(),
+    ownerId: workspaceId,
+    requestId: null,
+    operation: "unblock_member",
+    targetRef: { user_id: userId, workspace_id: workspaceId },
+    status: "succeeded",
+    result: { via: by },
+  });
+}
 
 export type LockedLoginSettings = {
   passwordLogin: PasswordLogin;

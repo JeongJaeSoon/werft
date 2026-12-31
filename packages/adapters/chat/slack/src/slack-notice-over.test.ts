@@ -13,6 +13,7 @@ import {
   STANDING_RULES,
   type StandingFact,
   type SurfaceCardClaim,
+  type SurfaceCardStanding,
 } from "@werft-ai/platform";
 import { slackNoticeNow } from "./slack-notice-over.ts";
 
@@ -63,8 +64,9 @@ test.each(NAMES)(
       // Nothing to press, and no link in place of a result.
       expect(drawn).not.toContain('"button"');
       expect(drawn).not.toContain("werft.example");
-      const { later, to } = slackNoticeShown(name);
-      if (later === "gone" || to === "one") {
+      // The account connected, its question takes the place of the asking.
+      const asked = name === "account.connect" && standing === "went_on";
+      if (slackNoticeShown(name).later === "gone" || asked) {
         expect(now.removed).toBe(true);
         continue;
       }
@@ -73,6 +75,29 @@ test.each(NAMES)(
       expect(JSON.stringify(now.blocks)).toContain(SAID);
       expect(now.text.split("\n").at(-1)).not.toBe(SAID);
     }
+  },
+);
+
+const lapses = (name: SlackStandingName) =>
+  (STANDING_RULES[name] as readonly (readonly string[])[]).some(
+    ([fact]) => fact === "ask_lapsed",
+  );
+
+test.each(NAMES.filter(lapses))(
+  "%s: a day on, its post says what is needed and nothing of what an answer brings, with nothing to press",
+  async (name) => {
+    const over = "What is needed";
+    const claim = claimOf(name);
+    const now = await slackNoticeNow(
+      { ...claim, body: { ...claim.body, over } },
+      name,
+      { standing: "lapsed" },
+    );
+    expect(now).toMatchObject({ rendered: "lapsed", text: over });
+    const drawn = JSON.stringify(now);
+    expect(drawn).not.toContain(SAID);
+    expect(drawn).not.toContain('"button"');
+    expect(drawn).not.toContain("werft.example");
   },
 );
 
@@ -95,6 +120,30 @@ test("work that goes on reads the same whatever had cut it", async () => {
   );
   expect(new Set(lines)).toEqual(new Set([slackWerftWord("ko", "wentOn")]));
 });
+
+test.each([
+  ["ko", "이어서 했어요", "이어서 하다가 멈췄어요"],
+  ["en", "Carried on and finished", "Carried on, then stopped partway"],
+  ["ja", "続きを終えました", "続きを進めましたが、途中で止まりました"],
+] as const)(
+  "a cut-off turn's says how what went on came out (%s)",
+  async (locale, finished, brokeOff) => {
+    const drawn = (now: SurfaceCardStanding) =>
+      slackNoticeNow(
+        claimOf("workerGone", { body: { text: SAID, locale } }),
+        "workerGone",
+        now,
+      );
+    expect(await drawn({ standing: "finished" })).toMatchObject({
+      rendered: "finished",
+      text: `${SAID}\n${finished}`,
+    });
+    expect(await drawn({ standing: "broke_off", forNow: true })).toMatchObject({
+      rendered: "now:broke_off",
+      text: `${SAID}\n${brokeOff}`,
+    });
+  },
+);
 
 test("one that still holds is left alone, and drawn again only where its post may show other words", async () => {
   const name = "mentionLate";
@@ -155,7 +204,9 @@ test("the first fact that holds says how it ended, whatever else does", () => {
     (fact: StandingFact) =>
       facts.includes(fact);
   expect(noticeStandingOf("ownershipLost", holds())).toBe("up");
-  expect(noticeStandingOf("ownershipLost", holds("gone_on"))).toBe("went_on");
+  expect(
+    noticeStandingOf("ownershipLost", holds("gone_on", "later_turn_open")),
+  ).toBe("went_on");
   expect(
     noticeStandingOf("ownershipLost", holds("gone_on", "session_over")),
   ).toBe("over");
@@ -175,6 +226,8 @@ test("only the one redraw edits or takes down a post", () => {
   expect(callers.sort()).toEqual([
     "slack-card-settle.ts",
     "slack-interactions.ts",
+    // What is over with its session, whose row is gone.
+    "slack-post-removals.ts",
     "slack-restart-notice.ts",
   ]);
 });

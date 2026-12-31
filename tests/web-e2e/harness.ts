@@ -1,5 +1,9 @@
 import { existsSync } from "node:fs";
 import { join, normalize } from "node:path";
+import {
+  WEB_BUILD_HEADER_NAME,
+  WEB_BUILD_META_NAME,
+} from "@werft-ai/contracts";
 import { type Browser, chromium, type Page, type Route } from "playwright-core";
 import {
   createDemoFetch,
@@ -36,6 +40,13 @@ export async function startConsole(
     readonly fixtures?: DemoFixtures;
     /** Answers as at this time instead of now: a fixed day, fixed dates. */
     readonly now?: () => number;
+    /** Scrollbars that take room, as with "always show" set. */
+    readonly scrollbars?: boolean;
+    /** The build of the server that answers next: with the page, with a read. */
+    readonly builds?: {
+      readonly page: () => string;
+      readonly api: () => string;
+    };
   } = {},
 ): Promise<Console> {
   if (!existsSync(join(DIST, "index.html"))) {
@@ -52,13 +63,26 @@ export async function startConsole(
     idleTimeout: 0,
     async fetch(request) {
       const url = new URL(request.url);
-      if (url.pathname.startsWith("/v1/")) return answer(request);
+      if (url.pathname.startsWith("/v1/")) {
+        const response = await answer(request);
+        if (options.builds)
+          response.headers.set(WEB_BUILD_HEADER_NAME, options.builds.api());
+        return response;
+      }
       const path = normalize(join(DIST, url.pathname));
       if (path.startsWith(DIST) && url.pathname !== "/") {
         const file = Bun.file(path);
         if (await file.exists()) return new Response(file);
       }
-      return new Response(Bun.file(join(DIST, "index.html")));
+      const page = Bun.file(join(DIST, "index.html"));
+      if (!options.builds) return new Response(page);
+      const named = new RegExp(
+        `(name="${WEB_BUILD_META_NAME}" content=")[^"]+`,
+      );
+      return new Response(
+        (await page.text()).replace(named, `$1${options.builds.page()}`),
+        { headers: { "content-type": "text/html" } },
+      );
     },
   });
   // CI hands the pinned headless shell; elsewhere ego lite, never Chrome.
@@ -66,6 +90,7 @@ export async function startConsole(
     process.env.WEB_E2E_BROWSER || pickBrowserPath(undefined);
   const browser = await chromium.launch({
     ...(executablePath ? { executablePath } : {}),
+    ...(options.scrollbars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {}),
     args: [egoServerName()],
     headless: true,
   });

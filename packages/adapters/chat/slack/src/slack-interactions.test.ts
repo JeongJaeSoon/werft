@@ -35,6 +35,7 @@ import {
   type SurfaceProgressLink,
   type SurfacePromptCard,
 } from "@werft-ai/platform";
+import type { AddressAsker } from "./slack-address-ask.ts";
 import type { DockerBlocker } from "./slack-docker-block.ts";
 import {
   createSlackInteractionService,
@@ -73,7 +74,6 @@ const LOCKED_CHANNEL = "C0LOCKED";
 const LOCKED_THREAD = "1761300000.000300";
 const LOCKED_SESSION = "019a0000-0000-7000-8000-0000000000a6";
 const LOCKED_LINK = "019a0000-0000-7000-8000-0000000000b2";
-const PUSH = "019a0000-0000-7000-8000-0000000000c1";
 // A channel whose ceiling lets a person read and nothing more.
 const NARROW_CHANNEL = "C0NARROW";
 const NARROW_THREAD = "1761300000.000400";
@@ -218,7 +218,7 @@ const toolDisplay = () =>
 
 /**
  * The request as the database holds it once the press landed: what the
- * presser decided, by them; a push closed unpushed.
+ * presser decided, by them.
  */
 function displayFor(requestId: string): SurfacePromptCard["display"] {
   const base = {
@@ -227,18 +227,6 @@ function displayFor(requestId: string): SurfacePromptCard["display"] {
     createdAt: NOW.toISOString(),
     expiresAt: NOW.toISOString(),
   };
-  if (requestId === PUSH) {
-    return {
-      kind: "push",
-      repositoryId: "repo-1",
-      repositoryName: "JeongJaeSoon/werft-sandbox",
-      targetBranch: "agent/x",
-      gitCommit: "a".repeat(40),
-      state: "rejected",
-      endedUnsent: true,
-      decidedByUserId: null,
-    };
-  }
   if (requestId.startsWith("q")) {
     return {
       ...base,
@@ -297,9 +285,7 @@ function claimed(): Omit<SurfaceCardClaim, "channelId" | "messageTs"> {
           },
         ]
       : [
-          pressedCard?.kind === "push"
-            ? `push:${LINK}:${pressedCard.pushRequestId}`
-            : `prompt:${LINK}:${pressedCard?.requestId}`,
+          `prompt:${LINK}:${pressedCard?.requestId}`,
           {
             kind: "input_notice" as const,
             body: { text: "asked", blocks: asked, locale: "ja" as const },
@@ -576,6 +562,7 @@ function deps(): SlackInteractionDeps {
         githubLinkable: false,
       }),
       codeChannels: async () => new Set(),
+      answerAccount: async () => "taken",
       unlink: async (...args) => {
         calls.push({ method: "home_unlink", args });
         return "unlinked";
@@ -594,6 +581,10 @@ function deps(): SlackInteractionDeps {
       },
       move: async () => "refused",
       redraw: record("home_redraw") as never,
+    },
+    asked: async (request) => {
+      calls.push({ method: "asked", args: [request] });
+      return homeAsks;
     },
     docker: {
       block: async (input) => {
@@ -1717,23 +1708,6 @@ describe("Slack interactions", () => {
     });
   });
 
-  test("a push card's buttons decide nothing, settle the card and tell the presser push approval is gone", async () => {
-    for (const action of [
-      SLACK_INTERACTION_ACTIONS.pushApprove,
-      SLACK_INTERACTION_ACTIONS.pushReject,
-    ]) {
-      calls = [];
-      expect(await send(press(action, { s: SESSION, r: PUSH }))).toMatchObject({
-        result: "push_not_sent",
-      });
-      expect(called("update")).toHaveLength(1);
-      const [told] = called("ephemeral");
-      expect((told?.args[1] as { text: string }).text).toBe(
-        SLACK_PROMPT_MESSAGES.en.settled.notPushed,
-      );
-    }
-  });
-
   test("an answer that throws after Slack was answered tells the presser", async () => {
     answerError = new Error("connection reset");
     const result = await send(
@@ -2476,6 +2450,11 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
     `https://app.example/agents/${AGENT}/routines/${routineId}`;
   test.each([
     ["resumed", SLACK_NOTICE_MESSAGES.en.routineResumed, "page"],
+    [
+      "resumed_unposted",
+      SLACK_NOTICE_MESSAGES.en.routineResumedUnposted,
+      "page",
+    ],
     ["already_on", SLACK_NOTICE_MESSAGES.en.routineAlreadyOn, "page"],
     ["deleted", SLACK_NOTICE_MESSAGES.en.routineDeleted, null],
     ["unlinked", SLACK_NOTICE_MESSAGES.en.routineResumeUnlinked, "connect"],
@@ -2863,7 +2842,6 @@ describe("a card's value against the message pressed", () => {
   const NARROW_SESSION = "019a0000-0000-7000-8000-0000000000ab";
   const NARROW_LINK = "019a0000-0000-7000-8000-0000000000b3";
   const MIRROR_LINK = "019a0000-0000-7000-8000-0000000000b4";
-  const OTHER_PUSH = "019a0000-0000-7000-8000-0000000000c2";
   const onA = { channel: CHANNEL, thread: THREAD_TS };
   const onNarrow = { channel: NARROW_CHANNEL, thread: NARROW_THREAD };
   const linkOf = (
@@ -2963,20 +2941,6 @@ describe("a card's value against the message pressed", () => {
       "q_1",
       "session.approve",
       "answered",
-    ],
-    [
-      "push.approve",
-      SLACK_INTERACTION_ACTIONS.pushApprove,
-      PUSH,
-      "session.approve",
-      "push_not_sent",
-    ],
-    [
-      "push.reject",
-      SLACK_INTERACTION_ACTIONS.pushReject,
-      PUSH,
-      "session.approve",
-      "push_not_sent",
     ],
     [
       "turn.continue",
@@ -3140,24 +3104,6 @@ describe("a card's value against the message pressed", () => {
       { kind: "prompt", requestId: "toolu_1" },
       SLACK_INTERACTION_ACTIONS.permissionAllow,
       "toolu_2",
-    ],
-    [
-      "a push request, as a permission card",
-      { kind: "prompt", requestId: PUSH },
-      SLACK_INTERACTION_ACTIONS.pushApprove,
-      PUSH,
-    ],
-    [
-      "another push request",
-      { kind: "push", pushRequestId: PUSH },
-      SLACK_INTERACTION_ACTIONS.pushApprove,
-      OTHER_PUSH,
-    ],
-    [
-      "a push request that is no id",
-      { kind: "push", pushRequestId: PUSH },
-      SLACK_INTERACTION_ACTIONS.pushReject,
-      "push-1",
     ],
     [
       "another turn",
@@ -3813,6 +3759,32 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     expect(chosen).toEqual([]);
   });
 
+  test("on its copy in their direct messages is taken as in the thread, once, and only from them", async () => {
+    const value = { a: askId, c: "review" };
+    const inDm = (user = LINKED) =>
+      sendAlone(
+        press(SLACK_INTERACTION_ACTIONS.mcpAskReview, value, user, {
+          channel: "D0PERSON",
+          thread: undefined as never,
+        }),
+      );
+    expect(await inDm(STRANGER)).toMatchObject({
+      result: "mcp_ask:not_requester",
+    });
+    expect(chosen).toEqual([]);
+    expect(await inDm()).toMatchObject({ result: "mcp_ask:chosen" });
+    // Its post is drawn again from its row, not at the press's address.
+    expect(after).toEqual([["carryOut", askId]]);
+    // What is still shown in the thread answers a press too.
+    expect(
+      await sendAlone(alone(SLACK_INTERACTION_ACTIONS.mcpAskReview, value)),
+    ).toMatchObject({ result: "mcp_ask:already" });
+    expect(JSON.stringify(called("ephemeral").at(-1)?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.mcpAskAlreadyChosen,
+    );
+    expect(chosen).toHaveLength(1);
+  });
+
   test("a press on a message the channel sees goes where it went before, whatever its id", async () => {
     // A card's own button press, the mcp_ask id on a posted message, and a
     // message press whose container says it is not ephemeral.
@@ -3842,6 +3814,346 @@ describe("a press on the MCP account question, as Slack sends it", () => {
       ),
     ).toEqual({ kind: "bad_request" });
     expect(chosen).toEqual([]);
+  });
+
+  describe("[Ask to allow] on the card about a refused address", () => {
+    type Outcome = Awaited<ReturnType<AddressAsker["ask"]>>;
+    const action = SLACK_INTERACTION_ACTIONS.addressAsk;
+    const address = { h: "api.example.com", p: 443, w: "It reads the notes." };
+    let asks: unknown[];
+    const asker = (outcome: Outcome | Error) => ({
+      answerPress,
+      addresses: {
+        ask: async (input: unknown) => {
+          asks.push(input);
+          if (outcome instanceof Error) throw outcome;
+          return outcome;
+        },
+      },
+    });
+
+    beforeEach(() => {
+      asks = [];
+    });
+
+    test.each([
+      ["asked", "Asked to allow"],
+      ["asked_before", "was asked for already"],
+      ["allowed", "is allowed already"],
+      ["blocked", "a workspace owner has blocked it"],
+    ] as const)(
+      "answered %s, the outcome takes the card's place",
+      async (outcome, words) => {
+        const sent = await sendAlone(alone(action, address), asker(outcome));
+        expect(sent).toMatchObject({ result: `address_ask:${outcome}` });
+        expect(after).toMatchObject([
+          [expect.any(String), { replace_original: true }],
+        ]);
+        expect(JSON.stringify(after)).toContain(words);
+        expect(asks).toEqual([
+          {
+            agentId: AGENT,
+            workspaceId: WORKSPACE,
+            teamId: TEAM,
+            slackUserId: LINKED,
+            host: address.h,
+            port: address.p,
+            why: address.w,
+          },
+        ]);
+      },
+    );
+
+    test.each([
+      ["refused", SLACK_NOTICE_MESSAGES.en.addressAskNoRight],
+      ["unavailable", SLACK_NOTICE_MESSAGES.en.addressAskUnavailable],
+      [new Error("store down"), SLACK_NOTICE_MESSAGES.en.addressAskUnavailable],
+    ] as const)(
+      "answered %s, the card stays and the presser alone is told",
+      async (outcome, words) => {
+        await sendAlone(alone(action, address), asker(outcome));
+        expect(after).toEqual([]);
+        const told = called("ephemeral");
+        expect(told).toHaveLength(1);
+        expect(JSON.stringify(told[0]?.args)).toContain(words);
+        expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
+      },
+    );
+
+    test.each([
+      ["no address", { p: 443, w: "why" }],
+      ["a port out of range", { ...address, p: 70_000 }],
+      ["a field beside the three", { ...address, s: SESSION }],
+    ])("a value with %s asks nothing", async (_name, value) => {
+      const sent = await sendAlone(alone(action, value), asker("asked"));
+      expect(sent).toMatchObject({ result: "ignored" });
+      expect(asks).toEqual([]);
+    });
+  });
+});
+
+describe("[See all] on a card that cut its request", () => {
+  const { permissionSeeAll, permissionAllow, permissionDeny } =
+    SLACK_INTERACTION_ACTIONS;
+  const copy = SLACK_PROMPT_MESSAGES.en;
+  const value = { s: SESSION, r: "toolu_1" };
+  const command = `echo ${"x".repeat(3000)} END`;
+  const url = "https://hooks.slack.com/actions/T0OPS/1/x";
+  type View = { callback_id?: string; private_metadata: string };
+  const views = () =>
+    called("viewUpdate").map(
+      ({ args }) => (args[1] as { viewId: string; view: View }).view,
+    );
+  const shown = () => JSON.stringify(views().at(-1));
+
+  beforeEach(() => {
+    homeAsks = {
+      kind: "permission",
+      requestId: "toolu_1",
+      tool: "Bash",
+      input: { command },
+      context: {},
+      expiresAt: "2026-11-04T00:00:00.000Z",
+    };
+  });
+
+  /** A button of the window last filled. */
+  const inWindow = (actionId: string, over: Record<string, string> = value) =>
+    send(
+      form({
+        type: "block_actions",
+        api_app_id: APP,
+        team: { id: TEAM },
+        user: { id: LINKED },
+        container: { type: "view", view_id: "V1" },
+        view: { ...views().at(-1), id: "V1", type: "modal" },
+        trigger_id: "trigger-2",
+        actions: [{ action_id: actionId, value: JSON.stringify(over) }],
+      }),
+    );
+
+  test("opens a window at once and fills it with all of it", async () => {
+    await send(press(permissionSeeAll, value));
+    expect(called("view")).toHaveLength(1);
+    expect(JSON.stringify(called("view")[0]?.args[1])).toContain("Loading…");
+    expect(shown()).toContain("END");
+    expect(shown()).toContain(permissionAllow);
+    expect(shown()).toContain(permissionDeny);
+    expect(views().at(-1)?.callback_id).toBe("request.full");
+    expect(JSON.parse(views().at(-1)?.private_metadata ?? "")).toEqual({
+      ...value,
+      c: CHANNEL,
+      m: CARD_TS,
+      t: THREAD_TS,
+    });
+    expect(results).toEqual(["view_filled"]);
+    expect(called("answer")).toEqual([]);
+    expect(called("ephemeral")).toEqual([]);
+  });
+
+  test("one who may not answer it reads only what its buttons would tell them", async () => {
+    await send(press(permissionAllow, value, STRANGER));
+    const told = (called("ephemeral")[0]?.args[1] as { text: string }).text;
+    await send(press(permissionSeeAll, value, STRANGER));
+    const [notice] = (
+      views().at(-1) as unknown as { blocks: { text: { text: string } }[] }
+    ).blocks;
+    expect(told).toContain(notice?.text.text ?? "nothing");
+    expect(shown()).not.toContain("xxx");
+    expect(shown()).not.toContain(permissionAllow);
+    expect(called("asked")).toEqual([]);
+    expect(results.at(-1)).toStartWith("refused:");
+  });
+
+  test("a card of another channel's session opens nothing of it", async () => {
+    await send(press(permissionSeeAll, { ...value, s: LOCKED_SESSION }));
+    expect(results).toEqual(["refused:surface_mismatch"]);
+    expect(called("asked")).toEqual([]);
+    expect(shown()).not.toContain("private_metadata");
+  });
+
+  test("in a channel the bot left opens no window", async () => {
+    channelLeft = true;
+    expect(await send(press(permissionSeeAll, value))).toMatchObject({
+      result: "refused:channel_left",
+    });
+    expect(called("view")).toEqual([]);
+  });
+
+  test("a button that names no request opens no window", async () => {
+    expect(await send(press(permissionSeeAll, { s: SESSION }))).toMatchObject({
+      result: "ignored",
+    });
+    expect(called("view")).toEqual([]);
+  });
+
+  const over = [
+    [
+      "allowed",
+      { state: "answered", kind: "permission", decision: "allow" },
+      copy.already.allowed,
+    ],
+    [
+      "denied",
+      { state: "answered", kind: "permission", decision: "deny" },
+      copy.already.denied,
+    ],
+    ["expired", { state: "expired", kind: "permission" }, copy.already.expired],
+  ] as const;
+
+  test.each(over)(
+    "a request that is over (%s) shows how it ended, with no content and no button",
+    async (_, ended, said) => {
+      outcome = ended as never;
+      await send(press(permissionSeeAll, value));
+      expect(shown()).toContain(said);
+      expect(shown()).not.toContain("END");
+      expect(shown()).not.toContain(permissionAllow);
+      expect(called("asked")).toEqual([]);
+      expect(called("settle")).toHaveLength(1);
+      expect(results).toEqual(["already"]);
+    },
+  );
+
+  test.each([
+    [permissionAllow, "allow", copy.settled.allowed],
+    [permissionDeny, "deny", copy.settled.denied],
+  ] as const)(
+    "%s in the window answers the card, and one line takes its place",
+    async (actionId, decision, said) => {
+      await send(press(permissionSeeAll, value));
+      await inWindow(actionId);
+      expect(called("answer")).toHaveLength(1);
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        body: { request_id: "toolu_1", kind: "permission", decision },
+        channelId: CHANNEL,
+      });
+      expect(shown()).toContain(said);
+      expect(shown()).not.toContain("END");
+      expect(called("settle")).toHaveLength(1);
+      expect(called("ephemeral")).toEqual([]);
+      expect(results.at(-1)).toBe("window:answered");
+    },
+  );
+
+  test.each(over)(
+    "pressed after someone else settled it (%s), the window says so",
+    async (_, ended, said) => {
+      await send(press(permissionSeeAll, value));
+      outcome = ended as never;
+      answerError = new SessionServiceError("REQUEST_STALE", "over");
+      await inWindow(permissionAllow);
+      expect(shown()).toContain(said);
+      expect(shown()).not.toContain("END");
+      expect(called("ephemeral")).toEqual([]);
+      expect(results.at(-1)).toBe("window:already");
+    },
+  );
+
+  test("a button for another request than the window's answers nothing", async () => {
+    await send(press(permissionSeeAll, value));
+    await inWindow(permissionAllow, { ...value, r: "toolu_2" });
+    expect(called("answer")).toEqual([]);
+  });
+
+  test("a window Slack does not fill says it failed", async () => {
+    viewUpdateError = new Error("view_not_found");
+    await send(press(permissionSeeAll, value));
+    expect(results).toEqual(["failed"]);
+    expect(shown()).toContain(SLACK_NOTICE_MESSAGES.en.failed);
+  });
+
+  describe("that one person alone sees", () => {
+    const changed: unknown[] = [];
+    const more = (requesterUserId: string): Partial<SlackInteractionDeps> => ({
+      answerPress: async (...args) => {
+        changed.push(args);
+      },
+      threadSessions: {
+        forSession: async () =>
+          ({
+            sessionId: SESSION,
+            workspaceId: parseWorkspaceId(WORKSPACE),
+            agentId: parseAgentId(AGENT),
+            installationId: INSTALLATION,
+            channelId: CHANNEL,
+            threadTs: THREAD_TS,
+            requesterUserId: parseUserId(requesterUserId),
+            postMode: "review",
+          }) as never,
+      },
+    });
+    const alone = (body: string, requester = USER) =>
+      createSlackInteractionService({ ...deps(), ...more(requester) })
+        .receive({
+          agentId: AGENT,
+          rawBody: new TextEncoder().encode(body),
+          ...signed(body),
+        })
+        .then(drain);
+    const seeAll = form({
+      type: "block_actions",
+      api_app_id: APP,
+      team: { id: TEAM },
+      user: { id: LINKED },
+      channel: { id: CHANNEL },
+      container: {
+        type: "message",
+        message_ts: CARD_TS,
+        is_ephemeral: true,
+        thread_ts: THREAD_TS,
+      },
+      trigger_id: "trigger-1",
+      response_url: url,
+      actions: [{ action_id: permissionSeeAll, value: JSON.stringify(value) }],
+    });
+
+    beforeEach(() => {
+      changed.length = 0;
+      postedCards = [];
+    });
+
+    test("opens for them, and an answer there changes their card", async () => {
+      await alone(seeAll);
+      expect(shown()).toContain("END");
+      const view = { ...views().at(-1), id: "V1", type: "modal" };
+      await alone(
+        form({
+          type: "block_actions",
+          api_app_id: APP,
+          team: { id: TEAM },
+          user: { id: LINKED },
+          container: { type: "view", view_id: "V1" },
+          view,
+          trigger_id: "trigger-2",
+          actions: [
+            { action_id: permissionAllow, value: JSON.stringify(value) },
+          ],
+        }),
+      );
+      expect(called("answer")).toHaveLength(1);
+      expect(shown()).toContain(copy.settled.allowed);
+      expect(changed).toEqual([
+        [url, expect.objectContaining({ text: copy.settled.allowed })],
+      ]);
+      expect(called("ephemeral")).toEqual([]);
+    });
+
+    test("opens nothing of it for another", async () => {
+      await alone(seeAll, OTHER_USER);
+      expect(results).toEqual(["refused:surface_mismatch"]);
+      expect(shown()).not.toContain("xxx");
+      expect(called("asked")).toEqual([]);
+    });
+
+    test("once over, says how it ended there and on the card", async () => {
+      outcome = { state: "expired", kind: "permission" } as never;
+      await alone(seeAll);
+      expect(shown()).toContain(copy.already.expired);
+      expect(changed).toEqual([
+        [url, expect.objectContaining({ text: copy.already.expired })],
+      ]);
+    });
   });
 });
 

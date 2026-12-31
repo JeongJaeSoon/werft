@@ -80,8 +80,9 @@ export type GitHubFailure =
   | { kind: "permanent"; reasonCode: "github_refused" | "github_api_base" };
 
 /**
- * A failed call to GitHub. Carries GitHub's status and request id. Its message
- * may echo what the request sent (dispatch inputs), so only a merge's is kept.
+ * A failed call to GitHub. Carries GitHub's status and request id. What GitHub
+ * said may echo what the request sent (dispatch inputs), so it goes back to the
+ * one who sent it and into no log or receipt.
  */
 export class GitHubCallError extends OutsideError {
   override readonly name = "GitHubCallError";
@@ -95,23 +96,32 @@ export class GitHubCallError extends OutsideError {
     readonly retryAt: Date | null = null,
     /** Its turn came after the time it had to be sent by: GitHub got nothing. */
     readonly unsent = false,
-    /** GitHub's own words, only for a request that carries no caller value. */
-    readonly said: string | null = null,
+    said: string | null = null,
   ) {
     super(
       "github",
       `GitHub ${what} failed${status === null ? "" : ` (${status})`}`,
     );
+    this.#said = said;
+  }
+
+  readonly #said: string | null;
+  /** GitHub's own words, which no log that writes the error out may hold. */
+  get said(): string | null {
+    return this.#said;
   }
 }
+
+/** How a merge that was sent ended: however reading it fails, it may be done. */
+export const MERGE_RESULT_READ = "pull request merge result";
 
 /** Whether a write that failed with `error` may still have been done. */
 export const leftUnanswered = (error: unknown): boolean =>
   error instanceof ForgeCredentialError
     ? error.unanswered
     : error instanceof GitHubCallError &&
-      !error.unsent &&
-      unansweredStatus(error.status);
+      (error.what === MERGE_RESULT_READ ||
+        (!error.unsent && unansweredStatus(error.status)));
 
 /**
  * What a granted piece of work may call: one repository, one connection,
@@ -145,10 +155,15 @@ export interface GitHubGrant {
    */
   readonly workflowsUngranted?: true;
   /**
-   * A push of an agent whose pull request merging is off: it brings no open
-   * pull request's commits into the branch that one merges into.
+   * A push of an agent whose pull request merging is off, or of a session
+   * that never merges: it brings no open pull request's commits into the
+   * branch that one merges into.
    */
   readonly mergeOff?: true;
+  /** `mergeOff`, for the session's sake: no switch turns it on. */
+  readonly neverMerges?: true;
+  /** `mergeOff`, for the turn's sake: a person's own word may merge. */
+  readonly unasked?: true;
   /** What the receipts of the work name. */
   readonly context: GitHubWorkContext;
 }
@@ -229,6 +244,11 @@ export type GitHubSessionGrant = {
   readonly credential: GitCredential;
 };
 
+export type PrivateRepositories = {
+  readonly names: readonly string[];
+  readonly every: boolean;
+};
+
 export interface GitHubGate {
   /**
    * Null when the session's repository is not on GitHub (another host, a
@@ -242,6 +262,17 @@ export interface GitHubGate {
    * work on now, in its release's order; absent, none.
    */
   additionalRepositories?(sessionId: string): Promise<string[]>;
+  /**
+   * Those of the repositories the session may work on, its own among them,
+   * that GitHub just said are private, as `<host>/<owner>/<name>`, and
+   * whether that is `every` one, which it is not of none. One GitHub does not
+   * say so of in time is left out: whoever asks takes that one for public.
+   * With `toAttach`, those it may still attach are among them too.
+   */
+  privateRepositories?(
+    sessionId: string,
+    options?: { toAttach: boolean },
+  ): Promise<PrivateRepositories>;
   /**
    * The read-only token the session's own requests to a GitHub API carry,
    * api.github.com unless `at` names an Enterprise Server's: for the
@@ -282,6 +313,10 @@ export type GitHubSessionContext = {
    * `GitHubWork.adminClose` lets through.
    */
   adminEnded?: boolean;
+  /** It updates packages for a routine, or goes on from one that does. */
+  neverMerges?: boolean;
+  /** No person asked for the turn it runs: it merges nothing in it. */
+  unasked?: boolean;
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;
@@ -326,7 +361,10 @@ export type GitHubTokenUse =
   | "release_instructions"
   | "conversation_read"
   | "config_read"
-  | "lockfile_read";
+  | "lockfile_read"
+  | "pull_request_checks_read"
+  | "dependabot_alerts_read"
+  | "visibility_read";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {
@@ -387,6 +425,37 @@ export interface GitHubLockfileReadGate {
     GitHubApi,
     "getRepository" | "getBranchHead" | "readBlob" | "history"
   > | null>;
+}
+
+/** What reading how a pull request's checks stand takes. */
+export const PULL_REQUEST_CHECKS_READ_PERMISSIONS: GitHubPermissions =
+  Object.freeze({ actions: "read", checks: "read", pull_requests: "read" });
+
+export interface GitHubPullRequestChecksReadGate {
+  /**
+   * An API holding a `PULL_REQUEST_CHECKS_READ_PERMISSIONS` token, asked for
+   * as a config read is: by the repository's author App.
+   */
+  pullRequestChecksRead(
+    read: GitHubConfigRead,
+  ): Promise<Pick<GitHubApi, "getPullRequest" | "getCommitCi"> | null>;
+}
+
+/** What reading a repository's Dependabot alerts and their pull requests takes. */
+export const DEPENDABOT_ALERTS_READ_PERMISSIONS: GitHubPermissions =
+  Object.freeze({ pull_requests: "read", vulnerability_alerts: "read" });
+
+export interface GitHubDependabotAlertsReadGate {
+  /**
+   * An API holding a `DEPENDABOT_ALERTS_READ_PERMISSIONS` token, asked for as
+   * a config read is: by the repository's author App. Null where none is
+   * installed on the repository. Throws GitHubPermissionError where the
+   * installation has not granted reading them: Apps made before the manifest
+   * asked for it have not.
+   */
+  dependabotAlertsRead(
+    read: GitHubConfigRead,
+  ): Promise<Pick<GitHubApi, "getDependabotAlerts"> | null>;
 }
 
 /** The reads a conversation turn's token is granted for. */

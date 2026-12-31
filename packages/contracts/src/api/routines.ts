@@ -15,6 +15,7 @@ import {
   userIdSchema,
 } from "../shared/index.ts";
 import { messageInputSchema } from "../shared/message-text.ts";
+import { LIST_OR_CHANGE, listOrChange } from "../shared/setting-change.ts";
 import { sessionTitleSchema } from "./session.ts";
 
 // Routines from the console: an agent's task on a schedule, in a Slack
@@ -26,11 +27,13 @@ export const routineIdParamsSchema = z.object({ id: z.uuid() });
 export const ROUTINE_KIND_VALUES = ["task", "look_around"] as const;
 
 /** A repository by its catalog id, as the agent's GitHub settings name it. */
+const repositoryIdSchema = z.string().min(1).max(128);
+
 const repositorySource = <K extends "code" | "issues" | "ci">(kind: K) =>
   z
     .object({
       kind: z.literal(kind),
-      repository_id: z.string().min(1).max(128),
+      repository_id: repositoryIdSchema,
     })
     .strict();
 
@@ -42,7 +45,7 @@ const pastTasksSource = z
   .strict()
   .meta({
     description:
-      "The record of the agent's past tasks. No run can read it yet: it is taken and kept, and each run records it as not read.",
+      "The agent's own past tasks. Each run may read those everyone in the routine's channel may see.",
   });
 
 /**
@@ -58,6 +61,9 @@ export const lookAroundSourceInputSchema = z.discriminatedUnion("kind", [
 ]);
 export type LookAroundSourceInput = z.infer<typeof lookAroundSourceInputSchema>;
 
+const CHANNEL_ID_WITHHELD =
+  "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.";
+
 const sourceId = { id: z.uuid() };
 
 /** A watched place under the id its routine gave it. */
@@ -68,17 +74,31 @@ export const lookAroundSourceSchema = z.discriminatedUnion("kind", [
   connectorSource.extend(sourceId),
   pastTasksSource.extend(sourceId),
   z
-    .object({ kind: z.literal("channel"), channel_id: slackChannelIdSchema })
+    .object({
+      kind: z.literal("channel"),
+      channel_id: slackChannelIdSchema.nullable().meta({
+        description: CHANNEL_ID_WITHHELD,
+      }),
+    })
     .strict()
     .extend(sourceId),
 ]);
 
 export const setRoutineChannelsRequestSchema = z
   .object({
-    /** Every public channel the runs read, whole: one left out is dropped. */
-    channel_ids: z.array(slackChannelIdSchema),
+    add_channel_ids: z.array(slackChannelIdSchema).optional(),
+    remove_channel_ids: z.array(slackChannelIdSchema).optional(),
+    channel_ids: z.array(slackChannelIdSchema).optional().meta({
+      deprecated: true,
+      description:
+        "The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.",
+    }),
   })
-  .strict();
+  .strict()
+  .refine(
+    listOrChange("channel_ids", "add_channel_ids", "remove_channel_ids"),
+    LIST_OR_CHANGE,
+  );
 export type SetRoutineChannelsRequest = z.infer<
   typeof setRoutineChannelsRequestSchema
 >;
@@ -118,6 +138,11 @@ const placeFields = {
 export const previewRoutineRequestSchema = z.object(placeFields).strict();
 export type PreviewRoutineRequest = z.infer<typeof previewRoutineRequestSchema>;
 
+const includesDependabotAlertsSchema = z.boolean().meta({
+  description:
+    "Whether a routine with `updates_repository_id` also updates what the repository's Dependabot alerts name. Everyone in its channel then sees those alerts. Only for a workspace owner. Left out, a new routine does not, and an edited one stays as it is.",
+});
+
 export const createRoutineRequestSchema = z
   .object({
     ...placeFields,
@@ -136,6 +161,11 @@ export const createRoutineRequestSchema = z
       .min(1)
       .nullable()
       .default(null),
+    updates_repository_id: repositoryIdSchema.optional().meta({
+      description:
+        "The repository whose packages a `task` routine keeps updated. Only for a workspace owner.",
+    }),
+    includes_dependabot_alerts: includesDependabotAlertsSchema.optional(),
   })
   .strict();
 export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
@@ -161,6 +191,7 @@ export const editRoutineRequestSchema = z
     instructions: messageInputSchema,
     schedule: placeFields.schedule,
     time_zone: placeFields.time_zone,
+    includes_dependabot_alerts: includesDependabotAlertsSchema.optional(),
     /** The `revision` the caller read. */
     revision: routineRevisionSchema,
   })
@@ -199,6 +230,15 @@ export const routineAllowedSchema = z
   .strict();
 export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;
 
+const toldChannel = {
+  id: z.string().nullable().meta({ description: CHANNEL_ID_WITHHELD }),
+};
+const { history, search } = answerChannelsReadSchema.shape;
+const toldChannelsReadSchema = answerChannelsReadSchema.extend({
+  history: z.array(history.element.extend(toldChannel)),
+  search: z.array(search.element.extend(toldChannel)),
+});
+
 export const routineSchema = z
   .object({
     id: z.uuid(),
@@ -206,19 +246,25 @@ export const routineSchema = z
     name: z.string(),
     /** Null for a caller who may start work in its channel but not read the agent. */
     instructions: z.string().nullable(),
-    found_by_search: answerChannelsReadSchema.nullable().optional().meta({
+    found_by_search: toldChannelsReadSchema.nullable().optional().meta({
       description:
         "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",
     }),
     schedule: routineScheduleSchema,
     time_zone: z.string(),
-    channel_id: z.string(),
+    channel_id: z.string().nullable().meta({
+      description: CHANNEL_ID_WITHHELD,
+    }),
     thread_ts: z.string().nullable(),
     run_token_max: z.int().nullable(),
     /** Absent from a server that predates look-around routines: read as `task`. */
     kind: z.enum(ROUTINE_KIND_VALUES).default("task"),
     /** Null for a `task` routine, and for a caller `instructions` is null for. */
     sources: z.array(lookAroundSourceSchema).nullable().default(null),
+    updates_repository_id: z.string().nullable().optional().meta({
+      description:
+        "The repository whose packages it keeps updated; null for none, or where `instructions` is null. Absent from a server older than the field.",
+    }),
     state: z.enum(["on", "paused", "ended"]).meta({
       description:
         "`ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.",
@@ -233,12 +279,17 @@ export const routineSchema = z
       ])
       .nullable(),
     held_reason: z
-      .enum(["guest_instructions", "writer_unconfirmed"])
+      .enum([
+        "guest_instructions",
+        "writer_unconfirmed",
+        "budget_refused",
+        "budget_zero",
+      ])
       .nullable()
       .optional()
       .meta({
         description:
-          "Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
+          "Why no run goes through while the routine is on. Until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Until the agent's budget has room or is raised: `budget_refused`, it takes none of the agent's own work now; `budget_zero`, it is 0. Null when nothing holds it. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
       }),
     next_run_at: timestampSchema.nullable(),
     consecutive_misses: z.int().min(0),
@@ -307,15 +358,17 @@ export const routineRunSchema = z
         "writer_unconfirmed",
         "channel_shared",
         "sharing_unconfirmed",
+        "channel_guests",
         "unchanged",
         "source_unreadable",
         "awaited_input",
         "source_deleted",
+        "no_sources",
       ])
       .nullable()
       .meta({
         description:
-          "Why the time did not run through; null while the run is open and once it ended. `source_deleted`: the run was closed because a message it rests on was deleted. A later release may add a value.",
+          "Why the time did not run through; null while the run is open and once it ended. `channel_guests`: a routine that updates packages rests while its channel has, or may have, a guest or someone of another organization. `source_deleted`: the run was closed because a message it rests on was deleted. `no_sources`: a look-around with no place to look at chosen yet, so no run opened and nothing was spent. A later release may add a value.",
       }),
     missed_count: z.int().min(0),
     manual: z.boolean().optional().meta({
@@ -336,6 +389,10 @@ export const routineRunSchema = z
       description:
         "On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field.",
     }),
+    refused_unanswered: z.int().min(0).optional().meta({
+      description:
+        "How many calls and questions of the run needed an answer and were refused at once, as no one is there to give it. The run goes on without them and ends as any other. The session's events say which they were. Absent from a server older than the field.",
+    }),
     ended_at: timestampSchema.nullable(),
     proposals: routineRunProposalsSchema.nullable().optional().meta({
       description:
@@ -350,7 +407,9 @@ export const routineRunSchema = z
       .array(
         z
           .object({
-            channel_id: slackChannelIdSchema,
+            channel_id: slackChannelIdSchema.nullable().meta({
+              description: CHANNEL_ID_WITHHELD,
+            }),
             name: z.string().nullable(),
             is_private: channelNameWithheldSchema,
             state: z.enum(["waiting", "read", "skipped"]),
@@ -374,7 +433,7 @@ export const routineRunSchema = z
       .optional()
       .meta({
         description:
-          "The places the run did not read, as the server judged from what the run asked for once it was over: `refused` (GitHub refused the reads), `failed`, `not_read` (it asked for nothing there, said once every record of the run is in), `turned_off` (the agent's settings no longer let it), `not_yet` (`past_tasks`, which no run can read yet) or a channel's own reason. A guest, or someone who cannot be confirmed as a member, gets no `reason`, and no channel or workspace MCP server. A place it cannot tell of is left out. Absent until the run was judged, on a `task` routine's run, on one that failed for another reason, and from an older server. A later release may add a reason.",
+          "The places the run did not read, as the server judged from what the run asked for once it was over: `refused` (GitHub refused the reads), `failed`, `not_read` (it asked for nothing there, said once every record of the run is in), `turned_off` (the agent's settings no longer let it), `not_yet` (`past_tasks`, on a run of an earlier release, which could not read them yet) or a channel's own reason. A guest, or someone who cannot be confirmed as a member, gets no `reason`, and no channel or workspace MCP server. A place it cannot tell of is left out. Absent until the run was judged, on a `task` routine's run, on one that failed for another reason, and from an older server. A later release may add a reason.",
       }),
     github_write_blocked_at: timestampSchema.nullable().default(null).meta({
       deprecated: true,
@@ -401,6 +460,18 @@ export const runRoutineResponseSchema = z
   .object({ run_id: z.uuid(), receipt_id: receiptIdSchema })
   .strict();
 export type RunRoutineResponse = z.infer<typeof runRoutineResponseSchema>;
+
+export const resumeRoutineResponseSchema = routineReceiptResponseSchema
+  .extend({
+    unposted: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Its runs post nothing in its channel as of now: they are read in the console alone. Left out otherwise.",
+      ),
+  })
+  .strict();
+export type ResumeRoutineResponse = z.infer<typeof resumeRoutineResponseSchema>;
 
 /** Its maker may pause it without being told of its agent any more. */
 export const pauseRoutineResponseSchema = routineReceiptResponseSchema.extend({

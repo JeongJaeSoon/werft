@@ -3,6 +3,8 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 import type { UserEvent } from "@testing-library/user-event";
 
+import { forgetPresses, refusedPress } from "../foundations/pressed.ts";
+
 /*
  * Three constraints shape this helper.
  *
@@ -131,9 +133,13 @@ export async function setupDom({
   setViewport({ width, height });
 
   const testingLibrary = await import("@testing-library/react");
+  // Loaded here, or the first setupUser() of a file loads it after the test
+  // rendered, and what the screen does meanwhile happens outside act().
+  await import("@testing-library/user-event");
 
   afterEach(() => {
     testingLibrary.cleanup();
+    forgetPresses();
   });
 
   afterAll(async () => {
@@ -144,6 +150,12 @@ export async function setupDom({
     await GlobalRegistrator.unregister();
   });
 
+  return liveTesting();
+}
+
+/** Testing Library on the window `setupDom` put up, for a helper outside the test file. */
+export async function liveTesting(): Promise<TestingLibrary> {
+  const testingLibrary = await import("@testing-library/react");
   // Testing Library's own `screen` is bound to the document that existed when
   // it first loaded, which an earlier file's window took with it.
   const screen = new Proxy(testingLibrary.screen, {
@@ -151,6 +163,57 @@ export async function setupDom({
       Reflect.get(testingLibrary.within(document.body), key),
   });
   return { ...testingLibrary, screen };
+}
+
+/**
+ * Lets `ms` pass while the screen goes on, as Testing Library's `waitFor` does
+ * between two looks. For a test that nothing more happens: a bare timer has
+ * React warn of every update meanwhile, and act() would hold them all back.
+ */
+export async function letPass(ms: number): Promise<void> {
+  const { getConfig } = await import("@testing-library/react");
+  await getConfig().asyncWrapper(
+    () => new Promise((resolve) => setTimeout(resolve, ms)),
+  );
+}
+
+/** The reason beside the button just pressed, once it shows; other alerts may stand on the screen. */
+export async function refusalNote(): Promise<HTMLElement> {
+  const { waitFor } = await import("@testing-library/react");
+  return waitFor(() => {
+    const note = document.querySelector<HTMLElement>("[data-refusal-note]");
+    if (!note) throw new Error("no refusal note shows");
+    return note;
+  });
+}
+
+/** The button the open note stands by, whatever was pressed since. */
+export const refusedFrom = (): HTMLElement | null =>
+  refusedPress()?.[0] ?? null;
+
+/** Presses a button that cannot be used yet, and reads why. */
+export async function whyNot(
+  user: UserEvent,
+  button: HTMLElement,
+): Promise<string | null> {
+  if (button.getAttribute("aria-disabled") !== "true")
+    throw new Error("the button can be used");
+  await user.click(button);
+  const { waitFor } = await import("@testing-library/react");
+  return waitFor(() => {
+    // Hidden from readers, who get it as the button's description.
+    const note = document.querySelector('[role="tooltip"]');
+    if (!note) throw new Error("no reason shows");
+    return note.textContent;
+  });
+}
+
+/** A withheld button's reason as readers get it: its description. */
+export function reasonOf(button: HTMLElement): string | undefined {
+  return (
+    document.getElementById(button.getAttribute("aria-describedby") ?? "")
+      ?.textContent ?? undefined
+  );
 }
 
 interface HappyDomWindow {

@@ -8,10 +8,12 @@ import {
   createPostgresConversationTurnListStore,
   createPostgresConversationTurnQueue,
   createPostgresDirectMessageReadStore,
+  createPostgresDmTalkReadStore,
   createPostgresFollowUpStore,
   createPostgresJudgmentReviewStore,
   createPostgresMessageFiles,
   createPostgresSessionRestartStore,
+  createPostgresSpokeFirstStore,
   createPostgresWaitListStore,
   createPostgresWebTaskDrafts,
   releasedDeletions,
@@ -19,6 +21,7 @@ import {
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AccountNoticeService,
   type AgentStore,
   type AuditThreadReader,
   type AuthorizationPolicy,
@@ -35,8 +38,11 @@ import {
   createDirectMessageWriteService,
   createJudgmentReviewService,
   createSessionRestartService,
+  createSpokeFirstService,
   createThreadPostTexts,
   createWatchService,
+  type DirectMessageReadService,
+  type DmMoves,
   type EndingNoticeService,
   type SessionCatalog,
   type SessionStartChannels,
@@ -52,6 +58,7 @@ import { registerConversationTurnRoutes } from "./routes/surface/conversation-tu
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
+import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 
 /** Chat posts' texts for the usual screens, and for an audit read apart. */
@@ -87,9 +94,11 @@ export function conversationConsoleRoutes(deps: {
   startChannels: SessionStartChannels;
   stoppedWaits: StoppedWaitService;
   endingNotices: EndingNoticeService;
+  accountNotices: AccountNoticeService;
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
   /** Names a hidden conversation's channel. */
   channels: SessionStartChannels;
+  moves: DmMoves;
 }): {
   register: (router: ApiRouter) => void;
   deletions: {
@@ -105,6 +114,8 @@ export function conversationConsoleRoutes(deps: {
       since: Date,
     ) => ReturnType<typeof releasedDeletions>;
   };
+  /** Whose one-to-one conversation it is, for what else is shown there. */
+  directMessages: Pick<DirectMessageReadService, "readTopic">;
 } {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
@@ -116,6 +127,10 @@ export function conversationConsoleRoutes(deps: {
   const judgments = createJudgmentReviewService({
     authorization,
     store: createPostgresJudgmentReviewStore(db),
+  });
+  const spokeFirst = createSpokeFirstService({
+    authorization,
+    store: createPostgresSpokeFirstStore(db),
   });
   const turnList = createConversationTurnListService({
     authorization,
@@ -147,6 +162,7 @@ export function conversationConsoleRoutes(deps: {
     runtimeKinds: installedRuntimeKinds,
     postTexts,
     store: dms,
+    talks: createPostgresDmTalkReadStore(db),
     channelNames: channelNameGate(deps.startChannels),
   });
   // A message's first try starts here; the Slack role's pass ends it and
@@ -172,9 +188,11 @@ export function conversationConsoleRoutes(deps: {
     inputs: createPostgresConversationInputStore(db),
     files: createPostgresMessageFiles(db),
     turns: webTurns,
-    drafts: createPostgresWebTaskDrafts(db),
+    moves: deps.moves,
+    drafts: createPostgresWebTaskDrafts(db, deps.secretKey),
   });
   return {
+    directMessages,
     deletions: {
       scheduleDeletion: hiding.scheduleDeletion,
       bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
@@ -186,12 +204,14 @@ export function conversationConsoleRoutes(deps: {
       registerConversationFollowUpRoutes(router, followUps);
       registerConversationHidingRoutes(router, hiding);
       registerSlackJudgmentRoutes(router, judgments);
+      registerSpokeFirstRoutes(router, spokeFirst);
       registerWatchRoutes(
         router,
         watches,
         stoppedWaits,
         restarts,
         deps.endingNotices,
+        deps.accountNotices,
       );
       registerDirectMessageRoutes(router, directMessages);
       registerDirectMessageWriteRoutes(router, directMessageWrites);

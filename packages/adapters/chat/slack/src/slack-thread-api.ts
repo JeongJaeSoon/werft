@@ -8,6 +8,16 @@ import type { SlackPostFile } from "./slack-post-files.ts";
 export const slackThreadField = (threadTs: string): { thread_ts?: string } =>
   threadTs === "" || isChannelThread(threadTs) ? {} : { thread_ts: threadTs };
 
+/** The thread a found message is a reply in: its link alone says it. */
+export function threadOfPermalink(permalink: string | undefined): {
+  threadTs?: string;
+} {
+  const threadTs = /[?&]thread_ts=([0-9]{1,20}\.[0-9]{1,20})(?:&|$)/.exec(
+    permalink ?? "",
+  )?.[1];
+  return threadTs === undefined ? {} : { threadTs };
+}
+
 /** One message of a thread as `conversations.replies` gives it. */
 export type SlackThreadMessage = {
   ts: string;
@@ -27,7 +37,8 @@ export type SlackThreadMessage = {
  * `conversations.replies` (`channels:history`, `groups:history`,
  * `im:history`, which an agent's app already holds): one thread from its
  * first message, one page. Slack's Tier 3. Of a code channel, the channel's
- * last messages (`conversations.history`), oldest first too.
+ * last messages (`conversations.history`), oldest first too; asked from an
+ * `oldest`, its pages go back from the newest.
  */
 export interface SlackThreadApi {
   threadReplies(

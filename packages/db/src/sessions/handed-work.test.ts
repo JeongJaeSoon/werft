@@ -102,7 +102,9 @@ test("purging either side's session empties what the two wrote, and no other's",
     goesOn: () => sql<boolean>`false`,
     endWaits: async () => {},
     placeOf: slackSessionPlaceParticipation.place,
+    takeWords: async () => {},
     tellUnconfirmed: async () => {},
+    tellBudget: async () => {},
     conversationTurnRuns: async () => false,
     onError: (_, error) => {
       throw error;

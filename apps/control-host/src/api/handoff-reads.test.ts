@@ -37,6 +37,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { approvalWait } from "../testing/approval-wait.ts";
 import {
   callTool,
   endLastTurn,
@@ -154,6 +155,39 @@ describe("the session that handed work on", () => {
     ]);
   });
 
+  test("the audit log says who had which agent hand it on, from which session and to whom, once", async () => {
+    const key = randomUUID();
+    const request = { text: "Add up the third quarter's sales.", key };
+    const id = await handIn(db, world, { request });
+    expect(await handIn(db, world, { request })).toBe(id);
+    const { items } = await schema
+      .createPostgresAuditLogReader(db)
+      .page(world.workspaceId, { action: "hand_off_work" }, undefined, 10);
+    expect(items).toEqual([
+      expect.objectContaining({
+        actor: expect.objectContaining({
+          user_id: idOf(world.asker),
+          agent_id: world.giver.agentId,
+        }),
+        target: { kind: "session", id: world.giverSessionId },
+      }),
+    ]);
+    const [written] = await db
+      .select()
+      .from(schema.receipts)
+      .where(
+        and(
+          eq(schema.receipts.ownerId, world.workspaceId),
+          eq(schema.receipts.operation, "hand_off_work"),
+        ),
+      );
+    expect(written?.result).toEqual({
+      agent_id: world.giver.agentId,
+      handoff_id: id,
+      receiver_agent_id: world.receiver.agentId,
+    });
+  });
+
   test("lists several in the order they were handed on", async () => {
     const ids = [await handIn(db, world), await handIn(db, world)];
     expect(
@@ -183,6 +217,26 @@ describe("the session that handed work on", () => {
       messages: null,
     });
     expect(JSON.stringify(withheld)).not.toContain("quarter");
+  });
+
+  test("[보안] says that it waits for a person, and to one who cannot see its session nothing of for what", async () => {
+    const id = await handIn(db, world);
+    await pass();
+    const other = await colleague();
+    await share("workspace");
+    expect(await given(other)).not.toHaveProperty("waits_for_person");
+
+    await approvalWait(db, await receiverSessionOf(db, id));
+    expect(await given()).toMatchObject({ waits_for_person: true });
+    await makeReceiverPrivate(db, world);
+    const withheld = await given(other);
+    expect(withheld).toMatchObject({
+      waits_for_person: true,
+      readable: false,
+      receiver: { session: null },
+      messages: null,
+    });
+    expect(JSON.stringify(withheld)).not.toMatch(/Bash|the-old-report/);
   });
 
   test("[보안] names either agent, by id or name, only to those told of it", async () => {

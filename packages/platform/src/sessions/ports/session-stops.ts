@@ -24,6 +24,12 @@ export type StopQueuedInput = {
    * for the archive, on one receipt that names no actor.
    */
   archived?: { bySlackUserId: string | null };
+  /**
+   * Takes back this turn's input alone, whose person moved it elsewhere: its
+   * turn, one that goes on with it, and what it waits for an answer on. All
+   * else the session does goes on, and `runningTurnId` is that turn's or null.
+   */
+  turn?: string;
 };
 
 export type StopQueuedResult =
@@ -59,6 +65,11 @@ export type StopQueuedResult =
        * so nothing is left to carry on.
        */
       closed: boolean;
+      /**
+       * Set when the caller may not control the session: the running turn
+       * alone is stopped, and anything else may start the next.
+       */
+      turnAlone?: true;
       /**
        * Set when the caller may not control the session and turns they did
        * not ask for are still queued: the session goes on with those.

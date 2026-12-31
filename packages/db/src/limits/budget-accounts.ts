@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  AgentBudgetAlertLine,
   BudgetAccountId,
   BudgetAccountKind,
   ReceiptOperation,
@@ -25,12 +26,14 @@ import {
   type AnyColumn,
   and,
   eq,
+  inArray,
   isNotNull,
   isNull,
   type SQL,
   sql,
 } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   budgetAccounts,
@@ -41,8 +44,10 @@ import {
   providerUsage,
 } from "../schema.ts";
 import { insertUnlinkedReceipt } from "../sessions/index.ts";
-import { rowsOf } from "../statement-rows.ts";
-import { recordAgentBudgetAlertsIn } from "./budget-alerts.ts";
+import {
+  recordAgentBudgetAlertsIn,
+  standingShortLine,
+} from "./budget-alerts.ts";
 import { budgetDay, budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
 
 /** Whose budget a limit row is: an agent's. */
@@ -78,22 +83,44 @@ export async function saveBudgetLimit(
  * revision is updated_at in epoch microseconds: a Date would cut it to
  * milliseconds.
  */
-export async function budgetLimitRowOf(
-  db: Database,
-  workspaceId: string,
-  target: BudgetLimitTarget,
-): Promise<{ limit: BudgetLimit; revision: string } | null> {
-  const [row] = await db
-    .select({
-      costUsd: agentCostUsd,
-      revision: sql<string>`(extract(epoch from ${budgetLimits.updatedAt}) * 1000000)::bigint::text`,
-    })
-    .from(budgetLimits)
-    .where(agentLimitIs(workspaceId, target));
-  return row
-    ? { limit: { costUsd: row.costUsd }, revision: row.revision }
-    : null;
-}
+export const budgetLimitRowOf = readEach(
+  async (
+    db,
+    asked: [workspaceId: string, target: BudgetLimitTarget][],
+  ): Promise<({ limit: BudgetLimit; revision: string } | null)[]> => {
+    const rows = await db
+      .select({
+        workspaceId: budgetLimits.workspaceId,
+        agentId: budgetLimits.subjectId,
+        costUsd: agentCostUsd,
+        revision: sql<string>`(extract(epoch from ${budgetLimits.updatedAt}) * 1000000)::bigint::text`,
+      })
+      .from(budgetLimits)
+      .where(
+        and(
+          inArray(
+            budgetLimits.workspaceId,
+            asked.map(([workspace]) => workspace),
+          ),
+          eq(budgetLimits.subject, "agent"),
+          inArray(
+            budgetLimits.subjectId,
+            asked.map(([, { agentId }]) => agentId),
+          ),
+        ),
+      );
+    return asked.map(([workspaceId, { agentId }]) => {
+      const row = rows.find(
+        (one) =>
+          one.workspaceId === workspaceId.toLowerCase() &&
+          one.agentId === agentId.toLowerCase(),
+      );
+      return row
+        ? { limit: { costUsd: row.costUsd }, revision: row.revision }
+        : null;
+    });
+  },
+);
 
 /**
  * Whether an agent's budget is 0, so nothing of it starts for anyone. A save
@@ -191,6 +218,9 @@ async function currentPeriodStart(tx: Database): Promise<string> {
 // The scale of the cost columns, so a replay compares what was stored.
 export const toStoredCost = (costUsd: number) =>
   Math.round(costUsd * 1e6) / 1e6;
+
+/** An agent's limit as a store that turns one on saves it. */
+export const savedBudget = { stored: toStoredCost, save: saveBudgetLimit };
 
 function ownerColumns(owner: BudgetOwner): {
   ownerKind: BudgetAccountKind;
@@ -295,7 +325,7 @@ async function replayOf(
     : { outcome: "conflict" };
 }
 
-/** What an account's reservations of unknown end hold (budget_reservations_unknown_idx). */
+/** What an account's reservations of unknown end hold (budget_reservations_unknown_at_idx). */
 async function unknownHeldIn(
   tx: Database,
   accountId: BudgetAccountId | null,
@@ -835,6 +865,8 @@ export type BudgetUsage = {
     /** Every call is refused now. */
     stopped: boolean;
   };
+  /** Of an agent: the line a call was refused short of, for its own size. */
+  shortOfPercent: AgentBudgetAlertLine | null;
   tokens: BudgetPartUsage;
 };
 
@@ -876,37 +908,14 @@ export async function budgetUsageOf(
   limit: BudgetLimit,
   usageEstimated: EstimatedUsageOf,
 ): Promise<BudgetUsage> {
-  const columns = ownerColumns(owner);
-  const [row] = await db
-    .select({
-      periodStart: sql<string>`now_month.start`,
-      timeZone: sql<string>`now_month.time_zone`,
-      spentCostUsd: budgetAccounts.spentCostUsd,
-      spentTokens: budgetAccounts.spentTokens,
-      spentConvertedUsd: budgetAccounts.spentConvertedUsd,
-      convertedInWorkspace: sql<boolean>`EXISTS (
-        SELECT 1 FROM ${budgetAccounts} AS any_agent
-        WHERE any_agent.workspace_id = ${workspaceId}
-          AND any_agent.owner_kind = 'agent'
-          AND any_agent.period_start = now_month.start::date
-          AND any_agent.spent_converted_usd > 0)`,
-      reservedCostUsd: budgetAccounts.reservedCostUsd,
-      reservedTokens: budgetAccounts.reservedTokens,
-      estimated: sql<number>`(
-        SELECT count(*) FROM ${budgetReservations}
-        WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}
-          AND ${chargedFromEstimate(usageEstimated)})`.mapWith(Number),
-    })
-    .from(sql`${budgetMonthRow(DB_NOW)} AS now_month`)
-    .leftJoin(
-      budgetAccounts,
-      and(
-        eq(budgetAccounts.workspaceId, workspaceId),
-        eq(budgetAccounts.ownerKind, columns.ownerKind),
-        eq(budgetAccounts.ownerId, columns.ownerId),
-        sql`${budgetAccounts.periodStart} = now_month.start::date`,
-      ),
-    );
+  const { ownerKind, ownerId } = ownerColumns(owner);
+  const row = await accountNow(
+    db,
+    workspaceId,
+    ownerKind,
+    ownerId,
+    usageEstimated,
+  );
   if (!row) throw new Error("clock_timestamp() unreadable");
   const held = {
     spent: { costUsd: row.spentCostUsd ?? 0, tokens: row.spentTokens ?? 0 },
@@ -936,9 +945,64 @@ export async function budgetUsageOf(
       agentStopped: stopped("none"),
       stopped: stopped("user"),
     },
+    shortOfPercent: row.shortOf,
     tokens: { spent: held.spent.tokens, reserved: held.reserved.tokens },
   };
 }
+
+/** This month and the owner's account in it, all by one `usageEstimated`. */
+const accountNow = readEach(
+  async (
+    db,
+    asked: [
+      workspaceId: string,
+      ownerKind: BudgetAccountKind,
+      ownerId: string,
+      usageEstimated: EstimatedUsageOf,
+    ][],
+  ) => {
+    const [, , , usageEstimated] = asked[0] as (typeof asked)[number];
+    const rows = await db
+      .select({
+        at: sql<number>`asked.n::int`,
+        periodStart: sql<string>`now_month.start`,
+        timeZone: sql<string>`now_month.time_zone`,
+        spentCostUsd: budgetAccounts.spentCostUsd,
+        spentTokens: budgetAccounts.spentTokens,
+        spentConvertedUsd: budgetAccounts.spentConvertedUsd,
+        convertedInWorkspace: sql<boolean>`EXISTS (
+          SELECT 1 FROM ${budgetAccounts} AS any_agent
+          WHERE any_agent.workspace_id = asked.workspace_id
+            AND any_agent.owner_kind = 'agent'
+            AND any_agent.period_start = now_month.start::date
+            AND any_agent.spent_converted_usd > 0)`,
+        reservedCostUsd: budgetAccounts.reservedCostUsd,
+        reservedTokens: budgetAccounts.reservedTokens,
+        shortOf: standingShortLine(sql`${budgetAccounts.id}`),
+        estimated: sql<number>`(
+          SELECT count(*) FROM ${budgetReservations}
+          WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}
+            AND ${chargedFromEstimate(usageEstimated)})`.mapWith(Number),
+      })
+      .from(sql`${budgetMonthRow(DB_NOW)} AS now_month`)
+      .crossJoin(
+        sql`unnest(${sql.param(asked.map(([workspace]) => workspace))}::uuid[],
+          ${sql.param(asked.map(([, kind]) => kind))}::text[],
+          ${sql.param(asked.map(([, , id]) => id))}::uuid[]) WITH ORDINALITY
+          AS asked(workspace_id, owner_kind, owner_id, n)`,
+      )
+      .leftJoin(
+        budgetAccounts,
+        and(
+          sql`${budgetAccounts.workspaceId} = asked.workspace_id`,
+          sql`${budgetAccounts.ownerKind} = asked.owner_kind`,
+          sql`${budgetAccounts.ownerId} = asked.owner_id`,
+          sql`${budgetAccounts.periodStart} = now_month.start::date`,
+        ),
+      );
+    return asked.map((_, i) => rows.find((row) => row.at === i + 1));
+  },
+);
 
 /**
  * What an owner's account of the month starting `periodStart` was charged
@@ -948,15 +1012,26 @@ export async function budgetUsageOf(
  * add up to spent. A charge dated before the
  * month, on a call reserved before the month turned, counts on its first day.
  */
-export async function budgetDaysOf(
-  db: Database,
-  workspaceId: string,
-  owner: BudgetOwner,
-  periodStart: string,
-): Promise<{ date: string; costUsd: number; tokens: number }[]> {
-  const columns = ownerColumns(owner);
-  const rows = await db.execute(sql`
-    SELECT greatest(${budgetDay(sql`charge.at`)}::date, ${periodStart}::date)::text AS date,
+export const budgetDaysOf = readEach(
+  async (
+    db,
+    asked: [workspaceId: string, owner: BudgetOwner, periodStart: string][],
+  ): Promise<{ date: string; costUsd: number; tokens: number }[][]> => {
+    const owners = asked.map(([, owner]) => ownerColumns(owner));
+    const days = await rowsOfEach<{
+      date: string;
+      cost_usd: string;
+      tokens: string;
+    }>(
+      db,
+      {
+        workspace_id: ["uuid", asked.map(([workspace]) => workspace)],
+        owner_kind: ["text", owners.map(({ ownerKind }) => ownerKind)],
+        owner_id: ["uuid", owners.map(({ ownerId }) => ownerId)],
+        period_start: ["date", asked.map(([, , periodStart]) => periodStart)],
+      },
+      sql`
+    SELECT greatest(${budgetDay(sql`charge.at`)}::date, asked.period_start)::text AS date,
       sum(charge.cost_usd)::text AS cost_usd,
       sum(charge.tokens)::text AS tokens
     FROM ${budgetAccounts}
@@ -973,17 +1048,19 @@ export async function budgetDaysOf(
       FROM ${budgetAdjustments}
       WHERE ${budgetAdjustments.accountId} = ${budgetAccounts.id}
     ) AS charge
-    WHERE ${budgetAccounts.workspaceId} = ${workspaceId}
-      AND ${budgetAccounts.ownerKind} = ${columns.ownerKind}
-      AND ${budgetAccounts.ownerId} = ${columns.ownerId}
-      AND ${budgetAccounts.periodStart} = ${periodStart}::date
+    WHERE ${budgetAccounts.workspaceId} = asked.workspace_id
+      AND ${budgetAccounts.ownerKind} = asked.owner_kind
+      AND ${budgetAccounts.ownerId} = asked.owner_id
+      AND ${budgetAccounts.periodStart} = asked.period_start
     GROUP BY 1
-    ORDER BY 1`);
-  return rowsOf<{ date: string; cost_usd: string; tokens: string }>(rows).map(
-    (row) => ({
-      date: row.date,
-      costUsd: Number(row.cost_usd),
-      tokens: Number(row.tokens),
-    }),
-  );
-}
+    ORDER BY 1`,
+    );
+    return days.map((rows) =>
+      rows.map((row) => ({
+        date: row.date,
+        costUsd: Number(row.cost_usd),
+        tokens: Number(row.tokens),
+      })),
+    );
+  },
+);

@@ -119,6 +119,7 @@ function service(
       binding: "unchanged",
       moves: [],
       keptPrivate: [],
+      keptChosen: [],
       unchanged: [],
       skipped: [],
       told: false,
@@ -397,6 +398,26 @@ describe("a Slack binding's listen setting (94S-2013)", () => {
       [undefined, undefined],
       [undefined, undefined],
     ]);
+  });
+
+  test("a whole save carries the revision it was decided on, or that it saw no binding", async () => {
+    const seen: unknown[] = [];
+    const { bindings } = service(async () => "public_channel", {
+      async set(input) {
+        seen.push(input.expectedRevision);
+        return { outcome: "conflict" };
+      },
+    });
+    for (const revision of [{ expected_revision: 3 }, {}])
+      await bindings
+        .putSlackBinding(caller, AGENT, {
+          channel_id: "C0OPS",
+          mode: "on",
+          home: false,
+          ...revision,
+        })
+        .catch(() => undefined);
+    expect(seen).toEqual([3, null]);
   });
 
   test("a save names the setting it changes, and one without it leaves the store's", async () => {
@@ -1174,7 +1195,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "reason_required" },
       error(
         "BAD_REQUEST",
-        "긴급 정지된 채널을 다시 켜려면 이유를 적어야 해요",
+        "채널의 긴급 정지를 풀려면 이유를 적어야 해요",
         400,
         { reason_code: "reason_required" },
       ),
@@ -1213,7 +1234,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "already_stopped" },
       error(
         "REVISION_CONFLICT",
-        "이 채널의 에이전트는 이미 긴급 정지돼 있어요. 다시 켜려면 이유를 적고 켜세요",
+        "이 채널의 에이전트는 이미 긴급 정지돼 있어요. 풀려면 이유를 적으세요",
         409,
         { reason_code: "already_emergency_stopped" },
       ),

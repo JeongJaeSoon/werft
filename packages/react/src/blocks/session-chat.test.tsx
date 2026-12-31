@@ -1041,6 +1041,23 @@ describe("chatItems for stash entries a restore did not bring back", () => {
   });
 });
 
+test("old events whose file was lost are one notice in their place", () => {
+  const lost = frame("5", "1", "1", {
+    event: "system",
+    data: { type: "system", subtype: "archived_events_lost", event_count: 9 },
+  });
+  expect(
+    chatItems([{ ...lost, turnId: null }], [], ({ key, params }) =>
+      JSON.stringify({ key, params }),
+    ),
+  ).toMatchObject([
+    {
+      kind: "notice",
+      text: '{"key":"session.event.archivedEventsLost","params":{"count":"9"}}',
+    },
+  ]);
+});
+
 describe("chatItems for a restore that went back to an earlier checkpoint", () => {
   const fallback = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", {
@@ -1505,6 +1522,59 @@ describe("a call that a stop cut", async () => {
     },
   );
 
+  const emergency = {
+    ...stopped("emergency_stopped"),
+    status: "failed" as const,
+  };
+
+  test("is stopped too when an emergency stop ended its turn, which one of another turn or one with a result is not", () => {
+    const events = [
+      call("a"),
+      result("a", false),
+      call("b"),
+      result("b"),
+      call("c"),
+      call("d"),
+      frame("use-e", "2", "1", {
+        event: "tool_use",
+        data: {
+          type: "assistant",
+          tool_call: { id: "e", name: "Bash", input: {} },
+        },
+      }),
+    ];
+    const next = {
+      ...turn("2", "Go on", null),
+      status: "running" as const,
+    };
+    expect(outcomes(events, [emergency, next])).toEqual([
+      "ended",
+      "failed",
+      "stopped",
+      "stopped",
+      "ended",
+    ]);
+    expect(outcomes([call("a")], [stopped("execution_gone")])).toEqual([
+      "ended",
+    ]);
+  });
+
+  test.each([
+    ["ko", "멈춤"],
+    ["en", "Stopped"],
+    ["ja", "停止"],
+  ] as const)(
+    "says so in words in %s after an emergency stop, which leaves it no result",
+    (locale, word) => {
+      const view = show(locale, [call("a")], { turns: [emergency] });
+      expect(group(view)).toEndWith(word);
+      expect(rows(view)).toEqual([
+        { text: expect.stringMatching(new RegExp(`${word}$`)), red: false },
+      ]);
+      view.unmount();
+    },
+  );
+
   test.each([
     [
       "what it says it is for",
@@ -1523,6 +1593,79 @@ describe("a call that a stop cut", async () => {
     ).toEqual(["\\u{202e}"]);
     view.unmount();
   });
+
+  test.each([
+    ["ko", "실행 안 함", "실패"],
+    ["en", "Not run", "Failed"],
+    ["ja", "未実行", "失敗"],
+  ] as const)(
+    "calls a denial kept from running say so in %s, and none of them that it failed",
+    (locale, notRun, failed) => {
+      const skipped = (id: string) =>
+        frame(`result-${id}`, "1", "1", {
+          event: "tool_result",
+          data: {
+            tool_result: {
+              tool_call_id: id,
+              is_error: true,
+              text: "The tool use was rejected",
+              not_run: true,
+            },
+          },
+        });
+      const asked = [call("a"), call("b"), call("c")];
+      const turns = [stopped("request_denied")];
+      const denied = show(
+        locale,
+        [...asked, result("a", false), skipped("b"), skipped("c")],
+        { turns },
+      );
+      expect(group(denied)).not.toContain(failed);
+      const [ran, ...rest] = rows(denied);
+      expect(ran?.text).not.toContain(notRun);
+      expect(rest).toEqual(
+        [0, 1].map(() => ({
+          text: expect.stringMatching(new RegExp(`${notRun}$`)),
+          red: false,
+        })),
+      );
+      denied.unmount();
+
+      const broke = show(
+        locale,
+        [...asked, result("a"), skipped("b"), skipped("c")],
+        { turns },
+      );
+      expect(group(broke)).toEndWith(failed);
+      expect(rows(broke).map(({ red }) => red)).toEqual([true, false, false]);
+      broke.unmount();
+    },
+  );
+
+  test.each([
+    ["ko", "이어서 했습니다", "이어서 하다가 멈췄습니다"],
+    ["en", "Carried on and finished", "Carried on, then stopped partway"],
+    ["ja", "続きを終えました", "続きを進めましたが、途中で止まりました"],
+  ] as const)(
+    "the line of a cut-off turn says in %s how what went on came out",
+    (locale, finished, brokeOff) => {
+      const lineOf = (came_to: "finished" | "broke_off") => {
+        const cut: TurnSummary = {
+          ...stopped("worker_gone"),
+          status: "failed",
+          notices: [{ name: "cut_off", standing: "went_on", came_to }],
+        };
+        const view = show(locale, [], { turns: [cut] });
+        const text = view.container.querySelector(
+          "[data-slot=session-cut]",
+        )?.textContent;
+        view.unmount();
+        return text;
+      };
+      expect(lineOf("finished")).toEndWith(finished);
+      expect(lineOf("broke_off")).toEndWith(brokeOff);
+    },
+  );
 
   test("a group with a failure still says that first", () => {
     const view = show("ko", [

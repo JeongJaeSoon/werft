@@ -33,6 +33,7 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "../../schema.ts";
+import { createPostgresMcpTokenRevocationStore } from "../../secrets/token-revocations.ts";
 import { memberManageAllow } from "../../testing/member-manage-allow.ts";
 import { createPostgresWorkspaceMcpStore } from "./workspace-mcp.ts";
 
@@ -168,15 +169,13 @@ integration("workspace MCP servers on PostgreSQL", () => {
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   let store: WorkspaceMcpStore;
+  const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "workspace_mcp_it" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    store = createPostgresWorkspaceMcpStore(
-      db,
-      SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
-    );
+    store = createPostgresWorkspaceMcpStore(db, key);
   }, 60_000);
 
   afterAll(async () => {
@@ -784,7 +783,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect((await store.readFlow(ws, server.id))?.startedByUserId).toBe(owner);
   });
 
-  test("a list of 300 tools is stored whole, and a list read short is marked with why, until a read ends", async () => {
+  test("a list read short is marked with why until a read ends; one of 300 tools is stored whole, and a later short read leaves it so", async () => {
     const { ws, admin } = await team();
     const server = await connectedOAuth(ws, admin);
     const tools = Array.from({ length: 300 }, (_, n) => ({
@@ -805,20 +804,24 @@ integration("workspace MCP servers on PostgreSQL", () => {
         incomplete,
         readAt: new Date(),
       });
-    const whole = await save(null);
-    if (whole.outcome !== "saved") throw new Error(whole.outcome);
-    expect(whole.record.tools).toHaveLength(300);
-    expect(whole.record.tools.at(-1)?.name).toBe("t299");
-    expect(whole.record.toolsIncomplete).toBe(null);
     const short = await save("too_large");
     if (short.outcome !== "saved") throw new Error(short.outcome);
     expect(short.record.toolsIncomplete).toBe("too_large");
     const slow = await save("unfinished");
     if (slow.outcome !== "saved") throw new Error(slow.outcome);
     expect(slow.record.toolsIncomplete).toBe("unfinished");
-    const again = await save(null);
-    if (again.outcome !== "saved") throw new Error(again.outcome);
-    expect(again.record.toolsIncomplete).toBe(null);
+    const whole = await save(null);
+    if (whole.outcome !== "saved") throw new Error(whole.outcome);
+    expect(whole.record.tools).toHaveLength(300);
+    expect(whole.record.tools.at(-1)?.name).toBe("t299");
+    expect(whole.record.toolsIncomplete).toBe(null);
+    // The mark is of the list that is kept, and leaves its server out of every
+    // session: the whole one stays, and only the answer says the read fell short.
+    const later = await save("too_large");
+    if (later.outcome !== "saved") throw new Error(later.outcome);
+    expect(later.changes).toBe("unfinished");
+    expect(later.record.toolsIncomplete).toBe(null);
+    expect(later.record.toolsReadAt).toEqual(whole.record.toolsReadAt);
   });
 
   test("a tool list is stored only for the connection it was read with, by a manager", async () => {
@@ -1584,7 +1587,10 @@ integration("workspace MCP servers on PostgreSQL", () => {
       serverId: server.id,
     });
     if (result.outcome !== "disconnected") throw new Error(result.outcome);
-    expect(result.revocation).toEqual({
+    const booked = await createPostgresMcpTokenRevocationStore(db, key).claim(
+      result.revocationId ?? "",
+    );
+    expect(booked?.revocation).toEqual({
       oauth: {
         ...PIN,
         client: {

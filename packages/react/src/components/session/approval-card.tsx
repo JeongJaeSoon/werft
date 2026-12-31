@@ -4,6 +4,7 @@ import {
   CodeBlock,
   cn,
   FieldError,
+  RefusalNote,
   RequestCard,
   Text,
   type TimestampLocale,
@@ -12,13 +13,12 @@ import {
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
-import { Busy } from "./busy.tsx";
 import {
   ClassifierNote,
   type ClassifierNoteMessages,
 } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
-import { readWhole } from "./input-text.ts";
+import { opensWhole } from "./input-text.ts";
 import { FolderLine, InputView, type InputViewNames } from "./input-view.tsx";
 import { RequestNotice } from "./request-notice.tsx";
 import { ToAgentNote } from "./to-agent-note.tsx";
@@ -83,7 +83,7 @@ export function ApprovalCard({
 }: ApprovalCardProps): JSX.Element {
   const titleId = useId();
   const [denying, setDenying] = useState(false);
-  const [inputOpen, setInputOpen] = useState(readWhole(request.tool));
+  const [inputOpen, setInputOpen] = useState(opensWhole(request));
   const inputId = `${titleId}-input`;
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
@@ -149,9 +149,13 @@ export function ApprovalCard({
           }
         }
       />
-      <FieldError>{error}</FieldError>
+      {expired ? (
+        <FieldError>{error}</FieldError>
+      ) : (
+        <RefusalNote>{error}</RefusalNote>
+      )}
       {expired ? null : (
-        <div className="mt-1 flex flex-wrap items-center gap-2 max-md:gap-y-4">
+        <div className="mt-1 flex flex-wrap items-center gap-2 max-lg:gap-y-3">
           {/* While sending, not `disabled`: Chrome takes focus off a disabled
               button, and the keyboard would lose its place. */}
           <Button
@@ -166,8 +170,8 @@ export function ApprovalCard({
               setDenying(false);
               onAllow();
             }}
+            busy={pending && !denying && messages.allow}
           >
-            <Busy shown={pending && !denying} />
             {messages.allow}
           </Button>
           <Button
@@ -183,8 +187,8 @@ export function ApprovalCard({
               setDenying(true);
               onDeny();
             }}
+            busy={pending && denying && messages.deny}
           >
-            <Busy shown={pending && denying} />
             {messages.deny}
           </Button>
           <InputToggle

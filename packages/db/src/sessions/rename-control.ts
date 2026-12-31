@@ -60,7 +60,12 @@ export function renameAtomic(
     }
     await tx
       .update(sessions)
-      .set({ title: input.title, titleSource: "user", updatedAt: now })
+      .set({
+        title: input.title,
+        titleSource: "user",
+        titleRenamedAt: now,
+        updatedAt: now,
+      })
       .where(eq(sessions.id, sessionId));
     const at = await dbNow(tx);
     await recordStatus(tx, {

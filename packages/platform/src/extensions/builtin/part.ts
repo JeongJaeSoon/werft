@@ -1,3 +1,8 @@
+import {
+  type AgentError,
+  agentErrorJson,
+  wrongInputError,
+} from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
 
 /** The one exchange a call belongs to: the session and attempt its grant names. */
@@ -16,8 +21,9 @@ export type WerftMcpToolResult = {
 /**
  * A tool of the built-in `werft` server. Only reports, look-around proposals,
  * progress notes, a move to a code channel, files of the session's Slack
- * thread, waits, handoffs, what a turn says it needs of its person's accounts
- * and posts to a personal session's thread write to Werft.
+ * thread, waits, handoffs, what a turn says it needs of its person's accounts,
+ * the routines of the assistant's person and posts to a personal session's
+ * thread write to Werft.
  * Every tool answers with no secret value: a token, a key or a credential is never part of a
  * result, only whether one is set. The server masks what looks like one on
  * the way out, as a second line and not as the way to keep it out.
@@ -30,6 +36,12 @@ export type WerftMcpTool<Call = WerftMcpCall> = {
   inputSchema: Record<string, unknown>;
   /** Writes in Werft: listed without the read-only hint. */
   writes?: true;
+  /**
+   * An engine that leaves a server's tools to a search sends this one whole
+   * from the first request all the same. For the few a model must see before
+   * it knows to look for them.
+   */
+  loadedAtStart?: true;
   /**
    * Whether the call's session sees the tool, asked on every list and every
    * call: a session it is not available to finds no such tool. Every
@@ -127,11 +139,32 @@ export type WerftMcpPartContext = {
   version: string;
 };
 
-/** The JSON Schema a model is given of a tool's arguments. */
-export const toolInputSchema = (input: z.ZodType): Record<string, unknown> => ({
-  type: "object",
-  ...z.toJSONSchema(input, { io: "input", unrepresentable: "any" }),
+/** What a call that did nothing, or not all it was asked, answers. */
+export const errorResult = (error: AgentError): WerftMcpToolResult => ({
+  isError: true,
+  content: [{ type: "text", text: agentErrorJson(error) }],
 });
+
+/** The same value as text for the model and as the structured result. */
+export const jsonResult = (
+  value: Record<string, unknown>,
+): WerftMcpToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(value) }],
+  structuredContent: value,
+});
+
+/** The JSON Schema a model is given of a tool's arguments. */
+export function toolInputSchema(input: z.ZodType): Record<string, unknown> {
+  const { $schema: _, ...schema } = z.toJSONSchema(input, {
+    io: "input",
+    unrepresentable: "any",
+    override: ({ jsonSchema }) => {
+      // It says over again, at length, what `format` says.
+      if (jsonSchema.format !== undefined) delete jsonSchema.pattern;
+    },
+  });
+  return { type: "object", ...schema };
+}
 
 /** A tool whose arguments are parsed with `input` before `call` sees them. */
 export function werftTool<Input extends z.ZodType, Call = WerftMcpCall>(tool: {
@@ -147,15 +180,7 @@ export function werftTool<Input extends z.ZodType, Call = WerftMcpCall>(tool: {
     async call(args, call) {
       const parsed = tool.input.safeParse(args ?? {});
       if (!parsed.success) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: `Invalid arguments: ${z.prettifyError(parsed.error)}`,
-            },
-          ],
-        };
+        return errorResult(wrongInputError(parsed.error.issues));
       }
       return tool.call(parsed.data, call);
     },

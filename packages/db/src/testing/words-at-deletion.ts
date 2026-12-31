@@ -37,6 +37,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   conversation_runtime_tokens:
     "seat token_hash origin enrolled_via revoke_reason",
   conversation_topic_sessions: "sources basis instructions_digest",
+  conversation_topic_summaries: "-text",
+  conversation_topic_summary_sources: "slack_ts slack_team_id slack_channel_id",
   conversation_topics:
     "conversation_kind slack_team_id slack_channel_id slack_thread_ts",
   conversation_turn_channel_reads: "team_id channel_id channel_name",
@@ -47,10 +49,11 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
     "state turn_nonce turn_ciphertext outcome priority_class requester_kind requester_id search_pass",
   conversation_turn_repository_reads: "repository -path commit_sha",
   conversation_turns:
-    "requester_kind requester_id -input_text -decision_reason -answer_text sources input_posts release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect task_refused end_reason end_detail trace_context -routine_draft found_by_search",
+    "requester_kind requester_id -input_text -decision_reason -answer_text sources told input_posts release_id limit_reached limit_reached_by given_up_by -task_draft slack_subject task_effect task_refused end_reason end_detail trace_context -routine_draft found_by_search",
   conversations: "team_id channel_id channel_state channel_name",
   hidden_conversations:
     "slack_team_id slack_channel_id slack_thread_ts state reason delete_reason",
+  routine_cards: "act subject -before -changes target channel_id thread_ts",
   routine_proposals: "channel_id thread_ts -draft state found_by_search",
   task_proposal_sources: "team_id channel_id ts",
   task_proposals:
@@ -79,6 +82,8 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   slack_outbox:
     "channel_id thread_ts slack_user_id -body dedupe_key slack_ts error_code settle_rendered settle_error sources progress_key progress_ts",
   slack_post_authors: "team_id channel_id ts author_kind author_id -files",
+  // `says` is one of the fixed lines of a notice, by the name in `tells`.
+  slack_post_removals: "channel_id ts tells says",
   slack_request_marks: "team_id channel_id ts ask_ts shown placed",
   slack_thread_bot_turns:
     "team_id channel_id thread_ts counted_turns human_ts stop_turn",
@@ -88,7 +93,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   sessions:
     "claude_session_id owner_id repo_url +branch pod_id execution_id repository_id agent_release_id checkpoint_pending_reason -checkpoint_pending_cause checkpoint_pending_attempt_id workspace_reclaim_id workspace_reclaim_workspace_id checkpoint_restore_attempt_id execution_revoked_reason restore_attempt_id -restore_failure_reason partition repository_mode -title model pause_reason permission_wait_override first_worker_image runtime_engine runtime_sdk_version runtime_cli_version runtime_profile_sha256 attached_repository_ids platform_prompt github_policy_start mcp_start extensions legacy_runtime_configs runtime_spec spec_source spec_source_digest spec_digest engine_settings_start usage_basis requester_kind requester_id caller_limit caller_limit_digest workspace_mcp_start -task_request -task_interpretation task_closing task_closed_reason release_unapplied_id release_unapplied_reason execution_revoked_by admin_stop workspace_stamp workspace_away_attempt_id told_channel_ids found_by_search handed_share_scope",
   turns:
-    "-message status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
+    "-message -talk_before -edited_message status -result_json attempt_id -terminal_reason error_code slack_message trace_context time_zone usage_basis requester_kind requester_id caller_channel caller_limit_digest requester_auth sources prepend_skip_reason queue_owner queue_source boundary_stop_reason agents_md_digest text_authors sign_in_again",
   // One a person denied stays, emptied; the others go.
   pending_requests:
     "request_id attempt_id kind -payload -decided_payload input_hash -answer settled_outcome tool_use_id tool answered_by settled_reason settled_answer_result checkpoint_ref session_allow_subject allow_subject answered_by_kind",
@@ -101,12 +106,15 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   // Its note goes as it ends, or with a deletion where a restart ended it.
   agent_waits:
     "repository_id commit_sha slack_thread_key baseline -note asked_by_kind asked_by_id failure_shapes held_reason end_reason +push_branch source_ts asker_root",
+  agent_work_reads: "channel_ids",
   attempts:
     "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
+  github_work: "repository_id end_reason",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",
   launch_plans:
     "runtime deviation agent_level worker_launch_id image runtime_class_name disk extensions docker_deviation docker_policy repository_configs tools tool_deviation",
   lost_checkpoint_notices: "session_ids",
+  package_update_sessions: "repository_id",
   session_achievements:
     "owner_id agent_release_id -title link -evidence_id -payload -review_note",
   session_cleanups: "state share_scope slack_notice deferred_reason",
@@ -129,7 +137,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
 
   // What they handed to another agent, and what the two wrote.
   agent_handoffs:
-    "giver_source_ts share_scope told_channels send_key -title asked_auth end_reason",
+    "giver_source_ts share_scope told_channels send_key -title asked_auth end_reason end_detail",
   handoff_lines: "channel_id look",
   handoff_messages: "written_key -body sources text_authors",
   handoff_wakes: "told",
@@ -160,9 +168,12 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   look_around_channels: "channel_id channel_name state reason findings",
   // How far a repository had come: a commit, a digest, or a number and a time.
   look_around_marks: "repository_id mark",
+  person_routine_runs: "state reason",
+  person_routines:
+    "agent_kind +name +instructions asked_on came_of schedule time_zone state paused_reason",
   routine_runs: "state reason notice_ts marks unread_targets place_reads",
   routines:
-    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search",
+    "+name +instructions schedule time_zone channel_id thread_ts state paused_reason kind sources instructions_by_kind found_by_search updates_repository_id told_updates",
 
   // Audits.
   audit_export_backfills: "table_name",
@@ -218,9 +229,17 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   monitoring_metric_turns: "source told",
   monitoring_signal_states: "source signal failure_reason",
   outcome_refresh_quotas: "quota_key",
-  package_advisory_list: "content sha256",
+  package_advisory_list: "content sha256 checked_sha256",
   // Only what a public registry gave under that name: no private package's.
+  package_alerts: "registry name version advisory_id",
+  package_allowances: "registry name version",
   package_versions: "registry name version",
+  // What GitHub's Dependabot says of the repository.
+  repository_dependabot_alerts: "repository_id packages",
+  // What public registries and the repository's default branch hold.
+  repository_lockfiles: "repository_id commit_sha versions checked_sha256",
+  repository_vulnerable_packages:
+    "repository_id registry name version fixed advisories",
   pending_deletion_records: "record_id body",
   repository_docker_notices: "repository_id config_commit",
   slack_outbox_rate_blocks: "scope",
@@ -241,6 +260,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_pull_request_settings: "template template_name",
   agent_releases:
     "id card_sha256 runtime_config_snapshot effective_tools policy_pins note repository_id runtime_spec spec_source spec_source_digest spec_digest connection_id instructions_snapshot",
+  agent_routine_digests: "starts_at ends_at time_zone",
   // The names of what a change of team cut, all set on other screens.
   agent_team_changes: "record",
   agent_versions: "card content_sha256",
@@ -285,17 +305,24 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   github_webhook_mismatches: "hours",
   github_webhook_settings: "public_url",
   github_workspace_settings: "ceiling repository_ceiling pull_request",
+  held_address_notices: "address told_as",
   invites: "email token_hash",
   key_custody: "key_ref work_key next_key_ref next_work_key",
   linked_accounts:
     "external_tenant external_user_id revoked_reason verified_via external_tenant_name external_user_name",
-  login_methods: "issuer subject email_at_link",
+  login_directories: "kind token_hash account_email company_id broken_reason",
+  login_directory_people:
+    "external_id former_external_id company_id user_name profile addresses off_as",
+  login_methods: "issuer subject account_id email_at_link",
   login_providers:
     "display_name issuer authorization_endpoint token_endpoint jwks_uri userinfo_endpoint signing_algs client_id allowed_domains jit_role",
   // An owner wrote the rules; what they matched is kept nowhere.
   masking_rule_sets: "repository_name branch issues file file_commit",
   masking_rules: "name regex",
+  mcp_token_revocations:
+    "subject account_email oauth token nonce ciphertext wrapped_key key_ref",
   member_teams: "name managing_slack_channel_id",
+  memberships: "disabled_via blocked_via",
   password_resets: "token_hash",
   provider_connections:
     "id definition credential_source replaces_auth models model_families carried_auth billing_overrides",
@@ -304,6 +331,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   retired_catalog_mcp: "name url credential_ref",
   secret_values: "owner_ref purpose nonce ciphertext wrapped_key key_ref last4",
   setup_links: "token_hash email",
+  slack_account_states: "team_id slack_user_id",
   // Asked of the agent's introduction alone, which a person typed.
   slack_app_questions: "tried_of made_of questions sent",
   slack_apps:
@@ -321,11 +349,14 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   users: "email password_hash display_name",
   web_sessions: "token_hash user_agent",
   web_task_drafts: "-body repository sources -accepted_body",
+  // The tools here and on the server are what it answers when asked for its
+  // list, names and marks: nothing of a conversation is sent to ask for it.
+  // The default folder is one a manager picked, by the name it has there.
   workspace_mcp_connections:
-    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list account",
+    "reauth_reason pending_state_sha256 granted_scope auth_kind tool_list seen_tools account default_folder",
   workspace_mcp_server_icons: "bytes version",
   workspace_mcp_servers:
-    "name url oauth tools tool_choices tools_read_only tools_unlistable accepted_auth_kinds connection_layers",
+    "name url oauth tools tool_choices tools_off tools_read_only tools_unlistable accepted_auth_kinds connection_layers",
   workspace_permission_policies: "policy",
   workspaces: "slug name settings",
 };

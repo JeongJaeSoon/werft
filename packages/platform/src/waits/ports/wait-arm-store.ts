@@ -4,6 +4,7 @@ import type {
   WaitReading,
   WaitSubject,
 } from "../wait-github-read.ts";
+import type { WaitTimeAsked } from "../wait-time.ts";
 
 /** The session and attempt a tool call's grant names. */
 export type WaitCall = { sessionId: string; attemptId: string };
@@ -61,9 +62,40 @@ export type WaitEndText = (
   expiresAt: Date,
 ) => Promise<string>;
 
+/**
+ * `Monday 2027-01-04 09:00 (Asia/Seoul)`, so the day can be checked; in UTC
+ * for no time zone.
+ */
+export type WaitTimeText = (at: Date, timeZone: string | null) => string;
+
 export type WaitArmOutcome =
   | { outcome: "armed"; expiresAt: Date; asker: WaitAskerOfAgent }
   | { outcome: "refused"; reason: WaitArmRefusal };
+
+export type WaitTimeRequest = { id: WaitId; at: WaitTimeAsked; note: string };
+
+export type WaitTimeOutcome =
+  | {
+      outcome: "armed";
+      dueAt: Date;
+      /** The zone of the person it is for; null when it is not known. */
+      timeZone: string | null;
+      /** The time of one it took the place of that had woken no turn; or null. */
+      replaced: Date | null;
+    }
+  | {
+      outcome: "refused";
+      reason:
+        | WaitArmRefusal
+        /** The thread's conversation set one for the same message. */
+        | "set_in_thread"
+        /** Turns waits woke set it, and a person has to ask for more. */
+        | "chain_over"
+        /** More than a year ahead. */
+        | "too_far"
+        /** A time on the person's clock, whose zone is not known. */
+        | "no_time_zone";
+    };
 
 /**
  * Waits as the session that arms them has them. The session, its agent and
@@ -80,6 +112,20 @@ export interface WaitArmStore {
   ): Promise<Extract<WaitArmRefusal, "no_turn" | "outsider"> | null>;
   arm(call: WaitCall, request: WaitArmRequest): Promise<WaitArmOutcome>;
   /**
+   * Sets the session's one time to look again, in place of the one it has.
+   * `timeZoneOf` is asked with nothing locked.
+   */
+  armTime(
+    call: WaitCall,
+    request: WaitTimeRequest,
+    timeZoneOf: WaitAskerTimeZone,
+  ): Promise<WaitTimeOutcome>;
+  /**
+   * Ends the session's time to look again, and the one its thread's
+   * conversation set for the same person; when it was for, null for none.
+   */
+  takeBackTime(call: WaitCall): Promise<Date | null>;
+  /**
    * Goes on with each review of a pull request the running turn just opened,
    * with no one asking for it. Nothing, and no word of it, where `arm` would
    * refuse, or where the session had a wait for its reviews before: one that
@@ -89,6 +135,19 @@ export interface WaitArmStore {
     call: WaitCall,
     pullRequest: FollowedPullRequest & { id: WaitId; againInMs: number },
   ): Promise<void>;
+  /**
+   * Turns going on by itself back on, for a pull request that is the
+   * session's work, as the person whose turn runs asks for. It reads from
+   * where it left off, so what came meanwhile is gone on with too.
+   */
+  followAgain(
+    call: WaitCall,
+    pullRequest: FollowedPullRequest & { id: WaitId },
+  ): Promise<
+    | WaitArmOutcome
+    /** `not_its_work`: another session's, no session's, or over. */
+    | { outcome: "refused"; reason: "not_asked_now" | "not_its_work" }
+  >;
   /**
    * Ends the session's own open waits of the kind on the commit or the pull
    * request, in the repository named (`owner/name` in lowercase) or in any

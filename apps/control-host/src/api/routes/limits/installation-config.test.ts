@@ -261,4 +261,28 @@ describe("installation config routes", () => {
       expect(error.code).toBe("FORBIDDEN");
     });
   }
+
+  test("PATCH hands the service the list that was read, and answers 409 when it refuses the change for it", async () => {
+    const body = {
+      packages_redirect_hosts: ["cdn.example.test:443"],
+      expected_packages_redirect_hosts: [],
+    };
+    const asked: unknown[] = [];
+    const response = await request(
+      {
+        change: async (_caller, change) => {
+          asked.push(change);
+          throw new SessionServiceError("REVISION_CONFLICT", "no", undefined, {
+            reason_code: "settings_changed",
+          });
+        },
+      },
+      "PATCH",
+      body,
+    );
+    expect(asked).toEqual([body]);
+    expect(response.status).toBe(409);
+    const { error } = apiErrorResponseSchema.parse(await response.json());
+    expect(error.details).toEqual({ reason_code: "settings_changed" });
+  });
 });

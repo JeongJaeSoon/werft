@@ -14,7 +14,7 @@ import {
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createApiConnection,
@@ -88,20 +88,23 @@ let client: PGlite;
 let db: Database;
 let repositories: [string, string];
 
+async function repository(name: string) {
+  const id = `repo-${randomUUID()}`;
+  await db.insert(catalogRepositories).values({
+    id,
+    owner: "acme",
+    name,
+    url: `https://github.com/acme/${name}.git`,
+    branch: "main",
+    source: "seed",
+  });
+  return id;
+}
+
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  repositories = [`repo-${randomUUID()}`, `repo-${randomUUID()}`];
-  for (const [at, id] of repositories.entries()) {
-    await db.insert(catalogRepositories).values({
-      id,
-      owner: "acme",
-      name: `app-${at}`,
-      url: `https://github.com/acme/app-${at}.git`,
-      branch: "main",
-      source: "seed",
-    });
-  }
+  repositories = [await repository("app-0"), await repository("app-1")];
 }, 60_000);
 afterEach(() => client.close());
 
@@ -136,18 +139,42 @@ async function world(): Promise<World> {
   };
 }
 
-const move = (
+/** The change as it is previewed to the agent's admin. */
+async function seen(w: World) {
+  const result = await store().preview({
+    actor: acting(w.admin),
+    agentId: w.agentId,
+    teamId: w.to,
+  });
+  if (result.outcome !== "preview") throw new Error(result.outcome);
+  return result.preview;
+}
+
+type MoveOptions = {
+  by?: Caller;
+  teamId?: string;
+  /** What was previewed; null for a request that does not say. */
+  expectedRevision?: string | null | undefined;
+};
+
+/** The change, decided on what it cuts now unless told otherwise. */
+async function move(
   w: World,
   keep: ManagingTeamKeep = {},
-  { by = w.admin, teamId = w.to }: { by?: Caller; teamId?: string } = {},
-) =>
-  store().set({
-    actor: acting(by),
+  { by = w.admin, teamId = w.to, expectedRevision }: MoveOptions = {},
+) {
+  const change = { actor: acting(by), agentId: w.agentId, teamId };
+  if (expectedRevision === undefined && Object.keys(keep).length > 0) {
+    const now = await store().preview(change);
+    if (now.outcome === "preview") expectedRevision = now.preview.revision;
+  }
+  return store().set({
+    ...change,
     receiptId: randomUUID(),
-    agentId: w.agentId,
-    teamId,
     keep,
+    expectedRevision: expectedRevision ?? undefined,
   });
+}
 
 async function moved(...args: Parameters<typeof move>) {
   const result = await move(...args);
@@ -345,7 +372,13 @@ async function held(w: World, agentId = w.agentId) {
           workspaceMcpServers,
           eq(workspaceMcpServers.id, workspaceMcpConnections.serverId),
         )
-        .where(eq(workspaceMcpConnections.subject, `agent:${agentId}`))
+        .where(
+          and(
+            eq(workspaceMcpConnections.subject, `agent:${agentId}`),
+            // One that was cut stays as a row: `signedOut` reads those.
+            ne(workspaceMcpConnections.state, "none"),
+          ),
+        )
         .orderBy(asc(workspaceMcpServers.name))
     ).map((row) => row.id),
     repositories: github?.repositories ?? [],
@@ -370,6 +403,43 @@ async function held(w: World, agentId = w.agentId) {
     ),
   };
 }
+
+/** The agent's rows with no account, by server, with all they say of one. */
+const signedOut = async (w: World) =>
+  Object.fromEntries(
+    (
+      await db
+        .select()
+        .from(workspaceMcpConnections)
+        .where(
+          and(
+            eq(workspaceMcpConnections.subject, `agent:${w.agentId}`),
+            eq(workspaceMcpConnections.state, "none"),
+          ),
+        )
+    ).map((row) => [
+      row.serverId,
+      {
+        generation: row.generation,
+        connectedAt: row.connectedAt,
+        connectedByUserId: row.connectedByUserId,
+        accessExpiresAt: row.accessExpiresAt,
+        grantedScope: row.grantedScope,
+        account: row.account,
+        pendingFlowId: row.pendingFlowId,
+      },
+    ]),
+  );
+/** Past the generation it was signed in with, so nothing held for that fits. */
+const NO_ACCOUNT = {
+  generation: 2,
+  connectedAt: null,
+  connectedByUserId: null,
+  accessExpiresAt: null,
+  grantedScope: null,
+  account: null,
+  pendingFlowId: null,
+};
 
 const routinesOf = async (agentId: string) =>
   (
@@ -402,6 +472,7 @@ describe("what a change of managing team takes along", () => {
       teams: [c.teams[0]],
       keys: [c.keys[0]],
     } as never);
+    expect(await signedOut(w)).toEqual({ [c.servers[1]]: NO_ACCOUNT });
     // A secret goes with the addresses it was sent to.
     expect(
       await db.$count(
@@ -429,7 +500,7 @@ describe("what a change of managing team takes along", () => {
 
   test("[보안] a change that names nothing cuts all of it", async () => {
     const w = await world();
-    await connected(w);
+    const c = await connected(w);
     await moved(w);
     expect(await held(w)).toEqual({
       secrets: [],
@@ -440,58 +511,150 @@ describe("what a change of managing team takes along", () => {
       teams: [],
       keys: [],
     });
+    expect(await signedOut(w)).toEqual({
+      [c.servers[0]]: NO_ACCOUNT,
+      [c.servers[1]]: NO_ACCOUNT,
+    });
   });
 
-  test("[보안] what was added after the change was looked at is cut too, and an id no longer there is passed over", async () => {
+  // What another person does between the preview and the change.
+  const MEANWHILE: Record<
+    string,
+    (w: World, c: Connected) => Promise<unknown>
+  > = {
+    "adds a secret": (w) => secret(w, w.agentId, "late"),
+    "deletes a secret": (_, c) =>
+      db
+        .delete(apiConnections)
+        .where(eq(apiConnections.id, c.secrets[1] as string)),
+    "sends a secret to another address": (_, c) =>
+      db
+        .update(apiConnectionHosts)
+        .set({ host: "other.example.com" })
+        .where(eq(apiConnectionHosts.connectionId, c.secrets[1] as string)),
+    "allows an address": (w) => address(w, w.agentId, "late.internal.example"),
+    "connects an MCP server": (w) => mcpServer(w, w.agentId, "late"),
+    "adds a repository": async (w) =>
+      db
+        .update(agentGitHubSettings)
+        .set({ repositories: [...repositories, await repository("late")] })
+        .where(eq(agentGitHubSettings.agentId, w.agentId)),
+    "names a manager": async (w) =>
+      db.insert(agentAdmins).values({
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        userId: idOf(await person(db, w.workspaceId, "member")),
+      }),
+    "names a team": async (w) =>
+      db.insert(agentAdminTeams).values({
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        teamId: await newTeam(db, w.admin),
+      }),
+    "makes an API key": (w) => key(w, w.agentId),
+  };
+  for (const [what, meanwhile] of Object.entries(MEANWHILE)) {
+    test(`[보안] nothing changes when someone ${what} after the preview, until it is previewed again`, async () => {
+      const w = await world();
+      const c = await connected(w);
+      const keep = firstOfEach(c);
+      const { revision } = await seen(w);
+      expect((await seen(w)).revision).toBe(revision as string);
+      await meanwhile(w, c);
+      const before = await held(w);
+      for (const expectedRevision of [revision, null]) {
+        expect(await move(w, keep, { expectedRevision })).toEqual({
+          outcome: "preview_changed",
+        });
+      }
+      expect(await held(w)).toEqual(before);
+      expect(await teamOf(w.agentId)).toBe(w.from);
+      expect(await routinesOf(w.agentId)).toEqual(["on null", "on null"]);
+      await moved(w, keep, { expectedRevision: (await seen(w)).revision });
+      expect(await teamOf(w.agentId)).toBe(w.to);
+    });
+  }
+
+  test("[보안] a change previewed from another managing team than the agent has now changes nothing", async () => {
+    const w = await world();
+    // With nothing its own, only the team it goes from is left to differ.
+    await moved(w);
+    const [one, two] = [await newTeam(db, w.admin), await newTeam(db, w.admin)];
+    for (const teamId of [one, two])
+      await joinTeam(db, w.admin, teamId, w.newcomer);
+    const revisionTo = async (teamId: string) => {
+      const read = await store().preview({
+        actor: acting(w.admin),
+        agentId: w.agentId,
+        teamId,
+      });
+      if (read.outcome !== "preview") throw new Error(read.outcome);
+      return read.preview.revision;
+    };
+    const [first, second] = [await revisionTo(one), await revisionTo(two)];
+    await moved(w, {}, { teamId: one, expectedRevision: first });
+    expect(
+      await move(w, {}, { teamId: two, expectedRevision: second }),
+    ).toEqual({ outcome: "preview_changed" });
+    expect(await teamOf(w.agentId)).toBe(one);
+    await moved(
+      w,
+      {},
+      { teamId: two, expectedRevision: await revisionTo(two) },
+    );
+    expect(await teamOf(w.agentId)).toBe(two);
+  });
+
+  test("[보안] an address allowed once the lists were compared is not among those cut, and stands", async () => {
     const w = await world();
     const c = await connected(w);
-    const seen = await store().preview({
-      actor: acting(w.admin),
-      agentId: w.agentId,
-      teamId: w.to,
-    });
-    if (seen.outcome !== "preview") throw new Error(seen.outcome);
-    const { preview } = seen;
-    const late = {
-      secret: await secret(w, w.agentId, "late"),
-      address: await address(w, w.agentId, "late.internal.example"),
-      server: await mcpServer(w, w.agentId, "late"),
-      key: await key(w, w.agentId),
-      routine: (await routine(w)).id,
-    };
-    // Everything the window showed is kept.
-    await moved(w, {
-      secret_ids: [
-        ...preview.connections.secrets.map(({ id }) => id),
-        randomUUID(),
-      ],
-      address_ids: preview.connections.addresses.map(({ id }) => id),
-      mcp_server_ids: preview.connections.mcp_servers.map((s) => s.server_id),
-      repository_ids: preview.connections.repositories.map(({ id }) => id),
-      manager_user_ids: preview.managers.map(({ user_id }) => user_id),
-      additional_team_ids: preview.additional_teams.map(
-        ({ team_id }) => team_id,
-      ),
-      api_key_ids: preview.api_keys.map(({ id }) => id),
-    });
-    const now = await held(w);
-    expect({
-      ...now,
-      named: sorted(now.named),
-      teams: sorted(now.teams),
-    }).toEqual({
-      secrets: [...c.secrets],
-      addresses: [...c.addresses],
-      servers: [...c.servers],
-      repositories: [...c.repositories],
-      named: sorted(c.named),
-      teams: sorted(c.teams),
-      keys: [...c.keys],
-    });
-    expect(Object.values(now).flat()).not.toContain(late.secret);
-    expect(await routinesOf(w.agentId)).toEqual(
-      Array(3).fill("paused managing_team_changed"),
+    await client.exec(`
+      CREATE FUNCTION allow_late() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO egress_bundle_entries
+        SELECT (jsonb_populate_record(e, jsonb_build_object(
+          'id', gen_random_uuid(), 'host', 'late.internal.example'))).*
+        FROM egress_bundle_entries e WHERE e.host = 'a.internal.example';
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER allow_late AFTER UPDATE OF managing_team_id ON agents
+        FOR EACH ROW EXECUTE FUNCTION allow_late();`);
+    await moved(w, firstOfEach(c));
+    const { rows } = await client.query<{ id: string }>(
+      "SELECT id FROM egress_bundle_entries WHERE host = 'late.internal.example'",
     );
+    expect(rows).toHaveLength(1);
+    expect((await held(w)).addresses).toEqual([
+      c.addresses[0] as string,
+      rows[0]?.id as string,
+    ]);
+    expect((await reviewed(w)).cut.addresses.map(({ host }) => host)).toEqual([
+      "b.internal.example",
+    ]);
+  });
+
+  test("a change that says no revision goes through when it keeps all there is", async () => {
+    const w = await world();
+    const c = await connected(w);
+    const all: ManagingTeamKeep = {
+      // One that is no longer there is passed over.
+      secret_ids: [...c.secrets, randomUUID()],
+      address_ids: [...c.addresses],
+      mcp_server_ids: [...c.servers],
+      repository_ids: [...c.repositories],
+      manager_user_ids: [...c.named],
+      additional_team_ids: [...c.teams],
+      api_key_ids: [...c.keys],
+    };
+    const before = await held(w);
+    for (const kind of Object.keys(all) as (keyof ManagingTeamKeep)[]) {
+      const { [kind]: _, ...rest } = all;
+      expect(await move(w, rest, { expectedRevision: null })).toEqual({
+        outcome: "preview_changed",
+      });
+    }
+    await moved(w, all, { expectedRevision: null });
+    expect(await held(w)).toEqual(before);
   });
 
   test("[보안] a session that runs goes on, its next call to a cut address refused and to a kept one let out", async () => {
@@ -779,7 +942,7 @@ describe("what a change of managing team takes along", () => {
 
   test("going back to the first team connects nothing again", async () => {
     const w = await world();
-    await connected(w);
+    const c = await connected(w);
     await moved(w);
     await moved(w, {}, { teamId: w.from });
     expect(await teamOf(w.agentId)).toBe(w.from);
@@ -792,6 +955,7 @@ describe("what a change of managing team takes along", () => {
       teams: [],
       keys: [],
     });
+    expect(sorted(Object.keys(await signedOut(w)))).toEqual(sorted(c.servers));
     expect(await routinesOf(w.agentId)).toEqual([
       "paused managing_team_changed",
       "paused managing_team_changed",

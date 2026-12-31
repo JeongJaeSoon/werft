@@ -176,6 +176,7 @@ describe("scripts/test-ops.sh", () => {
     [["stop", "-v"]],
     [["backup", "--now"]],
     [["backup", "--stop", "--now"]],
+    [["backup", "--before-rollback"]],
     [["setup-link"]],
     [["setup-link", "--email", "owner@example.com"]],
     [["setup-link", "--out", "owner-link.json"]],
@@ -183,6 +184,8 @@ describe("scripts/test-ops.sh", () => {
     [["setup-link", "--email", "owner@example.com", "--out", "f", "x"]],
     [["reseed"]],
     [["reseed", "backups/b", "backups/c"]],
+    [["repin-moved-calls", "backups/b", "backups/c"]],
+    [["upgrade", "a.json", "--approve-lost-files"]],
     [["reset"]],
     [["reset", "--force"]],
     [["restore-drill", "--bucket", "drill"]],
@@ -865,7 +868,7 @@ describe("scripts/test-ops.sh", () => {
           "the workspace quota probe failed (above): Docker's data-root must be on XFS mounted with prjquota",
         );
         expect(result.stderr).toContain(
-          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-xfs/",
+          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-storage/",
         );
         // The render comes first: it says whether the quota is on at all.
         expect(await dockerCalls()).toContain("config --format json");
@@ -1304,6 +1307,10 @@ exit 0
         versions: "2 300",
         "workers-up": "",
         running: "",
+        // Empty: the release is from before the table.
+        "moved-files": "0",
+        "moved-records": "0",
+        "lost-files": "",
         ...answers,
       };
       for (const [name, value] of Object.entries(all))
@@ -1339,11 +1346,18 @@ case "$*" in
   *" ps --services --status running --status restarting") tr ' ' '\\n' < "${world}/running" ;;
   *" exec -T postgres pg_dump "*) echo "-- PostgreSQL database dump complete" ;;
   *"SELECT DISTINCT manifest_ref"*) cat "${world}/manifest-refs" ;;
+  *"SELECT to_regclass('session_event_archives')"*) echo t ;;
+  *"SELECT to_regclass('model_call_archives')"*) [ -s "${world}/moved-files" ] && echo t || echo f ;;
+  *"SELECT count(*) FROM session_event_archives"*) cat "${world}/moved-records" ;;
+  *"SELECT count(*) FROM model_call_archives"*)
+    [ -s "${world}/moved-files" ] || { echo 'relation "model_call_archives" does not exist' >&2; exit 1; }
+    cat "${world}/moved-files" ;;
   *"SELECT json_agg("*) echo '[{"hash":"h","when":1}]' ;;
   *"SELECT count(*) FROM checkpoints WHERE collected_at > "*) echo 0 ;;
   *" ps -q localstack") cat "${world}/localstack" ;;
   *" ps -aq localstack") echo ls1 ;;
   *" ps -aq postgres") echo pg1 ;;
+  *" restart --no-deps api") : > "${world}/sessions" ;;
   "ps -a --filter status=running --filter status=restarting --filter status=paused "*"label=werft.installation=t "*) cat "${world}/workers-up" ;;
   "ps -a --filter status=running --filter status=restarting --filter status=paused "*"label=com.docker.compose.project=werft-test-ops "*) [ ! -e "${world}/ps-fails" ] || exit 1; cat "${world}/up" ;;
   *" exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -U postgres -d sessions")
@@ -1388,6 +1402,15 @@ case "$*" in
 esac
 case "$*" in
   *"checkpoint-pins-cli.ts plans "*|*"object-store-cli.ts create-only-check"|*"object-store-cli.ts check-target") exit 0 ;;
+  *"checkpoint-pins-cli.ts lost-files") cat "${world}/lost-files"; exit 0 ;;
+  *"checkpoint-pins-cli.ts give-up-lost-files "*)
+    echo "$last" > "${world}/gave-up"
+    : > "${world}/lost-files"
+    [ "$(cat "${world}/versions")" != "0 0" ] || { echo 0 > "${world}/moved-files"; echo 0 > "${world}/moved-records"; }
+    exit 0 ;;
+  *"checkpoint-pins-cli.ts repin-moved-calls"*)
+    [ ! -e "${world}/repin-fails" ] || { echo "problem: calls-1 is missing" >&2; exit 1; }
+    echo "bucket $S3_BUCKET"; exit 0 ;;
   *"object-store-cli.ts versions") cat "${world}/versions"; exit 0 ;;
   *"object-store-cli.ts download "*)
     mkdir -p "$last/sessions/s1"
@@ -1410,13 +1433,15 @@ exec "${process.execPath}" "$@"
       );
 
       const dockerCalls = () => readFile(calls, "utf8").catch(() => "");
-      const upgrade = () => run(["upgrade", join(dir, "release.json")], env);
+      const upgrade = (...options: string[]) =>
+        run(["upgrade", join(dir, "release.json"), ...options], env);
       // The steps that matter, in the order they ran.
       const steps = async () =>
         (await dockerCalls()).split("\n").flatMap((call) => {
           const cli = /^bun .*\/([a-z-]+)-cli\.ts (\S+)/.exec(call);
           if (cli !== null) return [`${cli[1]} ${cli[2]}`];
           if (call.includes(" stop api ")) return ["stop writers"];
+          if (call.endsWith(" restart --no-deps api")) return ["restart api"];
           const up = / up -d --wait --wait-timeout 600 (.*)$/.exec(call);
           return up === null ? [] : [`up ${up[1]}`];
         });
@@ -1462,6 +1487,77 @@ exec "${process.execPath}" "$@"
       SHARED_MS,
     );
 
+    test.each([
+      ["localstack", "2", false],
+      ["localstack", "0", true],
+      ["s3", "2", true],
+    ])(
+      "a backup before a rollback on %s with %s file(s) of moved model calls goes ahead: %s",
+      async (store, moved, goes) => {
+        const { dir, env, steps } = await installation({
+          "moved-files": moved,
+        });
+        const identity = join(dir, "state", "installation");
+        await writeFile(
+          identity,
+          (await readFile(identity, "utf8")).replace("localstack", store),
+        );
+        const result = await run(
+          ["backup", "--stop", "--before-rollback"],
+          env,
+        );
+        expect(result.stderr.includes("model calls were moved")).toBe(!goes);
+        expect((await steps()).includes("stop writers")).toBe(goes);
+        if (!goes) {
+          expect(result.stderr).toContain("nothing was stopped");
+          expect(result.exitCode).toBe(1);
+        }
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      ["localstack", {}, 0, "nothing was stopped", true],
+      [
+        "localstack",
+        { "repin-fails": "1" },
+        1,
+        "the database was not changed",
+        true,
+      ],
+      ["s3", {}, 0, "nothing to put right", false],
+    ] as const)(
+      "repin-moved-calls on %s, given %j, exits %d on the installation's own project and bucket and stops nothing",
+      async (store, answers, exitCode, said, asked) => {
+        const { dir, env, steps, dockerCalls } = await installation(
+          answers,
+          "acme-sessions",
+        );
+        const identity = join(dir, "state", "installation");
+        await writeFile(
+          identity,
+          (await readFile(identity, "utf8"))
+            .replace("werft-test-ops", "acme")
+            .replace("localstack", store),
+        );
+        const result = await run(["repin-moved-calls"], {
+          ...env,
+          TEST_OPS_PROJECT: "acme",
+        });
+        expect(result.stderr).toContain(said);
+        expect(result.exitCode).toBe(exitCode);
+        expect(await steps()).toEqual(
+          asked ? ["checkpoint-pins repin-moved-calls"] : [],
+        );
+        if (asked && exitCode === 0)
+          expect(result.stdout).toContain("bucket acme-sessions");
+        const made = await dockerCalls();
+        expect(made).toContain("--project-name acme ");
+        expect(made).not.toContain("werft-test-ops ");
+      },
+      SHARED_MS,
+    );
+
     test(
       "a recreate carries the bucket over: copied out with the writers stopped, put back before any writer starts",
       async () => {
@@ -1478,6 +1574,7 @@ exec "${process.execPath}" "$@"
         expect(result.stderr).toContain("upgrade: done");
         expect(result.exitCode).toBe(0);
         expect(await steps()).toEqual([
+          "checkpoint-pins lost-files",
           "object-store versions",
           "stop writers",
           "object-store versions",
@@ -1493,6 +1590,169 @@ exec "${process.execPath}" "$@"
         ]);
         expect(await exists(carry)).toBe(false);
         expect(await pending()).toBe(false);
+      },
+      SHARED_MS,
+    );
+
+    test.each([
+      ["moved session records", true, { "moved-records": "1" }],
+      [
+        "moved session records from before the table of moved model calls",
+        true,
+        { "moved-files": "", "moved-records": "1" },
+      ],
+      ["moved model calls", true, { "moved-files": "1" }],
+      ["no moved file", false, {}],
+    ])(
+      "a recreate with no checkpoint but %s carries the bucket over: %s",
+      async (_, carried, moved) => {
+        const { upgrade, steps } = await installation({
+          "hash-running": "old",
+          sessions: "",
+          ...moved,
+        });
+        const result = await upgrade();
+        expect(result.stderr).toContain("upgrade: done");
+        expect(result.exitCode).toBe(0);
+        const ran = await steps();
+        for (const step of [
+          "object-store download",
+          "checkpoint-pins capture",
+          "object-store upload",
+          "checkpoint-pins repin",
+        ])
+          expect(ran.includes(step)).toBe(carried);
+      },
+      SHARED_MS,
+    );
+
+    // What `upgrade` says of the loss names the list it wrote.
+    const listOf = (stderr: string) =>
+      /--approve-lost-files (\S+\.lost):/.exec(stderr)?.[1] ?? "no list named";
+    const EVENTS =
+      "session-archive/s1/events-1-900.jsonl.gz 2026-01-04 900 events";
+    const CALLS =
+      "model-call-archive/w/2026-01-02/1.jsonl.gz 2026-01-02 40 calls";
+    // On an emptied bucket, in the order they are told.
+    const WAYS_BACK = [
+      "scripts/test-ops.sh reseed <backup-dir>\n",
+      "From any other backup taken after the files were moved",
+      "scripts/test-ops.sh stop\n",
+      "scripts/test-ops.sh start\n",
+      "scripts/test-ops.sh repin-moved-calls <backup-dir>\n",
+    ];
+
+    test.each([
+      [
+        "every file and checkpoint",
+        { versions: "0 0", "lost-files": `${EVENTS}\n${CALLS}` },
+        "2 moved file(s) with 900 event(s) of session records and 40 model call(s), of these days (UTC): 2026-01-02 2026-01-04; and checkpoints of 1 session(s). No writer was started.",
+        WAYS_BACK,
+        [EVENTS, CALLS, "checkpoints-of s1"],
+        ["restart api", "up --no-recreate --no-deps api", APPS],
+      ],
+      [
+        "every file, with no checkpoint to lose",
+        { sessions: "", versions: "0 0", "lost-files": CALLS },
+        "1 moved file(s) with 0 event(s) of session records and 40 model call(s), of these days (UTC): 2026-01-02. No writer was started.",
+        WAYS_BACK,
+        [CALLS],
+        [APPS],
+      ],
+      [
+        "one file of several",
+        { "lost-files": CALLS },
+        "1 moved file(s) with 0 event(s) of session records and 40 model call(s), of these days (UTC): 2026-01-02. No writer was started.",
+        ["scripts/test-ops.sh repin-moved-calls <backup-dir>\n"],
+        [CALLS],
+        ["up postgres localstack", APPS],
+      ],
+    ] as const)(
+      "a LocalStack that lost %s stops the upgrade with what was lost, and goes on once that list is approved",
+      async (_, answers, said, back, lost, after) => {
+        const { dir, upgrade, steps, pending, world } = await installation({
+          "moved-files": "2",
+          "moved-records": "1",
+          ...answers,
+        });
+        const notable = async () =>
+          (await steps()).filter(
+            (step) =>
+              step !== "object-store versions" &&
+              step !== "checkpoint-pins lost-files",
+          );
+        const refused = await upgrade();
+        expect(refused.stderr).toContain(
+          `upgrade: LocalStack's bucket ${BUCKET} lost what the database names: ${said}`,
+        );
+        // The backup comes before the way on without the files.
+        const ways = [
+          ...back,
+          "Only when no backup holds them can they not be brought back",
+          "--approve-lost-files",
+        ].map((words) => refused.stderr.indexOf(words));
+        expect(ways).toEqual([...ways].sort((a, b) => a - b));
+        expect(ways[0]).toBeGreaterThan(0);
+        expect(refused.stderr.includes("reseed")).toBe(back === WAYS_BACK);
+        expect(refused.stderr).toContain(
+          "upgrade: reading the 3 moved file(s) in LocalStack, before anything stops",
+        );
+        expect(refused.exitCode).toBe(1);
+        expect(await notable()).toEqual([]);
+        expect(await pending()).toBe(false);
+        const list = listOf(refused.stderr);
+        expect((await readFile(list, "utf8")).trim().split("\n")).toEqual([
+          ...lost,
+        ]);
+
+        // One line short is not the list of what is lost now.
+        const short = join(dir, "short");
+        await writeFile(short, lost.slice(1).join("\n"));
+        const again = await upgrade("--approve-lost-files", short);
+        expect(again.stderr).toContain("does not name all that is lost now");
+        expect(again.exitCode).toBe(1);
+        expect(await notable()).toEqual([]);
+
+        // Nor is what cannot be compared with it, whatever grep makes of it.
+        const blank = join(dir, "blank");
+        await writeFile(blank, "\n");
+        const crlf = join(dir, "crlf");
+        await writeFile(crlf, lost.map((line) => `${line}\r\n`).join(""));
+        const empty = join(dir, "empty");
+        await writeFile(empty, "");
+        for (const file of [
+          join(dir, "state"),
+          "/dev/null",
+          empty,
+          blank,
+          crlf,
+        ]) {
+          const kept = await upgrade("--approve-lost-files", file);
+          expect([file, kept.exitCode, await notable()]).toEqual([file, 1, []]);
+          expect(
+            kept.stderr.includes(`${file} is not a file that can be read`),
+          ).toBe(![empty, blank, crlf].includes(file));
+        }
+        expect((await upgrade("--approve-lost-files", "")).exitCode).toBe(2);
+        expect(await notable()).toEqual([]);
+
+        // Under a name no list of the upgrade has: what is given up is what
+        // the operator approved, not the list made in this run.
+        const own = join(dir, "approved");
+        await writeFile(own, await readFile(list, "utf8"));
+        const approved = await upgrade("--approve-lost-files", own);
+        expect(await readFile(join(world, "gave-up"), "utf8")).toBe(`${own}\n`);
+        expect(approved.stderr).toContain("upgrade: done");
+        expect(approved.exitCode).toBe(0);
+        expect(await notable()).toEqual([
+          "checkpoint-pins give-up-lost-files",
+          ...after,
+        ]);
+        const approvals = join(dir, "state", "approvals");
+        const [record] = await readdir(approvals);
+        expect(
+          JSON.parse(await readFile(join(approvals, record ?? ""), "utf8")),
+        ).toMatchObject({ approval_file: own, lost });
       },
       SHARED_MS,
     );
@@ -1664,6 +1924,7 @@ exec "${process.execPath}" "$@"
         const result = await upgrade();
         expect(result.exitCode).toBe(0);
         expect(await steps()).toEqual([
+          "checkpoint-pins lost-files",
           "object-store versions",
           "up postgres localstack",
           "object-store versions",
@@ -1688,21 +1949,25 @@ exec "${process.execPath}" "$@"
       SHARED_MS,
     );
 
-    test.each([
-      ["emptied", { versions: "0 0" }],
-      ["not running", { localstack: "" }],
-    ])(
-      "a LocalStack %s while the database names checkpoints starts no writer and names reseed",
-      async (_, answers) => {
-        const { upgrade, steps, pending } = await installation(answers);
+    test(
+      "a LocalStack not running while the database names checkpoints starts no writer and tells the ways back",
+      async () => {
+        const { upgrade, steps, pending } = await installation({
+          localstack: "",
+        });
         const result = await upgrade();
         expect(result.stderr).toContain(
-          `upgrade: LocalStack's bucket ${BUCKET} holds no object while the database names checkpoints of 1 session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again.`,
+          `upgrade: LocalStack does not run, so its bucket ${BUCKET} is gone while the database names checkpoints or moved files in it; no writer was started.\n`,
         );
+        const ways = [
+          ...WAYS_BACK,
+          "With no backup, run stop and start of these alone",
+        ].map((words) => result.stderr.indexOf(words));
+        expect(ways).toEqual([...ways].sort((a, b) => a - b));
+        expect(ways[0]).toBeGreaterThan(0);
+        expect(result.stderr).not.toContain("--approve-lost-files");
         expect(result.exitCode).toBe(1);
-        expect(
-          (await steps()).filter((step) => step !== "object-store versions"),
-        ).toEqual([]);
+        expect(await steps()).toEqual([]);
         expect(await pending()).toBe(false);
       },
       SHARED_MS,
@@ -1716,14 +1981,19 @@ exec "${process.execPath}" "$@"
         });
         const result = await upgrade();
         expect(result.stderr).toContain(
-          `upgrade: LocalStack's bucket ${BUCKET} holds no object while the database names checkpoints of 1 session(s); no writer was started.`,
+          `upgrade: LocalStack's bucket ${BUCKET} lost what the database names: checkpoints of 1 session(s). No writer was started.`,
         );
         expect(result.exitCode).toBe(1);
         expect(await steps()).toEqual([
+          "checkpoint-pins lost-files",
           "object-store versions",
           "up postgres localstack",
           "object-store versions",
           "stop writers",
+          // What the refusal says of the loss.
+          "checkpoint-pins lost-files",
+          "object-store versions",
+          "object-store versions",
         ]);
         expect(await pending()).toBe(false);
       },
@@ -1735,13 +2005,19 @@ exec "${process.execPath}" "$@"
         "does not fit in the state directory",
         { "df-kb": "1000", "hash-running": "old", versions: "2 1024001" },
         "(1024001 bytes) does not fit in",
-        ["object-store versions", "stop writers", "object-store versions"],
+        [
+          "checkpoint-pins lost-files",
+          "object-store versions",
+          "stop writers",
+          "object-store versions",
+        ],
       ],
       [
         "cannot be made",
         { "capture-fails": "1", "hash-running": "old" },
         `upgrade: the objects of bucket ${BUCKET} could not be copied out`,
         [
+          "checkpoint-pins lost-files",
           "object-store versions",
           "stop writers",
           "object-store versions",
@@ -1966,6 +2242,7 @@ exec "${process.execPath}" "$@"
             step.startsWith("checkpoint-pins"),
           );
           expect(asked).toEqual([
+            "checkpoint-pins lost-files",
             "checkpoint-pins plans",
             "checkpoint-pins plans",
             "checkpoint-pins capture",
@@ -2021,7 +2298,7 @@ exec "${process.execPath}" "$@"
           expect(result.stderr).not.toContain("--approve-sessions");
           expect(await listed()).toEqual([]);
           expect(result.exitCode).toBe(3);
-          expect(await steps()).toEqual(["object-store versions"]);
+          expect(await steps()).toEqual([]);
           expect(await pending()).toBe(false);
           await shown(result);
 
@@ -2053,7 +2330,7 @@ exec "${process.execPath}" "$@"
           );
           expect(result.stderr).not.toContain("upgrade refused");
           expect(result.exitCode).toBe(1);
-          expect(await steps()).toEqual(["object-store versions"]);
+          expect(await steps()).toEqual([]);
           expect(await pending()).toBe(false);
           await shown(result);
         },
@@ -2711,7 +2988,7 @@ exec "${bun}" "$@"
           .replace(
             "esac\nexit 0",
             // And a runtime container of another definition is running.
-            `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 4 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
+            `esac\ncase "$*" in *"SELECT DISTINCT session_id"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 3 ] || exit 1 ;; *" config --hash conversation-runtime") echo "conversation-runtime new" ;; *" ps -aq conversation-runtime") echo old1 ;; "ps -aq --filter label=com.docker.compose.project="*"service=conversation-runtime") echo old1 ;; "inspect --format"*) echo old ;; esac\nexit 0`,
           ),
         { mode: 0o755 },
       );
@@ -3420,6 +3697,7 @@ case "$*" in
       previous="$arg"
     done
     echo "plans image=$image restorable=$restorable" >> "${world}/plans"
+    [ ! -e "${world}/plans-fail" ] || { cat "${world}/plans-fail"; exit 5; }
     exit 0 ;;
   *object-store-cli.ts*) exit 0 ;;
 esac
@@ -3511,6 +3789,38 @@ exec "${process.execPath}" "\${args[@]}"
       },
       30_000,
     );
+
+    test("an upgrade on S3 looks for no lost file and takes no approval of them", async () => {
+      await deployedOnOld("s3");
+      const list = join(dir, "list");
+      await writeFile(list, "a-file 2026-01-02 1 calls\n");
+      const approving = await run(
+        ["upgrade", join(dir, "release.json"), "--approve-lost-files", list],
+        env,
+      );
+      expect(approving.stderr).toContain(
+        "--approve-lost-files is for LocalStack, which loses its files in a restart; this installation is on s3",
+      );
+      expect(approving.exitCode).toBe(1);
+      expect(await dockerCalls()).not.toContain(" stop ");
+      const result = await upgrade();
+      expect(result.stderr).toContain("upgrade: done");
+      // Nor does it ask the database which moved files there are.
+      expect(await dockerCalls()).not.toContain("session_event_archives");
+    }, 30_000);
+
+    test("an upgrade that finds a file of moved model calls unreadable stops nothing and offers no approval", async () => {
+      await deployedOnOld("localstack");
+      await writeFile(
+        join(world, "plans-fail"),
+        "FAIL archive model-call-archive/w/d/1.jsonl.gz: does not read back\n",
+      );
+      const result = await upgrade();
+      expect(result.stderr).toContain("1 file(s) of moved model calls");
+      expect(result.stderr).not.toContain("--approve-sessions");
+      expect(result.exitCode).toBe(3);
+      expect(await dockerCalls()).not.toContain(" stop ");
+    }, 30_000);
 
     test("a deploy from a bundle caches the builds its own release-manifest.json names", async () => {
       const manifest = await testOpsManifest("6");

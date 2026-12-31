@@ -12,17 +12,10 @@ import type {
   AchievementRuleJudge,
   AchievementType,
   AchievementTypeChangeResponse,
-  ListAchievementCategoriesResponse,
-  ListAchievementRulesResponse,
-  ListAchievementTypesResponse,
-  UsageAchievementsResponse,
 } from "@werft-ai/contracts";
-import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
-  Alert,
-  AlertDescription,
   Badge,
   Button,
   buttonVariants,
@@ -33,6 +26,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DisabledReason,
   Field,
   FieldDescription,
   FieldLabel,
@@ -45,6 +39,7 @@ import {
   Page,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   RowList,
   SettingRow,
   SettingsSection,
@@ -74,10 +69,28 @@ import {
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
-import { reasonCode, reasonRefusal } from "../components/refusal.ts";
+import { RevisionDiff } from "../components/revision-diff.tsx";
+import { SettingsConflict } from "../components/settings-conflict.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
+import {
+  ACHIEVEMENT_CATEGORY_NAME_MAX,
+  ACHIEVEMENT_RULE_DEFINITION_MAX,
+  ACHIEVEMENT_RULE_LIMIT,
+  ACHIEVEMENT_RULE_TITLE_MAX,
+  ACHIEVEMENT_TYPE_NAME_MAX,
+  changeRefusal,
+  inUse,
+  type JudgeDraft,
+  judgeChange,
+  judgeDraft,
+  judgeInRange,
+  type Limit,
+  pickableTypes,
+  ruleChanged,
+  typeWithheld,
+} from "./achievement-rule-checks.ts";
+import { rulesQuery, useCatalog, useUsage } from "./achievement-rules-data.ts";
 import { AchievementTabs } from "./achievements.tsx";
-import { achievementPeriod } from "./achievements-data.ts";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   DecisionModelLock,
@@ -86,15 +99,6 @@ import {
 } from "./decision-model.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 import { EstimatedCalls } from "./session-achievements.tsx";
-
-// The server's ceilings; the web takes contracts as types only, so a test
-// keeps these equal to the contract's values.
-export const ACHIEVEMENT_RULE_DEFINITION_MAX = 2_000;
-export const ACHIEVEMENT_CATEGORY_NAME_MAX = 32;
-export const ACHIEVEMENT_TYPE_NAME_MAX = 40;
-export const ACHIEVEMENT_RULE_TITLE_MAX = 80;
-export const ACHIEVEMENT_TYPE_LIMIT = 50;
-export const ACHIEVEMENT_RULE_LIMIT = 30;
 
 const EVIDENCE_KINDS: readonly AchievementEvidenceKind[] = [
   "github_pull_request",
@@ -125,36 +129,7 @@ const SECTION = {
   rules: "achievement-rules",
 } as const;
 
-const inUse = <T extends { readonly archived_at: string | null }>(
-  items: readonly T[],
-) => items.filter((item) => item.archived_at === null);
-
 type Reason = string | undefined;
-
-/** Which of the workspace's limits a write can reach. */
-type Limit = "type" | "rule";
-
-const REFUSALS = {
-  name_taken: "achievementRules.nameTaken",
-  key_taken: "achievementRules.type.keyTaken",
-  category_in_use: "achievementRules.category.inUse",
-  type_in_use: "achievementRules.rules.typeInUse",
-} as const;
-
-export function changeRefusal(
-  t: Translate,
-  error: ApiError,
-  role: string | undefined,
-  limit?: Limit,
-): string {
-  if (reasonCode(error) === "limit_reached") {
-    if (limit === "type")
-      return t("achievementRules.typeLimit", { max: ACHIEVEMENT_TYPE_LIMIT });
-    if (limit === "rule")
-      return t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT });
-  }
-  return reasonRefusal(t, error, REFUSALS, "achievement_rule.manage", role);
-}
 
 /** Renders `template` with `mark` in place of its one variable. */
 function Marked({
@@ -180,56 +155,6 @@ function Marked({
 /** "2026. 10. 30.": formatTimestamp without its time, in the product's zone. */
 const dateOf = (iso: string, locale: TimestampLocale) =>
   formatTimestamp(iso, locale).replace(/,? \d{2}:\d{2}$/, "");
-
-function useCatalog() {
-  const { client } = useWerft();
-  const categories = useQuery({
-    queryKey: scopedKey(client, "achievement-categories"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/achievement-categories"),
-      ) as Promise<ListAchievementCategoriesResponse>,
-    retry: false,
-  });
-  const types = useQuery({
-    queryKey: scopedKey(client, "achievement-types"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/achievement-types"),
-      ) as Promise<ListAchievementTypesResponse>,
-    retry: false,
-  });
-  const rules = useQuery({
-    queryKey: scopedKey(client, "achievement-rules"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/achievement-rules"),
-      ) as Promise<ListAchievementRulesResponse>,
-    retry: false,
-  });
-  return { categories, types, rules };
-}
-
-/**
- * The workspace's figures for a period, or `readable: false` for a caller who
- * cannot read them: their own sessions would pass for the workspace's spend.
- */
-function useUsage(span: "1" | "30" | "month") {
-  const { client } = useWerft();
-  const allowed = useHasPermission("usage.installation_read");
-  const query = { scope: "installation", ...achievementPeriod(span) } as const;
-  const figures = useQuery({
-    queryKey: scopedKey(client, "usage-achievements", query),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/usage/achievements", { params: { query } }),
-      ) as Promise<UsageAchievementsResponse>,
-    enabled: allowed,
-    refetchInterval: readOnceMore(),
-    retry: false,
-  });
-  return { data: figures.data, readable: allowed && !figures.isError };
-}
 
 function useInvalidate() {
   const { client } = useWerft();
@@ -463,48 +388,6 @@ function MetaLine({
   );
 }
 
-interface JudgeDraft {
-  /** "" for none. */
-  readonly connection: string;
-  readonly on_evidence: boolean;
-  readonly turnsOn: boolean;
-  readonly turns: string;
-  readonly on_idle: boolean;
-  readonly transcript: AchievementJudgeSettings["transcript"];
-  readonly budget: string;
-  readonly perSession: string;
-}
-
-function judgeDraft(settings: AchievementJudgeSettings): JudgeDraft {
-  return {
-    connection: settings.connection_id ?? "",
-    on_evidence: settings.on_evidence,
-    turnsOn: settings.every_n_turns !== null,
-    turns: `${settings.every_n_turns ?? 10}`,
-    on_idle: settings.on_idle,
-    transcript: settings.transcript,
-    budget: `${settings.daily_budget_usd}`,
-    perSession: `${settings.max_per_session}`,
-  };
-}
-
-// The threshold has no field here; it goes back as read.
-export function judgeBody(
-  settings: AchievementJudgeSettings,
-  draft: JudgeDraft,
-): AchievementJudgeSettings {
-  return {
-    connection_id: draft.connection === "" ? null : draft.connection,
-    threshold: settings.threshold,
-    on_evidence: draft.on_evidence,
-    every_n_turns: draft.turnsOn ? Number(draft.turns) : null,
-    on_idle: draft.on_idle,
-    transcript: draft.transcript,
-    daily_budget_usd: Number(draft.budget),
-    max_per_session: Number(draft.perSession),
-  };
-}
-
 function JudgeCard({
   reason,
   onOutcome,
@@ -524,17 +407,16 @@ function JudgeCard({
   const month = useUsage("month");
   const settings = judge.data?.achievement_judge;
   const connections = judge.data?.connections ?? [];
-  // Untouched, the form follows the server's values as they refresh.
-  const [draft, setDraft] = useState<JudgeDraft | null>(null);
-  const form = draft ?? (settings ? judgeDraft(settings) : null);
-  const set = (patch: Partial<JudgeDraft>) =>
-    form && setDraft({ ...form, ...patch });
+  // What was changed here; the rest follows the server's values as they refresh.
+  const [draft, setDraft] = useState<Partial<JudgeDraft>>({});
+  const form = settings ? { ...judgeDraft(settings), ...draft } : null;
+  const set = (patch: Partial<JudgeDraft>) => setDraft({ ...draft, ...patch });
   const formId = useId();
 
   const save = useMutation<
     AchievementJudgeChangeResponse,
     ApiError,
-    AchievementJudgeSettings
+    Partial<AchievementJudgeSettings>
   >({
     mutationFn: (body) =>
       unwrap(
@@ -549,7 +431,7 @@ function JudgeCard({
         achievement_judge,
         connections: old?.connections ?? [],
       }));
-      setDraft(null);
+      setDraft({});
       onOutcome({ kind: "notice", text: t("achievementRules.judge.saved") });
     },
     onError: (error) =>
@@ -571,10 +453,14 @@ function JudgeCard({
   const locked = reason !== undefined || save.isPending;
   const usd = (figures: typeof today) =>
     figures.data ? format.usd(figures.data.judge_cost_usd) : "—";
+  const withheld =
+    reason ??
+    (judgeInRange(form) ? undefined : t("achievementRules.judge.outOfRange"));
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (save.isPending || reason !== undefined) return;
-    save.mutate(judgeBody(settings, form));
+    if (save.isPending || withheld !== undefined) return;
+    const body = judgeChange(settings, form);
+    if (Object.keys(body).length > 0) save.mutate(body);
   };
   return (
     <RulesSection
@@ -586,7 +472,7 @@ function JudgeCard({
           type="submit"
           form={formId}
           className={buttonVariants({ size: "sm" })}
-          reason={reason}
+          reason={withheld}
           aria-disabled={save.isPending || undefined}
         >
           {t("achievementRules.save")}
@@ -795,11 +681,7 @@ function returnFocusTo(target: () => HTMLElement | null) {
 }
 
 function DialogError({ error }: { readonly error: string | null }) {
-  return error === null ? null : (
-    <Alert variant="red" role="alert" className="border-0">
-      <AlertDescription>{error}</AlertDescription>
-    </Alert>
-  );
+  return <RefusalNote>{error}</RefusalNote>;
 }
 
 /** A long name without spaces breaks instead of running under the button. */
@@ -884,6 +766,9 @@ function CategoriesCard({
           <DialogContent onCloseAutoFocus={returnFocusTo(() => opener.current)}>
             <CategoryForm
               category={dialog === "new" ? undefined : dialog}
+              others={shown
+                .filter((one) => dialog === "new" || one.id !== dialog.id)
+                .map((one) => one.name)}
               inUse={
                 dialog !== "new" &&
                 rules.some(
@@ -907,11 +792,14 @@ function CategoriesCard({
 
 function CategoryForm({
   category,
+  others,
   inUse,
   onDone,
   onArchived,
 }: {
   readonly category: AchievementCategory | undefined;
+  /** The names the other categories have. */
+  readonly others: readonly string[];
   readonly inUse: boolean;
   readonly onDone: () => void;
   readonly onArchived: () => void;
@@ -946,6 +834,12 @@ function CategoryForm({
     onArchived,
   );
   const pending = save.isPending || archive.isPending;
+  const withheld =
+    name.trim() === ""
+      ? t("common.fillFirst")
+      : others.includes(name.trim())
+        ? t("achievementRules.nameTaken")
+        : undefined;
   const title = category
     ? t("achievementRules.category.renameOf", { name: category.name })
     : t("achievementRules.category.add");
@@ -956,6 +850,7 @@ function CategoryForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        if (pending || withheld !== undefined) return;
         archive.reset();
         save.mutate(name.trim());
       }}
@@ -999,9 +894,14 @@ function CategoryForm({
         <Button type="button" variant="outline" onClick={onDone}>
           {t("common.cancel")}
         </Button>
-        <Button type="submit" aria-disabled={pending || undefined}>
+        <ReasonButton
+          type="submit"
+          className={buttonVariants()}
+          reason={withheld}
+          aria-disabled={pending || undefined}
+        >
           {t("achievementRules.save")}
-        </Button>
+        </ReasonButton>
       </DialogFooter>
     </form>
   );
@@ -1109,6 +1009,7 @@ function TypesCard({
       <TypeDialog
         open={dialog !== null}
         type={dialog === "new" || dialog === null ? undefined : dialog}
+        types={types}
         onClose={() => setDialog(null)}
         returnFocus={() => opener.current}
       />
@@ -1119,12 +1020,15 @@ function TypesCard({
 function TypeDialog({
   open,
   type,
+  types,
   onClose,
   onCreated,
   returnFocus,
 }: {
   readonly open: boolean;
   readonly type: AchievementType | undefined;
+  /** Every type of the workspace, archived ones too: they keep their keys. */
+  readonly types: readonly AchievementType[];
   readonly onClose: () => void;
   readonly onCreated?: (type: AchievementType) => void;
   readonly returnFocus: () => HTMLElement | null;
@@ -1138,7 +1042,12 @@ function TypeDialog({
       }}
     >
       <DialogContent onCloseAutoFocus={returnFocusTo(returnFocus)}>
-        <TypeForm type={type} onClose={onClose} onCreated={onCreated} />
+        <TypeForm
+          type={type}
+          types={types}
+          onClose={onClose}
+          onCreated={onCreated}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -1146,10 +1055,12 @@ function TypeDialog({
 
 function TypeForm({
   type,
+  types,
   onClose,
   onCreated,
 }: {
   readonly type: AchievementType | undefined;
+  readonly types: readonly AchievementType[];
   readonly onClose: () => void;
   readonly onCreated: ((type: AchievementType) => void) | undefined;
 }) {
@@ -1183,6 +1094,7 @@ function TypeForm({
     },
     "type",
   );
+  const withheld = typeWithheld(t, types, type, name.trim(), key.trim());
 
   return (
     <form
@@ -1190,6 +1102,7 @@ function TypeForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        if (save.isPending || withheld !== undefined) return;
         save.mutate();
       }}
     >
@@ -1245,9 +1158,14 @@ function TypeForm({
         <Button type="button" variant="outline" onClick={onClose}>
           {t("common.cancel")}
         </Button>
-        <Button type="submit" aria-disabled={save.isPending || undefined}>
+        <ReasonButton
+          type="submit"
+          className={buttonVariants()}
+          reason={withheld}
+          aria-disabled={save.isPending || undefined}
+        >
           {t("achievementRules.save")}
-        </Button>
+        </ReasonButton>
       </DialogFooter>
     </form>
   );
@@ -1306,7 +1224,19 @@ function RulesCard({
         text: changeRefusal(t, error, role, "rule"),
       }),
   });
+  const running = rules.filter((rule) => rule.disabled_at === null);
+  // Why a stopped rule cannot be used again; one in use can always be stopped.
+  const cannotUse = (rule: AchievementRule): Reason =>
+    rule.disabled_at === null
+      ? undefined
+      : running.some((other) => other.type_id === rule.type_id)
+        ? t("achievementRules.rules.typeInUse")
+        : running.length >= ACHIEVEMENT_RULE_LIMIT
+          ? t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT })
+          : undefined;
   const row = (rule: AchievementRule) => {
+    const withheld = reason === undefined ? cannotUse(rule) : undefined;
+    const useOf = t("achievementRules.rules.useOf", { title: rule.title });
     const type = typeOf.get(rule.type_id);
     const count = counts.get(rule.family_id);
     return (
@@ -1365,19 +1295,23 @@ function RulesCard({
           />
         }
         actions={
-          <Switch
-            aria-label={t("achievementRules.rules.useOf", {
-              title: rule.title,
-            })}
-            checked={rule.disabled_at === null}
-            disabled={reason !== undefined}
-            aria-disabled={toggle.isPending || undefined}
-            onCheckedChange={(on) => {
-              if (!toggle.isPending) {
-                toggle.mutate({ familyId: rule.family_id, on });
-              }
-            }}
-          />
+          withheld === undefined ? (
+            <Switch
+              aria-label={useOf}
+              checked={rule.disabled_at === null}
+              disabled={reason !== undefined}
+              aria-disabled={toggle.isPending || undefined}
+              onCheckedChange={(on) => {
+                if (!toggle.isPending) {
+                  toggle.mutate({ familyId: rule.family_id, on });
+                }
+              }}
+            />
+          ) : (
+            <DisabledReason reason={withheld} label={useOf}>
+              <Switch aria-label={useOf} checked={false} disabled />
+            </DisabledReason>
+          )
         }
       />
     );
@@ -1418,29 +1352,8 @@ interface RuleDraft {
   readonly judge: AchievementRuleJudge;
 }
 
-/**
- * The types a rule may count: none another rule in use counts already, its
- * own included, as the server refuses a version that takes one.
- */
-export function pickableTypes(
-  types: readonly AchievementType[],
-  rules: readonly AchievementRule[],
-  familyId: string | undefined,
-): AchievementType[] {
-  const taken = new Set(
-    rules
-      .filter(
-        (rule) => rule.disabled_at === null && rule.family_id !== familyId,
-      )
-      .map((rule) => rule.type_id),
-  );
-  return types.filter(
-    (type) => type.archived_at === null && !taken.has(type.id),
-  );
-}
-
 function RuleEditor({
-  rule,
+  rule: opened,
   categories,
   types,
   rules,
@@ -1460,14 +1373,21 @@ function RuleEditor({
   const { client } = useWerft();
   const role = useRole();
   const invalidate = useInvalidate();
+  const queryClient = useQueryClient();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // The version being edited, which a read in the background does not move.
+  const [{ rule, reloaded }, setBase] = useState({
+    rule: opened,
+    reloaded: false,
+  });
   const pickable = pickableTypes(types, rules, rule?.family_id);
   const shownCategories = categories.filter(
     (category) =>
       category.archived_at === null || category.id === rule?.category_id,
   );
-  const [draft, setDraft] = useState<RuleDraft>(() =>
-    rule
+  const [typed, setTyped] = useState<Partial<RuleDraft>>({});
+  const draft: RuleDraft = {
+    ...(rule
       ? {
           category_id: rule.category_id,
           title: rule.title,
@@ -1484,11 +1404,12 @@ function RuleEditor({
           title: "",
           type_id: pickable[0]?.id ?? "",
           definition: "",
-          judge: "always",
-        },
-  );
+          judge: "always" as const,
+        }),
+    ...typed,
+  };
   const set = (patch: Partial<RuleDraft>) =>
-    setDraft((current) => ({ ...current, ...patch }));
+    setTyped((current) => ({ ...current, ...patch }));
   const [makingType, setMakingType] = useState(false);
   const listsMembers = useHasPermission("member.manage");
   const creator = useQuery({
@@ -1525,7 +1446,7 @@ function RuleEditor({
         rule
           ? client.POST("/v1/achievement-rules/{family_id}/versions", {
               params: { path: { family_id: rule.family_id } },
-              body,
+              body: { ...body, expected_version: rule.version },
             })
           : client.POST("/v1/achievement-rules", { body }),
       );
@@ -1542,17 +1463,34 @@ function RuleEditor({
       onClose();
       await invalidate("achievement-rules");
     },
-    onError: (error) =>
-      onOutcome({
-        kind: "error",
-        text: changeRefusal(t, error, role, "rule"),
-      }),
+    onError: (error) => {
+      if (!ruleChanged(error))
+        onOutcome({
+          kind: "error",
+          text: changeRefusal(t, error, role, "rule"),
+        });
+    },
   });
+  const conflict = save.error !== null && ruleChanged(save.error);
 
   const locked = reason !== undefined || save.isPending;
+  const withheld =
+    reason ??
+    (draft.title.trim() === "" ||
+    draft.definition.trim() === "" ||
+    draft.category_id === "" ||
+    draft.type_id === ""
+      ? t("common.fillFirst")
+      : conflict
+        ? t("agent.conflict.title")
+        : !rule &&
+            rules.filter((one) => one.disabled_at === null).length >=
+              ACHIEVEMENT_RULE_LIMIT
+          ? t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT })
+          : undefined);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (save.isPending || reason !== undefined) return;
+    if (save.isPending || withheld !== undefined) return;
     save.mutate();
   };
   const evidenceName = type
@@ -1571,6 +1509,7 @@ function RuleEditor({
     <TypeDialog
       open={makingType}
       type={undefined}
+      types={types}
       onClose={() => setMakingType(false)}
       onCreated={(created) => set({ type_id: created.id })}
       returnFocus={() => document.getElementById(ids.type)}
@@ -1627,7 +1566,7 @@ function RuleEditor({
               <ReasonButton
                 type="submit"
                 className={buttonVariants({ size: "sm" })}
-                reason={reason}
+                reason={withheld}
                 aria-disabled={save.isPending || undefined}
               >
                 {rule
@@ -1730,6 +1669,16 @@ function RuleEditor({
                 : null}
             </FieldDescription>
           </Field>
+          {rule && reloaded && typed.definition !== undefined && !conflict ? (
+            <RevisionDiff
+              before={rule.definition}
+              after={draft.definition}
+              beforeLabel={t("achievements.version", { version: rule.version })}
+              afterLabel={t("achievements.version", {
+                version: rule.version + 1,
+              })}
+            />
+          ) : null}
           <FieldSet>
             <FieldLegend id={ids.judge} variant="label">
               {t("achievementRules.edit.judge")}
@@ -1764,6 +1713,23 @@ function RuleEditor({
             <Text>{t("achievementRules.edit.allAgents")}</Text>
             <Text variant="meta">{t("achievementRules.edit.agentsLater")}</Text>
           </div>
+          {conflict ? (
+            <SettingsConflict
+              read={() =>
+                queryClient.fetchQuery({ ...rulesQuery(client), staleTime: 0 })
+              }
+              refusal={(error) => changeRefusal(t, error, role, "rule")}
+              onReloaded={({ items }) => {
+                setBase({
+                  rule: items.find(
+                    (item) => item.family_id === rule?.family_id,
+                  ),
+                  reloaded: true,
+                });
+                save.reset();
+              }}
+            />
+          ) : null}
         </div>
       </RulesSection>
     </>

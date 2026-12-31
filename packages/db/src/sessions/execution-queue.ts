@@ -1,3 +1,4 @@
+import type { SessionState } from "@werft-ai/contracts";
 import type {
   ExecutionQueueAgentRecord,
   ExecutionQueueFlowRecord,
@@ -27,6 +28,7 @@ import {
 } from "./pending-status.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 import { queueHistory } from "./queue-samples.ts";
+import { sessionStateWord } from "./session-state-sql.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { UNSETTLED_TURN_STATUSES } from "./status-sets.ts";
 
@@ -233,15 +235,17 @@ export async function seatSessions(
     display_name: string | null;
     status: (typeof sessions.$inferSelect)["status"];
     awaiting_input: boolean;
+    state: SessionState;
     held_since: Date | string;
   }>(
     await db.execute(sql`
     SELECT ${sessions.id} AS session_id,
-      ${sources.servedTitle("sessions")} AS title,
+      ${sources.servedTitle("sessions", { db, viewer })} AS title,
       a.id AS agent_id, a.name AS agent_name,
       u.id AS user_id, u.display_name,
       ${sessions.status} AS status,
       EXISTS (${actionableOfSession(db)}) AS awaiting_input,
+      ${sessionStateWord(db)} AS state,
       l.slot_reserved_at AS held_since
     FROM ${workerLaunches} l
     JOIN ${sessions} ON ${sessions.id} = l.session_id
@@ -266,6 +270,7 @@ export async function seatSessions(
         ? null
         : { userId: row.user_id, displayName: String(row.display_name) },
     status: publicStatus(row.status, row.awaiting_input),
+    state: row.state,
     heldSince: new Date(row.held_since),
   }));
 }

@@ -31,6 +31,7 @@ import {
   conversationSessionSourceParticipation,
   createPostgresConversationStore,
 } from "../conversations/index.ts";
+import { conversationTurnMemory } from "../conversations/turn-voices.ts";
 import {
   createPostgresMemoryStore,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
@@ -72,6 +73,7 @@ import { idOf, person, teamPerson } from "../testing/people.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { closeAtomic } from "./close-control.ts";
+import { closeWithoutSurface } from "./close-participation.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
 import { closeSessionRow } from "./recovery-control.ts";
@@ -150,7 +152,12 @@ function gatewayAt(
     place === undefined
       ? memoryOf()
       : createMemoryService(
-          createMemoryStoreWith(db, readers, "disabled", async () => {}),
+          createMemoryStoreWith(
+            db,
+            readers,
+            "disabled",
+            conversationTurnMemory,
+          ),
         );
   return testWorkerGateway(db, CATALOG, {
     ...(memory ? { memory: served } : {}),
@@ -164,11 +171,14 @@ function gatewayAt(
             channelsAnsweredNow: async () => [],
             readByMembersOnly: async () => false,
             threadPosts: async () => null,
+            stoppedHandoffs: async () => null,
+            absentConnections: async () => null,
             askedLanguage: async () => null,
             routineOn: async () => false,
             askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,
             stoppedOutside: async () => {},
+            workClosed: async () => {},
             routineRunTokensDue: async () => () => false,
             tellWaitEnded: async () => {},
           }),
@@ -2508,6 +2518,50 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     }
   });
 
+  test.each(["left a trace", "was not saved"] as const)(
+    "a turn told of a request whose work %s has the memory of who asked for it",
+    async (how) => {
+      for (const first of ["member", "guest"] as const) {
+        const gateway = gatewayAt();
+        await noted(gateway);
+        const cut = await memberSession(gateway, "read_write", 2);
+        const asker = await teamPerson(db, cut.workspaceId);
+        await linkSlackAccount(db, { ...cut, userId: asker, kind: first });
+        await allowGuests(db, cut.workspaceId, true);
+        await madeBy(cut.sessionId, asker);
+        await turnAskedBy(cut.sessionId, 1, onTheWeb(asker));
+        const traced = how === "left a trace";
+        await db.execute(sql`UPDATE turns SET ended_at = now(),
+            started_at = now(), delivery_started_at = now(),
+            memory_access = 'off', memory_folder_ids = '{}',
+            status = ${traced ? "failed" : "completed"},
+            attempt_id = ${traced ? cut.scope.attempt_id : null},
+            terminal_reason = ${traced ? TURN_WORKER_GONE_REASON : null}
+          WHERE session_id = ${cut.sessionId} AND sequence = 1`);
+        if (!traced) {
+          await db.execute(sql`UPDATE sessions SET unsaved_turn_sequence = 1
+            WHERE id = ${cut.sessionId}`);
+        }
+        await db.execute(sql`DELETE FROM queue_messages WHERE turn_id IN
+          (SELECT id FROM turns WHERE session_id = ${cut.sessionId}
+            AND sequence = 1)`);
+        const { files } = await gateway.memoryFiles(cut.principal, cut.scope);
+        const { message } = await withGuestUseOpen(() => handOut(gateway, cut));
+        expect({
+          first,
+          told: message.includes("first input"),
+          read: files.length > 0,
+          judged: (await judged(cut.sessionId))[1],
+        }).toEqual({
+          first,
+          told: true,
+          read: first === "member",
+          judged: first === "member" ? "read_write" : "off",
+        });
+      }
+    },
+  );
+
   test("a cut-off turn's input put before the next counts whose it was", async () => {
     const gateway = gatewayAt();
     await noted(gateway);
@@ -2545,6 +2599,63 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       });
     }
   });
+
+  test.each(["there", "deleted since"] as const)(
+    "a turn given two cut-off turns' inputs counts whose the first was, the second %s",
+    async (second) => {
+      const gateway = gatewayAt();
+      await noted(gateway);
+      await markCutTurnRetrySince(db);
+      for (const first of ["member", "guest"] as const) {
+        const cut = await memberSession(gateway, "read_write", 3);
+        const asker = await teamPerson(db, cut.workspaceId);
+        await linkSlackAccount(db, { ...cut, userId: asker, kind: first });
+        await allowGuests(db, cut.workspaceId, true);
+        await madeBy(cut.sessionId, asker);
+        await turnAskedBy(cut.sessionId, 1, onTheWeb(asker));
+        const post = { team_id: "T1", channel_id: "C1", ts: "1.000200" };
+        await db.execute(sql`UPDATE turns SET status = 'failed', ended_at = now(),
+            started_at = now(), memory_access = 'off', memory_folder_ids = '{}',
+            attempt_id = ${cut.scope.attempt_id},
+            message = CASE sequence WHEN 1 THEN message ELSE 'the second' END,
+            sources = CASE sequence WHEN 2 THEN
+              ${JSON.stringify({ direct: [post], inherited: [] })}::jsonb END,
+            prepended_turn = CASE sequence WHEN 2 THEN 1 END,
+            terminal_reason = ${TURN_WORKER_GONE_REASON}
+          WHERE session_id = ${cut.sessionId} AND sequence < 3`);
+        await db.execute(sql`DELETE FROM queue_messages WHERE turn_id IN
+          (SELECT id FROM turns WHERE session_id = ${cut.sessionId} AND sequence < 3)`);
+        if (second === "deleted since") {
+          await db
+            .insert(schema.deletedSources)
+            .values({
+              workspaceId: cut.workspaceId,
+              teamId: post.team_id,
+              channelId: post.channel_id,
+              ts: post.ts,
+              deletedAt: new Date(),
+            })
+            .onConflictDoNothing();
+        }
+        await gateway.memoryFiles(cut.principal, cut.scope);
+        const { message } = await withGuestUseOpen(() => handOut(gateway, cut));
+        expect({
+          first,
+          given: ["first input", "the second"].filter((text) =>
+            message.includes(text),
+          ),
+          judged: (await judged(cut.sessionId))[2],
+        }).toEqual({
+          first,
+          given:
+            second === "there"
+              ? ["first input", "the second"]
+              : ["first input"],
+          judged: first === "member" ? "read_write" : "off",
+        });
+      }
+    },
+  );
 
   test("a turn no session answers reads by its channel whichever member asks, and nothing for one whose account is another organization's", async () => {
     const worker = await memberSession(gatewayAt(), "read_write");
@@ -2930,6 +3041,7 @@ describe(`what an attempt could not tell of its turns' files, for the session's 
         expectedRevision: row?.revision ?? 0,
         reason: "work is done",
         now: new Date(),
+        work: closeWithoutSurface,
       });
     };
     expect((await close()).outcome).toBe("accepted");

@@ -31,7 +31,9 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
+import { TIME_ZONE_HEADER } from "../api/client.ts";
 import { scopedKey } from "../api/queries.ts";
+import { AddressCode } from "../components/address-code.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
@@ -121,6 +123,12 @@ export function AddressRequests({
             query: {
               state: shown,
               ...(pageParam ? { cursor: pageParam } : {}),
+            },
+            // The days of the refusals are then this reader's, as every
+            // other time here.
+            header: {
+              [TIME_ZONE_HEADER]:
+                Intl.DateTimeFormat().resolvedOptions().timeZone,
             },
           },
         }),
@@ -253,8 +261,8 @@ function RequestRow({
     <RowListItem className="items-start">
       <RowLines>
         <div className="flex flex-wrap items-center gap-2">
-          <Text as="span" weight="medium" className="wrap-anywhere">
-            <Code size="inherit">{address}</Code>
+          <Text as="span" weight="medium">
+            <AddressCode size="inherit" address={address} />
           </Text>
           {request.state === "open" ? null : (
             <Badge variant={request.state === "allowed" ? "green" : "gray"}>

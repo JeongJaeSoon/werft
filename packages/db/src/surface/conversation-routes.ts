@@ -20,15 +20,18 @@ import { findPgError } from "../control-shared.ts";
 import {
   type AskRow,
   adoptSessionParent,
+  askedThreadTs,
   askOfTurn,
   askSubjectOf,
   handOffClosing,
   keptTurnWords,
   lockedDeletedSource,
   lockedTopicHidden,
+  ownDmTaskOf,
+  placeTurnMessage,
   recordRouteEffect,
   releaseKeptTurnRequest,
-  standaloneTaskOf,
+  threadOfSession,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -49,12 +52,19 @@ import {
   sessionMatches,
   setTaskClosingIfNone,
   turnInputHanded,
+  turnInputHandedAs,
   turnSince,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { stoppedTaskLine, threadOwedStopLine } from "./emergency-stop-hold.ts";
+import {
+  lateAsksOf,
+  lockLateWork,
+  tellLateWork,
+  workLate,
+} from "./late-work.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";
 import { emojiAboutTs } from "./slack-emoji-asks.ts";
@@ -102,11 +112,12 @@ export const taskMirrorDedupeKey = (mirror: { id: string; rev: number }) =>
 
 /** The turn's input is in its task: its own receipt, whoever wrote it. */
 const handedInput = (route: PendingConversationRoute) =>
-  turnInputHanded({
-    workspaceId: route.workspaceId,
-    sessionId: parseSessionId(route.sessionId),
-    turnId: route.turnId,
-  });
+  turnInputHanded(handOf(route));
+const handOf = (route: PendingConversationRoute) => ({
+  workspaceId: route.workspaceId,
+  sessionId: parseSessionId(route.sessionId),
+  turnId: route.turnId,
+});
 
 /**
  * The task's thread while it is an open task of the turn's own conversation;
@@ -162,7 +173,8 @@ const dmPersonOf = (route: PendingConversationRoute) =>
     : null;
 
 const standaloneOf = (route: PendingConversationRoute, person: string) =>
-  standaloneTaskOf(sessionAlias("s"), {
+  ownDmTaskOf(sessionAlias("s"), {
+    conversationId: route.conversationId,
     workspaceId: route.workspaceId,
     agentId: route.agentId,
     personUserId: person,
@@ -219,6 +231,9 @@ async function dropOwnBind(tx: Database, route: PendingConversationRoute) {
         sp,
         { sessionId, conversationId: route.conversationId },
         condition(sql`NOT EXISTS (SELECT 1 FROM session_links
+            WHERE session_id = ${route.sessionId}::uuid)
+          -- Work of a thread of the DM was its own before the bind.
+          AND NOT EXISTS (SELECT 1 FROM conversation_topics
             WHERE session_id = ${route.sessionId}::uuid)`),
       );
     });
@@ -266,14 +281,16 @@ export function createPostgresConversationRoutes(
           person_user_id: string | null;
           dm_binding_id: string | null;
           thread_ts: string | null;
+          floor: boolean;
           stopped: boolean;
+          late: boolean;
           about_ts: string | null;
         }
       >(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.routed_session_id, t.sources, t.trace_context,
-            t.given_up_at IS NOT NULL AS stopped,
+            t.given_up_at IS NOT NULL AS stopped, ${workLate(sql`t`)} AS late,
             c.kind AS conversation_kind, c.person_user_id,
             (SELECT sb.id FROM surface_bindings sb
               WHERE sb.installation_id = t.slack_installation_id
@@ -287,7 +304,7 @@ export function createPostgresConversationRoutes(
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
                 AND sa.agent_id = t.agent_id) AS slack_app_id,
-            tp.slack_thread_ts AS thread_ts,
+            ${askedThreadTs} AS thread_ts, tp.floor,
             e.*, ${emojiAboutTs(sql`e`, sql`t.agent_id`)} AS about_ts
           FROM conversation_turns t
           JOIN conversations c ON c.id = t.conversation_id
@@ -334,8 +351,10 @@ export function createPostgresConversationRoutes(
                 surfaceBindingId: turn.dm_binding_id,
               }
             : null,
+        floor: turn.floor,
         traceContext: turn.trace_context,
         stopped: turn.stopped,
+        late: turn.late,
       } as PendingConversationRoute;
     },
 
@@ -472,7 +491,9 @@ export function createPostgresConversationRoutes(
       line: SlackNoticeMessage | null,
       mirror: ConversationRouteTaskThread | null,
     ) {
+      const late = line === "taskLate" ? await lateAsksOf(db, route) : [];
       return db.transaction(async (tx) => {
+        if (line === "taskLate") await lockLateWork(tx, route.topicId);
         // After a hand-off of this turn writing its input, or before it
         // starts: the receipt read below is then the last word.
         await lockConversationTurnInput(tx, {
@@ -495,20 +516,38 @@ export function createPostgresConversationRoutes(
           route.turnId,
           effect,
           handedInput(route),
+          line === "taskLate" ? "late" : null,
         );
         await releaseKeptTurnRequest(tx, route.turnId);
         if (written === undefined) return false;
+        if (written.told_late) return true;
         const stopped = stoppedTaskLine(effect, written.stopped_by);
         const told = stopped ?? line;
+        if (effect === "routed" && route.floor) {
+          await placeTurnMessage(
+            tx,
+            route.turnId,
+            await threadOfSession(tx, route.topicId, route.sessionId),
+            "agent",
+            turnInputHandedAs(handOf(route)),
+          );
+        }
         const { thread } = route;
         if (thread.appId === null) return true;
+        const lineTs = route.floor ? "" : thread.threadTs;
         if (
           stopped !== null &&
           !(await threadOwedStopLine(tx, route.turnId, {
             ...thread,
+            threadTs: lineTs,
             agentId: route.agentId,
           }))
         ) {
+          return true;
+        }
+        if (told === "taskLate") {
+          const at = { ...thread, appId: thread.appId };
+          await tellLateWork(tx, { ...route, at }, late);
           return true;
         }
         let post: {
@@ -551,7 +590,7 @@ export function createPostgresConversationRoutes(
           kind:
             stopped === null ? "conversation_reply" : "emergency_stop_notice",
           channelId: thread.channelId,
-          threadTs: thread.threadTs,
+          threadTs: lineTs,
           surfaceUserId: null,
           sessionLinkId: null,
           sessionId: null,
@@ -559,6 +598,7 @@ export function createPostgresConversationRoutes(
             tells: post.text,
             text: SLACK_NOTICE_MESSAGES[locale][post.text],
             locale,
+            ...(route.floor && { in_talk: true as const }),
             ...(post.link === undefined ? {} : { link_url: post.link }),
             ...(CODE_CHANNEL_LINES.includes(post.text)
               ? { work_session_id: route.sessionId }

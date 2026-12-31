@@ -51,6 +51,16 @@ export function askerIsLive(at: Date | typeof DB_NOW) {
   );
 }
 
+/** A turn already carried on is no group a late answer can still close. */
+export async function groupCarriedOn(tx: Database, turnRowId: number) {
+  const [carried] = await tx
+    .select({ one: sql`1` })
+    .from(turnContinuations)
+    .where(eq(turnContinuations.parkedTurnId, turnRowId))
+    .limit(1);
+  return carried !== undefined;
+}
+
 // One instant for a whole statement: a status and a count read in the same
 // SELECT must not straddle an expiry or a lease end.
 const STATEMENT_NOW = sql<Date>`statement_timestamp()`;
@@ -218,6 +228,12 @@ export function actionableOfSession(
     );
 }
 
+/** Whether the session `sessionId` waits on a person's approval, in any statement. */
+export const sessionAwaitsApproval = (db: Database, sessionId: SQL) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM ${sessions}
+    WHERE ${sessions.id} = ${sessionId}
+      AND ${exists(actionableOfSession(db, "permission"))})`;
+
 /** The kinds of request the outer query's `sessions` row waits on, read as `actionableOfSession` is. */
 export function awaitingOfSession(db: Database) {
   const kinds = db
@@ -237,7 +253,7 @@ export function awaitingOfSession(db: Database) {
 
 /** What a session's row says it is doing, given the kinds of request it waits on. */
 export function sessionStanding(
-  row: typeof sessions.$inferSelect,
+  row: Pick<typeof sessions.$inferSelect, "status" | "pauseReason">,
   awaiting: NonNullable<SessionSummary["awaiting"]>,
 ) {
   const status = publicStatus(row.status, awaiting.length > 0);
@@ -426,6 +442,25 @@ export function answerableInParkedTurn(
       ),
     );
 }
+
+/**
+ * The same, for any parked turn of the session. `sessionId` names no column of
+ * a `sessions` row: this statement has one of its own.
+ */
+const answerableParked = (db: Database, sessionId: SQL) =>
+  answerableInParkedTurn(db, sql`${pendingRequests.turnId}`, sessionId);
+
+/**
+ * Whether the outer query's `sessions` row stands still for what a person can
+ * answer now: open, or held after its expiry (`answerable`). The session stays
+ * paused on a parked request after it was refused, and after the message it
+ * began with was deleted, which closes every one.
+ */
+export const waitsForPerson = (db: Database) =>
+  sql<boolean>`(${takesAnswers()} AND (EXISTS (${actionableOfSession(db)})
+    OR (${sessions.pauseReason} = 'awaiting_input' AND EXISTS (
+      SELECT 1 FROM (SELECT ${sessions.id} AS id) own
+      WHERE EXISTS (${answerableParked(db, sql`own.id`)})))))`;
 
 /**
  * What a client can answer now, for a statement that joins the request's

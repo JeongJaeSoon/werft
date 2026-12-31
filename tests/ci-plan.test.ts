@@ -1446,7 +1446,7 @@ test("is_web_path leaves out only the core paths and what the console does not d
       (path) =>
         !own.has(path) &&
         !core.has(path) &&
-        !/^packages\/(client|contracts|core)\//.test(path),
+        !/^packages\/(client|contracts|core|system)\//.test(path),
     ),
   ).toEqual([]);
 });
@@ -1486,8 +1486,10 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "runtime-core module.ts",
     "runtime-core platform-mcp.ts",
     "runtime-core sha256.ts",
+    "system approval-input-hash.ts",
     "system aside-thread.ts",
     "system breathe.ts",
+    "system canonical-json.ts",
     "system company-rules.ts",
     "system file-scan.ts",
     "system fresh-lookup.ts",
@@ -1510,6 +1512,7 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "system trace-id.ts",
     "system unseen-text.ts",
     "system values-after-names.ts",
+    "system web-addresses.ts",
     "system wire-values.ts",
     "system workspace-check.ts",
   ]);
@@ -2306,7 +2309,7 @@ describe("the declared rules choose a pull request's integration domains when th
     });
 
     test("a real control-host change plans the domains that hold it", () => {
-      const path = "apps/control-host/src/cli/grants.ts";
+      const path = "apps/control-host/src/cli/settings.ts";
       expect(existsSync(join(repo, path))).toBe(true);
       // Only the group's files: the real reach of every suite file took 24 s
       // in CI, and the group comes in whatever those files reach.

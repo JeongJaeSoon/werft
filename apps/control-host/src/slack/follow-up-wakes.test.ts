@@ -220,6 +220,8 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
       ["no_reply", "propose_task", "reply", "route_to_task", "spawn_task"],
     ]);
     expect(asked.enqueue[0]?.turn.follow_up_tools).toEqual([FOLLOW_UP_TOOL]);
+    // What it asks calls whoever it goes on for.
+    expect(asked.enqueue[0]?.turn.reply_calls_asker).toBe(true);
   });
 
   test("a woken turn in a channel that hears mentions alone may answer or stay quiet, not propose", async () => {

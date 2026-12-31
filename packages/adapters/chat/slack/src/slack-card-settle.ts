@@ -2,6 +2,7 @@ import {
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
   slackMessageUrl,
+  waitHeldForWordsText,
   waitNoticeText,
 } from "@werft-ai/contracts";
 import type {
@@ -32,22 +33,22 @@ import {
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { slackNoticeNow } from "./slack-notice-over.ts";
-import {
-  sessionUrl,
-  slackOutboxFoot,
-  slackOutboxGuard,
-} from "./slack-outbox-render.ts";
+import { slackOutboxFoot } from "./slack-outbox-foot.ts";
+import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
 import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
+  escapeMrkdwn,
   guardSlackCardBlocks,
   slackDoneCard,
   slackGuardedCardText,
   slackSettledCard,
 } from "./slack-prompts.ts";
+import { slackRoutineCardBlocks } from "./slack-routine-card.ts";
 import {
   slackEndedRoutineProposalMessage,
   slackExpiredRoutineProposalMessage,
+  slackOverRoutineProposalLine,
   slackRoutineDraftOf,
   slackStartedRoutineProposalMessage,
 } from "./slack-routine-proposal.ts";
@@ -193,26 +194,39 @@ async function drawChoice(
     if (wait === null) return null;
     const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
     if (wait.endReason === null) {
-      // As it was posted, unless an emergency stop holds the wait: it says so
-      // until the wait goes on, over its [Turn off] all the while.
-      const { stopped } = wait;
+      // As it was posted, unless a stop holds the wait: it says so until the
+      // wait goes on, over its [Turn off] all the while.
       const edited =
-        claim.rendered === "waitStopped" || claim.uncertain || claim.inherited;
-      if (!stopped && !edited) return "keep";
-      const text = stopped
-        ? waitNoticeText(locale, wait, {
-            is: "held",
-            reason: "emergency_stopped",
-          })
-        : claim.body.text;
+        claim.rendered === "waitStopped" ||
+        claim.rendered === "waitForWords" ||
+        claim.uncertain ||
+        claim.inherited;
+      const [rendered, text] = wait.stopped
+        ? ([
+            "waitStopped",
+            waitNoticeText(locale, wait, {
+              is: "held",
+              reason: "emergency_stopped",
+            }),
+          ] as const)
+        : wait.heldForWords && wait.dueAt !== undefined
+          ? ([
+              "waitForWords",
+              waitHeldForWordsText(locale, wait.dueAt),
+            ] as const)
+          : (["open", claim.body.text] as const);
+      if (rendered === "open" && !edited) return "keep";
       return {
-        rendered: stopped ? "waitStopped" : "open",
+        rendered,
         text,
         blocks: slackWaitArmedBlocks({
           locale,
           waitId: claim.body.wait_id,
           said:
-            slackWerftSaid(stopped ? "wait.held" : "wait.armed", text) ?? [],
+            slackWerftSaid(
+              rendered === "open" ? "wait.armed" : "wait.held",
+              text,
+            ) ?? [],
         }),
       };
     }
@@ -223,6 +237,16 @@ async function drawChoice(
   const routine = claim.body.routine_proposal;
   if (prefix === "routine_proposal" && routine !== undefined) {
     const proposal = await store.proposal(claim);
+    const line = slackOverRoutineProposalLine(claim.body);
+    if (line !== null) {
+      const over =
+        proposal?.state === "expired" || proposal?.state === "started"
+          ? proposal.state
+          : proposal?.agentDeleted
+            ? "ended"
+            : null;
+      return over === null ? "keep" : { rendered: over, ...line };
+    }
     const card = {
       locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
       text: claim.body.text,
@@ -247,6 +271,19 @@ async function drawChoice(
       };
     }
     return "keep";
+  }
+  // Its row is written again with whatever changes the card.
+  const shown = claim.body.routine_card;
+  if (shown !== undefined) {
+    const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
+    if (claim.detached) {
+      return { rendered: "done", ...slackDoneCard(locale, null) };
+    }
+    return {
+      rendered: `card:${shown.version}:${shown.done ? "done" : "open"}`,
+      text: escapeMrkdwn(claim.body.text),
+      blocks: slackRoutineCardBlocks(shown, locale),
+    };
   }
   // An introduction's post is one card of up to three tasks, each drawn as
   // its own proposal stands, so it is redrawn whole whenever one moves: the
@@ -291,7 +328,7 @@ async function drawChoice(
     const standing = await store.standing(claim);
     return slackNoticeNow(byRules, claim.body.tells, standing);
   }
-  if (claim.detached || (prefix !== "prompt" && prefix !== "push")) {
+  if (claim.detached || prefix !== "prompt") {
     if (await store.turnWaits(claim)) return open;
     return {
       rendered: "done",
@@ -308,9 +345,6 @@ async function drawChoice(
     const settled = await checkedAside(() => slackSettledCard(card, guard));
     return settled === null ? null : { rendered: result, ...settled };
   }
-  // A push card left from an earlier version: its request
-  // closes without a push, which redraws it then.
-  if (card.display.kind === "push") return open;
   return {
     ...open,
     // A park moves the expiry the card was posted with.
@@ -354,11 +388,11 @@ export type SlackCardSettlePass = {
 };
 
 /**
- * Redraws posted cards whose request moved on: answered on the web, expired,
- * closed with its session or a push closed. One writer
- * per card at a time, under a lease; an edit whose outcome is unknown is sent
- * again a window later, so the card converges on its request even when an old
- * edit lands late. The press path calls it for its own card with `only`.
+ * Redraws posted cards whose request moved on: answered on the web, expired or
+ * closed with its session. One writer per card at a time, under a lease; an
+ * edit whose outcome is unknown is sent again a window later, so the card
+ * converges on its request even when an old edit lands late. The press path
+ * calls it for its own card with `only`.
  */
 export async function settleSlackCards(deps: {
   store: SurfaceCardSettleStore;

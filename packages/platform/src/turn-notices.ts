@@ -22,13 +22,20 @@ export function turnNotices(
   turn: Pick<TurnSummary, "status" | "terminal_reason" | "mcp_refusals">,
   holds: (fact: StandingFact) => boolean,
 ): TurnNotice[] {
-  const stand = (name: TurnNotice["name"]): TurnNotice["standing"] => {
+  const stand = (
+    name: TurnNotice["name"],
+  ): Pick<TurnNotice, "standing" | "came_to"> => {
     const standing = noticeStandingOf(RULE_OF[name], holds);
-    return standing === "muted" ? "over" : standing;
+    if (standing === "finished" || standing === "broke_off") {
+      return { standing: "went_on", came_to: standing };
+    }
+    return {
+      standing: standing === "went_on" || standing === "up" ? standing : "over",
+    };
   };
   const notices: TurnNotice[] = [];
   if (turn.status === "failed" && isCutOffTurnReason(turn.terminal_reason)) {
-    notices.push({ name: "cut_off", standing: stand("cut_off") });
+    notices.push({ name: "cut_off", ...stand("cut_off") });
   }
   for (const refusal of turn.mcp_refusals ?? []) {
     const name =
@@ -37,7 +44,7 @@ export function turnNotices(
         : refusal.reason === "reconnect" && refusal.account === "own"
           ? "reconnect_account"
           : null;
-    if (name === null || stand(name) !== "up") continue;
+    if (name === null || stand(name).standing !== "up") continue;
     notices.push({
       name,
       standing: "up",

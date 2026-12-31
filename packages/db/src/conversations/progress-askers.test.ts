@@ -13,14 +13,20 @@ import {
   formatSurfaceRef,
 } from "@werft-ai/contracts";
 import {
+  conversationWorkTool,
   createConversationReadTools,
   createTopicSessionChecks,
+  createTurnPeople,
+  createWorkFinder,
   hashConversationCallToken,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionReader } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresWorkReadStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -41,10 +47,12 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
+import { databasePolicy } from "../testing/policy.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresTopicTurnContexts } from "./context-fragments.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
+import { createPostgresWorkStore } from "./find-work.ts";
 import { takeMentionCarried } from "./slack-turn-inputs.ts";
 
 const TEAM = "T0ASK";
@@ -53,8 +61,8 @@ const PUBLIC = "C0ASK";
 const PRIVATE = "C0ASKPRIVATE";
 const SAID = "The build passed and I am writing the notes.";
 
-/** A thread with a task, by the task's title. */
-type Place = { channelId: string; ts: string; title: string };
+/** A thread with a task. */
+type Place = { channelId: string; ts: string; title: string; taskId: string };
 
 /** The kinds of person who ask, by the Slack account each writes with. */
 const ASKERS = {
@@ -144,6 +152,12 @@ describe("a thread's task is told only to those who may see it", () => {
         ceilingDisclosure: "summary",
         externalSharedAt: new Date(),
       });
+      await db.insert(schema.slackChannelMemberCache).values({
+        installationId,
+        channelId,
+        memberIds: [ASKERS.sees, ASKERS.seesToo],
+        fetchedAt: new Date(),
+      });
       await db
         .insert(channelContexts)
         .values({ id: randomUUID(), workspaceId: ws, teamId: TEAM, channelId });
@@ -186,6 +200,9 @@ describe("a thread's task is told only to those who may see it", () => {
         seenAt: new Date(),
       });
     }
+    await db
+      .insert(schema.slackPeopleReads)
+      .values({ installationId, readAt: new Date() } as never);
     // The agent is its teams' own: whoever may use it is an owner of it.
     await db
       .insert(agentUsage)
@@ -249,7 +266,7 @@ describe("a thread's task is told only to those who may see it", () => {
       type: "assistant",
       payload: { type: "assistant", text: SAID },
     });
-    return { channelId, ts, title };
+    return { channelId, ts, title, taskId: sessionId };
   }
 
   /** Posts of the thread, each written by one of the askers; their ts. */
@@ -293,6 +310,7 @@ describe("a thread's task is told only to those who may see it", () => {
     leaseId: ReturnType<typeof conversationTurnLeaseIdSchema.parse>;
     runtimeId: ReturnType<typeof conversationRuntimeIdSchema.parse>;
     title: string;
+    taskId: string;
     /** The first post it answers. */
     firstTs: string;
   };
@@ -398,38 +416,51 @@ describe("a thread's task is told only to those who may see it", () => {
       leaseId,
       runtimeId,
       title: place.title,
+      taskId: place.taskId,
       firstTs: first as string,
     } satisfies Held;
   }
 
+  const door: Parameters<typeof createTurnPeople>[0]["door"] = {
+    membership: async ({ userId }) =>
+      inPrivate.has(userId) ? "member" : "not_member",
+    slackMembership: async () => "not_member",
+  };
   const tools = () =>
     createConversationReadTools({
       store: createPostgresConversationReadToolStore(db),
       threads: {} as never,
-      door: {
-        membership: async ({ userId }) =>
-          inPrivate.has(userId) ? "member" : "not_member",
-        slackMembership: async () => "not_member",
-      },
+      door,
       contexts: { sharing: async () => "internal" } as never,
-      events: createPostgresSessionReader(db),
       sharingOf: {} as never,
     });
 
-  async function read(
-    { turnId, leaseId, runtimeId }: Held,
-    tool: "read_task_progress" | "list_open_tasks",
-  ) {
-    const answered = await tools().call({ turnId, leaseId, runtimeId, tool });
-    if (answered.outcome !== "read") throw new Error(JSON.stringify(answered));
-    return answered.text;
+  /** What `find_work` tells the turn: of the works listed, or of the one. */
+  async function find({ turnId }: Held, args: { id?: string } = {}) {
+    const turns = createPostgresConversationReadToolStore(db);
+    const turn = await turns.toolTurn(turnId);
+    if (turn === null) throw new Error("no turn");
+    const tool = conversationWorkTool({
+      turns,
+      people: createTurnPeople({ store: turns, door }),
+      finder: createWorkFinder({
+        store: createPostgresWorkStore(db),
+        events: createPostgresSessionReader(db),
+        consoleOrigin: null,
+      }),
+      reads: createPostgresWorkReadStore(db),
+      readers: { settle: async () => {} },
+      authorization: databasePolicy(db),
+    });
+    const answered = await tool.call(args, { turn, requestId: "r" });
+    if (answered.isError) throw new Error(JSON.stringify(answered));
+    return JSON.stringify(answered.structuredContent);
   }
 
-  /** What the turn's tools tell of the thread's task. */
+  /** What the turn is told of the thread's task. */
   async function told(turn: Held) {
-    const progress = await read(turn, "read_task_progress");
-    const tasks = await read(turn, "list_open_tasks");
-    const all = progress + tasks;
+    const progress = await find(turn, { id: turn.taskId });
+    const all = progress + (await find(turn));
     return {
       progress: progress.includes(SAID),
       title: all.includes(turn.title),
@@ -475,6 +506,59 @@ describe("a thread's task is told only to those who may see it", () => {
       );
     });
   }
+
+  test("[보안] a turn told of work gives its answer, none of it from a post deleted before, and none at all once one it was told from is", async () => {
+    const [here, resting] = [await threadWithTask(), await threadWithTask()];
+    const [asks, before] = [nextTs(), nextTs()];
+    const keyOf = (ts: string) => ({
+      team_id: TEAM,
+      channel_id: PUBLIC,
+      ts,
+    });
+    const deleted = (ts: string) =>
+      db.insert(schema.deletedSources).values({
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: PUBLIC,
+        ts,
+        deletedAt: new Date(),
+      });
+    const request = `count ${randomUUID()}`;
+    await db.insert(schema.turns).values({
+      sessionId: resting.taskId,
+      sequence: 1,
+      message: request,
+      status: "completed",
+      sources: { direct: [keyOf(asks)], inherited: [keyOf(before)] },
+    });
+    const answers = async ({ turnId, leaseId, runtimeId }: Held) =>
+      await createPostgresConversationReadToolStore(db).recordDecision({
+        turnId,
+        leaseId,
+        runtimeId,
+        decision: { tool: "reply", body: "It goes well.", reason: "asked" },
+      });
+    const told = async (turn: Held) =>
+      (await find(turn)) + (await find(turn, { id: resting.taskId }));
+
+    const during = await asked(here, ["sees"], true);
+    expect(await told(during)).toContain(request);
+    await deleted(before);
+    expect(await answers(during)).toEqual({
+      outcome: "recorded",
+      state: "voided_by_delete",
+    });
+
+    const after = await asked(here, ["sees"], true);
+    const all = await told(after);
+    expect(all).toContain(resting.title);
+    expect(all).toContain(here.title);
+    expect(all).not.toContain(request);
+    expect(await answers(after)).toEqual({
+      outcome: "recorded",
+      state: "decided",
+    });
+  });
 
   test("a mention's turn tried again is still told as those whose posts it carries may see it", async () => {
     const place = await threadWithTask();
@@ -597,6 +681,7 @@ describe("a thread's task is told only to those who may see it", () => {
         turns: createPostgresConversationReadToolStore(db),
         instructions: async () => "",
         progress: tools().progress,
+        outsidersRead: async () => false,
       });
       return {
         async out(turn: Held) {
@@ -685,13 +770,11 @@ describe("a thread's task is told only to those who may see it", () => {
       const place = await threadWithTask(PUBLIC, "private");
       const { out, end } = handing();
       const first = await asked(place, ["sees"], true);
-      expect((await out(first)).left_out_tools).toEqual(["read_task_progress"]);
-      expect(await read(first, "list_open_tasks")).toContain(elsewhere.title);
+      await out(first);
+      expect(await find(first)).toContain(elsewhere.title);
       await end(first);
       const second = await asked(place, ["unlinked"], false);
-      const { left_out_tools, topic_session } = await out(second);
-      expect(left_out_tools).toHaveLength(2);
-      expect(topic_session).toBe("drop");
+      expect((await out(second)).topic_session).toBe("drop");
     });
 
     test("starts anew for one who may not see a task that it may hold, ended since or not", async () => {
@@ -702,7 +785,8 @@ describe("a thread's task is told only to those who may see it", () => {
         const { out, end } = handing();
         const first = await asked(place, ["sees"], true);
         await out(first);
-        expect(await read(first, "list_open_tasks")).toContain(title);
+        // The channel's others may not see it either.
+        expect(await find(first)).not.toContain(title);
         if (ended) {
           await db
             .update(sessions)
@@ -716,8 +800,6 @@ describe("a thread's task is told only to those who may see it", () => {
         await end(first);
         const second = await asked(place, ["seesToo"], true);
         const handed = await out(second);
-        expect(await read(second, "list_open_tasks")).not.toContain(title);
-        expect(handed).not.toHaveProperty("left_out_tools");
         expect([ended, handed.topic_session]).toEqual([ended, "drop"]);
         // What it starts anew holds no more than they see.
         await end(second);
@@ -795,14 +877,12 @@ describe("a thread's task is told only to those who may see it", () => {
       const place = await threadWithTask();
       const { out, end } = handing();
       const first = await asked(place, ["sees"], true);
-      expect(await out(first)).not.toHaveProperty("left_out_tools");
+      await out(first);
       expect(await told(first)).toEqual(EVERYTHING);
       await end(first, false);
       await withoutTheAgent(async () => {
         const again = await asked(place, ["sees"], true, first);
-        const handed = await out(again);
-        expect(handed.topic_session).toBe("drop");
-        expect(handed.left_out_tools).toHaveLength(2);
+        expect((await out(again)).topic_session).toBe("drop");
         expect(await told(again)).toEqual(NOTHING);
       });
     });

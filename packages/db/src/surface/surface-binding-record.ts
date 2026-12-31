@@ -17,6 +17,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
+import { agentAccountOn } from "./channel-agent-account.ts";
 import { bindingModeRead } from "./dm-rows.ts";
 import { workspaceSharedChannelUses } from "./shared-channel-use.ts";
 
@@ -32,9 +33,13 @@ export const savedOver = {
   surfaceKind: surfaceBindings.surfaceKind,
   mode: surfaceBindings.mode,
   listen: surfaceBindings.listen,
+  m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
+  reportMode: surfaceBindings.reportMode,
+  agentAccount: surfaceBindings.agentAccount,
   home: surfaceBindings.home,
   ceilingActions: surfaceBindings.ceilingActions,
   ceilingDisclosure: surfaceBindings.ceilingDisclosure,
+  revision: surfaceBindings.revision,
   emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
   emergencyStopReason: surfaceBindings.emergencyStopReason,
@@ -50,6 +55,48 @@ type Settings = Pick<SetInput, "mode" | "home" | "ceiling">;
 export type SaveInput = Omit<SetInput, keyof Settings> &
   Partial<Settings> &
   Pick<ChangeSurfaceBindingInput, "sharedTools" | "sharedFiles">;
+
+type SavedOver = Pick<
+  typeof surfaceBindings.$inferSelect,
+  | "mode"
+  | "listen"
+  | "m1JudgmentsPerHour"
+  | "reportMode"
+  | "agentAccount"
+  | "home"
+  | "ceilingActions"
+  | "ceilingDisclosure"
+  | "revision"
+>;
+
+/**
+ * Whether a whole save would write over a binding its sender did not see. One
+ * that says what is stored already writes over nothing, and neither does a DM
+ * row's mode, the one setting it holds.
+ */
+export function writesOverUnseen(
+  input: SaveInput,
+  current: SavedOver | undefined,
+): boolean {
+  const { expectedRevision, ceiling } = input;
+  if (expectedRevision === undefined) return false;
+  if (expectedRevision === (current?.revision ?? null)) return false;
+  if (!current) return true;
+  const keeps = <Value>(sent: Value | undefined, stored: Value) =>
+    sent === undefined || sent === stored;
+  const actions = new Set<string>(ceiling?.actions ?? current.ceilingActions);
+  return !(
+    (input.channelId === null || keeps(input.mode, current.mode)) &&
+    keeps(input.home, current.home) &&
+    keeps(input.listen, current.listen) &&
+    keeps(input.m1JudgmentsPerHour, current.m1JudgmentsPerHour) &&
+    keeps(input.reportMode, current.reportMode) &&
+    keeps(input.agentAccount, current.agentAccount) &&
+    keeps(ceiling?.disclosure, current.ceilingDisclosure) &&
+    actions.size === new Set(current.ceilingActions).size &&
+    current.ceilingActions.every((action) => actions.has(action))
+  );
+}
 
 /**
  * The settings a save writes: what it leaves out is kept from the row as it
@@ -125,20 +172,6 @@ export function isLiveConflict(error: unknown): boolean {
   const constraint = findPgError(error, "23505")?.constraint;
   return typeof constraint === "string" && LIVE_UNIQUE_INDEXES.has(constraint);
 }
-
-/**
- * Whether a channel's agent account is on, as SQL over `surface_bindings`: as
- * an owner set the channel, or, on a public channel no one set, as the agent's
- * "every public channel" says. Never where Slack last said another
- * organization shares the channel. A guest's pause is apart from this.
- */
-export const agentAccountOn = () => sql<boolean>`(
-  NOT ${surfaceBindings.externalShared}
-  AND COALESCE(${surfaceBindings.agentAccount},
-    ${surfaceBindings.surfaceKind} = 'public_channel' AND (
-      SELECT a.agent_account_public_channels FROM agents a
-      WHERE a.id = ${surfaceBindings.agentId}),
-    false))`;
 
 /**
  * The channel's switches as a save writes them; an unsent one keeps what the

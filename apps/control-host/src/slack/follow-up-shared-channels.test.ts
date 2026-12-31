@@ -88,6 +88,7 @@ const endOf = async (id: string) =>
 /** The tools the API answers the woken turn with. */
 const toolsOf = () =>
   wireConversationReads(createTopicSessionsMoved(), {
+    status: { version: "test" },
     db: w.db,
     catalog: w.catalog,
     store: createPostgresConversationReadToolStore(w.db),
@@ -118,6 +119,8 @@ describe("[보안] a reminder in a channel another organization shares", () => {
     const heard = await due();
     expect(await pass()).toMatchObject({ queued: 1, dropped: 0 });
     await w.runNext(REPLY);
+    await w.endings();
+    await w.outboxSent();
     await pass();
     expect(await endOf(heard)).toEqual({ state: "woken", end_reason: null });
     await heardLongAgo();

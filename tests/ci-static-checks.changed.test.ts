@@ -8,6 +8,7 @@ import {
   directImports,
   MAX_TEST_FILES,
   plan,
+  pushTargets,
   runEach,
 } from "../scripts/changed.ts";
 
@@ -150,6 +151,20 @@ describe("check (static) on a pull request", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+test("a push typechecks the changed packages and not the ones that depend on them", () => {
+  const pushed = (...files: string[]) =>
+    pushTargets(files, packages, targets).map(({ name }) => name);
+  expect(pushed("packages/core/src/a.ts", "apps/docs/b.tsx")).toEqual([
+    "packages/core",
+    "apps/docs",
+  ]);
+  expect(pushed("scripts/a.ts")).toEqual(["root"]);
+  expect(pushed("tests/a.test.ts")).toEqual(["tests"]);
+  expect(
+    pushed("tsconfig.json", "packages/db/migrations/a.sql", "scripts/a.sh"),
+  ).toEqual([]);
 });
 
 describe("the tests that bun run test:changed picks", () => {

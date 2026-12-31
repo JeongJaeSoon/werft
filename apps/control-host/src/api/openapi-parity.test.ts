@@ -10,6 +10,7 @@ import type {
   SlackSystemAppService,
 } from "@werft-ai/chat-slack";
 import type {
+  AccountNoticeService,
   AchievementRuleService,
   AgentAdminService,
   AgentBudgetAlertService,
@@ -21,12 +22,14 @@ import type {
   AgentIdentityService,
   AgentProactiveService,
   AgentPublicWebReadService,
+  AgentRoutineDigestService,
   AgentService,
   AgentUsageService,
   AgentWebSearchService,
   AgentWorkspaceMcpService,
   ApiConnectionService,
   ApiKeyService,
+  AssistantService,
   AuditLogService,
   AuthorizationPolicy,
   ConsoleTaskProposalStart,
@@ -66,8 +69,11 @@ import type {
   MessageFileService,
   ModelCallService,
   OverviewService,
+  PackageSecurityService,
   PendingRequestService,
+  PersonRoutineService,
   PullRequestService,
+  RoutineCardViews,
   RoutineService,
   SessionAchievementService,
   SessionAttributionService,
@@ -84,6 +90,7 @@ import type {
   ShadowDayResultService,
   SkillRepositoryService,
   SkillService,
+  SpokeFirstService,
   StoppedWaitService,
   SurfaceBindingService,
   TaskProposalListService,
@@ -101,6 +108,7 @@ import type { ConversationRuntimeTokensAdmin } from "./conversation-runtime-toke
 import type { GitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
 import type { InstallationStatusReader } from "./installation/installation-status.ts";
 import type { InstallationConfigAdmin } from "./installation-config.ts";
+import type { LoginDirectoryAdmin } from "./login-directory-admin.ts";
 import type { LoginSettingsAdmin } from "./login-settings.ts";
 import type { LostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { buildOpenApiDocument, DOCUMENTED_ROUTE_SCOPES } from "./openapi.ts";
@@ -121,6 +129,7 @@ import {
   registerPublicInviteRoutes,
 } from "./routes/access-control/invites.ts";
 import { registerLinkedAccountRoutes } from "./routes/access-control/linked-accounts.ts";
+import { registerLoginDirectoryRoutes } from "./routes/access-control/login-directories.ts";
 import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
@@ -137,6 +146,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
+import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -170,6 +180,8 @@ import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerPackageSecurityRoutes } from "./routes/package-security/package-security.ts";
+import { registerPersonRoutineRoutes } from "./routes/routines/person-routines.ts";
 import {
   type MaskingRuleRoutes,
   registerMaskingRuleRoutes,
@@ -203,12 +215,14 @@ import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
+import { registerAgentRoutineDigestRoutes } from "./routes/surface/agent-routine-digest.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
 import { registerConversationHidingRoutes } from "./routes/surface/conversation-hiding.ts";
 import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerRoutineCardRoutes } from "./routes/surface/routine-cards.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-approvals.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
@@ -227,6 +241,7 @@ import {
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
+import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
@@ -282,6 +297,7 @@ function apiApp() {
         {} as SessionService,
       );
       registerSessionCleanupRoutes(router, {} as SessionCleanupAdminService);
+      registerPackageSecurityRoutes(router, {} as PackageSecurityService);
       registerExecutionRevocationRoutes(
         router,
         {} as ExecutionRevocationAdminService,
@@ -312,6 +328,7 @@ function apiApp() {
         service: {} as SlackChannelSearchService,
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
+      registerSpokeFirstRoutes(router, {} as SpokeFirstService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerEgressAccessRoutes(router, {} as EgressAccessReadService);
       registerEgressLogRoutes(router, {} as EgressLogReadService);
@@ -328,6 +345,7 @@ function apiApp() {
         {} as StoppedWaitService,
         {} as SessionRestartService,
         {} as EndingNoticeService,
+        {} as AccountNoticeService,
       );
       registerTaskProposalStartRoutes(
         router,
@@ -343,9 +361,13 @@ function apiApp() {
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
       registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
+      registerAssistantRoutes(router, {} as AssistantService);
+      registerPersonRoutineRoutes(router, {} as PersonRoutineService);
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerShadowDayResultRoutes(router, {} as ShadowDayResultService);
       registerRoutineRoutes(router, {} as RoutineService);
+      registerRoutineCardRoutes(router, {} as RoutineCardViews);
+      registerAgentRoutineDigestRoutes(router, {} as AgentRoutineDigestService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
       });
@@ -402,6 +424,7 @@ function apiApp() {
       registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);
       registerLoginProviderRoutes(router, {} as ProviderAdmin);
+      registerLoginDirectoryRoutes(router, {} as LoginDirectoryAdmin);
       registerLoginSettingsRoutes(router, {} as LoginSettingsAdmin);
       registerSlackSettingsRoutes(router, {} as SlackSettingsAdmin);
       registerGitHubWebhookSettingsRoutes(

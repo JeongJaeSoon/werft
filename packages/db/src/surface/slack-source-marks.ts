@@ -8,12 +8,14 @@ import {
   dropBufferedMessage,
   dropChannelSummaryLinesOf,
   dropFollowUpsOfSource,
+  dropTopicSummariesOfSource,
   dropUnansweredInputsOf,
   editBufferedMessage,
   JUDGMENT_BUFFER_TTL_MS,
   lockSlackChannelMarks,
   lockSlackSourceMark,
   sourceSetHoldsMark,
+  tellTalksOfSource,
 } from "../conversations/index.ts";
 import {
   claimDeletionRecord,
@@ -22,13 +24,20 @@ import {
 } from "../deletion-records.ts";
 import { emptyHandoffWordsOfSource } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
+import { draftCameOf } from "../routines/index.ts";
 import {
   type Expression,
   expression,
+  keepEditedMessage,
   stopSessionsOnDeletedSource,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endWaitsOfSource } from "../waits/index.ts";
+import {
+  dropRoutineDraftsOf,
+  dropSessionAddressesOfDeleted,
+  dropTopicAddressesOfDeleted,
+} from "./assistant-deletions.ts";
 import {
   applyEditedText,
   type EditedOriginal,
@@ -68,10 +77,11 @@ export type SlackSourceMarkColumns = {
 
 /**
  * Whether Werft keeps something that points at the marked message, so its
- * mark stays: something said from it, or a session whose files came of it.
+ * mark stays: something said from it, a routine's draft made from it, or a
+ * session whose files came of it.
  */
 export const knownSlackSource = (mark: SlackSourceMarkColumns): SQL =>
-  sql`(${saidFromSlackSource(mark)}
+  sql`(${saidFromSlackSource(mark)} OR ${draftCameOf(mark)}
     OR EXISTS (
     SELECT 1 FROM session_file_origins o
     WHERE o.workspace_id = ${mark.workspaceId}
@@ -139,12 +149,14 @@ export function createPostgresSlackSourceMarkStore(
   /**
    * `body` is the edited text as the judgment buffer holds one; `original`
    * the text as Slack wrote it, given for an agent the message itself may
-   * still come to.
+   * still come to; `input` the text as that agent's turn would have it, null
+   * for one a turn takes none of, and `by` the Slack user who edited it.
    */
   markEdited(
     mark: SlackSourceMark,
     body?: string,
     original?: EditedOriginal,
+    input?: { agentId: string; by: string | null; text: string | null },
   ): Promise<"recorded" | "deleted">;
   dropFile(file: Parameters<typeof dropSlackFile>[1]): Promise<void>;
 } {
@@ -198,6 +210,9 @@ export function createPostgresSlackSourceMarkStore(
             SET reason = 'slack_deleted', deleted_at = EXCLUDED.deleted_at
             WHERE deleted_sources.reason = 'admin_deleted'
           RETURNING ts`);
+        // Before the inputs go, which say where a web message was.
+        await dropTopicAddressesOfDeleted(tx, mark);
+        await dropRoutineDraftsOf(tx, mark);
         // A follow-up or a wait that rests on it wakes no turn, and keeps no
         // note. Its try takes the queue's lock: before any buffer or outbox row below.
         await dropFollowUpsOfSource(tx, mark);
@@ -206,6 +221,7 @@ export function createPostgresSlackSourceMarkStore(
           DELETE FROM edited_sources
           WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})`);
         await dropChannelSummaryLinesOf(tx, mark);
+        await dropTopicSummariesOfSource(tx, mark);
         await dropSlackPostAuthors(tx, mark, [mark.ts]);
         // Ahead of its lifetime: a deleted message leaves no buffered row.
         await dropBufferedMessage(tx, mark);
@@ -217,6 +233,7 @@ export function createPostgresSlackSourceMarkStore(
         if (rowsOf(inserted).length === 0) {
           return { recorded: "duplicate" as const, held };
         }
+        await tellTalksOfSource(tx, mark);
         await tx.execute(stampedLast("deleted_sources", mark));
         return { recorded: "recorded" as const, held };
       });
@@ -234,9 +251,11 @@ export function createPostgresSlackSourceMarkStore(
         mark,
         slackSourceDeletionParticipation,
       );
+      // Once they stopped, so that nothing they come upon is kept after.
+      await dropSessionAddressesOfDeleted(db, mark);
       return recorded;
     },
-    async markEdited(mark, body, original) {
+    async markEdited(mark, body, original, input) {
       const textKey =
         editedTexts === undefined || original === undefined
           ? null
@@ -283,11 +302,10 @@ export function createPostgresSlackSourceMarkStore(
         const [stored] = rowsOf<{ edited_at: Date | string; latest: boolean }>(
           written,
         );
-        await dropChannelSummaryLinesOf(
-          tx,
-          mark,
-          stored === undefined ? undefined : new Date(stored.edited_at),
-        );
+        const editedAt =
+          stored === undefined ? undefined : new Date(stored.edited_at);
+        await dropChannelSummaryLinesOf(tx, mark, editedAt);
+        await dropTopicSummariesOfSource(tx, mark, editedAt);
         // A buffered message is judged by its latest text, its own row's; an
         // edit Slack gave with no text leaves none to judge.
         if (stored !== undefined) {
@@ -303,6 +321,10 @@ export function createPostgresSlackSourceMarkStore(
         return rowsOf(written).length > 0;
       });
       if (!recorded) return "deleted";
+      // After the mark commits: a hand-over holds its session's turns and
+      // waits for the mark.
+      if (input !== undefined)
+        await keepEditedMessage(db, { ...mark, ...input });
       if (editedTexts !== undefined && original !== undefined) {
         await applyEditedText(db, editedTexts, mark);
       }

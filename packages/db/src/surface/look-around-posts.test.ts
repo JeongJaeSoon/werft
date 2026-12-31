@@ -25,17 +25,25 @@ import {
   insertHiddenConversation,
 } from "../conversations/hidden-conversation-rows.ts";
 import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
+import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
+import {
+  goesOnFromUpdate,
+  updateWorkClosedToGuests,
+} from "../sessions/index.ts";
 import { removeAllRecords } from "../testing/conversation-records.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import {
   type RoutineWorld,
+  RUN_READER,
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
 import { removeConversationRecords } from "./conversation-records.ts";
 import {
   createPostgresLookAroundPosts,
@@ -726,26 +734,31 @@ describe("what a look-around run proposed, in its routine's channel", () => {
 
   /** The agent's home channel in the routine's install. */
   const home = async (channelId = "C0HOME", mode = "on") => {
+    await known(channelId, "public_channel");
     await client.query(
-      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
-         installation_id, external_surface_id, surface_kind, mode, home,
-         ceiling_actions, ceiling_disclosure)
-       VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', $6, true, '{}',
-         'summary')`,
-      [
-        randomUUID(),
-        world.workspaceId,
-        world.agentId,
-        world.installationId,
-        channelId,
-        mode,
-      ],
+      "UPDATE surface_bindings SET home = true, mode = $2 WHERE external_surface_id = $1",
+      [channelId, mode],
     );
   };
-  /** A run over that read `channels`, whichever its routine's own is. */
+  /** What the channel is known to be from now on; null for not known. */
+  const known = (channelId: string, kind: string | null) =>
+    client.query(
+      `WITH kept AS (
+         UPDATE surface_bindings SET surface_kind = $5,
+           status = CASE WHEN $5::text IS NULL THEN 'pending_approval' ELSE 'ready' END
+         WHERE external_surface_id = $4 RETURNING 1)
+       INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, home,
+         ceiling_actions, ceiling_disclosure)
+       SELECT gen_random_uuid(), $1, $2, 'slack', $3, $4, $5, 'on', false, '{}',
+         'summary' WHERE NOT EXISTS (SELECT 1 FROM kept)`,
+      [world.workspaceId, world.agentId, world.installationId, channelId, kind],
+    );
+  /** A run over that read `channels`, public, whichever its routine's own is. */
   const watching = async (...channels: string[]) => {
     const made = await run();
     for (const [n, channelId] of channels.entries()) {
+      await known(channelId, "public_channel");
       await client.query(
         `INSERT INTO look_around_channels (run_id, source_id, channel_id,
            channel_name, state, turn_id)
@@ -792,6 +805,168 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     });
   });
 
+  /** Sends what is due, `then` run between the claim and the send. */
+  const send = async (then?: () => Promise<unknown>) => {
+    const outbox = createPostgresSlackOutboxStore(db);
+    const claimed = await outbox.claim({ limit: 10, leaseMs: 30_000 });
+    await then?.();
+    const begun: string[] = [];
+    for (const row of claimed) {
+      if (await outbox.beginSend(row)) begun.push(row.channelId);
+    }
+    await outbox.closeUnaddressed();
+    return begun;
+  };
+
+  test.each(
+    (["C1", "C2"] as const).flatMap((channelId) =>
+      ["private_channel", "unknown"].flatMap((kind) =>
+        (["written", "claimed", "sent"] as const).map(
+          (before) => [channelId, kind, before] as const,
+        ),
+      ),
+    ),
+  )(
+    "what a run read goes up in another channel only while its routine's channel and those it read are all public: %s %s before it is %s",
+    async (channelId, kind, before) => {
+      await home();
+      const { runId, routineId } = await watching("C1", "C2");
+      await proposal(runId, "one");
+      const change = () => known(channelId, kind === "unknown" ? null : kind);
+      if (before === "written") await change();
+      await post();
+      if (before === "claimed") await change();
+      expect(await send(before === "sent" ? change : undefined)).toEqual([]);
+      await post();
+      expect(await statesOf(runId)).toEqual([["withdrawn", "unposted"]]);
+      expect(await lastMarks(routineId)).toBeNull();
+      // Slack was never asked, so it is not said to have refused it.
+      const { runs } = await createPostgresRoutineStore(db).runPage(routineId, {
+        viewer: RUN_READER,
+        size: 1,
+      });
+      expect(runs[0]?.proposals).toMatchObject({
+        unposted: 1,
+        unposted_refused: 0,
+      });
+    },
+  );
+
+  test("all public, it is sent to the home channel; its own channel gets what was read there alone, public or not, and never what another that is not public said", async () => {
+    await home();
+    await proposal((await watching("C1", "C2")).runId, "one");
+    await post();
+    expect(await send()).toEqual(["C0HOME"]);
+
+    const own = await watching("C1");
+    await proposal(own.runId, "two");
+    await known("C1", "private_channel");
+    await post();
+    expect(await send()).toEqual(["C1"]);
+
+    // The routine's own channel is home too.
+    await client.query(
+      "UPDATE surface_bindings SET home = external_surface_id = 'C1'",
+    );
+    const both = await watching("C1", "C2");
+    await proposal(both.runId, "three");
+    await known("C1", "private_channel");
+    await post();
+    expect(await send()).toEqual(["C1"]);
+    const kept = await watching("C1", "C2");
+    await proposal(kept.runId, "four");
+    await known("C2", "private_channel");
+    await post();
+    expect(await send()).toEqual([]);
+    expect(await statesOf(kept.runId)).toEqual([["withdrawn", "unposted"]]);
+  });
+
+  test("of a list, neither the post nor the cards still to go under it go up once a channel its run read is not public", async () => {
+    await home();
+    const listed = await watching("C1", "C2");
+    const first = await proposal(listed.runId, "one");
+    await proposal(listed.runId, "two");
+    await post();
+    await sent(lookAroundPostKey(listed.runId), "100.000200");
+    const waiting = await watching("C1", "C2");
+    await proposal(waiting.runId, "three");
+    await proposal(waiting.runId, "four");
+    await post();
+    // One card written and waiting for its send, one not written yet.
+    await client.query("DELETE FROM slack_outbox WHERE dedupe_key = $1", [
+      lookAroundProposalKey(first),
+    ]);
+    await known("C2", "private_channel");
+    expect(await send()).toEqual([]);
+    await post();
+    const taken = ["withdrawn", "unposted"];
+    expect(await statesOf(listed.runId)).toEqual([taken, taken]);
+    expect(await statesOf(waiting.runId)).toEqual([taken, taken]);
+    expect(await rows()).toHaveLength(3);
+  });
+
+  test.each([
+    ["channels known", ["C1", "C3"], ["C3"]],
+    ["channels not all known", null, null],
+  ] as const)(
+    "[보안] so does a run told what a package update closed to guests says, and its task is told of the same: %s",
+    async (_, startedWith, toldChannelIds) => {
+      await home();
+      const { runId } = await watching("C1");
+      const update = await newPartitionedSession(db, "update");
+      await recordUpdateSession(
+        db,
+        update.sessionId,
+        await packagesRepository(db, "payments"),
+      );
+      await client.query(
+        "UPDATE sessions SET closed_to_guests = true, told_channel_ids = $2 WHERE id = ANY($1)",
+        [[update.sessionId, world.sessionId], toldChannelIds],
+      );
+      await db.insert(schema.agentWorkReads).values({
+        sessionId: world.sessionId,
+        workId: update.sessionId,
+        ofUpdate: true,
+      });
+      await client.query(
+        "UPDATE routine_runs SET session_id = $2 WHERE id = $1",
+        [runId, world.sessionId],
+      );
+      const id = await proposal(runId, "update zlib");
+      await post();
+      expect(
+        (await rows()).map(({ channel_id, body }) => [
+          channel_id,
+          (body as SurfaceOutboxBody).members_only,
+        ]),
+      ).toEqual([["C0HOME", true]]);
+      await sent(lookAroundProposalKey(id), "100.000600");
+      expect((await startable(id))?.lookAround).toMatchObject({
+        closedToGuests: true,
+        channels: startedWith === null ? null : [...startedWith],
+      });
+      // Whoever is told of the proposal is told what the update says.
+      const { rows: judged } = (await db.execute(
+        sql`SELECT ${updateWorkClosedToGuests(sql`${id}::uuid`)} AS closed`,
+      )) as unknown as { rows: unknown[] };
+      expect(judged).toEqual([{ closed: true }]);
+      // The task its [Start] opened goes by the same words.
+      const task = await newPartitionedSession(db, "task");
+      await client.query(
+        "UPDATE task_proposals SET state = 'started', started_at = now(), started_by_user_id = $2 WHERE id = $1",
+        [id, await person()],
+      );
+      expect(
+        await createPostgresTaskProposalStore(db).recordSession({
+          proposalId: id,
+          agentId: world.agentId,
+          sessionId: task.sessionId,
+        } as never),
+      ).toBe(true);
+      expect(await goesOnFromUpdate(db, task.sessionId)).toBe(true);
+    },
+  );
+
   test.each([
     ["there is none", null, "no_home"],
     ["the agent is off in it", "off", "home_off"],
@@ -816,6 +991,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     [LOOK_AROUND_CHANNEL_SHARED_CODE, "home_outsiders"],
     [OUTSIDERS_UNCONFIRMED_CODE, "home_unconfirmed"],
     [LOOK_AROUND_SHARING_UNCONFIRMED_CODE, "home_unconfirmed"],
+    ["is_archived", "home_archived"],
     ["channel_not_found", "unposted"],
   ])(
     "[보안] one the home channel did not get is taken back with why, and the next run looks again: %s",
@@ -886,6 +1062,15 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       guest: { publicIn: [conversationId], dms: true },
     };
     expect(await listed(true, guest)).toEqual([]);
+
+    // Those in the routine's channel see it only while the others are public.
+    await known("C1", "private_channel");
+    expect(await listed(true)).toMatchObject([{ proposalId: id }]);
+    for (const kind of ["private_channel", null]) {
+      await known("C2", kind);
+      expect([await listed(true), await agentsOf(true)]).toEqual([[], []]);
+    }
+    await known("C2", "public_channel");
 
     const again = await proposal((await watching("C2")).runId, "one");
     await client.query(
@@ -1009,6 +1194,8 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         return proposed.lookAround;
       };
     };
+    await known("C2", "public_channel");
+    await known("C9", "public_channel");
     const first = await run();
     const quiet = await run();
     await readBy(quiet.runId, "C9", "read", null);

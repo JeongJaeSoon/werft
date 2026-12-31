@@ -22,6 +22,7 @@ import {
 } from "@werft-ai/runtime-core";
 import { required } from "./capture-checks.ts";
 import { restoreStashes } from "./checkpoint-stash.ts";
+import { writeLocalExcludes } from "./local-workspace.ts";
 import {
   loggedAs,
   loggedOf,
@@ -35,7 +36,6 @@ import {
   type Git,
   readCommittedInstructions,
   runGit,
-  writeLocalExcludes,
 } from "./workspace.ts";
 import {
   CHECKPOINT_GIT_CONFIG,
@@ -576,10 +576,14 @@ export function localGit(
   cwd: string,
   signal: AbortSignal,
   env: Record<string, string>,
-): Git {
-  return (args, options = {}) =>
+) {
+  return (
+    args: string[],
+    options: NonNullable<Parameters<Git>[1]> & { input?: string } = {},
+  ) =>
     runGit(args, {
       cwd: options.cwd ?? cwd,
+      ...(options.input !== undefined && { input: options.input }),
       extra: { config: CHECKPOINT_GIT_CONFIG, env },
       limits: checkpointGitLimits(),
       network: null,

@@ -1,22 +1,33 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ComponentProps, JSX, KeyboardEvent, MouseEvent } from "react";
+import {
+  Children,
+  type ComponentProps,
+  isValidElement,
+  type JSX,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { hearPresses } from "../foundations/pressed.ts";
 import { TOUCH_CLASS } from "../foundations/touch.ts";
 
 /*
  * shadcn/ui new-york Button. Changed from upstream: no `dark:` variants (the
  * tokens already switch theme, including the manual `data-theme` toggle that
  * Tailwind's `dark:` cannot see), `destructive` uses its own foreground token
- * instead of white, transitions stop under reduced motion, its own sizing (32px
- * or 28px tall and no `lg`), and its own focus outline, hovers, `danger` and
- * 28px `icon-sm`. No `outline-none`: Tailwind 4 carries
+ * instead of white, transitions stop under reduced motion, its own sizing (the
+ * control heights of tokens.css and no `lg`), and its own focus outline, hovers,
+ * `danger` and `icon-sm`. No `outline-none`: Tailwind 4 carries
  * its `none` into `outline-2`. `aria-disabled` fades like `disabled` but keeps
- * pointer events, so a busy button keeps its focus.
+ * pointer events, so a busy button keeps its focus. Pressed, it is drawn a
+ * little smaller; its `::after` grows as much, so a press on the very edge does
+ * not slip off it.
  */
 export const buttonVariants = cva(
-  `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 ${TOUCH_CLASS}`,
+  `inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-button transition-[background-color,border-color,scale] duration-[var(--werft-motion-fast)] after:absolute after:inset-0 after:content-[''] motion-safe:not-aria-disabled:active:scale-(--werft-press-scale) motion-safe:not-aria-disabled:active:after:scale-[calc(1/var(--werft-press-scale))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0 ${TOUCH_CLASS}`,
   {
     variants: {
       variant: {
@@ -33,13 +44,14 @@ export const buttonVariants = cva(
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost:
           "border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground",
-        link: "text-link underline-offset-4 hover:underline",
+        link: "text-link underline-offset-4 [--werft-press-scale:1] hover:underline",
         danger:
           "border border-transparent bg-card text-destructive shadow-control hover:bg-[var(--werft-tone-danger-bg)]",
       },
       size: {
         default: "h-[var(--werft-control-height)] px-3",
-        sm: "h-[var(--werft-control-height-sm)] px-2",
+        // Lower only inside a row: styles.css says which it stands in.
+        sm: "h-[var(--werft-button-sm-height)] px-[var(--werft-button-sm-padding)]",
         icon: "size-[var(--werft-control-height)]",
         "icon-sm": "size-[var(--werft-control-height-sm)]",
       },
@@ -58,6 +70,15 @@ export type ButtonProps = ComponentProps<"button"> &
      * or `FormActions`: those are held already.
      */
     readonly once?: boolean;
+    /**
+     * What a press is doing, such as "Saving…", until it is answered. Its
+     * words are read out; a spinner stands where the label was, so the button
+     * stays as wide. Swapping the label instead moves what is beside it.
+     * It takes no press meanwhile, and keeps the focus: `disabled` gives way
+     * to `aria-disabled`. Nothing is drawn for the first 0.2 seconds, so a
+     * quick answer flickers nothing. Not with `asChild`.
+     */
+    readonly busy?: ReactNode;
   };
 
 /*
@@ -82,6 +103,15 @@ export const holdRepeats = {
   onKeyDownCapture: dropKeyRepeat,
 };
 
+/**
+ * Marks a label with an icon before it: an icon's side looks emptier than a
+ * word's, so styles.css draws it 2px in. CSS cannot see a word before an icon.
+ */
+export const iconFirst = (children: ReactNode) => {
+  const [first, ...rest] = Children.toArray(children);
+  return isValidElement(first) && rest.length > 0 ? "" : undefined;
+};
+
 const submitsForm = (element: HTMLButtonElement): boolean =>
   element.form != null && element.type === "submit";
 
@@ -91,25 +121,62 @@ export function Button({
   size,
   asChild = false,
   once = false,
+  busy,
+  children,
+  onClickCapture,
   ...props
 }: ButtonProps): JSX.Element {
+  hearPresses();
+  const working = busy !== undefined && busy !== null && busy !== false;
   const Comp = asChild ? Slot : "button";
   return (
     <Comp
       data-slot="button"
       data-size={size ?? undefined}
       data-variant={variant ?? undefined}
-      className={cn(buttonVariants({ variant, size, className }))}
-      onClickCapture={(event: MouseEvent<HTMLButtonElement>) => {
-        if (once || submitsForm(event.currentTarget)) dropRepeatClick(event);
-      }}
+      className={cn(
+        buttonVariants({ variant, size, className }),
+        working && "werft-button__busy",
+      )}
       onKeyDownCapture={(event: KeyboardEvent<HTMLButtonElement>) => {
         if (once || submitsForm(event.currentTarget)) dropKeyRepeat(event);
       }}
       {...props}
+      onClickCapture={(event: MouseEvent<HTMLButtonElement>) => {
+        if (working) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (once || submitsForm(event.currentTarget)) dropRepeatClick(event);
+        onClickCapture?.(event);
+      }}
+      {...(working && { disabled: undefined, "aria-disabled": true })}
       // A `…Trigger asChild` overrides data-slot; this mark survives it, so
       // an inactive table row can still find its actions (styles.css).
       data-werft-button=""
-    />
+      data-icon-first={iconFirst(
+        asChild && isValidElement<{ children?: ReactNode }>(children)
+          ? children.props.children
+          : children,
+      )}
+    >
+      {working ? (
+        <>
+          {/* Laid out, unseen: `contents` keeps the button's own gaps. */}
+          <span aria-hidden="true" className="werft-button__held contents">
+            {children}
+          </span>
+          <span
+            aria-hidden="true"
+            data-slot="busy"
+            className="werft-button__spinner absolute inset-0 m-auto"
+          />
+          <span className="sr-only">{busy}</span>
+        </>
+      ) : (
+        children
+      )}
+    </Comp>
   );
 }

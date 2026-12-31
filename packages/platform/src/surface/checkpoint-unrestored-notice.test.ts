@@ -38,7 +38,7 @@ test("says what a merge onto a replaced base left, only the counts there are, in
       lost: { branches: ["side"], count: 1 },
     }),
   ).toBe(
-    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts are marked in the files (1). Files kept as the branch has them: 2. Where the session had its own version, it is beside them as `.recovered`. Files whose staged content is kept beside them as `.staged`: 3. Commits not on the branch now, left as uncommitted changes: 4. Other branches whose commits were not carried: 5. Stash entries not carried: 6.",
+    "The commit this session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts are marked in the files (1). Files kept as the branch has them: 2. Where the session had its own version, it is beside them as `.recovered`. Files whose staged content is kept beside them as `.staged`: 3. Commits that could not be moved, left as uncommitted changes: 4. Other branches whose commits could not all be moved: 5. Stash entries that could not be moved: 6.",
   );
   for (const locale of ["ko", "ja"] as const) {
     expect(
@@ -48,9 +48,12 @@ test("says what a merge onto a replaced base left, only the counts there are, in
 });
 
 test("says the repository refused and how to go on, in each language", () => {
-  expect(remoteBaseRefusedNoticeText("ko")).toContain("'되살리기 다시 시도'");
-  expect(remoteBaseRefusedNoticeText("ja")).toContain("「復元を再試行」");
-  expect(remoteBaseRefusedNoticeText(null)).toContain("Retry the restore");
+  expect(remoteBaseRefusedNoticeText("ko")).toContain("'다시 열기'");
+  expect(remoteBaseRefusedNoticeText("ja")).toContain("「もう一度開く」");
+  expect(remoteBaseRefusedNoticeText(null)).toContain('"Open again"');
+  for (const locale of ["ko", "ja", "en"] as const) {
+    expect(remoteBaseRefusedNoticeText(locale, "docs")).toContain("`docs`");
+  }
 });
 
 test("names the paths and how many more were left out, in each language", () => {

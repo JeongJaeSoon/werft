@@ -36,7 +36,7 @@ There are two ways to call the API, and they are not interchangeable:
 - **Servers and scripts** send an API key as an HTTP bearer token, \`Bearer <key>\` (\`bearerApiKey\`). The key is limited to the scopes it was issued with, and it never needs the CSRF header.
 - **The web console** uses the browser session cookie that \`POST /v1/auth/login\` sets (\`cookieSession\`). What it may do follows the user's workspace role, and every request other than GET must send \`X-Requested-With: ${CSRF_HEADER_VALUE}\` and must not be cross-site (\`Sec-Fetch-Site\`, \`Origin\`); otherwise it answers \`403 FORBIDDEN\`.
 
-An API key cannot manage agents, members, teams or API keys, list agents other than an agent key's own, list or stop sessions through the administration operations, read a session outside its share or take a session over: those operations answer it \`403 FORBIDDEN\`, whatever its scopes. A missing, malformed, unknown or revoked credential answers \`401 UNAUTHORIZED\`. These take no credential: \`/healthz\`, \`/readyz\` and \`/v1/openapi.json\`; signing in and joining, \`/v1/auth/setup-link/check\`, \`/v1/auth/bootstrap\`, \`/v1/auth/login-methods\`, \`/v1/auth/login\`, \`/v1/auth/providers/{id}/start\`, \`/v1/auth/providers/{id}/invite/start\`, \`/v1/auth/oidc/callback\`, \`/v1/auth/password-reset\` and \`/v1/invites/accept\`; and the request URLs Slack calls, \`/v1/slack/events/{agent_id}\` and \`/v1/slack/interactions/{agent_id}\`, which check Slack's signature instead; and the webhook URL GitHub calls, \`/v1/github/webhook\`, which checks GitHub's signature instead.
+An API key cannot manage agents, members, teams or API keys, list agents other than an agent key's own, list or stop sessions through the administration operations, read a session outside its share or take a session over: those operations answer it \`403 FORBIDDEN\`, whatever its scopes. A missing, malformed, unknown or revoked credential answers \`401 UNAUTHORIZED\`. These take no credential: \`/healthz\`, \`/readyz\` and \`/v1/openapi.json\`; signing in and joining, \`/v1/auth/setup-link/check\`, \`/v1/auth/bootstrap\`, \`/v1/auth/login-methods\`, \`/v1/auth/login\`, \`/v1/auth/providers/{id}/start\`, \`/v1/auth/providers/{id}/invite/start\`, \`/v1/auth/oidc/callback\`, \`/v1/auth/password-reset/check\`, \`/v1/auth/password-reset\` and \`/v1/invites/accept\`; and the request URLs Slack calls, \`/v1/slack/events/{agent_id}\` and \`/v1/slack/interactions/{agent_id}\`, which check Slack's signature instead; and the webhook URL GitHub calls, \`/v1/github/webhook\`, which checks GitHub's signature instead.
 
 ## Scopes
 
@@ -205,7 +205,8 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   INVITE_USED: "The invite was already accepted and cannot be used again.",
   INVITE_EXPIRED:
     "The invite was revoked, replaced by a newer one, or has expired. Ask for a new invite.",
-  LAST_OWNER: "The change would leave the workspace with no live owner.",
+  LAST_OWNER:
+    "The change would leave the workspace with no owner who can sign in.",
   LAST_AGENT_MANAGER:
     "The change would leave an agent with no manager: a managing team that nobody active is in or manages. `details.agent_ids`, when present, names the agents. Add a member or a manager to the team first.",
   LAST_TEAM_MANAGER:

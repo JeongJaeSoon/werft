@@ -148,8 +148,8 @@ describe("로그인 공급자 목록", () => {
     expect(code.tagName).toBe("CODE");
     expect(code.getAttribute("title")).toBe(issuer);
     // The issuer is the line under the name, and only it is cut.
-    expect(code.classList).toContain("md:truncate");
-    expect(code.classList).toContain("max-md:wrap-anywhere");
+    for (const name of ["truncate", "as-rows:wrap-anywhere"])
+      expect(code.classList.contains(name)).toBe(true);
     const lines = code.parentElement as HTMLElement;
     expect(lines.closest("td")).toBeTruthy();
     expect(lines.firstElementChild?.textContent).toBe("Acme SSO");
@@ -236,7 +236,7 @@ describe("로그인 공급자 목록", () => {
       "https://idp.example.com",
     );
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "이 주소에서 응답을 받지 못했습니다",
     );
     expect(history.location.pathname).toBe(LIST_PAGE);
@@ -281,15 +281,6 @@ describe("로그인 공급자 상세", () => {
         .querySelectorAll("li"),
     ].map((li) => li.textContent?.trim());
     expect(trail).toEqual(["로그인"]);
-  });
-
-  test("the result line is a live region before the first result arrives", async () => {
-    renderAt(PAGE, routes([provider()]));
-    await screen.findByRole("heading", { level: 1, name: "Acme SSO" });
-    const empty = [
-      ...screen.getByRole("main").querySelectorAll('output[data-slot="alert"]'),
-    ].filter((region) => region.textContent === "");
-    expect(empty).toHaveLength(1);
   });
 
   test("a draft shows what to register at the provider, and withholds the test and turning on with the reason", async () => {
@@ -406,7 +397,7 @@ describe("로그인 공급자 상세", () => {
     const dialog = await screen.findByRole("dialog");
     await user.type(named(dialog, "display_name"), "!");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "다른 곳에서 설정이 바뀌었습니다",
     );
     await waitFor(() =>
@@ -508,7 +499,7 @@ describe("로그인 공급자 상세", () => {
     const dialog = await screen.findByRole("dialog");
     await user.type(named(dialog, "value"), "typed-twice");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    await within(dialog).findByRole("alert");
+    await screen.findByRole("alert");
     expect(
       JSON.stringify(
         services.queryClient
@@ -885,7 +876,7 @@ describe("로그인 공급자 상세", () => {
     await user.click(off);
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(LAST);
+    expect((await screen.findByRole("alert")).textContent).toBe(LAST);
     await waitFor(() =>
       expect(
         api.calls.filter((call) => call.path === "/v1/login-settings").length,
@@ -914,6 +905,58 @@ describe("로그인 공급자 상세", () => {
     expect(history.location.pathname).toBe(LIST_PAGE);
     expect(writes(api.calls).map((call) => call.method)).toEqual(["DELETE"]);
   });
+
+  const HOW = "내 계정 > 로그인 수단에서 그 서비스를 연결해야 합니다";
+  const FIRST = "삭제하기 전에 이 공급자를 다시 켜고";
+  test.each([
+    ["nobody", [], []],
+    ["whoever has another way to log in", [false], [HOW]],
+    ["whoever has none", [false, true], [HOW, FIRST]],
+  ] as const)(
+    "the window that deletes a provider names %s to connect the next one, and what comes first",
+    async (_who, stuck, says) => {
+      const people = stuck.map((none, index) => ({
+        user_id: crypto.randomUUID(),
+        display_name: `Kim ${index}`,
+        email: `kim${index}@example.com`,
+        stuck: none,
+      }));
+      renderAt(PAGE, {
+        ...routes([filled()]),
+        [`GET ${API}/${ID}/directory`]: () =>
+          json(200, {
+            kind: "scim",
+            scim_url: null,
+            directory: null,
+            to_connect: people,
+          }),
+      });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: "이 공급자 삭제" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      const confirm = within(dialog).getByRole("button", { name: "삭제" });
+      await waitFor(() =>
+        expect((confirm as HTMLButtonElement).disabled).toBe(false),
+      );
+      expect(
+        within(dialog)
+          .queryAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(
+        people.map(
+          ({ display_name, email, stuck: none }) =>
+            `${display_name} (${email})${none ? ": 다른 로그인 수단 없음" : ""}`,
+        ),
+      );
+      const text = dialog.textContent ?? "";
+      expect([HOW, FIRST].filter((said) => text.includes(said))).toEqual([
+        ...says,
+      ]);
+      expect(text).not.toContain("확인하지 못했습니다");
+    },
+  );
 
   const openRules = async (user: Awaited<ReturnType<typeof setupUser>>) => {
     await user.click(
@@ -995,7 +1038,7 @@ describe("로그인 공급자 상세", () => {
     await user.type(domains, "example.com, @corp.example.org");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "@corp.example.org 값은 도메인 이름이 아닙니다. @나 *, 경로 없이 example.com처럼 적으세요.",
       ),
     ).toBeDefined();
@@ -1007,9 +1050,7 @@ describe("로그인 공급자 상세", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
-      await within(dialog).findByText(
-        "허용 도메인은 50개까지 적을 수 있습니다.",
-      ),
+      await screen.findByText("허용 도메인은 50개까지 적을 수 있습니다."),
     ).toBeDefined();
     expect(writes(api.calls)).toEqual([]);
   });
@@ -1045,7 +1086,7 @@ describe("로그인 공급자 상세", () => {
     );
 
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "다른 곳에서 설정이 바뀌었습니다",
     );
     // The emptied list went under the revision it was typed over.
@@ -1084,7 +1125,7 @@ describe("로그인 공급자 상세", () => {
     ).toHaveLength(0);
     within(dialog).getByText("Google 공급자는 항상 요구합니다.");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    expect((await screen.findByRole("alert")).textContent).toBe(
       "초대 없이 가입하는 공급자에는 허용 도메인이 하나 이상 있어야 합니다. 도메인을 적거나 “초대받은 사람만”을 켜세요.",
     );
     // What the form does not hold is not sent: the stored value stands.

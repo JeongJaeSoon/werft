@@ -1,4 +1,5 @@
 import type {
+  SessionState,
   SessionStatus,
   UsageBreakdownBy,
   UsageSeriesTopKind,
@@ -49,6 +50,7 @@ export type SeatSessionRecord = {
   /** Null when no person started it. */
   createdBy: { userId: string; displayName: string } | null;
   status: SessionStatus;
+  state: SessionState;
   heldSince: Date;
 };
 

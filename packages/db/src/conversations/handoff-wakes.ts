@@ -22,12 +22,14 @@ import { type SQL, sql } from "drizzle-orm";
 import { turnSubmitter } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import {
+  anyToldOfChannels,
   giveUpReturn,
   recordWake,
   settleWake,
   type TopicReturns,
   topicReturnsDue,
   untoldReturns,
+  writtenIn,
 } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { type AskerKindParticipation, askerNow } from "../sessions/index.ts";
@@ -43,6 +45,7 @@ import {
 } from "./follow-up-wake.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { slackPlaceOf } from "./turn-asks.ts";
+import { takeWords } from "./work-reads.ts";
 
 // What wakes an agent in a conversation's thread with what the agents it
 // handed work to wrote back. It runs in the Slack role, as the waits armed in
@@ -91,17 +94,18 @@ function endOf({ state, end_reason: endReason }: EndedWake) {
   return wokenConversationTurn({ decided: state === "decided", endReason });
 }
 
+type GiverTopic = Pick<
+  FollowUpRecord,
+  "workspaceId" | "agentId" | "topicId" | "armedTurnId"
+>;
+
 export function createPostgresTopicHandoffWakes(
   db: Database,
   parts: AskerKindParticipation & {
     /** Tells the topic's thread that what came back was not brought there. */
-    tellUnconfirmed(
-      tx: Database,
-      topic: Pick<
-        FollowUpRecord,
-        "workspaceId" | "agentId" | "topicId" | "armedTurnId"
-      >,
-    ): Promise<void>;
+    tellUnconfirmed(tx: Database, topic: GiverTopic): Promise<void>;
+    /** Tells it that what came back waits for the agent's budget. */
+    tellBudget(tx: Database, topic: GiverTopic): Promise<void>;
   },
 ) {
   async function dueInThread(returns: TopicReturns): Promise<DueTopicReturns> {
@@ -114,6 +118,7 @@ export function createPostgresTopicHandoffWakes(
     );
     const told = returnsAtOnce(returns);
     return {
+      asked: true,
       ...(row === undefined
         ? { channelId: null, binding: null }
         : boundOf(row)),
@@ -160,10 +165,13 @@ export function createPostgresTopicHandoffWakes(
           for (const one of returns.back) await giveUpReturn(tx, one, reason);
           return { outcome: "given_up" };
         };
+        // What the budget keeps comes however late there is room for it.
+        const budgetShort = input.block === "budget_refused";
+        const late = returns.late && !budgetShort;
         const waitFor = (
           on: Extract<FollowUpWake, { outcome: "wait" }>["on"],
         ): Promise<TopicReturnsJudged> | TopicReturnsJudged =>
-          returns.late ? giveUp() : { outcome: "wait", on };
+          late ? giveUp() : { outcome: "wait", on };
 
         const [at] = rowsOf<
           Pick<WokenPlace, "kind" | "channel_state" | "team_id" | "channel_id">
@@ -181,6 +189,12 @@ export function createPostgresTopicHandoffWakes(
           agent_id: giverAgentId,
           conversation_id: returns.conversationId as ConversationId,
           topic_id: topicId as ConversationTopicId,
+        };
+        const giverTopic: GiverTopic = {
+          workspaceId,
+          agentId: giverAgentId,
+          topicId: thread.topic_id,
+          armedTurnId: returns.giverTurnId as ConversationTurnId,
         };
         const place = await lockWokenPlace(
           tx,
@@ -210,14 +224,7 @@ export function createPostgresTopicHandoffWakes(
             return giveUp();
           }
           if (input.sharing === null) {
-            if (returns.late) {
-              await parts.tellUnconfirmed(tx, {
-                workspaceId,
-                agentId: giverAgentId,
-                topicId: thread.topic_id,
-                armedTurnId: returns.giverTurnId as ConversationTurnId,
-              });
-            }
+            if (late) await parts.tellUnconfirmed(tx, giverTopic);
             return waitFor("sharing");
           }
           if (
@@ -260,6 +267,9 @@ export function createPostgresTopicHandoffWakes(
         if (!usage.allowed) return giveUp("asker_gone");
         // A pause, the rollout, the budget or the provider: any may be put right.
         if (!place.active || place.rollout !== "on" || input.block !== null) {
+          if (place.active && place.rollout === "on" && budgetShort) {
+            await parts.tellBudget(tx, giverTopic);
+          }
           return waitFor("connection");
         }
         if (input.turn === null) return { outcome: "would_wake" };
@@ -268,6 +278,8 @@ export function createPostgresTopicHandoffWakes(
           thread,
           { armedTurnId: returns.giverTurnId, sources: place.sources, live },
           input.turn,
+          // Only what a person asked for is handed on: the answer is theirs.
+          { kind: "user", userId: asker.userId },
         );
         const { turnId } = issued;
         await recordWake(tx, {
@@ -276,9 +288,13 @@ export function createPostgresTopicHandoffWakes(
           back,
           try: returns.try,
         });
-        if (back.some(({ handoff }) => handoff.toldChannels !== null)) {
+        // The turn is told the titles of the others too.
+        const named = [...returns.back, ...returns.others].map(({ id }) => id);
+        if (await anyToldOfChannels(tx, named)) {
           await inheritChannelReads(tx, returns.giverTurnId, turnId);
         }
+        await inheritWorkReads(tx, returns.giverTurnId, turnId);
+        await takeWords(tx, { turnId }, writtenIn(back));
         return issued;
       }),
 
@@ -320,11 +336,10 @@ export function createPostgresTopicHandoffWakes(
   };
 }
 
-/**
- * What the giver's turn read of other channels is behind what came back of
- * it: the woken turn answers for those reads as for its own, so that they are
- * judged again before its answer is posted.
- */
+// What the giver's turn read of other channels, and of the agent's other work,
+// is behind what came back of it: the woken turn answers for those reads as
+// for its own, so that they are judged again before its answer is posted.
+
 async function inheritChannelReads(
   tx: Database,
   fromTurnId: string,
@@ -339,4 +354,18 @@ async function inheritChannelReads(
     FROM conversation_turn_channel_reads
     WHERE turn_id = ${fromTurnId}::uuid
       AND (refused IS NULL OR refused = 'withheld')`);
+}
+
+/** Work of the same channel too: who reads there is asked of it as well. */
+async function inheritWorkReads(
+  tx: Database,
+  fromTurnId: string,
+  toTurnId: ConversationTurnId,
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO agent_work_reads
+      (turn_id, work_id, channel_ids, told_words, of_update, read_at)
+    SELECT ${toTurnId}::uuid, work_id, channel_ids, told_words, of_update,
+      read_at
+    FROM agent_work_reads WHERE turn_id = ${fromTurnId}::uuid`);
 }

@@ -171,7 +171,8 @@ async function pickMate(user: Awaited<ReturnType<typeof setupUser>>) {
 async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
   const dialog = await screen.findByRole("dialog");
   const confirm = within(dialog).getByRole("button", { name: "열람" });
-  expect(confirm.hasAttribute("disabled")).toBe(true);
+  const off = () => confirm.getAttribute("aria-disabled");
+  expect(off()).toBe("true");
   await user.selectOptions(
     within(dialog).getByRole("combobox", { name: "종류" }),
     "security_incident",
@@ -179,10 +180,10 @@ async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
   const text = within(dialog).getByRole("textbox", { name: "사유" });
   const reference = within(dialog).getByRole("textbox", { name: "근거 번호" });
   await user.type(text, "유출");
-  expect(confirm.hasAttribute("disabled")).toBe(true);
+  expect(off()).toBe("true");
   // Zero-width characters are no reference.
   await user.type(reference, "\u200b\u2060");
-  expect(confirm.hasAttribute("disabled")).toBe(true);
+  expect(off()).toBe("true");
   await user.clear(reference);
   await user.type(reference, "SEC-1");
   await user.click(confirm);
@@ -721,4 +722,43 @@ test("a turn's tool calls are read when first unfolded, with the reason, and not
       justification_reference: "SEC-1",
     },
   ]);
+});
+
+test.each([
+  ["whose old records were lost says so and offers no retry", "lost"],
+  ["that could not be read for now offers a retry", "for now"],
+] as const)("a turn %s", async (_, kind) => {
+  const lost = "이 턴의 도구 호출이 들었을 수 있는 파일을 잃었습니다";
+  renderAt(
+    "/audit-log/view",
+    {
+      ...routes(),
+      [`POST /v1/sessions/${SESSION}/turns/1/audit-tool-calls`]: () =>
+        json(503, {
+          error: {
+            code: "BACKEND_UNAVAILABLE",
+            message: "x",
+            ...(kind === "lost"
+              ? { details: { reason_code: "archived_events_lost" } }
+              : {}),
+          },
+        }),
+    },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  await pickMate(user);
+  await user.click(await screen.findByRole("button", { name: SESSION_READS }));
+  await giveReason(user);
+  await user.click(await screen.findByText("도구 호출 내용 보기"));
+  if (kind === "lost") {
+    expect(await screen.findByText(new RegExp(lost))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+  } else {
+    expect(
+      await screen.findByRole("button", { name: "다시 시도" }),
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toContain(lost);
+  }
 });

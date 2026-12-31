@@ -23,17 +23,17 @@ import type {
 } from "@werft-ai/contracts";
 import { agentQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
+import { DoneNotice, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
   AlertDescription,
   Button,
   ConfirmDialog,
+  cn,
   DangerZone,
   DangerZoneRow,
   EmptyState,
-  FieldError,
   formatTimestamp,
   ItemCount,
   KeyValueList,
@@ -41,6 +41,7 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RefusalNote,
   RowLines,
   RowList,
   RowListItem,
@@ -65,22 +66,21 @@ import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { channelText } from "../../components/channel-text.ts";
 import { useFoundChannels } from "../../components/found-channels.ts";
+import {
+  goalPastTitle,
+  proposalsKey,
+} from "../../components/inbox-proposals.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import { usePeopleNames } from "../../components/people-names.ts";
-import { reasonKey } from "../../components/refusal.ts";
+import { ProposalAnswers } from "../../components/proposal-answers.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
-import {
-  errorKey,
-  type MessageKey,
-  type Translate,
-  useI18n,
-} from "../../i18n/i18n.tsx";
+import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
-import { ProposalStart, proposalsKey } from "./conversation-turn-detail.tsx";
 import { PickChannels, watchedChannels } from "./routine-channels.tsx";
 import { RoutineEditDialog } from "./routine-form.tsx";
 import { RoutineHeld } from "./routine-held.tsx";
+import { runBlocked, runReasons } from "./routine-run-reasons.ts";
 import {
   KindBadge,
   labelOf,
@@ -122,37 +122,6 @@ const PAUSED_REASON = {
   misses: "agent.routines.paused.misses",
   ignored: "agent.routines.paused.ignored",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
-
-const RUN_REASON = {
-  previous_run_open: "agent.routines.run.reason.previous_run_open",
-  server_down: "agent.routines.run.serverDown",
-  failed: "agent.routines.run.reason.failed",
-  agent_stopped: "agent.routines.run.reason.agent_stopped",
-  no_agent_manager: "agent.routines.run.reason.no_agent_manager",
-  place_unreachable: "agent.routines.run.reason.place_unreachable",
-  thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
-  budget_refused: "agent.routines.run.reason.budget_refused",
-  budget_zero: "agent.routines.run.reason.budget_zero",
-  provider_refused: "agent.routines.run.reason.provider_refused",
-  membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
-  guest_instructions: "agent.routines.run.reason.guest_instructions",
-  writer_unconfirmed: "agent.routines.run.reason.writer_unconfirmed",
-  channel_shared: "agent.routines.run.reason.channel_shared",
-  sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
-  unchanged: "agent.routines.run.reason.unchanged",
-  source_unreadable: "agent.routines.run.reason.source_unreadable",
-  awaited_input: "agent.routines.run.reason.awaited_input",
-  source_deleted: "agent.routines.run.reason.source_deleted",
-} as const satisfies Record<NonNullable<RoutineRun["reason"]>, MessageKey>;
-
-/** Why a run asked for now did not open, or null for any other refusal. */
-function runBlocked(t: Translate, error: ApiError): string | null {
-  const reason = reasonKey(error, RUN_REASON);
-  if (reason === null) return null;
-  return reason === RUN_REASON.previous_run_open
-    ? t("agent.routines.runNow.running")
-    : t("agent.routines.runNow.blocked", { reason: t(reason) });
-}
 
 export function RoutineDetailScreen() {
   const { id, routineId } = useParams({
@@ -274,11 +243,12 @@ function SourceList({
 }: {
   readonly agentId: string;
   readonly sources: readonly Source[];
-  readonly channelOf: (id: string) => string;
+  readonly channelOf: (id: string | null) => string;
 }) {
   const { t } = useI18n();
   const line = useSourceLine(agentId, sources);
   const channels = sources.filter((source) => source.kind === "channel");
+  if (sources.length === 0) return t("agent.routines.sources.none");
   return (
     <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
       {sources.map((source) =>
@@ -338,7 +308,11 @@ function RoutineView({
   const [editing, setEditing] = useState(false);
   const allowed = routine.allowed;
   const watched = watchedChannels(routine);
-  const watchesOthers = watched.some((id) => id !== routine.channel_id);
+  const watchesOthers = (routine.sources ?? []).some(
+    (source) =>
+      source.kind === "channel" &&
+      (source.channel_id === null || source.channel_id !== routine.channel_id),
+  );
   const bindings = useSlackBindings(
     agent.id,
     watchesOthers || allowed?.set_channels === true,
@@ -362,17 +336,18 @@ function RoutineView({
         await unwrap(client.POST("/v1/routines/{id}/run", path));
         return "agent.routines.runNow.opened";
       }
-      const moved = await unwrap(
-        kind === "pause"
-          ? client.POST("/v1/routines/{id}/pause", path)
-          : client.POST("/v1/routines/{id}/resume", path),
-      );
-      if (kind === "pause")
-        return moved.receipt_id === null
+      if (kind === "pause") {
+        const paused = await unwrap(
+          client.POST("/v1/routines/{id}/pause", path),
+        );
+        return paused.receipt_id === null
           ? "agent.routines.alreadyPaused"
           : "agent.routines.paused";
-      return moved.receipt_id === null
-        ? "agent.routines.alreadyOn"
+      }
+      const on = await unwrap(client.POST("/v1/routines/{id}/resume", path));
+      if (on.receipt_id === null) return "agent.routines.alreadyOn";
+      return on.unposted
+        ? "agent.routines.resumedUnposted"
         : "agent.routines.resumed";
     },
     onSuccess: async (said, kind) => {
@@ -412,6 +387,17 @@ function RoutineView({
       ? ({ "aria-disabled": true, "aria-describedby": outsideId } as const)
       : undefined;
   const editOff = offFor("edit");
+  // What the page already shows keeps a run from opening; the server knows
+  // more, and says so once asked.
+  const runOff: MessageKey | undefined = runs.some(
+    (run) => run.state === "open",
+  )
+    ? "agent.routines.runNow.off.open"
+    : agent.emergency_stop || agent.status !== "active"
+      ? "agent.routines.runNow.off.stopped"
+      : agent.awaiting_budget
+        ? "agent.routines.runNow.off.budget"
+        : undefined;
   const pickOff = offFor("set_channels");
   const resumeOff = offFor("resume");
   const toggle =
@@ -459,7 +445,8 @@ function RoutineView({
       }
       description={
         <>
-          {t("agent.routines.detail.readOnly")} ·{" "}
+          {!routine.updates_repository_id &&
+            `${t("agent.routines.detail.readOnly")} · `}
           {t("agent.routines.detail.nextRun")}{" "}
           {routine.next_run_at === null ? (
             t("agent.routines.next.none")
@@ -543,7 +530,9 @@ function RoutineView({
                 {(close) => (
                   <RowMenuItem
                     reason={
-                      editOff ? t("agent.routines.outsideChannel") : undefined
+                      editOff
+                        ? t("agent.routines.outsideChannel")
+                        : runOff && t(runOff)
                     }
                     onSelect={() => {
                       close();
@@ -589,26 +578,22 @@ function RoutineView({
         />
       ) : null}
       {act.error ? (
-        <FieldError>
-          {(act.variables === "run" && runBlocked(t, act.error)) ||
+        <RefusalNote>
+          {(act.variables === "run" &&
+            runBlocked(t, routine.kind, act.error)) ||
             routineRefusal(t, act.error, role)}
-        </FieldError>
+        </RefusalNote>
       ) : null}
-      <output
-        aria-live="polite"
-        className={notice ? "text-control" : "sr-only"}
-      >
-        {notice}
-      </output>
+      <DoneNotice>{notice}</DoneNotice>
       {routine.state === "ended" ? (
         <Text variant="sub">{t("agent.routines.detail.ended")}</Text>
       ) : null}
       <RoutineHeld routine={routine} />
       <section>
-        {/* The label column is as wide as its longest label, as in the prototype, also on a phone. */}
+        {/* The label column is as wide as its longest label, or on a phone its longest word, so that the values keep their room. */}
         <KeyValueList
           variant="grid"
-          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
+          className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6 max-md:grid-cols-[min-content_minmax(0,1fr)] max-md:gap-x-4 max-md:[&>dt]:break-keep"
           items={[
             {
               label: t("agent.routines.detail.instructions"),
@@ -751,6 +736,7 @@ function RoutineView({
           ) : (
             <RunTable
               runs={runs}
+              kind={routine.kind}
               agentId={agent.id}
               sources={routine.sources ?? []}
             />
@@ -891,15 +877,26 @@ function OpenProposals({
 }
 
 /** What a proposal says, when it was made and where its run looked. */
+// A column that may wrap is as wide as its longest line, not as the row.
+const PROPOSAL_ROW =
+  "flex-col flex-nowrap items-stretch px-0 text-control" as const;
+
 function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
   const { t, locale } = useI18n();
-  // Its first line is the title.
-  const more = proposal.goal?.split("\n").slice(1).join("\n").trim();
+  const goal = goalPastTitle(proposal);
   const lookedAt = proposal.looked_at ?? [];
   return (
     <>
       <RowLines>
-        <span className="min-w-0 font-medium wrap-anywhere">
+        <span
+          className={cn(
+            "min-w-0 max-w-full font-medium",
+            // With no task under it, this line is all there is to read.
+            goal === proposal.title
+              ? "whitespace-pre-wrap wrap-anywhere"
+              : "truncate",
+          )}
+        >
           {proposal.title}
         </span>
         <Text variant="meta" className="whitespace-normal wrap-anywhere">
@@ -924,9 +921,9 @@ function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
           ) : null}
         </Text>
       </RowLines>
-      {more ? (
-        <p className="m-0 whitespace-pre-wrap wrap-anywhere">{more}</p>
-      ) : null}
+      {goal === proposal.title ? null : (
+        <p className="m-0 whitespace-pre-wrap wrap-anywhere">{goal}</p>
+      )}
       {proposal.done_when ? (
         <p className="m-0 whitespace-pre-wrap wrap-anywhere">
           {t("agent.routines.proposals.doneWhen")} {proposal.done_when}
@@ -942,7 +939,7 @@ const watchedName = (
     channel_id: id,
     ...told
   }: {
-    readonly channel_id: string;
+    readonly channel_id: string | null;
     readonly name: string | null;
     readonly is_private?: boolean | undefined;
   },
@@ -952,6 +949,7 @@ const UNPOSTED_REASON = {
   unposted: "agent.routines.unposted.unposted",
   no_home: "agent.routines.unposted.no_home",
   home_off: "agent.routines.unposted.home_off",
+  home_archived: "agent.routines.unposted.home_archived",
   home_outsiders: "agent.routines.unposted.home_outsiders",
   home_unconfirmed: "agent.routines.unposted.home_unconfirmed",
 } as const satisfies Record<LookAroundUnpostedReason, MessageKey>;
@@ -1015,10 +1013,7 @@ function UnpostedProposals({
               const reason = item.unposted_reason ?? null;
               const why = labelOf(UNPOSTED_REASON, reason);
               return (
-                <RowListItem
-                  key={item.id}
-                  className="flex-col items-stretch px-0 text-control"
-                >
+                <RowListItem key={item.id} className={PROPOSAL_ROW}>
                   <ProposalWords proposal={item} />
                   <Alert>
                     <AlertDescription>
@@ -1063,48 +1058,29 @@ function ProposalRow({
   readonly onPressed: () => void;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const skip = useMutation<unknown, ApiError>({
-    mutationFn: () =>
-      unwrap(
-        client.POST("/v1/task-proposals/{proposal_id}/skip", {
-          params: { path: { proposal_id: proposal.id } },
-        }),
-      ),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: proposalsKey(client, agentId),
-      }),
-  });
   return (
-    <RowListItem className="flex-col items-stretch px-0 text-control">
+    <RowListItem className={PROPOSAL_ROW}>
       <ProposalWords proposal={proposal} />
-      <div className="flex flex-wrap items-start gap-2">
-        <ProposalStart
-          agentId={agentId}
-          proposalId={proposal.id}
-          open={open}
-          onPressed={onPressed}
-        />
-        {open ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-disabled={skip.isPending || undefined}
-            once={true}
-            onClick={() => {
-              if (!skip.isPending) skip.mutate();
-            }}
-          >
-            {t("agent.routines.proposals.skip")}
-          </Button>
-        ) : null}
-      </div>
-      {skip.error ? (
-        <FieldError>{t(errorKey(skip.error.code))}</FieldError>
-      ) : null}
+      <ProposalAnswers
+        agentId={agentId}
+        proposalId={proposal.id}
+        teamId={proposal.slack_thread?.team_id}
+        open={open}
+        skippable
+        beside={
+          open ? (
+            <Link asChild className="text-caption">
+              <RouterLink
+                to="/inbox"
+                search={{ request: `proposal:${proposal.id}` } as never}
+              >
+                {t("agent.routines.proposals.inInbox")}
+              </RouterLink>
+            </Link>
+          ) : null
+        }
+        onPressed={onPressed}
+      />
     </RowListItem>
   );
 }
@@ -1181,14 +1157,16 @@ const unpostedText = (
   ]);
 
 // On a phone the result, the cost and the session share the line under the time.
-const RUN_FACT = `${PHONE_LINE} max-md:group-data-[stack]/table:basis-auto max-md:group-data-[stack]/table:max-w-full max-md:self-start`;
+const RUN_FACT = `${PHONE_LINE} as-rows:basis-auto as-rows:max-w-full as-rows:self-start`;
 
 function RunTable({
   runs,
+  kind,
   agentId,
   sources,
 }: {
   readonly runs: readonly RoutineRun[];
+  readonly kind: Routine["kind"];
   readonly agentId: string;
   readonly sources: readonly Source[];
 }) {
@@ -1221,7 +1199,7 @@ function RunTable({
         </TableHeader>
         <TableBody>
           {runs.map((run) => {
-            const reason = labelOf(RUN_REASON, run.reason);
+            const reason = labelOf(runReasons(kind), run.reason);
             const state = Object.hasOwn(RUN_STATE, run.state)
               ? RUN_STATE[run.state]
               : RUN_STATE_UNKNOWN;
@@ -1229,7 +1207,9 @@ function RunTable({
             // was down, and a look-around with nothing new to look at.
             const whole =
               run.state === "skipped" &&
-              (run.reason === "server_down" || run.reason === "unchanged");
+              (run.reason === "server_down" ||
+                run.reason === "unchanged" ||
+                run.reason === "no_sources");
             // None on a `task` routine's run, nor from an older server.
             const made = run.proposals
               ? proposalsMade(t, run.proposals)
@@ -1240,7 +1220,7 @@ function RunTable({
               <TableRow
                 key={run.id}
                 data-state={run.state}
-                className={`${PHONE_ROW} max-md:px-0`}
+                className={`${PHONE_ROW} as-rows:px-0`}
               >
                 <TableCell className={PHONE_LINE}>
                   <TableTime value={run.scheduled_at} locale={locale} />
@@ -1275,11 +1255,11 @@ function RunTable({
                         {unposted}
                       </Text>
                     ) : null}
-                    {run.channels?.map((channel) => {
+                    {run.channels?.map((channel, index) => {
                       const why = labelOf(RUN_CHANNEL_REASON, channel.reason);
                       return why ? (
                         <Text
-                          key={channel.channel_id}
+                          key={channel.channel_id ?? index}
                           variant="meta"
                           className="whitespace-normal wrap-anywhere"
                         >
@@ -1320,6 +1300,13 @@ function RunTable({
                           : t("agent.routines.run.skippedBehindInput")}
                       </Text>
                     ) : null}
+                    {run.refused_unanswered ? (
+                      <Text variant="meta" className="whitespace-normal">
+                        {t("agent.routines.run.refusedUnanswered", {
+                          count: run.refused_unanswered,
+                        })}
+                      </Text>
+                    ) : null}
                     {run.paused_for_tokens === true ? (
                       <Text variant="meta" className="whitespace-normal">
                         {t("agent.routines.run.pausedForTokens")}
@@ -1329,7 +1316,7 @@ function RunTable({
                 </TableCell>
                 <TableCell
                   keepOnPhone
-                  className={`${RUN_FACT} max-md:order-last`}
+                  className={`${RUN_FACT} as-rows:order-last`}
                 >
                   {run.session_id ? (
                     <Link asChild variant="table">

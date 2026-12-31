@@ -5,6 +5,7 @@ import type {
   Agent,
   AgentActivation,
   AgentListItem,
+  Assistant,
   CountAgentsResponse,
 } from "@werft-ai/contracts";
 import { usageAgentCostsQuery } from "@werft-ai/core";
@@ -18,6 +19,7 @@ import {
   buttonVariants,
   cn,
   EmptyState,
+  FilterBar,
   NativeSelect,
   NativeSelectOption,
   Page,
@@ -70,6 +72,10 @@ import {
 } from "../components/agent-state.tsx";
 import { ADMINISTERED_LIST_LIMIT } from "../components/assigned-agents.ts";
 import {
+  AssistantTableRow,
+  useListedAssistant,
+} from "../components/assistant.tsx";
+import {
   CursorListFailure,
   isPaged,
   LIST_READ,
@@ -91,6 +97,16 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
 /**
+ * How many rows the whole list shows: the server's count leaves the assistant
+ * out. One not turned on has its row only over agents; with none, the list is
+ * the empty state.
+ */
+const listedCount = (
+  counts: CountAgentsResponse["counts"],
+  assistant: ReturnType<typeof useListedAssistant>,
+) => counts.all + (assistant || (assistant === null && counts.all > 0) ? 1 : 0);
+
+/**
  * Every agent, the ones waiting for a manager, for those who name one, and the
  * Slack apps to approve, for those who manage an agent.
  */
@@ -104,6 +120,7 @@ export function AgentTabs({
 }) {
   const { client } = useWerft();
   const counts = useQuery(agentCountsQuery(client)).data?.counts;
+  const assistant = useListedAssistant();
   const namesAdmins = useHasPermission("agent.without_manager.assign");
   const approvals = useSlackApprovals();
   if (!namesAdmins && approvals.access !== "some") return null;
@@ -112,7 +129,11 @@ export function AgentTabs({
       label="agents.title"
       current={current}
       tabs={[
-        { to: "/agents", label: "agents.tabs.all", count: counts?.all },
+        {
+          to: "/agents",
+          label: "agents.tabs.all",
+          count: counts && listedCount(counts, assistant),
+        },
         ...(namesAdmins
           ? [
               {
@@ -314,6 +335,11 @@ function AgentList({
   };
   // Workspace managers are the ones who name a successor.
   const canAssign = useHasPermission("agent.without_manager.assign");
+  const setsAssistant = useHasPermission("workspace.manage");
+  const assistant = useListedAssistant();
+  const wholeList = scope === "all" && picked === null && query.trim() === "";
+  // It stands before the first agent, on no page of the API's list.
+  const heading = wholeList ? assistant : undefined;
   return (
     <div className="flex flex-col gap-4">
       {canAssign &&
@@ -345,14 +371,8 @@ function AgentList({
           </AlertDescription>
         </Alert>
       ) : null}
-      {/* The search and the pickers lead from the left; on a phone the search
-          takes the first row and the tabs come last. */}
-      <div
-        data-slot="agents-toolbar"
-        className="flex flex-wrap gap-2 max-sm:*:data-[slot=native-select-wrapper]:min-w-32 max-sm:*:data-[slot=native-select-wrapper]:flex-1"
-      >
+      <FilterBar>
         <SearchInput
-          wrapperClassName="max-w-none flex-none max-sm:w-full sm:w-60"
           ref={search}
           type="search"
           aria-label={t("agents.search")}
@@ -367,7 +387,6 @@ function AgentList({
         {teams.data && teams.data.items.length > 0 ? (
           <NativeSelect
             aria-label={t("agents.team.label")}
-            className="px-2.5 pr-7"
             value={teamId}
             onChange={(event) => {
               setTeamId(event.target.value);
@@ -388,7 +407,6 @@ function AgentList({
         {counts.awaiting_budget === undefined ? null : (
           <NativeSelect
             aria-label={t("budgetZero.filter")}
-            className="px-2.5 pr-7"
             value={noBudget ? "0" : ""}
             onChange={(event) => {
               setNoBudget(event.target.value === "0");
@@ -411,7 +429,10 @@ function AgentList({
             value={scope}
             onValueChange={(next) => pickScope(next as typeof scope)}
           >
-            <SegmentedControlItem value="all" count={counts.all}>
+            <SegmentedControlItem
+              value="all"
+              count={listedCount(counts, assistant)}
+            >
               {t("agents.tabs.all")}
             </SegmentedControlItem>
             <SegmentedControlItem value="assigned" count={counts.assigned}>
@@ -427,7 +448,7 @@ function AgentList({
             ) : null}
           </SegmentedControl>
         ) : null}
-      </div>
+      </FilterBar>
       {/* Outside the lists, so switching category or state keeps the same
           live region and a screen reader hears each new count. */}
       <output className="sr-only">
@@ -436,8 +457,17 @@ function AgentList({
           : t("agents.shown", { count: shown })}
       </output>
       {paged ? (
-        counts.all === 0 ? (
-          <EmptyState title={t("agents.empty")} />
+        listedCount(counts, assistant) === 0 ? (
+          <EmptyState
+            title={t("agents.empty")}
+            action={
+              setsAssistant ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/agents/assistant">{t("assistant.settings")}</Link>
+                </Button>
+              ) : undefined
+            }
+          />
         ) : pages.isPending ? (
           <StatusScreen kind="loading" />
         ) : pages.error &&
@@ -457,9 +487,13 @@ function AgentList({
               paged={isPaged(listed)}
               picked={picked}
               onClear={clear}
+              assistant={listed.start === 1 ? heading : undefined}
             />
             <CursorListFailure list={pages} />
-            <ListPagination list={listed} />
+            <ListPagination
+              list={listed}
+              lead={heading === undefined ? 0 : 1}
+            />
           </div>
         )
       ) : assigned.isPending || (ids.length > 0 && summaries.isPending) ? (
@@ -546,7 +580,10 @@ function AgentsIn({
   paged,
   picked,
   onClear,
+  assistant,
 }: {
+  /** Given at the start of the whole list, where the assistant stands first. */
+  readonly assistant?: Assistant | null | undefined;
   /** The list after the search. */
   readonly agents: readonly AgentListItem[];
   readonly paged: boolean;
@@ -555,7 +592,7 @@ function AgentsIn({
   readonly onClear: () => void;
 }) {
   const { t } = useI18n();
-  if (agents.length === 0) {
+  if (agents.length === 0 && !assistant) {
     if (picked === "budget")
       return <EmptyState title={t("budgetZero.filterEmpty")} />;
     return picked === "team" ? (
@@ -579,7 +616,7 @@ function AgentsIn({
       />
     );
   }
-  return <AgentTable agents={agents} paged={paged} />;
+  return <AgentTable agents={agents} paged={paged} assistant={assistant} />;
 }
 
 /**
@@ -589,19 +626,19 @@ function AgentsIn({
 function AgentTable({
   agents,
   paged,
+  assistant,
 }: {
+  readonly assistant: Assistant | null | undefined;
   readonly agents: readonly AgentListItem[];
   readonly paged: boolean;
 }) {
   const { t, locale } = useI18n();
   const costSum = t(paged ? "pagination.costSum" : "agents.costSum");
   const { client } = useWerft();
-  const costs = useQuery(
-    usageAgentCostsQuery(
-      client,
-      agents.map((agent) => agent.id),
-    ),
+  const ids = [...(assistant ? [assistant] : []), ...agents].map(
+    ({ id }) => id,
   );
+  const costs = useQuery(usageAgentCostsQuery(client, ids));
   const micros = new Map(
     costs.data?.items.map((item) => [item.agent_id, item.cost_micros]),
   );
@@ -623,7 +660,7 @@ function AgentTable({
     // The design shows a dash for no spend; a screen reader hears the amount.
     return amount === 0 ? <Dash label={usd(0)} /> : usd(amount);
   };
-  const shown = agents.flatMap((agent) => micros.get(agent.id) ?? []);
+  const shown = ids.flatMap((id) => micros.get(id) ?? []);
   const table = (
     <TableContainer label={t("agents.title")}>
       <Table stackOnPhone={true}>
@@ -656,6 +693,12 @@ function AgentTable({
           </TableRow>
         </TableHeader>
         <TableBody>
+          {assistant === undefined ? null : (
+            <AssistantTableRow
+              assistant={assistant}
+              cost={assistant ? costOf(assistant.id) : <Dash />}
+            />
+          )}
           {agents.map((agent) => {
             const description =
               agent.description ?? agent.summary?.version.role;
@@ -716,13 +759,15 @@ function AgentTable({
                 <TableCell variant="nowrap" className="text-subtle-foreground">
                   <AgentLastChange agent={agent} />
                 </TableCell>
-                <TableCell variant="numeric">{costOf(agent.id)}</TableCell>
+                <TableCell variant="numeric" keepOnTablet>
+                  {costOf(agent.id)}
+                </TableCell>
               </TableRow>
             );
           })}
         </TableBody>
-        {/* A phone's rows have no cost, so it has no sum either. */}
-        <TableFooter className="max-md:hidden!">
+        {/* Rows leave the sum out: a phone's have no cost. */}
+        <TableFooter className="as-rows:hidden">
           <TableRow>
             <TableCell />
             <TableCell />

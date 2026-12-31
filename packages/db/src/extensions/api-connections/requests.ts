@@ -248,6 +248,8 @@ export async function judgeAddresses(
     .where(
       and(
         eq(agents.workspaceId, workspaceId),
+        // No key goes out for the assistant, so it is no agent to name.
+        eq(agents.kind, "agent"),
         isNull(agents.deletedAt),
         agentId === null ? notArchived : eq(agents.id, agentId),
       ),
@@ -428,6 +430,8 @@ export async function judgeAddresses(
   return {
     /** Whether an allowed address opens it, whatever else would. */
     allowed: (place: Place) => opensWith(place, null, false),
+
+    opened: (place: AgentPlace) => opened(place),
 
     neverAttached,
 

@@ -1,6 +1,4 @@
 import {
-  Alert,
-  AlertDescription,
   Button,
   cn,
   Dialog,
@@ -11,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
   focusBack,
+  RefusalNote,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -69,11 +68,7 @@ export function ChoiceWindow({
             <DialogDescription>{description}</DialogDescription>
           ) : null}
         </DialogHeader>
-        {error === null ? null : (
-          <Alert variant="red" role="alert">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
+        <RefusalNote>{error}</RefusalNote>
         {children}
         <DialogFooter>
           <DialogClose asChild>

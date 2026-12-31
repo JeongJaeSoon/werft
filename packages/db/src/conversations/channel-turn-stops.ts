@@ -7,6 +7,7 @@ import { notifyAfterCommit } from "../commit-notices.ts";
 import { expireTurnCalls } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { askedByPerson } from "./follow-up-asker.ts";
 import type { conversationTurns } from "./schema.ts";
 
 const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
@@ -116,6 +117,22 @@ export async function stopTopicConversationTurns(
   );
 }
 
+/**
+ * The same for every turn a person asked for in the workspace, as they are
+ * disabled: cut off, and never tried again.
+ */
+export async function stopConversationTurnsOfPerson(
+  tx: Database,
+  { workspaceId, userId }: { workspaceId: string; userId: string },
+): Promise<number> {
+  return stopConversationTurnsOf(
+    tx,
+    workspaceId,
+    sql`AND ${askedByPerson(sql`ct.requester_kind`, sql`ct.requester_id`, { workspaceId, userId })}`,
+    "interrupted",
+  );
+}
+
 async function stopConversationTurnsOf(
   tx: Database,
   workspaceId: string,
@@ -165,9 +182,12 @@ async function stopConversationTurnsOf(
   return new Set([...ended, ...dequeued, ...waiting].map((row) => row.id)).size;
 }
 
-// Each turn's permit before the turn, as a provider call and a turn's end
-// take them. Under the queue's lock, taken by the caller.
-async function endOpenTurns(
+/**
+ * Ends those of the turns `open` that have not decided. Each turn's permit
+ * before the turn, as a provider call and a turn's end take them. Under the
+ * queue's lock, taken by the caller.
+ */
+export async function endOpenTurns(
   tx: Database,
   open: readonly string[],
   reason: ConversationTurnEndReason = EMERGENCY_STOPPED,
@@ -246,7 +266,16 @@ export async function giveUpDecisions(
         WHERE w.origin = 'm2' AND w.slack_status_reset_at IS NULL
           AND w.slack_installation_id IS NULL AND w.requester_kind = 'user'
           AND (w.decision IN ('reply', 'propose_task', 'propose_routine')
-            OR (w.decision = 'spawn_task' AND w.task_effect IS NULL))
+            OR (w.decision IN ('spawn_task', 'route_to_task')
+              AND w.task_effect IS NULL))
+        UNION ALL
+        SELECT e.id FROM conversation_turns e
+        WHERE e.web_effects_due AND e.slack_status_reset_at IS NOT NULL
+          AND e.origin = 'm2' AND e.slack_installation_id IS NULL
+          AND e.requester_kind = 'user'
+          AND (e.decision IN ('reply', 'propose_task', 'propose_routine')
+            OR (e.decision IN ('spawn_task', 'route_to_task')
+              AND e.task_effect IS NULL))
         UNION ALL
         SELECT ci.turn_id FROM channel_introductions ci
         WHERE ci.state = 'turn_queued' AND ci.turn_id IS NOT NULL)

@@ -16,6 +16,8 @@ import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import {
   type AuthorStanding,
   authorStandingSchema,
+  type ToldTalk,
+  toldTalkSchema,
   type WrittenPost,
   writtenPostSchema,
 } from "./text-authors.ts";
@@ -64,6 +66,12 @@ export type MessageIntake = {
   topic?: TurnInputTopic;
   /** Who wrote the posts of `sources` that are kept nowhere before the turn. */
   written?: readonly WrittenPost[];
+  /** The wait for an account whose work it goes on with, once connected. */
+  connectionWaitId?: string;
+  /** As `ReadBefore.talkBefore`. */
+  talkBefore?: ToldTalk;
+  /** How much of the message, from its start, is its person's own: the platform added the rest. */
+  ownMessageLength?: number;
 } & (
   | { sources?: undefined; standings?: undefined }
   | {
@@ -116,8 +124,17 @@ export function readMessageOrigin(
   if (!refSchema.safeParse(origin.ref).success) return null;
   const intake = origin.intake === undefined ? {} : origin.intake;
   if (!intakeSchema.safeParse(intake).success) return null;
-  const { sources } = intake as { sources?: unknown };
+  const { sources, talkBefore } = intake as {
+    sources?: unknown;
+    talkBefore?: { direct: unknown };
+  };
   if (sources != null && !isStoredSourceSet(sources)) return null;
+  if (
+    talkBefore !== undefined &&
+    !isStoredSourceSet({ direct: talkBefore.direct, inherited: [] })
+  ) {
+    return null;
+  }
   return {
     message: origin.ref as unknown as SlackMessageRef,
     intake: intake as MessageIntake,
@@ -176,6 +193,9 @@ const intakeSchema = z
     sources: z.unknown().optional(),
     standings: z.array(authorStandingSchema).optional(),
     written: z.array(writtenPostSchema).optional(),
+    connectionWaitId: z.uuid().optional(),
+    talkBefore: toldTalkSchema.optional(),
+    ownMessageLength: z.int().nonnegative().optional(),
   })
   .strict()
   .refine(

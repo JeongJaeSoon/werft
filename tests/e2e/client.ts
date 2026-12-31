@@ -9,11 +9,7 @@ import { createHash } from "node:crypto";
 
 export type E2eEnv = {
   apiKey: string;
-  /**
-   * Another key of the same owner, for approving and rejecting push
-   * requests: a workspace key never approves a session it started itself
-   * (`self_approval`).
-   */
+  /** Another key of the same owner, which only reads and approves. */
   approveKey?: string;
   /**
    * The session cookie of a signed-in person who answers permission requests
@@ -271,26 +267,16 @@ export async function e2eStack({
       ...(repository === null ? {} : { repository_id: repository }),
     };
     type Saved = { id: string };
-    // v0.6.18, which the upgrade suite starts from, knows the settings only
-    // as a release.
     const saved = await web<{ settings: Saved }>(
       200,
       "POST",
       `${path}/settings`,
       settings,
-    ).catch(async () => ({
-      settings: (
-        await web<{ release: Saved }>(200, "POST", `${path}/releases`, settings)
-      ).release,
-    }));
-    const activate = (named: object) =>
-      web(200, "POST", `${path}/activate`, {
-        ...named,
-        expected_revision: made.agent.activation_revision,
-      });
-    await activate({ settings_id: saved.settings.id }).catch(() =>
-      activate({ release_id: saved.settings.id }),
     );
+    await web(200, "POST", `${path}/activate`, {
+      settings_id: saved.settings.id,
+      expected_revision: made.agent.activation_revision,
+    });
     return made.agent.id;
   };
   const makeAgent = async (slug: string, repository: string | null) => {
@@ -352,6 +338,8 @@ export type Step = {
   delayMs?: number;
   input: Record<string, unknown>;
   tool: string;
+  /** What auto mode's check says of the call; absent, that it may run. */
+  verdict?: "flagged";
 };
 
 /**
@@ -445,6 +433,7 @@ export type Receipt = {
 };
 
 export type PendingRequest = {
+  classifier_limit?: { count: number; kind: string };
   input: Record<string, unknown>;
   kind: "permission" | "question";
   request_id: string;
@@ -471,20 +460,13 @@ export class Api {
       ? crypto.randomUUID()
       : null,
   ): Promise<ApiResponse<T>> {
-    // A push request's approval or rejection goes under the other key: the
-    // one that started the session is refused (`self_approval`).
-    const key =
-      method === "POST" &&
-      /\/push-requests\/[^/]+\/(approve|reject)$/.test(path)
-        ? (this.env.approveKey ?? this.env.apiKey)
-        : this.env.apiKey;
     const answerCookie =
       method === "POST" && /\/answers$/.test(path)
         ? this.env.approveCookie
         : undefined;
     const headers: Record<string, string> =
       answerCookie === undefined
-        ? { authorization: `Bearer ${key}` }
+        ? { authorization: `Bearer ${this.env.apiKey}` }
         : { cookie: answerCookie, "x-requested-with": "werft-web" };
     if (body !== undefined) headers["content-type"] = "application/json";
     if (idempotencyKey !== null) headers["idempotency-key"] = idempotencyKey;

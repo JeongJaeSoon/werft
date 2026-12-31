@@ -1,4 +1,4 @@
-import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
+import { useSearch } from "@tanstack/react-router";
 import type { AgentDetail } from "@werft-ai/contracts";
 import { EmptyState, SettingsSection } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
@@ -6,7 +6,7 @@ import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { SectionNavLayout } from "./section-nav.tsx";
-import { useSlackApp } from "./slack/actions.ts";
+import { useInstalledNotice, useSlackApp } from "./slack/actions.ts";
 import {
   eventUrl,
   SlackAppSection,
@@ -22,6 +22,7 @@ import { SlackFirstDay, SlackProactive } from "./slack/proactive.tsx";
 import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
 import { SlackSearchSection } from "./slack/search.tsx";
 import {
+  isLive,
   SECTION,
   SECTION_LABEL,
   SECTION_TARGET,
@@ -58,21 +59,7 @@ export default function SlackTab({
 }) {
   const { t } = useI18n();
   const { notify, toast } = useToast();
-  const navigate = useNavigate();
-  const justInstalled = useLocation({
-    select: (location) => location.state.slackInstalled === true,
-  });
-  useEffect(() => {
-    if (!justInstalled) return;
-    notify(t("slack.installed"));
-    // A reload or Back must not repeat the notice.
-    void navigate({
-      to: ".",
-      search: true,
-      replace: true,
-      state: ({ slackInstalled: _, ...rest }) => rest,
-    });
-  }, [justInstalled, notify, navigate, t]);
+  useInstalledNotice(notify);
   const slack = useSlackApp(agentId);
   const { app, identities } = slack;
   const bindings = useSlackBindings(agentId);
@@ -80,14 +67,20 @@ export default function SlackTab({
   const installed =
     identities.data?.items.some((item) => item.status === "active") ?? false;
   const manages = useManagesAgent();
-  // Whoever may pick a home for an installed agent does so before anything
-  // else in the tab. A failed refetch keeps the last data, so the step
-  // follows the data.
+  // Whoever may pick a home for an installed agent with no channel yet does so
+  // before anything else in the tab; one with channels may go without a home.
+  // A failed refetch keeps the last data, so the step follows the data.
   const homeStep =
     manages &&
     installed &&
     bindings.data !== undefined &&
-    !bindings.data.items.some((binding) => binding.home);
+    !bindings.data.items.some(
+      (binding) =>
+        binding.home ||
+        (binding.surface_kind !== "dm" &&
+          binding.status !== "pending_approval" &&
+          isLive(binding)),
+    );
   const [wasConnected, setWasConnected] = useState(installed);
   useEffect(() => {
     if (installed) setWasConnected(true);

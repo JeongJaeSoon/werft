@@ -73,6 +73,11 @@ export const PULL_REQUEST_REFUSAL_ERRORS: Record<
     message:
       "The pull request of that number has another title, or was opened by someone else, than the call says; it was neither closed nor merged",
   },
+  pull_request_busy: {
+    code: "REVISION_CONFLICT",
+    message:
+      "Another task is at work on this pull request now; it was not taken over",
+  },
   merge_blocked: {
     code: "PULL_REQUEST_MERGE_BLOCKED",
     message:
@@ -200,7 +205,8 @@ export interface PullRequestStore {
    * `open_pull_request` receipt. When the session has it already, keeps that
    * one and the receipt says `created: false`. The first write writes its
    * `github_pull_request` outcome in the same transaction; `created: false`
-   * (the forge answered one it did not make) marks that outcome adopted.
+   * (the forge answered one it did not make) marks that outcome adopted, and
+   * one created is the session's work from then on (`github_work`).
    */
   savePullRequest(
     input: Omit<PullRequestReceipt, "operation" | "result"> & {
@@ -212,6 +218,12 @@ export interface PullRequestStore {
       head: string;
       base: string;
       created: boolean;
+      // GitHub's own number of the repository, where its answer has it.
+      githubRepositoryId?: number | undefined;
+      // Whether the session goes on with what comes in for it.
+      follow?: boolean;
+      // The turn it is the work of; absent: the one that runs.
+      turnSequence?: number | null;
       // Which template the body was laid out on; absent: none was read.
       template?: PullRequestTemplateRecord | null | undefined;
     },

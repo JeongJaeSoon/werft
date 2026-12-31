@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 import {
   presentTurnEvent,
+  SESSION_STATE_VALUES,
+  type SessionState,
   type SessionSummary,
-  type SessionWaitReason,
   type TurnEventMessage,
 } from "@werft-ai/contracts";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act } from "react";
 import { sessionsEn, sessionsJa, sessionsKo } from "../../messages/sessions.ts";
 import type { SessionRowMessages } from "./session-row.tsx";
-import type { SessionWaitLabel } from "./session-status-label.tsx";
 import type { TimelineEntry, TimelineMessages } from "./timeline.tsx";
 
 const { render } = await setupDom();
@@ -26,16 +26,14 @@ const {
   sessionReminderOf,
 } = await import("./session-overview.tsx");
 const { StatusLabel } = await import("../status/status-label.tsx");
-const { sessionWaitMessage, withWaitPlace } = await import(
-  "./session-status-label.tsx"
-);
+const { withWaitPlace } = await import("./session-status-label.tsx");
 const { StageIndicator } = await import("./stage-indicator.tsx");
 const { Timeline } = await import("./timeline.tsx");
 
 // One track per column: minmax(0,…), fixed, or as wide as the column's content.
 const TRACK = /^(minmax\((0|\d+px),[\d.]+fr\)|\d+px|max-content)$/;
 test.each([
-  [SESSION_TEMPLATE, 5],
+  [SESSION_TEMPLATE, 4],
   [SESSION_NARROW_TEMPLATE, 3],
   [SESSION_OVERVIEW_TEMPLATE, 6],
   [SESSION_OVERVIEW_NARROW_TEMPLATE, 4],
@@ -296,9 +294,8 @@ describe("StageIndicator", () => {
 
 const ROW_MESSAGES: SessionRowMessages = {
   status: (status) => `status:${status}`,
-  admission: (state) => `admission:${state}`,
+  reason: (reason) => `reason:${reason}`,
   statusAxis: "work",
-  admissionAxis: "session",
   runtime: "runtime",
   lastEvent: "last",
   created: "created",
@@ -388,7 +385,6 @@ describe("SessionRow", () => {
     const text = container.textContent ?? "";
     for (const part of [
       "work: status:running",
-      "session: admission:active",
       "queued:2",
       "runtime: anthropic-main · claude_agent_sdk 1.2.3",
     ]) {
@@ -415,25 +411,30 @@ describe("SessionRow", () => {
     expect(link.dataset.slot).toBe("grid-table-row-opener");
   });
 
-  test("상태와 admission은 서로 다른 축의 StatusLabel로 그린다", () => {
-    const { container } = render(
-      <SessionRow
-        session={{ ...SESSION, status: "idle", admission_state: "paused" }}
-        renderLink={(link) => <a href="/sessions/abc" {...link} />}
-        messages={ROW_MESSAGES}
-      />,
-    );
-    const labels = [...container.querySelectorAll(".werft-status")].map(
-      (label) => [
-        label.getAttribute("data-axis"),
-        label.getAttribute("data-tone"),
-      ],
-    );
-    expect(labels).toEqual([
-      ["session", "neutral"],
-      ["admission", "caution"],
-    ]);
-  });
+  test.each(SESSION_STATE_VALUES)(
+    "a session at %s wears one badge, in the list row and the overview row",
+    (state) => {
+      const session = { ...SESSION, state, state_reason: null };
+      const badges = (container: HTMLElement) =>
+        [...container.querySelectorAll(".werft-status")].map(
+          (label) => label.textContent,
+        );
+      const row = render(
+        <SessionRow
+          session={session}
+          renderLink={(link) => <a href="/sessions/abc" {...link} />}
+          messages={ROW_MESSAGES}
+        />,
+      );
+      expect(badges(row.container)).toEqual([`work: status:${state}`]);
+      row.unmount();
+      const over = overviewRow(session);
+      const cell = cellsOf(over.container.querySelectorAll('[role="row"]')[1])
+        .map((shown) => shown.textContent ?? "")
+        .filter((text) => text.includes("status:"));
+      expect(cell).toEqual([`work: status:${state}`]);
+    },
+  );
 });
 
 describe("sessionReminderOf", () => {
@@ -470,7 +471,7 @@ describe("sessionReminderOf", () => {
 
 const OVERVIEW_MESSAGES = {
   status: (status: string) => `status:${status}`,
-  admission: (state: string) => `admission:${state}`,
+  reason: (reason: string) => `reason:${reason}`,
   statusAxis: "work",
   channel: (channel: string) => `channel:${channel}`,
   inProgress: "in progress",
@@ -632,22 +633,24 @@ describe("SessionOverviewRow", () => {
     }
   });
 
-  test("상태는 색 알약 배지이고 답변 대기 노랑, 작업 중 파랑, 실패 빨강, 나머지는 회색이다", () => {
+  test("상태는 색 알약 배지 하나이고 답변 대기 노랑, 진행 중 파랑, 확인 필요 빨강, 나머지는 회색이다", () => {
     const variants = {
       needs_input: "amber",
       running: "blue",
-      failed: "red",
+      needs_look: "red",
       queued: "gray",
       idle: "gray",
       stopped: "gray",
     } as const;
-    for (const [status, tone] of Object.entries(variants)) {
+    for (const [state, tone] of Object.entries(variants)) {
       const { container, unmount } = overviewRow({
         ...SESSION,
-        status: status as SessionSummary["status"],
+        state: state as SessionState,
       });
-      const badge = container.querySelector("[data-slot=badge]");
-      expect(badge?.textContent).toBe(`status:${status}`);
+      const badges = container.querySelectorAll("[data-slot=badge]");
+      expect(badges.length).toBe(1);
+      const badge = badges[0];
+      expect(badge?.textContent).toBe(`status:${state}`);
       expect(badge?.className).toContain(
         {
           amber: "tone-caution",
@@ -658,33 +661,6 @@ describe("SessionOverviewRow", () => {
       );
       unmount();
     }
-  });
-
-  test("열림·닫힘이 아닌 진입 상태는 두 번째 배지로, 복구 필요는 빨강으로 적는다", () => {
-    const badges = (admission_state: SessionSummary["admission_state"]) => {
-      const { container, unmount } = overviewRow({
-        ...SESSION,
-        status: "stopped",
-        admission_state,
-      });
-      const found = [...container.querySelectorAll("[data-slot=badge]")].map(
-        (badge) => [badge.textContent, badge.className.includes("tone-danger")],
-      );
-      unmount();
-      return found;
-    };
-    // A terminate that cut a running turn: stopped, yet a decision is owed.
-    expect(badges("recovery_required")).toEqual([
-      ["status:stopped", false],
-      ["admission:recovery_required", true],
-    ]);
-    expect(badges("paused")).toEqual([
-      ["status:stopped", false],
-      ["admission:paused", false],
-    ]);
-    expect(badges("active")).toEqual([["status:stopped", false]]);
-    // Closed after its work: done, with no second badge.
-    expect(badges("closed")).toEqual([["status:finished", false]]);
   });
 
   test("상태 뒤 설명은 노드를 받아 툴팁과 포커스를 행 링크 위에 둔다", () => {
@@ -823,141 +799,51 @@ describe("a session whose worker waits for room", () => {
     waiting_since: at,
   };
 
-  const words: SessionWaitLabel = (reason) =>
-    reason === "waiting_for_capacity" ? "room" : undefined;
+  const rowOf = (session: SessionSummary) => (
+    <SessionRow
+      session={session}
+      renderLink={(link) => <a href="/sessions/abc" {...link} />}
+      messages={ROW_MESSAGES}
+    />
+  );
+  const WAITS = "reason:waiting_for_slot";
 
-  test("목록 행은 30초를 기다린 뒤에야 대기 상태 대신 자리를 기다린다고 읽는다", () => {
+  test("the row says small that it waits for a slot, only once it has waited 30 seconds", () => {
     jest.useFakeTimers({ now: new Date(Date.parse(at) + 10_000) });
-    const row = render(
-      <SessionRow
-        session={waiting}
-        renderLink={(link) => <a href="/sessions/abc" {...link} />}
-        messages={{ ...ROW_MESSAGES, wait: words }}
-      />,
-    );
-    const status = () =>
-      row.container.querySelector('[data-axis="session"]')?.textContent;
-    expect(status()).toContain("status:queued");
+    const { container } = render(rowOf(waiting));
+    expect(container.textContent).not.toContain(WAITS);
     act(() => jest.advanceTimersByTime(20_000));
-    expect(status()).toContain("room");
-    expect(status()).not.toContain("status:queued");
+    expect(container.textContent).toContain(WAITS);
+    // The word beside it stays the state's own.
+    expect(
+      container.querySelector('[data-axis="session"]')?.textContent,
+    ).toContain("status:queued");
   });
 
-  test("화면을 연 뒤에 시작한 기다림도 30초 뒤에 자리를 기다린다고 읽는다", () => {
+  test("a wait begun after the screen opened is counted from its own start", () => {
     jest.useFakeTimers({ now: new Date(at) });
-    const props = {
-      renderLink: (link: object) => <a href="/sessions/abc" {...link} />,
-      messages: { ...ROW_MESSAGES, wait: words },
-    };
-    const row = render(
-      <SessionRow session={{ ...waiting, wait_reason: null }} {...props} />,
+    const { container, rerender } = render(
+      rowOf({ ...waiting, wait_reason: null }),
     );
-    const status = () =>
-      row.container.querySelector('[data-axis="session"]')?.textContent;
     act(() => jest.advanceTimersByTime(10 * 60_000));
     const since = new Date(Date.parse(at) + 10 * 60_000).toISOString();
-    row.rerender(
-      <SessionRow session={{ ...waiting, waiting_since: since }} {...props} />,
-    );
-    expect(status()).toContain("status:queued");
+    rerender(rowOf({ ...waiting, waiting_since: since }));
+    expect(container.textContent).not.toContain(WAITS);
     act(() => jest.advanceTimersByTime(30_000));
-    expect(status()).toContain("room");
+    expect(container.textContent).toContain(WAITS);
   });
 
-  test("개요 행은 기다림이 없으면 상태 그대로, 30초를 넘긴 기다림은 자리를 기다린다고 읽는다", () => {
+  test("the overview row says it as the list row does, and a wait no free slot ends says nothing", () => {
     jest.useFakeTimers({ now: new Date(Date.parse(at) + 31_000) });
-    const messages = { ...OVERVIEW_MESSAGES, wait: words };
-    const plain = overviewRow({ ...waiting, wait_reason: null }, { messages });
-    expect(plain.container.textContent).toContain("status:queued");
-    plain.unmount();
-    const shown = overviewRow(waiting, { messages });
-    expect(shown.container.textContent).toContain("room");
-    expect(shown.container.textContent).not.toContain("status:queued");
-  });
-
-  test("a session that gave its slot back reads as waiting again, in its own words", () => {
-    jest.useFakeTimers({ now: new Date(Date.parse(at) + 31_000) });
-    const own: SessionWaitLabel = (reason) => {
-      const key = sessionWaitMessage(reason);
-      return key && sessionsKo[key];
-    };
-    const row = (reason: SessionWaitReason) =>
-      render(
-        <SessionRow
-          session={{ ...waiting, wait_reason: reason }}
-          renderLink={(link) => <a href="/sessions/abc" {...link} />}
-          messages={{ ...ROW_MESSAGES, wait: own }}
-        />,
-      );
-    const status = (shown: ReturnType<typeof row>) =>
-      shown.container.querySelector('[data-axis="session"]')?.textContent;
-    const returned = row("waiting_after_slot_return");
-    expect(status(returned)).toContain("자리를 넘겨주고 다시 기다리는 중");
-    returned.unmount();
-    expect(status(row("waiting_for_slot"))).toContain(
-      "작업 자리를 기다리는 중",
-    );
-  });
-
-  test("a full work-slot line and a server with no room read as different waits in each language", () => {
-    const words = (
-      messages: Record<keyof typeof sessionsKo, string>,
-      reason: SessionWaitReason,
-    ) => {
-      const key = sessionWaitMessage(reason);
-      return key && messages[key];
-    };
-    expect(words(sessionsKo, "waiting_for_slot")).toBe(
-      "작업 자리를 기다리는 중",
-    );
-    expect(words(sessionsEn, "waiting_for_slot")).toBe(
-      "Waiting for a work slot",
-    );
-    expect(words(sessionsJa, "waiting_for_slot")).toBe("作業枠を待っています");
-    expect(words(sessionsKo, "waiting_for_capacity")).toBe(
-      "서버에 빈 곳을 기다리는 중",
-    );
-    expect(words(sessionsEn, "waiting_for_capacity")).toBe(
-      "Waiting for free server capacity",
-    );
-    expect(words(sessionsJa, "waiting_for_capacity")).toBe(
-      "サーバーの空きを待っています",
-    );
-  });
-
-  test("a session held by the installation's lowest level says why in each language", () => {
-    const words = (messages: Record<keyof typeof sessionsKo, string>) => {
-      const key = sessionWaitMessage("waiting_for_isolation");
-      return key && messages[key];
-    };
-    expect(words(sessionsKo)).toBe(
-      "이 설치가 필요한 실행 격리 수준을 갖추지 못해 기다리는 중",
-    );
-    expect(words(sessionsEn)).toBe(
-      "Waiting: this installation cannot run the required isolation level",
-    );
-    expect(words(sessionsJa)).toBe(
-      "このインストールで必要な分離レベルを実行できないため待っています",
-    );
-  });
-
-  test("a wait reason the page does not know reads as its status", () => {
-    jest.useFakeTimers({ now: new Date(Date.parse(at) + 31_000) });
-    const own: SessionWaitLabel = (reason) => {
-      const key = sessionWaitMessage(reason);
-      return key && sessionsKo[key];
-    };
-    const unknown = "waiting_for_a_newer_reason" as SessionWaitReason;
-    const shown = render(
-      <SessionRow
-        session={{ ...waiting, wait_reason: unknown }}
-        renderLink={(link) => <a href="/sessions/abc" {...link} />}
-        messages={{ ...ROW_MESSAGES, wait: own }}
-      />,
-    );
-    expect(
-      shown.container.querySelector('[data-axis="session"]')?.textContent,
-    ).toContain("status:queued");
+    const shown = overviewRow(waiting);
+    expect(shown.container.textContent).toContain(WAITS);
+    shown.unmount();
+    const unisolated = overviewRow({
+      ...waiting,
+      wait_reason: "waiting_for_isolation",
+    });
+    expect(unisolated.container.textContent).toContain("status:queued");
+    expect(unisolated.container.textContent).not.toContain("reason:");
   });
 
   test("the detail counts its place in line, and past the counted head says only that", () => {
@@ -1032,7 +918,7 @@ describe("StatusLabel dot", () => {
     const [waiting, running] = [...container.children] as HTMLElement[];
     expect(waiting?.className).not.toContain("werft-status");
     expect(waiting?.getAttribute("data-tone")).toBe("attention");
-    expect(waiting?.textContent).toBe("작업: 답변 대기 · 12분");
+    expect(waiting?.textContent).toBe("세션: 답변 대기 · 12분");
     const ring = running?.querySelector('[aria-hidden="true"]');
     expect(ring?.getAttribute("data-status")).toBe("run");
     expect(ring?.className).not.toContain("border-r-transparent");

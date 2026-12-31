@@ -72,6 +72,7 @@ import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import { appsKey, gitHubAppsQuery } from "./github-apps-data.ts";
 import {
   appShortfalls,
+  followShortfall,
   type NamedConnection,
   namedConnections,
   neededFor,
@@ -659,6 +660,13 @@ function AppRow({
             shortfalls={shortfalls}
             pending={pending}
           />
+          {state === "rejected" ? null : (
+            <FollowBlock
+              connection={connection}
+              webhook={keyLine?.webhook?.url != null}
+              linked={state === "short"}
+            />
+          )}
         </div>
       </TableCell>
       <TableCell variant="nowrap">
@@ -812,6 +820,58 @@ function NeedBlock({
           copiedLabel={t("github.copied")}
         />
       </div>
+    </div>
+  );
+}
+
+/** `pull_request_review` as GitHub's own list of events writes it. */
+const eventName = (event: string) =>
+  `${event.charAt(0).toUpperCase()}${event.slice(1)}`.replaceAll("_", " ");
+
+/**
+ * What would bring the reviews and checks of an agent's pull request here at
+ * once. It works without, only later, so it is no warning. `linked`: the
+ * note above already links to where it is added.
+ */
+function FollowBlock({
+  connection,
+  webhook,
+  linked,
+}: {
+  readonly connection: NamedConnection;
+  readonly webhook: boolean;
+  readonly linked: boolean;
+}) {
+  const { t } = useI18n();
+  const lacks = followShortfall(connection, webhook);
+  if (lacks === null) return null;
+  const url = permissionsUrl(connection);
+  const permissions = permissionsText(t, lacks.permissions);
+  const list = [
+    permissions === "" ? null : t("github.follow.permissions", { permissions }),
+    lacks.events.length === 0
+      ? null
+      : t("github.follow.events", {
+          events: lacks.events.map(eventName).join(", "),
+        }),
+  ].filter((part) => part !== null);
+  return (
+    <div className="flex flex-col gap-2">
+      <Text variant="sub">{t("github.follow.need")}</Text>
+      <ul className="flex list-disc flex-col gap-1 pl-5">
+        {list.map((part) => (
+          <li key={part}>
+            <Text as="span" variant="sub">
+              {part}
+            </Text>
+          </li>
+        ))}
+      </ul>
+      {url && !linked ? (
+        <div>
+          <ExternalButton href={url} text={t("github.follow.add")} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -972,7 +1032,15 @@ function RemoveApp({
     <>
       {t("github.apps.removeUsage", {
         pinned: read.pinned_repository_count,
-        agents: read.agent_count,
+        // At least none says nothing: then only that the count is not whole.
+        agents: t(
+          read.agent_count_exact
+            ? "github.apps.removeAgents.exact"
+            : read.agent_count > 0
+              ? "github.apps.removeAgents.atLeast"
+              : "github.apps.removeAgents.unknown",
+          { count: read.agent_count },
+        ),
         sessions: read.active_session_count,
       })}
       {read.user_link ? ` ${t("github.apps.removeUserLink")}` : ""}{" "}
@@ -1076,7 +1144,9 @@ function Installations({
     const connected = installation.detail?.connected;
     if (connected) {
       const at = dateOf(connected.at, locale);
-      return connected.by ? `${connected.by.display_name} · ${at}` : at;
+      return connected.by
+        ? `${connected.by.display_name} · ${at}`
+        : t("github.table.connectedAt", { at });
     }
     const created = installation.detail?.created_at;
     return created
@@ -1084,36 +1154,32 @@ function Installations({
       : "—";
   };
 
+  const named = ({ installation }: Row) => !!installation.detail?.connected?.by;
+
   return section(
     <div className="flex flex-col gap-2">
       <TableContainer label={t("github.table.label")} framed>
-        <Table aria-label={t("github.table.label")}>
+        <Table aria-label={t("github.table.label")} stackOnPhone>
           <TableHeader>
             <TableRow>
               <TableHead scope="col" ratio={1.2}>
                 {t("github.table.name")}
               </TableHead>
-              <TableHead
-                scope="col"
-                ratio={0}
-                variant="nowrap"
-                className="max-md:hidden"
-              >
+              <TableHead scope="col" ratio={0} variant="nowrap">
                 {t("github.table.type")}
               </TableHead>
-              <TableHead
-                scope="col"
-                ratio={0}
-                variant="numeric"
-                className="max-md:hidden"
-              >
+              <TableHead scope="col" ratio={0} variant="numeric">
                 {t("github.table.repositories")}
               </TableHead>
-              <TableHead scope="col" ratio={1} className="max-md:hidden">
+              <TableHead scope="col" ratio={1}>
                 {t("github.table.app")}
               </TableHead>
-              <TableHead scope="col" ratio={1.2} className="max-md:hidden">
-                {t("github.table.connectedBy")}
+              <TableHead scope="col" ratio={1.2}>
+                {t(
+                  rows.every(named)
+                    ? "github.table.connectedBy"
+                    : "github.table.connected",
+                )}
               </TableHead>
               <TableHead scope="col" ratio={0} variant="nowrap">
                 {t("github.table.status")}
@@ -1124,7 +1190,8 @@ function Installations({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map(({ connection, installation }) => {
+            {rows.map((row) => {
+              const { connection, installation } = row;
               const label = `${installation.account} · ${connection.name}`;
               const moved = [
                 type(installation),
@@ -1138,39 +1205,35 @@ function Installations({
                   <TableCell
                     role="rowheader"
                     className="whitespace-normal py-2"
+                    summary={
+                      <RowLines>
+                        <span>{moved.filter(Boolean).join(" · ")}</span>
+                        <span>
+                          {named(row)
+                            ? t("github.table.connectedLine", {
+                                by: connectedBy(installation),
+                              })
+                            : connectedBy(installation)}
+                        </span>
+                      </RowLines>
+                    }
                   >
-                    <RowLines>
-                      <Text as="span" weight="medium" truncate>
-                        {installation.account}
-                      </Text>
-                      <Text as="span" variant="meta" className="md:hidden">
-                        {moved.filter(Boolean).join(" · ")}
-                      </Text>
-                      <Text as="span" variant="meta" className="md:hidden">
-                        {t("github.table.connectedLine", {
-                          by: connectedBy(installation),
-                        })}
-                      </Text>
-                    </RowLines>
+                    <Text as="span" weight="medium" truncate>
+                      {installation.account}
+                    </Text>
                   </TableCell>
-                  <TableCell variant="nowrap" className="max-md:hidden">
+                  <TableCell variant="nowrap">
                     <Text as="span" variant="sub">
                       {type(installation)}
                     </Text>
                   </TableCell>
-                  <TableCell variant="numeric" className="max-md:hidden">
-                    {repos(installation)}
-                  </TableCell>
-                  <TableCell className="max-md:hidden">
-                    {connection.name}
-                  </TableCell>
-                  <TableCell className="max-md:hidden">
-                    {connectedBy(installation)}
-                  </TableCell>
-                  <TableCell variant="nowrap">
+                  <TableCell variant="numeric">{repos(installation)}</TableCell>
+                  <TableCell>{connection.name}</TableCell>
+                  <TableCell>{connectedBy(installation)}</TableCell>
+                  <TableCell variant="nowrap" keepOnPhone>
                     <InstallationState installation={installation} />
                   </TableCell>
-                  <TableCell variant="actions">
+                  <TableCell variant="actions" keepOnPhone>
                     {installation.detail?.html_url ? (
                       <RowMenu
                         label={t("github.table.rowMenu", { name: label })}

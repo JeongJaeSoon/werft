@@ -13,6 +13,12 @@ import {
 import { conversationIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
+import {
+  PILED_SESSION_STATES,
+  SESSION_STATE_REASON_VALUES,
+  SESSION_STATE_VALUES,
+  type SessionState,
+} from "../domain/session-state.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
 import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
 import {
@@ -328,12 +334,15 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // restores stops before any launch with reason runtime_retired. After the
   // cause is fixed, retry_restore tries the same checkpoint again; start_fresh
   // continues without it, close ends the session. A restore that succeeds
-  // clears it.
+  // clears it. When a repository attached to the session cannot be read, the
+  // reason is remote_base_refused and repository_id names it. An older API
+  // leaves it out.
   z.object({
     code: z.literal("RESTORE_FAILED"),
     reason: z.string().min(1),
     failures: z.number().int().positive(),
     retry_at: timestampSchema.nullable(),
+    repository_id: z.string().optional(),
   }),
   // The same for a session with no checkpoint to restore
   // workers kept ending before they were ready for input, while preparing
@@ -606,7 +615,7 @@ export const sessionSummarySchema = z.object({
     .nullable()
     .default(null)
     .meta({
-      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names.`,
+      description: `The session's name: the \`title\` it was created or renamed with, or else one derived from its first message (the people and channels a Slack message names left out, whitespace collapsed, cut to ${SESSION_TITLE_MAX_GRAPHEMES} characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message that says nothing beside those names. A session a routine opened is named after the routine: until a person renames it, a caller who may not read that routine gets null and does not find the session by it.`,
     }),
   title_deleted_at: timestampSchema.nullable().default(null).meta({
     description:
@@ -662,6 +671,14 @@ export const sessionSummarySchema = z.object({
   revision: revisionSchema,
   admission_state: admissionStateSchema,
   status: sessionStatusSchema.meta({ description: STATUS_PROJECTION }),
+  state: z.enum(SESSION_STATE_VALUES).optional().meta({
+    description:
+      "What the session is at, in the one word every screen and Slack show, judged from `admission_state`, `status` and the fields beside them. The first that holds, in this order: `ended` (it takes no more messages and its worker is gone), `ending` (it was ended, with its last save still to come), `stopping`, `stopped` (a person stopped or paused it, or an emergency stop holds), `resuming`, `needs_approval`, `needs_input`, `needs_look` (its last turn failed, or its saved workspace could not be opened), `cut_off` (its last turn was cut off partway), `background` (no turn is open, and work the last one started still runs), `idle`, `queued`, `running`. Absent from a server older than the field.",
+  }),
+  state_reason: z.enum(SESSION_STATE_REASON_VALUES).nullable().optional().meta({
+    description:
+      "Why it is at `state`, where the state alone does not say: of `ended`, `pr_merged` or `unfinished` (as `closed_unfinished`); of `needs_look`, `turn_failed` or `workspace_unopened`; of `queued`, `waiting_for_slot`. Null otherwise. Absent from a server older than the field.",
+  }),
   awaiting: z.array(z.enum(PENDING_REQUEST_KIND_VALUES)).optional().meta({
     description:
       "While `status` is `needs_input`, the kinds of request it waits on: `permission`, `question` or both. Empty otherwise. Absent from a server older than the field.",
@@ -723,11 +740,11 @@ export const sessionSummarySchema = z.object({
   }),
   last_turn_cut_off: z.boolean().default(false).meta({
     description:
-      "True when the session's last turn was cut off partway and no turn follows it yet, the platform's own run of it again included: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), an owner emergency-stopped the agent in its Slack channel (`emergency_stopped`) or hid its conversation, brought back since (`conversation_hidden`), or a server shutdown stopped it (`worker_drained`) after repeated shutdowns had let no tool finish, so the session waits for a person (its stream says `turn_drain_held`). A shutdown stop that a new turn carries on is not one. The session goes on from its last checkpoint with its next input or, for every case but the shutdown one, `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
+      "True when the session's last turn was cut off partway and no turn follows it yet, the platform's own run of it again included: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), an owner emergency-stopped the agent in its Slack channel (`emergency_stopped`) or hid its conversation, brought back since (`conversation_hidden`), or a server shutdown stopped it (`worker_drained`) after repeated shutdowns had let no tool finish, so the session waits for a person (its stream says `turn_drain_held`). A shutdown stop that a new turn carries on is not one. The session goes on from its last checkpoint with its next input or, for every case but the shutdown one, `POST /v1/sessions/{id}/turns/{turn_id}/continue`. `state` reads `cut_off` for an `idle` session with this set. False otherwise, and from a server older than the field.",
   }),
   closed_unfinished: z.boolean().optional().meta({
     description:
-      "True on a `closed` session whose task its own rules closed (its pull requests or its time rules) when it had failed or waited on a recovery decision: `status` reads `stopped` all the same, and `?status=` and the counts take it as that. The console shows it as failed rather than finished. False for any other session, one a person closed included, and for one closed before the server kept this. Absent from a server older than the field.",
+      "True on a `closed` session whose task its own rules closed (its pull requests or its time rules) when it had failed or waited on a recovery decision: `status` reads `stopped` all the same, and `?status=` and the counts take it as that. `state` reads `ended` and `state_reason` `unfinished`. False for any other session, one a person closed included, and for one closed before the server kept this. Absent from a server older than the field.",
   }),
   wakeup: sessionWakeupSchema.nullable().optional().meta({
     description:
@@ -741,6 +758,20 @@ export const sessionSummarySchema = z.object({
     .meta({
       description:
         "When an owner stopped the session through `POST /v1/workspace/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `terminated`): its requester goes on in a new session. Null otherwise, and for a session an owner stopped before the field. Absent from a server older than the field.",
+    }),
+  execution_revocation: z
+    .object({
+      at: timestampSchema,
+      by: z.enum(["owner", "operator"]).nullable(),
+      reason: z.string(),
+      execution_gone: z.boolean(),
+    })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "Set while an emergency stop of this one session holds (`POST /v1/workspace/sessions/{id}/execution-revocation`): when it was stopped and why, not who. `by` is `owner`,`operator` for a stop an earlier release's server command made, or null when that was not recorded. `reason` is one of that request's values, or the words written for a stop made before those values; it is empty once the session's content was cleaned up. The session takes no message and is not resumed until an owner lifts the stop, which works once `execution_gone` is true: the run it stopped was seen to end. Null otherwise. Absent from a server older than the field.",
     }),
   pause_reason: pauseReasonSchema.nullable().optional().meta({
     description:
@@ -880,6 +911,10 @@ export const sessionForkSchema = z.object({
   id: sessionIdSchema,
   title: z.string().min(1).nullable(),
   status: sessionStatusSchema,
+  state: z.enum(SESSION_STATE_VALUES).optional().meta({
+    description:
+      "As the session's own `state`. Absent from a server older than the field.",
+  }),
   created_at: timestampSchema,
   revision: revisionSchema,
 });
@@ -888,7 +923,15 @@ export type SessionFork = z.infer<typeof sessionForkSchema>;
 export const SESSION_DOCKER_VALUES = ["on", "unavailable"] as const;
 export type SessionDocker = (typeof SESSION_DOCKER_VALUES)[number];
 
+/** Where a session's workspace is: on a worker, kept without one, or removed. */
+export const SESSION_WORKSPACE_VALUES = ["on", "saved", "gone"] as const;
+export type SessionWorkspace = (typeof SESSION_WORKSPACE_VALUES)[number];
+
 export const sessionDetailSchema = sessionSummarySchema.extend({
+  workspace: z.enum(SESSION_WORKSPACE_VALUES).nullable().optional().meta({
+    description:
+      "Where the session's workspace is: `on` while a worker has it, `saved` while it is kept for the session to go on from, `gone` once the session ended and it is removed. A session stopped on a workspace that could not be opened reads `saved`. Null before the session's first worker. Absent from a server older than the field.",
+  }),
   workspace_retained_until: timestampSchema.nullable().optional().meta({
     description:
       "Until when the session's workspace volume is kept after the session closed: set when a task's closing rules closed it while it waited on a recovery decision nobody made, 14 days from that close. Null when no such time was set, and while a removal begun before the close is pending or once one removed the workspace; the workspace of a closed session is then reclaimed at once. Past it, the workspace is reclaimed as usual. Absent from a server older than the field.",
@@ -957,6 +1000,14 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "The requests GET /v1/sessions/{id}/pending-requests lists, counted in the same read as status, parked sessions included: status reads needs_input exactly when this is above zero and the session would otherwise read running or, parked, idle.",
   }),
+  background_work: z
+    .object({ turn_id: turnIdSchema, stopping: z.boolean() })
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "What still runs in the background after the session's last turn `turn_id` ended, while no turn is open: POST /v1/sessions/{id}/interrupt with that turn stops it. `stopping` while its worker is told to; false again once that has taken two minutes. Null when nothing runs. Absent from a server older than the field, whose interrupt does not stop it.",
+    }),
   attention: sessionAttentionSchema.nullable(),
   start_fresh_available: z.boolean().optional().meta({
     description:
@@ -1121,12 +1172,25 @@ const sessionStatusCountsSchema = z.object({
   }),
 } satisfies Record<SessionStatus | "cut_off", z.ZodType>);
 const PILED_COUNTS = `\`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}. Any figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}.`;
+const sessionStateCountsSchema = z.object(
+  Object.fromEntries(
+    SESSION_STATE_VALUES.map((state) => [state, sessionCountSchema]),
+  ) as Record<SessionState, typeof sessionCountSchema>,
+);
+const PILED_STATES = `${PILED_SESSION_STATES.map((state) => `\`${state}\``).join(", ")} are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}, where a figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}; the others to the end.`;
 export const countSessionsResponseSchema = z.object({
   counts: sessionStatusCountsSchema.meta({
     description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\`, \`requester_departed\`, \`finished_since\`, \`failed_since\`, \`long_wait\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
   }),
   out_of_view: sessionStatusCountsSchema.optional().meta({
     description: `For a workspace owner, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an owner and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Nor is it present with \`finished_since\`, \`failed_since\` or \`long_wait\`. Absent from a server older than the field.`,
+  }),
+  states: sessionStateCountsSchema.optional().meta({
+    description: `With \`by=state\`, the sessions of \`counts\` by their \`state\`, each in one of them. ${PILED_STATES}`,
+  }),
+  out_of_view_states: sessionStateCountsSchema.optional().meta({
+    description:
+      "With `by=state`, the sessions of `out_of_view` by their `state`, present when that is.",
   }),
   total: sessionCountSchema.meta({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,

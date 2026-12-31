@@ -205,15 +205,13 @@ integration("the settings generation two API replicas judge on", () => {
     expect(
       (await store().create(connection(id), "models-key-1111", owner)).outcome,
     ).toBe("done");
-    const set = (models: string[]) =>
-      store().setConnectionModels(id, { models }, owner);
-    expect((await set(["claude-sonnet-5"])).outcome).toBe("done");
+    const add = (model: string) =>
+      store().setConnectionModels(id, { add: [model], remove: [] }, owner);
+    expect((await add("claude-sonnet-5")).outcome).toBe("done");
     const before = await generation();
-    expect((await set(["claude-sonnet-5"])).outcome).toBe("done");
+    expect((await add("claude-sonnet-5")).outcome).toBe("done");
     expect(await generation()).toBe(before);
-    expect((await set(["claude-sonnet-5", "claude-haiku-5"])).outcome).toBe(
-      "done",
-    );
+    expect((await add("claude-haiku-5")).outcome).toBe("done");
     expect(await generation()).toBe(before + 1);
   });
 

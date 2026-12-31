@@ -254,14 +254,30 @@ export type RuntimeBindings = {
 /** A piece of the platform's own wording to the engine. */
 export type InstructionPart = { text: string };
 
+/** Another server one registered server stands for. */
+export type McpServerPart = {
+  /** The egress proxy's route for it. */
+  url: string;
+  /**
+   * The names of its tools, where the others go on without it: asked only
+   * for a run that exposes one of them, and not waited for long.
+   */
+  optionalTools?: readonly string[];
+};
+
 /** A remote MCP server, reached through the egress proxy with the attempt's token. */
 export type PlatformMcpServer = {
   name: string;
   /** What the server is for the fingerprint: its release binding. */
   binding: string;
   url: string;
-  /** Its routes to the other servers it stands for; their tools are its own. */
-  parts?: readonly string[];
+  /** The other servers it stands for; their tools are its own. */
+  parts?: readonly McpServerPart[];
+  /**
+   * What its calls make can be handed over as a file, so a call nobody was
+   * there to confirm leaves that way open.
+   */
+  fileInstead?: boolean;
   token: string;
   /**
    * The tool allowlist; the run exposes only this server's share of it, and
@@ -279,6 +295,18 @@ export type PlatformMcpServer = {
    * judges every tool as it always did.
    */
   trusted?: readonly string[];
+  /**
+   * Tools whose every call a person is asked about, whatever the mode, and
+   * whose allow is for that one call as they were shown it. One they could
+   * not be shown whole is refused with nobody asked.
+   */
+  asks?: readonly string[];
+  /**
+   * The server asks a person itself before it runs a write. A call of `asks`
+   * its person allowed goes out saying so from the first, so the server does
+   * not turn it down and use their allow up.
+   */
+  confirms?: boolean;
 };
 
 /**
@@ -351,6 +379,17 @@ export type RuntimeStart = {
    * replaced by its values while it is checked out. Absent, none are set.
    */
   repositoryEnvironments?: () => Promise<readonly RepositoryEnvironment[]>;
+  /**
+   * Asked as each tool call ends: what the platform has for the model to read
+   * beside that call's result, each given once. Absent, never anything.
+   */
+  takeNotes?: () => readonly string[];
+  /**
+   * Asked as each input starts and after the agent attached a repository: the
+   * repositories (`<host>/<owner>/<name>`) GitHub now says are private. What
+   * judges a call takes any other for public. Absent, all are.
+   */
+  privateRepositories?: () => Promise<readonly string[]>;
 };
 
 export type RepositoryEnvironment = {

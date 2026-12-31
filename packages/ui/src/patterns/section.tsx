@@ -55,7 +55,7 @@ export function Section({
         <div className="flex min-w-0 flex-col gap-1">
           <div
             className={cn(
-              "flex items-center gap-2",
+              "flex flex-wrap items-center gap-x-2",
               said && !badge && "sr-only",
             )}
           >
@@ -73,16 +73,13 @@ export function Section({
             {badge}
           </div>
           {description ? (
-            <p className="m-0 text-description text-muted-foreground leading-5">
+            <p className="m-0 text-pretty text-description text-muted-foreground leading-5">
               {description}
             </p>
           ) : null}
         </div>
         {actions ? (
-          // The head is 32px tall, so an `sm` button here takes its height too.
-          <div className="flex flex-none items-center gap-2 [&_[data-werft-button][data-size=sm]]:h-[var(--werft-control-height)] [&_[data-werft-button][data-size=sm]]:px-3">
-            {actions}
-          </div>
+          <div className="flex flex-none items-center gap-2">{actions}</div>
         ) : null}
       </div>
       {children}

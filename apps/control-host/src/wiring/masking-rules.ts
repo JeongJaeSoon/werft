@@ -1,10 +1,9 @@
+import { type Database, eventsBefore } from "@werft-ai/db";
 import {
   createPostgresMaskingPreviewTexts,
   createPostgresMaskingRepositoryStore,
   createPostgresMaskingRuleStore,
-  type Database,
-  eventsBefore,
-} from "@werft-ai/db";
+} from "@werft-ai/db/masking";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,

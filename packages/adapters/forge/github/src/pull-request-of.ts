@@ -4,8 +4,25 @@ import {
 } from "@werft-ai/contracts";
 import type { ForgePullRequest } from "@werft-ai/platform";
 
+export function repositoryOf(
+  data: {
+    id: number | bigint;
+    default_branch: string;
+    private: boolean;
+    size?: number;
+  } & Parameters<typeof mergeMethodsOf>[0],
+) {
+  return {
+    id: Number(data.id),
+    defaultBranch: data.default_branch,
+    private: data.private,
+    ...(data.size !== undefined && { sizeKilobytes: data.size }),
+    ...mergeMethodsOf(data),
+  };
+}
+
 /** The merge methods a repository's settings allow, when its answer has them. */
-export function mergeMethodsOf(repository: {
+function mergeMethodsOf(repository: {
   allow_squash_merge?: boolean;
   allow_merge_commit?: boolean;
   allow_rebase_merge?: boolean;
@@ -29,7 +46,7 @@ export function pullRequestOf(data: {
   html_url: string;
   state: string;
   head: { ref: string; sha: string };
-  base: { ref: string };
+  base: { ref: string; repo?: { id: number | bigint } };
   merged_at?: string | null;
   closed_at?: string | null;
 }): ForgePullRequest {
@@ -42,5 +59,8 @@ export function pullRequestOf(data: {
     base: data.base.ref,
     mergedAt: data.merged_at ?? null,
     closedAt: data.closed_at ?? null,
+    ...(data.base.repo?.id === undefined
+      ? {}
+      : { githubRepositoryId: Number(data.base.repo.id) }),
   };
 }

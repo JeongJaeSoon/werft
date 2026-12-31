@@ -47,7 +47,7 @@ const CHANGES: readonly SettingsChange[] = [
     area: "tools",
     field: { key: "toolPolicy" },
     kind: "list",
-    added: ["mcp__docs__search: ask"],
+    added: ["mcp__docs__search: ask", "mcp__werft___send: ask"],
     removed: ["Bash: allow"],
   },
   {
@@ -67,6 +67,7 @@ describe("the compared settings", () => {
       "기본 도구를 부를 때",
       "MCP 도구를 부를 때",
       "docs · search: 묻기",
+      "werft_ · send: 묻기",
       "Bash: 허용",
       "한국어",
       "日本語",
@@ -92,5 +93,33 @@ describe("the compared settings", () => {
     expect(text).not.toContain("limits");
     expect(text.split("그 밖의 설정")).toHaveLength(2);
     expect(text.split("변경됨")).toHaveLength(2);
+  });
+
+  test("an area is not said again by an item of its own name", () => {
+    const model: SettingsChange = {
+      area: "model",
+      field: { key: "model" },
+      kind: "value",
+      before: "one",
+      after: "two",
+    };
+    const repositories: SettingsChange = {
+      area: "repositories",
+      field: { key: "repositories" },
+      kind: "list",
+      added: ["acme/web"],
+      removed: [],
+    };
+    for (const [locale, name, several] of [
+      ["ko", "모델", "허용 저장소"],
+      ["en", "Model", "Allowed repositories"],
+      ["ja", "モデル", "許可リポジトリ"],
+    ] as const) {
+      expect(shown([model], locale).split(name)).toHaveLength(2);
+      cleanup();
+      const text = shown([model, repositories, ...CHANGES], locale);
+      expect(text.split(several)).toHaveLength(2);
+      cleanup();
+    }
   });
 });

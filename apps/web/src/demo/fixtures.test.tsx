@@ -425,11 +425,11 @@ describe("데모 픽스처", () => {
     }
   });
 
-  test("세션 관리에 시안처럼 '삭제 예정·삭제됨' 탭이 보인다", async () => {
+  test("세션 관리에 시안처럼 '숨긴 대화' 탭이 보인다", async () => {
     const me = answer<unknown>("/v1/auth/me");
     renderAt("/sessions", { "GET /v1/auth/me": () => json(200, me) });
     expect(
-      (await screen.findByRole("tab", { name: "삭제 예정·삭제됨" })).tagName,
+      (await screen.findByRole("tab", { name: "숨긴 대화" })).tagName,
     ).toBe("BUTTON");
   });
 });

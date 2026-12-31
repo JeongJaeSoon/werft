@@ -21,6 +21,13 @@ export const watchedChannels = (
 ): WatchedChannelSource[] =>
   (sources ?? []).filter((source) => source.kind === "channel");
 
+/** Whether a look-around has no place to look at: an owner is yet to choose. */
+export const watchesNothing = ({
+  sources,
+}: {
+  sources: readonly LookAroundSource[] | null;
+}): boolean => sources?.length === 0;
+
 /**
  * Most posts a run rests on: one source set's, less the place of the reply
  * that may start a task of it.

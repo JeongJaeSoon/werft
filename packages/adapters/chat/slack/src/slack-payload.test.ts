@@ -10,6 +10,7 @@ import {
   type PendingQuestion,
   type RoutineLocalTime,
   routineNoticeText,
+  type SessionState,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
@@ -54,6 +55,7 @@ import {
   slackSettledCard,
 } from "./slack-prompts.ts";
 import { publishDmEntry } from "./slack-publish-notice.ts";
+import { slackRequestView } from "./slack-request-window.ts";
 import {
   type SlackRoutineDraft,
   slackExpiredRoutineProposalMessage,
@@ -61,7 +63,6 @@ import {
   slackStartedRoutineProposalMessage,
 } from "./slack-routine-proposal.ts";
 import {
-  type SlackSessionStatusMaterial,
   slackSessionStatus,
   writeSlackThreadStatuses,
 } from "./slack-session-status.ts";
@@ -127,7 +128,7 @@ const free: PendingQuestion = {
 const permission = (
   input: unknown,
   extra: Partial<Extract<SlackPrompt, { kind: "permission" }>> = {},
-): SlackPrompt => ({
+): Extract<SlackPrompt, { kind: "permission" }> => ({
   kind: "permission",
   sessionId: SESSION,
   requestId: "toolu_1",
@@ -156,6 +157,15 @@ const confirm = (
   lasting_days: 90,
 });
 const TRASH = { tool: "mcp__google-drive__trash_file", confirm };
+const REVIEW = permission(
+  {
+    body: "The retry never gives up. ".repeat(120),
+    number: 12,
+    event: "REQUEST_CHANGES",
+    commit_id: COMMIT,
+  },
+  { tool: "mcp__github__submit_review" },
+);
 
 describe("Slack payload fixtures: cards", () => {
   test("open request cards in every language", () => {
@@ -255,6 +265,12 @@ describe("Slack payload fixtures: cards", () => {
         ),
         options("en"),
       ),
+      "permission-cut": Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackPromptMessage(REVIEW, options(locale)),
+        ]),
+      ),
       "permission-bare": slackPromptMessage(permission({ command: "ls" }), {
         locale: "ko",
         requesterSlackUserId: null,
@@ -322,6 +338,23 @@ describe("Slack payload fixtures: cards", () => {
     });
   });
 
+  test("the window with a request whole, in every language", () => {
+    const place = { s: SESSION, r: "toolu_1", c: "C0OPS", m: "1.2", t: "1.1" };
+    expectFixture(
+      "request-window",
+      Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackRequestView(REVIEW, place, {
+            locale,
+            requesterSlackUserId: null,
+            linkUrl: LINK,
+          }),
+        ]),
+      ),
+    );
+  });
+
   const base = {
     linkUrl: LINK,
     deciderSlackUserId: "U0DECIDER",
@@ -376,25 +409,6 @@ describe("Slack payload fixtures: cards", () => {
         ...over,
       },
     }) as SurfacePromptCard;
-  const pushCard = (
-    state: string,
-    locale: UserLocale = "en",
-    endedUnsent = false,
-  ): SurfacePromptCard =>
-    ({
-      ...base,
-      locale,
-      display: {
-        kind: "push",
-        repositoryId: "repo-1",
-        repositoryName: "acme/web",
-        targetBranch: "agent/fix-login",
-        gitCommit: COMMIT,
-        state,
-        endedUnsent,
-        decidedByUserId: "user-1",
-      },
-    }) as SurfacePromptCard;
 
   test("settled cards: each way a request ends", () => {
     expectFixture("settled-card", {
@@ -446,12 +460,7 @@ describe("Slack payload fixtures: cards", () => {
           [{ question_id: "q-2", selected_option_ids: [], typed: true }],
         ),
       ),
-      "push-approved": slackSettledCard(pushCard("approved", "ko")),
-      "push-rejected": slackSettledCard(pushCard("rejected")),
-      "push-ended-by-update": slackSettledCard(
-        pushCard("rejected", "ko", true),
-      ),
-      "open-is-null": slackSettledCard(pushCard("requested")),
+      "open-is-null": slackSettledCard(permissionCard({ state: "open" })),
     });
   });
 
@@ -637,6 +646,8 @@ describe("Slack payload fixtures: cards", () => {
                 serverName: "linear",
                 threadTs: "1700.0001",
                 kind,
+                asked: "Sum up this week's issues",
+                movedOn: true,
                 connectUrl: "https://app.example/linked-accounts",
               }),
             ]),
@@ -1103,6 +1114,37 @@ describe("Slack payload fixtures: what the drain sends", () => {
     aiLabel: { requestedBy: "Ada" },
   };
 
+  test("[보안] a draft no guest is to know of goes to Slack without a word of it, where its readers are not known", async () => {
+    const calls = await sent(
+      claim({
+        kind: "routine_proposal",
+        sessionId: null,
+        body: {
+          text: "I can check acme/app each Monday.",
+          locale: "ko",
+          routine_proposal: {
+            id: SESSION,
+            name: "Weekly check",
+            instructions: "Check acme/app.",
+            schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+            time_zone: "Asia/Seoul",
+            next_run_at: "2026-12-21T00:00:00.000Z",
+            thread_ts: null,
+            on_count: 1,
+            runs_within_day: 1,
+            run_token_max: null,
+            members_only: true,
+          },
+        },
+      }),
+      [],
+    );
+    const said = JSON.stringify(calls);
+    expect(said).toContain("루틴을 제안했습니다");
+    expect(said).toContain("routine_proposal.view");
+    expect(said).not.toMatch(/acme|Weekly check|routine_proposal\.start/);
+  });
+
   // Only a web input's mirror carries message metadata, naming its request.
   test("only a web input's mirror sends message metadata", async () => {
     const posts = async (row: SurfaceOutboxClaim) =>
@@ -1362,8 +1404,11 @@ describe("Slack payload fixtures: what the drain sends", () => {
             { kind: "run_interrupted", name },
             { kind: "run_token_max", tokens: 2_000_000 },
             { kind: "server_down", name, count: 4 },
+            { kind: "budget_short", name, once: false },
+            { kind: "budget_short", name, once: true },
             { kind: "code_channel_held", name, again: true },
             { kind: "code_channel_held", name, again: false },
+            { kind: "drafts_deleted" },
           ] as const
         ).map((notice) =>
           sent(
@@ -1386,29 +1431,16 @@ describe("Slack payload fixtures: what the drain sends", () => {
 
 describe("Slack payload fixtures: thread status", () => {
   test("the status each session state shows under its thread", () => {
-    const material = (
-      over: Partial<SlackSessionStatusMaterial>,
-    ): SlackSessionStatusMaterial => ({
-      lifecycle: "open",
-      status: "idle",
-      ...over,
-    });
+    const shown = (state: SessionState, undecided = false) =>
+      slackSessionStatus({ state, undecided });
     expectFixture("thread-status", {
-      idle: slackSessionStatus(material({})),
-      running: slackSessionStatus(material({ status: "running" })),
-      queued: slackSessionStatus(material({ status: "queued" })),
-      "waiting-on-request": slackSessionStatus(
-        material({ status: "needs_input" }),
-      ),
-      recovery: slackSessionStatus(
-        material({ lifecycle: "recovery", status: "needs_input" }),
-      ),
-      paused: slackSessionStatus(
-        material({ lifecycle: "paused", status: "running" }),
-      ),
-      closed: slackSessionStatus(
-        material({ lifecycle: "closed", status: "needs_input" }),
-      ),
+      idle: shown("idle"),
+      running: shown("running"),
+      queued: shown("queued"),
+      "waiting-on-request": shown("needs_input"),
+      recovery: shown("needs_input", true),
+      paused: shown("stopped"),
+      closed: shown("ended"),
     });
   });
 });
@@ -1580,22 +1612,15 @@ describe("Slack payload fixtures: card edits and status writes", () => {
   }
 
   test("setStatus arguments per session state", async () => {
-    const facts = (
-      over: Partial<SurfaceThreadStatusFacts>,
-    ): SurfaceThreadStatusFacts => ({
-      admissionState: "active",
-      status: "idle",
-      executionRevoked: false,
-      unknownTurn: false,
-      ...over,
+    const facts = (state: SessionState): SurfaceThreadStatusFacts => ({
+      state,
+      undecided: false,
     });
     expectFixture("status-writes", {
-      running: await statusWritten(facts({ status: "running" })),
-      "waiting-on-request": await statusWritten(
-        facts({ status: "needs_input" }),
-      ),
-      closed: await statusWritten(facts({ admissionState: "closed" })),
-      "unchanged-is-skipped": await statusWritten(facts({}), "active"),
+      running: await statusWritten(facts("running")),
+      "waiting-on-request": await statusWritten(facts("needs_input")),
+      closed: await statusWritten(facts("ended")),
+      "unchanged-is-skipped": await statusWritten(facts("idle"), "active"),
     });
   });
 });

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  reasonOf,
+  refusalNote,
+  setupUser,
+  whyNot,
+} from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
@@ -11,7 +16,7 @@ import {
 } from "../test-support/fake-secrets.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace/secrets";
 const ID = crypto.randomUUID();
@@ -28,6 +33,13 @@ const routes = (connections: List, destinations: readonly unknown[] = []) => ({
 const SEVEN = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 /** As the list tells of one that goes with every request. */
 const EVERY = { methods: null, follows_allowed: false };
+/** What the dialog tells it read, of each choice. */
+const READS = {
+  methods: ["GET", "HEAD", "OPTIONS"],
+  path_patterns: [] as string[],
+  follows_allowed: true,
+};
+const ALL = { ...EVERY, path_patterns: [] };
 const allowed = (host: string) => ({
   id: crypto.randomUUID(),
   agent_id: null,
@@ -196,15 +208,24 @@ describe("[보안] the workspace's secrets", () => {
     });
   }
 
-  test("what is wrong is said at its field, the keyboard goes to the first, and nothing is sent", async () => {
+  test("what is wrong is each field's own reason, the first is said by the button, and nothing is sent", async () => {
     const { api } = renderAt(
       PAGE,
       routes([shared("SENTRY_TOKEN", "sentry.example.com")]),
     );
     await rows();
     const { user, dialog, field, save } = await openAdd();
+    expect(
+      await whyNot(user, within(dialog).getByRole("button", { name: "저장" })),
+    ).toBe("필요한 항목을 먼저 채우거나 고르세요.");
+    await user.type(field("이름"), "sentry");
+    await user.type(field("값"), "short");
+    await user.type(field("주소"), "http");
     await save();
-    expect(document.activeElement).toBe(field("이름"));
+    expect((await refusalNote()).textContent).toBe(
+      "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
+    );
+    expect(document.activeElement?.textContent).toBe("저장");
     for (const text of [
       "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
       "8자에서 4096자까지, 빈칸 없이 영문·숫자·기호로 넣으세요.",
@@ -254,7 +275,7 @@ describe("[보안] the workspace's secrets", () => {
       await user.type(field("값"), typed);
       await user.type(field("주소"), "billing.example.com");
       await save();
-      const alert = await within(dialog).findByRole("alert");
+      const alert = await screen.findByRole("alert");
       expect(alert.textContent).toBe(why);
       expect(dialog.textContent).not.toContain("저장하면 이 주소가 열립니다.");
       expect(document.body.textContent).not.toContain(typed);
@@ -347,8 +368,61 @@ describe("[보안] the workspace's secrets", () => {
         api.calls
           .filter(({ method }) => method !== "GET")
           .map(({ method, body }) => [method, body]),
-      ).toEqual([["PATCH", { methods }]]);
+      ).toEqual([
+        ["PATCH", { methods, expected_rules: now === "읽기만" ? READS : ALL }],
+      ]);
     });
+
+  test("[보안] rules changed elsewhere since the dialog opened stand: the reader is told, sees them, and saves the choice made over them", async () => {
+    const stored = (over: object) =>
+      shared("SENTRY_TOKEN", "sentry.example.com", { id: ID, ...over });
+    let held = stored({});
+    const { api, services } = renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${WORKSPACE_LIST}`]: () => json(200, { connections: [held] }),
+      [`PATCH ${WORKSPACE_LIST}/${ID}`]: async (request: Request) => {
+        const { expected_rules } = (await request.json()) as {
+          expected_rules: typeof READS;
+        };
+        return expected_rules.path_patterns.length ===
+          held.path_patterns?.length
+          ? json(200, { id: ID })
+          : apiError(409, "REVISION_CONFLICT", "changed", false, {
+              reason_code: "settings_changed",
+            });
+      },
+    });
+    const { user, dialog } = await openChange("SENTRY_TOKEN");
+    const all = within(dialog).getByRole("radio", { name: "모든 요청" });
+    await user.click(all);
+    const theirs = {
+      methods: ["GET"],
+      path_patterns: ["^/api/"],
+      follows_allowed: false,
+    };
+    held = stored(theirs);
+    await act(() => services.queryClient.refetchQueries());
+    const save = within(dialog).getByRole("button", { name: "저장" });
+    await user.click(save);
+    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다", {
+      selector: '[role="alert"] *',
+    });
+    expect(reasonOf(save)).toBe("다른 곳에서 지금 설정을 먼저 바꿨습니다");
+    await user.click(
+      within(dialog).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await within(dialog).findByText("지금은 이 메서드에만 붙습니다: GET");
+    expect(dialog.textContent).toContain("지금은 이 경로에만 붙습니다: ^/api/");
+    expect(all.getAttribute("aria-checked")).toBe("true");
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls.filter(({ method }) => method === "PATCH").map((c) => c.body),
+    ).toEqual([
+      { methods: SEVEN, expected_rules: READS },
+      { methods: SEVEN, path_patterns: [], expected_rules: theirs },
+    ]);
+  });
 
   test("[보안] limits set through the API are shown, kept while no choice is made even as a new value is saved, and gone once one is", async () => {
     const { api } = renderAt(PAGE, {
@@ -391,7 +465,21 @@ describe("[보안] the workspace's secrets", () => {
     await user.click(within(dialog).getByRole("radio", { name: "읽기만" }));
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(writes()).toEqual([valueSaved, ["PATCH", { methods: null }]]);
+    expect(writes()).toEqual([
+      valueSaved,
+      [
+        "PATCH",
+        {
+          methods: null,
+          path_patterns: [],
+          expected_rules: {
+            methods: ["GET", "POST"],
+            path_patterns: ["^/api/"],
+            follows_allowed: false,
+          },
+        },
+      ],
+    ]);
   });
 
   test("an API that tells no methods shows no column and no choice, and asks for a value", async () => {
@@ -409,10 +497,10 @@ describe("[보안] the workspace's secrets", () => {
     expect(screen.queryByText("붙는 요청")).toBeNull();
     const { user, dialog } = await openChange("SENTRY_TOKEN");
     expect(within(dialog).queryByRole("radio")).toBeNull();
-    await user.click(
-      within(dialog).getByRole("button", { name: "새 값 저장" }),
+    const save = within(dialog).getByRole("button", { name: "새 값 저장" });
+    expect(await whyNot(user, save)).toBe(
+      "필요한 항목을 먼저 채우거나 고르세요.",
     );
-    expect(dialog.textContent).toContain("8자에서 4096자까지");
   });
 
   test("one with no value says so in the list, where a value is entered, and before it is deleted", async () => {
@@ -739,6 +827,10 @@ describe("[보안] the requests that used the workspace's secrets", () => {
   test("a line says who, whose value, where to and how it ended, and nothing after the path's ?", async () => {
     renderAt(LOG, { ...routes([]), [`GET ${WORKSPACE_LOG}`]: log });
     const table = await screen.findByRole("table", { name: "요청 기록" });
+    // The same head as the list's, so the tabs stay under the finger.
+    expect(
+      screen.queryByRole("button", { name: "비밀 값 추가" }) === null,
+    ).toBe(false);
     const [first, second] = within(table).getAllByRole("row").slice(1);
     const cells = (row: HTMLElement | undefined) =>
       within(row as HTMLElement)

@@ -64,12 +64,12 @@ export type BodyEnd = "whole" | "failed" | "cut";
  * worker that hung up leaves behind (Bun neither reads nor cancels the body
  * after that, ). A cut stream was still billed for what the upstream had done.
  */
-export function metered(
-  body: ReadableStream<Uint8Array> | null,
-  meter: UsageMeter,
+export function metered<Body extends ReadableStream<Uint8Array> | null>(
+  body: Body,
+  meter: Pick<UsageMeter, "observe">,
   ended: AbortSignal,
   settle: (read: BodyEnd) => void,
-): ReadableStream<Uint8Array> | null {
+): Body | ReadableStream<Uint8Array> {
   let settled = false;
   const done = (read: BodyEnd) => {
     if (settled) return;
@@ -80,7 +80,7 @@ export function metered(
   const cut = () => done("cut");
   if (body === null || ended.aborted) {
     done(ended.aborted ? "cut" : "whole");
-    if (body === null) return null;
+    if (body === null) return body;
   }
   ended.addEventListener("abort", cut);
   const reader = body.getReader();

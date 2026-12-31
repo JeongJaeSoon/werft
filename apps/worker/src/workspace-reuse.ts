@@ -21,6 +21,7 @@ import {
   type WorkerGatewayClient,
   type WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
+import { attachedKnown } from "./attached-commits.ts";
 import {
   currentInstructions,
   InstructionsPins,
@@ -31,6 +32,7 @@ import { localGit } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import {
+  ownCommits,
   repositoryAccess,
   restoredRemote,
   storedChain,
@@ -38,7 +40,7 @@ import {
 import { loggedMessageOf } from "./message-of.ts";
 import { fetchCommitApart } from "./remote-base.ts";
 import { RESTORE_SPOOL_PREFIX } from "./restore-plan-parts.ts";
-import { restoreUpstreams, unsoundObjects } from "./reused-git-checks.ts";
+import { restoreTracking, unsoundObjects } from "./reused-git-checks.ts";
 import { settleReusedGitDirectory } from "./reused-git-directory.ts";
 import type { SessionCheckpointsOptions } from "./session-checkpoints.ts";
 import { settledWithin } from "./waits.ts";
@@ -118,7 +120,7 @@ export async function openSealedDisk(input: {
       git(["remote", "add", "origin", storableRepositoryUrl(repository.url)]),
       "remote add",
     );
-    await restoreUpstreams(git, root);
+    await restoreTracking(git, root);
   }
   return (await unsoundObjects(git)) ? "unsound_objects" : undefined;
 }
@@ -161,7 +163,6 @@ export async function resumeSealedVolume(
     manifest: CheckpointManifest;
     store: TranscriptStore;
     untracked: readonly WorkspaceArtifact[];
-    remote: readonly string[];
     transcriptsDirectory: () => Promise<string | undefined>;
   },
   signal: AbortSignal,
@@ -182,10 +183,12 @@ export async function resumeSealedVolume(
   if (refused !== undefined) return declined(refused);
   let current: Awaited<ReturnType<typeof currentInstructions>> | undefined;
   const commit = seal.instructions_commit;
+  const access =
+    options.remoteBase &&
+    repository &&
+    repositoryAccess(options.remoteBase, repository);
   if (repository !== null) {
-    const { remoteBase } = options;
-    const access = remoteBase && repositoryAccess(remoteBase, claim);
-    if (access === undefined || commit === undefined) {
+    if (!access || commit === undefined) {
       return declined("instructions_unavailable");
     }
     const into = await mkdtemp(join(root, ".git", "werft-instructions-"));
@@ -214,7 +217,7 @@ export async function resumeSealedVolume(
         ...(current?.pins.pin === undefined
           ? {}
           : { instructions: current.pins.pin }),
-        ...(repository === null ? { markNewFiles: true } : {}),
+        ...(access ? { origin: access } : { markNewFiles: true }),
         keepBranches: true,
         instructionFiles,
         writeIndex: light,
@@ -228,8 +231,10 @@ export async function resumeSealedVolume(
   };
   // A light checkpoint's seal covers the index and the stash too. Which kind
   // it was is not said where the bundle came out whole, so the other is tried.
-  const light = manifest.workspace.remoteBase !== undefined;
-  const head = (await sealedHead(light)) ?? (await sealedHead(!light));
+  const light = manifest.workspace.remoteBase;
+  const head =
+    (await sealedHead(light !== undefined)) ??
+    (await sealedHead(light === undefined));
   if (head === undefined) return declined("workspace_changed");
   await removePlacedInstructions({
     root,
@@ -245,7 +250,7 @@ export async function resumeSealedVolume(
     manifest_ref: restoring.manifest_ref,
     reused: true,
   });
-  const { began, lostSubmodules } = await readLeftOut(
+  const { began, given, lostSubmodules } = await readLeftOut(
     options.objects,
     logger,
     restoring.manifest_ref,
@@ -269,14 +274,15 @@ export async function resumeSealedVolume(
       instructions: current?.pins ?? InstructionsPins.of(undefined),
       remote: await restoredRemote({
         root,
-        named: from.remote,
+        named: light ? ownCommits(light) : [],
         tip: current?.pins.fetched,
         branch: repository?.branch ?? "",
         head,
         signal,
       }),
+      attached: await attachedKnown(root, { light, given }, signal),
       history: {
-        merged: manifest.workspace.remoteBase?.merged,
+        merged: light?.merged,
         restored: head,
         began,
         lost: lostSubmodules,
@@ -287,7 +293,7 @@ export async function resumeSealedVolume(
         tips: [],
         untracked: from.untracked,
         outputs: storedOutputs(manifest.outputs),
-        ...(manifest.workspace.remoteBase === undefined && {
+        ...(light === undefined && {
           stored: () => storedChain(options.objects, manifest.workspace),
         }),
       },

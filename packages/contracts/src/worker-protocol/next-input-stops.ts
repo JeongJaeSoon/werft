@@ -17,6 +17,10 @@ export const nextInputStops = {
     .literal(WORKER_CHANGE_REASON)
     .optional()
     .catch(undefined),
+  // With `stop_background`: a person stopped that work. A field of its own, as
+  // a worker older than it refuses a new `stop_background_for`; that one drops
+  // this and stops as for a seat handover.
+  stopped_by_person: z.literal(true).optional(),
   // Capture once more and go even when that fails too, naming the turn on the
   // release (`unsaved`). A worker that does not know it stays, as before.
   leave_unsaved: z.literal(true).optional(),

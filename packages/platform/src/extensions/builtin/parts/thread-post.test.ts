@@ -119,7 +119,7 @@ describe("the post tool as an engine lists it", () => {
       "req-1",
     )) as { result: { tools: { name: string; _meta?: unknown }[] } };
     expect(listed.result.tools.map((tool) => [tool.name, tool._meta])).toEqual([
-      ["read_skill", undefined],
+      ["read_skill", { "anthropic/alwaysLoad": true }],
       ["post_to_thread", { "anthropic/requiresUserInteraction": true }],
     ]);
   });
@@ -167,16 +167,22 @@ describe("the post tool of the werft server", () => {
   });
 
   test.each([
-    ["unsure", "whether it is there is not known"],
-    ["masked", "Write it again without that part"],
-    ["unseen", "Write it again without them"],
-    ["unapproved", "there is no approval of this text"],
+    ["unsure", "post_before_unsure"],
+    ["masked", "text_hidden"],
+    ["unseen", "text_unseen"],
+    ["unapproved", "post_not_approved"],
+    ["external", "post_place_shared"],
+    // The same text again, of a post that never got there.
+    ["undelivered", "post_before_undelivered"],
+    // Nobody was asked about it, once the session posts after review.
+    ["unreviewed", "post_in_review"],
+    ["fenced", "turn_over"],
   ] as const)(
     "a post the store answers with %s is told as no post, with why",
-    async (outcome, why) => {
+    async (outcome, code) => {
       const result = await posting({ outcome }).call({ text: "The summary." });
       expect(result.isError).toBe(true);
-      expect(result.content[0]?.text).toContain(why);
+      expect(result.content[0]?.text).toContain(`"code":"${code}"`);
       expect(result.content[0]?.text).not.toContain("Accepted");
     },
   );
@@ -190,7 +196,7 @@ describe("the post tool of the werft server", () => {
       const { call, posted } = posting();
       const result = await call({ text: "hello", ...extra });
       expect(result.isError).toBe(true);
-      expect(result.content[0]?.text).toStartWith("Invalid arguments:");
+      expect(result.content[0]?.text).toContain('"code":"bad_request"');
       expect(posted).toEqual([]);
     }
   });
@@ -239,32 +245,21 @@ describe("the post tool of the werft server", () => {
         throw new Error("slack is down");
       },
     });
-    expect(await call({ text: "hello" })).toEqual({
+    expect(await call({ text: "hello" })).toMatchObject({
       isError: true,
       content: [
-        {
-          type: "text",
-          text: "Not posted: Slack could not confirm that the thread's channel is not shared with another organization. Do not try again in this turn.",
-        },
+        { text: expect.stringContaining('"code":"audience_unconfirmed"') },
       ],
     });
     expect(posted).toHaveLength(1);
   });
 
-  test("a channel known to be shared is not asked about; the store's refusal is told", async () => {
+  test("a channel known to be shared is not asked about", async () => {
     const { call, asked } = posting({
       target: { ...TARGET, place: "external" },
       outcome: "external",
     });
-    expect(await call({ text: "hello" })).toEqual({
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: "Not posted: the thread's channel is shared with another organization, so results from the requester's own accounts are not posted there. Do not try again.",
-        },
-      ],
-    });
+    expect((await call({ text: "hello" })).isError).toBe(true);
     expect(asked).toEqual([]);
   });
 
@@ -275,45 +270,6 @@ describe("the post tool of the werft server", () => {
         {
           type: "text",
           text: "This text was accepted for the thread before. It is not posted again.",
-        },
-      ],
-    });
-  });
-
-  test("the same text again, of a post that never got there, is told as not posted, with an error", async () => {
-    const { call } = posting({ outcome: "undelivered" });
-    expect(await call({ text: "hello" })).toEqual({
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: "Not posted: this text was accepted before and did not get to the thread. It is not sent again unless the requester is shown this text and approves it. Tell the requester it was not posted.",
-        },
-      ],
-    });
-  });
-
-  test("a call nobody was asked about is told so in a fixed sentence that asks for no second call", async () => {
-    const { call } = posting({ outcome: "unreviewed" });
-    expect(await call({ text: "The salary table." })).toEqual({
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: "Not posted: this session's posts now wait for the requester's review, and this result was not posted. The requester has been told.",
-        },
-      ],
-    });
-  });
-
-  test("a call of an attempt that lost the session is told so", async () => {
-    const { call } = posting({ outcome: "fenced" });
-    expect(await call({ text: "hello" })).toEqual({
-      isError: true,
-      content: [
-        {
-          type: "text",
-          text: "Not posted: this run no longer holds the session.",
         },
       ],
     });

@@ -252,7 +252,7 @@ export async function goOnFromSave(
  * place at the head of the line goes, and their receipts no longer say that
  * a decision is waited for.
  */
-async function leaveUnknownTurns(
+export async function leaveUnknownTurns(
   tx: Database,
   sessionId: string,
   through: number,
@@ -298,9 +298,18 @@ async function leaveUnknownTurns(
     );
 }
 
+/**
+ * Whether the `session_endings` row is of an emergency stop
+ * (leaveUnsavedAtStop): it goes on at once, with its execution not yet seen
+ * gone.
+ */
+export const byEmergencyStop = (row: "se") =>
+  sql<boolean>`(${sql.raw(row)}.gone_at IS NULL AND ${sql.raw(row)}.continued_at IS NOT NULL)`;
+
 /** What a session went on from, for the first turns after it. */
 export type WentOn = {
-  savedAt: Date;
+  /** Null where an emergency stop came before the first save. */
+  savedAt: Date | null;
   work: readonly EndingWork[];
   /** Whether people were told as it was cut off, before it went on. */
   told: boolean;
@@ -317,14 +326,14 @@ export async function wentOnBefore(
   sequence: number,
 ): Promise<WentOn | null> {
   const [row] = rowsOf<{
-    saved_ms: number;
+    saved_ms: number | null;
     work: EndingWork[] | null;
     told: boolean;
   }>(await tx.execute(wentOn(sql`${sessionId}::uuid`, sql`${sequence}`)));
   return row === undefined
     ? null
     : {
-        savedAt: new Date(Number(row.saved_ms)),
+        savedAt: row.saved_ms === null ? null : new Date(Number(row.saved_ms)),
         work: row.work ?? [],
         told: row.told,
       };
@@ -332,10 +341,10 @@ export async function wentOnBefore(
 
 const wentOn = (sessionId: unknown, sequence: unknown) => sql`
   SELECT (extract(epoch FROM se.saved_at) * 1000)::float8 AS saved_ms,
-    se.work, se.told_at IS NOT NULL AS told
+    se.work, se.told_at IS NOT NULL AS told, ${byEmergencyStop("se")} AS stopped
   FROM session_endings se JOIN turns gone ON gone.id = se.turn_id
     JOIN sessions s ON s.id = se.session_id
-  WHERE se.session_id = ${sessionId} AND se.saved_at IS NOT NULL
+  WHERE se.session_id = ${sessionId}
     AND se.continued_at IS NOT NULL AND gone.sequence < ${sequence}
     AND gone.sequence > coalesce(s.context_reset_turn_sequence, 0)
     AND NOT EXISTS (
@@ -348,14 +357,17 @@ const wentOn = (sessionId: unknown, sequence: unknown) => sql`
   ORDER BY gone.sequence DESC, se.continued_at DESC
   LIMIT 1`;
 
+/** `wentOnOfTurn`: when that save was made, in milliseconds, or null for none,
+ * and whether an emergency stop kept the rest from being saved. */
+export type WentOnSaid = { savedMs: number | null; stopped: boolean };
+
 /**
- * When the save the outer statement's `turns` row goes on from was made, in
- * milliseconds, for the answer to open with; null for a turn that goes on from
- * none, and where the people were told as it was cut off.
+ * What the outer statement's `turns` row goes on from, for the answer to say;
+ * null for a turn that goes on from nothing of the kind, and where the people
+ * were told as it was cut off.
  */
-export const wentOnOfTurn = sql<
-  number | null
->`(SELECT o.saved_ms FROM (${wentOn(turns.sessionId, turns.sequence)}) o WHERE NOT o.told)`;
+export const wentOnOfTurn = sql<WentOnSaid | null>`(SELECT jsonb_build_object('savedMs', o.saved_ms, 'stopped', o.stopped)
+    FROM (${wentOn(turns.sessionId, turns.sequence)}) o WHERE NOT o.told)`;
 
 /**
  * Whether `turn` was cut off and its thread hears of that by the save its
@@ -375,19 +387,20 @@ export const cutTurnAtSave = (
 };
 
 /**
- * Whether `session`, in recovery_required, waits at its last save: not over
- * a turn an operator settled, once a later one ran. Declared, not a constant:
+ * Whether `session`, in recovery_required, waits at its last save: `idle`, as
+ * waitAtSave leaves it, for the row outlives a wait an operator settled, and
+ * not over such a turn once a later one ran. Declared, not a constant:
  * a module that imports this one in a cycle calls it as it loads.
  */
 export function waitsAtSave(session: SessionAlias) {
-  return sql`EXISTS (
+  return sql`(${session}.status = 'idle' AND EXISTS (
   SELECT 1 FROM session_endings se JOIN turns gone ON gone.id = se.turn_id
   WHERE se.session_id = ${session}.id AND se.saved_at IS NOT NULL
     AND se.continued_at IS NULL
     AND NOT EXISTS (SELECT 1 FROM turns later
       WHERE later.session_id = gone.session_id
         AND later.sequence > gone.sequence
-        AND later.delivery_started_at IS NOT NULL))`;
+        AND later.delivery_started_at IS NOT NULL)))`;
 }
 
 /**

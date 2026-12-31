@@ -55,6 +55,8 @@ export type ChannelScopePlan = {
   moves: ChannelScopeMove[];
   /** Narrowed to their creator: kept private, never widened to the channel. */
   keptPrivate: string[];
+  /** Shared with the people or team chosen, who stay so whatever the kind. */
+  keptChosen: string[];
   unchanged: string[];
   skipped: { sessionId: string; reason: ChannelSessionSkip }[];
 };
@@ -141,6 +143,8 @@ export type SurfaceBindingRecord = {
   emergencyStop?: SurfaceEmergencyStop | null;
   /** When, by whom and where `listen` last changed; null until it did. */
   listenChanged?: SurfaceListenChange | null;
+  /** Whether it was opened for one session's work. Only `list` reads it. */
+  codeChannel?: boolean;
   revision: number;
   createdAt: Date;
   revokedAt: Date | null;
@@ -276,6 +280,11 @@ export interface SurfaceBindingStore {
     agentId: string;
     channelId: string | null;
     channelKind: SurfaceChannelKind;
+    /**
+     * The revision of the live binding this was decided on, null for none. A
+     * save that would change another one is a `conflict`; absent, none is.
+     */
+    expectedRevision?: number | null;
     mode: BindingMode;
     /**
      * Absent keeps the channel's; a new channel then listens as
@@ -360,7 +369,11 @@ export interface SurfaceBindingStore {
     agentId: string;
     bindingId: string;
   }): Promise<RemoveGoneBindingResult>;
-  /** The agent's live bindings, home first, then oldest first. */
+  /**
+   * The agent's live bindings, home first, then oldest first. A code channel
+   * archived with its work is left out until it is opened again, unless it is
+   * home or stopped.
+   */
   list(
     workspaceId: string,
     agentId: string,
@@ -638,6 +651,11 @@ export type SurfaceBindingAdmin = Pick<
   | "approve"
   | "reject"
 >;
+
+/** The lookups for one read, dropped with it: many go together. */
+export interface SurfaceBindingReads {
+  forOneRead(): Pick<SurfaceBindingStore, "findLiveSlackChannel">;
+}
 
 /**
  * The binding a place resolves to, as a message or an event finds it, and

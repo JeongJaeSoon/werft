@@ -18,6 +18,7 @@ import {
   DialogTitle,
   RadioGroup,
   RadioGroupItem,
+  RefusalNote,
   RowList,
   RowListItem,
   SettingRow,
@@ -30,12 +31,12 @@ import {
 import { ArrowRight, ChevronRight, TriangleAlert, X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { reasonCode, reasonRefusal } from "../../components/refusal.ts";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { MemoryBody } from "./memory-document.tsx";
 import {
+  apartBy,
   asShown,
   type Folder,
   type MemoryFile,
@@ -237,7 +238,9 @@ function MoveForm({
         <RowList variant="joined">
           {going.map((file) => (
             <RowListItem key={file.document_id} className="p-0">
-              <FoldedFile agentId={agentId} file={file} />
+              <FoldedFile agentId={agentId} file={file}>
+                <PickedName file={file} files={files} folders={folders} />
+              </FoldedFile>
             </RowListItem>
           ))}
         </RowList>
@@ -254,16 +257,16 @@ function MoveForm({
         </Text>
       </Part>
       {move.error ? (
-        <FormError>
+        <RefusalNote>
           {reasonCode(move.error) === "team_changed"
             ? t("agent.memory.files.teamChanged")
             : refusalText(t, move.error, "agent.manage", role)}
-        </FormError>
+        </RefusalNote>
       ) : null}
       <div data-window-foot="" className="flex flex-wrap gap-2">
         <Button
           type="submit"
-          className="h-auto! min-h-(--werft-control-height) min-w-0 shrink whitespace-normal wrap-anywhere max-md:min-h-11"
+          className="h-auto! min-h-(--werft-control-height) min-w-0 shrink whitespace-normal py-1 wrap-anywhere"
           disabled={goal === undefined || move.isPending}
         >
           {goal === undefined
@@ -511,13 +514,45 @@ function Notices({ goal }: { readonly goal: MemoryDestination }) {
   });
 }
 
+/**
+ * One of the files picked: its name, and under it what tells it from another
+ * of its name among them, the folder too when they are of several.
+ */
+function PickedName({
+  file,
+  files,
+  folders,
+}: {
+  readonly file: MemoryFile;
+  readonly files: readonly MemoryFile[];
+  readonly folders: readonly Folder[];
+}) {
+  const { t } = useI18n();
+  const apart = apartBy(file, files);
+  const across = files.some((one) => one.folder?.id !== file.folder?.id);
+  return (
+    <span className="flex min-w-0 flex-col wrap-anywhere">
+      {nameOf(file)}
+      {apart === null ? null : (
+        <Text as="span" variant="meta">
+          {across && file.folder !== null
+            ? `${folderText(t, file.folder, folders)} · ${apart}`
+            : apart}
+        </Text>
+      )}
+    </span>
+  );
+}
+
 /** One of the texts to move, read once it is unfolded. */
 function FoldedFile({
   agentId,
   file,
+  children,
 }: {
   readonly agentId: string;
   readonly file: MemoryFile;
+  readonly children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -525,8 +560,8 @@ function FoldedFile({
       className="group w-full min-w-0"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 px-(--werft-row-padding-x) py-2 text-control hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 wrap-anywhere">{nameOf(file)}</span>
+      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-3 px-(--werft-row-padding-x) py-2 text-control hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden">
+        {children}
         <ChevronRight
           aria-hidden="true"
           className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
@@ -543,12 +578,14 @@ function FoldedFile({
 /** Deletes files with their history, after what stays known is said. */
 export function DeleteFiles({
   agentId,
+  folders,
   files,
   onClose,
   onDeleted,
   fallbackFocus,
 }: {
   readonly agentId: string;
+  readonly folders: readonly Folder[];
   readonly files: readonly MemoryFile[];
   readonly onClose: () => void;
   readonly onDeleted: (deleted: Deleted) => void;
@@ -606,8 +643,8 @@ export function DeleteFiles({
     >
       <ul className="m-0 flex max-h-60 list-none flex-col gap-1 overflow-y-auto p-0 text-control">
         {files.map((file) => (
-          <li key={file.document_id} className="wrap-anywhere">
-            {nameOf(file)}
+          <li key={file.document_id}>
+            <PickedName file={file} files={files} folders={folders} />
           </li>
         ))}
       </ul>
@@ -620,7 +657,7 @@ export function DeleteFiles({
         <Skeleton lines={1} label={t("agent.memory.files.deleteChecking")} />
       )}
       {remove.error ? (
-        <FormError>{deletionRefusal(t, remove.error, role)}</FormError>
+        <RefusalNote>{deletionRefusal(t, remove.error, role)}</RefusalNote>
       ) : null}
     </ConfirmDialog>
   );

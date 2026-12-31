@@ -1,13 +1,10 @@
 import { isApiError } from "@werft-ai/client";
 import type {
-  PendingRequest,
   SessionDetail as SessionDetailData,
   SessionShareView,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
 import {
-  BUDGET_ACCOUNT_EVENT_MESSAGES,
-  BUDGET_SHORT_EVENT_MESSAGES,
   CLOSING_ADMISSION_STATES,
   ENDED_ADMISSION_STATES,
   isCutOffTurnReason,
@@ -47,12 +44,8 @@ import { createPortal } from "react-dom";
 import {
   AgentFace,
   OPERATIONS_MESSAGES,
-  SessionStatusLabel,
-  StatusLabel,
-  sessionWaitMessage,
   shortSessionId,
   TalkState,
-  withWaitPlace,
 } from "../components/index.ts";
 import {
   CHAT_FRAME,
@@ -61,13 +54,12 @@ import {
   useFollowEnd,
 } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
-import {
-  sessionStateName,
-  stateSaysAdmission,
-} from "../components/status/vocabulary.ts";
+import { sessionStateName } from "../components/status/vocabulary.ts";
+import { useKeptDraft } from "../kept-draft.ts";
 import { useKeptFailure } from "../kept-failure.ts";
 import {
   EVENT_WINDOW,
+  useAnswering,
   usePendingRequests,
   useRecheckSessionReads,
   useRetryFailedReadsOnStatus,
@@ -83,6 +75,7 @@ import {
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
 import { ContinueTurn } from "./continue-turn.tsx";
 import { focusLost } from "./focus-lost.ts";
+import { useLapseClock } from "./lapse-clock.ts";
 import { LaunchRecords } from "./launch-records.tsx";
 import { requestKeys } from "./request-keys.ts";
 import { takesTyped } from "./request-row.tsx";
@@ -96,6 +89,7 @@ import {
 import { SessionCarried } from "./session-carry.tsx";
 import {
   SessionChat,
+  type SessionChatProps,
   StreamRestMark,
   sessionEndedAt,
 } from "./session-chat.tsx";
@@ -103,7 +97,6 @@ import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
 import {
   CheckpointHeld,
   FromSaveNote,
-  RestartLosesNote,
   restartLoses,
   savesGoneOnFrom,
   WaitsForSaveNote,
@@ -117,19 +110,21 @@ import {
   handedCost,
   wentOnFrom,
 } from "./session-handoffs.tsx";
+import type { SessionHostMenu } from "./session-host-menu.ts";
 import {
   type RoutineScheduleText,
   SessionHeadLine,
   SessionInfo,
 } from "./session-info.tsx";
+import { BudgetExceeded } from "./session-limits.tsx";
 import {
   accountsAsked,
   ClosedRequests,
   cutTurnAsks,
+  noContinueWords,
   StandingNotices,
 } from "./session-notices.tsx";
 import {
-  blockedReason,
   SessionBlocked,
   SessionProgress,
   SessionStepList,
@@ -137,15 +132,20 @@ import {
 import { SessionRecord } from "./session-record.tsx";
 import { RestartLine } from "./session-restart-line.tsx";
 import { SessionReturnPanel } from "./session-return.tsx";
+import { SessionStanding } from "./session-standing.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import {
   ClosedComposer,
   StoppedBeforeAnswer,
   startsOver,
 } from "./session-stopped.tsx";
+import { unopenedOf } from "./session-unopened.ts";
 import type { SessionWatching } from "./session-watching.ts";
+import { WorkSteps } from "./talk-steps.tsx";
+import type { ThreadTalk } from "./talk-threads.tsx";
 import { useBlockText } from "./text.ts";
 import { instructionOf, SessionBriefs } from "./turn-words.tsx";
+import { workGoing } from "./work-going.ts";
 
 export interface SessionDetailProps extends SessionActionProps {
   readonly id: string;
@@ -187,8 +187,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * that message.
    */
   readonly notice?: (session: SessionDetailData | undefined) => ReactNode;
-  /** The host's menu at the end of the head. */
-  readonly menu?: ReactNode;
+  /** The host's items in the ⋯ menu at the end of the head. */
+  readonly menu?: SessionHostMenu | undefined;
   /**
    * The host's whole screen for a session an owner hid, which the API says
    * only to one who could see it. It is given the words for one not found.
@@ -205,6 +205,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * way to where the agent's managers are named, for a viewer who may.
    */
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
+  readonly addressAsk?: SessionChatProps["addressAsk"];
+  readonly underAnswers?: SessionChatProps["underAnswers"];
   /**
    * Drawn after who sees the session, once that is read: the host's way
    * for the session's owner to change it.
@@ -214,14 +216,10 @@ export interface SessionDetailProps extends SessionActionProps {
     share: SessionShareView,
   ) => ReactNode;
   /**
-   * The host's way to go on in a new session: at the `foot`, in the message
-   * box's place for one who may only view this one; at the `tab`, among the
-   * commands of the details tab.
+   * The host's way to go on in a new session, in the message box's place for
+   * one who may only view this one.
    */
-  readonly carryOn?: (
-    session: SessionDetailData,
-    at: "foot" | "tab",
-  ) => ReactNode;
+  readonly carryOn?: (session: SessionDetailData) => ReactNode;
   /** The host's link to its guide, after the line that a session runs Docker. */
   readonly dockerGuide?: ReactNode;
   /**
@@ -242,6 +240,8 @@ export interface SessionDetailProps extends SessionActionProps {
    * repeat it. Without it both say so.
    */
   readonly budgetZeroSaid?: boolean | undefined;
+  /** Of several requests that wait, the one the viewer came for: shown first. */
+  readonly requestId?: string | undefined;
   /**
    * The viewer opened the session after long away from it: the panel over the
    * composer says where the work stands.
@@ -254,6 +254,19 @@ export interface SessionDetailProps extends SessionActionProps {
    * its creator's.
    */
   readonly viewerUserId?: string | undefined;
+  /**
+   * The session as a thread beside the conversation its work came from: the
+   * chat and the composer alone, under a head that is the host's.
+   */
+  readonly thread?:
+    | {
+        readonly talk: ThreadTalk;
+        /** Scrolls with the chat, first in it. */
+        readonly lead?: ReactNode;
+        /** Takes the reader's words once the session has ended. */
+        readonly foot: ReactNode;
+      }
+    | undefined;
 }
 
 /** The side panel's tabs; the conversation is always in the middle. */
@@ -307,6 +320,8 @@ export function SessionDetail({
   finishedNote,
   watching,
   noApproverAction,
+  addressAsk,
+  underAnswers,
   shareAction,
   carryOn,
   dockerGuide,
@@ -314,15 +329,17 @@ export function SessionDetail({
   budgetLink,
   setsBudget = false,
   budgetZeroSaid = false,
+  requestId,
   longAway = false,
   viewerUserId,
+  thread,
   unavailable,
   refusal,
 }: SessionDetailProps) {
   const { t, locale } = useBlockText();
   const session = useSession(id);
-  const [draft, setDraft] = useState("");
-  const [draftFor, setDraftFor] = useState(id);
+  const [draft, setDraft] = useKeptDraft(`session:${id}`);
+  const [foldedFor, setFoldedFor] = useState(id);
   // The session whose unanswered request was put in the composer.
   const [filledFor, setFilledFor] = useState<string | null>(null);
   const [ownTab, setOwnTab] = useState(tab);
@@ -350,9 +367,8 @@ export function SessionDetail({
   // conversation has gone under the head.
   const [stateSeen, setStateSeen] = useState(false);
   const [under, setUnder] = useState(false);
-  if (draftFor !== id) {
-    setDraftFor(id);
-    setDraft("");
+  if (foldedFor !== id) {
+    setFoldedFor(id);
     setReturnFolded(false);
   }
   const changeTab = onTabChange ?? setOwnTab;
@@ -364,6 +380,7 @@ export function SessionDetail({
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
   const pending = usePendingRequests(id, readable);
+  const answering = useAnswering();
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
   const restarts = useSessionRestarts(id, readable);
@@ -446,14 +463,12 @@ export function SessionDetail({
     ) : (
       renderError(session.error, () => void session.refetch())
     );
-    return (
-      <PageFrame>
-        {hidden &&
-        notFoundDetails(session.error)?.reason_code === "conversation_hidden"
-          ? hidden(words)
-          : words}
-      </PageFrame>
-    );
+    const page =
+      hidden &&
+      notFoundDetails(session.error)?.reason_code === "conversation_hidden"
+        ? hidden(words)
+        : words;
+    return thread ? page : <PageFrame>{page}</PageFrame>;
   }
   const working =
     detail.status === "running" ||
@@ -480,9 +495,6 @@ export function SessionDetail({
     fromSave === null &&
     detail.status === "idle" &&
     (lostTurnId !== null || detail.last_turn_cut_off);
-  // While the platform opens the work again the stored status still reads as
-  // rest, so the head says what the line under it says.
-  const reopening = blockedReason(t, detail.attention)?.pending === true;
   // Work another agent handed over: a person sends this session nothing, and
   // does not start it again themselves.
   const first = turns.data?.items[0];
@@ -491,29 +503,12 @@ export function SessionDetail({
   // Whether one of those goes on is its giver's to say: the chat says the cut.
   const saveNoted = handedOver && fromSave?.waits !== true ? null : fromSave;
   const stopped = (!handedOver && detail.stopped_before_answer) || null;
-  // Ended, with its worker not yet seen gone: what its last turn came to is
-  // not known, so the head does not say how it ended.
-  const ending = detail.ending === true;
   // The chat's own notice says why such a session goes no further.
   const said = stopped ? { ...detail, attention: null } : detail;
   // Pressed, and still there to be started over.
   const filled = filledFor === id && startsOver(detail);
-  const ownState =
-    stopped || ending
-      ? "stopped"
-      : sessionStateName({
-          ...detail,
-          // One stopped by an older version still reads as failed.
-          ...(fromSave?.waits ? { status: "idle" as const } : {}),
-          last_turn_cut_off: cutOff && !reopening,
-        });
-  // It goes on by itself once the answer is back. Held work waits on a person.
-  const state =
-    ownState === "idle" && goesOn(given.filter((one) => one.state !== "held"))
-      ? "running"
-      : ownState;
+  const state = sessionStateName(detail);
   const accounts = accountsAsked(turns.data?.items);
-  const connects = state === "idle" && accounts.length > 0;
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -556,8 +551,8 @@ export function SessionDetail({
     detail.view_only === true &&
     !detail.termination &&
     draft === "" &&
-    // Whoever started it still stops a turn, from the message box.
-    (onlyViews || !working)
+    // Whoever started it still stops its work, from the message box.
+    (onlyViews || !(working || detail.background_work))
       ? carryOn
       : undefined;
   const foot = handedOver
@@ -584,18 +579,23 @@ export function SessionDetail({
       : undefined;
   // Whoever goes on from it asks for its words as their own: whose they were
   // is to be seen first.
-  const goesOnFrom =
+  const cutLast =
     cutOff &&
     lostTurnId !== null &&
-    last?.created_by?.display_name &&
+    last !== undefined &&
     detail.admission_state === "active" &&
     unavailable?.send === undefined &&
     cutTurnAsks(last)
       ? last
       : undefined;
-  const asksReader = goesOnFrom !== undefined || accounts.length > 0;
+  const stays = cutLast && noContinueWords(cutLast, detail);
+  const goesOnFrom = stays === null ? cutLast : undefined;
+  const cutShown = stays === undefined ? undefined : cutLast;
+  const asksReader = cutShown !== undefined || accounts.length > 0;
   const atBox = foot === "composer" && !saveNoted;
-  const joined = atBox && (requests.length > 0 || asksReader);
+  // An answered request stays in sight until its answer settles.
+  const requested = requests.length > 0 || answering.has(id);
+  const joined = atBox && (requested || asksReader);
   const waiting = pending.data ? (
     <PendingAnswers
       layout="composer"
@@ -603,6 +603,7 @@ export function SessionDetail({
       joined={joined}
       sessionId={id}
       items={pending.data.items}
+      first={requestId}
       answerable={pending.data.answerable}
       status={detail.status}
       continueIn={detail.channel === "slack" ? "thread" : "session"}
@@ -614,62 +615,7 @@ export function SessionDetail({
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
-  // Paused for an answer that a denial or a stop made needless: it rests as
-  // any other, and the next message goes on with it. One held on a lapsed
-  // request still lists it.
-  const waitGivenUp =
-    detail.status === "idle" &&
-    detail.pause_reason === "awaiting_input" &&
-    pending.data?.items.length === 0;
-  const standing = (
-    <>
-      <SessionStatusLabel
-        status={connects ? "needs_input" : state}
-        label={
-          connects
-            ? t("session.notice.accountState")
-            : reopening
-              ? t("session.status.reopening")
-              : ending
-                ? t("sessions.admission.stopping")
-                : t(`sessions.status.${state}`)
-        }
-        wait={detail}
-        waitLabel={(reason) => {
-          const key = sessionWaitMessage(reason);
-          return (
-            key &&
-            withWaitPlace(t(key), detail.wait_position, {
-              at: (place) => t("sessions.waitPlace", { place }),
-              past: (counted) => t("sessions.waitPlacePast", { counted }),
-            })
-          );
-        }}
-        axisLabel={t("sessions.column.status")}
-        appearance="dot"
-        // The kit's dot and words sit as close as StatusText's.
-        className="min-w-0 gap-1.5 text-description"
-      />
-      {/* A paused session otherwise reads the same as an idle one; a stopped
-          or waiting one has said it already, and why one is closed has a line
-          of its own. */}
-      {detail.admission_state === "active" ||
-      detail.admission_state === "closed" ||
-      stopped !== null ||
-      fromSave?.waits ||
-      waitGivenUp ||
-      stateSaysAdmission(detail) ? null : (
-        <StatusLabel
-          axis="admission"
-          state={detail.admission_state}
-          label={t(`sessions.admission.${detail.admission_state}`)}
-          axisLabel={t("sessions.column.admission")}
-          appearance="dot"
-          className="shrink-0 gap-1.5 text-description"
-        />
-      )}
-    </>
-  );
+  const standing = <SessionStanding session={detail} />;
   const continueTurn = (
     shown: Pick<ComponentProps<typeof ContinueTurn>, "answers" | "label">,
   ) =>
@@ -742,15 +688,23 @@ export function SessionDetail({
       under={under && !phone}
       actions={
         <>
-          {stopped || onlyViews ? null : (
-            <SessionControls
-              at="head"
-              session={detail}
-              unavailable={unavailable}
-              refusal={refusal}
-            />
-          )}
-          {menu}
+          <SessionControls
+            head={{ menu, hostOnly: onlyViews }}
+            loses={restartLoses(detail) ? t("session.restartLoses") : undefined}
+            session={detail}
+            unavailable={unavailable}
+            refusal={refusal}
+            endsToo={
+              goesOn(given)
+                ? `${locale === "ja" ? "" : " "}${t("session.handoff.endsToo")}`
+                : undefined
+            }
+            onRestarted={() => {
+              void restarts
+                .refetch()
+                .then(({ data }) => setLandedOn(data?.items[0]?.at ?? null));
+            }}
+          />
           <DetailPanelTrigger
             asChild={true}
             className={phoneHeaderSlot ? "max-md:hidden" : undefined}
@@ -792,30 +746,34 @@ export function SessionDetail({
               }
             : { tabIndex: -1 })}
           // Scroll anchoring would move a list resized at its end away from
-          // it, and the scroll that causes reads as the reader's.
-          className="relative min-h-0 flex-1 overflow-y-auto pb-2 [overflow-anchor:none] md:pt-6"
+          // it, and the scroll that causes reads as the reader's. What is wide
+          // scrolls in a place of its own, never the conversation sideways.
+          className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 [overflow-anchor:none] md:pt-6"
           onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         >
-          {phone ? head : null}
-          <SessionProgress
-            session={said}
-            steps={steps}
-            now={now}
-            usage={
-              // Nothing spent is not worth a figure.
-              usage.data &&
-              (hasCost(usage.data) || handedCost(given) !== null) ? (
-                <span>
-                  <UsageFigures usage={usage.data} />
-                  <HandedCost given={given} />
-                </span>
-              ) : null
-            }
-          />
+          {thread ? thread.lead : phone ? head : null}
+          {thread ? null : (
+            <SessionProgress
+              session={said}
+              steps={steps}
+              now={now}
+              usage={
+                // Nothing spent is not worth a figure.
+                usage.data &&
+                (hasCost(usage.data) || handedCost(given) !== null) ? (
+                  <span>
+                    <UsageFigures usage={usage.data} />
+                    <HandedCost given={given} />
+                  </span>
+                ) : null
+              }
+            />
+          )}
           <SessionCarried
             key={`carried:${detail.id}`}
             session={detail}
             renderError={renderError}
+            leaveEnd={follow.leaveEnd}
           />
           <SessionChat
             sessionId={id}
@@ -828,6 +786,8 @@ export function SessionDetail({
             {...(noApproverAction === undefined
               ? {}
               : { noApproverAction: () => noApproverAction(detail) })}
+            addressAsk={addressAsk}
+            underAnswers={underAnswers}
             turns={turns.data?.items}
             restarts={restarts.data?.items}
             restartLine={(restart) => (
@@ -867,11 +827,13 @@ export function SessionDetail({
                         isCutOffTurnReason(turn.terminal_reason),
                     )
                     .at(-1)?.turn_id
-                : goesOnFrom?.turn_id
+                : cutShown?.turn_id
             }
             budgetZeroSaid={budgetZeroSaid}
+            standing={t(`sessions.status.${state}`)}
             finishedAt={
-              detail.admission_state === "closed" && !ending
+              // What the last turn came to is not known until its worker is gone.
+              detail.admission_state === "closed" && detail.ending !== true
                 ? sessionEndedAt(detail, events.events)
                 : undefined
             }
@@ -880,6 +842,7 @@ export function SessionDetail({
             watching={watched}
             settled={pending.data?.settled}
             handoffs={handoffs}
+            talk={thread?.talk}
             ended={ENDED_ADMISSION_STATES.includes(detail.admission_state)}
             after={
               <>
@@ -904,13 +867,16 @@ export function SessionDetail({
                 ) : null}
                 <TalkState
                   agent={detail.agent}
-                  state={connects ? "needs_input" : state}
+                  state={state}
                   onSeen={setStateSeen}
                 >
                   {standing}
                   <StreamRestMark rest={events.rest} onWake={events.wake} />
                 </TalkState>
-                <SessionBlocked session={said} steps={steps} />
+                {/* `RecoveryDecisions` says it, with what to do about it. */}
+                {unopenedOf(detail) && turns.data !== undefined ? null : (
+                  <SessionBlocked session={said} steps={steps} />
+                )}
               </>
             }
           />
@@ -971,11 +937,12 @@ export function SessionDetail({
           onKeyDown={requestKeys}
         >
           <StandingNotices
-            cut={goesOnFrom}
+            cut={cutShown}
             goOn={continueTurn({ answers: true })}
+            stays={stays ? t(stays) : null}
             accounts={accounts}
             alone={share.data?.scope === "private"}
-            joined={atBox && requests.length === 0}
+            joined={atBox && !requested}
           />
           {waiting}
           {saveNoted && foot !== null ? (
@@ -998,12 +965,13 @@ export function SessionDetail({
           {foot === null ? null : foot === "handed" ? (
             <HandedComposer received={received} />
           ) : foot === "viewer" ? (
-            viewer?.(detail, "foot")
+            viewer?.(detail)
           ) : foot === "closed" ? (
-            <ClosedComposer session={detail} />
+            (thread?.foot ?? <ClosedComposer session={detail} />)
           ) : (
             <SessionComposer
               question={asked}
+              placeholder={thread ? t("talk.composer.thread") : undefined}
               joined={joined}
               // A stop on its way is this session's; the draft is kept here.
               key={detail.id}
@@ -1024,6 +992,35 @@ export function SessionDetail({
       )}
     </div>
   );
+
+  if (thread) {
+    const withheld = new Set(
+      turns.data?.items.flatMap(({ turn_id, source_deleted_at }) =>
+        source_deleted_at ? [turn_id] : [],
+      ),
+    );
+    const newest = turns.data?.items.at(-1);
+    return (
+      <>
+        <div className="flex min-w-0 flex-none flex-col gap-2 py-2 empty:hidden">
+          {notice?.(detail)}
+        </div>
+        <WorkSteps
+          key={detail.id}
+          steps={events.workSteps.filter(
+            ({ turnId }) => turnId === null || !withheld.has(turnId),
+          )}
+          going={workGoing(
+            state,
+            detail,
+            newest?.status,
+            watched.waits === true,
+          )}
+        />
+        {chat}
+      </>
+    );
+  }
 
   // Every tab stays mounted, so the outputs' own reads, a rename being typed
   // and a command in flight survive a switch; Radix leaves a force-mounted
@@ -1166,6 +1163,7 @@ export function SessionDetail({
           session={detail}
           title={title}
           received={received}
+          routineSchedule={routineSchedule}
           firstMessage={
             // Work handed over reads as its request, first in the chat.
             first === undefined || handedOver
@@ -1182,40 +1180,17 @@ export function SessionDetail({
           viewerUserId={viewerUserId}
           tokens={usage.data?.token_count}
           cost={usage.data ? <Cost usage={usage.data} /> : null}
+          more={(open) => (
+            <>
+              <SessionBriefs turns={turns.data?.items} />
+              {/* Read only when looked at: a record list nobody opened is not. */}
+              {detail.launch_records_readable && open && current === "info" ? (
+                <LaunchRecords sessionId={id} renderError={renderError} />
+              ) : null}
+            </>
+          )}
         />
-        <SessionBriefs turns={turns.data?.items} />
         {info?.(detail)}
-        {/* Read only when looked at: a record list nobody opened is not. */}
-        {detail.launch_records_readable && current === "info" ? (
-          <LaunchRecords sessionId={id} renderError={renderError} />
-        ) : null}
-        {/* Start over and end stand apart at the tab's foot, pause in the
-            head; a session stopped before its first answer has its two in the
-            chat. */}
-        {stopped || onlyViews ? null : (
-          <div className="border-t pt-3">
-            <RestartLosesNote session={detail} />
-            <SessionControls
-              at="tab"
-              discards={restartLoses(detail)}
-              beforeEnd={carryOn?.(detail, "tab")}
-              session={detail}
-              unavailable={unavailable}
-              refusal={refusal}
-              endsToo={
-                goesOn(given)
-                  ? `${locale === "ja" ? "" : " "}${t("session.handoff.endsToo")}`
-                  : undefined
-              }
-              onRestarted={() => {
-                setSheetOpen(false);
-                void restarts
-                  .refetch()
-                  .then(({ data }) => setLandedOn(data?.items[0]?.at ?? null));
-              }}
-            />
-          </div>
-        )}
       </TabsContent>
     </Tabs>
   );
@@ -1253,29 +1228,6 @@ export function SessionDetail({
       </DetailPanelRoot>
     </PageFrame>
   );
-}
-
-const TIMER_MAX = 2 ** 31 - 1;
-
-/** Date.now(), read again when the soonest of these requests lapses. */
-function useLapseClock(
-  requests: readonly PendingRequest[] | undefined,
-): number {
-  const [now, setNow] = useState(Date.now);
-  const next = Math.min(
-    ...(requests ?? [])
-      .map((request) => Date.parse(request.expires_at))
-      .filter((at) => at > now),
-  );
-  useEffect(() => {
-    if (!Number.isFinite(next)) return;
-    const id = setTimeout(
-      () => setNow(Date.now()),
-      Math.min(Math.max(0, next - Date.now()), TIMER_MAX),
-    );
-    return () => clearTimeout(id);
-  }, [next]);
-  return now;
 }
 
 /** Names the chat's waiting requests, where focus lands once all are answered. */
@@ -1378,78 +1330,5 @@ function Cost({
         </span>
       )}
     </span>
-  );
-}
-
-/**
- * The session's own limit, as its usage reads it, else the budget account
- * that refused its last calls (attention.budget_owner), else the session's
- * limit that refused one at its open (attention.session_limit): one only.
- */
-function BudgetExceeded({
-  usage,
-  attention,
-  budgetLink,
-  setsBudget,
-  budgetZeroSaid,
-}: {
-  readonly usage: SessionUsageResponse | undefined;
-  readonly attention: SessionDetailData["attention"];
-  readonly budgetLink: ReactNode;
-  readonly setsBudget: boolean;
-  readonly budgetZeroSaid: boolean;
-}) {
-  const { t, locale } = useBlockText();
-  const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
-  const owner = refused?.budget_owner;
-  const reserve = refused?.budget_reserve_cost_usd;
-  const left = refused?.budget_left_usd;
-  const { usd } = OPERATIONS_MESSAGES[locale].format;
-  const held = refused?.budget_held === true;
-  // An older API answers the cost alone, without budget_short.
-  const short =
-    !usage?.budget_exceeded &&
-    !held &&
-    (refused?.budget_short === true || reserve !== undefined);
-  // UTC, or none as an older API answers, keeps the UTC words.
-  const zone =
-    refused?.budget_time_zone === "UTC" ? undefined : refused?.budget_time_zone;
-  const date = refused?.budget_lifts_on;
-  const words = short
-    ? BUDGET_SHORT_EVENT_MESSAGES
-    : owner !== undefined && Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
-      ? BUDGET_ACCOUNT_EVENT_MESSAGES[owner]
-      : undefined;
-  const text = usage?.budget_exceeded
-    ? t("session.usage.budgetExceeded")
-    : refused?.budget_zero
-      ? budgetZeroSaid
-        ? null
-        : t("session.event.error.agentBudgetZero")
-      : held
-        ? t("session.event.error.budgetHeld")
-        : short && reserve !== undefined && left !== undefined
-          ? t(
-              setsBudget
-                ? "session.event.error.budgetReserve"
-                : "session.usage.budgetReserveAsk",
-              { cost: usd(reserve), left: usd(left) },
-            )
-          : words !== undefined
-            ? date !== undefined
-              ? t(words.dated, { date, zone: zone ?? "UTC" })
-              : zone === undefined
-                ? t(words.plain)
-                : t(words.zoned, { zone })
-            : refused?.session_limit === "spend"
-              ? t("session.event.error.sessionSpend")
-              : refused?.session_limit === "unknown_price_tokens"
-                ? t("session.event.error.sessionUnknownPriceTokens")
-                : null;
-  return text === null ? null : (
-    <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
-      {text}
-      {short && reserve !== undefined && budgetLink ? <> {budgetLink}</> : null}
-    </output>
   );
 }

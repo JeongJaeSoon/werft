@@ -9,8 +9,10 @@ import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
   blockedWorkspaceMcpTools,
+  changedList,
   chooseMcpAccount,
   type McpAccountPlace,
+  mcpToolsOffFor,
   orderSessionExtensions,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   savedToolWords,
@@ -82,6 +84,7 @@ type RideRow = Pick<
   | "toolsHintsReadAt"
   | "toolsReadAt"
   | "toolsIncomplete"
+  | "toolsOff"
   | "createdAt"
 > & {
   /** The agent's `agent_workspace_mcp_servers` row for it, if any. */
@@ -99,6 +102,7 @@ const rideColumns = {
   toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
   toolsReadAt: workspaceMcpServers.toolsReadAt,
   toolsIncomplete: workspaceMcpServers.toolsIncomplete,
+  toolsOff: workspaceMcpServers.toolsOff,
   createdAt: workspaceMcpServers.createdAt,
   agentOn: agentWorkspaceMcpServers.serverId,
 };
@@ -174,6 +178,12 @@ export type SessionMcpTurn = {
   ): Promise<readonly string[]>;
 };
 
+type ServerOn = Awaited<ReturnType<typeof serversOnFor>>[number];
+
+/** The assistant never uses the company's account, only its person's own. */
+const ownOnly = (row: Pick<ServerOn, "agentKind" | "authKind">) =>
+  row.agentKind === "assistant" && row.authKind !== "none";
+
 /**
  * The servers (`rows`) as the account a call to each would use now is listed
  * them (`chooseMcpAccount`), without those no account is there for. Of these,
@@ -183,7 +193,7 @@ export type SessionMcpTurn = {
 async function listedToAccounts(
   db: Database,
   agent: OfAgent,
-  rows: readonly RideRow[],
+  rows: readonly ServerOn[],
   turn: SessionMcpTurn,
 ): Promise<{
   listed: RideRow[];
@@ -247,7 +257,7 @@ async function listedToAccounts(
       connections: {
         user: persons === undefined ? null : holderId,
         agent: agents === undefined ? null : (agent.agentId as AgentId),
-        workspace: connectionOf(SUBJECT) !== undefined,
+        workspace: connectionOf(SUBJECT) !== undefined && !ownOnly(row),
       },
     });
     if (choice.outcome === "refused") {
@@ -282,6 +292,7 @@ async function serversOnFor(
     .select({
       ...rideColumns,
       agentId: agents.id,
+      agentKind: agents.kind,
       workspaceId: agents.workspaceId,
       acceptedAuthKinds: workspaceMcpServers.acceptedAuthKinds,
       authKind: workspaceMcpServers.authKind,
@@ -325,24 +336,96 @@ async function serversOnFor(
 }
 
 /**
- * The servers on for the release's agent that `nextTurn` has no account for
- * and that take one of a person's own.
+ * Whose accounts of a server `turn` would use, were they connected now, in
+ * the order it would: by the server's id, none for one that is not on for the
+ * agent. The place and the person are judged as for a call (`listedToAccounts`),
+ * but guests nobody has heard of lately do not rule the agent's out: Slack is
+ * asked of them before a call.
  */
-export async function ownAccountOnlyServers(
+export async function accountsUsedIn(
+  db: Database,
+  releaseId: string,
+  allowed: readonly string[] | null,
+  turn: SessionMcpTurn,
+): Promise<ReadonlyMap<string, readonly ("own" | "agent" | "workspace")[]>> {
+  const rows = await serversOnFor(db, releaseId, allowed, false);
+  const [some] = rows;
+  if (some === undefined) return new Map();
+  const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
+  const heard = await turn.placeOf(agent);
+  const place: McpAccountPlace =
+    "guests" in heard && heard.guests === "unknown"
+      ? { ...heard, guests: "absent" }
+      : heard;
+  const uses = (account: "agent" | "workspace") =>
+    chooseMcpAccount({
+      place,
+      personalChosen: false,
+      connections: {
+        user: null,
+        agent: account === "agent" ? (agent.agentId as AgentId) : null,
+        workspace: account === "workspace",
+      },
+    }).outcome === "use";
+  const shared = (["agent", "workspace"] as const).filter(uses);
+  const own =
+    place.kind === "personal"
+      ? await turn.ownAccountOn(agent, rows.filter(takesOwnAccount))
+      : [];
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      [
+        ...(own.includes(row.id) ? (["own"] as const) : []),
+        ...shared.filter(
+          (account) =>
+            !ownOnly(row) && (row.connectionLayers?.includes(account) ?? true),
+        ),
+      ],
+    ]),
+  );
+}
+
+/**
+ * The servers on for the release's agent that `nextTurn` has no account for.
+ * `takesOwn`: it takes one of a person's own; `signInAgain`: the holder's own
+ * would be used in that turn, were it signed in to again; `agentAccountOff`:
+ * the agent's is there, and only another session would use it.
+ */
+export async function serversWithoutAccount(
   db: Database,
   releaseId: string,
   allowed: readonly string[] | null,
   nextTurn: SessionMcpTurn,
-): Promise<{ id: string; name: string }[]> {
+): Promise<
+  {
+    id: string;
+    name: string;
+    takesOwn: boolean;
+    signInAgain: boolean;
+    agentAccountOff: boolean;
+  }[]
+> {
   const rows = await serversOnFor(db, releaseId, allowed, false);
   const [some] = rows;
   if (some === undefined) return [];
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
-  const { listed } = await listedToAccounts(db, agent, rows, nextTurn);
+  const { listed, signInAgain, agentAccountOff } = await listedToAccounts(
+    db,
+    agent,
+    rows,
+    nextTurn,
+  );
   const usable = new Set(listed.map(({ id }) => id));
   return rows
-    .filter((row) => !usable.has(row.id) && takesOwnAccount(row))
-    .map(({ id, name }) => ({ id, name }));
+    .filter((row) => !usable.has(row.id))
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      takesOwn: takesOwnAccount(row),
+      signInAgain: signInAgain.some(({ id }) => id === row.id),
+      agentAccountOff: agentAccountOff.some(({ id }) => id === row.id),
+    }));
 }
 
 /**
@@ -378,7 +461,11 @@ export async function captureWorkspaceMcpStart(
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
   const { listed, signInAgain, agentAccountOff } =
     nextTurn === undefined
-      ? { listed: kept, signInAgain: [], agentAccountOff: [] }
+      ? {
+          listed: kept.filter((row) => !ownOnly(row)),
+          signInAgain: [],
+          agentAccountOff: [],
+        }
       : await listedToAccounts(tx, agent, kept, nextTurn);
   if (listed.length + signInAgain.length + agentAccountOff.length === 0) {
     return null;
@@ -454,7 +541,11 @@ async function listOf(
   const leftOut = new Map(
     ride.leftOut.map((server) => [server.id, server.reason]),
   );
-  return rows.map((row) => ({
+  const offForAgent = rows.map((row) => ({
+    ...row,
+    toolsOff: mcpToolsOffFor(row.toolsOff, agentTools.get(row.id) ?? null),
+  }));
+  return offForAgent.map((row) => ({
     ...(leftOut.has(row.id) ? { sessionLeftOut: leftOut.get(row.id) } : {}),
     serverId: row.id,
     name: row.name,
@@ -489,6 +580,9 @@ async function listOf(
           [],
         ) === null,
       agentBlocked: (agentBlocked.get(row.id) ?? []).includes(tool.name),
+      ...(Object.hasOwn(row.toolsOff, tool.name)
+        ? { off: row.toolsOff[tool.name] }
+        : {}),
     })),
   }));
 }
@@ -516,37 +610,27 @@ export function createPostgresAgentWorkspaceMcpStore(
         // Agent row first, then the servers: the order a session start takes.
         const locked = await lockAgentToChange(tx, input, agentId);
         if ("outcome" in locked) return locked;
+        const { change } = input;
+        const namedOn = "whole" in change ? change.whole : change.add;
         const named =
-          input.serverIds.length === 0
+          namedOn.length === 0
             ? []
             : await tx
-                .select({
-                  id: workspaceMcpServers.id,
-                  name: workspaceMcpServers.name,
-                })
+                .select({ id: workspaceMcpServers.id })
                 .from(workspaceMcpServers)
                 .where(
                   and(
                     eq(workspaceMcpServers.workspaceId, ws),
-                    inArray(workspaceMcpServers.id, [...input.serverIds]),
+                    inArray(workspaceMcpServers.id, [...namedOn]),
                     notDeleted(workspaceMcpServers),
                   ),
                 )
                 .for("share");
-        const nameOf = new Map(named.map((row) => [row.id, row.name]));
-        const unknown = input.serverIds.findIndex((id) => !nameOf.has(id));
+        const known = new Set(named.map((row) => row.id));
+        const unknown = namedOn.findIndex((id) => !known.has(id));
         if (unknown >= 0) {
           return { outcome: "server_unknown" as const, at: unknown };
         }
-        // Every server of the workspace the client saw gets the agent's word:
-        // the ones not named are off. A server it never saw keeps the state it
-        // has, so one added since the client's last read is not turned off
-        // by a save that never mentioned it. Without a seen list every server
-        // not named is off, and a server added later is on by default.
-        const seen =
-          input.seenServerIds === undefined
-            ? null
-            : new Set(input.seenServerIds);
         const servers = await tx
           .select({
             id: workspaceMcpServers.id,
@@ -571,13 +655,22 @@ export function createPostgresAgentWorkspaceMcpStore(
         const before = servers
           .filter((row) => row.off === null)
           .map(({ id, name }) => ({ id, name }));
-        const kept = servers.filter(
-          (row) =>
-            nameOf.has(row.id) ||
-            (seen !== null && !seen.has(row.id) && row.off === null),
+        // A whole list says nothing of a server its client had not read.
+        const unread = (id: string) =>
+          "whole" in change &&
+          input.seenServerIds !== undefined &&
+          !input.seenServerIds.includes(id) &&
+          !known.has(id);
+        const on = before.map((row) => row.id);
+        const changed = changedList(
+          on.filter((id) => !unread(id)),
+          change,
         );
-        const keptIds = new Set(kept.map((row) => row.id));
-        const after = kept.map(({ id, name }) => ({ id, name }));
+        if (changed === null) return { outcome: "list_changed" as const };
+        const keptIds = new Set([...changed, ...on.filter(unread)]);
+        const after = servers
+          .filter((row) => keptIds.has(row.id))
+          .map(({ id, name }) => ({ id, name }));
         // A row an earlier control-host reads as on must not name a server
         // left off: a pair left in both tables reads as on there.
         const rows = await tx

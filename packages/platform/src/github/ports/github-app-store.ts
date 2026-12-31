@@ -336,10 +336,15 @@ export type GitHubAppInstallationView = {
 
 /** GitHub's side of a registered App, asked with the App's JWT. */
 export interface GitHubAppDirectory {
-  /** `owner` is null when GitHub named none. */
+  /** `owner` is null when GitHub named none; `events` when it gave no list. */
   describe(
     app: Pick<GitHubAppCredential, "appId" | "apiBase" | "privateKey">,
-  ): Promise<GitHubAppProfile & { owner?: GitHubAppOwner | null }>;
+  ): Promise<
+    GitHubAppProfile & {
+      owner?: GitHubAppOwner | null;
+      events?: string[] | null;
+    }
+  >;
   installations(
     app: Pick<GitHubAppCredential, "appId" | "apiBase" | "privateKey">,
   ): Promise<GitHubAppInstallationView[]>;

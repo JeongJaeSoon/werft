@@ -128,7 +128,7 @@ function AgentDetailPage({ id }: { readonly id: string }) {
       isApiError(detail.error, "NOT_FOUND") ||
       isApiError(detail.error, "FORBIDDEN")
     )
-      return <AgentNotFound />;
+      return <AgentNotFound id={id} />;
     // A rollback whose outcome could not be read leaves its notice here too.
     return (
       <>
@@ -169,7 +169,7 @@ function AgentView({
   const navigate = useNavigate({ from: "/agents/$id" });
   const { tab, open, openPlace, hasShown } = useAgentTabs(urlTab, (next) => {
     void navigate({
-      search: ({ tab: _, ...rest }) =>
+      search: ({ tab: _, server: __, ...rest }) =>
         next === "overview" ? rest : { ...rest, tab: next },
     });
   });

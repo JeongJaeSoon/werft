@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ApiError, unwrap } from "@werft-ai/client";
+import { type ApiError, unwrap } from "@werft-ai/client";
 import type { ShadowDayResult } from "@werft-ai/contracts";
 import { queryKeysOf, shadowDayResultsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Card,
-  ErrorState,
   Link as ExternalLink,
   formatTimestamp,
+  RefusalNote,
   RowAction,
   RowLines,
   RowList,
@@ -17,10 +17,12 @@ import {
   StatValue,
   Text,
 } from "@werft-ai/ui";
+import { useRole } from "../../../auth/guard.tsx";
+import { agentRefusal } from "../../../components/agent-refusal.ts";
 import { lookedUpText } from "../../../components/channel-text.ts";
 import type { useToast } from "../../../components/toast.tsx";
-import { errorKey, useI18n } from "../../../i18n/i18n.tsx";
-import { useSlackChannelNames } from "./queries.ts";
+import { useI18n } from "../../../i18n/i18n.tsx";
+import { useSlackBindings, useSlackChannelNames } from "./queries.ts";
 
 /**
  * What a new agent's first day heard, for the owners who may turn speaking
@@ -55,7 +57,18 @@ function DayResult({
     result.agent_id,
     result.examples.map((example) => example.channel_id),
   );
-  const turnOff = useMutation({
+  // It proposes only where it hears every message. Unread, nothing is said of
+  // now: whoever may turn it off is told of every channel.
+  const proposes = useSlackBindings(result.agent_id).data?.items.some(
+    (row) =>
+      row.surface_kind !== "dm" &&
+      row.status === "ready" &&
+      row.mode === "on" &&
+      row.listen === "free" &&
+      row.emergency_stop == null,
+  );
+  const role = useRole();
+  const turnOff = useMutation<unknown, ApiError>({
     mutationFn: () =>
       unwrap(
         client.PUT("/v1/agents/{id}/slack/proactive", {
@@ -91,10 +104,17 @@ function DayResult({
     >
       <Card className="flex flex-col gap-4 p-4">
         <Text variant="meta">
-          {t("home.day.description", {
-            since: formatTimestamp(result.ended_at, locale),
-          })}{" "}
-          {t("slack.judgments.visibleOnly")}
+          {[
+            t("home.day.description", {
+              judged: new Intl.NumberFormat(locale).format(result.judged),
+              ended: formatTimestamp(result.ended_at, locale),
+            }),
+            ...(proposes === undefined
+              ? []
+              : [t(proposes ? "home.day.proposes" : "home.day.noChannel")]),
+            t("home.day.mayTurnOff"),
+            t("slack.judgments.visibleOnly"),
+          ].join(" ")}
         </Text>
         <dl className="m-0 grid grid-cols-3 gap-4">
           {counts.map(([key, value]) => (
@@ -136,26 +156,17 @@ function DayResult({
           <Text>{t("home.day.none")}</Text>
         )}
         <Text variant="meta">{t("home.day.footer")}</Text>
-        {turnOff.isError ? (
-          <ErrorState
-            title={t("home.day.turnOffFailed")}
-            message={t(
-              errorKey(
-                turnOff.error instanceof ApiError
-                  ? turnOff.error.code
-                  : "UNKNOWN",
-              ),
-            )}
-          />
-        ) : null}
         <div className="flex flex-wrap gap-2">
           <RowAction
             variant="outline"
-            disabled={turnOff.isPending}
+            busy={turnOff.isPending && t("common.working")}
             onClick={() => turnOff.mutate()}
           >
             {t("home.day.turnOff")}
           </RowAction>
+          {turnOff.error ? (
+            <RefusalNote>{agentRefusal(t, turnOff.error, role)}</RefusalNote>
+          ) : null}
           <RowAction asChild variant="outline">
             <Link
               to="/agents/$id"

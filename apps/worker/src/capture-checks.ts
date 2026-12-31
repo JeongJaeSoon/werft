@@ -14,7 +14,10 @@ import {
   gitFailed,
 } from "./workspace.ts";
 
-/** Why `add -u` against this repository would not stage what is on disk. */
+/**
+ * Why `add -u` against this repository would not stage what is on disk, or why
+ * a bundle of it could not be complete.
+ */
 export async function unrepresentable(
   git: Git,
   gitDirectory: string,
@@ -33,14 +36,6 @@ export async function unrepresentable(
     if (value.code === 0 && value.stdout.trim() === "true") {
       return setup(`the workspace ${what}`);
     }
-  }
-  const partial = await git([
-    "config",
-    "--get-regexp",
-    "^(extensions\\.partialclone|remote\\..*\\.promisor)$",
-  ]);
-  if (partial.code === 0 && partial.stdout.trim() !== "") {
-    return setup("the workspace is a partial clone");
   }
   const shared = (await readdir(gitDirectory)).find((name) =>
     name.startsWith("sharedindex."),

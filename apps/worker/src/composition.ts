@@ -2,12 +2,16 @@ import { existsSync } from "node:fs";
 import {
   type BootstrapClaimResponse,
   IMAGE_PACKAGES_FILE,
+  isGoogleDriveMcp,
+  isGoogleMcp,
   mcpPartsOf,
+  OPTIONAL_MCP_PARTS,
   type RuntimeConfig,
   repositoryInstructionsOn,
 } from "@werft-ai/contracts";
 import {
   type CheckpointObjectStore,
+  type CommandEnded,
   RuntimeRegistry as InstalledRuntimes,
   type InstructionPart,
   type PlatformMcpServer,
@@ -25,6 +29,7 @@ import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
 import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import { claimRestorable } from "./checkpoint-restore.ts";
+import { commandErrors } from "./command-errors.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { CredentialRelay } from "./credential-relay.ts";
@@ -61,6 +66,7 @@ import {
   packageManagerVariables,
   placePackageDirectories,
   releasePackageDirectories,
+  temporaryDirectory,
   uvConfiguration,
   writePackageManagerConfig,
 } from "./package-managers.ts";
@@ -215,6 +221,8 @@ export function createWorkerHost(
                 egressTraceId: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
                   checkout.replace({ descriptor, signal }),
+                attach: (repository, signal) =>
+                  checkout.attachRepository(repository, signal),
               },
             }
           : {}),
@@ -333,6 +341,12 @@ export function createWorkerHost(
         async (tool, input) =>
           pathRefusal(tool, input, host?.secrets) ??
           turnFiles.beforeTool(tool, input),
+        (command) =>
+          commandErrors(
+            async (since_ms) =>
+              host && gateway.toldErrors?.({ ...host.scope, since_ms }),
+            command,
+          ),
       ),
     eventCodecFor,
     telemetry:
@@ -378,6 +392,7 @@ export function workerRuntimeRegistry(
   },
   engines: EngineProcesses,
   precheckFiles?: ToolPrecheck,
+  commandEnded?: CommandEnded,
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
   return {
@@ -389,6 +404,7 @@ export function workerRuntimeRegistry(
         stateDir: config.runtime.claudeConfigDir,
         providerMaxRetries: config.runtime.providerMaxRetries,
         ...(precheckFiles && { precheckTool: precheckFiles }),
+        ...(commandEnded && { commandEnded }),
         ...(config.timeouts?.toolUseFrameWaitMs === undefined
           ? {}
           : { toolCallWaitMs: config.timeouts.toolUseFrameWaitMs }),
@@ -460,6 +476,7 @@ export function runtimeStart(
         : { memoryDirectory: launch.memoryDirectory }),
       ...(launch.hideAsk === undefined ? {} : { hideAsk: launch.hideAsk }),
       readableDirectories: [turnFilesDirectory(config.runtime.home)],
+      tmpDir: temporaryDirectory(config.runtime.home),
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),
@@ -492,6 +509,10 @@ export function runtimeStart(
     ...(launch.repositoryEnvironments === undefined
       ? {}
       : { repositoryEnvironments: launch.repositoryEnvironments }),
+    ...(launch.takeNotes === undefined ? {} : { takeNotes: launch.takeNotes }),
+    ...(launch.privateRepositories === undefined
+      ? {}
+      : { privateRepositories: launch.privateRepositories }),
   };
 }
 
@@ -575,9 +596,13 @@ function mcpServersOf(
     return parts.length === 0
       ? {}
       : {
-          parts: parts.map(
-            (part) => `${egressCredentialUrl}/mcp/${s.name}/${part}`,
-          ),
+          parts: parts.map((part) => {
+            const optionalTools = OPTIONAL_MCP_PARTS[part];
+            return {
+              url: `${egressCredentialUrl}/mcp/${s.name}/${part}`,
+              ...(optionalTools === undefined ? {} : { optionalTools }),
+            };
+          }),
         };
   };
   return (runtimeConfig.mcp_servers ?? []).map((s) => ({
@@ -585,10 +610,13 @@ function mcpServersOf(
     binding: s.binding,
     url: `${egressCredentialUrl}/mcp/${s.name}`,
     ...partsOf(s),
+    ...(isGoogleDriveMcp(s.endpoint) ? { fileInstead: true } : {}),
     token: s.access.token,
     tools: runtimeConfig.tools,
     ...(s.platform === true ? { platform: true } : {}),
     ...(s.trusted === undefined ? {} : { trusted: s.trusted }),
+    ...(s.asks === undefined ? {} : { asks: s.asks }),
+    ...(isGoogleMcp(s.endpoint) ? { confirms: true } : {}),
   }));
 }
 

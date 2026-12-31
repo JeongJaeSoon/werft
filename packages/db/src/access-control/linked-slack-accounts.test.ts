@@ -5,6 +5,7 @@ import type { SlackUserKind } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { slackPeopleKinds } from "../surface/schema-slack-people.ts";
@@ -14,7 +15,10 @@ import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import {
   createPostgresLinkedSlackAccountStore,
   heldRequesterKind,
+  linkedSlackTeams,
+  memberNow,
 } from "./linked-slack-accounts.ts";
+import { userKindNow } from "./person-kind.ts";
 
 const ws = randomUUID();
 const userId = randomUUID();
@@ -364,6 +368,44 @@ test("an account is asked about only through agents still connected", async () =
   expect(await mine()).toMatchObject({ installs: [], ask: false });
 });
 
+test("a team's people are read through its live apps, newest first, and not once the apps or the links are gone", async () => {
+  const first = await install(3);
+  const second = await install(2);
+  await install(1, { teamId: "T0NOBODY" });
+  expect(await linkedSlackTeams(db)).toEqual([
+    {
+      workspaceId: ws,
+      teamId: TEAM,
+      agentIds: [second.agentId, first.agentId],
+    },
+  ]);
+
+  await db
+    .update(schema.slackInstallations)
+    .set({ status: "revoked", revokedAt: new Date() })
+    .where(eq(schema.slackInstallations.id, second.id));
+  await db
+    .update(schema.agentIdentities)
+    .set({ status: "revoked", revokedAt: new Date() })
+    .where(eq(schema.agentIdentities.agentId, first.agentId));
+  expect(await linkedSlackTeams(db)).toEqual([]);
+
+  const third = await install(0);
+  await unlink(userId);
+  expect(await linkedSlackTeams(db)).toEqual([]);
+  // One turned off is still asked about: turned on again, the next time counts.
+  await db.insert(schema.slackAccountStates).values({
+    workspaceId: ws,
+    teamId: TEAM,
+    slackUserId: "U0A",
+    deactivated: true,
+    seenAt: new Date(),
+  });
+  expect(await linkedSlackTeams(db)).toMatchObject([
+    { agentIds: [third.agentId] },
+  ]);
+});
+
 test("a person's accounts are the ones linked in the workspace asked about", async () => {
   const place = { ...(await another("workspace")), teamId: "T0OTHER" };
   await link(userId, "U0A", place);
@@ -439,6 +481,50 @@ test("a requester is held by what is stored of the person behind them", async ()
   }
   await db.delete(slackPeopleKinds);
   expect(await held()).toEqual([null, null]);
+});
+
+test("[보안] a statement takes for a member just whom the stored kind says is one", async () => {
+  const taken = async () => {
+    const rows = await db
+      .select({
+        now: memberNow(sql`${ws}::uuid`, sql`${userId}::uuid`).mapWith(Boolean),
+      })
+      .from(schema.workspaces);
+    return rows[0]?.now;
+  };
+  const agrees = async (member: boolean) => {
+    expect((await userKindNow(db, ws, userId)) === "member").toBe(member);
+    // Asked together with someone who is none.
+    const one = oneRead(db);
+    const kinds = await Promise.all(
+      [randomUUID(), userId].map((id) => userKindNow(one, ws, id)),
+    );
+    expect(kinds.map((kind) => kind === "member")).toEqual([false, member]);
+    expect(await taken()).toBe(member);
+  };
+  await agrees(false);
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId: ws, userId, role: "member" });
+  await agrees(true);
+  const { id } = await install(1);
+  for (const role of ["member", "owner"] as const) {
+    await db.update(schema.memberships).set({ role });
+    await db.delete(slackPeopleKinds);
+    // An account no app has told of yet holds everyone but an owner.
+    await agrees(role === "owner");
+    for (const kind of ["guest", "external", "member"] as const) {
+      await db.delete(slackPeopleKinds);
+      await told(id, kind);
+      await agrees(kind === "member");
+    }
+  }
+  await db.delete(slackPeopleKinds);
+  await told(id, "guest");
+  await unlink(userId);
+  await agrees(false);
+  await db.delete(slackPeopleKinds);
+  await agrees(true);
 });
 
 test("a Slack person nobody linked is held by the latest word of the workspace's own apps", async () => {

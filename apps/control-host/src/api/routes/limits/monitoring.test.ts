@@ -198,8 +198,14 @@ function api(options: { secretStoreOn?: boolean; at?: string } = {}) {
   return {
     ask,
     answers,
+    /** As someone who just read the connection there is. */
     connect: async (body: Record<string, unknown>) => {
-      const response = await ask("PUT", { signals: ["traces"], ...body });
+      const seen = await (at === PATH ? store : engine.store).read();
+      const response = await ask("PUT", {
+        signals: ["traces"],
+        ...(seen === null ? {} : { expected_revision: seen.revision }),
+        ...body,
+      });
       expect(response.status).toBe(200);
       return connectMonitoringResponseSchema.parse(await response.json());
     },
@@ -473,6 +479,37 @@ describe("connecting", () => {
       expect(await connect({ target: CUSTOM })).toMatchObject({
         outcome: "connected",
       });
+    },
+  );
+
+  test.each([
+    ["the server's", PATH],
+    ["an engine's", ENGINE_PATH],
+  ])(
+    "%s, changed by somebody else since it was read, is 409, and nothing is sent",
+    async (_, at) => {
+      const { ask, connect } = api({ at });
+      const stored = at === PATH ? store : engine.store;
+      await connect({ target: CUSTOM, signals: ["logs"] });
+      const seen = (await stored.read())?.revision;
+      await connect({ target: CUSTOM, signals: ["logs", "traces"] });
+      asked();
+      // The second one leaves out what it saw, as with no connection.
+      for (const expected of [{ expected_revision: seen }, {}]) {
+        const late = await ask("PUT", {
+          target: CUSTOM,
+          signals: ["metrics"],
+          ...expected,
+        });
+        expect(late.status).toBe(409);
+        expect((await errorOf(late)).details).toEqual({
+          reason_code: "monitoring_connection_changed",
+        });
+      }
+      expect(asked()).toEqual([]);
+      expect(
+        (await stored.read())?.signals.map(({ signal }) => signal),
+      ).toEqual(["logs", "traces"]);
     },
   );
 

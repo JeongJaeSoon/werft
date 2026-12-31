@@ -30,6 +30,12 @@ export const MCP_RESOURCE_TOOLS = [
 ] as const;
 
 /**
+ * The engine's tool that loads an MCP tool's definition by name. Left out of
+ * a run's built-in tools, the engine sends every definition in each request.
+ */
+export const TOOL_SEARCH_TOOL = "ToolSearch";
+
+/**
  * Allow rules for those tools on one server: the engine matches a rule's
  * `server:` content against the call's `server` input, so a call naming
  * another server, or none, is judged as before.
@@ -45,13 +51,13 @@ export function resourceAllowRules(server: string): string[] {
  * then the resource tools on `resourceServer`, auto's classifier rules of `settings/auto.json` beside them in auto, and
  * `settings/plan.json` (nothing) for plan.
  *
- * In auto the shell allow narrows to the programs with no judged shape, so
- * the classifier judges the policy's judged lines and the routine commands of
- * their programs alike; an `ask` rule still goes to a person, never to the
- * classifier, and what a `deny` rule names is refused before either. The
- * engine skips the classifier for a file tool's call it would allow in
- * acceptEdits (a file edit inside the workspace); a shell line that edits or
- * makes a file there (`sed -i`, `mkdir`) is judged like any other.
+ * In auto no shell program is allowed, so the classifier judges the policy's
+ * judged lines and the routine commands of its programs alike; an `ask` rule
+ * still goes to a person, never to the classifier, and what a `deny` rule names
+ * is refused before either. The engine skips the classifier for a file tool's
+ * call it would allow in acceptEdits (a file edit inside the workspace); a
+ * shell line that edits or makes a file there (`sed -i`, `mkdir`) is judged
+ * like any other.
  *
  * An allow rule loses to a deny or ask rule of the same name, as every allow
  * does: the engine judges deny, then ask, then allow.
@@ -60,6 +66,8 @@ export function modeSettings(input: {
   cwd: string;
   permissionMode: string | undefined;
   trusted: boolean;
+  /** The session is attached to a channel's thread. */
+  attached?: boolean;
   allowedTools: Iterable<string>;
   resourceServer?: string;
 }) {
@@ -77,9 +85,16 @@ export function modeSettings(input: {
         : resourceAllowRules(input.resourceServer)),
     ],
   };
-  const permissions = rules.allow.length === 0 ? {} : { permissions: rules };
-  if (input.permissionMode === "auto") {
-    return { ...permissions, autoMode: platformAutoMode(input.trusted) };
-  }
-  return permissions;
+  return {
+    permissions: rules,
+    ...(input.permissionMode === "auto"
+      ? {
+          autoMode: platformAutoMode(
+            input.trusted,
+            rules.allow,
+            input.attached,
+          ),
+        }
+      : {}),
+  };
 }

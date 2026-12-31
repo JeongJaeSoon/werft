@@ -82,7 +82,13 @@ export function createFollowUpTool(deps: {
   followUps: Pick<
     FollowUpStore,
     "armingOf" | "armAtomic" | "cancelAtomic" | "openIn"
-  >;
+  > & {
+    /** Ends the time the thread's session has for `askedBy`; false for none. */
+    cancelInSession(
+      thread: Pick<ConversationToolTurn, "agentId" | "topicId">,
+      askedBy: FollowUpAskedBy,
+    ): Promise<boolean>;
+  };
   /** Whether another organization shares a channel turn's channel now. */
   sharingOf: TurnChannelSharingNow;
   budgets: Pick<AgentBudgetStore, "get">;
@@ -151,7 +157,8 @@ export function createFollowUpTool(deps: {
           target: { ...thread, asker: { askedBy, turnId: turn.turnId } },
           by: { kind: "agent" },
         });
-        if (cancelled !== null) return { outcome: "cancelled" };
+        const inSession = await deps.followUps.cancelInSession(thread, askedBy);
+        if (cancelled !== null || inSession) return { outcome: "cancelled" };
         return (await deps.followUps.openIn(thread))
           ? refused("set_by_another")
           : { outcome: "none_set" };

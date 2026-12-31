@@ -21,7 +21,11 @@ import {
   isGoogleDrive,
   mcpServerTitle,
 } from "../components/mcp-server-mark.tsx";
-import type { Outcome } from "../components/outcome.tsx";
+import {
+  McpToolChangesNotice,
+  mcpToolsReadOutcome,
+} from "../components/mcp-tool-changes.tsx";
+import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import {
   errorKey,
@@ -293,47 +297,69 @@ export function McpAccountWindow({
   onClose,
   onConnect,
   onDisconnect,
-  onOutcome,
   opener,
 }: {
   readonly server: PersonalMcpConnection;
   readonly onClose: () => void;
   readonly onConnect: () => void;
   readonly onDisconnect: () => void;
-  readonly onOutcome: (outcome: Outcome | null) => void;
   readonly opener: HTMLElement | null;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
-  const refresh = useMutation<unknown, ApiError, PersonalMcpConnection>({
-    mutationFn: ({ server_id: id }) =>
-      unwrap(
-        client.POST("/v1/linked-accounts/mcp-servers/{id}/tools/refresh", {
-          params: { path: { id } },
-        }),
-      ),
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const params = { path: { id: server.server_id } };
+  const write = {
     onMutate: () => {
       setError(null);
-      onOutcome(null);
+      setOutcome(null);
     },
-    onSuccess: async (_, read) => {
-      onOutcome({
-        kind: "notice",
-        text: t("personalMcp.refreshed", { name: mcpServerTitle(read) }),
-      });
-      onClose();
-    },
-    onError: (refusal) => setError(personalMcpRefusal(t, refusal)),
+    onError: (refusal: ApiError) => setError(personalMcpRefusal(t, refusal)),
     // The list on screen may be old when a write is refused, too.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: personalMcpKey(client) }),
+  };
+  const refresh = useMutation<PersonalMcpConnection, ApiError>({
+    ...write,
+    mutationFn: () =>
+      unwrap(
+        client.POST("/v1/linked-accounts/mcp-servers/{id}/tools/refresh", {
+          params,
+        }),
+      ),
+    onSuccess: ({ tool_changes }) => {
+      const name = mcpServerTitle(server);
+      setOutcome(
+        mcpToolsReadOutcome(
+          t,
+          name,
+          tool_changes,
+          t("personalMcp.refreshed", { name }),
+        ),
+      );
+    },
   });
-  const waiting = refresh.isPending;
+  const turnOn = useMutation<
+    PersonalMcpConnection,
+    ApiError,
+    readonly string[]
+  >({
+    ...write,
+    mutationFn: (tools) =>
+      unwrap(
+        client.POST("/v1/linked-accounts/mcp-servers/{id}/tools/turn-on", {
+          params,
+          body: { tools: [...tools] },
+        }),
+      ),
+  });
+  const waiting = refresh.isPending || turnOn.isPending;
   const { connection, unusable, bearer_last4, tool_count } = server;
   const { state, auth_kind, account, connected_at } = connection;
   const again = connectsAgain(server);
+  const canRead = state === "active" && unusable === undefined;
   const note =
     unusable !== undefined
       ? t(UNUSABLE_NOTE[unusable])
@@ -370,7 +396,7 @@ export function McpAccountWindow({
       opener={opener}
       title={mcpServerTitle(server)}
       error={error}
-      busy={refresh.isPending}
+      busy={waiting}
       actions={
         <>
           {again && waysInto(server).length > 0 ? (
@@ -387,12 +413,12 @@ export function McpAccountWindow({
               )}
             </Button>
           ) : null}
-          {state === "active" && unusable === undefined ? (
+          {canRead ? (
             <Button
               type="button"
               variant="outline"
               disabled={waiting}
-              onClick={() => refresh.mutate(server)}
+              onClick={() => refresh.mutate()}
             >
               {t("personalMcp.refresh")}
             </Button>
@@ -408,6 +434,20 @@ export function McpAccountWindow({
         </>
       }
     >
+      <OutcomeLine outcome={outcome} live />
+      <McpToolChangesNotice
+        unread={server.tools_unread}
+        changes={refresh.data?.tool_changes}
+        off={(server.tools_off ?? []).map(({ name, reason, can_turn_on }) => ({
+          name,
+          reason,
+          turnsOn: can_turn_on,
+        }))}
+        busy={waiting}
+        onRead={canRead ? () => refresh.mutate() : undefined}
+        onTurnOn={(tools) => turnOn.mutate(tools)}
+        note={t("mcpToolChanges.ownerAllows")}
+      />
       {note === null ? null : <Text as="p">{note}</Text>}
       {again && waysInto(server).length === 0 ? (
         <Text as="p">{connectingText(t, server)}</Text>

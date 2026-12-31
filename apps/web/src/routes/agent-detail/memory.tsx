@@ -38,6 +38,7 @@ import {
   DialogTrigger,
   EmptyState,
   Link,
+  RefusalNote,
   RowLines,
   SettingsSection,
   Skeleton,
@@ -55,7 +56,6 @@ import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { OutcomeLine } from "../../components/outcome.tsx";
 import { reasonRefusal } from "../../components/refusal.ts";
 import {
   PHONE_LINE,
@@ -468,7 +468,7 @@ function NotWrittenTable({
                     <TableTime value={held.erased_at} locale={locale} />
                   </RowLines>
                 ) : (
-                  <div className="flex min-w-0 flex-wrap justify-end gap-2 whitespace-normal max-md:justify-start">
+                  <div className="flex min-w-0 flex-wrap justify-end gap-2 whitespace-normal as-rows:justify-start">
                     <HeldBody agentId={agentId} row={held} />
                     <EraseRevision agentId={agentId} row={held} />
                   </div>
@@ -578,13 +578,7 @@ function EraseRevision({
         busy={erase.isPending}
         onConfirm={() => erase.mutate()}
       />
-      {refused === null ? null : (
-        // Under the buttons, not beside them: a refusal is longer than a
-        // narrow cell has room for next to them.
-        <div className="basis-full">
-          <OutcomeLine outcome={{ kind: "error", text: refused }} />
-        </div>
-      )}
+      <RefusalNote>{refused}</RefusalNote>
     </>
   );
 }

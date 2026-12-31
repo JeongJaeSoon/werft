@@ -26,39 +26,10 @@ import {
   TableRow,
   Text,
 } from "@werft-ai/ui";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
+import { IsolatedSentence } from "../components/mcp-tool-changes.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { useI18n } from "../i18n/i18n.tsx";
-
-/**
- * A sentence with some of its words, the server's own, drawn in `bdi`: a name
- * that reads right to left cannot then reorder what follows it. `template`
- * holds each such word as its `{name}`.
- */
-function IsolatedSentence({
-  template,
-  isolated,
-}: {
-  template: string;
-  isolated: Readonly<Record<string, readonly string[]>>;
-}) {
-  return template.split(/(\{\w+\})/).map((part) => {
-    const words = part.startsWith("{")
-      ? isolated[part.slice(1, -1)]
-      : undefined;
-    if (words === undefined) return part;
-    return (
-      <Fragment key={part}>
-        {words.map((word, at) => (
-          <Fragment key={word}>
-            {at > 0 ? ", " : null}
-            <bdi>{word}</bdi>
-          </Fragment>
-        ))}
-      </Fragment>
-    );
-  });
-}
 
 /** A sentence that ends in the tools it is about; nothing when there is none. */
 function ToolsNamed({
@@ -128,17 +99,43 @@ const wordsOf = (choices: Rules["choices"]) =>
     ),
   );
 
+/** An edit begun before `tools` were turned on goes on with them on. */
+function turnedOnIn(draft: Draft, tools: readonly string[]): Draft {
+  const on = Object.fromEntries(
+    tools
+      .filter((tool) => draft.read.choices[tool] === "follow")
+      .map((tool) => [tool, "allow" as const]),
+  );
+  const kept = Object.fromEntries(
+    Object.entries(draft.choices).filter(([, choice]) => choice !== "follow"),
+  );
+  return {
+    ...draft,
+    choices: { ...draft.choices, ...on, ...kept },
+    read: { ...draft.read, choices: { ...draft.read.choices, ...on } },
+  };
+}
+
+/** A tool as the table shows it; of one off that no list has now, less is known. */
+type ShownTool = Omit<WorkspaceMcpServer["tools"][number], "read_only"> & {
+  readonly read_only?: boolean;
+  readonly unlisted?: true;
+};
+
 /** What the server's tools may do, and an owner's word for each. */
 export function WorkspaceMcpTools({
   server,
   busy,
   each = false,
+  turnedOn,
   actions,
   outcome,
   onSave,
 }: {
   readonly server: WorkspaceMcpServer;
   readonly busy: boolean;
+  /** The tools turned on from what changed, since the last save here. */
+  readonly turnedOn: readonly string[];
   /** Leaves out what an undecided tool does, chosen elsewhere on the page. */
   readonly each?: boolean;
   /** Beside the section's title: what re-reads the tools. */
@@ -157,15 +154,27 @@ export function WorkspaceMcpTools({
   const { t } = useI18n();
   const legendId = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const tools: readonly ShownTool[] = [
+    ...server.tools,
+    ...(server.unlisted_tools_off ?? []).map(({ name, reason }) => ({
+      name,
+      description: null,
+      choice: null,
+      allowed: false,
+      off: reason,
+      unlisted: true as const,
+    })),
+  ];
   const now: Rules = {
     toolDefault: server.tool_default,
     choices: Object.fromEntries(
-      server.tools.map((tool) => [tool.name, tool.choice ?? "follow"]),
+      tools.map((tool) => [tool.name, tool.choice ?? "follow"]),
     ),
   };
-  const shown: Draft = draft ?? { ...now, read: now };
+  const shown: Draft =
+    draft === null ? { ...now, read: now } : turnedOnIn(draft, turnedOn);
   const name = server.name;
-  const listed = new Set(server.tools.map((tool) => tool.name));
+  const listed = new Set(tools.map((tool) => tool.name));
   // Saved allows that go with the save, whatever is chosen here.
   const goes = server.tool_allows_dropped ?? [];
   // A tool read away since the draft began: the server refuses a word for it.
@@ -246,7 +255,7 @@ export function WorkspaceMcpTools({
             </FieldSet>
           </>
         )}
-        {server.tools.length === 0 ? (
+        {tools.length === 0 ? (
           <EmptyState framed title={t("workspaceMcp.toolRules.empty")} />
         ) : (
           <TableContainer
@@ -274,7 +283,7 @@ export function WorkspaceMcpTools({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {server.tools.map((tool) => {
+                {tools.map((tool) => {
                   const choice = shown.choices[tool.name] ?? "follow";
                   return (
                     <TableRow key={tool.name} className={PHONE_ROW}>
@@ -292,9 +301,13 @@ export function WorkspaceMcpTools({
                               {tool.description}
                             </Text>
                           ) : null}
-                          {tool.agent_account_only ? (
+                          {tool.agent_account_only || tool.unlisted ? (
                             <Badge variant="gray">
-                              {t("workspaceMcp.toolRules.agentAccountOnly")}
+                              {t(
+                                tool.unlisted
+                                  ? "workspaceMcp.toolRules.unlisted"
+                                  : "workspaceMcp.toolRules.agentAccountOnly",
+                              )}
                             </Badge>
                           ) : null}
                         </div>
@@ -304,11 +317,13 @@ export function WorkspaceMcpTools({
                         className={PHONE_LINE}
                         data-label={t("workspaceMcp.toolRules.column.hint")}
                       >
-                        {t(
-                          tool.read_only
-                            ? "workspaceMcp.toolRules.hint.read"
-                            : "workspaceMcp.toolRules.hint.write",
-                        )}
+                        {tool.unlisted
+                          ? "—"
+                          : t(
+                              tool.read_only
+                                ? "workspaceMcp.toolRules.hint.read"
+                                : "workspaceMcp.toolRules.hint.write",
+                            )}
                       </TableCell>
                       <TableCell
                         keepOnPhone
@@ -317,9 +332,11 @@ export function WorkspaceMcpTools({
                       >
                         <Badge variant={tool.allowed ? "green" : "gray"}>
                           {t(
-                            tool.allowed
-                              ? "workspaceMcp.toolRules.allowed"
-                              : "workspaceMcp.toolRules.blocked",
+                            tool.off
+                              ? "mcpToolChanges.off"
+                              : tool.allowed
+                                ? "workspaceMcp.toolRules.allowed"
+                                : "workspaceMcp.toolRules.blocked",
                           )}
                         </Badge>
                       </TableCell>
@@ -348,7 +365,13 @@ export function WorkspaceMcpTools({
                         >
                           {CHOICES.map((value) => (
                             <NativeSelectOption key={value} value={value}>
-                              {t(CHOICE_LABEL[value])}
+                              {t(
+                                // It does not follow the default until a word
+                                // is given for it.
+                                value === "follow" && tool.off
+                                  ? "mcpToolChanges.off"
+                                  : CHOICE_LABEL[value],
+                              )}
                             </NativeSelectOption>
                           ))}
                         </NativeSelect>

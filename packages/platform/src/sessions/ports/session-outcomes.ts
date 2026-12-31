@@ -44,11 +44,6 @@ export type OutcomeCheck =
   | { kind: "release" };
 
 export interface SessionOutcomeStore {
-  /**
-   * Writes the outcome of each pull_requests row a push request opened that
-   * has none yet (one an earlier image opened). Returns how many.
-   */
-  fillMissing(limit: number): Promise<number>;
   /** The repositories with a pull request outcome due for a read and unleased. */
   dueRepositories(): Promise<string[]>;
   /**

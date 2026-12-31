@@ -242,7 +242,7 @@ export const networkAccessKo = {
   "networkAccess.denied.reason.no_key": "이 연결에 저장된 키가 없음",
   "networkAccess.denied.reason.key_unusable": "저장된 키를 쓸 수 없음",
   "networkAccess.denied.reason.github_read_only":
-    "세션의 GitHub token은 읽기만 할 수 있음",
+    "세션에서 GitHub API는 읽기만 할 수 있음",
   "networkAccess.denied.reason.github_unavailable":
     "GitHub App의 token을 받지 못함",
   "networkAccess.denied.reason.access_lost":
@@ -297,7 +297,7 @@ export const networkAccessKo = {
   "networkAccess.tab.requests": "요청",
   "networkAccess.requests.title": "접속 요청",
   "networkAccess.requests.description":
-    "에이전트 관리자가 막힌 주소를 열어 달라고 보낸 요청입니다. 같은 주소는 한 줄로 모입니다.",
+    "일을 시킨 사람이나 에이전트 관리자가 막힌 주소를 열어 달라고 보낸 요청입니다. 같은 주소는 한 줄로 모입니다.",
   "networkAccess.requests.show": "보기",
   "networkAccess.requests.show.open": "열린 요청",
   "networkAccess.requests.show.closed": "처리한 요청",
@@ -332,7 +332,7 @@ export const networkAccessKo = {
   "networkAccess.requests.returnAllTitle":
     "열린 요청 {count}개를 모두 거절할까요?",
   "networkAccess.requests.returnBody":
-    "이유는 요청한 에이전트의 관리자에게 보입니다. 에이전트가 다시 막히면 새로 요청할 수 있습니다.",
+    "이유는 요청한 사람, 요청한 에이전트의 관리자와 팀 멤버, 워크스페이스 오너에게 보입니다. 에이전트가 다시 막히면 새로 요청할 수 있습니다.",
   "networkAccess.requests.reason": "이유",
   "networkAccess.requests.reasonHint": "한 줄로 적습니다.",
   "networkAccess.requests.returnPending": "거절하는 중…",
@@ -621,7 +621,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.reason.no_key": "no key is stored for this connection",
   "networkAccess.denied.reason.key_unusable": "the stored key cannot be used",
   "networkAccess.denied.reason.github_read_only":
-    "the session's GitHub token only reads",
+    "a session only reads through the GitHub API",
   "networkAccess.denied.reason.github_unavailable":
     "no GitHub App token could be issued",
   "networkAccess.denied.reason.access_lost":
@@ -677,7 +677,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.tab.requests": "Requests",
   "networkAccess.requests.title": "Access requests",
   "networkAccess.requests.description":
-    "Agent managers ask to open a blocked address. Requests for one address share a row.",
+    "Whoever asked for the work, or an agent manager, asks to open a blocked address. Requests for one address share a row.",
   "networkAccess.requests.show": "Show",
   "networkAccess.requests.show.open": "Open requests",
   "networkAccess.requests.show.closed": "Decided requests",
@@ -712,7 +712,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.returnAll": "Decline all",
   "networkAccess.requests.returnAllTitle": "Decline all {count} open requests?",
   "networkAccess.requests.returnBody":
-    "The managers of the agents that asked see the reason. If an agent is blocked again, they can ask again.",
+    "The people who asked see the reason, and so do the managers and team members of the agents that asked, and the workspace owners. If an agent is blocked again, they can ask again.",
   "networkAccess.requests.reason": "Reason",
   "networkAccess.requests.reasonHint": "One line.",
   "networkAccess.requests.returnPending": "Declining…",
@@ -1004,7 +1004,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.denied.reason.no_key": "この接続に保存されたキーがない",
   "networkAccess.denied.reason.key_unusable": "保存されたキーを使えない",
   "networkAccess.denied.reason.github_read_only":
-    "セッションの GitHub トークンは読み取りしかできない",
+    "セッションから GitHub API は読み取りしかできない",
   "networkAccess.denied.reason.github_unavailable":
     "GitHub App のトークンを取得できない",
   "networkAccess.denied.reason.access_lost":
@@ -1059,7 +1059,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.tab.requests": "申請",
   "networkAccess.requests.title": "接続の申請",
   "networkAccess.requests.description":
-    "エージェント管理者からの、ブロックされたアドレスを開く申請です。同じアドレスは 1 行にまとまります。",
+    "作業を頼んだ人やエージェント管理者からの、ブロックされたアドレスを開く申請です。同じアドレスは 1 行にまとまります。",
   "networkAccess.requests.show": "表示",
   "networkAccess.requests.show.open": "未処理の申請",
   "networkAccess.requests.show.closed": "処理済みの申請",
@@ -1096,7 +1096,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.returnAllTitle":
     "未処理の申請 {count} 件をすべて却下しますか？",
   "networkAccess.requests.returnBody":
-    "理由は申請したエージェントの管理者に表示されます。エージェントがもう一度ブロックされれば、改めて申請できます。",
+    "理由は、申請した人、申請したエージェントの管理者とチームメンバー、ワークスペースのオーナーに表示されます。エージェントがもう一度ブロックされれば、改めて申請できます。",
   "networkAccess.requests.reason": "理由",
   "networkAccess.requests.reasonHint": "1 行で入力します。",
   "networkAccess.requests.returnPending": "却下しています…",

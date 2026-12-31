@@ -1,4 +1,7 @@
-import type { SlackInteractionValue } from "@werft-ai/contracts";
+import type {
+  AnswerAccountAskRequest,
+  SlackInteractionValue,
+} from "@werft-ai/contracts";
 import type {
   AskedRequest,
   SurfaceConversationScope,
@@ -66,13 +69,24 @@ export type SlackHome = {
   } | null>;
   /**
    * `unchanged`: it was so already. `refused` says neither why nor whether
-   * there is such a thing.
+   * there is such a thing. `moved_unposted`: a routine on again whose runs
+   * post nothing in its channel.
    */
   move(
     person: ConfirmedPerson,
     at: HomeAt,
     move: HomeMove,
-  ): Promise<"moved" | "unchanged" | "refused">;
+  ): Promise<"moved" | "moved_unposted" | "unchanged" | "refused">;
+  /**
+   * Their answer to a question about their account of an MCP server, taken
+   * once. `refused`: it takes none, or is no question of theirs.
+   */
+  answerAccount(
+    person: ConfirmedPerson,
+    at: HomeAt,
+    askId: string,
+    answer: AnswerAccountAskRequest,
+  ): Promise<"taken" | "refused">;
   /**
    * Unlinks an account of the person's own, for every agent. What they asked
    * for through it stops after, whatever comes of this call.

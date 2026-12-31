@@ -1,10 +1,12 @@
-import type {
-  InboundEvent,
-  InboundEventStore,
-  InboundTurn,
+import {
+  type InboundEvent,
+  type InboundEventStore,
+  type InboundTurn,
+  waitsForNextTurn,
 } from "@werft-ai/platform";
 import {
   and,
+  asc,
   desc,
   eq,
   inArray,
@@ -15,6 +17,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { storedWaitKind } from "../schema-shared.ts";
 import { inboundEvents } from "./schema.ts";
 
 type Row = typeof inboundEvents.$inferSelect;
@@ -33,7 +36,8 @@ const eventOf = (row: Row): InboundEvent => ({
   workspaceId: row.workspaceId,
   agentId: row.agentId,
   source: row.source,
-  kind: row.kind,
+  // Stored as a reply (storedWaitKind); the clock tells of nothing else.
+  kind: row.source === "werft_clock" ? "time" : row.kind,
   dedupeKey: row.dedupeKey,
   target:
     row.targetId === null
@@ -68,6 +72,7 @@ export function createPostgresInboundEventStore(
         .insert(inboundEvents)
         .values({
           ...input,
+          kind: storedWaitKind(input.kind),
           targetKind: target.kind,
           targetId,
           receivedAt: now,
@@ -122,12 +127,16 @@ export function createPostgresInboundEventStore(
         eq(inboundEvents.workspaceId, workspaceId),
         eq(inboundEvents.targetId, waitId),
       );
-      const [open] = await newest(
-        and(ofIt, eq(inboundEvents.state, "received")),
-        1,
-      );
+      const received = await db
+        .select()
+        .from(inboundEvents)
+        .where(and(ofIt, eq(inboundEvents.state, "received")))
+        .orderBy(asc(inboundEvents.receivedAt), asc(inboundEvents.id));
+      const allOpen = received.map(eventOf);
       return {
-        open: open ?? null,
+        open:
+          allOpen.filter((event) => !waitsForNextTurn(event)).at(-1) ?? null,
+        allOpen,
         ended: await db.$count(
           inboundEvents,
           and(ofIt, ne(inboundEvents.state, "received")),

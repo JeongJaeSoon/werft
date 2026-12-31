@@ -17,7 +17,7 @@ import type {
   SurfaceTurnNotes,
   SurfaceUnansweredTurn,
 } from "@werft-ai/platform";
-import { wentOnFromSaveText } from "@werft-ai/platform";
+import { stoppedUnsavedText, wentOnFromSaveText } from "@werft-ai/platform";
 import { mention } from "./slack-prompts.ts";
 import { slackFactLine } from "./slack-werft-said.ts";
 
@@ -27,15 +27,12 @@ const ownAccountsUrl = (consoleOrigin: string | null) =>
     ? undefined
     : new URL("/account#linked-accounts", consoleOrigin).toString();
 
-// The agent's access log, where its owner sees blocked addresses and asks for
-// them.
-const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
+// The session, where whoever asked for the turn asks for its blocked addresses
+// under the answer.
+const refusedUrl = (consoleOrigin: string | null, sessionId: string) =>
   consoleOrigin === null
     ? undefined
-    : new URL(
-        `/agents/${encodeURIComponent(agentId)}?tab=network#con-log`,
-        consoleOrigin,
-      ).toString();
+    : new URL(`/sessions/${sessionId}`, consoleOrigin).toString();
 
 const TOOLS_SKIPPED = {
   shared_channel: "workspaceToolsSharedChannel",
@@ -57,13 +54,23 @@ type Went = {
  * What a turn went without, and what its answer started from. In a channel
  * everyone reads `under`, that something was not done, and `alone` tells the
  * person who asked why and what they can do; in a direct message, where no
- * one else reads, `under` holds it all.
+ * one else reads, `under` holds it all. `links`: the addresses the facts for
+ * that person link.
  */
 export function slackTurnFacts(
   turn: SurfaceUnansweredTurn,
   locale: UserLocale,
   consoleOrigin: string | null,
-): { under: SurfaceOutboxFact[]; alone: SurfaceOutboxFact[] } {
+): {
+  under: SurfaceOutboxFact[];
+  alone: SurfaceOutboxFact[];
+  links: string[];
+} {
+  const accounts = ownAccountsUrl(consoleOrigin);
+  const refused =
+    turn.egressPageOpens === true
+      ? refusedUrl(consoleOrigin, turn.sessionId)
+      : undefined;
   const direct = turn.channelId.startsWith("D");
   const asker = turn.requesterSlackUserId;
   const line = (
@@ -107,7 +114,7 @@ export function slackTurnFacts(
   for (const { tells, text, servers } of ownAccountsUnusedLines(
     locale,
     turn.ownAccountsUnused ?? [],
-    ownAccountsUrl(consoleOrigin),
+    accounts,
   )) {
     const used = tells === null ? null : slackNoticeShown(tells).everyone;
     // Without its servers' names the line would say nothing.
@@ -137,18 +144,24 @@ export function slackTurnFacts(
       });
     }
   }
-  if (turn.egressDenied?.length) {
+  // An address its card names already is not named again.
+  const offered = new Set(
+    turn.egressOffered?.map(({ host, port }) => `${host}:${port}`),
+  );
+  const denied = turn.egressDenied?.filter(
+    ({ host, port }) => !offered.has(`${host}:${port}`),
+  );
+  if (!direct && turn.egressDenied?.length && !denied?.length) {
+    went.push({ everyone: line("addressesUnopened"), asker: null });
+  }
+  if (denied?.length) {
     const withheld = {
       tells: "egressDeniedWithheld",
       text: SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld,
     } as const;
     const named = turn.egressWithheld
       ? null
-      : egressDeniedText(
-          locale,
-          turn.egressDenied,
-          agentAccessUrl(consoleOrigin, turn.agentId),
-        );
+      : egressDeniedText(locale, denied, refused);
     went.push({
       everyone: line("addressesUnopened"),
       asker:
@@ -170,6 +183,7 @@ export function slackTurnFacts(
       direct || asker === null
         ? []
         : went.flatMap((of) => (of.asker === null ? [] : [of.asker])),
+    links: [accounts, refused].filter((url) => url !== undefined),
   };
 
   function refusalForEveryone(refusal: McpRefusal): SurfaceOutboxFact {
@@ -210,6 +224,12 @@ function startedFromFact(
             locale === "ja" ? "" : " ",
           )
         : startedFresh,
+    };
+  }
+  if (turn.stoppedUnsaved !== undefined) {
+    return {
+      tells: "save.fell_back",
+      text: stoppedUnsavedText(locale, turn.stoppedUnsaved.savedAt),
     };
   }
   return turn.wentOnFrom === undefined

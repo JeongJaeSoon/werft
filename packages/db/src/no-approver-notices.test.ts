@@ -2,12 +2,18 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import {
+  type AgentError,
+  agentError,
+  agentErrorJson,
+} from "@werft-ai/contracts/agent-error";
+import {
   type Caller,
   createPendingRequestService,
   type SessionCatalog,
   SessionServiceError,
   type WorkerGateway,
 } from "@werft-ai/platform";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -124,12 +130,30 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
    * store over the same database, as a restarted control plane is.
    */
   async function asking(refuse: boolean) {
-    const judged = { refuse, switchedOff: null as string | null };
+    const judged = {
+      refuse,
+      unattended: false,
+      switchedOff: null as AgentError | null,
+    };
     const gatewayOf = (): WorkerGateway =>
       testWorkerGateway(db, CATALOG, {
         pending: createPostgresWorkerPendingStore(db),
-        noApprover: async () => (judged.refuse ? { place: "scheduled" } : null),
+        noApprover: async () =>
+          judged.unattended
+            ? { place: "scheduled", unattended: true }
+            : judged.refuse
+              ? { place: "scheduled" }
+              : null,
         switchedOff: async () => judged.switchedOff,
+        companyRules: {
+          rulesOf: async () =>
+            companyRules({
+              name: "고객 번호",
+              regex: /customer-\d+/g,
+              blocksPush: false,
+            }),
+          eventsBefore: async () => [],
+        },
       });
     const gateway = gatewayOf();
     const { sessionId, principal, scope } = await claimedSession(
@@ -140,7 +164,7 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     const next = await gateway.nextInput(principal, scope);
     if (!next.input) throw new Error("no input delivered");
     const turnId = next.input.turn_id;
-    const register = (via: WorkerGateway, requestId: string) =>
+    const register = (via: WorkerGateway, requestId: string, reason?: string) =>
       via
         .registerPending(principal, {
           ...scope,
@@ -151,6 +175,7 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
             kind: "permission",
             tool: "Bash",
             input: { command: "ls" },
+            ...(reason && { classifier: { verdict: "blocked", reason } }),
           },
         })
         .catch((error: unknown) => error);
@@ -225,11 +250,12 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     expect(await register(gateway, "toolu_waits")).toMatchObject({
       request_id: "toolu_waits",
     });
-    judged.switchedOff = "It is off";
+    const off = agentError("ACTIONS_OFF");
+    judged.switchedOff = off;
     expect(await register(gateway, "toolu_off")).toMatchObject({
       status: 409,
       code: "GITHUB_REFUSED",
-      message: "It is off",
+      message: agentErrorJson(off),
     });
     expect(await register(gateway, "toolu_waits")).toMatchObject({
       request_id: "toolu_waits",
@@ -242,6 +268,75 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     ).toEqual([{ requestId: "toolu_waits" }]);
     expect(await noApproverEvents(sessionId)).toEqual([]);
     expect(await noticeRows(sessionId)).toEqual([]);
+  });
+
+  test("a routine's work is refused with the record alone: what it was, once, no one told, and one already waiting stands", async () => {
+    const { sessionId, gateway, gatewayOf, register, judged } =
+      await asking(false);
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    judged.unattended = true;
+    for (const via of [gateway, gateway, gatewayOf()]) {
+      expect(await register(via, "toolu_run")).toMatchObject({
+        status: 409,
+        code: "NO_APPROVER",
+        message: expect.stringContaining("without asking anyone"),
+      });
+    }
+    expect(await register(gateway, "toolu_waits")).toMatchObject({
+      request_id: "toolu_waits",
+    });
+    const kept = await db
+      .select({ payload: events.payload, turnId: events.turnId })
+      .from(events)
+      .where(
+        and(
+          eq(events.sessionId, sessionId),
+          sql`${events.payload} ->> 'subtype' = 'unattended_refusal'`,
+        ),
+      );
+    expect(kept.map((row) => row.payload)).toEqual([
+      {
+        type: "system",
+        subtype: "unattended_refusal",
+        request_id: "toolu_run",
+        tool: "Bash",
+      },
+    ]);
+    expect(kept[0]?.turnId).not.toBeNull();
+    expect(await noticeRows(sessionId)).toEqual([{ requestId: "toolu_run" }]);
+    expect(await noApproverEvents(sessionId)).toEqual([]);
+    expect(
+      await db
+        .select({ key: slackOutbox.dedupeKey })
+        .from(slackOutbox)
+        .where(eq(slackOutbox.sessionId, sessionId)),
+    ).toEqual([]);
+    expect(
+      await db
+        .select({ requestId: pendingRequests.requestId })
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, sessionId)),
+    ).toEqual([{ requestId: "toolu_waits" }]);
+  });
+
+  test("[보안] why a routine's work was refused is kept with what the workspace's rules find hidden", async () => {
+    const { sessionId, gateway, register, judged } = await asking(false);
+    judged.unattended = true;
+    await register(gateway, "toolu_run", "It writes to customer-42.");
+    const kept = await db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(
+        and(
+          eq(events.sessionId, sessionId),
+          sql`${events.payload} ->> 'subtype' = 'unattended_refusal'`,
+        ),
+      );
+    expect(kept.map((row) => row.payload)).toMatchObject([
+      { reason: "It writes to [Hidden value: 고객 번호]." },
+    ]);
   });
 
   test("each request refused is told once of its own", async () => {

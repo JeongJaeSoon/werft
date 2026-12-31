@@ -169,9 +169,9 @@ const REPLACED_COPY: Record<
       staged: (n) =>
         `staged에만 있던 내용이 든 파일 ${n}개는 옆의 \`.staged\` 파일에 두었어요.`,
       commits: (n) =>
-        `지금 브랜치에 없는 커밋 ${n}개는 커밋하지 않은 변경이 됐어요.`,
-      branches: (n) => `다른 브랜치 ${n}개의 커밋은 옮기지 않았어요.`,
-      stashes: (n) => `stash ${n}개는 옮기지 않았어요.`,
+        `커밋 ${n}개는 옮기지 못해서 커밋하지 않은 변경이 됐어요.`,
+      branches: (n) => `다른 브랜치 ${n}개는 커밋을 다 옮기지 못했어요.`,
+      stashes: (n) => `stash ${n}개는 옮기지 못했어요.`,
     },
   },
   ja: {
@@ -184,9 +184,10 @@ const REPLACED_COPY: Record<
       staged: (n) =>
         `ステージにだけあった内容は、${n} 件のファイルの隣の \`.staged\` ファイルに置きました。`,
       commits: (n) =>
-        `今のブランチにないコミット ${n} 件は、未コミットの変更になりました。`,
-      branches: (n) => `他のブランチ ${n} 件のコミットは移していません。`,
-      stashes: (n) => `stash ${n} 件は移していません。`,
+        `コミット ${n} 件は移せなかったため、未コミットの変更になりました。`,
+      branches: (n) =>
+        `他のブランチ ${n} 件は、コミットをすべては移せませんでした。`,
+      stashes: (n) => `stash ${n} 件は移せませんでした。`,
     },
   },
   en: {
@@ -199,9 +200,10 @@ const REPLACED_COPY: Record<
       staged: (n) =>
         `Files whose staged content is kept beside them as \`.staged\`: ${n}.`,
       commits: (n) =>
-        `Commits not on the branch now, left as uncommitted changes: ${n}.`,
-      branches: (n) => `Other branches whose commits were not carried: ${n}.`,
-      stashes: (n) => `Stash entries not carried: ${n}.`,
+        `Commits that could not be moved, left as uncommitted changes: ${n}.`,
+      branches: (n) =>
+        `Other branches whose commits could not all be moved: ${n}.`,
+      stashes: (n) => `Stash entries that could not be moved: ${n}.`,
     },
   },
 };
@@ -222,8 +224,8 @@ export function workspaceReplacedNoticeText(
 }
 
 /**
- * One post per checkpoint the repository would not give the base of, and one
- * more after each restore that succeeded in between.
+ * One post per checkpoint and attached repository that would not give the
+ * base, and one more after each restore that succeeded in between.
  */
 export function remoteBaseRefusedDedupeKey(
   workspaceId: string,
@@ -231,22 +233,47 @@ export function remoteBaseRefusedDedupeKey(
   checkpointRevision: number,
   sessionLinkId: string,
   restoreSuccessCount = 0,
+  attachedId?: string,
 ): string {
   const key = `remote-base-refused:${workspaceId}:${sessionId}:${checkpointRevision}:${sessionLinkId}`;
   // Zero keeps the key earlier releases wrote.
-  return restoreSuccessCount === 0 ? key : `${key}:${restoreSuccessCount}`;
+  const counted =
+    restoreSuccessCount === 0 ? key : `${key}:${restoreSuccessCount}`;
+  return attachedId === undefined ? counted : `${counted}:${attachedId}`;
 }
 
-const REFUSED_COPY: Record<UserLocale, string> = {
-  ko: `저장소에 접근할 수 없어서 세션을 이어 가지 못하고 있어요. 바꾼 파일은 저장 지점에 그대로 있어요. 접근 권한을 되돌린 뒤 '${RECOVERY_LABELS.ko.retryRestore}'를 눌러 주세요.`,
-  ja: `リポジトリにアクセスできないため、セッションを続けられません。変更したファイルはチェックポイントに残っています。アクセス権を戻してから「${RECOVERY_LABELS.ja.retryRestore}」を押してください。`,
-  en: `The session cannot go on because its repository cannot be reached. The changed files are still in the checkpoint. Give the access back, then choose ${RECOVERY_LABELS.en.retryRestore}.`,
+const REFUSED_COPY: Record<
+  UserLocale,
+  { own: string; attached: (id: string) => string; next: string }
+> = {
+  ko: {
+    own: "저장소에 접근할 수 없어서 세션을 이어 가지 못하고 있어요.",
+    attached: (id) =>
+      `이 세션에 붙인 저장소 \`${id}\`에 접근할 수 없어서 세션을 이어 가지 못하고 있어요.`,
+    next: `바꾼 파일은 저장 지점에 그대로 있어요. 접근 권한을 되돌린 뒤 '${RECOVERY_LABELS.ko.retryRestore}'를 눌러 주세요.`,
+  },
+  ja: {
+    own: "リポジトリにアクセスできないため、セッションを続けられません。",
+    attached: (id) =>
+      `このセッションに追加したリポジトリ \`${id}\` にアクセスできないため、セッションを続けられません。`,
+    next: `変更したファイルはチェックポイントに残っています。アクセス権を戻してから「${RECOVERY_LABELS.ja.retryRestore}」を押してください。`,
+  },
+  en: {
+    own: "The session cannot go on because its repository cannot be reached.",
+    attached: (id) =>
+      `The session cannot go on because \`${id}\`, a repository attached to it, cannot be reached.`,
+    next: `The changed files are still in the checkpoint. Give the access back, then choose "${RECOVERY_LABELS.en.retryRestore}".`,
+  },
 };
 
+/** `attachedId` names the repository when it is not the session's own. */
 export function remoteBaseRefusedNoticeText(
   locale: UserLocale | null | undefined,
+  attachedId?: string,
 ): string {
-  return REFUSED_COPY[locale ?? DEFAULT_USER_LOCALE];
+  const copy = REFUSED_COPY[locale ?? DEFAULT_USER_LOCALE];
+  const why = attachedId === undefined ? copy.own : copy.attached(attachedId);
+  return locale === "ja" ? `${why}${copy.next}` : `${why} ${copy.next}`;
 }
 
 /** The stash entries a restore did not bring back, each reason with its count. */

@@ -1,12 +1,18 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { rootRouteId, useRouteContext } from "@tanstack/react-router";
 import { type ApiClient, isApiError, type RetryTiming } from "@werft-ai/client";
-import type { MASKED_HEADER_NAME } from "@werft-ai/contracts";
+import type {
+  MASKED_HEADER_NAME,
+  WEB_BUILD_HEADER_NAME,
+} from "@werft-ai/contracts";
+import { lastPress, markRefused, type Press, standing } from "@werft-ai/ui";
 import { useSyncExternalStore } from "react";
 import { createApiClient, type WebClientOptions } from "./api/client.ts";
+import { isLaterBuild, justRefreshed, ownBuild } from "./new-version.ts";
 
 // Spelled again because the web takes only types from contracts.
 const maskedHeader: typeof MASKED_HEADER_NAME = "x-werft-masked";
+const buildHeader: typeof WEB_BUILD_HEADER_NAME = "x-werft-web-build";
 
 /**
  * What the app builds once at start. The client and the cache reach screens
@@ -28,12 +34,19 @@ export interface Services {
    */
   onMasked: () => void;
   /**
+   * Set by the root layout; a write refused after its screen was left calls
+   * it, unless marked `meta.quiet`.
+   */
+  onLeftBehind: (error: Error) => void;
+  /**
    * Leaves the app for another site (an identity provider's consent page).
    * `false` when the page stays where it is (the demo).
    */
   readonly leave: (url: string) => unknown;
   /** Whether a flow at a login provider is being started; see `useLeave`. */
   readonly leaving: Flag;
+  /** Set for good once a server answers that serves a later console than this. */
+  readonly newVersion: Flag;
 }
 
 interface RepositoryWait {
@@ -60,6 +73,10 @@ export function createServices(
   } = {},
 ): Services {
   const leaving = flag();
+  const sentFrom = new WeakMap<
+    object,
+    { readonly press: Press | null; readonly path: string }
+  >();
   // Back from the other site the browser restores the page as it was left
   // (bfcache), with this still set. The first show of a page is not that:
   // a start may already be out by then.
@@ -90,7 +107,25 @@ export function createServices(
         },
       }),
       mutationCache: new MutationCache({
+        onMutate: (_variables, mutation) => {
+          sentFrom.set(mutation, {
+            press: lastPress(),
+            path: window.location.pathname,
+          });
+        },
+        // Runs before the mutation's own handlers, so whatever they draw
+        // stands by the button this write came from.
         onError: (error, _variables, _context, mutation) => {
+          const from = sentFrom.get(mutation);
+          markRefused(from?.press ?? null);
+          if (
+            from?.press &&
+            mutation.meta?.quiet !== true &&
+            from.path !== window.location.pathname &&
+            standing(from.press) === null &&
+            !isApiError(error, "UNAUTHORIZED")
+          )
+            services.onLeftBehind(error);
           if (
             mutation.meta?.public !== true &&
             isApiError(error, "UNAUTHORIZED")
@@ -101,11 +136,17 @@ export function createServices(
     }),
     onUnauthorized: () => {},
     onMasked: () => {},
+    onLeftBehind: () => {},
     leave: options.leave ?? ((url) => window.location.assign(url)),
     leaving,
+    newVersion: flag(),
   };
+  const own = ownBuild();
   services.client.use({
     onResponse({ response }) {
+      const theirs = response.headers.get(buildHeader);
+      if (own && theirs && isLaterBuild(theirs, own) && !justRefreshed())
+        services.newVersion.set(true);
       // A refused request stored nothing, so there is nothing to tell.
       if (response.ok && response.headers.has(maskedHeader)) {
         services.onMasked();

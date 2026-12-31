@@ -7,6 +7,8 @@ export type AccountNeedCall = { sessionId: string; attemptId: string };
  * from what holds then, and the turn is never told how that went.
  */
 export type AccountNeedStore = {
+  /** Whether the session answers in Slack now: a channel's thread or a DM. */
+  inSlack(sessionId: string): Promise<boolean>;
   /** Whether the session answers in a channel's thread now. */
   inChannelThread(sessionId: string): Promise<boolean>;
   /**
@@ -24,4 +26,25 @@ export type AccountNeedStore = {
   note(
     call: AccountNeedCall & { server: string; answeredRest: boolean },
   ): Promise<boolean>;
+  /**
+   * The MCP servers the agent has on that nobody connected, or whose own
+   * account the person has to sign in to again, by name: in a channel's thread
+   * those alone that take no account of a person's own (`servers`). None for a
+   * turn no person of the company asked in Slack.
+   */
+  unconnected(
+    call: AccountNeedCall,
+  ): Promise<{ name: string; connects: Connects }[]>;
+  /**
+   * The turn stops for want of one of `unconnected`: the person who asked is
+   * told. `goesOn`: the work does by itself once it is connected; else they
+   * have to ask again then. False when `server` is none of them; again in a
+   * turn adds nothing.
+   */
+  waitFor(
+    call: AccountNeedCall & { server: string },
+  ): Promise<{ goesOn: boolean; connects: Connects } | false>;
 };
+
+/** Whose account is missing, by who connects it: the asker theirs, or a manager the agent's. */
+export type Connects = "asker" | "manager";

@@ -27,6 +27,7 @@ const budget = (costUsd: number, agentStopped: boolean): Budget => ({
       stopped: costUsd === 0,
     },
     tokens: { spent: 0, reserved: 0 },
+    shortOfPercent: null,
   },
 });
 
@@ -91,6 +92,11 @@ type World = {
   refused: boolean;
   /** Whether sharing keeps a run out of the channel. */
   sharing: Awaited<ReturnType<Deps["sharingOf"]>>;
+  /** Whether the routine updates a repository's packages. */
+  updates: boolean;
+  /** Whether no guest is to know of the routine. */
+  closed: boolean;
+  guests: Awaited<ReturnType<Deps["guestsIn"]>>;
 };
 
 function placesOf(change: Partial<World> = {}) {
@@ -117,6 +123,9 @@ function placesOf(change: Partial<World> = {}) {
     budget: budget(100, false),
     refused: false,
     sharing: "internal",
+    updates: false,
+    closed: false,
+    guests: "absent",
     ...change,
   };
   const asked: string[] = [];
@@ -152,6 +161,7 @@ function placesOf(change: Partial<World> = {}) {
           ? null
           : ({
               id: ids.bindingId,
+              workspaceId: ids.workspaceId,
               agentId: ids.agentId,
               channelKind: "public_channel",
               mode: "on",
@@ -189,6 +199,10 @@ function placesOf(change: Partial<World> = {}) {
       asked.push(`sharing ${use}`);
       return world.sharing;
     },
+    guestsIn: async (...channel) => {
+      asked.push(`guests ${channel.join(" ")}`);
+      return world.guests;
+    },
   });
   return {
     read: () =>
@@ -196,6 +210,8 @@ function placesOf(change: Partial<World> = {}) {
         ...routine,
         createdByUserId: world.maker,
         threadTs: world.threadTs,
+        updatesRepositoryId: world.updates ? "app" : null,
+        closedToGuests: world.closed,
       }),
     asked,
   };
@@ -411,6 +427,48 @@ describe("routineRunPlaces", () => {
       expect(await blockOf(change)).toBe(block as never);
     },
   );
+
+  test.each([
+    [{}, null],
+    [{ guests: "present" }, "channel_guests"],
+    [{ guests: "unknown" }, "channel_guests"],
+    [{ sharing: "external" }, "channel_guests"],
+    [{ sharing: null }, "channel_guests"],
+    [{ guests: "present", budget: budget(0, true) }, "channel_guests"],
+  ] satisfies [Partial<World>, string | null][])(
+    "one that updates packages, in a channel %j: %s",
+    async (change, block) => {
+      expect(await blockOf({ ...change, updates: true })).toBe(block as never);
+    },
+  );
+
+  test.each([
+    ["members alone are in", {}, undefined],
+    ["a guest is in", { guests: "present" }, true],
+    ["who is in is not known", { guests: "unknown" }, true],
+  ] as const)(
+    "[보안] one no guest is to know of opens where %s, and is quiet but among members",
+    async (_, change, quiet) => {
+      const threadTs = "1792700000.000900";
+      const { read, asked } = placesOf({ closed: true, threadTs, ...change });
+      const at = await read();
+      expect(at.block === null && at.place.quiet).toBe(quiet as never);
+      // A quiet run has no thread, so what stands in it is not asked.
+      expect(asked.some((line) => line.startsWith("thread"))).toBe(!quiet);
+    },
+  );
+
+  test("the guests of the channel are asked of one that updates packages, not of any other", async () => {
+    const guests = `guests ${ids.workspaceId} ${ids.agentId} C0OPS`;
+    const updating = placesOf({ updates: true });
+    await updating.read();
+    expect(updating.asked).toContain(guests);
+    expect(updating.asked).toContain("sharing recall");
+    expect(await blockOf({ guests: "present" })).toBeNull();
+    const other = placesOf();
+    await other.read();
+    expect(other.asked).not.toContain(guests);
+  });
 
   test("the channel's listen setting, the agent's conversation switch and a membership not asked yet stop nothing", async () => {
     for (const listen of ["free", "mention", "off"] as const) {

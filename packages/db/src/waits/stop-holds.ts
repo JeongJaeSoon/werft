@@ -10,12 +10,16 @@ import {
   personWaitsOnTurn,
   type SubmittedTurn,
   submitterStands,
+  takenOut,
   takesUpEarlierMessage,
+  undoing,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { didItsWork, lastWokenTurnOf } from "./held-cause.ts";
 import {
+  nextLookColumns,
+  noteAfterTurn,
   reviewDealtWith,
   type SessionWait,
   type TopicWait,
@@ -42,17 +46,27 @@ export const lastWoken = sql`(
   WHERE e.target_id = w.id AND e.conversation_turn_id IS NOT NULL
   ORDER BY e.settled_at DESC LIMIT 1)`;
 
-/** Whether the turn `w` woke last did its work, so the wait is over. */
+/**
+ * Whether the turn `w` woke last did its work, so the wait is over. So is one
+ * for a time that a person's words were told of, though they stopped those.
+ */
 export const wokenTurnDone = () => sql`(w.state = 'waking' AND coalesce(
   CASE WHEN w.topic_id IS NOT NULL THEN (
     SELECT t.state = 'decided' FROM conversation_turns t
     WHERE t.id = ${lastWoken})
-  ELSE ${lastWokenTurnOf(sql.raw("w"), didItsWork)} END, false))`;
+  ELSE ${lastWokenTurnOf(
+    sql.raw("w"),
+    sql`(${didItsWork} OR (w.due_at IS NOT NULL
+      AND t.status = 'interrupted' AND t.taken_along))`,
+  )} END, false))`;
 
-/** Held from now; once it goes on, its writers are asked of anew too. */
-const HOLD_FOR_STOP = sql`state = 'held',
+/**
+ * Held from now; once it goes on, its writers are asked of anew too. Built at
+ * each use, as an import cycle can load this file before `wait-store.ts`.
+ */
+const holdForStop = () => sql`state = 'held',
   held_reason = 'emergency_stopped', held_at = clock_timestamp(),
-  next_check_at = NULL, author_check_at = NULL, author_checks = 0`;
+  ${nextLookColumns(null)}, author_check_at = NULL, author_checks = 0`;
 
 /**
  * Holds the open waits that `which` (SQL over `w`) names for an emergency
@@ -73,11 +87,11 @@ export async function holdWaitsOfStop<T>(
     SELECT 1 FROM agent_waits w WHERE ${open} ORDER BY w.id FOR UPDATE`);
   const ended = await endTurns();
   await tx.execute(sql`
-    UPDATE agent_waits w SET ${HOLD_FOR_STOP}
+    UPDATE agent_waits w SET ${holdForStop()}
     WHERE ${open} AND NOT ${wokenTurnDone()}`);
   // One that follows reviews is not over with the one it dealt with.
   await tx.execute(sql`
-    UPDATE agent_waits SET ${HOLD_FOR_STOP}, note = NULL,
+    UPDATE agent_waits SET ${holdForStop()}, note = ${noteAfterTurn},
       baseline = ${reviewDealtWith}
     WHERE id IN (SELECT w.id FROM agent_waits w
       WHERE ${open} AND w.follows_reviews AND ${wokenTurnDone()})`);
@@ -95,7 +109,7 @@ export async function holdWaitsGivenUp(
 ): Promise<void> {
   if (turnIds.length === 0) return;
   await tx.execute(sql`
-    UPDATE agent_waits w SET ${HOLD_FOR_STOP}
+    UPDATE agent_waits w SET ${holdForStop()}
     WHERE w.state = 'waking' AND w.id IN (
       SELECT e.target_id FROM inbound_events e
       WHERE e.target_kind = 'wait'
@@ -104,11 +118,13 @@ export async function holdWaitsGivenUp(
 
 /**
  * The turns people sent `session` since the stop held `w`. One that takes up
- * a message from before by itself is nobody's word since.
+ * a message from before by itself is nobody's word since, nor is one its person
+ * took out, or that only undoes such a message.
  */
 const sentSinceStop = (session: SQL) => sql`FROM turns
   WHERE turns.session_id = ${session} AND turns.created_at > w.held_at
-    AND ${personWaitsOnTurn} AND NOT ${takesUpEarlierMessage()}`;
+    AND ${personWaitsOnTurn} AND NOT ${takesUpEarlierMessage()}
+    AND NOT ${undoing(sql.raw("turns"))} AND NOT ${takenOut(sql.raw("turns"))}`;
 
 /** What people did since to put it back to work: a resume, or a recovery. */
 const resumedSinceStop = (session: SQL) => sql`FROM receipts r

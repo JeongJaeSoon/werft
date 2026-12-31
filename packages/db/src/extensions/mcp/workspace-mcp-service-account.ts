@@ -11,6 +11,7 @@ import {
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import { workspaceMcpConnections } from "../../schema.ts";
+import { folderKept } from "./mcp-default-folder.ts";
 import {
   acceptedOf,
   connectionOf,
@@ -20,8 +21,8 @@ import {
 } from "./workspace-mcp-records.ts";
 import {
   connectionFor,
-  DISCONNECTED,
   heldServer,
+  RECONNECTED,
   signsInWith,
   subjectOfReceipt,
   writeReceipt,
@@ -145,14 +146,14 @@ export const serviceAccountWrites = <Keys>({
       await tx
         .update(workspaceMcpConnections)
         .set({
-          ...DISCONNECTED,
-          state: "active",
+          ...RECONNECTED,
           generation,
           connectedByUserId: input.actorUserId,
           connectedAt: DB_NOW,
           accessExpiresAt: tokens.expiresAt,
           grantedScope: tokens.scope,
           account: { email: key.email, service: true, generation },
+          defaultFolder: folderKept(connection, key.email),
         })
         .where(connectionOf(server.id, ref));
       await writeReceipt(

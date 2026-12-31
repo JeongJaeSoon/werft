@@ -47,8 +47,10 @@ import { sessionCleanedUp, sessionHidingOf } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { actionableOfSession } from "./pending-status.ts";
+import { routineTitleWithheld } from "./routine-titles.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { FORKED_COLUMNS, PARTS_NOT_FORKED } from "./session-state.ts";
+import { sessionStateWord } from "./session-state-sql.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
@@ -352,6 +354,7 @@ export async function lockForkSource(
       createdByUserId: sessions.createdByUserId,
       createdByApiKeyId: sessions.createdByApiKeyId,
       agentReleaseId: sessions.agentReleaseId,
+      staysPrivate: sessions.staysPrivate,
     })
     .from(sessionForks)
     .innerJoin(sessions, eq(sessions.id, sessionForks.sourceSessionId))
@@ -419,6 +422,12 @@ export async function openFork(
   sessionId: string,
 ): Promise<void> {
   const { copied } = fork;
+  const ofSource = (
+    column:
+      | typeof checkpoints.remoteBaseCommit
+      | typeof checkpoints.remoteBaseAttached,
+  ) =>
+    sql`(SELECT ${column} FROM ${checkpoints} WHERE ${checkpoints.sessionId} = ${fork.sourceSessionId} AND ${checkpoints.revision} = ${fork.sourceRevision})`;
   const { takenOutputs, ...settled } = copied;
   await tx.insert(checkpoints).values({
     sessionId,
@@ -437,7 +446,8 @@ export async function openFork(
     outputsDigest: copied.outputsDigest,
     changedOutputs: takenOutputs ?? null,
     // The copied manifest keeps the source's remote base, so its row does.
-    remoteBaseCommit: sql`(SELECT ${checkpoints.remoteBaseCommit} FROM ${checkpoints} WHERE ${checkpoints.sessionId} = ${fork.sourceSessionId} AND ${checkpoints.revision} = ${fork.sourceRevision})`,
+    remoteBaseCommit: ofSource(checkpoints.remoteBaseCommit),
+    remoteBaseAttached: ofSource(checkpoints.remoteBaseAttached),
   });
   for (
     let start = 0;
@@ -516,7 +526,7 @@ export async function forkLinksOf(
   );
   const title = sql<
     string | null
-  >`(CASE WHEN ${sources.titleDeletedAt("sessions")} IS NULL THEN ${sessions.title} END)`;
+  >`(CASE WHEN ${sources.titleDeletedAt("sessions")} IS NULL AND NOT ${routineTitleWithheld(tx, viewer)} THEN ${sessions.title} END)`;
   const from = session.forkedFromSessionId;
   const [source] =
     from === null
@@ -532,6 +542,7 @@ export async function forkLinksOf(
       title,
       status: sessions.status,
       awaitingInput: sql<boolean>`exists (${actionableOfSession(tx)})`,
+      state: sessionStateWord(tx),
       createdAt: sessions.createdAt,
       revision: sql<number>`${sessions.forkedFromRevision}`,
     })
@@ -553,6 +564,7 @@ export async function forkLinksOf(
       id: row.id,
       title: row.title,
       status: publicStatus(row.status, row.awaitingInput),
+      state: row.state,
       created_at: row.createdAt.toISOString(),
       revision: row.revision,
     })),

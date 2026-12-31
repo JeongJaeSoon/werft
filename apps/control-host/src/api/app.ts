@@ -16,6 +16,7 @@ import {
   readyResponseSchema,
   SETTINGS_IMPORT_BODY_MAX_BYTES,
   SKILL_UPLOAD_BODY_MAX_BYTES,
+  WEB_BUILD_HEADER_NAME,
   type WebSessionId,
 } from "@werft-ai/contracts";
 import {
@@ -96,7 +97,7 @@ import {
   routeTemplate,
 } from "./request-tracing.ts";
 import { actionForScope, missingScope } from "./scope-policy.ts";
-import { createWebDistHandler } from "./web-dist.ts";
+import { createWebDistHandler, webBuildOf } from "./web-dist.ts";
 
 interface ApiVariables {
   // The alpha partition key; every existing route authorizes on it alone.
@@ -678,6 +679,17 @@ function useRequestLog(
   });
 }
 
+/**
+ * Who may read a thing decides whether it answers 404, so no error is one a
+ * proxy in front may keep and hand to the next person.
+ */
+function useUncachedErrors(app: ApiRouter): void {
+  app.use("*", async (context, next) => {
+    await next();
+    if (context.res.status >= 400) context.header("Cache-Control", "no-store");
+  });
+}
+
 /** A storage 503's log fields, or null when the error is no storage failure. */
 export function storageFailureFields(
   error: unknown,
@@ -868,6 +880,7 @@ export function createInternalApiApp(options: {
   const logger = options.logger ?? createLogger();
   const app = new OpenAPIHono<ApiEnvironment>({ strict: false });
   useRequestLog(app, logger, new RequestTracing(options.tracer));
+  useUncachedErrors(app);
   mountInternalRoutes(app, options.registerInternalRoutes);
   useErrorHandlers(app, logger, options.storagePressure);
   return app;
@@ -880,6 +893,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
   const v1 = new OpenAPIHono<ApiEnvironment>({ strict: false });
   const tracing = new RequestTracing(options.tracer);
   useRequestLog(app, logger, tracing);
+  useUncachedErrors(app);
 
   // Probes sit outside /v1 so an orchestrator needs no API key to call them.
   registerOpenApiRoute(app, "getHealth", (context) =>
@@ -928,6 +942,13 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       if (context.req.method === "POST") {
         slackEventResponses.count(context.res.status);
       }
+    });
+  }
+  const webBuild = options.webDistDir && webBuildOf(options.webDistDir);
+  if (webBuild) {
+    app.use("/v1/*", async (context, next) => {
+      await next();
+      context.header(WEB_BUILD_HEADER_NAME, webBuild);
     });
   }
   // Ahead of both /v1 routers, so the public routes are bounded too.

@@ -111,3 +111,98 @@ body {
 :root[lang="en"] [data-not-found] > [lang]:not([lang="en"]) {
   display: none;
 }
+
+/* `<Flow>`: an ordered list as a row of steps, a column on a phone. */
+.flow > ol {
+  display: grid;
+  gap: 2rem;
+  list-style: none;
+  padding: 0;
+}
+.flow > ol > li {
+  position: relative;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--werft-color-border);
+  border-radius: var(--werft-radius-control);
+  background: var(--werft-color-surface);
+  font-size: 0.875rem;
+}
+.flow > ol > li > :first-child {
+  margin-top: 0;
+}
+.flow > ol > li > :last-child {
+  margin-bottom: 0;
+}
+.flow > ol > li:not(:last-child)::after {
+  content: "↓" / "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 100%;
+  line-height: 2rem;
+  text-align: center;
+  color: var(--werft-color-muted-foreground);
+}
+@media (width >= 48rem) {
+  .flow > ol {
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+  }
+  .flow > ol > li:not(:last-child)::after {
+    content: "→" / "";
+    top: 0;
+    left: 100%;
+    width: 2rem;
+    height: 100%;
+    display: grid;
+    place-items: center;
+  }
+}
+
+/* The tables of the page about access by place: with no room for the columns
+   each row is a block of its own, titled by its first cell. The room is what
+   the page leaves beside its menus, not the window's. The names of the columns
+   are in the header, so a screen reader does not hear them twice. */
+:has(> table.stacked) {
+  container-type: inline-size;
+}
+@container (width < 44rem) {
+  table.stacked,
+  .stacked :is(tbody, tr, td) {
+    display: block;
+  }
+  table.stacked {
+    border: 0;
+    background: none;
+  }
+  .stacked thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .stacked tbody tr {
+    border: 1px solid var(--werft-color-border);
+    border-radius: var(--werft-radius-control);
+    background: var(--werft-color-surface);
+    padding: 0.75rem 1rem;
+  }
+  .stacked tbody tr + tr {
+    margin-top: 0.75rem;
+  }
+  .stacked tbody td {
+    border: 0;
+    padding: 0.25rem 0;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .stacked td:first-child {
+    font-weight: var(--werft-weight-medium);
+  }
+  .stacked td:not(:first-child)::before {
+    content: attr(data-column) ": " / "";
+    color: var(--werft-color-muted-foreground);
+  }
+}

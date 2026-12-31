@@ -86,6 +86,32 @@ const YOU_RECOVERED: MemberNotice = {
   kind: "admin_added",
   facts: { owner_name: "민호", by_name: null, via: "you_by_operator" },
 };
+const FOUND: MemberNotice = {
+  kind: "malicious_package_found",
+  facts: { name: "foo-utils", version: "1.0.6" },
+};
+const TAKEN: MemberNotice = { ...FOUND, kind: "malicious_package_taken" };
+const NO_ACCOUNTS: Extract<
+  MemberNotice,
+  { kind: "company_accounts_off" }
+>["facts"] = {
+  provider_id: "p-1",
+  provider_name: "Hanbit SSO",
+  disabled: [],
+  blocked: [],
+  unmatched: [],
+  held: [],
+  held_off: [],
+  unlinked: [],
+  unlinked_off: [],
+  primary_owner: [],
+  renamed: [],
+  unnumbered: [],
+  sign_in_changed: [],
+  stuck: [],
+  invites: 0,
+  agents: [],
+};
 
 const message = (
   notice: MemberNotice,
@@ -443,12 +469,242 @@ describe("what a notice says", () => {
       "ja",
       "オーナーになりました\nサーバーの運用者があなたをオーナーに設定しました。心当たりがない場合は、サーバーの運用者に確認してください。",
     ],
+    [
+      FOUND,
+      "ko",
+      "설치한 패키지가 악성으로 확인됐습니다\n이 워크스페이스의 세션이 설치한 패키지(foo-utils 1.0.6)가 악성으로 확인됐습니다. 이 패키지를 설치한 세션에서 쓴 비밀 값을 교체하세요.",
+    ],
+    [
+      TAKEN,
+      "en",
+      "An installed package was found to be malicious\nfoo-utils 1.0.6, which a session you started installed, was found to be malicious. Replace the secrets used in that session. If you can't, tell a workspace owner.",
+    ],
+    [
+      TAKEN,
+      "ja",
+      "インストール済みのパッケージが悪意のあるものと確認されました\nあなたが開始したセッションがインストールした foo-utils 1.0.6 が、悪意のあるパッケージと確認されました。そのセッションで使ったシークレットを交換してください。交換する権限がない場合は、ワークスペースオーナーに知らせてください。",
+    ],
   ] as [MemberNotice, "ko" | "en" | "ja", string][])(
     "%o in %s",
     (notice, locale, text) => {
       expect(message(notice, locale).text).toBe(text);
     },
   );
+
+  test("the owners are told who Slack turned off, what ended or was left, and where to undo it", () => {
+    const of = (
+      how: "disabled" | "blocked" | "still_in",
+      locale: "ko" | "en" | "ja",
+    ) =>
+      message(
+        {
+          kind: "member_access_ended",
+          facts:
+            how === "disabled"
+              ? { how, member_name: "Kim", invites: 2, agents: ["Docs", "Ops"] }
+              : { how, member_name: "Kim" },
+        },
+        locale,
+      ).text;
+    const [ko, en, ja] = (["ko", "en", "ja"] as const).map((locale) =>
+      of("disabled", locale),
+    );
+    expect(ko).toContain("Slack에서 Kim 님의 계정이 비활성화되었습니다.");
+    expect(ko).toContain("관리자가 없어진 에이전트: Docs, Ops.");
+    expect(ko).toContain("이 사람이 보낸 초대 2개가 취소되었습니다.");
+    expect(ko).toContain("멤버 화면에서 다시 활성화할 수 있습니다.");
+    expect(en).toContain("Agents left without a manager: Docs, Ops.");
+    expect(en).toContain("2 invites they sent were canceled.");
+    expect(ja).toContain(
+      "管理者がいなくなったエージェント: Docs、Ops。この人が送った招待 2 件が取り消されました。",
+    );
+    expect(of("blocked", "ko")).toContain("비활성화하지 않고");
+    // What the one told can do: only the operator moves that role for them.
+    expect(of("blocked", "ko")).toContain("서버 운영자에게 다른 오너를");
+    expect(of("blocked", "en")).toContain("ask the server operator");
+    expect(of("blocked", "ja")).toContain("サーバーの運用者に");
+    expect(of("still_in", "ko")).toContain("아무것도 바꾸지 않았습니다");
+  });
+
+  test("the owners are told whom the company turned off, and where to undo it", () => {
+    const facts = {
+      ...NO_ACCOUNTS,
+      disabled: ["Kim", "Lee"],
+      invites: 1,
+      agents: ["Docs"],
+    };
+    const of = (over: Partial<typeof facts>, locale: "ko" | "en" | "ja") =>
+      message(
+        { kind: "company_accounts_off", facts: { ...facts, ...over } },
+        locale,
+      ).text;
+    expect(of({}, "ko")).toBe(
+      "멤버를 비활성화했습니다\nHanbit SSO에서 계정이 비활성화되어 Werft에서도 비활성화했습니다: Kim, Lee. 되돌리려면 Hanbit SSO에서 다시 활성화하세요. 그래도 돌아오지 않으면 멤버 화면에서 다시 활성화하세요. 관리자가 없어진 에이전트: Docs. 비활성화된 사람이 보낸 초대 1개가 취소되었습니다.",
+    );
+    expect(of({}, "en")).toContain("To undo it, reactivate them in Hanbit SSO");
+    expect(of({}, "ja")).toContain("Kim、Lee。");
+    const none = { disabled: [], agents: [], invites: 0 };
+    const primary = { ...none, blocked: ["Park"] };
+    expect(of(primary, "ko")).toContain("오너의 로그인을 막았습니다");
+    expect(of(primary, "ko")).toContain("서버 운영자에게 다른 오너를");
+    const many = Array.from({ length: 12 }, (_, i) => `P${i}`);
+    expect(of({ disabled: many }, "en")).toContain("P9 and 2 more.");
+  });
+
+  const toldOf = (
+    as: readonly (keyof typeof NO_ACCOUNTS)[],
+    locale: "ko" | "en" | "ja",
+  ) =>
+    message(
+      {
+        kind: "company_accounts_off",
+        facts: {
+          ...NO_ACCOUNTS,
+          ...Object.fromEntries(
+            as.map((one) => [one, ["kim@example.invalid"]]),
+          ),
+        },
+      },
+      locale,
+    ).text;
+
+  test("each way an account came apart from its member says what to do about that one", () => {
+    const title = (as: keyof typeof NO_ACCOUNTS, locale: "ko" | "en" | "ja") =>
+      toldOf([as], locale).split("\n")[0];
+    expect(title("unlinked", "ko")).toBe(
+      "회사 계정과 연결이 끊긴 멤버가 있습니다",
+    );
+    expect(title("unlinked_off", "en")).toBe(
+      "Members are no longer linked to their company accounts",
+    );
+    for (const as of ["primary_owner", "sign_in_changed"] as const) {
+      expect(title(as, "ja")).toBe(
+        "メンバーに対応付けていない会社のアカウントがあります",
+      );
+    }
+    const says = {
+      unlinked: [
+        "본인이 로그인해 내 계정의 로그인 수단에서 Hanbit SSO 계정을 연결해야",
+        "logging in and connecting their Hanbit SSO account under Sign-in methods",
+        "本人がログインし、アカウント画面のログイン方法で Hanbit SSO のアカウントを連携すると",
+      ],
+      unlinked_off: [
+        "멤버 화면에서 다시 활성화하세요. 그 뒤 본인이 전에 쓰던 방법으로 로그인해",
+        "re-enable them on the members screen. They then link it by logging in",
+        "メンバー画面で再有効化してください。そのあと本人が以前の方法でログインし",
+      ],
+      primary_owner: [
+        "프라이머리 오너를 넘긴 뒤 직접 비활성화하세요",
+        "hand the role over to another owner, then disable them yourself",
+        "引き継いでから、無効化してください",
+      ],
+      sign_in_changed: [
+        "내 계정의 로그인 수단에서 앞의 Hanbit SSO 연결을 해제하고 다시 연결하세요",
+        "disconnect Hanbit SSO under Sign-in methods in My account",
+        "アカウント画面のログイン方法で以前の Hanbit SSO の連携を解除してから",
+      ],
+      renamed: [
+        "같은 사람이면 멤버 화면에서 다시 활성화하세요",
+        "For the same person, re-enable them on the members screen",
+        "同じ人の場合は、メンバー画面で再有効化してください",
+      ],
+      unnumbered: [
+        "번호(externalId)를 보내지 않아 같은 사람의 계정인지 알 수 없습니다",
+        "did not send an ID (externalId) for an account",
+        "番号（externalId）が送られていないため",
+      ],
+    } as const;
+    for (const [as, words] of Object.entries(says)) {
+      for (const [at, locale] of (["ko", "en", "ja"] as const).entries()) {
+        const text = toldOf([as as keyof typeof says], locale);
+        expect(text).toContain(words[at] ?? "");
+        expect(text).toContain("kim@example.invalid");
+      }
+    }
+  });
+
+  test("whoever has no way to log in and connect the account is not told to, and the others in the message are", () => {
+    const connects = {
+      ko: /본인이 .*로그인|같은 사람이면/,
+      en: /log in the way they did|logging in|For the same person|If it is the same person/,
+      ja: /本人が|同じ人の場合は/,
+    };
+    const instead = {
+      ko: "다시 활성화해도 들어올 방법이 없습니다. 그때는 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+      en: "does not let them in either. In that case, invite another email address of theirs; they start as a new member.",
+      ja: "再有効化しても参加する方法がありません。その場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
+    };
+    for (const locale of ["ko", "en", "ja"] as const) {
+      for (const as of [
+        "held",
+        "unlinked",
+        "unlinked_off",
+        "renamed",
+        "unnumbered",
+        "sign_in_changed",
+      ] as const) {
+        const alone = toldOf([as, "stuck"], locale);
+        expect(alone).toContain("kim@example.invalid");
+        expect(alone).toContain(instead[locale]);
+        expect(alone).not.toMatch(connects[locale]);
+        expect(toldOf([as], locale)).not.toContain(instead[locale]);
+      }
+      const both = message(
+        {
+          kind: "company_accounts_off",
+          facts: {
+            ...NO_ACCOUNTS,
+            held: ["kim@example.invalid", "lee@example.invalid"],
+            stuck: ["lee@example.invalid"],
+          },
+        },
+        locale,
+      ).text;
+      const [kim = "", lee = ""] = both.split("lee@example.invalid");
+      expect(kim).toMatch(connects[locale]);
+      expect(kim).not.toContain(instead[locale]);
+      expect(lee).toContain(instead[locale]);
+      expect(lee).not.toMatch(connects[locale]);
+    }
+  });
+
+  test("an account that is no one member's is told in other words when one member has its email than when several do", () => {
+    const of = (
+      as: "unmatched" | "held" | "held_off",
+      locale: "ko" | "en" | "ja",
+    ) => toldOf([as], locale);
+    expect(of("unmatched", "ko")).toBe(
+      "누구의 계정인지 정하지 못했습니다\n여러 멤버의 이메일이 한 Hanbit SSO 계정에 함께 등록되어 있어 누구의 계정인지 정하지 못했습니다: kim@example.invalid. 이 계정이 비활성화되어도 Werft에서는 아무도 비활성화하지 않습니다. 회사를 떠난 사람은 멤버 화면에서 직접 비활성화하세요.",
+    );
+    expect(of("unmatched", "en")).toContain("the emails of several members");
+    expect(of("unmatched", "ja")).toContain("複数のメンバー");
+    expect(of("held_off", "ko")).toContain(
+      "같은 사람인지 알 수 없어 아무도 비활성화하지 않았습니다: kim@example.invalid.",
+    );
+    expect(of("held_off", "en")).toContain("if it is the same person");
+    expect(of("held_off", "ja")).toContain("同じ人か確認できないため");
+    expect(of("held", "ko")).toBe(
+      "다른 사람의 계정에 남아 있는 이메일입니다\nHanbit SSO에서 다른 계정이 쓰는 이메일이 앞서 쓰던 사람의 Werft 계정에 남아 있습니다: kim@example.invalid. 새 사람은 이 주소로 들어올 수 없습니다. 새 사람이면 회사에서 다른 주소를 받아 그 주소로 초대하세요. 같은 사람이면 비활성 상태일 때는 멤버 화면에서 다시 활성화하세요. 새 Hanbit SSO 계정은 본인이 전에 쓰던 방법으로 로그인해 내 계정의 로그인 수단에서 연결해야 합니다. 앞의 Hanbit SSO 연결이 있으면 먼저 해제해야 합니다.",
+    );
+    expect(of("held", "en")).toContain("cannot join with this address");
+    expect(of("held", "ja")).toContain("このアドレスでは参加できません");
+  });
+
+  test("the owners are told a provider's accounts are not read, and since when", () => {
+    const notice: MemberNotice = {
+      kind: "company_accounts_unread",
+      facts: {
+        provider_id: "p-1",
+        provider_name: "Google",
+        since: "2026-12-29T09:04:00.000Z",
+      },
+    };
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const { text, blocks } = message(notice, locale);
+      expect(text).toContain("<!date^1798535040^");
+      expect(JSON.stringify(blocks)).toContain("/settings/workspace/login/p-1");
+    }
+  });
 
   test("one queued before the roles were renamed still says whom to ask", () => {
     const queued = (restored_by: string) =>
@@ -478,6 +734,8 @@ describe("what a notice says", () => {
       HIDDEN,
       ADDED,
       approve,
+      FOUND,
+      TAKEN,
     ].map(
       (notice) =>
         /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
@@ -492,6 +750,8 @@ describe("what a notice says", () => {
       `${CONSOLE}/sessions/hidden/h1`,
       `${CONSOLE}/members`,
       `${CONSOLE}/agents/slack-approvals`,
+      `${CONSOLE}/package-security`,
+      `${CONSOLE}/sessions`,
     ]);
   });
 
@@ -622,9 +882,9 @@ describe("the last notice of an app taken out", () => {
   };
 
   test.each([
-    ["ko", "Kim 님이 Acme의 Werft 앱을 Slack에서 해제했습니다."],
-    ["en", "Kim disconnected the Werft app of Acme from Slack."],
-    ["ja", "Kim さんがAcmeの Werft アプリを Slack から解除しました。"],
+    ["ko", "Kim 님이 Acme의 Werft 알림 앱을 Slack에서 해제했습니다."],
+    ["en", "Kim disconnected the Werft Notifications app of Acme from Slack."],
+    ["ja", "Kim さんがAcmeの Werft 通知アプリを Slack から解除しました。"],
   ] as const)("says who did it, in %s", (locale, said) => {
     expect(message(LAST, locale).text).toContain(said);
   });
@@ -669,10 +929,10 @@ describe("the last notice of an app taken out", () => {
 });
 
 describe("a request to hide a conversation, once settled", () => {
-  const over = (state: "hidden" | "refused" | "cancelled" | null) => ({
+  const over = (state: "hidden" | "refused" | "cancelled") => ({
     workspaceName: "Acme",
     kind: "conversation_hide_asked" as const,
-    settled: state && { state, requester_name: "Kim" },
+    settled: { state, requester_name: "Kim" },
   });
 
   test.each([
@@ -691,7 +951,6 @@ describe("a request to hide a conversation, once settled", () => {
       "cancelled",
       "Kim 님이 대화를 숨겨 달라는 부탁을 취소했습니다. 하실 일은 없습니다.",
     ],
-    ["ko", null, "하실 일은 없습니다."],
     [
       "en",
       "hidden",
@@ -707,7 +966,6 @@ describe("a request to hide a conversation, once settled", () => {
       "cancelled",
       "Kim withdrew the request to hide a conversation. There is nothing to do.",
     ],
-    ["en", null, "There is nothing to do."],
     [
       "ja",
       "hidden",
@@ -723,7 +981,6 @@ describe("a request to hide a conversation, once settled", () => {
       "cancelled",
       "Kim さんが会話を非表示にする依頼を取り消しました。必要な操作はありません。",
     ],
-    ["ja", null, "必要な操作はありません。"],
   ] as const)(
     "in %s, %s: says so with nothing to open",
     (locale, state, body) => {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   firstUpgrade,
   orderBroken,
+  ownerWriteAnswer,
   stopsFirst,
   upgradeOrder,
 } from "./upgrade-order.ts";
@@ -122,6 +123,36 @@ describe("stopsFirst", () => {
     } finally {
       rmSync(old, { recursive: true, force: true });
       rmSync(now, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("ownerWriteAnswer", () => {
+  const answer = (names: readonly string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "owner-write-"));
+    for (const name of names) writeFileSync(join(dir, name), "SELECT 1;\n");
+    try {
+      return ownerWriteAnswer(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test("numbered migrations without 0417 are from before the merge", () => {
+    expect(answer(["0416_a.sql"])).toBe(403);
+  });
+
+  test("0417, or the baseline that took it in, is after it", () => {
+    expect(answer(["0416_a.sql", "0417_merge_owner_into_admin.sql"])).toBe(200);
+    expect(answer(["20261226193415_baseline.sql"])).toBe(200);
+    expect(
+      ownerWriteAnswer(join(import.meta.dir, "../../packages/db/migrations")),
+    ).toBe(200);
+  });
+
+  test("anything else is not guessed at", () => {
+    for (const names of [[], ["20270101000000_other.sql"]]) {
+      expect(() => answer(names)).toThrow("cannot tell");
     }
   });
 });

@@ -8,8 +8,7 @@ import type {
   WaitState,
   WaitTargetKind,
 } from "@werft-ai/contracts";
-import type { AskedPush } from "../action/ports/asked-push.ts";
-import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
+import { plain, REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
 
 /**
  * The moves a wait's state may make, and only these. `waking` goes back to
@@ -52,6 +51,44 @@ export function expiresAtOnArm(input: {
   return input.asked ?? new Date(input.now.getTime() + WAIT_DEFAULT_LIFE_MS);
 }
 
+/**
+ * How long after its time a wait for one may still wake, when nothing could
+ * then: the session was at work, the agent paused, the server down. Past it
+ * the wait ends and the person who asked is told.
+ */
+export const WAIT_TIME_GRACE_MS = 86_400_000;
+
+export const WAIT_CHAIN_QUIET_MS = 7 * 86_400_000;
+
+export const WAIT_CHAIN_SAME_ANSWERS = REPEAT_RUN_STOP_TIMES;
+
+/**
+ * Whether turns that waits woke may not set the next time by themselves: no
+ * person had a turn for a week, or the last three woken turns since one did
+ * (`answers`, oldest first) said the same. One a person's turn sets is never
+ * refused so, however far ahead it is.
+ */
+export function timeChainOver(input: {
+  now: Date;
+  lastPersonAt: Date | null;
+  answers: readonly (string | null)[];
+}): boolean {
+  const { now, lastPersonAt, answers } = input;
+  if (
+    lastPersonAt === null ||
+    now.getTime() - lastPersonAt.getTime() >= WAIT_CHAIN_QUIET_MS
+  ) {
+    return true;
+  }
+  const last = answers
+    .slice(-WAIT_CHAIN_SAME_ANSWERS)
+    .map((answer) => answer && plain(answer));
+  return (
+    last.length === WAIT_CHAIN_SAME_ANSWERS &&
+    last.every((answer) => answer && answer === last[0])
+  );
+}
+
 /** Whether a wait's end date has come. */
 export const waitExpired = (now: Date, expiresAt: Date) =>
   now.getTime() >= expiresAt.getTime();
@@ -92,10 +129,8 @@ export function ciFailureShape(failedChecks: readonly string[]): string {
   return shapeHash(["checks", ...[...new Set(failedChecks)].sort()]);
 }
 
-/** The shape of a push that did not go through: why, as its code. */
-export function pushFailureShape(code: string): string {
-  return shapeHash(["push", code]);
-}
+/** The shape of a push an earlier version was to send, which no one sends now. */
+export const PUSH_FAILED_SHAPE = shapeHash(["push", "server_updated"]);
 
 /**
  * The shape of a woken turn that did none of its work, whatever the reason:
@@ -104,34 +139,6 @@ export function pushFailureShape(code: string): string {
 export const WOKEN_TURN_FAILED_SHAPE = shapeHash(["turn"]);
 
 const wokenTurnFailed = (shape: string) => shape === WOKEN_TURN_FAILED_SHAPE;
-
-/** How often a push a wait hangs on is looked at: in the database, not GitHub. */
-export const WAIT_PUSH_LOOK_EVERY_MS = 15_000;
-
-/**
- * What a wait does while it hangs on a push of its session: `later`, it is on
- * its way or its pull request is; `read`, GitHub can be read; `failed`, the
- * agent hears why; `end`, its turn was stopped or broke off, and no turn may
- * start by itself after that. `number` is the wait's own, null while it has
- * none.
- */
-export function pushStands(
-  number: number | null,
-  push: AskedPush,
-):
-  | { next: "later" }
-  | { next: "read"; pullRequestNumber: number }
-  | { next: "failed"; code: string }
-  | { next: "end" } {
-  if (push.turnCut) return { next: "end" };
-  const known = number ?? push.pullRequestNumber;
-  const code =
-    push.failure ?? (known === null ? push.pullRequestFailure : null);
-  if (code !== null) return { next: "failed", code };
-  return known !== null && push.pushed
-    ? { next: "read", pullRequestNumber: known }
-    : { next: "later" };
-}
 
 /** What came of what the wait waited for, as far as failures go. */
 export type WaitOutcomeSeen =
@@ -145,7 +152,7 @@ export type WaitOutcomeSeen =
   | { kind: "turn_done" }
   // A person wrote in the session or thread: so do they.
   | { kind: "person_wrote" }
-  // A review, a merge or a reply: no failure, and nothing starts over.
+  // A review, a merge, a reply or a time: no failure, and nothing starts over.
   | { kind: "happened" };
 
 /**
@@ -370,13 +377,16 @@ export type InboundSeen =
        * same thing seen again while it is open is the same event.
        */
       armNumber: number;
-      seen:
-        | { kind: "pr_checks"; headSha: string }
+      seen: /** `failure` tells a run of them from another, on the same commit. */
+        | { kind: "pr_checks"; headSha: string; failure?: number | null }
         | { kind: "pr_review"; reviewId: string }
+        | { kind: "pr_comment"; commentId: string }
         | { kind: "pr_merged"; pullRequestNumber: number };
     }
-  /** The push the wait waits on first did not go through. */
-  | { source: "werft_push"; armNumber: number; pushIntentId: string }
+  /** The push an earlier version's wait hangs on is sent by no one. */
+  | { source: "werft_push"; armNumber: number; waitId: string }
+  /** The time the wait was set for came. */
+  | { source: "werft_clock"; armNumber: number; dueAt: Date }
   | { source: "slack"; armNumber: number; appId: string; eventId: string };
 
 /**
@@ -391,14 +401,20 @@ export function inboundDedupeKey(event: InboundSeen): string {
     return JSON.stringify(["slack", armNumber, appId, eventId]);
   }
   if (event.source === "werft_push") {
-    return JSON.stringify(["werft_push", event.armNumber, event.pushIntentId]);
+    return JSON.stringify(["werft_push", event.armNumber, event.waitId]);
+  }
+  if (event.source === "werft_clock") {
+    const { armNumber, dueAt } = event;
+    return JSON.stringify(["werft_clock", armNumber, dueAt.toISOString()]);
   }
   const { seen } = event;
   const what =
     seen.kind === "pr_checks"
-      ? seen.headSha
+      ? `${seen.headSha}${seen.failure ? `/${seen.failure}` : ""}`
       : seen.kind === "pr_review"
         ? seen.reviewId
-        : String(seen.pullRequestNumber);
+        : seen.kind === "pr_comment"
+          ? seen.commentId
+          : String(seen.pullRequestNumber);
   return JSON.stringify(["github_read", event.armNumber, seen.kind, what]);
 }

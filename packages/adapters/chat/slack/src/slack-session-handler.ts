@@ -60,6 +60,7 @@ import {
 } from "./slack-decision.ts";
 import { typedSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
+import { tellFailedInput } from "./slack-failed-input.ts";
 import { tellHiddenThread } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
@@ -79,7 +80,7 @@ import {
   heldSlackPost,
   slackBodyOf,
   slackMessageSchema,
-  unreadablePlace,
+  warnUnreadablePlace,
 } from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
@@ -128,10 +129,10 @@ import {
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
   stoppedWorkHandling,
-  stoppedWorkKeptNotice,
   stoppedWorkLineKey,
   stoppedWorkLocale,
   stoppedWorkNotice,
+  tellKept,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
 import {
@@ -206,17 +207,7 @@ export function createSlackSessionHandler(
     // channel join.
     if (!parsed.success) {
       // Slack never sends one: a retry would only fail it again.
-      const unreadable = unreadablePlace(raw);
-      if (unreadable.length > 0) {
-        const { channel } = raw as { channel: string };
-        deps.logger.warn("Slack message's place is unreadable; dropped", {
-          id: claim.id,
-          event_id: claim.eventId,
-          ...(unreadable.includes("channel") ? {} : { channel }),
-          fields: unreadable,
-        });
-      }
-      return;
+      return warnUnreadablePlace(deps, claim, raw);
     }
     const ids = { id: claim.id, event_id: claim.eventId };
     const event = await slackAskNow(deps.boundReplies, claim, parsed.data);
@@ -371,6 +362,13 @@ export function createSlackSessionHandler(
         return null;
       }
       if (beforeApproval(event.ts, live.approvedAt)) return null;
+      if (
+        event.thread_ts !== undefined &&
+        (await threadMuted(deps, here, { link: null, sessionId: null }))
+      ) {
+        deps.logger.info("Slack reply in a muted thread not judged", ids);
+        return null;
+      }
       const buffered = heldSlackPost(event);
       if (!messageTextSchema.safeParse(buffered.body).success) return null;
       // Files alone, put to no one, say nothing to judge.
@@ -761,6 +759,15 @@ export function createSlackSessionHandler(
           : "closed";
       // A mention of work done waits out its close as it always did.
       if (mentioned && work !== "open") return "current_path";
+      // Muted, nothing would be said there: whether to speak is not asked.
+      // Work going on still takes what is said to it.
+      if (
+        work === "closed" &&
+        (await threadMuted(deps, here, { link: { id: linkId }, sessionId }))
+      ) {
+        deps.logger.info("Slack reply in a muted thread not judged", ids);
+        return null;
+      }
       const waitMs = slackTaskReplyWaitMs(deps, work === "open", ids);
       // A wait of none: work going on takes its replies as before.
       if (work === "open" && waitMs === 0 && !held) return "current_path";
@@ -1340,9 +1347,10 @@ export function createSlackSessionHandler(
 
     /**
      * The mention or DM as a turn of its thread's topic, the person who
-     * wrote it its requester as the decision recorded them; a DM's topic is
-     * in that person's DM conversation, one topic per top-level DM. The
-     * thread shows "processing" until the Slack role's pass ends the turn.
+     * wrote it its requester as the decision recorded them. A DM in no
+     * thread is of that person's own talk, answered in the DM itself: a status
+     * there would open a thread under it. Any other thread shows "processing"
+     * until the Slack role's pass ends the turn.
      */
     const mentionTurn = async (
       botToken: string,
@@ -1351,13 +1359,9 @@ export function createSlackSessionHandler(
       slackSubject: MentionTurnRequest["surfaceSubject"],
       behind: Pick<MentionTurnRequest, "carried" | "written">,
     ): Promise<void> => {
-      if (requesterUserId === null) {
-        deps.logger.info("Slack mention not made a turn", {
-          ...ids,
-          reason: "no_linked_person",
-        });
-        return;
-      }
+      const notMade = (reason: string) =>
+        deps.logger.info("Slack mention not made a turn", { ...ids, reason });
+      if (requesterUserId === null) return notMade("no_linked_person");
       await stillOurs();
       // A task may have taken the thread since it was read.
       if (found === null) {
@@ -1376,8 +1380,10 @@ export function createSlackSessionHandler(
       if (conversation === null) {
         throw new Error("A Slack channel has no conversation");
       }
+      const inTalk = dm && event.thread_ts === undefined;
       // Before a runtime can take the turn, so an ending never comes first.
       const processing = async () => {
+        if (inTalk) return;
         try {
           await deps.slack.setStatus(botToken, {
             channelId: event.channel,
@@ -1404,13 +1410,20 @@ export function createSlackSessionHandler(
           workspaceId: agent.workspaceId,
           agentId: agent.agentId,
           conversationId: conversation.id,
-          topicId: await deps.threadSessions.topicOf(
-            place,
-            claim.teamId,
-            threadTs,
-            agent,
-            conversation,
-          ),
+          topicId: inTalk
+            ? await deps.threadSessions.floorOf(
+                place,
+                claim.teamId,
+                agent,
+                conversation,
+              )
+            : await deps.threadSessions.topicOf(
+                place,
+                claim.teamId,
+                threadTs,
+                agent,
+                conversation,
+              ),
           installationId: agent.installationId,
           message: {
             teamId: claim.teamId,
@@ -1426,13 +1439,7 @@ export function createSlackSessionHandler(
         },
         processing,
       );
-      if (started.outcome !== "queued") {
-        deps.logger.info("Slack mention not made a turn", {
-          ...ids,
-          reason: started.outcome,
-        });
-        return;
-      }
+      if (started.outcome !== "queued") return notMade(started.outcome);
       deps.logger.info("Slack mention made a conversation turn", {
         ...ids,
         turn_id: started.turnId,
@@ -1516,10 +1523,8 @@ export function createSlackSessionHandler(
       return null;
     };
 
-    // Says what became of a call kept for paused work; set by `stoppedWorkEnds`.
-    let tellKept:
-      | ((appended: Parameters<typeof stoppedWorkKeptNotice>[1]) => unknown)
-      | undefined;
+    // The paused work the call is kept for; set by `stoppedWorkEnds`.
+    let keptFor: StoppedWork | null = null;
     /**
      * A post in the thread of work that is stopped or paused: no
      * turn is made of it. An unmentioned reply has a line enqueued for its
@@ -1577,25 +1582,7 @@ export function createSlackSessionHandler(
       // alone, once the session took it. A call the session already refused
       // is not asked of it again.
       if (handling === "take" && resume) {
-        if (!fromBot) {
-          tellKept = async (appended) => {
-            const kept = stoppedWorkKeptNotice(stopped, appended, {
-              installationId: agent.installationId,
-              surfaceRef,
-              sessionId,
-              slackUserId: event.user,
-              ts: event.ts,
-            });
-            if (kept === null) return;
-            await deps.notices.record({
-              ...line,
-              notice: { message: kept.message },
-              slackUserId: event.user,
-              reason: "work_stopped",
-              onceKey: kept.onceKey,
-            });
-          };
-        }
+        keptFor = stopped;
         return false;
       }
       if (handling === "take" && fromBot) return true;
@@ -1767,6 +1754,11 @@ export function createSlackSessionHandler(
     if (addressed !== undefined && !fromBot && (dm || mentioned)) {
       addressed.tell = tellGaveUp;
     }
+    const route = await deps.threadSessions.route(
+      agent.installationId,
+      surfaceRef,
+    );
+    if (route === "revoked") return;
     /**
      * A person's unmentioned reply in a bound thread, in `shadow` and when the
      * poster may be heard: its rule's call, for M1 to judge beside it. The turn
@@ -1782,6 +1774,7 @@ export function createSlackSessionHandler(
       }
       const place = await channelPlace();
       if (place.rollout !== "shadow") return {};
+      if (await threadMuted(deps, here, route)) return {};
       const unheard = await deps.audience.unheardReason({
         agentId: agent.agentId,
         teamId: claim.teamId,
@@ -1794,11 +1787,6 @@ export function createSlackSessionHandler(
         judgment: { rule: judgeThreadReply(event.text, agent.botUserId) },
       };
     };
-    const route = await deps.threadSessions.route(
-      agent.installationId,
-      surfaceRef,
-    );
-    if (route === "revoked") return;
     const found = route.link;
     if (addressed !== undefined && !fromBot && found !== null) {
       addressed.tell = tellGaveUp;
@@ -2656,13 +2644,13 @@ export function createSlackSessionHandler(
           placeObserved: [event.channel],
           ...slackTraceOf(claim),
           origin: messageOrigin(slackMessage, {
+            ownMessageLength: message.length,
             topic: {
               topicId,
               engagement: "bound",
               ...(await replyJudgment()),
               ...taken,
-              // Each reply a stop left unheard is the turn's input under its
-              // poster, as a carried post that is context.
+              // Each reply a stop left unheard is its poster's, as context.
               ...(sent.kept === 0
                 ? {}
                 : {
@@ -2693,7 +2681,15 @@ export function createSlackSessionHandler(
                 }),
           }),
         });
-        await tellKept?.(appended);
+        if (!fromBot) {
+          await tellKept(deps, here, keptFor, appended, {
+            installationId: agent.installationId,
+            surfaceRef,
+            sessionId: joined,
+            slackUserId: event.user,
+            ts: event.ts,
+          });
+        }
         if (sent.kept > 0) {
           deps.logger.info("Slack turn takes the replies a stop left unheard", {
             ...ids,
@@ -2901,22 +2897,8 @@ export function createSlackSessionHandler(
         });
         return;
       }
-      // The error ends the row `failed` on its last try: the writer is told.
-      if (
-        addressed.tell !== undefined &&
-        addressed.told !== true &&
-        slackInboundLastTry(claim.attempts) &&
-        !(error instanceof SlackLeaseLost) &&
-        !(error instanceof SlackInboundDeferred) &&
-        !(error instanceof SlackInboundDropped)
-      ) {
-        await addressed.tell().catch((told: unknown) =>
-          deps.logger.warn("Slack failed input not told", {
-            id: claim.id,
-            event_id: claim.eventId,
-            error: told,
-          }),
-        );
+      if (!(error instanceof SlackLeaseLost)) {
+        await tellFailedInput(deps, claim, addressed, error);
       }
       throw error;
     }

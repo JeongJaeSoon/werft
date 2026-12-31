@@ -85,6 +85,27 @@ export async function recordChannelFindings(
 }
 
 /**
+ * The turns that read the channels of the routines' runs whose session is not
+ * there yet: what they came to is told to that session.
+ */
+export async function turnsOfRunsReads(
+  tx: Database,
+  routineIds: readonly string[],
+): Promise<string[]> {
+  if (routineIds.length === 0) return [];
+  return rowsOf<{ turn_id: string }>(
+    await tx.execute(sql`
+      SELECT c.turn_id::text AS turn_id
+      FROM routine_runs run JOIN look_around_channels c ON c.run_id = run.id
+      WHERE run.routine_id IN (SELECT asked.id::uuid
+          FROM jsonb_array_elements_text(
+            ${JSON.stringify(routineIds)}::jsonb) AS asked(id))
+        AND run.state = 'open' AND run.session_id IS NULL
+        AND c.turn_id IS NOT NULL`),
+  ).map((row) => row.turn_id);
+}
+
+/**
  * Lets go of what a run's channels came to. A statement of its own after the
  * run's row moved in `tx`: one that waited for a report to commit reads it.
  */

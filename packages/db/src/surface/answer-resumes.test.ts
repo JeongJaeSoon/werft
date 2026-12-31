@@ -35,6 +35,7 @@ import { createPostgresConversationCalls } from "../conversations/conversation-c
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
+import { markWorkLate } from "../conversations/conversation-turns.ts";
 import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
 import {
   holdBufferedInput,
@@ -1451,7 +1452,10 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     expect(claims.filter((claim) => claim.threadTs !== "")).toEqual([]);
   });
 
-  test("a start or a hand-off of what it cancelled, under way as it came and went, is refused", async () => {
+  test.each([
+    "it cancelled, under way as it came and went,",
+    "was told of as late meanwhile",
+  ])("a start or a hand-off of what %s is refused", async (ended) => {
     const spawning = await asked("spawn_task");
     const routing = await asked("route_to_task");
     const linkId = randomUUID();
@@ -1470,7 +1474,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
         start: await slackSessionInputParticipation.startRefused(tx, {
           workspaceId,
           releaseId: RELEASE,
-          threadLinkId: linkId,
+          task: { threadLinkId: linkId },
           from: {
             place: { team_id: TEAM, channel_id: CHANNEL, ts: rows[0]?.ts },
             carriesSources: false,
@@ -1482,8 +1486,14 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
         } as never),
       }));
     expect(await begun()).toEqual({ start: null, handOffEnded: false });
-    await halt.stop();
-    await halt.end();
+    if (ended.startsWith("it cancelled")) {
+      await halt.stop();
+      await halt.end();
+    } else {
+      for (const turnId of [spawning, routing]) {
+        expect(await markWorkLate(db, turnId, async () => false)).toBe(true);
+      }
+    }
     expect(await begun()).toEqual({ start: "conflict", handOffEnded: true });
   });
 
@@ -1560,6 +1570,15 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     );
     if (options.home === true) {
       await client.query("UPDATE surface_bindings SET home = true");
+      await client.query(
+        `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+           installation_id, external_surface_id, surface_kind, mode, home,
+           ceiling_actions, ceiling_disclosure)
+         SELECT gen_random_uuid(), $1, $2, 'slack', $3, channel,
+           'public_channel', 'on', false, '{}', 'summary'
+         FROM unnest(ARRAY['C0ROUTINE', 'C0READ']) channel`,
+        [workspaceId, agentId, installationId],
+      );
       await client.query(
         "INSERT INTO look_around_channels (run_id, source_id, channel_id) VALUES ($1, $2, 'C0READ')",
         [runId, randomUUID()],

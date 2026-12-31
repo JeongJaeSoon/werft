@@ -154,10 +154,9 @@ export function InspectedHttps() {
                 done: "networkAccess.ca.created",
               });
             }}
+            busy={rotate.isPending && t("networkAccess.ca.createPending")}
           >
-            {rotate.isPending
-              ? t("networkAccess.ca.createPending")
-              : t("networkAccess.ca.create")}
+            {t("networkAccess.ca.create")}
           </Button>
         </div>
       </SettingsSection>
@@ -201,7 +200,7 @@ export function InspectedHttps() {
         {items.map((ca) => (
           <RowListItem
             key={ca.id}
-            className="max-sm:flex-col max-sm:items-start"
+            className="max-md:flex-col max-md:items-start max-md:*:data-werft-button:self-end"
           >
             <RowLines>
               <div className="flex flex-wrap items-center gap-2">

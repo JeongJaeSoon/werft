@@ -31,13 +31,13 @@ import {
   userOf,
   userTimeZoneAnswer,
 } from "./slack-bot-answers.ts";
-import { threadOfPermalink } from "./slack-message-place.ts";
 import { postWithFiles } from "./slack-post-files.ts";
 import { slackMaskedCall } from "./slack-secret-mask.ts";
 import {
   type SlackThreadApi,
   type SlackThreadMessage,
   slackThreadField,
+  threadOfPermalink,
 } from "./slack-thread-api.ts";
 
 export type { SlackThreadApi, SlackThreadMessage };
@@ -600,6 +600,7 @@ export interface SlackBotApi {
     name: string;
     is_private: boolean;
     is_mpim?: boolean | undefined;
+    is_archived?: boolean | undefined;
   }>;
   /**
    * `conversations.info`: a channel's name and whether it is private. A
@@ -732,6 +733,8 @@ export interface SlackBotSender {
       };
       /** A person's own words, posted under their name and left as written. */
       personsWords?: true;
+      /** Shown once in the channel as well as in its thread. */
+      broadcast?: true;
     },
   ): Promise<SlackSendResponse>;
   /**
@@ -975,9 +978,10 @@ export function createSlackBotApi(
             ...(bot_id === undefined ? {} : { botId: bot_id }),
             ...(thread_ts === undefined ? {} : { threadTs: thread_ts }),
           })),
-        nextCursor: whole
-          ? null
-          : answer.response_metadata?.next_cursor || null,
+        nextCursor:
+          whole && input.oldest === undefined
+            ? null
+            : answer.response_metadata?.next_cursor || null,
       };
     },
 
@@ -1263,6 +1267,7 @@ export function createSlackBotApi(
       const body = {
         channel: input.channelId,
         ...slackThreadField(input.threadTs),
+        ...(input.broadcast && { reply_broadcast: true }),
         text: input.text,
         ...(input.username === undefined ? {} : { username: input.username }),
         ...(input.iconUrl === undefined ? {} : { icon_url: input.iconUrl }),

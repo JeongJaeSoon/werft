@@ -1,6 +1,6 @@
 import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
 import {
-  agentDeleted,
+  agentDoorOf,
   checkStorageCounter,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
@@ -17,7 +17,6 @@ import {
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
-  createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
   createPostgresGitHubInstallationStore,
@@ -31,13 +30,10 @@ import {
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresLoginMethodStore,
-  createPostgresLoginProviderAdminStore,
-  createPostgresLoginProviderStore,
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresProfileStore,
-  createPostgresPullRequests,
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
   createPostgresSecretStore,
@@ -51,8 +47,6 @@ import {
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
-  createPostgresSkillGitSourceStore,
-  createPostgresSkillRepositoryStore,
   createPostgresSlackAppApprovalStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackGuestSetting,
@@ -83,13 +77,8 @@ import {
   reportComponentAddresses,
 } from "@werft-ai/db/component-addresses";
 import { sessionPackagesSwitch } from "@werft-ai/db/package-security";
+import { createLogger, parseTracingSettings } from "@werft-ai/observability";
 import {
-  createLogger,
-  parseTracingSettings,
-  sanitizeText,
-} from "@werft-ai/observability";
-import {
-  type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
   conversationCallGates,
   createAchievementRuleService,
@@ -101,33 +90,25 @@ import {
   createApiKeyService,
   createCatalogRegistry,
   createConversationRuntimeTurns,
-  createExtensionBundleService,
   createGitHubAppService,
   createGitHubPackagesService,
   createGitHubPackagesTokenVerifier,
   createGitHubRepositoryService,
   createGitHubSettingsService,
   createGitHubWebhookDeliveries,
-  createGitHubWorkService,
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
   createMemberService,
   createOutcomeRefresher,
-  createPullRequestService,
-  createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
   createSessionOutputService,
   createSessionPushList,
   createSessionService,
-  createSessionShareService,
   createSessionTitler,
   createSettingsConsoleService,
-  createSkillRepositoryService,
-  createSkillService,
-  createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
   publicUpstreamJudge,
@@ -145,14 +126,21 @@ import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAchievementJudge } from "../wiring/achievement-judge.ts";
-import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
+import { wireAgentStatus, wireWorkFinding } from "../wiring/agent-status.ts";
+import { wireRepositoryAttachments } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { wireChannelReads } from "../wiring/channel-reading.ts";
 import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { wireCompanyRepositories } from "../wiring/company-repositories.ts";
+import {
+  wireConsoleRoutines,
+  wireRoutineCards,
+} from "../wiring/console-routines.ts";
 import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
+import { wireDmMoves } from "../wiring/dm-moves.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
@@ -164,17 +152,14 @@ import {
   wireGitHubManifestConverter,
   wireGitHubMcp,
   wireGitHubRegistry,
-  wireGitHubSkillReader,
 } from "../wiring/github-api.ts";
-import { githubPushed } from "../wiring/github-pushed.ts";
+import { wireGitHubWork } from "../wiring/github-work.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
+import { wireLoginProviders } from "../wiring/login-providers.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
-import {
-  wireCompanyMasking,
-  wireMaskingRules,
-} from "../wiring/masking-rules.ts";
+import { wireCompanyMasking } from "../wiring/masking-rules.ts";
 import { registerFileRoutes } from "../wiring/message-files.ts";
 import { connectMonitoring, startMonitoring } from "../wiring/monitoring.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
@@ -185,12 +170,11 @@ import {
   wireBranchHeads,
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
+import { saidWorkParts, wireWorkStops } from "../wiring/said-work.ts";
 import { loadSecretKey, openSecretBox } from "../wiring/secret-box.ts";
+import { wireSessionShares } from "../wiring/session-shares.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { wireSignIn } from "../wiring/sign-in.ts";
-import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
-import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
-import { skillRepositoryLog } from "../wiring/skill-repository-log.ts";
 import {
   slackActiveReleaseWarning,
   slackEventsStores,
@@ -206,12 +190,13 @@ import {
 import { wireLinkedAccounts } from "../wiring/slack-home-tabs.ts";
 import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
 import { startStarterQuestions } from "../wiring/starter-questions.ts";
+import { wireTalkFolding } from "../wiring/talk-folding.ts";
 import { startDueReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
+import { wireWebReads } from "../wiring/web-read.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
-  werftMcpFaultLog,
-  werftMcpStores,
   wireLookAroundTargetReader,
+  wireWerftMcpServer,
 } from "../wiring/werft-mcp-stores.ts";
 import { wireSlackTurns } from "../wiring/worker-turns.ts";
 import { wireAgentMcp, wireMcpEgress } from "../wiring/workspace-mcp.ts";
@@ -274,11 +259,10 @@ import {
 } from "./egress/egress-authorizer.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
-import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
+import { extensionDepsFor } from "./extension-deps.ts";
 import {
   egressTrustSource,
   mcpStoresFor,
-  repositorySkillGate,
   turnHandOut,
   workerAnswerLogs,
   workerStores,
@@ -346,8 +330,6 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
-import { createProviderAdmin } from "./provider-admin.ts";
-import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
@@ -363,7 +345,6 @@ import {
   registerPublicInviteRoutes,
 } from "./routes/access-control/invites.ts";
 import { registerLinkedAccountRoutes } from "./routes/access-control/linked-accounts.ts";
-import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
@@ -371,7 +352,6 @@ import { registerSessionShareRoutes } from "./routes/access-control/session-shar
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
-import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerPersonalMcpConnectionRoutes } from "./routes/extensions/mcp/personal-mcp-connections.ts";
 import {
@@ -385,12 +365,6 @@ import {
   workspaceMcpServerUrlProblem,
 } from "./routes/extensions/mcp/workspace-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
-import {
-  checkBeyondRequest,
-  listingBeyondRequest,
-  registerSkillRepositoryRoutes,
-} from "./routes/extensions/skills/skill-repositories.ts";
-import { registerSkillRoutes } from "./routes/extensions/skills/skills.ts";
 import { registerAgentGitHubRoutes } from "./routes/github/agent-github.ts";
 import { registerGitHubAppRoutes } from "./routes/github/github-app.ts";
 import { registerGitHubPackagesRoutes } from "./routes/github/github-packages.ts";
@@ -409,7 +383,6 @@ import { registerInstallationConfigRoutes } from "./routes/limits/installation-c
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
 import { registerMonitoringRoutes } from "./routes/limits/monitoring.ts";
-import { registerMaskingRuleRoutes } from "./routes/secrets/masking-rules.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -689,12 +662,15 @@ const checkpoints = createApiCheckpoints(
   checkpointGitMemoryBytes,
   () => installationConfig.get("checkpoint_workspace_limit_bytes"),
 );
+// Kept in the checkpoint bucket; without one the routes are absent.
+const skillObjects = extensionBundleObjects(checkpointStorage);
 const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
 const slackStores = slackRemovalStores(db, secretKey, deletionRecords);
 const slackReads = {
   db,
+  secretKey,
   ...hearingPrivateChannels({ ...outbound.slack, db, secretKey, logger }),
   appStore: slackStores.apps,
   secrets: slackSecretStore,
@@ -758,7 +734,7 @@ const sessionControls = createPostgresSessionControl(db, {
 const sessions = createSessionService({
   originWording: slackOriginWording,
   authorization,
-  inputs: createPostgresSessionUnitOfWork(db),
+  inputs: createPostgresSessionUnitOfWork(db, secretKey),
   controls: sessionControls,
   reader: sessionReader,
   catalog,
@@ -779,7 +755,10 @@ const sessionOutputs = createSessionOutputService({
   checkFile,
   rulesOf,
 });
-const { pendingRequests, ...inboxNotices } = wireInbox(db, authorization);
+const { pendingRequests, ...inboxNotices } = wireInbox(
+  slackReads,
+  authorization,
+);
 const members = createMemberService({
   authorization,
   store: createPostgresMemberStore(db),
@@ -815,17 +794,39 @@ const conversationConsole = conversationConsoleRoutes({
   ...inboxNotices,
   deletionRecords,
   channels: slackLookups.startChannels,
+  moves: wireDmMoves({
+    ...slackReads,
+    authorization,
+    sessions,
+    slack: slackBotApi,
+    channelReads,
+    objects: skillObjects,
+    ...slackLookups.postTexts,
+  }),
 });
+const consoleRoutines = wireConsoleRoutines({
+  ...slackReads,
+  ...slackLookups,
+  authorization,
+  channelMembers: slackChannelMembers,
+  channelSharing: slackChannelKinds,
+  channelGuests: access.channelGuests,
+  slackBindings,
+  catalog,
+});
+const routineCards = wireRoutineCards(db, consoleRoutines);
 const agentSettings = agentSettingRoutes({
   ...slackReads,
   authorization,
   agents: agentStore,
+  saveAgentSettings: agents.saveSettings,
   ...slackLookups,
-  channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
   channelReads,
-  slackBindings,
-  catalog,
+  routines: consoleRoutines,
+  routineCards,
+  sessions,
+  directMessages: conversationConsole.directMessages,
   deletionRecords,
 });
 const slackInstructionsHead = createInstructionsHeadService({
@@ -835,7 +836,7 @@ const slackInstructionsHead = createInstructionsHeadService({
 });
 const linkedAccounts = wireLinkedAccounts({ authorization, db, logger });
 const slackIssuer = slackIssuerFrom(process.env);
-const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
+const slackConfig = wireSlackConfig({
   ...outbound.slack,
   tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
 });
@@ -891,7 +892,7 @@ const {
   ...slackReads,
   access,
   eventsGate: slackEventsGateOf(installationConfig),
-  config: { api: slackConfigApi, tokens: slackConfigTokens },
+  config: slackConfig,
   botApi: slackBotApi,
   welcome: slackWelcome,
   tokenRevoked: slackTokenRevoked,
@@ -912,7 +913,7 @@ const slackSystemApp = startSlackSystemApp({
   ...slackReads,
   key: secretKey,
   authorization,
-  config: { api: slackConfigApi, tokens: slackConfigTokens },
+  config: slackConfig,
   slack: { apps: slackApps, linkApps: slackLinkApps, lastNotice },
 });
 const conversationRollouts = createConversationRolloutAdmin(
@@ -1221,6 +1222,7 @@ const workspaceMcp = createWorkspaceMcpService({
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });
+setInterval(() => void workspaceMcp.revokeDue(), 60_000).unref();
 const apiKeys = createApiKeyService({
   authorization,
   store: createPostgresWorkspaceKeyStore(db),
@@ -1229,10 +1231,7 @@ const apiKeys = createApiKeyService({
     return { secret, hash: hashApiKey(secret) };
   },
 });
-const shares = createSessionShareService({
-  authorization,
-  store: sessionShares,
-});
+const shares = wireSessionShares(db, { authorization, store: sessionShares });
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({
   authorization,
@@ -1402,14 +1401,14 @@ const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
 startConfigReads(repositoryConfigDeps);
 const checkText = wireWrittenTextCheck(logger, companyMasking.rulesOf);
 startLookAroundMarks({ db, github, logger });
-const githubWorkFor = (authorization: AuthorizationPolicy) =>
-  createGitHubWorkService({
-    authorization,
-    gate: github,
-    store: githubGateStore,
-    redact: sanitizeText,
-    checkText,
-  });
+const sessionAttribution = createPostgresSessionAttributionStore(db);
+const writer = { attribution: sessionAttribution, catalog, consoleOrigin };
+const { githubWorkFor, pullRequestsFor } = wireGitHubWork(db, writer, {
+  gate: github,
+  store: githubGateStore,
+  checkText,
+  logger,
+});
 const githubWork = githubWorkFor(authorization);
 const githubOAuth = createPostgresGitHubOAuthStore(db, secretKey);
 const githubCallback = githubCallbackUrl(consoleOrigin);
@@ -1434,7 +1433,6 @@ const githubPackages = createGitHubPackagesService({
   }),
   secretsOn: true,
 });
-const sessionAttribution = createPostgresSessionAttributionStore(db);
 const commitAttributions = createPostgresCommitAttributionLedger(db);
 const agentGitHub = createAgentGitHubService({
   authorization,
@@ -1448,31 +1446,15 @@ const agentGitHub = createAgentGitHubService({
   pinned: { apps: githubAppStore, pins: githubPins },
 });
 const agentWorkspaceMcp = wireAgentMcp(db, authorization, mcpStores.store);
-const pullRequestStore = createPostgresPullRequests(db);
-const pullRequestsFor = (authorization: AuthorizationPolicy) =>
-  createPullRequestService({
-    authorization,
-    store: pullRequestStore,
-    catalog,
-    gate: github,
-    branches: githubGateStore,
-    redact: sanitizeText,
-    checkText,
-    attribution: sessionAttribution,
-    consoleOrigin,
-    logger,
-  });
 const pullRequests = pullRequestsFor(authorization);
 // The built-in `github` MCP server: session API services per grant's session.
 const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
-const repositoryAttachments = createRepositoryAttachmentService({
-  configuration: wireAttachmentConfiguration(repositoryConfigDeps),
+const repositoryAttachments = wireRepositoryAttachments(repositoryConfigDeps, {
   store: repositoryAttachmentStore,
   pins: repositoryPinStore,
   context: githubGateStore,
-  catalog,
 });
 const githubMcp = wireGitHubMcp({
   db,
@@ -1481,6 +1463,7 @@ const githubMcp = wireGitHubMcp({
   tools,
   authorization,
   checked: companyMasking.checked,
+  consoleOrigin,
   services: (bound) => ({
     pullRequests: pullRequestsFor(bound),
     githubWork: githubWorkFor(bound),
@@ -1515,7 +1498,14 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const dueReads = startDueReads(db, github, tools, slackChannelMembers, logger);
+const dueReads = startDueReads(
+  db,
+  github,
+  tools,
+  slackChannelMembers,
+  logger,
+  writer,
+);
 const handoffs = wireHandoffs(db, {
   sessions,
   controls: sessionControls,
@@ -1548,6 +1538,7 @@ const proposalStarts = {
   consoleOrigin,
   lookAroundTargets: wireLookAroundTargetReader(db, github),
   channelReads,
+  sharing: slackChannelKinds,
 };
 const conversationRuntime = runtimeCanEnroll();
 const conversationTurnNotifier = conversationRuntime
@@ -1574,9 +1565,8 @@ const shutdown = createShutdown({ logger });
 shutdown.stopWaiting.addEventListener("abort", () => carryStop.abort(), {
   once: true,
 });
-const titleEgressUrl = sessionTitleEgressUrlFromEnv(process.env);
 const titleStore = createPostgresSessionTitleStore(db);
-if (titleEgressUrl === null) {
+if (judgeEgressUrl === null) {
   logger.info(
     "Generated session titles are off (SESSION_TITLE_EGRESS_URL unset)",
     {},
@@ -1584,119 +1574,78 @@ if (titleEgressUrl === null) {
 }
 const githubMcpGrantKey =
   egressAuthorizer === null ? null : githubMcpGrantKeyOf(secretKey);
-// The built-in `werft` MCP server every session has: what it serves is its
-// parts', and a claim trusts exactly the tools they name.
-const werftVersion = werftVersionOf(process.env);
-// Kept in the checkpoint bucket; without one the routes are absent.
-const skillObjects = extensionBundleObjects(checkpointStorage);
-const slackFiles = wireSlackTurns(
-  { ...slackReads, slack: slackBotApi, access, consoleOrigin, secretKey },
-  checkpoints.outputs,
-  skillObjects,
-);
-const werftMcpServerParts = werftMcpParts(
-  { version: werftVersion },
-  werftMcpStores(
-    { ...slackReads, slack: slackBotApi, access },
-    installationConfig,
-    github,
-    tools,
-    slackChannelKinds,
-    slackFiles.tool,
-  ),
-).concat(handoffs.tools);
-const werftMcp = createWerftMcpServer({
-  parts: werftMcpServerParts,
-  version: werftVersion,
-  onInternalError: werftMcpFaultLog(logger),
+const slackDeps = { ...slackReads, slack: slackBotApi, access, consoleOrigin };
+const slackFiles = wireSlackTurns(slackDeps, checkpoints.outputs, skillObjects);
+const webReads = wireWebReads({
+  ...slackReads,
+  objectStoreUrl,
+  installationHosts,
+  proxy: proxyAddresses,
 });
+const werftVersion = werftVersionOf(process.env);
+const asked = { db, consoleOrigin, readers: sessionPlace, authorization };
+const work = wireWorkFinding({ ...asked, events: sessionReader });
+const agentStatus = wireAgentStatus({
+  ...asked,
+  version: werftVersion,
+  objectStoreUrl,
+  minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
+});
+const workStops = wireWorkStops({ db, authorization, interrupts });
+const saidWork = saidWorkParts({
+  ...slackDeps,
+  ...slackLookups,
+  ...asked,
+  channelMembers: slackChannelMembers,
+  cards: routineCards,
+  handoffs: handoffs.store,
+  stops: workStops,
+});
+const werftMcp = wireWerftMcpServer(
+  werftVersion,
+  [handoffs.tools, work.part, ...agentStatus.parts, ...saidWork],
+  { ...slackDeps, webPages: webReads.reader, workspaceMcp },
+  installationConfig,
+  github,
+  tools,
+  slackChannelKinds,
+  slackFiles.tool,
+);
 const werftMcpGrantKey =
   egressAuthorizer === null ? null : werftMcpGrantKeyOf(secretKey);
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
-// One host reader for the repository gate and the review screen, so they agree.
-const skillHosts = renderedHostExtractor;
-const skillReader = wireGitHubSkillReader({ logger });
-// Repository versions and uploads share one gate and its concurrency limit.
-const skillGate = repositorySkillGate(db, companyMasking.rulesOf);
-const skillBundles =
-  skillObjects === undefined
-    ? undefined
-    : createExtensionBundleService({
-        store: createPostgresExtensionBundleStore(db),
-        objects: skillObjects,
-        hosts: skillHosts,
-        gate: skillGate,
-      });
-// Registered repositories list their skills switched off; without the bucket
-// a skill could never be switched on, so the routes are absent with the rest.
-const skillRepositoryListing = listingBeyondRequest(
-  createPostgresSkillRepositoryStore(db),
-  (workspaceId: string) => githubAppStore.credentials("author", workspaceId),
-);
-const skillRepositories =
-  skillBundles === undefined
-    ? undefined
-    : createSkillRepositoryService({
-        authorization,
-        store: skillRepositoryListing.store,
-        reader: skillReader,
-        apps: skillRepositoryListing.apps,
-        installations: (app) => githubAppDirectory.installations(app),
-        installationFor: (app, repo) =>
-          githubAppDirectory.installationFor(app, repo),
-        installation: (app, installationId) =>
-          githubAppDirectory.installation(app, installationId),
-        bundles: checkBeyondRequest(skillBundles),
-        ...skillRepositoryLog(logger),
-      });
-startDailySkillCheck(skillRepositories, logger);
-const maskingRules = wireMaskingRules({
+const companyRepositories = wireCompanyRepositories({
   db,
   authorization,
-  apps: githubAppStore,
+  objects: skillObjects,
+  appStore: githubAppStore,
   directory: githubAppDirectory,
-  github: skillReader,
+  rulesOf,
   logger,
 });
-const skillGitSources = createPostgresSkillGitSourceStore(db);
-const skills =
-  skillObjects === undefined
-    ? undefined
-    : createSkillService({
-        authorization,
-        ...skillStoresFor(db),
-        objects: skillObjects,
-        hosts: skillHosts,
-        gate: skillGate,
-        gitSources: (workspaceId) => skillGitSources.list(workspaceId),
-        ...(skillRepositories === undefined
-          ? {}
-          : {
-              repositoryAccess: (workspaceId, name) =>
-                skillRepositories.readableForApproval(workspaceId, name),
-            }),
-      });
 const conversationCallStore = createPostgresConversationCalls(db);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
+const fold = wireTalkFolding(judging, slackLookups.postTexts, judgeEgressUrl);
 const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
+  ...slackLookups,
+  ...slackLookups.postTexts,
   ...slackReads,
   tools,
   ...proposalStarts,
   store: conversationReadToolStore,
   slack: slackBotApi,
-  threads: slackLookups.threads,
-  startChannels: slackLookups.startChannels,
   door: slackChannelMembers,
-  events: sessionReader,
+  work: work.deps,
+  status: agentStatus.deps,
   gate: github,
-  sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
   agents,
-  identities: slackIdentityStore,
+  routineCards,
+  workStops,
 });
 const agentMemory = startAgentMemory(db, deletionRecords, sessionPlace, logger);
 const conversationTurns = createConversationRuntimeTurns({
@@ -1705,7 +1654,8 @@ const conversationTurns = createConversationRuntimeTurns({
   memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
-  ...turnHandOut(db, conversationCallStore),
+  ...turnHandOut(db, conversationCallStore, fold),
+  everyTurnTools: conversationReads.everyTurnTools,
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });
@@ -1731,10 +1681,12 @@ const workers = createWorkerGateway({
   checkpoints: checkpoints.verifier,
   checkpointProtocol: checkpoints.protocol,
   pending: createPostgresWorkerPendingStore(db, logger),
-  ...requestJudges(githubMcpStore, {
-    sessions: sessionShares,
-    channelMembers: slackChannelMembers,
-  }),
+  ...requestJudges(
+    githubMcpStore,
+    { sessions: sessionShares, channelMembers: slackChannelMembers },
+    consoleOrigin,
+    webReads.notAsked,
+  ),
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
@@ -1754,8 +1706,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    ...wireMcpEgress(db, logger, access, authorization),
-    credentialFor: workspaceMcp.credentialFor,
+    ...wireMcpEgress(db, logger, access, authorization, workspaceMcp),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     tools,
   },
@@ -1789,14 +1740,12 @@ const workers = createWorkerGateway({
     ? {}
     : { githubMcp: { store: githubMcpStore, grantKey: githubMcpGrantKey } }),
   gitPushGrantKey: pushes.grantKey,
-  ...(werftMcpGrantKey === null
-    ? {}
-    : {
-        werftMcp: {
-          grantKey: werftMcpGrantKey,
-          tools: werftMcpToolNames(werftMcpServerParts),
-        },
-      }),
+  ...(werftMcpGrantKey && {
+    werftMcp: {
+      grantKey: werftMcpGrantKey,
+      tools: werftMcpToolNames(werftMcp.parts),
+    },
+  }),
   packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
   recordEgressAccess: (access) => recordEgressAccess(db, access),
@@ -1811,7 +1760,7 @@ const workers = createWorkerGateway({
   },
   settingsCaughtUp: () => catalogRegistry.caughtUp(),
   meteredCalls: conversationCallGates(conversationCallStore),
-  ...(titleEgressUrl === null
+  ...(judgeEgressUrl === null
     ? {}
     : {
         titles: {
@@ -1819,8 +1768,8 @@ const workers = createWorkerGateway({
           titler: createSessionTitler({
             store: titleStore,
             catalog,
-            egressUrl: titleEgressUrl,
-            http: oneHostOutbound(titleEgressUrl, { private: true }),
+            egressUrl: judgeEgressUrl,
+            http: oneHostOutbound(judgeEgressUrl, { private: true }),
             rulesOf,
             onError: (error, context) =>
               logger.warn(
@@ -1909,13 +1858,13 @@ const authorizerListener =
                       storagePressure,
                       // Asked before a proxy writes to a private upstream.
                       privateDeny: () => installationHosts(),
+                      webReads: webReads.grants,
                       packagesRedirectHosts: () =>
                         installationConfig.get("packages_redirect_hosts"),
                       ...wireEgressLedgers(
                         settingsConsole.connectionKeyRefused,
                         {
-                          db,
-                          logger,
+                          ...slackReads,
                           sessionBudget: installationConfig.sessionBudget,
                           counters,
                         },
@@ -1932,7 +1881,7 @@ const authorizerListener =
                         ? {}
                         : {
                             werftMcp: {
-                              handle: werftMcp,
+                              handle: werftMcp.handle,
                               grantKey: werftMcpGrantKey,
                             },
                           }),
@@ -1967,23 +1916,11 @@ const { passwords, flowKey, linkKey } = await wireSignIn(
   settings.signIn,
   logger,
 );
-// Providers are settings rows; nothing about them is read from the
-// environment. The redirect URIs are built on CONSOLE_ORIGIN itself.
-const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
-  db,
-  secretKey,
-);
-const providerLogin = createProviderLogin({
-  providers: createPostgresLoginProviderStore(db, secretKey),
-  admin: loginProviderAdminStore,
-  flowKey,
-  ...outbound.oidc,
-});
-const providerAdmin = createProviderAdmin({
+const loginProviders = wireLoginProviders(db, secretKey, {
   authorization,
-  store: loginProviderAdminStore,
-  login: providerLogin,
-  ...outbound.oidc,
+  flowKey,
+  outbound: outbound.oidc,
+  logger,
 });
 const loginSettingsStore = createPostgresLoginSettingsStore(db);
 const loginSettingsAdmin = createLoginSettingsAdmin({
@@ -1998,7 +1935,8 @@ const auth = {
   ...conversationConsole.deletions,
   authorization,
   ...access.signedIn,
-  providers: providerLogin,
+  providers: loginProviders.login,
+  directories: loginProviders.directories,
   loginMethods: createPostgresLoginMethodStore(db),
   loginSettings: loginSettingsStore,
   passwords,
@@ -2007,7 +1945,7 @@ const auth = {
 const slackPresses = wireSlackPresses({
   ...slackReads,
   ...proposalStarts,
-  sharing: slackChannelKinds,
+  guestsIn: access.channelGuests.guestsIn,
   githubOAuth,
   startChannels: slackLookups.startChannels,
   signingSecrets: slackSigningSecrets,
@@ -2016,6 +1954,7 @@ const slackPresses = wireSlackPresses({
   catalog,
   interrupts,
   agentSettings: agents,
+  routineCards,
 });
 const probePool = createProbePool(databaseUrl, logger);
 const listener = { logger, tracer, storagePressure };
@@ -2025,9 +1964,11 @@ const runtimeEnrollment = startConversationRuntimeEnrollment({
   open: conversationRuntime,
   authorization,
   guard: ambiguousPaths,
+  consoleOrigin,
   listener,
 });
-const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
+const judges = { authorization, hiddenAgentRefs: sessions.hiddenAgentRefs };
+const stream = consoleRoutes({ ...judges, db, notifier, logger, shutdown });
 const app = createApiApp({
   ...listener,
   keyStore: new DatabaseApiKeyStore(db),
@@ -2035,7 +1976,7 @@ const app = createApiApp({
   authorization,
   hiddenAgentRefs: sessions.hiddenAgentRefs,
   photoVersions: profiles.photoVersions,
-  skillUploads: skills !== undefined,
+  skillUploads: companyRepositories.skillUploads,
   slackEventResponses: counters.slackEventResponses,
   registerPublicRoutes: (router) => {
     registerPublicAuthRoutes(router, auth);
@@ -2049,7 +1990,8 @@ const app = createApiApp({
         webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
         gate: githubWebhookGateOf(),
         installationChanged: registeredGitHub.installationChanged,
-        pushed: githubPushed(maskingRules, skillRepositories, logger),
+        pushed: companyRepositories.pushed,
+        pullRequestSignalled: dueReads.signalled,
         log: githubWebhookDeliveries,
         logFailed: (error) =>
           logger.warn("A GitHub webhook delivery was not logged", {
@@ -2059,11 +2001,10 @@ const app = createApiApp({
       logger,
     });
     registerPublicInviteRoutes(router, { ...auth, invites: inviteStore });
+    loginProviders.registerPublicRoutes(router);
   },
   registerRoutes: (router) => {
-    refuseUnseenAgents(router, authorization, (workspaceId, agentId) =>
-      agentDeleted(db, workspaceId, agentId),
-    );
+    refuseUnseenAgents(router, authorization, agentDoorOf(db));
     registerAuthRoutes(router, auth);
     registerInviteRoutes(router, invites, consoleOrigin);
     registerWorkspaceRoutesOn(db, router, {
@@ -2112,7 +2053,7 @@ const app = createApiApp({
     });
     registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
-    registerLoginProviderRoutes(router, providerAdmin);
+    loginProviders.registerRoutes(router);
     registerLoginSettingsRoutes(router, loginSettingsAdmin);
     registerSlackSettingsRoutes(router, slackSettingsAdmin);
     registerGitHubWebhookSettingsRoutes(router, githubWebhookSettingsAdmin);
@@ -2174,6 +2115,7 @@ const app = createApiApp({
     });
     workerReportRoutes({ db, authorization, objectStoreUrl })(router);
     sessionCleanupRoutes({ db, authorization })(router);
+    packageSecurity.screenRoutes(router, authorization, sessions);
     conversationConsole.register(router);
     slackPresses.proposalStartRoutes(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
@@ -2193,7 +2135,7 @@ const app = createApiApp({
     registerApiKeyRoutes(router, apiKeys);
     registerTeamRoutes(
       router,
-      access.teams,
+      access.teams(slackLookups.startChannels),
       access.agentAdmins,
       access.managingTeams,
       slackChannels,
@@ -2210,11 +2152,7 @@ const app = createApiApp({
       objectStoreUrl,
       secretKey,
     })(router);
-    registerMaskingRuleRoutes(router, maskingRules.service);
-    if (skills !== undefined) registerSkillRoutes(router, skills);
-    if (skillRepositories !== undefined) {
-      registerSkillRepositoryRoutes(router, skillRepositories);
-    }
+    companyRepositories.register(router);
     registerEventRoutes(router, sessions, {
       wakeup: notifier,
       logger,
@@ -2328,7 +2266,7 @@ onStopSignals(
         ...pushes.loops,
         ...packageSecurity.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
-        ...dueReads,
+        ...dueReads.closing,
         ...slackFiles.loops,
         { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },

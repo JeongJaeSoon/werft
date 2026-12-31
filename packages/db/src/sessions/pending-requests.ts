@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   type InputWait,
-  PENDING_REQUEST_KIND_VALUES,
   type PendingRequest,
   pendingQuestionSchema,
   permissionClassifierSchema,
@@ -17,6 +16,7 @@ import type {
   PendingRequestDisplayReader,
   PendingRequestStore,
   RequestPlace,
+  SessionViewer,
 } from "@werft-ai/platform";
 import {
   isRequestStopReason,
@@ -61,13 +61,13 @@ import {
   UUID,
 } from "../control-shared.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
+import { oneRead } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
   pendingRequests,
   receipts,
   sessions,
-  turnContinuations,
   turns,
 } from "../schema.ts";
 import {
@@ -76,8 +76,10 @@ import {
   NOTE_NOT_ACCEPTED,
 } from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
+import { confirms } from "./confirm-reads.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
+import { inputWaitOf } from "./input-wait.ts";
 import {
   closeParkedGroup,
   continuationMessage,
@@ -94,6 +96,7 @@ import {
   answerableRequest,
   askerIsLive,
   closedWithWait,
+  groupCarriedOn,
   heldAfterExpiry,
   ranOutBeside,
   takesAnswers,
@@ -131,20 +134,12 @@ import {
   type SessionSourceParticipation,
 } from "./source-participation.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
+import type { WebAddressBox } from "./web-address-key.ts";
+import { keepAnsweredAddresses } from "./web-addresses.ts";
 
 const ANSWER = "answer";
 
 type SessionRow = typeof sessions.$inferSelect;
-
-// A turn already carried on is no group a late answer can still close.
-async function groupCarriedOn(tx: Database, turnRowId: number) {
-  const [carried] = await tx
-    .select({ one: sql`1` })
-    .from(turnContinuations)
-    .where(eq(turnContinuations.parkedTurnId, turnRowId))
-    .limit(1);
-  return carried !== undefined;
-}
 
 /**
  * Closes the session's open requests that a worker holds, as its execution
@@ -343,35 +338,6 @@ export async function cancelParkedRequests(
   return cancelled.length;
 }
 
-type InputWaitRow = {
-  sessionId: string;
-  requestId: string;
-  kind: string;
-  createdAt: Date;
-  parkAt: Date | null;
-  parkedAt: Date | null;
-  expiresAt: Date;
-};
-
-function inputWaitOf(
-  state: InputWait["state"],
-  rows: InputWaitRow[],
-): InputWait {
-  const earliest = (dates: Date[]) =>
-    dates.reduce((a, b) => (b < a ? b : a)).toISOString();
-  const parkAts = rows.flatMap((row) => row.parkAt ?? []);
-  return {
-    state,
-    since: earliest(rows.map((row) => row.createdAt)),
-    kinds: PENDING_REQUEST_KIND_VALUES.filter((kind) =>
-      rows.some((row) => row.kind === kind),
-    ),
-    request_ids: rows.map((row) => row.requestId),
-    park_at: parkAts.length === 0 ? null : earliest(parkAts),
-    expires_at: earliest(rows.map((row) => row.expiresAt)),
-  };
-}
-
 /**
  * Each session's `input_wait`, read from the rows the pending list shows: a
  * parked row makes it `parked`, a park the platform is draining `parking`,
@@ -551,6 +517,7 @@ const OLDEST_FIRST = [
 function openRows(
   db: Database,
   sources: PendingRequestSources,
+  viewer: SessionViewer | null,
   where: SQL | undefined,
   limit?: number,
   order: readonly SQL[] = OLDEST_FIRST,
@@ -559,9 +526,12 @@ function openRows(
     db
       .select({
         sessionId: pendingRequests.sessionId,
-        // As the session's own reads serve it: withheld once Slack deleted
-        // the message it was made from.
-        sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
+        // As the session's own reads serve it; read only for a viewer.
+        sessionTitle: sql<string | null>`${
+          viewer === null
+            ? sql`NULL::text`
+            : sources.servedTitle("sessions", { db, viewer })
+        }`,
         agentId: agentIdOfRelease(sessions.agentReleaseId),
         agentName: agentNameOfRelease(sessions.agentReleaseId),
         requestId: pendingRequests.requestId,
@@ -749,6 +719,8 @@ type PendingRequestSources = Pick<
 export function createPostgresPendingRequests(
   db: Database,
   sources: PendingRequestSources,
+  /** For the answers of a session with the assistant. */
+  box?: WebAddressBox,
 ): PendingRequestStore & PendingRequestDisplayReader {
   refuseWithoutSources(sources, [
     "servedTitle",
@@ -757,8 +729,10 @@ export function createPostgresPendingRequests(
     "answerPostDeleted",
     "nameAnswerPosts",
   ]);
-  if (typeof sources.handingSessionStopped !== "function") {
-    throw new Error("a denial needs the part of the work handed on");
+  for (const part of ["handingSessionStopped", "remindersStopped"] as const) {
+    if (typeof sources[part] !== "function") {
+      throw new Error(`a denial needs the stop's part ${part}`);
+    }
   }
   if (typeof sources.withheldTurns !== "function") {
     throw new Error("the requests need which turns' files are withheld");
@@ -797,16 +771,8 @@ export function createPostgresPendingRequests(
       };
     },
 
-    async confirmOf(ownerId, sessionId, requestId) {
-      if (!UUID.test(sessionId)) return undefined;
-      const [row] = await db
-        .select({ payload: pendingRequests.payload })
-        .from(pendingRequests)
-        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-        .where(ownedRequest(ownerId, sessionId, requestId))
-        .limit(1);
-      return mcpConfirmOf(row?.payload ?? null);
-    },
+    ...confirms(db),
+    forOneRead: () => confirms(oneRead(db)),
 
     async displayOf(ownerId, sessionId, requestId) {
       if (!UUID.test(sessionId)) return null;
@@ -937,24 +903,28 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
+        null,
         and(
           eq(pendingRequests.sessionId, sessionId),
           answerable(DB_NOW),
           takesAnswers(),
         ),
       );
-      return Promise.all(rows.map((row) => listedRequest(db, row)));
+      const one = oneRead(db);
+      return Promise.all(rows.map((row) => listedRequest(one, row)));
     },
 
     async listStopCancelled(ownerId, sessionId) {
       // One read per reason, so each item says which stop cancelled it.
       const listed = [];
+      const one = oneRead(db);
       const shown = await readable(sessionId);
       for (const reason of REQUEST_STOP_REASONS) {
         if (reason === REQUEST_CANCELLED_BY_DENIAL) continue;
         const rows = await openRows(
           db,
           sources,
+          null,
           and(
             eq(pendingRequests.sessionId, sessionId),
             eq(sessions.ownerId, ownerId),
@@ -962,12 +932,14 @@ export function createPostgresPendingRequests(
             shown,
           ),
         );
-        for (const row of rows) {
-          listed.push({
-            ...(await listedRequest(db, row)),
-            closed_reason: reason,
-          });
-        }
+        listed.push(
+          ...(await Promise.all(
+            rows.map(async (row) => ({
+              ...(await listedRequest(one, row)),
+              closed_reason: reason,
+            })),
+          )),
+        );
       }
       return listed.sort((a, b) => a.created_at.localeCompare(b.created_at));
     },
@@ -976,6 +948,7 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
+        null,
         and(
           eq(pendingRequests.sessionId, sessionId),
           eq(sessions.ownerId, ownerId),
@@ -986,10 +959,11 @@ export function createPostgresPendingRequests(
         DECIDED_LAST_FIRST,
       );
       const deciders = await decidersOf(db, rows);
+      const one = oneRead(db);
       return Promise.all(
         rows.reverse().map(
           async (row): Promise<SettledRequest> => ({
-            request: await listedRequest(db, row),
+            request: await listedRequest(one, row),
             ...settledAs(row),
             decided_by: deciders(row),
           }),
@@ -1001,6 +975,7 @@ export function createPostgresPendingRequests(
       const rows = await openRows(
         db,
         sources,
+        viewer,
         and(
           eq(sessions.ownerId, ownerId),
           answerable(DB_NOW),
@@ -1016,6 +991,7 @@ export function createPostgresPendingRequests(
         viewer,
         rows.map((row) => row.agentId),
       );
+      const one = oneRead(db);
       return Promise.all(
         rows.map(async (row) => {
           const agentHidden = row.agentId !== null && !named.has(row.agentId);
@@ -1024,7 +1000,7 @@ export function createPostgresPendingRequests(
             sessionTitle: row.sessionTitle,
             agentName: agentHidden ? null : row.agentName,
             agentHidden,
-            request: await listedRequest(db, row),
+            request: await listedRequest(one, row),
           };
         }),
       );
@@ -1376,6 +1352,13 @@ export function createPostgresPendingRequests(
                 : null,
           })
           .where(eq(pendingRequests.requestId, pending.requestId));
+        await keepAnsweredAddresses(
+          tx,
+          box,
+          sessionId,
+          scope.actor,
+          input.answer,
+        );
         // Posts of a session with no workspace were refused above.
         if (posts.length > 0 && session.workspaceId !== null) {
           await sources.nameAnswerPosts(

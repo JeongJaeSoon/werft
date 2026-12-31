@@ -10,7 +10,6 @@ const ROOT = join(import.meta.dir, "../../../..");
 const USAGE = {
   admin: `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
        bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>`,
-  grants: `Usage: bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>`,
   "login-recovery": `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
        bun run apps/control-host/src/cli/login-recovery.ts enable-password
        bun run apps/control-host/src/cli/login-recovery.ts disable-provider (--id <provider_id> | --all)
@@ -20,15 +19,15 @@ const USAGE = {
   enable-password  opens password sign-in to everyone again
   disable-provider turns the provider(s) off and ends the sessions made through them; if passwords
                    were closed and no provider is left on, opens them in the same transaction
-  reset-password   prints a one-time token for a live owner (60 minutes), to set a password with
-                   (POST /v1/auth/password-reset {"token","password"}). While passwords are closed
-                   it is for the primary owner alone, who signs in with one: name them first with
-                   main.ts admin set-primary-owner --email <address>
-Environment: DATABASE_URL (required)
-Output: one line of JSON on stdout. reset-password's line carries the token; keep it out of logs.
+  reset-password   prints a one-time link (60 minutes) that a live owner opens to create a password;
+                   a new link voids the one before. Check some other way that the owner asked for
+                   it. While passwords are closed, an owner who is not the primary owner confirms
+                   it is them with this password and does not sign in with it
+Environment: DATABASE_URL (required); CONSOLE_ORIGIN (without it, the link is a path alone)
+Output: one line of JSON on stdout. reset-password's line carries the link; keep it out of logs.
 Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usage;
             3 no such provider, or no live owner with that address;
-            4 passwords are closed and that owner is not the primary owner`,
+            4 passwords are closed and that owner is blocked: another owner unblocks them first`,
   settings: `Usage: bun run apps/control-host/src/cli/settings.ts seed --document <file|->`,
 } as const;
 
@@ -58,15 +57,6 @@ const CASES: Record<Command, readonly Case[]> = {
     [["--nope"], 2, unknownOption("--nope")],
     [["bootstrap-owner", "--email"], 2, missingValue("--email")],
     [["nope"], 2, null],
-  ],
-  grants: [
-    [[], 1, null],
-    [["--help"], 1, unknownOption("--help")],
-    [["--nope"], 1, unknownOption("--nope")],
-    [["restore", "--reason"], 1, missingValue("--reason")],
-    [["nope"], 1, null],
-    // Removed, and must not read as done.
-    [["revoke", "s"], 1, null],
   ],
   "login-recovery": [
     [[], 2, null],

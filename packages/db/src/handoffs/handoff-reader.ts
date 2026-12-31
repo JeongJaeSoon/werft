@@ -22,7 +22,7 @@ import {
   type SessionSourceParticipation,
   sessionCleanedUp,
 } from "../sessions/index.ts";
-import type { HandoffRow } from "./handoff-rows.ts";
+import { endReasonOf, type HandoffRow } from "./handoff-rows.ts";
 
 type ReceiverSession = NonNullable<HandoffView["receiver"]["session"]>;
 
@@ -30,12 +30,17 @@ type ReceiverSession = NonNullable<HandoffView["receiver"]["session"]>;
 export const receiverSeenBy = (db: Database, viewer: SessionViewer) =>
   and(sessionVisibleTo(db, viewer), not(sessionCleanedUp(sessions.id)));
 
-/** Those of the sessions the viewer sees, each as the work's own. */
-async function receiversSeen(
+type Receiver = {
+  awaitingInput: boolean;
+  /** As the work's own, where the viewer sees it. */
+  session: ReceiverSession | null;
+};
+
+async function receiversOf(
   db: Database,
   viewer: SessionViewer,
   ids: SessionId[],
-): Promise<Map<string, ReceiverSession>> {
+): Promise<Map<string, Receiver>> {
   if (ids.length === 0) return new Map();
   const rows = await db
     .select({
@@ -44,16 +49,22 @@ async function receiversSeen(
       awaitingInput: sql<boolean>`exists (${actionableOfSession(db)})`,
       costUsd: sessions.costUsd,
       costSeen: sql<boolean>`${sessionCostSeenBy(db, viewer)}`,
+      seen: sql<boolean>`${receiverSeenBy(db, viewer)}`,
     })
     .from(sessions)
-    .where(and(inArray(sessions.id, ids), receiverSeenBy(db, viewer)));
+    .where(inArray(sessions.id, ids));
   return new Map(
     rows.map((row) => [
       row.id,
       {
-        id: row.id as SessionId,
-        status: publicStatus(row.status, row.awaitingInput),
-        cost_usd: row.costSeen ? row.costUsd.toFixed(6) : null,
+        awaitingInput: row.awaitingInput,
+        session: row.seen
+          ? {
+              id: row.id as SessionId,
+              status: publicStatus(row.status, row.awaitingInput),
+              cost_usd: row.costSeen ? row.costUsd.toFixed(6) : null,
+            }
+          : null,
       },
     ]),
   );
@@ -97,20 +108,21 @@ function viewOf(
     receiverName: string | null;
   },
   told: ReadonlySet<string>,
-  session: ReceiverSession | undefined,
+  receiver: Receiver | undefined,
   messages: HandoffMessageView[],
 ): HandoffView {
+  const session = receiver?.session ?? null;
   const agent = (id: string, name: string | null) =>
     told.has(id)
       ? { agent_id: id, name }
       : { agent_id: null, name: null, agent_hidden: true as const };
   const { handoff } = row;
   // Work that never got a session is still the giver's alone.
-  const readable = session !== undefined || handoff.receiverSessionId === null;
+  const readable = session !== null || handoff.receiverSessionId === null;
   return {
     id: handoff.id,
     state: handoff.state,
-    end_reason: handoff.endReason,
+    end_reason: endReasonOf(handoff),
     readable,
     title: readable ? handoff.title : null,
     giver: {
@@ -124,10 +136,12 @@ function viewOf(
     },
     receiver: {
       ...agent(handoff.receiverAgentId, row.receiverName),
-      session: session ?? null,
+      session,
     },
     created_at: handoff.createdAt.toISOString(),
     ended_at: handoff.endedAt?.toISOString() ?? null,
+    ...(handoff.state === "working" &&
+      receiver?.awaitingInput && { waits_for_person: true as const }),
     message_count: messages.length,
     messages: readable ? messages : null,
   };
@@ -150,7 +164,9 @@ export const createPostgresHandoffReader = (
           .select({
             handoff: agentHandoffs,
             giverName: nameOf("giver_agent_id"),
-            giverTitle: sql<string | null>`${servedTitle("sessions")}`,
+            giverTitle: sql<
+              string | null
+            >`${servedTitle("sessions", { db: tx, viewer })}`,
             receiverName: nameOf("receiver_agent_id"),
           })
           .from(agentHandoffs)
@@ -162,7 +178,7 @@ export const createPostgresHandoffReader = (
             ),
           )
           .orderBy(asc(agentHandoffs.createdAt), asc(agentHandoffs.id));
-        const receivers = await receiversSeen(
+        const receivers = await receiversOf(
           tx,
           viewer,
           rows.flatMap(({ handoff }) => handoff.receiverSessionId ?? []),

@@ -142,7 +142,9 @@ describe("listAuditTargets: the primary owner's alone", () => {
     const recorded: string[] = [];
     const read: unknown[] = [];
     const usable = crypto.randomUUID();
+    const session = crypto.randomUUID();
     const service = createSessionShareService({
+      statesOf: async (ids) => new Map(ids.map((id) => [id, "cut_off"])),
       authorization: {
         privateChannelsOf: async () => ({
           conversationIds: [crypto.randomUUID()],
@@ -169,7 +171,13 @@ describe("listAuditTargets: the primary owner's alone", () => {
       store: {
         auditTargets: async (input: unknown) => {
           read.push(input);
-          return { items: [], next_cursor: null };
+          return {
+            items: [
+              { kind: "session", id: session },
+              { kind: "conversation", id: crypto.randomUUID() },
+            ],
+            next_cursor: null,
+          };
         },
       } as unknown as SessionShareStore,
     });
@@ -214,7 +222,14 @@ describe("listAuditTargets: the primary owner's alone", () => {
       `api_key deny ${looked}`,
     ]);
 
-    await service.listAuditTargets(caller("owner", primary), query);
+    const { items } = await service.listAuditTargets(
+      caller("owner", primary),
+      query,
+    );
+    expect(items.map((item) => "state" in item && item.state)).toEqual([
+      "cut_off",
+      false,
+    ]);
     // Told what the reader may use, and no private channel they are in.
     expect(read).toMatchObject([
       {

@@ -4,6 +4,7 @@ import {
   ROOTED_REQUESTER_METHODS,
   requesterAuthSchema,
   type SlackUserKind,
+  TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
   type AttemptRequesters,
@@ -23,12 +24,14 @@ import {
   userKindNow,
 } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { nextTurnOf } from "./next-turn.ts";
+import { nextTurnOf, type QuotedWork } from "./next-turn.ts";
 import { beforePostAuthors } from "./post-authors-since.ts";
+import { quotedOf } from "./quoted-work.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
 
@@ -50,7 +53,8 @@ export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
   if (
     parsed.data.method === "push_decision" ||
     parsed.data.method === "wait" ||
-    parsed.data.method === "follow_up"
+    parsed.data.method === "follow_up" ||
+    parsed.data.method === "person_routine"
   ) {
     return rootSlackKindOf(parsed.data.root);
   }
@@ -163,7 +167,20 @@ async function outsideRoutineOf(
   return { id: asker.id, by: kind === "guest" ? "guest" : "unconfirmed" };
 }
 
-/** The same of a stored turn, by its row's id. */
+/** Whether a turn is, or goes on from, a run of a routine a member wrote. */
+export async function isMemberRoutineTurn(
+  db: Database,
+  workspaceId: string | null,
+  turn: AskedTurn,
+): Promise<boolean> {
+  return (
+    workspaceId !== null &&
+    askerOf(turn).kind === "routine" &&
+    (await outsideRoutineOf(db, workspaceId, turn)) === null
+  );
+}
+
+/** `outsideRoutineOf` of a stored turn, by its row's id. */
 export async function outsideRoutineOfTurn(
   db: Database,
   workspaceId: string,
@@ -598,62 +615,255 @@ const CARRIED_FROM = sql`CASE
   THEN (t.requester_auth #>> '{carried_from,turn}')::bigint END`;
 
 /**
+ * The turns before turn `t` of its session that it goes on from as its next
+ * part: the one a limit cut, or whose request was allowed or answered.
+ */
+export const goesOnFrom = sql<number[]>`ARRAY(
+  SELECT DISTINCT part.turn::int FROM (
+    SELECT ${CARRIED_FROM} AS turn
+    WHERE lower(COALESCE(t.requester_auth #>> '{carried_from,session_id}',
+      t.session_id::text)) = t.session_id::text
+    UNION ALL
+    SELECT parked.sequence FROM turn_continuations c
+    JOIN turns parked ON parked.id = c.parked_turn_id
+    WHERE c.turn_id = t.id) part
+  WHERE part.turn < t.sequence)`;
+
+/**
  * The turns of the session `named` picks out, as rows of `own`, and the turns
  * whose input they carry. Three of them count a turn before: the agent's own
  * counts the last input before it that was not the agent's (`causeOfTurn`), one
  * that goes on from another (`carried_from`) counts that turn with all it was
- * delivered with, and one delivered with a cut-off turn's input first
- * (`cutOffInput`) counts that turn, whose own input it was given and not what
- * was put before it. So does one that took along what a rest had set aside
- * (`taken_along_by`). With `again`, one that takes a cut-off turn up again, by
- * a person's word or by itself, counts that turn too with all it was
- * delivered with.
+ * delivered with, and one delivered with cut-off turns' inputs first
+ * (put-first.ts) counts each of those turns, for its own input alone, one that
+ * is only told of too. So does one that took along what a rest had set aside
+ * (`taken_along_by`), and one told what was asked for in work that was not
+ * saved (`quoted_after`, `quoted_through`; `quoted` before it is written). With
+ * `again`, one of them that takes a cut-off turn up again, by a person's word or
+ * by itself, counts that turn too with all it was delivered with.
  */
-function countedSequences(sessionId: string, named: SQL, again: boolean): SQL {
+function countedSequences(
+  // Of an `asked` outside this, never with `quoted`, whose turns are `asked` too.
+  sessionId: string | SQL,
+  named: SQL,
+  again: boolean,
+  quoted: QuotedWork | null = null,
+): SQL {
   // `delivered`: the turn counts with what it was delivered with, not for its
-  // own input alone. Each step goes to a lower sequence, or to a turn that was
-  // set aside and took nothing along itself, so it ends.
+  // own input alone. `first`: it was cut off and handed over with the turn
+  // that counts, so what it had been handed first was too; one whose input was
+  // left out is only passed on the way to those. The input of one that took
+  // another up again is that other's, which counts wherever it does. Each step
+  // goes to a lower sequence, or to a turn that was set aside and took nothing
+  // along itself, so it ends.
   return sql`${turns.sequence} IN (
-    WITH RECURSIVE counted (sequence, delivered) AS (
-      SELECT own.sequence, true FROM turns own
-      WHERE own.session_id = ${sessionId} AND ${named}
+    WITH RECURSIVE counted (sequence, delivered, first, counts) AS (
+      SELECT own.sequence, true, false, true FROM turns own
+      WHERE own.session_id = ${sessionId} AND ${named}${
+        quoted === null
+          ? sql``
+          : sql`
       UNION
-      SELECT before.sequence, before.delivered
+      SELECT asked.sequence, false, false, true FROM turns asked
+      WHERE asked.session_id = ${sessionId}
+        AND ${quotedOf(sql`${quoted.after}::int`, sql`${quoted.through}::int`)}`
+      }
+      UNION
+      SELECT before.sequence, before.delivered, before.first, before.counts
       FROM counted
       JOIN turns t ON t.session_id = ${sessionId}
         AND t.sequence = counted.sequence
-      CROSS JOIN LATERAL (
-        SELECT t.prepended_turn AS sequence,
-          t.prepend_skip_reason IS NOT NULL AS delivered
-        WHERE counted.delivered
-          AND t.prepended_turn < t.sequence
-          AND (t.prepend_skip_reason IS NULL OR (${again}
-            AND t.prepend_skip_reason IN ('continuation', 'retry')))
-        UNION ALL
-        SELECT along.sequence, false FROM turns along
-        WHERE counted.delivered AND along.session_id = t.session_id
-          AND along.taken_along_by = t.sequence
-        UNION ALL
-        SELECT source.sequence, true FROM turns source
-        WHERE source.session_id = t.session_id
-          AND source.sequence < t.sequence
-          AND source.sequence = ${CARRIED_FROM}
-          AND lower(COALESCE(
-            t.requester_auth #>> '{carried_from,session_id}',
-            t.session_id::text)) = t.session_id::text
-        UNION ALL
-        SELECT (
-          SELECT asked.sequence FROM turns asked
-          WHERE asked.session_id = t.session_id
-            AND asked.sequence < t.sequence
-            AND asked.requester_kind IS DISTINCT FROM 'agent'
-          ORDER BY asked.sequence DESC LIMIT 1), true
-        WHERE t.requester_kind = 'agent'
-          AND COALESCE(t.requester_auth->>'method', '') NOT IN (${ROOTED})
-      ) before
+      CROSS JOIN LATERAL (${countedBefore(again)}) before
     )
-    SELECT counted.sequence FROM counted)`;
+    SELECT counted.sequence FROM counted WHERE counted.counts)`;
 }
+
+/** One step of `countedSequences`: the turns the row `counted` of `t` leads to. */
+const countedBefore = (again: boolean): SQL => sql`
+  SELECT t.prepended_turn AS sequence,
+    counted.delivered AND ${again}
+      AND coalesce(t.prepend_skip_reason, '') IN ('continuation', 'retry')
+      AS delivered,
+    counted.delivered OR counted.first AS first,
+    CASE WHEN t.prepend_skip_reason IN ('continuation', 'retry')
+      THEN counted.counts AND (NOT counted.delivered OR ${again})
+      ELSE coalesce(t.prepend_skip_reason, 'left_trace') = 'left_trace'
+      END AS counts
+  WHERE (counted.delivered OR counted.first
+      OR t.prepend_skip_reason IN ('continuation', 'retry'))
+    AND t.prepended_turn < t.sequence
+    AND t.prepend_skip_reason
+      IS DISTINCT FROM ${TURN_EMERGENCY_STOPPED_REASON}
+  UNION ALL
+  SELECT along.sequence, false, false, true FROM turns along
+  WHERE counted.delivered AND along.session_id = t.session_id
+    AND along.taken_along_by = t.sequence
+  UNION ALL
+  SELECT asked.sequence, false, false, true FROM turns asked
+  WHERE counted.delivered AND asked.session_id = t.session_id
+    AND asked.sequence < t.sequence
+    AND ${quotedOf(sql`t.quoted_after`, sql`t.quoted_through`)}
+  UNION ALL
+  SELECT source.sequence, true, false, true FROM turns source
+  WHERE counted.counts AND source.session_id = t.session_id
+    AND source.sequence < t.sequence
+    AND source.sequence = ${CARRIED_FROM}
+    AND lower(COALESCE(
+      t.requester_auth #>> '{carried_from,session_id}',
+      t.session_id::text)) = t.session_id::text
+  UNION ALL
+  SELECT (
+    SELECT asked.sequence FROM turns asked
+    WHERE asked.session_id = t.session_id
+      AND asked.sequence < t.sequence
+      AND asked.requester_kind IS DISTINCT FROM 'agent'
+    ORDER BY asked.sequence DESC LIMIT 1), true, false, true
+  WHERE counted.counts AND t.requester_kind = 'agent'
+    AND COALESCE(t.requester_auth->>'method', '') NOT IN (${ROOTED})`;
+
+/** One turn, by its session and its number there. */
+export type TurnRef = { sessionId: string; sequence: number };
+
+/**
+ * For each of `userIds`, which of the turns ran their own request, in the
+ * order given: those `turnAskersOf` names them for. Two statements, however
+ * many turns, sessions and people there are.
+ */
+export async function turnsAskedByEach<Turn extends TurnRef>(
+  db: Database,
+  named: readonly Turn[],
+  userIds: readonly string[],
+): Promise<Map<string, Turn[]>> {
+  const people = [...new Set(userIds.map((id) => id.toLowerCase()))];
+  const theirs = new Map<string, Turn[]>(people.map((id) => [id, []]));
+  if (named.length === 0 || people.length === 0) return theirs;
+  const steps = rowsOf<{ session_id: string; at: Step; by: Step | null }>(
+    await db.execute(sql`
+      WITH RECURSIVE counted (session_id, sequence, delivered, first, counts,
+        by_sequence, by_delivered, by_first, by_counts) AS (
+        SELECT DISTINCT own.session_id, own.sequence, true, false, true,
+          NULL::int, NULL::boolean, NULL::boolean, NULL::boolean
+        FROM unnest(${sql.param(named.map((turn) => turn.sessionId))}::uuid[],
+          ${sql.param(named.map((turn) => turn.sequence))}::int[])
+          AS own (session_id, sequence)
+        UNION
+        SELECT counted.session_id, before.sequence, before.delivered,
+          before.first, before.counts, counted.sequence, counted.delivered,
+          counted.first, counted.counts
+        FROM counted
+        JOIN turns t ON t.session_id = counted.session_id
+          AND t.sequence = counted.sequence
+        CROSS JOIN LATERAL (${countedBefore(true)}) before
+      )
+      SELECT session_id,
+        jsonb_build_array(sequence, delivered, first, counts) AS at,
+        CASE WHEN by_sequence IS NOT NULL THEN
+          jsonb_build_array(by_sequence, by_delivered, by_first, by_counts)
+          END AS by
+      FROM counted WHERE sequence IS NOT NULL`),
+  );
+  const asked = rowsOf<{
+    session_id: string;
+    sequence: number | string;
+    requesterKind: string | null;
+    requesterId: string | null;
+    requesterAuth: unknown;
+  }>(
+    await db.execute(sql`
+      SELECT t.session_id, t.sequence, t.requester_kind AS "requesterKind",
+        t.requester_id AS "requesterId", t.requester_auth AS "requesterAuth"
+      FROM turns t
+      WHERE t.session_id = ANY(${sql.param([...new Set(steps.map((step) => step.session_id))])}::uuid[])
+        AND EXISTS (SELECT 1 FROM unnest(${sql.param(people)}::text[]) AS who (id)
+          WHERE lower(t.requester_id) = who.id
+            OR strpos(lower(t.requester_auth::text), who.id) > 0)`),
+  );
+  const keyOf = (sessionId: string, step: Step) =>
+    `${sessionId.toLowerCase()} ${step.join(" ")}`;
+  const ledFrom = new Map<string, string[]>();
+  for (const { session_id, at, by } of steps) {
+    if (by === null) continue;
+    const key = keyOf(session_id, at);
+    const from = ledFrom.get(key);
+    if (from === undefined) ledFrom.set(key, [keyOf(session_id, by)]);
+    else from.push(keyOf(session_id, by));
+  }
+  for (const userId of people) {
+    const mine = new Set(
+      asked.flatMap((turn) => {
+        const { kind, id } = askerOf(turn as typeof turn & AskedTurn);
+        return kind === "user" && id?.toLowerCase() === userId
+          ? `${turn.session_id.toLowerCase()} ${turn.sequence}`
+          : [];
+      }),
+    );
+    // Back from the person's turns, wherever one counts, to all led there.
+    const reached = new Set(
+      steps
+        .filter(
+          ({ session_id, at }) =>
+            at[3] && mine.has(`${session_id.toLowerCase()} ${at[0]}`),
+        )
+        .map(({ session_id, at }) => keyOf(session_id, at)),
+    );
+    for (const key of reached) {
+      for (const from of ledFrom.get(key) ?? []) reached.add(from);
+    }
+    theirs.set(
+      userId,
+      named.filter(({ sessionId, sequence }) =>
+        reached.has(keyOf(sessionId, [sequence, true, false, true])),
+      ),
+    );
+  }
+  return theirs;
+}
+
+/** A row of `counted`: `sequence`, `delivered`, `first`, `counts`. */
+type Step = [number, boolean, boolean, boolean];
+
+/** The turns a request's counts with, and whether another than `person` answered one. */
+const countedOfRequest = readEach(
+  (
+    db,
+    asked: [
+      ownerId: string,
+      sessionId: string,
+      requestId: string,
+      person: string,
+    ][],
+  ) =>
+    rowsOfEach<AskedTurn & { answeredByOther: boolean }>(
+      db,
+      {
+        owner_id: ["text", asked.map(([owner]) => owner)],
+        session_id: ["uuid", asked.map(([, session]) => session)],
+        request_id: ["text", asked.map(([, , request]) => request)],
+        person: ["text", asked.map(([, , , person]) => person)],
+      },
+      sql`SELECT ${turns.requesterKind} AS "requesterKind",
+          ${turns.requesterId} AS "requesterId",
+          ${turns.requesterAuth} AS "requesterAuth",
+          EXISTS (
+            SELECT 1 FROM pending_requests answered
+            WHERE answered.session_id = ${turns.sessionId}
+              AND answered.turn_id = ${turns.id}
+              AND answered.kind = 'question'
+              AND answered.answered_at IS NOT NULL
+              AND lower(answered.answered_by->>'actor_user_id')
+                IS DISTINCT FROM asked.person) AS "answeredByOther"
+        FROM ${turns} JOIN ${sessions} ON ${sessions.id} = ${turns.sessionId}
+        WHERE ${sessions.ownerId} = asked.owner_id
+          AND ${sessions.id} = asked.session_id
+          AND ${countedSequences(
+            sql`asked.session_id`,
+            sql`own.id = (SELECT request.turn_id FROM pending_requests request
+              WHERE request.session_id = own.session_id
+                AND request.request_id = asked.request_id)`,
+            false,
+          )}`,
+    ),
+);
 
 /**
  * Whether the turn a request was asked in, with the turns whose input it
@@ -669,35 +879,13 @@ export async function requestAskedOnlyBy(
 ): Promise<boolean> {
   if (!UUID.test(sessionId) || !UUID.test(userId)) return false;
   const person = userId.toLowerCase();
-  const rows = await db
-    .select({
-      requesterKind: turns.requesterKind,
-      requesterId: turns.requesterId,
-      requesterAuth: turns.requesterAuth,
-      answeredByOther: sql<boolean>`EXISTS (
-        SELECT 1 FROM pending_requests answered
-        WHERE answered.session_id = ${turns.sessionId}
-          AND answered.turn_id = ${turns.id}
-          AND answered.kind = 'question'
-          AND answered.answered_at IS NOT NULL
-          AND lower(answered.answered_by->>'actor_user_id')
-            IS DISTINCT FROM ${person})`,
-    })
-    .from(turns)
-    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
-    .where(
-      and(
-        eq(sessions.ownerId, ownerId),
-        eq(sessions.id, sessionId.toLowerCase()),
-        countedSequences(
-          sessionId.toLowerCase(),
-          sql`own.id = (SELECT request.turn_id FROM pending_requests request
-            WHERE request.session_id = own.session_id
-              AND request.request_id = ${requestId})`,
-          false,
-        ),
-      ),
-    );
+  const rows = await countedOfRequest(
+    db,
+    ownerId,
+    sessionId,
+    requestId,
+    person,
+  );
   let theirs = false;
   for (const turn of rows) {
     if (turn.answeredByOther) return false;
@@ -806,6 +994,7 @@ export async function turnsWithNext(
     sessionId,
     sequence,
     prepended: next.prepended,
+    quoted: next.quoted,
   });
   const taken = asked.filter((turn) => turn.sequence === sequence);
   if (taken.length === 0) return null;
@@ -909,6 +1098,37 @@ export async function attemptAskedOnlyBy(
   return linked?.theirs === true;
 }
 
+/**
+ * The attempt's running turn, if it is this person's own message, in the
+ * console or in Slack: not a turn that came later of something they asked,
+ * such as a routine's run or a wait's end.
+ */
+export async function runningTurnAskedInPersonBy(
+  db: Database,
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
+  userId: string,
+): Promise<number | null> {
+  const [turn] = await db
+    .select({
+      sequence: turns.sequence,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.attemptId, attemptId),
+        eq(turns.status, "running"),
+      ),
+    );
+  return turn?.requesterKind === "user" &&
+    askedInPersonBy(turn, userId.toLowerCase())
+    ? turn.sequence
+    : null;
+}
+
 /** That a turn, or its `root`, is what this person asked for themselves. */
 function askedInPersonBy(turn: AskedTurn, userId: string): boolean {
   const { data } = requesterAuthSchema.safeParse(turn.requesterAuth);
@@ -920,7 +1140,11 @@ function askedInPersonBy(turn: AskedTurn, userId: string): boolean {
   ) {
     return false;
   }
-  if (data.method === "push_decision" || data.method === "wait") {
+  if (
+    data.method === "push_decision" ||
+    data.method === "wait" ||
+    data.method === "person_routine"
+  ) {
     const { root } = data;
     return (
       root !== undefined &&
@@ -976,8 +1200,13 @@ export async function turnAskedFromOutside(
 }
 
 /** The turns `countedSequences` picks out by `named`, with who asked for each. */
-const countedTurns = (db: Database, sessionId: string, named: SQL) =>
-  askedTurns(db, sessionId, countedSequences(sessionId, named, true));
+const countedTurns = (
+  db: Database,
+  sessionId: string,
+  named: SQL,
+  quoted: QuotedWork | null = null,
+) =>
+  askedTurns(db, sessionId, countedSequences(sessionId, named, true, quoted));
 
 /** The session's turns `which` holds for, in order, with who asked for each. */
 async function askedTurns(
@@ -1025,18 +1254,44 @@ async function askedTurns(
 
 /**
  * The turns whose requesters a turn answers to: its own and those it counts
- * with. `prepended` is the cut-off turn whose input it is about to be
- * delivered with, not written on it yet.
+ * with. `prepended` are the turns before it whose input it is about to be
+ * delivered with, and `quoted` the work whose requests it is about to be told,
+ * neither written on it yet.
  */
 export const turnRequestersOf = (
   db: Database,
-  turn: { sessionId: string; sequence: number; prepended: number | null },
+  turn: {
+    sessionId: string;
+    sequence: number;
+    prepended: readonly number[];
+    quoted?: QuotedWork | null;
+  },
 ) =>
   countedTurns(
     db,
     turn.sessionId,
-    sql`own.sequence IN (${turn.sequence}, ${turn.prepended ?? turn.sequence})`,
+    sql`own.sequence = ANY(${sql.param([turn.sequence, ...turn.prepended])}::int[])`,
+    turn.quoted,
   );
+
+/**
+ * The people whose requests a turn takes in, and whether anyone whose words it
+ * takes in is outside the company, or not known to be of it (`anyOutside`).
+ */
+export async function turnAskersOf(
+  db: Database,
+  turn: Parameters<typeof turnRequestersOf>[1],
+): Promise<{ askers: string[]; outside: boolean }> {
+  const counted = await turnRequestersOf(db, turn);
+  const askers = counted.flatMap((one) => {
+    const { kind, id } = askerOf(one);
+    return kind === "user" && id !== null ? [id] : [];
+  });
+  return {
+    askers: [...new Set(askers)],
+    outside: await anyOutside(db, counted),
+  };
+}
 
 /** What Slack last told of these people, each kind once, as `storedRequester`. */
 async function slackKindsOf(

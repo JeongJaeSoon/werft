@@ -6,6 +6,7 @@ import type {
   UserLocale,
 } from "@werft-ai/contracts";
 import type { NewAdminFacts } from "../../access-control/ports/identity-store.ts";
+import type { MemberAccessNotice } from "../../access-control/ports/member-store.ts";
 
 /**
  * What the workspace's own Slack app tells one person in a direct message.
@@ -30,6 +31,63 @@ export type MemberNotice =
   | { kind: "login_method_unlinked"; facts: { method: string | null } }
   /** To every owner but the one who changed the role, or joined by an invite. */
   | { kind: "admin_added"; facts: NewAdminFacts }
+  /** To the other owners: what Slack did to a member's access. */
+  | {
+      kind: "member_access_ended";
+      facts: MemberAccessNotice & { member_name: string };
+    }
+  /**
+   * To the other owners: what a sign-in provider's word did to members' access.
+   * One gathers what it said within a few minutes.
+   */
+  | {
+      kind: "company_accounts_off";
+      facts: {
+        provider_id: string;
+        provider_name: string;
+        /** The members' names. */
+        disabled: string[];
+        /** Only their sign-ins ended: the workspace cannot do without them. */
+        blocked: string[];
+        /** Accounts with the addresses of several members: nobody was changed. */
+        unmatched: string[];
+        /** Addresses that stay with another account here: nobody was joined. */
+        held: string[];
+        /** The same of accounts that are off: nobody was changed. */
+        held_off: string[];
+        /**
+         * Members whose account was given another id and is theirs no more, by
+         * their address here: those who are in, and those who are not.
+         */
+        unlinked: string[];
+        unlinked_off: string[];
+        /** The primary owner's address, for `held` and the two above. */
+        primary_owner: string[];
+        /**
+         * Members, by their address here, who stay as they are: their account
+         * is on again with another address than it went off with.
+         */
+        renamed: string[];
+        /** The same, where the provider sent no id for it then or now. */
+        unnumbered: string[];
+        /** Addresses whose own account signs in by another id than before. */
+        sign_in_changed: string[];
+        /**
+         * Those of the addresses above whose member has no way to sign in and
+         * connect the account, and may have none to sign in at all.
+         */
+        stuck: string[];
+        /** The pending invites that ended with those disabled. */
+        invites: number;
+        /** The agents left with no active manager. */
+        agents: string[];
+      };
+    }
+  /** To the owners: a provider's accounts have not been read since `since`. */
+  | {
+      kind: "company_accounts_unread";
+      facts: { provider_id: string; provider_name: string; since: string };
+    }
   /** Another person took the app out: its last notice, to the primary owner. */
   | { kind: "app_disconnected"; facts: { by_name: string } }
   /** To the primary owner. No `requester_name`: no person asked for the work. */
@@ -91,6 +149,15 @@ export type MemberNotice =
       kind: "masking_file_refused" | "masking_file_deleted";
       facts: { repository: string };
     }
+  /**
+   * Sessions installed a package before it was known to be malicious: `found`
+   * to each owner, `taken` to who started one of them and is no owner. An
+   * owner is not told whose sessions they are.
+   */
+  | {
+      kind: "malicious_package_found" | "malicious_package_taken";
+      facts: { name: string; version: string };
+    }
   /** An owner's own trial, from the settings screen. */
   | { kind: "test"; facts: Record<string, never> };
 
@@ -104,32 +171,50 @@ export type NoticedConversation = {
   short_id: string;
 };
 
-const KINDS: Record<MemberNotice["kind"], true> = {
-  api_key_revoked: true,
-  primary_owner_received: true,
-  primary_owner_given: true,
-  login_method_linked: true,
-  login_method_unlinked: true,
-  admin_added: true,
-  app_disconnected: true,
-  conversation_hidden: true,
-  conversation_hidden_yours: true,
-  conversation_hide_done: true,
-  conversation_hide_refused: true,
-  conversation_hide_asked: true,
-  conversation_deletion_scheduled: true,
-  conversation_deletion_cancelled: true,
-  conversation_deletions_released: true,
-  slack_apps_to_approve: true,
-  masking_file_refused: true,
-  masking_file_deleted: true,
-  test: true,
-};
+/**
+ * What the person has to be as a message goes out: `self`, whom it is about;
+ * `approver`, who may still approve one of the apps it counts. Each is an
+ * active member who may sign in besides.
+ */
+export type MemberNoticeTo = "self" | "owner" | "primary_owner" | "approver";
+
+/**
+ * To whom each kind goes, looked at anew at every try and before a sent one is
+ * edited. None tells a person that their own sign-in is blocked.
+ */
+export const MEMBER_NOTICE_TO = {
+  api_key_revoked: "self",
+  primary_owner_received: "self",
+  primary_owner_given: "self",
+  login_method_linked: "self",
+  login_method_unlinked: "self",
+  admin_added: "owner",
+  member_access_ended: "owner",
+  company_accounts_off: "owner",
+  company_accounts_unread: "owner",
+  app_disconnected: "primary_owner",
+  conversation_hidden: "primary_owner",
+  conversation_hidden_yours: "self",
+  conversation_hide_done: "self",
+  conversation_hide_refused: "self",
+  conversation_hide_asked: "owner",
+  conversation_deletion_scheduled: "primary_owner",
+  conversation_deletion_cancelled: "owner",
+  conversation_deletions_released: "primary_owner",
+  slack_apps_to_approve: "approver",
+  masking_file_refused: "owner",
+  masking_file_deleted: "owner",
+  malicious_package_found: "owner",
+  malicious_package_taken: "self",
+  test: "owner",
+} as const satisfies Record<MemberNotice["kind"], MemberNoticeTo>;
+
 /**
  * The kinds this build has words for. One a newer build queued waits, as it
  * is, for a build that has them.
  */
-export const MEMBER_NOTICE_KINDS: readonly string[] = Object.keys(KINDS);
+export const MEMBER_NOTICE_KINDS: readonly string[] =
+  Object.keys(MEMBER_NOTICE_TO);
 
 /**
  * One notice to one person. `sourceKey` names what happened: with the kind
@@ -141,6 +226,8 @@ export type MemberNoticeInput = MemberNotice & {
   workspaceId: string;
   userId: string;
   sourceKey: string;
+  /** Not sent before this long; left out, on the next pass. */
+  delayMs?: number;
 };
 
 /**
@@ -160,9 +247,12 @@ export const MEMBER_NOTICE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Why a notice was not sent, or not known to be. */
 export type MemberNoticeSkip =
+  /** Out of the workspace, disabled, or kept from signing in. */
   | "not_a_member"
-  /** One for the owners, to a person who is no owner any more. */
+  /** An owner's, to a person who is no owner any more. */
   | "not_an_admin"
+  /** The primary owner's, to a person who is that no more. */
+  | "not_primary_owner"
   | "not_linked"
   | "account_changed"
   /** No app is left that this person may approve. */
@@ -200,11 +290,11 @@ export type MemberNoticeOver = Pick<
   slackTs: string;
 } & MemberNoticeSettled;
 
-/** `settled` is null for a person who may not settle one any more. */
 export type MemberNoticeSettled =
-  | { kind: "conversation_hide_asked"; settled: HideAskSettled | null }
+  | { kind: "conversation_hide_asked"; settled: HideAskSettled }
   | {
       kind: "conversation_deletion_scheduled";
+      /** Null where its booking left no name to tell it by. */
       settled: DeletionSettled | null;
     };
 
@@ -240,7 +330,9 @@ export type MemberNoticeStore = {
   ): Promise<void>;
   /**
    * Takes the next message sent to an owner about what is settled by now, or
-   * null. One whose pass dies is taken again: an edit may be repeated.
+   * null. One whose person it would not go to now is passed over for good and
+   * stays as it was. One whose pass dies is taken again: an edit may be
+   * repeated.
    */
   claimOver(): Promise<MemberNoticeOver | null>;
   /** `retryInMs` null: the message says what became of it, or takes no edit. */

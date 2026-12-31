@@ -295,6 +295,29 @@ describe("what an attempt reached outside, allowed", () => {
       ]);
     });
 
+    test("a batch writes its rows in one order, whichever way it was gathered", async () => {
+      const written = async (hosts: string[]) => {
+        const a = await attempt({ running: true });
+        const token = await a.tokenOf("egress_report");
+        await addEgressAccessBatch(db, {
+          instanceId: randomUUID(),
+          sequence: 1,
+          tallies: hosts.map((host) => tally(token, { host })),
+        });
+        const rows = await db
+          .select({ host: egressAccesses.host })
+          .from(egressAccesses)
+          .where(eq(egressAccesses.attemptId, a.attemptId))
+          .orderBy(sql`ctid`);
+        return rows.map(({ host }) => host);
+      };
+      const hosts = ["a.example.com", "b.example.com", "c.example.com"];
+      expect(
+        await written(["b.example.com", "c.example.com", "a.example.com"]),
+      ).toEqual(hosts);
+      expect(await written(hosts)).toEqual(hosts);
+    });
+
     test("a batch sent twice by the same process under the same number is added once", async () => {
       const a = await attempt({ running: true });
       const batch = {

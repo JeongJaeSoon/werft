@@ -7,10 +7,16 @@ import {
   type ConversationTopicId,
   type DmMessage,
   type DmNotStartedReason,
+  type DmTalkItem,
   type ListDmMessagesQuery,
   type ListDmMessagesResponse,
+  type ListDmThreadsQuery,
+  type ListDmThreadsResponse,
   type ListDmTopicsQuery,
   type ListDmTopicsResponse,
+  parseSessionId,
+  type ReadDmTalkQuery,
+  type ReadDmTalkResponse,
   type ReadDmTopicQuery,
   type ReadDmTopicResponse,
 } from "@werft-ai/contracts";
@@ -36,6 +42,7 @@ import type {
   DirectMessageReadStore,
   DirectMessageTopicPlace,
 } from "./ports/direct-message-read-store.ts";
+import type { DmTalkReadStore } from "./ports/dm-talk-read-store.ts";
 import type {
   ThreadPostText,
   ThreadPostTexts,
@@ -78,6 +85,7 @@ export type ConversationReadGrant = {
 
 type ReadDeps = {
   store: DirectMessageReadStore;
+  talks: DmTalkReadStore;
   postTexts: ThreadPostTexts;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
@@ -115,7 +123,7 @@ function requireGrant(grant: ConversationReadGrant | null): ConversationId {
  * of the person's own DM and an audit read alike.
  */
 export function createDirectMessageReads(deps: ReadDeps) {
-  const { store, postTexts, agents, catalog, runtimeKinds } = deps;
+  const { store, talks, postTexts, agents, catalog, runtimeKinds } = deps;
 
   // The person's own read alone: what an audit read shows of the chat's
   // text is not decided yet, so it reads none.
@@ -127,8 +135,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
   ): Promise<Message[]> {
     const { thread } = place;
     if (action !== "conversation.view") return messages;
+    // The text of one known to be deleted may still be held.
+    const asks = (message: Message) =>
+      message.source === "slack" && message.body_state !== "deleted";
     const posts = messages.flatMap((message) =>
-      message.source === "slack" && message.slack !== null
+      asks(message) && message.slack !== null
         ? [{ ts: message.slack.ts, sentAt: message.sent_at }]
         : [],
     );
@@ -143,7 +154,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
             posts,
           });
     return messages.map((message): Message => {
-      if (message.source !== "slack") return message;
+      if (!asks(message)) return message;
       const text =
         message.slack === null ? undefined : texts.get(message.slack.ts);
       if (text === undefined) return { ...message, body_state: "unavailable" };
@@ -151,6 +162,36 @@ export function createDirectMessageReads(deps: ReadDeps) {
         ? { ...message, body: text.text, body_state: null }
         : { ...message, body_state: text.state };
     });
+  }
+
+  // Each topic is a Slack thread of its own, read at once.
+  async function withTopicTexts<
+    Message extends DmMessage & { topic_id: ConversationTopicId },
+  >(
+    action: ConversationReadGrant["action"] | undefined,
+    workspaceId: string,
+    places: Map<ConversationTopicId, DirectMessageTopicPlace>,
+    messages: Message[],
+  ): Promise<Message[]> {
+    const byTopic = new Map(
+      await Promise.all(
+        [...places].map(
+          async ([topicId, place]) =>
+            [
+              topicId,
+              await withPostTexts(
+                action,
+                workspaceId,
+                place,
+                messages.filter((message) => message.topic_id === topicId),
+              ),
+            ] as const,
+        ),
+      ),
+    );
+    return messages.flatMap(
+      (message) => byTopic.get(message.topic_id)?.shift() ?? [],
+    );
   }
 
   const rolloutOf = (
@@ -303,25 +344,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
         cursor: query.cursor,
         limit: query.limit,
       });
-      // Each topic is a Slack thread of its own, read at once.
-      const byTopic = new Map(
-        await Promise.all(
-          [...read.places].map(
-            async ([topicId, place]) =>
-              [
-                topicId,
-                await withPostTexts(
-                  grant?.action,
-                  workspaceId,
-                  place,
-                  read.messages.filter((m) => m.topic_id === topicId),
-                ),
-              ] as const,
-          ),
-        ),
-      );
-      const posts = read.messages.flatMap(
-        (message) => byTopic.get(message.topic_id)?.shift() ?? [],
+      const posts = await withTopicTexts(
+        grant?.action,
+        workspaceId,
+        read.places,
+        read.messages,
       );
       return {
         next_cursor: read.nextCursor,
@@ -329,6 +356,58 @@ export function createDirectMessageReads(deps: ReadDeps) {
         open: read.open,
         ...(await described(workspaceId, agentId, posts, seesAmounts)),
       };
+    },
+
+    /**
+     * The granted conversation as one talk. Its messages come beside its
+     * items, in the items' order, as every read describes them.
+     */
+    async talk(
+      grant: ConversationReadGrant | null,
+      workspaceId: string,
+      agentId: string,
+      query: ReadDmTalkQuery,
+      seesAmounts: (agentId: string) => Promise<boolean> = async () => false,
+    ) {
+      const conversationId = requireGrant(grant);
+      const { items, places, nextCursor, ...standing } = await talks.talk({
+        workspaceId,
+        conversationId,
+        cursor: query.cursor,
+        limit: query.limit,
+      });
+      const posts = await withTopicTexts(
+        grant?.action,
+        workspaceId,
+        places,
+        items.flatMap((item) => (item.kind === "message" ? [item] : [])),
+      );
+      return {
+        ...standing,
+        items,
+        next_cursor: nextCursor,
+        ...(await described(workspaceId, agentId, posts, seesAmounts)),
+      };
+    },
+
+    /** The granted conversation's threads. */
+    async threads(
+      grant: ConversationReadGrant | null,
+      workspaceId: string,
+      query: ListDmThreadsQuery,
+    ): Promise<ListDmThreadsResponse> {
+      const conversationId = requireGrant(grant);
+      const page = await talks.threads({
+        workspaceId,
+        conversationId,
+        cursor: query.cursor,
+        limit: query.limit,
+        topicId: query.topic_id,
+        sessionId: query.session_id
+          ? parseSessionId(query.session_id)
+          : undefined,
+      });
+      return { items: page.items, next_cursor: page.nextCursor };
     },
   };
 }
@@ -469,6 +548,51 @@ export function createDirectMessageReadService(
               (agent) => seesBudgetAmounts(authorization, caller, agent),
             ),
           );
+    },
+
+    async readTalk(
+      caller: Caller,
+      agentId: string,
+      query: ReadDmTalkQuery,
+    ): Promise<ReadDmTalkResponse> {
+      const grant = await ownGrant(caller, agentId);
+      if (grant === null) {
+        return {
+          items: [],
+          topic_id: null,
+          in_slack: null,
+          hidden_topics: [],
+          open: false,
+          ...(await noDm(caller, agentId)),
+        };
+      }
+      const { messages, items, ...talk } = await withChannelNames(
+        caller,
+        agentId,
+        await reads.talk(grant, caller.ownerId, agentId, query, (agent) =>
+          seesBudgetAmounts(authorization, caller, agent),
+        ),
+      );
+      const said = [...messages];
+      return {
+        ...talk,
+        items: items.flatMap((item): DmTalkItem[] => {
+          if (item.kind !== "message") return [item];
+          const message = said.shift();
+          return message ? [message] : [];
+        }),
+      };
+    },
+
+    async listThreads(
+      caller: Caller,
+      agentId: string,
+      query: ListDmThreadsQuery,
+    ): Promise<ListDmThreadsResponse> {
+      const grant = await ownGrant(caller, agentId);
+      return grant === null
+        ? { items: [], next_cursor: null }
+        : reads.threads(grant, caller.ownerId, query);
     },
 
     async readTopic(

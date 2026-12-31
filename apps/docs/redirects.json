@@ -1,6 +1,6 @@
 {
   "/integrations/slack-console": "/integrations/slack",
-  "/approvals/receipt": "/approvals/request#receipts",
+  "/approvals/receipt": "/integrations/github-work#receipts",
   "/getting-started/client": {
     "to": "/getting-started/quickstart",
     "anchors": {
@@ -14,7 +14,7 @@
         "a-separate-key-for-approvals",
         "承認用のキーを分けて使う"
       ],
-      "/reference#common-rules": [
+      "/reference/api-guide#common-rules": [
         "오류",
         "errors",
         "エラー",
@@ -40,11 +40,14 @@
     "anchors": {
       "/getting-started/quickstart#create-a-client": ["client-options"],
       "/api-keys": ["separate-approval-key"],
-      "/reference#common-rules": ["errors", "retries-and-idempotency-key"]
+      "/reference/api-guide#common-rules": [
+        "errors",
+        "retries-and-idempotency-key"
+      ]
     }
   },
   "/reference/examples": "/reference/api-guide",
-  "/messages/attachments": "/messages/send#attachments",
+  "/messages/attachments": "/reference/api-guide#attachments",
   "/observability": {
     "to": "/run-server/self-hosting/observability",
     "anchors": {
@@ -549,12 +552,14 @@
   "/run-server/self-hosting/setup-checklist": {
     "to": "/run-server/self-hosting",
     "anchors": {
-      "/run-server/self-hosting#설치-뒤-설정-점검": [
+      "/run-server/self-hosting/after-install#console-settings": [
         "무엇을-하게-되나",
         "확인-표",
         "표에-넣지-않은-것"
       ],
-      "/run-server/self-hosting#팀-월-예산-한도": ["팀-월-예산-한도"],
+      "/run-server/self-hosting/after-install#팀-월-예산-한도": [
+        "팀-월-예산-한도"
+      ],
       "/run-server/self-hosting#운영과-레퍼런스": ["다음에-읽을-곳"]
     }
   },
@@ -1148,5 +1153,701 @@
   "/ui/install": "/ui/package",
   "/ui/session-blocks": "/ui/package",
   "/ui/tables": "/ui/package",
-  "/ui/theme": "/ui/package"
+  "/ui/theme": "/ui/package",
+  "/run-server/self-hosting/users-and-keys": {
+    "anchors": {
+      "/api-keys": [
+        "2-사용자별-key-발급",
+        "2-issue-per-user-keys",
+        "2-利用者ごとの-key-発行"
+      ],
+      "/run-server/self-hosting/incident-response#execution-restore": [
+        "3-폐기-연락과-실행-권한",
+        "3-revocation-contacts-and-execution-grants",
+        "3-廃止時の連絡と実行権限"
+      ],
+      "/api-keys#personal-keys": [
+        "4-개인-key",
+        "4-personal-keys",
+        "4-個人-key"
+      ],
+      "/members#offboarding": [
+        "5-멤버-내보내기와-인수",
+        "5-offboarding-members",
+        "5-メンバーの除外"
+      ],
+      "/audit#audit-log": [
+        "6-감사-기록과-보존-기간",
+        "6-audit-log-and-retention",
+        "6-監査記録と保持期間"
+      ],
+      "/audit#outside-share-scope": [
+        "7-공유-범위-밖의-세션",
+        "7-sessions-outside-the-share-scope",
+        "7-共有範囲外のセッション"
+      ],
+      "/audit#audit-view": ["audit-view", "監査閲覧"],
+      "/my-account#login-sessions": [
+        "8-다른-기기의-로그인-끊기",
+        "8-ending-sign-ins-on-other-devices",
+        "8-他の端末のログインを切る"
+      ],
+      "/api-keys#credential-lifetimes": [
+        "로그인과-키의-최대-수명",
+        "maximum-lifetime-of-sign-ins-and-api-keys",
+        "ログインとキーの最大有効期間"
+      ]
+    }
+  },
+  "/run-server/self-hosting": {
+    "anchors": {
+      "/run-server/self-hosting/after-install#console-settings": [
+        "설치-뒤-설정-점검"
+      ],
+      "/run-server/self-hosting/after-install#팀-월-예산-한도": [
+        "팀-월-예산-한도"
+      ],
+      "/run-server/self-hosting/after-install#validation-checklist": [
+        "validation-checklist"
+      ],
+      "/run-server/self-hosting/after-install#personal-mcp-accounts": [
+        "personal-mcp-accounts"
+      ],
+      "/run-server/self-hosting/after-install#decisions-connection": [
+        "decisions-connection"
+      ],
+      "/run-server/self-hosting/after-install#auto-mode-check": [
+        "auto-mode-check"
+      ],
+      "/run-server/self-hosting#설치-방식-고르기": [
+        "choose-an-install-method",
+        "operating-after-the-install",
+        "設置方法を選ぶ",
+        "設置後の運用",
+        "설치-뒤-운영"
+      ],
+      "/run-server/self-hosting/reference/packages#계약": [
+        "published-packages",
+        "read-the-release-manifest",
+        "公開されたパッケージ",
+        "リリース-manifest-を読む",
+        "게시된-패키지",
+        "릴리스-manifest-읽기"
+      ],
+      "/run-server/self-hosting/backup-and-restore#무엇을-하게-되나": [
+        "verification-status",
+        "実測の状態",
+        "실측-상태"
+      ],
+      "/getting-started/quickstart": [
+        "connect-to-the-server",
+        "サーバーに接続する",
+        "서버에-붙기"
+      ]
+    }
+  },
+  "/run-server/self-hosting/worker-nodes": {
+    "to": "/run-server/self-hosting/after-install#node-check",
+    "anchors": {
+      "/run-server/self-hosting/after-install#node-check": ["node-check"],
+      "/run-server/self-hosting/after-install#proxy-bypass": ["proxy-bypass"]
+    }
+  },
+  "/run-server/self-hosting/stop-test-record": {
+    "to": "/run-server/self-hosting/incident-response#stop-methods",
+    "anchors": {
+      "/run-server/self-hosting/incident-response#stop-methods": [
+        "method",
+        "results"
+      ],
+      "/run-server/self-hosting/incident-response#terminate": ["terminate"],
+      "/run-server/self-hosting/incident-response#emergency-stop": [
+        "emergency-stop"
+      ],
+      "/run-server/self-hosting/incident-response#member-disable": [
+        "member-disable"
+      ],
+      "/run-server/self-hosting/incident-response#execution-revocation": [
+        "execution-revocation"
+      ],
+      "/run-server/self-hosting/incident-response#common": ["common"],
+      "/run-server/self-hosting/incident-response#app-suspend": ["app-suspend"],
+      "/run-server/self-hosting/incident-response#push-after-stop": [
+        "push-after-stop"
+      ],
+      "/run-server/self-hosting/incident-response#readable-tokens": [
+        "readable-tokens"
+      ],
+      "/run-server/self-hosting/incident-response#gaps": ["gaps"]
+    }
+  },
+  "/run-server/self-hosting/kubernetes": {
+    "anchors": {
+      "/run-server/self-hosting/kubernetes#무엇을-하게-되나": [
+        "requirements",
+        "1-choose-a-version",
+        "2-create-the-namespace-and-secret",
+        "3-write-the-values-file",
+        "4-install",
+        "5-check",
+        "next",
+        "必要なもの",
+        "1-バージョンを決める",
+        "2-namespace-と-secret-を作る",
+        "3-values-ファイルを作る",
+        "4-設置する",
+        "5-確認する",
+        "次のステップ",
+        "1-버전-정하기",
+        "2-namespace와-secret-만들기",
+        "3-values-파일-만들기",
+        "4-설치하기",
+        "5-확인하기",
+        "다음-단계"
+      ],
+      "/run-server/self-hosting/reference/storage#계약": [
+        "workspace-storage-and-its-limits",
+        "workspace-のストレージと上限",
+        "workspace-저장소와-상한"
+      ],
+      "/run-server/self-hosting/users-and-keys#무엇을-하게-되나": [
+        "6-first-owner-and-api-key",
+        "6-最初の-owner-と-api-key",
+        "6-첫-owner와-api-key"
+      ],
+      "/run-server/self-hosting/try-locally#무엇을-하게-되나": [
+        "try-it-on-kind-first",
+        "まず-kind-で試す",
+        "kind에서-먼저-해-보기"
+      ],
+      "/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거": [
+        "upgrade-and-remove",
+        "アップグレードと削除",
+        "업그레이드와-제거"
+      ]
+    }
+  },
+  "/run-server/self-hosting/single-server": {
+    "anchors": {
+      "/run-server/self-hosting/single-server#무엇을-하게-되나": [
+        "decisions",
+        "requirements",
+        "1-read-the-image-digests",
+        "2-get-the-checkout",
+        "3-write-the-configuration",
+        "4-write-the-release-file",
+        "5-install",
+        "6-check",
+        "配備の判断",
+        "必要なもの",
+        "1-イメージの-digest-を読む",
+        "2-checkout-を取得する",
+        "3-設定ファイルを作る",
+        "4-release-ファイルを作る",
+        "5-設置する",
+        "6-確認する",
+        "배포-결정",
+        "1-이미지-digest-읽기",
+        "2-checkout-받기",
+        "3-설정-파일-만들기",
+        "4-release-파일-만들기",
+        "5-설치하기",
+        "6-확인하기"
+      ],
+      "/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버": [
+        "disk-setup-xfs-prjquota",
+        "ディスクの準備-xfs-prjquota",
+        "디스크-준비-xfs-prjquota"
+      ],
+      "/run-server/self-hosting/single-server#릴리스-번들로-받기": [
+        "install-without-a-checkout-the-release-bundle",
+        "checkout-なしでインストールする-リリースバンドル",
+        "checkout-없이-설치하기-릴리스-번들"
+      ],
+      "/run-server/self-hosting/build-images#무엇을-하게-되나": [
+        "when-you-build-the-images-yourself",
+        "イメージを自分でビルドするとき",
+        "이미지를-직접-빌드할-때"
+      ],
+      "/run-server/self-hosting/users-and-keys#무엇을-하게-되나": [
+        "7-first-owner-and-api-key",
+        "7-最初の-owner-と-api-key",
+        "7-첫-owner와-api-key"
+      ],
+      "/run-server/self-hosting/model-connections#무엇을-하게-되나": [
+        "8-enter-the-model-key",
+        "alternative-put-the-model-key-in-an-environment-variable",
+        "8-モデルキーを入れる",
+        "代替手段モデルキーを環境変数で渡す",
+        "8-모델-키-넣기",
+        "대안-모델-키를-환경-변수로-넣기"
+      ],
+      "/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거": [
+        "take-it-down",
+        "operations",
+        "reboot",
+        "day-1",
+        "next",
+        "片付ける",
+        "運用する",
+        "再起動",
+        "初日の運用",
+        "次のステップ",
+        "내리기",
+        "운영하기",
+        "재부팅",
+        "첫날-운영",
+        "다음-단계"
+      ],
+      "/run-server/self-hosting/access#무엇을-하게-되나": [
+        "access-path",
+        "アクセス経路",
+        "접근-경로"
+      ],
+      "/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비": [
+        "dedicated-s3-bucket",
+        "専用の-s3-bucket",
+        "전용-s3-bucket"
+      ],
+      "/run-server/self-hosting/backup-and-restore#무엇을-하게-되나": [
+        "backup-and-restore",
+        "バックアップと復元",
+        "백업과-복원"
+      ]
+    }
+  },
+  "/integrations/slack-use": {
+    "anchors": {
+      "/autonomy/routines#create": ["routine"],
+      "/autonomy/routines#routine-edit": ["routine-edit"],
+      "/autonomy/routines#routine-in-words": ["routine-in-words"],
+      "/autonomy/waiting-and-handoffs#look-back": ["look-back"],
+      "/autonomy/waiting-and-handoffs#handoffs-in-slack": ["handoffs"],
+      "/autonomy/proposals": [
+        "먼저-제안하기",
+        "proposals-from-the-agent",
+        "エージェントからの提案"
+      ],
+      "/integrations/slack-use#stop": ["멈추기", "stop-a-task", "止める"],
+      "/integrations/slack-use#approvals": [
+        "승인-카드에-답하기",
+        "answer-approval-cards",
+        "承認カードに答える"
+      ],
+      "/integrations/slack-use#thread-commands": [
+        "스레드-명령",
+        "スレッドコマンド"
+      ],
+      "/my-account#unlink": ["unlink"],
+      "/integrations/github-work#code-channel": ["code-channel"],
+      "/integrations/github-work#pull-request-tab": ["pull-request-tab"]
+    }
+  },
+  "/integrations/slack": {
+    "anchors": {
+      "/integrations/slack-use#approvals": [
+        "승인과-답변",
+        "approvals-and-answers",
+        "承認と回答"
+      ],
+      "/integrations/slack-use#stop": [
+        "작업-멈추기",
+        "stop-a-task",
+        "作業を止める"
+      ],
+      "/integrations/slack-use#thread-commands": [
+        "스레드-명령",
+        "thread-commands",
+        "スレッドコマンド"
+      ],
+      "/autonomy/proposals#task-proposals": ["task-proposals"],
+      "/autonomy/routines#routine-drafts": ["routine-drafts"],
+      "/my-account#slack": [
+        "slack-계정-연결",
+        "link-a-slack-account",
+        "slack-アカウントの連携"
+      ],
+      "/my-account#language": [
+        "알림-언어",
+        "notification-language",
+        "通知の言語"
+      ]
+    }
+  },
+  "/sessions/waiting-and-resume": {
+    "anchors": {
+      "/autonomy/waiting-and-handoffs#waits": ["waits"],
+      "/autonomy/waiting-and-handoffs#thread-waits": ["thread-waits"],
+      "/autonomy/waiting-and-handoffs#opened-reviews": ["opened-reviews"],
+      "/autonomy/waiting-and-handoffs#wait-ends": [
+        "멈추거나-끝나는-때",
+        "when-a-wait-stops-or-ends",
+        "止まるときと終わるとき"
+      ],
+      "/autonomy/waiting-and-handoffs#wait-turn-off": [
+        "보고-끄기",
+        "see-and-turn-off-waits",
+        "待機を確認してオフにする"
+      ],
+      "/autonomy/waiting-and-handoffs#handoffs": ["handoffs"],
+      "/autonomy/waiting-and-handoffs#handoffs-when": [
+        "맡길-수-있는-때",
+        "when-work-can-be-handed-over",
+        "任せられるとき"
+      ],
+      "/autonomy/waiting-and-handoffs#handoffs-permissions": [
+        "권한과-비용",
+        "permissions-and-cost",
+        "権限と費用"
+      ],
+      "/autonomy/waiting-and-handoffs#handoffs-ends": [
+        "멈추는-때",
+        "when-it-stops",
+        "止まるとき"
+      ],
+      "/sessions/waiting-and-resume#requests": [
+        "1-대기-중인-요청-확인하기",
+        "1-inspect-pending-requests",
+        "1-待機中リクエストを確認する"
+      ],
+      "/reference/api-guide#answers": [
+        "2-권한-요청에-답하기",
+        "2-answer-a-permission-request",
+        "2-権限リクエストに回答する",
+        "3-질문에-답하기",
+        "3-answer-a-question",
+        "3-質問に回答する"
+      ],
+      "/sessions/lifecycle#pause-resume": [
+        "4-pause-resume-restart",
+        "4-pause-resume-and-restart",
+        "4-pauseresumerestart",
+        "일시-정지-pause",
+        "pause-pause",
+        "一時停止pause",
+        "재개-resume",
+        "resume-resume",
+        "再開resume"
+      ],
+      "/sessions/start#restart": [
+        "새로-시작-restart",
+        "start-over-restart",
+        "新しく始めるrestart"
+      ],
+      "/sessions/lifecycle#heavy-token-use": [
+        "토큰-대량-사용으로-자동-일시-정지된-세션",
+        "sessions-auto-paused-for-heavy-token-use",
+        "大量トークン使用で自動一時停止したセッション"
+      ]
+    }
+  },
+  "/sessions/lifecycle": {
+    "anchors": {
+      "/autonomy/waiting-and-handoffs#follow-ups": ["follow-ups"],
+      "/autonomy/waiting-and-handoffs#reminder-ends": ["reminder-ends"],
+      "/sessions/start#console-screen": ["console-screen"],
+      "/sessions/start#overview": ["overview"],
+      "/sessions/start#conversation-log": ["conversation-log"]
+    }
+  },
+  "/agents/network-access": {
+    "anchors": {
+      "/agents/web-reading#outbound-ways": ["outbound-ways"],
+      "/agents/web-reading#webfetch": ["webfetch"],
+      "/agents/web-reading#public-web-read": ["public-web-read"],
+      "/agents/web-reading#package-registries": ["package-registries"],
+      "/agents/web-reading#package-security": ["package-security"],
+      "/agents/web-reading#web-search": ["web-search"],
+      "/agents/web-reading#web-search-domains": ["web-search-domains"],
+      "/agents/secrets#api-connections": ["api-connections"],
+      "/agents/secrets#secrets-screen": ["secrets-screen"],
+      "/agents/secrets#secret-methods": ["secret-methods"],
+      "/agents/secrets#api-connections-api": ["api-connections-api"],
+      "/agents/secrets#same-env-name": [
+        "같은-환경-변수-이름",
+        "same-environment-variable-name",
+        "同じ環境変数名"
+      ],
+      "/agents/secrets#api-connection-addresses": ["api-connection-addresses"],
+      "/agents/secrets#api-connection-requests": ["api-connection-requests"],
+      "/agents/secrets#secret-requests": ["secret-requests"],
+      "/agents/network-access#decide-requests": [
+        "ワークスペースの管理者申請を確認して決定する"
+      ]
+    }
+  },
+  "/agents/permissions": {
+    "anchors": {
+      "/agents/mcp-servers": ["personal-mcp-review"],
+      "/agents/managers#agent-administrators": [
+        "에이전트-관리자",
+        "agent-administrators",
+        "エージェント管理者"
+      ],
+      "/agents/managers#team-invariants": [
+        "담당-팀-유지-규칙",
+        "responsible-team-invariants",
+        "担当チームの維持規則"
+      ],
+      "/agents/managers#change-team": ["change-team"],
+      "/agents/managers#past-team-sessions": ["past-team-sessions"],
+      "/agents/managers#who-can-use": ["who-can-use"],
+      "/agents/managers#outside-members": ["outside-members"],
+      "/agents/managers#agents-with-no-administrator": [
+        "관리자-없는-에이전트",
+        "agents-with-no-administrator",
+        "管理者のいないエージェント"
+      ],
+      "/agents/mcp-servers#external-keys": [
+        "외부-서비스의-키",
+        "keys-for-external-services",
+        "外部サービスのキー"
+      ],
+      "/agents/mcp-servers#workspace-mcp-servers": ["workspace-mcp-servers"],
+      "/agents/mcp-servers#common-mcp-servers": ["common-mcp-servers"],
+      "/agents/mcp-servers#task-sessions-only": [
+        "작업-세션에만-실린다",
+        "task-sessions-only",
+        "作業セッションでのみ読み込まれる"
+      ],
+      "/agents/mcp-servers#per-tool-permissions": [
+        "도구별-허용차단",
+        "per-tool-allow-and-block",
+        "ツールごとの許可ブロック"
+      ],
+      "/agents/mcp-servers#session-load-limit": [
+        "세션-적재-한도2-mib--20초",
+        "session-loading-limit-2-mib--20-seconds",
+        "セッションの積載上限-2-mib20-秒"
+      ],
+      "/agents/mcp-servers#identity-boundary": [
+        "신원-경계와-외부-slack-차단",
+        "identity-boundary-and-external-slack-blocking",
+        "id-の境界と外部-slack-の遮断"
+      ],
+      "/agents/mcp-servers#workspace-mcp-agent-account": [
+        "workspace-mcp-agent-account"
+      ],
+      "/agents/mcp-servers#workspace-mcp-personal-account": [
+        "workspace-mcp-personal-account"
+      ],
+      "/agents/mcp-servers#slack-account-card": ["slack-account-card"],
+      "/agents/mcp-servers#mcp-connection-wait": ["mcp-connection-wait"],
+      "/agents/mcp-servers#mcp-notice-places": ["mcp-notice-places"],
+      "/agents/mcp-servers#mcp-tool-changes": ["mcp-tool-changes"],
+      "/agents/mcp-servers#mcp-refusal-notice": ["mcp-refusal-notice"],
+      "/agents/mcp-servers#workspace-mcp-accepted-auth-kinds": [
+        "workspace-mcp-accepted-auth-kinds"
+      ],
+      "/agents/mcp-servers#workspace-mcp-connection-layers": [
+        "workspace-mcp-connection-layers"
+      ],
+      "/agents/mcp-servers#builtin-werft-server": [
+        "내장-werft-mcp-서버",
+        "built-in-werft-mcp-server",
+        "組み込み-werft-mcp-サーバー"
+      ]
+    }
+  },
+  "/reference": {
+    "to": "/reference/api-guide#common-rules",
+    "anchors": {
+      "/reference/api-guide#common-rules": ["common-rules"],
+      "/reference/api-guide": [
+        "문서-바로가기",
+        "where-to-go-next",
+        "リファレンス一覧"
+      ]
+    }
+  },
+  "/messages/send": {
+    "to": "/reference/api-guide#messages",
+    "anchors": {
+      "/reference/api-guide#messages": [
+        "1-후속-메시지-보내기",
+        "1-send-a-follow-up-message",
+        "1-後続メッセージを送る",
+        "2-턴-결과-확인하기",
+        "2-check-the-turn-result",
+        "2-ターン結果を確認する",
+        "보낼-수-없을-때",
+        "when-a-message-is-rejected",
+        "送信できないとき"
+      ],
+      "/reference/api-guide#attachments": [
+        "attachments",
+        "api로-붙이기",
+        "attach-with-the-api",
+        "api-で付ける",
+        "글의-길이",
+        "message-length",
+        "文章の長さ"
+      ],
+      "/reference/api-guide": ["다음-단계", "next-steps", "次のステップ"]
+    }
+  },
+  "/messages/streaming": {
+    "to": "/reference/api-guide#streaming",
+    "anchors": {
+      "/reference/api-guide#streaming": [
+        "1-이벤트-스트림-구독하기",
+        "1-subscribe-to-the-event-stream",
+        "1-イベントストリームを購読する",
+        "2-텍스트와-도구-결과-추출하기",
+        "2-extract-text-and-tool-results",
+        "2-テキストとツール結果を抽出する",
+        "3-끊긴-뒤-last-event-id로-이어-받기",
+        "3-reconnect-with-last-event-id",
+        "3-切断後に-last-event-id-で再開する"
+      ],
+      "/reference/api-guide": ["다음-단계", "next-steps", "次のステップ"]
+    }
+  },
+  "/sessions/close": {
+    "to": "/sessions/lifecycle#close",
+    "anchors": {
+      "/sessions/lifecycle#close-command": ["close"],
+      "/sessions/lifecycle#terminate": ["terminate"],
+      "/sessions/start#unconfirmed-work": [
+        "바깥에-하던-일의-결과",
+        "what-was-under-way-outside",
+        "外で進めていた作業の結果"
+      ],
+      "/sessions/lifecycle#recovery-decision": [
+        "복구-결정",
+        "recovery-decision",
+        "復旧判断"
+      ],
+      "/sessions/start#dormant": [
+        "오래-쉬는-작업",
+        "dormant-tasks",
+        "長時間休止中の作業"
+      ],
+      "/sessions/lifecycle#close": ["다음-단계", "next-steps", "次のステップ"]
+    }
+  },
+  "/sessions/start": {
+    "anchors": {
+      "/reference/api-guide": [
+        "api로-세션-만들기",
+        "create-via-api",
+        "api-でセッションを作る",
+        "idempotency-key",
+        "오류",
+        "errors",
+        "エラー"
+      ],
+      "/reference/api-guide#preview": ["미리보기", "preview", "プレビュー"],
+      "/sessions/lifecycle#list": [
+        "목록과-상세-보기",
+        "list-and-inspect-sessions",
+        "一覧と詳細の確認"
+      ],
+      "/sessions/lifecycle#rename": ["제목", "title", "タイトル"]
+    }
+  },
+  "/integrations/github": {
+    "anchors": {
+      "/integrations/github-work#hand-over": [
+        "사용자가-할-일",
+        "what-the-user-does",
+        "ユーザーがやること"
+      ],
+      "/integrations/github-work#agent-tools": ["agent-tools"],
+      "/integrations/github-work#approved-tool-calls": [
+        "approved-tool-calls",
+        "tool-calls-a-person-approved",
+        "人が承認したツール呼び出し"
+      ],
+      "/integrations/github-work#session-github": ["session-github"],
+      "/integrations/github-work#git-push": ["git-push"],
+      "/integrations/github-work#secret-check": ["secret-check"],
+      "/integrations/github-work#push-refused": [
+        "push가-거절되는-경우",
+        "when-a-push-is-refused",
+        "push-が拒否される場合"
+      ],
+      "/integrations/github-work#base-branch": [
+        "pr을-여는-브랜치",
+        "the-branch-a-pr-opens-into",
+        "pr-のマージ先ブランチ"
+      ],
+      "/integrations/github-work#attach-repository": [
+        "세션-도중-저장소-붙이기",
+        "attaching-a-repository-mid-session",
+        "セッションの途中でリポジトリを付ける"
+      ],
+      "/my-account#github": [
+        "내-github-계정-연결",
+        "link-your-github-account",
+        "自分の-github-アカウントを連携する"
+      ],
+      "/integrations/github-work#local-stack": [
+        "로컬-스택에서",
+        "on-the-local-stack",
+        "ローカルスタックで"
+      ]
+    }
+  },
+  "/members": {
+    "anchors": {
+      "/my-account#login-sessions": ["login-sessions"]
+    }
+  },
+  "/approvals/request": {
+    "to": "/integrations/github-work#receipts",
+    "anchors": {
+      "/integrations/github-work#push-records": [
+        "1-push-기록-읽기",
+        "1-read-the-pushes",
+        "1-push-の記録を読む"
+      ],
+      "/integrations/github-work#receipts": ["receipts"]
+    }
+  },
+  "/run-server/self-hosting/reference/storage": {
+    "anchors": {
+      "/hidden-conversations": ["대화-숨기기와-삭제"],
+      "/hidden-conversations#once-hidden": ["숨기면"],
+      "/hidden-conversations#once-deleted": ["삭제하면"],
+      "/hidden-conversations#what-remains": ["삭제해도-남는-것"],
+      "/hidden-conversations#deleted-earlier": ["대화-기록의-관리자-삭제"]
+    }
+  },
+  "/agents/dm": {
+    "anchors": {
+      "/agents/dm#threads": [
+        "작업-세션으로-이어-가기",
+        "handing-off-to-a-task-session",
+        "作業セッションに引き継ぐ"
+      ]
+    }
+  },
+  "/integrations/slack-data": {
+    "anchors": {
+      "/integrations/slack-data#근거가-된-글이-지워지면": [
+        "when-a-message-the-work-rests-on-is-deleted",
+        "もとになった投稿が削除されたとき"
+      ]
+    }
+  },
+  "/roles-and-permissions": {
+    "anchors": {
+      "/roles-and-permissions#all-actions": [
+        "아직-쓰지-않는-동작",
+        "actions-not-in-use-yet",
+        "まだ使わない操作",
+        "구성원과-팀"
+      ]
+    }
+  },
+  "/usage-and-limits": {
+    "anchors": {
+      "/usage-and-limits#model-calls": [
+        "번호로-찾기",
+        "finding-by-number",
+        "番号で探す"
+      ]
+    }
+  }
 }

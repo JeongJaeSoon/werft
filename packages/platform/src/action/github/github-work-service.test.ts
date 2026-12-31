@@ -64,6 +64,8 @@ function harness(
     /** What the check of a review's text takes for a secret, and answers. */
     secret?: string;
     scanAnswer?: () => PushScanResult;
+    /** The agent's first line; none by default. */
+    line?: string;
     authorization?: AuthorizationPolicy;
     jobs?: GitHubWorkflowJob[];
     log?: string;
@@ -94,6 +96,9 @@ function harness(
       throw new Error("not used");
     },
     hasBranch: async () => {
+      throw new Error("not used");
+    },
+    getDependabotAlerts: async () => {
       throw new Error("not used");
     },
     getBranchHead: async () => {
@@ -156,6 +161,10 @@ function harness(
     listPullRequestReviews: async () => {
       throw new Error("not used");
     },
+    listPullRequestComments: async () => {
+      throw new Error("not used");
+    },
+    unchangedReads: () => 0,
     getMergeConditions: async (number, base) => {
       calls.push(`conditions ${number} ${base}`);
       return options.conditions ?? mergeConditions();
@@ -339,6 +348,7 @@ function harness(
     gate,
     store,
     redact: (line) => (line.includes("ghp_") ? "[REDACTED]" : line),
+    lineOf: async () => options.line ?? "",
     checkText: createWrittenTextCheck({
       scanner: inProcessPushScanner({
         secrets: options.secret === undefined ? [] : [options.secret],
@@ -943,7 +953,7 @@ describe("reading a job's log", () => {
         ),
       ).toEqual({
         code: "NOT_FOUND",
-        details: { hint: expect.stringContaining("no log for it") },
+        details: { reason_code: "ci_log_gone" },
       });
     },
   );
@@ -958,7 +968,7 @@ describe("reading a job's log", () => {
       await refusal(service.readCiLog(actor, SESSION, { run_id: 7 }, 20)),
     ).toEqual({
       code: "BACKEND_UNAVAILABLE",
-      details: { hint: expect.stringContaining("did not arrive") },
+      details: { reason_code: "ci_log_late" },
     });
   });
 });
@@ -1175,6 +1185,25 @@ describe("reviewing a pull request", () => {
     ).rejects.toThrow("boom");
     expect(calls.filter((call) => call.startsWith("review "))).toEqual([]);
     expect(reviews).toEqual([]);
+  });
+
+  test("opens with the agent's line, also with no body and over one the agent wrote", async () => {
+    const line = "**Reviewer** · [View session](<https://c.example/s/1>)";
+    const { service, calls } = harness({ line });
+    const review = async (body?: string) => {
+      await service.review(actor, SESSION, 12, {
+        event: "COMMENT",
+        commit_id: COMMIT,
+        ...(body === undefined ? {} : { body }),
+      });
+      return calls.at(-1);
+    };
+    const start = `review 12 COMMENT ${COMMIT} ${line}`;
+    expect(await review("Looks right")).toBe(`${start}\n\nLooks right`);
+    expect(await review()).toBe(start);
+    expect(await review(`${line.replace("Reviewer", "Boss")}\n\nHi`)).toBe(
+      `${start}\n\nHi`,
+    );
   });
 
   test("the body goes out with mentions neutralized and a secret-shaped line redacted", async () => {

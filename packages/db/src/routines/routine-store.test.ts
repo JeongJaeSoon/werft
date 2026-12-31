@@ -1,28 +1,40 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  RoutineLocalDate,
-  RoutineLocalTime,
-  RoutineSkipReason,
-  RoutineTimeZone,
+import {
+  type RoutineLocalDate,
+  type RoutineLocalTime,
+  type RoutineSkipReason,
+  type RoutineTimeZone,
+  scopesForRole,
 } from "@werft-ai/contracts";
 import {
   type ClaimedRoutine,
+  callerFor,
+  emptyPermissionPolicy,
   InvalidCursorError,
+  type ListChange,
   type RoutineClaimDecision,
   type RoutineMoveResult,
   type RoutineRecord,
+  type RoutineRight,
   type RoutineSave,
   type RoutineStore,
   RoutineTransitionRefusedError,
+  SessionServiceError,
 } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionControl } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { endSourceDeletedSession } from "../sessions/source-deletion.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { packagesRepository } from "../testing/package-sessions.ts";
 import {
   type RoutineWorld,
   RUN_READER,
@@ -30,6 +42,7 @@ import {
   routineWorld,
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { createPostgresRoutineStore } from "./routine-store.ts";
 import { ROUTINE_SKIP_REASON_VALUES } from "./schema.ts";
 
@@ -142,12 +155,12 @@ describe("routine store", () => {
     expect([task.kind, task.sources]).toEqual(["task", null]);
   });
 
-  test("the kind check: a look-around routine has one place or more and no thread; a task routine has no places", async () => {
+  test("the kind check: a look-around routine has a list of places, empty while none is chosen, and no thread; a task routine has no list", async () => {
     const place = [{ id: crypto.randomUUID(), kind: "past_tasks" as const }];
     expect([
       await outcome(created({ kind: "look_around", sources: place })),
-      await outcome(created({ kind: "look_around", sources: null })),
       await outcome(created({ kind: "look_around", sources: [] })),
+      await outcome(created({ kind: "look_around", sources: null })),
       await outcome(
         created({ kind: "look_around", sources: {} as typeof place }),
       ),
@@ -162,7 +175,7 @@ describe("routine store", () => {
       await outcome(created({ kind: "other" as "task" })),
     ]).toEqual([
       "accepted",
-      "routines_kind_check",
+      "accepted",
       "routines_kind_check",
       "routines_kind_check",
       "routines_kind_check",
@@ -395,9 +408,13 @@ describe("routine store", () => {
   });
 
   test("the reason check holds exactly the contracts' skip reasons and the ones named as still to come", async () => {
-    // Every RoutineSkipReason is listed: a new one fails typecheck here.
+    // Every RoutineSkipReason is listed: a new one fails typecheck here. The
+    // one left out is stored as `sharing_unconfirmed`.
     const listed: [
-      Exclude<RoutineSkipReason, (typeof ROUTINE_SKIP_REASON_VALUES)[number]>,
+      Exclude<
+        RoutineSkipReason,
+        (typeof ROUTINE_SKIP_REASON_VALUES)[number] | "channel_guests"
+      >,
     ] extends [never]
       ? true
       : false = true;
@@ -711,6 +728,7 @@ describe("routine store", () => {
   test.each([
     ["server_down", 1],
     ["sharing_unconfirmed", 0],
+    ["membership_unconfirmed", 0],
   ] as const)(
     "an open run skipped as %s counts %i down times, and the misses in a row stay",
     async (reason, missedCount) => {
@@ -1155,6 +1173,52 @@ describe("routine store", () => {
     expect(await waiting("user", "routine")).toBe(true);
   });
 
+  test("a run page counts the calls refused with no one to ask in the run's own turns, not in a person's nor in another run's", async () => {
+    const open = await openRun(1_000);
+    const minutesAgo = (minutes: number) =>
+      new Date(Date.now() - minutes * 60_000);
+    const asker = {
+      routine: { requesterKind: "routine", requesterId: open.routineId },
+      person: { requesterKind: "user", requesterId: crypto.randomUUID() },
+      agent: { requesterKind: "agent", requesterId: world.agentId },
+    } as const;
+    const turn = (sequence: number, who: keyof typeof asker) => ({
+      sessionId: world.sessionId,
+      sequence,
+      message: "work",
+      status: "completed" as const,
+      ...asker[who],
+      startedAt: minutesAgo(100 - sequence * 10),
+      endedAt: minutesAgo(95 - sequence * 10),
+    });
+    await db
+      .update(schema.turns)
+      .set(turn(1, "routine"))
+      .where(eq(schema.turns.sessionId, world.sessionId));
+    await db
+      .insert(schema.turns)
+      .values([turn(2, "agent"), turn(3, "person"), turn(4, "agent")]);
+    await db.insert(schema.noApproverNotices).values(
+      // Two in the run, one in its own later turn, then a person's.
+      [89, 88, 78, 68, 58].map((minutes) => ({
+        sessionId: world.sessionId,
+        requestId: crypto.randomUUID(),
+        notedAt: minutesAgo(minutes),
+      })),
+    );
+    const counted = async (routineId: string) =>
+      (
+        await store.runPage(routineId, { viewer: RUN_READER, size: 10 })
+      ).runs.map((run) => run.unansweredCalls);
+    expect(await counted(open.routineId)).toEqual([3]);
+    const later = await openRun(1_000);
+    await client.query(
+      "UPDATE routine_runs SET turn_sequence = 2 WHERE id = $1",
+      [later.id],
+    );
+    expect(await counted(open.routineId)).toEqual([2]);
+  });
+
   test("a run skipped behind a run whose session waits for input keeps saying so after the answer; a skip behind a running session, or for another reason, does not", async () => {
     const routine = await created();
     const first = await store.claim(startDue);
@@ -1369,6 +1433,149 @@ describe("routine store", () => {
       )
     ).rows;
 
+  test("a routine that updates a repository takes the present one's place, and its run's session is known to update it", async () => {
+    const updatesRepositoryId = await packagesRepository(
+      db,
+      crypto.randomUUID(),
+    );
+    const make = async (includesDependabotAlerts: boolean) => {
+      const made = await store.createAudited(
+        routineInput(world, { updatesRepositoryId, includesDependabotAlerts }),
+        null,
+        {
+          ...audit(),
+          idempotencyKey: crypto.randomUUID(),
+          payloadHash: "hash",
+        },
+      );
+      if (made.outcome !== "created") throw new Error(made.outcome);
+      return made.routine;
+    };
+    const elsewhere = await routineWorld(db, crypto.randomUUID());
+    const theirs = await store.create(
+      routineInput(elsewhere, { updatesRepositoryId }),
+    );
+    const first = await make(true);
+    const other = await created();
+    const second = await make(false);
+    // Another workspace's of the same repository is its own.
+    expect(await store.find(elsewhere.workspaceId, theirs.id)).toMatchObject({
+      state: "on",
+    });
+    await store.remove(theirs.id);
+    expect(second.updatesRepositoryId).toBe(updatesRepositoryId);
+    expect(
+      (await store.list(world.workspaceId, world.agentId))
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([other.id, second.id].sort());
+    // What its channel is told of is on record from the start.
+    const included = (includes_dependabot_alerts: boolean) => ({
+      operation: "create_routine",
+      result: {
+        updates_repository_id: updatesRepositoryId,
+        includes_dependabot_alerts,
+      },
+    });
+    expect([
+      await receiptsOf(first.id),
+      await receiptsOf(second.id),
+    ]).toMatchObject([
+      [included(true), { operation: "delete_routine" }],
+      [included(false)],
+    ]);
+
+    const updated = () => db.select().from(schema.packageUpdateSessions);
+    for (const [routineId, sessions] of [
+      [other.id, 0],
+      [second.id, 1],
+    ] as const) {
+      const claim = await store.claim(startDue, { routineId });
+      if (claim?.run == null) throw new Error("no run");
+      await store.attachRunSession(claim.run.id, {
+        sessionId: world.sessionId,
+        sessionTokensAtStart: 0,
+        turnSequence: 1,
+        noticeTs: null,
+      });
+      expect(await updated()).toHaveLength(sessions);
+    }
+    expect(await updated()).toMatchObject([
+      { sessionId: world.sessionId, repositoryId: updatesRepositoryId },
+    ]);
+  });
+
+  test("a run kept from a channel with guests is stored with a reason the release before reads, and told as what it is", async () => {
+    const updatesRepositoryId = await packagesRepository(
+      db,
+      crypto.randomUUID(),
+    );
+    const updating = await created({ updatesRepositoryId });
+    const claim = await store.claim(skipDue("channel_guests", 1), {
+      routineId: updating.id,
+    });
+    expect(claim).toMatchObject({
+      run: { state: "skipped", reason: "channel_guests" },
+      routine: { state: "on", consecutiveMisses: 0 },
+      stopped: false,
+    });
+    const at = claim?.run?.scheduledAt ?? 0;
+    await db
+      .update(schema.routines)
+      .set({ nextRunAt: new Date(at + 60_000) })
+      .where(eq(schema.routines.id, updating.id));
+    const opened = await store.claim(startDue, { routineId: updating.id });
+    if (opened?.run == null) throw new Error("no run");
+    expect(await store.skipsBefore(opened.run)).toEqual([
+      { reason: "channel_guests", count: 1 },
+    ]);
+    expect(await store.skipRun(opened.run.id, "channel_guests")).toMatchObject({
+      state: "skipped",
+      reason: "channel_guests",
+    });
+
+    // Of any other routine the stored reason is what it says.
+    const other = await created();
+    await store.claim(skipDue("sharing_unconfirmed", 1), {
+      routineId: other.id,
+    });
+    const told = async (routineId: string) =>
+      (
+        await store.runPage(routineId, { viewer: RUN_READER, size: 10 })
+      ).runs.map(({ reason }) => reason);
+    expect(await told(updating.id)).toEqual([
+      "channel_guests",
+      "channel_guests",
+    ]);
+    expect(await told(other.id)).toEqual(["sharing_unconfirmed"]);
+    const stored = await db
+      .select({ reason: schema.routineRuns.reason })
+      .from(schema.routineRuns);
+    expect(stored).toEqual(Array(3).fill({ reason: "sharing_unconfirmed" }));
+  });
+
+  test("what could not be read is a miss of a look-around, and none of a routine that updates packages", async () => {
+    const updatesRepositoryId = await packagesRepository(
+      db,
+      crypto.randomUUID(),
+    );
+    const misses = async (routine: RoutineRecord) => {
+      const claim = await store.claim(skipDue("source_unreadable", 1), {
+        routineId: routine.id,
+      });
+      return [claim?.run?.reason, claim?.routine.consecutiveMisses];
+    };
+    expect(await misses(await created({ updatesRepositoryId }))).toEqual([
+      "source_unreadable",
+      0,
+    ]);
+    const watching = await created({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
+    expect(await misses(watching)).toEqual(["source_unreadable", 1]);
+  });
+
   test("a keyed create makes one routine and its receipt; the key again answers it, with other words a conflict", async () => {
     const input = routineInput(world, { runTokenMax: 2_000_000 });
     const key = { idempotencyKey: "k-1", payloadHash: "hash-a" };
@@ -1463,7 +1670,182 @@ describe("routine store", () => {
     ]);
   });
 
-  test("an edit saves what it names under the next revision, refuses an older one, and its receipt names what changed and none of the words", async () => {
+  describe("[보안] a change saved with the rights its person was let make it by", () => {
+    let userId: string;
+
+    /** One more manager of the team that manages the agent. */
+    const manager = async () => {
+      const id = crypto.randomUUID();
+      await client.query(
+        "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'p')",
+        [id, `${id}@example.invalid`],
+      );
+      await client.query(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+        [world.workspaceId, id],
+      );
+      await client.query(
+        `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+         SELECT $1, $2, managing_team_id, $3, 'manager' FROM agents WHERE id = $4`,
+        [crypto.randomUUID(), world.workspaceId, id, world.agentId],
+      );
+      return id;
+    };
+
+    beforeEach(async () => {
+      userId = await manager();
+      // The team is never left with none.
+      await manager();
+    });
+
+    const by = (...rights: RoutineRight[]) => ({
+      principal: callerFor(
+        {
+          kind: "user",
+          id: userId,
+          workspace_id: world.workspaceId,
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      ),
+      receiptId: crypto.randomUUID(),
+      rights,
+    });
+    const make = (...rights: RoutineRight[]) =>
+      store.createAudited(routineInput(world), null, {
+        ...by(...rights),
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: "hash",
+      });
+    const turnOn = (id: string, right: RoutineRight) =>
+      store.moveAudited(
+        world.workspaceId,
+        id,
+        {
+          to: "on",
+          nextRunAt: Date.now() + DAY,
+          makerChecked: true,
+          teamChangedAt: null,
+        },
+        by(right),
+      );
+    const edit = (id: string, right: RoutineRight) =>
+      store.saveAudited(
+        world.workspaceId,
+        id,
+        { instructions: "new" },
+        { ...by(right), operation: "edit_routine", teamChangedAt: null },
+      );
+    const watch = (id: string, right: RoutineRight) =>
+      store.setChannelsAudited(
+        world.workspaceId,
+        id,
+        { add: ["C9"], remove: [] },
+        by(right),
+      );
+    const runNow = (id: string, right: RoutineRight) =>
+      store.runNowAudited(
+        world.workspaceId,
+        id,
+        { block: null },
+        { ...by(right), teamChangedAt: null },
+      );
+    const reasonOf = async (work: Promise<unknown>) => {
+      try {
+        await work;
+        return "saved";
+      } catch (error) {
+        if (!(error instanceof SessionServiceError)) throw error;
+        const details = error.details as { reason_code?: string } | null;
+        return `${error.code} ${details?.reason_code ?? "inactive"}`;
+      }
+    };
+    const paused = async () => {
+      const routine = await created({ kind: "look_around", sources: [] });
+      await store.pause(routine.id, "person");
+      return routine.id;
+    };
+    const everyChange = async (id: string) => [
+      await reasonOf(edit(id, "routine.resume")),
+      await reasonOf(watch(id, "routine.manage")),
+      await reasonOf(runNow(id, "routine.resume")),
+      await reasonOf(turnOn(id, "routine.resume")),
+    ];
+
+    test("goes through while they hold them", async () => {
+      expect(await reasonOf(make("session.submit"))).toBe("saved");
+      expect(await everyChange(await paused())).toEqual(Array(4).fill("saved"));
+    });
+
+    test("is refused, nothing saved, once their role in the managing team no longer holds it", async () => {
+      const id = await paused();
+      const before = await store.find(world.workspaceId, id);
+      await client.query(
+        "UPDATE member_team_members SET role = 'member' WHERE user_id = $1",
+        [userId],
+      );
+      expect(await everyChange(id)).toEqual(Array(4).fill("FORBIDDEN role"));
+      expect(await reasonOf(make("session.submit", "workspace.manage"))).toBe(
+        "FORBIDDEN role",
+      );
+      expect(await store.find(world.workspaceId, id)).toEqual(before);
+      expect(await runCount(id)).toBe(0);
+      // What a member may still do is saved.
+      expect(await reasonOf(make("session.submit"))).toBe("saved");
+      expect(await reasonOf(watch(id, "routine.pause"))).toBe("saved");
+    });
+
+    for (const [what, statement] of [
+      [
+        "their membership",
+        "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      ],
+      ["their account", "UPDATE users SET disabled_at = now() WHERE id = $1"],
+    ] as const)
+      test(`is refused, nothing saved, once ${what} is off`, async () => {
+        const id = await paused();
+        const before = await store.find(world.workspaceId, id);
+        await client.query(statement, [userId]);
+        expect(await everyChange(id)).toEqual(
+          Array(4).fill("FORBIDDEN inactive"),
+        );
+        expect([
+          await reasonOf(turnOn(id, "session.submit")),
+          await reasonOf(make("session.submit")),
+        ]).toEqual(Array(2).fill("FORBIDDEN inactive"));
+        expect(await store.find(world.workspaceId, id)).toEqual(before);
+        expect(await store.list(world.workspaceId, world.agentId)).toHaveLength(
+          1,
+        );
+      });
+
+    test("is refused once the workspace's permissions deny them asking", async () => {
+      const id = await paused();
+      await db.insert(schema.workspacePermissionPolicies).values({
+        workspaceId: world.workspaceId,
+        revision: 1,
+        policy: {
+          ...emptyPermissionPolicy(world.workspaceId),
+          assignments: [
+            {
+              target: { kind: "user", id: userId },
+              roles: [],
+              permissions: [{ action: "session.submit", effect: "deny" }],
+            },
+          ],
+        },
+        changedBy: userId,
+      });
+      expect([
+        await reasonOf(make("session.submit")),
+        await reasonOf(turnOn(id, "session.submit")),
+      ]).toEqual(Array(2).fill("FORBIDDEN role"));
+    });
+  });
+
+  test("an edit saves what it names under the next revision, refuses an older one, and its receipt names what changed, when it ran before and runs since, and none of the words", async () => {
     const routine = await created({ nextRunAt: 1_900_000_000_000 });
     const edit = (save: Omit<RoutineSave, "instructions">, words = "new") =>
       store.saveAudited(
@@ -1480,6 +1862,12 @@ describe("routine store", () => {
     const named = await edit({ name: "weekly", revision: 0 });
     await store.pause(routine.id, "person");
     const timed = await edit({ times, revision: 1 });
+    const included = await edit({ includesDependabotAlerts: true });
+    // Left out, it stays.
+    const last = await edit({ name: "last" });
+    expect([included, last]).toMatchObject(
+      Array(2).fill({ routine: { includesDependabotAlerts: true } }),
+    );
     expect(await edit({ name: "late", revision: 1 }, "late")).toBe("moved");
     expect([named, timed]).toMatchObject([
       {
@@ -1494,14 +1882,22 @@ describe("routine store", () => {
       { routine: { name: "weekly", state: "paused", ...times, revision: 2 } },
     ]);
     expect(await store.find(world.workspaceId, routine.id)).toEqual(
-      (timed as { routine: RoutineRecord }).routine,
+      (last as { routine: RoutineRecord }).routine,
     );
-    expect(
-      (await receiptsOf(routine.id)).map((one) => JSON.stringify(one)).sort(),
-    ).toEqual([
-      '{"operation":"edit_routine","result":{"changed":["name","instructions"]}}',
-      '{"operation":"edit_routine","result":{"changed":["schedule"]}}',
-    ]);
+    const receipts = await receiptsOf(routine.id);
+    expect(receipts).toHaveLength(4);
+    for (const result of [
+      { changed: ["includes_dependabot_alerts"] },
+      { changed: ["name", "instructions"] },
+      { changed: ["name"] },
+      {
+        changed: ["schedule"],
+        before: { schedule: routine.schedule, time_zone: routine.timeZone },
+        after: { schedule: times.schedule, time_zone: "UTC" },
+      },
+    ]) {
+      expect(receipts).toContainEqual({ operation: "edit_routine", result });
+    }
   });
 
   test("a run a person starts opens beside the next time, on or paused, once: with one open or a block it is refused with a failed receipt and no run", async () => {
@@ -1618,43 +2014,60 @@ describe("routine store", () => {
     });
   });
 
-  test("the channels a look-around watches are set whole beside its other places, with a receipt of those before and after; the same again writes none", async () => {
+  test("the channels a look-around watches are changed beside its other places, with a receipt of those before and after; what changes none writes none", async () => {
     const past = { id: crypto.randomUUID(), kind: "past_tasks" as const };
     const watching = await created({ kind: "look_around", sources: [past] });
     const task = await created();
-    const setTo = (id: string, ...channelIds: string[]) =>
-      store.setChannelsAudited(world.workspaceId, id, channelIds, audit());
-    const first = await setTo(watching.id, "C2", "C3", "C2");
+    const send = (id: string, change: ListChange) =>
+      store.setChannelsAudited(world.workspaceId, id, change, audit());
+    const change = async (
+      id: string,
+      add: string[],
+      ...remove: string[]
+    ): Promise<RoutineMoveResult | null> => {
+      const set = await send(id, { add, remove });
+      if (set === "list_changed") throw new Error(set);
+      return set;
+    };
+    const first = await change(watching.id, ["C2", "C3", "C2"]);
     const kept = first?.routine.sources?.[1];
     expect(first?.routine.sources).toEqual([
       past,
       { id: expect.any(String), kind: "channel", channelId: "C2" },
       { id: expect.any(String), kind: "channel", channelId: "C3" },
     ]);
-    const same = await setTo(watching.id, "C3", "C2");
-    const second = await setTo(watching.id, "C4", "C2");
+    const same = await change(watching.id, ["C3"], "C9");
+    // Two people, each from C2 and C3: one drops C3, the other adds C4.
+    await change(watching.id, [], "C3");
+    const second = await change(watching.id, ["C4"]);
     expect(second?.routine.sources).toEqual([
       past,
-      { id: expect.any(String), kind: "channel", channelId: "C4" },
       kept as NonNullable<typeof kept>,
+      { id: expect.any(String), kind: "channel", channelId: "C4" },
     ]);
-    const none = await setTo(watching.id);
+    expect(await send(watching.id, { whole: ["C2", "C3"] })).toBe(
+      "list_changed",
+    );
+    expect(await send(watching.id, { whole: ["C4", "C2"] })).toMatchObject({
+      receiptId: null,
+    });
+    const none = await change(watching.id, [], "C2", "C4");
     expect(none?.routine.sources).toEqual([past]);
     expect(
       [first, same, second, none].map((set) => set?.receiptId === null),
     ).toEqual([false, true, false, false]);
     expect((await receiptsOf(watching.id)).map((one) => one.operation)).toEqual(
-      Array(3).fill("set_routine_channels"),
+      Array(4).fill("set_routine_channels"),
     );
     const results = (await receiptsOf(watching.id)).map((one) => one.result);
     expect(results).toContainEqual({
-      channel_ids_before: ["C2", "C3"],
-      channel_ids_after: ["C4", "C2"],
+      channel_ids_before: ["C2"],
+      channel_ids_after: ["C2", "C4"],
     });
     await store.remove(watching.id);
     expect([
-      await setTo(watching.id, "C2"),
-      await setTo(task.id, "C2"),
+      await change(watching.id, ["C2"]),
+      await change(task.id, ["C2"]),
     ]).toEqual([null, null]);
   });
 
@@ -1757,6 +2170,31 @@ describe("routine store", () => {
       { sourceId, mark: "one" },
     ]);
     expect(await store.lastMarks(crypto.randomUUID())).toBeNull();
+  });
+
+  test("openedSession finds the session made under a run's own key in its workspace, and no other's", async () => {
+    const run = { id: crypto.randomUUID() };
+    const opened = (id = run.id, workspaceId = world.workspaceId) =>
+      store.openedSession({ id }, workspaceId);
+    expect(await opened()).toBeNull();
+    const made = await createSessionUnitOfWorkWithoutSurface(
+      db,
+    ).acceptInputAtomic({
+      principal: testCaller(world.workspaceId),
+      idempotencyKey: run.id,
+      payloadHash: crypto.randomUUID(),
+      title: "morning rounds",
+      titleSource: "derived",
+      repository: "none",
+      agentReleaseId: await fixtureRelease(db, world.workspaceId),
+      model: TEST_MODEL,
+      message: "look around",
+      limits: { storageLimitBytes: 1e15 },
+    });
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    expect(await opened()).toBe(made.response.session_id);
+    expect(await opened(crypto.randomUUID())).toBeNull();
+    expect(await opened(run.id, crypto.randomUUID())).toBeNull();
   });
 
   test("joinedSession reads a session's last turn, whether a turn of it waits on a person, and what it has spent; none for a session there is not", async () => {
@@ -2111,6 +2549,36 @@ describe("routine store", () => {
     expect(await store.runBudgetRefused({ ...run, turnSequence: 2 })).toBe(
       false,
     );
+  });
+
+  test("a look-around with no place yet keeps a time passed as one with none to look at, which its first run is not told of", async () => {
+    const routine = await store.create(
+      routineInput(world, {
+        kind: "look_around",
+        sources: [],
+        nextRunAt: Date.now() - 60_000,
+      }),
+    );
+    expect(routine.sources).toEqual([]);
+    const skipped = await store.claim(
+      (claimed) => ({
+        ...skipDue("unchanged", 1)(claimed),
+        marks: [],
+        nextRunAt: dueOf(claimed.routine) + 1_000,
+      }),
+      { routineId: routine.id },
+    );
+    expect(skipped?.routine.consecutiveMisses).toBe(0);
+    const page = await store.runPage(routine.id, {
+      viewer: RUN_READER,
+      size: 10,
+    });
+    expect(page.runs.map((run) => [run.state, run.reason])).toEqual([
+      ["skipped", "no_sources"],
+    ]);
+    const first = await store.claim(startDue, { routineId: routine.id });
+    if (first?.run == null) throw new Error("no run");
+    expect(await store.skipsBefore(first.run)).toEqual([]);
   });
 
   test("skipsBefore counts what did not run since the routine's last run that opened, by reason, a down server by its times", async () => {

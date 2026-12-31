@@ -582,9 +582,8 @@ export class WorkerHost {
           run = launcher.start({
             ...plan,
             committedInstructions:
-              plan.committedInstructions !== undefined
-                ? plan.committedInstructions
-                : () => this.options.workspace.committedInstructions(),
+              plan.committedInstructions ??
+              (() => this.options.workspace.committedInstructions()),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
             ...inputs,
             ...(claim.egress_report === undefined
@@ -599,6 +598,7 @@ export class WorkerHost {
             principal: claim.principal,
             runtimeConfig: claim.runtime_config,
             toolDecisions: toolAudit,
+            takeNotes: () => this.heartbeat?.notes.take() ?? [],
             workspace: claim.workspace,
           });
           this.engine = run;
@@ -657,7 +657,7 @@ export class WorkerHost {
     return this.stopping?.kind;
   }
 
-  private get scope(): WorkerScope {
+  get scope(): WorkerScope {
     if (this.scopeValue === undefined) {
       throw new Error("The worker has no claimed session");
     }

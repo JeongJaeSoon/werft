@@ -22,6 +22,7 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   isSessionWait,
+  pullRequestOf,
   type SessionWait,
   type WaitNotices,
 } from "../waits/index.ts";
@@ -56,6 +57,8 @@ function lineOf(wait: PlacedWait, notice: WaitNotice, now: Date) {
         true,
         `held:${now.getTime()}`,
       );
+    case "ci_stopped":
+      return line(true, true, `ci-stopped:${now.getTime()}`);
     case "resumed":
       return line(false, false, `resumed:${notice.heldAt.getTime()}`);
     case "expired":
@@ -63,6 +66,7 @@ function lineOf(wait: PlacedWait, notice: WaitNotice, now: Date) {
     case "channel_shared":
     case "repository_gone":
     case "needs_person":
+    case "checks_over":
       return line(true, true, "ended");
   }
 }
@@ -259,17 +263,15 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
         ? { ...notice, cause: "withheld" }
         : { is: "expired", while: "unfinished" };
   }
+  const pullRequest = pullRequestOf(wait.target);
   const textOf = (said: WaitNotice) => {
     const text = waitNoticeText(
       locale,
       {
         kind: wait.target.kind,
-        ...(wait.target.kind === "slack_reply"
-          ? { pullRequestNumber: null }
-          : {
-              pullRequestNumber: wait.target.pullRequestNumber,
-              commitSha: wait.target.commitSha,
-            }),
+        pullRequestNumber: pullRequest?.pullRequestNumber ?? null,
+        commitSha: pullRequest?.commitSha,
+        ...(wait.target.kind === "time" && { dueAt: wait.target.dueAt }),
         expiresAt: wait.expiresAt,
       },
       said,

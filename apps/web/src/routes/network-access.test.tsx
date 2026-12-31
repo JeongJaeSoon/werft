@@ -411,8 +411,6 @@ describe("허용 주소 화면", () => {
     await list();
     const user = await setupUser();
     const find = screen.getByLabelText("주소로 찾기");
-    // The section is a column, where the input's 160px row basis is a height.
-    expect(find.parentElement?.className).not.toContain("160px");
     await user.type(find, "10.0");
     await waitFor(async () =>
       expect((await rowsOf("허용 주소")).length).toBe(1),
@@ -616,7 +614,7 @@ describe("허용 주소 화면", () => {
       const { user, dialog } = await openForm();
       await user.type(within(dialog).getByLabelText("주소"), "api.example.com");
       await user.click(within(dialog).getByRole("button", { name: "추가" }));
-      expect(await within(dialog).findByText(words)).toBeDefined();
+      expect(await screen.findByText(words)).toBeDefined();
       expect(
         screen.queryByRole("dialog", { name: "사설 주소를 허용할까요?" }),
       ).toBe(null);

@@ -7,6 +7,7 @@ import {
   type BootstrapClaimRequest,
   CONVERSATION_TOOL_SERVER,
   GOOGLE_DRIVE_MCP,
+  OPTIONAL_MCP_PARTS,
   runtimeConfigSchema,
 } from "@werft-ai/contracts";
 import { realRuntimeFor } from "@werft-ai/runtime-registry/testing";
@@ -669,7 +670,7 @@ describe("claimFingerprint", () => {
     );
   });
 
-  test("platform and trusted reach the adapter's MCP server input, and move no checkpoint fingerprint", () => {
+  test("platform, trusted and asks reach the adapter's MCP server input, and move no checkpoint fingerprint", () => {
     const tools = [
       "Read",
       "mcp__github__open_pull_request",
@@ -707,10 +708,15 @@ describe("claimFingerprint", () => {
       }),
     ]);
     const plain = profileOf({});
-    expect(Object.keys(plain.bundle.mcpServers[0] ?? {})).not.toContain(
-      "trusted",
-    );
+    const asking = profileOf({ asks: ["mcp__github__submit_review"] });
+    expect(asking.bundle.mcpServers[0]?.asks).toEqual([
+      "mcp__github__submit_review",
+    ]);
+    for (const mark of ["trusted", "asks", "confirms"]) {
+      expect(Object.keys(plain.bundle.mcpServers[0] ?? {})).not.toContain(mark);
+    }
     expect(claude.fingerprint(marked)).toEqual(claude.fingerprint(plain));
+    expect(claude.fingerprint(asking)).toEqual(claude.fingerprint(plain));
     // The parts come from the address registered, not from the name.
     const drive = profileOf({
       name: "files",
@@ -720,13 +726,20 @@ describe("claimFingerprint", () => {
       expect.objectContaining({
         url: "http://egress-proxy:3129/mcp/files",
         parts: [
-          "http://egress-proxy:3129/mcp/files/docs",
-          "http://egress-proxy:3129/mcp/files/sheets",
+          { url: "http://egress-proxy:3129/mcp/files/docs" },
+          { url: "http://egress-proxy:3129/mcp/files/sheets" },
+          {
+            url: "http://egress-proxy:3129/mcp/files/slides",
+            optionalTools: OPTIONAL_MCP_PARTS.slides,
+          },
         ],
+        confirms: true,
+        fileInstead: true,
       }),
     ]);
     const named = profileOf({ name: GOOGLE_DRIVE_MCP.name });
     expect(named.bundle.mcpServers[0]?.parts).toBeUndefined();
+    expect(named.bundle.mcpServers[0]?.fileInstead).toBeUndefined();
   });
 });
 
@@ -750,12 +763,6 @@ describe("the claim's runtime config", () => {
     runtimeConfig,
   });
 
-  // The contract's `user_env` key goes once no worker in the support window
-  // announces it.
-  test("the worker does not announce user_env", () => {
-    expect("user_env" in WORKER_CAPABILITIES).toBe(false);
-  });
-
   test("runtimeStart names the memory folder the host laid out, and none when there is none", () => {
     const at = "/home/worker/.memory";
     expect(
@@ -765,6 +772,12 @@ describe("the claim's runtime config", () => {
     expect(
       "memoryDirectory" in runtimeStart(config, claude, launch()).config,
     ).toBe(false);
+  });
+
+  test("runtimeStart gives the session a TMPDIR where what is built can run", () => {
+    expect(runtimeStart(config, claude, launch()).config.tmpDir).toBe(
+      join(config.runtime.home, ".cache/tmp"),
+    );
   });
 
   test("runtimeStart passes on how the session's person asks for a hide", () => {
@@ -849,8 +862,7 @@ describe("the claim's runtime config", () => {
     autoMode: { hard_deny: ["Never touch billing."] },
   };
 
-  test("run rules an older server still sends are neither announced nor passed on", () => {
-    expect(WORKER_CAPABILITIES.engine_settings).toBeUndefined();
+  test("run rules an older server still sends are not passed on", () => {
     const withSettings = {
       ...launch(),
       runtimeConfig: { ...runtimeConfig, engine_settings: engineSettings },

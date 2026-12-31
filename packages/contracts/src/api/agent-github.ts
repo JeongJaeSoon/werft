@@ -5,7 +5,7 @@ import {
   pushAttachedSchema,
 } from "../agents/agents.ts";
 import { repositoryRefSchema } from "../github/github-repository.ts";
-import { receiptIdSchema } from "../shared/index.ts";
+import { namedPeopleSchema, receiptIdSchema } from "../shared/index.ts";
 import { receiptListItemSchema } from "./receipt.ts";
 
 /** Why an optional permission cannot be turned on in the agent's GitHub tab. */
@@ -25,6 +25,14 @@ export const AGENT_GITHUB_REPOSITORY_UNAVAILABLE_VALUES = [
   "repository_not_allowed",
   // A PAT repository: its token cannot be narrowed.
   "app_required",
+] as const;
+
+/** Why an agent's pushes are blocked, where the records tell. */
+export const AGENT_GITHUB_PUSH_BLOCK_VALUES = [
+  // It was set to ask a person before each push, which no one does any more.
+  "approval_retired",
+  // Someone who managed it chose to block them.
+  "set_to_deny",
 ] as const;
 
 const featureOptionSchema = z.object({
@@ -68,6 +76,15 @@ export const agentGitHubResponseSchema = z.object({
    * no row (nobody chose to be asked).
    */
   push_attached: pushAttachedSchema,
+  /**
+   * Why `push_attached` is `deny`; null while it is `allow`, and where the
+   * records do not tell. Optional so a client written before it still
+   * type-checks; the server always sends it.
+   */
+  push_block_reason: z
+    .enum(AGENT_GITHUB_PUSH_BLOCK_VALUES)
+    .nullable()
+    .optional(),
   /**
    * When `github` is null: what a first save starts from (no repository,
    * nothing optional). Until then the release runs as before.
@@ -221,9 +238,12 @@ export const agentGitHubActivityResponseSchema = z.object({
       }),
     )
     .optional(),
+  people: namedPeopleSchema,
 });
 
 export type AgentGitHubResponse = z.infer<typeof agentGitHubResponseSchema>;
+export type AgentGitHubPushBlock =
+  (typeof AGENT_GITHUB_PUSH_BLOCK_VALUES)[number];
 export type AgentGitHubFeatureUnavailable =
   (typeof AGENT_GITHUB_FEATURE_UNAVAILABLE_VALUES)[number];
 export type AgentGitHubRepositoryUnavailable =

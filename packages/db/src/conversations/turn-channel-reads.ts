@@ -28,6 +28,7 @@ import {
   toolTurnTables,
 } from "./tool-turn.ts";
 import { wokenTurns } from "./turn-asks.ts";
+import { updatesToldTo, worksReadBy } from "./work-reads.ts";
 
 /**
  * A turn's channel reads for a reader of its detail. One of a channel the
@@ -280,6 +281,10 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
     },
 
     foundBefore: (turnId) => foundBeforeTurn(db, turnId),
+
+    worksRead: (turnId) => worksReadBy(db, turnId),
+
+    updatesTold: (turnId) => updatesToldTo(db, turnId),
 
     withhold(turnId, why, said) {
       return db.transaction(async (tx) => {

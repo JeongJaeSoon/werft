@@ -17,6 +17,7 @@ import {
   assembleContext,
   CONTEXT_CAP_BYTES,
   type CurrentPost,
+  cutPost,
   fitContext,
   fragmentText,
   PIECE_OVERHEAD_BYTES,
@@ -278,7 +279,13 @@ const ids = (fs: ContextFragment[]) =>
           ? f.turnId
           : f.kind === "open_proposal"
             ? f.proposalId
-            : f.inputId,
+            : f.kind === "talk_summary"
+              ? f.stretch.id
+              : f.kind === "talk_thread"
+                ? f.thread.topicId
+                : f.kind === "talk_message"
+                  ? f.message.id
+                  : f.inputId,
   );
 const fitted = (result: ReturnType<typeof fitContext>) => {
   if (result.outcome !== "fitted") throw new Error(result.outcome);
@@ -496,7 +503,7 @@ describe("fitContext", () => {
     expect(result.current).toEqual([current]);
   });
 
-  test("a post past 2k characters is cut to 2k, never inside a character", () => {
+  test("a post past 2k characters is cut to 2k, never inside a character, and says how much of it is not there", () => {
     const korean = "한글".repeat(POST_CHAR_LIMIT);
     const cut = truncatePost(korean);
     expect([...cut]).toHaveLength(POST_CHAR_LIMIT);
@@ -513,8 +520,10 @@ describe("fitContext", () => {
         fragments: [buffered(2, korean)],
       }),
     );
-    expect(result.current[0]?.body).toBe(cut);
-    expect(result.fragments[0]).toMatchObject({ body: cut });
+    const body = `${cut}\n[Cut here by Werft: the first 2000 of 4000 characters. The post itself goes on.]`;
+    expect(result.current[0]?.body).toBe(body);
+    expect(result.fragments[0]).toMatchObject({ body });
+    expect(cutPost(cut)).toBe(cut);
   });
 
   test("an open proposal is laid out last, cut last, and each of its fields to 2k", () => {
@@ -589,7 +598,7 @@ describe("fitContext", () => {
           : 500 + Math.floor(draw() * CONTEXT_CAP_BYTES);
       const result = fitContext({ instructions, current, fragments, capBytes });
       const newest = current.at(-1) as CurrentPost;
-      const floor = size(instructions) + size(truncatePost(newest.body));
+      const floor = size(instructions) + size(cutPost(newest.body));
       if (result.outcome === "too_large") {
         // Refused only when nothing it may leave out would make it fit.
         expect(floor).toBeGreaterThan(capBytes);
@@ -622,6 +631,7 @@ describe("fitContext", () => {
       answer: posted ? "said there" : "kept back",
       endedAt: at(n),
       posted,
+      held: { sources: [], notes: false },
     });
     const proposal: ContextFragment = {
       kind: "open_proposal",

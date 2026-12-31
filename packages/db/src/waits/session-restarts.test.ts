@@ -43,8 +43,8 @@ import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
   armedWait,
-  askedPush,
   checksSeen,
+  pushWait,
   turnsOf,
   WAIT_SESSION_BUDGET,
   type WaitWorld,
@@ -363,7 +363,7 @@ describe("a restart", () => {
   });
 });
 
-test("a person's stop takes the session's waits back with what they had read, none of it to arm again", async () => {
+test("a person's stop leaves the session's waits, and keeps what they had read for the next words", async () => {
   const waiting = await armedWait(db, world);
   await checksFinished(waiting);
   const stopped = await createPostgresSessionStops(db).cancelQueued({
@@ -372,16 +372,12 @@ test("a person's stop takes the session's waits back with what they had read, no
     idempotencyKey: randomUUID(),
   });
   expect(stopped).toMatchObject({ waits: 1 });
-  expect(await waitRow(waiting)).toMatchObject({
-    state: "ended",
-    endReason: "cancelled_by_person",
-  });
-  const events = await db.select().from(schema.inboundEvents);
-  expect(events.map(({ state, reason }) => [state, reason])).toEqual([
-    ["dropped", "target_ended"],
+  expect((await waitRow(waiting)).state).not.toBe("ended");
+  expect((await wake()).woken).toBe(1);
+  expect((await turnsOf(db, world.sessionId)).slice(1)).toMatchObject([
+    { status: "cancelled", terminalReason: "taken_along" },
   ]);
   expect((await wake()).woken).toBe(0);
-  expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
 });
 
 describe("armed again", () => {
@@ -444,23 +440,10 @@ describe("armed again", () => {
     });
   });
 
-  test("a wait an earlier version left on a push goes on with that push", async () => {
-    const push = await askedPush(db, world.sessionId);
-    const id = await armedWait(db, world, {
-      target: {
-        kind: "pr_checks",
-        repositoryId: "acme/api",
-        pullRequestNumber: null,
-        push,
-      },
-    });
+  test("a wait an earlier version left on a push with no pull request is not armed again", async () => {
+    const id = await pushWait(db, world);
     await restart();
-    const again = armedId(await rearm(id));
-    expect(await waitRow(again)).toMatchObject({
-      pullRequestNumber: null,
-      pushIntentId: push.intentId,
-      pushBranch: push.branch,
-    });
+    expect(await rearm(id)).toEqual({ outcome: "blocked", block: "past" });
   });
 
   test("a wait whose presser lost their access ends", async () => {

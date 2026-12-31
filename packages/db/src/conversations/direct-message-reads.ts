@@ -16,6 +16,7 @@ import {
   type DmTopicItem,
   type DmTurn,
   type DmTurnEndReason,
+  SLACK_CHANNEL_THREAD_TS,
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import type {
@@ -33,6 +34,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
+import { openedByPersonRoutine } from "../routines/index.ts";
 import { readReason } from "../schema-shared.ts";
 import {
   filesOfInputs,
@@ -41,8 +43,13 @@ import {
   sessionCleanedUp,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { replyLate } from "../surface/index.ts";
 import { answerChannelsRead } from "./answer-channels.ts";
-import { hidesTopic, topicHidden } from "./hidden-conversations.ts";
+import {
+  hidesTopic,
+  topicHidden,
+  wentToHidden,
+} from "./hidden-conversations.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
 
@@ -72,20 +79,22 @@ const TURN_COLUMNS = sql`ct.id, ct.created_at, ct.ended_at, ct.state,
       AND ct.state = 'no_decision') AS refusal,
   q.input_id, q.attempt, q.state AS queue_state, q.created_at AS queued_at,
   q.outcome`;
-const TURN_FROM = sql`conversation_turns ct
+export const TURN_FROM = sql`conversation_turns ct
   LEFT JOIN conversation_turn_queue q ON q.turn_id = ct.id`;
 // A turn whose input is no web message: a Slack message's, or one queued
 // before the queue kept its input.
-const notWebTurn = (input: SQL) => sql`NOT EXISTS (
+export const notWebTurn = (input: SQL) => sql`NOT EXISTS (
   SELECT 1 FROM conversation_inputs w
   WHERE w.id = ${input} AND w.client_message_id IS NOT NULL)`;
 
 /**
  * The topic `tp`'s first Slack message is in no row of its own: no turn took
  * a Slack message of it and its thread is no web message's mirror. An agent
- * whose conversations were not on hands such a message to a task session.
+ * whose conversations were not on hands such a message to a task session. The
+ * agent's own line over a run of the person's routine is no such message.
  */
-const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
+export const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
+  AND NOT ${openedByPersonRoutine(sql`tp.session_id`)}
   AND NOT EXISTS (SELECT 1 FROM ${TURN_FROM}
     WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
       AND ${notWebTurn(sql`q.input_id`)})
@@ -108,7 +117,7 @@ const taskSession = (db: Database, person: string | null) => {
     AND NOT ${sessionCleanedUp(sql`${s}.id`)}) END`;
 };
 
-async function dmPerson(
+export async function dmPerson(
   db: Database,
   workspaceId: string,
   conversationId: ConversationId,
@@ -125,7 +134,7 @@ async function dmPerson(
 const OWN_TOPIC = sql`CROSS JOIN LATERAL
   (SELECT tp.id AS topic_id, tp.agent_id) own`;
 
-const iso = (value: Date | string) => new Date(value).toISOString();
+export const iso = (value: Date | string) => new Date(value).toISOString();
 
 const QUEUE_FAILURES: Record<string, DmTurnEndReason> = {
   not_taken: "not_taken",
@@ -195,6 +204,7 @@ function turnOf(
     answer:
       row.decision === "reply" ? (answers.get(row.id)?.text ?? null) : null,
     channels_read: reads.get(row.id) ?? null,
+    ...(row.slack_late === true && { slack_late: true as const }),
     ...(row.task_refused === null ? {} : { task_refused: row.task_refused }),
     ...draftOf(row),
   };
@@ -214,7 +224,7 @@ function draftOf(
   };
 }
 
-const slackThreadOf = (channelId: string | null, ts: string | null) =>
+export const slackThreadOf = (channelId: string | null, ts: string | null) =>
   channelId === null || ts === null
     ? null
     : { url: slackMessageUrl(channelId, ts) };
@@ -263,8 +273,8 @@ function lastTurnOf(row: TopicRow): DmTopicItem["last_turn"] {
   };
 }
 
-function firstMessageOf(
-  row: TopicRow,
+export function firstMessageOf(
+  row: Pick<TopicRow, "first_web_id" | "first_web_at" | "first_other_at">,
   texts: Map<ConversationInputId, string>,
 ): DmTopicItem["first_message"] {
   const web = row.first_web_at === null ? null : new Date(row.first_web_at);
@@ -306,10 +316,12 @@ type TopicTurnRow = TurnRow & {
   draft_repository: string | null;
   draft_accepted: boolean;
   draft_source_deleted: boolean | null;
+  slack_late: boolean | null;
   topic_id: ConversationTopicId;
   us: string;
   engaged_channel_id: string | null;
   engaged_ts: string | null;
+  engaged_deleted: boolean;
 };
 
 type Placed = {
@@ -327,44 +339,54 @@ type TopicHead = {
   slack_team_id: string | null;
   slack_channel_id: string | null;
   slack_thread_ts: string | null;
+  floor: boolean;
   us: string;
   slack_root: boolean;
   task_session_id: string | null;
   open: boolean;
 };
 
-const microsOf = (at: SQL) =>
+export const microsOf = (at: SQL) =>
   sql`floor(extract(epoch FROM ${at}) * 1000000)::bigint`;
 
 // The conversation's topics `tp`, but not one an owner hid.
-const shownTopic = (input: {
+export const shownTopic = (input: {
   workspaceId: string;
   conversationId: ConversationId;
 }) => sql`tp.workspace_id = ${input.workspaceId}::uuid
   AND tp.conversation_id = ${input.conversationId}::uuid
   AND NOT ${topicHidden("tp")}`;
 
-/** The web turn `ct` asked for a session, with no word yet of what came of it. */
-const TASK_UNSETTLED = sql`(ct.state = 'decided' AND ct.decision = 'spawn_task'
-  AND ct.slack_installation_id IS NULL AND ct.requester_kind = 'user'
-  AND ct.task_effect IS NULL
+const WEB_TURN = sql`ct.slack_installation_id IS NULL AND ct.requester_kind = 'user'`;
+
+/**
+ * The web turn `ct` gave its message to a session, a new one or one there is,
+ * with no word yet of what came of it.
+ */
+const TASK_UNSETTLED = sql`(ct.state = 'decided'
+  AND ct.decision IN ('spawn_task', 'route_to_task')
+  AND ${WEB_TURN} AND ct.task_effect IS NULL
   -- A draft waits on its person, however long.
   AND NOT EXISTS (SELECT 1 FROM web_task_drafts wd
     WHERE wd.turn_id = ct.id AND wd.accepted_body IS NULL))`;
+
+/** A pass is still to look at turn `ct`, and does what it decided. */
+const PASS_DUE = sql`(ct.slack_status_reset_at IS NULL
+  OR ct.web_effects_due IS TRUE)`;
 
 /**
  * The turn `ct` has something still to come: its answer, or the session a web
  * message's decision asked for, or why there is none.
  */
 const TURN_OPEN = sql`(ct.origin = 'm2' AND (ct.state = 'running'
-  OR (${TASK_UNSETTLED} AND ct.slack_status_reset_at IS NULL)))`;
+  OR (${TASK_UNSETTLED} AND ${PASS_DUE})))`;
 
-/**
- * Why there is no session. An older image's Slack role ends a turn without
- * opening its task, and no pass looks at an ended turn again.
- */
+/** Why no session has the message, or that no pass is to give it one. */
 const TASK_REFUSED = sql`CASE
-  WHEN ${TASK_UNSETTLED} AND ct.slack_status_reset_at IS NOT NULL THEN 'failed'
+  WHEN ${TASK_UNSETTLED} AND NOT ${PASS_DUE} THEN 'failed'
+  WHEN ct.decision = 'route_to_task' AND ${WEB_TURN}
+    AND ct.task_effect IN ('refused', 'failed')
+    THEN coalesce(ct.task_refused, 'failed')
   ELSE ct.task_refused END AS task_refused`;
 
 /**
@@ -384,10 +406,10 @@ const DRAFT_COLUMNS = sql`COALESCE(wd.accepted_body, wd.body) AS draft_text,
       AND ds.ts = COALESCE(k ->> 'ts', ki.slack_ts)) AS draft_source_deleted`;
 const DRAFT_FROM = sql`LEFT JOIN web_task_drafts wd
   ON wd.turn_id = ct.id AND ct.task_effect IS NULL
-    AND (wd.accepted_body IS NULL OR ct.slack_status_reset_at IS NULL)`;
+    AND (wd.accepted_body IS NULL OR ${PASS_DUE})`;
 
 /** Those of `topicIds` that are the conversation's. */
-async function topicHeads(
+export async function topicHeads(
   db: Database,
   input: { workspaceId: string; conversationId: ConversationId },
   topicIds: readonly ConversationTopicId[],
@@ -398,7 +420,7 @@ async function topicHeads(
     await db.execute(sql`
       SELECT tp.id, tp.created_at, tp.agent_id, tp.conversation_kind,
         tp.slack_team_id,
-        tp.slack_channel_id, tp.slack_thread_ts,
+        tp.slack_channel_id, tp.slack_thread_ts, tp.floor,
         ${microsOf(sql`tp.created_at`)}::text AS us,
         ${SLACK_ROOT_ONLY} AS slack_root,
         ${taskSession(db, person)} AS task_session_id,
@@ -411,27 +433,61 @@ async function topicHeads(
   );
 }
 
-const placeOf = (topic: TopicHead): DirectMessageTopicPlace => ({
-  agentId: topic.agent_id,
-  thread:
-    topic.slack_team_id === null ||
-    topic.slack_channel_id === null ||
-    topic.slack_thread_ts === null
-      ? null
-      : {
-          teamId: topic.slack_team_id,
-          channelId: topic.slack_channel_id,
-          ts: topic.slack_thread_ts,
-        },
-  dm: topic.conversation_kind === "dm",
-});
+export const placeOf = (topic: TopicHead): DirectMessageTopicPlace => {
+  // The talk's own messages are in no thread of the DM.
+  const ts = topic.floor ? SLACK_CHANNEL_THREAD_TS : topic.slack_thread_ts;
+  return {
+    agentId: topic.agent_id,
+    thread:
+      topic.slack_team_id === null ||
+      topic.slack_channel_id === null ||
+      ts === null
+        ? null
+        : {
+            teamId: topic.slack_team_id,
+            channelId: topic.slack_channel_id,
+            ts,
+          },
+    dm: topic.conversation_kind === "dm",
+  };
+};
 
-/** Every message of the topics, in time order; web bodies are not read yet. */
-async function placedMessages(
+/**
+ * A web message `i`, or turn `ct`'s Slack message `engaged`, went to no thread
+ * an owner hid.
+ */
+export const shownWebMessage = sql`NOT ${wentToHidden({
+  id: sql`i.id`,
+  workspaceId: sql`i.workspace_id`,
+  teamId: sql`i.slack_team_id`,
+  channelId: sql`i.slack_channel_id`,
+  ts: sql`i.slack_ts`,
+})}`;
+export const shownSlackMessage = sql`NOT ${wentToHidden({
+  id: sql`q.input_id`,
+  workspaceId: sql`ct.workspace_id`,
+  teamId: sql`engaged.team_id`,
+  channelId: sql`engaged.channel_id`,
+  ts: sql`engaged.ts`,
+})}`;
+/** The post turn `ct` took, as `engaged`. */
+export const ENGAGED = sql`LEFT JOIN LATERAL (
+  SELECT e.team_id, e.channel_id, e.ts FROM conversation_engagements e
+  WHERE e.conversation_turn_id = ct.id
+  ORDER BY e.ts LIMIT 1
+) engaged ON true`;
+
+/**
+ * The messages of the topics, or those of them `keys` names, in time order;
+ * web bodies are not read yet.
+ */
+export async function placedMessages(
   db: Database,
   topics: readonly TopicHead[],
+  keys?: readonly string[],
 ): Promise<Placed[]> {
   const topicIds = `{${topics.map((topic) => topic.id).join(",")}}`;
+  const named = keys && `{${keys.join(",")}}`;
   const webRows = rowsOf<WebInputRow>(
     await db.execute(sql`
       SELECT i.id, i.topic_id, ${microsOf(sql`i.received_at`)}::text AS us,
@@ -439,11 +495,13 @@ async function placedMessages(
         i.not_started_reason
       FROM conversation_inputs i
       WHERE i.topic_id = ANY(${topicIds}::uuid[])
-        AND i.client_message_id IS NOT NULL`),
+        ${named === undefined ? sql`` : sql`AND i.id = ANY(${named}::uuid[])`}
+        AND i.client_message_id IS NOT NULL AND ${shownWebMessage}`),
   );
   const turnRows = rowsOf<TopicTurnRow>(
     await db.execute(sql`
       SELECT ${TURN_COLUMNS}, ct.topic_id, ${TASK_REFUSED}, ${DRAFT_COLUMNS},
+        ct.decision = 'reply' AND ${replyLate(sql`ct.id`)} AS slack_late,
         (SELECT p.refused_reserve_cost_usd::text
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id AND p.refusal = 'budget'
@@ -457,15 +515,18 @@ async function placedMessages(
           FROM conversation_turn_permits p
           WHERE p.turn_id = ct.id) AS budget_held,
         ${microsOf(sql`ct.created_at`)}::text AS us,
-        engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
+        engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts,
+        EXISTS (SELECT 1 FROM deleted_sources d
+          WHERE d.workspace_id = ct.workspace_id
+            AND d.team_id = engaged.team_id
+            AND d.channel_id = engaged.channel_id
+            AND d.ts = engaged.ts) AS engaged_deleted
       FROM ${TURN_FROM}
       ${DRAFT_FROM}
-      LEFT JOIN LATERAL (
-        SELECT e.channel_id, e.ts FROM conversation_engagements e
-        WHERE e.conversation_turn_id = ct.id
-        ORDER BY e.ts LIMIT 1
-      ) engaged ON true
+      ${ENGAGED}
       WHERE ct.topic_id = ANY(${topicIds}::uuid[]) AND ct.origin = 'm2'
+        AND ${shownSlackMessage}
+        ${named === undefined ? sql`` : sql`AND COALESCE(q.input_id, ct.id) = ANY(${named}::uuid[])`}
       ORDER BY q.attempt NULLS FIRST, ct.created_at, ct.id`),
   );
   // A message is the input its tries share; a turn the queue never named
@@ -529,7 +590,7 @@ async function placedMessages(
         source: "slack",
         sent_at: iso(earliest.created_at),
         body: null,
-        body_state: "not_loaded",
+        body_state: engaged?.engaged_deleted ? "deleted" : "not_loaded",
         slack:
           engaged?.engaged_channel_id == null || engaged.engaged_ts === null
             ? null
@@ -549,6 +610,7 @@ async function placedMessages(
   for (const topic of topics) {
     if (
       !topic.slack_root ||
+      (keys !== undefined && !keys.includes(topic.id)) ||
       topic.slack_channel_id === null ||
       topic.slack_thread_ts === null
     ) {
@@ -578,7 +640,7 @@ async function placedMessages(
 }
 
 /** The page's messages, each web one with its text and files. */
-async function withBodies(
+export async function withBodies(
   db: Database,
   page: readonly Placed[],
 ): Promise<DmMessage[]> {
@@ -600,7 +662,7 @@ async function withBodies(
 }
 
 /** The conversation's topics an owner hid, oldest first. */
-async function hiddenTopics(
+export async function hiddenTopics(
   db: Database,
   input: { workspaceId: string; conversationId: ConversationId },
 ): Promise<DmHiddenTopic[]> {
@@ -637,6 +699,21 @@ async function hiddenTopics(
     deletion: row.deletion,
     in_slack: row.in_slack,
   }));
+}
+
+/** Whether a turn of the conversation has something still to come. */
+export async function turnOpen(
+  db: Database,
+  input: { workspaceId: string; conversationId: ConversationId },
+): Promise<boolean> {
+  const [row] = rowsOf<{ open: boolean }>(
+    await db.execute(sql`
+      SELECT EXISTS (SELECT 1 FROM conversation_turns ct
+        WHERE ct.workspace_id = ${input.workspaceId}::uuid
+          AND ct.conversation_id = ${input.conversationId}::uuid
+          AND ${TURN_OPEN}) AS open`),
+  );
+  return row?.open ?? false;
 }
 
 /**
@@ -811,7 +888,7 @@ export function createPostgresDirectMessageReadStore(
     async messages(input) {
       const cursor = input.cursor ? decodeMicrosCursor(input.cursor) : null;
       // The page's messages by the same time and key `placedMessages` gives
-      // them; only their topics are then read whole.
+      // them; only they are then read.
       const keys = rowsOf<{ topic_id: ConversationTopicId; key: string }>(
         await db.execute(sql`
           WITH own_topics AS (
@@ -821,13 +898,15 @@ export function createPostgresDirectMessageReadStore(
             SELECT i.topic_id, i.id AS key, ${microsOf(sql`i.received_at`)} AS us
             FROM own_topics tp
             JOIN conversation_inputs i ON i.topic_id = tp.id
-            WHERE i.client_message_id IS NOT NULL
+            WHERE i.client_message_id IS NOT NULL AND ${shownWebMessage}
             UNION ALL
             SELECT ct.topic_id, COALESCE(q.input_id, ct.id),
               min(${microsOf(sql`ct.created_at`)})
             FROM ${TURN_FROM}
             JOIN own_topics tp ON tp.id = ct.topic_id
+            ${ENGAGED}
             WHERE ct.origin = 'm2' AND ${notWebTurn(sql`q.input_id`)}
+              AND ${shownSlackMessage}
             GROUP BY 1, 2
             UNION ALL
             SELECT tp.id, tp.id, ${microsOf(sql`tp.created_at`)}
@@ -842,12 +921,14 @@ export function createPostgresDirectMessageReadStore(
           ORDER BY us DESC, key DESC
           LIMIT ${input.limit + 1}`),
       );
-      const shown = new Set(keys.slice(0, input.limit).map((row) => row.key));
+      const shown = keys.slice(0, input.limit);
       const topics = await topicHeads(db, input, [
-        ...new Set(keys.slice(0, input.limit).map((row) => row.topic_id)),
+        ...new Set(shown.map((row) => row.topic_id)),
       ]);
-      const page = (await placedMessages(db, topics)).filter((item) =>
-        shown.has(item.key),
+      const page = await placedMessages(
+        db,
+        topics,
+        shown.map((row) => row.key),
       );
       const bodies = await withBodies(db, page);
       const opened = await openedSessions(
@@ -857,13 +938,6 @@ export function createPostgresDirectMessageReadStore(
       );
       const taskOf = new Map(
         topics.map((topic) => [topic.id as string, topic.task_session_id]),
-      );
-      const [openRow] = rowsOf<{ open: boolean }>(
-        await db.execute(sql`
-          SELECT EXISTS (SELECT 1 FROM conversation_turns ct
-            WHERE ct.workspace_id = ${input.workspaceId}::uuid
-              AND ct.conversation_id = ${input.conversationId}::uuid
-              AND ${TURN_OPEN}) AS open`),
       );
       const [oldest] = page;
       return {
@@ -889,7 +963,7 @@ export function createPostgresDirectMessageReadStore(
             ? encodeMicrosCursor({ us: oldest.us.toString(), id: oldest.key })
             : null,
         hiddenTopics: await hiddenTopics(db, input),
-        open: openRow?.open ?? false,
+        open: await turnOpen(db, input),
       };
     },
 

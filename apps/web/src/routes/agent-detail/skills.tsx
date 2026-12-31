@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentSkillList,
-  PutSkillAttachmentRequest,
   Skill,
   SkillAttachmentResponse,
   SkillVersion,
@@ -53,6 +52,7 @@ import {
   agentSkillsKey,
   agentSkillsQuery,
   attachable,
+  type PutSkillAttachmentRequest,
   skillRefusalKey,
   skillsQuery,
   versionLabel,
@@ -109,9 +109,9 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
     onError: (error) => setOutcome({ kind: "error", text: refusal(error) }),
     onSettled: reread,
   });
-  // The API has no revision for a row, so it is read again first: a switch
-  // keeps the version someone else just picked, and never puts back a skill
-  // someone else just took off. A skill that is off cannot follow, so
+  // The row is read again first and sent as what the change is made on: a
+  // switch keeps the version someone else just picked, and never puts back a
+  // skill someone else just took off. A skill that is off cannot follow, so
   // following would turn it on: that one is told, not saved.
   const change = useMutation<
     SkillAttachmentResponse | "gone" | "off",
@@ -127,11 +127,24 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
         ({ scope, name }) => scope === "agent" && name === next.name,
       );
       if (!row) return "gone";
+      const expected_attachment = {
+        version_id: row.version?.id ?? null,
+        follows: row.follows,
+        mode: row.mode,
+      };
       if ("version" in next) {
         if (next.version !== FOLLOW)
-          return put(next.name, { version_id: next.version, mode: row.mode });
+          return put(next.name, {
+            version_id: next.version,
+            mode: row.mode,
+            expected_attachment,
+          });
         return row.mode === "required"
-          ? put(next.name, { follow: true, mode: row.mode })
+          ? put(next.name, {
+              follow: true,
+              mode: row.mode,
+              expected_attachment,
+            })
           : "off";
       }
       const version =
@@ -142,6 +155,7 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
       return put(next.name, {
         version_id: version,
         mode: next.use ? "required" : "forbidden",
+        expected_attachment,
       });
     },
     onMutate: () => setOutcome(null),
@@ -205,6 +219,7 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
               attach={put}
               refusal={refusal}
               onOpen={() => setOutcome(null)}
+              onRefused={reread}
               onAdded={async (name) => {
                 setOutcome({
                   kind: "notice",
@@ -315,7 +330,7 @@ function SkillRow({
       ? t(unavailable.note)
       : null;
   return (
-    <TableRow className="max-md:flex-wrap max-md:gap-y-1">
+    <TableRow className="as-rows:flex-wrap as-rows:gap-y-1">
       <TableCell summary={version?.description || undefined}>
         <span className="flex min-w-0 items-center gap-2">
           {version ? <SkillSourceIcon source={version.source} /> : null}
@@ -338,7 +353,7 @@ function SkillRow({
       <TableCell
         keepOnPhone={true}
         data-label={t("agentSkills.version")}
-        className={`${PHONE_LINE} max-md:order-last max-md:group-data-[stack]/table:pl-[var(--werft-space-4)]`}
+        className={`${PHONE_LINE} as-rows:order-last as-rows:pl-[var(--werft-space-4)]`}
       >
         <VersionChoice
           item={item}
@@ -458,6 +473,7 @@ function AddSkill({
   attach,
   refusal,
   onOpen,
+  onRefused,
   onAdded,
 }: {
   readonly choices: readonly Skill[];
@@ -467,6 +483,7 @@ function AddSkill({
   ) => Promise<SkillAttachmentResponse>;
   readonly refusal: (error: ApiError) => string;
   readonly onOpen: () => void;
+  readonly onRefused: () => Promise<void>;
   readonly onAdded: (name: string) => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -480,11 +497,16 @@ function AddSkill({
     { readonly name: string; readonly version: string }
   >({
     mutationFn: (picked) =>
-      attach(picked.name, { version_id: picked.version, mode: "required" }),
+      attach(picked.name, {
+        version_id: picked.version,
+        mode: "required",
+        expected_attachment: null,
+      }),
     onSuccess: (answer) => {
       setOpen(false);
       return onAdded(answer.name);
     },
+    onError: onRefused,
   });
   const picked = choices.find((skill) => skill.name === name);
   const versions = picked ? attachable(picked, "required") : [];

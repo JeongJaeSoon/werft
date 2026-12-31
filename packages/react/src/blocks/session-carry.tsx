@@ -25,8 +25,10 @@ interface Said {
   readonly id: string;
   /** Null for the agent's. */
   readonly by: string | null;
-  /** Null where the Slack message it came from was deleted. */
+  /** Null where the Slack message it came from was deleted, or `lost`. */
   readonly text: string | null;
+  /** Stands where all or part of an answer may have been lost. */
+  readonly lost?: true;
   readonly at: string;
 }
 
@@ -45,6 +47,17 @@ function saidIn(
       ...(turn.answered === null
         ? []
         : [{ id: `${index}:answered`, by: null, text: turn.answered, at }]),
+      ...(turn.answer_lost
+        ? [
+            {
+              id: `${index}:lost`,
+              by: null,
+              text: null,
+              lost: true as const,
+              at,
+            },
+          ]
+        : []),
     ];
   });
 }
@@ -74,7 +87,7 @@ function CarriedWords({
   );
   return (
     <ChatList aria-label={label}>
-      {said.map(({ id, by, text, at }) => {
+      {said.map(({ id, by, text, lost, at }) => {
         const look = looks.get(id);
         return (
           <li key={id} data-gap={look?.gap}>
@@ -102,7 +115,9 @@ function CarriedWords({
             >
               {text === null ? (
                 <span className="text-muted-foreground">
-                  {t("session.sourceDeleted")}
+                  {t(
+                    lost ? "session.carry.answerLost" : "session.sourceDeleted",
+                  )}
                 </span>
               ) : by === null ? (
                 <Markdown
@@ -136,7 +151,8 @@ export interface CarriedConversationProps {
   readonly items: readonly CarriedTurnView[] | undefined;
   readonly agent: { readonly id: string; readonly name: string } | null;
   readonly defaultOpen?: boolean;
-  readonly onOpened?: () => void;
+  /** Its line was pressed, before it opens or closes. */
+  readonly onPress?: () => void;
   /** Only what came after a restart of that session came along. */
   readonly sinceRestart?: boolean;
   /** Under the line, seen whether it is open or not. */
@@ -149,7 +165,7 @@ export function CarriedConversation({
   items,
   agent,
   defaultOpen = false,
-  onOpened,
+  onPress,
   sinceRestart = false,
   note,
 }: CarriedConversationProps) {
@@ -181,26 +197,25 @@ export function CarriedConversation({
       <details
         className="group/carried min-w-0"
         open={open}
-        onToggle={(event) => {
-          const opened = event.currentTarget.open;
-          setOpen(opened);
-          if (opened) onOpened?.();
-        }}
+        onToggle={(event) => setOpen(event.currentTarget.open)}
       >
-        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is a control of its own, and Enter on it clicks it */}
+        <summary
+          onClick={onPress}
+          className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-control text-control text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 max-lg:min-h-11 [&::-webkit-details-marker]:hidden"
+        >
           <MessageSquare
             className="size-4 shrink-0"
             strokeWidth={1.5}
             aria-hidden="true"
           />
-          {/* One run of text on a phone; beside each other where the title is cut. */}
-          <span className="min-w-0 md:flex md:gap-1">
-            <span id={titleId} className="[overflow-wrap:anywhere] md:truncate">
+          <span className="flex min-w-0 gap-1">
+            <span id={titleId} title={title} className="truncate">
               {title}
             </span>{" "}
             {said ? (
-              <span className="whitespace-nowrap md:shrink-0">
-                {`· ${t("session.carry.count", { count: said.length })}`}
+              <span className="shrink-0">
+                {`· ${t("session.carry.count", { count: said.filter(({ lost }) => !lost).length })}`}
               </span>
             ) : null}
           </span>
@@ -235,9 +250,12 @@ export function CarriedConversation({
 export function SessionCarried({
   session,
   renderError,
+  leaveEnd,
 }: {
   readonly session: SessionDetailData;
   readonly renderError: (error: unknown, retry: () => void) => ReactNode;
+  /** The list stops following its end, so what opens here stays in view. */
+  readonly leaveEnd: () => void;
 }) {
   const from = session.carried_from ?? null;
   const { client } = useWerft();
@@ -260,7 +278,10 @@ export function SessionCarried({
       from={from}
       items={carried.data?.items}
       agent={session.agent ?? null}
-      onOpened={() => setOpened(true)}
+      onPress={() => {
+        leaveEnd();
+        setOpened(true);
+      }}
       sinceRestart={
         restarts.data?.items.some(
           ({ at }) => Date.parse(at) <= Date.parse(session.created_at),

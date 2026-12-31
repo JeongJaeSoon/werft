@@ -17,6 +17,7 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  RefusalNote,
   RowListItem,
   SegmentedControl,
   SegmentedControlItem,
@@ -26,7 +27,6 @@ import {
 import { useId, useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
-import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useTeamChoices } from "../../components/managing-team.tsx";
 import { reasonCode } from "../../components/refusal.ts";
@@ -80,14 +80,24 @@ export function UsableByRows({
   agentId,
   read,
   notify,
+  note,
 }: {
   readonly agentId: string;
   readonly read: NonNullable<ReturnType<typeof useAgentUsage>>;
   readonly notify: Notify;
+  /** Who may use it whatever is chosen, where that is not an agent's own rule. */
+  readonly note?: string;
 }) {
   const { t } = useI18n();
   if (read.usage)
-    return <UsageRows agentId={agentId} usage={read.usage} notify={notify} />;
+    return (
+      <UsageRows
+        agentId={agentId}
+        usage={read.usage}
+        notify={notify}
+        note={note ?? t("agentUsage.note")}
+      />
+    );
   return (
     <SettingRow
       title={t("agentUsage.title")}
@@ -100,10 +110,12 @@ function UsageRows({
   agentId,
   usage,
   notify,
+  note,
 }: {
   readonly agentId: string;
   readonly usage: AgentUsage;
   readonly notify: Notify;
+  readonly note: string;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -248,7 +260,7 @@ function UsageRows({
     <>
       <SettingRow
         title={t("agentUsage.title")}
-        description={<span id={`${id}-note`}>{t("agentUsage.note")}</span>}
+        description={<span id={`${id}-note`}>{note}</span>}
         stackOnPhone={true}
         actions={
           <span ref={choice} className="contents">
@@ -278,7 +290,7 @@ function UsageRows({
       {scope === "private" || changed || failure ? (
         <RowListItem className="flex-col items-stretch gap-3">
           {scope === "private" ? chosenTeams : null}
-          {failure ? <FormError>{failure}</FormError> : null}
+          <RefusalNote>{failure}</RefusalNote>
           {changed ? (
             <Button
               type="button"

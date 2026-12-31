@@ -16,7 +16,6 @@ type Case = {
   stderr: string;
 };
 
-const uuid = () => crypto.randomUUID();
 const required = (name: string) => `${name}: DATABASE_URL is required\n`;
 
 const CASES: readonly Case[] = [
@@ -26,13 +25,6 @@ const CASES: readonly Case[] = [
     exit: 2,
     stdout: "",
     stderr: required("login-recovery"),
-  },
-  {
-    command: "grants",
-    argv: ["restore", uuid(), "--reason", "test"],
-    exit: 1,
-    stdout: "",
-    stderr: "DATABASE_URL is required\n",
   },
   {
     command: "settings",
@@ -139,8 +131,7 @@ describe("a command's lines name werft-cli, at the image's version", () => {
     });
   }, 60_000);
 
-  // The migrate container runs this one after db:migrate, with keys and
-  // grants on the same path.
+  // The migrate container runs this one after db:migrate.
   test("the settings seed (runParsedDatabaseCommand)", async () => {
     expect(
       await firstLogLine(

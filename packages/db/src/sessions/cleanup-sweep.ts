@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { SESSION_CLEANUP_DEFERRED_REASON_VALUES } from "@werft-ai/contracts";
 import {
   SESSION_CLEANUP_NOTICE_DAYS,
-  SESSION_CLEANUP_RESTORE_DAYS,
   SESSION_CLEANUP_RUN_EVERY_MS,
   SESSION_CLEANUPS_PER_RUN,
   type SessionCleanup,
@@ -10,14 +8,12 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { pushRequestUndecided } from "../action/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
-import { sessionHiddenByAdmin } from "./cleanup-hidden.ts";
 import { cleanupKeep } from "./cleanup-keep.ts";
 import {
   type CleanupFacts,
@@ -30,6 +26,7 @@ import {
   type SessionCloseParticipation,
 } from "./close-participation.ts";
 import { lockSessionForControl } from "./control-locks.ts";
+import { bringBack, putAway } from "./put-away.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { restorable, turnClock } from "./task-close.ts";
 
@@ -38,8 +35,6 @@ export const DELETE_INACTIVE_SESSION = "delete_inactive_session";
 
 /** The receipt of a deleted session put back as its restore days ran out. */
 export const DEFER_INACTIVE_SESSION = "defer_inactive_session";
-
-type DeferredReason = (typeof SESSION_CLEANUP_DEFERRED_REASON_VALUES)[number];
 
 /**
  * The part a surface has in the cleanup: telling a session's thread it is
@@ -82,23 +77,6 @@ export type SessionCleanupNotices = {
    * go for any other reason, null while it still may.
    */
   outcome(noticeId: SQL): SQL;
-};
-
-/** For an installation no surface takes part in: no thread to tell. */
-export const cleanupWithoutSurface: SessionCleanupNotices = {
-  async held() {
-    return false;
-  },
-  async tell() {
-    return false;
-  },
-  async deferred() {
-    return false;
-  },
-  async deleted() {},
-  outcome() {
-    return sql`'failed'`;
-  },
 };
 
 // The sessions one run reads for a notice due, and the notices not yet due it
@@ -184,12 +162,11 @@ const oneSession = (sessionId: string) => sql`s.id = ${sessionId}::uuid`;
 
 /**
  * The decision still open that puts session `s` back when its restore days
- * run out, as SQL naming a reason, the first that holds; null for none.
- * Other keeps end by themselves and are waited on; a task waiting on a
- * recovery decision is closed by its time rules.
+ * run out, as SQL naming its reason; null for none. Other keeps end by
+ * themselves and are waited on; a task waiting on a recovery decision is
+ * closed by its time rules.
  */
 const deferReason = sql`CASE
-  WHEN ${pushRequestUndecided(sql`s.id`)} THEN 'push_request_undecided'
   WHEN s.task_closing IS NULL AND s.admission_state = 'recovery_required'
     THEN 'recovery_required'
   END`;
@@ -301,21 +278,7 @@ export function createPostgresSessionCleanup(
       }
       if (verdict !== "delete") return null;
       if (!(await restorable(tx, session))) return "held" as const;
-      const [row] = rowsOf<{
-        last_used_at: Date | string;
-        notified_at: Date | string;
-        slack_notice: string;
-        deleted_at: Date | string;
-        purge_after: Date | string;
-      }>(
-        await tx.execute(sql`
-          UPDATE session_cleanups SET state = 'deleted', deleted_at = now(),
-            purge_after = now()
-              + make_interval(days => ${SESSION_CLEANUP_RESTORE_DAYS}::int)
-          WHERE session_id = ${sessionId}::uuid AND state = 'notified'
-          RETURNING last_used_at, notified_at, slack_notice, deleted_at,
-            purge_after`),
-      );
+      const row = await putAway(tx, { cause: "unused", sessionId });
       if (!row) return null;
       await notices.deleted(tx, sessionId);
       await insertSystemReceipt(tx, {
@@ -352,31 +315,17 @@ export function createPostgresSessionCleanup(
     return transactionWithBindingRetry(db, async (tx, attempt) => {
       const session = await lockSessionForControl(tx, { sessionId, attempt });
       if (!session) return null;
-      const [row] = rowsOf<{
-        notice_id: string;
-        task: boolean;
-        reason: DeferredReason;
-        deleted_at: Date | string;
-        deferred_at: Date | string;
-      }>(
-        await tx.execute(sql`
-          UPDATE session_cleanups c SET state = 'restored',
-            restored_at = now(), restored_by_user_id = NULL,
-            deferred_at = now(), deferred_reason = d.reason
-          FROM (SELECT s.id, s.task_closing IS NOT NULL AS task,
-              ${deferReason} AS reason
-            FROM ${sessions} s WHERE s.id = ${sessionId}::uuid
-              AND NOT ${sessionHiddenByAdmin(sql`s.id`)}) d
-          WHERE c.session_id = d.id AND d.reason IS NOT NULL
-            AND c.state = 'deleted' AND c.purge_after <= now()
-          RETURNING c.notice_id, d.task, d.reason, c.deleted_at,
-            c.deferred_at`),
-      );
+      const row = await bringBack(tx, {
+        cause: "unused",
+        sessionId,
+        deferred: deferReason,
+      });
       if (!row) return null;
       const told = await notices.deferred(tx, {
         sessionId,
         noticeId: row.notice_id,
-        task: row.task,
+        // A task is closed by its time rules, never put off.
+        task: false,
       });
       await insertSystemReceipt(tx, {
         id: randomUUID(),
@@ -387,9 +336,9 @@ export function createPostgresSessionCleanup(
         // Ids, times and the reason only: no title, text or name.
         result: {
           by: INACTIVE_CLEANUP,
-          reason: row.reason,
+          reason: row.deferred_reason,
           deleted_at: iso(row.deleted_at),
-          deferred_at: iso(row.deferred_at),
+          deferred_at: iso(row.restored_at),
           admission_state: session.admissionState,
           thread_told: told,
         },
@@ -423,6 +372,7 @@ export function createPostgresSessionCleanup(
           reason: null,
           now: new Date(),
           by: INACTIVE_CLEANUP,
+          work: close,
           async stillDue(tx) {
             const [due] = rowsOf<{ keep: CleanupKeep }>(
               await tx.execute(sql`

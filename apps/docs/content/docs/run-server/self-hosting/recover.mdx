@@ -1,5 +1,5 @@
 ---
-title: "장애 복구 (세션 · 로그인)"
+title: "장애 복구"
 description: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 접근을 되찾는다"
 pageId: "P18"
 docType: "작업"
@@ -14,7 +14,7 @@ outcome: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 �
 ## 준비물
 
 - **세션 복구**: 세션 상세, worker·scheduler·reconciler 로그, `sessions:recover` 스코프 API key(`abandon`·`start_fresh`는 `sessions:write` 권한 사용자도 가능), 마지막 checkpoint와 외부 도구 효과 확인. 저장소가 회복돼도 `outcome_unknown` turn은 자동 재실행하지 않는다.
-- **로그인 복구**: API 컨테이너 실행 권한(컨테이너의 `DATABASE_URL`만 쓰며 `PLATFORM_SECRET_KEY`나 IdP 설정은 불필요), 대상 오너 이메일(재설정 token 발급 시).
+- **로그인 복구**: API 컨테이너 실행 권한(컨테이너의 `DATABASE_URL`만 쓰며 `PLATFORM_SECRET_KEY`나 IdP 설정은 불필요), 대상 오너 이메일(비밀번호를 만드는 링크 발급 시).
 - **마스터 키 바꾸기**: 백업해 둔 지금 키, api와 slack을 멈출 수 있는 점검 시간, `maintenance` 컨테이너(Compose)나 reconciler Pod(Kubernetes) 실행 권한.
 
 ## 단계
@@ -50,7 +50,7 @@ worker가 ready 보고 전이나 입력 요청 전에 끝나면 scheduler는 30�
 | `STARTUP_FAILED` | 저장소 URL·branch·자격 또는 proxy 설정 오류 | 원인 수정 후 `start_fresh` 또는 `close` |
 | `worker_ownership_lost` / `worker_gone` | lease 상실(exit 75), OOM·노드 소실 등으로 worker 종료 | 밖에 닿은 흔적이 없는 turn은 30초·60초 뒤, 처음을 합쳐 3번까지 스스로 다시 돎(세션 `queued`). 흔적이 있거나 3번째도 끊기면 세션이 `idle`로 돌아가 마지막 checkpoint에서 이어 감. push처럼 바깥에 한 일을 확인하지 못하면 사람의 다음 말을 기다림(`continues_from_save.waits`). 외부 효과 확인 후 이어서 하기 또는 새 메시지 |
 
-일시 장애가 아닌 404/`NoSuchKey`, 401·403, checksum 불일치는 `CHECKPOINT_UNAVAILABLE`로 분류되며 `worker.checkpoint.restore_refused` 로그를 남긴다. 원인을 고친 뒤 `retry_restore`를 보내면 실패 횟수가 0으로 초기화되고 대기 입력이 다시 처리된다(한도에 닿지 않은 세션은 `409 REQUEST_STALE`).
+일시 장애가 아닌 404/`NoSuchKey`, 401·403, checksum 불일치는 `CHECKPOINT_UNAVAILABLE`로 분류되며 `worker.checkpoint.restore_refused` 로그를 남긴다. 원인을 고친 뒤 `retry_restore`를 보내면 실패 횟수가 0으로 초기화되고 대기 입력이 다시 처리된다. 일시정지에서 재개하다 실패해 멈춘 세션도 같다. 되살리기나 재개 실패로 멈춘 세션이 아니면 `409 REQUEST_STALE`이다.
 
 ```sh
 # KEY: an API key with the sessions:recover scope
@@ -103,14 +103,14 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 ```
 
 - **콘솔 세션 목록에 보이는 열린 세션**: 줄 끝의 **오너 종료**를 누르고 이유를 적는다. 돌던 턴은 실패로 끝나고, 요청자는 그 세션을 다시 이어 갈 수 없다.
-- **목록에 보이지 않는 세션**(공유 범위 밖이거나 비공개 채널의 세션): 세션 id로 [실행 권한을 회수](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)한다.
+- **목록에 보이지 않는 세션**(공유 범위 밖이거나 비공개 채널의 세션): 세션 id로 [실행 권한을 회수](/run-server/self-hosting/incident-response#2-실행-권한-회수)한다.
 - **`recovery_required` 세션**: 위 복구 결정 `close`를 쓴다.
 
 오너가 로그인하지 못하면 아래 2의 로그인 복구부터 한다.
 
 ### 2. 로그인 복구 (SSO 장애)
 
-[프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 비밀번호를 안다면 콘솔 `/login`의 **비상 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
+[프라이머리 오너](/members#primary-owner)가 비밀번호를 안다면 콘솔 `/login`의 **비상 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
 
 1. 현재 로그인 상태(`password_login`, `emergency_login`, `providers`)를 조회한다. `emergency_login`의 `email`은 비밀번호 로그인을 닫은 동안 비밀번호로 들어올 사람이고, `ready`는 그 사람이 지금 들어올 수 있는지다.
 
@@ -132,13 +132,19 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
 ```
 
-3. 비밀번호를 아는 워크스페이스 오너가 없으면 활성 오너에게 60분짜리 1회 재설정 token을 발급한다(가장 오래된 활성 멤버십이 오너인 계정 대상, token은 로그·티켓에 남기지 않음). 비밀번호 로그인을 닫은 동안에는 이 명령으로만 비밀번호를 재설정하며, 대상은 프라이머리 오너뿐이다. 다른 오너의 주소를 주면 종료 코드 4로 끝나고 다음에 할 명령(`admin set-primary-owner`)을 알려 준다.
+3. 비밀번호를 만드는 링크를 활성 오너에게 준다(가장 오래된 활성 멤버십이 오너인 계정 대상). 비밀번호를 아는 오너가 없을 때와, Google처럼 [다시 로그인한 것을 확인해 주지 않는 서비스](/run-server/self-hosting/reference/sso-providers#reauth)로만 로그인하는 오너가 본인 확인에 쓸 비밀번호를 만들 때 쓴다.
+
+**만들기 전에, 요청한 사람이 정말 그 오너인지 다른 방법으로 확인한다.** 알고 있던 번호로 전화하는 것이 한 예다. 링크를 가진 사람은 누구나 그 오너의 비밀번호를 정할 수 있다. 링크는 그 오너에게만 보내고 로그나 티켓에 남기지 않는다.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
 ```
 
-4. 그 오너가 API로 12자 이상 새 비밀번호를 설정한다. 성공하면 그 사람의 기존 세션이 모두 끊긴다. 누가 프라이머리 오너인지는 바뀌지 않는다.
+출력의 `link`가 여는 주소다. 60분 동안 한 번만 쓸 수 있고, 같은 오너에게 새로 만들면 앞의 링크는 못 쓰게 된다. `link`가 `/password`로 시작하면 api에 `CONSOLE_ORIGIN`이 없는 것이므로 앞에 콘솔 주소를 붙인다.
+
+비밀번호 로그인을 닫은 동안에는 이 명령으로만 비밀번호를 만든다. 프라이머리 오너는 그 비밀번호로 비상 로그인을 한다. 다른 오너는 그 비밀번호로 본인 확인만 하고 로그인은 할 수 없다. [로그인이 막힌](/members#slack-deactivated) 다른 오너에게는 만들지 않고 종료 코드 4로 끝난다. 다른 오너가 먼저 멤버 화면에서 막은 것을 푼다.
+
+4. 그 오너가 링크를 열어 12자 이상 새 비밀번호를 만든다. 만들면 모든 기기에서 로그아웃되고 로그인 화면으로 간다. 누가 프라이머리 오너인지는 바뀌지 않는다. 콘솔을 열 수 없으면 출력의 `token`으로 API를 부른다.
 
 ```bash
 read -rs WERFT_RESET_TOKEN
@@ -148,11 +154,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 고치고 다시 켜는 것은 프라이머리 오너만 할 수 있다. 프라이머리 오너가 로그인할 수 없으면 아래 명령으로 다른 오너를 지정한다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인 구성](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
+5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 고치고 다시 켜는 것은 프라이머리 오너만 할 수 있다. 프라이머리 오너가 로그인할 수 없으면 아래 명령으로 다른 오너를 지정한다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
 
 #### 프라이머리 오너가 사라졌을 때
 
-[프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 퇴사했거나 로그인할 수 없으면, 또는 콘솔에서 넘기려 했지만 [로그인 서비스가 다시 로그인한 것을 확인해 주지 않으면](/run-server/self-hosting/reference/sso-providers#reauth), 운영자가 살아 있는 다른 워크스페이스 오너를 프라이머리 오너로 지정한다. 앞 사람은 워크스페이스 오너로 남는다. 대상이 아직 오너가 아니면 먼저 오너로 만든다. (`bootstrap-owner`는 살아 있는 오너가 없을 때 첫 오너를 만드는 명령이고, 이 명령과 다르다.)
+[프라이머리 오너](/members#primary-owner)가 퇴사했거나 로그인할 수 없으면, 운영자가 살아 있는 다른 워크스페이스 오너를 프라이머리 오너로 지정한다. 앞 사람은 워크스페이스 오너로 남는다. 다만 앞 사람이 [Slack 계정이 비활성화되어 로그인이 막힌 사람](/members#slack-deactivated)이고 로그인할 수 있는 다른 오너가 있으면 약 1분 뒤 비활성화된다. 대상이 아직 오너가 아니면 먼저 오너로 만든다. (`bootstrap-owner`는 살아 있는 오너가 없을 때 첫 오너를 만드는 명령이고, 이 명령과 다르다.)
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
@@ -163,7 +169,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
 ```
 
-`set`이면 지정됐고, `unchanged`면 이미 그 사람이다. 그 주소의 살아 있는 오너가 없으면(없는 주소, member, 비활성) 아무것도 바꾸지 않고 종료 코드 `3`으로 끝난다. 비밀번호 로그인이 닫혀 있는데 그 사람에게 비밀번호가 없으면, 60분짜리 1회 token을 함께 출력한다. 위 4번처럼 그 token으로 비밀번호를 설정하면 비상 로그인이 옮겨지고, 그 전까지는 앞 사람이 비밀번호로 들어올 수 있다. 지정은 감사 기록에 `set_primary_owner`(`via: operator_cli`)로 남고, 컨테이너 로그에 `primary_owner_set` 한 줄이 남는다.
+`set`이면 지정됐고, `unchanged`면 이미 그 사람이다. 그 주소의 살아 있는 오너가 없으면(없는 주소, 멤버, 비활성) 아무것도 바꾸지 않고 종료 코드 `3`으로 끝난다. 비밀번호 로그인이 닫혀 있는데 그 사람에게 비밀번호가 없으면, 비밀번호를 만드는 링크를 함께 출력한다. 위 4번처럼 그 링크로 비밀번호를 만들면 비상 로그인이 옮겨지고, 그 전까지는 앞 사람이 비밀번호로 들어올 수 있다. 지정은 감사 기록에 `set_primary_owner`(`via: operator_cli`)로 남고, 컨테이너 로그에 `primary_owner_set` 한 줄이 남는다.
 
 ### 3. 마스터 키 바꾸기
 
@@ -265,7 +271,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 1 | 예상치 못한 오류(DB 연결 등) |
 | 2 | 사용법 오류 또는 `DATABASE_URL` 누락 |
 | 3 | 해당 공급자 또는 조건에 맞는 활성 오너 없음 |
-| 4 | 비밀번호 로그인이 닫혀 있고, 그 주소의 오너가 프라이머리 오너가 아님(`reset-password`) |
+| 4 | 비밀번호 로그인이 닫혀 있고, 프라이머리 오너가 아닌 그 오너의 로그인이 막혀 있음(`reset-password`) |
 
 ## 자주 막히는 곳
 
@@ -273,7 +279,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | --- | --- |
 | `incompatible_checkpoint` 재시도 실패 | runtime·설정을 되돌리지 않고 재시도함. 호환 runtime 복원 후 `retry_restore` 또는 `start_fresh` |
 | `reset-password` 종료 코드 3 | 해당 이메일의 활성 오너(가장 오래된 활성 멤버십 기준)가 없음. **멤버** 화면에서 확인 |
-| `reset-password` 종료 코드 4 | 비밀번호 로그인이 닫혀 있어 프라이머리 오너만 비밀번호를 쓸 수 있음. 출력의 `next`대로 그 사람을 프라이머리 오너로 지정하거나 `enable-password` 실행 |
+| `reset-password` 종료 코드 4 | 그 오너의 로그인이 막혀 있음. 다른 오너가 **멤버** 화면에서 막은 것을 푼 뒤 다시 실행 |
 | 공급자를 껐는데 비밀번호 로그인 불가 | 다른 공급자가 켜져 있어 닫힌 상태 유지됨. `enable-password` 실행 |
 | 재설정 링크 `409` 또는 `403`(`reset_link_withdrawn`) | 비밀번호 로그인 닫힘 또는 발급자·수신자의 오너 권한 변경으로 링크 철회됨. `login-recovery.ts reset-password` 사용 |
 | 로그인 거듭 실패 후 `429` | 비밀번호 로그인 실패 속도 제한에 걸림. 잠시 뒤 재시도 |
@@ -281,9 +287,9 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ## 되돌리기
 
 - **세션 복구**: 외부 파일 쓰기·push·호출은 복구 결정으로 되돌아가지 않고 `close`도 되돌릴 수 없다. 원인을 고치기 전에 반복 결정으로 덮지 않는다.
-- **로그인 복구**: 설정을 바꾸지 않고 끈 공급자는 콘솔에서 바로 다시 켤 수 있으며, 설정을 바꿨다면 테스트 로그인 통과 후 켠다. 쓰지 않은 재설정 token은 60분 뒤 자동 만료되며 같은 오너 앞으로 재발급하면 이전 token은 무효화된다.
+- **로그인 복구**: 설정을 바꾸지 않고 끈 공급자는 콘솔에서 바로 다시 켤 수 있으며, 설정을 바꿨다면 테스트 로그인 통과 후 켠다. 쓰지 않은 링크는 60분 뒤 자동 만료된다. 잘못 보냈으면 같은 오너에게 새로 만들어 앞의 링크를 못 쓰게 한다.
 - **마스터 키 바꾸기**: `PLATFORM_SECRET_KEY`를 바꾸기 전에는 api와 slack을 옛 키로 다시 띄우지 않는다. 이미 다시 싼 행은 새 키로만 열린다. 되돌리기를 끝낸 뒤에는 옛 키로 띄워도 된다. 옛 키로 되돌리려면 `--old-key-file`에 새 키, `--new-key-file`에 옛 키를 주어 같은 명령을 돌린다. 두 키 어느 것으로도 열리지 않는 행이 있으면 되돌리기도 같은 행에서 종료 코드 1로 멈춘다.
 
 ## 다음에 읽을 곳
 
-[저장소와 상한](/run-server/self-hosting/reference/storage), [업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [SSO 로그인 구성](/run-server/self-hosting/sso), [SSO 공급자별 값과 이유 코드](/run-server/self-hosting/reference/sso-providers).
+[저장소와 상한](/run-server/self-hosting/reference/storage), [업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [SSO 로그인](/run-server/self-hosting/sso), [SSO 공급자별 값](/run-server/self-hosting/reference/sso-providers).

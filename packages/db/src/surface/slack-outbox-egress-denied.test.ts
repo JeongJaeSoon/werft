@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -389,4 +389,85 @@ test("the addresses are withheld where someone outside the company may read the 
     "a guest's turn",
     "another organization's turn",
   ]);
+});
+
+test("[보안] the session's page is linked for a member it is shown to, and for nobody else", async () => {
+  const sessionId = sessionOf.get("one refusal");
+  if (sessionId === undefined) throw new Error("no session");
+  const [asker, other] = [randomUUID(), randomUUID()];
+  await db.execute(sql`
+    INSERT INTO users (id, email, display_name) VALUES
+      (${asker}::uuid, 'asker@example.com', 'Asker')`);
+  await db.execute(sql`
+    INSERT INTO memberships (workspace_id, user_id, role)
+    VALUES (${WORKSPACE}::uuid, ${asker}::uuid, 'member')`);
+  await db.execute(sql`
+    INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+      external_tenant, external_user_id, status, verified_via, verified_at)
+    VALUES (gen_random_uuid(), ${WORKSPACE}::uuid, ${asker}::uuid, 'slack',
+      'T0D1', 'U0PAGE', 'active', 'slack_oidc', now())`);
+  await db.execute(sql`
+    UPDATE session_links SET created_by = ${asker}::uuid
+    WHERE session_id = ${sessionId}::uuid`);
+  const opens = async () => {
+    const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
+    const row = rows.find((one) => one.sessionId === sessionId);
+    expect(row?.requesterSlackUserId).toBe("U0PAGE");
+    return row?.egressPageOpens === true;
+  };
+  const kind = (is: string) =>
+    db.execute(sql`
+      INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind,
+        seen_at)
+      SELECT id, 'U0PAGE', ${is}, now() FROM slack_installations
+      WHERE workspace_id = ${WORKSPACE}::uuid
+      ON CONFLICT (installation_id, slack_user_id)
+      DO UPDATE SET kind = excluded.kind`);
+  const starter = (userId: string) =>
+    db.execute(sql`
+      UPDATE sessions SET created_by_user_id = ${userId}::uuid
+      WHERE id = ${sessionId}::uuid`);
+  const said: Record<string, boolean> = {};
+  const channelOf = (channelId: SQL) =>
+    db.execute(sql`
+      WITH c AS (
+        INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id,
+          channel_id)
+        SELECT gen_random_uuid(), l.workspace_id, l.agent_id, 'channel', 'T0D1',
+          ${channelId}
+        FROM session_links l WHERE l.session_id = ${sessionId}::uuid
+        RETURNING id)
+      UPDATE sessions SET parent_conversation_id = c.id FROM c
+      WHERE sessions.id = ${sessionId}::uuid`);
+  await kind("member");
+  await starter(other);
+  said["a member outside the agent's team"] = await opens();
+  await starter(asker);
+  said["their own session"] = await opens();
+  await kind("guest");
+  said.guest = await opens();
+  await kind("external");
+  said.external = await opens();
+  await kind("member");
+  await db.execute(sql`
+    INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+    VALUES (${sessionId}::uuid, ${WORKSPACE}, ${WORKSPACE}::uuid,
+      'private_channel')`);
+  await channelOf(sql`'C0ELSEWHERE'`);
+  said["another private channel's"] = await opens();
+  await channelOf(sql`l.channel_id`);
+  said["the private channel's they are called in"] = await opens();
+  await db.execute(sql`
+    UPDATE memberships SET blocked_at = now(), blocked_via = 'slack'
+    WHERE user_id = ${asker}::uuid`);
+  said.blocked = await opens();
+  expect(said).toEqual({
+    "a member outside the agent's team": false,
+    "their own session": true,
+    guest: false,
+    external: false,
+    "another private channel's": false,
+    "the private channel's they are called in": true,
+    blocked: false,
+  });
 });

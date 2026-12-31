@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { storedWorkspaceSettingsSchema } from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
@@ -10,6 +9,7 @@ import type {
   RenameWorkspaceResult,
   RoleAction,
   SavedSetting,
+  Seen,
   SharedChannelsSettingStore,
   SlackGuestSetting,
   SlackGuestSettingStore,
@@ -17,12 +17,13 @@ import type {
   WebSearchSettingStore,
   WorkspaceNameStore,
 } from "@werft-ai/platform";
-import { guestUse, needsOf, roleHolds } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { guestUse, needsOf, requireSeen, roleHolds } from "@werft-ai/platform";
+import { eq, inArray, sql } from "drizzle-orm";
+import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { changedValues, writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
@@ -62,21 +63,28 @@ export async function setJudgeIfUnset(
 /** Whether the guest setting of `w`, an alias of workspaces, was ever written. */
 export const guestsWereOn = sql`w.settings ? 'slack_guest_enabled'`;
 
+// Anything but a stored `true` is the default: off.
+const guestsEnabled = readEach(
+  async (db, asked: [workspaceId: string][]): Promise<boolean[]> => {
+    const rows = await db
+      .select({
+        id: workspaces.id,
+        enabled: sql<boolean>`coalesce(${workspaces.settings} -> 'slack_guest_enabled' = 'true'::jsonb, false)`,
+      })
+      .from(workspaces)
+      .where(inArray(workspaces.id, asked.flat()));
+    return asked.map(([id]) =>
+      rows.some((row) => row.id === id.toLowerCase() && row.enabled),
+    );
+  },
+);
+
 export function createPostgresSlackGuestSetting(
   db: Database,
 ): SlackGuestSetting & SlackGuestSettingStore {
   return {
-    // Anything but a stored `true` is the default: off.
     async enabled(workspaceId) {
-      if (!guestUse.open) return false;
-      const [row] = await db
-        .select({
-          enabled: sql<boolean>`coalesce(${workspaces.settings} -> 'slack_guest_enabled' = 'true'::jsonb, false)`,
-        })
-        .from(workspaces)
-        .where(eq(workspaces.id, workspaceId))
-        .limit(1);
-      return row?.enabled === true;
+      return guestUse.open && (await guestsEnabled(db, workspaceId));
     },
 
     async setSlackGuestEnabled({ workspaceId, actorUserId, enabled }) {
@@ -117,7 +125,7 @@ export function createPostgresAuditSlackTextSetting(
           })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         const primary = before?.primaryOwnerUserId === actorUserId;
         if (!before || !roleHolds(role, "audit_slack_text.manage", primary)) {
           return null;
@@ -187,11 +195,13 @@ function saveOf<Setting extends Record<string, unknown>>(
     actorUserId,
     principal,
     change,
+    seen = {},
   }: {
     workspaceId: string;
     actorUserId: string;
     principal: Principal;
     change: { [Name in keyof Setting]?: Setting[Name] | undefined };
+    seen?: { [Name in keyof Setting]?: Seen<Setting[Name]> };
   }): Promise<SavedSetting<Setting> | null> =>
     db.transaction(async (tx) => {
       if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
@@ -199,10 +209,14 @@ function saveOf<Setting extends Record<string, unknown>>(
         .select({ settings: workspaces.settings })
         .from(workspaces)
         .where(eq(workspaces.id, workspaceId))
-        .for("update");
+        .for("no key update");
       if (row === undefined) return null;
       const before = stored.parse(row.settings);
       const setting = { ...before, ...change } as Setting;
+      for (const [name, read] of Object.entries(seen)) {
+        if (change[name] !== undefined)
+          requireSeen(before[name], setting[name], read as Seen<unknown>);
+      }
       await tx
         .update(workspaces)
         .set({
@@ -213,14 +227,7 @@ function saveOf<Setting extends Record<string, unknown>>(
         operation,
         resource: { kind: "workspace", id: workspaceId },
         workspaceId,
-        result: Object.fromEntries(
-          Object.keys(setting)
-            .filter((name) => !isDeepStrictEqual(before[name], setting[name]))
-            .flatMap((name) => [
-              [`${name}_before`, before[name]],
-              [`${name}_after`, setting[name]],
-            ]),
-        ),
+        result: changedValues(before, setting),
       });
       return { setting, receiptId };
     });
@@ -252,7 +259,7 @@ export function createPostgresPublicWebReadSetting(
           })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         if (before === undefined) return null;
         await tx
           .update(workspaces)
@@ -290,7 +297,7 @@ export function createPostgresNewAgentPackagesSetting(
           .select({ enabled: newAgentPackages })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         if (before === undefined) return null;
         await tx
           .update(workspaces)
@@ -330,7 +337,7 @@ export function createPostgresGitHubSetupSkipSetting(
           })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         if (before === undefined) return null;
         await tx
           .update(workspaces)
@@ -368,7 +375,7 @@ export function createPostgresWorkspaceNameStore(
           .select({ name: workspaces.name })
           .from(workspaces)
           .where(eq(workspaces.id, workspaceId))
-          .for("update");
+          .for("no key update");
         if (before === undefined) return { outcome: "not_found" };
         if (before.name !== expectedName) return { outcome: "stale" };
         if (before.name === name) {

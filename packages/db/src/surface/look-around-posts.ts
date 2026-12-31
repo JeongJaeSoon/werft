@@ -1,5 +1,7 @@
 import {
   DEFAULT_USER_LOCALE,
+  type LookAroundNamedPlace,
+  type LookAroundSource,
   lookAroundUnreadNotice,
   slackNoticeText,
   type TaskProposalId,
@@ -17,16 +19,16 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   createPostgresConversationStore,
   deleteProposalRows,
+  keptFromGuests,
   liveHome,
   lookAroundSources,
   lookedAtChannels,
   offered,
   proposalOfHidden,
-  watchedOtherChannels,
   withdrawUnpostedLookArounds,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { UNREAD_TOLD_WITHIN } from "../routines/index.ts";
+import { lookAroundKeptFrom, UNREAD_TOLD_WITHIN } from "../routines/index.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { startsOf } from "./conversation-proposals.ts";
@@ -40,27 +42,68 @@ const lookAroundUnreadKey = (runId: string) => `look_around_unread:${runId}`;
 
 /** How long a run's proposals wait to be told which places it read. */
 const JUDGED_WITHIN_SEC = 120;
-/** What a judged run has to tell its channel of its places; null for nothing. */
+type JudgedPlaces = {
+  place_reads: LookAroundPlaceRead[] | null;
+  /** The routine's places now. */
+  sources: LookAroundSource[] | null;
+};
+
+/**
+ * What a judged run has to tell its channel of its places; null for nothing.
+ * No channel is named: `news` has what the send names those still public from.
+ */
 function unreadNotice(
   locale: UserLocale,
-  reads: readonly LookAroundPlaceRead[] | null,
+  { place_reads, sources }: JudgedPlaces,
   routine?: string,
-) {
-  const unread = (reads ?? []).flatMap(({ kind, name, news, told }) =>
-    news === "unread" && told ? [{ kind, name, reason: told }] : [],
-  );
-  const readable = (reads ?? []).filter(({ news }) => news === "readable");
-  return unread.length + readable.length === 0
-    ? null
-    : lookAroundUnreadNotice(locale, { unread, readable }, routine);
+): {
+  text: string;
+  forMembers: string;
+  news: Pick<SurfaceOutboxBody, "look_around_news">;
+} | null {
+  const placeOf = ({ kind, name, sourceId }: LookAroundPlaceRead) => {
+    const source = sources?.find(({ id }) => id === sourceId);
+    return {
+      kind,
+      name,
+      ...(source?.kind === "channel" &&
+        name && { channelId: source.channelId }),
+    };
+  };
+  const reads = place_reads ?? [];
+  const news = {
+    unread: reads.flatMap((read) =>
+      read.news === "unread" && read.told
+        ? [{ ...placeOf(read), reason: read.told }]
+        : [],
+    ),
+    readable: reads.filter((read) => read.news === "readable").map(placeOf),
+  };
+  const places = [...news.unread, ...news.readable];
+  if (places.length === 0) return null;
+  const unnamed = <Place extends LookAroundNamedPlace>(of: Place): Place =>
+    of.kind === "channel" ? { ...of, name: "" } : of;
+  return {
+    ...lookAroundUnreadNotice(
+      locale,
+      {
+        unread: news.unread.map(unnamed),
+        readable: news.readable.map(unnamed),
+      },
+      routine,
+    ),
+    news: places.some(({ channelId, name }) => channelId && name)
+      ? { look_around_news: { ...news, ...(routine && { routine }) } }
+      : {},
+  };
 }
 
 /** The same as the line under what the run proposed, which reads mrkdwn. */
 function unreadFoot(
   locale: UserLocale,
-  reads: readonly LookAroundPlaceRead[] | null,
-): Pick<SurfaceOutboxBody, "foot"> {
-  const notice = unreadNotice(locale, reads);
+  judged: JudgedPlaces,
+): Pick<SurfaceOutboxBody, "foot" | "look_around_news"> {
+  const notice = unreadNotice(locale, judged);
   const escaped = (text: string) =>
     text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return notice === null
@@ -70,6 +113,7 @@ function unreadFoot(
           text: escaped(notice.text),
           for_members: escaped(notice.forMembers),
         },
+        ...notice.news,
       };
 }
 
@@ -149,8 +193,7 @@ type Owed = {
   maker_locale: UserLocale | null;
   /** Its run's post in Slack; null before one is asked for. */
   post_ts: string | null;
-  place_reads: LookAroundPlaceRead[] | null;
-};
+} & JudgedPlaces;
 
 type Untold = Pick<
   Owed,
@@ -164,14 +207,17 @@ type Untold = Pick<
   | "app_id"
   | "fixed_locale"
   | "maker_locale"
-> & { place_reads: LookAroundPlaceRead[] };
+> &
+  JudgedPlaces;
 
 /**
  * Posts what look-around runs that are over proposed, at the top of each
  * routine's channel, or, of a run that watched any other channel, of the
- * agent's home channel, for members alone: a run's one proposal as its card
- * there; more than one under one post listing them, the most important first,
- * each card in its thread once the post is in Slack, in that order. A proposal
+ * agent's home channel, for members alone, and only while the routine's channel
+ * and those it read are all known to be public (`lookAroundKeptFrom`): a run's
+ * one proposal as its card there; more than one under one post listing them,
+ * the most important first, each card in its thread once the post is in Slack,
+ * in that order. A proposal
  * open past its time, of a run still open, of one whose session was cleaned up,
  * of an agent with no Slack app in the install, or whose run's post is not in
  * Slack is not posted, nor does it take one of the `limit` places. A run's
@@ -209,7 +255,8 @@ export function createPostgresLookAroundPosts(
           SELECT * FROM routine_runs
           WHERE ended_at > now() - ${UNREAD_TOLD_WITHIN}::interval
             AND place_reads @? '$[*].news')
-        SELECT rr.id AS run_id, rr.place_reads, r.workspace_id, r.agent_id,
+        SELECT rr.id AS run_id, rr.place_reads, r.sources, r.workspace_id,
+          r.agent_id,
           r.installation_id, r.name AS routine_name, place.channel_id,
           place.members_only, sa.id AS app_id,
           ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS fixed_locale,
@@ -222,9 +269,10 @@ export function createPostgresLookAroundPosts(
         JOIN LATERAL (SELECT watched.others AS members_only,
             CASE WHEN watched.others THEN ${liveHome}
               ELSE r.channel_id END AS channel_id
-          FROM (SELECT ${watchedOtherChannels} AS others) watched) place
+          FROM (SELECT ${keptFromGuests()} AS others) watched) place
           ON place.channel_id IS NOT NULL
         WHERE r.kind = 'look_around' AND r.state <> 'deleted'
+          AND NOT ${lookAroundKeptFrom(sql`place.channel_id`)}
           AND NOT EXISTS (SELECT 1 FROM slack_outbox o
             WHERE o.dedupe_key = 'look_around_unread:' || rr.id::text
               OR o.dedupe_key = 'look_around_post:' || rr.id::text
@@ -243,7 +291,7 @@ export function createPostgresLookAroundPosts(
       const locale =
         cardLocale(row.fixed_locale, row.routine_name, row.maker_locale) ??
         DEFAULT_USER_LOCALE;
-      const notice = unreadNotice(locale, row.place_reads, row.routine_name);
+      const notice = unreadNotice(locale, row, row.routine_name);
       if (notice === null) continue;
       await createPostgresSlackOutboxStore(db).enqueue({
         workspaceId: row.workspace_id,
@@ -264,6 +312,7 @@ export function createPostgresLookAroundPosts(
             : "look_around.readable",
           text: notice.text,
           for_members: notice.forMembers,
+          ...notice.news,
           ...(row.members_only && { members_only: true }),
           locale,
         }),
@@ -284,7 +333,7 @@ export function createPostgresLookAroundPosts(
           ${noticeLocale(sql`a.active_release_id`, sql`NULL`)} AS fixed_locale,
           (SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)
             AS maker_locale,
-          post.slack_ts AS post_ts, rr.place_reads
+          post.slack_ts AS post_ts, rr.place_reads, r.sources
         FROM task_proposals p
         JOIN routine_runs rr ON rr.id = p.routine_run_id AND rr.state <> 'open'
         JOIN routines r ON r.id = rr.routine_id
@@ -298,7 +347,7 @@ export function createPostgresLookAroundPosts(
             CASE WHEN watched.others
               THEN coalesce(post.channel_id, ${liveHome})
               ELSE r.channel_id END AS channel_id
-          FROM (SELECT ${watchedOtherChannels} AS others) watched) place
+          FROM (SELECT ${keptFromGuests()} AS others) watched) place
           ON place.channel_id IS NOT NULL
         WHERE p.source_kind = 'look_around' AND p.state = 'open'
           AND p.expires_at > now() AND NOT ${proposalOfHidden()}
@@ -344,7 +393,7 @@ export function createPostgresLookAroundPosts(
             }),
             ...(row.members_only && { members_only: true }),
             // Under a post of several, that post says it.
-            ...(threadTs === "" && unreadFoot(locale, row.place_reads)),
+            ...(threadTs === "" && unreadFoot(locale, row)),
             locale,
           },
           dedupeKey: lookAroundProposalKey(row.id),
@@ -386,7 +435,7 @@ export function createPostgresLookAroundPosts(
         body: {
           text: [heading, "", ...offers].join("\n"),
           ...(row.members_only && { members_only: true }),
-          ...unreadFoot(locale, row.place_reads),
+          ...unreadFoot(locale, row),
           locale,
         },
         dedupeKey: lookAroundPostKey(row.run_id),

@@ -101,7 +101,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `checkpoints` | Kiel | platform · db |  |
 | `decision` | Kiel | platform | 답할 자격·승인 가능성 판단이 같이 있어 Musterrolle과 맞닿음 |
 | `limits` | Kiel | platform · db · route | 호출마다 잡고 거절하는 집행 |
-| `package-security` | Kiel | platform · db · route | 공개 패키지를 받을 때의 검사와 기록: 악성으로 알려진 패키지의 목록, 거절과 설치의 기록, 기본 브랜치의 잠금 파일 읽기. 받는 요청의 판정은 `apps/egress-proxy/src/package-security`에 있음 |
+| `package-security` | Kiel | contracts · platform · db · route | 공개 패키지를 받을 때의 검사와 기록: 악성으로 알려진 패키지의 목록, 거절과 설치의 기록, 막힌 버전의 허용, 기본 브랜치의 잠금 파일 읽기, 취약한 버전의 업데이트와 알림. 받는 요청의 판정은 `apps/egress-proxy/src/package-security`에 있음 |
 | `scheduler` | Kiel | platform · db |  |
 | `secrets` | Kiel | platform · db · route |  |
 | `sessions` | Kiel | platform · db · route |  |
@@ -114,7 +114,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `conversations` | Wache | contracts · platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음. Slack 바깥 계약은 contracts의 `surface/slack/`(Kiel도 읽는 `slack-notices.ts`는 `domain/`) |
 | `inbound` | Wache | platform · db | 이벤트 박스의 공용 칸. 바깥에서 에이전트로 온 일과 그 결말을 남기는 표와 store. 낱말은 `waits`의 것을 쓴다 |
-| `routines` | Wache | contracts · platform · db | 정해진 시간에 실행할 루틴과 회차의 용어·표·store, 시간대와 서머타임을 반영한 일정 계산, 둘러보기 대상 확인 |
+| `routines` | Wache | contracts · platform · db · route | 정해진 시간에 실행할 루틴과 회차의 용어·표·store, 시간대와 서머타임을 반영한 일정 계산, 둘러보기 대상 확인 |
 | `waits` | Wache | contracts · platform · db | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기), 기다리기 표와 store(걸기, 거두기, 읽기, 상태 바꾸기). GitHub를 읽어 일이 생겼는지 보는 돌기(API 복제본)와, 생긴 일을 판정해 세션에 turn을 세우는 돌기(reconciler). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |
 | `handoffs` | Lotse | contracts · platform · db · route | 에이전트가 다른 에이전트에게 맡긴 일. 낱말과 순수 규칙(어느 턴에서 맡기나, 무엇이 맡긴 쪽을 깨우나, 언제 사람을 기다리나), 세션과 대화가 함께 쓰는 맡기는 도구, 맡긴 일과 주고받은 글의 표와 store, 맡은 세션을 여는 일, 세션 화면이 읽는 API |
 | `extensions` | Takelage | contracts · platform · db · route | `skills` `bundles` `mcp` `builtin` `api-connections`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |

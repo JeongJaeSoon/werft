@@ -37,7 +37,7 @@ const ROLES: Record<string, [count: number, what: string]> = {
   // The console draws what a person may do from the server's `actions`; these
   // say or set the role of the person a row is about.
   "apps/web/src/routes/invites.tsx": [1, "the role an invite is for"],
-  "apps/web/src/routes/members.tsx": [9, "the role a row has and may be given"],
+  "apps/web/src/routes/members.tsx": [3, "the role a row has and may be given"],
   "apps/web/src/routes/permissions/matrix-cells.ts": [
     2,
     "which column of the matrix a cell is in",
@@ -66,6 +66,7 @@ const ROLES: Record<string, [count: number, what: string]> = {
     1,
     "words of a budget line for the one who sets it",
   ],
+  [`${ACCESS}/access-ends.ts`]: [1, "keeps a workspace's last live owner"],
   [`${ACCESS}/identity.ts`]: [1, "counts live owners"],
   [`${ACCESS}/invites.ts`]: [1, "locks the owners a role change counts"],
   [`${ACCESS}/member-teams.ts`]: [
@@ -80,6 +81,10 @@ const ROLES: Record<string, [count: number, what: string]> = {
   "packages/db/src/surface/masking-file-notices.ts": [
     1,
     "whom the company's rule file is told to",
+  ],
+  "packages/db/src/surface/member-access-notices.ts": [
+    1,
+    "the owners told what Slack did to a member's access",
   ],
   "packages/db/src/surface/mention-turn-retries.ts": [
     1,
@@ -109,6 +114,8 @@ const PEOPLE: Record<string, string> = {
   "packages/db/src/agents/agent-summaries.ts": "names an agent's managers",
   "packages/db/src/agents/agents.ts": "the creator, written as a manager",
   "packages/db/src/migration-safety.ts": "a table's size, for its migrations",
+  "packages/db/src/access-control/person-columns.ts":
+    "what becomes of each column that names a person",
 };
 const PEOPLE_TABLES =
   /\b(agentAdmins|agentAdminTeams|memberTeamMembers|agent_admins|agent_admin_teams|member_team_members)\b/;
@@ -275,6 +282,7 @@ describe("who may do what is judged in one place", () => {
     ).toEqual([
       "packages/contracts/src/access-control/settings.ts",
       `${ACCESS}/permission-store.ts`,
+      `${ACCESS}/person-columns.ts`,
       `${ACCESS}/schema-permissions.ts`,
       "packages/db/src/migration-safety.ts",
     ]);

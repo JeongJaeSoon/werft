@@ -263,6 +263,19 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 21일까지 기다렸지만 이어서 일할 소식이 없어 끝냈고",
     ],
     [
+      "checks that failed too often",
+      {
+        state: "ended",
+        end_reason: "done",
+        ended_at: SET_AT,
+        events: [
+          event({ state: "dropped", drop_reason: "fix_limit", checks: FAILED }),
+        ] as Wait["events"],
+      },
+      "12월 14일 · 세 번 고쳐도 실패해 멈춤",
+      "CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않습니다.",
+    ],
+    [
       "the person who asked losing access",
       { state: "ended", end_reason: "asker_gone", ended_at: SET_AT },
       "12월 14일 · 요청한 사람의 권한이 없어짐",
@@ -435,7 +448,10 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
                 branch: "agent/x",
                 url: null,
               },
-              events: [event({ push_failure: "head_moved" })],
+              events: [
+                event({ push_failure: "head_moved" }),
+                event({ push_failure: "server_updated" }),
+              ],
             }),
           ]),
         ),
@@ -447,6 +463,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       expect(details.textContent).toContain(
         "WerftPR을 올리지 못함 (head_moved)",
       );
+      expect(details.textContent).toContain("Werftpush가 됐는지 알 수 없음");
       expect(
         within(details).queryAllByRole("link", { name: /hanbit/ }),
       ).toEqual([]);
@@ -567,6 +584,38 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     }
   });
 
+  test("a time to look again is named by its time, not by a pull request or its last day", async () => {
+    const time = wait({
+      target: {
+        kind: "time",
+        due_at: "2026-12-20T00:00:00.000Z",
+        repository: null,
+        pull_request_number: null,
+        branch: null,
+        url: null,
+      },
+      note: "쌓인 문의를 다시 보기",
+      events: [event({ kind: "time", state: "received" })],
+    });
+    renderAt(
+      TAB,
+      adminRoutes(() => page([time])),
+    );
+    const { row, details, user } = await opened();
+    expect(row.textContent).toContain("한 번 다시 보기");
+    expect(row.textContent).toContain("다음 확인");
+    expect(details.textContent).toContain("이 세션에서 한 번 다시 보고");
+    expect(details.textContent).toContain("Werft다시 볼 때가 됨");
+    await user.click(within(row).getByRole("button", { name: /끄기/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("그때 다시 보지 않습니다");
+    for (const { textContent } of [row, details, dialog]) {
+      expect(textContent).not.toContain("PR");
+      expect(textContent).not.toContain("12월 21일");
+      expect(textContent).not.toContain("GitHub");
+    }
+  });
+
   test("a value a later server adds still lists, as unknown", async () => {
     // Production only warns on an answer outside the contract.
     renderAt(
@@ -608,6 +657,38 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 14일부터 · 7일 동안 스레드에 새 글이 없습니다",
     );
     expect(row.textContent).not.toContain("다음 리마인드");
+  });
+
+  test("a follow-up whose work was stopped says it goes with the next message, not when it is next", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() => page([followUp({ work_stopped: true })])),
+    );
+    const [row] = await bodyRows(await table(), 1);
+    expect(row.textContent).toContain("멈춤");
+    expect(row.textContent).toContain("다시 말하면 그 말과 함께 전합니다");
+    expect(row.textContent).not.toContain("다음 리마인드");
+  });
+
+  test("one that ended as its stopped session closed says why, what and when it was to be looked at", async () => {
+    renderAt(
+      TAB,
+      adminRoutes(() =>
+        page([
+          followUp({
+            state: "dropped",
+            end_reason: "work_closed",
+            ended_at: SET_AT,
+          }),
+        ]),
+      ),
+    );
+    const [row] = await bodyRows(await table(), 1);
+    expect(row.textContent).toContain("PR 리뷰가 달렸는지 본다");
+    expect(row.textContent).toContain(
+      "12월 14일 · 멈춘 뒤 다시 말하기 전에 세션이 닫혀 끝났습니다 · 다시 보기로 한 때 12월 17일 09:00",
+    );
+    expect(row.textContent).not.toContain("다시 말하면");
   });
 
   test("someone who does not manage the agent gets a turn-off only on the lines they asked for", async () => {
@@ -818,7 +899,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
     expect(
-      await within(dialog).findByText(
+      await screen.findByText(
         "에이전트 관리자와 오너만 할 수 있습니다. 지금 역할: 오너.",
       ),
     ).toBeDefined();

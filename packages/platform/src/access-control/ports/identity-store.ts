@@ -1,8 +1,10 @@
 import type {
   ListMembersQuery,
+  MemberTokenRevocation,
   NewSessionShareScope,
   UserLocale,
   ViewMark,
+  WayBackIn,
   WebSessionId,
   WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -199,6 +201,8 @@ export type ExternalSignInInput = {
   provider: { id: string; configRevision: number };
   issuer: string;
   subject: string;
+  /** The account's id at the provider where it is not the subject (`accountIdOf`). */
+  accountId?: string | null;
   /**
    * Normalized. Null when the provider gave none: then only an account
    * already linked to (issuer, subject) signs in.
@@ -248,6 +252,17 @@ export type ExternalSignInResult =
       expiresAt: Date;
     }
   | { outcome: "link_required" }
+  /**
+   * The address stays with an account here that may not be theirs, by a
+   * followed provider's list. Whoever it is connects this one signed in another
+   * way.
+   */
+  | { outcome: "address_held" }
+  /**
+   * The provider's list has the account as a member's, so it makes no new one.
+   * For the server's log: whoever signs in is answered as `rejected`.
+   */
+  | { outcome: "listed_as_member" }
   /** The provider was turned off, changed or removed while the flow ran. */
   | { outcome: "provider_off" }
   | { outcome: "rejected" };
@@ -344,6 +359,13 @@ export interface IdentityStore {
     userId: string,
     since: Date,
   ): Promise<NewAdmin[]>;
+  /**
+   * Whom the password link with this hash is for, without spending it. Null
+   * when it cannot be used, whatever the reason.
+   */
+  checkPasswordReset(
+    tokenHash: Uint8Array,
+  ): Promise<{ primaryOwner: boolean } | null>;
   /**
    * Null when the token is unknown, used, revoked or expired, or the user's
    * account or membership in the link's workspace is disabled.
@@ -446,6 +468,22 @@ export type MemberRowRecord = MemberRecord & {
   membershipDisabled: boolean;
   accountDisabled: boolean;
   primaryOwner: boolean;
+  /** Since when their sign-ins are blocked, their role kept. */
+  blockedAt: Date | null;
+  /** The provider that ended or blocked their access, by name. */
+  endedByProvider: string | null;
+  /** The provider that says their account with it is off, by name. */
+  offAtProvider: string | null;
+  /** A provider has an account with their address that enabling does not link. */
+  newCompanyAccount: boolean;
+  /** The followed provider whose account of theirs came apart, by name. */
+  unlinkedFromProvider: string | null;
+  /** They are in, and no provider lets them in until they connect an account. */
+  toConnect: boolean;
+  /** What they can do about such an account once they are on. */
+  wayBackIn: WayBackIn | null;
+  /** What `token_revocations` of the list says, for a disabled member. */
+  tokenRevocations: MemberTokenRevocation[];
   assignedAgents: { id: string; name: string; via: "user" | "team" }[];
   /** The live teams they are in, by name. */
   teams: { id: string; name: string }[];
@@ -466,6 +504,14 @@ export type ActingManager = {
 export type CreateInviteResult =
   | { outcome: "created"; invite: InviteRecord }
   | { outcome: "already_member" }
+  /** A sign-in provider says the account with this address is off. */
+  | { outcome: "company_account_off" }
+  /**
+   * The address stays with an account here, and the company gave it to another
+   * of its own: whoever has it there could not come in by the invite. With the
+   * name of whose it is, for whoever manages the members.
+   */
+  | { outcome: "address_stays"; name: string }
   | { outcome: "actor_inactive" };
 
 export type RevokeInviteResult =
@@ -481,7 +527,11 @@ export type ChangeRoleResult =
   | { outcome: "primary_owner" }
   // What `memberVerdict` refuses.
   | {
-      outcome: "self_protected" | "member_disabled" | "account_disabled";
+      outcome:
+        | "self_protected"
+        | "member_disabled"
+        | "account_disabled"
+        | "company_account_off";
     };
 
 export const inviteRefusal = refusals<CreateInviteResult["outcome"]>({

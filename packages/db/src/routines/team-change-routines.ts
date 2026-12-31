@@ -1,5 +1,6 @@
 import type { RoutineTeam } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
+import { readEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { agentTeamChanges } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -17,16 +18,28 @@ const count = async (db: Database, from: ReturnType<typeof onOf>) =>
     )[0]?.n ?? 0,
   );
 
+// Those a guest is not to know of are not counted for one.
+const seenBy = (guest: boolean) =>
+  guest ? sql`AND told_updates IS NULL` : sql``;
+
 /** How many routines of the agent a change of managing team would stop. */
-export const countRoutinesOn = (db: Database, agentId: string) =>
-  count(db, onOf(agentId));
+export const countRoutinesOn = (
+  db: Database,
+  agentId: string,
+  guest: boolean,
+) => count(db, sql`${onOf(agentId)} ${seenBy(guest)}`);
 
 /** Those a change stopped that no one turned on again, or deleted. */
-export const countRoutinesStoppedByTeam = (db: Database, agentId: string) =>
+export const countRoutinesStoppedByTeam = (
+  db: Database,
+  agentId: string,
+  guest: boolean,
+) =>
   count(
     db,
     sql`FROM routines WHERE agent_id = ${agentId}::uuid
-      AND state = 'paused' AND paused_reason = 'managing_team_changed'`,
+      AND state = 'paused' AND paused_reason = 'managing_team_changed'
+      ${seenBy(guest)}`,
   );
 
 /**
@@ -91,26 +104,29 @@ export async function lockedTeamStands(
 }
 
 /** `RoutineStore.teamOf`. */
-export async function routineTeamOf(
-  db: Database,
-  routineId: string,
-): Promise<RoutineTeam> {
-  const [row] = rowsOf<{
-    changed_at: string | null;
-    earlier: boolean | null;
-    agent_deleted: boolean;
-  }>(
-    await db.execute(sql`
-      SELECT c.changed_at::text AS changed_at, r.created_at <= c.changed_at AS earlier,
-        a.deleted_at IS NOT NULL AS agent_deleted
-      FROM routines r
-      JOIN agents a ON a.id = r.agent_id
-      LEFT JOIN ${agentTeamChanges} c ON c.agent_id = r.agent_id
-      WHERE r.id = ${routineId}::uuid`),
-  );
-  return {
-    changedAt: row?.changed_at ?? null,
-    madeForEarlier: row?.earlier === true,
-    agentDeleted: row?.agent_deleted === true,
-  };
-}
+export const routineTeamOf = readEach(
+  async (db, asked: [routineId: string][]): Promise<RoutineTeam[]> => {
+    const rows = rowsOf<{
+      id: string;
+      changed_at: string | null;
+      earlier: boolean | null;
+      agent_deleted: boolean;
+    }>(
+      await db.execute(sql`
+        SELECT r.id, c.changed_at::text AS changed_at, r.created_at <= c.changed_at AS earlier,
+          a.deleted_at IS NOT NULL AS agent_deleted
+        FROM routines r
+        JOIN agents a ON a.id = r.agent_id
+        LEFT JOIN ${agentTeamChanges} c ON c.agent_id = r.agent_id
+        WHERE r.id = ANY(${sql.param(asked.flat())}::uuid[])`),
+    );
+    return asked.map(([routineId]) => {
+      const row = rows.find(({ id }) => id === routineId.toLowerCase());
+      return {
+        changedAt: row?.changed_at ?? null,
+        madeForEarlier: row?.earlier === true,
+        agentDeleted: row?.agent_deleted === true,
+      };
+    });
+  },
+);

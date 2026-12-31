@@ -10,6 +10,7 @@ import { SecretFilterError } from "@werft-ai/system";
 import { companyRules } from "@werft-ai/testkit/company-rules";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
+import { createRoutineProposalViewPress } from "./slack-routine-proposal-window.ts";
 import {
   handoffLineByRules,
   type SlackCompanyRules,
@@ -196,6 +197,124 @@ describe("a post goes out by its workspace's rules", () => {
         { proposal_id: PERSONAL, title: hidden, goal: null, revision: 3 },
       ],
     });
+  });
+});
+
+test("a card of a routine or of an address hides its words, and keeps whom and where it is about", async () => {
+  const words = { name: KEY, instructions: PERSONAL, time_zone: PERSONAL };
+  const { body } = await slackRowByRules(
+    company,
+    rowOf("routine_notice", {
+      text: "",
+      routine_card: {
+        id: PERSONAL,
+        act: "change",
+        before: null,
+        after: words,
+        done: { by: PERSONAL },
+      },
+      address_ask: { host: PERSONAL, port: 443, why: PERSONAL },
+      connects: { account: "own", again: false, server: PERSONAL },
+    } as never),
+  );
+  const hidden = "[가린 값: 고객 번호]";
+  expect(body as unknown).toMatchObject({
+    routine_card: {
+      id: PERSONAL,
+      after: {
+        name: "[가린 값: 사번]",
+        instructions: hidden,
+        time_zone: PERSONAL,
+      },
+      done: { by: PERSONAL },
+    },
+    address_ask: { host: PERSONAL, port: 443, why: hidden },
+    connects: { account: "own", server: hidden },
+  });
+});
+
+describe("the window of a routine's proposal", () => {
+  const press = async (by: SlackCompanyRules) => {
+    const views: string[] = [];
+    const deferred: Promise<void>[] = [];
+    const outcomes: string[] = [];
+    const pressed = createRoutineProposalViewPress(
+      {
+        ok: (result: string) => result,
+        defer: (run: () => Promise<void>) => {
+          deferred.push(run());
+        },
+        botToken: async () => crypto.randomUUID(),
+        localeOf: async () => "ko",
+        failed: () => {},
+        handled: (_agent: string, outcome: unknown) => {
+          outcomes.push(String(outcome));
+        },
+      } as unknown as Parameters<typeof createRoutineProposalViewPress>[0],
+      {
+        routineDrafts: {
+          view: async () =>
+            ({
+              status: "open",
+              postsAt: { kind: "channel" },
+              card: {
+                text: PERSONAL,
+                draft: {
+                  id: crypto.randomUUID(),
+                  name: KEY,
+                  instructions: `${KEY} 그리고 ${PERSONAL}`,
+                  schedule: { kind: "daily", time: "09:00" },
+                  time_zone: "Asia/Seoul",
+                  next_run_at: "2027-01-05T00:00:00.000Z",
+                  thread_ts: null,
+                  on_count: 0,
+                  runs_within_day: 1,
+                  run_token_max: null,
+                },
+              },
+            }) as never,
+        },
+        company: by,
+        connectUrl: "https://werft.example/connect",
+        slack: {
+          openView: async () => ({ viewId: "V1" }),
+          updateView: async (_token: string, { view }: { view: unknown }) => {
+            views.push(JSON.stringify(view));
+          },
+        } as never,
+        channelLeftFor: async () => false,
+      },
+    );
+    await pressed(
+      "agent-1",
+      { workspaceId: "ws-1", slackAppId: "sa", appId: "A1" } as never,
+      {
+        trigger_id: "trigger",
+        team: { id: "T1" },
+        user: { id: "U0PRESSER" },
+        channel: { id: "C1" },
+        message: { ts: "200.000001" },
+      } as never,
+      JSON.stringify({ p: crypto.randomUUID() }),
+    );
+    await Promise.all(deferred);
+    return { views: views.join("\n"), outcomes };
+  };
+
+  test("shows its words with what any rule finds hidden", async () => {
+    asked.length = 0;
+    const { views, outcomes } = await press(company);
+    expect(outcomes).toEqual(["routine_proposal_view:open"]);
+    expect(views).toContain("[가린 값: 사번] 그리고 [가린 값: 고객 번호]");
+    expect(views).not.toContain(KEY);
+    expect(views).not.toContain(PERSONAL);
+    expect(asked).toEqual([{ workspaceId: "ws-1" }]);
+  });
+
+  test("shows none of them while the rules cannot check them", async () => {
+    const { views, outcomes } = await press(broken);
+    expect(outcomes).toEqual(["routine_proposal_view:unavailable"]);
+    expect(views).not.toContain(KEY);
   });
 });
 

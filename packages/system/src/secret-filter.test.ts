@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Filter } from "@94soon/secret-filter";
 import {
   fakeBytes,
   fakeOfEveryRule,
+  fakeRandom,
   fakeSecret,
   fakeWerftToken,
   whileChecksFail,
@@ -22,7 +23,8 @@ import {
 } from "./secret-filter.ts";
 import { WERFT_RULES } from "./secret-rules.ts";
 
-const word = (label: string) => fakeBytes(label, 24).toString("base64url");
+const word = (label: string) => fakeRandom(label, 32);
+const hexWord = (label: string) => fakeRandom(label, 32, "hex");
 const covers = (found: readonly Found[], start: number, end: number) =>
   found.some((item) => item.start <= start && item.end >= end);
 
@@ -251,8 +253,9 @@ describe("a setting in what a person or an agent writes", () => {
         "authorization",
       ]) {
         for (const value of [
-          fakeBytes(`${what} ${name}`, 16).toString("hex"),
-          fakeBytes(`${what} ${name}`, 30).toString("base64url"),
+          hexWord(`${what} ${name}`),
+          fakeRandom(`${what} ${name}`, 40),
+          fakeRandom(`${what} ${name}`, 40, "letters"),
         ]) {
           const text = form(name, value);
           const start = text.indexOf(value);
@@ -326,7 +329,7 @@ describe("the values that follow a secret name", () => {
   test.each(Object.entries(forms))("are each hidden: %s", (what, form) => {
     for (const name of ["API key", "Secret access key", "token", "password"]) {
       const values = ["one", "two", "three"].map((nth) =>
-        fakeBytes(`${what} ${name} ${nth}`, 16).toString("hex"),
+        hexWord(`${what} ${name} ${nth}`),
       );
       const text = form(name, values);
       for (const use of ["answer", "log"] as const) {
@@ -352,7 +355,7 @@ describe("the values that follow a secret name", () => {
     (what) => {
       for (const name of ["API key", "token", "password"]) {
         for (const [kind, first] of Object.entries(short)) {
-          const second = fakeBytes(`${what} ${name}`, 16).toString("hex");
+          const second = hexWord(`${what} ${name}`);
           const text = forms[what]?.(name, [first, second]) ?? "";
           for (const use of ["answer", "log", "file"] as const) {
             const start = text.indexOf(first);
@@ -431,7 +434,7 @@ describe("the values that follow a secret name", () => {
     (what, lead) => {
       for (const name of NAMES) {
         for (const [kind, value] of Object.entries({
-          hex: fakeBytes(`${name}${lead}`, 16).toString("hex"),
+          hex: hexWord(`${name}${lead}`),
           "a short password": fakeSecret("password"),
           UUID: uuid(`${name}${lead}`),
           "a UUID of few digits": plainUuid(`${name}${lead}`),
@@ -516,7 +519,7 @@ describe("the values that follow a secret name", () => {
   });
 
   test("a value beside a placeholder is refused as it is beside a word", () => {
-    const value = fakeBytes("beside", 16).toString("hex");
+    const value = hexWord("beside");
     for (const [what, form] of Object.entries({
       "a comment": (first: string) =>
         `api_key = "${first}" // real one: ${value}`,
@@ -804,6 +807,70 @@ describe("the time of a direct search", () => {
       }),
     );
     expect(searches).toBe(1);
+  });
+
+  /** Searches `texts` in one limit while each takes `ms` of the thread's clock. */
+  async function eachTaking(ms: number, texts: readonly string[]) {
+    findSecrets("a", "answer");
+    const { find } = Filter.prototype;
+    let clock = 0;
+    const reading = spyOn(process, "threadCpuUsage").mockImplementation(() => ({
+      user: clock * 1_000,
+      system: 0,
+    }));
+    try {
+      return await whileFinding(
+        function (this: Filter, ...asked) {
+          clock += ms;
+          return find.apply(this, asked);
+        },
+        () =>
+          inOneLimit(() =>
+            texts.map((text) => {
+              try {
+                return findSecrets(text, "answer").length > 0
+                  ? "found"
+                  : "none";
+              } catch (error) {
+                return (error as SecretFilterError).code;
+              }
+            }),
+          ),
+      );
+    } finally {
+      reading.mockRestore();
+    }
+  }
+  const key = `the key is ${fakeSecret("github-pat")}`;
+
+  test("several short texts are all searched to their end", async () => {
+    expect(
+      await eachTaking(INLINE_LIMIT_MS * 3, ["a note", key, "", key]),
+    ).toEqual(["none", "found", "none", "found"]);
+  });
+
+  test("a long text cut into short ones has the time of a long text", async () => {
+    const piece = "word ".repeat(200);
+    const found = await eachTaking(INLINE_LIMIT_MS, Array(8).fill(piece));
+    // Four of them are 4,000 characters, and with the fifth they are long.
+    expect(found).toEqual([
+      ...Array(4).fill("none"),
+      ...Array(4).fill("TIME_LIMIT"),
+    ]);
+    expect(await eachTaking(INLINE_LIMIT_MS, [long, key])).toEqual([
+      "found",
+      "TIME_LIMIT",
+    ]);
+  });
+
+  test("short texts have one second between them, and past it are refused", async () => {
+    expect(await eachTaking(400, Array(5).fill(key))).toEqual([
+      "found",
+      "found",
+      "found",
+      "TIME_LIMIT",
+      "TIME_LIMIT",
+    ]);
   });
 });
 

@@ -3,7 +3,8 @@ import type { UserLocale } from "../access-control/auth.ts";
 /**
  * What Slack says where a person asks in a channel's thread and the work needs
  * an account of their own. `{name}` is their mention and `{server}` the MCP
- * server's name, both as Slack text already; `{web}` and `{docs}` are links.
+ * server's name, and `{asked}` what was asked, all as Slack text already;
+ * `{web}` and `{docs}` are links.
  */
 const KO = {
   // Under the answer everyone in the thread reads.
@@ -12,12 +13,15 @@ const KO = {
   used: "{name} 님의 {server} 계정을 씀",
   // The question, to its person alone.
   head: "이 스레드에서 내 {server} 계정을 쓸까요?",
+  // What [Use it] starts: work from before, where the talk went on since.
+  asked: "부탁한 일: {asked}",
+  earlier: "앞에 부탁한 일을 이어서 합니다.",
   how: "답은 올리기 전에 먼저 보여 드립니다. <{docs}|자세히>",
   use: "쓰기",
   decline: "하지 않기",
   // The same place, for a person who has not connected the server.
   needs: "이 일에는 {name} 님의 {server} 계정이 필요해요.",
-  needsHow: "웹에서 계정을 연결한 뒤, 이 스레드에서 다시 부탁해 주세요.",
+  needsHow: "웹에서 계정을 연결하면, 이 스레드에서 쓸지 여쭤볼게요.",
   connect: "{server} 연결하기",
   // What takes the question's place once it is answered.
   taken:
@@ -45,7 +49,7 @@ const KO = {
     "일은 끝났지만 스레드에 올린 글은 없어요. 무엇을 했는지는 <{web}|웹에서 볼 수 있어요>.",
   // Those that name the place, in a code channel, which has no thread.
   headInChannel: "이 채널에서 내 {server} 계정을 쓸까요?",
-  needsHowInChannel: "웹에서 계정을 연결한 뒤, 이 채널에서 다시 부탁해 주세요.",
+  needsHowInChannel: "웹에서 계정을 연결하면, 이 채널에서 쓸지 여쭤볼게요.",
   takenInChannel:
     "이 채널에서 내 {server} 계정을 씁니다. 답은 올리기 전에 먼저 보여 드립니다.",
   holdQInChannel: "이 답을 채널에 올릴까요?",
@@ -67,11 +71,14 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
     stopped: "This task stopped here.",
     used: "Used {name}'s {server} account",
     head: "Use your {server} account in this thread?",
+    asked: "Task: {asked}",
+    earlier: "This goes on with what was asked earlier.",
     how: "You see each answer before it is posted. <{docs}|Learn more>",
     use: "Use it",
     decline: "Don't use it",
     needs: "This needs your {server} account.",
-    needsHow: "Connect it on the web, then ask again in this thread.",
+    needsHow:
+      "Connect it on the web, and you'll be asked whether to use it in this thread.",
     connect: "Connect {server}",
     taken:
       "Your {server} account is used in this thread. You see each answer before it is posted.",
@@ -96,7 +103,8 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
     silent:
       "The work has ended, but nothing was posted to the thread. You can <{web}|see what was done on the web>.",
     headInChannel: "Use your {server} account in this channel?",
-    needsHowInChannel: "Connect it on the web, then ask again in this channel.",
+    needsHowInChannel:
+      "Connect it on the web, and you'll be asked whether to use it in this channel.",
     takenInChannel:
       "Your {server} account is used in this channel. You see each answer before it is posted.",
     holdQInChannel: "Post this answer to the channel?",
@@ -110,12 +118,14 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
     stopped: "この作業はここで止まりました。",
     used: "{name}さんの{server}アカウントを使用",
     head: "このスレッドで自分の{server}アカウントを使いますか？",
+    asked: "依頼した作業: {asked}",
+    earlier: "前に依頼した作業の続きをします。",
     how: "回答は投稿する前にお見せします。<{docs}|詳しく>",
     use: "使う",
     decline: "使わない",
     needs: "この作業には{name}さんの{server}アカウントが必要です。",
     needsHow:
-      "ウェブでアカウントを連携してから、このスレッドでもう一度依頼してください。",
+      "ウェブでアカウントを連携すると、このスレッドで使うかどうかをお聞きします。",
     connect: "{server}を連携する",
     taken:
       "このスレッドで自分の{server}アカウントを使います。回答は投稿する前にお見せします。",
@@ -142,7 +152,7 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
       "作業は終わりましたが、スレッドには何も投稿していません。何をしたかは<{web}|ウェブで見られます>。",
     headInChannel: "このチャンネルで自分の{server}アカウントを使いますか？",
     needsHowInChannel:
-      "ウェブでアカウントを連携してから、このチャンネルでもう一度依頼してください。",
+      "ウェブでアカウントを連携すると、このチャンネルで使うかどうかをお聞きします。",
     takenInChannel:
       "このチャンネルで自分の{server}アカウントを使います。回答は投稿する前にお見せします。",
     holdQInChannel: "この回答をチャンネルに投稿しますか？",
@@ -156,7 +166,7 @@ export const SLACK_OWN_ACCOUNT_MESSAGES: Readonly<
 
 /** The docs' section on that question and what each of its buttons means. */
 export const slackAccountDocsUrl = (locale: UserLocale): string =>
-  `https://jeongjaesoon.github.io/werft/${locale}/agents/permissions/#slack-account-card`;
+  `https://jeongjaesoon.github.io/werft/${locale}/agents/mcp-servers/#slack-account-card`;
 
 /**
  * One of those lines with its blanks filled; the values are read once, as
@@ -165,13 +175,15 @@ export const slackAccountDocsUrl = (locale: UserLocale): string =>
 export function slackOwnAccountText(
   locale: UserLocale,
   word: SlackOwnAccountWord,
-  values: Partial<Record<"name" | "server" | "web" | "docs", string>> = {},
+  values: Partial<
+    Record<"name" | "server" | "web" | "docs" | "asked", string>
+  > = {},
 ): string {
   const said = SLACK_OWN_ACCOUNT_MESSAGES[locale][word];
   return (
     values.web === undefined ? said.replace(/<\{web\}\|([^>]*)>/g, "$1") : said
   ).replace(
-    /\{(name|server|web|docs)\}/g,
+    /\{(name|server|web|docs|asked)\}/g,
     (whole, key: keyof typeof values) => values[key] ?? whole,
   );
 }

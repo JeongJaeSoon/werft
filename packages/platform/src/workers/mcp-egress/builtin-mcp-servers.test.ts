@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { GITHUB_MCP_SERVER, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
 import {
   GITHUB_MCP_ENDPOINT,
   type SessionWorkspaceMcp,
@@ -65,7 +66,10 @@ const extra: BuiltinMcpServer = {
     judge: async () => ({
       kind: "rule",
       rule: { methods: ["tools/call"], tools: ["mcp__extra__read"] },
-      toolRefused: "extra refuses",
+      toolRefused: {
+        message: "extra refuses",
+        agent: agentError("MCP_TOOL_NOT_ALLOWED"),
+      },
     }),
     grantKey: KEY,
   },
@@ -93,6 +97,16 @@ function route(builtin: readonly BuiltinMcpServer[]) {
   });
   return { decide, asked };
 }
+
+test("the tools a person is asked about are named to a worker that takes them, and to no other", () => {
+  const asks = ["mcp__docs__write"];
+  const asking = { workspaceMcp: [{ ...workspace("docs"), asks }] };
+  const named = (by: McpClaimWorker) =>
+    claimedMcpServers([], asking, by).map((server) => server.asks);
+  expect(named({ ...worker, asks: true })).toEqual([asks]);
+  expect(named({ ...worker, asks: false })).toEqual([undefined]);
+  expect(named(worker)).toEqual([undefined]);
+});
 
 describe("the built-in MCP server list", () => {
   test("each built-in server's route, upstream and endpoint are made from its name as before", () => {

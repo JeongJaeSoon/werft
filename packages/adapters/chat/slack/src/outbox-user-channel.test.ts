@@ -256,6 +256,42 @@ describe("a line to an agent's manager", () => {
     );
   });
 
+  test.each([
+    ["own", "docs", "/account?server=docs#linked-accounts"],
+    ["agent", "docs", "/agents/agent-1?tab=mcp&server=docs"],
+    ["workspace", "docs", "/settings/workspace/mcp-servers?server=docs"],
+    // Kept by an earlier release.
+    ["own", undefined, "/account#linked-accounts"],
+    ["agent", undefined, "/agents/agent-1?tab=mcp"],
+  ] as const)(
+    "about work that waits for the %s account has a button to where %s is connected",
+    async (account, server, path) => {
+      await deliver(
+        {
+          ...rowOf("failure_notice", "D0ASKER"),
+          body: {
+            tells: "tool.reconnect",
+            text: "It needs a connection.",
+            connects: {
+              account,
+              again: true,
+              ...(server === undefined ? {} : { server }),
+            },
+            locale: "en",
+          },
+        },
+        "https://console.example",
+      );
+      const url = `https://console.example${path}`;
+      const blocks = JSON.parse(
+        String(fakeSlack.messages[0]?.options?.blocks),
+      ) as { type: string }[];
+      expect(blocks.filter(({ type }) => type === "actions")).toMatchObject([
+        { elements: [{ text: { text: "Connect again" }, url }] },
+      ]);
+    },
+  );
+
   test("about a guest's pause links the agent's channel settings, with no button", async () => {
     const agentId = crypto.randomUUID();
     const sent = await deliver(

@@ -20,6 +20,7 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  FilterBar,
   formatTableDateTime,
   Input,
   Link,
@@ -50,6 +51,7 @@ import { Plus } from "lucide-react";
 import { Fragment, useId, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
+import { AddressCode } from "../components/address-code.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
@@ -313,15 +315,15 @@ function NetworkAccess() {
               <EmptyState framed title={t("networkAccess.empty")} />
             ) : (
               <>
-                <SearchInput
-                  type="search"
-                  // Sized for a row: in this column its basis would be a height.
-                  wrapperClassName="flex-none max-w-none sm:max-w-60"
-                  aria-label={t("networkAccess.filter")}
-                  placeholder={t("networkAccess.filter")}
-                  value={filter}
-                  onChange={(event) => setFilter(event.currentTarget.value)}
-                />
+                <FilterBar>
+                  <SearchInput
+                    type="search"
+                    aria-label={t("networkAccess.filter")}
+                    placeholder={t("networkAccess.filter")}
+                    value={filter}
+                    onChange={(event) => setFilter(event.currentTarget.value)}
+                  />
+                </FilterBar>
                 {shown.length === 0 ? (
                   <Text variant="sub">{t("networkAccess.noMatch")}</Text>
                 ) : (
@@ -531,7 +533,7 @@ function DestinationRow({
         }
       >
         <span className="flex flex-wrap items-center gap-2">
-          <Code className="wrap-anywhere">{secretAddress(destination)}</Code>
+          <AddressCode address={secretAddress(destination)} />
           {overridden ? (
             <Badge variant="amber">{t("networkAccess.block.overrides")}</Badge>
           ) : null}

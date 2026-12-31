@@ -14,6 +14,7 @@ import {
   createPostgresInstallationSettingsStore,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
+  restoreExecutionAtomic,
   revokeApiKey,
   revokeExecutionAtomic,
 } from "@werft-ai/db";
@@ -219,30 +220,19 @@ async function issueKey(
   return issued;
 }
 
-async function cli(
-  script: string,
-  args: string[],
-): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  const child = Bun.spawn(["bun", "run", script, ...args], {
-    cwd: `${import.meta.dir}/../..`,
-    env: { ...Bun.env, DATABASE_URL: databaseUrl },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  return { exitCode, stdout, stderr };
-}
+// Where a server fetches the list of malicious packages in place of the
+// published one: it takes the connection and never answers, so every server
+// here is stopped in the middle of that fetch.
+const silentList = createServer(() => {});
+let listFetches = 0;
+silentList.on("connection", () => {
+  listFetches += 1;
+});
 
-// Runs the server to exit and hands back what it said; for configurations
-// that must stop it before it ever listens.
-async function refusedStart(
-  env: Record<string, string>,
-): Promise<{ exitCode: number; stderr: string }> {
-  const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {
+// The process refuses to start without an object store unless told there is
+// none; these tests are about the HTTP process, not S3.
+const startServer = (env: Record<string, string> = {}) =>
+  Bun.spawn(["bun", "run", "src/main.ts", "api"], {
     cwd: `${import.meta.dir}/../..`,
     env: {
       ...process.env,
@@ -254,12 +244,20 @@ async function refusedStart(
       STORAGE_LIMIT_BYTES: "1073741824",
       PORT: "0",
       INTERNAL_API_PORT: "0",
+      PACKAGE_ADVISORIES_URL: `https://127.0.0.1:${(silentList.address() as AddressInfo).port}/`,
       PLATFORM_SECRET_KEY: MASTER_KEY,
       ...env,
     },
     stdout: "pipe",
     stderr: "pipe",
   });
+
+// Runs the server to exit and hands back what it said; for configurations
+// that must stop it before it ever listens.
+async function refusedStart(
+  env: Record<string, string>,
+): Promise<{ exitCode: number; stderr: string }> {
+  const server = startServer(env);
   const timer = setTimeout(
     () => server.kill("SIGKILL"),
     SERVER_START_DEADLINE_MS,
@@ -359,6 +357,8 @@ integration("API server on PostgreSQL", () => {
   let agentId = "";
 
   beforeAll(async () => {
+    silentList.listen(0, "127.0.0.1");
+    await once(silentList, "listening");
     root = await mkdtemp(join(tmpdir(), "server-integration-"));
     database = await createTempDatabase({ prefix: "server_it" });
     databaseUrl = database.url;
@@ -389,6 +389,7 @@ integration("API server on PostgreSQL", () => {
   }, 60_000);
 
   afterAll(async () => {
+    silentList.close();
     await pool.end();
     await database.drop();
     await rm(root, { recursive: true, force: true });
@@ -428,25 +429,9 @@ integration("API server on PostgreSQL", () => {
         }
       }
 
-      const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {
-        cwd: `${import.meta.dir}/../..`,
-        env: {
-          ...process.env,
-          AUTH_MODE: "api-key",
-          // The process refuses to start without an object store unless told
-          // there is none; this test is about the HTTP process, not S3.
-          CHECKPOINT_OBJECT_STORE:
-            process.env.CHECKPOINT_OBJECT_STORE ?? "disabled",
-          DATABASE_URL: databaseUrl,
-          EXECUTION_SLOT_LIMIT: "10",
-          SESSION_COST_LIMIT_USD: "25",
-          STORAGE_LIMIT_BYTES: "1073741824",
-          PORT: "0",
-          INTERNAL_API_PORT: "0",
-          PLATFORM_SECRET_KEY: MASTER_KEY,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
+      const server = startServer({
+        CHECKPOINT_OBJECT_STORE:
+          process.env.CHECKPOINT_OBJECT_STORE ?? "disabled",
       });
       // Drain both pipes from the start so a chatty server never blocks on a
       // full pipe, and so the same text serves the failure message and the
@@ -585,9 +570,9 @@ integration("API server on PostgreSQL", () => {
           (await call(plaintext, "GET", `/sessions/${sessionId}`)).status,
         ).toBe(200);
 
-        // An operator's execution revocation, as the removed command left it:
-        // the session stops, its owner, whose key still works, cannot bring
-        // it back, and the restore command does.
+        // An execution revocation, as the removed command left it: the session
+        // stops, its owner, whose key still works, cannot bring it back, and
+        // a restore lifts it.
         expect(
           await revokeExecutionAtomic(db, {
             sessionId,
@@ -609,14 +594,13 @@ integration("API server on PostgreSQL", () => {
         expect(await resumed.json()).toMatchObject({
           error: { code: "FORBIDDEN" },
         });
-        const restored = await cli("src/cli/grants.ts", [
-          "restore",
-          sessionId,
-          "--reason",
-          "integration",
-        ]);
-        expect(restored.exitCode, restored.stderr).toBe(0);
-        expect(restored.stdout).toStartWith(`restored ${sessionId} `);
+        expect(
+          await restoreExecutionAtomic(db, {
+            sessionId,
+            reason: "integration",
+            now: new Date(),
+          }),
+        ).toMatchObject({ outcome: "restored" });
       } finally {
         server.kill("SIGTERM");
         exitCode = await server.exited;
@@ -648,23 +632,8 @@ integration("API server on PostgreSQL", () => {
     "SIGTERM withdraws readiness at once, answers the request in flight, refuses new connections after the farewell and exits 0",
     async () => {
       const { plaintext } = await issueKey(db, ownerId, "sessions:read");
-      const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {
-        cwd: `${import.meta.dir}/../..`,
-        env: {
-          ...process.env,
-          AUTH_MODE: "api-key",
-          CHECKPOINT_OBJECT_STORE: "disabled",
-          DATABASE_URL: databaseUrl,
-          EXECUTION_SLOT_LIMIT: "10",
-          SESSION_COST_LIMIT_USD: "25",
-          STORAGE_LIMIT_BYTES: "1073741824",
-          PORT: "0",
-          INTERNAL_API_PORT: "0",
-          PLATFORM_SECRET_KEY: MASTER_KEY,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+      const fetchesBefore = listFetches;
+      const server = startServer();
       const stdout = serverStdout(server.stdout);
       const serverStderr = new Response(server.stderr).text();
       const blocker = await pool.connect();
@@ -739,7 +708,8 @@ integration("API server on PostgreSQL", () => {
         // Not ready, but still accepting until the farewell ends.
         let outcome = await connectOutcome();
         expect(outcome).toBe("connected");
-        while (outcome === "connected") {
+        // One in line as the listener closes is reset; the next is refused.
+        while (outcome === "connected" || outcome === "ECONNRESET") {
           expect(Date.now() - signalledAt).toBeLessThan(
             SHUTDOWN_FAREWELL_MS + 5_000,
           );
@@ -773,6 +743,9 @@ integration("API server on PostgreSQL", () => {
       expect(exitCode, logs).toBe(0);
       expect(logs).toContain("In-flight requests drained");
       expect(logs).not.toContain("Drain deadline passed");
+      // The server before this one left its cut fetch to be made again.
+      expect(listFetches).toBeGreaterThan(fetchesBefore);
+      expect(logs).not.toContain("advisory list not taken");
     },
     TEST_TIMEOUT_MS,
   );
@@ -869,23 +842,7 @@ integration("API server on PostgreSQL", () => {
         checkpoint: null,
       });
 
-      const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {
-        cwd: `${import.meta.dir}/../..`,
-        env: {
-          ...process.env,
-          AUTH_MODE: "api-key",
-          CHECKPOINT_OBJECT_STORE: "disabled",
-          DATABASE_URL: databaseUrl,
-          EXECUTION_SLOT_LIMIT: "10",
-          SESSION_COST_LIMIT_USD: "25",
-          STORAGE_LIMIT_BYTES: "1073741824",
-          PORT: "0",
-          INTERNAL_API_PORT: "0",
-          PLATFORM_SECRET_KEY: MASTER_KEY,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+      const server = startServer();
       const stdout = serverStdout(server.stdout);
       const serverStderr = new Response(server.stderr).text();
       const waitMs = 20_000;
@@ -972,23 +929,7 @@ integration("API server on PostgreSQL", () => {
     "a start that finds the database not up yet says it waits, and listens once the database answers",
     async () => {
       const database = await lateDatabase(databaseUrl);
-      const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {
-        cwd: `${import.meta.dir}/../..`,
-        env: {
-          ...process.env,
-          AUTH_MODE: "api-key",
-          CHECKPOINT_OBJECT_STORE: "disabled",
-          DATABASE_URL: database.url,
-          EXECUTION_SLOT_LIMIT: "10",
-          SESSION_COST_LIMIT_USD: "25",
-          STORAGE_LIMIT_BYTES: "1073741824",
-          PORT: "0",
-          INTERNAL_API_PORT: "0",
-          PLATFORM_SECRET_KEY: MASTER_KEY,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
+      const server = startServer({ DATABASE_URL: database.url });
       const stdout = serverStdout(server.stdout);
       const serverStderr = new Response(server.stderr).text();
       try {

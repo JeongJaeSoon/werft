@@ -6,7 +6,11 @@ import type {
   GitHubSettingsInstallation,
   GitHubSettingsResponse,
 } from "@werft-ai/contracts";
-import { githubPermissionsMissing } from "@werft-ai/core";
+import {
+  GITHUB_FOLLOW_EVENTS,
+  GITHUB_FOLLOW_PERMISSIONS,
+  githubPermissionsMissing,
+} from "@werft-ai/core";
 
 /** A connection as the workspace's owners read it: the App is named. */
 export type NamedConnection = GitHubSettingsConnection & {
@@ -80,6 +84,46 @@ export function appShortfalls(
       missing: githubPermissionsMissing(held, FEATURE_NEED[feature]),
     }))
     .filter((shortfall) => shortfall.missing.length > 0);
+}
+
+/**
+ * What the App lacks for what is new on a pull request to reach its session
+ * at once, which works later without; null when nothing. `webhook` is whether
+ * GitHub has an address to send events to: without one it takes none.
+ */
+export function followShortfall(
+  {
+    role,
+    permissions,
+    events,
+  }: Pick<GitHubSettingsConnection, "role" | "permissions" | "events">,
+  webhook: boolean,
+): { permissions: GitHubAppPermissions; events: readonly string[] } | null {
+  // An older server goes on with no pull request, and names no events.
+  if (role !== "author" || permissions === null || events === undefined) {
+    return null;
+  }
+  const missing = githubPermissionsMissing(
+    permissions,
+    GITHUB_FOLLOW_PERMISSIONS,
+  );
+  const unheard =
+    webhook && events
+      ? GITHUB_FOLLOW_EVENTS.filter((event) => !events.includes(event))
+      : [];
+  return missing.length + unheard.length === 0
+    ? null
+    : {
+        permissions: Object.fromEntries(
+          missing.map((name) => [
+            name,
+            GITHUB_FOLLOW_PERMISSIONS[
+              name as keyof typeof GITHUB_FOLLOW_PERMISSIONS
+            ],
+          ]),
+        ),
+        events: unheard,
+      };
 }
 
 /** The permissions those features need, merged at the highest level asked. */

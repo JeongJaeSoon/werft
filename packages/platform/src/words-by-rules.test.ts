@@ -10,6 +10,7 @@ import { companyRules } from "@werft-ai/testkit/company-rules";
 import type { AuthorizationPolicy } from "./access-control/index.ts";
 import { callApproved } from "./action/tools/approval.ts";
 import { createConversationCallExecutor } from "./conversations/conversation-call-executor.ts";
+import { addressAskPart } from "./extensions/builtin/parts/address-ask.ts";
 import { progressPart } from "./extensions/builtin/parts/progress.ts";
 import { repositoryCommandsPart } from "./extensions/builtin/parts/repository-commands.ts";
 import { threadPostPart } from "./extensions/builtin/parts/thread-post.ts";
@@ -104,6 +105,39 @@ test("[보안] the reason a repository's commands ended with is kept with what a
   await report(by().checked);
   expect(kept).toMatchObject([{ repository: "web", reason: ALL_HIDDEN }]);
   await expect(report(unchecked)).rejects.toThrow(SecretFilterError);
+  expect(kept).toHaveLength(1);
+});
+
+test("[보안] why an address is asked for is kept with what any rule finds hidden", async () => {
+  const kept: string[] = [];
+  const offer = (checked: CheckedForWorkspace) =>
+    Promise.resolve(
+      addressAskPart({
+        store: {
+          offer: async ({ host, why }) => {
+            kept.push(why);
+            return { outcome: "offered", host, port: 443, why };
+          },
+        },
+        authorization: {
+          authorize: async () => ({ outcome: "allow" }),
+        } as unknown as AuthorizationPolicy,
+        turnOf: async () => ({
+          workspaceId: WORKSPACE,
+          agentId: "33333333-3333-4333-8333-333333333333",
+          askers: ["44444444-4444-4444-8444-444444444444"],
+          handed: false,
+          outsiders: false,
+        }),
+        consoleOrigin: null,
+        checked,
+      }).tools?.[0]?.call({ host: "notes.example", why: BOTH }, CALL),
+    );
+  const { asked, checked } = by();
+  expect(JSON.stringify(await offer(checked))).not.toContain(KEY);
+  expect(kept).toEqual([ALL_HIDDEN]);
+  expect(asked).toEqual([{ workspaceId: WORKSPACE }]);
+  await expect(offer(unchecked)).rejects.toThrow(SecretFilterError);
   expect(kept).toHaveLength(1);
 });
 
@@ -268,6 +302,7 @@ describe("[보안] what an agent writes another", () => {
       agents: {} as never,
       place: {} as never,
       checked,
+      updateNotSaved: async () => false,
     });
     const ask = tools?.find(({ name }) => name === ASK_GIVER_TOOL);
     await ask?.call({ question: BOTH }, CALL);
@@ -292,8 +327,8 @@ describe("[보안] what an agent writes another", () => {
           written: { request },
         } as never),
       );
-    expect(await judged(KEY)).toContain("part of this text is hidden");
-    expect(await judged(PERSONAL)).toContain("Not sent yet");
+    expect(await judged(KEY)).toContain("text_hidden");
+    expect(await judged(PERSONAL)).toContain("handoff_asks_first");
   });
 
   test("is read by people with what any rule finds hidden, and not at all while they cannot check it", async () => {

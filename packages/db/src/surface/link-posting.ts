@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
+import { openedByTurn } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox } from "../schema.ts";
 import {
@@ -91,9 +92,8 @@ export const showsProgressMessage = (link: SQL) => sql`(
 // Whether link `link` has a progress message up (Slack took it, or may be
 // taking it) that it no longer keeps: its mode moved off progress mid-work
 // (a channel's pick, an agent's rollout). The message takes no more
-// updates, but still the work's end (idle, then closed), so it never stays
-// at running. The end is only ever an edit (beginSend): one never up gets
-// none.
+// updates, but still the work's end (endsWork), so it never stays at running.
+// The end is only ever an edit (beginSend): one never up gets none.
 export const endsProgressMessage = (link: SQL) => sql`(
   ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsTurns(link)}
   AND EXISTS (
@@ -102,6 +102,13 @@ export const endsProgressMessage = (link: SQL) => sql`(
       AND pm.progress_key = 'progress:' || ${link}.id
       AND pm.status IN ('sent', 'sending'))
 )`;
+
+/**
+ * Whether progress update `key` (slackProgressDedupeKey) says that the work
+ * ended, for now or for good: done or cut, denied, stopped, closed.
+ */
+export const endsWork = (key: SQL) =>
+  sql`(${key} ~ '^progress:[^:]+:[0-9]+:(idle|denied|stopped|closed):')`;
 
 /**
  * Whether a link's thread hears only of its work's ends (`notify_only`,
@@ -126,9 +133,15 @@ const inOriginThread =
 // whose reply waits: a later turn not stopped is still to end, or ended.
 // The reply goes once nothing is left to run and it is the last to end.
 // A later outcome_unknown does not hold it: recovery may yet cancel that
-// turn, and this one would then be the last.
-export const completedWaits = (turn: WaitingTurnAlias, link: SQL) => sql`(
-  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(turn, inOriginThread(link))})`;
+// turn, and this one would then be the last. In the thread work left for a code
+// channel, one that waits on an approval does not hold it: the thread has no
+// progress message to say the turn ended, and the wait may last days.
+export const completedWaits = (
+  db: Database,
+  turn: WaitingTurnAlias,
+  link: SQL,
+) => sql`(
+  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(db, turn, inOriginThread(link), sql`true`)})`;
 // One the work went on past for good: a later turn completed or failed, so
 // it never owes its reply. Those stay ended, so this holds once true.
 export const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
@@ -157,6 +170,8 @@ export const owesInstruction = (
   return sql`(
   coalesce(${turn.channel} IN ('web', 'api'), false)
   AND NOT ${turnIsRetry(alias)}
+  -- Work a web message opened: the thread is under that very message.
+  AND NOT (${turn.sequence} = 1 AND ${openedByTurn(link)})
   AND ${turn.createdAt} >= ${link}.created_at
   AND ${mirrorsInstructions(link)}
   AND NOT ${link}.muted

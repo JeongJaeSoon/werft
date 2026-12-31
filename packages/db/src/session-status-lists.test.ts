@@ -2,12 +2,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  ADMISSION_STATE_VALUES,
   type ListSessionsQuery,
+  PAUSE_REASON_VALUES,
   SESSION_COUNT_EXACT_UP_TO,
+  SESSION_STATE_VALUES,
+  sessionStateOf,
 } from "@werft-ai/contracts";
 import {
   createAuthorizationPolicy,
   createSessionService,
+  WORKER_OWNERSHIP_LOST_REASON,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -28,6 +33,7 @@ import {
   memberTeamMembers,
   memberTeams,
   pendingRequests,
+  sessionEndings,
   sessionShares,
   sessionShareTargets,
   sessions,
@@ -35,7 +41,19 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import {
+  awaitingOfSession,
+  LAST_TURN_CUT_OFF,
+  sessionStanding,
+  sessionStateIs,
+  sessionStateWord,
+  upInBackground,
+  waitsAtSave,
+  worksInBackground,
+} from "./sessions/index.ts";
+import { sessionAlias } from "./sessions/session-fragments.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
+import { leavesWork } from "./testing/left-work.ts";
 import {
   fixtureRelease,
   makeFixtureRelease,
@@ -293,6 +311,189 @@ describe("status-filtered session lists (94S-2279)", () => {
       counts: { running: 0, idle: 1, stopped: 1, failed: 1 },
       total: 3,
     });
+  });
+});
+
+describe("the one state a session is at", () => {
+  // Every admission with every stored status, pause and stop beside it.
+  const stands = ADMISSION_STATE_VALUES.flatMap((admissionState) =>
+    (["queued", "running", "idle", "failed", "stopped"] as const).flatMap(
+      (status) =>
+        (admissionState === "pausing" || admissionState === "paused"
+          ? [null, ...PAUSE_REASON_VALUES]
+          : [null]
+        ).flatMap((pauseReason) =>
+          ([null, "ended", "revoked"] as const).flatMap((stop) =>
+            [null, "exec-held"].map((executionId) => ({
+              admissionState,
+              status,
+              pauseReason,
+              adminStop:
+                stop === "ended" ? { at: "2026-12-01", reason: "asked" } : null,
+              executionRevokedAt: stop === "revoked" ? new Date() : null,
+              executionRevokedReason: stop === "revoked" ? "asked" : null,
+              executionId,
+            })),
+          ),
+        ),
+    ),
+  );
+
+  test.each([
+    "nothing",
+    "question",
+    "permission",
+    "cut_off",
+    "save",
+    "background",
+  ] as const)(
+    "the list's filter and the screen's word agree on every session, with %s left by its last turn",
+    async (open) => {
+      const id = await sessionAt(
+        OWNER,
+        "idle",
+        1,
+        open === "question" || open === "permission" ? "parked" : undefined,
+      );
+      if (open === "permission")
+        await db.update(pendingRequests).set({ kind: "permission" });
+      if (open === "background") await leavesWork(db, id, "exec-held");
+      if (open === "cut_off" || open === "save") {
+        const [turn] = await db
+          .update(turns)
+          .set({
+            status: "failed",
+            terminalReason: WORKER_OWNERSHIP_LOST_REASON,
+          })
+          .returning({ id: turns.id });
+        if (open === "save")
+          await db.insert(sessionEndings).values({
+            receiptId: randomUUID(),
+            sessionId: id,
+            turnId: turn?.id,
+            openPushIds: [],
+            savedAt: new Date(),
+          });
+      }
+      const columns = Object.fromEntries(
+        SESSION_STATE_VALUES.map((state) => [
+          state,
+          sql<boolean>`coalesce(${sessionStateIs(db, state)}, false)`,
+        ]),
+      );
+      const wrong: unknown[] = [];
+      const seen = new Set<string>();
+      for (const stand of stands) {
+        await db.update(sessions).set(stand).where(eq(sessions.id, id));
+        const [row] = await db
+          .select({
+            awaiting: awaitingOfSession(db),
+            cutOff: LAST_TURN_CUT_OFF,
+            atSave: sql<boolean>`${waitsAtSave(sessionAlias("sessions"))}`,
+            behind: worksInBackground(sessionAlias("sessions")),
+            up: upInBackground(sessionAlias("sessions")),
+            is: columns,
+            read: sessionStateWord(db),
+          })
+          .from(sessions)
+          .where(eq(sessions.id, id));
+        if (!row) throw new Error("no session");
+        const word = sessionStateOf({
+          admission_state: stand.admissionState,
+          ...sessionStanding(stand, row.awaiting),
+          last_turn_cut_off: row.cutOff,
+          termination: stand.adminStop,
+          execution_revocation: stand.executionRevokedAt,
+          waits_at_save: row.atSave,
+          background_work: row.behind ? {} : null,
+          ending: stand.executionId !== null,
+        });
+        const listed = SESSION_STATE_VALUES.filter((state) => row.is[state]);
+        if (
+          listed.join() !== word ||
+          row.read !== word ||
+          row.up !== row.behind
+        )
+          wrong.push({ stand, word, listed, read: row.read });
+        seen.add(word);
+      }
+      expect(wrong).toEqual([]);
+      expect(seen.has("background")).toBe(open === "background");
+      expect(seen.size).toBeGreaterThan(6);
+    },
+    60_000,
+  );
+
+  test("each session is listed and counted under its own state, once", async () => {
+    const at = async (
+      minute: number,
+      status: Parameters<typeof sessionAt>[1],
+      set: Partial<typeof sessions.$inferInsert> = { status },
+      request?: Request,
+    ) => {
+      const id = await sessionAt(OWNER, status, minute, request);
+      await db.update(sessions).set(set).where(eq(sessions.id, id));
+      return id;
+    };
+    const waits = await at(1, "idle", undefined, "parked");
+    const failed = await at(2, "failed");
+    const closed = await at(3, "idle", { admissionState: "closed" });
+    const paused = await at(4, "idle", { admissionState: "paused" });
+    const unopened = await at(5, "stopped", {
+      admissionState: "recovery_required",
+      restoreFailureCount: 3,
+    });
+    const ended = await at(6, "stopped", {
+      admissionState: "closed",
+      closedUnfinished: true,
+    });
+    const rests = await at(7, "idle");
+    const behind = await at(8, "idle");
+    await leavesWork(db, behind);
+
+    const page = await service().listSessions(OWNER, { limit: 50 });
+    expect(
+      Object.fromEntries(
+        page.items.map((item) => [item.id, [item.state, item.state_reason]]),
+      ),
+    ).toEqual({
+      [waits]: ["needs_input", null],
+      [failed]: ["needs_look", "turn_failed"],
+      [closed]: ["ended", null],
+      [paused]: ["stopped", null],
+      [unopened]: ["needs_look", "workspace_unopened"],
+      [ended]: ["ended", "unfinished"],
+      [rests]: ["idle", null],
+      [behind]: ["background", null],
+    });
+    expect(await ids({ state: "needs_look" })).toEqual([unopened, failed]);
+    expect(await ids({ state: "ended,stopped" })).toEqual([
+      ended,
+      paused,
+      closed,
+    ]);
+
+    const { states, total } = await service().countSessions(OWNER, {
+      by: "state",
+    });
+    expect(states).toEqual({
+      ended: 2,
+      ending: 0,
+      stopping: 0,
+      stopped: 1,
+      resuming: 0,
+      needs_approval: 0,
+      needs_input: 1,
+      needs_look: 2,
+      cut_off: 0,
+      background: 1,
+      idle: 1,
+      queued: 0,
+      running: 0,
+    });
+    expect(Object.values(states ?? {}).reduce((sum, n) => sum + n, 0)).toBe(
+      total,
+    );
   });
 });
 

@@ -23,12 +23,14 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DisabledReason,
   Field,
   FieldError,
   FieldLabel,
   Input,
   NativeSelect,
   NativeSelectOption,
+  RefusalNote,
   SettingRow,
   SettingsSection,
   Text,
@@ -37,7 +39,6 @@ import {
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
   agentListsFilter,
-  agentQuery,
   connectionsQuery,
   queryKeysOf,
 } from "../../api/queries.ts";
@@ -51,6 +52,11 @@ import {
   modelOptions,
 } from "../../components/agent-card-form.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
+import {
+  AgentSettingsConflict,
+  revisionsOf,
+  settingsChanged,
+} from "../../components/agent-settings-conflict.tsx";
 import { published } from "../../components/agent-state.tsx";
 import { CharacterPicker } from "../../components/character-picker.tsx";
 import { sameCharacter } from "../../components/character-value.ts";
@@ -58,6 +64,7 @@ import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { errorKey, useI18n } from "../../i18n/i18n.tsx";
 import { DmSetting } from "./dm-setting.tsx";
 import { HeldSettings, savedOutcome } from "./held-settings.tsx";
+import { TakesFocus } from "./placement.tsx";
 import { settingsConnection } from "./settings-history.tsx";
 import { draftVersion, shownVersion } from "./versions.tsx";
 
@@ -77,9 +84,8 @@ type Change =
 const isIdentity = (setting: Setting) =>
   setting === "name" || setting === "description" || setting === "character";
 
-// A long description wraps in its half of the row.
-const VALUE =
-  "max-w-80 text-right wrap-anywhere max-sm:max-w-full max-sm:text-left";
+// A long description wraps in its part of the row, beside its button.
+const VALUE = "max-w-80 min-w-0 flex-1 text-right wrap-anywhere";
 
 /**
  * The card a save starts from: the one saved last, in use or held, so a save
@@ -95,11 +101,12 @@ const modelKey = (connection: string | undefined, model: string) =>
   JSON.stringify([connection ?? "", model]);
 
 /**
- * Saves one setting. The API takes the whole card and has no revision for it,
- * so the card is read again first and only this setting is changed on it:
- * another person's save of a different one stays.
+ * Saves one setting. The API takes the whole card, so only this setting is
+ * changed on the card the screen shows, and the save names the revisions the
+ * screen shows: one made over another person's save is refused.
  */
-function useSaveSetting(agentId: string) {
+function useSaveSetting(detail: AgentDetail) {
+  const agentId = detail.agent.id;
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -107,6 +114,7 @@ function useSaveSetting(agentId: string) {
   const [outcome, setOutcome] = useState<
     (Outcome & { readonly setting: Setting }) | null
   >(null);
+  const [conflict, setConflict] = useState<Setting | null>(null);
   const save = useMutation<SaveAgentResponse, ApiError, Change>({
     mutationFn: async (change) => {
       const { setting, value } = change;
@@ -118,13 +126,9 @@ function useSaveSetting(agentId: string) {
           }),
         ) as Promise<SaveAgentResponse>;
       if (isIdentity(setting)) return send({ [setting]: value });
-      const latest = await queryClient.fetchQuery({
-        ...agentQuery(client, agentId),
-        staleTime: 0,
-      });
-      const card = savedCard(latest);
+      const card = savedCard(detail);
       if (!card) throw new Error("the agent has no card to change");
-      let connection = savedConnection(latest);
+      let connection = savedConnection(detail);
       let changed = { [setting]: value };
       if (change.setting === "model") {
         const [picked, model] = JSON.parse(change.value) as [string, string];
@@ -135,10 +139,14 @@ function useSaveSetting(agentId: string) {
         card: cardFromDraft({ ...draftFromCard(card), ...changed }, card),
         ...(connection ? { connection_id: connection } : {}),
         // An unpublished agent is published only by its own button.
-        activate: published(latest.agent),
+        activate: published(detail.agent),
+        expected_revisions: revisionsOf(detail),
       });
     },
-    onMutate: () => setOutcome(null),
+    onMutate: () => {
+      setOutcome(null);
+      setConflict(null);
+    },
     onSuccess: async ({ settings_save: save, ...updated }, { setting }) => {
       queryClient.setQueryData(queryKeysOf(client).agent(agentId), updated);
       setOutcome(
@@ -152,24 +160,28 @@ function useSaveSetting(agentId: string) {
       await queryClient.invalidateQueries(agentListsFilter(client));
     },
     onError: (error, { setting }) =>
-      setOutcome({
-        setting,
-        kind: "error",
-        text: agentRefusal(t, error, role),
-      }),
+      settingsChanged(error)
+        ? setConflict(setting)
+        : setOutcome({
+            setting,
+            kind: "error",
+            text: agentRefusal(t, error, role),
+          }),
   });
-  return { save, outcome, clear: () => setOutcome(null) };
+  /** Said beside the setting it is of. */
+  const said = (setting: Setting) =>
+    conflict === setting ? (
+      <TakesFocus on>
+        <AgentSettingsConflict
+          agentId={agentId}
+          onReloaded={() => setConflict(null)}
+        />
+      </TakesFocus>
+    ) : outcome?.setting === setting ? (
+      <OutcomeLine outcome={outcome} />
+    ) : null;
+  return { save, outcome, said, clear: () => setOutcome(null) };
 }
-
-/** Said under the setting it is of. */
-const saidOf =
-  (outcome: ReturnType<typeof useSaveSetting>["outcome"]) =>
-  (setting: Setting) => (
-    // Mounted before it has words, so they are announced without moving focus.
-    <div aria-live="polite" className="empty:hidden">
-      {outcome?.setting === setting ? <OutcomeLine outcome={outcome} /> : null}
-    </div>
-  );
 
 interface SettingsProps {
   readonly detail: AgentDetail;
@@ -181,8 +193,7 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
   const { t } = useI18n();
   const { agent } = detail;
   const [copyFailed, setCopyFailed] = useState(false);
-  const { save, outcome, clear } = useSaveSetting(agent.id);
-  const said = saidOf(outcome);
+  const { save, outcome, said, clear } = useSaveSetting(detail);
   const text = (
     setting: "name" | "description",
     label: string,
@@ -191,7 +202,8 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
     <SettingRow
       title={label}
       meta={said(setting)}
-      stackOnPhone={setting === "description"}
+      // The label's word is kept whole first.
+      className="grid-cols-[minmax(min-content,1fr)_minmax(0,auto)] break-keep"
       actions={
         <>
           <Text as="span" variant="sub" className={VALUE}>
@@ -232,9 +244,10 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
           <SettingRow
             title={t("agents.slug")}
             description={t("agent.basic.slugHint")}
+            stackOnPhone
             meta={
               copyFailed ? (
-                <FieldError>{t("agent.card.copyFailed")}</FieldError>
+                <RefusalNote>{t("agent.card.copyFailed")}</RefusalNote>
               ) : null
             }
             actions={
@@ -248,7 +261,9 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
                   size="sm"
                   label={t("agent.basic.copySlug")}
                   description={t("agents.slug")}
-                  copiedLabel={t("agent.card.copied")}
+                  // Room kept for the longer words would cost the hint a line
+                  // on a phone.
+                  copiedMessage={t("agent.card.copied")}
                   iconClassName="size-3.5"
                   onResult={(ok) => setCopyFailed(!ok)}
                 />
@@ -271,11 +286,10 @@ export function AgentBasics({ detail, manages }: SettingsProps) {
 export function AgentModel({ detail, manages }: SettingsProps) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const { save, outcome } = useSaveSetting(detail.agent.id);
+  const { save, said } = useSaveSetting(detail);
   const catalog = useQuery({ ...connectionsQuery(client), enabled: manages });
   const card = savedCard(detail);
   const connection = savedConnection(detail);
-  const said = saidOf(outcome);
   // The choice being saved shows until the answer; a refusal puts the saved
   // one back.
   const select = (
@@ -583,9 +597,22 @@ function ChangeText({
                 {t("common.cancel")}
               </Button>
             </DialogClose>
-            <Button type="submit" aria-disabled={save.isPending || undefined}>
-              {save.isPending ? t("agent.card.saving") : t("agent.card.save")}
-            </Button>
+            <DisabledReason
+              mode="control"
+              reason={
+                setting === "name" && !text.trim()
+                  ? t("common.fillFirst")
+                  : undefined
+              }
+            >
+              <Button
+                type="submit"
+                aria-disabled={save.isPending || undefined}
+                busy={save.isPending && t("agent.card.saving")}
+              >
+                {t("agent.card.save")}
+              </Button>
+            </DisabledReason>
           </DialogFooter>
         </form>
       </DialogContent>

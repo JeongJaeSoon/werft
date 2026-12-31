@@ -62,7 +62,7 @@ const LOOKUPS: Readonly<Record<string, Lookup>> = {
     WHERE ${memberships.workspaceId} = ${workspaceId}::uuid
       AND ${users.id} = ANY(${ids})`,
   session: (db, workspaceId, viewer, ids) => sql`
-    SELECT ${sessions.id} AS id, ${servedTitle("sessions")} AS name
+    SELECT ${sessions.id} AS id, ${servedTitle("sessions", { db, viewer })} AS name
     FROM ${sessions}
     WHERE ${sessions.ownerId} = ${workspaceId}
       AND ${sessions.id} = ANY(${ids})
@@ -73,10 +73,11 @@ const LOOKUPS: Readonly<Record<string, Lookup>> = {
     WHERE ${agents.workspaceId} = ${workspaceId}::uuid
       AND ${agents.id} = ANY(${ids})
       AND ${agents.deletedAt} IS NULL`,
-  routine: (_db, workspaceId, _viewer, ids) => sql`
+  routine: (_db, workspaceId, viewer, ids) => sql`
     SELECT ${routines.id} AS id, ${routines.name} AS name FROM ${routines}
     WHERE ${routines.workspaceId} = ${workspaceId}::uuid
       AND ${routines.id} = ANY(${ids})
+      ${viewer.guest ? sql`AND ${routines.toldUpdates} IS NULL` : sql``}
       AND ${routines.deletedAt} IS NULL`,
   team: (_db, workspaceId, _viewer, ids) => sql`
     SELECT id, name FROM ${memberTeams}
@@ -95,7 +96,7 @@ const LOOKUPS: Readonly<Record<string, Lookup>> = {
  * The targets' names as they are now, in the targets' order. Null is one
  * answer for a target that is gone, was never there or is not the viewer's to
  * see, so the log does not tell which. `hidden` is one of an agent the viewer
- * is not told of.
+ * is not told of, and `seen` a session they see, titled or not.
  */
 export async function auditTargetNames(
   db: Database,
@@ -113,6 +114,7 @@ export async function auditTargetNames(
   }
   const names = new Map<string, string>();
   const agentOf = new Map<string, string>();
+  const seen = new Set<string>();
   await Promise.all(
     [...byKind].map(async ([kind, ids]) => {
       const lookup = LOOKUPS[kind];
@@ -128,6 +130,7 @@ export async function auditTargetNames(
           ? await repositorySkills(db, workspaceId)
           : undefined;
       for (const { id, name } of rows) {
+        if (kind === "session") seen.add(`${kind}:${id}`);
         if (name === null) continue;
         if ((ofRepositories?.get(name) ?? "ok") !== "ok") continue;
         names.set(`${kind}:${id}`, name);
@@ -146,6 +149,10 @@ export async function auditTargetNames(
     const target = `${kind}:${id?.toLowerCase()}`;
     const agentId = agentOf.get(target);
     const hidden = agentId !== undefined && !told.has(agentId);
-    return { name: hidden ? null : (names.get(target) ?? null), hidden };
+    return {
+      name: hidden ? null : (names.get(target) ?? null),
+      hidden,
+      ...(!hidden && seen.has(target) && { seen: true as const }),
+    };
   });
 }

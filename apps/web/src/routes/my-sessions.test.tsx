@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { SessionSummary } from "@werft-ai/contracts";
+import {
+  SESSION_STATE_VALUES,
+  type SessionSummary,
+  sessionStateOf,
+} from "@werft-ai/contracts";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { json, me } from "../test-support/fake-api.ts";
 import {
@@ -47,12 +51,8 @@ function server(sessions: readonly SessionSummary[]) {
   const asked: string[] = [];
   const matching = (params: URLSearchParams) =>
     sessions.filter((one) => {
-      const status = params.get("status")?.split(",");
-      const admission = params.get("admission_state")?.split(",");
-      return (
-        (!status || status.includes(one.status)) &&
-        (!admission || admission.includes(one.admission_state))
-      );
+      const states = params.get("state")?.split(",");
+      return !states || states.includes(sessionStateOf(one));
     });
   const routes: Routes = {
     "GET /v1/auth/me": () => json(200, me()),
@@ -68,23 +68,26 @@ function server(sessions: readonly SessionSummary[]) {
         next_cursor: from + limit < all.length ? String(from + limit) : null,
       });
     },
-    "GET /v1/sessions/counts": (request) => {
-      const all = matching(new URL(request.url).searchParams);
-      const of = (status: SessionSummary["status"]) =>
-        all.filter((one) => one.status === status).length;
-      return json(200, {
+    "GET /v1/sessions/counts": () =>
+      json(200, {
+        // What the screen reads is `states`.
         counts: {
-          queued: of("queued"),
-          running: of("running"),
-          needs_input: of("needs_input"),
-          idle: of("idle"),
-          stopped: of("stopped"),
-          failed: of("failed"),
+          queued: 0,
+          running: 0,
+          needs_input: 0,
+          idle: 0,
+          stopped: 0,
+          failed: 0,
           cut_off: 0,
         },
-        total: all.length,
-      });
-    },
+        total: sessions.length,
+        states: Object.fromEntries(
+          SESSION_STATE_VALUES.map((state) => [
+            state,
+            sessions.filter((one) => sessionStateOf(one) === state).length,
+          ]),
+        ),
+      }),
   };
   return { asked, routes };
 }
@@ -137,7 +140,13 @@ describe("my sessions (/my-sessions)", () => {
     renderAt("/my-sessions", routes);
     expect(await titles()).toHaveLength(5);
     await waitFor(() =>
-      expect(tabs()).toEqual(["전체 5", "답변 대기 1", "진행 중 2", "끝남 2"]),
+      expect(tabs()).toEqual([
+        "전체 5",
+        "답변 대기 1",
+        "진행 중 2",
+        "쉬는 중·멈춤 1",
+        "종료됨 1",
+      ]),
     );
     await user.click(screen.getByRole("tab", { name: /진행 중/ }));
     await waitFor(async () =>
@@ -205,7 +214,7 @@ describe("my sessions (/my-sessions)", () => {
       });
       await waitFor(() =>
         expect(seen.at(-1)).toBe(
-          "전체 5,답변 대기 1,진행 중 2,끝남 2,지켜보는 일 1",
+          "전체 5,답변 대기 1,진행 중 2,쉬는 중·멈춤 1,종료됨 1,지켜보는 일 1",
         ),
       );
     } finally {
@@ -348,14 +357,14 @@ describe("my sessions (/my-sessions)", () => {
   test("the done tab loads ended sessions at once", async () => {
     const { asked, routes } = server(five());
     const { history } = renderAt("/my-sessions?tab=ended", routes);
-    expect(await titles()).toEqual(["끝낸 일", "멈춘 일"]);
+    expect(await titles()).toEqual(["끝낸 일"]);
     expect(history.location.search).toBe("?tab=ended");
     expect(
-      asked.map((query) => new URLSearchParams(query).get("admission_state")),
-    ).toEqual(["closed,stopped"]);
+      asked.map((query) => new URLSearchParams(query).get("state")),
+    ).toEqual(["ended"]);
   });
 
-  test("a session its rules closed failed or undecided is failed among the ended, and waits for no one", async () => {
+  test("a session its rules closed failed or undecided is ended as any other, and waits for no one", async () => {
     const closed = { admission_state: "closed" } as const;
     const { routes } = server([
       session("마친 일", "stopped", closed),
@@ -371,9 +380,9 @@ describe("my sessions (/my-sessions)", () => {
       .getAllByRole("row")
       .slice(1, -1)
       .map((row) => row.querySelector("[data-slot=status-text]")?.textContent);
-    expect(states).toEqual(["마침", "실패"]);
+    expect(states).toEqual(["종료됨", "종료됨"]);
     await waitFor(() =>
-      expect(tabs()).toEqual(["전체 3", "진행 중 1", "끝남 2"]),
+      expect(tabs()).toEqual(["전체 3", "진행 중 1", "종료됨 2"]),
     );
   });
 
@@ -384,7 +393,7 @@ describe("my sessions (/my-sessions)", () => {
     );
     expect(await screen.findByText("이 상태의 세션이 없습니다.")).toBeTruthy();
     await waitFor(() =>
-      expect(tabs()).toEqual(["전체 1", "진행 중 1", "끝남"]),
+      expect(tabs()).toEqual(["전체 1", "진행 중 1", "종료됨"]),
     );
   });
 

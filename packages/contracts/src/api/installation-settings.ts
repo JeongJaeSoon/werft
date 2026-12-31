@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { connectionKindSchema } from "../shared/provider-kind.ts";
+import {
+  EXPECTED,
+  LIST_OR_CHANGE,
+  listOrChange,
+} from "../shared/setting-change.ts";
 import { settingsPlanSchema } from "./settings-transfer.ts";
 
 const entries = z.record(z.string().min(1), z.record(z.string(), z.unknown()));
@@ -203,9 +208,7 @@ export const modelRatesSchema = z
  * a `none` model they charge nothing: its calls count at them in an agent's
  * monthly budget. `priced` false: no price at all, so they take nothing from
  * it; absent from an older server.
- * `not_carried` beside `litellm`: why migrate left the snapshot's rates out
- * of the operator's own, so the model needs rates before the snapshot leaves
- * the release; `prompt_tiers`, its rates change with the prompt's length.
+ * Nothing answers `not_carried` now; it stays for programs that read it.
  */
 export const settingsModelBillingSchema = z
   .object({
@@ -343,12 +346,32 @@ export const setSettingsCredentialRequestSchema = z
   .object({ value: credentialValue })
   .strict();
 
-/** PUT /v1/settings/connections/{id}/models: the whole list, replaced. */
+/** The most models one connection lists. */
+export const CONNECTION_MODELS_MAX = 64;
+
+const connectionModelNamesSchema = z
+  .array(z.string().trim().min(1).max(128))
+  .max(CONNECTION_MODELS_MAX)
+  .optional();
+
 export const setConnectionModelsRequestSchema = z
   .object({
-    models: z.array(z.string().trim().min(1).max(128)).max(64),
+    add_models: connectionModelNamesSchema,
+    remove_models: connectionModelNamesSchema,
+    models: connectionModelNamesSchema.meta({
+      deprecated: true,
+      description:
+        "The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.",
+    }),
   })
-  .strict();
+  .strict()
+  .refine(
+    listOrChange("models", "add_models", "remove_models"),
+    LIST_OR_CHANGE,
+  );
+export type SetConnectionModelsRequest = z.infer<
+  typeof setConnectionModelsRequestSchema
+>;
 
 /**
  * POST /v1/installation/settings/connections/{id}/model-billing: one model's charge.
@@ -361,6 +384,16 @@ export const setConnectionModelBillingRequestSchema = z
     model: z.string().trim().min(1).max(128),
     billing: z.enum(MODEL_BILLING_VALUES),
     rates: modelRatesSchema.optional(),
+    expected_model_billing: z
+      .object({
+        billing: z.enum(MODEL_BILLING_VALUES),
+        rates: modelRatesSchema.optional(),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description: `The model's \`billing\` and \`rates\`. ${EXPECTED}`,
+      }),
   })
   .strict();
 

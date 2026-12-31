@@ -28,6 +28,7 @@ import {
   type AuditRetentionStore,
   type AuthorizationPolicy,
   type ChannelReadingSettingStore,
+  definedOnly,
   type GitHubSetupSkipSettingStore,
   guestUse,
   type NewAgentPackagesSettingStore,
@@ -312,11 +313,14 @@ export function registerWorkspaceRoutes(
         { reason_code: decision.reason_code },
       );
     }
+    const { expected_web_search_domains: read, ...change } =
+      await parseJsonBody(context, webSearchRequestSchema);
     const saved = await deps.webSearch.setWebSearch({
       workspaceId,
       actorUserId: principal.id,
       principal: caller,
-      change: await parseJsonBody(context, webSearchRequestSchema),
+      change: definedOnly(change),
+      seen: { web_search_domains: { read } },
     });
     if (saved === null) {
       throw NOT_FOUND();

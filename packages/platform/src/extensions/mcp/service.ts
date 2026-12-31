@@ -9,7 +9,6 @@ import {
   type DisconnectWorkspaceMcpServerResponse,
   type DiscoverWorkspaceMcpServerResponse,
   isGoogleDriveMcp,
-  type McpAccountFolders,
   type McpConnectionImpact,
   type PersonalMcpConnection,
   type PersonalMcpConnectionList,
@@ -24,6 +23,7 @@ import {
   type PutWorkspaceMcpToolsRequest,
   type PutWorkspaceMcpToolsResponse,
   type StartWorkspaceMcpOAuthResponse,
+  type TurnOnPersonalMcpToolsRequest,
   type UserId,
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
@@ -45,6 +45,7 @@ import {
   SessionServiceError,
 } from "../../access-control/index.ts";
 import { hashToken } from "../../token-hash.ts";
+import type { McpTokenRevocationStore } from "../ports/mcp-token-revocations.ts";
 import {
   type ManagerCheck,
   WORKSPACE_MCP_WORKSPACE,
@@ -62,6 +63,7 @@ import {
 } from "../ports/workspace-mcp-store.ts";
 import { createMcpAccountSteps, tokenOf } from "./account-steps.ts";
 import { createWorkspaceMcpCredentials } from "./credentials.ts";
+import { createFolderMethods } from "./default-folder.ts";
 import { googleDriveAccount } from "./google-drive.ts";
 import { createWorkspaceMcpNetwork } from "./network.ts";
 import {
@@ -72,6 +74,10 @@ import {
   refused,
   remoteCall,
   SAVED_SINCE,
+  toolRefused,
+  UNCHECKED,
+  UNSUPPORTED_KIND,
+  WOULD_DISCONNECT,
 } from "./refusals.ts";
 import {
   authorizationUrl,
@@ -89,8 +95,10 @@ import {
 import { mcpAddressUnfinished, mcpAddressWithQuery } from "./server-shape.ts";
 import {
   personalMcpConnectionViewOf,
+  toolChangesView,
   workspaceMcpServerViewOf,
 } from "./server-view.ts";
+import { createTokenRevoker } from "./token-revoker.ts";
 
 // Workspace MCP servers: owners
 // register, connect and disconnect them from a console session; any member
@@ -100,6 +108,8 @@ import {
 export type WorkspaceMcpServiceDeps = {
   authorization: AuthorizationPolicy;
   store: WorkspaceMcpStore;
+  /** Tokens set aside to be revoked; none without a secret store. */
+  tokenRevocations?: McpTokenRevocationStore | null;
   /** Absent where nothing asks what uses a connection. */
   impact?: WorkspaceMcpImpactStore;
   /** False when the API runs without PLATFORM_SECRET_KEY: nothing can be connected. */
@@ -140,12 +150,6 @@ export type WorkspaceMcpServiceDeps = {
   now?: () => Date;
   newId?: () => string;
 };
-
-const UNCHECKED = () =>
-  refused(
-    "connection_unchecked",
-    "A workspace owner has to connect this server first: its address is not checked in this installation yet",
-  );
 
 /** Where a server's requests go: the check under way for an unchecked one. */
 const reached = (server: WorkspaceMcpServerRecord) => ({
@@ -287,21 +291,10 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
     if (saved.outcome === "stale") throw SAVED_SINCE();
     if (saved.outcome === "would_disconnect") {
-      throw new SessionServiceError(
-        "BAD_REQUEST",
-        "This disconnects the connections made with what it takes out",
-        undefined,
-        {
-          reason_code: "connections_would_disconnect",
-          connections: saved.connections,
-        },
-      );
+      throw WOULD_DISCONNECT(saved.connections);
     }
     if (saved.outcome === "unsupported_kind") {
-      throw refused(
-        "auth_kind_unsupported",
-        "This release does not support the server's authentication; delete the server, or upgrade",
-      );
+      throw UNSUPPORTED_KIND();
     }
     if (saved.outcome === "oauth_unknown") throw CONNECTION_CHANGED();
     if (saved.outcome !== "saved") throw notDone(saved.outcome);
@@ -330,6 +323,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       hint: revocation.hint,
     });
   }
+
+  const { revokeBooked, revokeDue } = createTokenRevoker(deps, remoteFor);
 
   /**
    * Asks the authorization server to revoke what a stored change took out.
@@ -631,10 +626,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
             record.authKind !== "none" &&
             record.acceptedAuthKinds.length === 0
           ) {
-            throw refused(
-              "auth_kind_unsupported",
-              "This release does not support the server's authentication; delete the server, or upgrade",
-            );
+            throw UNSUPPORTED_KIND();
           }
           checkUrl(url);
           const network = await judgedNetwork(
@@ -1047,17 +1039,16 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
       if (result.outcome === "no_credential") throw NO_CREDENTIAL();
       if (result.outcome === "unsupported_kind") {
-        throw refused(
-          "auth_kind_unsupported",
-          "This release does not support the server's authentication; delete the server, or upgrade",
-        );
+        throw UNSUPPORTED_KIND();
       }
       if (result.outcome !== "disconnected") throw notDone(result.outcome);
       return {
         record: result.record,
-        revoked: await revoke(result.revocation, result.record),
+        revoked: await revokeBooked(result.revocationId),
       };
     },
+
+    revokeDue,
 
     /**
      * Sets what the server's tools a tool no owner chose for gets, and the
@@ -1083,14 +1074,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         },
       });
       if (saved.outcome === "stale") throw SAVED_SINCE();
-      if (saved.outcome === "tool_unknown") {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          `tool_choices.${saved.tool}: tool_unknown`,
-          undefined,
-          { field: `tool_choices.${saved.tool}`, reason_code: "tool_unknown" },
-        );
-      }
+      if ("tool" in saved) throw toolRefused("tool_choices", saved);
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
       return { server: view(saved.record), receipt_id: saved.receiptId };
     },
@@ -1169,7 +1153,10 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       caller: Caller,
       serverId: string,
       { check, subject }: Writer,
-    ): Promise<WorkspaceMcpServerRecord> {
+    ): Promise<{
+      record: WorkspaceMcpServerRecord;
+      changes: ReturnType<typeof toolChangesView>;
+    }> {
       const record = await existingChecked(caller, serverId, subject);
       const token = await connectedToken(record, subject);
       const listed = await remoteCall(() => listedNow(record, { token }));
@@ -1184,7 +1171,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
       if (saved.outcome === "stale") throw CONNECTION_CHANGED();
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
-      return saved.record;
+      return { record: saved.record, changes: toolChangesView(saved.changes) };
     },
   };
   // Saving a token, signing in, reading the tools and disconnecting are the
@@ -1227,6 +1214,17 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
 
   return {
     ...service,
+    ...createFolderMethods({
+      store,
+      remoteFor,
+      credentialFor,
+      existingChecked,
+      connectedToken,
+      foldersOf,
+      now,
+      workspaceWriter,
+      agentWriter,
+    }),
 
     async startOAuth(
       caller: Caller,
@@ -1268,14 +1266,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       return view(await readTools(saved, writer));
     },
 
-    async listFolders(
-      caller: Caller,
-      serverId: string,
-    ): Promise<McpAccountFolders> {
-      const { subject } = await workspaceWriter(caller);
-      return foldersOf(caller, serverId, subject);
-    },
-
     async getImpact(
       caller: Caller,
       serverId: string,
@@ -1300,7 +1290,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
     ): Promise<WorkspaceMcpServer> {
       const writer = await workspaceWriter(caller);
-      return view(await readAgain(caller, serverId, writer));
+      const { record, changes } = await readAgain(caller, serverId, writer);
+      return { ...view(record), ...changes };
     },
 
     /**
@@ -1343,7 +1334,27 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
     ): Promise<PersonalMcpConnection> {
       const writer = await personalWriter(caller, serverId);
-      return personal(await readAgain(caller, serverId, writer));
+      const { record, changes } = await readAgain(caller, serverId, writer);
+      return { ...personal(record), ...changes };
+    },
+
+    /** Turns on tools that are off in the caller's own list. */
+    async turnOnPersonalTools(
+      caller: Caller,
+      serverId: string,
+      { tools }: TurnOnPersonalMcpToolsRequest,
+    ): Promise<PersonalMcpConnection> {
+      const { check } = await personalWriter(caller, serverId);
+      const saved = await store.turnOnOwnTools({
+        ...check,
+        subject: { kind: "user", userId: check.actorUserId as UserId },
+        workspaceId: caller.ownerId,
+        serverId,
+        tools,
+      });
+      if ("tool" in saved) throw toolRefused("tools", saved);
+      if (saved.outcome !== "saved") throw notDone(saved.outcome);
+      return personal(saved.record);
     },
 
     async startPersonalOAuth(
@@ -1397,15 +1408,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       );
     },
 
-    async listAgentFolders(
-      caller: Caller,
-      agentId: string,
-      serverId: string,
-    ): Promise<McpAccountFolders> {
-      const { subject } = await agentWriter(caller, agentId);
-      return foldersOf(caller, serverId, subject);
-    },
-
     async getAgentImpact(
       caller: Caller,
       agentId: string,
@@ -1418,13 +1420,17 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       });
     },
 
-    /** Reads the server's tools again with the agent's own connection. */
+    /**
+     * Reads the server's tools again with the agent's own connection, and
+     * answers what changed: `agent_connection` of the agent's tab says it.
+     */
     async refreshAgentTools(
       caller: Caller,
       agentId: string,
       serverId: string,
-    ): Promise<void> {
-      await readAgain(caller, serverId, await agentWriter(caller, agentId));
+    ): Promise<ReturnType<typeof toolChangesView>> {
+      const writer = await agentWriter(caller, agentId);
+      return (await readAgain(caller, serverId, writer)).changes;
     },
 
     /**

@@ -22,6 +22,7 @@ export type SlackWerftWord =
   | "reviewWaitOf"
   | "mergeWait"
   | "replyWait"
+  | "timeWait"
   | "blocked"
   | "fresh"
   | "reconnecting"
@@ -32,9 +33,15 @@ export type SlackWerftWord =
   | "halted"
   | "stopped"
   | "stoppedBy"
+  | "denied"
+  | "deniedBy"
+  | "mentionToGoOn"
   | "resumed"
   | "wentOn"
+  | "finished"
+  | "brokeOff"
   | "over"
+  | "heldForWords"
   | "changedAgain"
   | "sourceDeleted"
   | "done"
@@ -49,7 +56,8 @@ export type SlackWerftWord =
   | "answeredBy"
   | "unreadFiles"
   | "seeProgress"
-  | "seeQuestion";
+  | "seeQuestion"
+  | "openWeb";
 
 const ko = {
   queued: "곧 시작",
@@ -68,6 +76,7 @@ const ko = {
   reviewWaitOf: "{name} 님 검토 기다림",
   mergeWait: "PR 병합 기다림",
   replyWait: "답글 기다림",
+  timeWait: "정한 때에 다시 봄",
   // `{thing}`: what the agent says keeps it from going on.
   blocked: "{thing} 막힘",
   fresh: "새 문맥에서 다시 하는 중",
@@ -79,11 +88,18 @@ const ko = {
   halted: "멈춤",
   stopped: "{at}에 멈췄어요",
   stoppedBy: "{name} 님이 {at}에 멈췄어요",
+  denied: "요청을 거절했어요",
+  deniedBy: "{name} 님이 요청을 거절했어요",
+  // After either of the two, where a reply that names no one stays unheard.
+  mentionToGoOn: "이어서 하려면 에이전트를 멘션하세요",
   resumed: "{at}에 다시 켜졌어요",
   // Under a notice that asked something of a person, where its buttons were:
   // the work went on, or there is nothing left to do of it.
   wentOn: "이어서 하고 있어요",
+  finished: "이어서 했어요",
+  brokeOff: "이어서 하다가 멈췄어요",
   over: "이제 하지 않아도 돼요",
+  heldForWords: "멈춰 있어요. 다시 말하면 그 말과 함께 전해요",
   changedAgain: "그 뒤에 설정이 다시 바뀌었어요",
   sourceDeleted: "원래 글이 지워져 멈춤",
   done: "마침",
@@ -100,6 +116,7 @@ const ko = {
   unreadFiles: "파일 {count}개를 읽지 못함",
   seeProgress: "진행 글 보기",
   seeQuestion: "질문 보기",
+  openWeb: "웹에서 열기",
 } as const satisfies Record<SlackWerftWord, string>;
 
 export const SLACK_WERFT_LINE: Readonly<
@@ -123,6 +140,7 @@ export const SLACK_WERFT_LINE: Readonly<
     reviewWaitOf: "{name} さんのレビュー待ち",
     mergeWait: "PR のマージ待ち",
     replyWait: "返信待ち",
+    timeWait: "決めた時刻にもう一度確認",
     blocked: "{thing} で止まっています",
     fresh: "新しいコンテキストでやり直しています",
     reconnecting: "接続が切れたため再試行しています",
@@ -133,9 +151,16 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "停止",
     stopped: "{at} に停止しました",
     stoppedBy: "{name} さんが {at} に停止しました",
+    denied: "リクエストを拒否しました",
+    deniedBy: "{name} さんがリクエストを拒否しました",
+    mentionToGoOn: "続けるにはエージェントをメンションしてください",
     resumed: "{at} に再開しました",
     wentOn: "続きを進めています",
+    finished: "続きを終えました",
+    brokeOff: "続きを進めましたが、途中で止まりました",
     over: "もう対応しなくて大丈夫です",
+    heldForWords:
+      "停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます",
     changedAgain: "その後、設定がまた変わりました",
     sourceDeleted: "元のメッセージが削除されたため停止",
     done: "完了",
@@ -151,6 +176,7 @@ export const SLACK_WERFT_LINE: Readonly<
     unreadFiles: "読めなかったファイル {count} 件",
     seeProgress: "進行状況を見る",
     seeQuestion: "質問を見る",
+    openWeb: "Webで開く",
   },
   en: {
     queued: "Starting soon",
@@ -169,6 +195,7 @@ export const SLACK_WERFT_LINE: Readonly<
     reviewWaitOf: "Waiting for {name}'s review",
     mergeWait: "Waiting for the PR to merge",
     replyWait: "Waiting for a reply",
+    timeWait: "Looking again at the time set",
     blocked: "Blocked: {thing}",
     fresh: "Starting again in a new context",
     reconnecting: "Connection lost, trying again",
@@ -179,9 +206,16 @@ export const SLACK_WERFT_LINE: Readonly<
     halted: "Stopped",
     stopped: "Stopped at {at}",
     stoppedBy: "Stopped by {name} at {at}",
+    denied: "Request denied",
+    deniedBy: "{name} denied the request",
+    mentionToGoOn: "Mention the agent to go on",
     resumed: "Turned back on at {at}",
     wentOn: "Carrying on with it",
+    finished: "Carried on and finished",
+    brokeOff: "Carried on, then stopped partway",
     over: "You no longer need to do this",
+    heldForWords:
+      "Paused. Write again, and it goes to the agent with your message",
     changedAgain: "The setting was changed again since",
     sourceDeleted: "Stopped because the original message was deleted",
     done: "Done",
@@ -197,6 +231,7 @@ export const SLACK_WERFT_LINE: Readonly<
     unreadFiles: "Files it couldn't read: {count}",
     seeProgress: "See progress",
     seeQuestion: "See the question",
+    openWeb: "Open on the web",
   },
 };
 

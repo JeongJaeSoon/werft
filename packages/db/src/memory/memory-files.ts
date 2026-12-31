@@ -29,7 +29,7 @@ import {
   sessionShownTo,
   uuidIn,
 } from "../access-control/index.ts";
-import { memoryLevelsOf } from "../agents/index.ts";
+import { isAssistant, memoryLevelsOf } from "../agents/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryRevisions } from "../schema.ts";
@@ -116,8 +116,8 @@ export function createMemoryFileStoreWith(
   db: Database,
   channels: MemoryChannels,
   deletions: DeletionRecords,
-  /** Of the row `sessions`, as any reader is served it. */
-  sessionTitle: SQL,
+  /** Of the row `sessions`, as `viewer` is served it. */
+  sessionTitle: (viewer: MemoryFileReader["viewer"]) => SQL,
 ): MemoryFileStore {
   /** Where the agent answers, by the same table a turn's folders are. */
   async function placesOf(reader: MemoryFileReader): Promise<MemoryPlace[]> {
@@ -136,17 +136,20 @@ export function createMemoryFileStoreWith(
       now?.ceiling ?? "off",
     );
     const place = (
-      kind: Exclude<MemoryAudience["kind"], "members">,
+      kind: Exclude<MemoryAudience["kind"], "members" | "assistant">,
       channel: MemoryPlace["channel"] = null,
+      { reads, writes } = MEMORY_FOLDER_TABLE[kind] as {
+        reads: readonly MemoryFolderKind[];
+        writes: MemoryFolderKind | null;
+      },
     ): MemoryPlace => {
-      const { reads, writes } = MEMORY_FOLDER_TABLE[kind];
       return {
         kind,
         channel,
         reads:
           access === "off"
             ? []
-            : (reads as readonly MemoryFolderKind[]).filter(
+            : reads.filter(
                 (folder) =>
                   folder !== "team" ||
                   (team !== null && (kind !== "person" || now?.inside)),
@@ -154,6 +157,9 @@ export function createMemoryFileStoreWith(
         writes: access === "read_write" ? writes : null,
       };
     };
+    if (await isAssistant(db, workspaceId, agentId)) {
+      return [place("person", null, MEMORY_FOLDER_TABLE.assistant)];
+    }
     const present = rowsOf<{
       team_id: string;
       channel_id: string;
@@ -215,7 +221,7 @@ export function createMemoryFileStoreWith(
           to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at,
           c.person AS by_id,
           (SELECT u.display_name FROM users u WHERE u.id = c.person) AS by_name,
-          sessions.id AS session_id, ${sessionTitle} AS session_title,
+          sessions.id AS session_id, ${sessionTitle(reader.viewer)} AS session_title,
           ${FOLDER_COLUMNS}
         FROM (
           SELECT CASE WHEN r.author_user_id IS NULL THEN 'written'

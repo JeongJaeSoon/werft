@@ -38,6 +38,7 @@ import { confirmExecutionGone } from "../testing/launches.ts";
 import { claimedSession, claimLaunch } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { readPlatformMetrics } from "../usage/metrics-reader.ts";
+import { turnRequestersOf, turnsWithNext } from "./attempt-requesters.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { requestContextRestart } from "./context-restart.ts";
 import {
@@ -891,6 +892,16 @@ describe("the release of a worker that went without its last save", () => {
         "go on",
       ].join("\n\n"),
     );
+    // Whoever asked for that work is counted with it, as long as it runs.
+    const counted = async (sequence: number) =>
+      (
+        await turnRequestersOf(db, {
+          sessionId: worker.sessionId,
+          sequence,
+          prepended: [],
+        })
+      ).map((turn) => turn.sequence);
+    expect(await counted(3)).toEqual([2, 3]);
     // Sent again, as when the answer was lost.
     const again = await gateway().nextInput(
       next.worker.principal,
@@ -905,6 +916,16 @@ describe("the release of a worker that went without its last save", () => {
       next.worker.scope,
     );
     expect(later.input?.message).toBe("go on");
+    expect(await counted(4)).toEqual([4]);
+  });
+
+  test("who asked for that work is known before the next turn is handed out", async () => {
+    const worker = await failing();
+    await release(worker);
+    await append(worker);
+    const none = { own: [], counted: [] };
+    const next = await turnsWithNext(db, worker.sessionId, none);
+    expect(next?.counted.map(({ sequence }) => sequence)).toEqual([2, 3]);
   });
 
   test("a context a person started afresh since is told nothing of it", async () => {

@@ -19,12 +19,13 @@ export const WAIT_STATE_VALUES = [
 ] as const;
 export type WaitState = (typeof WAIT_STATE_VALUES)[number];
 
-/** What a wait waits for. */
+/** What a wait waits for: `time` is a set time coming, in a session. */
 export const WAIT_TARGET_KIND_VALUES = [
   "pr_checks",
   "pr_review",
   "pr_merged",
   "slack_reply",
+  "time",
 ] as const;
 export type WaitTargetKind = (typeof WAIT_TARGET_KIND_VALUES)[number];
 
@@ -116,12 +117,14 @@ export type WaitStopReason =
 
 /**
  * Where an inbound event came from: GitHub as the server read it, Slack, or
- * Werft itself, whose push for the session did not go through.
+ * Werft itself, whose push for the session did not go through or whose clock
+ * reached the time set.
  */
 export const INBOUND_SOURCE_VALUES = [
   "github_read",
   "slack",
   "werft_push",
+  "werft_clock",
 ] as const;
 export type InboundSource = (typeof INBOUND_SOURCE_VALUES)[number];
 
@@ -164,5 +167,13 @@ export const INBOUND_DROP_REASON_VALUES = [
   "asker_gone",
   // Told to the person who asked instead: they have to write for more.
   "needs_person",
+  // Checks that passed, or an approval with no words.
+  "nothing_to_do",
+  // Checks that failed on a commit someone else pushed.
+  "not_own_commit",
+  // Checks that failed after the agent stopped mending them.
+  "fix_limit",
+  // Checks run again on a commit whose failures were looked at twice.
+  "commit_limit",
 ] as const;
 export type InboundDropReason = (typeof INBOUND_DROP_REASON_VALUES)[number];

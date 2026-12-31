@@ -9,13 +9,14 @@ import {
   ignoredPathsKey,
   isOwnershipLost,
 } from "@werft-ai/runtime-core";
+import type { CommitsById } from "./attached-commits.ts";
 import { localGit } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
 import { loggedMessageOf } from "./message-of.ts";
 import type { WorkspaceCapture } from "./workspace-capture.ts";
 
-/** Twenty short names and a count fit many times over. */
-const MAX_BYTES = 64 * 1024;
+/** Thousands of attached repositories fit, and the rest is a few names. */
+const MAX_BYTES = 1024 * 1024;
 
 type LeftOutPaths = { count: number; paths: string[] };
 
@@ -27,12 +28,15 @@ type LeftOutPaths = { count: number; paths: string[] };
  * commit with submodules that the session's work started from, by which later
  * runs know which of their commits came with the repository. So does `before`,
  * the lost submodules the restore this work goes on from read: the conversation
- * that was told of them may not be the one the next restore opens.
+ * that was told of them may not be the one the next restore opens. `given` is
+ * the commit each attached repository was at before the session worked on it,
+ * written even where it names none: that none is known is what it says then.
  */
 export function leftOutRecord(
   capture: Pick<WorkspaceCapture, "ignored" | "stashLeftOut" | "submodules">,
   began?: string,
   before: LeftOutPaths = { count: 0, paths: [] },
+  given?: CommitsById,
 ): Uint8Array | undefined {
   const { ignored, stashLeftOut, submodules } = capture;
   const filled = submodules && showable(submodules.filled);
@@ -41,7 +45,7 @@ export function leftOutRecord(
   const lost = showable(names, names.length + unnamed);
   if (
     ignored.count === 0 &&
-    [stashLeftOut, filled, lost, began].every((one) => one === undefined)
+    [stashLeftOut, filled, lost, began, given].every((one) => one === undefined)
   ) {
     return undefined;
   }
@@ -52,6 +56,7 @@ export function leftOutRecord(
       ...(filled && { submodules: filled }),
       ...(lost && { lostSubmodules: lost }),
       ...(began === undefined ? {} : { began }),
+      ...(given && { given }),
     }),
   );
 }
@@ -69,6 +74,8 @@ export async function storeLeftOut(
     began: string | null | undefined;
     /** The lost submodules an earlier restore read. */
     lost: LeftOutPaths | undefined;
+    /** What `attachedCommits` answered. */
+    given: CommitsById | undefined;
     manifestRef: string;
     put: (key: string, bytes: Uint8Array) => Promise<unknown>;
     logger: WorkerLogger;
@@ -85,7 +92,7 @@ export async function storeLeftOut(
     logger.warn("worker.checkpoint.submodules_lost", { count: lost });
   }
   const from = had && began ? began : undefined;
-  const record = leftOutRecord(capture, from, to.lost);
+  const record = leftOutRecord(capture, from, to.lost, to.given);
   if (record === undefined) return;
   try {
     await put(ignoredPathsKey(manifestRef), record);
@@ -114,12 +121,12 @@ function showable(
 /**
  * What a new conversation on a volume kept as it is still has to know of the
  * session's last checkpoint, which that volume may have been restored from:
- * the commit the session began on and the submodules it went without.
+ * the commits its repositories were given at and the submodules it went without.
  */
 export async function readKept(
   { objects, logger }: { objects: CheckpointObjectStore; logger: WorkerLogger },
   { workspace_restore: last }: BootstrapClaimResponse,
-): Promise<Pick<LeftOut, "began" | "lostSubmodules">> {
+): Promise<Pick<LeftOut, "began" | "given" | "lostSubmodules">> {
   return last ? await readLeftOut(objects, logger, last.manifest_ref, 0) : {};
 }
 
@@ -129,7 +136,10 @@ type LeftOut = {
   lostSubmodules?: LeftOutPaths;
   stashLeftOut?: StashLeftOut;
   began?: string;
+  given?: CommitsById;
 };
+
+const COMMIT = /^[0-9a-f]{40,64}$/;
 
 /**
  * What the restore of `manifestRef` left out, read back from beside its
@@ -148,6 +158,7 @@ export async function readLeftOut(
   let emptySubmodules: LeftOutPaths | undefined;
   let lostSubmodules: LeftOutPaths | undefined;
   let began: string | undefined;
+  let given: CommitsById | undefined;
   let ignored = 0;
   let overLimit = 0;
   try {
@@ -167,7 +178,15 @@ export async function readLeftOut(
         record.lostSubmodules?.paths,
         record.lostSubmodules?.count,
       );
-      if (/^[0-9a-f]{40,64}$/.test(record.began)) began = record.began;
+      if (COMMIT.test(record.began)) began = record.began;
+      if (typeof record.given === "object" && record.given !== null) {
+        given = Object.fromEntries(
+          Object.entries(record.given).filter(
+            (one): one is [string, string] =>
+              typeof one[1] === "string" && COMMIT.test(one[1]),
+          ),
+        );
+      }
       const count = (value: unknown) =>
         typeof value === "number" && Number.isSafeInteger(value) && value > 0
           ? value
@@ -188,6 +207,7 @@ export async function readLeftOut(
     ...(emptySubmodules && { emptySubmodules }),
     ...(lostSubmodules && { lostSubmodules }),
     ...(began === undefined ? {} : { began }),
+    ...(given && { given }),
     ...(ignored + overLimit + stashesSkipped === 0
       ? {}
       : { stashLeftOut: { ignored, overLimit, skipped: stashesSkipped } }),

@@ -8,6 +8,8 @@ import {
   healthResponseSchema,
   INT4_MAX,
   postSessionMessageRequestSchema,
+  WEB_BUILD_HEADER_NAME,
+  WEB_BUILD_META_NAME,
 } from "@werft-ai/contracts";
 import {
   ConnectionLineStalledError,
@@ -32,6 +34,7 @@ import {
 } from "./api-reference.ts";
 import {
   BODY_IDLE_TIMEOUT_SECONDS,
+  ingestThenStopClock,
   isKeyAway,
   jsonWithSchema,
   parseJsonBody,
@@ -920,6 +923,67 @@ describe("API validation and errors", () => {
     expect(text).not.toContain("app.test.ts");
   });
 
+  test("[보안] no cache may keep an error, whichever way it was answered, and no other answer changes", async () => {
+    const app = createApiApp({
+      registerRoutes(router) {
+        router.get("/explode", () => {
+          throw new Error("sensitive implementation detail");
+        });
+        router.get("/away", () => {
+          throw new SessionServiceError("BACKEND_UNAVAILABLE", "away");
+        });
+        // An answer a route builds itself, as the ones that proxy another do.
+        router.get("/report.csv", (context) => {
+          const status = Number(context.req.query("status"));
+          return new Response("", {
+            status,
+            headers: { "Cache-Control": "public, max-age=60" },
+          });
+        });
+      },
+      registerPublicRoutes(router) {
+        router.post("/auth/reset", ingestThenStopClock, async (context) => {
+          await parseJsonBody(context, postSessionMessageRequestSchema);
+          return context.body(null, 204);
+        });
+      },
+      registerInternalRoutes() {},
+    });
+    const headers = { Authorization: bearerFor("local-owner") };
+    const seen: [string, number, string | null][] = [];
+    for (const [path, init] of [
+      ["/v1/explode", { headers }],
+      ["/v1/away", { headers }],
+      ["/v1/nope", { headers }],
+      ["/v1/nope", {}],
+      ["/v1/auth/reset", { method: "POST", body: "{}" }],
+      ["/internal/nope", {}],
+      ["/nope.csv", {}],
+      ["/readyz", {}],
+      ["/v1/report.csv?status=404", { headers }],
+      ["/v1/report.csv?status=200", { headers }],
+      ["/v1/report.csv?status=304", { headers }],
+      ["/v1", { headers }],
+    ] as const) {
+      const { status, headers: answered } = await app.request(path, init);
+      seen.push([path, status, answered.get("Cache-Control")]);
+    }
+    expect(seen).toEqual([
+      ["/v1/explode", 500, "no-store"],
+      ["/v1/away", 503, "no-store"],
+      ["/v1/nope", 404, "no-store"],
+      ["/v1/nope", 401, "no-store"],
+      ["/v1/auth/reset", 400, "no-store"],
+      ["/internal/nope", 404, "no-store"],
+      ["/nope.csv", 404, "no-store"],
+      ["/readyz", 503, "no-store"],
+      ["/v1/report.csv?status=404", 404, "no-store"],
+      ["/v1/report.csv?status=200", 200, "public, max-age=60"],
+      ["/v1/report.csv?status=304", 304, "public, max-age=60"],
+      ["/v1", 200, null],
+    ]);
+  });
+
   test("limits that cannot be read answer a retryable 503 that names the setting", async () => {
     const app = createApiApp({
       registerRoutes(router) {
@@ -1083,7 +1147,7 @@ describe("web console (WEB_DIST_DIR)", () => {
       await mkdir(join(dist, "assets"));
       await writeFile(
         join(dist, "index.html"),
-        "<!doctype html><title>web</title>",
+        '<!doctype html><meta name="werft-build" content="1798628822152-2e034975"><title>web</title>',
       );
       await writeFile(join(dist, "assets", "index-abc.js"), "console.log(1)");
       await writeFile(join(dist, "assets", "app-def.js"), "console.log(2)");
@@ -1111,6 +1175,19 @@ describe("web console (WEB_DIST_DIR)", () => {
       expect(asset.headers.get("X-Content-Type-Options")).toBe("nosniff");
       const icon = await app.request("/favicon.svg");
       expect(icon.headers.get("Cache-Control")).toBe("no-cache");
+    });
+  });
+
+  test("names the console it serves on every /v1 answer, as the page does", async () => {
+    await withDist(async (app) => {
+      // Also a refused one: the page it reaches may be an old one.
+      const answer = await app.request("/v1/nothing-here");
+      expect(answer.status).toBe(401);
+      const build = answer.headers.get(WEB_BUILD_HEADER_NAME);
+      expect(build).toBe("1798628822152-2e034975");
+      expect(await (await app.request("/")).text()).toContain(
+        `<meta name="${WEB_BUILD_META_NAME}" content="${build}">`,
+      );
     });
   });
 

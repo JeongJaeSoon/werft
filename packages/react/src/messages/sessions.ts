@@ -37,6 +37,11 @@ import {
   sessionSettingsJa,
   sessionSettingsKo,
 } from "./session-settings.ts";
+import {
+  sessionStatesEn,
+  sessionStatesJa,
+  sessionStatesKo,
+} from "./session-states.ts";
 import { turnOutputEn, turnOutputJa, turnOutputKo } from "./turn-output.ts";
 import { unsavedWorkEn, unsavedWorkJa, unsavedWorkKo } from "./unsaved-work.ts";
 
@@ -53,40 +58,18 @@ export const sessionsKo = {
   "sessions.more": "더 보기",
   "sessions.loadingMore": "불러오는 중…",
   "sessions.column.id": "세션",
-  "sessions.column.status": "작업 상태",
-  "sessions.column.admission": "세션 상태",
+  "sessions.column.status": "상태",
   "sessions.column.runtime": "런타임",
   "sessions.column.lastEvent": "최근 이벤트",
   "sessions.column.created": "만든 시각",
   "sessions.tableLabel": "세션 표",
   "sessions.none": "—",
 
-  "sessions.status.queued": "대기 중",
-  "sessions.status.running": "진행 중",
-  "sessions.status.needs_input": "답변 대기",
-  "sessions.status.needs_approval": "승인 대기",
-  "sessions.status.idle": "쉬는 중",
-  "sessions.status.failed": "실패",
-  "sessions.status.stopped": "멈춤",
-  "sessions.status.cut_off": "하던 일이 끊김",
-  "sessions.status.finished": "마침",
-  "sessions.capacityWait": "서버에 빈 곳을 기다리는 중",
+  ...sessionStatesKo,
   "sessions.isolationWait":
     "이 설치가 필요한 실행 격리 수준을 갖추지 못해 기다리는 중",
-  "sessions.slotWait": "작업 자리를 기다리는 중",
-  "sessions.slotReturnWait": "자리를 넘겨주고 다시 기다리는 중",
   "sessions.waitPlace": "줄 {place}번째",
   "sessions.waitPlacePast": "줄 {counted}번째 뒤",
-
-  "sessions.admission.active": "열림",
-  "sessions.admission.pausing": "일시 정지 중",
-  "sessions.admission.paused": "일시 정지됨",
-  "sessions.admission.resuming": "복원 중",
-  "sessions.admission.stopping": "종료 중",
-  "sessions.admission.stopped": "종료됨",
-  "sessions.admission.recovery_required": "복구 필요",
-  "sessions.admission.closing": "보관 중",
-  "sessions.admission.closed": "보관됨",
 
   "session.id.copy": "세션 ID 복사",
   "session.id.copied": "세션 ID를 복사했습니다.",
@@ -140,6 +123,8 @@ export const sessionsKo = {
   "session.steps.title": "단계",
   "session.steps.progress": "단계 {current}/{total}",
   "session.steps.step": "{number}단계",
+  "session.steps.state.done": "마침",
+  "session.steps.state.failed": "실패",
   "session.steps.state.went_on": "시간이 길어 이어 감",
   "session.steps.state.moved_on": "서버가 내려가 다른 서버에서 이어 감",
   "session.steps.state.unknown": "결과 모름",
@@ -157,6 +142,8 @@ export const sessionsKo = {
   "session.blocked.restoreFailed": "저장 지점에서 복원하지 못했습니다.",
   "session.blocked.remoteBaseRefused":
     "저장소에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 저장 지점에 그대로 있습니다.",
+  "session.blocked.attachedBaseRefused":
+    "이 세션에 붙인 저장소 {repository}에 접근할 수 없어서 복원하지 못했습니다. 바꾼 파일은 저장 지점에 그대로 있습니다.",
   "session.blocked.startupFailed": "작업 환경을 시작하지 못했습니다.",
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
   "session.blocked.reopening":
@@ -222,10 +209,8 @@ export const sessionsKo = {
   "session.pending.continueSession": "세션에서 이어 말하면 이어 갑니다.",
   "session.answer.input": "입력 보기",
   "session.input.tool": "도구",
-  "session.input.change": "바뀌는 것",
   "session.input.reason": "이유",
-  "session.input.title": "제목",
-  "session.input.openedBy": "연 사람",
+  "session.input.rest": "나머지 입력",
   "session.answer.allow": "허용",
   "session.answer.deny": "거절",
   "session.answer.allowFor": "허용: {tool} · {session}",
@@ -252,7 +237,7 @@ export const sessionsKo = {
     "관련된 요청의 글이 Slack에서 삭제되어 도구가 다룬 파일 이름과 내용을 표시하지 않습니다.",
   "session.chat.failed": "실패",
   "session.chat.turnFailed": "턴이 실패했습니다",
-  "session.chat.finished": "세션을 닫음",
+  "session.chat.finished": "세션 종료",
   "session.chat.notRun": "실행 안 함",
   "session.chat.workspaceQuotaExceeded":
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
@@ -267,6 +252,10 @@ export const sessionsKo = {
   "session.share.publicChannel": "채널을 따름(이 에이전트를 쓸 수 있는 사람)",
   "session.share.people": "고른 사람 {count}명",
   "session.share.team": "고른 팀 {count}개",
+  "session.share.peopleInChannel":
+    "고른 사람 {count}명 가운데 지금 비공개 채널에 있는 사람",
+  "session.share.teamInChannel":
+    "고른 팀 {count}개의 사람 가운데 지금 비공개 채널에 있는 사람",
   "session.share.workspace": "담당 팀이 보기(워크스페이스 모두)",
   "session.share.workspaceLimited":
     "담당 팀이 보기(담당 팀, 에이전트 관리자, 오너)",
@@ -276,7 +265,7 @@ export const sessionsKo = {
   "session.controls.title": "세션 조작",
   "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
-    "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
+    "이 요청을 시킨 사람, 에이전트 관리자, 이 에이전트를 맡은 팀의 팀 멤버, 워크스페이스 오너만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.freeText": "직접 적기",
   "session.answer.direct": "직접 답하기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
@@ -306,7 +295,7 @@ export const sessionsKo = {
   "session.composer.hintParked":
     "세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
-  "session.composer.inactive": "끝나지 않은 세션만 메시지를 받습니다.",
+  "session.composer.inactive": "멈춘 세션입니다. 다시 시작한 뒤 보내세요.",
   "session.composer.held":
     "세션이 멈춰 있어 메시지를 받지 않습니다. 세션이 다시 이어지면 쓸 수 있습니다.",
   "session.composer.adminStopped":
@@ -408,8 +397,7 @@ export const sessionsKo = {
   "session.event.cutTurnGaveUp":
     "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
-    "에이전트 관리자나 팀 멤버, 오너가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
-  "session.status.reopening": "다시 여는 중",
+    "에이전트 관리자나 팀 멤버, 오너가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 긴급 정지가 풀린 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
   "session.chat.continue": "이어서 하기",
   "session.recovery.unknown": "마지막 일이 어디까지 됐는지 알 수 없습니다",
   "session.recovery.unknown.hint":
@@ -421,7 +409,7 @@ export const sessionsKo = {
   "session.recovery.startFresh.hint": "이전 대화 문맥이 빠집니다.",
   "session.recovery.retryRestore": RECOVERY_LABELS.ko.retryRestore,
   "session.recovery.retryRestore.hint":
-    "같은 저장 지점으로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
+    "열 수 있는 가장 최근 저장에서 이어 갑니다. 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
     "{model} 모델을 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 오너에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
@@ -435,6 +423,8 @@ export const sessionsKo = {
   "session.event.workerImageReplaced":
     "{from} worker 이미지가 철회되어 {to} 이미지로 띄웁니다.",
   "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
+  "session.event.archivedEventsLost":
+    "서버의 파일 저장소가 이 앞의 옛 기록 {count}건이 든 파일을 잃었습니다. 되살릴 수 없습니다. 그 밖의 기록은 그대로 보입니다.",
   "session.event.checkpointRestoreFallback":
     "마지막 저장 지점을 복원하지 못해 그 전 저장 지점에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
@@ -444,7 +434,7 @@ export const sessionsKo = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로와 git이 추적하지 않는 심볼릭 링크는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspaceBaseMissing":
-    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 지금 브랜치에 없어 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 옮기지 않은 것은 다른 브랜치 {branches}개, stash {stashes}개입니다.",
+    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 옮기지 못해 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 커밋을 다 옮기지 못한 다른 브랜치 {branches}개, 옮기지 못한 stash {stashes}개입니다.",
   ...lostBranchesKo,
   "session.event.workspaceStartedOver":
     "마지막 작업 폴더가 남아 있지 않고 되살릴 저장 지점도 없어 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
@@ -490,6 +480,12 @@ export const sessionsKo = {
     "작업이 멈춰 있는 동안 온 것이라 따로 실행하지 않았습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
+  "session.event.unattendedRefusal":
+    "루틴 회차에는 답할 사람이 없어, 에이전트의 질문을 묻지 않고 거절했습니다.",
+  "session.event.unattendedRefusal.tool":
+    "루틴 회차에는 답할 사람이 없어, 승인이 필요한 {tool} 호출을 묻지 않고 거절했습니다.",
+  "session.event.unattendedRefusal.toolWhy":
+    "루틴 회차에는 답할 사람이 없어, 승인이 필요한 {tool} 호출을 묻지 않고 거절했습니다. 자동 검사가 적은 까닭: {reason}",
   ...turnOutputKo,
 } as const;
 
@@ -502,40 +498,18 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "sessions.more": "Show more",
   "sessions.loadingMore": "Loading…",
   "sessions.column.id": "Session",
-  "sessions.column.status": "Work status",
-  "sessions.column.admission": "Session state",
+  "sessions.column.status": "Status",
   "sessions.column.runtime": "Runtime",
   "sessions.column.lastEvent": "Last event",
   "sessions.column.created": "Created",
   "sessions.tableLabel": "Sessions table",
   "sessions.none": "—",
 
-  "sessions.status.queued": "Queued",
-  "sessions.status.running": "In progress",
-  "sessions.status.needs_input": "Waiting for an answer",
-  "sessions.status.needs_approval": "Awaiting approval",
-  "sessions.status.idle": "Idle",
-  "sessions.status.failed": "Failed",
-  "sessions.status.stopped": "Stopped",
-  "sessions.status.cut_off": "Cut off mid-work",
-  "sessions.status.finished": "Done",
-  "sessions.capacityWait": "Waiting for free server capacity",
+  ...sessionStatesEn,
   "sessions.isolationWait":
     "Waiting: this installation cannot run the required isolation level",
-  "sessions.slotWait": "Waiting for a work slot",
-  "sessions.slotReturnWait": "Gave its slot to other work, waiting again",
   "sessions.waitPlace": "{place} in line",
   "sessions.waitPlacePast": "past {counted} in line",
-
-  "sessions.admission.active": "Open",
-  "sessions.admission.pausing": "Pausing",
-  "sessions.admission.paused": "Paused",
-  "sessions.admission.resuming": "Resuming",
-  "sessions.admission.stopping": "Ending",
-  "sessions.admission.stopped": "Ended",
-  "sessions.admission.recovery_required": "Needs recovery",
-  "sessions.admission.closing": "Archiving",
-  "sessions.admission.closed": "Archived",
 
   "session.id.copy": "Copy session ID",
   "session.id.copied": "Copied the session ID.",
@@ -591,6 +565,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.steps.title": "Steps",
   "session.steps.progress": "Step {current}/{total}",
   "session.steps.step": "Step {number}",
+  "session.steps.state.done": "Done",
+  "session.steps.state.failed": "Failed",
   "session.steps.state.went_on": "Carried on after a long run",
   "session.steps.state.moved_on":
     "Carried on elsewhere as its server shut down",
@@ -611,6 +587,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The session could not be restored from its checkpoint.",
   "session.blocked.remoteBaseRefused":
     "The session could not be restored because its repository cannot be reached. The changed files are still in the checkpoint.",
+  "session.blocked.attachedBaseRefused":
+    "The session could not be restored because {repository}, a repository attached to it, cannot be reached. The changed files are still in the checkpoint.",
   "session.blocked.startupFailed": "The work environment could not start.",
   "session.blocked.retrying": "It will try again shortly.",
   "session.blocked.reopening":
@@ -682,10 +660,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "you can carry on by writing in the session.",
   "session.answer.input": "Show input",
   "session.input.tool": "Tool",
-  "session.input.change": "Change",
   "session.input.reason": "Why",
-  "session.input.title": "Title",
-  "session.input.openedBy": "Opened by",
+  "session.input.rest": "Rest of the input",
   "session.answer.allow": "Allow",
   "session.answer.deny": "Deny",
   "session.answer.allowFor": "Allow: {tool} · {session}",
@@ -713,7 +689,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "A related request was deleted in Slack, so the file names and contents this tool handled are not shown.",
   "session.chat.failed": "Failed",
   "session.chat.turnFailed": "The turn failed",
-  "session.chat.finished": "Session closed",
+  "session.chat.finished": "Session ended",
   "session.chat.notRun": "Not run",
   "session.chat.workspaceQuotaExceeded":
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
@@ -729,6 +705,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Follows the channel (everyone who can use this agent)",
   "session.share.people": "Chosen people: {count}",
   "session.share.team": "Chosen teams: {count}",
+  "session.share.peopleInChannel":
+    "Chosen people: {count} (only those in the private channel now)",
+  "session.share.teamInChannel":
+    "Chosen teams: {count} (only their people in the private channel now)",
   "session.share.workspace": "Responsible team (everyone in the workspace)",
   "session.share.workspaceLimited":
     "Responsible team (the team, agent managers and owners)",
@@ -738,7 +718,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.controls.title": "Session controls",
   "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
-    "Only the person who asked for this, the agent's managers and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
+    "Only the person who asked for this, the agent's managers, the team members of its teams and the workspace's owners can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
   "session.answer.freeText": "Write your own",
   "session.answer.direct": "Write an answer",
   "session.answer.unanswered": "Pick an option or write an answer.",
@@ -768,8 +748,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.hintParked":
     "The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
-  "session.composer.inactive":
-    "Only a session that has not ended takes messages.",
+  "session.composer.inactive": "This session is stopped. Resume it, then send.",
   "session.composer.held":
     "The session is on hold and takes no messages. You can write once it goes on again.",
   "session.composer.adminStopped":
@@ -871,8 +850,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
-    "An agent manager, a team member or an owner emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
-  "session.status.reopening": "Reopening",
+    "An agent manager, a team member or an owner emergency-stopped the agent, so this turn stopped. Once the stop is lifted, press Resume if the session is paused; if not, send a new message straight away.",
   "session.chat.continue": "Continue",
   "session.recovery.unknown": "It is unclear how far the last work got",
   "session.recovery.unknown.hint":
@@ -885,7 +863,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The earlier conversation context is left out.",
   "session.recovery.retryRestore": RECOVERY_LABELS.en.retryRestore,
   "session.recovery.retryRestore.hint":
-    "Restores the same checkpoint again. Press it once what made the restores fail is fixed.",
+    "Goes on from the latest save that opens. Press it once the cause is fixed.",
   "session.event.error.modelConnectionRemoved":
     "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an owner to restore it, or start a new session on settings that use another connection.",
   "session.event.modelMigrated":
@@ -900,6 +878,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.isolationLowered":
     "A dedicated VM was not available, so this session started at Standard.",
+  "session.event.archivedEventsLost":
+    "The server's file storage lost the file with {count} older entries of this session. They cannot be brought back. The rest is still shown.",
   "session.event.checkpointRestoreFallback":
     "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
   "session.event.workspacePathsNotRestored":
@@ -909,7 +889,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out or symbolic links git does not track. Make them again if they are needed: {count} file with a name that cannot be shown",
   "session.event.workspaceBaseMissing":
-    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits not on the branch now, left as uncommitted changes: {commits}. Not carried: other branches {branches}, stash entries {stashes}.",
+    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits that could not be moved, left as uncommitted changes: {commits}. Could not be moved in full: other branches {branches}, stash entries {stashes}.",
   ...lostBranchesEn,
   "session.event.workspaceStartedOver":
     "The last workspace is gone and there was no checkpoint to bring it back from, so the session started on a new one. Make earlier files again if they are needed.",
@@ -956,6 +936,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "This came in while the work was stopped, so it did not run on its own.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent manager to join this channel and connect their Slack account.",
+  "session.event.unattendedRefusal":
+    "No one is there to answer in a routine's run, so the agent's question was refused without asking.",
+  "session.event.unattendedRefusal.tool":
+    "No one is there to answer in a routine's run, so the {tool} call that needed approval was refused without asking.",
+  "session.event.unattendedRefusal.toolWhy":
+    "No one is there to answer in a routine's run, so the {tool} call that needed approval was refused without asking. The automatic check's reason: {reason}",
   ...turnOutputEn,
 };
 
@@ -968,40 +954,18 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "sessions.more": "さらに表示",
   "sessions.loadingMore": "読み込み中…",
   "sessions.column.id": "セッション",
-  "sessions.column.status": "作業状態",
-  "sessions.column.admission": "セッション状態",
+  "sessions.column.status": "状態",
   "sessions.column.runtime": "ランタイム",
   "sessions.column.lastEvent": "最新イベント",
   "sessions.column.created": "作成日時",
   "sessions.tableLabel": "セッション一覧表",
   "sessions.none": "—",
 
-  "sessions.status.queued": "待機中",
-  "sessions.status.running": "進行中",
-  "sessions.status.needs_input": "回答待ち",
-  "sessions.status.needs_approval": "承認待ち",
-  "sessions.status.idle": "入力待ち",
-  "sessions.status.failed": "失敗",
-  "sessions.status.stopped": "停止",
-  "sessions.status.cut_off": "作業が途中で中断",
-  "sessions.status.finished": "完了",
-  "sessions.capacityWait": "サーバーの空きを待っています",
+  ...sessionStatesJa,
   "sessions.isolationWait":
     "このインストールで必要な分離レベルを実行できないため待っています",
-  "sessions.slotWait": "作業枠を待っています",
-  "sessions.slotReturnWait": "枠を譲って再び待っています",
   "sessions.waitPlace": "{place}番目",
   "sessions.waitPlacePast": "{counted}番目より後",
-
-  "sessions.admission.active": "受付中",
-  "sessions.admission.pausing": "一時停止中",
-  "sessions.admission.paused": "一時停止済み",
-  "sessions.admission.resuming": "再開中",
-  "sessions.admission.stopping": "終了中",
-  "sessions.admission.stopped": "終了済み",
-  "sessions.admission.recovery_required": "要復旧",
-  "sessions.admission.closing": "アーカイブ中",
-  "sessions.admission.closed": "アーカイブ済み",
 
   "session.id.copy": "セッションIDをコピー",
   "session.id.copied": "セッションIDをコピーしました。",
@@ -1056,6 +1020,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.steps.title": "ステップ",
   "session.steps.progress": "ステップ {current}/{total}",
   "session.steps.step": "ステップ{number}",
+  "session.steps.state.done": "完了",
+  "session.steps.state.failed": "失敗",
   "session.steps.state.went_on": "長時間のため継続",
   "session.steps.state.moved_on": "サーバー停止のため別のサーバーで継続",
   "session.steps.state.unknown": "結果不明",
@@ -1074,6 +1040,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.restoreFailed": "保存ポイントから復元できませんでした。",
   "session.blocked.remoteBaseRefused":
     "リポジトリにアクセスできないため復元できませんでした。変更したファイルは保存ポイントに残っています。",
+  "session.blocked.attachedBaseRefused":
+    "このセッションに追加したリポジトリ {repository} にアクセスできないため復元できませんでした。変更したファイルは保存ポイントに残っています。",
   "session.blocked.startupFailed": "作業環境を起動できませんでした。",
   "session.blocked.retrying": "しばらくしてから再試行します。",
   "session.blocked.reopening":
@@ -1141,10 +1109,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.continueSession": "セッションで続けて話すと再開します。",
   "session.answer.input": "入力を表示",
   "session.input.tool": "ツール",
-  "session.input.change": "変わるもの",
   "session.input.reason": "理由",
-  "session.input.title": "タイトル",
-  "session.input.openedBy": "作成者",
+  "session.input.rest": "残りの入力",
   "session.answer.allow": "許可",
   "session.answer.deny": "拒否",
   "session.answer.allowFor": "許可: {tool} · {session}",
@@ -1173,7 +1139,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "関連する依頼のメッセージが Slack で削除されたため、ツールが扱ったファイルの名前と内容は表示しません。",
   "session.chat.failed": "失敗",
   "session.chat.turnFailed": "ターンが失敗しました",
-  "session.chat.finished": "セッションを閉じました",
+  "session.chat.finished": "セッション終了",
   "session.chat.notRun": "未実行",
   "session.chat.workspaceQuotaExceeded":
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
@@ -1189,6 +1155,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "チャンネルに従う（このエージェントを使える人）",
   "session.share.people": "選んだ人: {count} 人",
   "session.share.team": "選んだチーム: {count}",
+  "session.share.peopleInChannel":
+    "選んだ人: {count} 人（今その非公開チャンネルにいる人だけ）",
+  "session.share.teamInChannel":
+    "選んだチーム: {count}（今その非公開チャンネルにいる人だけ）",
   "session.share.workspace": "担当チーム（ワークスペースの全員）",
   "session.share.workspaceLimited":
     "担当チーム（担当チーム、エージェント管理者、オーナー）",
@@ -1198,7 +1168,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.controls.title": "セッション操作",
   "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
-    "このリクエストを依頼した人、エージェント管理者、ワークスペースオーナーのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
+    "このリクエストを依頼した人、エージェント管理者、このエージェントを担当するチームのチームメンバー、ワークスペースオーナーのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
   "session.answer.freeText": "自由に入力",
   "session.answer.direct": "自分で答える",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",
@@ -1230,7 +1200,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
   "session.composer.queued": "待機中のメッセージ",
   "session.composer.inactive":
-    "メッセージを受け付けるのは未完了のセッションのみです。",
+    "停止したセッションです。再開してから送ってください。",
   "session.composer.held":
     "セッションが止まっているため、メッセージを受け付けません。セッションが再び続くと書けます。",
   "session.composer.adminStopped":
@@ -1326,8 +1296,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
-    "エージェント管理者、チームメンバー、オーナーのいずれかがエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
-  "session.status.reopening": "開き直し中",
+    "エージェント管理者、チームメンバー、オーナーのいずれかがエージェントを緊急停止したため、このターンは止まりました。緊急停止が解除された後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
   "session.chat.continue": "続きから進める",
   "session.recovery.unknown": "最後の作業がどこまで進んだか分かりません",
   "session.recovery.unknown.hint":
@@ -1340,7 +1309,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "これまでの会話の文脈は引き継がれません。",
   "session.recovery.retryRestore": RECOVERY_LABELS.ja.retryRestore,
   "session.recovery.retryRestore.hint":
-    "同じ保存ポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
+    "開ける最新の保存から続けます。原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":
     "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。オーナーに復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":
@@ -1355,6 +1324,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.isolationLowered":
     "専用VMを使えないため、標準で起動しました。",
+  "session.event.archivedEventsLost":
+    "サーバーのファイルストレージが、このセッションの古い記録 {count} 件が入ったファイルを失いました。元に戻せません。ほかの記録はそのまま表示されます。",
   "session.event.checkpointRestoreFallback":
     "最新の保存ポイントを復元できなかったため、その前の保存ポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.workspacePathsNotRestored":
@@ -1364,7 +1335,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスと git が追跡していないシンボリックリンクは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspaceBaseMissing":
-    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、今のブランチにないため未コミットの変更になったコミット {commits} 件です。移していないのは、他のブランチ {branches} 件と stash {stashes} 件です。",
+    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、移せずに未コミットの変更になったコミット {commits} 件です。コミットをすべては移せなかった他のブランチは {branches} 件、移せなかった stash は {stashes} 件です。",
   ...lostBranchesJa,
   "session.event.workspaceStartedOver":
     "最後の作業スペースが残っておらず、戻せる保存ポイントもないため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",
@@ -1411,6 +1382,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "作業が止まっている間に届いたため、単独では実行しませんでした。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
+  "session.event.unattendedRefusal":
+    "ルーティンの実行中は答える人がいないため、エージェントの質問は確認せずに拒否しました。",
+  "session.event.unattendedRefusal.tool":
+    "ルーティンの実行中は答える人がいないため、承認が必要な{tool}の呼び出しは確認せずに拒否しました。",
+  "session.event.unattendedRefusal.toolWhy":
+    "ルーティンの実行中は答える人がいないため、承認が必要な{tool}の呼び出しは確認せずに拒否しました。自動チェックの理由: {reason}",
   ...turnOutputJa,
   "session.events.more": "もっと見る",
   "session.events.less": "閉じる",

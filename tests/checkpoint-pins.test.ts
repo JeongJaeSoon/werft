@@ -8,9 +8,16 @@ import {
   test,
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import {
   MAX_RESTORE_CONFIGS,
   type RuntimeConfig,
@@ -20,6 +27,7 @@ import * as schema from "@werft-ai/db";
 import {
   createPostgresCheckpointStore,
   forgetLostCheckpoints,
+  LOST_VERSION,
   SESSION_DEFER_REASON_SQL,
 } from "@werft-ai/db";
 import {
@@ -566,7 +574,7 @@ describe("backup → restore re-pin", () => {
       }).catch((e) => e);
       expect(refused).toBeInstanceOf(CheckpointPinError);
       const problems = (refused as CheckpointPinError).problems.join("\n");
-      expect(problems).toContain(`${bundleKey} is not in the restored bucket`);
+      expect(problems).toContain(`${bundleKey} is not in the bucket`);
       expect(problems).toContain(`${untrackedKey} (version`);
       expect(restored.keys().length).toBe(before);
 
@@ -578,9 +586,7 @@ describe("backup → restore re-pin", () => {
         objectsDir: dir,
         rows: [seeded.row],
       }).catch((e) => e);
-      expect(String(taken.message)).toContain(
-        "already exists in the restored bucket",
-      );
+      expect(String(taken.message)).toContain("already exists in the bucket");
     });
   });
 
@@ -1396,6 +1402,8 @@ describe("archived session events through backup → restore", () => {
       sessionId: randomUUID(),
       sha256: sha256Hex(bytes),
       versionId: put.version,
+      day: "2026-01-02",
+      count: 2,
     } satisfies ArchiveRow;
   }
 
@@ -1792,31 +1800,9 @@ async function verifyRestoreQuery(): Promise<string> {
 }
 
 /** What is left open on a session, as the cleanup reads it at its restore days' end. */
-type LeftOpen = "push request" | "recovery" | "task recovery" | "nothing";
+type LeftOpen = "recovery" | "task recovery" | "nothing";
 
 async function leftOpen(client: Pg, sessionId: string, open: LeftOpen) {
-  if (open === "push request") {
-    // A push request's receipts and repository are not the point here.
-    await client.exec("SET session_replication_role = replica");
-    try {
-      await client.query(
-        `INSERT INTO push_requests (id, owner_id, session_id, repository_id,
-           checkpoint_revision, git_commit, target_branch, requested_by,
-           request_receipt_id)
-         VALUES ($1, $2, $3, 'sample-app', 1, $4, $5, '{}'::jsonb, $6)`,
-        [
-          randomUUID(),
-          randomUUID(),
-          sessionId,
-          randomBytes(20).toString("hex"),
-          `agent/${sessionId}`,
-          randomUUID(),
-        ],
-      );
-    } finally {
-      await client.exec("SET session_replication_role = origin");
-    }
-  }
   if (open === "recovery" || open === "task recovery") {
     await client.query(
       `UPDATE sessions SET admission_state = 'recovery_required' WHERE id = $1`,
@@ -1948,7 +1934,6 @@ describe("the session pointers a restore check reads", () => {
     const client = await migratedPGlite();
     try {
       const opens: Record<LeftOpen, string> = {
-        "push request": randomUUID(),
         recovery: randomUUID(),
         "task recovery": randomUUID(),
         nothing: randomUUID(),
@@ -1989,6 +1974,8 @@ async function archiveOf(
   return {
     table: "session_event_archives",
     sessionId,
+    day: "2026-01-02",
+    count: 1,
     ...(await heldObject(objects, objectKey)),
   };
 }
@@ -2241,49 +2228,43 @@ describe("a backup that overlaps the session purge, restored", () => {
     });
   });
 
-  test.each([
-    ["a push request undecided", "push request"],
-    ["a recovery decision, not a task", "recovery"],
-  ] as const)(
-    "S3 a session deleted past its restore days with %s, which the cleanup puts back, is re-pinned and checked like any other",
-    async (_, open) => {
-      await withDir(async (dir) => {
-        const w = await world();
-        const client = await dumped(w, "due");
-        try {
-          await leftOpen(client, w.due.row.sessionId, open);
-          await backUp(w, dir, false);
-          const { restored, repinned, result } = await restoreFrom(
-            w,
-            dir,
-            client,
-          );
-          expect(result).toEqual({
-            checkpoints: sessionsOf(w).sort(),
-            archives: [w.kept.row.sessionId, w.due.row.sessionId].sort(),
-            skipped: { sessions: 0, checkpoints: 0, archives: 0 },
-            objectCountMatches: true,
-          });
-          const row = repinned.find((r) => r.sessionId === w.due.row.sessionId);
-          if (row === undefined) throw new Error("not re-pinned");
-          const plan = await restorePlan(
-            restored,
-            pointerOf({ ...w.due.row, ...row }),
-            w.due,
-          );
-          expect(plan.status).toBe("ready");
-          const checked = await client.query<[string]>(
-            await verifyRestoreQuery(),
-            [],
-            { rowMode: "array" },
-          );
-          expect(checked.rows.map(([id]) => id)).toContain(w.due.row.sessionId);
-        } finally {
-          await client.close();
-        }
-      });
-    },
-  );
+  test("S3 a session deleted past its restore days with a recovery decision, not a task, which the cleanup puts back, is re-pinned and checked like any other", async () => {
+    await withDir(async (dir) => {
+      const w = await world();
+      const client = await dumped(w, "due");
+      try {
+        await leftOpen(client, w.due.row.sessionId, "recovery");
+        await backUp(w, dir, false);
+        const { restored, repinned, result } = await restoreFrom(
+          w,
+          dir,
+          client,
+        );
+        expect(result).toEqual({
+          checkpoints: sessionsOf(w).sort(),
+          archives: [w.kept.row.sessionId, w.due.row.sessionId].sort(),
+          skipped: { sessions: 0, checkpoints: 0, archives: 0 },
+          objectCountMatches: true,
+        });
+        const row = repinned.find((r) => r.sessionId === w.due.row.sessionId);
+        if (row === undefined) throw new Error("not re-pinned");
+        const plan = await restorePlan(
+          restored,
+          pointerOf({ ...w.due.row, ...row }),
+          w.due,
+        );
+        expect(plan.status).toBe("ready");
+        const checked = await client.query<[string]>(
+          await verifyRestoreQuery(),
+          [],
+          { rowMode: "array" },
+        );
+        expect(checked.rows.map(([id]) => id)).toContain(w.due.row.sessionId);
+      } finally {
+        await client.close();
+      }
+    });
+  });
 
   test("S2 objects gone, rows still there when backup.sh captures: the backup refuses", async () => {
     await withDir(async (dir) => {
@@ -2890,6 +2871,287 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       } finally {
         await w.pg.close();
       }
+    });
+  });
+
+  // After a rollback to a release that carries the bucket and leaves the rows
+  // of moved model calls: the same bytes under new versions, none held.
+  describe("repin-moved-calls", () => {
+    const FILES = 3;
+    async function rolledBack() {
+      const before = createMemoryCheckpointObjectStore({ versioned: true });
+      const objects = await restoredBucket();
+      const pg = await migratedPGlite();
+      const files = [];
+      for (let part = 1; part <= FILES; part += 1) {
+        const file = await heldObject(
+          before,
+          `model-call-archive/w/2026-01-02/calls-${part}.jsonl.gz`,
+        );
+        const bytes = await before.get(file.objectKey, file.versionId);
+        if (bytes === undefined) throw new Error("no file");
+        await pg.query(
+          `INSERT INTO model_call_archives (workspace_id, day, part, object_key, version_id,
+             sha256, call_count, bytes, first_ended_at, last_ended_at, named_ids)
+           VALUES (gen_random_uuid(), '2026-01-02', $1, $2, $3, $4, 1, $5, now(), now(), '{}')`,
+          [part, file.objectKey, file.versionId, file.sha256, file.bytes],
+        );
+        files.push({ ...file, content: bytes });
+      }
+      const put = async (key: string, bytes: Uint8Array) => {
+        await objects.overwrite(key, bytes);
+        return (await objects.head(key))?.version as string;
+      };
+      const named = async () =>
+        (
+          await pg.query<{ version_id: string }>(
+            "SELECT version_id FROM model_call_archives ORDER BY object_key",
+          )
+        ).rows.map((row) => row.version_id);
+      return { files, named, objects, pg, put };
+    }
+    type RolledBack = Awaited<ReturnType<typeof rolledBack>>;
+    const withRolledBack = async (run: (w: RolledBack) => Promise<void>) => {
+      const w = await rolledBack();
+      try {
+        await run(w);
+      } finally {
+        await w.pg.close();
+      }
+    };
+
+    test("names and holds the version every file has now, leaves one that is right, and does nothing when run again", async () => {
+      await withRolledBack(async (w) => {
+        const versions: string[] = [];
+        for (const file of w.files)
+          versions.push(await w.put(file.objectKey, file.content));
+        // The first is right already, under a version that is not the newest.
+        const [right] = w.files;
+        if (right === undefined) throw new Error("no file");
+        await w.objects.hold?.(right.objectKey, versions[0] as string);
+        await w.pg.query(
+          "UPDATE model_call_archives SET version_id = $1 WHERE object_key = $2",
+          [versions[0], right.objectKey],
+        );
+        await w.put(right.objectKey, new TextEncoder().encode("later"));
+
+        const first = await runCli(["repin-moved-calls"], w);
+        expect(first.stderr).toEqual([]);
+        expect(first.stdout).toEqual([
+          "3 moved file(s): 2 put right, 1 already right",
+        ]);
+        expect(first.exitCode).toBe(0);
+        expect(await w.named()).toEqual(versions);
+        for (const [index, file] of w.files.entries())
+          expect(
+            (await w.objects.head(file.objectKey, versions[index]))?.held,
+          ).toBe(true);
+
+        const again = await runCli(["repin-moved-calls"], w);
+        expect(again.stdout).toEqual([
+          "3 moved file(s): 0 put right, 3 already right",
+        ]);
+        expect(await w.named()).toEqual(versions);
+      });
+    });
+
+    test.each(["altered", "missing"])(
+      "names a file that is %s and changes nothing of the others",
+      async (how) => {
+        await withRolledBack(async (w) => {
+          const [bad, ...good] = w.files;
+          if (bad === undefined) throw new Error("no file");
+          if (how === "altered")
+            await w.put(bad.objectKey, new TextEncoder().encode("other"));
+          for (const file of good) await w.put(file.objectKey, file.content);
+
+          const run = await runCli(["repin-moved-calls"], w);
+          expect(run.exitCode).toBe(1);
+          expect(run.stderr.join("\n")).toContain(bad.objectKey);
+          for (const file of good) {
+            expect(run.stderr.join("\n")).not.toContain(file.objectKey);
+            expect((await w.objects.head(file.objectKey))?.held).not.toBe(true);
+          }
+          expect(await w.named()).toEqual(w.files.map((f) => f.versionId));
+        });
+      },
+    );
+
+    test("a file the bucket lacks is put back from a backup, whatever else the backup holds", async () => {
+      await withDir(async (dir) => {
+        await withRolledBack(async (w) => {
+          const [gone, altered, ...there] = w.files;
+          if (gone === undefined || altered === undefined)
+            throw new Error("no file");
+          for (const file of there) await w.put(file.objectKey, file.content);
+          const keep = async (objectKey: string, bytes: Uint8Array) => {
+            await mkdir(dirname(join(dir, objectKey)), { recursive: true });
+            await writeFile(join(dir, objectKey), bytes);
+          };
+          await keep(gone.objectKey, gone.content);
+          await keep(altered.objectKey, new TextEncoder().encode("other"));
+
+          const short = await runCli(["repin-moved-calls", dir], w);
+          expect(short.exitCode).toBe(1);
+          expect(short.stderr.join("\n")).toContain(
+            `${altered.objectKey} is not in the bucket`,
+          );
+          expect(short.stderr.join("\n")).not.toContain(gone.objectKey);
+          expect(await w.objects.head(altered.objectKey)).toBeUndefined();
+
+          await keep(altered.objectKey, altered.content);
+          expect((await runCli(["repin-moved-calls", dir], w)).exitCode).toBe(
+            0,
+          );
+          for (const [index, version] of (await w.named()).entries())
+            expect(
+              await w.objects.get(w.files[index]?.objectKey ?? "", version),
+            ).toEqual(w.files[index]?.content);
+        });
+      });
+    });
+
+    test("files given up as lost are the listed ones alone, the others open again, and no later step looks for them", async () => {
+      await withDir(async (dir) => {
+        await withRolledBack(async (w) => {
+          const [gone, ...there] = w.files;
+          if (gone === undefined) throw new Error("no file");
+          const now: string[] = [];
+          for (const file of there)
+            now.push(await w.put(file.objectKey, file.content));
+          await w.pg.exec("SET session_replication_role = replica");
+          await w.pg.query(
+            `INSERT INTO session_event_archives (session_id, from_id, through_id, object_key,
+               version_id, sha256, event_count, bytes, last_created_at, last_occurred_at)
+             VALUES (gen_random_uuid(), 1, 9, 'session-archive/s/events-1-9.jsonl.gz', 'gone', $1, 7, 1,
+               '2026-01-04T23:30:00Z', '2026-01-04T23:30:00Z')`,
+            [gone.sha256],
+          );
+          const lost = [
+            "session-archive/s/events-1-9.jsonl.gz 2026-01-04 7 events",
+            `${gone.objectKey} 2026-01-02 1 calls`,
+          ];
+          const listed = await runCli(["lost-files"], w);
+          expect(listed.stdout).toEqual(lost);
+          expect(listed.exitCode).toBe(0);
+
+          const list = join(dir, "list");
+          await writeFile(list, `${lost[0]}\n`);
+          const refused = await runCli(["give-up-lost-files", list], w);
+          expect(refused.exitCode).toBe(1);
+          expect(refused.stderr.join("\n")).toContain(gone.objectKey);
+          expect(await w.named()).toEqual(w.files.map((f) => f.versionId));
+
+          await writeFile(list, `${lost.join("\n")}\n`);
+          expect((await runCli(["give-up-lost-files", list], w)).exitCode).toBe(
+            0,
+          );
+          expect(await w.named()).toEqual([LOST_VERSION, ...now]);
+          for (const [index, file] of there.entries())
+            expect(
+              (await w.objects.head(file.objectKey, now[index]))?.held,
+            ).toBe(true);
+          expect((await runCli(["lost-files"], w)).stdout).toEqual([]);
+          const backup = await runCli(["capture", dir], w);
+          expect(JSON.parse(backup.stdout[0] ?? "")).toMatchObject({
+            archives: there.length,
+          });
+        });
+      });
+    });
+
+    const answered = (name: string, httpStatusCode?: number) =>
+      Object.assign(new Error(name), { name, $metadata: { httpStatusCode } });
+    test.each([
+      [
+        "a refused connection",
+        Object.assign(new Error("connect ECONNREFUSED"), {
+          code: "ECONNREFUSED",
+        }),
+      ],
+      ["a timeout", answered("TimeoutError")],
+      ["a 500", answered("InternalError", 500)],
+      ["a 503", answered("SlowDown", 503)],
+      ["a 403", answered("AccessDenied", 403)],
+    ])("%s is no lost file: none is listed or marked", async (_, error) => {
+      await withDir(async (dir) => {
+        await withRolledBack(async (w) => {
+          const [first, ...others] = w.files;
+          if (first === undefined) throw new Error("no file");
+          await w.put(first.objectKey, first.content);
+          const list = join(dir, "list");
+          await writeFile(
+            list,
+            w.files.map((f) => `${f.objectKey} 2026-01-02 1 calls\n`).join(""),
+          );
+          const { head, get, stream } = w.objects;
+          const real = { head, get, stream };
+          for (const asked of ["head", "get", "stream"] as const) {
+            Object.assign(w.objects, real, {
+              [asked]: async () => {
+                throw error;
+              },
+            });
+            // The others are gone: a run that went on would list them.
+            expect(others.length).toBeGreaterThan(0);
+            for (const args of [["lost-files"], ["give-up-lost-files", list]])
+              expect(await runCli(args, w)).toMatchObject({
+                exitCode: 1,
+                stdout: [],
+                stderr: [expect.stringContaining(error.message)],
+              });
+          }
+          Object.assign(w.objects, real);
+          expect(await w.named()).toEqual(w.files.map((f) => f.versionId));
+          // Answered again, the same files are found and lost.
+          expect((await runCli(["lost-files"], w)).stdout).toHaveLength(
+            others.length,
+          );
+        });
+      });
+    });
+
+    test("a file whose row was put right while the files were read is not marked lost, nor is any other", async () => {
+      await withDir(async (dir) => {
+        await withRolledBack(async (w) => {
+          const [first] = w.files;
+          if (first === undefined) throw new Error("no file");
+          const list = join(dir, "list");
+          await writeFile(
+            list,
+            `${(await runCli(["lost-files"], w)).stdout.join("\n")}\n`,
+          );
+          const { head } = w.objects;
+          w.objects.head = async (...asked) => {
+            await w.pg.query(
+              "UPDATE model_call_archives SET version_id = 'put right' WHERE object_key = $1",
+              [first.objectKey],
+            );
+            return head.apply(w.objects, asked);
+          };
+          const run = await runCli(["give-up-lost-files", list], w);
+          expect(run.exitCode).toBe(1);
+          expect(run.stderr.join("\n")).toContain(
+            "changed while it was re-pinned",
+          );
+          expect(await w.named()).toEqual(
+            w.files.map((f) => (f === first ? "put right" : f.versionId)),
+          );
+        });
+      });
+    });
+
+    test("a run that stopped between the holds and the rows is finished by the next", async () => {
+      await withRolledBack(async (w) => {
+        const versions: string[] = [];
+        for (const file of w.files) {
+          const version = await w.put(file.objectKey, file.content);
+          await w.objects.hold?.(file.objectKey, version);
+          versions.push(version);
+        }
+        expect((await runCli(["repin-moved-calls"], w)).exitCode).toBe(0);
+        expect(await w.named()).toEqual(versions);
+      });
     });
   });
 

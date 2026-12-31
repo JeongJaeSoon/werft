@@ -32,6 +32,13 @@ const INVITE: InviteRecord = {
   createdAt: new Date("2026-10-11T00:00:00.000Z"),
 };
 
+const REVOCATION = {
+  id: "019a0000-0000-7000-8000-0000000000d1",
+  state: "unconfirmed" as const,
+  server_name: "Docs",
+  server_origin: "https://docs.example.com",
+};
+
 const MEMBER_ROW: MemberRecord = {
   userId: MEMBER,
   email: "member@example.com",
@@ -130,6 +137,21 @@ describe("invite service", () => {
     // The allow goes to the store unrecorded, for it to keep or turn down.
     expect(asked?.decision.decision.outcome).toBe("allow");
     expect(asked?.decision.request.action).toBe("member.manage");
+  });
+
+  test("an invite to an address that stays with somebody's account says whose it is, to whoever manages the members", async () => {
+    const s = service({
+      createInvite: async () => ({ outcome: "address_stays", name: "Kim" }),
+    });
+    await expect(
+      EVERY_ENTRY.issueInvite(s, user(ADMIN, "owner")),
+    ).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "address_stays", member_name: "Kim" },
+    });
+    await expect(
+      EVERY_ENTRY.issueInvite(s, user(MEMBER, "member")),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   test("each write's rule outcomes are its refusals; the rest leave the allow", () => {
@@ -279,6 +301,14 @@ describe("invite service", () => {
                   membershipDisabled: false,
                   accountDisabled: false,
                   primaryOwner: true,
+                  blockedAt: new Date("2026-10-12T00:00:00.000Z"),
+                  endedByProvider: null,
+                  offAtProvider: "Hanbit SSO",
+                  newCompanyAccount: true,
+                  unlinkedFromProvider: "Hanbit SSO",
+                  toConnect: true,
+                  wayBackIn: "none",
+                  tokenRevocations: [REVOCATION],
                   assignedAgents: [],
                   teams: [],
                   lastActiveAt: null,
@@ -303,9 +333,20 @@ describe("invite service", () => {
           user_id: MEMBER,
           disabled_at: null,
           primary_owner: true,
+          blocked_at: "2026-10-12T00:00:00.000Z",
+          token_revocations: [REVOCATION],
           actions: expect.objectContaining({
             disable: { allowed: false, reason: "primary_owner" },
+            unblock: { allowed: false, reason: "company_account_off" },
           }),
+          company_account: {
+            ended_by: null,
+            off_at: "Hanbit SSO",
+            new_account: true,
+            unlinked_from: "Hanbit SSO",
+            to_connect: true,
+            way_in: "none",
+          },
         }),
       ],
       next_cursor: "next",
@@ -373,7 +414,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
       { outcome: "last_owner" },
       error(
         "LAST_OWNER",
-        "The workspace must keep at least one live owner",
+        "The workspace must keep at least one owner who can sign in",
         409,
       ),
     ],

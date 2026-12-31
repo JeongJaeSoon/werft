@@ -5,11 +5,20 @@ import {
   PACKAGE_REGISTRY_NAMES,
   type PackageRegistry,
 } from "@werft-ai/platform";
-import { PACKAGE_ECOSYSTEMS } from "@werft-ai/system/package-advisories";
-import { JUDGED_ECOSYSTEMS } from "../apps/egress-proxy/src/package-security/judge.ts";
+import {
+  JUDGED_ECOSYSTEMS,
+  PACKAGE_ECOSYSTEMS,
+} from "@werft-ai/system/package-advisories";
 import {
   packageAdvisoryList,
+  packageAlerts,
+  packageAllowances,
+  packageUpdateSessions,
   packageVersions,
+  repositoryDependabotAlerts,
+  repositoryLockfiles,
+  repositoryVulnerablePackages,
+  sessionPackageNotices,
   sessionPackageVersions,
 } from "../packages/db/src/schema.ts";
 
@@ -44,6 +53,7 @@ const COLUMNS = {
       generatedAt: "when the list was made",
       triedAt: "when a newer one was last looked for",
       failing: "whether that try failed",
+      checkedSha256: "of the list the versions taken were last judged by",
     },
   },
   package_versions: {
@@ -65,6 +75,100 @@ const COLUMNS = {
       version: "a public package's version",
       early: "one of EARLY_WAYS",
       installedAt: "time",
+    },
+  },
+  package_allowances: {
+    table: packageAllowances,
+    columns: {
+      id: "of the allowance",
+      workspaceId: "whose sessions it is for",
+      registry: "public name",
+      name: "a public package's name",
+      version: "a public package's version, or * for all",
+      reason: "one of PackageHoldReason",
+      allowedByUserId: "the owner",
+      allowedAt: "time",
+      until: "time",
+      endedAt: "time it was taken back",
+    },
+  },
+  package_alerts: {
+    table: packageAlerts,
+    columns: {
+      id: "of the alert",
+      workspaceId: "whose sessions installed it",
+      registry: "public name",
+      name: "a public package's name",
+      version: "a public package's version",
+      advisoryId: "public",
+      installedAt: "time, of no named session",
+      foundAt: "time",
+      resolvedByUserId: "the owner",
+      resolvedAt: "time",
+    },
+  },
+  repository_lockfiles: {
+    table: repositoryLockfiles,
+    columns: {
+      workspaceId: "whose repository it is",
+      repositoryId: "of the catalog",
+      commitSha: "of the default branch",
+      versions: "public packages in its lockfiles",
+      whole: "whether every lockfile was read",
+      readAt: "time",
+      triedAt: "time",
+      checkedSha256: "of the list they were last judged by",
+      updateClaimedAt: "time",
+    },
+  },
+  repository_vulnerable_packages: {
+    table: repositoryVulnerablePackages,
+    columns: {
+      workspaceId: "whose repository it is",
+      repositoryId: "of the catalog",
+      registry: "public name",
+      name: "a public package's name",
+      version: "a public package's version",
+      severity: "critical or high",
+      fixed: "a public package's version",
+      advisories: "public",
+    },
+  },
+  repository_dependabot_alerts: {
+    table: repositoryDependabotAlerts,
+    columns: {
+      workspaceId: "whose agents or sessions use the repository",
+      repositoryId: "of the catalog",
+      state: "one of DependabotAlertsState",
+      packages: "of the repository, for the workspace's owners",
+      readAt: "time",
+      triedAt: "time",
+      answeredAt: "time",
+    },
+  },
+  package_update_sessions: {
+    table: packageUpdateSessions,
+    columns: {
+      sessionId: "goes with the session",
+      repositoryId: "of the catalog",
+      startedAt: "time",
+      checks: "one of PullRequestChecks",
+      checksAt: "time",
+    },
+  },
+  session_package_notices: {
+    table: sessionPackageNotices,
+    columns: {
+      sessionId: "goes with the session",
+      registry: "public name",
+      name: "a public package's name",
+      version: "a public package's version",
+      severity: "critical or high",
+      advisoryId: "public",
+      fixed: "a public package's version",
+      toldAttemptId: "of the session",
+      toldAt: "time",
+      createdAt: "time",
     },
   },
 };

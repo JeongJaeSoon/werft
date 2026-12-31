@@ -1,10 +1,22 @@
 import type { UserId, UserLocale } from "@werft-ai/contracts";
-import { rolesHolding } from "@werft-ai/platform";
+import { ADDRESS_DM_TO, rolesHolding } from "@werft-ai/platform";
 import { eq, inArray, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { users } from "../schema.ts";
-import { hasAgentRelation, someoneHolds } from "./relations.ts";
-import { behindPrivateChannel, shareScope } from "./session-shares.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { memberNow } from "./linked-slack-accounts.ts";
+import {
+  agentNamedInSession,
+  hasAgentRelation,
+  someoneHolds,
+  workspaceAdmin,
+} from "./relations.ts";
+import {
+  behindPrivateChannel,
+  scopeOfShare,
+  shareScope,
+} from "./session-shares.ts";
+import { sessionShownToPerson } from "./session-shown-to-person.ts";
 
 /** A missing Slack link alone must never widen the audience. */
 export function repositoryNoticeFallback(
@@ -76,12 +88,12 @@ const narrowedShareReaches = (sessionId: SQL, userId: SQL) => sql`EXISTS (
   SELECT 1 FROM sessions s
   LEFT JOIN session_shares sh ON sh.session_id = s.id
   WHERE s.id = ${sessionId} AND (
-    coalesce(sh.scope, 'workspace') IN ('workspace', 'private_channel')
+    coalesce(${scopeOfShare(sql`sh`)}, 'workspace') IN ('workspace', 'private_channel')
     OR s.created_by_user_id = ${userId}
-    OR (sh.scope = 'people' AND EXISTS (
+    OR (${scopeOfShare(sql`sh`)} = 'people' AND EXISTS (
       SELECT 1 FROM session_share_targets st
       WHERE st.session_id = s.id AND st.user_id = ${userId}))
-    OR (sh.scope = 'team' AND EXISTS (
+    OR (${scopeOfShare(sql`sh`)} = 'team' AND EXISTS (
       SELECT 1 FROM session_share_targets st
       JOIN member_teams mt ON mt.id = st.team_id AND mt.archived_at IS NULL
       JOIN member_team_members mm ON mm.team_id = mt.id AND mm.removed_at IS NULL
@@ -121,21 +133,80 @@ export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
     ),
   });
 
+/**
+ * SQL: who may be told what became of the addresses they asked for an agent:
+ * a member now, told of the agent.
+ */
+export const addressAskerTold = (
+  db: Database,
+  who: { workspaceId: SQL; userId: SQL; agentId: SQL },
+): SQL => sql`(${memberNow(who.workspaceId, who.userId)}
+  AND ${agentNamedInSession(db, who.workspaceId, { userId: who.userId }, who.agentId)})`;
+
+/** SQL: the person manages the agent, or owns the workspace. */
+export const managesAgent = (
+  db: Database,
+  who: { workspaceId: SQL; userId: SQL; agentId: SQL },
+): SQL => sql`(${workspaceAdmin(db, who.workspaceId, who.userId)}
+  OR ${hasAgentRelation(db, who.workspaceId, who.userId, who.agentId, "manager")})`;
+
+/**
+ * SQL: the member, called in a thread of the channel `channelId`, may open the
+ * session on the web: they are in that channel.
+ */
+export const sessionPageOpens = (
+  db: Database,
+  who: { workspaceId: SQL; userId: SQL; sessionId: SQL; channelId: SQL },
+): SQL => sql`(${memberNow(who.workspaceId, who.userId)}
+  AND ${sessionShownToPerson(db, {
+    ...who,
+    presentIn: (conversationId) => sql`EXISTS (SELECT 1 FROM conversations ic
+      WHERE ic.id = ${conversationId} AND ic.channel_id = ${who.channelId})`,
+  })})`;
+
+const TO_ASKER = Object.values(ADDRESS_DM_TO).flatMap(({ key, to }) =>
+  to === "asker" ? [`${key}%`] : [],
+);
+
+// An owner's answer goes to whoever still manages the agent, or still sees the
+// session they asked it from. The sender asks Slack of the channels in
+// `member_of`, and no other private one lets them in.
+const addressDmHolds = (db: Database, row: SQL) => {
+  const who = {
+    workspaceId: sql`m.workspace_id`,
+    userId: sql`m.user_id`,
+    agentId: sql`${row}.agent_id`,
+  };
+  return sql`(${addressAskerTold(db, who)}
+    AND (${row}.dedupe_key LIKE ANY(ARRAY[${sqlLiterals(TO_ASKER)}])
+      OR ${managesAgent(db, who)}
+      OR ${sessionShownToPerson(db, {
+        sessionId: sql`(${row}.body->>'asked_in_session_id')::uuid`,
+        userId: who.userId,
+        presentIn: (conversationId) => sql`EXISTS (
+          SELECT 1 FROM conversations ic
+          JOIN jsonb_array_elements(${row}.body->'member_of'->'channels') named
+            ON named->>'channel_id' = ic.channel_id
+          WHERE ic.id = ${conversationId})`,
+      })}))`;
+};
+
 const agentAdminDmTo = (db: Database, row: SQL) => ({
   workspaceId: sql`${row}.workspace_id`,
   userId: sql`split_part(${row}.dedupe_key, ':', 3)::uuid`,
   slackUserId: sql`${row}.channel_id`,
-  standing: sql`(${row}.dedupe_key LIKE 'address-requests-cancelled:%'
-    OR (${row}.dedupe_key LIKE 'repository-docker:%'
+  standing: sql`CASE WHEN ${row}.dedupe_key LIKE 'address-requests-%'
+    THEN ${addressDmHolds(db, row)}
+    ELSE ((${row}.dedupe_key LIKE 'repository-docker:%'
     AND ${repositoryNoticeFallback(db, sql`m.workspace_id`, sql`${row}.agent_id`, sql`m.role`)})
-    OR ${hasAgentRelation(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`, "manager")})`,
+    OR ${hasAgentRelation(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`, "manager")}) END`,
 });
 
 /**
  * SQL: the outbox row `row`, a line to an agent's manager (`agent_admin_dm`),
  * may still go. Only a repository notice can fall back to workspace owners,
- * and only while no live agent manager exists. One telling that what a
- * person asked for was cancelled goes to them as the asker.
+ * and only while no live agent manager exists. One telling what became of the
+ * addresses a person asked for goes to them as the asker.
  */
 export const agentAdminDmHolds = (db: Database, row: SQL): SQL =>
   approvalWaitRecipientHolds({
