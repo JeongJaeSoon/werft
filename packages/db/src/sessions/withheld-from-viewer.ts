@@ -9,19 +9,14 @@ import { sessions } from "../schema.ts";
 import { routineTitlesWithheld } from "./routine-titles.ts";
 
 /**
- * What `viewer` is not told of the sessions `ids`: those whose title they are
- * not told, those that do not say which conversation they came of, and those
- * that say nothing of the Slack channel either.
+ * What `viewer` is not told of each of the sessions `ids`, blank as it is
+ * answered: its title, which conversation it came of, and where that was.
  */
 export async function withheldFromViewer(
   db: Database,
   viewer: SessionViewer,
   ids: readonly string[],
-): Promise<{
-  titles: Set<string>;
-  parents: Set<string>;
-  places: Set<string>;
-}> {
+) {
   const parent = sql`${sessions}.parent_conversation_id`;
   const read = await db
     .select({
@@ -37,11 +32,12 @@ export async function withheldFromViewer(
     if (seen) parents.delete(id);
     if (withheld) places.add(id);
   }
-  return {
-    titles: await routineTitlesWithheld(db, viewer, ids),
-    parents,
-    places,
-  };
+  const titles = await routineTitlesWithheld(db, viewer, ids);
+  return (id: string) => ({
+    ...(titles.has(id) && { title: null }),
+    ...(parents.has(id) && { parent_conversation_id: null }),
+    ...(places.has(id) && { slack_permalink: null, slackPlace: null }),
+  });
 }
 
 /** Whether `viewer` is not told which Slack channel the session came from. */

@@ -1267,7 +1267,6 @@ export function createPostgresSessionReader(
         id: row.id,
         ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
-        ...(untold?.titles.has(row.id) ? { title: null } : {}),
         preview: row.preview,
         agent_hidden: saved !== undefined && usable?.has(saved.id) === false,
         agent:
@@ -1285,17 +1284,9 @@ export function createPostgresSessionReader(
           null,
         // One a newer build wrote reads as none.
         channel: knownSurface(row.channel),
-        ...(untold?.places.has(row.id)
-          ? { slack_permalink: null, slackPlace: null }
-          : {
-              slack_permalink:
-                firstTurnOf(row)?.slackMessage?.permalink ?? null,
-              slackPlace: slackPlaceOf(
-                saved?.id,
-                firstTurnOf(row)?.slackMessage,
-              ),
-            }),
+        slack_permalink: firstTurnOf(row)?.slackMessage?.permalink ?? null,
         slack_channel: null,
+        slackPlace: slackPlaceOf(saved?.id, firstTurnOf(row)?.slackMessage),
         revision: row.revision,
         input_wait: summaryWait(inputWaits.get(row.id) ?? null),
         waiting_since: waits.get(row.id)?.since.toISOString() ?? null,
@@ -1310,9 +1301,9 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         wakeup: wakeups.get(row.id) ?? null,
-        parent_conversation_id: untold?.parents.has(row.id)
-          ? null
-          : (row.parentConversationId as ConversationId | null),
+        parent_conversation_id:
+          row.parentConversationId as ConversationId | null,
+        ...untold?.(row.id),
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
         ...(costSeen?.has(row.id) === false
           ? {}
