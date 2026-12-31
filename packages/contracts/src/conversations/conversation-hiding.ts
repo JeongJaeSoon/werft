@@ -3,8 +3,6 @@ import { sessionStatusSchema } from "../api/session.ts";
 import {
   CONVERSATION_DELETE_REASON_VALUES,
   CONVERSATION_DELETION_VALUES,
-  CONVERSATION_HIDE_REASON_VALUES,
-  HIDDEN_CONVERSATION_REASON_VALUES,
   HIDDEN_CONVERSATION_STATE_VALUES,
 } from "../domain/hidden-conversations.ts";
 import { HIDDEN_SESSION_RELATION_VALUES } from "../domain/hidden-sessions.ts";
@@ -18,12 +16,8 @@ import {
   userIdSchema,
 } from "../shared/index.ts";
 
-// Hiding a conversation, asking for it, and the list of the hidden ones.
-// Ids, times and chosen reasons; a title only for who may see it.
-
-export const conversationHideReasonSchema = z.enum(
-  CONVERSATION_HIDE_REASON_VALUES,
-);
+// Hiding and deleting a conversation, and the list of the hidden ones. Ids,
+// times and chosen reasons; a title only for who may see it.
 
 const countSchema = z.number().int().nonnegative();
 
@@ -63,7 +57,6 @@ export const hidingConversationSchema = z
     ),
     /** Lines of the channel's summary came from it. */
     in_channel_summary: z.boolean(),
-    memory_file_count: countSchema,
     pull_request_urls: z.array(z.string()),
     /** The routines made in it, which run on. */
     routine_count: countSchema,
@@ -75,8 +68,26 @@ export const hidingConversationSchema = z
     ),
     /** Work of its sessions ended with nobody knowing how. */
     unsettled_work: z.boolean(),
+    /**
+     * It is what was written in the talk itself, and the talk has threads,
+     * which stay; absent from an older server.
+     */
+    threads_stay: z.boolean().optional(),
   })
   .strict();
+
+/** Why the caller may not hide or delete a conversation. */
+export const HIDING_REFUSAL_VALUES = [
+  "role",
+  "primary_owner_only",
+  /** Only who sees it hides it. */
+  "conversation_unseen",
+  /** An owner is in its private channel, who deletes it. */
+  "owner_in_channel",
+  /** Slack did not say who is in its private channel. */
+  "channel_unknown",
+] as const;
+export type HidingRefusalReason = (typeof HIDING_REFUSAL_VALUES)[number];
 
 export const previewConversationHidingResponseSchema = z.discriminatedUnion(
   "state",
@@ -84,6 +95,11 @@ export const previewConversationHidingResponseSchema = z.discriminatedUnion(
     z
       .object({
         state: z.literal("shown"),
+        /** Each null where the caller may. */
+        hide_refusal: z.enum(HIDING_REFUSAL_VALUES).nullable().optional(),
+        delete_refusal: z.enum(HIDING_REFUSAL_VALUES).nullable().optional(),
+        /** Either takes a `justification`: the person it was with has left. */
+        justification_required: z.boolean().optional(),
         /** Null for one the caller may not see. */
         conversation: hidingConversationSchema.nullable(),
       })
@@ -96,7 +112,6 @@ export const hiddenConversationSchema = z
   .object({
     id: z.uuid(),
     state: z.enum(HIDDEN_CONVERSATION_STATE_VALUES),
-    reason: z.enum(HIDDEN_CONVERSATION_REASON_VALUES),
     hidden_at: timestampSchema,
     /** Null for one hidden again after a restore from a backup. */
     hidden_by_user_id: userIdSchema.nullable(),
@@ -113,18 +128,16 @@ export const hiddenConversationSchema = z
     /** The id it goes by: of its session, or of its topic with none. */
     name_id: z.uuid(),
     restorable: z.boolean(),
+    /** The caller may delete it; absent from an older server. */
+    deletable: z.boolean().optional(),
+    /** Either of the two takes a `justification`. */
+    justification_required: z.boolean().optional(),
     /**
      * Its deletion is booked, and the caller may call it off; absent from an
      * older server.
      */
     deletion_cancellable: z.boolean().optional(),
-    /**
-     * Whether the workspace's Slack app can tell the primary owner of a
-     * deletion the caller books. In the answer to one conversation, to an
-     * owner who is not the primary owner.
-     */
-    primary_owner_told: z.boolean().optional(),
-    /** Null for one the caller hid and may not see. */
+    /** Null for one the caller may not see. */
     conversation: hidingConversationSchema.nullable(),
   })
   .strict();
@@ -136,37 +149,20 @@ export const listHiddenConversationsResponseSchema = z
   })
   .strict();
 
-export const listConversationHideRequestsResponseSchema = z
-  .object({
-    items: z.array(
-      z
-        .object({
-          id: z.uuid(),
-          requested_by_user_id: userIdSchema,
-          requested_at: timestampSchema,
-          reason: conversationHideReasonSchema.nullable(),
-        })
-        .strict(),
-    ),
-  })
-  .strict();
-
-const ownHideRequestSchema = z
-  .object({ id: z.uuid(), requested_at: timestampSchema })
-  .strict();
-
 export const conversationHidingResponseSchema = z
   .object({
-    /** The caller started it, and it is not hidden. */
-    may_request: z.boolean(),
-    /** The caller's request that waits. */
-    request: ownHideRequestSchema.nullable(),
+    /** What the caller may do to it from its menu; both false once hidden. */
+    may_hide: z.boolean(),
+    may_delete: z.boolean(),
     hidden: z
       .object({
+        /** Null where it is not in the caller's list of hidden ones. */
+        id: z.uuid().nullable(),
         hidden_at: timestampSchema,
-        /** When the caller asked for it, if they did. */
-        requested_at: timestampSchema.nullable(),
-        restored_by: z.enum(["owner", "primary_owner"]),
+        /** Who brings it back; `person`: whose conversation it is. */
+        restored_by: z.enum(["you", "person", "owner", "primary_owner"]),
+        /** When its content is deleted, while that can be called off. */
+        delete_after: timestampSchema.nullable(),
         /** Its content is being deleted, or is; nothing brings it back. */
         deletion: z.enum(CONVERSATION_DELETION_VALUES).nullable(),
         /** Its messages in Slack are still there. */
@@ -177,10 +173,6 @@ export const conversationHidingResponseSchema = z
   })
   .strict();
 
-export const requestConversationHidingResponseSchema = z
-  .object({ request: ownHideRequestSchema })
-  .strict();
-
 export type HidingConversationView = z.infer<typeof hidingConversationSchema>;
 export type PreviewConversationHidingResponse = z.infer<
   typeof previewConversationHidingResponseSchema
@@ -189,12 +181,6 @@ export type HiddenConversationView = z.infer<typeof hiddenConversationSchema>;
 export type ListHiddenConversationsResponse = z.infer<
   typeof listHiddenConversationsResponseSchema
 >;
-export type ListConversationHideRequestsResponse = z.infer<
-  typeof listConversationHideRequestsResponseSchema
->;
 export type ConversationHidingResponse = z.infer<
   typeof conversationHidingResponseSchema
->;
-export type RequestConversationHidingResponse = z.infer<
-  typeof requestConversationHidingResponseSchema
 >;

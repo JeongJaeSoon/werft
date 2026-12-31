@@ -174,37 +174,67 @@ test("a token Slack no longer takes disconnects the app and sends nothing more",
   expect([...w.told(w.from), ...w.told(w.to)]).toEqual([]);
 });
 
-test("a request to hide a conversation is told to each owner, and says what became of it where it was told", async () => {
+test("a booked deletion says what became of it where it was told", async () => {
   const w = await world(db);
-  const requestId = randomUUID();
-  await db.execute(sql`
-    INSERT INTO conversation_hide_requests (id, workspace_id, session_id,
-      state, requested_by_user_id, requested_at)
-    VALUES (${requestId}::uuid, ${w.workspaceId}::uuid, gen_random_uuid(),
-      'waiting', ${w.to.id}::uuid, now())`);
+  const [hiddenId, nameId] = [randomUUID(), randomUUID()];
+  const after = new Date(Date.now() + 604_800_000);
+  await db.insert(schema.hiddenConversations).values({
+    id: hiddenId,
+    workspaceId: w.workspaceId,
+    sessionId: nameId as never,
+    state: "delete_scheduled",
+    reason: "other",
+    hiderSaw: true,
+    hiddenAt: new Date(),
+    deleteReason: "personal_data",
+    deleteByUserId: w.to.id,
+    deleteAfter: after,
+  });
+  await db.insert(schema.receipts).values({
+    id: randomUUID(),
+    ownerId: w.workspaceId,
+    operation: "schedule_conversation_deletion",
+    targetRef: { session_id: null, turn_id: null, request_id: null },
+    status: "succeeded",
+    result: {
+      hidden_id: hiddenId,
+      name_id: nameId,
+      delete_after: after.toISOString(),
+    },
+  });
   await schema.enqueueMemberNotice(db, {
     workspaceId: w.workspaceId,
     userId: w.from.id,
-    sourceKey: `hide_request:${requestId}`,
-    kind: "conversation_hide_asked",
-    facts: { requester_name: "김도현", reason: null },
+    sourceKey: `conversation_deletion:${hiddenId}:${after.toISOString()}`,
+    kind: "conversation_deletion_scheduled",
+    facts: {
+      agent_id: randomUUID(),
+      agent_name: null,
+      place: "web",
+      short_id: nameId.slice(0, 8),
+      hidden_id: hiddenId,
+      booker_name: "김도현",
+      reason: "personal_data",
+      delete_after: after.toISOString(),
+    },
   });
   await step(db);
   const [asked] = w.told(w.from);
-  expect(asked?.text).toContain("대화 숨기기 부탁이 왔습니다");
+  expect(asked?.text).toContain("대화 삭제가 예약됐습니다");
   const here = () => slack.updates.filter((update) => update.ts === asked?.ts);
   await step(db);
   expect(here()).toEqual([]);
 
   await db.execute(sql`
-    UPDATE conversation_hide_requests SET state = 'hidden', settled_at = now()
-    WHERE id = ${requestId}::uuid`);
+    UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
+      delete_by_user_id = NULL, delete_after = NULL
+    WHERE id = ${hiddenId}::uuid`);
   await step(db);
   await step(db);
   expect(here()).toEqual([
     expect.objectContaining({
       channelId: w.from.slackUserId.replace("U", "D"),
-      text: expect.stringContaining("오너가 숨겼습니다"),
+      text: expect.stringContaining("삭제 예약이 취소됐습니다"),
     }),
   ]);
   expect(JSON.stringify(here())).not.toContain("/sessions/hidden");

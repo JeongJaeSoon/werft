@@ -1,10 +1,4 @@
-import type {
-  ConversationDeleteReason,
-  ConversationHideReason,
-  ConversationHideRequestState,
-  HiddenConversationReason,
-  UserLocale,
-} from "@werft-ai/contracts";
+import type { ConversationDeleteReason, UserLocale } from "@werft-ai/contracts";
 import type { NewAdminFacts } from "../../access-control/ports/identity-store.ts";
 import type { MemberAccessNotice } from "../../access-control/ports/member-store.ts";
 
@@ -90,49 +84,33 @@ export type MemberNotice =
     }
   /** Another person took the app out: its last notice, to the primary owner. */
   | { kind: "app_disconnected"; facts: { by_name: string } }
-  /** To the primary owner. No `requester_name`: no person asked for the work. */
-  | {
-      kind: "conversation_hidden";
-      facts: NoticedConversation & {
-        hidden_id: string;
-        hider_name: string;
-        requester_name: string | null;
-        reason: HiddenConversationReason;
-      };
-    }
+  /** To who spoke in a conversation somebody else hid. */
+  | { kind: "conversation_hidden_yours"; facts: NoticedConversation }
   /**
-   * To who spoke in a conversation an owner hid, `done` if they had asked
-   * for it; `restored_by` is who can bring it back.
+   * To the primary owner: another owner booked a conversation's deletion.
+   * Null `reason`: they wrote one, which stays in the audit log.
    */
-  | {
-      kind: "conversation_hidden_yours" | "conversation_hide_done";
-      facts: NoticedConversation & { restored_by: "owner" | "primary_owner" };
-    }
-  /** To who asked for one to be hidden, which stays as it was. */
-  | { kind: "conversation_hide_refused"; facts: NoticedConversation }
-  /** To the owners; nothing in it tells which conversation. */
-  | {
-      kind: "conversation_hide_asked";
-      facts: { requester_name: string; reason: ConversationHideReason | null };
-    }
-  /** To the primary owner: another owner booked a conversation's deletion. */
   | {
       kind: "conversation_deletion_scheduled";
       facts: NoticedConversation & {
         hidden_id: string;
         booker_name: string;
-        requester_name: string | null;
-        reason: ConversationDeleteReason;
+        reason: ConversationDeleteReason | null;
         delete_after: string;
       };
     }
+  /** To who spoke in one whose deletion somebody else booked. */
+  | {
+      kind: "conversation_deletion_scheduled_yours";
+      facts: NoticedConversation & { delete_after: string };
+    }
   /**
-   * To the owner who booked it: the primary owner called it off. They may not
-   * see the conversation, so its id alone names it.
+   * To who was told of a deletion, and the owner who booked it: it was called
+   * off. `hidden_id` for those who have it in their list.
    */
   | {
       kind: "conversation_deletion_cancelled";
-      facts: { hidden_id: string; short_id: string };
+      facts: { hidden_id: string | null; short_id: string };
     }
   /** To the primary owner: booked deletions were let go, all told at once. */
   | { kind: "conversation_deletions_released"; facts: { count: number } }
@@ -185,13 +163,10 @@ export const MEMBER_NOTICE_TO = {
   company_accounts_off: "owner",
   company_accounts_unread: "owner",
   app_disconnected: "primary_owner",
-  conversation_hidden: "primary_owner",
   conversation_hidden_yours: "self",
-  conversation_hide_done: "self",
-  conversation_hide_refused: "self",
-  conversation_hide_asked: "owner",
   conversation_deletion_scheduled: "primary_owner",
-  conversation_deletion_cancelled: "owner",
+  conversation_deletion_scheduled_yours: "self",
+  conversation_deletion_cancelled: "self",
   conversation_deletions_released: "primary_owner",
   slack_apps_to_approve: "approver",
   malicious_package_found: "owner",
@@ -277,25 +252,14 @@ export type MemberNoticeOver = Pick<
 > & {
   channelId: string;
   slackTs: string;
-} & MemberNoticeSettled;
-
-export type MemberNoticeSettled =
-  | { kind: "conversation_hide_asked"; settled: HideAskSettled }
-  | {
-      kind: "conversation_deletion_scheduled";
-      /** Null where its booking left no name to tell it by. */
-      settled: DeletionSettled | null;
-    };
+  /** Null where its booking left no name to tell it by. */
+  settled: DeletionSettled | null;
+};
 
 /** `begun`: its time came, after which nobody calls it off. */
 export type DeletionSettled = {
   short_id: string;
   state: "cancelled" | "begun";
-};
-
-export type HideAskSettled = {
-  requester_name: string;
-  state: Exclude<ConversationHideRequestState, "waiting">;
 };
 
 export type MemberNoticeStore = {

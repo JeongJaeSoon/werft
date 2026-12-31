@@ -1,14 +1,14 @@
 import { z } from "zod";
+import { justificationSchema } from "../access-control/session-share-requests.ts";
+import { CONVERSATION_DELETE_REASON_VALUES } from "../domain/hidden-conversations.ts";
 import {
   opaqueCursorSchema,
   PAGE_LIMIT_DEFAULT,
   PAGE_LIMIT_MAX,
-  sessionIdSchema,
 } from "../shared/index.ts";
-import { conversationHideReasonSchema } from "./conversation-hiding.ts";
 
-// What hiding a conversation is asked with. Apart from the answers, which the
-// core package's `./schemas` entry carries.
+// What hiding and deleting a conversation is asked with. Apart from the
+// answers, which the core package's `./schemas` entry carries.
 
 /**
  * What names a conversation: the id of a session of it or of its topic, the
@@ -21,16 +21,31 @@ export const previewConversationHidingQuerySchema = z.object({
   conversation: conversationNameSchema,
 });
 
-export const hideConversationRequestSchema = z.union([
+export const hideConversationRequestSchema = z
+  .object({
+    conversation: conversationNameSchema,
+    /** For a conversation of a person who left, and kept with the decision. */
+    justification: justificationSchema.optional(),
+  })
+  .strict();
+
+export const restoreHiddenConversationRequestSchema =
+  hideConversationRequestSchema.pick({ justification: true });
+
+/** One reason: chosen, or written for a conversation of a person who left. */
+export const deleteConversationRequestSchema = z.union([
   z
     .object({
       conversation: conversationNameSchema,
-      reason: conversationHideReasonSchema,
-      /** The copies to leave as they are. */
-      keep_session_ids: z.array(sessionIdSchema).max(1000).default([]),
+      reason: z.enum(CONVERSATION_DELETE_REASON_VALUES),
     })
     .strict(),
-  z.object({ hide_request_id: z.uuid() }).strict(),
+  z
+    .object({
+      conversation: conversationNameSchema,
+      justification: justificationSchema,
+    })
+    .strict(),
 ]);
 
 export const hiddenConversationParamsSchema = z.object({ id: z.uuid() });
@@ -50,19 +65,15 @@ export const conversationHidingQuerySchema = z.object({
   conversation_id: z.uuid(),
 });
 
-export const requestConversationHidingRequestSchema = z
-  .object({
-    conversation_id: z.uuid(),
-    reason: conversationHideReasonSchema.nullable().default(null),
-  })
-  .strict();
-
 export type HideConversationRequest = z.infer<
   typeof hideConversationRequestSchema
 >;
+export type RestoreHiddenConversationRequest = z.infer<
+  typeof restoreHiddenConversationRequestSchema
+>;
+export type DeleteConversationRequest = z.infer<
+  typeof deleteConversationRequestSchema
+>;
 export type ListHiddenConversationsQuery = z.infer<
   typeof listHiddenConversationsQuerySchema
->;
-export type RequestConversationHidingRequest = z.infer<
-  typeof requestConversationHidingRequestSchema
 >;

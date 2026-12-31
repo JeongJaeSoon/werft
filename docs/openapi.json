@@ -290,7 +290,6 @@
                                   "audit_slack_text.manage",
                                   "session.cleanup_restore",
                                   "conversation.hide",
-                                  "conversation.hide_request",
                                   "conversation.delete",
                                   "session.execution_revoke",
                                   "session.close_pull_requests",
@@ -445,7 +444,6 @@
                                   "audit_slack_text.manage",
                                   "session.cleanup_restore",
                                   "conversation.hide",
-                                  "conversation.hide_request",
                                   "conversation.delete",
                                   "session.execution_revoke",
                                   "session.close_pull_requests",
@@ -603,7 +601,6 @@
                               "audit_slack_text.manage",
                               "session.cleanup_restore",
                               "conversation.hide",
-                              "conversation.hide_request",
                               "conversation.delete",
                               "session.execution_revoke",
                               "session.close_pull_requests",
@@ -758,7 +755,6 @@
                               "audit_slack_text.manage",
                               "session.cleanup_restore",
                               "conversation.hide",
-                              "conversation.hide_request",
                               "conversation.delete",
                               "session.execution_revoke",
                               "session.close_pull_requests",
@@ -9632,7 +9628,6 @@
                               "audit_slack_text.manage",
                               "session.cleanup_restore",
                               "conversation.hide",
-                              "conversation.hide_request",
                               "conversation.delete",
                               "session.execution_revoke",
                               "session.close_pull_requests",
@@ -9787,7 +9782,6 @@
                               "audit_slack_text.manage",
                               "session.cleanup_restore",
                               "conversation.hide",
-                              "conversation.hide_request",
                               "conversation.delete",
                               "session.execution_revoke",
                               "session.close_pull_requests",
@@ -9896,7 +9890,6 @@
                     "audit_slack_text.manage",
                     "session.cleanup_restore",
                     "conversation.hide",
-                    "conversation.hide_request",
                     "conversation.delete",
                     "session.execution_revoke",
                     "session.close_pull_requests",
@@ -10232,7 +10225,6 @@
                               "audit_slack_text.manage",
                               "session.cleanup_restore",
                               "conversation.hide",
-                              "conversation.hide_request",
                               "conversation.delete",
                               "session.execution_revoke",
                               "session.close_pull_requests",
@@ -10387,7 +10379,6 @@
                               "audit_slack_text.manage",
                               "session.cleanup_restore",
                               "conversation.hide",
-                              "conversation.hide_request",
                               "conversation.delete",
                               "session.execution_revoke",
                               "session.close_pull_requests",
@@ -10539,7 +10530,6 @@
                               "audit_slack_text.manage",
                               "session.cleanup_restore",
                               "conversation.hide",
-                              "conversation.hide_request",
                               "conversation.delete",
                               "session.execution_revoke",
                               "session.close_pull_requests",
@@ -10694,7 +10684,6 @@
                               "audit_slack_text.manage",
                               "session.cleanup_restore",
                               "conversation.hide",
-                              "conversation.hide_request",
                               "conversation.delete",
                               "session.execution_revoke",
                               "session.close_pull_requests",
@@ -10863,7 +10852,6 @@
                     "audit_slack_text.manage",
                     "session.cleanup_restore",
                     "conversation.hide",
-                    "conversation.hide_request",
                     "conversation.delete",
                     "session.execution_revoke",
                     "session.close_pull_requests",
@@ -10948,7 +10936,6 @@
                           "audit_slack_text.manage",
                           "session.cleanup_restore",
                           "conversation.hide",
-                          "conversation.hide_request",
                           "conversation.delete",
                           "session.execution_revoke",
                           "session.close_pull_requests",
@@ -11095,7 +11082,6 @@
                           "audit_slack_text.manage",
                           "session.cleanup_restore",
                           "conversation.hide",
-                          "conversation.hide_request",
                           "conversation.delete",
                           "session.execution_revoke",
                           "session.close_pull_requests",
@@ -12872,7 +12858,7 @@
             ]
           },
           "parent_conversation_id": {
-            "description": "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
+            "description": "The conversation whose turn opened the session as a task, or null: for a session no conversation opened, and for a caller who may not see that conversation. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "string",
@@ -13975,7 +13961,7 @@
             ]
           },
           "parent_conversation_id": {
-            "description": "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
+            "description": "The conversation whose turn opened the session as a task, or null: for a session no conversation opened, and for a caller who may not see that conversation. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "string",
@@ -23501,6 +23487,43 @@
                 "type": "string",
                 "const": "shown"
               },
+              "hide_refusal": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "role",
+                      "primary_owner_only",
+                      "conversation_unseen",
+                      "owner_in_channel",
+                      "channel_unknown"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "delete_refusal": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "role",
+                      "primary_owner_only",
+                      "conversation_unseen",
+                      "owner_in_channel",
+                      "channel_unknown"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "justification_required": {
+                "type": "boolean"
+              },
               "conversation": {
                 "anyOf": [
                   {
@@ -23695,11 +23718,6 @@
                       "in_channel_summary": {
                         "type": "boolean"
                       },
-                      "memory_file_count": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      },
                       "pull_request_urls": {
                         "type": "array",
                         "items": {
@@ -23740,6 +23758,9 @@
                       },
                       "unsettled_work": {
                         "type": "boolean"
+                      },
+                      "threads_stay": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -23752,7 +23773,6 @@
                       "last_at",
                       "sessions",
                       "in_channel_summary",
-                      "memory_file_count",
                       "pull_request_urls",
                       "routine_count",
                       "routines",
@@ -23794,6 +23814,36 @@
         ]
       },
       "HideConversationRequest": {
+        "type": "object",
+        "properties": {
+          "conversation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "justification": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "conversation"
+        ],
+        "additionalProperties": false
+      },
+      "RestoreHiddenConversationRequest": {
+        "type": "object",
+        "properties": {
+          "justification": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "additionalProperties": false
+      },
+      "DeleteConversationRequest": {
         "anyOf": [
           {
             "type": "object",
@@ -23806,73 +23856,40 @@
               "reason": {
                 "type": "string",
                 "enum": [
-                  "sensitive",
-                  "mistake",
+                  "personal_data",
+                  "secret",
+                  "requested",
                   "other"
                 ]
-              },
-              "keep_session_ids": {
-                "default": [],
-                "maxItems": 1000,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                }
               }
             },
             "required": [
               "conversation",
-              "reason",
-              "keep_session_ids"
+              "reason"
             ],
             "additionalProperties": false
           },
           {
             "type": "object",
             "properties": {
-              "hide_request_id": {
+              "conversation": {
                 "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "justification": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
               }
             },
             "required": [
-              "hide_request_id"
+              "conversation",
+              "justification"
             ],
             "additionalProperties": false
           }
         ]
-      },
-      "ScheduleConversationDeletionRequest": {
-        "type": "object",
-        "properties": {
-          "current_password": {
-            "type": "string",
-            "minLength": 12
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "personal_data",
-              "secret",
-              "requested",
-              "other"
-            ]
-          },
-          "session_count": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "current_password",
-          "reason",
-          "session_count"
-        ],
-        "additionalProperties": false
       },
       "HiddenConversation": {
         "type": "object",
@@ -23889,15 +23906,6 @@
               "delete_scheduled",
               "deleting",
               "deleted"
-            ]
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "sensitive",
-              "mistake",
-              "other",
-              "asked"
             ]
           },
           "hidden_at": {
@@ -23989,10 +23997,13 @@
           "restorable": {
             "type": "boolean"
           },
-          "deletion_cancellable": {
+          "deletable": {
             "type": "boolean"
           },
-          "primary_owner_told": {
+          "justification_required": {
+            "type": "boolean"
+          },
+          "deletion_cancellable": {
             "type": "boolean"
           },
           "conversation": {
@@ -24189,11 +24200,6 @@
                   "in_channel_summary": {
                     "type": "boolean"
                   },
-                  "memory_file_count": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
                   "pull_request_urls": {
                     "type": "array",
                     "items": {
@@ -24234,6 +24240,9 @@
                   },
                   "unsettled_work": {
                     "type": "boolean"
+                  },
+                  "threads_stay": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -24246,7 +24255,6 @@
                   "last_at",
                   "sessions",
                   "in_channel_summary",
-                  "memory_file_count",
                   "pull_request_urls",
                   "routine_count",
                   "routines",
@@ -24263,7 +24271,6 @@
         "required": [
           "id",
           "state",
-          "reason",
           "hidden_at",
           "hidden_by_user_id",
           "delete_reason",
@@ -24304,104 +24311,47 @@
         ],
         "additionalProperties": false
       },
-      "ListConversationHideRequestsResponse": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "requested_by_user_id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "requested_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                },
-                "reason": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "sensitive",
-                        "mistake",
-                        "other"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "requested_by_user_id",
-                "requested_at",
-                "reason"
-              ],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "additionalProperties": false
-      },
       "ConversationHidingResponse": {
         "type": "object",
         "properties": {
-          "may_request": {
+          "may_hide": {
             "type": "boolean"
           },
-          "request": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "requested_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                  }
-                },
-                "required": [
-                  "id",
-                  "requested_at"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "may_delete": {
+            "type": "boolean"
           },
           "hidden": {
             "anyOf": [
               {
                 "type": "object",
                 "properties": {
+                  "id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "hidden_at": {
                     "type": "string",
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                   },
-                  "requested_at": {
+                  "restored_by": {
+                    "type": "string",
+                    "enum": [
+                      "you",
+                      "person",
+                      "owner",
+                      "primary_owner"
+                    ]
+                  },
+                  "delete_after": {
                     "anyOf": [
                       {
                         "type": "string",
@@ -24411,13 +24361,6 @@
                       {
                         "type": "null"
                       }
-                    ]
-                  },
-                  "restored_by": {
-                    "type": "string",
-                    "enum": [
-                      "owner",
-                      "primary_owner"
                     ]
                   },
                   "deletion": {
@@ -24439,9 +24382,10 @@
                   }
                 },
                 "required": [
+                  "id",
                   "hidden_at",
-                  "requested_at",
                   "restored_by",
+                  "delete_after",
                   "deletion",
                   "in_slack"
                 ],
@@ -24454,69 +24398,9 @@
           }
         },
         "required": [
-          "may_request",
-          "request",
+          "may_hide",
+          "may_delete",
           "hidden"
-        ],
-        "additionalProperties": false
-      },
-      "RequestConversationHidingRequest": {
-        "type": "object",
-        "properties": {
-          "conversation_id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "reason": {
-            "default": null,
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "sensitive",
-                  "mistake",
-                  "other"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "conversation_id",
-          "reason"
-        ],
-        "additionalProperties": false
-      },
-      "RequestConversationHidingResponse": {
-        "type": "object",
-        "properties": {
-          "request": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              "requested_at": {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-              }
-            },
-            "required": [
-              "id",
-              "requested_at"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "request"
         ],
         "additionalProperties": false
       },
@@ -32964,41 +32848,6 @@
                     "properties": {
                       "kind": {
                         "type": "string",
-                        "const": "delete_conversation"
-                      },
-                      "hidden_id": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      "reason": {
-                        "type": "string",
-                        "enum": [
-                          "personal_data",
-                          "secret",
-                          "requested",
-                          "other"
-                        ]
-                      },
-                      "session_count": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 9007199254740991
-                      }
-                    },
-                    "required": [
-                      "kind",
-                      "hidden_id",
-                      "reason",
-                      "session_count"
-                    ],
-                    "additionalProperties": false
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "kind": {
-                        "type": "string",
                         "const": "create_password"
                       }
                     },
@@ -35446,41 +35295,6 @@
                 "required": [
                   "kind",
                   "user_id"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "delete_conversation"
-                  },
-                  "hidden_id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
-                  "reason": {
-                    "type": "string",
-                    "enum": [
-                      "personal_data",
-                      "secret",
-                      "requested",
-                      "other"
-                    ]
-                  },
-                  "session_count": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "kind",
-                  "hidden_id",
-                  "reason",
-                  "session_count"
                 ],
                 "additionalProperties": false
               },
@@ -49014,7 +48828,6 @@
                 "audit_slack_text.manage",
                 "session.cleanup_restore",
                 "conversation.hide",
-                "conversation.hide_request",
                 "conversation.delete",
                 "session.execution_revoke",
                 "session.close_pull_requests",
@@ -49088,7 +48901,6 @@
                 "audit_slack_text.manage",
                 "session.cleanup_restore",
                 "conversation.hide",
-                "conversation.hide_request",
                 "conversation.delete",
                 "session.execution_revoke",
                 "session.close_pull_requests",
@@ -60349,7 +60161,6 @@
                 "audit_slack_text.manage",
                 "session.cleanup_restore",
                 "conversation.hide",
-                "conversation.hide_request",
                 "conversation.delete",
                 "session.execution_revoke",
                 "session.close_pull_requests",
@@ -62188,7 +61999,6 @@
                 "audit_slack_text.manage",
                 "session.cleanup_restore",
                 "conversation.hide",
-                "conversation.hide_request",
                 "conversation.delete",
                 "session.execution_revoke",
                 "session.close_pull_requests",
@@ -66545,7 +66355,6 @@
                 "audit_slack_text.manage",
                 "session.cleanup_restore",
                 "conversation.hide",
-                "conversation.hide_request",
                 "conversation.delete",
                 "session.execution_revoke",
                 "session.close_pull_requests",
@@ -66802,7 +66611,6 @@
                 "audit_slack_text.manage",
                 "session.cleanup_restore",
                 "conversation.hide",
-                "conversation.hide_request",
                 "conversation.delete",
                 "session.execution_revoke",
                 "session.close_pull_requests",
@@ -69063,7 +68871,6 @@
                       "audit_slack_text.manage",
                       "session.cleanup_restore",
                       "conversation.hide",
-                      "conversation.hide_request",
                       "conversation.delete",
                       "session.execution_revoke",
                       "session.close_pull_requests",
@@ -91251,18 +91058,6 @@
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                 },
-                "requested_at": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "deletion": {
                   "anyOf": [
                     {
@@ -91285,7 +91080,6 @@
                 "topic_id",
                 "started_at",
                 "hidden_at",
-                "requested_at",
                 "deletion",
                 "in_slack"
               ],
@@ -92831,18 +92625,6 @@
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                 },
-                "requested_at": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "date-time",
-                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "deletion": {
                   "anyOf": [
                     {
@@ -92865,7 +92647,6 @@
                 "topic_id",
                 "started_at",
                 "hidden_at",
-                "requested_at",
                 "deletion",
                 "in_slack"
               ],
@@ -105155,7 +104936,7 @@
             }
           },
           "409": {
-            "description": "- `LOGIN_LINK_REQUIRED`: The verified address has an account this external login cannot be joined to: it already has another account of this issuer, or, for an invite, the provider vouches for another address. Nothing is joined; sign in with the existing account, or ask an owner.\n- `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. An invite or a link flow only. `details.reason_code` is `login_method_linked` when a user already has this (issuer, subject), `issuer_linked` when the user linking already has another account of this issuer.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active owner of the workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).\n- `REQUEST_STALE`: The request was made against state that has since moved on. A reauthentication flow only, for `delete_conversation`: a deletion is already booked or under way (`details.reason_code: wrong_state`), or the person is shown another number of sessions with it than the action's `session_count` (`sessions_changed`). `404` when the conversation is no longer hidden, or not in the person's list.",
+            "description": "- `LOGIN_LINK_REQUIRED`: The verified address has an account this external login cannot be joined to: it already has another account of this issuer, or, for an invite, the provider vouches for another address. Nothing is joined; sign in with the existing account, or ask an owner.\n- `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. An invite or a link flow only. `details.reason_code` is `login_method_linked` when a user already has this (issuer, subject), `issuer_linked` when the user linking already has another account of this issuer.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. A reauthentication flow only: the action no longer applies. For `transfer_primary_owner`, the other person is not an active owner of the workspace (`details.reason_code: not_eligible`), or has no password while password sign-in is closed (`no_password`). For `create_password`, the account has been given one meanwhile (`has_password`).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -105179,8 +104960,7 @@
                               "enum": [
                                 "LOGIN_LINK_REQUIRED",
                                 "ALREADY_EXISTS",
-                                "REVISION_CONFLICT",
-                                "REQUEST_STALE"
+                                "REVISION_CONFLICT"
                               ]
                             }
                           }
@@ -143228,10 +143008,10 @@
       "get": {
         "operationId": "previewConversationHiding",
         "tags": [
-          "Owner"
+          "Sessions"
         ],
-        "summary": "What hiding a conversation would take with it",
-        "description": "Owners, signed in. `conversation` names one: the id of a session of it or of its topic, the console address of the session, a link to a Slack message in it, or the first eight characters of a session's id. A conversation the caller may see answers with its place, its sessions and the copies made from them, and what stays elsewhere; the primary owner gets this for every conversation, without the titles they may not see. One the caller may not see answers `conversation: null` to a whole id or link, and `404` to eight characters, as one that is not there does. `state: hidden` is a conversation already in the caller's list. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "summary": "What hiding or deleting a conversation would take with it",
+        "description": "Signed in. `conversation` names one: the id of a session of it or of its topic, the console address of the session, a link to a Slack message in it, or the first eight characters of a session's id. A talk with an agent is one conversation and each thread of it another. `hide_refusal` and `delete_refusal` are null where the caller may, and otherwise say why not; `justification_required` is true where either takes a `justification`. A conversation the caller may see answers with its place, the sessions of it that they may see, and what stays elsewhere. One they may not see answers `conversation: null` to an owner, for a whole id or link; anyone else, and eight characters, get the `404` of one that is not there. `state: hidden` is a conversation hidden already. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -143261,6 +143041,9 @@
               "application/json": {
                 "example": {
                   "state": "shown",
+                  "hide_refusal": "conversation_unseen",
+                  "delete_refusal": null,
+                  "justification_required": false,
                   "conversation": null
                 },
                 "schema": {
@@ -143457,10 +143240,10 @@
       "post": {
         "operationId": "hideConversation",
         "tags": [
-          "Owner"
+          "Sessions"
         ],
         "summary": "Hide a conversation with its sessions",
-        "description": "Owners, signed in. Takes `conversation`, named as in `GET /v1/workspace/conversation-hiding-preview`, with a `reason`, or `hide_request_id` for one a person asked to hide. The conversation is one Slack thread, one DM topic or one session no thread holds, with every agent's part in it and every session opened from it. What runs in them stops, and what waits for an answer is cancelled. From then on no list, page, search, API or agent shows it; its data stays on the server. Copies of its sessions are hidden too, but for those in `keep_session_ids`; one there that the caller may not see is hidden all the same, and the answer does not say so. Writes a `hide_conversation` receipt with ids, times and the reason. `409 REQUEST_STALE` (`already_hidden`) for one in the caller's list already; `404` for one that is not there, or that another owner hid and the caller may not see.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Signed in. Takes `conversation`, named as in `GET /v1/workspace/conversation-hiding-preview`. A person hides their own 1:1 with an agent, and an owner a team conversation or a Slack channel's that they may see. The primary owner alone hides the 1:1 of a person whose account is deactivated, with a `justification`, which is kept with the decision; do not copy what was said into it. The conversation is one Slack thread, one talk or thread with an agent, or one session no thread holds, with every agent's part in it and every session opened from it. What runs in them stops, and what waits for an answer is cancelled. From then on no list, page, search, API or agent shows it; its data stays on the server. A session taken on or forked from one of them is hidden too where it is of the same kind and the caller may hide it. The other people who spoke in it are told once in Slack. Writes a `hide_conversation` receipt with ids and times. `403` with a `details.reason_code` for one the caller may know of and may not hide; `409 REQUEST_STALE` (`already_hidden`) for one hidden already; `404` for one that is not there, or that the caller may not know of.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -143485,9 +143268,7 @@
           "content": {
             "application/json": {
               "example": {
-                "conversation": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                "reason": "sensitive",
-                "keep_session_ids": []
+                "conversation": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01"
               },
               "schema": {
                 "$ref": "#/components/schemas/HideConversationRequest"
@@ -143508,7 +143289,6 @@
                 "example": {
                   "id": "a2c4e6f8-0b1d-4f3a-9c5e-7d8b9a0c1e2f",
                   "state": "hidden",
-                  "reason": "sensitive",
                   "hidden_at": "2026-12-24T10:00:00Z",
                   "hidden_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                   "delete_reason": null,
@@ -143518,8 +143298,9 @@
                   "deletion_released_at": null,
                   "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                   "restorable": false,
+                  "deletable": true,
+                  "justification_required": false,
                   "deletion_cancellable": false,
-                  "primary_owner_told": true,
                   "conversation": null
                 },
                 "schema": {
@@ -143819,10 +143600,10 @@
       "get": {
         "operationId": "listHiddenConversations",
         "tags": [
-          "Owner"
+          "Sessions"
         ],
         "summary": "The hidden conversations, last hidden first",
-        "description": "Owners, signed in. The primary owner gets every one. Another owner gets those they may see, and those they hid without seeing: the latter with `conversation: null`, by id and time alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back, `deletion_cancellable` where they may call its booked deletion off.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Signed in. A person gets their own 1:1s, and an owner those they may see besides. One the owner may not see is there while its deletion is booked, for the owner who booked it and the primary owner: with `conversation: null`, by id, times and the reason alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back, `deletable` where they may delete it and `deletion_cancellable` where they may call its booked deletion off.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -143867,7 +143648,6 @@
                     {
                       "id": "a2c4e6f8-0b1d-4f3a-9c5e-7d8b9a0c1e2f",
                       "state": "hidden",
-                      "reason": "sensitive",
                       "hidden_at": "2026-12-24T10:00:00Z",
                       "hidden_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                       "delete_reason": null,
@@ -143877,8 +143657,9 @@
                       "deletion_released_at": null,
                       "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                       "restorable": false,
+                      "deletable": true,
+                      "justification_required": false,
                       "deletion_cancellable": false,
-                      "primary_owner_told": true,
                       "conversation": null
                     }
                   ],
@@ -144043,10 +143824,10 @@
       "get": {
         "operationId": "getHiddenConversation",
         "tags": [
-          "Owner"
+          "Sessions"
         ],
         "summary": "One hidden conversation",
-        "description": "Owners, signed in. As one row of `GET /v1/workspace/hidden-conversations`; `404` for one not in the caller's list. An owner who is not the primary owner also gets `primary_owner_told`: whether the primary owner can be told in Slack of a deletion they book.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Signed in. As one row of `GET /v1/workspace/hidden-conversations`; `404` for one not in the caller's list, but for one whose booked deletion they may call off.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -144077,7 +143858,6 @@
                 "example": {
                   "id": "a2c4e6f8-0b1d-4f3a-9c5e-7d8b9a0c1e2f",
                   "state": "hidden",
-                  "reason": "sensitive",
                   "hidden_at": "2026-12-24T10:00:00Z",
                   "hidden_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                   "delete_reason": null,
@@ -144087,8 +143867,9 @@
                   "deletion_released_at": null,
                   "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                   "restorable": false,
+                  "deletable": true,
+                  "justification_required": false,
                   "deletion_cancellable": false,
-                  "primary_owner_told": true,
                   "conversation": null
                 },
                 "schema": {
@@ -144250,10 +144031,10 @@
       "post": {
         "operationId": "restoreHiddenConversation",
         "tags": [
-          "Owner"
+          "Sessions"
         ],
         "summary": "Bring a hidden conversation back",
-        "description": "Owners, signed in: the primary owner for any conversation, another owner for one they may see now (`403` with `details.reason_code` `primary_owner_only` for one they hid without seeing). It shows again to whoever may see it now, with the share it had, and its agents read it again. A session hidden with another conversation as well stays hidden, and nothing that was stopped starts by itself. Writes a `restore_conversation` receipt. `409 REQUEST_STALE` (`wrong_state`) for one to be deleted.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Signed in: whoever may hide it now, whoever hid it, with a `justification` where hiding takes one. It shows again to whoever may see it now, with the share it had, and its agents read it again. A session hidden with another conversation as well stays hidden, and nothing that was stopped starts by itself. Writes a `restore_conversation` receipt. `409 REQUEST_STALE` (`wrong_state`) for one to be deleted.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -144283,12 +144064,58 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {},
+              "schema": {
+                "$ref": "#/components/schemas/RestoreHiddenConversationRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "The conversation is back.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             }
           },
@@ -144467,6 +144294,41 @@
               }
             }
           },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
           "500": {
             "$ref": "#/components/responses/InternalError"
           },
@@ -144511,30 +144373,20 @@
         }
       }
     },
-    "/v1/workspace/hidden-conversations/{id}/deletion": {
+    "/v1/workspace/conversation-deletions": {
       "post": {
-        "operationId": "scheduleConversationDeletion",
+        "operationId": "deleteConversation",
         "tags": [
           "Owner"
         ],
-        "summary": "Book the deletion of a hidden conversation, seven days from now",
-        "description": "Owners, signed in, for a conversation in their list of hidden ones; `404` for any other. Until `delete_after` the owner who booked it and the primary owner can call it off with `DELETE` on this path; from then on it cannot be undone. When another owner books it, the primary owner is told in Slack, if the workspace's app is connected and they linked their account. The deletion goes on when the one who booked it is an owner no more. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of every session hidden with it, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, what agents remember and what was copied into other conversations. `session_count` is how many sessions you saw listed with it, `0` where `conversation` is null: nothing is booked when the list has changed since. Send your current password, which counts against your login failure window. An account that signs in only with a provider has none to send: it starts at POST /v1/auth/me/reauth/start with `action.kind: delete_conversation`, and the deletion is booked when the person has signed in again. Writes a `schedule_conversation_deletion` receipt, with the reason chosen and no content.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "summary": "Delete a conversation, seven days from now",
+        "description": "Owners, signed in. Takes `conversation`, named as in `GET /v1/workspace/conversation-hiding-preview`, hidden already or not, and one `reason`. An owner deletes any 1:1 they were sent the link of, a team conversation or Slack channel's that they may see, and one of a private channel that no owner is in: `403` with `details.reason_code` `owner_in_channel` while one is, and `channel_unknown` while Slack does not say who is, where the app has to be invited to the channel again. The primary owner alone deletes the 1:1 of a person whose account is deactivated, with a `justification` in place of the `reason`; do not copy what was said into it. The conversation is out of sight at once, as a hidden one is, and until `delete_after` its deletion can be called off with `DELETE /v1/workspace/hidden-conversations/{id}/deletion`; from then on it cannot be undone. The people who spoke in it and the primary owner are told once in Slack. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of its sessions and of every session taken on or forked from them, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, pull requests, what agents remember and what was copied into other conversations. The deletion goes on when the one who booked it is an owner no more. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Writes a `schedule_conversation_deletion` receipt, with ids and no content. `409 REQUEST_STALE` (`wrong_state`) where a deletion is booked or under way.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
           }
         ],
         "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
           {
             "name": "X-Requested-With",
             "in": "header",
@@ -144553,22 +144405,45 @@
           "content": {
             "application/json": {
               "example": {
-                "reason": "personal_data",
-                "session_count": 2,
-                "current_password": "the password you sign in with"
+                "conversation": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                "reason": "personal_data"
               },
               "schema": {
-                "$ref": "#/components/schemas/ScheduleConversationDeletionRequest"
+                "$ref": "#/components/schemas/DeleteConversationRequest"
               }
             }
           }
         },
         "responses": {
-          "204": {
-            "description": "The deletion is booked.",
+          "201": {
+            "description": "The conversation, hidden and to be deleted.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "a2c4e6f8-0b1d-4f3a-9c5e-7d8b9a0c1e2f",
+                  "state": "delete_scheduled",
+                  "hidden_at": "2026-12-24T10:00:00Z",
+                  "hidden_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                  "delete_reason": "personal_data",
+                  "delete_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                  "delete_after": "2026-12-31T10:00:00Z",
+                  "deleted_at": null,
+                  "deletion_released_at": null,
+                  "name_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                  "restorable": false,
+                  "deletable": false,
+                  "justification_required": false,
+                  "deletion_cancellable": true,
+                  "conversation": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/HiddenConversation"
+                }
               }
             }
           },
@@ -144643,7 +144518,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. You are not an owner of the workspace, or the current password is wrong.",
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -144748,7 +144623,7 @@
             }
           },
           "409": {
-            "description": "- `REQUEST_STALE`: The request was made against state that has since moved on. A deletion is already booked or under way (`details.reason_code: wrong_state`), or you are shown another number of sessions with it than `session_count` (`sessions_changed`).",
+            "description": "- `REQUEST_STALE`: The request was made against state that has since moved on.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -144817,44 +144692,6 @@
               }
             }
           },
-          "429": {
-            "description": "- `RATE_LIMITED`: Too many requests; wait for `Retry-After` and retry.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "RATE_LIMITED"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
           "500": {
             "$ref": "#/components/responses/InternalError"
           },
@@ -144897,14 +144734,16 @@
             }
           }
         }
-      },
+      }
+    },
+    "/v1/workspace/hidden-conversations/{id}/deletion": {
       "delete": {
         "operationId": "cancelConversationDeletion",
         "tags": [
           "Owner"
         ],
         "summary": "Call off the deletion of a hidden conversation",
-        "description": "The owner who booked it and the primary owner, signed in, until its `delete_after`; another owner gets `403` with `details.reason_code` `scheduled_by_another`, unless the one who booked it is an owner no more: then every owner who has it in their list may. When the primary owner calls off another owner's, that owner is told in Slack. The conversation stays hidden and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners, signed in, until its `delete_after`: the one who booked it, the primary owner, one who may see the conversation and one who may delete it. `404` for any other. Those who were told of the deletion are told once more. The conversation stays hidden, for whoever may bring it back, and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -145162,398 +145001,14 @@
         }
       }
     },
-    "/v1/workspace/conversation-hide-requests": {
-      "get": {
-        "operationId": "listConversationHideRequests",
-        "tags": [
-          "Owner"
-        ],
-        "summary": "The people who asked to have a conversation of theirs hidden",
-        "description": "Owners, signed in. The requests that wait, oldest first: who asked, when and the reason they chose. Which conversation it is, its kind and its place are not in it.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
-        "security": [
-          {
-            "cookieSession": []
-          }
-        ],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "The requests that wait.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "example": {
-                  "items": [
-                    {
-                      "id": "b7d0c2f4-1e3a-4c5b-8d6e-9f0a1b2c3d4e",
-                      "requested_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                      "requested_at": "2026-12-24T09:00:00Z",
-                      "reason": "sensitive"
-                    }
-                  ]
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/ListConversationHideRequestsResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "UNAUTHORIZED"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BACKEND_UNAVAILABLE"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/workspace/conversation-hide-requests/{id}/refuse": {
-      "post": {
-        "operationId": "refuseConversationHideRequest",
-        "tags": [
-          "Owner"
-        ],
-        "summary": "Turn down a request to hide a conversation",
-        "description": "Owners, signed in. The conversation stays as it is and its person may ask again. Writes a `refuse_hide_request` receipt. `404` when the request no longer waits.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
-        "security": [
-          {
-            "cookieSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
-            "name": "X-Requested-With",
-            "in": "header",
-            "required": false,
-            "description": "Required with a cookie session: the literal `werft-web`.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "werft-web"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "The request no longer waits.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "401": {
-            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "UNAUTHORIZED"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "NOT_FOUND"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "REQUEST_TIMEOUT"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BACKEND_UNAVAILABLE"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/conversation-hiding": {
       "get": {
         "operationId": "getConversationHiding",
         "tags": [
           "Sessions"
         ],
-        "summary": "Whether a conversation of the caller's is hidden, or asked to be",
-        "description": "Every member, signed in. `conversation_id` is the id of a session or of a DM topic. `may_request` is true for the person who started the conversation while it is not hidden. `hidden` answers those who could see it: when it was hidden, when they asked for it if they did, whom to ask to bring it back, whether its content is being deleted or was (`deletion`; nothing brings it back then), and whether its messages are in Slack. For any other id, one that does not exist included, all three are false or null.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "summary": "What the caller may do to a conversation, and whether it is hidden",
+        "description": "Every member, signed in. `conversation_id` is the id of a session or of a DM topic. `may_hide` and `may_delete` say what the caller may do to one they see while it is not hidden. `hidden` answers those who could see it: when it was hidden, who brings it back, when its content is deleted (`delete_after`) while that can be called off, whether it is being deleted or was (`deletion`; nothing brings it back then), and whether its messages are in Slack. For any other id, one that does not exist included, all three are false or null.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -145582,8 +145037,8 @@
             "content": {
               "application/json": {
                 "example": {
-                  "may_request": true,
-                  "request": null,
+                  "may_hide": true,
+                  "may_delete": false,
                   "hidden": null
                 },
                 "schema": {
@@ -145686,553 +145141,6 @@
                               "type": "string",
                               "enum": [
                                 "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BACKEND_UNAVAILABLE"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/conversation-hide-requests": {
-      "post": {
-        "operationId": "requestConversationHiding",
-        "tags": [
-          "Sessions"
-        ],
-        "summary": "Ask the owners to hide a conversation of the caller's",
-        "description": "The person who started the conversation, signed in, with a reason if they choose one. It goes on as it is until an owner hides it. One request waits for a conversation at a time: asking again answers with the one that waits. `404` for a conversation the caller did not start, or one hidden already.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
-        "security": [
-          {
-            "cookieSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "X-Requested-With",
-            "in": "header",
-            "required": false,
-            "description": "Required with a cookie session: the literal `werft-web`.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "werft-web"
-              ]
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "example": {
-                "conversation_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
-                "reason": "sensitive"
-              },
-              "schema": {
-                "$ref": "#/components/schemas/RequestConversationHidingRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The request that waits.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "example": {
-                  "request": {
-                    "id": "b7d0c2f4-1e3a-4c5b-8d6e-9f0a1b2c3d4e",
-                    "requested_at": "2026-12-24T09:00:00Z"
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/RequestConversationHidingResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BAD_REQUEST"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "UNAUTHORIZED"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "NOT_FOUND"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "REQUEST_TIMEOUT"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "PAYLOAD_TOO_LARGE"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          },
-          "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/RetryAfter"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "BACKEND_UNAVAILABLE"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/conversation-hide-requests/{id}": {
-      "delete": {
-        "operationId": "withdrawConversationHideRequest",
-        "tags": [
-          "Sessions"
-        ],
-        "summary": "Take back a request to hide a conversation",
-        "description": "The person who asked, signed in. `404` when it no longer waits, or is another's.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
-        "security": [
-          {
-            "cookieSession": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
-            "name": "X-Requested-With",
-            "in": "header",
-            "required": false,
-            "description": "Required with a cookie session: the literal `werft-web`.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "werft-web"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "The request no longer waits.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            }
-          },
-          "401": {
-            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "UNAUTHORIZED"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "FORBIDDEN"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "NOT_FOUND"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "408": {
-            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
-            "headers": {
-              "X-Request-Id": {
-                "$ref": "#/components/headers/RequestId"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/ApiErrorResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string",
-                              "enum": [
-                                "REQUEST_TIMEOUT"
                               ]
                             }
                           }

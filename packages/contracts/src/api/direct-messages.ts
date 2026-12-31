@@ -324,8 +324,6 @@ export const dmHiddenTopicSchema = z
     topic_id: conversationTopicIdSchema,
     started_at: timestampSchema,
     hidden_at: timestampSchema,
-    /** When the DM's person asked for it; null when they did not. */
-    requested_at: timestampSchema.nullable(),
     /** Its content is being deleted, or is; nothing brings it back. */
     deletion: z.enum(CONVERSATION_DELETION_VALUES).nullable(),
     in_slack: z.boolean(),

@@ -19,7 +19,13 @@ import { markDeletionsReplayed, servedBy } from "../memory/deletion-replay.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
-import { actIn, type HidingWorld, hidingWorld } from "../testing/hiding.ts";
+import {
+  actIn,
+  deletedBy,
+  type HidingWorld,
+  hiddenBy,
+  hidingWorld,
+} from "../testing/hiding.ts";
 import { agentOf, teamFolders, teamMemory } from "../testing/memory-scenes.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
@@ -132,39 +138,18 @@ test("hiding, restoring and deleting a conversation leave the memory as it was, 
   expect(before.found).toBe(1);
 
   const hiding = createPostgresConversationHiding(db, "disabled");
-  const act = () => actIn(world, world.primaryOwner);
-  const hide = async () => {
-    const done = await hiding.hide({
-      ...act(),
-      ref: { by: "id", id: first },
-      reason: "sensitive",
-      keep: [],
-    });
-    if (done.outcome !== "hidden") throw new Error(done.outcome);
-    return done.hiddenId;
-  };
 
-  const once = await hide();
+  const once = await hiddenBy(db, world, world.primaryOwner, first);
   expect(await shown()).toEqual(before);
-  expect(await hiding.restore({ ...act(), hiddenId: once })).toEqual({
-    outcome: "done",
-  });
-  expect(await shown()).toEqual(before);
-
-  const hiddenId = await hide();
-  const { rows } = await client.query<{ hash: string; n: number }>(
-    "SELECT password_hash AS hash, (SELECT count(*)::int FROM hidden_sessions WHERE hidden_id = $2) AS n FROM users WHERE id = $1",
-    [idOf(world.primaryOwner), hiddenId],
-  );
   expect(
-    await hiding.scheduleDeletion({
-      ...act(),
-      hiddenId,
-      reason: "personal_data",
-      sessionCount: rows[0]?.n ?? 0,
-      proof: { kind: "password", passwordHash: rows[0]?.hash ?? "" },
+    await hiding.restore({
+      ...actIn(world, world.primaryOwner),
+      hiddenId: once,
     }),
   ).toEqual({ outcome: "done" });
+  expect(await shown()).toEqual(before);
+
+  const hiddenId = await deletedBy(db, world, world.primaryOwner, first);
   await client.query(
     "UPDATE hidden_conversations SET delete_after = now() - interval '1 minute' WHERE id = $1",
     [hiddenId],

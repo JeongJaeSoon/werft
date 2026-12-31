@@ -1,6 +1,5 @@
 import {
   DEFAULT_USER_LOCALE,
-  type HideAsk,
   RESPONSE_LANGUAGE_VALUES,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -10,7 +9,6 @@ import { wokenTurns } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   type Expression,
-  expression,
   firstTurnActor,
   releaseOfSession,
 } from "../sessions/index.ts";
@@ -139,43 +137,3 @@ export const answeredPersonLocale = (t: SQL) => sql<UserLocale | null>`coalesce(
     JOIN users u ON u.id::text = woke.asked_by_id
     WHERE woke.turn_id = ${t}.id AND woke.asked_by_kind = 'user'),
   ${judgedWriterLocale(sql`${t}.id`)})`;
-
-/**
- * How the engine of a turn or a session tells its person to ask for a hide:
- * in their own language, else the one Werft's lines there are written in, and
- * with a mention in a channel's thread. A channel's turn names no page: the
- * console has none of a thread by itself.
- */
-export function createPostgresHideAskReader(db: Database) {
-  const read = async (query: SQL): Promise<HideAsk | null> => {
-    const [row] = rowsOf<
-      Omit<HideAsk, "locale"> & { locale: UserLocale | null }
-    >(await db.execute(query));
-    return row === undefined
-      ? null
-      : { ...row, locale: row.locale ?? DEFAULT_USER_LOCALE };
-  };
-  return {
-    ofTurn: (turnId: string) =>
-      read(sql`
-        SELECT coalesce(u.locale, ${judgedWriterLocale(sql`t.id`)},
-            ${turnNoticeLocale(sql`t`, sql`NULL`)}) AS locale,
-          c.kind = 'dm' AS page, c.kind <> 'dm' AS mention
-        FROM conversation_turns t
-        JOIN conversations c ON c.id = t.conversation_id
-        LEFT JOIN users u
-          ON t.requester_kind = 'user' AND u.id::text = t.requester_id
-        WHERE t.id = ${turnId}::uuid`),
-    ofSession: (sessionId: string) => {
-      const session = expression(sql`${sessionId}::uuid`);
-      const opener = sql`(SELECT l.created_by FROM session_links l
-        WHERE l.session_id = ${session} ORDER BY l.created_at LIMIT 1)`;
-      return read(sql`
-        SELECT coalesce(${sessionPersonLocale(session, opener)},
-            ${sessionNoticeLocale(session, opener)}) AS locale, true AS page,
-          EXISTS (SELECT 1 FROM sessions s
-            JOIN conversations c ON c.id = s.parent_conversation_id
-            WHERE s.id = ${session} AND c.kind <> 'dm') AS mention`);
-    },
-  };
-}

@@ -242,9 +242,7 @@ export function stoppedThreads(
     ).hide({
       ...actIn({ workspaceId: owner.ownerId } as never, owner),
       ref: { by: "id", id: sessionId },
-      reason: "sensitive",
-      keep: [],
-    } as never);
+    });
     if (outcome !== "hidden") throw new Error(outcome);
   };
 

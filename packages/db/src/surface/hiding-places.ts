@@ -4,6 +4,7 @@ import type {
   SessionStatus,
 } from "@werft-ai/contracts";
 import {
+  type ConversationParties,
   type HidingConversation,
   type HidingPlaceView,
   type HidingRef,
@@ -14,14 +15,17 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   channelKindOf,
   conversationVisibleTo,
+  sessionStarter,
   sessionVisibleTo,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
-import { servedTitle } from "../conversations/index.ts";
+import { servedTitle, topicHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
   actionableOfSession,
+  privateSession,
+  sessionAlias,
   sessionMadeUnderLinkKey,
   sessionStateWord,
   wordsFrom,
@@ -234,22 +238,6 @@ async function placeOfMessage(
     : placeOfRow(workspaceId, row, row.session_id);
 }
 
-/** Whether `ref` is a message of a code channel. */
-export async function inCodeChannel(
-  db: Database,
-  workspaceId: string,
-  ref: HidingRef,
-): Promise<boolean> {
-  if (ref.by !== "slack") return false;
-  const found = rowsOf(
-    await db.execute(sql`
-      SELECT 1 FROM code_channels cc
-      WHERE cc.workspace_id = ${workspaceId}::uuid
-        AND cc.channel_id = ${ref.channelId} LIMIT 1`),
-  );
-  return found.length > 0;
-}
-
 /** The place `ref` names; a session's prefix finds one `shown` lets it find. */
 export async function placeOfRef(
   db: Database,
@@ -402,12 +390,22 @@ type HeldSession = {
   giverId?: string;
 };
 
+/** The sessions that do work one of `ids` handed on, each with its giver. */
+const handedBy = async (db: Database, ids: readonly string[]) =>
+  rowsOf<{ id: string; giver_id: string }>(
+    await db.execute(sql`
+      SELECT h.receiver_session_id AS id, h.giver_session_id AS giver_id
+      FROM agent_handoffs h
+      WHERE h.giver_session_id IN ${idsIn(ids)}
+        AND h.receiver_session_id IS NOT NULL`),
+  );
+
 /**
  * Every session of the conversation but those deleted with it before: a copy
  * is one forked from any of its own or that carries one on, or a copy's. One
  * that does work a session handed on is what that session is.
  */
-async function heldAt(
+export async function heldAt(
   db: Database,
   place: HidingPlace,
 ): Promise<HeldSession[]> {
@@ -428,13 +426,7 @@ async function heldAt(
   }
   if (held.size === 0) return [];
   // Handed work hands nothing on and has no copy, so this is the last step.
-  const handed = rowsOf<{ id: string; giver_id: string }>(
-    await db.execute(sql`
-      SELECT h.receiver_session_id AS id, h.giver_session_id AS giver_id
-      FROM agent_handoffs h
-      WHERE h.giver_session_id IN ${idsIn([...held.keys()])}
-        AND h.receiver_session_id IS NOT NULL`),
-  );
+  const handed = await handedBy(db, [...held.keys()]);
   for (const { id, giver_id: giverId } of handed) {
     const relation = held.get(giverId)?.relation ?? "own";
     held.set(id, { id, relation, giverId });
@@ -463,20 +455,31 @@ export async function holdsAnything(
   return turns.length > 0;
 }
 
-/**
- * The sessions, its own first: with `visible`, whether the viewer may see it,
- * whatever hid it, and `handed`, whether it does work another agent handed on.
- */
+/** A session as a reader finds it. */
+type SessionOfPlace = HeldSession & {
+  /** Whether they may see it, whatever hid it. */
+  visible: boolean;
+  /** It does work another agent handed on. */
+  handed: boolean;
+  /** It is shown to one person alone. */
+  personal: boolean;
+  /** Who started it. */
+  personUserId: string | null;
+};
+
+/** The sessions as the viewer finds them, its own first. */
 async function seenBy(
   db: Database,
   held: readonly HeldSession[],
   viewer: SessionViewer,
-): Promise<(HeldSession & { visible: boolean; handed: boolean })[]> {
+): Promise<SessionOfPlace[]> {
   if (held.length === 0) return [];
-  const rows = rowsOf<{ id: string; visible: boolean; handed: boolean }>(
+  const rows = rowsOf<Omit<SessionOfPlace, keyof HeldSession> & { id: string }>(
     await db.execute(sql`
       SELECT ${sessions.id}::text AS id,
         ${sessions}.handed_by_agent_id IS NOT NULL AS handed,
+        ${privateSession(sessionAlias("sessions"))} AS personal,
+        (${sessionStarter})::text AS "personUserId",
         ${sessionVisibleTo(db, viewer)} IS TRUE AS visible
       FROM ${sessions} WHERE ${sessions.id} IN ${idsIn(held.map(({ id }) => id))}
       ORDER BY ${sessions.createdAt}, ${sessions.id}`),
@@ -490,12 +493,38 @@ async function seenBy(
   return [...ofRelation("own"), ...ofRelation("copy")];
 }
 
-/** Every session of the conversation, by whether the viewer may see it. */
+/** Every session of the conversation as the viewer finds it. */
 export const sessionsOfPlace = async (
   db: Database,
   place: HidingPlace,
   viewer: SessionViewer,
 ) => seenBy(db, await heldAt(db, place), viewer);
+
+/** The copies among sessions hidden together, each with its giver if any. */
+export async function copiesAmong(
+  db: Database,
+  among: readonly HeldSession[],
+  viewer: SessionViewer,
+): Promise<SessionOfPlace[]> {
+  const copies = among.filter((session) => session.relation === "copy");
+  if (copies.length === 0) return [];
+  const givers = new Map(
+    (
+      await handedBy(
+        db,
+        among.map((session) => session.id),
+      )
+    ).map((row) => [row.id, row.giver_id]),
+  );
+  return seenBy(
+    db,
+    copies.map((copy) => {
+      const giverId = givers.get(copy.id);
+      return giverId === undefined ? copy : { ...copy, giverId };
+    }),
+    viewer,
+  );
+}
 
 type Topic = {
   id: string;
@@ -504,7 +533,7 @@ type Topic = {
   moved: boolean;
   agent_id: string;
   asker: string | null;
-  kind: HidingPlaceView["kind"];
+  kind: "channel" | "private_channel" | "dm";
   last_at: Date | string;
 };
 
@@ -609,15 +638,12 @@ async function leftElsewhere(
   const { workspaceId, thread } = place;
   const ids = sessionIds.length === 0 ? sql`(NULL::uuid)` : idsIn(sessionIds);
   const [row] = rowsOf<{
-    memory_files: number;
     pull_requests: string[];
     summarized: boolean;
     routines: { id: string; agentId: string; name: string }[];
   }>(
     await db.execute(sql`
-      SELECT (SELECT count(DISTINCT r.document_id)::int FROM memory_revisions r
-          WHERE r.author_session_id IN ${ids}) AS memory_files,
-        ARRAY(SELECT p.url FROM pull_requests p WHERE p.session_id IN ${ids}
+      SELECT ARRAY(SELECT p.url FROM pull_requests p WHERE p.session_id IN ${ids}
           ORDER BY p.created_at, p.url) AS pull_requests,
         EXISTS (SELECT 1 FROM channel_summary_line_sources hs
           WHERE hs.workspace_id = ${workspaceId}::uuid
@@ -636,7 +662,6 @@ async function leftElsewhere(
             AND r.deleted_at IS NULL) AS routines`),
   );
   return {
-    memoryFiles: row?.memory_files ?? 0,
     pullRequests: row?.pull_requests ?? [],
     summarized: row?.summarized ?? false,
     routines: row?.routines ?? [],
@@ -644,7 +669,66 @@ async function leftElsewhere(
   };
 }
 
+/** `ConversationParties`, but for what Slack alone knows. */
+export type Between =
+  | Extract<ConversationParties, { kind: "personal" }>
+  | {
+      kind: "team";
+      /** The private Slack channel it is in. */
+      channel: { teamId: string; channelId: string } | null;
+    };
+
+/** Whom the conversation is between, by where it began. */
+async function betweenOf(
+  db: Database,
+  place: HidingPlace,
+  topic: Topic | undefined,
+  own: readonly SessionOfPlace[],
+): Promise<Between> {
+  const { workspaceId, thread } = place;
+  const kind = topic?.kind ?? (await threadKind(db, place));
+  if (kind === "channel" || kind === "private_channel") {
+    return {
+      kind: "team",
+      channel: kind === "private_channel" ? thread : null,
+    };
+  }
+  const alone = own.find((session) => session.id === place.sessionId) ?? own[0];
+  if (kind === null && !alone?.personal) return { kind: "team", channel: null };
+  const personUserId = topic?.asker ?? alone?.personUserId ?? null;
+  const live = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+      WHERE m.workspace_id = ${workspaceId}::uuid
+        AND m.user_id = ${personUserId}::uuid
+        AND m.disabled_at IS NULL AND u.disabled_at IS NULL`),
+  );
+  return {
+    kind: "personal",
+    personUserId,
+    departed: personUserId !== null && live.length === 0,
+  };
+}
+
+/** Whether the place is a talk itself, with a thread beside it that stays. */
+async function threadsStayBeside(
+  db: Database,
+  { topicId, thread }: HidingPlace,
+): Promise<boolean> {
+  if (topicId === null || thread !== null) return false;
+  const found = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM conversation_topics talk
+      JOIN conversation_topics tp ON tp.conversation_id = talk.conversation_id
+        AND tp.id <> talk.id
+      WHERE talk.id = ${topicId}::uuid AND talk.floor
+        AND NOT ${topicHidden("tp")} LIMIT 1`),
+  );
+  return found.length > 0;
+}
+
 export type SeenPlace = {
+  between: Between;
   /**
    * The reader may see a part of it where it began: a session opened there,
    * or a topic. One who sees its code channel alone is told nothing of where
@@ -674,22 +758,18 @@ async function anyWhereItBegan(
 }
 
 /**
- * The conversation as the reader is shown it: the parts they may see, or
- * every part with `all`, the title of an unseen session left out. `among` are
- * the sessions hidden with it, once it is. Null when nothing is there.
+ * The conversation as the viewer is shown it, by the parts they may see.
+ * `among` are the sessions hidden with it, once it is. Null when nothing is
+ * there.
  */
 export async function readPlace(
   db: Database,
   place: HidingPlace,
-  reader: { viewer: SessionViewer; all: boolean },
+  viewer: SessionViewer,
   among?: readonly HeldSession[],
 ): Promise<SeenPlace | null> {
-  const topics = await topicsOfPlace(db, place, reader.viewer);
-  const held = await seenBy(
-    db,
-    among ?? (await heldAt(db, place)),
-    reader.viewer,
-  );
+  const topics = await topicsOfPlace(db, place, viewer);
+  const held = await seenBy(db, among ?? (await heldAt(db, place)), viewer);
   const own = held.filter((session) => session.relation === "own");
   const seen =
     topics.some((t) => t.visible && !t.moved) ||
@@ -712,18 +792,11 @@ export async function readPlace(
   const topic = topics[0];
   // One who sees a part is told by nothing that there is a session they do not.
   const told =
-    reader.all || !seen || named?.visible
-      ? named
-      : own.find((session) => session.visible);
+    !seen || named?.visible ? named : own.find((session) => session.visible);
   const nameId = told?.id ?? topic?.id;
   if (nameId === undefined) return null;
-  const shown = held.filter(
-    (session) =>
-      (reader.all || session.visible) &&
-      // Nobody chooses for work a copy handed on: it goes as the copy does.
-      !(session.relation === "copy" && session.giverId !== undefined),
-  );
-  const details = await detailsOf(db, reader.viewer, [
+  const shown = held.filter((session) => session.visible);
+  const details = await detailsOf(db, viewer, [
     ...new Set([
       ...shown.map((session) => session.id),
       ...(told === undefined ? [] : [told.id]),
@@ -734,6 +807,12 @@ export async function readPlace(
     time === undefined ? [] : [new Date(time).getTime()],
   );
   return {
+    between: await betweenOf(
+      db,
+      place,
+      topics.find((one) => !one.moved),
+      spoken,
+    ),
     seen,
     nameId,
     sessionId: named?.id ?? null,
@@ -757,7 +836,7 @@ export async function readPlace(
           {
             id: session.id,
             relation: session.relation,
-            title: session.visible ? detail.title : null,
+            title: detail.title,
             status: publicStatus(detail.status, detail.waiting > 0),
             state: detail.state,
             agentId: detail.agent_id,
@@ -766,10 +845,11 @@ export async function readPlace(
           },
         ];
       }),
+      threadsStay: await threadsStayBeside(db, place),
       ...(await leftElsewhere(
         db,
         place,
-        topics.filter((t) => reader.all || t.visible).map((t) => t.id),
+        topics.filter((t) => t.visible).map((t) => t.id),
         shown.map((session) => session.id),
       )),
     },
@@ -780,7 +860,7 @@ export async function readPlace(
 async function threadKind(
   db: Database,
   { workspaceId, thread }: HidingPlace,
-): Promise<HidingPlaceView["kind"] | null> {
+): Promise<Topic["kind"] | null> {
   if (thread === null) return null;
   const [row] = rowsOf<{ kind: string | null }>(
     await db.execute(sql`

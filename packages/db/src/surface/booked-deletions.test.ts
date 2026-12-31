@@ -24,11 +24,11 @@ import { rowsOf } from "../statement-rows.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import {
   actIn,
+  deletedBy,
   type HidingWorld,
   hidingThread,
   hidingWorld,
 } from "../testing/hiding.ts";
-import { idOf } from "../testing/people.ts";
 import { releaseBookedDeletions } from "./booked-deletions.ts";
 import { createPostgresConversationDeletion } from "./conversation-deletion.ts";
 import { createPostgresConversationHiding } from "./conversation-hiding.ts";
@@ -65,38 +65,12 @@ const act = (hiddenId: string) => ({
   hiddenId,
 });
 
-async function hidden(sessionId: string, records: Records) {
-  const done = await storeOf(records).hide({
-    ...actIn(world, world.primaryOwner),
-    ref: { by: "id", id: sessionId },
-    reason: "sensitive",
-    keep: [],
-  });
-  if (done.outcome !== "hidden") throw new Error(done.outcome);
-  return done.hiddenId;
-}
-
-async function book(hiddenId: string, records: Records) {
-  const [user] = rowsOf<{ hash: string }>(
-    await db.execute(sql`
-      SELECT password_hash AS hash FROM users
-      WHERE id = ${idOf(world.primaryOwner)}::uuid`),
-  );
-  expect(
-    await storeOf(records).scheduleDeletion({
-      ...act(hiddenId),
-      reason: "personal_data",
-      sessionCount: 1,
-      proof: { kind: "password", passwordHash: user?.hash ?? "" },
-    }),
-  ).toEqual({ outcome: "done" });
-}
+const book = (sessionId: string, records: Records) =>
+  deletedBy(db, world, world.primaryOwner, sessionId, records);
 
 async function booked(records: Records) {
   const topic = await hidingThread(db, world, thread());
-  const id = await hidden(topic.sessionId, records);
-  await book(id, records);
-  return { ...topic, id };
+  return { ...topic, id: await book(topic.sessionId, records) };
 }
 
 /** What the API does before it takes a request. */
@@ -222,7 +196,8 @@ describe("a booked deletion when the database server is another", () => {
   ] as const)("%s", async (_name, how, stored, count) => {
     const bucket = deletionBucket();
     const records = stored === false ? "disabled" : bucket.store;
-    const ids = [(await booked(records)).id, (await booked(records)).id];
+    const mine = await booked(records);
+    const ids = [mine.id, (await booked(records)).id];
     if (stored === "lost") bucket.objects.clear();
     await db.execute(markedBy(how));
     expect(await start(db, records)).toBe(count);
@@ -258,7 +233,7 @@ describe("a booked deletion when the database server is another", () => {
     expect(await releasedDeletions(db, other.workspaceId, at)).toBeNull();
 
     // Booked again, it is no longer among those let go.
-    await book(ids[0] as string, records);
+    expect(await book(mine.sessionId, records)).toBe(mine.id);
     expect((await releasedDeletions(db, world.workspaceId, at))?.count).toBe(1);
   });
 

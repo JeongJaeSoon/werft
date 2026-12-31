@@ -1,5 +1,6 @@
 import {
   bookedDeletions,
+  createChannelOwners,
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
   createPostgresConversationHiding,
@@ -25,7 +26,6 @@ import {
   type AgentStore,
   type AuditThreadReader,
   type AuthorizationPolicy,
-  type ConversationHidingService,
   type ConversationThreadReader,
   channelNameGate,
   conversationChannels,
@@ -97,12 +97,12 @@ export function conversationConsoleRoutes(deps: {
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
   /** Names a hidden conversation's channel. */
   channels: SessionStartChannels;
+  /** Tells whether an owner is in one, as it is deleted. */
+  channelMembers: Parameters<typeof createChannelOwners>[1];
   moves: DmMoves;
 }): {
   register: (router: ApiRouter) => void;
   deletions: {
-    /** For a sign-in that comes back with the proof a deletion asks for. */
-    scheduleDeletion: ConversationHidingService["scheduleDeletion"];
     /** For the notice to a new primary owner. */
     bookedDeletions: (
       workspaceId: string,
@@ -118,7 +118,11 @@ export function conversationConsoleRoutes(deps: {
   const { postTexts, auditPostTexts } = deps.postTexts;
   const hiding = createConversationHidingService({
     authorization,
-    store: createPostgresConversationHiding(db, deps.deletionRecords),
+    store: createPostgresConversationHiding(
+      db,
+      deps.deletionRecords,
+      createChannelOwners(db, deps.channelMembers),
+    ),
     channels: deps.channels,
   });
   const judgments = createJudgmentReviewService({
@@ -190,7 +194,6 @@ export function conversationConsoleRoutes(deps: {
   });
   return {
     deletions: {
-      scheduleDeletion: hiding.scheduleDeletion,
       bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
       releasedDeletions: (workspaceId, since) =>
         releasedDeletions(db, workspaceId, since),

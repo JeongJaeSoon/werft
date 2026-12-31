@@ -1419,12 +1419,10 @@ describe("the Home tab and the channels its work stands in", () => {
             agentIds: [stage.agentId],
             privateChannels: [],
           } as never,
-          all: false,
           principal: consoleOf(admin),
           receiptId: randomUUID(),
+          reasonWritten: false,
           ref: { by: "id", id },
-          reason: "sensitive",
-          keep: [],
         });
       expect(done.outcome).toBe("hidden");
     }
@@ -1743,12 +1741,10 @@ describe("the Home tab and the channels its work stands in", () => {
               agentIds: [stage.agentId],
               privateChannels: [],
             } as never,
-            all: false,
             principal: consoleOf(admin),
             receiptId: randomUUID(),
+            reasonWritten: false,
             ref: { by: "id", id },
-            reason: "sensitive",
-            keep: [],
           });
         expect(done.outcome).toBe("hidden");
       }

@@ -192,7 +192,6 @@ const ACTION_RESOURCE_KINDS: Record<
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
   "conversation.hide": new Set(["workspace"]),
-  "conversation.hide_request": new Set(["workspace"]),
   "conversation.delete": new Set(["workspace"]),
   "session.execution_revoke": new Set(["session"]),
   "session.close_pull_requests": new Set(["session"]),

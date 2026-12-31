@@ -797,6 +797,7 @@ const conversationConsole = conversationConsoleRoutes({
   ...inboxNotices,
   deletionRecords,
   channels: slackLookups.startChannels,
+  channelMembers: slackChannelMembers,
   moves: wireDmMoves({
     ...slackReads,
     authorization,
@@ -1668,7 +1669,7 @@ const conversationTurns = createConversationRuntimeTurns({
   memory: agentMemory.conversationFolders,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
-  ...turnHandOut(db, conversationCallStore, fold),
+  ...turnHandOut(conversationCallStore, fold),
   everyTurnTools: conversationReads.everyTurnTools,
   topicSessions: conversationReads.topicSessionChecks,
   logger,

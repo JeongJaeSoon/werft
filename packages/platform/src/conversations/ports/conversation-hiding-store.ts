@@ -1,20 +1,14 @@
 import type {
   ConversationDeleteReason,
   ConversationDeletion,
-  ConversationHideReason,
-  ConversationHideRequestState,
-  HiddenConversationReason,
   HiddenConversationState,
   HiddenSessionRelation,
   SessionState,
   SessionStatus,
 } from "@werft-ai/contracts";
-import type { Caller, Principal } from "../../access-control/index.ts";
-import type {
-  ReauthProof,
-  ReauthRefusal,
-} from "../../access-control/ports/reauth-proof.ts";
+import type { Caller } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
+import type { ConversationRefusal } from "../conversation-authority.ts";
 
 /** How a conversation to hide is named: whole, but for a session's prefix. */
 export type HidingRef =
@@ -24,13 +18,11 @@ export type HidingRef =
   /** The first eight digits of a session id, as a screen shows it. */
   | { by: "session_prefix"; prefix: string };
 
-/** Who asks about hidden conversations. */
+/** Who asks about a conversation: a signed-in person. */
 export type HidingReader = {
   workspaceId: string;
   userId: string;
   viewer: SessionViewer;
-  /** The primary owner: every conversation, seen or not. */
-  all: boolean;
 };
 
 /** Where a conversation was held. A channel by its id alone. */
@@ -43,7 +35,6 @@ export type HidingPlaceView = {
 export type HidingSession = {
   id: string;
   relation: HiddenSessionRelation;
-  /** Of an id in hand alone: null unless the reader may see the session. */
   title: string | null;
   status: SessionStatus;
   state: SessionState;
@@ -54,9 +45,9 @@ export type HidingSession = {
 };
 
 /**
- * What a reader who may know of the conversation is shown of it. Nothing
- * here says that a part of it was left out: another agent's session they may
- * not see, or a copy.
+ * What a reader who sees the conversation is shown of it. Nothing here says
+ * that a part of it was left out: another agent's session they may not see,
+ * or a copy.
  */
 export type HidingConversation = {
   /** The session or, with none, the topic that names it. */
@@ -71,179 +62,127 @@ export type HidingConversation = {
   sessions: HidingSession[];
   /** Lines of the channel's summary came from it. */
   summarized: boolean;
-  /** The memory files its sessions wrote. */
-  memoryFiles: number;
   pullRequests: string[];
   /** The routines made in it, which run on. */
   routines: { id: string; agentId: string; name: string }[];
   /** Work of its sessions ended with nobody knowing how. */
   unsettled: boolean;
+  /** Threads beside what was written in the talk itself, which stay. */
+  threadsStay: boolean;
+};
+
+/** What the reader may do to a conversation; each null when they may. */
+export type HidingRights = {
+  hide: ConversationRefusal | null;
+  delete: ConversationRefusal | null;
+  /** Each takes a reason they write. */
+  writtenReason: boolean;
 };
 
 export type HidingPreview =
   | { outcome: "not_found" }
   | { outcome: "hidden"; hiddenId: string }
-  /** Null: there, and not the reader's to know anything more of. */
-  | { outcome: "found"; conversation: HidingConversation | null };
+  | {
+      outcome: "found";
+      rights: HidingRights;
+      /** Null: there, and not the reader's to know anything more of. */
+      conversation: HidingConversation | null;
+    };
 
 export type HiddenConversationRow = {
   id: string;
   state: HiddenConversationState;
-  reason: HiddenConversationReason;
   hiddenAt: Date;
-  /** Null when hidden again after a restore. */
+  /** Null when no one's act alone hid it, as again after a restore. */
   hiddenByUserId: string | null;
   deleteReason: ConversationDeleteReason | null;
   deleteByUserId: string | null;
   deleteAfter: Date | null;
   deletedAt: Date | null;
   deletionReleasedAt: Date | null;
+  rights: HidingRights;
   /** Its deletion is booked, and the reader may call it off. */
   callableOff: boolean;
   nameId: string;
-  /** Null for one the reader hid without seeing it. */
+  /** Null for one the reader does not see. */
   conversation: HidingConversation | null;
 };
 
-export type HideRequestRow = {
-  id: string;
-  requestedByUserId: string;
-  requestedAt: Date;
-  reason: ConversationHideReason | null;
-};
-
-/** What one of a conversation's people is told of its hiding. */
+/** What a person who opens a conversation is told of its hiding. */
 export type HidingTold = {
-  /** They started it, and it is not hidden. */
-  mayAsk: boolean;
-  /** Their request that waits. */
-  request: { id: string; requestedAt: Date } | null;
-  /** They ask by a message of a code channel its work was moved to. */
-  inCodeChannel: boolean;
+  /** What they may do from its menu; nothing once it is hidden. */
+  mayHide: boolean;
+  mayDelete: boolean;
   /** Null as well for one they could not have seen. */
   hidden: {
+    /** Null where it is not in their list of hidden ones. */
+    id: string | null;
     hiddenAt: Date;
-    /** When they asked for it, if they did. */
-    requestedAt: Date | null;
-    /** Whom they ask to bring it back. */
-    restoredBy: "owner" | "primary_owner";
+    /** Who brings it back; `person`: whose it is. */
+    restoredBy: "you" | "person" | "owner" | "primary_owner";
+    /** When its content is deleted, while that can be called off. */
+    deleteAfter: Date | null;
     /** Its content is being deleted, or is. */
     deletion: ConversationDeletion | null;
     inSlack: boolean;
   } | null;
 };
 
-/** Someone's act on a hidden conversation, with the receipt it leaves. */
+/** Someone's act on a conversation, with the receipt it leaves. */
 export type HidingAct = HidingReader & {
-  principal: Principal;
+  principal: Caller;
   receiptId: string;
+  /** They wrote a reason, which their permission is recorded with. */
+  reasonWritten: boolean;
 };
 
-export type HideResult =
-  | { outcome: "hidden"; hiddenId: string; hiddenAt: Date }
-  | { outcome: "not_found" }
-  | { outcome: "already_hidden" };
+/** Why nothing was done; the state is of the hidden conversation. */
+export type HidingRefused =
+  | { outcome: "refused"; refusal: ConversationRefusal }
+  | { outcome: "reason_required"; written: boolean }
+  | { outcome: "wrong_state"; state: HiddenConversationState };
 
-/** `not_found` also for one the reader may not know of. */
-export type HiddenChange =
-  | { outcome: "done" }
-  | { outcome: "not_found" }
-  | { outcome: "wrong_state"; state: HiddenConversationState }
-  /** Hidden by an owner who could not see it: the primary owner's to do. */
-  | { outcome: "primary_owner_only" }
-  /** No owner any more, whatever they were when the caller checked. */
-  | { outcome: "owner_only" }
-  /** Booked by another owner: theirs to call off, or the primary owner's. */
-  | { outcome: "scheduled_by_another" };
+export type HideResult = { outcome: "hidden"; hiddenId: string };
+export type HiddenChange = { outcome: "done" } | HidingRefused;
 
 export interface ConversationHidingStore {
-  isPrimaryOwner(
-    person: Pick<HidingReader, "workspaceId" | "userId">,
-  ): Promise<boolean>;
   preview(input: HidingReader & { ref: HidingRef }): Promise<HidingPreview>;
   /**
-   * Hides the conversation with every session opened from it and every copy
-   * of one, but for the copies in `keep` that the reader may see, and stops
-   * what runs in them. By `requestId`: the one it asks for, for its reason.
+   * Hides the conversation with every session opened from it and the copies
+   * that go with it (`copyGoesWith`), and stops what runs in them.
    */
   hide(
-    input: HidingAct &
-      (
-        | { ref: HidingRef; reason: ConversationHideReason; keep: string[] }
-        | { requestId: string }
-      ),
-  ): Promise<HideResult>;
+    input: HidingAct & { ref: HidingRef },
+  ): Promise<HideResult | HidingRefused>;
+  /**
+   * Brings the conversation back. A copy hidden with it that others bring
+   * back stays hidden, as a conversation of its own.
+   */
   restore(input: HidingAct & { hiddenId: string }): Promise<HiddenChange>;
   /**
-   * Books the deletion of a hidden conversation of the owner's list, days from
-   * now, with every session hidden with it. They just proved who they are, by
-   * a proof its receipt uses up. `sessions_changed` when they are shown not
-   * `sessionCount` sessions; nothing says that there are others.
+   * Books the deletion of the conversation, days from now, with every session
+   * opened from it and every copy as they are now; one not hidden yet goes out
+   * of sight here. `reason` is null for a written one.
    */
   scheduleDeletion(
-    input: Pick<HidingAct, "workspaceId" | "userId" | "viewer"> & {
-      principal: Caller;
-      hiddenId: string;
-      reason: ConversationDeleteReason;
-      sessionCount: number;
-      proof: ReauthProof;
+    input: HidingAct & {
+      ref: HidingRef;
+      reason: ConversationDeleteReason | null;
     },
-  ): Promise<
-    HiddenChange | { outcome: "sessions_changed" } | { outcome: ReauthRefusal }
-  >;
+  ): Promise<HideResult | HidingRefused>;
   /**
-   * Calls off a booked deletion whose days are not over; the conversation
-   * stays hidden. For the owner who booked it and the primary owner, and for
-   * every owner who has it in their list once who booked it is one no more.
+   * Calls off a booked deletion whose days are not over; everything it was to
+   * take stays hidden, each to be brought back by whom it is for.
    */
   cancelDeletion(
-    input: Omit<HidingAct, "all"> & { hiddenId: string },
+    input: Omit<HidingAct, "reasonWritten"> & { hiddenId: string },
   ): Promise<HiddenChange>;
   list(
     input: HidingReader & { cursor: string | undefined; limit: number },
   ): Promise<{ items: HiddenConversationRow[]; nextCursor: string | null }>;
+  /** One in the reader's list, or one they may do something to. */
   find(
     input: HidingReader & { hiddenId: string },
   ): Promise<HiddenConversationRow | null>;
-  /** Whether a booking would be told to the primary owner in Slack now. */
-  tellsPrimaryOwner(workspaceId: string): Promise<boolean>;
-
-  /** The requests that wait, oldest first. */
-  requests(workspaceId: string): Promise<HideRequestRow[]>;
-  /** False when it no longer waits. */
-  refuse(input: HidingAct & { requestId: string }): Promise<boolean>;
-  toldOf(
-    input: Omit<HidingReader, "all"> & { ref: HidingRef },
-  ): Promise<HidingTold>;
-  /** Null when the caller did not start the conversation, or it is hidden. */
-  ask(input: {
-    workspaceId: string;
-    userId: string;
-    ref: HidingRef;
-    reason: ConversationHideReason | null;
-    requestId: string;
-  }): Promise<{ id: string; requestedAt: Date } | null>;
-  /** False when it no longer waits, or is not the caller's. */
-  withdraw(input: {
-    workspaceId: string;
-    userId: string;
-    requestId: string;
-  }): Promise<boolean>;
-  /**
-   * Takes back the caller's request that waits for the conversation:
-   * `withdrawn`, or what became of their last one before. Null for none.
-   */
-  withdrawAt(input: {
-    workspaceId: string;
-    userId: string;
-    ref: HidingRef;
-  }): Promise<
-    "withdrawn" | Exclude<ConversationHideRequestState, "waiting"> | null
-  >;
+  toldOf(input: HidingReader & { ref: HidingRef }): Promise<HidingTold>;
 }
-
-/** What someone who started a conversation asks of its hiding. */
-export type ConversationHideAsks = Pick<
-  ConversationHidingStore,
-  "toldOf" | "ask" | "withdraw" | "withdrawAt"
->;

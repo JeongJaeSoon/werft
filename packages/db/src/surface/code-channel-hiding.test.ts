@@ -16,7 +16,7 @@ import {
   type ConversationId,
   SLACK_CHANNEL_THREAD_TS,
 } from "@werft-ai/contracts";
-import type { Caller, HidingRef } from "@werft-ai/platform";
+import type { HidingRef } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -47,7 +47,7 @@ import {
   hidingWorld,
   openedSession,
 } from "../testing/hiding.ts";
-import { idOf, person } from "../testing/people.ts";
+import { idOf } from "../testing/people.ts";
 import { createPostgresBoundReplyStore } from "./bound-replies.ts";
 import { linkMovable } from "./code-channel-links.ts";
 import { createPostgresCodeChannelStore } from "./code-channels.ts";
@@ -115,8 +115,6 @@ async function hide(ref: HidingRef): Promise<string> {
   const done = await hiding().hide({
     ...actIn(world, world.primaryOwner),
     ref,
-    reason: "sensitive",
-    keep: [],
   });
   if (done.outcome !== "hidden") throw new Error(done.outcome);
   return done.hiddenId;
@@ -319,46 +317,21 @@ describe("hidden from either place", () => {
     const after = await outboxRow(work.channel, "x");
     expect(await endHiddenPost(db, after)).toBe(true);
   });
-
-  test.each([
-    ["the code channel", "the thread it came from"],
-    ["the thread it came from", "the code channel"],
-  ] as const)(
-    "a request to hide it asked in %s is taken back in %s, once",
-    async (askedIn, takenBackIn) => {
-      const work = await moved();
-      const by = {
-        workspaceId: world.workspaceId,
-        userId: idOf(world.member),
-      };
-      const refIn = (place: typeof askedIn | typeof takenBackIn): HidingRef => {
-        const [channelId, threadTs] =
-          place === "the code channel"
-            ? [work.channel, SLACK_CHANNEL_THREAD_TS]
-            : [HIDING_CHANNEL, work.threadTs];
-        return { by: "slack", channelId, ts: threadTs, threadTs };
-      };
-      const asked = await hiding().ask({
-        ...by,
-        ref: refIn(askedIn),
-        reason: null,
-        requestId: randomUUID(),
-      });
-      const waiting = async () =>
-        (await hiding().requests(world.workspaceId)).map(({ id }) => id);
-      expect(await waiting()).toEqual([asked?.id ?? ""]);
-      const takeBack = () =>
-        hiding().withdrawAt({ ...by, ref: refIn(takenBackIn) });
-      expect(await takeBack()).toBe("withdrawn");
-      expect(await waiting()).toEqual([]);
-      expect(await takeBack()).toBe("cancelled");
-    },
-  );
 });
 
 /** The conversation at `ref` as the primary owner is shown it before a hide. */
 async function shownTo(of: HidingWorld, ref: HidingRef) {
-  const got = await hiding().preview({ ...actIn(of, of.primaryOwner), ref });
+  const act = actIn(of, of.primaryOwner);
+  const agents = rowsOf<{ id: string }>(
+    await run(sql`
+      SELECT id::text AS id FROM agents
+      WHERE workspace_id = ${of.workspaceId}::uuid`),
+  );
+  const got = await hiding().preview({
+    ...act,
+    viewer: { ...act.viewer, agentIds: agents.map(({ id }) => id) },
+    ref,
+  });
   if (got.outcome !== "found") throw new Error(got.outcome);
   return got.conversation;
 }
@@ -556,7 +529,7 @@ describe("work a private channel moved to a private code channel", () => {
     };
   }
 
-  test("an owner in the code channel alone hides it and is told nothing of where it came from", async () => {
+  test("an owner in the code channel alone does not hide it, and is told nothing of where it came from", async () => {
     const { work, other, channel, inCodeChannel } = await privately();
     const nothing = (of: unknown) => {
       const said = JSON.stringify(of);
@@ -582,18 +555,36 @@ describe("work a private channel moved to a private code channel", () => {
     ] satisfies HidingRef[]) {
       expect(await hiding().preview({ ...inCodeChannel, ref })).toEqual({
         outcome: "found",
+        rights: {
+          hide: "unseen",
+          delete: "channel_unknown",
+          writtenReason: false,
+        },
         conversation: null,
       });
     }
-    const done = await hiding().hide({
-      ...inCodeChannel,
-      ref: byId(other.sessionId),
-      reason: "sensitive",
-      keep: [],
+    const act = { ...inCodeChannel, ref: byId(other.sessionId) };
+    const unseen = { outcome: "refused", refusal: "unseen" } as const;
+    expect(await hiding().hide(act)).toEqual(unseen);
+    expect(await sessionHidingOf(db, work.sessionId)).toBeNull();
+
+    // No owner is in the channel it came from.
+    const askedOf: string[] = [];
+    const deleting = createPostgresConversationHiding(
+      db,
+      "disabled",
+      async ({ channelId }) => {
+        askedOf.push(channelId);
+        return "none";
+      },
+    );
+    const done = await deleting.scheduleDeletion({
+      ...act,
+      reason: "requested",
     });
-    nothing(done);
     if (done.outcome !== "hidden") throw new Error(done.outcome);
     const { hiddenId } = done;
+    expect(askedOf).toEqual([HIDING_CHANNEL]);
     expect(await sessionHidingOf(db, work.sessionId)).toBe(hiddenId);
     const found = await hiding().find({ ...inCodeChannel, hiddenId });
     expect(found).toMatchObject({ id: hiddenId, conversation: null });
@@ -605,10 +596,16 @@ describe("work a private channel moved to a private code channel", () => {
     });
     expect(listed.items).toHaveLength(1);
     nothing(listed);
-    // Not theirs to bring back, as they cannot see all that would be.
-    expect(await hiding().restore({ ...inCodeChannel, hiddenId })).toEqual({
-      outcome: "primary_owner_only",
-    });
+    expect(
+      await deleting.cancelDeletion({
+        ...inCodeChannel,
+        receiptId: randomUUID(),
+        hiddenId,
+      }),
+    ).toEqual({ outcome: "done" });
+    expect(
+      (await hiding().restore({ ...inCodeChannel, hiddenId })).outcome,
+    ).toBe("refused");
   });
 
   test("whoever is in the channel it came from is shown it, and of the code channel what they may see", async () => {
@@ -632,55 +629,6 @@ describe("work a private channel moved to a private code channel", () => {
       [work.sessionId, other.sessionId],
     ]);
   });
-});
-
-test("only who began the thread may ask for the hide, told in the code channel that it is the thread's", async () => {
-  const work = await moved();
-  const other = await calledIn(work);
-  const caller = await person(db, world.workspaceId, "member");
-  await run(sql`
-    UPDATE conversation_turns SET requester_id = ${idOf(caller)}
-    WHERE id = ${other.turnId}::uuid`);
-  await run(sql`
-    UPDATE sessions SET created_by_user_id = ${idOf(caller)}::uuid
-    WHERE id = ${other.sessionId}::uuid`);
-  const told = async (who: Caller, ref: HidingRef) => {
-    const { workspaceId, userId, viewer } = actIn(world, who);
-    const { mayAsk, inCodeChannel } = await hiding().toldOf({
-      workspaceId,
-      userId,
-      viewer,
-      ref,
-    });
-    return { mayAsk, inCodeChannel };
-  };
-  const at = (channelId: string, threadTs: string): HidingRef => ({
-    by: "slack",
-    channelId,
-    ts: threadTs,
-    threadTs,
-  });
-  const places = [
-    [at(work.channel, other.threadTs), true],
-    [at(work.channel, SLACK_CHANNEL_THREAD_TS), true],
-    [byId(other.sessionId), false],
-    [at(HIDING_CHANNEL, work.threadTs), false],
-  ] as const;
-  for (const [ref, inCodeChannel] of places) {
-    expect(await told(caller, ref)).toEqual({ mayAsk: false, inCodeChannel });
-    expect(await told(world.member, ref)).toEqual({
-      mayAsk: true,
-      inCodeChannel,
-    });
-  }
-  // Where nobody spoke first in the thread, who asked for the work did.
-  await run(sql`
-    DELETE FROM conversation_turn_sessions
-    WHERE turn_id = ${work.turnId}::uuid`);
-  await run(sql`
-    DELETE FROM conversation_turns WHERE id = ${work.turnId}::uuid`);
-  expect((await told(caller, byId(other.sessionId))).mayAsk).toBe(false);
-  expect((await told(world.member, byId(work.sessionId))).mayAsk).toBe(true);
 });
 
 test.each(["thread", "code channel"] as const)(
@@ -741,6 +689,10 @@ describe("another workspace", () => {
     world = elsewhere;
     await saidIn({ ...work, ...twin }, word);
     const row = await outboxRow(work.channel, "x");
+    await run(sql`
+      UPDATE surface_bindings SET external_surface_id = ${work.channel}
+      WHERE workspace_id = ${elsewhere.workspaceId}::uuid
+        AND agent_id <> ${elsewhere.agentId}::uuid`);
     world = mine;
     const theirs = rowsOf<{ id: string }>(
       await run(sql`
@@ -781,6 +733,9 @@ describe("another workspace", () => {
     const { elsewhere, twin } = await elsewhereWith(work);
     await moveWork(db, elsewhere, twin, "C0TWIN");
     const beside = await besideAgent(db, world);
+    await run(sql`
+      UPDATE surface_bindings SET external_surface_id = 'C0TWIN'
+      WHERE id = ${beside.bindingId}::uuid`);
     const threadTs = thread();
     const own = await hidingThread(
       db,

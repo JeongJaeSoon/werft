@@ -16,10 +16,12 @@ import {
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+  callerFor,
   hashConversationCallToken,
   tellsMoreThan,
   type WebInputReceipt,
 } from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit/callers";
 import { sql } from "drizzle-orm";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
@@ -179,7 +181,18 @@ export async function dmTalkWorld(
         agentId,
         personUserId: userId,
       });
-      return dmOf({ userId, channelId, conversationId: conversation.id, link });
+      return dmOf({
+        userId,
+        /** As they sign in to the console. */
+        caller: callerFor(
+          userPrincipal(userId, workspaceId, "member"),
+          { kind: "web" },
+          "r",
+        ),
+        channelId,
+        conversationId: conversation.id,
+        link,
+      });
     },
   };
 

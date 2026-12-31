@@ -273,6 +273,31 @@ describe("a file exported before, and an undo", () => {
     }
   });
 
+  test("a rule on an action nothing is judged by any more is left out, wherever it stands", () => {
+    const retired = {
+      action: "conversation.hide_request",
+      effect: "deny",
+    } as never;
+    const withRetired = <T extends { permissions: unknown[] }>(entry: T) => ({
+      ...entry,
+      permissions: [retired, ...entry.permissions],
+    });
+    const saved = {
+      ...MIXED,
+      groups: MIXED.groups.map(withRetired),
+      roles: MIXED.roles.map(withRetired),
+      assignments: MIXED.assignments.map(withRetired),
+    };
+    const policy = validatePermissionPolicy(MIXED, workspace);
+    expect(validatePermissionPolicy(saved, workspace)).toEqual(policy);
+    const rolesAlone = {
+      ...policy,
+      roles: policy.roles.map(withRetired),
+      assignments: policy.assignments.map(withRetired),
+    };
+    expect(validatePermissionPolicy(rolesAlone, workspace)).toEqual(policy);
+  });
+
   test("one the release before would have refused is refused, and so is one of both shapes", () => {
     const { groups: _, ...without } = MIXED;
     const [first] = MIXED.assignments;
