@@ -4,7 +4,6 @@ import type {
   MemberNoticeClaim,
   MemberNoticeOver,
   MemberNoticeSettle,
-  MemberNoticeSettled,
   MemberNoticeStore,
 } from "@werft-ai/platform";
 import { ACCESS_WORDS } from "./slack-access-notice.ts";
@@ -15,11 +14,7 @@ import {
   type SlackBotSender,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
-import {
-  DELETION_OVER,
-  HIDE_ASK_OVER,
-  HIDING_WORDS,
-} from "./slack-hiding-notice.ts";
+import { DELETION_OVER, HIDING_WORDS } from "./slack-hiding-notice.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import { PACKAGE_WORDS } from "./slack-package-notice.ts";
 import { slackDate } from "./slack-prompt-expiry.ts";
@@ -417,17 +412,9 @@ export function slackMemberNoticeMessage(
 
 /** The same message once what it asks for is settled: with nothing to open. */
 export const slackMemberNoticeOverMessage = (
-  over: Pick<MemberNoticeOver, "workspaceName" | "locale"> &
-    MemberNoticeSettled,
+  over: Pick<MemberNoticeOver, "workspaceName" | "locale" | "settled">,
   consoleOrigin: string | null,
-) =>
-  messageOf(
-    over,
-    over.kind === "conversation_hide_asked"
-      ? HIDE_ASK_OVER[over.locale](over.settled)
-      : DELETION_OVER[over.locale](over.settled),
-    consoleOrigin,
-  );
+) => messageOf(over, DELETION_OVER[over.locale](over.settled), consoleOrigin);
 
 function messageOf(
   {

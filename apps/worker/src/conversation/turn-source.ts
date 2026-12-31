@@ -228,7 +228,6 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
           "tasks_keep_times",
           "instructions_notice",
           "instructions_bytes",
-          "hide_ask",
           "beats_at_once",
           "memory_folders",
           "telemetry",

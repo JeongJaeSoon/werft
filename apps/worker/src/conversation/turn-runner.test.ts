@@ -353,19 +353,6 @@ const runnerOf = (module: RuntimeModule, limitMs?: number) => {
 };
 const live = () => new AbortController().signal;
 
-test("a new session's engine is told how the turn's person asks for a hide", async () => {
-  const hide_ask = { locale: "ja", page: false, mention: true } as const;
-  const carried = scripted([said("ok"), ended(), ended()]);
-  await runnerOf(carried.module).run(
-    conversationRuntimeTurnSchema.parse({ ...turn, hide_ask }),
-    live(),
-  );
-  expect(carried.seen.start?.config.hideAsk).toEqual(hide_ask);
-  const without = scripted([said("ok"), ended(), ended()]);
-  await runnerOf(without.module).run(turn, live());
-  expect(without.seen.start?.config).not.toHaveProperty("hideAsk");
-});
-
 test("[보안] a topic's engine writes its own data under each turn in turn, the keys the runtime holds taken out, to an address that is gone with its session", async () => {
   const claimed = {
     ingest_url: "http://api.internal:4319",

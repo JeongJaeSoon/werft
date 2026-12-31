@@ -127,29 +127,8 @@ const ko = {
     "작업을 멈추지 못했어요. 기다리던 글은 취소됐을 수 있어요. 잠시 뒤 다시 말해 주세요",
   // Asking that the thread's conversation be hidden: the card's question,
   // then what its asker alone is told.
-  hideAsk:
-    "이 대화를 콘솔에서 숨겨 달라고 오너에게 부탁할까요? 오너에게는 이름, 시각, 이유만 보여요. Slack의 글은 남아요.",
-  hideAsked: "오너에게 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있어요.",
-  hideAlreadyAsked:
-    "이미 부탁했어요. 숨길 때까지는 지금처럼 이어서 쓸 수 있어요.",
-  hideNotYours:
-    "숨기기는 이 대화를 시작한 사람만 부탁할 수 있어요. 숨겨야 하면 오너에게 이 스레드의 링크를 보내 주세요.",
-  // Names neither the thread nor who started it: the asker may not see it.
-  hideNotYoursInCodeChannel:
-    "이 대화는 원래 스레드와 함께 숨겨져요. 그래서 원래 스레드를 시작한 사람만 부탁할 수 있어요. 숨겨야 하면 오너에게 이 채널에 있는 글의 링크를 보내 주세요. 오너가 숨길 수 있어요.",
-  hideNothing:
-    "여기에는 아직 숨길 대화가 없어요. 숨기려는 대화의 스레드 안에서 말해 주세요.",
-  hideFailed: "부탁하지 못했어요. 잠시 뒤 다시 말해 주세요.",
-  hideWithdrawn:
-    "숨기기 부탁을 취소했어요. 대화는 지금처럼 이어서 쓸 수 있어요.",
-  hideWithdrawnBefore:
-    "이 부탁은 이미 취소했어요. 필요하면 다시 부탁해 주세요.",
-  hideDoneBefore:
-    "부탁하신 대로 오너가 이미 이 대화를 숨겨서, 부탁을 취소할 수 없어요. 다시 보아야 하면 프라이머리 오너에게 말해 주세요.",
-  hideRefusedBefore:
-    "오너가 이미 이 대화를 숨기지 않기로 했어요. 대화는 지금처럼 이어서 쓸 수 있어요.",
-  hideWithdrawFailed:
-    "부탁을 취소하지 못했어요. 잠시 뒤 버튼을 다시 눌러 주세요.",
+  hideInConsole:
+    "대화는 Werft 콘솔에서 숨겨요. 에이전트와의 1:1은 콘솔의 대화 메뉴에서 직접 숨길 수 있어요. 다른 대화를 숨기거나 대화를 삭제하려면 오너에게 이 스레드의 링크를 보내 주세요. Slack의 글은 남아요.",
 } as const;
 
 export const SLACK_THREAD_NOTICES = {
@@ -256,30 +235,8 @@ export const SLACK_THREAD_NOTICES = {
       "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。Webのセッションで確認してください",
     stopGaveUp:
       "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。しばらくしてからもう一度伝えてください",
-    hideAsk:
-      "この会話をコンソールで非表示にするようオーナーに依頼しますか？オーナーに見えるのは名前、時刻、理由だけです。Slack のメッセージは残ります。",
-    hideAsked:
-      "オーナーに依頼しました。非表示になるまでは今までどおり続けられます。",
-    hideAlreadyAsked:
-      "すでに依頼しています。非表示になるまでは今までどおり続けられます。",
-    hideNotYours:
-      "非表示を依頼できるのは、この会話を始めた人だけです。非表示が必要な場合は、このスレッドのリンクをオーナーに送ってください。",
-    hideNotYoursInCodeChannel:
-      "この会話は元のスレッドと一緒に非表示になるため、依頼できるのは元のスレッドを始めた人だけです。非表示が必要な場合は、このチャンネルにあるメッセージのリンクをオーナーに送ってください。オーナーが非表示にできます。",
-    hideNothing:
-      "ここにはまだ非表示にする会話がありません。非表示にしたい会話のスレッドの中で伝えてください。",
-    hideFailed:
-      "依頼できませんでした。しばらくしてからもう一度伝えてください。",
-    hideWithdrawn:
-      "非表示の依頼を取り消しました。会話は今までどおり続けられます。",
-    hideWithdrawnBefore:
-      "この依頼はすでに取り消しています。必要ならもう一度依頼してください。",
-    hideDoneBefore:
-      "依頼どおり、オーナーがすでにこの会話を非表示にしたため、依頼を取り消せません。再度見る必要がある場合は、プライマリーオーナーに伝えてください。",
-    hideRefusedBefore:
-      "オーナーはすでに、この会話を非表示にしないことにしました。会話は今までどおり続けられます。",
-    hideWithdrawFailed:
-      "依頼を取り消せませんでした。しばらくしてからもう一度ボタンを押してください。",
+    hideInConsole:
+      "会話は Werft のコンソールで非表示にします。エージェントとの 1:1 は、コンソールの会話メニューから自分で非表示にできます。ほかの会話を非表示にする場合や、会話を削除する場合は、このスレッドのリンクをオーナーに送ってください。Slack のメッセージは残ります。",
   },
   en: {
     sessionStopped:
@@ -382,28 +339,7 @@ export const SLACK_THREAD_NOTICES = {
       "I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web",
     stopGaveUp:
       "I couldn't stop the task. Waiting messages may have been cancelled. Ask again in a moment",
-    hideAsk:
-      "Ask an owner to hide this conversation in the console? Owners see only your name, the time and the reason. The Slack messages stay.",
-    hideAsked:
-      "Your request was sent to the owners. Until one hides it you can go on here as before.",
-    hideAlreadyAsked:
-      "You already asked. Until an owner hides it you can go on here as before.",
-    hideNotYours:
-      "Only the person who started this conversation can ask to hide it. If it has to be hidden, send an owner the link to this thread.",
-    hideNotYoursInCodeChannel:
-      "This conversation is hidden together with the original thread, so only the person who started that thread can ask. If it has to be hidden, send an owner the link to a message in this channel. An owner can hide it.",
-    hideNothing:
-      "There's no conversation to hide here yet. Ask inside the thread of the conversation you want hidden.",
-    hideFailed: "I couldn't send your request. Ask again in a moment.",
-    hideWithdrawn:
-      "Your request to hide this conversation is cancelled. You can go on here as before.",
-    hideWithdrawnBefore:
-      "You already cancelled this request. Ask again if you need to.",
-    hideDoneBefore:
-      "An owner already hid this conversation as you asked, so the request can't be cancelled. If you need it back, tell the primary owner.",
-    hideRefusedBefore:
-      "An owner already decided not to hide this conversation. You can go on here as before.",
-    hideWithdrawFailed:
-      "I couldn't cancel your request. Press the button again in a moment.",
+    hideInConsole:
+      "Conversations are hidden in the Werft console. You can hide your own 1:1 with an agent from the conversation's menu there. To have another conversation hidden, or any conversation deleted, send an owner the link to this thread. The Slack messages stay.",
   },
 } as const satisfies Record<UserLocale, Record<keyof typeof ko, string>>;
