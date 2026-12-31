@@ -123,9 +123,10 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
   // However long the writer takes to get there; only its ending first fails.
   const until = async (check: () => boolean, writing: Promise<unknown>) => {
     let ended = false;
-    void writing.finally(() => {
+    const done = () => {
       ended = true;
-    });
+    };
+    void writing.then(done, done);
     while (!check() && !ended) await Bun.sleep(10);
     if (!check()) throw new Error("condition never held");
   };
