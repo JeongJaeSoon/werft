@@ -4,9 +4,9 @@ import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { SecretKey } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/pglite";
-import type { Database } from "../client.ts";
 import { migrate } from "../migrate.ts";
 import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
+import type { Database } from "../queries.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
 import { createPostgresSlackAppStore } from "./slack-apps.ts";
 
