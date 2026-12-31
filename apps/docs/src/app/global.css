@@ -58,6 +58,12 @@
   --radius-md: var(--werft-radius-control);
 }
 
+/* An empty anchor keeps an old address. It stops below the sticky header, as
+   Fumadocs' headings do (scroll-m-28). */
+a[id]:empty {
+  scroll-margin-top: 7rem;
+}
+
 html {
   scrollbar-gutter: stable;
 }
