@@ -1594,6 +1594,7 @@ const saidWork = saidWorkParts({
   cards: routineCards,
   handoffs: handoffs.store,
   stops: workStops,
+  channelIdOf: channelReads.channelIdOf,
 });
 const werftMcp = wireWerftMcpServer(
   werftVersion,

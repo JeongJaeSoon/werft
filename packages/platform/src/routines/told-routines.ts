@@ -1,5 +1,5 @@
 import type { RoutineRunOutcome, RoutineRunReason } from "@werft-ai/contracts";
-import type { AgentError } from "@werft-ai/contracts/agent-error";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import type { RoutineCard } from "./ports/routine-card-store.ts";
 import type { RoutineRequest } from "./routine-cards.ts";
 import { RUN_REASON_WORDS } from "./routine-reasons.ts";
@@ -174,6 +174,26 @@ export const cardUp = ({
       ? "The card for this routine that is up already now shows this too"
       : "A card that shows it is up here"
   }, and it is done only when someone who may do it presses its button. Say in your answer that it waits for that press; you are not told when it comes.`,
+});
+
+/**
+ * The channel a person named for a routine's results, bound to the agent:
+ * null when there is none they may be told of.
+ */
+export type NamedChannel =
+  | { bindingId: string; channelId: string }
+  | null
+  | "unavailable";
+
+export const CHANNEL_NOT_THERE = () =>
+  agentError("NOT_FOUND", {
+    fill: { what: "Slack channel of that name that they and you are both in" },
+  });
+
+/** The same of a new routine that posts elsewhere than where it was asked for. */
+export const newRoutineUp = (shown: Parameters<typeof cardUp>[0]) => ({
+  ...cardUp(shown),
+  also: "A task they made for themselves alone goes on as it is, if they have one: say so.",
 });
 
 /** What an agent is told of what it had done at once. */

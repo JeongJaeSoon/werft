@@ -45,6 +45,9 @@ export const routineFields = {
   time_zone: z.string().min(1).max(128),
 };
 
+/** The Slack channel a routine is to post in, as a person named it. */
+export const routineChannel = z.string().trim().min(1).max(200);
+
 const changes = z
   .strictObject({
     name: routineFields.name.optional(),
@@ -61,34 +64,86 @@ const changes = z
     "Name at least one thing that changes",
   );
 
-const input = z
+const ACTIONS = ["list", "change", "stop", "resume", "run_now"] as const;
+const target = {
+  id: z
+    .uuid()
+    .optional()
+    .describe("As `list` gave it in this turn; left out to list."),
+  changes: changes
+    .optional()
+    .describe("Only to change: what is to be different, and nothing else."),
+};
+
+function judged(
+  { action, id, changes: given }: z.infer<typeof fields>,
+  context: z.RefinementCtx,
+): ScheduledWorkArgs {
+  const wrong = (message: string) => {
+    context.addIssue({ code: "custom", message });
+    return z.NEVER;
+  };
+  if ((action === "change") !== (given !== undefined)) {
+    return wrong("`changes` goes with change, and with nothing else");
+  }
+  if (action === "list") {
+    return id === undefined ? { action } : wrong("`id` does not go with list");
+  }
+  if (id === undefined) return wrong(`\`id\` has to be given to ${action}`);
+  return action === "change" && given !== undefined
+    ? { action, id, changes: given }
+    : { action: action as "stop" | "resume" | "run_now", id };
+}
+
+const fields = z.strictObject({ action: z.enum(ACTIONS), ...target });
+const input = fields.transform(judged);
+
+const talkInput = z
   .strictObject({
-    action: z.enum(["list", "change", "stop", "resume", "run_now"]),
+    action: z.enum([...ACTIONS, "make"]),
     id: z
       .uuid()
       .optional()
-      .describe("As `list` gave it in this turn; left out to list."),
+      .describe("As `list` gave it in this turn; left out to list and make."),
     changes: changes
       .optional()
-      .describe("Only to change: what is to be different, and nothing else."),
+      .describe(
+        "To change: what is to be different, and nothing else. To make: name, instructions and schedule.",
+      ),
+    channel: routineChannel
+      .optional()
+      .describe("Only to make, when they name one to post it in."),
   })
-  .transform(({ action, id, changes }, context): ScheduledWorkArgs => {
-    const wrong = (message: string) => {
-      context.addIssue({ code: "custom", message });
+  .transform(({ channel, ...given }, context): TalkWorkArgs => {
+    if (given.action !== "make") {
+      if (channel === undefined) {
+        return judged({ ...given, action: given.action }, context);
+      }
+      context.addIssue({
+        code: "custom",
+        message: "`channel` goes with make, and with nothing else",
+      });
       return z.NEVER;
+    }
+    const { name, instructions, schedule, time_zone } = given.changes ?? {};
+    if (
+      given.id !== undefined ||
+      name === undefined ||
+      instructions === undefined ||
+      schedule === undefined
+    ) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "make takes no `id`, and in `changes` name, instructions and schedule",
+      });
+      return z.NEVER;
+    }
+    return {
+      action: "make",
+      routine: { name, instructions, schedule, time_zone },
+      channel,
     };
-    if ((action === "change") !== (changes !== undefined)) {
-      return wrong("`changes` goes with change, and with nothing else");
-    }
-    if (action === "list") {
-      return id === undefined
-        ? { action }
-        : wrong("`id` does not go with list");
-    }
-    if (id === undefined) return wrong(`\`id\` has to be given to ${action}`);
-    return action === "change" && changes !== undefined
-      ? { action, id, changes }
-      : { action: action as "stop" | "resume" | "run_now", id };
   });
 
 /** One call of it, as it is judged. */
@@ -96,6 +151,23 @@ export type ScheduledWorkArgs =
   | { action: "list" }
   | { action: "stop" | "resume" | "run_now"; id: string }
   | { action: "change"; id: string; changes: z.infer<typeof changes> };
+
+/** What a person asks to have done at a set time that is not yet. */
+export type NewScheduledWork = {
+  name: string;
+  instructions: string;
+  schedule: z.infer<typeof schedule>;
+  time_zone?: string | undefined;
+};
+
+/** One call of it in a one-to-one talk, where new work may be asked for. */
+export type TalkWorkArgs =
+  | ScheduledWorkArgs
+  | {
+      action: "make";
+      routine: NewScheduledWork;
+      channel?: string | undefined;
+    };
 
 const LISTS =
   "with how each last ran, changes a routine's name, instructions or time, stops one, turns a stopped one back on, or runs one once now.";
@@ -106,6 +178,22 @@ const DESCRIPTIONS = {
   conversation: `Lists what you do at set times, your routines and the reminders to look at a thread again, ${LISTS} A change and turning back on wait for a press of the card they put up. ${ASKED} It is not the turn's decision: say with reply what came of it.`,
   session: `Lists your routines, what you do at set times, ${LISTS} All but the list wait for a press of the card they put up. ${ASKED}`,
 } as const;
+
+const MAKES =
+  "make is for something new at a set time, even once: `instructions` say in the person's language what to do then, never when or how often, so that it can be done with no one watching. Its answer is what to tell them.";
+
+/** The tool as a one-to-one talk with an agent has it: `make` too. */
+export const talkWorkTool = <Call>(
+  call: (args: TalkWorkArgs, call: Call) => Promise<WerftMcpToolResult>,
+): WerftMcpTool<Call> => ({
+  ...werftTool({
+    name: SCHEDULED_WORK_TOOL,
+    description: `${DESCRIPTIONS.conversation} ${MAKES}`,
+    input: talkInput,
+    call,
+  }),
+  writes: true,
+});
 
 /** The tool of an agent's work at set times, as `at` has it. */
 export const scheduledWorkTool = <Call>(

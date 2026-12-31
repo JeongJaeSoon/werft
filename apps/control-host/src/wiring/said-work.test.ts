@@ -112,6 +112,7 @@ describe("stop_work in a session", () => {
       authorization: databasePolicy(db),
       channelMembers: {} as never,
       startChannels: {} as never,
+      channelIdOf: async () => null,
       appStore: {} as never,
       secrets: () => ({}) as never,
       slack: {} as never,

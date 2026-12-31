@@ -16,7 +16,9 @@ import {
   type WerftMcpPart,
 } from "@werft-ai/platform";
 import {
+  channelNamedIn,
   consoleScheduledWork,
+  hasAssistantIn,
   type ScheduledWorkDeps,
 } from "./scheduled-work.ts";
 import {
@@ -51,12 +53,14 @@ export const wireWorkStops = ({
 export function saidWorkParts(
   deps: ScheduledWorkDeps &
     SlackTimeZoneDeps &
+    Pick<Parameters<typeof channelNamedIn>[0], "channelIdOf"> &
     Pick<PartDeps, "cards" | "consoleOrigin" | "readers"> &
     Pick<Parameters<typeof sessionStopWorkPart>[0], "handoffs" | "stops">,
 ): WerftMcpPart[] {
   const { db, readers } = deps;
   const stored = createPostgresScheduledWork(db);
   const console = consoleScheduledWork(deps);
+  const channelNamed = channelNamedIn(deps);
   const zoneOf = waitAskerTimeZoneOf(deps);
   const reads = createPostgresWorkReadStore(db);
   const callerOf: PartDeps["callerOf"] = (workspaceId, userId, requestId) =>
@@ -91,6 +95,9 @@ export function saidWorkParts(
           agentId,
           askedBy: { kind: "user", id: userId },
         }),
+      channelNamed: ({ userId, ...agent }, name) =>
+        channelNamed(agent, userId, name),
+      hasAssistant: hasAssistantIn(db),
       callerOf,
       consoleOrigin: deps.consoleOrigin,
     }),
