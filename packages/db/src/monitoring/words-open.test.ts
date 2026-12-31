@@ -715,6 +715,23 @@ describe("[보안] the words of what read only what every owner may open leave W
     expect(await session(carried)).toBe(false);
   });
 
+  test("of a session in no conversation, and not once it is a thread of a team's talk", async () => {
+    const id = await openedSession(db, world, world.member, null);
+    expect(await session(id)).toBe(true);
+    const talk = randomUUID();
+    await db.execute(sql`
+      INSERT INTO conversations (id, workspace_id, agent_id, kind,
+        managing_team_id)
+      SELECT ${talk}::uuid, workspace_id, id, 'team', managing_team_id
+      FROM agents WHERE id = ${world.agentId}::uuid`);
+    await db.execute(sql`
+      INSERT INTO conversation_topics (id, workspace_id, agent_id,
+        conversation_id, conversation_kind, session_id)
+      VALUES (${randomUUID()}::uuid, ${world.workspaceId}::uuid,
+        ${world.agentId}::uuid, ${talk}::uuid, 'team', ${id}::uuid)`);
+    expect(await session(id)).toBe(false);
+  });
+
   test("of a session that handed work on, while the work is open", async () => {
     const { sessionId, conversationId } = await hidingThread(
       db,
@@ -1048,6 +1065,8 @@ describe("[보안] all that puts words before a turn or a session is judged", ()
         "handoff_lines.giver_turn_id",
         "inbound_events.conversation_turn_id",
         "inbound_events.turn_session_id",
+        // Its words come by session_carried_turns.
+        "session_continuations.from_session_id",
         "session_forks.source_session_id",
         "session_stops.running_turn_id",
         "sessions.claude_session_id",

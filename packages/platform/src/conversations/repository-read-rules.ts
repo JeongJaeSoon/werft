@@ -1,4 +1,5 @@
 import type {
+  ConversationKind,
   ConversationTurnRequesterKind,
   SlackChannelSharing,
 } from "@werft-ai/contracts";
@@ -33,7 +34,7 @@ export type RepositoryReadAudience =
  */
 export function repositoryReadAudience(input: {
   requesterKind: ConversationTurnRequesterKind;
-  place: "channel" | "dm";
+  place: ConversationKind;
   sharing: SlackChannelSharing | null;
   visibility: RepositoryVisibility | null;
   privateInInternalChannel?: PrivateRepositoryInChannel | undefined;

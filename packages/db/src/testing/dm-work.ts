@@ -42,7 +42,9 @@ import type { dmTalkWorld } from "./dm-talk.ts";
 import { TEST_MODEL } from "./spec-pins.ts";
 
 type World = Awaited<ReturnType<typeof dmTalkWorld>>;
-type Dm = Awaited<ReturnType<World["person"]>>;
+type Dm =
+  | Awaited<ReturnType<World["person"]>>
+  | Awaited<ReturnType<World["inTeamTalk"]>>;
 
 /** No turn read another channel. */
 export const NOTHING_READ = {

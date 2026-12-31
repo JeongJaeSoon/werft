@@ -44,7 +44,9 @@ export type ConversationToolPlace =
       personUserId: string;
       /** The DM in Slack, once Slack has placed the topic there. */
       channel?: { teamId: string; channelId: string };
-    };
+    }
+  /** Read by whoever is inside the agent while that team manages it. */
+  | { kind: "team"; managingTeamId: string };
 
 /** The turn a read tool call is for, as the server holds it, never as asked. */
 export type ConversationToolTurn = {

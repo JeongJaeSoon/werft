@@ -9,6 +9,7 @@ import type {
   ReadDmTalkResponse,
   SessionId,
 } from "@werft-ai/contracts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { DirectMessageTopicPlace } from "./direct-message-read-store.ts";
 
 type OwnDm = { workspaceId: string; conversationId: ConversationId };
@@ -22,9 +23,10 @@ type Page = { cursor: string | undefined; limit: number };
 export interface DmTalkReadStore {
   /**
    * The newest `limit` of what stands in the DM itself before the cursor,
-   * oldest first, each web message with `not_started` as it was kept.
+   * oldest first, each web message with `not_started` as it was kept. Of a
+   * team's talk, with the work `viewer` sees.
    */
-  talk(input: OwnDm & Page): Promise<
+  talk(input: OwnDm & Page & { viewer?: SessionViewer }): Promise<
     Pick<
       ReadDmTalkResponse,
       "topic_id" | "in_slack" | "hidden_topics" | "open"
