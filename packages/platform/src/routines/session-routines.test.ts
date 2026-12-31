@@ -117,6 +117,7 @@ function rig(
       options.zone === undefined ? "Asia/Seoul" : options.zone,
     channelNamed: async ({ userId }, name) => {
       lookedUpFor.push(userId);
+      if (name === "#unanswered") return "unavailable";
       return name === "#releases"
         ? { bindingId: "b2", channelId: "C0OPEN" }
         : name === "#deploys"
@@ -329,6 +330,10 @@ describe("a routine drafted in a session", () => {
       channelId: HERE,
       threadTs: "1.2",
     });
+    // Slack does not answer: not that there is no such channel.
+    expect(
+      await use("propose_routine", { ...DRAFT, channel: "#unanswered" }),
+    ).toEqual({ refused: "schedule_not_changed" });
   });
 
   test("[보안] a channel is looked up for the one person who reads the session, and for nobody where others read it too", async () => {

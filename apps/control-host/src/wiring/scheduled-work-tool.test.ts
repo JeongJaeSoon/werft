@@ -724,18 +724,20 @@ describe("[보안] a new routine asked for in a direct message", () => {
     } finally {
       await client.query("DELETE FROM slack_channel_member_cache");
     }
-    const joined = (membership: string | null) =>
+    const bound = (membership: string | null, status = "ready") =>
       client.query(
-        "UPDATE surface_bindings SET membership = $2 WHERE agent_id = $1",
-        [stage.agentId, membership],
+        "UPDATE surface_bindings SET membership = $2, status = $3 WHERE agent_id = $1",
+        [stage.agentId, membership, status],
       );
     try {
-      await joined("joined");
+      await bound("joined");
       expect(await named(people.maker, false)).toEqual(there);
-      await joined("awaiting_invite");
+      await bound("awaiting_invite");
+      expect(await named(people.maker, false)).toBeNull();
+      await bound("joined", "failed");
       expect(await named(people.maker, false)).toBeNull();
     } finally {
-      await joined(null);
+      await bound(null);
     }
   }, 30_000);
 });
