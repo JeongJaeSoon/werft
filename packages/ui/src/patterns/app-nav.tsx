@@ -183,22 +183,21 @@ export function AppNavHead({
   );
 }
 
-// A row that exists in one state only closes up in the other: no height, and
-// a negative margin that takes back the list's gap, so it is for rows of the
-// list, not the foot. `visibility` moves with the rest, so the row stays
-// seen while it fades and takes no focus after.
+// A row that exists in one state only closes up in the other: no height.
+// `visibility` moves with the rest, so the row stays seen while it fades and
+// takes no focus after.
 const ONLY = {
   open: cn(
     "overflow-hidden transition-[opacity,height,padding,margin,visibility]",
     MOVE,
     // `!`: a heading right under the title sets its own height and padding
     // with a selector just as strong.
-    "group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0",
+    "group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0",
   ),
   collapsed: cn(
     "transition-[opacity,height,margin,visibility]",
     MOVE,
-    "group-data-[collapsed=false]/app-nav:invisible group-data-[collapsed=false]/app-nav:-mt-0.5 group-data-[collapsed=false]/app-nav:h-0 group-data-[collapsed=false]/app-nav:opacity-0",
+    "group-data-[collapsed=false]/app-nav:invisible group-data-[collapsed=false]/app-nav:h-0 group-data-[collapsed=false]/app-nav:opacity-0",
     // Its count may reach past the row into the rail's free side.
     "group-data-[collapsed=true]/app-nav:overflow-visible",
   ),
@@ -428,7 +427,7 @@ export function AppNavList({
       // The box that scrolls cuts what passes it: it reaches the sidebar's
       // edges, and pads itself, so a row's focus outline fits inside.
       className={cn(
-        "-mx-2 -mb-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pt-2 pb-1",
+        "-mx-2 -mb-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-2 pb-1",
         className,
       )}
       {...props}
@@ -471,8 +470,7 @@ export function AppNavGroup({
 }: AppNavGroupProps): JSX.Element {
   const headingId = useId();
   return (
-    // `contents`: the heading and the rows sit in the list's own column, so
-    // one gap runs through all of it.
+    // `contents`: the heading and the rows sit in the list's own column.
     // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, these are links
     <div role="group" aria-labelledby={headingId} className="contents">
       <div

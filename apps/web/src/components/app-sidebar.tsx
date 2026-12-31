@@ -198,7 +198,7 @@ function FootRows({
     <nav
       aria-label={t("shell.tab.more")}
       data-slot="app-nav-foot-rows"
-      className="mt-2 flex flex-none flex-col gap-0.5"
+      className="mt-2 flex flex-none flex-col"
     >
       <AppNavItem icon={<ListIcon aria-hidden="true" />} asChild={true}>
         <Link

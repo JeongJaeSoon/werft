@@ -155,7 +155,7 @@ export function AgentNavList({
         ) : (
           <div
             key={group.id}
-            className="not-first:mt-2 flex flex-none flex-col gap-0.5"
+            className="not-first:mt-2 flex flex-none flex-col"
           >
             {group.items.map(row)}
           </div>

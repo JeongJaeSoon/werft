@@ -229,7 +229,7 @@ function AllAgentsLink({
       aria-label={[shown, name, ...waits].join(", ")}
       title={[name, ...waits].join(" · ")}
       onClick={onNavigate}
-      className="-my-1 -mr-1 inline-flex h-6 items-center gap-0.5 rounded-[var(--werft-radius-key)] px-1 font-normal text-subtle-foreground no-underline hover:bg-sidebar-hover hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text"
+      className="-my-1 -mr-1 inline-flex h-6 items-center rounded-[var(--werft-radius-key)] px-1 font-normal text-subtle-foreground no-underline hover:bg-sidebar-hover hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text"
     >
       {waits.length > 0 ? (
         <span aria-hidden="true" className="mr-1 flex">

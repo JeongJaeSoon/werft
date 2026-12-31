@@ -197,7 +197,7 @@ export function CheckpointTimeline({
                 {seamBelow ? (
                   <li
                     data-slot="checkpoint-join"
-                    className={`relative m-0 list-none pt-1.25 pr-0 pb-0.75 pl-5.25 text-caption leading-4 text-subtle-foreground ${
+                    className={`relative m-0 list-none pt-1.25 pr-0 pb-0.75 pl-5 text-caption leading-4 text-subtle-foreground ${
                       item.parent_revision === null ? "" : JOIN_LINE
                     }`}
                   >
@@ -372,7 +372,7 @@ function CheckpointRow({
             if (pinned) cards.hide();
             else cards.show(revision, true);
           }}
-          className={`-ml-1.5 grid w-[calc(100%+var(--werft-space-1-5))] min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-control border-0 bg-transparent py-2 pr-2 pl-1.5 text-left font-[inherit] text-control hover:bg-hover aria-expanded:bg-hover ${
+          className={`-ml-2 grid w-[calc(100%+var(--werft-space-2))] min-w-0 cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-2 rounded-control border-0 bg-transparent px-2 py-2 text-left font-[inherit] text-control hover:bg-hover aria-expanded:bg-hover ${
             item.retired ? "text-subtle-foreground" : ""
           }`}
         >
@@ -468,11 +468,13 @@ function Dot({
       ? "border-[length:calc(var(--werft-space-1-5)/4)] border-subtle-foreground"
       : "bg-muted-foreground";
   return (
-    <span
-      data-slot="checkpoint-dot"
-      aria-hidden="true"
-      className={`row-span-2 mt-1.5 box-border size-2.25 rounded-full ${shape}`}
-    />
+    // 9px, so that the 1px line runs through its middle.
+    <span aria-hidden="true" className="relative row-span-2 w-3">
+      <span
+        data-slot="checkpoint-dot"
+        className={`absolute top-1.5 left-0 box-border size-2.25 rounded-full ${shape}`}
+      />
+    </span>
   );
 }
 

@@ -271,13 +271,12 @@ describe("AppNav", () => {
 
   // What the rules do in a browser (height 0, no focus) is measured there;
   // here, that each such row carries them.
-  test("한 상태에만 있는 줄은 다른 상태에서 닫는 규칙(숨김, 높이 0, 줄 사이 되돌림)을 갖는다", () => {
+  test("한 상태에만 있는 줄은 다른 상태에서 닫는 규칙(숨김, 높이 0)을 갖는다", () => {
     const { getByRole, container } = render(<Sidebar />);
     const open = getByRole("link", { name: "결제 점검" }).className.split(" ");
     for (const name of [
       "group-data-[collapsed=true]/app-nav:invisible",
       "group-data-[collapsed=true]/app-nav:h-0!",
-      "group-data-[collapsed=true]/app-nav:-mt-0.5",
     ]) {
       expect(open).toContain(name);
     }
@@ -285,7 +284,6 @@ describe("AppNav", () => {
     for (const name of [
       "group-data-[collapsed=false]/app-nav:invisible",
       "group-data-[collapsed=false]/app-nav:h-0",
-      "group-data-[collapsed=false]/app-nav:-mt-0.5",
     ]) {
       expect(folded.className.split(" ")).toContain(name);
     }
