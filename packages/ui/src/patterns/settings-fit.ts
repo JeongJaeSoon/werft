@@ -7,5 +7,8 @@
  */
 export const FIT =
   "in-data-[fit=settings]:max-w-(--werft-w-settings) xl:in-data-[fit=settings]:max-w-[min(var(--werft-w-settings),100%-var(--werft-layout-toc-width)-2rem)]";
+/** Which side of the page its contents list stands on, from 1280px. */
+export const TOC_SIDE = "xl:flex-row-reverse";
+/** The page and its list together, the list outside the column. */
 export const FIT_WITH_TOC =
   "xl:in-data-[fit=settings]:w-[calc(100%+var(--werft-layout-toc-width)+2rem)]";
