@@ -514,6 +514,59 @@ describe("in every language", () => {
   );
 });
 
+/** Where the section with this id stands under the folded list's line. */
+function standing(id: string): string {
+  const line = document.querySelector('[data-slot="side-nav"]') as HTMLElement;
+  const title = document
+    .getElementById(id)
+    ?.querySelector("h2, h3") as HTMLElement;
+  for (const [name, part] of Object.entries({ line, title })) {
+    const { left, top, height } = part.getBoundingClientRect();
+    const seen = document.elementFromPoint(left + 20, top + height / 2);
+    if (!part.contains(seen)) return `its ${name} is out of sight`;
+  }
+  const page = document.scrollingElement as Element;
+  const under =
+    title.getBoundingClientRect().top - line.getBoundingClientRect().bottom;
+  // The last ones stop where the page ends.
+  const atEnd =
+    page.scrollTop + page.clientHeight >= page.scrollHeight - 1 ||
+    page.scrollTop === 0;
+  return under <= 24 || atEnd ? "under the line" : `${under}px under the line`;
+}
+
+describe("the folded contents list of a phone", () => {
+  test.each(["/account", "/settings/workspace/integrations/github"])(
+    "of %s puts the picked section's title right under its line",
+    async (path) => {
+      const page = await newPage(390);
+      await page.goto(`${site.url}${path}`);
+      await settle(page);
+      const line = page.locator("[data-slot=side-nav] > button");
+      const links = page.locator("[role=dialog] [data-slot=side-nav-link]");
+      await line.click();
+      const ids = await links.evaluateAll((all) =>
+        all.map((link) => link.getAttribute("href")?.slice(1) ?? ""),
+      );
+      await page.keyboard.press("Escape");
+      const landed: string[] = [];
+      // Down the page and up again.
+      const picks = [...ids.slice(1), ...ids.slice(0, -1).reverse()];
+      for (const id of picks) {
+        await line.click();
+        await page.locator(`[role=dialog] a[href="#${id}"]`).click();
+        await links.first().waitFor({ state: "detached" });
+        // The window's step leaves the history a moment later.
+        await page.waitForTimeout(300);
+        landed.push(`${id}: ${await page.evaluate(standing, id)}`);
+      }
+      expect(landed).toEqual(picks.map((id) => `${id}: under the line`));
+      await page.context().close();
+    },
+    30_000,
+  );
+});
+
 /** What the head says and offers, as read and as pressed. */
 function headSays(): string {
   const head = document.querySelector('main [data-slot="page-header"]');
