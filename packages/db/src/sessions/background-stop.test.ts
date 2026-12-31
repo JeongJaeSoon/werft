@@ -314,21 +314,31 @@ test("pressed twice, both are answered; pressed once it has ended, it did nothin
   expect(await polls(worker)).toEqual(NOTHING);
 });
 
-test("a stop of the session's work names the turn that left it, once no turn is open; a restart of its context names none", async () => {
-  const stop = (worker: Running, restart?: true) =>
-    createPostgresSessionStops(db).cancelQueued({
+test("a stop of the session's work names the turn that left it, once no turn is open; a restart, an archived channel and one message taken back name none", async () => {
+  const stops = createPostgresSessionStops(db);
+  const stop = (
+    worker: Running,
+    as: Partial<Parameters<typeof stops.cancelQueued>[0]> = {},
+  ) =>
+    stops.cancelQueued({
       principal: owner,
       sessionId: worker.sessionId,
       idempotencyKey: randomUUID(),
-      ...(restart ? { restart } : {}),
+      ...as,
     });
   const worker = await leftRunning();
   expect(await stop(worker)).toMatchObject({ runningTurnId: worker.turnId });
   await saves(worker);
   expect(await stop(worker)).toMatchObject({ runningTurnId: null });
-  expect(await stop(await leftRunning(), true)).toMatchObject({
-    runningTurnId: null,
-  });
+  for (const as of [
+    { restart: true },
+    { archived: { bySlackUserId: "U0ADA" } },
+    { turn: "1" },
+  ] as const) {
+    expect(await stop(await leftRunning(), as)).toMatchObject({
+      runningTurnId: null,
+    });
+  }
 });
 
 test("a turn that is not the last names nothing to stop", async () => {
