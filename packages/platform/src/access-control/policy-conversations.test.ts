@@ -398,7 +398,7 @@ describe("the viewer of a read across conversations", () => {
         const seen =
           place.kind === "dm"
             ? place.personUserId === viewer.userId
-            : place.private
+            : place.kind === "channel" && place.private
               ? viewer.presentIn.includes(id)
               : viewer.agentIds.includes(place.agentId);
         if (seen) listed.push(id);

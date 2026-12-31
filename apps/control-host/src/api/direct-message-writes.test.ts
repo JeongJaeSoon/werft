@@ -467,7 +467,7 @@ describe("writing to an agent in the person's own DM", () => {
     ).toEqual({
       code: "IDEMPOTENCY_CONFLICT",
       message:
-        "This client_message_id was sent before with another body, file_ids or topic_id",
+        "This client_message_id was sent before with another body, file_ids or topic_id, or in another conversation",
       details: null,
     });
     expect(await rows(agentId)).toEqual({
@@ -502,7 +502,7 @@ describe("writing to an agent in the person's own DM", () => {
       ).toEqual({
         code: "IDEMPOTENCY_CONFLICT",
         message:
-          "This client_message_id was sent before with another body, file_ids or topic_id",
+          "This client_message_id was sent before with another body, file_ids or topic_id, or in another conversation",
         details: null,
       });
     }
@@ -548,7 +548,7 @@ describe("writing to an agent in the person's own DM", () => {
     ).toEqual({
       code: "IDEMPOTENCY_CONFLICT",
       message:
-        "This client_message_id was sent before with another body, file_ids or topic_id",
+        "This client_message_id was sent before with another body, file_ids or topic_id, or in another conversation",
       details: null,
     });
     expect(await rows(agentId)).toEqual({

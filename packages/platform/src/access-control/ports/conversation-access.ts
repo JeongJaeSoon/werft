@@ -8,6 +8,8 @@ import type {
 export type ConversationPlaceFacts = { agentId: string } & (
   | { kind: "channel"; channelId: string; private: boolean }
   | { kind: "dm"; personUserId: string }
+  /** `open`: its team is the one that manages the agent now. */
+  | { kind: "team"; open: boolean }
 );
 
 export type ConversationListening = BindingListen;

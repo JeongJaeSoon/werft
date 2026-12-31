@@ -1,5 +1,6 @@
 import type {
   ConversationId,
+  ConversationKind,
   ConversationTopicId,
   ConversationTurnId,
 } from "@werft-ai/contracts";
@@ -22,10 +23,11 @@ export type ToolTurnRow = {
   requester_kind: string;
   requester_id: string;
   slack_installation_id: string | null;
-  kind: "channel" | "dm";
+  kind: ConversationKind;
   team_id: string | null;
   channel_id: string | null;
   person_user_id: string | null;
+  managing_team_id: string | null;
   channel_kind: string | null;
   slack_team_id: string | null;
   slack_channel_id: string | null;
@@ -40,7 +42,7 @@ export type ToolTurnRow = {
 export const toolTurnColumns = () => sql`
   t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
   t.requester_kind, t.requester_id, t.slack_installation_id,
-  c.kind, c.team_id, c.channel_id, c.person_user_id,
+  c.kind, c.team_id, c.channel_id, c.person_user_id, c.managing_team_id,
   ${channelKindOf(sql`c`)} AS channel_kind,
   tp.slack_team_id, tp.slack_channel_id, tp.slack_thread_ts,
   EXISTS (SELECT 1 FROM channel_introductions ci
@@ -55,6 +57,32 @@ export const toolTurnTables = sql`conversation_turns t
   JOIN conversation_topics tp ON tp.id = t.topic_id
     AND tp.conversation_id = c.id`;
 
+function toolPlaceOf(row: ToolTurnRow): ConversationToolTurn["place"] {
+  switch (row.kind) {
+    case "channel":
+      return {
+        kind: "channel",
+        teamId: row.team_id as string,
+        channelId: row.channel_id as string,
+        private: row.channel_kind !== "public_channel",
+      };
+    case "dm":
+      return {
+        kind: "dm",
+        personUserId: row.person_user_id as string,
+        ...(row.slack_team_id !== null &&
+          row.slack_channel_id !== null && {
+            channel: {
+              teamId: row.slack_team_id,
+              channelId: row.slack_channel_id,
+            },
+          }),
+      };
+    case "team":
+      return { kind: "team", managingTeamId: row.managing_team_id as string };
+  }
+}
+
 export function toolTurnOf(
   turnId: ConversationTurnId,
   row: ToolTurnRow,
@@ -67,25 +95,7 @@ export function toolTurnOf(
     topicId: row.topic_id,
     requester: { kind: row.requester_kind, id: row.requester_id },
     installationId: row.slack_installation_id,
-    place:
-      row.kind === "channel"
-        ? {
-            kind: "channel",
-            teamId: row.team_id as string,
-            channelId: row.channel_id as string,
-            private: row.channel_kind !== "public_channel",
-          }
-        : {
-            kind: "dm",
-            personUserId: row.person_user_id as string,
-            ...(row.slack_team_id !== null &&
-              row.slack_channel_id !== null && {
-                channel: {
-                  teamId: row.slack_team_id,
-                  channelId: row.slack_channel_id,
-                },
-              }),
-          },
+    place: toolPlaceOf(row),
     thread:
       row.slack_team_id !== null &&
       row.slack_channel_id !== null &&

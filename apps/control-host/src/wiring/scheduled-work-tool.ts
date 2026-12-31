@@ -20,7 +20,9 @@ import {
   slackBotToken,
 } from "./chat-slack.ts";
 import {
+  channelNamedIn,
   consoleScheduledWork,
+  hasAssistantIn,
   type ScheduledWorkDeps,
 } from "./scheduled-work.ts";
 import type { SecretStoreSource } from "./slack-api.ts";
@@ -45,7 +47,8 @@ export function wireScheduledWorkTool(
     | "store"
     | "timeZoneOf"
   > &
-    ScheduledWorkDeps & {
+    ScheduledWorkDeps &
+    Pick<Parameters<typeof channelNamedIn>[0], "channelIdOf"> & {
       appStore: Pick<SurfaceAppLookup, "findForAgent">;
       secrets: SecretStoreSource;
       botApi: SlackPersonDeps["slack"];
@@ -56,6 +59,7 @@ export function wireScheduledWorkTool(
   const { db } = deps;
   const stored = createPostgresScheduledWork(db);
   const console = consoleScheduledWork(deps);
+  const channelNamed = channelNamedIn(deps);
 
   /** Who asks, as far as they can be known, and where Werft writes to them. */
   async function personOf(turn: ConversationToolTurn): Promise<
@@ -84,7 +88,13 @@ export function wireScheduledWorkTool(
         : null;
     }
     const app = await deps.appStore.findForAgent(workspaceId, agentId);
-    const channel = place.kind === "dm" ? place.channel : place;
+    // A team's talk is not in Slack: nobody there is asked of it.
+    const channel =
+      place.kind === "team"
+        ? undefined
+        : place.kind === "dm"
+          ? place.channel
+          : place;
     if (channel === undefined || !app?.appId) return null;
     const botToken = await slackBotToken(deps.secrets(), workspaceId, app.id);
     const person =
@@ -193,6 +203,9 @@ export function wireScheduledWorkTool(
       askerOf,
       ofAssistant: ({ workspaceId, agentId }) =>
         agentDoorOf(db).assistant(workspaceId, agentId),
+      channelNamed: (turn, caller, name) =>
+        channelNamed(turn, caller.actor?.userId ?? null, name),
+      hasAssistant: hasAssistantIn(db),
       workOf: async ({ workspaceId, agentId }) => [
         ...(await toldRoutines(db, stored, workspaceId, agentId)),
         ...(console.lookBacksOn

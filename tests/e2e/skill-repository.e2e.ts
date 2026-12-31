@@ -288,7 +288,11 @@ describe("a skill repository over public HTTP", () => {
       // 3. require that version of the stack's agent, as the console does.
       agentId = stack.agentId;
       const attached = await web<{
-        attachment: { version_id: string | null; follows: boolean } | null;
+        attachment: {
+          version_id: string | null;
+          follows: boolean;
+          mode: string;
+        } | null;
       }>(200, "PUT", `/v1/agents/${agentId}/skills/${NAME}`, {
         version_id: versionId,
         mode: "required",
@@ -338,6 +342,7 @@ describe("a skill repository over public HTTP", () => {
       await web(200, "PUT", `/v1/agents/${agentId}/skills/${NAME}`, {
         follow: true,
         mode: "required",
+        expected_attachment: attached.attachment,
       });
       const followed = await api.send(
         pinnedId,

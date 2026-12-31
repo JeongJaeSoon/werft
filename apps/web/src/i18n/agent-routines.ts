@@ -15,7 +15,7 @@ export const agentRoutinesKo = {
   "agent.routines.loading": "루틴을 불러오는 중",
   "agent.routines.empty": "루틴이 없습니다",
   "agent.routines.emptyManager":
-    "[새 루틴]으로 에이전트가 정해진 시각마다 Slack 채널에서 할 일을 정하세요.",
+    "[새 루틴]으로 에이전트가 정해진 시각마다 Slack 채널에서 할 작업을 정하세요.",
   "agent.routines.emptyReader": "이 에이전트의 관리자가 만듭니다.",
   "agent.routines.column.name": "루틴",
   "agent.routines.column.kind": "종류",
@@ -115,7 +115,7 @@ export const agentRoutinesKo = {
   "agent.routines.detail.tokenMaxNone": "정하지 않음",
   "agent.routines.detail.instructions": "작업 내용",
   "agent.routines.detail.instructionsHidden":
-    "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
+    "이 에이전트를 읽을 수 있는 사람만 작업 내용을 봅니다.",
   "agent.routines.detail.madeFromSearch":
     "검색으로 찾은 글에서 만듦: {channels} ({day})",
   "agent.routines.detail.readOnly": "읽기만 합니다",
@@ -170,10 +170,10 @@ export const agentRoutinesKo = {
   "agent.routines.held.budget_refused":
     "예산이 모자라 회차가 돌지 않습니다. 예산이 풀리면 다시 돕니다.",
   "agent.routines.held.budget_zero": "월 예산이 없어 회차가 돌지 않습니다.",
-  "agent.routines.held.read": "할 일 확인하기",
-  "agent.routines.held.title": "할 일을 확인하고 저장하세요",
+  "agent.routines.held.read": "작업 내용 확인하기",
+  "agent.routines.held.title": "작업 내용을 확인하고 저장하세요",
   "agent.routines.held.hint":
-    "저장하면 이 할 일은 저장한 사람이 시킨 일이 되고, 다음 회차부터 그대로 보냅니다.",
+    "저장하면 이 작업 내용은 저장한 사람이 시킨 일이 되고, 다음 회차부터 그대로 보냅니다.",
   "agent.routines.held.save": "저장",
   "agent.routines.run.reason.channel_shared":
     "다른 조직에 공유했거나 초대 중인 채널이었습니다",
@@ -297,7 +297,7 @@ export const agentRoutinesKo = {
     "회차마다 고른 채널 맨 위에 공지 한 줄을 올리고, 그 스레드에서 새 세션을 엽니다.",
   "agent.routines.form.editTitle": "루틴 고치기",
   "agent.routines.form.editHint":
-    "저장하면 이 할 일은 저장한 사람이 시킨 일이 되고, 다음 회차부터 고친 대로 돕니다. 이미 도는 회차는 앞의 할 일로 끝납니다.",
+    "저장하면 이 작업 내용은 저장한 사람이 시킨 일이 되고, 다음 회차부터 고친 대로 돕니다. 이미 도는 회차는 앞의 작업 내용으로 끝납니다.",
   "agent.routines.form.now": "지금 저장된 내용",
   "agent.routines.form.name": "이름",
   "agent.routines.form.instructions": "작업 내용",
@@ -334,8 +334,8 @@ export const agentRoutinesKo = {
   "agent.routines.form.start": "시작",
   "agent.routines.form.needName": "이름을 넣으세요.",
   "agent.routines.form.nameTooLong": "이름은 {max}자까지입니다.",
-  "agent.routines.form.needInstructions": "할 일을 넣으세요.",
-  "agent.routines.form.instructionsTooLong": "할 일은 {max}KB까지입니다.",
+  "agent.routines.form.needInstructions": "작업 내용을 넣으세요.",
+  "agent.routines.form.instructionsTooLong": "작업 내용은 {max}KB까지입니다.",
   "agent.routines.form.needDate": "날짜를 고르세요.",
   "agent.routines.form.needTime": "시각을 고르세요.",
   "agent.routines.form.needDays": "요일을 하나 이상 고르세요.",
@@ -724,7 +724,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.loading": "ルーティンを読み込み中",
   "agent.routines.empty": "ルーティンはありません",
   "agent.routines.emptyManager":
-    "[新しいルーティン] で、決めた時刻ごとにエージェントが Slack チャンネルで行うタスクを設定します。",
+    "[新しいルーティン] で、決めた時刻ごとにエージェントが Slack チャンネルで行う作業を設定します。",
   "agent.routines.emptyReader": "このエージェントの管理者が作成します。",
   "agent.routines.column.name": "ルーティン",
   "agent.routines.column.kind": "種類",
@@ -827,7 +827,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.tokenMaxNone": "未設定",
   "agent.routines.detail.instructions": "作業内容",
   "agent.routines.detail.instructionsHidden":
-    "このエージェントを読める人だけがタスクを見られます。",
+    "このエージェントを読める人だけが作業内容を見られます。",
   "agent.routines.detail.madeFromSearch":
     "検索で見つけた投稿から作成: {channels} ({day})",
   "agent.routines.detail.readOnly": "読み取りのみ",
@@ -882,10 +882,10 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.held.budget_refused":
     "予算が足りないため、実行されません。予算が使えるようになると再び実行します。",
   "agent.routines.held.budget_zero": "月間予算がないため、実行されません。",
-  "agent.routines.held.read": "タスクを確認",
-  "agent.routines.held.title": "タスクを確認して保存してください",
+  "agent.routines.held.read": "作業内容を確認",
+  "agent.routines.held.title": "作業内容を確認して保存してください",
   "agent.routines.held.hint":
-    "保存すると、このタスクは保存した人の依頼になり、次回の実行からこの内容で送ります。",
+    "保存すると、この作業内容は保存した人の依頼になり、次回の実行からこのまま送ります。",
   "agent.routines.held.save": "保存",
   "agent.routines.run.reason.channel_shared":
     "他の組織と共有中、または招待中のチャンネルでした",
@@ -1007,7 +1007,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "回ごとに選んだチャンネルの先頭にお知らせを1件投稿し、そのスレッドで新しいセッションを開きます。",
   "agent.routines.form.editTitle": "ルーティンを編集",
   "agent.routines.form.editHint":
-    "保存すると、このタスクは保存した人の依頼になり、次回の実行から変更した内容で動きます。すでに実行中の回は前のタスクのまま終わります。",
+    "保存すると、この作業内容は保存した人の依頼になり、次回の実行から変更したとおりに動きます。すでに実行中の回は前の作業内容のまま終わります。",
   "agent.routines.form.now": "今保存されている内容",
   "agent.routines.form.name": "名前",
   "agent.routines.form.instructions": "作業内容",
@@ -1044,8 +1044,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.start": "開始",
   "agent.routines.form.needName": "名前を入力してください。",
   "agent.routines.form.nameTooLong": "名前は{max}文字までです。",
-  "agent.routines.form.needInstructions": "タスクを入力してください。",
-  "agent.routines.form.instructionsTooLong": "タスクは {max}KB までです。",
+  "agent.routines.form.needInstructions": "作業内容を入力してください。",
+  "agent.routines.form.instructionsTooLong": "作業内容は {max}KB までです。",
   "agent.routines.form.needDate": "日付を選んでください。",
   "agent.routines.form.needTime": "時刻を選んでください。",
   "agent.routines.form.needDays": "曜日を1つ以上選んでください。",

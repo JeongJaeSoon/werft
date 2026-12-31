@@ -208,10 +208,11 @@ export function createDirectMessageReads(deps: ReadDeps) {
       : store.rollout({ workspaceId, agentId });
 
   // What a web input's turn start would find of the agent now; the text is
-  // each message's own.
+  // each message's own. A team's talk asks nothing of one-to-one conversations.
   function agentStanding(
     record: AgentRecord | null,
     rollout: ConversationRollout | null,
+    ofTeam: boolean,
   ): Omit<WebInputTurnStanding, "tooLong"> {
     const release = record?.active_settings ?? null;
     return {
@@ -221,7 +222,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
           : {
               status: record.agent.status,
               rollout,
-              dmEnabled: record.agent.dm_enabled,
+              dmEnabled: ofTeam || record.agent.dm_enabled,
             },
       release: release !== null,
       connection:
@@ -241,6 +242,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
     agentId: string,
     read: Message[],
     seesAmounts: (agentId: string) => Promise<boolean>,
+    ofTeam = false,
   ) {
     const record = await agents.get(workspaceId, agentId);
     const rollout = await rolloutOf(workspaceId, agentId, record);
@@ -251,7 +253,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
       message.turns.length === 0 &&
       message.not_started === null;
     const standing = read.some(unanswered)
-      ? agentStanding(record, rollout)
+      ? agentStanding(record, rollout, ofTeam)
       : null;
     const hidesAmounts =
       read.some((message) => message.turns.some((turn) => turn.budget_short)) &&
@@ -274,6 +276,8 @@ export function createDirectMessageReads(deps: ReadDeps) {
   }
 
   return {
+    described,
+
     /** `agentId` is the agent whose DM the granted conversation is. */
     async topics(
       grant: ConversationReadGrant | null,
@@ -437,6 +441,52 @@ export function createDirectMessageReads(deps: ReadDeps) {
   };
 }
 
+/** The channels each answer was made from, named as the caller may see them now. */
+export async function withReadChannelNames<
+  Message extends DmMessage,
+  Read extends { messages: Message[] },
+>(
+  gate: ChannelNameGate,
+  caller: Caller,
+  agentId: string,
+  read: Read,
+): Promise<Read> {
+  const toldName = await channelNamesFor(
+    gate,
+    caller,
+    agentId,
+    read.messages.flatMap(({ turns }) =>
+      turns.flatMap(({ channels_read: from }) =>
+        from ? [...from.history, ...from.search] : [],
+      ),
+    ),
+  );
+  return {
+    ...read,
+    messages: read.messages.map((message) => ({
+      ...message,
+      turns: message.turns.map((turn) =>
+        turn.channels_read
+          ? {
+              ...turn,
+              channels_read: {
+                ...turn.channels_read,
+                history: turn.channels_read.history.map((channel) => ({
+                  ...channel,
+                  ...toldName(channel),
+                })),
+                search: turn.channels_read.search.map((channel) => ({
+                  ...channel,
+                  ...toldName(channel),
+                })),
+              },
+            }
+          : turn,
+      ),
+    })),
+  };
+}
+
 /**
  * The signed-in person's own DM with an agent: whoever reads, a workspace's
  * managers included, reads only their own, on their own `conversation.view`.
@@ -451,46 +501,14 @@ export function createDirectMessageReadService(
   const { authorization, store } = deps;
   const reads = createDirectMessageReads(deps);
 
-  // The channels an answer was made from, named as the person may see them now.
-  async function withChannelNames<
+  const withChannelNames = <
     Message extends DmMessage,
     Read extends { messages: Message[] },
-  >(caller: Caller, agentId: string, read: Read): Promise<Read> {
-    const toldName = await channelNamesFor(
-      deps.channelNames,
-      caller,
-      agentId,
-      read.messages.flatMap(({ turns }) =>
-        turns.flatMap(({ channels_read: from }) =>
-          from ? [...from.history, ...from.search] : [],
-        ),
-      ),
-    );
-    return {
-      ...read,
-      messages: read.messages.map((message) => ({
-        ...message,
-        turns: message.turns.map((turn) =>
-          turn.channels_read
-            ? {
-                ...turn,
-                channels_read: {
-                  ...turn.channels_read,
-                  history: turn.channels_read.history.map((channel) => ({
-                    ...channel,
-                    ...toldName(channel),
-                  })),
-                  search: turn.channels_read.search.map((channel) => ({
-                    ...channel,
-                    ...toldName(channel),
-                  })),
-                },
-              }
-            : turn,
-        ),
-      })),
-    };
-  }
+  >(
+    caller: Caller,
+    agentId: string,
+    read: Read,
+  ) => withReadChannelNames(deps.channelNames, caller, agentId, read);
 
   async function ownGrant(
     caller: Caller,

@@ -18,11 +18,12 @@ import { wireAuthorization } from "./authorization.ts";
 import { consoleCallerOf } from "./chat-slack.ts";
 import { wireConsoleRoutines, wireRoutineCards } from "./console-routines.ts";
 import { maskingRuleReader } from "./masking-rules.ts";
-import { consoleScheduledWork } from "./scheduled-work.ts";
+import { channelNamedIn, consoleScheduledWork } from "./scheduled-work.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import { slackHome } from "./slack-home.ts";
 import { slackRoutineCardPresser } from "./slack-routine-card.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
+import { slackStartChannels } from "./slack-start-channels.ts";
 
 /**
  * Who stops an agent's work at set times: said in words, pressed in a thread
@@ -138,6 +139,27 @@ function wired(guests: "absent" | "present" | "unknown" = "absent") {
       githubOAuth: { client: async () => null },
     }),
     pauser: slackRoutinePauser(slack),
+    /** The channel a person names, as Slack says of it; null: it does not answer. */
+    named: (person: Person | null, isPrivate: boolean | null, name = "press") =>
+      channelNamedIn({
+        ...deps,
+        startChannels: slackStartChannels({
+          api: {
+            channelNamed: async () => {
+              if (isPrivate === null) throw new Error("no answer");
+              return { name: "press", isPrivate };
+            },
+          } as never,
+          appStore: {
+            findForAgent: async () => ({ id: stage.slackAppId }),
+          } as never,
+          secrets,
+          members: channelMembers,
+          logger,
+        }),
+        channelIdOf: async (_agent, asked) =>
+          asked === "press" ? CHANNEL : asked === "left" ? "C0LEFT" : null,
+      })(stage, person?.userId ?? null, name),
     routines: consoleScheduledWork(deps),
     toolFor: (turn: ConversationToolTurn, followUps: "on" | "record") =>
       wireScheduledWorkTool({
@@ -158,6 +180,7 @@ function wired(guests: "absent" | "present" | "unknown" = "absent") {
           findForAgent: async () =>
             ({ id: stage.slackAppId, appId: stage.appId }) as never,
         },
+        channelIdOf: async () => CHANNEL,
       }),
   };
 }
@@ -613,6 +636,119 @@ describe("[보안] what each person may ask of a routine in words", () => {
       .toolFor(elsewhere, "on")
       .tool.call({ action: "list" }, { turn: elsewhere });
     expect(answer.isError).toBe(true);
+  }, 30_000);
+});
+
+describe("[보안] a new routine asked for in a direct message", () => {
+  const NEW = {
+    action: "make",
+    changes: {
+      name: "Weekly check",
+      instructions: "Say which pull requests wait.",
+      schedule: { kind: "weekly", days: [1], time: "09:00" },
+      time_zone: "Asia/Seoul",
+    },
+  };
+  const madeOnes = async () =>
+    (
+      await client.query(
+        `SELECT channel_id, thread_ts, state, created_by_user_id
+         FROM routines WHERE name = 'Weekly check'`,
+      )
+    ).rows;
+  const drafts = async () =>
+    (
+      await client.query<{ id: string; version: number }>(
+        "SELECT id, version FROM routine_cards WHERE act = 'make'",
+      )
+    ).rows;
+
+  test("makes nothing for the person alone, and for a channel only a draft, on once someone who may make it there presses", async () => {
+    for (const place of ["dm", "web"] as const) {
+      expect(await used(people.manager, NEW, place)).toBe("nothing_made");
+    }
+    const there = { ...NEW, channel: "press" };
+    for (const [who, refused] of [
+      ["other", "schedule_not_theirs"],
+      ["unlinked", "account_not_linked"],
+    ] as const) {
+      expect(await used(people[who], there, "dm")).toEqual({ refused });
+    }
+    expect(await drafts()).toEqual([]);
+
+    expect(await used(people.manager, there, "dm")).toBe("card_shown");
+    const [draft, ...more] = await drafts();
+    if (draft === undefined) throw new Error("no draft");
+    expect(more).toEqual([]);
+    const pressAs = (who: Who) =>
+      wired().cardPresser.press({
+        ...at(people[who]),
+        cardId: draft.id,
+        version: draft.version,
+      });
+    expect(await pressAs("other")).toBe("no_right_to_make");
+    expect(await pressAs("guest")).toBe("unavailable");
+    expect(await madeOnes()).toEqual([]);
+    expect(await pressAs("team")).toBe("done");
+    expect(await madeOnes()).toEqual([
+      {
+        channel_id: CHANNEL,
+        thread_ts: null,
+        state: "on",
+        created_by_user_id: people.team.userId,
+      },
+    ]);
+  }, 30_000);
+
+  test("names a channel the agent is in, and a private one only to who is in it", async () => {
+    const there = { bindingId: expect.any(String), channelId: CHANNEL };
+    const { named } = wired();
+    expect(await named(people.maker, false)).toEqual(there);
+    expect(await named(null, false)).toEqual(there);
+    expect(await named(people.maker, false, "left")).toBeNull();
+    expect(await named(people.maker, false, "nowhere")).toBeNull();
+
+    // Slack does not say who is in it.
+    expect(await named(people.maker, true)).toBeNull();
+    try {
+      await schema
+        .createPostgresChannelMemberStore(db)
+        .remember(
+          stage.installationId,
+          CHANNEL,
+          [people.maker.slackUserId],
+          new Date(),
+        );
+      expect(await named(people.maker, true)).toEqual(there);
+      expect(await named(people.admin, true)).toBeNull();
+      expect(await named(null, true)).toBeNull();
+
+      // While Slack does not say what the channel is, who is in it may try
+      // again; to anyone else it is as a name nobody uses.
+      expect(await named(people.maker, null)).toBe("unavailable");
+      for (const other of [people.admin, null]) {
+        expect(await named(other, null)).toEqual(
+          await named(other, null, "nowhere"),
+        );
+      }
+    } finally {
+      await client.query("DELETE FROM slack_channel_member_cache");
+    }
+    const bound = (membership: string | null, status = "ready") =>
+      client.query(
+        "UPDATE surface_bindings SET membership = $2, status = $3 WHERE agent_id = $1",
+        [stage.agentId, membership, status],
+      );
+    try {
+      await bound("joined");
+      expect(await named(people.maker, false)).toEqual(there);
+      await bound("awaiting_invite");
+      expect(await named(people.maker, false)).toBeNull();
+      await bound("joined", "failed");
+      expect(await named(people.maker, false)).toBeNull();
+    } finally {
+      await bound(null);
+    }
   }, 30_000);
 });
 

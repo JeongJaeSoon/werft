@@ -8,12 +8,14 @@ import {
 } from "@werft-ai/platform";
 import {
   directSourceEditedSince,
+  floorTopicOf,
   lockedDeletedSource,
   lockedTopicHidden,
   newTurnSources,
   takeSlackTurnInput,
   takeWords,
   taskRequestInput,
+  threadOfSession,
   workTurnEnded,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -177,6 +179,10 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
           from?.part.talkBefore ??
           (readBefore as ReadBefore | undefined)?.talkBefore,
       };
+    },
+
+    async openThread(tx, talkId, sessionId) {
+      await threadOfSession(tx, await floorTopicOf(tx, talkId), sessionId);
     },
 
     async attachLink(tx, { linkId, sessionId }) {

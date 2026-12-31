@@ -1,4 +1,4 @@
-import type { UserId } from "@werft-ai/contracts";
+import { SLACK_BINDING_LIST_LIMIT, type UserId } from "@werft-ai/contracts";
 import type {
   FollowUpItem,
   ListFollowUpsResponse,
@@ -28,6 +28,7 @@ import {
   createPersonRoutineService,
   createRoutineService,
   FOLLOW_UP_WAKING,
+  type NamedChannel,
   SessionServiceError,
   type SessionStartChannels,
   type SurfaceBindingReads,
@@ -62,6 +63,72 @@ const UNSEEN: ReadonlySet<string> = new Set(["FORBIDDEN", "NOT_FOUND"]);
 
 export const refusedBy = (error: unknown, codes: ReadonlySet<string>) =>
   error instanceof SessionServiceError && codes.has(error.code);
+
+/**
+ * The channel a person asks a routine's results into, among those the agent is
+ * in. `viewerUserId`: who may be told of a private one, none where others read.
+ */
+export function channelNamedIn(
+  deps: Pick<
+    ScheduledWorkDeps,
+    "db" | "bindings" | "channelMembers" | "startChannels"
+  > & {
+    channelIdOf(
+      agent: { workspaceId: string; agentId: string },
+      name: string,
+    ): Promise<string | null | "unavailable">;
+  },
+) {
+  const bindings = deps.bindings ?? createPostgresSurfaceBindingStore(deps.db);
+  return async (
+    agent: { workspaceId: string; agentId: string },
+    viewerUserId: string | null,
+    name: string,
+  ): Promise<NamedChannel> => {
+    const channelId = await deps.channelIdOf(agent, name);
+    if (channelId === null || channelId === "unavailable") return channelId;
+    const { workspaceId, agentId } = agent;
+    const bound = (
+      await bindings.list(workspaceId, agentId, SLACK_BINDING_LIST_LIMIT)
+    ).find(
+      (one) =>
+        one.channelId === channelId &&
+        one.status === "ready" &&
+        (one.membership === null || one.membership.state === "joined"),
+    );
+    if (bound === undefined) return null;
+    // First: what names it below knows only who was asked of by then.
+    const membership =
+      viewerUserId === null
+        ? null
+        : await deps.channelMembers.answerMembership({
+            workspaceId,
+            agentId,
+            channelId,
+            userId: viewerUserId,
+          });
+    const told = await deps.startChannels.named({
+      workspaceId,
+      agentId,
+      channelId,
+      viewerUserId,
+    });
+    // Only who is in it is told that there is such a channel to try again for:
+    // to anyone else the answer is the one a name nobody uses has.
+    if (told?.unconfirmed) {
+      return membership === "member" ? "unavailable" : null;
+    }
+    return told === null || told.name === null
+      ? null
+      : { bindingId: bound.id, channelId };
+  };
+}
+
+/** Whether the person may use the workspace's assistant, once it is on. */
+export const hasAssistantIn =
+  (db: Database) => async (workspaceId: string, userId: string) =>
+    (await createPostgresAssistantStore(db).find(workspaceId, userId))
+      ?.usable === true;
 
 /**
  * An agent's routines and look backs as the console gives them to a confirmed

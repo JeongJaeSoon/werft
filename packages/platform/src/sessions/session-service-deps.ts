@@ -21,6 +21,7 @@ import type { SessionControl } from "./ports/session-control.ts";
 import type { SessionFleetReader } from "./ports/session-fleet.ts";
 import type { SessionPlaceObserver } from "./ports/session-place-observer.ts";
 import type { SessionStartChannels } from "./ports/session-start-channels.ts";
+import type { SessionThreadStore } from "./ports/session-threads.ts";
 import type {
   InputAcceptance,
   SessionReader,
@@ -88,6 +89,8 @@ export type SessionServiceDeps = {
   // The workspace's masking rules, for the titles and file names people read.
   // Absent, Werft's own alone check a title.
   rulesOf?: WorkspaceRulesOf;
+  // Which conversation a session is a thread of. Absent, none is of any.
+  threads?: SessionThreadStore;
   now?: () => Date;
 };
 

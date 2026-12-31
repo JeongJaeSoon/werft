@@ -79,6 +79,7 @@ import {
   recordCallerLimited,
   sessionCostsSeen,
   sessionReach,
+  talkOpenTo,
   writeStartShare,
 } from "../access-control/index.ts";
 import { earlierInSecond, releaseLabel } from "../agents/index.ts";
@@ -191,12 +192,14 @@ import {
 import { publicPendingReason, saveBlockOfRow } from "./save-block-row.ts";
 import { countVisibleSessions } from "./session-agent-counts.ts";
 import {
+  alsoRestingOn,
   carriedTurnViews,
   carryLinksOf,
-  lockCarried,
-  takeCarried,
-  writeCarried,
+  holdCarried,
+  takenBy,
+  writeTaken,
 } from "./session-carries.ts";
+import { continuedIn } from "./session-continuations.ts";
 import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
@@ -246,24 +249,6 @@ export const APPEND_MESSAGE = "append_message";
 /** The receipt scope of the inputs conversation turns hand to a session. */
 export const conversationTurnInputScope = (sessionId: string) =>
   `${sessionId.toLowerCase()}:conversation_turn`;
-
-/**
- * Holds the lock a conversation turn's hand-off takes to write its input,
- * so what is read after it sees that input, or its absence, for good.
- */
-export function lockConversationTurnInput(
-  tx: Database,
-  input: { workspaceId: string; sessionId: string; turnId: string },
-) {
-  return lockIdempotencyScope(tx, {
-    principal: input.workspaceId,
-    actor: null,
-    requestId: null,
-    operation: APPEND_MESSAGE,
-    resource: conversationTurnInputScope(input.sessionId),
-    key: input.turnId,
-  });
-}
 export const SESSIONS_RESOURCE = "sessions";
 
 /**
@@ -320,9 +305,7 @@ export function createPostgresSessionUnitOfWork(
           input.fork === undefined
             ? undefined
             : await lockForkSource(tx, input.fork.id, forkAsker);
-        const carriedOn =
-          input.carry &&
-          (await lockCarried(tx, scope.principal, input.carry.sessionId));
+        const carriedOn = await holdCarried(tx, scope.principal, input.carry);
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         // The workspace's row before the agent's, whoever asks.
@@ -399,6 +382,11 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "carry_refused", reason: "not_found" };
         }
+        const thread = input.carry?.thread;
+        if (thread !== undefined && carriedOn) {
+          const next = await continuedIn(tx, carriedOn.id, thread.viewer);
+          if (next !== null) return { outcome: "continued", sessionId: next };
+        }
         if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
           return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
@@ -416,6 +404,13 @@ export function createPostgresSessionUnitOfWork(
         if (input.agentReleaseId !== undefined) {
           const reason = await lockedNotRunnable(tx, input.agentReleaseId);
           if (reason !== null) return { outcome: "not_runnable", reason };
+        }
+        // The agent's row is held above, so its team stays as read here.
+        if (
+          input.talkId !== undefined &&
+          !(await talkOpenTo(tx, input.talkId, requester.userId))
+        ) {
+          return { outcome: "talk_closed" };
         }
         const workspaceMcpStart =
           input.agentReleaseId === undefined
@@ -442,17 +437,12 @@ export function createPostgresSessionUnitOfWork(
           return { outcome: "handoff_ended" };
         }
         const carried =
-          input.carry && carriedOn
-            ? await takeCarried(tx, carriedOn, input.carry, {
-                userId: requester.userId,
-                apiKeyId: requester.apiKeyId,
-                team: input.shareScope === undefined,
-              })
-            : null;
+          carriedOn &&
+          (await takenBy(tx, participation, carriedOn, input, requester));
         if (carried?.refused) {
           return { outcome: "carry_refused", reason: carried.refused };
         }
-        const readBefore = carried?.readBefore ?? input.readBefore;
+        const readBefore = alsoRestingOn(input.readBefore, carried?.readBefore);
         // What its surface refuses the input for, with the locks that takes:
         // after all of those above, before the task count's and the policy's.
         const surfaceRefusal = await participation.startRefused(tx, {
@@ -524,6 +514,8 @@ export function createPostgresSessionUnitOfWork(
           callerLimitDigest:
             callerLimit === null ? null : callerLimitDigest(callerLimit),
           ...taskRecord(input.task),
+          // The next thread closes by the rules of the one it goes on from.
+          ...(thread && { taskClosing: carriedOn?.taskClosing ?? null }),
         });
         await writeStartShare(tx, {
           sessionId,
@@ -532,8 +524,9 @@ export function createPostgresSessionUnitOfWork(
           handed: handed !== null,
           input,
         });
-        if (carried !== null && carriedOn) {
-          await writeCarried(tx, sessionId, carriedOn, carried.rows);
+        if (carried) await writeTaken(tx, sessionId, carried);
+        if (input.talkId !== undefined) {
+          await participation.openThread(tx, input.talkId, sessionId);
         }
         const taken = { workspaceId, sessionId, from, readBefore };
         const passedOn =
@@ -555,8 +548,8 @@ export function createPostgresSessionUnitOfWork(
           ...callerRecord(callerLimit, input.callerSubject),
           given: withAuthors(
             await participation.startSources(tx, taken),
-            carriedOn
-              ? await handedWork.heardIn(tx, carriedOn.id)
+            carried?.inside
+              ? await handedWork.heardIn(tx, carried.source.id)
               : passedOn?.textAuthors,
           ),
           handedOn: input.task !== undefined,

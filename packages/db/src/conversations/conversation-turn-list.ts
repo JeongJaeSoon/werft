@@ -1,6 +1,7 @@
 import {
   type ConversationAuditReadResponse,
   type ConversationInputId,
+  type ConversationKind,
   type ConversationTurnItem,
   type ConversationTurnRequester,
   slackMessageUrl,
@@ -105,7 +106,7 @@ type PageRow = {
   decision_reason: string | null;
   read_tools: string[] | null;
   conversation_id: string;
-  conversation_kind: "channel" | "dm";
+  conversation_kind: ConversationKind;
   team_id: string | null;
   channel_id: string | null;
   thread_ts: string | null;
@@ -215,7 +216,7 @@ const turnRows = (where: SQL, tail: SQL) => sql`
 function storedOf(row: PageRow): StoredConversationTurn {
   return {
     conversationId: row.conversation_id,
-    channelId: row.conversation_kind === "dm" ? null : row.channel_id,
+    channelId: row.conversation_kind === "channel" ? row.channel_id : null,
     item: {
       id: row.id,
       started_at: iso(row.created_at),
@@ -254,7 +255,7 @@ function storedOf(row: PageRow): StoredConversationTurn {
               url: slackMessageUrl(row.channel_id, row.thread_ts),
             },
       thread_task_session_id: row.session_id,
-      place: row.conversation_kind === "dm" ? "dm" : "channel",
+      place: row.conversation_kind,
       decision_reason: row.decision_reason,
       read_tools: row.read_tools,
     },
@@ -531,7 +532,7 @@ export function createPostgresConversationTurnListStore(
     async conversationPage(input) {
       const [conversation] = rowsOf<{
         id: ConversationAuditReadResponse["conversation"]["id"];
-        kind: "channel" | "dm";
+        kind: ConversationKind;
         agent_id: ConversationAuditReadResponse["conversation"]["agent_id"];
       }>(
         await db.execute(sql`
