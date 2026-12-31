@@ -278,7 +278,7 @@ const saidLast = (what: "running" | "failed") => sql`(
  * on: its last words between turns told the whole result, and no turn since
  * changed what runs, as the engine says of each start and end.
  */
-const onlyLeftOn = sql`coalesce((
+const onlyLeftOn = () => sql`coalesce((
     SELECT ${tellsWhole("br")} AND NOT EXISTS (
       SELECT 1 FROM events bc
       WHERE bc.session_id = br.session_id AND bc.id > br.id
@@ -326,7 +326,7 @@ export const backgroundEndMark = (session: SessionAlias, id: Expression) =>
             SELECT 1 FROM attempts ba
             WHERE ba.id = bt.attempt_id
               AND ba.execution_id = ${session}.execution_id))
-        THEN CASE WHEN ${onlyLeftOn} THEN ':left_on' ELSE ':cut' END
+        THEN CASE WHEN ${onlyLeftOn()} THEN ':left_on' ELSE ':cut' END
     END
   FROM turns bt
   WHERE bt.session_id = ${id} AND bt.status = 'completed'
