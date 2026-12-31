@@ -72,6 +72,7 @@ export {
   sessionCleanupHid,
   sessionHiddenByAdmin,
   sessionHidingOf,
+  sessionOutOfSight,
 } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";

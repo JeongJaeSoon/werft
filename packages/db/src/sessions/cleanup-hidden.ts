@@ -1,6 +1,7 @@
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { CLEANED_UP, sessionCleanupHid } from "../access-control/index.ts";
 import { readEach, rowsOfEach } from "../one-read.ts";
+import type { Database } from "../queries.ts";
 
 export { sessionCleanupHid };
 
@@ -47,3 +48,12 @@ export const sessionCleanedUpAt = readEach(
       )
     ).map(([row]) => (row === undefined ? null : new Date(row.deleted_at))),
 );
+
+/** Whether the owner's session is hidden, by the cleanup or by a person. */
+export const sessionOutOfSight = async (
+  db: Database,
+  ownerId: string,
+  sessionId: string,
+): Promise<boolean> =>
+  (await sessionCleanedUpAt(db, ownerId, sessionId)) !== null ||
+  (await sessionHidingOf(db, sessionId)) !== null;

@@ -31,6 +31,7 @@ import {
   githubApps,
   githubWebhookDeliveries,
   githubWork,
+  hiddenSessions,
   inboundEvents,
   sessionOutcomes,
   sessionPushes,
@@ -39,12 +40,14 @@ import {
   turns,
 } from "../schema.ts";
 import { closeSessionRow } from "../sessions/recovery-control.ts";
+import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import {
   createPostgresCiStopStore,
   createPostgresWorkTakeOver,
   settleWork,
   signalWork,
 } from "../surface/github-work.ts";
+import { idOf } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
@@ -681,6 +684,86 @@ describe("going on by itself, turned off", () => {
       reason: "not_its_work",
     });
     expect(await waitOf(second)).toBeUndefined();
+  });
+});
+
+describe("a hidden conversation, until it is restored", () => {
+  const hiding = () => createPostgresConversationHiding(db, "disabled");
+  const act = () => ({
+    workspaceId: world.workspaceId,
+    userId: idOf(world.asker),
+    principal: world.asker,
+    viewer: {
+      userId: idOf(world.asker),
+      apiKeyId: null,
+      keyAgentId: null,
+      agentIds: [world.agentId],
+      privateChannels: [],
+    },
+    all: false,
+    receiptId: randomUUID(),
+  });
+  const hide = async () => {
+    const hidden = await hiding().hide({
+      ...act(),
+      ref: { by: "id", id: first },
+      reason: "sensitive",
+      keep: [],
+    });
+    if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
+    return hidden.hiddenId;
+  };
+  const restore = async (hiddenId: string) =>
+    expect(await hiding().restore({ ...act(), hiddenId })).toEqual({
+      outcome: "done",
+    });
+  const armNow = async () => {
+    await db.update(githubWork).set({ armAt: sql`now()` });
+    await reads().armLeftOver();
+  };
+
+  test("is not woken by news of its pull request", async () => {
+    await opened(first, 7);
+    await read(() => seen([review(5)]));
+    const hiddenId = randomUUID();
+    await db
+      .insert(hiddenSessions)
+      .values({ sessionId: first, hiddenId, relation: "own" });
+    expect((await wake()).woken).toBe(0);
+    expect(await wokenTurns(first)).toEqual([]);
+    await db
+      .delete(hiddenSessions)
+      .where(eq(hiddenSessions.hiddenId, hiddenId));
+    expect((await wake()).woken).toBe(1);
+  });
+
+  test("starts to follow no pull request", async () => {
+    await says(first, "open a pull request");
+    await save(first, 7);
+    await ends(first);
+    await hide();
+    await armNow();
+    expect(await waitOf(first)).toBeUndefined();
+    expect(await workNow()).toMatchObject({ armAt: null });
+  });
+
+  test("and then follows it once a person asks for that", async () => {
+    await says(first, "open a pull request");
+    await save(first, 7);
+    await ends(first);
+    await opened(second, 8);
+    await restore(await hide());
+    expect(await workNow()).toMatchObject({
+      armAt: null,
+      repliesOffAt: expect.any(Date),
+    });
+    expect(await workNow(8)).toMatchObject({ repliesOffAt: null });
+    const call = await says(first, "go on with it by yourself");
+    expect(await followAgain(call)).toMatchObject({ outcome: "armed" });
+    await ends(first);
+    await read(() => seen([review(5)]));
+    await wake();
+    expect(await wokenTurns(first)).toHaveLength(1);
   });
 });
 
