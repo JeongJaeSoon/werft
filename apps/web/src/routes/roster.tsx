@@ -48,6 +48,7 @@ import {
   rosterState,
 } from "../components/agent-state.tsx";
 import { useAgentsAllowing } from "../components/assigned-agents.ts";
+import { AssistantPhoneRow } from "../components/assistant.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { isPlainClick } from "../components/row-link.ts";
@@ -147,6 +148,7 @@ export function RosterScreen() {
         />
       ) : (
         <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+          <AssistantPhoneRow />
           <LinkTabs aria-label={t("roster.tabs")}>
             <RosterTabLink
               tab="all"

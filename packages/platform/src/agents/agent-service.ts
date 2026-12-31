@@ -738,8 +738,13 @@ export function createAgentService(deps: {
     const activeCard = active ? cardOf(active.version_id) : undefined;
     const { draft } = record;
     const draftCard = draft ? cardOf(draft.version_id) : undefined;
+    const { managing_team_id, managing_team_name, ...agent } = record.agent;
+    // The assistant is read on its own route, never as an agent.
+    if (managing_team_id === null || managing_team_name === null)
+      throw NOT_FOUND();
     return {
       ...record,
+      agent: { ...agent, managing_team_id, managing_team_name },
       unavailable_security_levels: unavailableLevels(
         deps.installedIsolation?.(),
       ),
@@ -769,7 +774,7 @@ export function createAgentService(deps: {
    * again under its lock; if the agent moved, or the ground the release was
    * judged on did, the save is judged again.
    */
-  async function saveAgent(
+  async function saveSettings(
     caller: Caller,
     userId: string,
     agentId: string,
@@ -785,10 +790,10 @@ export function createAgentService(deps: {
       UpdateAgentRequest,
       "character" | "docker_policy" | "agent_account_public_channels"
     >,
-  ): Promise<SaveAgentResponse> {
+  ): Promise<{ record: AgentRecord; settings_save: SettingsSave }> {
     if (fields.card !== undefined) assertCardWritable(fields.card);
     const done = (record: AgentRecord, settingsSave: SettingsSave) => ({
-      ...withBehavior(record),
+      record,
       settings_save: settingsSave,
     });
     const nothing: SettingsSave = {
@@ -1023,11 +1028,20 @@ export function createAgentService(deps: {
     }
   }
 
+  async function saveAgent(
+    ...input: Parameters<typeof saveSettings>
+  ): Promise<SaveAgentResponse> {
+    const { record, settings_save } = await saveSettings(...input);
+    return { ...withBehavior(record), settings_save };
+  }
+
   const releaseReaders = agentReleaseReaders(store, catalog);
   const { resolveRelease } = releaseReaders;
 
   return {
     ...releaseReaders,
+    /** For the assistant's own service, which decides who may save. */
+    saveSettings,
 
     async listAgents(
       caller: Caller,

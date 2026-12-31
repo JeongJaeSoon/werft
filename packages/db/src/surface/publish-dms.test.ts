@@ -56,9 +56,16 @@ async function agentOf(
     published?: boolean;
     hold?: "invite_needed";
     language?: UserLocale;
+    kind?: "assistant";
   } = {},
 ) {
   const workspaceId = randomUUID();
+  if (more.kind) {
+    await client.query(
+      "INSERT INTO workspaces (id, slug, name) VALUES ($1::uuid, $1::text, 'ws')",
+      [workspaceId],
+    );
+  }
   const teamId = randomUUID();
   await client.query(
     "INSERT INTO member_teams (id, workspace_id, name, managing_slack_channel_id) VALUES ($1, $2, 'Platform', $3)",
@@ -73,6 +80,7 @@ async function agentOf(
       id: agentId,
       workspaceId,
       managingTeamId: teamId,
+      kind: more.kind ?? "agent",
       slug: `a-${agentId.slice(0, 8)}`,
       name: "Ops",
       description: "Triages issues",
@@ -84,7 +92,7 @@ async function agentOf(
         ? { deletedAt: NOW, deletedBy: last?.userId ?? randomUUID() }
         : {}),
     },
-    { teamId },
+    more.kind ? undefined : { teamId },
   );
   await db.insert(schema.agentReleases).values({
     id: releaseId,
@@ -183,6 +191,14 @@ describe("the publish DMs that are owed", () => {
         locale: "ko",
       },
     ]);
+  });
+
+  test("the assistant, which nobody publishes, is owed none", async () => {
+    const ada = await person("ko");
+    const { agentId } = await agentOf([{ by: ada, at: recently }], {
+      kind: "assistant",
+    });
+    expect(await owedOf(agentId)).toEqual([]);
   });
 
   test("whoever published first is told, not whoever saved last, in the first's language", async () => {

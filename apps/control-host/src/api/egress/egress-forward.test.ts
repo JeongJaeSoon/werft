@@ -632,12 +632,16 @@ describe("the proxy's mark of a listed destination for a request without a token
   });
 
   test("a refused question is answered with one line saying why, naming no peer, attempt or token", async () => {
-    for (const reason of ["shared_address", "stale"] as const) {
+    for (const [reason, told] of [
+      ["shared_address", "shared_address"],
+      ["stale", "stale"],
+      ["closed", "stale"],
+    ] as const) {
       const refused = markAtHandler(async () => reason);
       const response = await refused.ask();
       expect([response.status, await response.json()]).toEqual([
         200,
-        { decision: "deny", reason },
+        { decision: "deny", reason: told },
       ]);
       expect(
         refused.records.map(({ level, message, fields }) => ({

@@ -3,7 +3,10 @@ import { z } from "zod";
 import { slackIdSchema } from "../../access-control/agent-identities.ts";
 import { displayNameSchema } from "../../access-control/workspaces.ts";
 import { receiptIdSchema, timestampSchema } from "../../shared/index.ts";
-import { CONFIG_TOKEN_STATE_VALUES } from "./slack-apps.ts";
+import {
+  CONFIG_TOKEN_STATE_VALUES,
+  slackManifestSyncSchema,
+} from "./slack-apps.ts";
 
 // The workspace's own Slack app: the app people link their accounts with
 // (`slack_apps.kind = 'link'`), which an owner may also install so that it
@@ -71,6 +74,16 @@ export const slackSystemAppSchema = z
       })
       .strict()
       .nullable(),
+    /**
+     * What the app is called in Slack, or will be once `manifest_sync` has no
+     * error. Absent from an API that named it otherwise.
+     */
+    app_name: z.string().min(1).optional(),
+    /**
+     * The last check of the app's name in Slack; an `error` means the app may
+     * still go by an earlier one. Null before the first.
+     */
+    manifest_sync: slackManifestSyncSchema.nullable().optional(),
     /** Whether the reader's own linked account can be sent to. */
     reaches_you: z.boolean(),
     /** Only `active` can make or change the app. */

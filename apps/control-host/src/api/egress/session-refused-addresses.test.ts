@@ -386,7 +386,10 @@ describe("asking for it over the whole API app, of an agent the asker is not sho
       authorization,
       logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
       registerRoutes: (router) => {
-        refuseUnseenAgents(router, authorization, async () => false);
+        refuseUnseenAgents(router, authorization, {
+          deleted: async () => false,
+          assistant: async () => false,
+        });
         registerEgressAllowRequestRoutes(router, requests);
       },
     });

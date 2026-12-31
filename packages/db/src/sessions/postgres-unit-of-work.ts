@@ -273,17 +273,17 @@ export const SESSIONS_RESOURCE = "sessions";
 
 /**
  * The acceptance of a session's input. `participation` is the part the
- * surface an input came from has in it; left out, no surface takes part and
- * an input that brings anything from one is not accepted (withoutSurface).
- * `continued` stores a parked turn a person's input carries on, and tells
- * the thread what carrying it on ended. `handedWork` answers for the handoffs
- * a session may be opened for.
+ * surface an input came from has in it; left out, an input that brings
+ * anything from one is not accepted (withoutSurface). `continued` stores a
+ * parked turn a person's input carries on, and tells the thread what that
+ * ended. `handedWork` answers for the handoffs a session may be opened for.
  */
 export function createPostgresSessionUnitOfWork(
   db: Database,
   participation: SessionInputParticipation = withoutSurface,
   continued: ContinuationSources,
   handedWork: HandedSessionParticipation = withoutHandedWork,
+  box?: Parameters<typeof insertQueuedTurn>[1],
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
@@ -534,8 +534,8 @@ export function createPostgresSessionUnitOfWork(
           sessionId,
           ownerId: scope.principal,
           actor,
-          scope: handed ? "private" : input.shareScope,
-          remember: input.rememberShareScope,
+          handed: handed !== null,
+          input,
         });
         if (carried !== null && carriedOn) {
           await writeCarried(tx, sessionId, carriedOn, carried.rows);
@@ -543,7 +543,7 @@ export function createPostgresSessionUnitOfWork(
         const taken = { workspaceId, sessionId, from, readBefore };
         const passedOn =
           handed ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
-        await insertQueuedTurn(tx, {
+        await insertQueuedTurn(tx, box, {
           sessionId,
           sequence: 1,
           message: sent.message,
@@ -946,7 +946,7 @@ export function createPostgresSessionUnitOfWork(
         const sequence = await inputSequence(tx, session);
         const passedOn =
           answer ?? (await wokeTheTurn(tx, handedWork, input.wokenBy));
-        await insertQueuedTurn(tx, {
+        await insertQueuedTurn(tx, box, {
           sessionId: sessionId,
           sequence,
           message,

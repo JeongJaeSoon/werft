@@ -248,6 +248,8 @@ export async function judgeAddresses(
     .where(
       and(
         eq(agents.workspaceId, workspaceId),
+        // No key goes out for the assistant, so it is no agent to name.
+        eq(agents.kind, "agent"),
         isNull(agents.deletedAt),
         agentId === null ? notArchived : eq(agents.id, agentId),
       ),

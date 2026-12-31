@@ -29,6 +29,7 @@ import type {
   AgentWorkspaceMcpService,
   ApiConnectionService,
   ApiKeyService,
+  AssistantService,
   AuditLogService,
   AuthorizationPolicy,
   ConsoleTaskProposalStart,
@@ -70,6 +71,7 @@ import type {
   OverviewService,
   PackageSecurityService,
   PendingRequestService,
+  PersonRoutineService,
   PullRequestService,
   RoutineService,
   SessionAchievementService,
@@ -143,6 +145,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
+import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -177,6 +180,7 @@ import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import { registerPackageSecurityRoutes } from "./routes/package-security/package-security.ts";
+import { registerPersonRoutineRoutes } from "./routes/routines/person-routines.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -351,6 +355,8 @@ function apiApp() {
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
       registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
+      registerAssistantRoutes(router, {} as AssistantService);
+      registerPersonRoutineRoutes(router, {} as PersonRoutineService);
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerShadowDayResultRoutes(router, {} as ShadowDayResultService);
       registerRoutineRoutes(router, {} as RoutineService);

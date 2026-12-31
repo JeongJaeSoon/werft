@@ -50,6 +50,12 @@ const ROWS: [
     "person:v",
   ],
   [
+    "whoever the assistant works for",
+    { kind: "assistant", userId: "u" },
+    ["person:u"],
+    "person:u",
+  ],
+  [
     "a private channel",
     { kind: "channel", ...channel },
     ["everyone", "channel:T1:C1"],
@@ -213,7 +219,7 @@ describe("the memory a turn is handed", () => {
       };
       const plan = memoryPlanOf(reach);
       expect(texts(plan.read)).toEqual(reads);
-      const own = audience.kind === "person" || audience.kind === "channel";
+      const own = ["person", "assistant", "channel"].includes(audience.kind);
       expect(textOf(plan.write)).toBe(own ? writes : null);
       // Whoever asks for something to be remembered is told where it would be.
       expect(memorySavingOf(reach, "member")).toBe(

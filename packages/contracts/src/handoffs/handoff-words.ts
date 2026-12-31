@@ -115,6 +115,8 @@ export const HAND_OFF_REFUSAL_VALUES = [
   "not_a_person_turn",
   // The turn does work another agent handed it.
   "handed_work",
+  // The turn is of the workspace's assistant.
+  "assistant",
   // Another organization shares the channel, or nobody could say.
   "shared_channel",
   "web_conversation",

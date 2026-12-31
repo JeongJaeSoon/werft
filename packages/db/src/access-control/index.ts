@@ -109,6 +109,7 @@ export {
   oldMemoryReadBy,
 } from "./memory-source-readers.ts";
 export { newAdminTold } from "./new-admins.ts";
+export { insertAgentUsage } from "./new-agent-usage.ts";
 export {
   actorStillMember,
   holdWorkspaceSettings,

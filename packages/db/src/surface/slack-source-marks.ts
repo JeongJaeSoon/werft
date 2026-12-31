@@ -24,6 +24,7 @@ import {
 } from "../deletion-records.ts";
 import { emptyHandoffWordsOfSource } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
+import { draftCameOf } from "../routines/index.ts";
 import {
   type Expression,
   expression,
@@ -31,6 +32,11 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endWaitsOfSource } from "../waits/index.ts";
+import {
+  dropRoutineDraftsOf,
+  dropSessionAddressesOfDeleted,
+  dropTopicAddressesOfDeleted,
+} from "./assistant-deletions.ts";
 import {
   applyEditedText,
   type EditedOriginal,
@@ -70,10 +76,11 @@ export type SlackSourceMarkColumns = {
 
 /**
  * Whether Werft keeps something that points at the marked message, so its
- * mark stays: something said from it, or a session whose files came of it.
+ * mark stays: something said from it, a routine's draft made from it, or a
+ * session whose files came of it.
  */
 export const knownSlackSource = (mark: SlackSourceMarkColumns): SQL =>
-  sql`(${saidFromSlackSource(mark)}
+  sql`(${saidFromSlackSource(mark)} OR ${draftCameOf(mark)}
     OR EXISTS (
     SELECT 1 FROM session_file_origins o
     WHERE o.workspace_id = ${mark.workspaceId}
@@ -200,6 +207,9 @@ export function createPostgresSlackSourceMarkStore(
             SET reason = 'slack_deleted', deleted_at = EXCLUDED.deleted_at
             WHERE deleted_sources.reason = 'admin_deleted'
           RETURNING ts`);
+        // Before the inputs go, which say where a web message was.
+        await dropTopicAddressesOfDeleted(tx, mark);
+        await dropRoutineDraftsOf(tx, mark);
         // A follow-up or a wait that rests on it wakes no turn, and keeps no
         // note. Its try takes the queue's lock: before any buffer or outbox row below.
         await dropFollowUpsOfSource(tx, mark);
@@ -238,6 +248,8 @@ export function createPostgresSlackSourceMarkStore(
         mark,
         slackSourceDeletionParticipation,
       );
+      // Once they stopped, so that nothing they come upon is kept after.
+      await dropSessionAddressesOfDeleted(db, mark);
       return recorded;
     },
     async markEdited(mark, body, original) {

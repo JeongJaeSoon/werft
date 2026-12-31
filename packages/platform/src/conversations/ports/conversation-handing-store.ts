@@ -8,7 +8,7 @@ import type { AuthorStanding } from "../text-authors.ts";
 /** A conversation's turn as one that hands work on, from the server's rows. */
 export type ConversationHandingTurn = Pick<
   HandingTurn,
-  "begunByPerson" | "personLinked" | "wokenBy" | "place"
+  "assistant" | "begunByPerson" | "personLinked" | "wokenBy" | "place"
 > & {
   /** The person whose request it carries out; null for none of an account. */
   asker: HandoffAsker | null;

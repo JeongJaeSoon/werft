@@ -277,6 +277,7 @@ const FATES: Readonly<Record<Lasting, "gone" | "own" | Line | Lasting | Run>> =
     routineRunInterrupted: "routineRunStopped",
     routineRunTokenMax: "routineRunStopped",
     routineServerDown: "routineRunSkipped",
+    routineDraftsDeleted: "own",
     routineBudgetShort: "routineRunSkipped",
     routineBudgetShortOnce: "routineRunSkipped",
     "routine.digest": "gone",

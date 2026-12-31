@@ -48,6 +48,8 @@ import {
 
 const CALL_TIMEOUT_MS = 30 * 60_000;
 const MAX_LIST_PAGES = 50;
+/** The engine asks a person about every call of a tool listed with this. */
+const ASKS_PERSON = "anthropic/requiresUserInteraction";
 
 /**
  * How long a relay request other than a tool call waits for its answer. The
@@ -142,6 +144,13 @@ export type RemoteMcpServer = {
    * an owner named gives the engine its pinned tools and nothing else.
    */
   platform?: boolean;
+  /**
+   * The `mcp__<name>__<tool>` names a person is asked about before each call:
+   * the engine is told so of them whatever the server says, in every mode.
+   */
+  asks?: readonly string[];
+  /** `PlatformMcpServer.confirms`. */
+  confirms?: boolean;
   /** How long the engine's handshake waits for a platform server's own. */
   handshakeWaitMs?: number;
   /**
@@ -270,9 +279,14 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
         ),
       ),
     );
-    if (files === undefined) return { tools };
+    const shown = tools.map((tool) =>
+      server.asks?.includes(`${prefix}${tool.name}`)
+        ? { ...tool, _meta: { ...tool._meta, [ASKS_PERSON]: true } }
+        : tool,
+    );
+    if (files === undefined) return { tools: shown };
     for (const tool of tools) listed.set(tool.name, tool);
-    return { tools: tools.map(withFileHints) };
+    return { tools: shown.map(withFileHints) };
   });
   relay.server.setRequestHandler(
     CallToolRequestSchema,
@@ -317,8 +331,12 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
             { signal: extra.signal, timeout: CALL_TIMEOUT_MS },
           )) as CallToolResult;
         };
+        // Turned down once, the call would have used its person's allow up.
+        const allowed =
+          server.confirms === true &&
+          host?.takeAllowed?.(toolUseIdOf(request.params._meta) ?? "") === true;
         let result: CallToolResult;
-        if (host !== undefined && asks.has(url)) {
+        if (host !== undefined && (asks.has(url) || allowed)) {
           result = await asking(host);
         } else {
           try {

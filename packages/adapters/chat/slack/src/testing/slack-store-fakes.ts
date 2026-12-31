@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import {
   BOT_SCOPES,
+  SLACK_ASSISTANT_SETTING,
   SLACK_PEOPLE_KINDS_MAX_AGE_MS,
   type SlackAppCleanup,
   type SlackAppSecretPurpose,
@@ -376,9 +377,12 @@ export function createMemorySlackAppStore(input: {
       }
       row.events = { ...events, last_received_at: at.toISOString() };
     },
-    async listAgentAppsForManifestCheck() {
+    async listAgentAppsForManifestCheck(only) {
       return [...rows.values()].flatMap((row) =>
-        row.kind === "agent" && row.state === "created" && row.agentId
+        row.kind === "agent" &&
+        row.state === "created" &&
+        row.agentId &&
+        (!only || input.agents.get(row.agentId)?.assistant)
           ? [
               {
                 workspaceId: row.workspaceId,
@@ -472,7 +476,9 @@ export function createMemorySlackAppStore(input: {
         kind: "agent" as const,
         agentId: begin.agentId,
         // An agent whose switches nobody touched.
-        featureSettings: ["channel_search"],
+        featureSettings: [
+          agent.assistant ? SLACK_ASSISTANT_SETTING : "channel_search",
+        ],
         state: "creating" as const,
         appId: null,
         clientId: null,
@@ -485,8 +491,7 @@ export function createMemorySlackAppStore(input: {
       return { outcome: "begun", app: record(row), agent };
     },
     async beginLinkApp(begin) {
-      const workspaceName = input.workspaces?.get(begin.workspaceId);
-      if (workspaceName === undefined) {
+      if (input.workspaces?.has(begin.workspaceId) !== true) {
         return { outcome: "workspace_not_found" };
       }
       const existing = [...rows.values()].find(
@@ -520,12 +525,7 @@ export function createMemorySlackAppStore(input: {
         updatedAt: now,
       };
       rows.set(row.id, row);
-      return {
-        outcome: "begun",
-        app: record(row),
-        workspaceName,
-        workspaceSlug: workspaceName.toLowerCase(),
-      };
+      return { outcome: "begun", app: record(row) };
     },
     async finishCreate(finish) {
       if (faults.finishCreate > 0) {
@@ -586,6 +586,7 @@ export function createMemorySlackAppStore(input: {
         slug: agent.slug,
         role: agent.role,
         questions: agent.questions ?? null,
+        ...(agent.assistant && { assistant: agent.assistant }),
       };
     },
     async findForAgent(workspaceId, agentId) {
@@ -606,6 +607,24 @@ export function createMemorySlackAppStore(input: {
         )
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
       return row ? record(row) : null;
+    },
+    async linkAppNaming(workspaceId) {
+      const workspaceName = input.workspaces?.get(workspaceId);
+      return workspaceName === undefined
+        ? null
+        : {
+            workspaceName,
+            workspaceSlug: workspaceName.toLowerCase(),
+            language: "ko",
+            shared: false,
+          };
+    },
+    async listLinkAppsForManifestCheck() {
+      return [...rows.values()].flatMap(({ kind, state, appId, ...row }) =>
+        kind === "link" && state === "created" && appId !== null
+          ? [{ workspaceId: row.workspaceId, slackAppId: row.id, appId }]
+          : [],
+      );
     },
     async linkAppClient(workspaceId) {
       const row = [...rows.values()].find(

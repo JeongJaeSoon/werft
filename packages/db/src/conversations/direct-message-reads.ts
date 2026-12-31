@@ -34,6 +34,7 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
+import { openedByPersonRoutine } from "../routines/index.ts";
 import { readReason } from "../schema-shared.ts";
 import {
   filesOfInputs,
@@ -89,9 +90,11 @@ export const notWebTurn = (input: SQL) => sql`NOT EXISTS (
 /**
  * The topic `tp`'s first Slack message is in no row of its own: no turn took
  * a Slack message of it and its thread is no web message's mirror. An agent
- * whose conversations were not on hands such a message to a task session.
+ * whose conversations were not on hands such a message to a task session. The
+ * agent's own line over a run of the person's routine is no such message.
  */
 export const SLACK_ROOT_ONLY = sql`(tp.slack_thread_ts IS NOT NULL
+  AND NOT ${openedByPersonRoutine(sql`tp.session_id`)}
   AND NOT EXISTS (SELECT 1 FROM ${TURN_FROM}
     WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
       AND ${notWebTurn(sql`q.input_id`)})

@@ -204,7 +204,8 @@ export function RequestTitle({
 
 /**
  * The answers at the end of a request's row: always the same two. A question,
- * a request that lapsed and one this reader may not answer have nothing here.
+ * what the assistant writes, a request that lapsed and one this reader may not
+ * answer have nothing here.
  */
 export function InboxRowAnswer({
   sessionId,
@@ -229,6 +230,8 @@ export function InboxRowAnswer({
   const expired = useExpired(request, Date.now());
   if (
     request.kind !== "permission" ||
+    // Answered where the whole of it is read, one press on the row away.
+    request.read_whole === true ||
     expired ||
     unavailable?.answer !== undefined ||
     request.answerable === false

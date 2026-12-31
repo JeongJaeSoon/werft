@@ -21,6 +21,7 @@ import {
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { routineInput } from "@werft-ai/db/testing/routines";
 import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
+import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -407,7 +408,7 @@ export function listServices(
   return {
     authorization,
     channelMembers,
-    ...wireInbox(db, authorization),
+    ...wireInbox({ db, secretKey: testBox }, authorization),
     sessions: createSessionService({
       authorization,
       reader: createPostgresSessionReader(db),

@@ -136,6 +136,7 @@ import {
   SCIM_BASE_PATH,
   createInviteResponseSchema,
   createLoginProviderRequestSchema,
+  createPersonRoutineRequestSchema,
   createRoutineRequestSchema,
   createSessionRequestSchema,
   createSessionResponseSchema,
@@ -156,6 +157,7 @@ import {
   deleteMemoryFileLinesResponseSchema,
   deleteMemoryFilesRequestSchema,
   deleteMemoryFilesResponseSchema,
+  deletePersonRoutineResponseSchema,
   deleteRoutineResponseSchema,
   deleteSlackAppResponseSchema,
   deleteSlackSecretResponseSchema,
@@ -178,6 +180,7 @@ import {
   dmTopicParamsSchema,
   editMemoryFileRequestSchema,
   editMemoryFileResponseSchema,
+  editPersonRoutineRequestSchema,
   editRoutineRequestSchema,
   effectivePermissionsSchema,
   egressAllowRequestParamsSchema,
@@ -198,6 +201,7 @@ import {
   exportSettingsResponseSchema,
   GITHUB_APP_MANIFEST_STATE_TTL_SECONDS,
   GITHUB_INSTALLATION_STATE_TTL_SECONDS,
+  getAssistantResponseSchema,
   getGitHubAppResponseSchema,
   getGitHubRepositoryAppPinsResponseSchema,
   getManagingTeamReviewResponseSchema,
@@ -327,6 +331,7 @@ import {
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
   listPendingRequestsResponseSchema,
+  listPersonRoutinesResponseSchema,
   listPullRequestsResponseSchema,
   listRepositoryDockerNoticesResponseSchema,
   listRoutinesResponseSchema,
@@ -425,6 +430,7 @@ import {
   permissionPreviewSchema,
   personalMcpConnectionListSchema,
   personalMcpConnectionSchema,
+  personRoutineResponseSchema,
   pickAgentGitHubRepositoryRequestSchema,
   pickAgentGitHubRepositoryResponseSchema,
   postDmMessageRequestSchema,
@@ -570,6 +576,7 @@ import {
   SLACK_INSTALL_STATE_TTL_SECONDS,
   SLACK_SYSTEM_BOT_SCOPES,
   saveAgentResponseSchema,
+  saveAssistantResponseSchema,
   saveRoutineInstructionsRequestSchema,
   scheduleConversationDeletionRequestSchema,
   searchSlackChannelsQuerySchema,
@@ -654,6 +661,7 @@ import {
   startGitHubInstallationResponseSchema,
   startGitHubLinkResponseSchema,
   startMyLoginMethodLinkRequestSchema,
+  startPersonRoutineRequestSchema,
   startProviderInviteRequestSchema,
   startProviderLoginResponseSchema,
   startReauthRequestSchema,
@@ -680,6 +688,7 @@ import {
   timelineResponseSchema,
   transferPrimaryOwnerRequestSchema,
   turnIdParamsSchema,
+  turnOnAssistantRequestSchema,
   turnOnPersonalMcpToolsRequestSchema,
   turnSummarySchema,
   UPLOAD_KEPT_HOURS,
@@ -690,6 +699,7 @@ import {
   updateAgentRequestSchema,
   updateApiConnectionRequestSchema,
   updateApiConnectionResponseSchema,
+  updateAssistantRequestSchema,
   updateAuthMeRequestSchema,
   updateCredentialLifetimesRequestSchema,
   updateCredentialLifetimesResponseSchema,
@@ -982,6 +992,11 @@ const requestComponents = {
   SlackInteractionForm: slackInteractionFormSchema,
   CreateAgentRequest: createAgentRequestSchema,
   UpdateAgentRequest: updateAgentRequestSchema,
+  TurnOnAssistantRequest: turnOnAssistantRequestSchema,
+  UpdateAssistantRequest: updateAssistantRequestSchema,
+  CreatePersonRoutineRequest: createPersonRoutineRequestSchema,
+  EditPersonRoutineRequest: editPersonRoutineRequestSchema,
+  StartPersonRoutineRequest: startPersonRoutineRequestSchema,
   SaveAgentSettingsRequest: createAgentReleaseRequestSchema,
   ActivateAgentRequest: activateAgentRequestSchema,
   CreateApiKeyRequest: createApiKeyRequestSchema,
@@ -1288,6 +1303,11 @@ const responseComponents = {
   DiscoverConnectionModelsResponse: discoverConnectionModelsResponseSchema,
   AgentDetail: agentDetailSchema,
   SaveAgentResponse: saveAgentResponseSchema,
+  GetAssistantResponse: getAssistantResponseSchema,
+  SaveAssistantResponse: saveAssistantResponseSchema,
+  ListPersonRoutinesResponse: listPersonRoutinesResponseSchema,
+  PersonRoutineResponse: personRoutineResponseSchema,
+  DeletePersonRoutineResponse: deletePersonRoutineResponseSchema,
   DeleteAgentResponse: deleteAgentResponseSchema,
   SaveAgentSettingsResponse: createAgentReleaseResponseSchema,
   ActivateAgentResponse: activateAgentResponseSchema,
@@ -1820,6 +1840,29 @@ const EXAMPLE_GITHUB_CONNECTION = {
 };
 const EXAMPLE_USER_ID = "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35";
 const EXAMPLE_AGENT_ID = "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d";
+const ASSISTANT_SAVED_EXAMPLE = {
+  assistant: {
+    id: EXAMPLE_AGENT_ID,
+    name: "Werft Assistant",
+    character: { kind: "lifebuoy", color: "orange" },
+    status: "active",
+    emergency_stop: null,
+    awaiting_budget: null,
+    usable: true,
+    ready: true,
+    settings: {
+      connection_id: "main",
+      model: "claude-sonnet-5-6",
+      failure: null,
+    },
+  },
+  settings_save: {
+    status: "unchanged",
+    reason: null,
+    settings_id: null,
+    version_id: "5b1d7e3a-9c4f-4d28-8a60-1f3e5c7b9d02",
+  },
+};
 const EXAMPLE_HIDDEN_CONVERSATION = {
   id: "a2c4e6f8-0b1d-4f3a-9c5e-7d8b9a0c1e2f",
   state: "hidden",
@@ -1857,6 +1900,20 @@ const EXAMPLE_ROUTINE = {
   created_by_user_id: EXAMPLE_USER_ID,
   created_at: "2026-12-14T02:10:00.000Z",
   revision: 0,
+};
+const EXAMPLE_PERSON_ROUTINE = {
+  id: "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a58",
+  name: "Today's list",
+  instructions: "Gather what is due today from my calendar and tracker.",
+  schedule: { kind: "weekdays", time: "09:00" },
+  time_zone: "Asia/Seoul",
+  state: "on",
+  paused_reason: null,
+  next_run_at: "2026-12-15T00:00:00.000Z",
+  replaces_id: null,
+  revision: 0,
+  created_at: "2026-12-14T02:10:00.000Z",
+  last_run: null,
 };
 const ROUTINE_WHO_SEES =
   "Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who made the routine but may not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
@@ -4564,7 +4621,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "The workspace's own Slack app, which sends members notices",
     description:
-      "The app members link their Slack accounts with; installed by an owner, it also sends them security notices by direct message. It is no agent: it reads nothing in Slack, and neither an agent nor a routine can send through it. While `connected`, Slack is asked whether the install still works (`auth.test`, waited for at most 3 seconds): a token it says was revoked (`token_revoked`, `account_inactive`) turns the app `disconnected`, with a `disconnect_slack_system_app` receipt that names no person; any other refusal, or no answer, leaves it as it was, with `team_name` null. `recipients` counts the active members and those of them with an active linked account in that team, never who they are. `last_notice` is when the latest notice to anyone went out and how, without whom it was for. Owners only; API keys are refused.",
+      "The app members link their Slack accounts with; installed by an owner, it also sends them security notices by direct message. It is no agent: it reads nothing in Slack, and neither an agent nor a routine can send through it. While `connected`, Slack is asked whether the install still works (`auth.test`, waited for at most 3 seconds): a token it says was revoked (`token_revoked`, `account_inactive`) turns the app `disconnected`, with a `disconnect_slack_system_app` receipt that names no person; any other refusal, or no answer, leaves it as it was, with `team_name` null. `recipients` counts the active members and those of them with an active linked account in that team, never who they are. `last_notice` is when the latest notice to anyone went out and how, without whom it was for. `app_name` is what the app is called in Slack, in the primary owner's language: Werft renames it on its own, and while `manifest_sync.error` is set the app may still go by an earlier name. Owners only; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -4572,6 +4629,8 @@ export const API_ROUTE_DECLARATIONS = [
       description:
         "Whether it is installed, whom it reaches and its last send.",
       example: {
+        app_name: "Werft Notifications",
+        manifest_sync: { error: null, checked_at: "2026-12-16T05:00:00.000Z" },
         state: "connected",
         install: {
           team_id: "T0ACME",
@@ -9827,6 +9886,217 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/assistant",
+    operationId: "getAssistant",
+    tag: "Agents",
+    summary: "Read the workspace's assistant",
+    description:
+      "`assistant` is null while the workspace has not turned it on. `usable` says whether the caller may use it, and `ready` is false while its first settings were refused. `settings` is the connection and model last saved, with the reason they were refused if they were; it is null for anyone but a workspace owner. Any member; API keys are refused. The assistant is in no list of agents, and `GET /v1/agents/{id}` answers 404 for it.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "GetAssistantResponse",
+      description: "The assistant, or null.",
+      example: { assistant: null },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/assistant",
+    operationId: "turnOnAssistant",
+    tag: "Agents",
+    summary: "Turn on the workspace's one assistant (owner)",
+    description:
+      "Everyone `usage` names uses the same assistant, and each has their own conversation, memory and accounts with it. A workspace has one: while it is there a second request is 409 ALREADY_EXISTS, whoever sends it. Its name follows the primary owner's language, and nobody gives it another name, face or instructions. `model` must be one the connection offers (`GET /v1/connections`); when the settings are refused, `settings_save.status` is `failed` with the reason, the assistant is kept, and `PATCH /v1/assistant` saves again. Who uses it, its monthly budget, its emergency stop and its deletion are then the `/v1/agents/{id}` routes. A team in `usage` that is not in the workspace or is deleted is 404. Owners of the workspace; API keys are refused. Writes a `create_agent` receipt.",
+    auth: "session",
+    body: "TurnOnAssistantRequest",
+    requestExample: {
+      connection_id: "main",
+      model: "claude-sonnet-5-6",
+      usage: { scope: "workspace", teams: [] },
+      monthly_budget_usd: 100,
+    },
+    success: {
+      status: 201,
+      schema: "SaveAssistantResponse",
+      description: "The assistant, and what became of its settings.",
+      example: ASSISTANT_SAVED_EXAMPLE,
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["ALREADY_EXISTS"] },
+    idempotent: false,
+  },
+  {
+    method: "patch",
+    path: "/v1/assistant",
+    operationId: "updateAssistant",
+    tag: "Agents",
+    summary: "Change the assistant's model (owner)",
+    description:
+      "Saves the connection and model and puts them in use at once, as `PATCH /v1/agents/{id}` does. While the workspace has no assistant it is 404. Owners of the workspace; API keys are refused.",
+    auth: "session",
+    body: "UpdateAssistantRequest",
+    requestExample: { connection_id: "main", model: "claude-sonnet-5-6" },
+    success: {
+      status: 200,
+      schema: "SaveAssistantResponse",
+      description: "The assistant, and what became of the save.",
+      example: ASSISTANT_SAVED_EXAMPLE,
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/assistant/routines",
+    operationId: "listMyRoutines",
+    tag: "Agents",
+    summary: "Your routines with the assistant",
+    description:
+      "The caller's own routines with the assistant, newest first, each with its latest run. Each run opens a new thread in the caller's conversation with the assistant and works there. Nobody else reads or changes them, workspace owners included: another person's id is 404. Signed in; API keys are refused. 404 while the workspace has no assistant.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListPersonRoutinesResponse",
+      description: "The caller's routines.",
+      example: { routines: [EXAMPLE_PERSON_ROUTINE] },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/assistant/routines",
+    operationId: "createMyRoutine",
+    tag: "Agents",
+    summary: "Make a routine with the assistant",
+    description:
+      "Turned on at once. `id` is the caller's own choice, and the same `id` sent again answers the routine as it is and makes nothing. A run asks nobody to allow anything: what would need an allow is not sent, and the result says so. A schedule with no run left is 400 `no_run_left`. Whoever may not use the assistant is 403. Signed in; API keys are refused. Writes a `create_routine` receipt that holds none of its words.",
+    auth: "session",
+    body: "CreatePersonRoutineRequest",
+    requestExample: {
+      id: EXAMPLE_PERSON_ROUTINE.id,
+      name: EXAMPLE_PERSON_ROUTINE.name,
+      instructions: EXAMPLE_PERSON_ROUTINE.instructions,
+      schedule: EXAMPLE_PERSON_ROUTINE.schedule,
+      time_zone: EXAMPLE_PERSON_ROUTINE.time_zone,
+    },
+    success: {
+      status: 200,
+      schema: "PersonRoutineResponse",
+      description:
+        "The routine; the receipt, or null when the id had been sent before.",
+      example: {
+        routine: EXAMPLE_PERSON_ROUTINE,
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/assistant/routines/{id}",
+    operationId: "editMyRoutine",
+    tag: "Agents",
+    summary: "Edit your routine with the assistant",
+    description:
+      "Saves `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. `revision` is the one the caller read: when it was saved since, nothing is saved and the answer is 409. A draft stays a draft until it is started. A run already open goes on with what it was asked. Signed in; API keys are refused. Writes an `edit_routine` receipt that holds none of its words.",
+    auth: "session",
+    body: "EditPersonRoutineRequest",
+    requestExample: {
+      name: EXAMPLE_PERSON_ROUTINE.name,
+      instructions: EXAMPLE_PERSON_ROUTINE.instructions,
+      schedule: { kind: "weekdays", time: "10:00" },
+      time_zone: EXAMPLE_PERSON_ROUTINE.time_zone,
+      revision: 0,
+    },
+    success: {
+      status: 200,
+      schema: "PersonRoutineResponse",
+      description: "Saved; the receipt, or null for a draft.",
+      example: {
+        routine: {
+          ...EXAMPLE_PERSON_ROUTINE,
+          schedule: { kind: "weekdays", time: "10:00" },
+          next_run_at: "2026-12-15T01:00:00.000Z",
+          revision: 1,
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/assistant/routines/{id}/start",
+    operationId: "startMyRoutine",
+    tag: "Agents",
+    summary: "Start a routine the assistant wrote, or one that stopped",
+    description:
+      "Turns a draft or a paused routine on, as the caller read it at `revision`: when it changed since, nothing starts and the answer is 409, so nobody starts words they were not shown. A draft that takes the place of a routine (`replaces_id`) gives that routine its words, and the answer is that routine. Signed in; API keys are refused. Writes a `create_routine`, `edit_routine` or `resume_routine` receipt; one already on writes none.",
+    auth: "session",
+    body: "StartPersonRoutineRequest",
+    requestExample: { revision: 0 },
+    success: {
+      status: 200,
+      schema: "PersonRoutineResponse",
+      description: "On; the receipt, or null when it already was.",
+      example: {
+        routine: EXAMPLE_PERSON_ROUTINE,
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/assistant/routines/{id}/pause",
+    operationId: "pauseMyRoutine",
+    tag: "Agents",
+    summary: "Stop your routine with the assistant",
+    description:
+      "No run opens until the caller starts it again; a run already open goes on. A draft or an ended routine is 400. Signed in; API keys are refused. Writes a `pause_routine` receipt; one already paused writes none.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "PersonRoutineResponse",
+      description: "Paused; the receipt, or null when it already was.",
+      example: {
+        routine: {
+          ...EXAMPLE_PERSON_ROUTINE,
+          state: "paused",
+          paused_reason: "person",
+          next_run_at: null,
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "delete",
+    path: "/v1/assistant/routines/{id}",
+    operationId: "deleteMyRoutine",
+    tag: "Agents",
+    summary: "Delete your routine with the assistant",
+    description:
+      "It opens no more runs, and its name and instructions are gone. The threads its runs opened stay, and a run already open goes on. Signed in; API keys are refused. Writes a `delete_routine` receipt; one already deleted is 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DeletePersonRoutineResponse",
+      description: "Deleted; the receipt, or null for a draft.",
+      example: { receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
   },
   {
     method: "post",
@@ -18234,7 +18504,8 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return taskProposalParamsSchema;
   }
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
-  if (path.startsWith("/v1/routines/{id}")) return routineIdParamsSchema;
+  if (/^\/v1\/(assistant\/)?routines\/\{id\}/.test(path))
+    return routineIdParamsSchema;
   if (path === "/v1/agents-without-manager/{id}/assignment")
     return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))

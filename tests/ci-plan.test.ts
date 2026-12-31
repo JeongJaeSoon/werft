@@ -1446,7 +1446,7 @@ test("is_web_path leaves out only the core paths and what the console does not d
       (path) =>
         !own.has(path) &&
         !core.has(path) &&
-        !/^packages\/(client|contracts|core)\//.test(path),
+        !/^packages\/(client|contracts|core|system)\//.test(path),
     ),
   ).toEqual([]);
 });
@@ -1486,8 +1486,10 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "runtime-core module.ts",
     "runtime-core platform-mcp.ts",
     "runtime-core sha256.ts",
+    "system approval-input-hash.ts",
     "system aside-thread.ts",
     "system breathe.ts",
+    "system canonical-json.ts",
     "system fresh-lookup.ts",
     "system git-runner.ts",
     "system index.ts",
@@ -1508,6 +1510,7 @@ test("is_compose_scenes_path leaves out of the proxy and the workspace's saving 
     "system trace-id.ts",
     "system unseen-text.ts",
     "system values-after-names.ts",
+    "system web-addresses.ts",
     "system wire-values.ts",
   ]);
 });
