@@ -2542,5 +2542,39 @@
         "エージェントの-docker-ポリシー"
       ]
     }
+  },
+  "/run-server/dev-server": {
+    "to": "/getting-started/quickstart",
+    "anchors": {
+      "/getting-started/quickstart#prerequisites": [
+        "준비물",
+        "prerequisites",
+        "必要なもの"
+      ],
+      "/getting-started/quickstart#server-and-key": [
+        "받기",
+        "띄우기",
+        "api-key-받기",
+        "get-the-code",
+        "start-the-stack",
+        "get-an-api-key",
+        "取得する",
+        "立ち上げる",
+        "api-キーを取得する"
+      ],
+      "/getting-started/quickstart#local-server": [
+        "상태-보기",
+        "내리기",
+        "check-the-status",
+        "stop-the-stack",
+        "状態を確認する",
+        "停止する"
+      ],
+      "/getting-started/quickstart#troubleshooting": [
+        "막혔을-때",
+        "when-you-are-stuck",
+        "うまくいかないとき"
+      ]
+    }
   }
 }
