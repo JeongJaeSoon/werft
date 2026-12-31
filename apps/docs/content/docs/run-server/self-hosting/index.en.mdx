@@ -7,27 +7,27 @@ audience: "First-time installers"
 outcome: "Choose an installation path for your operating environment"
 ---
 
-Choose whether to install your team's Werft server on a single server or on Kubernetes.
+If you have no cluster, choose a single server. If you already run Kubernetes or need high availability, choose Kubernetes. To just try it first, go to [Try it locally](/run-server/self-hosting/try-locally).
 
 ## Choose an installation method [#설치-방식-고르기]
 
-A Werft server consists of the API (including the web console), scheduler, reconciler, egress proxy, PostgreSQL, and an S3-compatible object store. It does not include a Git server; connect the GitHub repositories your sessions use in the console or settings document. Both methods must be able to pull published packages from `ghcr.io` without signing in.
+| | Single server | Kubernetes |
+| --- | --- | --- |
+| How you install | Docker Compose on one Linux host | Helm chart |
+| What you need | Docker 28+, Compose 2.24.6+, an XFS disk mounted with `prjquota` | `helm` 3, a CNI that enforces NetworkPolicy, PostgreSQL 16 |
+| Where conversations and files go | AWS S3 only | S3-compatible storage |
+| High availability | Not supported | Supported |
+| Start | [Install on a single server](/run-server/self-hosting/single-server) | [Install on Kubernetes](/run-server/self-hosting/kubernetes) |
+
+Either way, the server must be able to pull images from `ghcr.io`. There is no Git server inside, so you connect GitHub repositories.
 
 <ServerMap />
 
-**Single server** runs on one Linux host with Docker Compose and is operated with `scripts/test-ops.sh`. Each session gets its own worker container. It needs Docker 28+, Compose 2.24.6+, an XFS disk mounted with `prjquota`, and persistent AWS S3. Other S3-compatible endpoints and high availability (HA) are not supported. Follow [Single-server installation](/run-server/self-hosting/single-server).
+## Order of installation [#운영과-레퍼런스]
 
-**Kubernetes** installs from the published Helm chart, and each session gets its own worker Pod. Choose it if you already run a cluster, PostgreSQL, and an object store, or if you need HA or a custom S3 endpoint. It needs `helm` 3, a CNI that enforces NetworkPolicy, PostgreSQL 16, and an S3-compatible store. Follow [Kubernetes installation](/run-server/self-hosting/kubernetes). Installing needs no repository checkout.
+1. [Prepare storage](/run-server/self-hosting/prepare-storage).
+2. Install the way you chose in the table above.
+3. [Create the first owner](/run-server/self-hosting/users-and-keys).
+4. [Check settings and safety](/run-server/self-hosting/after-install).
 
-To try Werft on kind or LocalStack before a production install, see [Local trial installation](/run-server/self-hosting/try-locally). Prepare the XFS disk and checkpoint bucket in [Prepare storage](/run-server/self-hosting/prepare-storage), and follow the whole path from install to the first Slack reply in [From first install to a Slack reply](/run-server/self-hosting/first-install).
-
-To upgrade an existing installation, follow [Upgrade Compose](/run-server/self-hosting/upgrade-compose) or [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
-
-When the installation is done, check the console settings and the validation install checklist in [Post-install checks](/run-server/self-hosting/after-install).
-
-## Operations and reference [#운영과-레퍼런스]
-
-- [Backup and restore](/run-server/self-hosting/backup-and-restore) · [Stop and remove](/run-server/self-hosting/stop-and-remove)
-- [Capacity planning](/run-server/self-hosting/capacity) · [Recovery](/run-server/self-hosting/recover) · [Security incident response](/run-server/self-hosting/incident-response) · [Docker host maintenance](/run-server/self-hosting/docker-host-maintenance)
-- [Configuration](/run-server/self-hosting/reference/configuration) · [Storage and limits](/run-server/self-hosting/reference/storage) · [Deployment packages](/run-server/self-hosting/reference/packages)
-- [Observability, logs, traces, and Datadog](/run-server/self-hosting/observability)
+To follow everything through to the first answer in Slack, see [From first install to a Slack reply](/run-server/self-hosting/first-install). If you have already installed it, go to the upgrade for [Compose](/run-server/self-hosting/upgrade-compose) or [Kubernetes](/run-server/self-hosting/upgrade-kubernetes).

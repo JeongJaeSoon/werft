@@ -168,20 +168,6 @@ const detail = async (sessionId: string, store?: ArchiveObjectStore) => {
   return { last_event_at: found?.last_event_at };
 };
 
-// The columns' defaults: what the previous release, which still reads them,
-// takes for a chunk with no activity.
-const NO_ACTIVITY = {
-  activity: {
-    last: null,
-    tool_count: 0,
-    error_count: 0,
-    subagent_count: 0,
-    current_tool: null,
-    window: { events: 0, complete: false, since: null },
-  },
-  activity_through: 0,
-};
-
 const otherTables = () =>
   rows<{ counts: string }>(`SELECT json_build_object(
     'sessions', (SELECT count(*) FROM sessions),
@@ -237,20 +223,13 @@ describe("session event archiving", () => {
       sha256: string;
       event_count: number;
       bytes: string;
-      activity: unknown;
-      activity_through: number;
     }>(
-      `SELECT from_id, through_id, object_key, version_id, sha256, event_count, bytes,
-              activity, activity_through
+      `SELECT from_id, through_id, object_key, version_id, sha256, event_count, bytes
        FROM session_event_archives WHERE session_id = $1 ORDER BY from_id`,
       [id],
     );
     expect(chunks.map((chunk) => chunk.event_count)).toEqual([1000, 1000, 345]);
     for (const chunk of chunks) {
-      expect({
-        activity: chunk.activity,
-        activity_through: chunk.activity_through,
-      }).toEqual(NO_ACTIVITY);
       expect(chunk.object_key).toMatch(
         new RegExp(
           `^${SESSION_ARCHIVE_PREFIX}${id}/events-${chunk.from_id}-${chunk.through_id}-[0-9a-f]{16}\\.jsonl\\.gz$`,
@@ -354,13 +333,6 @@ describe("session event archiving", () => {
     expect(await eventRows(id)).toEqual([]);
     expect(await allPages(id, store)).toBe(before.pages);
     expect(await detail(id, store)).toEqual(before.detail);
-    expect(
-      await rows(
-        `SELECT activity, activity_through FROM session_event_archives
-         WHERE session_id = $1 ORDER BY from_id`,
-        [id],
-      ),
-    ).toEqual([NO_ACTIVITY, NO_ACTIVITY]);
   });
 
   test("leaves sessions alone that are recent, running, waiting or past the projections", async () => {

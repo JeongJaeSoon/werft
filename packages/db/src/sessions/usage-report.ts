@@ -18,7 +18,6 @@ import {
   providerUsage,
   sessions,
 } from "../schema.ts";
-import { providerUsageColumns } from "./live-columns.ts";
 
 type Priced = ReturnType<ProviderUsageInput["priceFor"]>;
 
@@ -101,7 +100,7 @@ export async function recordProviderUsageIn(
     });
   if (inserted === undefined) {
     const [stored] = await tx
-      .select(providerUsageColumns)
+      .select()
       .from(providerUsage)
       .where(eq(providerUsage.exchangeId, input.exchangeId));
     if (stored === undefined) return { outcome: "conflict" };
@@ -161,7 +160,7 @@ export async function recordProviderUsageIn(
 async function correctEstimateIn(
   tx: Database,
   input: ProviderUsageInput,
-  estimate: Omit<typeof providerUsage.$inferSelect, "firstHeaderMs">,
+  estimate: typeof providerUsage.$inferSelect,
   call: Partial<typeof providerUsage.$inferInsert>,
   reserved: Parameters<ProviderUsageInput["priceFor"]>[0],
 ): Promise<ProviderUsageResult> {

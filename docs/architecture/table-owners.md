@@ -24,7 +24,6 @@
 | `auth_attempt_windows` | `access-control` | Musterrolle |
 | `authz_decision_repeats` | `access-control` | Musterrolle. 한 시간 창에 되풀이된 읽기 허용의 횟수와 마지막 시각. 판정 줄(`authz_decisions`)은 고칠 수 없어 그 옆에 둔다 |
 | `authz_decisions` | `access-control` | Musterrolle |
-| `bootstrap_token_uses` | `access-control` | Musterrolle. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `credential_bindings` | `access-control` | Musterrolle |
 | `held_address_notices` | `access-control` | Musterrolle. 회사의 다른 계정이 쓰는 이메일이 이 멤버에게 남아 있다고 오너들에게 알린 것. 알림을 보냈는지와 상관없이, 멤버가 다시 활성화될 때까지 한 번만 알리려고 둔다 |
 | `invites` | `access-control` | Musterrolle |
@@ -48,7 +47,6 @@
 | `web_sessions` | `access-control` | Musterrolle |
 | `workspace_permission_policies` | `access-control` | Musterrolle |
 | `workspaces` | `access-control` | Musterrolle |
-| `agent_pull_request_settings` | `action` | Kiel |
 | `pull_requests` | `action` | Kiel |
 | `push_follow_ups` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
 | `push_intents` | `action` | Kiel. 없앤 push 승인의 표. 읽는 곳이 없고, 세션을 삭제할 때 행만 지운다 |
@@ -92,7 +90,6 @@
 | `web_task_drafts` | `conversations` | Wache. 콘솔에서 쓴 말만으로 할 일이 분명하지 않을 때 본인에게 보인 할 일의 글과, 본인이 받아들인 글, 그 글이 나온 자리를 둔다. 턴이 지워지면 같이 지워진다 |
 | `hidden_conversations` | `conversations` | Wache. 관리자가 숨긴 대화 하나(Slack 스레드 하나, DM 주제 하나, 또는 스레드가 없는 세션 하나). 되살리면 줄이 없어지고, 실제로 지운 대화의 줄은 내용 없이 남는다 |
 | `judgment_batches` | `conversations` | Wache |
-| `judgment_buffer_overflows` | `conversations` | Wache |
 | `judgment_channel_tallies` | `conversations` | Wache |
 | `mention_thread_statuses` | `conversations` | Wache |
 | `task_proposal_skips` | `conversations` | Wache. 사람이 자기 수신함에서 건너뛴 열린 작업 제안(제안, 사람, 때). 제안 상태와 Slack 카드, 다른 사람의 목록은 바뀌지 않는다. 제안이 지워지면 같이 지워진다 |
@@ -153,9 +150,6 @@
 | `applied_deletion_records` | `memory` | Logbuch. 객체 저장소에 적은 삭제 기록 가운데 이 DB가 이미 따른 것의 id. 옛 백업에서 복원한 DB에는 그 뒤의 id가 없어, API가 시작할 때 그 삭제를 다시 한다. 앱 role은 읽고 더하기만 하고, 고치거나 지우지 못한다 |
 | `deletion_replay` | `memory` | Logbuch. API가 삭제 기록을 모두 다시 적용한 때와 그때의 DB를 적은 한 줄. 지금 답하는 DB와 다르면 slack, scheduler, reconciler가 일을 시작하지 않는다. 복원한 백업에 든 줄은 맞지 않는다 |
 | `pending_deletion_records` | `memory` | Logbuch. 객체 저장소를 기다리지 않고 지운 것(Slack에서 지운 글, 삭제한 Slack 앱, 삭제한 에이전트의 기억)의 삭제 기록. 저장소에 쓴 것이 확인되면 줄을 지운다. 여러 폴더가 쓰므로 `packages/db/src/deletion-records.ts`가 쓴다 |
-| `memory_candidate_releases` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
-| `memory_candidates` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
-| `memory_derivations` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_documents` | `memory` | Logbuch. 에이전트 기억 폴더의 파일. `memory/memory-store.ts`가 쓰고, 폴더가 생기기 전의 파일을 폴더에 놓는 것은 `memory/put-in-folder.ts`, 사람이 고치고 일부를 삭제하는 것은 `memory/memory-files.ts`, 옮기고 통째로 삭제하는 것은 `memory/memory-moves.ts`다. 에이전트를 삭제하면 `memory/agent-purge.ts`가 그 에이전트의 줄을 `memory_folders`만 남기고 기억 표마다 지운다 |
 | `memory_dropped_paths` | `memory` | Logbuch. 세션의 read-write turn이 바꾸고 넘기지 못해 아직 어느 turn에도 알리지 못한 파일의 경로. 세션마다 1,000개까지 두고, 넘친 수는 경로 `''` 행 하나에 센다. release가 더하고, 다음 attempt의 mount가 가져가며, 그 attempt의 turn이 finalize되면 지운다. 세션이 닫히면 지운다(`memory/dropped-paths.ts`) |
 | `memory_folders` | `memory` | Logbuch. 에이전트 기억의 폴더. 누가 읽는지(모두, 담당 팀, 사람, 채널)를 key로 에이전트마다 하나씩 두고, 턴에 처음 줄 때 만든다(`memory/folder-rows.ts`). 에이전트를 삭제해도 남는다. 지난 세션을 누가 볼 수 있는지 그 세션이 읽은 폴더로 정하고, 글은 담지 않는다 |
@@ -164,9 +158,7 @@
 | `memory_index_lines` | `memory` | Logbuch. 색인 파일의 줄과 그 줄을 쓴 turn의 출처. `memory/memory-store.ts`가 쓴다 |
 | `memory_mounts` | `memory` | Logbuch. attempt가 받은 파일별 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_moves` | `memory` | Logbuch. 사람이 파일을 폴더로 옮기거나 되돌린 일마다 한 줄. id는 그 일의 receipt와 같다. 파일을 삭제하면 함께 지워진다(`memory/memory-moves.ts`) |
-| `memory_promotions` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓰고, 사람이 고치거나 일부를 삭제한 것은 `memory/memory-files.ts`가 쓴다. 삭제한 글은 줄마다의 해시만 `removed`에 남는다 |
-| `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
 | `package_advisory_list` | `package-security` | Kiel. 한 행. 지금 쓰는 악성 패키지·고친 버전 목록 파일과, 새 목록을 마지막으로 받아 본 때와 그 결과 |
 | `package_alerts` | `package-security` | Kiel. 워크스페이스의 세션이 설치한 뒤에 악성으로 확인된 버전마다 한 행. 누가 언제 조치를 마쳤는지도 둔다. 세션을 적지 않는다 |
@@ -281,7 +273,6 @@
 | `worker_image_refusals` | `sessions` | Kiel |
 | `worker_launches` | `sessions` | Kiel |
 | `worker_startup_totals` | `sessions` | Kiel. 시작 종류마다 한 행(최대 여섯). worker가 엔진의 첫 반응 뒤 `/startup`으로 보낸 단계별 시간을 더하고, metrics 역할이 scrape 때 읽는다(`sessions/worker-startup-totals.ts`) |
-| `workers` | `sessions` | Kiel |
 | `channel_introductions` | `surface` | Wache. 사람이 에이전트를 채널에 처음 초대했거나 콘솔에서 채널을 골랐을 때의 소개 한 번. 채널마다 하나이고 모델을 부르기 전에 쓴다. 글 본문은 두지 않는다 |
 | `code_channels` | `surface` | Wache. 사람이 부탁해 Slack 코드 채널로 옮긴 작업. 부탁마다 한 행이고, 행의 id로 Slack에 물어 채널이 둘 생기지 않는다. 연 채널의 id와 어디까지 했는지만 두고, 글 본문은 두지 않는다 |
 | `conversation_judgments` | `surface` | Wache |
@@ -316,7 +307,6 @@
 | `slack_post_removals` | `surface` | Wache. 비워진 세션의 안내 가운데 Slack에서 지우거나 고칠 글. 글의 자리와 대신 넣을 정해진 문구만 두고 내용과 세션은 적지 않는다. 지웠거나 고쳤거나 글이나 앱이 이미 없으면 지우고, 30일 동안 지우지 못해도 지운다 |
 | `slack_request_marks` | `surface` | Wache. 부탁한 글에 붙인 상태 이모지 하나. 지금 보이는 것과 Slack에 남아 있을 수 있는 것(`placed`)을 둔다. 일이 끝나 더 바뀌지 않으면 `settled_at`을 적고 다시 보지 않는다. 세션이 스레드를 떠나면 그것도 다시 보아 이모지를 뗀다 |
 | `slack_settings` | `surface` | Wache |
-| `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache |

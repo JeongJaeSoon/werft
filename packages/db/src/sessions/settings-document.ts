@@ -70,7 +70,6 @@ import {
   raiseSettingsGeneration,
   secretOwnerWorkspace,
 } from "./installation-settings.ts";
-import { providerConnectionColumns } from "./live-columns.ts";
 import {
   insertReceipt,
   principalReceipt,
@@ -402,7 +401,7 @@ async function heldRow(
   switch (kind) {
     case "connection": {
       const [row] = await tx
-        .select(providerConnectionColumns)
+        .select()
         .from(providerConnections)
         .where(eq(providerConnections.id, id))
         .for("update");
@@ -836,7 +835,7 @@ function consoleWrites(
         // them is usable at the moment.
         const mine = canonicalJson(held.entry);
         for (const other of await tx
-          .select(providerConnectionColumns)
+          .select()
           .from(providerConnections)
           .where(
             and(
@@ -948,7 +947,7 @@ function listRowsIn(
               const refusals = await readProviderRefusals(tx);
               return (
                 await tx
-                  .select(providerConnectionColumns)
+                  .select()
                   .from(providerConnections)
                   .orderBy(asc(providerConnections.id))
               ).map((row) => ({

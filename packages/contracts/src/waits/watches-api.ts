@@ -95,8 +95,6 @@ export const waitItemSchema = z.object({
     pull_request_number: z.number().int().positive().nullable(),
     /** The commit whose checks it waits for; absent from an older server. */
     commit_sha: z.string().nullable().optional(),
-    /** The branch of the push it waits on; null where it waits on none. */
-    branch: z.string().nullable(),
     url: z.url().nullable(),
   }),
   asked_by: followUpItemSchema.shape.asked_by,

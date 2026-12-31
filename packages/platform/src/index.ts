@@ -328,7 +328,11 @@ export { routineScheduleText } from "./routines/routine-schedule.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
 export * from "./routines/session-routines.ts";
-export type { RoutineLastRun, ToldRoutine } from "./routines/told-routines.ts";
+export type {
+  NamedChannel,
+  RoutineLastRun,
+  ToldRoutine,
+} from "./routines/told-routines.ts";
 export {
   clockNote,
   localDateTimeAt,

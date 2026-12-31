@@ -65,6 +65,22 @@ describe("slackNoticeFor", () => {
     );
   });
 
+  test("in a DM a missing right is told of the agent, and of no channel", () => {
+    for (const reason of ["role", "surface_ceiling", "disabled"] as const) {
+      expect(
+        slackNoticeFor(deny(reason), "session.submit", { ...links, dm: true }),
+      ).toEqual({ message: "noUseRight" });
+    }
+    expect(
+      USER_LOCALE_VALUES.map((locale) =>
+        slackNoticeText(locale, { message: "noUseRight" }),
+      ).join(),
+    ).not.toMatch(/채널|channel|チャンネル/);
+    expect(slackNoticeText("ko", { message: "noUseRight" })).toBe(
+      "이 에이전트를 쓸 권한이 없어요. 에이전트 관리자에게 문의해 주세요",
+    );
+  });
+
   test("a stopped agent's line asks for the message again, promising no later answer", () => {
     expect(
       USER_LOCALE_VALUES.map((locale) => [

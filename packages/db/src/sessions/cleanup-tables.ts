@@ -67,14 +67,12 @@ export const SESSION_TABLES_ON_PURGE = {
   lost_checkpoint_notices: "keep",
   mcp_account_asks: "purge",
   mcp_connection_waits: "purge",
-  memory_candidates: "keep",
   memory_documents: "keep",
   memory_dropped_paths: "keep",
   memory_harvest_answers: "keep",
   memory_harvest_refusals: "keep",
   // The memory files themselves stay.
   memory_mounts: "purge",
-  memory_promotions: "keep",
   memory_revisions: "keep",
   message_files: "purge",
   // How many calls a session made in a day: kept with the calls, or the day's
@@ -153,6 +151,4 @@ export const SESSION_TABLES_ON_PURGE = {
   // Operator record of an image; its execution_id names no session row.
   worker_image_refusals: "keep",
   worker_launches: "purge",
-  // Legacy heartbeat table; pod_id is a worker's name, no foreign key.
-  workers: "keep",
 } as const satisfies Record<string, "purge" | "keep">;

@@ -83,7 +83,6 @@ export function createPostgresStoppedWaitStore(
               WHERE n.session_id = w.session_id
                 AND n.repository_id = w.repository_id
                 AND (n.pull_request_number = w.pull_request_number
-                  OR n.push_branch = w.push_branch
                   OR n.slack_thread_key = w.slack_thread_key)
                 AND n.created_at > w.created_at))
           ORDER BY ${STOPPED_AT}, w.id LIMIT ${limit}`),

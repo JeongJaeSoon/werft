@@ -17,6 +17,7 @@ import {
   createConversationCalls,
   createMemoryConversationTurnQueue,
   type EnqueueConversationTurn,
+  personTurnToolDefinitions,
   type QueuedConversationTurn,
   type WebInputTurnRequest,
   type WebInputTurnRetryRequests,
@@ -170,13 +171,17 @@ describe("a web input's turn start", () => {
     expect(d.ended).toEqual([]);
   });
 
-  test("the assistant's turn says that its tasks keep a time, and no other agent's does", async () => {
+  test("the assistant's turn says that its tasks keep a time, and any other agent's is told how a person makes a task of their own", async () => {
     for (const [d, keeps] of [
       [doubles(), undefined],
       [doubles({ managingTeam: null }), true],
     ] as const) {
       await d.turns.start(request());
-      expect(d.queued[0]?.[0].tasks_keep_times).toBe(keeps);
+      const [turn] = d.queued[0] ?? [];
+      expect(turn?.tasks_keep_times).toBe(keeps);
+      for (const tool of personTurnToolDefinitions(keeps === undefined)) {
+        expect(turn?.handoff_tools).toContainEqual(tool);
+      }
     }
   });
 

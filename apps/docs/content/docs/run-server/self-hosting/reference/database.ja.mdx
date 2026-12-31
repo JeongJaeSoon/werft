@@ -7,7 +7,7 @@ audience: "DB運用担当者"
 outcome: "役割ごとの接続数とtimeoutを確認します"
 ---
 
-**PostgreSQL 16 を使い、アプリは表を変更できない role `werft_app` で接続します。** superuser のアカウントは運用者と migrate だけが使います。接続が足りない、または SQL が遅いときは[DB遅延の診断](/run-server/self-hosting/diagnose-database)を参照してください。
+**PostgreSQL 16 を使い、アプリは表を変更できない role `werft_app` で接続します。** superuser のアカウントは運用者と migrate だけが使います。接続が足りない、または SQL が遅いときは[DB遅延の診断](/run-server/self-hosting/recover#slow-database)を参照してください。
 
 <a id="계약" />
 <a id="契約" />
@@ -81,7 +81,7 @@ log_line_prefix = '%m [%p] %u@%d '
 
 - 読み取りも残すには `pgaudit.log` に `read` を足します。行が大きく増えます。
 - 形式が誤った値のように入力値を引用する `ERROR` 行は、この値でも残ります。除くには `log_min_messages = 'log'` を足します。すると `ERROR` 行がすべてなくなります。
-- [DB 遅延の診断](/run-server/self-hosting/diagnose-database)の `log_min_duration_statement` と、`auto_explain` などほかの拡張は、SQL をログに載せることがあります。
+- [DB 遅延の診断](/run-server/self-hosting/recover#slow-database)の `log_min_duration_statement` と、`auto_explain` などほかの拡張は、SQL をログに載せることがあります。
 
 ## 役割ごとの接続数
 
@@ -177,5 +177,5 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_cata
 
 ## 次に読む [#다음에-읽을-곳]
 
-- [遅い DB の原因を探す](/run-server/self-hosting/diagnose-database): 遅い文とロックを探します
+- [遅い DB の原因を探す](/run-server/self-hosting/recover#slow-database): 遅い文とロックを探します
 - [バックアップと復元](/run-server/self-hosting/backup-and-restore): DB と bucket を一緒にバックアップします

@@ -353,32 +353,6 @@ integration("the readers of an agent's GitHub settings", () => {
     });
   });
 
-  test("[보안] no row can hold the retired approval switch on, which nothing reads any more", async () => {
-    const { workspaceId, agentId, sessionId } = await fixture({
-      source: "agent",
-    });
-    await settingsRow(workspaceId, agentId, { pushAttached: "deny" });
-    // What an older version's save would send: it is refused whole, so the
-    // push it was meant to hold back does not open.
-    await expect(
-      pool.query(
-        "UPDATE agent_github_settings SET push_approval = true, push_attached = 'allow' WHERE agent_id = $1",
-        [agentId],
-      ),
-    ).rejects.toThrow("agent_github_settings_push_approval_check");
-    expect((await targets.findSession(workspaceId, sessionId))?.push).toBe(
-      "deny",
-    );
-    // v0.6.21 names the column and writes it off: its save goes through.
-    await pool.query(
-      "UPDATE agent_github_settings SET push_approval = false, push_attached = 'allow' WHERE agent_id = $1",
-      [agentId],
-    );
-    expect((await targets.findSession(workspaceId, sessionId))?.push).toBe(
-      "allow",
-    );
-  });
-
   describe("push_attached", () => {
     const columnOf = async (agentId: string) => {
       const { rows } = await pool.query<{ push_attached: string | null }>(

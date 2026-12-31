@@ -65,6 +65,7 @@ function rig(
   const told: (readonly string[] | null)[] = [];
   /** The routines no guest is to know of that it was kept as told of. */
   const keptClosed: string[] = [];
+  const lookedUpFor: (string | null)[] = [];
   const call = { sessionId: id(), attemptId: "att_1", requestId: "r1" };
   const { tools = [] } = sessionRoutinesPart({
     cards: {
@@ -114,6 +115,16 @@ function rig(
       channelId === HERE ? "deploys" : null,
     timeZoneOf: async () =>
       options.zone === undefined ? "Asia/Seoul" : options.zone,
+    channelNamed: async ({ userId }, name) => {
+      lookedUpFor.push(userId);
+      if (name === "#unanswered") return "unavailable";
+      return name === "#releases"
+        ? { bindingId: "b2", channelId: "C0OPEN" }
+        : name === "#deploys"
+          ? { bindingId: "b1", channelId: HERE }
+          : null;
+    },
+    hasAssistant: async () => true,
     callerOf: (workspaceId, userId) =>
       ({ ownerId: workspaceId, actor: { userId } }) as never,
     consoleOrigin: "https://werft.example",
@@ -138,7 +149,15 @@ function rig(
       ),
     } as Record<string, unknown> & { names: string[] };
   };
-  return { use, list, offered, told, keptClosed, sessionId: call.sessionId };
+  return {
+    use,
+    list,
+    offered,
+    told,
+    keptClosed,
+    lookedUpFor,
+    sessionId: call.sessionId,
+  };
 }
 
 const CHANGES: [string, object][] = [
@@ -271,7 +290,8 @@ describe("[보안] a change asked for in a session", () => {
 describe("a routine drafted in a session", () => {
   test("has its results in the session's thread, or in its channel when they say so, on their clock", async () => {
     const { use, offered } = rig();
-    await use("propose_routine", DRAFT);
+    const up = await use("propose_routine", DRAFT);
+    expect(up.note).toContain("A routine has no end date");
     await use("propose_routine", {
       ...DRAFT,
       results_in: "channel",
@@ -283,10 +303,53 @@ describe("a routine drafted in a session", () => {
     ]);
   });
 
-  test("is none where there is no channel, or no zone to run it on", async () => {
-    expect(await rig({ thread: false }).use("propose_routine", DRAFT)).toEqual({
-      refused: "routine_no_channel",
+  test("in a session of no channel it is none: its person is told how to make a task of their own in Slack", async () => {
+    const alone = rig({ thread: false });
+    const told = await alone.use("propose_routine", DRAFT);
+    expect(told.state).toBe("nothing_made");
+    expect(told.answer).toContain(DRAFT.instructions);
+    expect(alone.offered).toEqual([]);
+    expect(
+      await rig({ thread: false }).use("propose_routine", {
+        ...DRAFT,
+        schedule: { kind: "once", date: "2026-12-01", time: "09:00" },
+      }),
+    ).toEqual({ refused: "schedule_unclear" });
+  });
+
+  test("goes to the channel the person names, in a new thread each run", async () => {
+    for (const thread of [true, false]) {
+      const { use, offered } = rig({ thread });
+      await use("propose_routine", { ...DRAFT, channel: "#releases" });
+      expect(offered.map(({ request }) => request)).toMatchObject([
+        { bindingId: "b2", channelId: "C0OPEN", threadTs: null },
+      ]);
+    }
+    const { use, offered } = rig();
+    await use("propose_routine", { ...DRAFT, channel: "#deploys" });
+    expect(offered[0]?.request).toMatchObject({
+      channelId: HERE,
+      threadTs: "1.2",
     });
+    // Slack does not answer: not that there is no such channel.
+    expect(
+      await use("propose_routine", { ...DRAFT, channel: "#unanswered" }),
+    ).toEqual({ refused: "schedule_not_changed" });
+  });
+
+  test("[보안] a channel is looked up for the one person who reads the session, and for nobody where others read it too", async () => {
+    const asked = async (audiences?: MemoryAudience[]) => {
+      const { use, lookedUpFor } = rig(audiences && { audiences });
+      expect(
+        await use("propose_routine", { ...DRAFT, channel: "#secret" }),
+      ).toEqual({ refused: "not_found" });
+      return lookedUpFor;
+    };
+    expect(await asked()).toEqual([ada]);
+    expect(await asked([inChannel("channel")])).toEqual([null]);
+  });
+
+  test("is none where there is no zone to run it on", async () => {
     expect(await rig({ zone: null }).use("propose_routine", DRAFT)).toEqual({
       refused: "schedule_unclear",
     });

@@ -195,7 +195,7 @@
         "연결마다-거는-세션-설정",
         "migration이-잠그는-시간"
       ],
-      "/run-server/self-hosting/diagnose-database#무엇을-하게-되나": [
+      "/run-server/self-hosting/recover#slow-database": [
         "finding-slow-queries-and-lock-waits",
         "compose",
         "helm-your-own-database",
@@ -225,12 +225,12 @@
         "workerのworkspaceの上限と回収",
         "worker-workspace의-상한과-회수"
       ],
-      "/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전": [
+      "/run-server/self-hosting/single-server#1-기존-workspace-이전": [
         "legacy-workspace-migration",
         "legacy-workspaceのマイグレーション",
         "legacy-workspace-마이그레이션"
       ],
-      "/run-server/self-hosting/docker-host-maintenance#2-worker-네트워크-주소-풀-확장": [
+      "/run-server/self-hosting/single-server#2-worker-네트워크-주소-풀-확장": [
         "worker-network-address-pool-slot-limit-reclamation",
         "workerネットワーク-アドレスプールslot-limit回収",
         "worker-네트워크-주소-풀-slot-limit-회수"
@@ -1068,82 +1068,8 @@
       ]
     }
   },
-  "/run-server/self-hosting/migrate-workspaces": {
-    "to": "/run-server/self-hosting/docker-host-maintenance",
-    "anchors": {
-      "/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전": [
-        "무엇을-하게-되나",
-        "what-you-will-do",
-        "作業内容",
-        "단계",
-        "steps",
-        "手順"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#준비물": [
-        "준비물",
-        "before-you-begin",
-        "準備"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#확인": [
-        "확인",
-        "verify",
-        "確認"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#자주-막히는-곳": [
-        "자주-막히는-곳",
-        "troubleshooting",
-        "よくある問題"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#되돌리기": [
-        "되돌리기",
-        "roll-back",
-        "元に戻す"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#다음에-읽을-곳": [
-        "다음에-읽을-곳",
-        "next-steps",
-        "次に読む"
-      ]
-    }
-  },
-  "/run-server/self-hosting/expand-network-pool": {
-    "to": "/run-server/self-hosting/docker-host-maintenance",
-    "anchors": {
-      "/run-server/self-hosting/docker-host-maintenance#2-worker-네트워크-주소-풀-확장": [
-        "무엇을-하게-되나",
-        "what-you-will-do",
-        "作業内容",
-        "단계",
-        "steps",
-        "手順"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#준비물": [
-        "준비물",
-        "before-you-begin",
-        "準備"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#확인": [
-        "확인",
-        "verify",
-        "確認"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#자주-막히는-곳": [
-        "자주-막히는-곳",
-        "troubleshooting",
-        "よくある問題"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#되돌리기": [
-        "되돌리기",
-        "roll-back",
-        "元に戻す"
-      ],
-      "/run-server/self-hosting/docker-host-maintenance#다음에-읽을-곳": [
-        "다음에-읽을-곳",
-        "next-steps",
-        "次に読む"
-      ]
-    }
-  },
+  "/run-server/self-hosting/migrate-workspaces": "/run-server/self-hosting/single-server#1-기존-workspace-이전",
+  "/run-server/self-hosting/expand-network-pool": "/run-server/self-hosting/single-server#2-worker-네트워크-주소-풀-확장",
   "/sessions/without-repository": {
     "to": "/sessions/start#without-repository",
     "anchors": {
@@ -2415,6 +2341,21 @@
       ]
     }
   },
+  "/run-server/self-hosting/docker-host-maintenance": {
+    "to": "/run-server/self-hosting/single-server#docker-host",
+    "anchors": {
+      "/run-server/self-hosting/single-server#1-기존-workspace-이전": [
+        "1-기존-workspace-이전"
+      ],
+      "/run-server/self-hosting/single-server#2-worker-네트워크-주소-풀-확장": [
+        "2-worker-네트워크-주소-풀-확장"
+      ],
+      "/run-server/self-hosting/single-server#stop-worker": [
+        "worker-컨테이너를-멈출-때"
+      ]
+    }
+  },
+  "/run-server/self-hosting/diagnose-database": "/run-server/self-hosting/recover#slow-database",
   "/run-server/self-hosting/explanation/isolation": {
     "anchors": {
       "/run-server/self-hosting/reference/configuration": [

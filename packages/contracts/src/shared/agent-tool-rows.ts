@@ -190,9 +190,6 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     who: "agent_manager",
     actor: "werft",
   }),
-  ROUTINE_NO_CHANNEL: asksRequester(
-    "No routine was drafted: this session is in no Slack channel its results could go to. The person can make it on the agent's routines page in the Werft console.",
-  ),
   SCHEDULE_NOT_CHANGED: later(
     "It could not be done just now, and nothing was changed.",
   ),
