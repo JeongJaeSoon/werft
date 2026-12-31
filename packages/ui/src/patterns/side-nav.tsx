@@ -39,9 +39,8 @@ const WIDE = {
   // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.
   list: "max-xl:hidden xl:-m-1 xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto xl:p-1",
 } as const;
-// Where this part still differs from the prototype: it sticks the line under
-// a 48px phone header (FOLDED_BAR_TOP).
-const FOLDED_BAR_TOP = "top-0";
+// Under the phone's header line, which lies over the page.
+const FOLDED_BAR_TOP = "top-0 max-md:top-(--werft-layout-mobile-header-height)";
 // A jump lands a section below the 45px bar (plus 15), whatever scroll margin
 // the section sets itself on a wide screen.
 const FOLDED_BAR_CLEARANCE = "max-xl:[&_[id][tabindex='-1']]:scroll-mt-15";
@@ -305,7 +304,12 @@ export function SideNavSections({
 }: SideNavSectionsProps): JSX.Element {
   const items = groups.flatMap((group) => group.items);
   const [current, pick] = useCurrentSection(items.map((item) => item.id));
-  const jumped = useRef<string>(undefined);
+  const jumped = useRef("");
+  const land = (behavior: ScrollBehavior) => {
+    const target = document.getElementById(jumped.current);
+    target?.scrollIntoView({ block: "start", behavior });
+    target?.focus({ preventScroll: true });
+  };
   const link = (item: SideNavSectionGroup["items"][number]) => (
     <SideNavLink
       key={item.id}
@@ -316,15 +320,12 @@ export function SideNavSections({
       onClick={(event) => {
         // Stay off the URL hash: the router owns the location.
         event.preventDefault();
-        const target = document.getElementById(item.id);
-        target?.scrollIntoView({
-          block: "start",
-          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        jumped.current = item.id;
+        land(
+          matchMedia("(prefers-reduced-motion: reduce)").matches
             ? "auto"
             : "smooth",
-        });
-        target?.focus({ preventScroll: true });
-        jumped.current = item.id;
+        );
         pick(item.id);
       }}
     >
@@ -349,12 +350,17 @@ export function SideNavSections({
             closeLabel={closeLabel}
             current={items.find((item) => item.id === current)?.label}
             // Closing the sheet sends focus to its button; take it back to the
-            // section the link jumped to.
-            onPick={() =>
-              document
-                .getElementById(jumped.current ?? "")
-                ?.focus({ preventScroll: true })
-            }
+            // section the link jumped to. On a phone the closed sheet then
+            // leaves its step of the history, and the browser puts the page
+            // back where it stood when the sheet opened: land once more.
+            onPick={() => {
+              land("auto");
+              window.addEventListener(
+                "popstate",
+                () => requestAnimationFrame(() => land("auto")),
+                { once: true, signal: AbortSignal.timeout(1000) },
+              );
+            }}
           >
             {groups
               .filter((group) => group.items.length > 0)
