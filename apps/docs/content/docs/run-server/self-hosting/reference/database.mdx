@@ -93,10 +93,10 @@ log_line_prefix = '%m [%p] %u@%d '
 | reconciler | 6 |
 | metrics | 10 |
 | 한 번 실행하는 작업(migrate, checkpoint GC, session archive, 운영자 CLI) | 저마다 10 |
-| [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동) | 4 |
+| [모니터링](/run-server/self-hosting/observability#모니터링-연동) | 4 |
 
 - 기본 설치는 Helm이 55, Compose가 41을 쓴다.
-- **응답 서버, metrics, 모니터링 연동을 모두 켜면 `max_connections`를 120 이상으로 올린다.** 주간 작업이 겹치면 100으로는 모자란다.
+- **응답 서버, metrics, 모니터링을 모두 켜면 `max_connections`를 120 이상으로 올린다.** 주간 작업이 겹치면 100으로는 모자란다.
 - 관리형 DB는 인스턴스 크기에 따라 기본값이 100보다 작을 수 있다.
 
 ### api 풀의 크기

@@ -18,19 +18,19 @@ export function AccountScreen() {
   const { t } = useI18n();
   const agentKeys = useShowsAgentKeys();
   return (
-    <Page title={t("nav.account")}>
+    <Page title={t("menu.account")}>
       <LandOnHash />
       <SectionNavLayout
         label={t("integrations.sectionNav")}
         groups={[
           {
             items: [
-              { id: "preferences", label: t("nav.preferences") },
+              { id: "preferences", label: t("menu.preferences") },
               { id: "profile", label: t("preferences.account") },
-              { id: "linked-accounts", label: t("nav.linkedAccounts") },
-              { id: "login-methods", label: t("nav.loginMethods") },
-              { id: "login-sessions", label: t("nav.loginSessions") },
-              { id: "api-keys", label: t("nav.apiKeys") },
+              { id: "linked-accounts", label: t("menu.linkedAccounts") },
+              { id: "login-methods", label: t("menu.loginMethods") },
+              { id: "login-sessions", label: t("menu.loginSessions") },
+              { id: "api-keys", label: t("menu.personalKeys") },
               ...(agentKeys
                 ? [{ id: "agent-keys", label: t("apiKeys.agentTitle") }]
                 : []),

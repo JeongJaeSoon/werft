@@ -95,10 +95,10 @@ log_line_prefix = '%m [%p] %u@%d '
 | reconciler | 6 |
 | metrics | 10 |
 | 一度だけ実行する作業（migrate、checkpoint GC、session archive、運用者 CLI） | それぞれ 10 |
-| [モニタリング連携](/run-server/self-hosting/observability#모니터링-연동) | 4 |
+| [モニタリング](/run-server/self-hosting/observability#모니터링-연동) | 4 |
 
 - 既定のインストールは Helm が 55、Compose が 41 を使います。
-- **応答サーバー、metrics、モニタリング連携をすべて有効にするなら、`max_connections` を 120 以上に上げます。** 週次の作業が重なると 100 では足りません。
+- **応答サーバー、metrics、モニタリングをすべて有効にするなら、`max_connections` を 120 以上に上げます。** 週次の作業が重なると 100 では足りません。
 - マネージド DB は、インスタンスの大きさによって既定値が 100 より小さいことがあります。
 
 <a id="api-풀의-크기" />

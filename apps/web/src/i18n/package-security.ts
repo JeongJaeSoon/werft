@@ -1,5 +1,4 @@
 export const packageSecurityKo = {
-  "packageSecurity.nav": "패키지 보안",
   "packageSecurity.tabs.updates": "보안 업데이트",
   "packageSecurity.tabs.blocks": "차단",
   "packageSecurity.tabs.installs": "설치 기록",
@@ -137,7 +136,6 @@ export const packageSecurityKo = {
 
 export const packageSecurityEn: Record<keyof typeof packageSecurityKo, string> =
   {
-    "packageSecurity.nav": "Package security",
     "packageSecurity.tabs.updates": "Security updates",
     "packageSecurity.tabs.blocks": "Blocked",
     "packageSecurity.tabs.installs": "Installed",
@@ -279,7 +277,6 @@ export const packageSecurityEn: Record<keyof typeof packageSecurityKo, string> =
 
 export const packageSecurityJa: Record<keyof typeof packageSecurityKo, string> =
   {
-    "packageSecurity.nav": "パッケージセキュリティ",
     "packageSecurity.tabs.updates": "セキュリティ更新",
     "packageSecurity.tabs.blocks": "ブロック",
     "packageSecurity.tabs.installs": "インストール履歴",

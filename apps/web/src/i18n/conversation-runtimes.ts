@@ -4,7 +4,6 @@
  * one. People read "response server"; the key prefix keeps the code's name.
  */
 export const conversationRuntimesKo = {
-  "conversationRuntimes.title": "응답 서버",
   "conversationRuntimes.unanswered.title":
     "응답 서버가 없어 답하지 못하는 에이전트",
   "conversationRuntimes.unanswered.since":
@@ -40,7 +39,7 @@ export const conversationRuntimesKo = {
   "conversationRuntimes.reason.misuse": "끊은 까닭: 다른 프로세스가 연결을 씀",
   "conversationRuntimes.reason.envDropped": "끊은 까닭: API의 env 값에서 빠짐",
   "conversationRuntimes.reason.unknown": "끊은 까닭: 이 화면이 모르는 까닭",
-  "conversationRuntimes.revoke": "연결 끊기",
+  "conversationRuntimes.revoke": "연결 해제",
   "conversationRuntimes.revokeFor": "{seat} 연결 끊기",
   "conversationRuntimes.revokeTitle": "이 응답 서버의 연결을 끊을까요?",
   "conversationRuntimes.revokeConsequence":
@@ -61,7 +60,6 @@ export const conversationRuntimesEn: Record<
   keyof typeof conversationRuntimesKo,
   string
 > = {
-  "conversationRuntimes.title": "Response servers",
   "conversationRuntimes.unanswered.title":
     "Agents that cannot answer: no response server",
   "conversationRuntimes.unanswered.since":
@@ -122,7 +120,6 @@ export const conversationRuntimesJa: Record<
   keyof typeof conversationRuntimesKo,
   string
 > = {
-  "conversationRuntimes.title": "応答サーバー",
   "conversationRuntimes.unanswered.title":
     "応答サーバーがないため返答できないエージェント",
   "conversationRuntimes.unanswered.since":
@@ -161,7 +158,7 @@ export const conversationRuntimesJa: Record<
   "conversationRuntimes.reason.envDropped":
     "切断の理由: API の env の値からなくなった",
   "conversationRuntimes.reason.unknown": "切断の理由: この画面が知らない理由",
-  "conversationRuntimes.revoke": "接続を切る",
+  "conversationRuntimes.revoke": "接続を解除",
   "conversationRuntimes.revokeFor": "{seat} の接続を切る",
   "conversationRuntimes.revokeTitle": "この応答サーバーの接続を切りますか?",
   "conversationRuntimes.revokeConsequence":

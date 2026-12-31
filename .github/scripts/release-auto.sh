@@ -508,7 +508,10 @@ suite_jobs() {
       ;;
     compose-scenes) printf 'compose-scenes\tScenes against the compose stack\n' ;;
     otel-ingest) printf 'otel-ingest\tTrace ingest against the compose stack\n' ;;
-    web-e2e) printf 'web-e2e\tScenes in the browser\n' ;;
+    web-e2e)
+      printf 'web-e2e (phone)\tScenes in the browser\n'
+      printf 'web-e2e (steady)\tScenes in the browser\n'
+      ;;
     web-snapshots) printf 'web-snapshots\tScreens against the baseline\n' ;;
     test-ops) printf 'test-ops\tInstallation scripts against PostgreSQL and LocalStack\n' ;;
     *) fail "no suite '$1': one of ${release_suites[*]}" ;;

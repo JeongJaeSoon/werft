@@ -47,7 +47,8 @@ const tabs = (bar: HTMLElement) =>
       link.getAttribute("aria-current"),
     ]);
 const main = () => document.getElementById("main") as HTMLElement;
-const H1_HIDDEN = "max-md:[&_[data-slot=page-header]_h1]:sr-only";
+/** Whether the line on top says the page's title, so the h1 is not drawn. */
+const titledByLine = () => main().hasAttribute("data-phone-titled");
 const TABS_ROOM =
   "max-md:pb-[calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))]";
 
@@ -83,7 +84,7 @@ describe("the phone's header line", () => {
     expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
     // Still the page's h1, so a page change has somewhere to put focus.
     await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
-    expect(main().className).toContain(H1_HIDDEN);
+    expect(titledByLine()).toBe(true);
     expect(main().className).toContain(
       "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
     );
@@ -124,7 +125,7 @@ describe("the phone's header line", () => {
     expect(
       within(head).getByRole("link", { name: "뒤로" }).getAttribute("href"),
     ).toBe(TAB);
-    expect(main().className).toContain(H1_HIDDEN);
+    expect(titledByLine()).toBe(true);
   });
 
   test("the agent roster: the agents' title, no way back, and the design's [New conversation] pen for a person who can write sessions", async () => {
@@ -133,7 +134,7 @@ describe("the phone's header line", () => {
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
     within(line).getByRole("button", { name: "새 대화" });
-    expect(main().className).toContain(H1_HIDDEN);
+    expect(titledByLine()).toBe(true);
   });
 
   test("the phone pen opens the new conversation dialog", async () => {
@@ -229,7 +230,7 @@ describe("the phone's header line", () => {
     // The line names the session but is no page's own title: the screen's
     // h1 stays in view.
     await screen.findByRole("heading", { level: 1, name: /결제 오류 살피기/ });
-    expect(main().className).not.toContain(H1_HIDDEN);
+    expect(titledByLine()).toBe(false);
   });
 
   test("a session puts its side panel's button on the line before [New conversation], and says neither its title nor its state twice", async () => {
@@ -407,7 +408,7 @@ describe("the phone's header line", () => {
       ).toBe("/more"),
     );
     expect(headerTitle(line)).toBe("");
-    expect(main().className).not.toContain(H1_HIDDEN);
+    expect(titledByLine()).toBe(false);
   });
 
   test("a workspace settings page no item names for a member leads back to the list of the settings pages", async () => {
@@ -430,7 +431,7 @@ describe("the phone's header line", () => {
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
     ).toBe("/more");
-    expect(main().className).toContain(H1_HIDDEN);
+    expect(titledByLine()).toBe(true);
   });
 
   test("the new-agent form has its own title on the line and leads back to the list", async () => {
@@ -441,12 +442,12 @@ describe("the phone's header line", () => {
     expect(back.getAttribute("href")).toBe("/agents");
     // The list above is not the page shown.
     expect(back.getAttribute("aria-current")).toBeNull();
-    expect(main().className).toContain(H1_HIDDEN);
+    expect(titledByLine()).toBe(true);
   });
 
   // The members page and the usage page keep their title over every tab.
   for (const [path, title] of [
-    ["/members/teams", "멤버·팀"],
+    ["/members/invites", "멤버"],
     ["/operations/usage", "사용량"],
   ] as const) {
     test(`${path} is a tab of its item's page: the title on the line, back to More`, async () => {
@@ -456,7 +457,7 @@ describe("the phone's header line", () => {
       expect(
         within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
       ).toBe("/more");
-      expect(main().className).toContain(H1_HIDDEN);
+      expect(titledByLine()).toBe(true);
     });
   }
 
@@ -498,7 +499,7 @@ describe("the phone's header line", () => {
       expect(
         within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
       ).toBe("/account");
-      expect(main().className).not.toContain(H1_HIDDEN);
+      expect(titledByLine()).toBe(false);
     });
   }
 });
@@ -755,7 +756,7 @@ describe("the phone's tab line", () => {
     expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
     expect(main().className).not.toContain(TABS_ROOM);
     // The page's h1 is the same word: kept for screen readers only.
-    expect(main().className).toContain(H1_HIDDEN);
+    expect(titledByLine()).toBe(true);
   });
 
   test("with the tab line, what sticks to the screen's foot stands on it", async () => {

@@ -29,13 +29,20 @@ export const LOCALE_NAMES: Readonly<Record<Locale, string>> = {
   en: "English",
 };
 
+/** `{menu.x}` in a line is that screen's name, `{role.x}` that role's. */
 export function translate(
   locale: Locale,
   key: MessageKey,
   vars: Record<string, string | number> = {},
 ): string {
-  return catalogs[locale][key].replace(/\{(\w+)\}/g, (whole, name: string) =>
-    Object.hasOwn(vars, name) ? String(vars[name]) : whole,
+  return catalogs[locale][key].replace(
+    /\{([\w.]+)\}/g,
+    (whole, name: string) =>
+      Object.hasOwn(vars, name)
+        ? String(vars[name])
+        : name.includes(".") && isMessageKey(name)
+          ? catalogs[locale][name]
+          : whole,
   );
 }
 

@@ -19,7 +19,7 @@ outcome: "Find the values to enter per provider and the reason codes on screen"
 
 Every provider takes four values in Werft: Issuer, Client ID, Client secret, and Client authentication. At the IdP you register one value, the **Redirect URI** shown on screen. Werft requests the scope `openid email profile` and always sends PKCE (S256).
 
-| Provider | Issuer shape | Address proof | Join without an invite |
+| Provider | Issuer shape | Email verification | Join without an invite |
 | --- | --- | --- | --- |
 | Google Workspace | `https://accounts.google.com` | `email_verified` and the Workspace domain (`hd`) | Only with allowed domains |
 | OneLogin | `https://<subdomain>.onelogin.com/oidc/2` | None by default | Not by default |
@@ -27,7 +27,7 @@ Every provider takes four values in Werft: Issuer, Client ID, Client secret, and
 | Okta | `https://<org>.okta.com` or `https://<org>.okta.com/oauth2/<server>` | `email_verified` (UserInfo) | Only with allowed domains |
 | Keycloak | `https://<host>/realms/<realm>` | `email_verified` | Only with allowed domains |
 
-People from a provider without "address proof" come in only through invite links or account linking. Putting allowed domains on such a provider refuses every sign-in (`403`).
+People from a provider without "Email verification" come in only through invite links or account linking. Putting allowed domains on such a provider refuses every sign-in (`403`).
 
 <a id="허용-도메인-없이-초대-없이-가입이-켜진-공급자" />
 
@@ -35,7 +35,7 @@ People from a provider without "address proof" come in only through invite links
 Without a domain, anyone at an IdP that proves addresses becomes a member, guest and partner accounts included. A provider turned on before this rule existed is still open that way, so check yours.
 </Callout>
 
-Such a provider shows a warning in its **Join without an invite** row. How to fix it depends on the provider. If you save **Who can come in** without doing either, it is refused with `400 jit_requires_domains`.
+Such a provider shows a warning in its **Join without an invite** row. How to fix it depends on the provider. If you save **Joining rules** without doing either, it is refused with `400 jit_requires_domains`.
 
 - **On a provider that proves addresses** (Google, Okta, Keycloak), list allowed domains. First look at the email domains in the member list. An account outside the domains is refused from its next sign-in, even a linked one.
 - **On a provider that does not** (Entra ID, OneLogin by default), turn on **Invited people only** on the sign-in settings page. Do not list domains.
@@ -151,7 +151,7 @@ When a test sign-in fails, the code appears under **Reason code** on the result 
 
 | Reason code | Cause | Fix |
 | --- | --- | --- |
-| `provider_unreachable` | No answer from the IdP's token, JWKS, or UserInfo endpoint | Check the network and the hosts in **Where the server sends requests** |
+| `provider_unreachable` | No answer from the IdP's token, JWKS, or UserInfo endpoint | Check the network and the hosts in **Request addresses** |
 | `provider_answered` | The IdP answered with `5xx`, or the JWKS answered with a status other than `200` or with a document that is not a key list | Check the IdP's status and the response from the JWKS address, then test again |
 | `provider_address_not_allowed` | An endpoint's name resolves to an address that may not be called | Check the IdP's DNS |
 | `config_changed` | The settings or the secret changed during the test | Test again |
@@ -177,7 +177,7 @@ When a test sign-in fails, the code appears under **Reason code** on the result 
 <a id="이-계정이-로그인하면" />
 ## If this account signs in
 
-When the test passes, the result shows what would happen if that account really signed in.
+When the test passes, **Sign-in result** shows what would happen if that account really signed in.
 
 | Result | Meaning |
 | --- | --- |

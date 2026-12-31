@@ -7,8 +7,8 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace";
 const CEILING = `/v1/workspaces/${WORKSPACE_ID}/memory-ceiling`;
-const TITLE = "에이전트 기억";
-const ROW = "기억을 어디까지 쓰나";
+const TITLE = "기억";
+const ROW = "기억 사용 범위";
 
 const group = () => screen.findByRole("group", { name: ROW });
 const pressed = (choices: HTMLElement) =>

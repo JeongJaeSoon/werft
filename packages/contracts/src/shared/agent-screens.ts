@@ -2,103 +2,84 @@
  * The console's screens an agent sends people to. Imports no package at run
  * time: the egress proxy's image copies this file beside `agent-error.ts`.
  */
+import {
+  ACCOUNT_ROW,
+  AGENT_MENU,
+  CONSOLE_NAMES,
+  type ConsoleNames,
+  type ConsoleRow,
+  UNDER_MENU,
+  WORKSPACE_MENU,
+  type WorkspaceScreen,
+  workspaceGroupOf,
+} from "./console-menu.ts";
 
 /** In the order an agent is given them. */
 const LANGUAGES = { en: "English", ko: "Korean", ja: "Japanese" } as const;
 type Language = keyof typeof LANGUAGES;
-type Names = Readonly<Record<Language, string>>;
 
-/** `names`: the page's own, as the console's menu has it. */
-const agentPage = <const Tab extends string>(tab: Tab, names: Names) => ({
-  path: `/agents/{agent}?tab=${tab}` as const,
-  menu: {
-    en: ["Manage agents", "this agent", names.en],
-    ko: ["에이전트 관리", "이 에이전트", names.ko],
-    ja: ["エージェント管理", "このエージェント", names.ja],
-  },
+type RowIn<Menu extends Record<string, readonly ConsoleRow[]>> =
+  Menu[keyof Menu][number]["id"];
+
+/** The names on the way to a screen, in every language the console has. */
+const wayOf = (...names: readonly ConsoleNames[]) => ({
+  en: names.map(({ en }) => en),
+  ko: names.map(({ ko }) => ko),
+  ja: names.map(({ ja }) => ja),
 });
 
-const settingsPage = (path: string, group: Names, ...names: Names[]) => {
-  const way = (language: Language) => [
-    group[language],
-    ...names.map((name) => name[language]),
-  ];
+const rowOf = (rows: readonly ConsoleRow[], id: string): ConsoleRow => {
+  const row = rows.find((one) => one.id === id);
+  if (row === undefined) throw new Error(`No menu row "${id}"`);
+  return row;
+};
+
+const THIS_AGENT = {
+  en: "this agent",
+  ko: "이 에이전트",
+  ja: "このエージェント",
+} as const;
+
+const agentPage = (id: RowIn<typeof AGENT_MENU>) => ({
+  path: `/agents/{agent}?tab=${rowOf(Object.values(AGENT_MENU).flat(), id).to}`,
+  menu: wayOf(CONSOLE_NAMES.agents, THIS_AGENT, CONSOLE_NAMES[id]),
+});
+
+const settingsPage = (id: WorkspaceScreen) => {
+  const group = workspaceGroupOf(id);
   return {
-    path: `/settings/workspace/${path}`,
-    menu: {
-      en: ["Workspace settings", ...way("en")],
-      ko: ["워크스페이스 설정", ...way("ko")],
-      ja: ["ワークスペース設定", ...way("ja")],
-    },
+    path: rowOf(WORKSPACE_MENU[group], id).to,
+    menu: wayOf(
+      CONSOLE_NAMES.workspaceSettings,
+      CONSOLE_NAMES[`group.${group}`],
+      CONSOLE_NAMES[id],
+    ),
   };
 };
 
-const same = (name: string): Names => ({ en: name, ko: name, ja: name });
-const MCP_SERVERS = {
-  en: "MCP servers",
-  ko: "MCP 서버",
-  ja: "MCP サーバー",
-} as const;
-const WEBSITE_ACCESS = {
-  en: "Website access",
-  ko: "외부 사이트 접속",
-  ja: "外部サイトへのアクセス",
-} as const;
-const CONNECTIONS = {
-  en: "Connections & tools",
-  ko: "연결·도구",
-  ja: "連携・ツール",
-} as const;
-const SYSTEM = {
-  en: "System",
-  ko: "시스템 설정",
-  ja: "システム設定",
-} as const;
-
 /**
  * Each screen's address below the console's own, `{agent}` being the agent's
- * id, and the names on the way there, in every language the console has.
+ * id, and the names on the way there.
  */
 export const AGENT_WHERE = {
-  agent_budget: agentPage("budget", { en: "Budget", ko: "예산", ja: "予算" }),
-  agent_github: agentPage("github", same("GitHub")),
-  agent_history: agentPage("history", {
-    en: "Change history",
-    ko: "변경 이력",
-    ja: "変更履歴",
-  }),
-  agent_mcp: agentPage("mcp", MCP_SERVERS),
-  agent_network: agentPage("network", WEBSITE_ACCESS),
-  agent_secrets: agentPage("secrets", {
-    en: "Secrets",
-    ko: "비밀 값",
-    ja: "シークレット",
-  }),
-  agent_skills: agentPage("skills", { en: "Skills", ko: "스킬", ja: "スキル" }),
-  agent_slack: agentPage("slack", same("Slack")),
-  workspace_github: settingsPage(
-    "integrations/github",
-    CONNECTIONS,
-    { en: "App integrations", ko: "앱 연동", ja: "アプリ連携" },
-    same("GitHub"),
-  ),
-  workspace_limits: settingsPage("limits", SYSTEM, {
-    en: "Session rules",
-    ko: "세션 규칙",
-    ja: "セッションルール",
-  }),
-  workspace_mcp: settingsPage("mcp-servers", CONNECTIONS, MCP_SERVERS),
-  workspace_models: settingsPage("model-connections", SYSTEM, {
-    en: "AI models",
-    ko: "AI 모델",
-    ja: "AI モデル",
-  }),
-  workspace_network: settingsPage("network-access", SYSTEM, WEBSITE_ACCESS),
-  workspace_skills: settingsPage("skills", CONNECTIONS, {
-    en: "Skill library",
-    ko: "스킬 라이브러리",
-    ja: "スキルライブラリ",
-  }),
+  agent_budget: agentPage("budget"),
+  agent_github: agentPage("github"),
+  agent_history: agentPage("history"),
+  agent_mcp: agentPage("mcp"),
+  agent_network: agentPage("network"),
+  agent_secrets: agentPage("secrets"),
+  agent_skills: agentPage("skills"),
+  agent_slack: agentPage("slack"),
+  own_accounts: {
+    path: rowOf(UNDER_MENU, "linkedAccounts").to,
+    menu: wayOf(CONSOLE_NAMES[ACCOUNT_ROW.id], CONSOLE_NAMES.linkedAccounts),
+  },
+  workspace_github: settingsPage("github"),
+  workspace_limits: settingsPage("limits"),
+  workspace_mcp: settingsPage("mcp"),
+  workspace_models: settingsPage("models"),
+  workspace_network: settingsPage("network"),
+  workspace_skills: settingsPage("skills"),
 } as const;
 export type AgentWhere = keyof typeof AGENT_WHERE;
 

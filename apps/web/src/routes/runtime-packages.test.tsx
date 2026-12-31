@@ -230,7 +230,7 @@ describe("installed software", () => {
     const user = await setupUser();
     const box = await searchBox();
     await user.type(box, "less");
-    expect(names(screen.getByRole("table", { name: "찾은 결과" }))).toEqual([
+    expect(names(screen.getByRole("table", { name: "검색 결과" }))).toEqual([
       "less",
     ]);
     await user.clear(box);

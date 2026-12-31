@@ -95,7 +95,7 @@ describe("세션 머리의 [⋯] 메뉴", () => {
     expect(await items()).toEqual([...own, "숨기기 부탁"]);
     await user.click(await sessionCommand("숨기기 부탁"));
     const dialog = within(await screen.findByRole("dialog"));
-    dialog.getByRole("radio", { name: "고르지 않음", checked: true });
+    dialog.getByRole("radio", { name: "선택 안 함", checked: true });
     await user.click(dialog.getByRole("button", { name: "부탁하기" }));
 
     await screen.findByText(/^숨기기를 부탁했습니다 · /);

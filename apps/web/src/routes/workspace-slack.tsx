@@ -30,6 +30,7 @@ import {
   Input,
   IntegrationHeader,
   Link,
+  Page,
   RefusalNote,
   RowListItem,
   SettingRow,
@@ -66,7 +67,6 @@ import { SlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
-import { IntegrationsLayout } from "./integrations.tsx";
 import { ChannelReading, ChannelSearch } from "./workspace-channel-reading.tsx";
 import { type OnOutcome, SECTIONS } from "./workspace-settings.tsx";
 import { SharedChannels } from "./workspace-shared-channels.tsx";
@@ -107,7 +107,7 @@ function useConfigToken() {
 }
 
 /**
- * App integrations > Slack, laid out like App integrations > GitHub: one Slack
+ * The workspace's Slack, laid out like its GitHub: one Slack
  * card, the app-making token and then the apps it made, and the channel reading
  * settings. Until a token works and no app exists, nothing else can take
  * effect, so only the card's start is shown.
@@ -163,7 +163,6 @@ function WorkspaceSlackScreen() {
         sections={
           canManage
             ? [
-                "slack",
                 "slack-token",
                 ...(token.data && !start ? (["slack-addresses"] as const) : []),
                 ...(canSetEvents ? (["slack-events"] as const) : []),
@@ -180,7 +179,7 @@ function WorkspaceSlackScreen() {
                     ] as const)
                   : []),
               ]
-            : [...settingKeys, "slack"]
+            : settingKeys
         }
         danger={
           token.data?.configured || system.data?.state === "connected"
@@ -203,10 +202,13 @@ function WorkspaceSlackScreen() {
 }
 
 export function WorkspaceSlackRoute() {
+  const { t } = useI18n();
   return (
-    <IntegrationsLayout tab="slack">
-      <WorkspaceSlackScreen />
-    </IntegrationsLayout>
+    <Page title={t("menu.slack")}>
+      <div className={SECTIONS}>
+        <WorkspaceSlackScreen />
+      </div>
+    </Page>
   );
 }
 
@@ -251,7 +253,6 @@ function SlackCard({
   const apps = useWorkspaceSlackApps();
   const system = useSlackSystemApp();
   const notifies = system.data?.state === "connected";
-  const titleId = useId();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -488,13 +489,12 @@ function SlackCard({
   const card = (
     <section
       {...sectionTarget("slack")}
-      aria-labelledby={titleId}
-      className={cn(SECTION_TARGET, SECTIONS)}
+      aria-label="Slack"
+      className={cn(SECTION_TARGET, SECTIONS, "empty:hidden")}
     >
       <IntegrationHeader
         icon={SlackMark}
         title="Slack"
-        titleId={titleId}
         status={
           summary?.state === "active" ? (
             <StatusText status="done">{t("slackSystem.connected")}</StatusText>

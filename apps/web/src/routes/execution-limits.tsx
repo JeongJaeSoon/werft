@@ -98,17 +98,17 @@ const entryOf = (config: InstallationConfig, name: LimitName) =>
 const answered = (config: InstallationConfig, names: readonly LimitName[]) =>
   names.filter((name) => entryOf(config, name) !== undefined);
 
-/** Settings > System > Session rules: the workspace owners'. */
+/** The session rules: the workspace owners'. */
 export function ExecutionLimitsScreen() {
   const { t } = useI18n();
   if (!useHasPermission(PERMISSION))
     return (
-      <Page title={t("limits.title")}>
+      <Page title={t("menu.limits")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
   return (
-    <Page title={t("limits.title")} description={t("limits.description")}>
+    <Page title={t("menu.limits")} description={t("limits.description")}>
       <ToastProvider dismissLabel={t("common.dismiss")}>
         <SessionRules />
       </ToastProvider>
@@ -157,7 +157,7 @@ function SessionRules() {
               : []),
             { id: "keep", label: t("limits.section.keep") },
             { id: "clean", label: t("limits.section.clean") },
-            { id: "programs", label: t("runtimePackages.title") },
+            { id: "programs", label: t("menu.runtimePackages") },
             { id: "advanced", label: t("limits.section.advanced") },
           ],
         },
@@ -258,7 +258,7 @@ function SessionRules() {
         actions={
           listsCleanups ? (
             <MoreLink asChild size="control" arrow>
-              <Link to="/sessions/hidden">{t("hiddenConversations.nav")}</Link>
+              <Link to="/sessions/hidden">{t("menu.hiddenConversations")}</Link>
             </MoreLink>
           ) : null
         }
@@ -266,7 +266,7 @@ function SessionRules() {
       />
       <SettingsSection
         {...sectionTarget("programs")}
-        title={t("runtimePackages.title")}
+        title={t("menu.runtimePackages")}
         rows={
           <>
             <SettingRow

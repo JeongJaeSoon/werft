@@ -31,7 +31,7 @@
 
 - [순서별 검증 절차](./procedures.md): 화면·API별 안정 id, 기본 스택 → mock Slack → 별도 데모 run.
 
-- [웹 로그인](./web-login.md): 첫 owner bootstrap, 로그인 수단 목록(Google 꺼짐 404), 로그인, `me`(`permissions`·`workspace.settings`), 로그아웃, CSRF·잘못된 비밀번호 거절.
+- [웹 로그인](./web-login.md): 첫 owner bootstrap, 로그인 방법 목록(Google 꺼짐 404), 로그인, `me`(`permissions`·`workspace.settings`), 로그아웃, CSRF·잘못된 비밀번호 거절.
 - [웹 콘솔](./web-console.md): 브라우저로 `/bootstrap` → `/login` → `/`(사이드바 shell) → 사용자 메뉴의 로그아웃, 언어(ko·ja·en), SPA fallback과 `/v1` JSON 404, `browser.mjs`로 1280·390 폭·light·dark·오류·로딩 스크린샷.
 - [웹 초대·멤버·에이전트](./web-members-agents.md): `/members`의 초대 대화상자 → `/invite#token=…` 두 단계 수락 → 역할 변경(확인)·비활성, `/agents/new` 네 단계 마법사(member도), 상세 화면의 저장 → 변경 이력 되돌리기와 두 탭 409.
 - [웹 로그인 선택·팀·내 계정 연결·API key·워크스페이스 설정](./web-settings.md): 비밀번호/로그인 공급자 선택, 팀과 에이전트 관리자 지정, Slack 연결·해제, 내 계정의 개인 API 키·에이전트 키 구역과 만들기 화면, 조직 API 키 자리(준비 중), 감사 보존 29일 거절, Slack 게스트 사용 켜기 거절.

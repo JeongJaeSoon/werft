@@ -61,7 +61,9 @@ const adminRoutes = (list: (request: Request) => Response) => ({
 });
 
 const table = () =>
-  screen.findByRole("table", { name: "지켜보는 일" }) as Promise<HTMLElement>;
+  screen.findByRole("table", {
+    name: "추적 중인 작업",
+  }) as Promise<HTMLElement>;
 
 const bodyRows = (list: HTMLElement, count: number) =>
   waitFor(() => {
@@ -96,14 +98,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       within(list)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual([
-      "무엇을 지켜보나",
-      "상태",
-      "언제",
-      "요청한 사람",
-      "스레드",
-      "동작",
-    ]);
+    ).toEqual(["추적 대상", "상태", "시각", "요청자", "스레드", "동작"]);
     const [first, second] = await bodyRows(list, 2);
     await waitFor(() => expect(first.textContent).toContain("Kim"));
     expect(first.textContent).toContain("PR #491 · CI가 끝나면");
@@ -142,7 +137,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       );
       await screen.findByText("지켜보는 일이 없습니다");
       const later = { timeout: 4_000 };
-      await screen.findByRole("table", { name: "지켜보는 일" }, later);
+      await screen.findByRole("table", { name: "추적 중인 작업" }, later);
       await Bun.sleep(3_500);
       expect(reads).toBe(2);
     } finally {
@@ -518,7 +513,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     );
     const { details } = await opened();
     const lines = within(
-      within(details).getByRole("list", { name: "들어온 것" }),
+      within(details).getByRole("list", { name: "받은 이벤트" }),
     )
       .getAllByRole("listitem")
       .map((line) => line.textContent);
@@ -533,8 +528,9 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     ];
     expect(lines.length).toBe(expected.length);
     expect(
-      within(details).getByRole("heading", { name: /^들어온 것/ }).textContent,
-    ).toBe("들어온 것7");
+      within(details).getByRole("heading", { name: /^받은 이벤트/ })
+        .textContent,
+    ).toBe("받은 이벤트7");
     expected.forEach(([what, result], index) => {
       expect(lines[index]).toEndWith(`GitHub${what}${result}`);
     });
@@ -841,7 +837,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       expect(screen.getByText(said)).toBeDefined();
       expect(posts()).toEqual([path]);
       await waitFor(() =>
-        expect(document.activeElement?.textContent).toBe("지켜보는 일"),
+        expect(document.activeElement?.textContent).toBe("추적 중인 작업"),
       );
     },
   );
@@ -912,7 +908,8 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("tabpanel", { name: "지켜보는 일" }).childElementCount,
+        screen.getByRole("tabpanel", { name: "추적 중인 작업" })
+          .childElementCount,
       ).toBe(0),
     );
   });

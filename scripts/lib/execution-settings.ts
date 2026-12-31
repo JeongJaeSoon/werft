@@ -1,5 +1,5 @@
 /**
- * Saves a test stack's execution settings (Settings > System > Session rules)
+ * Saves a test stack's execution settings (Workspace settings > Runtime > Session rules)
  * as its owner, for what the stack needs other than the product's defaults.
  * The owner's session cookie comes on stdin, so it is in no argument. Fails
  * unless each value is saved as given.

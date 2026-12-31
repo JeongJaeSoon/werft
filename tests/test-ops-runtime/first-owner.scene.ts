@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CONSOLE_NAMES } from "@werft-ai/contracts/console-menu";
 import { type Browser, chromium, type Page } from "playwright-core";
 import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
@@ -67,7 +68,7 @@ async function logIn(page: Page, secret: string) {
 /** The console's first screen, with the account that is logged in. */
 async function firstScreen(page: Page) {
   await page
-    .getByRole("heading", { level: 1, name: commonEn["nav.home"] })
+    .getByRole("heading", { level: 1, name: CONSOLE_NAMES.home.en })
     .waitFor();
   expect(new URL(page.url()).pathname).toBe("/");
   return page.getByRole("button", { name: new RegExp(`^${name}`) });

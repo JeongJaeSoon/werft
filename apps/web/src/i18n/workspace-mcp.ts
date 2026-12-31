@@ -333,12 +333,11 @@ export const workspaceMcpKo = {
     "주소의 ? 뒤가 비어 있는 서버입니다. MCP 서버 화면에서 넣고 연결하세요.",
   "workspaceMcp.error.token_required":
     "이 서버에 연결하려면 token이 필요합니다.",
-  "agentWorkspaceMcp.title": "MCP 서버",
   "agentWorkspaceMcp.column.on": "사용",
   "agentWorkspaceMcp.description":
     "워크스페이스에 등록한 서버입니다. 쓰지 않을 것은 끕니다.",
   "agentWorkspaceMcp.empty":
-    "워크스페이스에 등록한 서버가 없습니다. 오너가 설정 > MCP 서버에서 등록합니다.",
+    "워크스페이스에 등록한 서버가 없습니다. 오너가 {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}에서 등록합니다.",
   "agentWorkspaceMcp.toggle": "{name} 켜기",
   "agentWorkspaceMcp.actingAs": "{name}의 외부 계정으로 동작",
   "agentWorkspaceMcp.notConnected": "연결 전에는 도구가 보이지 않습니다.",
@@ -350,12 +349,12 @@ export const workspaceMcpKo = {
     "워크스페이스에 없는 서버입니다. 새로고침하세요.",
   "agentWorkspaceMcp.tools.title": "도구 권한",
   "agentCard.forbiddenMcp":
-    "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+    "MCP 도구는 카드에서 막을 수 없습니다. {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
   "agentCard.unsupportedCapability":
     "카드 모델을 이 연결이 제공하지 않거나, 연결이 켜져 있지 않거나, 이 연결을 돌릴 런타임이 없습니다.",
   "agentWorkspaceMcp.tools.list": "{name}의 도구",
   "agentWorkspaceMcp.tools.hint":
-    "에이전트에서는 막기만 더할 수 있습니다. 워크스페이스에서 막은 도구는 오너가 설정 > MCP 서버에서 허용합니다.",
+    "에이전트에서는 막기만 더할 수 있습니다. 워크스페이스에서 막은 도구는 오너가 {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}에서 허용합니다.",
   "agentWorkspaceMcp.tools.workspaceBlocked": "워크스페이스에서 차단",
   "agentWorkspaceMcp.tools.block": "이 에이전트에서 막기",
   "agentWorkspaceMcp.tools.blockFor": "{name} 이 에이전트에서 막기",
@@ -748,12 +747,11 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.address_unfinished":
     "This server's address is missing what follows the ?. Enter it on the MCP servers page and connect.",
   "workspaceMcp.error.token_required": "Connecting this server needs a token.",
-  "agentWorkspaceMcp.title": "MCP servers",
   "agentWorkspaceMcp.column.on": "Use",
   "agentWorkspaceMcp.description":
     "The servers registered in the workspace. Turn off the ones it should not use.",
   "agentWorkspaceMcp.empty":
-    "The workspace has no servers. An owner registers them under Settings > MCP servers.",
+    "The workspace has no servers. An owner registers them under {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}.",
   "agentWorkspaceMcp.toggle": "Turn on {name}",
   "agentWorkspaceMcp.actingAs": "Runs as {name}'s external account",
   "agentWorkspaceMcp.notConnected": "No tools are shown until it is connected.",
@@ -766,12 +764,12 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "That server is not the workspace's. Reload.",
   "agentWorkspaceMcp.tools.title": "Tool access",
   "agentCard.forbiddenMcp":
-    "A card cannot block MCP tools. In Settings > MCP servers, open the server and block each tool under Tool access.",
+    "A card cannot block MCP tools. In {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}, open the server and block each tool under Tool access.",
   "agentCard.unsupportedCapability":
     "The connection does not offer the card's model, the connection is not enabled, or no runtime serves it.",
   "agentWorkspaceMcp.tools.list": "Tools of {name}",
   "agentWorkspaceMcp.tools.hint":
-    "An agent can only add blocks. A tool the workspace blocks is allowed by an owner in Settings > MCP servers.",
+    "An agent can only add blocks. A tool the workspace blocks is allowed by an owner in {menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}.",
   "agentWorkspaceMcp.tools.workspaceBlocked": "Blocked by the workspace",
   "agentWorkspaceMcp.tools.block": "Block for this agent",
   "agentWorkspaceMcp.tools.blockFor": "Block {name} for this agent",
@@ -1174,12 +1172,11 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "アドレスの ? より後ろが入っていないサーバーです。MCP サーバー画面で入力して接続してください。",
   "workspaceMcp.error.token_required":
     "このサーバーに接続するには token が必要です。",
-  "agentWorkspaceMcp.title": "MCP サーバー",
   "agentWorkspaceMcp.column.on": "使用",
   "agentWorkspaceMcp.description":
     "ワークスペースに登録したサーバーです。使わないものはオフにします。",
   "agentWorkspaceMcp.empty":
-    "ワークスペースに登録したサーバーはありません。オーナーが設定 > MCP サーバーで登録します。",
+    "ワークスペースに登録したサーバーはありません。オーナーが{menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}で登録します。",
   "agentWorkspaceMcp.toggle": "{name} をオン",
   "agentWorkspaceMcp.actingAs": "{name} の外部アカウントで動作",
   "agentWorkspaceMcp.notConnected": "接続するまでツールは表示されません。",
@@ -1191,12 +1188,12 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "ワークスペースにないサーバーです。再読み込みしてください。",
   "agentWorkspaceMcp.tools.title": "ツールの権限",
   "agentCard.forbiddenMcp":
-    "カードでは MCP ツールをブロックできません。設定 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
+    "カードでは MCP ツールをブロックできません。{menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}でサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
   "agentCard.unsupportedCapability":
     "カードのモデルをこの接続が提供していないか、接続が有効でないか、この接続を動かすランタイムがありません。",
   "agentWorkspaceMcp.tools.list": "{name} のツール",
   "agentWorkspaceMcp.tools.hint":
-    "エージェントではブロックを足すことだけができます。ワークスペースでブロックしたツールは、オーナーが設定 > MCP サーバーで許可します。",
+    "エージェントではブロックを足すことだけができます。ワークスペースでブロックしたツールは、オーナーが{menu.workspaceSettings} > {menu.group.connections} > {menu.mcp}で許可します。",
   "agentWorkspaceMcp.tools.workspaceBlocked": "ワークスペースでブロック",
   "agentWorkspaceMcp.tools.block": "このエージェントでブロック",
   "agentWorkspaceMcp.tools.blockFor": "{name} をこのエージェントでブロック",

@@ -1724,8 +1724,11 @@ jobs:
   # write is out and once it is refused. A pull request runs it for the screens' own
   # files (ci-plan.sh is_web_path), a main push when a release needs the
   # commit, and daily-suites.yml once a day; `integration` holds the result to
-  # that plan.
+  # that plan. Two parts at the same time, each scene file in one of them
+  # (tests/ci-static-checks.test.ts); `needs.web-e2e.result` is a success only
+  # when both are.
   web-e2e:
+    name: web-e2e (${{ matrix.part }})
     needs: [changes]
     if: >-
       needs.changes.outputs.web_e2e == 'true'
@@ -1733,6 +1736,14 @@ jobs:
       && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: phone
+            scenes: phone sizes new-version
+          - part: steady
+            scenes: steady frame console
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
@@ -1743,14 +1754,17 @@ jobs:
         run: bun run --cwd apps/web build
       - name: Scenes in the browser
         env:
+          SCENES: ${{ matrix.scenes }}
           WEB_E2E_OUT: ${{ runner.temp }}/web-e2e
         run: |
           mkdir -p "$WEB_E2E_OUT"
-          bun test ./tests/web-e2e/console.web.ts ./tests/web-e2e/phone.web.ts ./tests/web-e2e/sizes.web.ts ./tests/web-e2e/steady.web.ts ./tests/web-e2e/new-version.web.ts --timeout 60000
+          files=()
+          for scene in $SCENES; do files+=("./tests/web-e2e/${scene}.web.ts"); done
+          bun test "${files[@]}" --timeout 60000
       - if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: web-e2e-traces
+          name: web-e2e-traces-${{ matrix.part }}
           path: ${{ runner.temp }}/web-e2e
           if-no-files-found: ignore
           retention-days: 14

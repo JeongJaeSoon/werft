@@ -28,6 +28,7 @@ import {
   Heading,
   Input,
   Link,
+  Page,
   RadioGroup,
   RadioGroupItem,
   Text,
@@ -42,9 +43,9 @@ import {
 import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import type { Translate } from "../i18n/i18n.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { IntegrationsLayout } from "./integrations.tsx";
 import { WEBHOOK_REASON } from "./workspace-github-webhook.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
+import { SECTIONS } from "./workspace-settings.tsx";
 
 const GITHUB_WEB = "https://github.com/";
 // GitHub's rule for organization logins.
@@ -521,9 +522,11 @@ export function GitHubNewAppCallback() {
 export function GitHubNewAppRoute() {
   const { t } = useI18n();
   return (
-    <IntegrationsLayout tab="github">
-      <Heading level={2}>{t("github.newApp")}</Heading>
-      <GitHubNewAppCallback />
-    </IntegrationsLayout>
+    <Page title={t("menu.github")}>
+      <div className={SECTIONS}>
+        <Heading level={2}>{t("github.newApp")}</Heading>
+        <GitHubNewAppCallback />
+      </div>
+    </Page>
   );
 }

@@ -83,7 +83,7 @@ const posts = (calls: readonly Call[]) =>
     .filter((call) => call.method === "POST" && call.path === LIST)
     .map((call) => call.body);
 
-const pendingList = () => screen.findByRole("list", { name: "저장 전 줄" });
+const pendingList = () => screen.findByRole("list", { name: "저장 전 항목" });
 
 async function importSets(names: readonly string[], scope?: string) {
   const user = await setupUser();
@@ -97,7 +97,7 @@ async function importSets(names: readonly string[], scope?: string) {
     await user.click(within(dialog).getByRole("checkbox", { name }));
   }
   if (scope !== undefined) {
-    const select = within(dialog).getByLabelText("적용 범위");
+    const select = within(dialog).getByLabelText("적용 대상");
     await within(select).findByRole("option", { name: "backend-fixer" });
     await user.selectOptions(select, scope);
   }
@@ -163,7 +163,7 @@ describe("허용 주소 [개발 패키지 묶음 가져오기]", () => {
       screen.getByRole("button", { name: "codeload.github.com:443 고치기" }),
     );
     const edit = await screen.findByRole("dialog", {
-      name: "저장 전 줄 고치기",
+      name: "저장 전 항목 수정",
     });
     const port = within(edit).getByLabelText("포트");
     await user.clear(port);
@@ -185,7 +185,7 @@ describe("허용 주소 [개발 패키지 묶음 가져오기]", () => {
         preset: "github_content",
       },
     ]);
-    expect(screen.queryByRole("list", { name: "저장 전 줄" })).toBe(null);
+    expect(screen.queryByRole("list", { name: "저장 전 항목" })).toBe(null);
   });
 
   test("[보안] 저장할 수 없는 줄은 까닭과 함께 남고, 나머지 줄의 저장은 막지 않는다", async () => {
@@ -273,7 +273,7 @@ describe("허용 주소 [개발 패키지 묶음 가져오기]", () => {
     await screen.findByText(
       "2줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
     );
-    expect(screen.queryByRole("list", { name: "저장 전 줄" })).toBe(null);
+    expect(screen.queryByRole("list", { name: "저장 전 항목" })).toBe(null);
     expect(screen.queryByText(/저장하지 못했습니다/)).toBe(null);
   });
 
@@ -309,7 +309,7 @@ describe("허용 주소 [개발 패키지 묶음 가져오기]", () => {
     const user = await importSets(["GitHub downloads"]);
     await pendingList();
     await user.click(screen.getByRole("button", { name: "모두 버리기" }));
-    expect(screen.queryByRole("list", { name: "저장 전 줄" })).toBe(null);
+    expect(screen.queryByRole("list", { name: "저장 전 항목" })).toBe(null);
     expect(posts(api.calls)).toEqual([]);
   });
 

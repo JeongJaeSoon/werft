@@ -349,9 +349,9 @@ describe("웹 DM 화면", () => {
     });
     await openPanel();
     const open = await screen.findByRole("region", {
-      name: /^끝나지 않은 세션/,
+      name: /^열린 세션/,
     });
-    const ended = screen.getByRole("region", { name: /^끝난 세션/ });
+    const ended = screen.getByRole("region", { name: /^종료된 세션/ });
     expect(
       [open, ended].map((group) =>
         within(group)
@@ -380,7 +380,7 @@ describe("웹 DM 화면", () => {
         }),
     });
     await openPanel();
-    await screen.findByRole("region", { name: /^끝나지 않은 세션/ });
+    await screen.findByRole("region", { name: /^열린 세션/ });
     expect(screen.getAllByRole("tab")[0]?.textContent).toBe("세션");
   });
 
@@ -392,7 +392,7 @@ describe("웹 DM 화면", () => {
       await talkPane();
       absent(screen.queryByRole("dialog"));
       const sheet = await openPanel();
-      for (const name of ["끝나지 않은 세션", "끝난 세션"]) {
+      for (const name of ["열린 세션", "종료된 세션"]) {
         await within(sheet).findByRole("region", {
           name: new RegExp(`^${name}`),
         });
@@ -1295,7 +1295,7 @@ function linkedSlack(status: "active" | "revoked") {
   });
 }
 
-const FIELD = "에이전트에게 보낼 글";
+const FIELD = "에이전트에게 보낼 메시지";
 
 function write(field: HTMLElement, text: string) {
   fireEvent.change(field, { target: { value: text } });

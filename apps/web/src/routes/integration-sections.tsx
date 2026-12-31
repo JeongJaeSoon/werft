@@ -3,9 +3,8 @@ import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
 
-/** Each section of the two integration tabs, by its id on the page. */
+/** Each section of the two connection pages, by its id on the page. */
 const SECTION_LABEL = {
-  slack: "integrations.tab.slack",
   "slack-token": "workspace.tokenSection",
   "slack-addresses": "workspace.addressesTitle",
   "slack-events": "workspace.eventsTitle",
@@ -16,7 +15,6 @@ const SECTION_LABEL = {
   "slack-search": "workspace.channelSearch",
   "slack-shared": "sharedChannels.title",
   "slack-danger": "workspace.danger",
-  github: "integrations.tab.github",
   "github-apps": "github.apps.title",
   "github-installations": "github.table.title",
   "github-repositories": "github.repos.title",
@@ -33,8 +31,9 @@ export const sectionTarget = (id: string) =>
   ({ id, tabIndex: -1, className: SECTION_TARGET }) as const;
 
 /**
- * An integration tab with the list of its sections beside it. `sections` are
- * the ones on the page now, in its order; `danger` goes last.
+ * A connection page with the list of its sections beside it. `sections` are
+ * the ones on the page now, in its order; `danger` goes last. The connection's
+ * own part stands on the page's head and is no section.
  */
 export function IntegrationSections({
   sections,

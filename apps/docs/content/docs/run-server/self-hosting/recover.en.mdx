@@ -124,7 +124,7 @@ If no owner can sign in, start with the sign-in recovery in step 2 below.
 
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the [primary owner](/members#primary-owner) knows their password, sign in via **Emergency login** on `/login` and disable or fix the broken provider under **Settings > Organization > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
+If the [primary owner](/members#primary-owner) knows their password, sign in via **Emergency login** on `/login` and disable or fix the broken provider under **Workspace settings > Manage > Sign-in**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
 
 1. Inspect the current sign-in state (`password_login`, `emergency_login`, `providers`). In `emergency_login`, `email` is who signs in with a password while password sign-in is closed, and `ready` is whether they can right now.
 
@@ -242,7 +242,7 @@ stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `alre
   2. Every row is now under the old key, so start the api and slack with the old key.
   3. Fix the broken row in the console or through the API.
      - For a stored integration secret, enter it again or delete it.
-     - For a CA key, issue a new CA with **Replace now** under **Certificate for inspecting HTTPS** in the console ([Allowed addresses](/agents/network-access)). If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Click **Replace now** once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
+     - For a CA key, issue a new CA with **Replace now** under **TLS inspection certificate** in the console ([Allowed addresses](/agents/network-access)). If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Click **Replace now** once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
      - For a Slack app's secrets, fix them by the kind of app:
        - An app made by hand (`manual`): the screen for entering the secret again is not ready yet. Until then, as an exception, call `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` from an owner sign-in session.
        - An app the platform created: the API refuses to write its secrets with `403 server_managed_secret`. If the bot token is broken, install the app again from the agent's Slack page (the install writes a new bot token). If the signing secret or client secret is broken, delete the app in the console, create it again there, and install it again.

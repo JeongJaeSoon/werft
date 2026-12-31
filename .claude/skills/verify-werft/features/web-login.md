@@ -36,7 +36,7 @@ U=scripts/verify/web-user.mjs
 ```
 
 - **로그인 전.** `ap_web GET /v1/auth/me` → `401`, `error.code` `UNAUTHORIZED`.
-- **로그인 수단.** `ap_web GET /v1/auth/login-methods` → `200` `{"password":"on","providers":[]}`. `ap_web POST /v1/auth/providers/00000000-0000-4000-8000-000000000000/start` → `404` `No such sign-in provider`.
+- **로그인 방법.** `ap_web GET /v1/auth/login-methods` → `200` `{"password":"on","providers":[]}`. `ap_web POST /v1/auth/providers/00000000-0000-4000-8000-000000000000/start` → `404` `No such sign-in provider`.
 - **모르는 링크.** `node $U <run id> bootstrap-bad-token owner` → `401` `Setup link is unknown, expired or already used`.
 - **bootstrap.** `node $U <run id> bootstrap owner` → `201`, `role: "admin"`, `workspace.slug: "verify"`. bootstrap은 cookie를 주지 않는다.
 - **두 번째.** 같은 명령 → `401` `Setup link is unknown, expired or already used`(링크는 쓰는 순간 지워진다).

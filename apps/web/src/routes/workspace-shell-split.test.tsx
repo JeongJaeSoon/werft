@@ -56,7 +56,7 @@ describe("연동 화면 본문은 페이지 껍데기를 내보내지 않는다"
     },
   );
 
-  test("새 App 콜백 경로는 껍데기를 한 번만 그리고 연동 제목 아래 소제목으로 둔다", async () => {
+  test("새 App 콜백 경로는 껍데기를 한 번만 그리고 GitHub 제목 아래 소제목으로 둔다", async () => {
     renderAt("/settings/workspace/integrations/github/new-app", {
       "GET /v1/auth/me": () => json(200, me()),
     });
@@ -66,7 +66,7 @@ describe("연동 화면 본문은 페이지 껍데기를 내보내지 않는다"
     });
     expect(heading.tagName === "H2").toBe(true);
     expect(
-      screen.getByRole("heading", { level: 1, name: "앱 연동" }).tagName ===
+      screen.getByRole("heading", { level: 1, name: "GitHub" }).tagName ===
         "H1",
     ).toBe(true);
     expect(document.querySelectorAll('[data-slot="page"]').length === 1).toBe(

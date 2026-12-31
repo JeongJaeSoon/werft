@@ -1,5 +1,4 @@
 export const achievementRulesKo = {
-  "achievementRules.nav": "성과 규칙",
   "achievementRules.description":
     "세션이 한 일 가운데 무엇을 성과로 셀지 정합니다.",
   "achievementRules.addRule": "규칙 추가",
@@ -67,7 +66,7 @@ export const achievementRulesKo = {
   "achievementRules.type.description":
     "성과 종류(type) 하나는 규칙 하나에만 씁니다. 식별 이름(key)과 근거 종류는 만든 뒤 바꿀 수 없습니다.",
   "achievementRules.type.name": "이름",
-  "achievementRules.type.key": "식별 이름(key)",
+  "achievementRules.type.key": "식별자",
   "achievementRules.type.evidence": "근거 종류",
   "achievementRules.type.fields": "저장되는 칸: {fields}",
   "achievementRules.type.rules": "쓰는 규칙: {rules}",
@@ -131,7 +130,6 @@ export const achievementRulesEn: Record<
   keyof typeof achievementRulesKo,
   string
 > = {
-  "achievementRules.nav": "Achievement rules",
   "achievementRules.description":
     "Decide which of the things sessions do count as achievements.",
   "achievementRules.addRule": "Add rule",
@@ -200,7 +198,7 @@ export const achievementRulesEn: Record<
   "achievementRules.type.description":
     "Each type is used by one rule only. A type's key and evidence kind can't change once it is made.",
   "achievementRules.type.name": "Name",
-  "achievementRules.type.key": "Key",
+  "achievementRules.type.key": "Identifier",
   "achievementRules.type.evidence": "Evidence kind",
   "achievementRules.type.fields": "Fields kept: {fields}",
   "achievementRules.type.rules": "Used by {rules}",
@@ -265,7 +263,6 @@ export const achievementRulesJa: Record<
   keyof typeof achievementRulesKo,
   string
 > = {
-  "achievementRules.nav": "成果ルール",
   "achievementRules.description":
     "セッションがしたことのうち、何を成果として数えるかを決めます。",
   "achievementRules.addRule": "ルールを追加",
@@ -334,7 +331,7 @@ export const achievementRulesJa: Record<
   "achievementRules.type.description":
     "成果の種類（type）1 つは 1 つのルールにだけ使います。識別名（key）と根拠の種類は作成後に変更できません。",
   "achievementRules.type.name": "名前",
-  "achievementRules.type.key": "識別名（key）",
+  "achievementRules.type.key": "識別子",
   "achievementRules.type.evidence": "根拠の種類",
   "achievementRules.type.fields": "保存される項目: {fields}",
   "achievementRules.type.rules": "使っているルール: {rules}",

@@ -43,14 +43,14 @@ A variable you leave unset takes its default. With an invalid value or an empty 
 
 - **Set `CLIENT_IP_HEADER` when a proxy stands in front**: when the socket peer is a private or loopback address, the per-network login limit is skipped. If the header holds several values, only the last one is trusted.
 - **GitHub Packages addresses**: a `GITHUB_PACKAGES_API_URL` you set yourself may be a private address or `http`. Metadata addresses, link-local addresses, and redirects are refused.
-- **Address that receives GitHub events**: an owner sets it in the console under **Settings > Connections & tools > App integrations > GitHub**. The old `GITHUB_WEBHOOK_BASE_URL` is carried over only once, at the first start. Delete it from your env after that.
+- **Address that receives GitHub events**: an owner sets it in the console under **Workspace settings > Connections > GitHub**. The old `GITHUB_WEBHOOK_BASE_URL` is carried over only once, at the first start. Delete it from your env after that.
 - **Database address**: the scheduler and the reconciler use `QUEUE_DATABASE_URL` when `DATABASE_URL` is empty.
 - **Object store address**: `AWS_ENDPOINT_URL_S3` is used when `AWS_ENDPOINT_URL` is empty.
 - **Local web development**: `VITE_API_TARGET` (default `http://127.0.0.1:3000`) is the API address.
 
 ## Session rules in the web console [#웹에서-정하는-실행-한도]
 
-An owner sets these in the console under **Settings > System > Session rules**. There is one set for the whole installation. Only the primary owner changes the period of **Delete unused sessions**. After saving, the API follows at once, other replicas and loop roles within `10`s, and cleanup jobs from their next run. Uppercase names in parentheses are old environment variables that are no longer read.
+An owner sets these in the console under **Workspace settings > Runtime > Session rules**. There is one set for the whole installation. Only the primary owner changes the period of **Delete unused sessions**. After saving, the API follows at once, other replicas and loop roles within `10`s, and cleanup jobs from their next run. Uppercase names in parentheses are old environment variables that are no longer read.
 
 | Setting (key / legacy env) | Default | Range / unit | When exceeded or blocked |
 | --- | --- | --- | --- |
@@ -351,7 +351,7 @@ Keep the clocks of the `api`, `slack`, and database hosts in step with NTP. When
 
 ## Settings document import and export [#설정-문서-가져오기내보내기]
 
-In the console, **Settings > System > Export & import** moves a workspace's settings in one file. Only a signed-in owner can use it; an API key gets `403`.
+In the console, **Workspace settings > Basics > General > Export & import** moves a workspace's settings in one file. Only a signed-in owner can use it; an API key gets `403`.
 
 <Callout type="warn" title="A key written in an address path stays in the file">
 Saved keys and tokens do not go into the file. But paths in addresses and path rules go in exactly as written. Before you hand the file over, check the paths in the addresses of model connections, repositories (`api_base` too), and MCP servers, and the `path_patterns` and `fake_prefix`.

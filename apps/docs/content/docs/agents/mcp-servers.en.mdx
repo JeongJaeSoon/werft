@@ -11,7 +11,7 @@ An agent card holds no keys. Manage keys for external APIs under [API connection
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
-Remote MCP servers registered by a workspace owner under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent managers can disable a server on the agent's **MCP servers** page: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn. [Google Drive](/integrations/google-drive) covers how to connect Drive and the confirmations Google asks for.
+Remote MCP servers registered by a workspace owner under **Workspace settings › Connections › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent managers can disable a server on the agent's **MCP servers** page: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn. [Google Drive](/integrations/google-drive) covers how to connect Drive and the confirmations Google asks for.
 
 ### Connect everyday work tools [#common-mcp-servers]
 
@@ -28,7 +28,7 @@ Many everyday work tools have an MCP server run by the company that makes them. 
 
 An owner connects one in this order.
 
-1. Under **Settings › Connections & tools › MCP servers**, click **Register server**. Put the address in **Server URL** and click **Discover** to see the sign-in the server asks for.
+1. Under **Workspace settings › Connections › MCP servers**, click **Register server**. Put the address in **Server URL** and click **Discover** to see the sign-in the server asks for.
 2. Enter a **Name** in lowercase letters, such as `notion`, and click **Register**. Click that name in the list to open the server's screen.
 3. For a tool whose client you make, create an OAuth client on that company's site, then enter its client id and secret under **Set client** on the server. Register the redirect URI shown there on the company's client.
 4. Click **Connect** and sign in with the account the agents will use. Every agent reads and writes as this account, so use one that sees only what every member may see.

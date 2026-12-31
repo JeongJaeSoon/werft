@@ -370,7 +370,7 @@ describe("inbox screen", () => {
     await screen.findByRole("complementary", { name: "상세" });
     await waitFor(() =>
       expect(
-        screen.queryAllByRole("heading", { name: "대화 맥락" }).length,
+        screen.queryAllByRole("heading", { name: "이전 대화" }).length,
       ).toBe(0),
     );
   });
@@ -410,7 +410,7 @@ describe("inbox screen", () => {
           json(200, { items: [turn], next_cursor: null }),
       }),
     );
-    const context = await screen.findByRole("region", { name: "대화 맥락" });
+    const context = await screen.findByRole("region", { name: "이전 대화" });
     await waitFor(() =>
       expect(within(context).getAllByRole("listitem")).toHaveLength(2),
     );
@@ -838,9 +838,9 @@ describe("inbox screen", () => {
       const open = await within(panel).findByRole("link", {
         name: "담당 팀 화면에서 설정하기",
       });
-      expect(open.getAttribute("href")).toBe(`/members/teams/${team}`);
+      expect(open.getAttribute("href")).toBe(`/teams/${team}`);
       expect(within(list()).getByRole("link").getAttribute("href")).toBe(
-        `/members/teams/${team}`,
+        `/teams/${team}`,
       );
     });
   });
@@ -1953,7 +1953,7 @@ describe("the lines said before a request", () => {
           }),
       }),
     );
-    const context = await screen.findByRole("region", { name: "대화 맥락" });
+    const context = await screen.findByRole("region", { name: "이전 대화" });
     await waitFor(() => expect(within(context).getByText(last)).toBeTruthy());
     return within(context)
       .getAllByRole("listitem")
