@@ -205,7 +205,7 @@ An agent manager can test an agent privately before publishing it by adding `"pr
 
 ### Session title
 
-When provided, `title` collapses consecutive whitespace and newlines into single spaces and trims both ends; an empty result or more than 80 characters (counting emoji and combining marks as 1) returns `400`. When omitted, the title is derived from the first `message` using the same rule (truncated to 79 characters plus `…`). To change it later, use **Rename** on the **Details** tab of the session screen, or [`PATCH` with the login cookie](/sessions/lifecycle#rename). Only the creator, agent managers and owners can, and an API key cannot.
+When provided, `title` collapses consecutive whitespace and newlines into single spaces and trims both ends; an empty result or more than 80 characters (counting emoji and combining marks as 1) returns `400`. When omitted, the title is derived from the first `message` using the same rule (truncated to 79 characters plus `…`). To change it later, use **Rename** on the **Details** tab of the session screen, or [`PATCH` with the login cookie](/sessions/lifecycle#rename). Only the creator, agent managers, team members and owners can, and an API key cannot.
 
 ## 3. Answer approvals and questions in pending-requests
 

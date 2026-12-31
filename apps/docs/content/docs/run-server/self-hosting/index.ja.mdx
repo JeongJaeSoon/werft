@@ -13,6 +13,8 @@ outcome: "運用環境に合った設置経路を選ぶ"
 
 Werft サーバーは API（Webコンソール含む）、scheduler、reconciler、egress proxy、PostgreSQL、S3 互換 object store で構成されます。Git サーバーは含まれないため、セッションが使う GitHub リポジトリはコンソールまたは設定ドキュメントで接続します。どちらの方式でも `ghcr.io` からサインインなしで公開パッケージを取得できる必要があります。
 
+<ServerMap />
+
 **単一サーバー**は Linux 一台の Docker Compose で動かし、`scripts/test-ops.sh` で運用します。セッションごとに worker コンテナが一つ起動します。Docker 28+、Compose 2.24.6+、`prjquota` で mount した XFS ディスク、永続 AWS S3 が必要です。ほかの S3 互換 endpoint と高可用性（HA）には対応しません。[単一サーバー設置](/run-server/self-hosting/single-server)に従います。
 
 **Kubernetes** は公開 Helm chart で設置し、セッションごとに worker Pod が一つ起動します。既存のクラスター・PostgreSQL・object store がある場合や、高可用性、カスタム S3 endpoint が必要な場合に選びます。`helm` 3、NetworkPolicy を強制する CNI、PostgreSQL 16、S3 互換ストレージが必要です。[Kubernetes 設置](/run-server/self-hosting/kubernetes)に従います。設置にリポジトリの checkout は不要です。
