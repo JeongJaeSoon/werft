@@ -480,7 +480,7 @@ describe("a wait an earlier version armed on a push of its session", () => {
         pullRequestNumber: 412,
       },
       baseline: {},
-      unasked: false,
+      followed: null,
     });
   });
 

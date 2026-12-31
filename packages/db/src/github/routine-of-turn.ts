@@ -194,6 +194,39 @@ export async function sessionNeverMerges(
 }
 
 /**
+ * Whether the session goes on by itself now, in a turn no person asked for:
+ * Werft merges nothing then. Read of the turn that runs, else of the last that
+ * started; the agent's own after a push is of the turn before it.
+ */
+export async function sessionUnasked(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const method = sql`coalesce(${turns.requesterAuth} ->> 'method', '')`;
+  const [turn] = await db
+    .select({
+      unasked: sql<boolean>`${method} = 'wait' AND ${turns.requesterAuth} ->> 'unasked' IS NOT DISTINCT FROM 'true'`,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        ne(turns.status, "queued"),
+        or(
+          isNull(turns.requesterKind),
+          ne(turns.requesterKind, "agent"),
+          sql`${method} = 'wait'`,
+        ),
+      ),
+    )
+    .orderBy(
+      sql`${turns.status} IN ('running', 'needs_input') DESC, ${turns.sequence} DESC`,
+    )
+    .limit(1);
+  return turn?.unasked === true;
+}
+
+/**
  * Whether an attempt's call reads only now: a look-around run caused any turn
  * the attempt has run. What a turn started may outlive it, in the engine or
  * beside it, so a later turn of the attempt reads only too; a new worker

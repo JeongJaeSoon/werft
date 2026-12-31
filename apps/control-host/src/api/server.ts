@@ -34,7 +34,6 @@ import {
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresProfileStore,
-  createPostgresPullRequests,
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
   createPostgresSecretStore,
@@ -78,13 +77,8 @@ import {
   reportComponentAddresses,
 } from "@werft-ai/db/component-addresses";
 import { sessionPackagesSwitch } from "@werft-ai/db/package-security";
+import { createLogger, parseTracingSettings } from "@werft-ai/observability";
 import {
-  createLogger,
-  parseTracingSettings,
-  sanitizeText,
-} from "@werft-ai/observability";
-import {
-  type AuthorizationPolicy,
   CATALOG_REFRESH_MS,
   conversationCallGates,
   createAchievementRuleService,
@@ -102,13 +96,11 @@ import {
   createGitHubRepositoryService,
   createGitHubSettingsService,
   createGitHubWebhookDeliveries,
-  createGitHubWorkService,
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
   createMemberService,
   createOutcomeRefresher,
-  createPullRequestService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
@@ -161,6 +153,7 @@ import {
   wireGitHubMcp,
   wireGitHubRegistry,
 } from "../wiring/github-api.ts";
+import { wireGitHubWork } from "../wiring/github-work.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireLoginProviders } from "../wiring/login-providers.ts";
@@ -1407,14 +1400,14 @@ const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
 startConfigReads(repositoryConfigDeps);
 const checkText = wireWrittenTextCheck(logger);
 startLookAroundMarks({ db, github, logger });
-const githubWorkFor = (authorization: AuthorizationPolicy) =>
-  createGitHubWorkService({
-    authorization,
-    gate: github,
-    store: githubGateStore,
-    redact: sanitizeText,
-    checkText,
-  });
+const sessionAttribution = createPostgresSessionAttributionStore(db);
+const writer = { attribution: sessionAttribution, catalog, consoleOrigin };
+const { githubWorkFor, pullRequestsFor } = wireGitHubWork(db, writer, {
+  gate: github,
+  store: githubGateStore,
+  checkText,
+  logger,
+});
 const githubWork = githubWorkFor(authorization);
 const githubOAuth = createPostgresGitHubOAuthStore(db, secretKey);
 const githubCallback = githubCallbackUrl(consoleOrigin);
@@ -1439,7 +1432,6 @@ const githubPackages = createGitHubPackagesService({
   }),
   secretsOn: true,
 });
-const sessionAttribution = createPostgresSessionAttributionStore(db);
 const commitAttributions = createPostgresCommitAttributionLedger(db);
 const agentGitHub = createAgentGitHubService({
   authorization,
@@ -1453,20 +1445,6 @@ const agentGitHub = createAgentGitHubService({
   pinned: { apps: githubAppStore, pins: githubPins },
 });
 const agentWorkspaceMcp = wireAgentMcp(db, authorization, mcpStores.store);
-const pullRequestStore = createPostgresPullRequests(db);
-const pullRequestsFor = (authorization: AuthorizationPolicy) =>
-  createPullRequestService({
-    authorization,
-    store: pullRequestStore,
-    catalog,
-    gate: github,
-    branches: githubGateStore,
-    redact: sanitizeText,
-    checkText,
-    attribution: sessionAttribution,
-    consoleOrigin,
-    logger,
-  });
 const pullRequests = pullRequestsFor(authorization);
 // The built-in `github` MCP server: session API services per grant's session.
 const githubMcpStore = createPostgresGitHubMcpStore(db);
@@ -1517,7 +1495,14 @@ const outcomeRefresher = createOutcomeRefresher({
   resolver: githubResolver,
   logger,
 }).start();
-const dueReads = startDueReads(db, github, tools, slackChannelMembers, logger);
+const dueReads = startDueReads(
+  db,
+  github,
+  tools,
+  slackChannelMembers,
+  logger,
+  writer,
+);
 const handoffs = wireHandoffs(db, {
   sessions,
   controls: sessionControls,
@@ -2013,6 +1998,7 @@ const app = createApiApp({
             woken,
           });
         },
+        pullRequestSignalled: dueReads.signalled,
         log: githubWebhookDeliveries,
         logFailed: (error) =>
           logger.warn("A GitHub webhook delivery was not logged", {
@@ -2288,7 +2274,7 @@ onStopSignals(
         ...pushes.loops,
         ...packageSecurity.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
-        ...dueReads,
+        ...dueReads.closing,
         ...slackFiles.loops,
         { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },

@@ -11,6 +11,7 @@ import {
   type PullRequestStore,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { holdOpened } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -289,6 +290,16 @@ export async function savePullRequest(
     receiptId,
     createdAt: new Date(pullRequest.created_at),
   });
+  if (created) {
+    await holdOpened(tx, {
+      sessionId,
+      repositoryId: input.repositoryId,
+      pullRequestNumber: input.number,
+      githubRepositoryId: input.githubRepositoryId ?? null,
+      turnSequence: input.turnSequence ?? null,
+      follow: input.follow === true,
+    });
+  }
   return { pullRequest, created, receiptId };
 }
 

@@ -1,4 +1,7 @@
-import { githubWebhookResponseSchema } from "@werft-ai/contracts";
+import {
+  GITHUB_WEBHOOK_BODY_MAX_BYTES,
+  githubWebhookResponseSchema,
+} from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type GitHubWebhookDeliveries,
@@ -7,7 +10,7 @@ import {
 import {
   type ApiRouter,
   apiRoute,
-  ingestThenStopClock,
+  ingestThenStopClockWithin,
   jsonWithSchema,
 } from "../../app.ts";
 
@@ -24,7 +27,7 @@ export function registerGitHubWebhookRoutes(
   apiRoute(
     router,
     "receiveGitHubWebhook",
-    ingestThenStopClock,
+    ingestThenStopClockWithin(GITHUB_WEBHOOK_BODY_MAX_BYTES),
     async (context) => {
       const appId =
         context.req.header("X-GitHub-Hook-Installation-Target-ID") ?? null;

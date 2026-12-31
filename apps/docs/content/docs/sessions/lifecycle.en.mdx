@@ -116,7 +116,7 @@ Reference: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GE
 | `limit`, `cursor` | Page size and cursor from `next_cursor` |
 | `status` | Filter by session status |
 | `relation` | `all` (default), `started` (yours), `shared` (explicitly shared), `assigned` (agents you manage) |
-| `q` | Case-insensitive title substring or session ID prefix |
+| `q` | Case-insensitive title substring, session ID prefix, or the number (`42`, `#42`) or address of a PR the session opened |
 | `agent_id` | Filter to sessions of a specific agent |
 | `last_turn_cut_off` | With `status=idle`, split sessions cut off by lease loss (`true`) from normal idle (`false`) |
 | `finished_since`, `failed_since` | Sessions whose last turn completed (`finished_since`) or failed (`failed_since`) at or after this time, by the rules of the figures on [Overview](/sessions/start#overview) |

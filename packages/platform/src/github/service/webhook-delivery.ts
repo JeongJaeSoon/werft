@@ -1,4 +1,8 @@
 import type { GitHubWebhookFailure } from "@werft-ai/contracts";
+import {
+  type GitHubPullRequestSignal,
+  pullRequestSignalOf,
+} from "./pull-request-signal.ts";
 import { githubSignatureMatches } from "./webhook-signature.ts";
 
 /** A connection that may receive webhooks, with its stored secret. */
@@ -64,10 +68,9 @@ export type GitHubWebhookAdmission =
   | { ok: true }
   | { ok: false; retryAfter: number };
 
-/** The counters a delivery meets: the secret read of an unknown App, then the delivery itself. */
+/** The counter of the secret reads that Apps not known yet cause. */
 export type GitHubWebhookGate = {
   lookup(): GitHubWebhookAdmission;
-  admit(appId: string): Promise<GitHubWebhookAdmission>;
 };
 
 export type GitHubWebhookOutcome =
@@ -84,17 +87,22 @@ const matching = (value: unknown, shape: RegExp): string | null =>
 
 /**
  * GitHub App deliveries. A delivery is accepted only when one stored webhook
- * secret of the App it names verifies its signature, and only then is it
- * counted and its body read: a push hands on which repository and ref it
- * names. A forged delivery takes no one's room; the secret read an App this
- * process has not found causes is counted instead, so such a flood is capped
- * and never refuses a real App. What came of it is logged for the console; a
- * log that cannot be written changes no answer.
+ * secret of the App it names verifies its signature, and only then is its
+ * body read: a push hands on which repository and ref it names, and what may
+ * be new on a pull request that it is. One that is verified is never refused,
+ * however many come: GitHub sends none again. The secret read an App this
+ * process has not found causes is counted, so a forged flood is capped and
+ * never refuses a real App. What came of it is logged for the console; a log
+ * that cannot be written changes no answer.
  */
 export function createGitHubWebhookDeliveries(deps: {
   /** The connections of App `appId` with a webhook secret stored. */
   webhookSecrets: (appId: number) => Promise<GitHubWebhookSecret[]>;
   pushed: (push: GitHubPush) => Promise<void>;
+  /** `workspaceIds`: those whose connection verified the delivery. */
+  pullRequestSignalled: (
+    signal: GitHubPullRequestSignal & { workspaceIds: string[] },
+  ) => Promise<void>;
   installationChanged?: (change: GitHubInstallationChange) => void;
   gate: GitHubWebhookGate;
   log: GitHubWebhookLog;
@@ -106,9 +114,11 @@ export function createGitHubWebhookDeliveries(deps: {
   const handle = async (
     input: GitHubWebhookDelivery,
     appId: number,
-    connectionIds: string[],
+    verified: GitHubWebhookSecret[],
     payload: DeliveryPayload | null,
   ): Promise<void> => {
+    const connectionIds = verified.map((one) => one.connectionId);
+    const workspaceIds = verified.map((one) => one.workspaceId);
     const installationId = positive(payload?.installation?.id);
     if (installationId === null) return;
     if (input.event === "installation") {
@@ -125,6 +135,11 @@ export function createGitHubWebhookDeliveries(deps: {
           connectionIds,
         });
       }
+      return;
+    }
+    const signal = pullRequestSignalOf(input.event, payload);
+    if (signal !== null) {
+      await deps.pullRequestSignalled({ ...signal, workspaceIds });
       return;
     }
     const repositoryId = positive(payload?.repository?.id);
@@ -192,11 +207,6 @@ export function createGitHubWebhookDeliveries(deps: {
             failure,
           })
           .catch(deps.logFailed);
-      const admitted = await deps.gate.admit(String(appId));
-      if (!admitted.ok) {
-        await logged("rate_limited");
-        return { kind: "rate_limited", retryAfter: admitted.retryAfter };
-      }
       let payload: DeliveryPayload | null;
       try {
         payload = JSON.parse(new TextDecoder().decode(input.body));
@@ -205,12 +215,7 @@ export function createGitHubWebhookDeliveries(deps: {
         return "accepted";
       }
       try {
-        await handle(
-          input,
-          appId,
-          verified.map((one) => one.connectionId),
-          payload,
-        );
+        await handle(input, appId, verified, payload);
       } catch (error) {
         await logged("processing_failed", payload);
         throw error;

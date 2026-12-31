@@ -162,6 +162,8 @@ export interface GitHubGrant {
   readonly mergeOff?: true;
   /** `mergeOff`, for the session's sake: no switch turns it on. */
   readonly neverMerges?: true;
+  /** `mergeOff`, for the turn's sake: a person's own word may merge. */
+  readonly unasked?: true;
   /** What the receipts of the work name. */
   readonly context: GitHubWorkContext;
 }
@@ -313,6 +315,8 @@ export type GitHubSessionContext = {
   adminEnded?: boolean;
   /** It updates packages for a routine, or goes on from one that does. */
   neverMerges?: boolean;
+  /** No person asked for the turn it runs: it merges nothing in it. */
+  unasked?: boolean;
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;

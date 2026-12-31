@@ -16,6 +16,11 @@ import { repoRefOf } from "../ports/forge.ts";
 import type { PullRequestSource } from "../ports/pull-requests.ts";
 import type { SessionAttributionStore } from "../ports/session-attribution.ts";
 import {
+  createAgentLineOf,
+  withAgentLine,
+  withoutAgentLine,
+} from "./agent-line.ts";
+import {
   closeOpenBlocks,
   pullRequestTail,
   surfaceOfChannel,
@@ -388,12 +393,14 @@ export function renderPullRequestBody(input: {
 }
 
 /**
- * Text an agent read off a pull request and sends back without the tail that
- * came with it: a new one is added. Before the text is cleaned, which breaks
- * the marker lines the tail is known by.
+ * Text an agent read off a pull request and sends back without the first line
+ * and the tail that came with it: new ones are added. Before the text is
+ * cleaned, which breaks what they are known by.
  */
-const untailed = (text: string | undefined) =>
-  text === undefined ? undefined : withoutPullRequestTail(text);
+const unwrapped = (text: string | undefined) =>
+  text === undefined
+    ? undefined
+    : withoutAgentLine(withoutPullRequestTail(text));
 
 export type PullRequestBodyDeps = {
   catalog: SessionCatalog;
@@ -409,6 +416,7 @@ export type PullRequestBodyDeps = {
 
 export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
   const { catalog, redact, logger } = deps;
+  const lineOf = createAgentLineOf(deps);
 
   async function requesterOf(
     sessionId: string,
@@ -443,7 +451,7 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
 
   async function bodyFor(
     forge: RepositoryReadable & Pick<PullRequestWritable, "maxBodyLength">,
-    { repositoryId }: Pick<PullRequestSource, "repositoryId">,
+    source: Pick<PullRequestSource, "sessionId" | "repositoryId">,
     content: PullRequestFields & { body?: string | undefined },
     tail: string,
   ): Promise<{
@@ -451,6 +459,8 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
     source: PullRequestBodySource;
     template: PullRequestTemplateRecord | null;
   }> {
+    const { repositoryId } = source;
+    const line = await lineOf(source);
     if (hasStructuredFields(content)) {
       const read = await readRepositoryTemplate(forge);
       if (read.kind === "skipped" && read.error !== undefined) {
@@ -459,14 +469,14 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
       const rendered = renderPullRequestBody({
         fields: {
           ...content,
-          summary: untailed(content.summary),
-          rationale: untailed(content.rationale),
-          testing: untailed(content.testing),
-          notes: untailed(content.notes),
+          summary: unwrapped(content.summary),
+          rationale: unwrapped(content.rationale),
+          testing: unwrapped(content.testing),
+          notes: unwrapped(content.notes),
         },
         locale: DEFAULT_USER_LOCALE,
         tail,
-        maxLength: forge.maxBodyLength,
+        maxLength: forge.maxBodyLength - withAgentLine(line, " ").length,
         redact,
         repository: { id: repositoryId, repositories: catalog.repositories },
         template: read.kind === "found" ? read.template : null,
@@ -476,7 +486,7 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
           ? { commit: read.commit, path: read.path, skipped: "too_large" }
           : templateRecord(read);
       return {
-        body: rendered.body,
+        body: withAgentLine(line, rendered.body),
         source: {
           kind: rendered.templateUsed ? "repository" : "platform",
           ...(record.path === undefined ? {} : { path: record.path }),
@@ -488,11 +498,11 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
         template: record,
       };
     }
-    const text = stripEngineSignatures(untailed(content.body) ?? "");
+    const text = stripEngineSignatures(unwrapped(content.body) ?? "");
     const cleaned = cleanBody(text, forge.maxBodyLength - 2_000, redact);
     return {
       template: null,
-      body: withPullRequestTail(cleaned, tail),
+      body: withAgentLine(line, withPullRequestTail(cleaned, tail)),
       source: { kind: content.body === undefined ? "platform" : "agent" },
     };
   }

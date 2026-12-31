@@ -20,6 +20,7 @@ export { withFleet } from "./fleet.ts";
 export { withFoundBefore } from "./found-by-search.ts";
 export {
   appBotAuthor,
+  claimGitFieldsOf,
   claimGitOf,
   coAuthorOf,
   coAuthorOfLink,

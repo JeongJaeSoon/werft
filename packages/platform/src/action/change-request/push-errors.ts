@@ -67,6 +67,7 @@ export function pushErrorOf(
   }
   if (outcome.settingsChanged) return agentError("PUSH_SETTINGS_CHANGED");
   if (outcome.neverMerges) return agentError("PUSH_NEVER_MERGES");
+  if (outcome.unasked) return agentError("PUSH_MERGE_NOT_ASKED");
   if (reasonCode !== undefined) {
     if (reasonCode === "merge_off")
       return agentError("PUSH_HOLDS_PULL_REQUEST");

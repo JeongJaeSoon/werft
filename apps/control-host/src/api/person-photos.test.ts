@@ -55,6 +55,7 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
   "someone who is no longer an active member": ["inactive_targets.name"],
   "an account outside Werft": [
     "allowlist.owner",
+    "comment.author",
     "external_tenant_name",
     "external_user_name",
     "login",

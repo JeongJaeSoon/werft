@@ -18,6 +18,7 @@ import {
   dayOf,
   onPullRequest,
   onTime,
+  RecentEvents,
   type Watch,
   waitWhen,
   wentOnFrom,
@@ -240,6 +241,9 @@ function useWatchCard(
                 </>
               ) : null}
             </Text>
+            {watch.type === "wait" && watch.wait.follows ? (
+              <RecentEvents wait={watch.wait} />
+            ) : null}
             {button || mine ? (
               <div className="mt-3 flex flex-wrap items-center gap-4">
                 {button}

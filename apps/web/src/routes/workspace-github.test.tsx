@@ -233,6 +233,56 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
     expect(screen.getByText("권한 추가 필요")).toBeDefined();
   });
 
+  test("PR 소식을 바로 받는 데 빠진 권한과 이벤트가 App 행에 보이고, 고칠 곳은 한 번만 링크한다", async () => {
+    const app = githubConnection({ events: ["push"] });
+    const hooked = {
+      [`GET ${APPS}`]: () =>
+        json(200, {
+          github_apps: [
+            {
+              connection_id: app.connection_id,
+              app_id: 101,
+              slug: "werft-agent",
+              name: "werft-agent",
+              html_url: app.html_url,
+              webhook: {
+                url: "https://werft.example.com/v1/github/webhook",
+                secret_set: true,
+              },
+              private_key: {
+                updated_at: "2026-11-01T00:00:00.000Z",
+                updated_by: null,
+              },
+              created_at: "2026-11-01T00:00:00.000Z",
+              updated_at: "2026-11-01T00:00:00.000Z",
+            },
+          ],
+        }),
+    };
+    renderAt(PATH, routes(settingsWith([app]), hooked));
+    expect(
+      await screen.findByText("권한: Checks 쓰기, Issues 쓰기"),
+    ).toBeDefined();
+    expect(
+      await screen.findByText(
+        "이벤트: Check suite, Issue comment, Issues, Pull request, Pull request review, Pull request review comment",
+      ),
+    ).toBeDefined();
+    expect(hrefs()).toEqual([PERMISSIONS_URL]);
+    // It works without them: the App is not marked as short.
+    expect(screen.queryByText("권한 추가 필요") === null).toBe(true);
+    cleanup();
+
+    const short = settingsWith([app], {
+      ceiling: { ...githubSettings().ceiling, actions: true },
+    });
+    renderAt(PATH, routes(short, hooked));
+    expect(
+      await screen.findByText("권한: Checks 쓰기, Issues 쓰기"),
+    ).toBeDefined();
+    expect(hrefs()).toEqual([PERMISSIONS_URL]);
+  });
+
   test("권한이 맞으면 GitHub 링크는 설치 행 메뉴의 관리뿐이고, 화면의 링크 목적지는 겹치지 않는다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     await installationTable();

@@ -1,3 +1,8 @@
+export {
+  recheckBudgetHeldWaits,
+  sessionHasOpenWait,
+  shortWaitUntil,
+} from "./open-waits.ts";
 export { createPostgresSessionRestartStore } from "./session-restarts.ts";
 export { openWaitsOf } from "./status-waits.ts";
 export {
@@ -47,11 +52,10 @@ export {
 } from "./wait-store.ts";
 export {
   createPostgresWaitReadStore,
-  recheckBudgetHeldWaits,
   runWaitWakes,
-  sessionHasOpenWait,
-  shortWaitUntil,
   type WaitWakeParts,
   type WaitWakesApplied,
 } from "./wait-wakes.ts";
 export { turnEndsWait, wokenTurnAsker, workWentOn } from "./woken-turn.ts";
+export { signalWork } from "./work-signal.ts";
+export { createPostgresWorkTakeOver } from "./work-takeover.ts";

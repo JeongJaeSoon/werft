@@ -60,6 +60,7 @@ import {
   checkpointRequestResponseSchema,
   checkpointRequestSchema,
 } from "./checkpoint-request.ts";
+import { trailerValueSchema } from "./claim-git-identity.ts";
 import {
   claimPrincipalSchema,
   claimSessionShape,
@@ -489,13 +490,6 @@ export const MAX_RESTORE_CONFIGS = 16;
 // reads this limit is up before a worker sends past the old one.
 export const MAX_RESTORE_ALTERNATES = 4 * (MAX_RESTORE_CONFIGS + 1);
 
-// No CR, LF or NUL: each value becomes one trailer line.
-const trailerValueSchema = z
-  .string()
-  .min(1)
-  .max(2048)
-  .regex(/^[^\r\n\0]+$/);
-
 export const claimGitSchema = z
   .object({
     co_author: z
@@ -614,6 +608,9 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // older worker's strict `git` would refuse the whole claim over a new key,
   // where an unknown top-level key is dropped.
   git_author: claimGitAuthorSchema.nullable().optional(),
+  // The agent's name, for each commit's `Agent` trailer. Top-level for the
+  // reason `git_author` is.
+  git_agent: trailerValueSchema.optional(),
   // The emails whose Co-authored-by lines the hook removes from the
   // session's commits (ENGINE_COAUTHOR_EMAILS). Sent with `git`; top-level for
   // the reason `git_author` is.

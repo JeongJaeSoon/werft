@@ -275,6 +275,93 @@ describe("a pull request that is open already", () => {
     expect(world.calls).toEqual([`branch ${HEAD}`, `find ${HEAD}`, "update 3"]);
   });
 
+  describe("and is another task's", () => {
+    const ATTEMPT = "attempt-2";
+    /** The branch holds what another session pushed. */
+    const theirs = (world: PullRequestWorld) => {
+      for (const push of world.pushes) push.commit = MOVED;
+    };
+    /** The agent's own call on a branch it pushed nothing to. */
+    const goOn = async (
+      takenOver: PullRequestWorld["takenOver"],
+      asked: Asked = {},
+    ) => {
+      const world = pullRequestWorld();
+      theirs(world);
+      world.takenOver = takenOver;
+      world.add({ number: 3, title: "Theirs" });
+      const call = world.service.open(actor, SESSION, {
+        readBody: async () => ({ head: HEAD, ...asked }),
+        attemptId: ATTEMPT,
+        follow: true,
+      });
+      return { world, call };
+    };
+
+    test("the session goes on with it before it pushed anything", async () => {
+      for (const taken of ["taken", "own"] as const) {
+        const { world, call } = await goOn(taken);
+        expect(await call).toMatchObject({
+          created: false,
+          pull_request: { number: 3 },
+        });
+        expect(world.takeOvers).toMatchObject([
+          {
+            sessionId: SESSION,
+            attemptId: ATTEMPT,
+            number: 3,
+            headSha: world.pulls.get(3)?.headSha,
+            follow: true,
+          },
+        ]);
+        expect(world.pulls.get(3)?.title).toBe("Theirs");
+      }
+    });
+
+    test("not while that one is at work: the answer names it, and it stays as it was", async () => {
+      const { world, call } = await goOn("busy");
+      expect((await refusalOf(call)).details).toMatchObject({
+        refusal: "pull_request_busy",
+        number: 3,
+      });
+      expect(world.saved).toEqual([]);
+      expect(world.calls.filter((one) => one.startsWith("update"))).toEqual([]);
+    });
+
+    test("not of its own accord, nor by a call that is no agent's", async () => {
+      for (const taken of ["not_asked", "unknown"] as const) {
+        const { world, call } = await goOn(taken);
+        expect((await refusalOf(call)).details.refusal).toBe("head_moved");
+        expect(world.saved).toEqual([]);
+      }
+      const world = pullRequestWorld();
+      theirs(world);
+      world.takenOver = "taken";
+      world.add({ number: 3 });
+      expect((await refusalOf(open(world))).details.refusal).toBe("head_moved");
+      expect(world.takeOvers).toEqual([]);
+    });
+
+    test("not where it goes into another branch than the call says", async () => {
+      const { world, call } = await goOn("taken", { base: "release" });
+      expect((await refusalOf(call)).details.refusal).toBe("base_differs");
+      expect(world.takeOvers).toEqual([]);
+    });
+
+    test("not by a session the gate refuses to open one", async () => {
+      const world = pullRequestWorld({ gateRefusal: "github_disabled" });
+      world.takenOver = "taken";
+      world.add({ number: 3 });
+      await refusalOf(
+        world.service.open(actor, SESSION, {
+          readBody: async () => ({ head: HEAD }),
+          attemptId: ATTEMPT,
+        }),
+      );
+      expect(world.takeOvers).toEqual([]);
+    });
+  });
+
   test("is recorded also when GitHub names it in answer to a create, or will not take the tail", async () => {
     const raced = pullRequestWorld();
     raced.openRace = true;

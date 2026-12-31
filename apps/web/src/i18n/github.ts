@@ -52,6 +52,11 @@ export const githubKo = {
   "github.apps.copyInstallNote": "owner에게 보낼 안내 복사",
   "github.apps.installNote":
     "GitHub App {name}의 권한 승인이 필요합니다: {permissions}.\n계정마다 설치 설정에서 승인해 주세요.\n{lines}",
+  "github.follow.need":
+    "에이전트가 연 PR의 리뷰와 CI 소식을 바로 받으려면 이 App에 아래를 더해 주세요. 더하기 전에도 조금 늦게 이어서 일합니다.",
+  "github.follow.permissions": "권한: {permissions}",
+  "github.follow.events": "이벤트: {events}",
+  "github.follow.add": "GitHub에서 더하기",
   "github.apps.rejected":
     "GitHub가 이 App의 키를 받지 않습니다. 키가 지워졌다면 ⋯ 메뉴에서 새 키를 등록하고, App이 삭제됐다면 새 App을 추가해 저장소 고정을 옮기세요. 고정이 없는 저장소의 요청도 실패합니다.",
   "github.apps.removeTitle": "App 연결을 해제할까요?",
@@ -392,6 +397,11 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.apps.copyInstallNote": "Copy a note for the owners",
   "github.apps.installNote":
     "The GitHub App {name} is waiting for approval of: {permissions}.\nPlease approve it in each account's installation settings.\n{lines}",
+  "github.follow.need":
+    "To hear of reviews and CI on the pull requests agents open right away, add these to this App. Agents carry on without them too, a little later.",
+  "github.follow.permissions": "Permissions: {permissions}",
+  "github.follow.events": "Events: {events}",
+  "github.follow.add": "Add on GitHub",
   "github.apps.rejected":
     "GitHub does not accept this App's key. If the key was deleted, register a new one from the ⋯ menu; if the App was deleted, add a new App and move the repository pins to it. Requests for repositories without a pin fail too.",
   "github.apps.removeTitle": "Disconnect this App?",
@@ -737,6 +747,11 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.apps.copyInstallNote": "owner に送る案内をコピー",
   "github.apps.installNote":
     "GitHub App {name} が権限の承認を待っています: {permissions}。\nアカウントごとにインストール設定で承認してください。\n{lines}",
+  "github.follow.need":
+    "エージェントが開いた PR のレビューや CI の知らせをすぐに受け取るには、この App に次を追加してください。追加する前でも、少し遅れて続けます。",
+  "github.follow.permissions": "権限: {permissions}",
+  "github.follow.events": "イベント: {events}",
+  "github.follow.add": "GitHub で追加",
   "github.apps.rejected":
     "GitHub がこの App の鍵を受け付けません。鍵が削除された場合は ⋯ メニューから新しい鍵を登録し、App が削除された場合は新しい App を追加してリポジトリの固定を移してください。固定のないリポジトリのリクエストも失敗します。",
   "github.apps.removeTitle": "App の接続を解除しますか?",

@@ -56,7 +56,7 @@ describe("a pull request the agent opens", () => {
     expect((await open({})).followed).toEqual([
       [
         { sessionId: "session-1", attemptId: "attempt-1" },
-        { repositoryId: "app", pullRequestNumber: 7, againInMs: 5 * 60_000 },
+        { repositoryId: "app", pullRequestNumber: 7, againInMs: 60_000 },
       ],
     ]);
   });

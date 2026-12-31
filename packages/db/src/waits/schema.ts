@@ -99,6 +99,9 @@ export const agentWaits = pgTable(
     // from review to review until that one is over. With no note, no person
     // asked for the review it waits for now.
     followsReviews: boolean("follows_reviews").notNull().default(false),
+    // Armed by a turn no person asked for, on what no person waits for: the
+    // turns it wakes are no person's either.
+    unasked: boolean().notNull().default(false),
     state: text().$type<WaitState>().notNull(),
     // The person who asked first; a chain of woken turns never changes it.
     askedByKind: text("asked_by_kind").$type<"user" | "slack_user">().notNull(),

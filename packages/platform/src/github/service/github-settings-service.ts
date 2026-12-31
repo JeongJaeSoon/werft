@@ -152,6 +152,7 @@ export function createGitHubSettingsService(deps: {
       html_url: manager ? (profile?.htmlUrl ?? record.htmlUrl) : null,
       owner: profile?.owner ?? null,
       permissions: asked,
+      events: profile?.events ?? null,
       key_status: answered ? "ok" : rejected ? "rejected" : "unknown",
       installations: installations.map((installation, index) => {
         const approval =

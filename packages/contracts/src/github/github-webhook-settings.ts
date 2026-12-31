@@ -4,6 +4,12 @@ import { timestampSchema } from "../shared/index.ts";
 /** The longest webhook address kept, as for Slack's events address. */
 export const GITHUB_WEBHOOK_PUBLIC_URL_MAX = 2048;
 
+/**
+ * The largest delivery read: one carries the words of a pull request and of a
+ * review, each up to 65,536 characters.
+ */
+export const GITHUB_WEBHOOK_BODY_MAX_BYTES = 1024 * 1024;
+
 /** How many Apps one retry names at most. */
 export const GITHUB_WEBHOOK_RETRY_MAX = 100;
 

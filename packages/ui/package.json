@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./primitives": "./src/primitives/index.ts",
     "./patterns": "./src/patterns/index.ts",
+    "./character-drawings": "./src/patterns/character-drawings.ts",
     "./tokens.css": "./src/foundations/tokens.css",
     "./styles.css": "./src/foundations/styles.css",
     "./theme.css": "./src/foundations/theme.css",

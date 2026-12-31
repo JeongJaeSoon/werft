@@ -128,6 +128,7 @@ export async function rearmWait(
       ended.target.kind === "slack_reply" ? repliesSince(now) : ended.baseline,
     note: ended.note,
     followsReviews: ended.followsReviews,
+    unasked: ended.unasked,
     askedBy: { kind: "user", id: input.userId },
     expiresAt: ended.expiresAt,
     byWokenTurn: false,
