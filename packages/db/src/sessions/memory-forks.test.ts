@@ -496,7 +496,9 @@ describe("[보안] the folder a session that updates a repository's packages wri
       .where(eq(sessions.id, closed));
     const next = await s.session();
     await carriedFrom(next, closed);
-    for (const id of [closed, next]) await s.turn(id);
+    // As a turn that wrote is kept, so nothing else holds back what follows.
+    await s.turn(closed, [EVERYONE, team(s)], team(s));
+    await s.turn(next);
     expect([await s.writes(closed), await s.writes(next)]).toEqual([
       "team",
       "team",

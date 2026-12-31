@@ -72,6 +72,12 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
         <span class="werft-visually-hidden">세션: </span>
         <span class="werft-status__text">끊김</span>
       </span>
+      <span class="werft-status" data-axis="session" data-state="background" data-tone="progress">
+        <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
+        </span>
+        <span class="werft-visually-hidden">세션: </span>
+        <span class="werft-status__text">배경 작업 중</span>
+      </span>
       <span class="werft-status" data-axis="session" data-state="idle" data-tone="neutral">
         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">
           <circle cx="12" cy="12" r="6">
