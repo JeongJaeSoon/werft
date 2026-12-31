@@ -102,7 +102,7 @@ export function HiddenConversationsScreen() {
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       <Page
-        title={t("sessionList.adminTitle")}
+        title={t("menu.sessions")}
         description={t("sessionList.adminIntro")}
       >
         <HiddenConversations />
@@ -157,7 +157,7 @@ function HiddenConversations() {
     });
   }, [restored, t, notify, navigate]);
   return (
-    <div className="flex min-w-0 flex-col gap-10 [&>:first-child]:-mb-4">
+    <div className="flex min-w-0 flex-col gap-10 [--werft-stack-gap:var(--werft-space-10)]">
       <SessionTabs
         value="hidden"
         counts={sessions.data}
@@ -663,7 +663,7 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
     <Section
       title={
         <>
-          {t("hiddenConversations.nav")}
+          {t("menu.hiddenConversations")}
           <Count of={all} />
         </>
       }
@@ -697,7 +697,7 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
               {t("hiddenConversations.noMatch")}
             </Text>
           ) : (
-            <TableContainer label={t("hiddenConversations.nav")}>
+            <TableContainer label={t("menu.hiddenConversations")}>
               <Table stackOnPhone>
                 <TableHeader>
                   <TableRow>

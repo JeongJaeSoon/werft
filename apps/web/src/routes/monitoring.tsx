@@ -80,13 +80,13 @@ export function MonitoringScreen() {
   const { t } = useI18n();
   if (!useHasPermission(PERMISSION))
     return (
-      <Page title={t("monitoring.title")}>
+      <Page title={t("menu.monitoring")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
   return (
     <Page
-      title={t("monitoring.title")}
+      title={t("menu.monitoring")}
       description={t("monitoring.description")}
     >
       <ToastProvider dismissLabel={t("common.dismiss")}>

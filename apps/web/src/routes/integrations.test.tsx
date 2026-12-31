@@ -23,25 +23,25 @@ const GITHUB = `${BASE}/github`;
 const CALLBACK = `${BASE}/github/new-app`;
 const owner = { "GET /v1/auth/me": () => json(200, me()) };
 
-const tabs = async () =>
-  within(await screen.findByRole("navigation", { name: "연동 종류" }));
 const sidebar = async () =>
   within(await screen.findByRole("navigation", { name: "주요 메뉴" }));
 
-describe("연동 페이지의 탭", () => {
+describe("Slack과 GitHub의 메뉴", () => {
   test.each([
     [SLACK, "Slack", "GitHub"],
     [GITHUB, "GitHub", "Slack"],
     [`${SLACK}/`, "Slack", "GitHub"],
     [`${GITHUB}/`, "GitHub", "Slack"],
-    // The App callback sits under the GitHub address and keeps its tab lit.
+    // The App callback sits under the GitHub address and keeps its row lit.
     [CALLBACK, "GitHub", "Slack"],
     [`${CALLBACK}/`, "GitHub", "Slack"],
-  ])("%s에서는 %s 탭만 현재 페이지다", async (path, current, other) => {
+  ])("%s에서는 %s 메뉴만 현재 페이지다", async (path, current, other) => {
     renderAt(path, owner);
-    const nav = await tabs();
+    const nav = await sidebar();
     expect(
-      nav.getByRole("link", { name: current }).getAttribute("aria-current"),
+      (await nav.findByRole("link", { name: current })).getAttribute(
+        "aria-current",
+      ),
     ).toBe("page");
     expect(
       nav.getByRole("link", { name: other }).getAttribute("aria-current") ===
@@ -54,13 +54,22 @@ describe("연동 페이지의 탭", () => {
       GITHUB,
     );
     expect(
-      screen.getByRole("heading", { level: 1, name: "앱 연동" }).tagName ===
-        "H1",
-    ).toBe(true);
+      (await screen.findByRole("heading", { level: 1, name: current })).tagName,
+    ).toBe("H1");
+  });
+
+  test("멤버가 주소로 열면 페이지는 열리지만 메뉴에는 없다", async () => {
+    renderAt(SLACK, { "GET /v1/auth/me": () => json(200, memberMe()) });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Slack" }),
+    ).toBeTruthy();
+    const nav = await sidebar();
+    expect(nav.queryByRole("link", { name: "Slack" })).toBeNull();
+    expect(nav.queryByRole("link", { name: "GitHub" })).toBeNull();
   });
 });
 
-describe("탭의 구역 목차", () => {
+describe("Slack과 GitHub 화면의 목차", () => {
   const WORKSPACE = `/v1/workspaces/${WORKSPACE_ID}`;
   const token = (configured: boolean) => ({
     configured,
@@ -85,9 +94,11 @@ describe("탭의 구역 목차", () => {
   });
   const admin = () => json(200, me(undefined, "owner"));
   const member = () => json(200, memberMe());
+  // The connection's own state is on the page's head, so the list leaves out
+  // the part that says it.
+  const HEADS = new Set(["slack", "github"]);
 
   const SLACK_ALL = [
-    "Slack",
     "Slack 앱을 만드는 토큰",
     "Slack 앱에 넣을 주소",
     "Slack 알림을 받는 주소",
@@ -98,7 +109,6 @@ describe("탭의 구역 목차", () => {
     "위험 구역",
   ];
   const GITHUB_ALL = [
-    "GitHub",
     "GitHub App",
     "설치",
     "에이전트가 쓰는 저장소",
@@ -114,19 +124,14 @@ describe("탭의 구역 목차", () => {
       SLACK,
       admin,
       slack(false),
-      ["Slack", "Slack 앱을 만드는 토큰", "Slack 알림을 받는 주소"],
+      ["Slack 앱을 만드는 토큰", "Slack 알림을 받는 주소"],
     ],
     [
       "Slack, 멤버",
       SLACK,
       member,
       {},
-      [
-        "Slack 채널 읽기",
-        "공개 채널 검색",
-        "다른 조직과 함께 쓰는 채널",
-        "Slack",
-      ],
+      ["Slack 채널 읽기", "공개 채널 검색", "다른 조직과 함께 쓰는 채널"],
     ],
     ["GitHub, 오너, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
     [
@@ -134,36 +139,36 @@ describe("탭의 구역 목차", () => {
       GITHUB,
       admin,
       github(false),
-      ["GitHub", "GitHub 알림을 받는 주소"],
+      ["GitHub 알림을 받는 주소"],
     ],
   ])(
-    "%s: 이 쪽에 있는 구역을 빠짐없이 차례대로 가리킨다",
+    "%s: 구역이 넷 이상이면 목차가 빠짐없이 차례대로 가리키고, 적으면 없다",
     async (_, path, who, answers, names) => {
       renderAt(path, { "GET /v1/auth/me": who, ...answers });
-      const nav = () =>
-        screen.getByRole("navigation", { name: "이 쪽의 구역" });
+      const main = within(await screen.findByRole("main"));
+      // The sections on the page itself, by what a screen reader calls them.
+      const sections = () =>
+        main
+          .queryAllByRole("region")
+          .filter((region) => region.id !== "" && !HEADS.has(region.id));
       await waitFor(() =>
         expect(
-          within(nav())
-            .getAllByRole("link")
-            .map((link) => link.textContent),
+          sections().map(
+            (region) => within(region).getAllByRole("heading")[0]?.textContent,
+          ),
         ).toEqual(names),
       );
-      // The sections on the page itself, by what a screen reader calls them.
-      const main = within(screen.getByRole("main"));
-      const sections = main
-        .getAllByRole("region")
-        .filter((region) => region.id !== "");
-      expect(sections.map((region) => `#${region.id}`)).toEqual(
-        within(nav())
-          .getAllByRole("link")
-          .map((link) => link.getAttribute("href") ?? ""),
-      );
+      const nav = screen.queryByRole("navigation", { name: "목차" });
       expect(
-        sections.map(
-          (region) => within(region).getAllByRole("heading")[0]?.textContent,
-        ),
-      ).toEqual(names);
+        nav &&
+          within(nav)
+            .getAllByRole("link")
+            .map((link) => [link.textContent, link.getAttribute("href")]),
+      ).toEqual(
+        names.length < 4
+          ? null
+          : sections().map((region, at) => [names[at] ?? "", `#${region.id}`]),
+      );
       // No titled section is left out of the list.
       expect(
         main
@@ -181,9 +186,7 @@ describe("탭의 구역 목차", () => {
     try {
       renderAt(SLACK, { "GET /v1/auth/me": admin, ...slack(true) });
       const user = await setupUser();
-      await user.click(
-        await screen.findByRole("button", { name: /^이 쪽의 구역/ }),
-      );
+      await user.click(await screen.findByRole("button", { name: /^목차/ }));
       await user.click(await screen.findByRole("link", { name: "위험 구역" }));
       await waitFor(() =>
         expect(document.activeElement?.id).toBe("slack-danger"),
@@ -191,46 +194,6 @@ describe("탭의 구역 목차", () => {
     } finally {
       setViewport({ width: 1440, height: 900 });
     }
-  });
-});
-
-describe("설정 사이드바의 연동 항목", () => {
-  test.each([SLACK, GITHUB, `${GITHUB}/`, CALLBACK])(
-    "%s에서 연동 한 항목이 현재 페이지고 옛 두 항목은 없다",
-    async (path) => {
-      renderAt(path, owner);
-      const nav = await sidebar();
-      const item = nav.getByRole("link", { name: "앱 연동" });
-      expect(item.getAttribute("aria-current")).toBe("page");
-      expect(item.getAttribute("href")).toBe(SLACK);
-      expect(nav.queryByRole("link", { name: "Slack 연결 설정" })).toBeNull();
-      expect(nav.queryByRole("link", { name: "GitHub 연결 설정" })).toBeNull();
-    },
-  );
-
-  test("오너에게도 항목이 있다", async () => {
-    renderAt("/settings/workspace", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
-    });
-    expect(
-      (await sidebar())
-        .getByRole("link", { name: "앱 연동" })
-        .getAttribute("href"),
-    ).toBe(SLACK);
-  });
-
-  test("멤버가 주소로 열면 페이지는 열리지만 메뉴 항목은 없다", async () => {
-    renderAt(SLACK, { "GET /v1/auth/me": () => json(200, memberMe()) });
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "앱 연동" }),
-    ).toBeTruthy();
-    expect(
-      (await sidebar()).queryByRole("link", { name: "앱 연동" }),
-    ).toBeNull();
-    // The GitHub page is the owners' alone, so its tab is not offered.
-    expect(
-      (await tabs()).getAllByRole("link").map((link) => link.textContent),
-    ).toEqual(["Slack"]);
   });
 });
 
@@ -246,8 +209,7 @@ describe("지운 경로", () => {
     const { history } = renderAt(old, owner);
     expect(await screen.findByText("찾을 수 없는 화면입니다")).toBeTruthy();
     expect(history.location.pathname === old).toBe(true);
-    expect(
-      screen.queryByRole("heading", { level: 1, name: "앱 연동" }),
-    ).toBeNull();
+    for (const name of ["Slack", "GitHub"])
+      expect(screen.queryByRole("heading", { level: 1, name })).toBeNull();
   });
 });

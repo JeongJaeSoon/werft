@@ -22,6 +22,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   SettingRow,
+  Skeleton,
   Text,
 } from "@werft-ai/ui";
 import { useId, useRef, useState } from "react";
@@ -66,8 +67,8 @@ export function useAgentUsage(agentId: string, manages: boolean) {
   });
   if (!manages) return null;
   if (usage.data) return { usage: usage.data };
+  if (!usage.error) return { loading: true } as const;
   if (
-    !usage.error ||
     isApiError(usage.error, "FORBIDDEN") ||
     isApiError(usage.error, "NOT_FOUND")
   )
@@ -89,7 +90,7 @@ export function UsableByRows({
   readonly note?: string;
 }) {
   const { t } = useI18n();
-  if (read.usage)
+  if ("usage" in read)
     return (
       <UsageRows
         agentId={agentId}
@@ -101,7 +102,13 @@ export function UsableByRows({
   return (
     <SettingRow
       title={t("agentUsage.title")}
-      meta={<LoadFailure error={read.error} onRetry={read.retry} />}
+      meta={
+        "loading" in read ? (
+          <Skeleton lines={2} label={t("status.loading.title")} />
+        ) : (
+          <LoadFailure error={read.error} onRetry={read.retry} />
+        )
+      }
     />
   );
 }
@@ -121,7 +128,7 @@ function UsageRows({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
-  const { choices } = useTeamChoices();
+  const { choices, error: choicesError } = useTeamChoices();
   const usageKey = agentUsageQuery(client, agentId).queryKey;
   const id = useId();
   const choice = useRef<HTMLSpanElement>(null);
@@ -244,6 +251,9 @@ function UsageRows({
             ) : null}
           </Field>
         ))}
+        {choices || choicesError ? null : (
+          <Skeleton lines={2} label={t("status.loading.title")} />
+        )}
       </div>
       {/* The responsible team's row above says a list that could not be read. */}
       {choices && rows.length === 0 ? (

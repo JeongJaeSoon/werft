@@ -72,14 +72,14 @@ Check the receipt a revocation answers with and the session's `execution_revocat
 
 ### 3. Cut allowed addresses, MCP and keys [#3-허용-주소-mcp-키-끊기]
 
-Take back the connections and credentials the session used. All of these take a person's sign-in session; an API key cannot do them. Allowed addresses, MCP servers and members are for workspace owners. A personal key is revoked by its maker or a workspace owner, and an agent key by that agent's managers or a workspace owner. In the console, use **Members & teams** (`/members`) and **Workspace settings** (`/settings/workspace`) in the left menu, and revoke a personal key under **My account** › **Personal API keys** (`/account`).
+Take back the connections and credentials the session used. All of these take a person's sign-in session; an API key cannot do them. Allowed addresses, MCP servers and members are for workspace owners. A personal key is revoked by its maker or a workspace owner, and an agent key by that agent's managers or a workspace owner. In the console, use **Members** (`/members`) and **Workspace settings** (`/settings/workspace`) in the left menu, and revoke a personal key under **My account** › **Personal API keys** (`/account`).
 
 | What to cut | Console | Path the screen calls (reference) | Effect |
 | --- | --- | --- | --- |
-| Allowed address | System › **Website access** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | Refused from the next new connection (at most 5 s later). Connections already open are asked about again every 30 s and cut |
-| A workspace MCP server's credential | Connections & tools › **MCP servers** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | Deletes the stored workspace tokens and asks the authorization server to revoke them. Calls that used them are refused from the next one. Connections of agents' and people's own accounts stay, so delete the server to cut them all |
+| Allowed address | **Workspace settings › Runtime › Website access** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | Refused from the next new connection (at most 5 s later). Connections already open are asked about again every 30 s and cut |
+| A workspace MCP server's credential | **Workspace settings › Connections › MCP servers** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | Deletes the stored workspace tokens and asks the authorization server to revoke them. Calls that used them are refused from the next one. Connections of agents' and people's own accounts stay, so delete the server to cut them all |
 | One MCP tool | The same page | `PUT /v1/workspace/mcp-servers/{id}/tools` | A blocked tool is refused at the next `tools/call`, in running sessions too (`tool_not_allowed`) |
-| API key | **Revoke** under **Personal API keys** in My account, or on the **Organization API keys** page | `DELETE /v1/api-keys/{id}` | Refused from that key's next request. Running sessions are not stopped, so steps 1 and 2 come first |
+| API key | **Revoke** under **Personal API keys** in My account, or on the **API keys** page of the workspace settings | `DELETE /v1/api-keys/{id}` | Refused from that key's next request. Running sessions are not stopped, so steps 1 and 2 come first |
 | Person | **Members** page | `POST /v1/members/{user_id}/disable` | Takes back that person's sign-ins, personal keys and Slack link at once. Asks that person's running turn to stop and revokes that attempt's credentials, but does not stop the session |
 
 To block that installation's access to GitHub, **Suspend** the App installation in the App installation settings on GitHub. Clone and reads are refused as well as push. Sessions, running turns, model connections, and worker credentials are not stopped, so this does not replace steps 1 and 2. For an App connected through the settings document, after you unsuspend, the api may keep using the token it already holds, so push and a new session's clone can fail. Restart the api, or wait until the token is within 10 minutes of expiry (about 50 minutes after issue for a 1-hour token). Registering the same App key again does not clear it ([GitHub App suspend](#app-suspend)).
@@ -213,7 +213,7 @@ A `git push` from a session under termination, emergency stop, or execution revo
 
 ### Programs inside the session and tokens [#readable-tokens]
 
-A program inside the session cannot read the memory of the worker process or the engine, and the repository and package tokens are not put into the tools' environment variables or configuration files. Docker sessions are the exception: their tools can read that session's credentials ([Execution isolation](/run-server/self-hosting/explanation/isolation)). Either way, while the execution is alive, code inside the session can call what the session is allowed to reach. When in doubt, stop the session before working out whether anything was read.
+A program inside the session cannot read the memory of the worker process or the engine, and the repository and package tokens are not put into the tools' environment variables or configuration files. Docker sessions are the exception: their tools can read that session's credentials ([Sessions that use Docker](/run-server/self-hosting/explanation/isolation#docker-session)). Either way, while the execution is alive, code inside the session can call what the session is allowed to reach. When in doubt, stop the session before working out whether anything was read.
 
 ### What a stop leaves [#gaps]
 
@@ -238,6 +238,7 @@ No means undoes what has already happened outside (pushes, Slack posts, MCP call
 | `close` answers `409 SESSION_STOPPED` | The session is `stopping`; its execution is still going down. The recovery decision `close` accepts `stopping`, so send that |
 | The refused connection API answers `403` | It was called with an API key, or by someone who is not an owner, nor a manager or team member of the agent. Read it with a sign-in session that has that right |
 | An `Egress allowed` line in the proxy log has no `session_id` | When the proxy cannot tell whose connection it is, it records only the reason in `identity_missing`. Match by time and host |
+| The proxy log repeats an `Egress allowed` line with port `3200`, `identity_missing: no_token` and `source: unknown` every `20` seconds | It is the response server waiting for its next turn. This is normal and needs no action |
 
 ## Roll back [#되돌리기]
 

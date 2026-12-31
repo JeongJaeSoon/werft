@@ -257,7 +257,7 @@
      title to what it names. */
     --werft-space-page-top: var(--werft-space-6);
     --werft-space-page-bottom: var(--werft-space-16);
-    --werft-space-page-head: var(--werft-space-6);
+    --werft-space-page-head: var(--werft-space-4);
     --werft-space-section: var(--werft-space-8);
     --werft-space-block: var(--werft-space-4);
     --werft-space-heading: var(--werft-space-3);
@@ -380,6 +380,9 @@
     --werft-grid-row-padding-y: var(--werft-space-2);
     --werft-row-head-padding-y: var(--werft-space-2);
     --werft-row-min-height: 3rem;
+    /* A row of a list or a setting with a second line, and its padding. */
+    --werft-row-lines-min-height: 4rem;
+    --werft-list-row-padding-y: 0.625rem;
     --werft-row-head-min-height: 2.5rem;
     --werft-row-line-gap: 0.125rem;
     /* An actions column's floor in a grid of rows. */
@@ -432,6 +435,8 @@
       --werft-switch-height: 1.5rem;
       --werft-check-size: 1.125rem;
       --werft-row-min-height: 3.25rem;
+      --werft-row-lines-min-height: 4.25rem;
+      --werft-list-row-padding-y: 0.75rem;
     }
   }
 

@@ -6,8 +6,8 @@ import {
   useMediaQuery,
 } from "@werft-ai/ui";
 import { ArrowLeft } from "lucide-react";
-import { useWorkspaceSettingsNavGroups } from "../components/app-sidebar.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { useWorkspaceSettingsNavGroups } from "../menu/menus.ts";
 import { MenuLink } from "./more.tsx";
 
 /**
@@ -26,10 +26,7 @@ export function MoreSettingsScreen() {
     <>
       {/* The phone's header line says the title; the head stays for screen
           readers and the focus a page change gives the h1. */}
-      <PageHeader
-        className="max-md:sr-only"
-        title={t("nav.workspaceSettings")}
-      />
+      <PageHeader title={t("menu.workspaceSettings")} />
       <div className="flex flex-col gap-5 pt-5">
         {groups.map((group) => (
           <section key={group.label} aria-labelledby={group.label}>
@@ -41,7 +38,7 @@ export function MoreSettingsScreen() {
             </h2>
             <PhoneMenu>
               {group.items.map((item) => (
-                <li key={item.to}>
+                <li key={item.id}>
                   <MenuLink item={item} />
                 </li>
               ))}

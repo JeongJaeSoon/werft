@@ -139,7 +139,7 @@ describe("changing one's own name", () => {
 
     history.push("/members");
     expect((await row("김서연")).textContent).toContain("owner@example.com");
-    history.push(`/members/teams/${TEAM_ID}`);
+    history.push(`/teams/${TEAM_ID}`);
     await screen.findByRole("heading", { name: "결제팀" });
     expect((await row("김서연")).textContent).toContain("owner@example.com");
   });
@@ -232,7 +232,7 @@ describe("a member's photo", () => {
     expect(sources(await profile())).toEqual([MY_PHOTO]);
     // The account page's and the sidebar's.
     expect(sources()).toEqual([MY_PHOTO, MY_PHOTO]);
-    for (const path of ["/members", `/members/teams/${TEAM_ID}`]) {
+    for (const path of ["/members", `/teams/${TEAM_ID}`]) {
       history.push(path);
       if (path !== "/members")
         await screen.findByRole("heading", { name: "결제팀" });

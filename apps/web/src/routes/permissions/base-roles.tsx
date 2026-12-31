@@ -16,22 +16,22 @@ import { EntryTable, EntryTitle, type Pick } from "./entry.tsx";
 const PLACES = {
   general: {
     to: "/settings/workspace",
-    name: "permissions.place.general",
+    name: "menu.general",
     where: "permissions.where.general",
   },
   people: {
     to: "/members",
-    name: "permissions.place.people",
+    name: "menu.members",
     where: "permissions.where.people",
   },
   team: {
-    to: "/members/teams",
-    name: "permissions.place.team",
+    to: "/teams",
+    name: "menu.teams",
     where: "permissions.where.team",
   },
   agent: {
     to: "/agents",
-    name: "permissions.place.agent",
+    name: "menu.agents",
     where: "permissions.where.agent",
   },
 } as const;
@@ -45,7 +45,7 @@ interface BaseRole {
 /** The roles Werft comes with, which no one changes or deletes. */
 const BASE_ROLES = {
   primaryOwner: {
-    name: "permissions.owner",
+    name: "role.primaryOwner",
     can: "permissions.can.primaryOwner",
     place: "general",
   },
@@ -60,22 +60,22 @@ const BASE_ROLES = {
     place: "people",
   },
   teamManager: {
-    name: "permissions.teamManager",
+    name: "role.teamManager",
     can: "permissions.can.teamManager",
     place: "team",
   },
   teamMember: {
-    name: "permissions.teamMember",
+    name: "role.teamMember",
     can: "permissions.can.teamMember",
     place: "team",
   },
   agentManager: {
-    name: "permissions.agentAdmin",
+    name: "role.agentManager",
     can: "permissions.can.agentManager",
     place: "agent",
   },
   agentMember: {
-    name: "permissions.agentMember",
+    name: "role.agentMember",
     can: "permissions.can.agentMember",
     place: "agent",
   },

@@ -71,8 +71,8 @@ describe("today", () => {
     const today = await region("오늘");
     await waitFor(() =>
       expect(linksOf(today)).toEqual([
-        ["끝낸 일1,041사람에게 묻지 않고 988", "/sessions?pick=finished"],
-        ["바로 답한 메시지212", "/sessions?pick=replies"],
+        ["완료한 작업1,041사람에게 묻지 않고 988", "/sessions?pick=finished"],
+        ["바로 답변한 메시지212", "/sessions?pick=replies"],
         ["실패7", "/sessions?pick=failed"],
         ["진행 중9실행 자리 4 / 10", "/sessions?status=running"],
       ]),
@@ -189,7 +189,7 @@ describe("the agents", () => {
     await within(row).findByText("$84.50");
     expect(linksOf(row)).toEqual([
       ["배포 지기", `/agents/${AGENT_ID}`],
-      ["끝낸 일 12", `/sessions?pick=finished&agent_id=${AGENT_ID}`],
+      ["완료한 작업 12", `/sessions?pick=finished&agent_id=${AGENT_ID}`],
       ["실패 2", `/sessions?pick=failed&agent_id=${AGENT_ID}`],
       ["답변 5", `/sessions?pick=replies&agent_id=${AGENT_ID}`],
       ["코드 6", `/achievements?period=month&agent_id=${AGENT_ID}`],
@@ -290,13 +290,19 @@ describe("the agents", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["에이전트", "오늘", "이번 달 비용", "예산 사용", "마지막 활동"]);
+    ).toEqual([
+      "에이전트",
+      "오늘",
+      "이번 달 비용",
+      "예산 사용률",
+      "마지막 활동",
+    ]);
   });
 
   test("no agent has worked: there is no table", async () => {
     renderAt("/", { ...ownerReads, ...answering() });
     await region("비용");
-    expect(headings()).toEqual(["볼 일", "오늘", "비용"]);
+    expect(headings()).toEqual(["할 일", "오늘", "비용"]);
   });
 });
 
@@ -314,24 +320,24 @@ describe("an agent manager's overview", () => {
     const today = await region("오늘");
     expect(linksOf(today)).toEqual([
       [
-        "끝낸 일1,041사람에게 묻지 않고 988",
+        "완료한 작업1,041사람에게 묻지 않고 988",
         "/sessions?pick=finished&relation=assigned",
       ],
-      ["바로 답한 메시지212", "/sessions?pick=replies"],
+      ["바로 답변한 메시지212", "/sessions?pick=replies"],
       ["실패7", "/sessions?pick=failed&relation=assigned"],
       ["진행 중9", "/sessions?status=running&relation=assigned"],
     ]);
     const table = await screen.findByRole("table", {
-      name: "내가 맡은 에이전트",
+      name: "내 담당 에이전트",
     });
     const cost = await within(table).findByRole("link", { name: "$20.00" });
     expect(cost.getAttribute("href")).toBe(`/agents/${AGENT_ID}?tab=budget`);
     expect(
       within(table)
-        .getByRole("link", { name: "끝낸 일 12" })
+        .getByRole("link", { name: "완료한 작업 12" })
         .getAttribute("href"),
     ).toBe(`/sessions?pick=finished&agent_id=${AGENT_ID}&relation=assigned`);
-    expect(headings()).toEqual(["볼 일", "오늘", "내가 맡은 에이전트"]);
+    expect(headings()).toEqual(["할 일", "오늘", "내 담당 에이전트"]);
     // Not hidden by the screen alone: it never asks for the installation's.
     expect(
       api.calls

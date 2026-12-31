@@ -30,7 +30,7 @@ If you find a mismatch with a real provider, report it as an [issue](https://git
 
 Every provider takes four values in werft: Issuer, Client ID, Client secret, and Client authentication. At the IdP you register one value, the **Redirect URI** shown on screen. werft requests the scope `openid email profile` and always sends PKCE (S256).
 
-| Provider | Issuer shape | Address proof | Join without an invite |
+| Provider | Issuer shape | Email verification | Join without an invite |
 | --- | --- | --- | --- |
 | Google Workspace | `https://accounts.google.com` | `email_verified` and the Workspace domain (`hd`) | Only with allowed domains |
 | OneLogin | `https://<subdomain>.onelogin.com/oidc/2` | None by default | Not by default |
@@ -38,17 +38,17 @@ Every provider takes four values in werft: Issuer, Client ID, Client secret, and
 | Okta | `https://<org>.okta.com` or `https://<org>.okta.com/oauth2/<server>` | `email_verified` (UserInfo) | Only with allowed domains |
 | Keycloak | `https://<host>/realms/<realm>` | `email_verified` | Only with allowed domains |
 
-People from a provider without "address proof" come in only through invite links or account linking. Putting allowed domains on such a provider refuses every sign-in (`403`).
+People from a provider without "Email verification" come in only through invite links or account linking. Putting allowed domains on such a provider refuses every sign-in (`403`).
 
 On every provider, **Join without an invite** turns on only with at least one allowed domain. A company IdP often holds guest and partner accounts too, so without a domain anyone with an account at that IdP would join as a member.
 
 <a id="허용-도메인-없이-초대-없이-가입이-켜진-공급자" />
 ### Providers that let people join without an invite and have no allowed domains
 
-A provider that had **Join without an invite** on with no allowed domains before this rule is left as it is. Sign-in and joining work as before. The **Join without an invite** row on the provider's page shows a warning. On such a provider anyone whose email address the provider vouches for joins as a member without an invite. On a provider that does not vouch for addresses (one without "address proof" in the table above) nobody joins without an invite.
+A provider that had **Join without an invite** on with no allowed domains before this rule is left as it is. Sign-in and joining work as before. The **Join without an invite** row on the provider's page shows a warning. On such a provider anyone whose email address the provider vouches for joins as a member without an invite. On a provider that does not vouch for addresses (one without "Email verification" in the table above) nobody joins without an invite.
 
 - Other settings, such as the name, client ID and secret, can be changed as before.
-- To save the rules under **Who can come in**, list at least one allowed domain or turn on **Invited people only** on the sign-in settings page. Otherwise the save is refused with `400 jit_requires_domains`.
+- To save the rules under **Joining rules**, list at least one allowed domain or turn on **Invited people only** on the sign-in settings page. Otherwise the save is refused with `400 jit_requires_domains`.
 - On a provider that vouches for addresses (Okta, Keycloak and so on), list allowed domains. Before that, check the email domains of the members who already joined in the member list. Accounts that already joined stay, but an account outside the allowed domains is refused from its next sign-in (a linked account too).
 - On a provider that does not vouch for addresses (Entra ID, OneLogin by default), do not list domains. Turn on **Invited people only** instead. With a domain list, every account without a proven address is refused, so even accounts already linked could not sign in.
 
@@ -86,7 +86,7 @@ What to create at the IdP: in the Google Cloud console, create an OAuth client o
 
 Rules specific to Google:
 
-- Address proof: `email_verified` is `true` and the address is on `gmail.com` or equals the account's Workspace domain (`hd`). Addresses of other domains attached to a Google account can sign in but are not treated as proven.
+- Email verification: `email_verified` is `true` and the address is on `gmail.com` or equals the account's Workspace domain (`hd`). Addresses of other domains attached to a Google account can sign in but are not treated as proven.
 - With allowed domains, only Workspace accounts are accepted. `hd` must equal the address's domain and be on the list. Personal `gmail.com` accounts cannot get in even with `gmail.com` on the list.
 - With exactly one allowed domain, werft passes `hd` to Google so that accounts of that domain are offered first. The decision is made again from the returned token.
 - An id_token `iss` of `accounts.google.com` without the scheme is also accepted.
@@ -174,7 +174,7 @@ When a test sign-in fails, the code appears under **Reason code** on the result 
 
 | Reason code | Cause | Fix |
 | --- | --- | --- |
-| `provider_unreachable` | No answer from the IdP's token, JWKS, or UserInfo endpoint | Check the network and the hosts in **Where the server sends requests** |
+| `provider_unreachable` | No answer from the IdP's token, JWKS, or UserInfo endpoint | Check the network and the hosts in **Request addresses** |
 | `provider_answered` | The IdP answered with `5xx`, or the JWKS answered with a status other than `200` or with a document that is not a key list | Check the IdP's status and the response from the JWKS address, then test again |
 | `provider_address_not_allowed` | An endpoint's name resolves to an address that may not be called | Check the IdP's DNS |
 | `config_changed` | The settings or the secret changed during the test | Test again |

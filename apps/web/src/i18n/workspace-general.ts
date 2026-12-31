@@ -1,5 +1,5 @@
 export const workspaceGeneralKo = {
-  "workspace.sections": "이 쪽의 구역",
+  "workspace.sections": "목차",
   "workspace.rename.action": "변경",
   "workspace.rename.title": "워크스페이스 이름 변경",
   "workspace.rename.hint":
@@ -39,7 +39,7 @@ export const workspaceGeneralKo = {
   "workspace.transfer.now":
     "바로 넘어갑니다. 받는 사람의 수락을 기다리지 않고, 받는 사람에게 알립니다.",
   "workspace.transfer.after":
-    "넘긴 뒤 나는 오너로 남습니다. 감사 보기, 기록 설정, 로그인 수단은 새 프라이머리 오너만 다룹니다.",
+    "넘긴 뒤 나는 오너로 남습니다. 감사 보기, 기록 설정, 로그인 방법은 새 프라이머리 오너만 다룹니다.",
   "workspace.transfer.undo":
     "되돌리려면 새 프라이머리 오너가 다시 넘겨야 합니다. 넘긴 일은 감사 기록에 남습니다.",
   "workspace.transfer.to": "받는 오너",
@@ -61,7 +61,7 @@ export const workspaceGeneralKo = {
   "workspace.transfer.passwordNow":
     "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
   "workspace.transfer.methodUnconfirmed":
-    "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다. 그때나 원래 수단을 쓸 수 없을 때는 서버 운영자에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
+    "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다. 그때나 원래 방법을 쓸 수 없을 때는 서버 운영자에게 서버에서 admin set-primary-owner 명령으로 넘겨 달라고 요청하세요.",
   "workspace.transfer.notOwner": "이제 프라이머리 오너가 아닙니다.",
   "workspace.transfer.unconfirmed":
     "다시 로그인한 것을 확인하지 못했습니다. 시간이 지났거나 다른 창에서 끝났을 수 있습니다. 다시 해 보세요.",
@@ -168,7 +168,7 @@ export const workspaceGeneralJa: Record<
   keyof typeof workspaceGeneralKo,
   string
 > = {
-  "workspace.sections": "このページの項目",
+  "workspace.sections": "目次",
   "workspace.rename.action": "変更",
   "workspace.rename.title": "ワークスペース名の変更",
   "workspace.rename.hint":

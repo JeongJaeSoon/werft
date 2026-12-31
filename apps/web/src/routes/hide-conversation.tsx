@@ -88,7 +88,7 @@ export function HideConversationScreen() {
         breadcrumb={
           <PageBreadcrumb label={t("shell.breadcrumb")}>
             <PageBreadcrumbLink asChild>
-              <Link to="/sessions/hidden">{t("hiddenConversations.nav")}</Link>
+              <Link to="/sessions/hidden">{t("menu.hiddenConversations")}</Link>
             </PageBreadcrumbLink>
           </PageBreadcrumb>
         }

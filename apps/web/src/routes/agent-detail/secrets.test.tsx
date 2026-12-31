@@ -142,7 +142,7 @@ describe("[보안] an agent's secrets", () => {
     expect(
       shown[2]?.querySelector("td:not(:first-child) [data-slot=badge]")
         ?.textContent,
-    ).toBe("안 씀");
+    ).toBe("미사용");
     expect(
       screen.queryByRole("link", { name: "워크스페이스 비밀 값" }),
     ).toBeNull();
@@ -217,7 +217,7 @@ describe("[보안] an agent's secrets", () => {
     const [own, shared] = await rows();
     for (const row of [own, shared]) {
       expect(row?.textContent).toContain("값 없음");
-      expect(row?.textContent).not.toContain("막힘");
+      expect(row?.textContent).not.toContain("차단됨");
     }
     expect(own?.textContent).toContain("[변경]에서 값을 넣으세요.");
     expect(shared?.textContent).toContain(
@@ -248,7 +248,7 @@ describe("[보안] an agent's secrets", () => {
       },
     );
     const [row] = await rows();
-    expect(row?.textContent).toContain("막힘");
+    expect(row?.textContent).toContain("차단됨");
     expect(row?.textContent).toContain(
       "쓰려면 오너가 외부 사이트 접속에서 차단을 풀어야 합니다.",
     );
@@ -269,7 +269,7 @@ describe("[보안] an agent's secrets", () => {
       const [row] = await rows();
       expect(button(row, "llm.example.com:443 허용하기")).not.toBeNull();
       expect(row?.textContent).toContain("허용하면 요청에 이 값이 붙습니다.");
-      expect(row?.textContent).not.toContain("차단");
+      expect(row?.textContent).not.toContain("오너가 차단한");
     });
   });
 
@@ -293,11 +293,11 @@ describe("[보안] an agent's secrets", () => {
       me(),
     );
     for (const row of await rows()) {
-      expect(row.textContent).toContain("안 씀");
+      expect(row.textContent).toContain("미사용");
       expect(row.textContent).toContain(
         "ghe.example.com 주소로 가는 요청에는 Werft가 관리하는 자격 증명이 붙어, 이 값은 쓰이지 않습니다.",
       );
-      for (const word of ["막힌", "막힘", "허용", "값 없음", "값을 넣으세요"])
+      for (const word of ["막힌", "차단됨", "허용", "값 없음", "값을 넣으세요"])
         expect(row.textContent).not.toContain(word);
     }
     const user = await setupUser();
@@ -405,7 +405,7 @@ describe("[보안] an agent's secrets", () => {
       expect(
         row?.querySelector("td:not(:first-child) [data-slot=badge]")
           ?.textContent,
-      ).toBe("막힘");
+      ).toBe("차단됨");
       expect(button(row, "api.vendor.example:443 허용 요청")).toBeNull();
       expect(row?.textContent).not.toContain("요청 없음");
     },
@@ -512,7 +512,7 @@ describe("[보안] an agent's secrets", () => {
       .slice(1)
       .map((item) => item.textContent ?? "");
     expect(lines[0]).toContain("붙는 비밀 값: DEPLOY_HOOK_KEY");
-    expect(lines[1]).not.toContain("붙는 비밀 값");
+    expect(lines[1]).not.toContain("사용하는 비밀 값");
     expect(lines[2]).toContain("sentry-deploy.example.com:443비밀 값과 함께");
     expect(lines[2]).toContain("붙는 비밀 값: SENTRY_TOKEN");
     expect(lines[3]).toContain("report.example.com:443비밀 값과 함께");
@@ -539,7 +539,7 @@ describe("[보안] an agent's secrets", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["시각", "비밀 값", "요청", "결과", "요청한 사람", "세션"]);
+    ).toEqual(["시각", "비밀 값", "요청", "결과", "요청자", "세션"]);
     expect(
       screen.getByRole("link", { name: "CSV 내려받기" }).getAttribute("href"),
     ).toBe(`${AGENT_LOG}/file?language=ko`);

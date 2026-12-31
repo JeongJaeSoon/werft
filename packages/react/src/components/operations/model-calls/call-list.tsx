@@ -233,7 +233,7 @@ function CallRow({
   return (
     <tr
       className={cn(
-        "relative border-b hover:bg-hover @max-xl/calls:block",
+        "relative border-b last:border-b-0 hover:bg-hover @max-xl/calls:block",
         opened && "bg-active hover:bg-active",
       )}
     >

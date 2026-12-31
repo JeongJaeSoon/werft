@@ -13,7 +13,7 @@
 #   status  tailscale funnel status
 #
 # Afterwards an owner saves https://<host>.ts.net[:<https>] as the events
-# entrance in Settings > Connections & tools > App integrations > Slack (this
+# entrance in Workspace settings > Connections > Slack (this
 # entrance is apart from the console, so CONSOLE_ORIGIN cannot stand for it),
 # then runs Finalize (an install, Recheck on the agent's Slack tab, or
 # `slack-app finalize`).

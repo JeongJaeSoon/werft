@@ -308,7 +308,7 @@ describe("terminate over public HTTP", () => {
 
 describe("default commit identity", () => {
   test(
-    "Claude commits in a new session as the identity the site page explanation/isolation names",
+    "Claude commits in a new session as the identity the site page my-account names",
     async () => {
       const created = await api.createSession(
         scripted(
