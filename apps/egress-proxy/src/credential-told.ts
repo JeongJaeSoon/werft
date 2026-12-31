@@ -21,15 +21,17 @@ export function tells(response: Response, error: AgentError): Response {
   return response;
 }
 
-/** `response`, marked as the other server's own words. */
-export function notTold(response: Response): Response {
-  response.headers.set(WERFT_ERROR_HEADER, "0");
-  return response;
-}
-
 /** What the answer tells an agent; undefined for any other. */
 export const toldIn = (response: Response): AgentError | undefined =>
   TOLD.get(response);
+
+/** `response` in place of `from`: tells what it told, or is marked another server's. */
+export function passesOn(response: Response, from: Response): Response {
+  const told = toldIn(from);
+  if (told !== undefined) return tells(response, told);
+  response.headers.set(WERFT_ERROR_HEADER, "0");
+  return response;
+}
 
 const SERVER: Partial<Record<EgressPurpose, string>> = {
   mcp: "this MCP server",
