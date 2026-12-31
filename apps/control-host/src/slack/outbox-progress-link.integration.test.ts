@@ -576,6 +576,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await setTurn(sessionId, "running");
     await outboxPass({ closeLinks: true });
     await intervalRunning();
+    await Bun.sleep(11_000); // TEMP slow runner
     await endTurn(sessionId, 1, "completed", [[text("Done.")]]);
     await db
       .update(sessions)
@@ -801,6 +802,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await setTurn(sessionId, "queued");
     await outboxPass();
     await intervalRunning();
+    await Bun.sleep(11_000); // TEMP slow runner
     await setTurn(sessionId, "running");
     await outboxPass();
     await db.update(sessionLinks).set({ reportMode: "per_step" });

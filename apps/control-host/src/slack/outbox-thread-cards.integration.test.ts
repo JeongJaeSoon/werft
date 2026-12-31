@@ -105,8 +105,9 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     const held: { status: string; release: () => Promise<void> }[] = [];
     let calls = 0;
     const slackApi: Pick<SlackBotApi, "setStatus"> = {
-      setStatus: (token, input) => {
+      setStatus: async (token, input) => {
         calls += 1;
+        await Bun.sleep(3_000); // TEMP slow runner
         if (held.length > 0) return api.setStatus(token, input);
         return new Promise<void>((resolve, reject) => {
           held.push({
@@ -519,6 +520,7 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     const verifyApp = () =>
       db.execute(sql`UPDATE slack_installations SET verified_at = now()`);
     await verifyApp();
+    await Bun.sleep(3_000); // TEMP slow runner
     await outboxPass({ slack: counting });
     expect(calls).toBe(3);
     // Refused again after that verify: not asked until the next one.
@@ -835,6 +837,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     });
     await settleSession(db, sessionId);
     await outboxPass();
+    await Bun.sleep(3_000); // TEMP slow runner
     await outboxPass();
     const [card] = posted();
     if (!card) throw new Error("no card posted");
@@ -909,6 +912,7 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       slack: {
         updateMessage: async () => {
           edits += 1;
+          await Bun.sleep(4_000); // TEMP slow runner
           if (edits === 1) await park();
         },
       },
