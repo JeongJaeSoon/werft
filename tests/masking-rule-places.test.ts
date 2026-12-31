@@ -196,7 +196,7 @@ const WIRED: readonly (readonly [place: string, file: string, text: RegExp])[] =
     [
       "the routine whose run began a direct message's thread",
       "api/conversation-console.ts",
-      /createDirectMessageReadService\(\{[^;]*checked: wireCompanyMasking\(db\)\.checked,/,
+      /const talkReads = \{[^;]*checked: wireCompanyMasking\(db\)\.checked,[^;]*\};\s*const directMessages = createDirectMessageReadService\(talkReads\);/,
     ],
     [
       "the routine a task's proposal is of",
