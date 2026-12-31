@@ -8,6 +8,7 @@ import {
   FieldLabel,
   Input,
   RowAction,
+  SettingRow,
   Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
@@ -38,7 +39,7 @@ function outOfBounds(t: Translate, days: number): string | null {
 }
 
 /**
- * How many days the audit log shows, on one line. The primary owner changes
+ * How many days the audit log shows, as one row. The primary owner changes
  * it in a dialog; anyone else sees it locked, and why.
  */
 export function AuditRetention({
@@ -83,28 +84,36 @@ export function AuditRetention({
   if (!workspace) return null;
   const current = workspace.settings.audit_retention_days;
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-2 max-md:flex-nowrap max-md:justify-between">
-        <Text variant="meta">
-          {t(copied ? "auditExport.copied" : "auditLog.retention", {
-            days: String(current),
-          })}
-        </Text>
-        <RowAction
-          aria-label={t("limits.changeOf", { name: t("workspace.retention") })}
-          aria-describedby={withheld ? noteId : undefined}
-          disabled={withheld !== undefined}
-          onClick={(event) => {
-            onOutcome(null);
-            setRefused(null);
-            setOpener(event.currentTarget);
-            setOpen(true);
-          }}
-        >
-          {t("limits.change")}
-        </RowAction>
-        <LockedNote id={noteId} reason={withheld} />
-      </div>
+    <>
+      <SettingRow
+        title={t("workspace.retention")}
+        description={t(copied ? "auditExport.copied" : "auditLog.keptAll", {
+          days: String(current),
+        })}
+        meta={<LockedNote id={noteId} reason={withheld} />}
+        actions={
+          <>
+            <Text as="span" variant="sub">
+              {t("auditLog.days", { count: current })}
+            </Text>
+            <RowAction
+              aria-label={t("limits.changeOf", {
+                name: t("workspace.retention"),
+              })}
+              aria-describedby={withheld ? noteId : undefined}
+              disabled={withheld !== undefined}
+              onClick={(event) => {
+                onOutcome(null);
+                setRefused(null);
+                setOpener(event.currentTarget);
+                setOpen(true);
+              }}
+            >
+              {t("limits.change")}
+            </RowAction>
+          </>
+        }
+      />
       <FormDialog
         open={open}
         onOpenChange={setOpen}
@@ -138,6 +147,6 @@ export function AuditRetention({
           <FieldDescription>{t("workspace.retentionFoot")}</FieldDescription>
         </Field>
       </FormDialog>
-    </div>
+    </>
   );
 }

@@ -114,6 +114,62 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     expect(page.items.some((row) => "renamed" in row)).toBe(false);
   });
 
+  test("a revoked token's receipt says its server and end, and only what no one asked for is automatic", async () => {
+    const ownerId = await workspace();
+    const written = (
+      operation: string,
+      result: Record<string, unknown>,
+      actor: (typeof receipts.$inferInsert)["actor"] = null,
+    ) =>
+      receipt(ownerId, {
+        operation,
+        targetRef: { resource: { kind: "workspace", id: ownerId } },
+        result,
+        actor,
+      });
+    const person = { ...byAgent(randomUUID()), agent_id: null };
+    const ended = { server_id: randomUUID(), subject: "workspace" };
+    const ids = [
+      await written("revoke_mcp_token", {
+        ...ended,
+        name: "linear",
+        outcome: "gave_up",
+      }),
+      // The server's row was gone.
+      await written("revoke_mcp_token", {
+        ...ended,
+        name: "",
+        outcome: "revoked",
+      }),
+      await written("register_extension", { by: "sync" }),
+      await written("register_extension", { by: "sync" }, person),
+      // Such as an operator's command: who did it is not on record.
+      await written("revoke_execution", { outcome: "stopped" }),
+    ];
+    const { items } = await createPostgresAuditLogReader(db).page(
+      ownerId,
+      {},
+      undefined,
+      10,
+    );
+    const rows = new Map(items.map((row) => [row.id, row]));
+    for (const row of items) auditEventSchema.parse(row);
+    expect(ids.map((id) => rows.get(id)?.token_revocation)).toEqual([
+      { server: "linear", outcome: "gave_up" },
+      { server: null, outcome: "revoked" },
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(ids.map((id) => rows.get(id)?.automatic)).toEqual([
+      true,
+      true,
+      true,
+      undefined,
+      undefined,
+    ]);
+  });
+
   const byAgent = (agentId: string) => ({
     principal: { kind: "user" as const, id: randomUUID() },
     actor_user_id: null,

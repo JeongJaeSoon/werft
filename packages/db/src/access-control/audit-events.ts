@@ -166,6 +166,16 @@ const routineIdOf = sql<string | null>`CASE
     AND ${receipts.result} ->> 'routine_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   THEN ${receipts.result} ->> 'routine_id' END`;
 
+// What the platform did by itself. An actor alone does not tell: a receipt of a
+// person no account is linked to, or of an operator's command, has none either.
+const automatic = sql<boolean>`(
+  coalesce(jsonb_typeof(${receipts.actor}), 'null') = 'null'
+  AND (
+    ${receipts.operation} = 'revoke_mcp_token'
+    OR coalesce(${receipts.result} ->> 'by', '') IN ('sync', 'env_import')
+  )
+)`;
+
 // What a filter keeps of each table, so a count reads the rows a page lists.
 function matching(ownerId: string, filter: AuditLogFilter, start: string) {
   const userId = filter.actor_user_id?.toLowerCase();
@@ -364,6 +374,13 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   THEN jsonb_build_object(
                     'before', ${receipts.result} ->> 'name_before',
                     'after', ${receipts.result} ->> 'name_after') END`,
+                tokenRevocation: sql<AuditEvent["token_revocation"] | null>`CASE
+                  WHEN ${receipts.operation} = 'revoke_mcp_token'
+                    AND ${receipts.result} ->> 'outcome' IS NOT NULL
+                  THEN jsonb_build_object(
+                    'server', nullif(${receipts.result} ->> 'name', ''),
+                    'outcome', ${receipts.result} ->> 'outcome') END`,
+                automatic,
               })
               .from(receipts)
               .where(
@@ -439,6 +456,10 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             ...(row.egressBlock && { egress_block: true as const }),
             ...(row.package && { package: row.package }),
             ...(row.renamed && { renamed: row.renamed }),
+            ...(row.tokenRevocation && {
+              token_revocation: row.tokenRevocation,
+            }),
+            ...(row.automatic && { automatic: true as const }),
           };
         }),
       ].sort(newerFirst);

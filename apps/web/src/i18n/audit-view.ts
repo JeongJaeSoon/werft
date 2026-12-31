@@ -42,7 +42,7 @@ export const auditViewKo = {
   "auditView.reason.kindPick": "종류 고르기",
   "auditView.reason.text": "사유",
   "auditView.reason.textHint": "1,000자까지.",
-  "auditView.reason.reference": "근거 번호",
+  "auditView.reason.reference": "관련 문서 번호",
   "auditView.reason.referenceHint": "티켓이나 문서의 번호입니다. 200자까지.",
   "auditView.category.security_incident": "보안 사고",
   "auditView.category.legal_request": "법무 요청",
@@ -59,7 +59,7 @@ export const auditViewKo = {
   "auditView.author.guest": "게스트",
   "auditView.author.external": "다른 회사",
   "auditView.author.unconfirmed": "소속을 확인하지 못함",
-  "auditView.answer": "에이전트 답",
+  "auditView.answer": "에이전트 답변",
   "auditView.answerNote":
     "답에는 실패한 시도와 턴이 끝난 뒤에 쓴 글도 들어 있어, 사용자에게 나간 답과 다를 수 있습니다.",
   "auditView.answerArchived": "보관소로 옮겨져 여기서는 볼 수 없습니다.",
@@ -90,11 +90,11 @@ export const auditViewKo = {
   "auditView.toolLost":
     "서버의 파일 저장소가 이 턴의 도구 호출이 들었을 수 있는 파일을 잃었습니다. 되살릴 수 없습니다.",
   "auditView.toolTruncated": "내용이 많아 뒤의 호출은 보이지 않습니다.",
-  "auditView.opened": "이 대화에서 열린 세션",
+  "auditView.opened": "연결된 세션",
   "auditView.settings": "감사 설정",
-  "auditView.slack": "열람할 때 Slack 원문 보이기",
+  "auditView.slack": "Slack 원문 표시",
   "auditView.slackHint":
-    "끄면 사람이 Slack에 쓴 글의 자리에 “설정으로 가려짐”과 Slack 링크만 나옵니다. 웹에서 쓴 글, 에이전트 답, 세션 기록의 나머지는 그대로 보입니다. 에이전트 답이 원문을 옮겨 적은 부분은 가려지지 않습니다. 프라이머리 오너만 바꾸고, 바꾼 일은 감사 기록에 남습니다.",
+    "끄면 사람이 Slack에 쓴 글의 자리에 “설정으로 가려짐”과 Slack 링크만 나옵니다. 웹에서 쓴 글, 에이전트 답변, 세션 기록의 나머지는 그대로 보입니다. 에이전트 답변이 원문을 옮겨 적은 부분은 가려지지 않습니다. 프라이머리 오너만 바꾸고, 바꾼 일은 감사 기록에 남습니다.",
   "auditView.slackShown": "지금은 원문이 보입니다.",
   "auditView.slackHidden": "지금은 원문을 가립니다.",
   "auditView.slackOffTitle": "Slack 원문을 가릴까요?",
@@ -164,7 +164,7 @@ export const auditViewEn = {
   "auditView.author.guest": "Guest",
   "auditView.author.external": "Another company",
   "auditView.author.unconfirmed": "Company could not be checked",
-  "auditView.answer": "Agent answer",
+  "auditView.answer": "Agent's answer",
   "auditView.answerNote":
     "Answers include text from failed attempts and text written after a turn ended, so they can differ from the reply people received.",
   "auditView.answerArchived": "Moved to the archive. It cannot be read here.",
@@ -197,9 +197,9 @@ export const auditViewEn = {
     "The server's file storage lost a file that this turn's tool calls may have been in. It cannot be brought back.",
   "auditView.toolTruncated":
     "There is too much to show. Later calls are left out.",
-  "auditView.opened": "Sessions opened from this conversation",
+  "auditView.opened": "Related sessions",
   "auditView.settings": "Audit settings",
-  "auditView.slack": "Show Slack originals during a review",
+  "auditView.slack": "Show Slack originals",
   "auditView.slackHint":
     "When off, what a person wrote in Slack shows only “Hidden by a setting” and a Slack link. Text written on the web, agent answers and the rest of a session record still show. Parts of the original that an agent's answer quotes are not hidden. Only the primary owner changes this, and each change is kept in the audit log.",
   "auditView.slackShown": "Originals are shown now.",
@@ -253,7 +253,7 @@ export const auditViewJa = {
   "auditView.reason.kindPick": "種類を選択",
   "auditView.reason.text": "理由",
   "auditView.reason.textHint": "1,000 文字まで。",
-  "auditView.reason.reference": "根拠番号",
+  "auditView.reason.reference": "参照番号",
   "auditView.reason.referenceHint": "チケットや文書の番号です。200 文字まで。",
   "auditView.category.security_incident": "セキュリティ事故",
   "auditView.category.legal_request": "法務からの依頼",
@@ -303,9 +303,9 @@ export const auditViewJa = {
   "auditView.toolLost":
     "サーバーのファイルストレージが、このターンのツール呼び出しが入っていた可能性のあるファイルを失いました。元に戻せません。",
   "auditView.toolTruncated": "内容が多いため、後の呼び出しは表示されません。",
-  "auditView.opened": "この会話から開かれたセッション",
+  "auditView.opened": "関連セッション",
   "auditView.settings": "監査の設定",
-  "auditView.slack": "閲覧時に Slack の原文を表示",
+  "auditView.slack": "Slack の原文を表示",
   "auditView.slackHint":
     "オフにすると、人が Slack に書いた文面の場所には「設定により非表示」と Slack へのリンクのみが表示されます。Web で書いた文面、エージェントの回答、セッション記録のその他はそのまま表示されます。エージェントの回答が原文を引用した部分は非表示になりません。プライマリーオーナーのみが変更でき、変更は監査ログに残ります。",
   "auditView.slackShown": "現在、原文は表示されます。",
