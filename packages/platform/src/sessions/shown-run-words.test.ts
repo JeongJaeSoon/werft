@@ -69,7 +69,7 @@ test("what could not be checked is withheld", async () => {
     ],
     failing,
   );
-  expect(turn).toEqual({
+  expect(turn as unknown).toEqual({
     message: "[This text is not shown: it could not be checked for secrets]",
     routine: { id: "r" } as never,
   });
