@@ -17,6 +17,9 @@ export type GitHubAuthor = {
   isBot: boolean;
 };
 
+/** The GitHub App a person's text was written through. */
+export type GitHubViaApp = { id: number | null; clientId: string | null };
+
 /** One text on an issue or a pull request, with what it says. */
 export type GitHubWords = {
   source: GitHubWordsSource;
@@ -32,6 +35,8 @@ export type GitHubWords = {
   author: GitHubAuthor | null;
   /** Whether the App this grant is of wrote it. */
   byThisApp: boolean;
+  /** Null when GitHub names no App: it does not for each kind of token. */
+  viaApp: GitHubViaApp | null;
   /** The first comment of the thread a comment on a line answers in. */
   replyTo: number | null;
   /** The file and line a comment on a line is about. */

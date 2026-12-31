@@ -55,6 +55,8 @@ export type GitHubWork = {
   pullRequestUrl?: string;
   /** A pull_request that closes one the session may not have opened. */
   closesOther?: true;
+  /** merge only: the pull request's number. */
+  merges?: number;
   /**
    * A workspace owner closes the pull request from the console, with a
    * reason: an owner's end of the session does not refuse it. A stop does.
@@ -202,6 +204,8 @@ const REFUSAL_MESSAGES: Partial<Record<GitHubRefusal, string>> = {
     "This session did not open the pull request, so this call does not close it. `close_other_pull_request` closes it when a person asked for that",
   mention_not_permitted:
     "Whoever wrote the comment on GitHub may not have this done: it takes write access to the repository, a GitHub account linked in Werft and the use of this agent. Say so in your answer, and do not try again",
+  mention_late:
+    "The comment on GitHub that asks for this was written over an hour before its turn began, and the pull request may have changed since. Nothing was merged. Say so in your answer, and that they can call you again if it is still to be merged; do not try again",
   answers_comment_only:
     "A comment on GitHub asked for this turn, and `answer_comment` is the only tool that comments on GitHub in it",
 };
@@ -327,9 +331,15 @@ export type GitHubSessionContext = {
   /**
    * The turn it runs goes on for a comment on GitHub: GitHub's number of who
    * wrote it, and whether they are linked and may use the agent now. A merge
-   * or a close is theirs, whoever first asked for the session's work.
+   * or a close is theirs, whoever first asked for the session's work. `late`:
+   * its turn began long after it was written, and it merges at most the pull
+   * request it is on, `unchanged` since then.
    */
-  mention?: { authorId: number; permitted: boolean };
+  mention?: {
+    authorId: number;
+    permitted: boolean;
+    late?: { unchanged: { repositoryId: string; number: number } | null };
+  };
   ownerId: string;
   sessionId: string;
   repositoryId: string | null;

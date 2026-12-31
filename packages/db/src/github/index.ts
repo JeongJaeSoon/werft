@@ -6,7 +6,10 @@ export {
 export {
   createMentionRows,
   mentionOf,
+  mentionsOnItem,
   moveMention,
+  settleMention,
+  writingOrder,
 } from "./github-mentions.ts";
 export {
   agentGitHubSettingsOf,
@@ -46,6 +49,7 @@ export {
   worksToArm,
 } from "./github-work.ts";
 export { actorOf, sessionGitHubMcpOf } from "./mcp-egress.ts";
+export { writerUnseen } from "./mention-people.ts";
 export {
   attemptReadsOnly,
   causeIsLookAround,

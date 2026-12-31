@@ -25,7 +25,7 @@ type RawWords = {
   path?: string;
   line?: number | null;
   original_line?: number | null;
-  performed_via_github_app?: { id?: number } | null;
+  performed_via_github_app?: { id?: number; client_id?: string } | null;
   created_at?: string;
   updated_at?: string;
 };
@@ -84,6 +84,7 @@ export function mentionCallsOf(deps: {
         ? raw.number
         : numberIn(source === "line" ? raw.pull_request_url : raw.issue_url);
     const { user, created_at: created, updated_at: updated } = raw;
+    const via = raw.performed_via_github_app;
     if (
       number === undefined ||
       !Number.isSafeInteger(number) ||
@@ -107,7 +108,10 @@ export function mentionCallsOf(deps: {
         user?.id === undefined || user.login === undefined
           ? null
           : { id: user.id, login: user.login, isBot: user.type === "Bot" },
-      byThisApp: raw.performed_via_github_app?.id === appId,
+      byThisApp: via?.id === appId,
+      viaApp: via
+        ? { id: via.id ?? null, clientId: via.client_id ?? null }
+        : null,
       replyTo: raw.in_reply_to_id ?? null,
       at:
         source === "line" && raw.path !== undefined

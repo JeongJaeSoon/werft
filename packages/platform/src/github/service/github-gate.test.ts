@@ -1870,6 +1870,73 @@ describe("merge", () => {
       },
     );
 
+    describe("asked for long before its turn began", () => {
+      const here = { repositoryId: "app", number: 7 };
+      const late = (unchanged: typeof here | null) => {
+        const world = asked();
+        world.state.mention = {
+          authorId: WRITER,
+          permitted: true,
+          late: { unchanged },
+        };
+        return world;
+      };
+      const merges = async (
+        world: ReturnType<typeof asked>,
+        number: number,
+      ) => {
+        const { api } =
+          (await world.grant({ purpose: "merge", merges: number })) ?? {};
+        if (api === undefined) throw new Error("no grant");
+        return api.mergePullRequest(MERGE);
+      };
+
+      test("a merge is done only on the pull request it was written on, unchanged since", async () => {
+        await merges(late(here), 7);
+        for (const [unchanged, number] of [
+          [here, 8],
+          [{ ...here, repositoryId: "docs-site" }, 7],
+          [null, 7],
+        ] as const) {
+          expect((await refused(merges(late(unchanged), number))).reason).toBe(
+            "mention_late",
+          );
+        }
+      });
+
+      test("a merge that names no pull request is refused", async () => {
+        expect(
+          (await refused(does(late(here), { purpose: "merge" }))).reason,
+        ).toBe("mention_late");
+      });
+
+      test("a close is done as ever", async () => {
+        for (const [name, work] of works.slice(1)) {
+          const world = late(null);
+          await does(world, work);
+          expect(
+            world.receipts.filter(({ status }) => status === "failed"),
+            name,
+          ).toEqual([]);
+        }
+      });
+
+      test("is judged again just before the merge is written", async () => {
+        const world = late(here);
+        const { api } =
+          (await world.grant({ purpose: "merge", merges: 7 })) ?? {};
+        world.state.mention = {
+          authorId: WRITER,
+          permitted: true,
+          late: { unchanged: null },
+        };
+        expect(
+          (await refused(api?.mergePullRequest(MERGE) ?? Promise.resolve()))
+            .reason,
+        ).toBe("mention_late");
+      });
+    });
+
     test("the switches hold for it as for anyone: off, it is merge_off", async () => {
       for (const [off, offIn] of [
         [{ github: settings() }, "agent"],

@@ -369,7 +369,7 @@ export type {
   ArchiveChunkRow,
   ArchivedEventCache,
 } from "./session-event-archives.ts";
-export { recordEvent, recordStatus } from "./session-events.ts";
+export { recordEvent, recordStatus, settleStatus } from "./session-events.ts";
 export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,

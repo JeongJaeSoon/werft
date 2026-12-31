@@ -543,6 +543,19 @@ export const githubMentions = pgTable(
     answerId: bigint("answer_id", { mode: "number" }),
     /** The comments the agent answered with, by the turn each is of. */
     answers: jsonb().$type<Record<string, number>>().notNull().default({}),
+    /** When its writer wrote it, or edited it last: GitHub's own time. */
+    calledAt: timestamp("called_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    /** The pull request's head as it was written; null where not known. */
+    headSha: text("head_sha"),
+    /**
+     * Begun long after it was written. A merge is then done for it only on
+     * its own pull request, with `head_sha` kept while that is still its head.
+     */
+    late: boolean().notNull().default(false),
+    /** When GitHub last said that its writer may write to the repository. */
+    writerSeenAt: timestamp("writer_seen_at", { withTimezone: true }),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

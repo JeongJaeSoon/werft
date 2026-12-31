@@ -1,6 +1,7 @@
 import {
   CLOSING_ADMISSION_STATES,
   type RequesterAuth,
+  TURN_PERMISSION_REVOKED_REASON,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import {
@@ -13,8 +14,13 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { turnRowPlace, workspaceStopHolds } from "../access-control/index.ts";
+import {
+  turnRowPlace,
+  workspaceStopHolds,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { newTurnSources } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
@@ -23,7 +29,10 @@ import {
   endWorkOf,
   giveMentioned,
   mentionOf,
+  mentionsOnItem,
   moveMention,
+  settleMention,
+  writingOrder,
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { githubMentions, sessions, turns } from "../schema.ts";
@@ -31,12 +40,16 @@ import {
   type AskerKindParticipation,
   askerNow,
   type CutTurnRequesterParticipation,
+  cancelQueuedInput,
+  lastTurnSequence,
   lastTurnStatus,
   mentionIdOf,
   queueUnsentTurn,
   requesterRootOf,
   requesterStands,
   sessionOutOfSight,
+  sessionRests,
+  settleStatus,
   turnAwaitsInput,
   turnCallerRefusal,
 } from "../sessions/index.ts";
@@ -59,10 +72,15 @@ const standsNow = () => sql<"open" | "busy" | "stopped" | "ended">`CASE
   WHEN s.source_deleted_at IS NOT NULL
     OR s.admission_state IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}) THEN 'ended'
   WHEN s.takeover_required_at IS NOT NULL OR s.admission_state <> 'active'
-    OR ${turnAwaitsInput(sql`s.id`)} THEN 'stopped'
+    OR ${turnAwaitsInput(sql`s.id`)} OR ${sessionRests(sql`s.id`)} THEN 'stopped'
   WHEN NOT ${sessionIdle(sql`s.id`)} THEN 'busy'
   WHEN coalesce(${lastTurnStatus(sql`s.id`)}
-    IN ('interrupted', 'cancelled', 'outcome_unknown'), false) THEN 'stopped'
+    IN ('interrupted', 'cancelled', 'outcome_unknown'), false)
+    -- One taken out of line for its asker's sake stopped no work.
+    AND NOT EXISTS (SELECT 1 FROM turns lt WHERE lt.session_id = s.id
+      AND lt.status = 'cancelled'
+      AND lt.terminal_reason = ${TURN_PERMISSION_REVOKED_REASON}
+      AND lt.sequence = (${lastTurnSequence(sql`s.id`, "mt")})) THEN 'stopped'
   ELSE 'open' END`;
 
 /** The sessions `github_work` rows name, newest work first, as they stand. */
@@ -153,9 +171,11 @@ export async function worksForMention(
 const turnFor = (id: string) =>
   sql`t.requester_auth -> 'root' ->> 'mention_id' = ${id}`;
 
-/** What a wait that follows the pull request wakes, `t`, answers no comment. */
-const ofNoFollow = sql`NOT EXISTS (SELECT 1 FROM agent_waits w
-  WHERE w.id::text = t.requester_auth ->> 'wait_id' AND w.follows_reviews)`;
+/** What was asked for: a turn nobody asked for, `t`, answers no comment. */
+const asked = sql`(t.requester_auth ->> 'unasked') IS DISTINCT FROM 'true'`;
+
+/** How soon before a turn may start its mention's writer is asked of. */
+const SEEN_LATELY = sql`now() - interval '30 seconds'`;
 
 export function createMentionStoreWith(
   db: Database,
@@ -170,6 +190,96 @@ export function createMentionStoreWith(
     },
 
     guests: (item) => worksOf(db, item, "guest"),
+
+    async before(mention) {
+      const rows = await db
+        .select({ row: githubMentions, ownerId: sessions.ownerId })
+        .from(githubMentions)
+        .innerJoin(sessions, eq(sessions.id, githubMentions.sessionId))
+        .where(
+          and(
+            mentionsOnItem(mention),
+            eq(githubMentions.workspaceId, mention.workspaceId),
+            inArray(githubMentions.state, ["waiting", "working"]),
+            sql`${writingOrder(sql.raw('"github_mentions"'))}
+              < (SELECT me.called_at, me.comment_id, me.id
+                FROM ${githubMentions} me WHERE me.id = ${mention.id}::uuid)`,
+          ),
+        );
+      const seen = await Promise.all(
+        rows.map(async ({ row, ownerId }) =>
+          (await sessionOutOfSight(db, ownerId, row.sessionId ?? ""))
+            ? []
+            : [mentionOf(row)],
+        ),
+      );
+      return seen.flat();
+    },
+
+    async turnsDue(limit) {
+      const t = alias(turns, "t");
+      const due = await db
+        .select({
+          row: githubMentions,
+          sessionId: t.sessionId,
+          turnId: t.id,
+          first: sql<boolean>`t.requester_auth ->> 'method' = 'github_mention'
+            AND t.requester_auth -> 'carried_from' IS NULL`,
+        })
+        .from(t)
+        .innerJoin(
+          githubMentions,
+          sql`${githubMentions.id} = (t.requester_auth -> 'root' ->> 'mention_id')::uuid`,
+        )
+        .where(
+          and(
+            eq(t.status, "queued"),
+            asked,
+            sql`coalesce(${githubMentions.writerSeenAt} <= ${SEEN_LATELY}, true)`,
+            sql`NOT EXISTS (SELECT 1 FROM turns e
+              WHERE e.session_id = t.session_id AND e.sequence < t.sequence
+                AND e.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`,
+            sql`NOT ${workspaceStoppedOf(sql`${githubMentions.workspaceId}`)}`,
+          ),
+        )
+        .orderBy(asc(t.id))
+        .limit(limit);
+      return due.map(({ row, ...turn }) => ({
+        ...turn,
+        mention: mentionOf(row),
+      }));
+    },
+
+    withdraw: ({ mention, sessionId, turnId }, outcome) =>
+      transactionWithBindingRetry(db, async (tx) => {
+        await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId))
+          .for("update");
+        const [turn] = await tx
+          .select({ id: turns.id })
+          .from(turns)
+          .where(and(eq(turns.id, turnId), eq(turns.status, "queued")));
+        if (turn === undefined) return false;
+        const now = await dbNow(tx);
+        await cancelQueuedInput(tx, sessionId, {
+          by: "permission revocation",
+          turnId,
+          now,
+        });
+        await settleStatus(tx, { sessionId, now });
+        await notifyAfterCommit(tx, "session_events", sessionId);
+        if (outcome === "again") {
+          await moveMention(tx, mention.id, {
+            state: "received",
+            sessionId: null,
+            turnSequence: null,
+            nextTryAt: DB_NOW,
+          });
+        } else await settleMention(tx, mention, outcome);
+        return true;
+      }),
 
     hand: (mention, { sessionId, message, asksChange }) =>
       transactionWithBindingRetry(db, async (tx) => {
@@ -274,6 +384,8 @@ export function createMentionStoreWith(
           WHERE m.id = ${id}::uuid AND m.workspace_id = ${workspaceId}::uuid
             AND t.requester_auth ->> 'method' = 'github_mention'
             AND t.requester_auth ->> 'mention_id' = ${id}
+            -- Taken out of line, it began nothing.
+            AND t.terminal_reason IS DISTINCT FROM ${TURN_PERMISSION_REVOKED_REASON}
           LIMIT 1`),
       );
       return row?.id ?? null;
@@ -340,7 +452,7 @@ export function createMentionStoreWith(
                 : // One cut off and run again by itself is the later one.
                   sql`t.sequence >= ${turnSequence} AND t.requester_auth ->> 'method' <> 'wait'`
             }
-            AND ${ofNoFollow}
+            AND ${asked}
           ORDER BY t.sequence ${told ? sql`ASC` : sql`DESC`} LIMIT 1`),
       );
       if (turn === undefined) {
@@ -350,7 +462,9 @@ export function createMentionStoreWith(
               EXISTS (SELECT 1 FROM agent_waits w JOIN turns t
                 ON t.session_id = w.session_id AND t.sequence = w.armed_turn_sequence
                 WHERE w.session_id = ${sessionId}::uuid AND w.state <> 'ended'
-                  AND NOT w.follows_reviews AND ${turnFor(id)}) AS waits
+                  -- One that only follows the pull request was asked by nobody.
+                  AND NOT (w.unasked OR (w.follows_reviews AND w.note IS NULL))
+                  AND ${turnFor(id)}) AS waits
             FROM github_mentions m WHERE m.id = ${id}::uuid`),
         );
         return left?.waits === true
@@ -379,7 +493,7 @@ export function createMentionStoreWith(
             eq(t.sessionId, sessionId),
             eq(t.attemptId, attemptId),
             eq(t.status, "running"),
-            ofNoFollow,
+            asked,
           ),
         );
       const id = mentionIdOf(turn?.auth);

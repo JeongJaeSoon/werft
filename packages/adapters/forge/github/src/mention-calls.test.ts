@@ -66,6 +66,9 @@ describe("what people wrote", () => {
                   performed_via_github_app: { id: APP_ID },
                 }),
                 raw(6, { user: null }),
+                raw(8, {
+                  performed_via_github_app: { id: 12, client_id: "Iv1.other" },
+                }),
               ],
       ),
     );
@@ -85,10 +88,17 @@ describe("what people wrote", () => {
         onPullRequest: true,
         author: { id: 41, login: "mina", isBot: false },
         byThisApp: false,
+        viaApp: null,
       },
       { id: 4, onPullRequest: false },
       { id: 5, byThisApp: true, author: { isBot: true } },
       { id: 6, author: null },
+      {
+        id: 8,
+        author: { isBot: false },
+        byThisApp: false,
+        viaApp: { id: 12, clientId: "Iv1.other" },
+      },
     ]);
     for (const request of asked) {
       expect(request).toContain("sort=updated&direction=asc");

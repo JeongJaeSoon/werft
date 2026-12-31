@@ -1,5 +1,9 @@
 import type { AgentUsageScope } from "@werft-ai/contracts";
-import type { GitHubAuthor, GitHubWordsSource } from "./github-mention-api.ts";
+import type {
+  GitHubAuthor,
+  GitHubViaApp,
+  GitHubWordsSource,
+} from "./github-mention-api.ts";
 
 /**
  * `received`: taken in, nothing decided yet. `waiting`: for the session it
@@ -29,6 +33,7 @@ export const GITHUB_MENTION_OUTCOMES = [
   "unknown_agent",
   "which_agent",
   "session_stopped",
+  "late",
   // Told why, once for each issue or pull request, by an earlier one.
   "told_before",
   "answered",
@@ -73,6 +78,22 @@ export type GitHubMention = MentionPlace & {
   asksChange: boolean;
   /** How often working on it failed. */
   attempts: number;
+  /** When its writer wrote it, or edited it last. */
+  calledAt: Date;
+  /** The pull request's head as it was written; null where not known. */
+  headSha: string | null;
+};
+
+/** When a text called the App, and on what. */
+export type MentionCall = { at: Date; headSha: string | null };
+
+/** A turn in line for a mention, whose writer is to be asked of anew first. */
+export type MentionTurnDue = {
+  mention: GitHubMention;
+  sessionId: string;
+  turnId: number;
+  /** What the comment asked for has not begun. */
+  first: boolean;
 };
 
 /** A repository read for mentions, and from when each list is. */
@@ -152,9 +173,13 @@ export interface GitHubMentionStore {
   appOf(
     connectionId: string,
   ): Promise<{ workspaceId: string; slug: string } | null>;
-  /** The repositories read from now on. One that is not listed is let go. */
+  /**
+   * The repositories read from now on. One that is not listed is let go, but
+   * only where the list is `whole`: what is let go is read from anew later.
+   */
   follow(
     repositories: readonly { workspaceId: string; repositoryId: string }[],
+    whole: boolean,
   ): Promise<void>;
   /** Those whose read is due, taken for this pass alone. */
   readsDue(limit: number): Promise<MentionReading[]>;
@@ -174,9 +199,36 @@ export interface GitHubMentionStore {
     repositoryId: string,
   ): Promise<{ workspaceId: string; slug: string } | null>;
   /** False when the text was taken in before, whoever saw it first. */
-  take(place: MentionPlace, author: GitHubAuthor): Promise<boolean>;
-  /** Those due, each held for this pass for a while. */
+  take(
+    place: MentionPlace,
+    author: GitHubAuthor,
+    call: MentionCall,
+  ): Promise<boolean>;
+  /**
+   * Those due, each held for this pass for a while. Of one issue or pull
+   * request they come in the order they were written, whatever replica asks:
+   * one waits while an earlier one is not decided on.
+   */
   due(limit: number): Promise<GitHubMention[]>;
+  /**
+   * Those written earlier on the same issue or pull request that wait for a
+   * session or are worked on in one, but for a session kept out of sight.
+   */
+  before(mention: GitHubMention): Promise<GitHubMention[]>;
+  /** Begun late: with `headSha` when nothing was pushed there since. */
+  late(id: string, headSha: string | null): Promise<void>;
+  /** GitHub said just now that its writer may write to the repository. */
+  writerSeen(id: string): Promise<void>;
+  /** The turns in line for a mention whose writer was last seen a while ago. */
+  turnsDue(limit: number): Promise<MentionTurnDue[]>;
+  /**
+   * Takes the turn out of line, and is done with its mention for `outcome`,
+   * or has that decided on anew. False when the turn had started, or ended.
+   */
+  withdraw(
+    turn: MentionTurnDue,
+    outcome: GitHubMentionOutcome | "again",
+  ): Promise<boolean>;
   /** `failed` counts one more try that came to nothing. */
   again(id: string, at: Date, failed?: true): Promise<void>;
   settle(
@@ -200,7 +252,12 @@ export interface GitHubMentionStore {
     agentId: string;
     userId: string;
   }): Promise<boolean>;
-  /** The agent a comment of the App's is from, by what it was written for. */
+  /** Whether what one App of the workspace writes is written through Werft. */
+  writtenThrough(workspaceId: string, app: GitHubViaApp): Promise<boolean>;
+  /**
+   * The agent a comment of the App's is from, by what it was written for;
+   * null for one that names none.
+   */
   agentOfAnswer(
     workspaceId: string,
     of: { mentionId: string } | { sessionId: string },

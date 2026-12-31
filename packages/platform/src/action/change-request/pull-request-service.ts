@@ -209,7 +209,8 @@ const refusedByGate = (error: GitHubGateError, refuse: Refuse) =>
     },
     error.reasonCode === "not_own_pull_request" ||
       error.reasonCode === "session_stopped" ||
-      error.reasonCode === "mention_not_permitted"
+      error.reasonCode === "mention_not_permitted" ||
+      error.reasonCode === "mention_late"
       ? { reason: error.message }
       : undefined,
   );
@@ -417,7 +418,7 @@ export function createPullRequestService(
     refuse: Refuse,
     purpose: "pull_request" | "merge" = "pull_request",
     // The session's own closed: the gate checks that it opened it.
-    ending?: { url: string } | "other",
+    ending?: { url: string } | { merges: number } | "other",
   ) {
     try {
       return await forgeOf(
@@ -430,7 +431,9 @@ export function createPullRequestService(
             ? {}
             : ending === "other"
               ? { closesOther: true as const }
-              : { pullRequestUrl: ending.url }),
+              : "merges" in ending
+                ? { merges: ending.merges }
+                : { pullRequestUrl: ending.url }),
         },
         refuse,
       );
@@ -945,6 +948,7 @@ export function createPullRequestService(
         repositoryId,
         refuse,
         "merge",
+        { merges: number },
       );
       let before: ForgePullRequestDetail;
       try {

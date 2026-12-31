@@ -138,6 +138,21 @@ const mentionAsks = ({
   adminClose !== true &&
   (purpose === "merge" || pullRequestUrl !== undefined || closesOther === true);
 
+/** Whether a merge was asked for too long ago for what the pull request is now. */
+const mergesLate = (
+  mention: GitHubSessionContext["mention"],
+  { purpose, merges }: GitHubWork,
+  repositoryId: string | null,
+): boolean => {
+  if (purpose !== "merge" || mention?.late === undefined) return false;
+  const { unchanged } = mention.late;
+  return (
+    unchanged === null ||
+    unchanged.number !== merges ||
+    unchanged.repositoryId !== repositoryId
+  );
+};
+
 /**
  * The one place a GitHub credential is issued: a session's work, a new
  * release's instructions, repository config and an agent's conversation read.
@@ -435,6 +450,9 @@ export function createGitHubGate(deps: {
       }
       if (context.mention?.permitted === false && mentionAsks(work)) {
         return await refuse("mention_not_permitted");
+      }
+      if (mergesLate(context.mention, work, repositoryId)) {
+        return await refuse("mention_late");
       }
       if (named === null) return await refuse("repository_not_allowed");
       if (repositoryId === null) {
@@ -804,6 +822,9 @@ export function createGitHubGate(deps: {
               const { authorId, permitted } = now.mention;
               if (!permitted || !(await writesThere(authorId))) {
                 await refuse("mention_not_permitted", {}, now);
+              }
+              if (mergesLate(now.mention, work, repositoryId)) {
+                await refuse("mention_late", {}, now);
               }
             },
             repo,

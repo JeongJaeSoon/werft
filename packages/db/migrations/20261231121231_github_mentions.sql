@@ -32,6 +32,10 @@ CREATE TABLE "github_mentions" (
 	"next_try_at" timestamp with time zone DEFAULT now(),
 	"answer_id" bigint,
 	"answers" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"called_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"head_sha" text,
+	"late" boolean DEFAULT false NOT NULL,
+	"writer_seen_at" timestamp with time zone,
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"settled_at" timestamp with time zone,
 	CONSTRAINT "github_mentions_source_check" CHECK ("github_mentions"."source" IN ('item', 'comment', 'line')
@@ -42,7 +46,7 @@ CREATE TABLE "github_mentions" (
 	CONSTRAINT "github_mentions_settled_check" CHECK (("github_mentions"."state" = 'settled') = ("github_mentions"."outcome" IS NOT NULL)
         AND ("github_mentions"."state" = 'settled') = ("github_mentions"."settled_at" IS NOT NULL)
         AND ("github_mentions"."state" = 'settled') = ("github_mentions"."next_try_at" IS NULL)
-        AND ("github_mentions"."outcome" IS NULL OR "github_mentions"."outcome" IN ('not_writer', 'not_a_person', 'edited_by_other', 'gone', 'repository_off', 'session_hidden', 'not_linked', 'no_agent_use', 'unknown_agent', 'which_agent', 'session_stopped', 'told_before', 'answered', 'no_reply', 'stopped', 'failed')))
+        AND ("github_mentions"."outcome" IS NULL OR "github_mentions"."outcome" IN ('not_writer', 'not_a_person', 'edited_by_other', 'gone', 'repository_off', 'session_hidden', 'not_linked', 'no_agent_use', 'unknown_agent', 'which_agent', 'session_stopped', 'late', 'told_before', 'answered', 'no_reply', 'stopped', 'failed')))
 );
 --> statement-breakpoint
 ALTER TABLE "github_mention_reads" ADD CONSTRAINT "github_mention_reads_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

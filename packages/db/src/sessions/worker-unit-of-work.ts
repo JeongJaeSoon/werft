@@ -106,7 +106,7 @@ import {
 } from "../control-shared.ts";
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, DB_NOW_EPOCH_MS, dbNow, fromDbNow } from "../db-clock.ts";
-import { sessionGitHubMcpOf } from "../github/index.ts";
+import { sessionGitHubMcpOf, writerUnseen } from "../github/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -2057,7 +2057,9 @@ export function createPostgresWorkerUnitOfWork(
         if ((draining || modelGone) && !redelivery) return none;
         // A session that takes no new turn (`newTurnHeld`) still finishes
         // the one this attempt already holds.
-        const held = newTurnHeld(fenced.session, overBudget);
+        const held =
+          newTurnHeld(fenced.session, overBudget) ||
+          (!redelivery && (await writerUnseen(tx, turn.requesterAuth)));
         // Ahead of every other way to go at this boundary: none of them
         // waits for the save.
         const saves =

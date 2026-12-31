@@ -143,6 +143,9 @@ export const GITHUB_REFUSAL_VALUES = [
   // A comment on GitHub asked for the turn, and its writer may not do this:
   // no write access to the repository, no linked account or no such agent.
   "mention_not_permitted",
+  // A comment on GitHub asked for the merge over an hour before its turn
+  // began, and the pull request is not as it was then, or may not be.
+  "mention_late",
   // A comment on GitHub asked for the turn, and `answer_comment` alone
   // comments in it.
   "answers_comment_only",
@@ -164,6 +167,7 @@ const GITHUB_POLICY_REFUSALS: ReadonlySet<GitHubRefusal> = new Set([
   "not_own_pull_request",
   "agent_deleted",
   "mention_not_permitted",
+  "mention_late",
   "answers_comment_only",
 ]);
 

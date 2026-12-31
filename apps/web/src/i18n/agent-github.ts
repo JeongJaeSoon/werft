@@ -206,6 +206,8 @@ export const agentGitHubKo = {
   "agentGitHub.refusal.agent_deleted": "삭제된 에이전트",
   "agentGitHub.refusal.mention_not_permitted":
     "GitHub 댓글을 쓴 사람에게 권한이 없음",
+  "agentGitHub.refusal.mention_late":
+    "GitHub 댓글로 병합을 부탁한 지 한 시간이 넘었고 그 뒤 PR이 바뀌었을 수 있음",
   "agentGitHub.refusal.answers_comment_only":
     "GitHub에서 불려 일할 때는 부른 댓글에만 답함",
   "agentGitHub.refusal.session_stopped": "정지된 세션",
@@ -427,6 +429,8 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.agent_deleted": "Agent deleted",
   "agentGitHub.refusal.mention_not_permitted":
     "The GitHub commenter does not have permission",
+  "agentGitHub.refusal.mention_late":
+    "The GitHub comment asked for the merge over an hour before, and the pull request may have changed since",
   "agentGitHub.refusal.answers_comment_only":
     "Called on GitHub, the agent answers only the comment that called it",
   "agentGitHub.refusal.session_stopped": "Session stopped",
@@ -647,6 +651,8 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.agent_deleted": "削除されたエージェント",
   "agentGitHub.refusal.mention_not_permitted":
     "GitHub のコメントを書いた人に権限がありません",
+  "agentGitHub.refusal.mention_late":
+    "GitHub のコメントでマージを頼まれてから 1 時間を過ぎ、その後 PR が変わった可能性があります",
   "agentGitHub.refusal.answers_comment_only":
     "GitHub で呼ばれて作業するときは、呼んだコメントにだけ答えます",
   "agentGitHub.refusal.session_stopped": "停止中のセッション",

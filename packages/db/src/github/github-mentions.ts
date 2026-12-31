@@ -30,9 +30,12 @@ import {
   githubMentions,
   linkedAccounts,
   sessions,
+  workspaceMcpServers,
 } from "../schema.ts";
 import { insertUnlinkedReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { linkedWriterOf, mayUseAgent } from "./mention-people.ts";
 
 /** Past what one is worked on for; a replica that died has it tried again. */
@@ -46,6 +49,16 @@ const WENT_WELL: ReadonlySet<GitHubMentionOutcome> = new Set([
   "stopped",
 ]);
 
+/** What was said there for one of these named no agent. */
+const NAMED_NO_AGENT: readonly GitHubMentionOutcome[] = [
+  "not_linked",
+  "no_agent_use",
+  "unknown_agent",
+  "which_agent",
+  "late",
+  "told_before",
+];
+
 export const mentionsOnItem = ({ githubRepositoryId, number }: MentionItem) =>
   and(
     eq(githubMentions.githubRepositoryId, githubRepositoryId),
@@ -58,6 +71,8 @@ export const mentionOf = (
   const {
     outcome: _outcome,
     answers: _answers,
+    late: _late,
+    writerSeenAt: _writerSeenAt,
     nextTryAt,
     receivedAt,
     settledAt,
@@ -158,11 +173,62 @@ const TOLD_OF_ALL = sql<boolean>`(
     AND lower(d.repository) = lower(r.owner || '/' || r.name)
     AND d.received_at > now() - interval '7 days')`;
 
+/** Ends a mention, and records it. One settled before stays as it is. */
+export async function settleMention(
+  tx: Database,
+  mention: GitHubMention,
+  outcome: GitHubMentionOutcome,
+  told: { agentId?: string | null; answerId?: number | null } = {},
+): Promise<void> {
+  const agentId = told.agentId ?? mention.agentId;
+  const settled = await tx
+    .update(githubMentions)
+    .set({
+      state: "settled",
+      outcome,
+      settledAt: DB_NOW,
+      nextTryAt: null,
+      agentId,
+      ...(told.answerId == null ? {} : { answerId: told.answerId }),
+    })
+    .where(
+      and(
+        eq(githubMentions.id, mention.id),
+        isNotNull(githubMentions.nextTryAt),
+      ),
+    )
+    .returning({ id: githubMentions.id });
+  if (settled.length > 0) await recordMention(tx, mention, outcome, agentId);
+}
+
+/** In the order they were written: GitHub's times are whole seconds. */
+export const writingOrder = (m: SQL) =>
+  sql`(${m}.called_at, ${m}.comment_id, ${m}.id)`;
+
+/**
+ * Whether `github_mentions` waits for an earlier one on its issue or pull
+ * request: one nothing was decided of yet, or for one that waits for a
+ * session itself, any that does. What a session has is not waited for, so a
+ * stop reaches it.
+ */
+const afterAnother = sql`EXISTS (
+  SELECT 1 FROM ${githubMentions} e
+  WHERE e.github_repository_id = ${githubMentions.githubRepositoryId}
+    AND e.number = ${githubMentions.number}
+    AND e.workspace_id = ${githubMentions.workspaceId}
+    AND e.next_try_at IS NOT NULL
+    AND (e.state = 'received'
+      OR (e.state = 'waiting' AND ${githubMentions.state} = 'waiting'))
+    AND ${writingOrder(sql.raw("e"))} < ${writingOrder(sql.raw('"github_mentions"'))})`;
+
 /** What of the mentions no session is needed for. */
 export function createMentionRows(
   db: Database,
 ): Omit<
   GitHubMentionStore,
+  | "before"
+  | "turnsDue"
+  | "withdraw"
   | "holder"
   | "guests"
   | "hand"
@@ -220,7 +286,7 @@ export function createMentionRows(
       return app ?? null;
     },
 
-    async follow(repositories) {
+    async follow(repositories, whole) {
       const listed = JSON.stringify(
         repositories.map(({ workspaceId, repositoryId }) => ({
           workspace_id: workspaceId,
@@ -230,10 +296,12 @@ export function createMentionRows(
       const rows = sql`jsonb_to_recordset(${listed}::jsonb)
         AS l(workspace_id uuid, repository_id text)`;
       await db.transaction(async (tx) => {
-        await tx.execute(sql`
-          DELETE FROM ${githubMentionReads} k WHERE NOT EXISTS (
-            SELECT 1 FROM ${rows} WHERE l.workspace_id = k.workspace_id
-              AND l.repository_id = k.repository_id)`);
+        if (whole) {
+          await tx.execute(sql`
+            DELETE FROM ${githubMentionReads} k WHERE NOT EXISTS (
+              SELECT 1 FROM ${rows} WHERE l.workspace_id = k.workspace_id
+                AND l.repository_id = k.repository_id)`);
+        }
         await tx.execute(sql`
           INSERT INTO ${githubMentionReads} (workspace_id, repository_id)
           SELECT DISTINCT l.workspace_id, l.repository_id FROM ${rows}
@@ -328,7 +396,7 @@ export function createMentionRows(
       return read ?? null;
     },
 
-    async take(place, author) {
+    async take(place, author, call) {
       const taken = await db
         .insert(githubMentions)
         .values({
@@ -336,6 +404,8 @@ export function createMentionRows(
           ...place,
           authorId: author.id,
           authorLogin: author.login,
+          calledAt: call.at,
+          headSha: call.headSha,
         })
         .onConflictDoNothing()
         .returning({ id: githubMentions.id });
@@ -351,6 +421,7 @@ export function createMentionRows(
             and(
               sql`${githubMentions.nextTryAt} <= now()`,
               sql`NOT ${workspaceStoppedOf(sql`${githubMentions.workspaceId}`)}`,
+              sql`(${githubMentions.state} = 'working' OR NOT ${afterAnother})`,
             ),
           )
           .orderBy(githubMentions.nextTryAt)
@@ -377,30 +448,35 @@ export function createMentionRows(
       });
     },
 
-    async settle(mention, outcome, told = {}) {
-      const agentId = told.agentId ?? mention.agentId;
-      await db.transaction(async (tx) => {
-        const settled = await tx
-          .update(githubMentions)
-          .set({
-            state: "settled",
-            outcome,
-            settledAt: DB_NOW,
-            nextTryAt: null,
-            agentId,
-            ...(told.answerId == null ? {} : { answerId: told.answerId }),
-          })
-          .where(
-            and(
-              eq(githubMentions.id, mention.id),
-              isNotNull(githubMentions.nextTryAt),
-            ),
-          )
-          .returning({ id: githubMentions.id });
-        if (settled.length > 0) {
-          await recordMention(tx, mention, outcome, agentId);
-        }
-      });
+    settle: (mention, outcome, told) =>
+      db.transaction((tx) => settleMention(tx, mention, outcome, told)),
+
+    async late(id, headSha) {
+      await db
+        .update(githubMentions)
+        .set({ late: true, headSha })
+        .where(eq(githubMentions.id, id));
+    },
+
+    async writerSeen(id) {
+      await db
+        .update(githubMentions)
+        .set({ writerSeenAt: DB_NOW })
+        .where(eq(githubMentions.id, id));
+    },
+
+    async writtenThrough(workspaceId, { id, clientId }) {
+      const [app] = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM ${githubApps} a WHERE a.workspace_id = ${workspaceId}::uuid
+            AND (a.app_id = ${id}::bigint OR a.client_id = ${clientId}::text)
+          UNION ALL
+          SELECT 1 FROM ${workspaceMcpServers} m
+          WHERE m.workspace_id = ${workspaceId}::uuid
+            AND m.oauth #>> '{client,clientId}' = ${clientId}::text
+          LIMIT 1`),
+      );
+      return app !== undefined;
     },
 
     async told(mention, { sequence, answerId }) {
@@ -444,6 +520,9 @@ export function createMentionRows(
                 and(
                   eq(githubMentions.id, of.mentionId),
                   eq(githubMentions.workspaceId, workspaceId),
+                  // Still worked on, or not answered with a refusal's words.
+                  sql`coalesce(${githubMentions.outcome}, 'answered')
+                    NOT IN (${sqlLiterals(NAMED_NO_AGENT)})`,
                 ),
               )
           : await db
