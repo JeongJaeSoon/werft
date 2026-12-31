@@ -123,7 +123,7 @@ describe("Slack과 GitHub 화면의 목차", () => {
         ).toEqual(
           titles().map((title, at) => [
             names[at] ?? null,
-            `#${title.closest("section")?.id}`,
+            `#${title.closest("[tabindex]")?.id}`,
           ]),
         );
       expect(nav !== null).toBe(names.length >= 4);

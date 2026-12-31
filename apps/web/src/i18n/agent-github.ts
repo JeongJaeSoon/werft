@@ -445,7 +445,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.table.at": "日時",
   "agentGitHub.section.repositories": "リポジトリ",
   "agentGitHub.section.features": "機能",
-  "agentGitHub.section.allowlist": "実行できる workflow",
+  "agentGitHub.section.allowlist": "実行できるワークフロー",
   "agentGitHub.section.activity": "最近の記録",
   "agentGitHub.state.on": "接続済み",
   "agentGitHub.state.off": "未接続",

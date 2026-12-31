@@ -69,9 +69,8 @@ const settingsRoutes = (settings = githubSettings()) => ({
 
 /** The empty card's "GitHub App 만들기", which opens the add dialog on its form. */
 async function openNewApp(user: Awaited<ReturnType<typeof setupUser>>) {
-  const card = within(await screen.findByRole("region", { name: "앱" }));
   await user.click(
-    await card.findByRole("button", { name: "GitHub App 만들기" }),
+    await screen.findByRole("button", { name: "GitHub App 만들기" }),
   );
   return screen.findByRole("dialog", { name: "새 App 만들기" });
 }

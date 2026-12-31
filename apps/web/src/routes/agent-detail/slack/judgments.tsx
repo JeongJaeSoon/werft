@@ -28,6 +28,7 @@ import { ChevronLeft } from "lucide-react";
 import { useId } from "react";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../../../auth/limits.ts";
 import { lookedUpText } from "../../../components/channel-text.ts";
+import { ConnectionSection } from "../../../components/connection-page.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { reasonCode } from "../../../components/refusal.ts";
 import {
@@ -131,7 +132,7 @@ function InstructionsLine({
 type Judgments = components["schemas"]["GetSlackJudgmentsResponse"];
 
 /** Rows the tab shows before the link to them all. */
-const LATEST = 4;
+const LATEST = 5;
 
 function useChannelName(agentId: string, data: Judgments | undefined) {
   const { t } = useI18n();
@@ -202,12 +203,7 @@ export function SlackJudgments({
   const nameOf = useChannelName(agentId, judgments.data);
   const data = shownOf(judgments, manages);
   return (
-    <SettingsSection
-      id={SECTION.judgments}
-      tabIndex={-1}
-      className={SECTION_TARGET}
-      titleAs="h3"
-      title={t("slack.judgments")}
+    <ConnectionSection
       description={t("slack.judgments.hint", {
         days: judgments.data?.window_days ?? 7,
       })}
@@ -230,7 +226,7 @@ export function SlackJudgments({
       ) : (
         <NoJudgments judgments={judgments} manages={manages} />
       )}
-    </SettingsSection>
+    </ConnectionSection>
   );
 }
 
@@ -253,14 +249,11 @@ function RecentJudgments({
             <TableHead scope="col" ratio={0}>
               {t("slack.judgments.when")}
             </TableHead>
+            <TableHead scope="col" ratio={outcome ? 2 : 3}>
+              {t("agentGitHub.table.did")}
+            </TableHead>
             <TableHead scope="col" ratio={1}>
               {t("slack.channelColumn")}
-            </TableHead>
-            <TableHead scope="col" ratio={0}>
-              {t("slack.judgments.decision")}
-            </TableHead>
-            <TableHead scope="col" ratio={1}>
-              {t("slack.judgments.reason")}
             </TableHead>
             {outcome ? (
               <TableHead scope="col" ratio={1}>
@@ -278,32 +271,26 @@ function RecentJudgments({
               <TableCell className={PHONE_LINE}>
                 <RelativeTime value={item.judged_at} locale={locale} />
               </TableCell>
+              <TableCell keepOnPhone className={WRAPPED_CELL}>
+                <span className="flex min-w-0 flex-col gap-1">
+                  <Text as="span" weight="medium">
+                    {t(
+                      item.decision === "speak"
+                        ? "slack.judgments.speak"
+                        : "slack.judgments.quiet",
+                    )}
+                  </Text>
+                  <Text as="span" variant="sub">
+                    {t(REASON_LABEL[item.reason])}
+                  </Text>
+                </span>
+              </TableCell>
               <TableCell
                 keepOnPhone
                 className={WRAPPED_CELL}
                 data-label={t("slack.channelColumn")}
               >
                 {nameOf(item.channel_id)}
-              </TableCell>
-              <TableCell
-                keepOnPhone
-                className={PHONE_LINE}
-                data-label={t("slack.judgments.decision")}
-              >
-                <Badge variant={item.decision === "speak" ? "green" : "gray"}>
-                  {t(
-                    item.decision === "speak"
-                      ? "slack.judgments.speak"
-                      : "slack.judgments.quiet",
-                  )}
-                </Badge>
-              </TableCell>
-              <TableCell
-                keepOnPhone
-                className={WRAPPED_CELL}
-                data-label={t("slack.judgments.reason")}
-              >
-                {t(REASON_LABEL[item.reason])}
               </TableCell>
               {outcome ? (
                 <TableCell

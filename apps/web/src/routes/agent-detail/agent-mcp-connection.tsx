@@ -9,9 +9,9 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   ConfirmDialog,
   RowAction,
+  StatusText,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -34,7 +34,7 @@ import { DriveConnect, type DriveStep } from "../google-drive-connect.tsx";
 import { DriveFolder, DriveSlidesOff } from "../google-drive-folder.tsx";
 import { markMcpSignIn } from "../mcp-sign-in-mark.ts";
 import { FormDialog } from "../settings-entries.tsx";
-import { MCP_STATE_BADGE, TokenInput } from "../workspace-mcp-servers.tsx";
+import { MCP_STATE_DOT, TokenInput } from "../workspace-mcp-servers.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -367,9 +367,9 @@ export function AgentConnection({
             <Text as="span" variant="meta">
               {t("agentMcpConnection.title")}
             </Text>
-            <Badge variant={MCP_STATE_BADGE[state]}>
+            <StatusText status={MCP_STATE_DOT[state]}>
               {t(`workspaceMcp.state.${state}`)}
-            </Badge>
+            </StatusText>
             {details.length > 0 ? (
               <Text as="span" variant="meta" className="wrap-anywhere">
                 {details.join(" · ")}

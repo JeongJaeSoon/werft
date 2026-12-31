@@ -41,7 +41,7 @@ function server(
 }
 
 const section = async () =>
-  (await screen.findByRole("heading", { level: 2, name: "MCP 서버" })).closest(
+  (await screen.findByRole("heading", { level: 2, name: "서버" })).closest(
     "section",
   ) as HTMLElement;
 const closedSection = section;

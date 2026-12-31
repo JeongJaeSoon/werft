@@ -91,7 +91,10 @@ export function ConnectionParts({
   const { id, title, alone } = useContext(Named);
   const titleId = useId();
   return (
-    <section
+    // A landing place named for focus, not a region: a part may bear its name.
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls
+    <div
+      role="group"
       id={id}
       tabIndex={-1}
       aria-labelledby={titleId}
@@ -112,7 +115,7 @@ export function ConnectionParts({
           {children}
         </PageSaysContext.Provider>
       </PageHeadContext.Provider>
-    </section>
+    </div>
   );
 }
 

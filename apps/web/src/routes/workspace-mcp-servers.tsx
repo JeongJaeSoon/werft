@@ -40,7 +40,6 @@ import {
   Section,
   ServiceMark,
   Skeleton,
-  type StatusDotStatus,
   StatusText,
   Table,
   TableBody,
@@ -118,11 +117,11 @@ export function workspaceMcpRefusal(
   return refusalText(t, error, "workspace.manage", role);
 }
 
-/** A connection's state as a badge color; the agent's MCP tab uses it too. */
-export const MCP_STATE_BADGE = {
-  none: "gray",
-  active: "green",
-  needs_reauth: "amber",
+/** A connection's state as its dot; an agent's MCP servers use it too. */
+export const MCP_STATE_DOT = {
+  none: "idle",
+  active: "done",
+  needs_reauth: "wait",
 } as const;
 
 /** Why a server is not in a session, as its message; the agent's MCP tab uses it too. */
@@ -337,12 +336,6 @@ function ServersTable({
   );
 }
 
-const STATE_DOT = {
-  none: "idle",
-  active: "done",
-  needs_reauth: "wait",
-} as const satisfies Record<keyof typeof MCP_STATE_BADGE, StatusDotStatus>;
-
 function ServerRow({
   server,
   connect,
@@ -419,7 +412,7 @@ function ServerRow({
           {server.unchecked ? (
             <StatusText status="wait">{t(uncheckedState(server))}</StatusText>
           ) : (
-            <StatusText status={STATE_DOT[state]}>
+            <StatusText status={MCP_STATE_DOT[state]}>
               {t(`workspaceMcp.state.${state}`)}
             </StatusText>
           )}

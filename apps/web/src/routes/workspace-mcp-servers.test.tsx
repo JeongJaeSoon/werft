@@ -150,6 +150,9 @@ const pageOf = async (name: string) => {
     await user.click(within(await list()).getByRole("link", { name }));
     await waitFor(() => expect(title() === null).toBe(false));
   }
+  // How it was connected waits in a fold once it is.
+  const fold = screen.queryByRole("button", { name: /^고급/, expanded: false });
+  if (fold) await user.click(fold);
   return screen.getByRole("main");
 };
 /** Past the window that offers the services Werft knows, to the one that takes an address. */
@@ -622,7 +625,7 @@ describe("워크스페이스 MCP 서버", () => {
     });
     const user = await setupUser();
     const opener = within(await pageOf("tracker")).getByRole("button", {
-      name: "tracker token 바꾸기",
+      name: "tracker 토큰 바꾸기",
     });
     await user.click(opener);
     const dialog = await screen.findByRole("dialog");
@@ -740,7 +743,8 @@ describe("워크스페이스 MCP 서버", () => {
     expect(
       within(row)
         .getAllByRole("button")
-        .map((button) => button.getAttribute("aria-label")),
+        .map((button) => button.getAttribute("aria-label"))
+        .filter((label) => label !== null),
     ).toEqual([
       "deepwiki 도구 다시 읽기",
       "deepwiki 도구 권한 저장",
@@ -803,7 +807,7 @@ describe("워크스페이스 MCP 서버", () => {
     ).toEqual([
       "서버",
       "상태",
-      "로그인 방식",
+      "인증 방식",
       "도구",
       "사용 에이전트",
       "연결 단위",
@@ -1072,7 +1076,7 @@ describe("서버가 받는 인증 방식", () => {
       const labels = await names(row);
       expect(labels.filter((label) => label.includes("로 바꾸기"))).toEqual([]);
       // What the server takes can still be set.
-      expect(labels).toContain(`${row} 서버가 받는 방식 변경`);
+      expect(labels).toContain(`${row} 서버의 지원 방식 변경`);
       // Nor the levels, which that API has no route for.
       expect(labels).not.toContain(`${row}의 연결 단위 변경`);
     }
@@ -1144,7 +1148,7 @@ describe("서버가 받는 인증 방식", () => {
   }[] = [
     {
       route: "accepted-auth-kinds",
-      button: "tracker 서버가 받는 방식 변경",
+      button: "tracker 서버의 지원 방식 변경",
       box: "OAuth",
       now: { accepted_auth_kinds: ["bearer"] },
       expected: "expected_accepted_auth_kinds",
@@ -1222,9 +1226,9 @@ describe("서버가 받는 인증 방식", () => {
         .map((button) => button.getAttribute("aria-label"))
         .filter((label) => label !== null),
     ).toEqual([
-      "tracker 서버가 받는 방식 변경",
-      "tracker의 연결 단위 변경",
       "tracker 도구 권한 저장",
+      "tracker 서버의 지원 방식 변경",
+      "tracker의 연결 단위 변경",
       "tracker 삭제",
     ]);
   });
@@ -1305,7 +1309,7 @@ describe("서버가 받는 인증 방식", () => {
     });
     const user = await setupUser();
     const opener = within(await pageOf("tracker")).getByRole("button", {
-      name: "tracker 서버가 받는 방식 변경",
+      name: "tracker 서버의 지원 방식 변경",
     });
     await user.click(opener);
     const dialog = await screen.findByRole("dialog");
@@ -1358,7 +1362,7 @@ describe("서버가 받는 인증 방식", () => {
     const user = await setupUser();
     await user.click(
       within(await pageOf("tracker")).getByRole("button", {
-        name: "tracker 서버가 받는 방식 변경",
+        name: "tracker 서버의 지원 방식 변경",
       }),
     );
     const dialog = await screen.findByRole("dialog");
@@ -1718,7 +1722,7 @@ describe("imported servers", () => {
     expect(row.textContent).toContain("주소의 ? 뒤 필요");
     await user.click(within(row).getByRole("button", { name: "wiki 연결" }));
     const form = await screen.findByRole("dialog");
-    await user.type(within(form).getByLabelText("주소의 ? 뒤"), "site=eu");
+    await user.type(within(form).getByLabelText("주소의 쿼리"), "site=eu");
     await user.click(within(form).getByRole("button", { name: "연결" }));
     const confirm = await screen.findByRole("button", {
       name: "사설 주소로 연결",

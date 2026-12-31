@@ -3,11 +3,11 @@ import type { WorkspaceMcpToolDefault } from "@werft-ai/contracts";
 import {
   Button,
   Code,
-  DangerZone,
   DangerZoneRow,
   formatTimestamp,
   KeyValueList,
   OpenRow,
+  PageHeadPart,
   RowAction,
   RowList,
   RowListItem,
@@ -20,6 +20,11 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
 import { ChoiceWindow } from "../components/choice-window.tsx";
+import {
+  ConnectionPage,
+  ConnectionParts,
+  ConnectionSection,
+} from "../components/connection-page.tsx";
 import { OutcomeLine } from "../components/outcome.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DriveConnect, type DriveStep } from "./google-drive-connect.tsx";
@@ -36,6 +41,7 @@ import {
   LayerBoxes,
   type ListedMcpServer,
   layersText,
+  MCP_STATE_DOT,
 } from "./workspace-mcp-servers.tsx";
 
 declare module "@tanstack/react-router" {
@@ -44,12 +50,6 @@ declare module "@tanstack/react-router" {
     readonly driveSignInSaved?: boolean;
   }
 }
-
-const STATE_DOT = {
-  none: "idle",
-  active: "done",
-  needs_reauth: "wait",
-} as const;
 
 const RANGES = [
   ["read_only", "drive.range.read"],
@@ -114,99 +114,20 @@ export function GoogleDriveServer({
       params: { serverId: server.id },
     });
   const stateText = (
-    <StatusText status={STATE_DOT[state]}>
+    <StatusText status={MCP_STATE_DOT[state]}>
       {t(`workspaceMcp.state.${state}`)}
     </StatusText>
   );
 
-  return (
-    <>
-      <OutcomeLine outcome={actions.outcome} live />
-      <SettingsSection
-        title={t("drive.accounts")}
-        description={t("drive.accounts.body")}
-        rows={
-          <>
-            {!takes("workspace") ? (
-              <SettingRow
-                title={t("workspaceMcp.layer.workspace")}
-                description={t("drive.layerOff")}
-              />
-            ) : state === "none" ? (
-              <SettingRow
-                title={t("workspaceMcp.layer.workspace")}
-                badge={stateText}
-                description={t("drive.workspace.none")}
-                actions={
-                  <RowAction
-                    variant="default"
-                    disabled={busy}
-                    aria-label={`${t("workspaceMcp.layer.workspace")}: ${connectAction}`}
-                    onClick={connect}
-                  >
-                    {connectAction}
-                  </RowAction>
-                }
-              />
-            ) : (
-              <OpenRow
-                inset
-                title={t("workspaceMcp.layer.workspace")}
-                badge={stateText}
-                description={
-                  state === "needs_reauth"
-                    ? t("drive.workspace.again")
-                    : (account?.email ?? t("drive.details.noEmail"))
-                }
-                onOpen={open("account")}
-              />
-            )}
-            {takes("agent") && server.agents ? (
-              <OpenRow
-                inset
-                title={t("workspaceMcp.layer.agent")}
-                description={t("drive.agent")}
-                onOpen={open("agents")}
-              />
-            ) : (
-              <SettingRow
-                title={t("workspaceMcp.layer.agent")}
-                description={t(
-                  takes("agent") ? "drive.agent" : "drive.layerOff",
-                )}
-              />
-            )}
-            <SettingRow
-              title={t("workspaceMcp.layer.user")}
-              description={t(
-                !takes("user")
-                  ? "drive.layerOff"
-                  : clientId === null
-                    ? "drive.person.notReady"
-                    : "drive.person.ready",
-              )}
-            />
-          </>
-        }
-      >
-        <StoppedNotices server={server} manualClient />
-      </SettingsSection>
-      {state === "active" ? (
-        <SettingsSection
-          title={t("drive.newFiles")}
-          rows={
-            <DriveFolder
-              serverId={server.id}
-              subject={{ kind: "workspace" }}
-              connectedAt={connection.connected_at}
-              onOutcome={setOutcome}
-            />
-          }
-        />
-      ) : null}
-      <SettingsSection
-        title={t("drive.signIn")}
-        rows={
+  // What was filled in to connect it, out of the way once it is connected.
+  const settled =
+    clientId !== null && (!takes("workspace") || state === "active");
+  const setup = (
+    <SettingsSection
+      titleAs="h3"
+      title={t("drive.signIn")}
+      rows={
+        <>
           <SettingRow
             title={t(
               clientId === null
@@ -230,111 +151,245 @@ export function GoogleDriveServer({
               </RowAction>
             }
           />
-        }
-      />
-      <SettingsSection
-        title={t("workspaceMcp.toolRules.title")}
-        rows={
-          <>
+          {server.connection_layers ? (
             <SettingRow
-              stackOnPhone
-              title={t("drive.range")}
-              description={t("drive.range.body")}
-              actions={
-                <SegmentedControl
-                  aria-label={t("drive.range")}
-                  value={server.tool_default}
-                  onValueChange={(next) => {
-                    if (busy || next === server.tool_default) return;
-                    const chosen = Object.fromEntries(
-                      server.tools.flatMap(({ name, choice }) =>
-                        choice ? [[name, choice]] : [],
-                      ),
-                    );
-                    actions.saveRules(
-                      {
-                        tool_default: next as WorkspaceMcpToolDefault,
-                        tool_choices: chosen,
-                        expected_tool_default: server.tool_default,
-                        expected_tool_choices: chosen,
-                      },
-                      () => {},
-                    );
-                  }}
-                >
-                  {RANGES.map(([value, label]) => (
-                    <SegmentedControlItem key={value} value={value}>
-                      {t(label)}
-                    </SegmentedControlItem>
-                  ))}
-                </SegmentedControl>
-              }
-            />
-            <SettingRow
-              title={t("drive.range.each")}
-              description={t("drive.range.eachCount", {
-                count: String(server.tools.length),
-              })}
+              title={t("workspaceMcp.layers")}
+              description={layersText(t, server.connection_layers) || "—"}
               actions={
                 <RowAction
-                  aria-expanded={showsTools}
-                  onClick={() => setShowsTools(!showsTools)}
+                  disabled={busy}
+                  aria-label={t("workspaceMcp.layersFor", {
+                    name: actions.name,
+                  })}
+                  onClick={open("layers")}
                 >
-                  {t(showsTools ? "drive.range.hide" : "drive.range.show")}
+                  {t("workspaceMcp.change")}
                 </RowAction>
               }
             />
-            {state === "active" ? (
-              <DriveSlidesOff
-                kind="workspace"
-                tools={server.tools}
-                readAgain={<ReadToolsAgain server={server} actions={actions} />}
-              />
-            ) : null}
-            {server.connection_layers ? (
-              <SettingRow
-                title={t("workspaceMcp.layers")}
-                description={layersText(t, server.connection_layers) || "—"}
-                actions={
-                  <RowAction
-                    disabled={busy}
-                    aria-label={t("workspaceMcp.layersFor", {
-                      name: actions.name,
-                    })}
-                    onClick={open("layers")}
-                  >
-                    {t("workspaceMcp.change")}
-                  </RowAction>
+          ) : null}
+          <SettingRow
+            title={t("workspaceMcp.register.url")}
+            description={<Code className="wrap-anywhere">{server.url}</Code>}
+          />
+        </>
+      }
+    />
+  );
+
+  return (
+    <>
+      <PageHeadPart at="aside">{stateText}</PageHeadPart>
+      <ConnectionPage
+        status={
+          <div className="flex flex-col gap-3 empty:hidden">
+            <OutcomeLine outcome={actions.outcome} live />
+            <StoppedNotices server={server} manualClient />
+            <ServerToolChanges server={server} actions={actions} />
+          </div>
+        }
+        target={{
+          id: "mcp-tools",
+          title: "workspaceMcp.toolRules.title",
+          body: (
+            <ConnectionParts>
+              <SettingsSection
+                titleAs="h3"
+                title={t("workspaceMcp.toolRules.title")}
+                rows={
+                  <>
+                    <SettingRow
+                      stackOnPhone
+                      title={t("drive.range")}
+                      description={t("drive.range.body")}
+                      actions={
+                        <SegmentedControl
+                          aria-label={t("drive.range")}
+                          value={server.tool_default}
+                          onValueChange={(next) => {
+                            if (busy || next === server.tool_default) return;
+                            const chosen = Object.fromEntries(
+                              server.tools.flatMap(({ name, choice }) =>
+                                choice ? [[name, choice]] : [],
+                              ),
+                            );
+                            actions.saveRules(
+                              {
+                                tool_default: next as WorkspaceMcpToolDefault,
+                                tool_choices: chosen,
+                                expected_tool_default: server.tool_default,
+                                expected_tool_choices: chosen,
+                              },
+                              () => {},
+                            );
+                          }}
+                        >
+                          {RANGES.map(([value, label]) => (
+                            <SegmentedControlItem key={value} value={value}>
+                              {t(label)}
+                            </SegmentedControlItem>
+                          ))}
+                        </SegmentedControl>
+                      }
+                    />
+                    <SettingRow
+                      title={t("drive.range.each")}
+                      description={t("drive.range.eachCount", {
+                        count: String(server.tools.length),
+                      })}
+                      actions={
+                        <RowAction
+                          aria-expanded={showsTools}
+                          onClick={() => setShowsTools(!showsTools)}
+                        >
+                          {t(
+                            showsTools
+                              ? "drive.range.hide"
+                              : "drive.range.show",
+                          )}
+                        </RowAction>
+                      }
+                    />
+                    {state === "active" ? (
+                      <DriveSlidesOff
+                        kind="workspace"
+                        tools={server.tools}
+                        readAgain={
+                          <ReadToolsAgain server={server} actions={actions} />
+                        }
+                      />
+                    ) : null}
+                  </>
+                }
+                foot={
+                  showsTools ? null : (
+                    <OutcomeLine outcome={actions.rulesOutcome} live />
+                  )
                 }
               />
-            ) : null}
-            <SettingRow
-              title={t("workspaceMcp.register.url")}
-              description={<Code className="wrap-anywhere">{server.url}</Code>}
+              {showsTools ? (
+                <ServerToolRules server={server} actions={actions} each />
+              ) : null}
+            </ConnectionParts>
+          ),
+        }}
+        features={
+          state === "active" && {
+            id: "mcp-files",
+            title: "drive.newFiles",
+            body: (
+              <ConnectionSection
+                rows={
+                  <DriveFolder
+                    serverId={server.id}
+                    subject={{ kind: "workspace" }}
+                    connectedAt={connection.connected_at}
+                    onOutcome={setOutcome}
+                  />
+                }
+              />
+            ),
+          }
+        }
+        app={{
+          id: "mcp-connection",
+          title: "workspaceMcp.connection",
+          body: (
+            <ConnectionParts>
+              <SettingsSection
+                titleAs="h3"
+                title={t("drive.accounts")}
+                description={t("drive.accounts.body")}
+                rows={
+                  <>
+                    {!takes("workspace") ? (
+                      <SettingRow
+                        title={t("workspaceMcp.layer.workspace")}
+                        description={t("drive.layerOff")}
+                      />
+                    ) : state === "none" ? (
+                      <SettingRow
+                        title={t("workspaceMcp.layer.workspace")}
+                        badge={stateText}
+                        description={t("drive.workspace.none")}
+                        actions={
+                          <RowAction
+                            variant="default"
+                            disabled={busy}
+                            aria-label={`${t("workspaceMcp.layer.workspace")}: ${connectAction}`}
+                            onClick={connect}
+                          >
+                            {connectAction}
+                          </RowAction>
+                        }
+                      />
+                    ) : (
+                      <OpenRow
+                        inset
+                        title={t("workspaceMcp.layer.workspace")}
+                        badge={stateText}
+                        description={
+                          state === "needs_reauth"
+                            ? t("drive.workspace.again")
+                            : (account?.email ?? t("drive.details.noEmail"))
+                        }
+                        onOpen={open("account")}
+                      />
+                    )}
+                    {takes("agent") && server.agents ? (
+                      <OpenRow
+                        inset
+                        title={t("workspaceMcp.layer.agent")}
+                        description={t("drive.agent")}
+                        onOpen={open("agents")}
+                      />
+                    ) : (
+                      <SettingRow
+                        title={t("workspaceMcp.layer.agent")}
+                        description={t(
+                          takes("agent") ? "drive.agent" : "drive.layerOff",
+                        )}
+                      />
+                    )}
+                    <SettingRow
+                      title={t("workspaceMcp.layer.user")}
+                      description={t(
+                        !takes("user")
+                          ? "drive.layerOff"
+                          : clientId === null
+                            ? "drive.person.notReady"
+                            : "drive.person.ready",
+                      )}
+                    />
+                  </>
+                }
+              />
+              {settled ? null : setup}
+            </ConnectionParts>
+          ),
+        }}
+        advanced={
+          settled && {
+            id: "mcp-advanced",
+            parts: [t("drive.signIn"), t("workspaceMcp.register.url")],
+            ids: [],
+            body: setup,
+          }
+        }
+        danger={{
+          id: "mcp-danger",
+          body: (
+            <DangerZoneRow
+              title={t("workspaceMcp.deleteTitle", { name: actions.name })}
+              actionName={t("workspaceMcp.deleteFor", { name: actions.name })}
+              description={t("workspaceMcp.deleteConsequence")}
+              actionLabel={t("workspaceMcp.delete")}
+              disabled={busy}
+              onAction={() => actions.setRemoving("delete")}
             />
-          </>
-        }
-        foot={
-          showsTools ? null : (
-            <OutcomeLine outcome={actions.rulesOutcome} live />
-          )
-        }
-      >
-        <ServerToolChanges server={server} actions={actions} />
-      </SettingsSection>
-      {showsTools ? (
-        <ServerToolRules server={server} actions={actions} each />
-      ) : null}
-      <DangerZone title={t("workspace.danger")}>
-        <DangerZoneRow
-          title={t("workspaceMcp.deleteTitle", { name: actions.name })}
-          actionName={t("workspaceMcp.deleteFor", { name: actions.name })}
-          description={t("workspaceMcp.deleteConsequence")}
-          actionLabel={t("workspaceMcp.delete")}
-          disabled={busy}
-          onAction={() => actions.setRemoving("delete")}
-        />
-      </DangerZone>
+          ),
+        }}
+      />
       <ChoiceWindow
         open={window === "account"}
         onClose={() => setWindow(null)}
