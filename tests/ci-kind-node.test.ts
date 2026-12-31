@@ -73,20 +73,19 @@ describe("the kind node workflow", () => {
       tag,
       recipe: new Bun.CryptoHasher("sha256").update(recipe).digest("hex"),
     }).toEqual({
-      tag: "v1.37.0-crun-1.32-r2",
+      tag: "v1.37.0-crun-1.32-r3",
       recipe:
-        "459c0e4f1339058ab56caab7c62dbc2ae53982e2764535b8e3fe8b437cf95a1f",
+        "e7ccbc8ecd7c0767dd6c809f0fc09fab822e8e7a2b474059359db9f073859760",
     });
   });
 
-  test("builds on the mirror's kind node, with crun checked by sha256", () => {
+  test("builds on the kind node ci.yml runs, with crun checked by sha256", () => {
     const recipe = read(".github/kind-node-crun/Dockerfile");
-    const mirrored = read(".github/workflows/ci-image-mirror.yml");
     const base = recipe.match(
-      /^FROM ghcr\.io\/jeongjaesoon\/werft-ci\/kind-node@(sha256:[0-9a-f]{64})$/m,
+      /^FROM kindest\/node@(sha256:[0-9a-f]{64})$/m,
     )?.[1];
     expect(base).toBeDefined();
-    expect(mirrored).toContain(`digest: ${base}\n`);
+    expect(read(".github/workflows/ci.yml")).toContain(`kindest/node@${base}'`);
     for (const added of recipe.match(/^ADD .*/gm) ?? [])
       expect(added).toContain("--checksum=sha256:");
   });
