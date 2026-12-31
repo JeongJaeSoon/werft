@@ -71,7 +71,9 @@ export const sessionConversationSchema = z
   .object({
     id: conversationIdSchema,
     kind: z.enum(["team", "dm", "channel"]),
-    agent_id: agentIdSchema,
+    agent_id: agentIdSchema.nullable().meta({
+      description: "Null when the agent is not told to the caller.",
+    }),
     /** The thread the session is the work of; null while it is not known. */
     topic_id: conversationTopicIdSchema.nullable(),
     team: namedSchema.strict().nullable().meta({

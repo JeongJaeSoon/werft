@@ -58,6 +58,7 @@ import {
   type HandoffWorld,
   handoffSessions,
   handoffWorld,
+  makeReceiverPrivate,
 } from "../../../testing/handoffs.ts";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -99,6 +100,7 @@ const appOver = (service: ReturnType<typeof handoffSessions>) =>
   createApiApp({
     identity: web.identity,
     keyStore: web.keyStore,
+    hiddenAgentRefs: service.hiddenAgentRefs,
     registerRoutes: (router) => registerSessionRoutes(router, service),
   });
 
@@ -663,6 +665,24 @@ describe("a thread of one's own DM", () => {
       `/v1/sessions/${next.session_id}/conversation`,
     );
     expect(seen.status).toBe(404);
+  });
+
+  test("does not name the agent to them once it is closed to them", async () => {
+    const dm = await dmOf(outsider);
+    const id = await thread(outsider, {
+      shareScope: "private",
+      parentConversationId: dm,
+      talkId: dm,
+    });
+    const { agentId } = world.giver;
+    expect((await place(outsider, id)).conversation).toMatchObject({
+      id: dm,
+      agent_id: agentId,
+    });
+    await makeReceiverPrivate(db, { ...world, receiver: world.giver });
+    const after = await place(outsider, id);
+    expect(after.conversation).toMatchObject({ id: dm, agent_id: null });
+    expect(JSON.stringify(after)).not.toContain(agentId);
   });
 
   test("not while the agent takes no one-to-one conversations", async () => {

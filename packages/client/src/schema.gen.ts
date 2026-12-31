@@ -15049,8 +15049,8 @@ export interface components {
                 id: string;
                 /** @enum {string} */
                 kind: "team" | "dm" | "channel";
-                /** Format: uuid */
-                agent_id: string;
+                /** @description Null when the agent is not told to the caller. */
+                agent_id: string | null;
                 topic_id: string | null;
                 /** @description The team whose talk it is. Null for any other kind. */
                 team: {
