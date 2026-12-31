@@ -270,6 +270,27 @@ describe("웹 DM 화면", () => {
     );
   });
 
+  test("the talk stands without tabs, and that the reader alone sees it is said once, under the name", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const open = async (width: number) => {
+      setViewport({ width, height: 900 });
+      renderAt(`/dm/${reviewer.id}`, dmServer({ agents: [reviewer] }));
+      await talkPane();
+      return waitFor(() => screen.getByText(dmTalkKo["dm.talk.mine"]));
+    };
+    try {
+      const wide = await open(1440);
+      absent(wide.closest("[data-slot=phone-header]"));
+      absent(document.querySelector("main [role=tablist]"));
+      cleanup();
+      const narrow = await open(390);
+      expect(narrow.closest("[data-slot=phone-header]") !== null).toBe(true);
+      absent(document.querySelector("main [role=tablist]"));
+    } finally {
+      setViewport({ width: 1440, height: 900 });
+    }
+  });
+
   test("a message's files stand with it, and work not opened says why", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const files = [{ id: "f1", name: "매출.csv", bytes: 2048 }];

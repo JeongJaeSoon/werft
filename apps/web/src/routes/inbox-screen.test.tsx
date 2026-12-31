@@ -1613,6 +1613,9 @@ describe("answering", () => {
       api.calls.filter((call) => call.method === "POST").length;
     const before = names();
     const pressed = allowIn("요청 2");
+    // The filled one is where the whole request is read.
+    expect(pressed.classList.contains("border-primary")).toBe(true);
+    expect(pressed.classList.contains("bg-primary")).toBe(false);
     await user.click(pressed);
     await waitFor(() =>
       expect(screen.getByRole("tab", { name: /^전체/ }).textContent).toBe(
