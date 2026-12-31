@@ -168,12 +168,113 @@ const ANY_MARKER = new RegExp(
     .map((marker) =>
       marker
         .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-        .replace("\n", "[^\\]\\n]{1,80}"),
+        // A name, and the number `markHidden` may put after it.
+        .replace("\n", "[^\\]\\n]{1,90}"),
     )
     .join("|"),
 );
 
 export const showsHidden = (text: string): boolean => ANY_MARKER.test(text);
+
+/** A value hidden in a text, and the mark that stands for it alone there. */
+export type HiddenPart = Place & { mark: string; value: string };
+
+export type MarkedText = {
+  /** The text as `maskForReader` shows it, no mark in it twice. */
+  shown: string;
+  parts: HiddenPart[];
+};
+
+/**
+ * What a person who edits `text` is shown of it: `fillHidden` reads from what
+ * they send back which of the hidden values are to stay, and where. Throws as
+ * `maskForReader` does.
+ */
+export function markHidden(text: string): MarkedText {
+  const found = findSecrets(text, "answer");
+  const keys = byStart(
+    found.filter((item) => item.class === "key" || item.rule === COMPANY_RULE),
+  );
+  const language = textLanguage(text) ?? "en";
+  const places: (Place & { mark: string })[] = [];
+  const maskedText = replaceSecrets(text, found, (place) => {
+    const mark = markerOf(text, keys, place, language);
+    places.push({ ...place, mark });
+    return mark;
+  });
+  const used = new Set<string>();
+  const parts = places.map(({ start, end, mark }): HiddenPart => {
+    const alone =
+      !text.includes(mark) && places.filter((p) => p.mark === mark).length < 2;
+    let own = mark;
+    for (let n = 1; used.has(own) || (!alone && own === mark); n++) {
+      const numbered = withNumber(mark, n);
+      if (!text.includes(numbered)) own = numbered;
+    }
+    used.add(own);
+    return { start, end, mark: own, value: text.slice(start, end) };
+  });
+  if (parts.every(({ mark }, at) => mark === places[at]?.mark)) {
+    return { shown: maskedText, parts };
+  }
+  let at = 0;
+  const shown = replaceSecrets(text, found, () => parts[at++]?.mark ?? "");
+  return { shown, parts };
+}
+
+const withNumber = (mark: string, n: number): string =>
+  mark.includes(": ")
+    ? mark.replace(/\]$/, ` ${n}]`)
+    : mark.replace(/\]$/, `: ${n}]`);
+
+/**
+ * `edited`, written from what `markHidden` showed of `text`, with each value
+ * back where its mark is. `lost`: the marks that are not in it any more.
+ * `unknown`: it holds a mark that stands for nothing in `text`. `bare`: the
+ * marks whose value the words now around it leave to be seen, so the result is
+ * not to be kept. Throws as `maskForReader` does.
+ */
+export function fillHidden(
+  edited: string,
+  text: string,
+  parts: readonly HiddenPart[],
+): { text: string; lost: string[]; unknown: boolean; bare: string[] } {
+  const values = new Map(parts.map(({ mark, value }) => [mark, value]));
+  let unknown = false;
+  let grown = 0;
+  const kept: (Place & { mark: string })[] = [];
+  const filled = edited.replace(
+    new RegExp(ANY_MARKER, "g"),
+    (mark, at: number) => {
+      const value = values.get(mark);
+      if (value === undefined) {
+        unknown ||= !text.includes(mark);
+        return mark;
+      }
+      const start = at + grown;
+      kept.push({ start, end: start + value.length, mark });
+      grown += value.length - mark.length;
+      return value;
+    },
+  );
+  const hidden = kept.length === 0 ? [] : byStart(markHidden(filled).parts);
+  const covered = ({ start, end }: Place) => {
+    let seen = start;
+    for (const part of hidden) {
+      if (part.start <= seen && part.end > seen) seen = part.end;
+    }
+    return seen >= end;
+  };
+  const marksOf = (places: { mark: string }[]) => [
+    ...new Set(places.map(({ mark }) => mark)),
+  ];
+  return {
+    text: filled,
+    lost: marksOf(parts.filter((p) => !kept.some((k) => k.mark === p.mark))),
+    unknown,
+    bare: marksOf(kept.filter((place) => !covered(place))),
+  };
+}
 
 /** What `text` shows around each value hidden in it, in its order. */
 export const partsAroundHidden = (text: string): string[] =>
