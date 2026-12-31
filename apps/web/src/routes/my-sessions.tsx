@@ -219,7 +219,7 @@ export function MySessionsScreen() {
               variant="line"
               aria-label={t("sessionList.filter.label")}
               ref={tabRow}
-              className={cn(TAB_ROW, "gap-5")}
+              className={TAB_ROW}
             >
               {TABS.filter(
                 // A tab with nothing in it is left out; the open one stays.
@@ -239,7 +239,6 @@ export function MySessionsScreen() {
                     count={
                       counts[name] ? piledCountText(counts[name]) : undefined
                     }
-                    className="group-data-[variant=line]/tabs-list:h-9.25"
                   >
                     {t(TAB_LABEL[name])}
                   </TabsTrigger>

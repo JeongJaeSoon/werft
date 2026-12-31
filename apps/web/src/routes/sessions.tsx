@@ -32,7 +32,6 @@ import {
   AlertActions,
   AlertDescription,
   Button,
-  cn,
   EmptyState,
   FilterBar,
   Page,
@@ -267,7 +266,6 @@ export function SessionTabs({
   const requests = useQuery({ ...hideRequestsQuery(client), enabled: hides });
   const waiting = requests.data?.length || undefined;
   const row = useActiveTabInView(value, counts ? "counted" : "");
-  const trigger = "group-data-[variant=line]/tabs-list:h-9.25";
   return (
     <Tabs
       className={TABS_ALONE}
@@ -280,12 +278,11 @@ export function SessionTabs({
           : onPick(filterNamed(next) ?? null)
       }
     >
-      {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
       <TabsList
         ref={row}
         variant="line"
         aria-label={t("sessionList.filter.label")}
-        className={cn(TAB_ROW, "gap-5")}
+        className={TAB_ROW}
       >
         {(["all", ...SESSION_FILTERS] as const).map((name) => (
           <TabsTrigger
@@ -299,7 +296,6 @@ export function SessionTabs({
               ) ||
                 undefined)
             }
-            className={trigger}
           >
             {t(
               name === "all"
@@ -318,7 +314,6 @@ export function SessionTabs({
                 ? t("hiddenConversations.waiting", { count: waiting })
                 : undefined
             }
-            className={trigger}
           >
             {t("menu.hiddenConversations")}
           </TabsTrigger>

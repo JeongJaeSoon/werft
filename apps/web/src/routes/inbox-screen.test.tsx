@@ -469,7 +469,7 @@ describe("inbox screen", () => {
         expectTokens(mark, ["flex", "w-4"]);
         const bubble = mark?.querySelector("svg");
         expect(bubble).toBeTruthy();
-        expectTokens(bubble, ["mt-0.75", "size-3.5", "text-muted-foreground"]);
+        expectTokens(bubble, ["mt-0.5", "size-4", "text-muted-foreground"]);
         expect(bubble?.getAttribute("stroke-width")).toBe("1.5");
         expectTokens(said, [
           "line-clamp-2",
@@ -489,7 +489,7 @@ describe("inbox screen", () => {
       expectTokens(link, [
         "inline-flex",
         "items-center",
-        "gap-0.5",
+        "gap-1",
         "text-control",
         "text-link",
         "leading-5",
@@ -509,21 +509,13 @@ describe("inbox screen", () => {
       expectTokens(tabs, [
         "w-auto",
         "justify-start",
-        "gap-4.5",
+        "gap-5",
         "border-b",
         "max-md:-mx-4",
         "max-md:px-4",
         "md:w-full",
       ]);
       expect(tabs.parentElement?.className).not.toContain("max-md:-mt-2");
-      for (const tab of screen.getAllByRole("tab"))
-        expectTokens(tab, [
-          "group-data-[variant=line]/tabs-list:h-9.25",
-          "group-data-[variant=line]/tabs-list:px-0.5",
-          "group-data-[variant=line]/tabs-list:pb-2",
-          "group-data-[variant=line]/tabs-list:leading-5",
-          "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
-        ]);
       expectTokens(screen.getByRole("link", { name: "온보딩 문서 정리" }), [
         "line-clamp-2",
         "font-medium",
@@ -545,9 +537,9 @@ describe("inbox screen", () => {
         "text-part",
       ]);
       const agent = within(panel).getByText("배포 지기", { selector: "span" });
-      expectTokens(agent, ["inline-flex", "items-center", "gap-1.5"]);
+      expectTokens(agent, ["inline-flex", "items-center", "gap-2"]);
       expectTokens(agent.parentElement, [
-        "gap-x-1.5",
+        "gap-x-1",
         "text-caption",
         "text-subtle-foreground",
       ]);

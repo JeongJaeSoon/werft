@@ -737,7 +737,7 @@ describe("에이전트 목록", () => {
     }
   });
 
-  test("새 에이전트 단추는 아이콘과 글 사이가 6px(gap-1.5)이다", async () => {
+  test("새 에이전트 단추는 아이콘과 글 사이가 8px(gap-2)이다", async () => {
     const { agents, costs } = costedAgents();
     renderAt("/agents", {
       ...meOk,
@@ -748,8 +748,7 @@ describe("에이전트 목록", () => {
     const classes = screen
       .getByRole("button", { name: "새 에이전트" })
       .className.split(" ");
-    expect(classes).toContain("gap-1.5");
-    expect(classes).not.toContain("gap-2");
+    expect(classes).toContain("gap-2");
   });
 
   test("비용 대시는 정확히 0일 때만이고, 1달러보다 적은 비용은 금액으로 보인다", async () => {
@@ -1027,7 +1026,7 @@ describe("에이전트 목록", () => {
     );
   });
 
-  test("긴급 정지 줄의 상태도 다른 줄과 같은 점·글 간격(gap-1.5)이다", async () => {
+  test("긴급 정지 줄의 상태도 다른 줄과 같은 점·글 간격(gap-2)이다", async () => {
     const base = agentServer().detail().agent;
     const row = (name: string, stopped: boolean) => ({
       ...base,
@@ -1060,7 +1059,7 @@ describe("에이전트 목록", () => {
             "data-state",
           ),
           stateOf(screen.getByRole("link", { name }))?.classList.contains(
-            "gap-1.5",
+            "gap-2",
           ),
         ]),
       ).toEqual([

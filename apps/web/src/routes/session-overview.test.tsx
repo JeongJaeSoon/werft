@@ -474,7 +474,7 @@ describe("the owner sessions table's status", () => {
     show([session]);
     const line = phoneLine(await rowOf(session));
     const parts = line?.firstElementChild as HTMLElement;
-    expect(classes(parts)).toContain("gap-1.5");
+    expect(classes(parts)).toContain("gap-2");
     // One line, with the start as its last part.
     expect(line?.children).toHaveLength(1);
     expect(parts.querySelector("time")?.getAttribute("datetime")).toBe(

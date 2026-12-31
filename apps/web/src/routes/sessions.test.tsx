@@ -479,16 +479,12 @@ describe("sessions screen without the approval inbox", () => {
       expect.arrayContaining([
         "w-auto",
         "justify-start",
-        "gap-4.5",
+        "gap-5",
         "border-b",
         "max-md:-mx-4",
         "max-md:px-4",
         "md:w-full",
       ]),
-    );
-    const line = "group-data-[variant=line]/tabs-list:";
-    expect(classes(within(tabs).getAllByRole("tab")[0])).toContain(
-      `${line}h-9.25`,
     );
   });
 });
