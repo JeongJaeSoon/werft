@@ -437,7 +437,7 @@ export const sessionEventVariants = {
       turn: turnEndSchema.optional(),
       runtime: runtimeRefSchema.optional(),
       background: z
-        .looseObject({
+        .object({
           running: z.boolean(),
           failed: z.boolean(),
           ended_meanwhile: z.boolean(),

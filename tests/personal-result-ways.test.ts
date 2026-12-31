@@ -172,6 +172,8 @@ const READER_WAYS: Record<string, string> = {
   "sessions/attempt-stream.ts": ITSELF,
   "sessions/audit-reads.ts":
     "the primary owner's audit read, which is recorded",
+  // Whether an answer is told and how its work stands, and nothing it said.
+  "sessions/background-news.ts": FIGURES,
   "sessions/boundary-stop.ts": ITSELF,
   "sessions/cleanup-purge.ts": ITSELF,
   "sessions/cleanup-skeleton.ts": ITSELF,

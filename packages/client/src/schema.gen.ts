@@ -15659,8 +15659,6 @@ export interface components {
                         running: boolean;
                         failed: boolean;
                         ended_meanwhile: boolean;
-                    } & {
-                        [key: string]: unknown;
                     };
                     /**
                      * @description Present (`true`) on an event its attempt published while it had no turn open, for example an answer the engine gave on its own once background work ended. The envelope's `turn_id` then names the turn that attempt ended last, and the event came after that turn's `result`. Absent otherwise.

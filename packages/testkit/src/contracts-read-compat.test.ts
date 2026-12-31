@@ -325,6 +325,23 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     extraAt: [{ path: ["data"], kept: true }],
   },
   {
+    // What a later worker adds to it is dropped, and the event still read.
+    name: "session event of an answer between turns",
+    read: sessionEventSchema,
+    row: {
+      id: "42",
+      event: "result",
+      data: {
+        type: "result",
+        background: { running: true, failed: false, ended_meanwhile: false },
+      },
+    },
+    extraAt: [
+      { path: ["data"], kept: true },
+      { path: ["data", "background"], kept: false },
+    ],
+  },
+  {
     // A later release may store a requester kind or credential this one does
     // not know: a client takes it as unknown.
     name: "turn requester",
