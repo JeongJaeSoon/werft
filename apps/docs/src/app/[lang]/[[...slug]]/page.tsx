@@ -18,6 +18,7 @@ import { OpenAPIPage } from "@/components/api-page";
 import { LocaleRedirect } from "@/components/locale-redirect";
 import { getMDXComponents } from "@/components/mdx";
 import { AnchorRedirect, MovedRedirect } from "@/components/moved-redirect";
+import { FlowPicture, ServerMap } from "@/components/picture";
 import mascot from "@/images/werft-mascot-480.webp";
 import {
   i18n,
@@ -116,6 +117,8 @@ export default async function Page(props: Props) {
               a: createRelativeLink(source, page, localized(Link, lang)),
               Card: localized(Card, lang),
               AccessPicker: inLanguage(AccessPicker, lang),
+              FlowPicture: inLanguage(FlowPicture, lang),
+              ServerMap: inLanguage(ServerMap, lang),
             })}
           />
         </div>
