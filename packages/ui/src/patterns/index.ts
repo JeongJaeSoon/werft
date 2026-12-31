@@ -17,9 +17,6 @@ export {
   type AppNavMoreProps,
   type AppNavOnly,
   type AppNavProps,
-  AppNavSwitch,
-  AppNavSwitchItem,
-  type AppNavSwitchItemProps,
   AppNavTitle,
   useAppNavRows,
 } from "./app-nav.tsx";

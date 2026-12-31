@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Briefcase, Home, Inbox, List, Search, Settings } from "lucide-react";
+import { Home, Inbox, List, Search } from "lucide-react";
 import { type ComponentProps, type JSX, useState } from "react";
 
 import { setupDom, setupUser } from "../test-support/dom.ts";
@@ -18,8 +18,6 @@ const {
   AppNavKey,
   AppNavList,
   AppNavMore,
-  AppNavSwitch,
-  AppNavSwitchItem,
   AppNavTitle,
   useAppNavRows,
 } = await import("./app-nav.tsx");
@@ -35,11 +33,9 @@ function RouterLink({
 function Sidebar({
   collapsed = false,
   onCollapsedChange,
-  onSide,
 }: {
   readonly collapsed?: boolean;
   readonly onCollapsedChange?: ((collapsed: boolean) => void) | undefined;
-  readonly onSide?: (side: string) => void;
 }): JSX.Element {
   return (
     <AppNav collapsed={collapsed} onCollapsedChange={onCollapsedChange}>
@@ -49,18 +45,6 @@ function Sidebar({
         collapseLabel="사이드바 접기"
         expandLabel="사이드바 펼치기"
       />
-      <AppNavSwitch
-        aria-label="쪽"
-        value="work"
-        onValueChange={onSide ?? (() => {})}
-      >
-        <AppNavSwitchItem value="work" icon={<Briefcase aria-hidden="true" />}>
-          업무
-        </AppNavSwitchItem>
-        <AppNavSwitchItem value="admin" icon={<Settings aria-hidden="true" />}>
-          관리
-        </AppNavSwitchItem>
-      </AppNavSwitch>
       <AppNavItem
         variant="search"
         icon={<Search aria-hidden="true" />}
@@ -98,7 +82,7 @@ function Sidebar({
       </AppNavList>
       <AppNavFoot>
         <AppNavItem variant="back" asChild>
-          <RouterLink to="/">관리로 돌아가기</RouterLink>
+          <RouterLink to="/">메뉴로 돌아가기</RouterLink>
         </AppNavItem>
       </AppNavFoot>
     </AppNav>
@@ -283,10 +267,6 @@ describe("AppNav", () => {
     expect(
       all.querySelector("[data-slot=item-count]")?.className.split(" "),
     ).toContain("bg-(color:--werft-tone-neutral-bg)");
-    // The switch keeps its words as names with only the icons shown.
-    expect(getByRole("button", { name: "업무" }).getAttribute("title")).toBe(
-      "업무",
-    );
   });
 
   // What the rules do in a browser (height 0, no focus) is measured there;
@@ -514,23 +494,6 @@ describe("AppNav", () => {
     expect(queryByRole("button", { name: "사이드바 접기" })).toBeNull();
   });
 
-  test("전환은 누른 쪽을 알리고 고른 쪽만 눌린 상태다", async () => {
-    const picked = mock((_: string) => {});
-    const { getByRole } = render(<Sidebar onSide={picked} />);
-    expect(
-      getByRole("button", { name: "업무" }).getAttribute("aria-pressed"),
-    ).toBe("true");
-    await (await setupUser()).click(getByRole("button", { name: "관리" }));
-    expect(picked.mock.calls).toEqual([["admin"]]);
-    // Two equal halves that cut long words instead of widening the sidebar.
-    const half = getByRole("button", { name: "관리" });
-    expect(half.className.split(" ")).toContain("min-w-0");
-    expect(half.className.split(" ")).toContain("flex-1");
-    expect(half.querySelector("span")?.className.split(" ")).toContain(
-      "truncate",
-    );
-  });
-
   test("검색 줄의 키 표시는 이름에 들지 않고, 채운 줄과 돌아가기 줄은 제 꼴이다", () => {
     const { getByRole } = render(<Sidebar />);
     const search = getByRole("button", { name: "검색" });
@@ -545,7 +508,7 @@ describe("AppNav", () => {
       expect(filled).toContain(name);
     }
     expect(
-      getByRole("link", { name: "관리로 돌아가기" }).className.split(" "),
+      getByRole("link", { name: "메뉴로 돌아가기" }).className.split(" "),
     ).toContain("text-muted-foreground");
   });
 

@@ -37,7 +37,7 @@ describe("PhoneHeader", () => {
             </RouterLink>
           </PhoneHeaderButton>
         }
-        title="세션 관리"
+        title="모든 세션"
         actions={
           <PhoneHeaderButton aria-label="새 대화" title="새 대화">
             <SquarePen aria-hidden="true" />
@@ -55,13 +55,13 @@ describe("PhoneHeader", () => {
     expect(back.getAttribute("href")).toBe("/more");
     const action = screen.getByRole("button", { name: "새 대화" });
     expect(action.getAttribute("type")).toBe("button");
-    expect(header.textContent).toBe("세션 관리");
+    expect(header.textContent).toBe("모든 세션");
     const order = Array.from(
       header.querySelectorAll('a, button, [data-slot="phone-header-title"]'),
     ).map(
       (element) => element.getAttribute("aria-label") ?? element.textContent,
     );
-    expect(order).toEqual(["뒤로", "세션 관리", "새 대화"]);
+    expect(order).toEqual(["뒤로", "모든 세션", "새 대화"]);
   });
 });
 

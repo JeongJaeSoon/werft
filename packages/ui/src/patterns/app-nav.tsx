@@ -19,16 +19,10 @@ import {
 import { cn } from "../foundations/cn.ts";
 import { Button } from "../primitives/button.tsx";
 import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
-import {
-  SegmentedControl,
-  SegmentedControlItem,
-  type SegmentedControlItemProps,
-  type SegmentedControlProps,
-} from "../primitives/segmented-control.tsx";
 
 /*
- * The app's sidebar: the workspace's head, a switch between its two sides, a
- * search row, the list of rows and a foot. It takes places and values only;
+ * The app's sidebar: the workspace's head, a search row, the list of rows and
+ * a foot. It takes places and values only;
  * which rows there are, where they lead and whether it is folded are the
  * caller's.
  *
@@ -186,57 +180,6 @@ export function AppNavHead({
         </Button>
       ) : null}
     </div>
-  );
-}
-
-/** The switch between the sidebar's two sides; folded, two icons in a column. */
-export function AppNavSwitch({
-  className,
-  ...props
-}: SegmentedControlProps): JSX.Element {
-  return (
-    <SegmentedControl
-      className={cn(
-        "mb-2 flex h-[var(--werft-control-height)] w-full flex-none flex-nowrap transition-[height]",
-        MOVE,
-        // Two items and the track's three 2px gaps.
-        "group-data-[collapsed=true]/app-nav:h-[calc(2*var(--werft-control-height-sm)+3*var(--werft-space-0-5))] max-lg:group-data-[collapsed=true]/app-nav:h-auto group-data-[collapsed=true]/app-nav:flex-col group-data-[collapsed=true]/app-nav:items-stretch",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export type AppNavSwitchItemProps = SegmentedControlItemProps & {
-  /** Shown in place of the words while folded: an `<svg>` itself. */
-  readonly icon: ReactNode;
-};
-
-export function AppNavSwitchItem({
-  icon,
-  title,
-  className,
-  children,
-  ...props
-}: AppNavSwitchItemProps): JSX.Element {
-  return (
-    <SegmentedControlItem
-      title={title ?? (typeof children === "string" ? children : undefined)}
-      className={cn(
-        // min-w-0: the two halves stay equal and inside the sidebar however
-        // long a language's words are; the words cut instead.
-        "min-w-0 flex-1 justify-center [&>svg]:hidden [&>svg]:stroke-[1.5]",
-        "group-data-[collapsed=true]/app-nav:flex-none group-data-[collapsed=true]/app-nav:justify-center group-data-[collapsed=true]/app-nav:px-0 group-data-[collapsed=true]/app-nav:[&>svg]:block",
-        className,
-      )}
-      {...props}
-    >
-      {icon}
-      <span className="min-w-0 truncate group-data-[collapsed=true]/app-nav:sr-only">
-        {children}
-      </span>
-    </SegmentedControlItem>
   );
 }
 
