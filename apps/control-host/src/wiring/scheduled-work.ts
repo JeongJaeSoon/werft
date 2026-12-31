@@ -131,30 +131,70 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     return items;
   }
 
+  /**
+   * All the console lists for the person. The agent is its managing team's
+   * to see: anyone else has what they asked it for themselves.
+   */
+  async function listed(caller: Caller, agentId: string) {
+    const lookBacks = async (own: boolean) =>
+      lookBacksOn ? openLookBacks(caller, agentId, own) : [];
+    try {
+      const [{ items }, open] = await Promise.all([
+        routines.list(caller, agentId),
+        lookBacks(false),
+      ]);
+      return {
+        routines: items.filter(({ state }) => state !== "ended"),
+        lookBacks: open,
+      };
+    } catch (error) {
+      if (!refusedBy(error, UNSEEN)) throw error;
+      return { routines: [], lookBacks: await lookBacks(true) };
+    }
+  }
+
+  /** Whether Slack says if they are in the channel, and has it read. */
+  async function placeKnown(
+    caller: Caller,
+    agentId: string,
+    channelId: string,
+  ): Promise<boolean> {
+    const userId = caller.actor?.userId ?? null;
+    if (userId === null) return false;
+    const answer = await deps.channelMembers.answerMembership({
+      workspaceId: caller.ownerId,
+      agentId,
+      channelId,
+      userId,
+    });
+    return answer === "member" || answer === "not_member";
+  }
+
   return {
     /** Off until they wake their agent: a promise nobody keeps is not told. */
     lookBacksOn,
 
+    listed,
+    placeKnown,
+
     /**
-     * All the console lists for the person. The agent is its managing team's
-     * to see: anyone else has what they asked it for themselves.
+     * The ids of what is listed. `unread`: whether they are in one of the
+     * `privateChannels` could not be told, so what is there is left out.
      */
-    async listed(caller: Caller, agentId: string) {
-      const lookBacks = async (own: boolean) =>
-        lookBacksOn ? openLookBacks(caller, agentId, own) : [];
-      try {
-        const [{ items }, open] = await Promise.all([
-          routines.list(caller, agentId),
-          lookBacks(false),
-        ]);
-        return {
-          routines: items.filter(({ state }) => state !== "ended"),
-          lookBacks: open,
-        };
-      } catch (error) {
-        if (!refusedBy(error, UNSEEN)) throw error;
-        return { routines: [], lookBacks: await lookBacks(true) };
-      }
+    async shown(
+      caller: Caller,
+      agentId: string,
+      privateChannels: readonly string[],
+    ) {
+      // First: the console lists what is known by then, and no more.
+      const known = await Promise.all(
+        privateChannels.map((channel) => placeKnown(caller, agentId, channel)),
+      );
+      const { routines, lookBacks } = await listed(caller, agentId);
+      return {
+        ids: new Set([...routines, ...lookBacks].map(({ id }) => id)),
+        unread: known.includes(false),
+      };
     },
 
     /** The person's own routines with the assistant; none of another agent. */

@@ -26,6 +26,7 @@ import {
   conversationAudiences,
   holdsUpdateWords,
   memorySince,
+  personSpoke,
   type SessionAlias,
   sessionAlias,
   sessionAudiences,
@@ -320,9 +321,11 @@ export function createWorkReadStoreWith(
       return {
         workspaceId,
         agentId,
+        sequence: turn.sequence,
         audiences: outside ? [{ kind: "unknown" }, ...audiences] : audiences,
         elsewhere,
         askers,
+        spoken: personSpoke(turn),
         handed: handoff !== undefined,
       };
     },
@@ -382,6 +385,25 @@ export function createWorkReadStoreWith(
         return true;
       });
     },
+
+    tellOfRoutines: (call, { channels, closed }) =>
+      db.transaction(async (tx) => {
+        const turnRowId = await tellRunningSession(
+          tx,
+          call,
+          // What `takeWords` hands it closes it, where that is any.
+          { channels, closed: false, staysPrivate: false },
+          (id) => channelOf(tx, id),
+        );
+        if (turnRowId === null) return false;
+        const { sessionId } = call;
+        await takeWords(
+          tx,
+          { sessionId },
+          { sessions: [], routines: [...closed] },
+        );
+        return true;
+      }),
 
     async updateNotSaved({ sessionId, attemptId }) {
       const [turn] = await db

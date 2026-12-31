@@ -16,6 +16,7 @@ import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
 import { SLACK_CODE_CHANNEL_NOTICES } from "./slack-code-channel-notices.ts";
 import { SLACK_DOCKER_BLOCK_NOTICES } from "./slack-docker-block-notices.ts";
 import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
+import { SLACK_ROUTINE_CARD_NOTICES } from "./slack-routine-card-notices.ts";
 import { SLACK_SHARED_CHANNEL_NOTICES } from "./slack-shared-channel-notices.ts";
 import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 
@@ -470,6 +471,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseRunOver: "이미 끝난 회차예요",
   ...SLACK_DOCKER_BLOCK_NOTICES.ko,
   ...SLACK_ADDRESS_ASK_NOTICES.ko,
+  ...SLACK_ROUTINE_CARD_NOTICES.ko,
   // What the presser of [Turn back on] alone is told.
   routineResumed: "루틴을 다시 켰어요",
   routineResumedUnposted:
@@ -860,6 +862,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseRunOver: "この回はすでに終了しています",
     ...SLACK_DOCKER_BLOCK_NOTICES.ja,
     ...SLACK_ADDRESS_ASK_NOTICES.ja,
+    ...SLACK_ROUTINE_CARD_NOTICES.ja,
     routineResumed: "ルーティンを再開しました",
     routineResumedUnposted:
       "ルーティンを再開しました。ルーティンのチャンネルには開始も結果も投稿しません。コンソールの実行記録で確認できます",
@@ -1232,6 +1235,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseRunOver: "This run is already over",
     ...SLACK_DOCKER_BLOCK_NOTICES.en,
     ...SLACK_ADDRESS_ASK_NOTICES.en,
+    ...SLACK_ROUTINE_CARD_NOTICES.en,
     routineResumed: "The routine is back on",
     routineResumedUnposted:
       "The routine is back on. Its starts and results are not posted in its channel. See its runs in the console",

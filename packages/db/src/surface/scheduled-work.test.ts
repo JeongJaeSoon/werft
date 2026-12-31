@@ -85,6 +85,26 @@ const told = async (routineId: string) => {
   return { running: routine.running, last: routine.last };
 };
 
+test("a session has its own open thread for a routine made there, until that is closed", async () => {
+  const { threadOf } = createPostgresScheduledWork(db);
+  const { rows } = await client.query<{ channel: string; thread: string }>(
+    `SELECT channel_id AS channel, thread_id AS thread FROM session_links
+     WHERE session_id = $1`,
+    [world.sessionId],
+  );
+  expect(await threadOf(world.sessionId)).toMatchObject({
+    channelId: rows[0]?.channel,
+    threadTs: rows[0]?.thread,
+  });
+  expect(await threadOf(randomUUID())).toBeNull();
+  await client.query("BEGIN");
+  await client.query(
+    "UPDATE session_links SET closed_at = now(), closed_reason = 'completed'",
+  );
+  expect(await threadOf(world.sessionId)).toBeNull();
+  await client.query("ROLLBACK");
+});
+
 test("a routine that never ran has no last run", async () => {
   expect(await told(await made())).toEqual({ running: false, last: null });
 });

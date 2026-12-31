@@ -8,6 +8,13 @@ import type {
 export type LookAroundNamedPlace = {
   kind: LookAroundSourceKind;
   name: string;
+  channelId?: string;
+};
+
+/** The places a run has to tell its channel of. */
+export type LookAroundPlaceNews = {
+  unread: readonly (LookAroundNamedPlace & { reason: LookAroundUnread })[];
+  readable: readonly LookAroundNamedPlace[];
 };
 
 type Copy = {
@@ -166,10 +173,7 @@ const fill = (template: string, values: Record<string, string>) =>
  */
 export function lookAroundUnreadNotice(
   locale: UserLocale,
-  news: {
-    unread: readonly (LookAroundNamedPlace & { reason: LookAroundUnread })[];
-    readable: readonly LookAroundNamedPlace[];
-  },
+  news: LookAroundPlaceNews,
   routine?: string,
 ): { text: string; forMembers: string } {
   const copy = COPY[locale];
