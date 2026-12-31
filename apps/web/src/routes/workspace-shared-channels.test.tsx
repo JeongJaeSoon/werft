@@ -20,13 +20,11 @@ const reads: Routes = {
     json(200, { items: [] }),
 };
 const section = async () =>
-  within(
-    await screen.findByRole("region", { name: "다른 조직과 함께 쓰는 채널" }),
-  );
-const CALLS = "에이전트 부르기";
-const TOOLS = "연결한 도구 쓰기";
-const FILES = "파일 올리기";
-const NEEDS_CALLS = "에이전트 부르기를 켜야 쓸 수 있습니다.";
+  within(await screen.findByRole("region", { name: "외부 공유 채널" }));
+const CALLS = "에이전트 호출";
+const TOOLS = "연결 도구 사용";
+const FILES = "파일 업로드";
+const NEEDS_CALLS = "에이전트 호출을 켜야 쓸 수 있습니다.";
 
 test("an owner's switch sends itself alone, and turning calls off locks the other two without losing what they were", async () => {
   let stored = {

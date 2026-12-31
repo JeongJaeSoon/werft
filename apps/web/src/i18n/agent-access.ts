@@ -72,7 +72,7 @@ export const agentAccessKo = {
     "이 에이전트가 다시 워크스페이스의 웹 검색 설정을 따릅니다.",
   "agentWebSearch.savedOff": "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
   "agentChannelSearch.title": "공개 채널 검색",
-  "agentChannelSearch.label": "들어가지 않은 공개 채널에서도 찾기",
+  "agentChannelSearch.label": "공개 채널 검색",
   "agentChannelSearch.hint":
     "워크스페이스가 켜 두었을 때만 이 에이전트에서 끌 수 있습니다. 끄면 들어간 채널만 읽습니다. 워크스페이스 오너만 바꿉니다.",
   "agentChannelSearch.settings": "워크스페이스 설정",
@@ -161,7 +161,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
     "This agent follows the workspace's web search setting again.",
   "agentWebSearch.savedOff": "This agent no longer uses web search.",
   "agentChannelSearch.title": "Public channel search",
-  "agentChannelSearch.label": "Search public channels it hasn't joined",
+  "agentChannelSearch.label": "Public channel search",
   "agentChannelSearch.hint":
     "It can be turned off for this agent only while the workspace has it on. When off, the agent reads only the channels it has joined. Only workspace owners change it.",
   "agentChannelSearch.settings": "Workspace settings",
@@ -253,7 +253,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentWebSearch.savedOff":
     "このエージェントは Web 検索を使わなくなりました。",
   "agentChannelSearch.title": "公開チャンネルの検索",
-  "agentChannelSearch.label": "参加していない公開チャンネルも検索",
+  "agentChannelSearch.label": "公開チャンネルの検索",
   "agentChannelSearch.hint":
     "ワークスペースがオンにしているときだけ、このエージェントでオフにできます。オフにすると、参加しているチャンネルだけを読みます。変更できるのはワークスペースオーナーだけです。",
   "agentChannelSearch.settings": "ワークスペースの設定",

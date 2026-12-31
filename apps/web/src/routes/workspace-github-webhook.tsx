@@ -31,6 +31,7 @@ import {
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
 import { refusalText, useRole } from "../auth/guard.tsx";
+import { useReveal } from "../components/advanced.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -77,6 +78,7 @@ function DeliveryRow({
   readonly deliveries: GitHubWebhookDeliveryStatus;
 }) {
   const { t, locale } = useI18n();
+  useReveal(state === "failing" || Boolean(mismatched));
   return (
     <SettingRow
       title={name}
@@ -262,8 +264,9 @@ export function GitHubWebhookSetting({
 
   const section = {
     ...sectionTarget("github-webhook"),
+    titleAs: "h3",
     title: t("github.webhook.title"),
-  };
+  } as const;
   if (read.isPending) {
     return (
       <SettingsSection {...section} box>

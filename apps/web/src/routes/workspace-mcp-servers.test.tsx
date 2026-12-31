@@ -175,7 +175,7 @@ describe("워크스페이스 MCP 서버", () => {
     expect(wiki.textContent).toContain("1개 제외");
     expect(wiki.textContent).toContain("mcp__wiki__*");
     const acting = within(wiki).getByRole("region", {
-      name: "이 계정으로 동작함",
+      name: "사용 계정",
     });
     expect(acting.textContent).toContain("로그인한 사람: Owner");
     expect(acting.textContent).toContain("read");
@@ -183,7 +183,7 @@ describe("워크스페이스 MCP 서버", () => {
     expect(acting.textContent).not.toContain("@");
 
     const tracker = within(await pageOf("tracker")).getByRole("region", {
-      name: "이 계정으로 동작함",
+      name: "사용 계정",
     });
     expect(tracker.textContent).toContain("Owner Kim");
     expect(tracker.textContent).toContain("wxyz");
@@ -225,8 +225,7 @@ describe("워크스페이스 MCP 서버", () => {
       "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다.",
     );
     expect(
-      within(wiki).queryByRole("region", { name: "이 계정으로 동작함" }) ===
-        null,
+      within(wiki).queryByRole("region", { name: "사용 계정" }) === null,
     ).toBe(true);
     expect(
       within(wiki).getByRole("button", { name: "wiki 연결" }),
@@ -731,12 +730,11 @@ describe("워크스페이스 MCP 서버", () => {
     expect(row.textContent).toContain("인증 없음");
     expect(row.textContent).not.toContain("지원하지 않는 인증");
     const acting = within(row).getByRole("region", {
-      name: "자격 없이 호출함",
+      name: "인증 없음",
     });
     expect(acting.textContent).toContain("인증 없이 부르는 서버입니다.");
     expect(
-      within(row).queryByRole("region", { name: "이 계정으로 동작함" }) ===
-        null,
+      within(row).queryByRole("region", { name: "사용 계정" }) === null,
     ).toBe(true);
     expect(acting.textContent).not.toContain("알 수 없는 사용자");
     expect(
@@ -763,8 +761,7 @@ describe("워크스페이스 MCP 서버", () => {
       "인증 방식(mtls)을 지원하지 않습니다",
     );
     expect(
-      within(tracker).queryByRole("region", { name: "이 계정으로 동작함" }) ===
-        null,
+      within(tracker).queryByRole("region", { name: "사용 계정" }) === null,
     ).toBe(true);
     expect(
       within(tracker)
@@ -1250,8 +1247,7 @@ describe("서버가 받는 인증 방식", () => {
     );
     expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
     expect(
-      within(row).queryByRole("region", { name: "이 계정으로 동작함" }) ===
-        null,
+      within(row).queryByRole("region", { name: "사용 계정" }) === null,
     ).toBe(true);
     expect(
       within(row).queryByRole("button", {

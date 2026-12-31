@@ -1,8 +1,8 @@
 // The agent detail's GitHub tab. Kept apart from
 // github.ts, which the workspace connection screen owns.
 export const agentGitHubKo = {
-  "agentGitHub.turnOn": "GitHub 켜기",
-  "agentGitHub.disableRow": "GitHub 사용 끄기",
+  "agentGitHub.turnOn": "GitHub 연결",
+  "agentGitHub.disableRow": "연결 해제",
   "agentGitHub.addSubmit": "추가",
   "agentGitHub.table.repository": "저장소",
   "agentGitHub.table.use": "사용",
@@ -12,25 +12,26 @@ export const agentGitHubKo = {
   "agentGitHub.table.did": "한 일",
   "agentGitHub.table.at": "시각",
   "agentGitHub.section.repositories": "저장소",
-  "agentGitHub.section.features": "쓸 수 있는 기능",
-  "agentGitHub.section.allowlist": "실행할 수 있는 workflow",
+  "agentGitHub.section.features": "기능",
+  "agentGitHub.section.allowlist": "실행 가능한 workflow",
   "agentGitHub.section.activity": "최근 기록",
-  "agentGitHub.state.on": "사용 중",
-  "agentGitHub.state.off": "꺼짐",
+  "agentGitHub.state.on": "연결됨",
+  "agentGitHub.state.off": "연결 안 됨",
   "agentGitHub.status.app": "GitHub App {name}",
   "agentGitHub.status.repositories": "저장소 {count}개",
   "agentGitHub.status.repositoriesLegacy": "저장소: 지금 설정대로",
   "agentGitHub.on": "켜짐",
   "agentGitHub.off": "꺼짐",
-  "agentGitHub.enabledHint": "끄면 하던 세션의 GitHub 요청도 바로 거절됩니다.",
-  "agentGitHub.disableTitle": "GitHub 사용을 끌까요?",
+  "agentGitHub.enabledHint":
+    "해제하면 하던 세션의 GitHub 요청도 바로 거절됩니다. 저장소와 기능 설정은 남습니다.",
+  "agentGitHub.disableTitle": "GitHub 연결을 해제할까요?",
   "agentGitHub.disableBody":
     "끝나지 않은 세션도 다음 GitHub 요청부터 거절됩니다. clone, push, PR, 워크플로 실행이 모두 멈춥니다.",
   "agentGitHub.disableConfirm": "끄기",
-  "agentGitHub.enabledOn": "GitHub 사용을 켰습니다.",
-  "agentGitHub.enabledOff": "GitHub 사용을 껐습니다.",
+  "agentGitHub.enabledOn": "GitHub를 연결했습니다.",
+  "agentGitHub.enabledOff": "GitHub 연결을 해제했습니다.",
   "agentGitHub.offNote":
-    "GitHub 사용이 꺼져 있어 아래 설정은 읽기만 할 수 있습니다.",
+    "GitHub 연결이 해제되어 아래 설정은 읽기만 할 수 있습니다.",
   "agentGitHub.saved": "GitHub 설정을 저장했습니다.",
   "agentGitHub.legacy":
     "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 그동안은 지금 설정의 GitHub 값(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 아래에서 하나라도 바꾸면 이후 세션부터 아래 설정을 씁니다.",
@@ -62,10 +63,10 @@ export const agentGitHubKo = {
     "목록에 없으면 GitHub에서 App 설치에 더하세요.",
   "agentGitHub.permissionsHint":
     "켠 것은 다음 턴부터, 끈 것은 바로 적용됩니다.",
-  "agentGitHub.base": "PR 열고 고치기",
+  "agentGitHub.base": "PR 작성·수정",
   "agentGitHub.baseHint": "브랜치를 push하고 PR을 열고 코멘트를 답니다.",
-  "agentGitHub.baseState": "늘 켜짐",
-  "agentGitHub.feature.review": "리뷰 승인",
+  "agentGitHub.baseState": "항상 켜짐",
+  "agentGitHub.feature.review": "PR 리뷰 승인",
   "agentGitHub.feature.reviewHint":
     "리뷰용 App으로 사람 대신 PR을 승인합니다. 켤 때 한 번 더 묻습니다.",
   "agentGitHub.feature.merge": "PR 병합",
@@ -74,7 +75,7 @@ export const agentGitHubKo = {
   "agentGitHub.feature.actions": "workflow 실행",
   "agentGitHub.feature.actionsHint":
     "아래에 고른 workflow만 실행하고, 다시 돌리고, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
-  "agentGitHub.feature.workflows": "workflow 파일 고치고 CI 결과 보기",
+  "agentGitHub.feature.workflows": "workflow 수정·CI 조회",
   "agentGitHub.feature.workflowsHint":
     ".github/workflows 아래 파일을 바꾼 commit도 push하고, 세션 저장소의 CI 결과를 읽습니다.",
   "agentGitHub.turnOnFeature": "켜기",
@@ -145,8 +146,8 @@ export const agentGitHubKo = {
     "push나 pull_request로 자동 실행되는 workflow는 막지 않습니다. 저장소의 Actions 설정을 따릅니다. 목록에 넣는 workflow는 입력값으로 실행할 코드나 checkout ref를 고르지 않아야 합니다.",
   "agentGitHub.activityHint": "볼 수 있는 세션의 기록만 보입니다.",
   "agentGitHub.activityEmpty": "아직 GitHub 기록이 없습니다.",
-  "agentGitHub.activity.set_agent_github.on": "GitHub 사용 켬",
-  "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
+  "agentGitHub.activity.set_agent_github.on": "GitHub 연결",
+  "agentGitHub.activity.set_agent_github.off": "GitHub 연결 해제",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 설정 저장",
   "agentGitHub.activity.set_agent_github.managing_team":
     "담당 팀이 바뀌어 저장소를 끊음",
@@ -214,8 +215,8 @@ export const agentGitHubKo = {
 };
 
 export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
-  "agentGitHub.turnOn": "Turn GitHub on",
-  "agentGitHub.disableRow": "Turn off GitHub",
+  "agentGitHub.turnOn": "Connect GitHub",
+  "agentGitHub.disableRow": "Disconnect",
   "agentGitHub.addSubmit": "Add",
   "agentGitHub.table.repository": "Repository",
   "agentGitHub.table.use": "Use",
@@ -225,11 +226,11 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.table.did": "Action",
   "agentGitHub.table.at": "When",
   "agentGitHub.section.repositories": "Repositories",
-  "agentGitHub.section.features": "Features it may use",
-  "agentGitHub.section.allowlist": "Workflows it can run",
+  "agentGitHub.section.features": "Features",
+  "agentGitHub.section.allowlist": "Allowed workflows",
   "agentGitHub.section.activity": "Recent activity",
-  "agentGitHub.state.on": "In use",
-  "agentGitHub.state.off": "Off",
+  "agentGitHub.state.on": "Connected",
+  "agentGitHub.state.off": "Not connected",
   "agentGitHub.status.app": "GitHub App {name}",
   "agentGitHub.status.repositories": "{count} repositories",
   "agentGitHub.status.repositoriesLegacy":
@@ -237,14 +238,15 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.on": "On",
   "agentGitHub.off": "Off",
   "agentGitHub.enabledHint":
-    "When off, GitHub requests of running sessions are refused at once too.",
-  "agentGitHub.disableTitle": "Turn GitHub off?",
+    "GitHub requests from running sessions are refused at once. The repository and feature settings stay.",
+  "agentGitHub.disableTitle": "Disconnect GitHub?",
   "agentGitHub.disableBody":
     "Running sessions are refused from their next GitHub request. Clone, push, pull requests and workflow runs all stop.",
   "agentGitHub.disableConfirm": "Turn off",
-  "agentGitHub.enabledOn": "GitHub is on.",
-  "agentGitHub.enabledOff": "GitHub is off.",
-  "agentGitHub.offNote": "GitHub is off, so the settings below are read only.",
+  "agentGitHub.enabledOn": "GitHub is connected.",
+  "agentGitHub.enabledOff": "GitHub is disconnected.",
+  "agentGitHub.offNote":
+    "GitHub is disconnected, so the settings below are read-only.",
   "agentGitHub.saved": "GitHub settings saved.",
   "agentGitHub.legacy":
     "This agent has no saved GitHub settings yet. It runs on the current settings' GitHub values (every repository the workspace allows, if none). Changing any of the settings below makes later sessions use them.",
@@ -276,10 +278,10 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "Missing one? Add it to the App's installation on GitHub.",
   "agentGitHub.permissionsHint":
     "What you turn on applies from the next turn, what you turn off at once.",
-  "agentGitHub.base": "Open and update PRs",
+  "agentGitHub.base": "Create and update PRs",
   "agentGitHub.baseHint": "Pushes branches, opens PRs and comments.",
   "agentGitHub.baseState": "Always on",
-  "agentGitHub.feature.review": "Approve reviews",
+  "agentGitHub.feature.review": "Approve PRs",
   "agentGitHub.feature.reviewHint":
     "Approves PRs in place of a person, with the reviewer App. Asks once more when turned on.",
   "agentGitHub.feature.merge": "Merge PRs",
@@ -288,7 +290,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.feature.actions": "Run workflows",
   "agentGitHub.feature.actionsHint":
     "Runs, reruns and cancels only the workflows chosen below. GitHub runs CI on pushes and PRs whatever this switch says.",
-  "agentGitHub.feature.workflows": "Edit workflow files and read CI results",
+  "agentGitHub.feature.workflows": "Edit workflows and read CI results",
   "agentGitHub.feature.workflowsHint":
     "Also pushes commits that change files under .github/workflows, and reads CI results of the session's repository.",
   "agentGitHub.turnOnFeature": "Turn on",
@@ -359,8 +361,8 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "Workflows that run on push or pull_request are not blocked; the repository's Actions settings decide. A workflow on this list must not let its inputs choose the code it runs or the ref it checks out.",
   "agentGitHub.activityHint": "Only records of sessions you can see are shown.",
   "agentGitHub.activityEmpty": "No GitHub activity yet.",
-  "agentGitHub.activity.set_agent_github.on": "GitHub turned on",
-  "agentGitHub.activity.set_agent_github.off": "GitHub turned off",
+  "agentGitHub.activity.set_agent_github.on": "GitHub connected",
+  "agentGitHub.activity.set_agent_github.off": "GitHub disconnected",
   "agentGitHub.activity.set_agent_github.settings": "GitHub settings saved",
   "agentGitHub.activity.set_agent_github.managing_team":
     "Repositories cut as the responsible team changed",
@@ -431,8 +433,8 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
 };
 
 export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
-  "agentGitHub.turnOn": "GitHub をオンにする",
-  "agentGitHub.disableRow": "GitHub をオフにする",
+  "agentGitHub.turnOn": "GitHub を接続",
+  "agentGitHub.disableRow": "接続を解除",
   "agentGitHub.addSubmit": "追加",
   "agentGitHub.table.repository": "リポジトリ",
   "agentGitHub.table.use": "使用",
@@ -442,25 +444,26 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.table.did": "したこと",
   "agentGitHub.table.at": "日時",
   "agentGitHub.section.repositories": "リポジトリ",
-  "agentGitHub.section.features": "使える機能",
-  "agentGitHub.section.allowlist": "実行できるワークフロー",
+  "agentGitHub.section.features": "機能",
+  "agentGitHub.section.allowlist": "実行できる workflow",
   "agentGitHub.section.activity": "最近の記録",
-  "agentGitHub.state.on": "利用中",
-  "agentGitHub.state.off": "オフ",
+  "agentGitHub.state.on": "接続済み",
+  "agentGitHub.state.off": "未接続",
   "agentGitHub.status.app": "GitHub App {name}",
   "agentGitHub.status.repositories": "リポジトリ {count} 件",
   "agentGitHub.status.repositoriesLegacy": "リポジトリ: 現在の設定どおり",
   "agentGitHub.on": "オン",
   "agentGitHub.off": "オフ",
   "agentGitHub.enabledHint":
-    "オフにすると、実行中のセッションの GitHub リクエストもすぐ拒否されます。",
-  "agentGitHub.disableTitle": "GitHub をオフにしますか?",
+    "実行中のセッションの GitHub リクエストもすぐに拒否されます。リポジトリと機能の設定は残ります。",
+  "agentGitHub.disableTitle": "GitHub の接続を解除しますか？",
   "agentGitHub.disableBody":
     "実行中のセッションも次の GitHub リクエストから拒否されます。clone、push、PR、ワークフロー実行がすべて止まります。",
   "agentGitHub.disableConfirm": "オフにする",
-  "agentGitHub.enabledOn": "GitHub をオンにしました。",
-  "agentGitHub.enabledOff": "GitHub をオフにしました。",
-  "agentGitHub.offNote": "GitHub がオフのため、以下の設定は読むだけです。",
+  "agentGitHub.enabledOn": "GitHub を接続しました。",
+  "agentGitHub.enabledOff": "GitHub の接続を解除しました。",
+  "agentGitHub.offNote":
+    "GitHub の接続が解除されているため、以下の設定は閲覧のみです。",
   "agentGitHub.saved": "GitHub の設定を保存しました。",
   "agentGitHub.legacy":
     "このエージェントにはまだ保存された GitHub の設定がありません。現在の設定の GitHub の値(なければワークスペースが許可するすべてのリポジトリ)で動きます。以下のどれかを変えると、以降のセッションは以下の設定を使います。",
@@ -492,10 +495,10 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "一覧にない場合は、GitHub で App のインストールに加えてください。",
   "agentGitHub.permissionsHint":
     "オンにしたものは次のターンから、オフにしたものはすぐに適用されます。",
-  "agentGitHub.base": "PR の作成と更新",
+  "agentGitHub.base": "PR の作成・更新",
   "agentGitHub.baseHint": "ブランチを push し、PR を開き、コメントします。",
   "agentGitHub.baseState": "常にオン",
-  "agentGitHub.feature.review": "レビューの承認",
+  "agentGitHub.feature.review": "PR のレビュー承認",
   "agentGitHub.feature.reviewHint":
     "レビュー用 App で、人の代わりに PR を承認します。オンにするとき再確認します。",
   "agentGitHub.feature.merge": "PR のマージ",
@@ -504,7 +507,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.feature.actions": "ワークフローの実行",
   "agentGitHub.feature.actionsHint":
     "下で選んだワークフローだけを実行・再実行・キャンセルします。push と PR で動く CI は、このスイッチに関係なく GitHub が実行します。",
-  "agentGitHub.feature.workflows": "ワークフローファイルの編集と CI 結果の確認",
+  "agentGitHub.feature.workflows": "ワークフローの編集と CI 結果の確認",
   "agentGitHub.feature.workflowsHint":
     ".github/workflows 以下のファイルを変えた commit も push し、セッションのリポジトリの CI 結果を読みます。",
   "agentGitHub.turnOnFeature": "オンにする",
@@ -575,8 +578,8 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "push や pull_request で自動実行されるワークフローは止めません。リポジトリの Actions 設定に従います。リストに入れるワークフローは、入力値で実行するコードや checkout する ref を選ばないものにしてください。",
   "agentGitHub.activityHint": "見られるセッションの記録だけを表示します。",
   "agentGitHub.activityEmpty": "まだ GitHub の記録がありません。",
-  "agentGitHub.activity.set_agent_github.on": "GitHub をオン",
-  "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",
+  "agentGitHub.activity.set_agent_github.on": "GitHub を接続",
+  "agentGitHub.activity.set_agent_github.off": "GitHub の接続を解除",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 設定を保存",
   "agentGitHub.activity.set_agent_github.managing_team":
     "担当チームの変更でリポジトリを切断",

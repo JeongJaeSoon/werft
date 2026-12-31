@@ -7,17 +7,16 @@ import {
   Button,
   buttonVariants,
   Field,
-  FieldDescription,
   FieldError,
   FieldLabel,
   Input,
+  RowList,
   SettingRow,
-  SettingsSection,
   StatusText,
   Switch,
   Text,
 } from "@werft-ai/ui";
-import { type FormEvent, useId, useState } from "react";
+import { useId, useState } from "react";
 import { queryKeys, queryKeysOf } from "../api/queries.ts";
 import {
   permissionReason,
@@ -34,6 +33,7 @@ import {
 } from "../components/slack-approvals.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
+import { FormDialog } from "./settings-entries.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 
 // The server's bounds and first values; the web takes contracts as types
@@ -45,6 +45,21 @@ export const CHANNEL_HISTORY = {
   Record<keyof ChannelReadingSetting, { first: number; max: number }>
 >;
 type HistoryField = keyof typeof CHANNEL_HISTORY;
+const WORDS = {
+  channel_history_days: {
+    title: "workspace.channelReadingDays",
+    value: "workspace.channelReadingDaysValue",
+    hint: "workspace.channelReadingDaysHint",
+  },
+  channel_history_posts: {
+    title: "workspace.channelReadingPosts",
+    value: "workspace.channelReadingPostsValue",
+    hint: null,
+  },
+} as const satisfies Record<
+  HistoryField,
+  { title: MessageKey; value: MessageKey; hint: MessageKey | null }
+>;
 
 /** The setting as stored, why it cannot be changed, and its save. */
 function useChannelReading(onOutcome: OnOutcome, saved: MessageKey) {
@@ -82,113 +97,102 @@ function useChannelReading(onOutcome: OnOutcome, saved: MessageKey) {
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
-    onError: (error) =>
-      onOutcome({
-        kind: "error",
-        text: refusalText(t, error, "workspace.manage", role),
-      }),
   });
-  return { stored, reason, save, ready: workspace !== undefined };
+  const refusal = (error: ApiError) =>
+    refusalText(t, error, "workspace.manage", role);
+  return { stored, reason, save, refusal, ready: workspace !== undefined };
 }
 
-/** How far back, and how many posts at a time, agents read a Slack channel. */
-export function ChannelReading({
+/** How far back, or how many posts at a time, agents read a Slack channel. */
+export function ChannelReadingRow({
+  name,
   onOutcome,
 }: {
+  readonly name: HistoryField;
   readonly onOutcome: OnOutcome;
 }) {
   const { t } = useI18n();
   const id = useId();
-  const { stored, reason, save, ready } = useChannelReading(
+  const { stored, reason, save, refusal, ready } = useChannelReading(
     onOutcome,
     "workspace.channelReadingSaved",
   );
-  // Untouched, a field follows the server's value as it refreshes.
-  const [draft, setDraft] = useState<Partial<Record<HistoryField, string>>>({});
-  const [refused, setRefused] = useState<readonly HistoryField[]>([]);
-  const shown = (field: HistoryField) => draft[field] ?? `${stored[field]}`;
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const [refused, setRefused] = useState(false);
+  const { max } = CHANNEL_HISTORY[name];
+  const { title, value, hint } = WORDS[name];
+  const range = t("workspace.channelReadingRange", { max });
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (save.isPending) return;
-    const value = {
-      channel_history_days: Number(shown("channel_history_days")),
-      channel_history_posts: Number(shown("channel_history_posts")),
-    };
-    const fields = Object.keys(CHANNEL_HISTORY) as HistoryField[];
-    const bad = fields.filter(
-      (field) =>
-        !Number.isInteger(value[field]) ||
-        value[field] < 1 ||
-        value[field] > CHANNEL_HISTORY[field].max,
-    );
+  const submit = (form: FormData) => {
+    const next = Number(form.get(name));
+    const bad = !Number.isInteger(next) || next < 1 || next > max;
     setRefused(bad);
-    const changed = fields.filter((field) => value[field] !== stored[field]);
-    if (bad.length > 0 || changed.length === 0) return;
-    save.mutate(
-      Object.fromEntries(changed.map((field) => [field, value[field]])),
-      { onSuccess: () => setDraft({}) },
-    );
-  };
-
-  const field = (
-    name: HistoryField,
-    label: Parameters<typeof t>[0],
-    hint?: Parameters<typeof t>[0],
-  ) => {
-    const { max } = CHANNEL_HISTORY[name];
-    const bad = refused.includes(name);
-    return (
-      <Field>
-        <FieldLabel htmlFor={`${id}${name}`}>{t(label)}</FieldLabel>
-        <Input
-          id={`${id}${name}`}
-          className="max-w-50"
-          type="number"
-          inputMode="numeric"
-          step={1}
-          min={1}
-          max={max}
-          value={shown(name)}
-          disabled={reason !== undefined || save.isPending}
-          onChange={({ target }) =>
-            setDraft((typed) => ({ ...typed, [name]: target.value }))
-          }
-        />
-        {hint ? <FieldDescription>{t(hint)}</FieldDescription> : null}
-        <FieldError>
-          {bad ? t("workspace.channelReadingRange", { max }) : undefined}
-        </FieldError>
-      </Field>
-    );
+    if (bad) return;
+    if (next === stored[name]) return setOpener(null);
+    save.mutate({ [name]: next }, { onSuccess: () => setOpener(null) });
   };
 
   return (
-    <SettingsSection
-      {...sectionTarget("slack-reading")}
-      title={t("workspace.channelReading")}
-      description={t("workspace.channelReadingHint")}
-      box
-      onSubmit={submit}
-      foot={
-        <ReasonButton
-          type="submit"
-          className={buttonVariants({ size: "sm" })}
-          reason={reason}
-          aria-disabled={save.isPending || undefined}
-          disabled={!ready}
-        >
-          {t("workspace.save")}
-        </ReasonButton>
-      }
-    >
-      {field(
-        "channel_history_days",
-        "workspace.channelReadingDays",
-        "workspace.channelReadingDaysHint",
-      )}
-      {field("channel_history_posts", "workspace.channelReadingPosts")}
-    </SettingsSection>
+    <>
+      <SettingRow
+        title={t(title)}
+        description={hint ? t(hint) : undefined}
+        actions={
+          <>
+            <Text as="span" variant="sub">
+              {t(value, { count: stored[name] })}
+            </Text>
+            <ReasonButton
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+              reason={reason}
+              aria-label={t("limits.changeOf", { name: t(title) })}
+              disabled={!ready}
+              onClick={(event) => {
+                save.reset();
+                setRefused(false);
+                setOpener(event.currentTarget);
+              }}
+            >
+              {t("limits.change")}
+            </ReasonButton>
+          </>
+        }
+      />
+      <FormDialog
+        open={opener !== null}
+        onOpenChange={(open) => {
+          if (!open) setOpener(null);
+        }}
+        opener={opener}
+        pending={save.isPending}
+        title={t(title)}
+        description={hint ? t(hint) : range}
+        error={save.error ? refusal(save.error) : null}
+        submitLabel={t("limits.save")}
+        pendingLabel={t("limits.saving")}
+        onSubmit={submit}
+      >
+        <Field>
+          {/* The window's title says it to whoever sees. */}
+          <FieldLabel htmlFor={id} className="sr-only">
+            {t(title)}
+          </FieldLabel>
+          <Input
+            id={id}
+            name={name}
+            className="max-w-50"
+            type="number"
+            inputMode="numeric"
+            // Said below in the reader's language, not by the browser.
+            step="any"
+            required
+            defaultValue={stored[name]}
+            disabled={save.isPending}
+          />
+          <FieldError>{refused ? range : undefined}</FieldError>
+        </Field>
+      </FormDialog>
+    </>
   );
 }
 
@@ -200,50 +204,53 @@ export function ChannelSearch({
 }) {
   const { t } = useI18n();
   const reasonId = useId();
-  const { stored, reason, save, ready } = useChannelReading(
+  const { stored, reason, save, refusal, ready } = useChannelReading(
     onOutcome,
     "workspace.channelSearchSaved",
   );
   const on = stored.channel_search;
   return (
-    <SettingsSection
+    <RowList
       {...sectionTarget("slack-search")}
-      title={t("workspace.channelSearch")}
-      description={t("workspace.channelSearchDescription")}
-      rows={
-        <>
-          <SettingRow
-            title={t("workspace.channelSearchLabel")}
-            description={t("workspace.channelSearchHint")}
-            meta={
-              reason === undefined ? undefined : (
-                <Text as="div" variant="meta" id={reasonId}>
-                  {reason}
-                </Text>
+      variant="joined"
+      aria-label={t("workspace.channelSearch")}
+    >
+      <SettingRow
+        title={t("workspace.channelSearchLabel")}
+        description={`${t("workspace.channelSearchDescription")} ${t("workspace.channelSearchHint")}`}
+        meta={
+          reason === undefined ? undefined : (
+            <Text as="div" variant="meta" id={reasonId}>
+              {reason}
+            </Text>
+          )
+        }
+        status={
+          <Text as="div" variant="meta" aria-hidden="true">
+            {t(on ? "workspace.switchOn" : "workspace.switchOff")}
+          </Text>
+        }
+        control={
+          <Switch
+            checked={on}
+            aria-label={t("workspace.channelSearchLabel")}
+            aria-describedby={reason === undefined ? undefined : reasonId}
+            aria-disabled={save.isPending || undefined}
+            disabled={reason !== undefined || !ready}
+            onCheckedChange={(next) =>
+              save.mutate(
+                { channel_search: next },
+                {
+                  onError: (error) =>
+                    onOutcome({ kind: "error", text: refusal(error) }),
+                },
               )
             }
-            status={
-              <Text as="div" variant="meta" aria-hidden="true">
-                {t(on ? "workspace.switchOn" : "workspace.switchOff")}
-              </Text>
-            }
-            control={
-              <Switch
-                checked={on}
-                aria-label={t("workspace.channelSearchLabel")}
-                aria-describedby={reason === undefined ? undefined : reasonId}
-                aria-disabled={save.isPending || undefined}
-                disabled={reason !== undefined || !ready}
-                onCheckedChange={(next) =>
-                  save.mutate({ channel_search: next })
-                }
-              />
-            }
           />
-          {on ? <SearchApprovalRow /> : null}
-        </>
-      }
-    />
+        }
+      />
+      {on ? <SearchApprovalRow /> : null}
+    </RowList>
   );
 }
 

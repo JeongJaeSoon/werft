@@ -24,9 +24,10 @@ import {
   NativeSelect,
   NativeSelectOption,
   RefusalNote,
+  RowList,
   RowMenu,
   RowMenuItem,
-  SettingsSection,
+  SettingRow,
   StatusText,
   Text,
 } from "@werft-ai/ui";
@@ -174,20 +175,27 @@ export function GitHubUserLinkRow({
   );
 
   return (
-    <SettingsSection
-      {...sectionTarget("github-user-link")}
-      title={t("githubUserLink.title")}
-      description={
-        chosen
-          ? t("githubUserLink.via", { name: chosen.name })
-          : t(
-              authors.length > 1
-                ? "githubUserLink.choose"
-                : "githubUserLink.noApp",
-            )
-      }
-      actions={controls}
-    >
+    <>
+      <RowList
+        {...sectionTarget("github-user-link")}
+        variant="joined"
+        aria-label={t("githubUserLink.title")}
+      >
+        <SettingRow
+          title={t("githubUserLink.title")}
+          description={
+            chosen
+              ? t("githubUserLink.via", { name: chosen.name })
+              : t(
+                  authors.length > 1
+                    ? "githubUserLink.choose"
+                    : "githubUserLink.noApp",
+                )
+          }
+          stackOnPhone
+          actions={controls}
+        />
+      </RowList>
       <SecretDialog
         open={dialog === "secret"}
         clientId={oauth.client_id}
@@ -253,7 +261,7 @@ export function GitHubUserLinkRow({
           if (switching && !choose.isPending) choose.mutate(switching);
         }}
       />
-    </SettingsSection>
+    </>
   );
 }
 

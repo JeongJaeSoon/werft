@@ -35,15 +35,15 @@ export const workspaceMcpKo = {
   "workspaceMcp.leftOut.short": "세션에서 빠짐",
   "workspaceMcp.column.server": "서버",
   "workspaceMcp.column.state": "상태",
-  "workspaceMcp.column.auth": "로그인 방식",
+  "workspaceMcp.column.auth": "인증 방식",
   "workspaceMcp.column.tools": "도구",
   "workspaceMcp.notFound": "이 서버를 찾을 수 없습니다.",
   "workspaceMcp.connection": "연결",
   "workspaceMcp.toolNames": "도구 이름",
   "workspaceMcp.how": "연결 방법",
   "workspaceMcp.change": "변경",
-  "workspaceMcp.actingAs.title": "이 계정으로 동작함",
-  "workspaceMcp.actingAs.noneTitle": "자격 없이 호출함",
+  "workspaceMcp.actingAs.title": "사용 계정",
+  "workspaceMcp.actingAs.noneTitle": "인증 없음",
   "workspaceMcp.actingAs.oauth":
     "에이전트의 호출은 동의 화면에서 로그인한 외부 계정으로 실행되고, 외부 서비스에 그 계정으로 기록됩니다. 로그인한 사람: {name}",
   "workspaceMcp.actingAs.bearer":
@@ -53,9 +53,9 @@ export const workspaceMcpKo = {
   "workspaceMcp.actingAs.unknown": "알 수 없는 사용자",
   "workspaceMcp.connectedBy": "연결한 사람",
   "workspaceMcp.connectedAt": "연결 시각",
-  "workspaceMcp.grantedScope": "받은 scope",
+  "workspaceMcp.grantedScope": "승인된 scope",
   "workspaceMcp.grantedScopeNone": "인가 서버가 알리지 않음",
-  "workspaceMcp.lastFour": "token 끝 네 자리",
+  "workspaceMcp.lastFour": "토큰 끝 네 자리",
   "workspaceMcp.connect": "연결",
   "workspaceMcp.connectFor": "{name} 연결",
   "workspaceMcp.reconnect": "다시 연결",
@@ -75,9 +75,9 @@ export const workspaceMcpKo = {
   "workspaceMcp.refresh": "도구 다시 읽기",
   "workspaceMcp.refreshFor": "{name} 도구 다시 읽기",
   "workspaceMcp.refreshed": "{name}의 도구를 다시 읽었습니다. {count}개입니다.",
-  "workspaceMcp.replaceToken": "token 바꾸기",
-  "workspaceMcp.replaceTokenFor": "{name} token 바꾸기",
-  "workspaceMcp.replaceTokenTitle": "{name} token 바꾸기",
+  "workspaceMcp.replaceToken": "토큰 바꾸기",
+  "workspaceMcp.replaceTokenFor": "{name} 토큰 바꾸기",
+  "workspaceMcp.replaceTokenTitle": "{name} 토큰 바꾸기",
   "workspaceMcp.replaceTokenBody":
     "새 token을 넣으면 연결한 사람이 나로 바뀝니다. 에이전트의 호출은 새 token을 발급한 계정으로 실행됩니다.",
   "workspaceMcp.tokenReplaced": "{name}의 token을 바꿨습니다.",
@@ -89,8 +89,8 @@ export const workspaceMcpKo = {
     "워크스페이스가 OAuth로 붙인 연결을 이 token으로 바꿉니다. 앞 로그인은 지우고 인가 서버에 폐기를 요청합니다. 에이전트는 이 token을 발급한 계정으로 동작합니다.",
   "workspaceMcp.useOauth": "OAuth로 바꾸기",
   "workspaceMcp.useOauthFor": "{name} 서버를 OAuth로 바꾸기",
-  "workspaceMcp.accepted": "받는 방식",
-  "workspaceMcp.acceptedFor": "{name} 서버가 받는 방식 변경",
+  "workspaceMcp.accepted": "지원 방식",
+  "workspaceMcp.acceptedFor": "{name} 서버의 지원 방식 변경",
   "workspaceMcp.accepted.title": "{name} 서버가 받는 인증 방식",
   "workspaceMcp.accepted.body":
     "이 서버에 연결할 때 쓸 수 있는 방식을 고릅니다. 방식을 빼면 그 방식으로 붙은 연결이 모두 끊깁니다.",
@@ -154,7 +154,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.register.scope": "요청할 scope",
   "workspaceMcp.register.scopeHint":
     "공백으로 구분합니다. 서버가 알린 것보다 넓힐 수 없습니다. 비우면 기본값을 씁니다.",
-  "workspaceMcp.register.token": "token",
+  "workspaceMcp.register.token": "토큰",
   "workspaceMcp.register.tokenHint":
     "저장하면 다시 보이지 않고 끝 네 자리만 보입니다. 에이전트는 이 token을 발급한 계정으로 동작합니다.",
   "workspaceMcp.tokenCharacters":
@@ -263,24 +263,24 @@ export const workspaceMcpKo = {
   "workspaceMcp.toolRules.title": "도구 권한",
   "workspaceMcp.toolRules.list": "{name}의 도구",
   "workspaceMcp.toolRules.default.read_only":
-    "설정 안 한 도구: 읽기 허용·쓰기 차단(새 서버 기본)",
+    "기본 도구 권한: 읽기 허용·쓰기 차단(새 서버 기본)",
   "workspaceMcp.toolRules.default.allow_all":
-    "설정 안 한 도구: 모두 허용(기존 서버 기본)",
-  "workspaceMcp.toolRules.defaultLegend": "설정 안 한 도구",
+    "기본 도구 권한: 모두 허용(기존 서버 기본)",
+  "workspaceMcp.toolRules.defaultLegend": "기본 도구 권한",
   "workspaceMcp.toolRules.option.read_only": "읽기 허용·쓰기 차단",
   "workspaceMcp.toolRules.option.allow_all": "모두 허용",
   "workspaceMcp.toolRules.trust":
     "읽기 허용은 서버가 알린 readOnlyHint를 그대로 믿습니다. 서버가 쓰기 도구를 읽기로 알리면 그 도구도 허용됩니다. 믿지 못하는 서버는 도구별로 막거나 서버를 끄세요.",
-  "workspaceMcp.toolRules.column.hint": "서버 표시",
-  "workspaceMcp.toolRules.column.now": "지금",
-  "workspaceMcp.toolRules.column.choice": "오너 값",
+  "workspaceMcp.toolRules.column.hint": "서버가 밝힌 종류",
+  "workspaceMcp.toolRules.column.now": "현재 권한",
+  "workspaceMcp.toolRules.column.choice": "지정한 권한",
   "workspaceMcp.toolRules.hint.read": "읽기",
   "workspaceMcp.toolRules.hint.write": "쓰기",
   "workspaceMcp.toolRules.allowed": "허용됨",
   "workspaceMcp.toolRules.blocked": "차단됨",
   "workspaceMcp.toolRules.agentAccountOnly": "에이전트 계정에만 있음",
   "workspaceMcp.toolRules.unlisted": "지금 목록에 없음",
-  "workspaceMcp.toolRules.choiceFor": "{name} 오너 값",
+  "workspaceMcp.toolRules.choiceFor": "{name}의 지정한 권한",
   "workspaceMcp.toolRules.choice.follow": "기본값 따름",
   "workspaceMcp.toolRules.choice.allow": "허용",
   "workspaceMcp.toolRules.choice.block": "차단",
@@ -313,7 +313,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.unchecked.toolsUnread": "도구를 아직 읽지 않음",
   "workspaceMcp.unchecked.addressBody":
     "설정 파일에는 주소의 ? 뒤가 들어가지 않습니다. 원래 설치의 MCP 서버 화면에서 확인해 넣으세요.",
-  "workspaceMcp.unchecked.query": "주소의 ? 뒤",
+  "workspaceMcp.unchecked.query": "주소의 쿼리",
   "workspaceMcp.unchecked.queryHint":
     "{address} 뒤에 붙습니다. 없으면 비워 두세요.",
   "workspaceMcp.unchecked.bearerBody": "주소를 확인한 뒤 token으로 연결합니다.",
@@ -366,8 +366,8 @@ export const workspaceMcpKo = {
     "에이전트에서는 도구를 허용으로 넓힐 수 없습니다. 막기만 더할 수 있습니다.",
   "agentWorkspaceMcp.error.tool_unknown":
     "서버의 도구 목록에 없는 도구입니다. 새로고침하세요.",
-  "agentAccountChannels.title": "에이전트 계정을 쓰는 채널",
-  "agentAccountChannels.label": "모든 공개 채널에서 에이전트 계정 사용",
+  "agentAccountChannels.title": "에이전트 계정 사용 채널",
+  "agentAccountChannels.label": "모든 공개 채널에서 사용",
   "agentAccountChannels.hint":
     "켜면 봇이 들어간 공개 채널의 MCP 호출이 에이전트 계정으로 나갑니다. 나중에 들어가는 공개 채널도 포함됩니다. 외부 조직과 공유한 채널, 게스트나 다른 조직 사람이 있거나 있는지 확인하지 못한 채널에서는 쓰지 않습니다. 채널마다 Slack 화면에서 따로 켜고 끕니다.",
   "agentAccountChannels.on": "켜짐",
@@ -448,15 +448,15 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.leftOut.short": "Left out of sessions",
   "workspaceMcp.column.server": "Server",
   "workspaceMcp.column.state": "Status",
-  "workspaceMcp.column.auth": "Sign-in type",
+  "workspaceMcp.column.auth": "Authentication",
   "workspaceMcp.column.tools": "Tools",
   "workspaceMcp.notFound": "This server was not found.",
   "workspaceMcp.connection": "Connection",
   "workspaceMcp.toolNames": "Tool names",
   "workspaceMcp.how": "How it connects",
   "workspaceMcp.change": "Change",
-  "workspaceMcp.actingAs.title": "Runs as this account",
-  "workspaceMcp.actingAs.noneTitle": "Called without a credential",
+  "workspaceMcp.actingAs.title": "Account used",
+  "workspaceMcp.actingAs.noneTitle": "No authentication",
   "workspaceMcp.actingAs.oauth":
     "Agents' calls run as the external account {name} signed in with on the consent screen, and the remote service records them under it.",
   "workspaceMcp.actingAs.bearer":
@@ -468,7 +468,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.connectedAt": "Connected at",
   "workspaceMcp.grantedScope": "Granted scope",
   "workspaceMcp.grantedScopeNone": "Not stated by the authorization server",
-  "workspaceMcp.lastFour": "Token ends in",
+  "workspaceMcp.lastFour": "Last four of the token",
   "workspaceMcp.connect": "Connect",
   "workspaceMcp.connectFor": "Connect {name}",
   "workspaceMcp.reconnect": "Reconnect",
@@ -502,8 +502,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Replaces the workspace's OAuth sign-in with this token. The sign-in is deleted and the authorization server is asked to revoke it. Agents act as the account the token belongs to.",
   "workspaceMcp.useOauth": "Switch to OAuth",
   "workspaceMcp.useOauthFor": "Switch {name} to OAuth",
-  "workspaceMcp.accepted": "Sign-in methods",
-  "workspaceMcp.acceptedFor": "Change the sign-in methods of {name}",
+  "workspaceMcp.accepted": "Supported methods",
+  "workspaceMcp.acceptedFor": "Change the supported methods of {name}",
   "workspaceMcp.accepted.title": "Sign-in methods {name} takes",
   "workspaceMcp.accepted.body":
     "Choose the methods a connection to this server may use. Taking a method out disconnects every connection made with it.",
@@ -678,24 +678,24 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.title": "Tool access",
   "workspaceMcp.toolRules.list": "Tools of {name}",
   "workspaceMcp.toolRules.default.read_only":
-    "Tools not set: read allowed, write blocked (new server default)",
+    "Default tool permission: read allowed, write blocked (new server default)",
   "workspaceMcp.toolRules.default.allow_all":
-    "Tools not set: all allowed (existing server default)",
-  "workspaceMcp.toolRules.defaultLegend": "Tools not set",
+    "Default tool permission: all allowed (existing server default)",
+  "workspaceMcp.toolRules.defaultLegend": "Default tool permission",
   "workspaceMcp.toolRules.option.read_only": "Allow read, block write",
   "workspaceMcp.toolRules.option.allow_all": "Allow all",
   "workspaceMcp.toolRules.trust":
     "Read allowance trusts the readOnlyHint the server reports: a write tool the server reports as read-only is allowed too. For a server you do not trust, block tools one by one or turn the server off.",
-  "workspaceMcp.toolRules.column.hint": "Server says",
-  "workspaceMcp.toolRules.column.now": "Now",
-  "workspaceMcp.toolRules.column.choice": "Owner setting",
+  "workspaceMcp.toolRules.column.hint": "Type stated by the server",
+  "workspaceMcp.toolRules.column.now": "Current permission",
+  "workspaceMcp.toolRules.column.choice": "Set permission",
   "workspaceMcp.toolRules.hint.read": "Read",
   "workspaceMcp.toolRules.hint.write": "Write",
   "workspaceMcp.toolRules.allowed": "Allowed",
   "workspaceMcp.toolRules.blocked": "Blocked",
   "workspaceMcp.toolRules.agentAccountOnly": "Agent accounts only",
   "workspaceMcp.toolRules.unlisted": "Not listed now",
-  "workspaceMcp.toolRules.choiceFor": "Owner setting for {name}",
+  "workspaceMcp.toolRules.choiceFor": "Set permission of {name}",
   "workspaceMcp.toolRules.choice.follow": "Follow default",
   "workspaceMcp.toolRules.choice.allow": "Allow",
   "workspaceMcp.toolRules.choice.block": "Block",
@@ -728,7 +728,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.unchecked.toolsUnread": "Tools not read yet",
   "workspaceMcp.unchecked.addressBody":
     "A settings file leaves out what follows the ? of an address. Look it up on the MCP server's page on the source installation.",
-  "workspaceMcp.unchecked.query": "Address after ?",
+  "workspaceMcp.unchecked.query": "Address query",
   "workspaceMcp.unchecked.queryHint":
     "Added to {address}. Leave it empty if there is none.",
   "workspaceMcp.unchecked.bearerBody":
@@ -781,9 +781,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "An agent cannot widen a tool to allowed; it can only add blocks.",
   "agentWorkspaceMcp.error.tool_unknown":
     "That tool is not in the server's tool list. Reload.",
-  "agentAccountChannels.title": "Channels that use the agent's account",
-  "agentAccountChannels.label":
-    "Use the agent's account in all public channels",
+  "agentAccountChannels.title": "Channels using the agent account",
+  "agentAccountChannels.label": "Use in all public channels",
   "agentAccountChannels.hint":
     "When on, MCP calls in public channels the bot is in go out as the agent's account, including public channels it joins later. It isn't used in channels shared with another organization, or where a guest or someone from another organization is present or Slack can't say whether one is. Turn single channels on or off on the Slack page.",
   "agentAccountChannels.on": "On",
@@ -875,8 +874,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolNames": "ツール名",
   "workspaceMcp.how": "接続方法",
   "workspaceMcp.change": "変更",
-  "workspaceMcp.actingAs.title": "このアカウントで動作",
-  "workspaceMcp.actingAs.noneTitle": "資格情報なしで呼び出し",
+  "workspaceMcp.actingAs.title": "使用アカウント",
+  "workspaceMcp.actingAs.noneTitle": "認証なし",
   "workspaceMcp.actingAs.oauth":
     "エージェントの呼び出しは {name} が同意画面でログインした外部アカウントで実行され、外部サービスにそのアカウントで記録されます。",
   "workspaceMcp.actingAs.bearer":
@@ -886,9 +885,9 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.actingAs.unknown": "不明なユーザー",
   "workspaceMcp.connectedBy": "接続した人",
   "workspaceMcp.connectedAt": "接続日時",
-  "workspaceMcp.grantedScope": "付与された scope",
+  "workspaceMcp.grantedScope": "許可された scope",
   "workspaceMcp.grantedScopeNone": "認可サーバーが示していません",
-  "workspaceMcp.lastFour": "token の末尾 4 文字",
+  "workspaceMcp.lastFour": "トークンの末尾4文字",
   "workspaceMcp.connect": "接続",
   "workspaceMcp.connectFor": "{name} を接続",
   "workspaceMcp.reconnect": "再接続",
@@ -909,9 +908,9 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.refreshFor": "{name} のツールを再読み込み",
   "workspaceMcp.refreshed":
     "{name} のツールを再読み込みしました。{count} 個です。",
-  "workspaceMcp.replaceToken": "token を変更",
-  "workspaceMcp.replaceTokenFor": "{name} の token を変更",
-  "workspaceMcp.replaceTokenTitle": "{name} の token を変更",
+  "workspaceMcp.replaceToken": "トークンを変更",
+  "workspaceMcp.replaceTokenFor": "{name} のトークンを変更",
+  "workspaceMcp.replaceTokenTitle": "{name} のトークンを変更",
   "workspaceMcp.replaceTokenBody":
     "新しい token を入れると接続した人があなたに変わります。エージェントの呼び出しは新しい token を発行したアカウントで実行されます。",
   "workspaceMcp.tokenReplaced": "{name} の token を変更しました。",
@@ -923,8 +922,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "ワークスペースの OAuth ログインをこの token に置き換えます。ログインは削除し、認可サーバーに失効を依頼します。エージェントはこの token を発行したアカウントとして動作します。",
   "workspaceMcp.useOauth": "OAuth に切り替え",
   "workspaceMcp.useOauthFor": "{name} を OAuth に切り替え",
-  "workspaceMcp.accepted": "受け付ける方式",
-  "workspaceMcp.acceptedFor": "{name} が受け付ける方式を変更",
+  "workspaceMcp.accepted": "対応する方式",
+  "workspaceMcp.acceptedFor": "{name} の対応する方式を変更",
   "workspaceMcp.accepted.title": "{name} が受け付ける認証方式",
   "workspaceMcp.accepted.body":
     "このサーバーへの接続に使える方式を選びます。方式を外すと、その方式で接続したものはすべて切断されます。",
@@ -990,7 +989,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.scope": "要求する scope",
   "workspaceMcp.register.scopeHint":
     "空白区切りです。サーバーが示したものより広げられません。空ならデフォルトを使います。",
-  "workspaceMcp.register.token": "token",
+  "workspaceMcp.register.token": "トークン",
   "workspaceMcp.register.tokenHint":
     "保存後は再表示されず、末尾 4 文字だけが見えます。エージェントはこの token を発行したアカウントで動作します。",
   "workspaceMcp.tokenCharacters":
@@ -1100,25 +1099,25 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.title": "ツールの権限",
   "workspaceMcp.toolRules.list": "{name} のツール",
   "workspaceMcp.toolRules.default.read_only":
-    "設定していないツール: 読み取りを許可・書き込みをブロック（新しいサーバーの既定）",
+    "ツールの既定の権限: 読み取りを許可・書き込みをブロック（新しいサーバーの既定）",
   "workspaceMcp.toolRules.default.allow_all":
-    "設定していないツール: すべて許可（既存サーバーの既定）",
-  "workspaceMcp.toolRules.defaultLegend": "設定していないツール",
+    "ツールの既定の権限: すべて許可（既存サーバーの既定）",
+  "workspaceMcp.toolRules.defaultLegend": "ツールの既定の権限",
   "workspaceMcp.toolRules.option.read_only":
     "読み取りを許可・書き込みをブロック",
   "workspaceMcp.toolRules.option.allow_all": "すべて許可",
   "workspaceMcp.toolRules.trust":
     "読み取りの許可はサーバーが申告する readOnlyHint をそのまま信頼します。サーバーが書き込みツールを読み取りと申告すると、そのツールも許可されます。信頼できないサーバーは、ツールごとにブロックするかサーバーをオフにしてください。",
-  "workspaceMcp.toolRules.column.hint": "サーバー申告",
-  "workspaceMcp.toolRules.column.now": "現在",
-  "workspaceMcp.toolRules.column.choice": "オーナーの設定",
+  "workspaceMcp.toolRules.column.hint": "サーバーが示す種類",
+  "workspaceMcp.toolRules.column.now": "現在の権限",
+  "workspaceMcp.toolRules.column.choice": "設定した権限",
   "workspaceMcp.toolRules.hint.read": "読み取り",
   "workspaceMcp.toolRules.hint.write": "書き込み",
   "workspaceMcp.toolRules.allowed": "許可",
   "workspaceMcp.toolRules.blocked": "ブロック",
   "workspaceMcp.toolRules.agentAccountOnly": "エージェントのアカウントのみ",
   "workspaceMcp.toolRules.unlisted": "現在の一覧にありません",
-  "workspaceMcp.toolRules.choiceFor": "{name} のオーナーの設定",
+  "workspaceMcp.toolRules.choiceFor": "{name} の設定した権限",
   "workspaceMcp.toolRules.choice.follow": "既定に従う",
   "workspaceMcp.toolRules.choice.allow": "許可",
   "workspaceMcp.toolRules.choice.block": "ブロック",
@@ -1151,7 +1150,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.unchecked.toolsUnread": "ツールは未読み込み",
   "workspaceMcp.unchecked.addressBody":
     "設定ファイルにはアドレスの ? より後ろが入りません。元のインストール環境の MCP サーバー画面で確認して入力してください。",
-  "workspaceMcp.unchecked.query": "アドレスの ? より後ろ",
+  "workspaceMcp.unchecked.query": "アドレスのクエリ",
   "workspaceMcp.unchecked.queryHint":
     "{address} の後ろに付きます。なければ空のままにします。",
   "workspaceMcp.unchecked.bearerBody":
@@ -1205,9 +1204,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "エージェントではツールを許可に広げられません。ブロックを足すことだけができます。",
   "agentWorkspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールです。再読み込みしてください。",
-  "agentAccountChannels.title": "エージェントのアカウントを使うチャンネル",
-  "agentAccountChannels.label":
-    "すべての公開チャンネルでエージェントのアカウントを使用",
+  "agentAccountChannels.title": "エージェントアカウントを使うチャンネル",
+  "agentAccountChannels.label": "すべての公開チャンネルで使用",
   "agentAccountChannels.hint":
     "オンにすると、ボットが参加している公開チャンネルの MCP 呼び出しがエージェントのアカウントで行われます。後から参加する公開チャンネルも含まれます。外部の組織と共有しているチャンネル、ゲストか他の組織の人がいるチャンネル、その有無を確認できないチャンネルでは使いません。チャンネルごとのオン・オフは Slack 画面で切り替えます。",
   "agentAccountChannels.on": "オン",

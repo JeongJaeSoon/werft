@@ -42,10 +42,10 @@ const approvals =
       ),
     );
 
-const section = async () =>
-  within(await screen.findByRole("region", { name: "Slack 채널 읽기" }));
-const days = "처음 읽는 기간(일)";
-const posts = "한 번에 읽는 글(개)";
+const days = "처음 읽는 기간";
+const posts = "한 번에 읽는 글";
+const change = (name: string) =>
+  screen.findByRole("button", { name: `${name} 변경` });
 const typedIn = (element: HTMLElement) => (element as HTMLInputElement).value;
 
 describe("how agents read Slack channels", () => {
@@ -75,27 +75,28 @@ describe("how agents read Slack channels", () => {
       },
     });
     const user = await setupUser();
-    const within_ = await section();
-    const input = within_.getByLabelText(days);
+    expect(await screen.findByText("7일")).toBeTruthy();
+    await user.click(await change(days));
+    const input = screen.getByRole("spinbutton", { name: days });
     expect(typedIn(input)).toBe("7");
-    expect(typedIn(within_.getByLabelText(posts))).toBe("50");
     // Another owner's save, after this screen was read.
     stored.channel_history_posts = 80;
     await user.clear(input);
     await user.type(input, "14");
-    const save = within_.getByRole("button", { name: "저장" });
-    await user.click(save);
+    await user.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() =>
-      expect(save.getAttribute("aria-disabled")).toBe("true"),
+      expect((input as HTMLInputElement).disabled).toBe(true),
     );
     saving.resolve();
-    await screen.findByText("Slack 채널 읽기를 저장했습니다.");
-    await waitFor(() =>
-      expect(typedIn(within_.getByLabelText(posts))).toBe("80"),
-    );
-    expect(typedIn(input)).toBe("14");
+    await screen.findByText("채널 읽기 범위를 저장했습니다.");
+    expect(await screen.findByText("14일")).toBeTruthy();
     // Nothing changed since, so nothing more to send.
-    await user.click(save);
+    await user.click(await change(days));
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The fold has the other number, as the other owner left it.
+    await user.click(screen.getByRole("button", { name: /^고급/ }));
+    expect(screen.getByText("80개")).toBeTruthy();
     expect(
       api.calls.filter((call) => call.path === READING).map((c) => c.body),
     ).toEqual([{ channel_history_days: 14 }]);
@@ -107,15 +108,16 @@ describe("how agents read Slack channels", () => {
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
     });
     const user = await setupUser();
-    const within_ = await section();
-    const input = within_.getByLabelText(posts);
+    await user.click(await screen.findByRole("button", { name: /^고급/ }));
+    await user.click(await change(posts));
+    const input = screen.getByRole("spinbutton", { name: posts });
     for (const typed of ["101", "1.5"]) {
       await user.clear(input);
       await user.type(input, typed);
-      await user.click(within_.getByRole("button", { name: "저장" }));
-      expect(
-        within_.getByText("1부터 100까지의 정수로 정하세요.") !== null,
-      ).toBe(true);
+      await user.click(screen.getByRole("button", { name: "저장" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "1부터 100까지의 정수로 정하세요.",
+      );
       expect(input.getAttribute("aria-invalid")).toBe("true");
       expect(api.calls.some((call) => call.path === READING)).toBe(false);
     }
@@ -126,9 +128,11 @@ describe("how agents read Slack channels", () => {
       ...reads,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    const input = (await section()).getByLabelText(days);
-    expect(typedIn(input)).toBe("7");
-    expect((input as HTMLInputElement).disabled).toBe(true);
+    expect(await screen.findByText("7일")).toBeTruthy();
+    const button = await change(days);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await (await setupUser()).click(button);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   test("[보안] an owner turns the search of public channels off, sending that switch alone, and reads that installed apps need approval", async () => {
@@ -165,9 +169,9 @@ describe("how agents read Slack channels", () => {
       },
     });
     const user = await setupUser();
-    const box = await screen.findByRole("region", { name: "공개 채널 검색" });
+    const box = await screen.findByRole("list", { name: "공개 채널 검색" });
     const toggle = within(box).getByRole("switch", {
-      name: "들어가지 않은 공개 채널에서도 찾기",
+      name: "공개 채널 검색",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     // 리뷰 도우미 waits for another permission.
@@ -202,7 +206,7 @@ describe("how agents read Slack channels", () => {
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${SLACK_APPROVALS}`]: approvals(["리뷰 도우미", "reactions"]),
     });
-    const box = await screen.findByRole("region", { name: "공개 채널 검색" });
+    const box = await screen.findByRole("list", { name: "공개 채널 검색" });
     await waitFor(() =>
       expect(
         api.calls.some(
@@ -221,7 +225,7 @@ describe("how agents read Slack channels", () => {
       ...reads,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    const box = await screen.findByRole("region", { name: "공개 채널 검색" });
+    const box = await screen.findByRole("list", { name: "공개 채널 검색" });
     const toggle = within(box).getByRole("switch");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(toggle.hasAttribute("disabled")).toBe(true);
