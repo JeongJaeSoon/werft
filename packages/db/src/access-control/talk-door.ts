@@ -1,6 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { uuidOrNull } from "./conversation-visibility.ts";
 import { insideAgent } from "./relations.ts";
@@ -37,7 +36,7 @@ export const teamTalkOpenTo = (
 export const seenByWholeTalk = (): SQL => sql`(${shareScope} = 'workspace'
   AND ${openedToPresentTeam}
   AND NOT EXISTS (SELECT 1 FROM code_channels cc
-    WHERE cc.session_id = ${sessions}.id))`;
+    WHERE cc.session_id = sessions.id))`;
 
 /**
  * Whether `userId` may speak in the talk now: their own DM with an agent that

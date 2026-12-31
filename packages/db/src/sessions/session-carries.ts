@@ -40,8 +40,9 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import type { SessionRow } from "./fence.ts";
+import type { SessionInputParticipation } from "./input-participation.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
-import { wordsStayInside } from "./session-continuations.ts";
+import { wordsStayInside, writeContinuation } from "./session-continuations.ts";
 import { CARRIED_COLUMNS } from "./session-state.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -85,6 +86,15 @@ export async function lockCarried(
     .where(and(eq(sessions.id, sessionId), not(sessionCleanedUp(sessions.id))));
   return shown && source;
 }
+
+/** The session `carry` names, held as what it is carried on for needs. */
+export const holdCarried = async (
+  tx: Database,
+  ownerId: string,
+  carry: Carry | undefined,
+) =>
+  carry &&
+  lockCarried(tx, ownerId, carry.sessionId, carry.thread && "no key update");
 
 /** The last turn before the session was last started over; null for never. */
 async function startedOverAfter(
@@ -210,11 +220,75 @@ type Taken =
   | { refused: null; rows: CarriedRow[]; readBefore: Carried | undefined };
 
 /**
+ * What `source` gives a start: `inside`, whether its words may be told to all
+ * who will see the new session; `thread`, whether that is its next thread.
+ */
+type Given = Taken & { refused: null } & {
+  source: SessionRow;
+  inside: boolean;
+  thread: boolean;
+};
+
+/** What the start `input` asks for takes of `source`, held for it. */
+export async function takenBy(
+  tx: Database,
+  participation: Pick<SessionInputParticipation, "startRefused">,
+  source: SessionRow,
+  input: Pick<
+    AcceptSessionInput,
+    "agentReleaseId" | "carry" | "principal" | "shareScope"
+  >,
+  { userId, apiKeyId }: { userId: string | null; apiKeyId: string | null },
+): Promise<Given | { refused: CarryRefusal } | null> {
+  const { carry } = input;
+  if (carry === undefined) return null;
+  if (carry.thread === undefined) {
+    const team = input.shareScope === undefined;
+    const by = { userId, apiKeyId, team };
+    const taken = await takeCarried(tx, source, carry, by);
+    return taken.refused === null
+      ? { ...taken, source, inside: true, thread: false }
+      : taken;
+  }
+  const taken = await takeThread(
+    tx,
+    source,
+    { ...carry, thread: carry.thread },
+    input.shareScope,
+    async (readBefore) =>
+      (await participation.startRefused(tx, {
+        workspaceId: input.principal.actor?.workspaceId,
+        releaseId: input.agentReleaseId,
+        task: {},
+        from: undefined,
+        readBefore,
+      })) === "source_deleted",
+  );
+  return taken.refused === null ? { ...taken, source, thread: true } : taken;
+}
+
+/** Gives the session just written what it takes, and its place after it. */
+export async function writeTaken(
+  tx: Database,
+  sessionId: string,
+  { source, inside, thread, rows }: Given,
+): Promise<void> {
+  if (inside) await writeCarried(tx, sessionId, source, rows);
+  if (!thread) return;
+  const nothingSaid = rows.length === 0 ? "nothing_said" : null;
+  await writeContinuation(tx, {
+    sessionId,
+    fromSessionId: source.id,
+    notCarried: inside ? nothingSaid : "audience",
+  });
+}
+
+/**
  * The words `carry` brings that were said since the session was last started
  * over, ahead of them those it was itself carried on with, and the posts all
  * of them rest on.
  */
-export async function takeCarried(
+async function takeCarried(
   tx: Database,
   source: SessionRow,
   carry: Carry,
@@ -231,7 +305,7 @@ export async function takeCarried(
  * gone on from with none. Words that rest on a deleted message stay behind:
  * `gone` answers whether any that a set of them rests on is.
  */
-export async function takeThread(
+async function takeThread(
   tx: Database,
   source: SessionRow,
   carry: Carry & { thread: NonNullable<Carry["thread"]> },
@@ -347,7 +421,7 @@ function takenOf(rows: CarriedRow[]): Taken & { refused: null } {
 }
 
 /** Gives the session just written what it carries on. */
-export async function writeCarried(
+async function writeCarried(
   tx: Database,
   sessionId: string,
   source: SessionRow,

@@ -181,9 +181,8 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       };
     },
 
-    async openThread(tx, { conversationId, sessionId }) {
-      const talk = await floorTopicOf(tx, conversationId);
-      await threadOfSession(tx, talk, sessionId);
+    async openThread(tx, talkId, sessionId) {
+      await threadOfSession(tx, await floorTopicOf(tx, talkId), sessionId);
     },
 
     async attachLink(tx, { linkId, sessionId }) {

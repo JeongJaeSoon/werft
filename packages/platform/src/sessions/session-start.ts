@@ -71,9 +71,14 @@ const startHash = (input: {
   );
 
 /** `carry.thread`: a thread they see goes on from it already, `sessionId`. */
-export class ThreadContinued extends Error {
+export class ThreadContinued extends SessionServiceError {
   constructor(readonly sessionId: SessionId) {
-    super(`session ${sessionId} goes on from it already`);
+    super(
+      "REVISION_CONFLICT",
+      "Another thread goes on from this one already",
+      undefined,
+      { reason_code: "thread_continued" },
+    );
   }
 }
 

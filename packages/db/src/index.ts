@@ -355,6 +355,7 @@ export { createProviderLine } from "./conversations/provider-line-ask.ts";
 export { createPostgresRoutineRunTurns } from "./conversations/routine-run-turns.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./conversations/runtime-tokens.ts";
 export * from "./conversations/session-parents.ts";
+export { createPostgresSessionThreadStore } from "./conversations/session-thread-store.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
@@ -480,7 +481,6 @@ export {
   type EgressAccessTally,
   recordEgressAccess,
 } from "./sessions/egress-accesses.ts";
-export { createPostgresSessionThreadStore } from "./sessions/session-continuations.ts";
 export const createPostgresEgressAllowRequestStore = (db: Database) =>
   createEgressAllowRequestStoreWith(db, enqueueAddressRequestsDecidedDms);
 export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";

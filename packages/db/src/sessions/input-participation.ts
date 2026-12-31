@@ -1,4 +1,5 @@
 import {
+  type ConversationId,
   type ConversationTurnId,
   knownSurface,
   type SurfaceKind,
@@ -180,7 +181,8 @@ export type SessionInputParticipation<Part = unknown> = {
   /** A new session that is a thread of a talk from its start. */
   openThread(
     tx: Database,
-    input: { conversationId: string; sessionId: string },
+    talkId: ConversationId,
+    sessionId: string,
   ): Promise<void>;
   /**
    * A new session opened for a link its surface reserved before it: fills

@@ -4,6 +4,7 @@ import {
   type TaskClosing,
 } from "@werft-ai/contracts";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { lockIdempotencyScope } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -56,6 +57,24 @@ export const turnInputHandedAs = (input: {
       AND k.operation = ${APPEND_MESSAGE}
       AND k.resource = ${conversationTurnInputScope(input.sessionId)}
       AND k.key = ${input.turnId})`);
+
+/**
+ * Holds the lock a conversation turn's hand-off takes to write its input,
+ * so what is read after it sees that input, or its absence, for good.
+ */
+export function lockConversationTurnInput(
+  tx: Database,
+  input: { workspaceId: string; sessionId: string; turnId: string },
+) {
+  return lockIdempotencyScope(tx, {
+    principal: input.workspaceId,
+    actor: null,
+    requestId: null,
+    operation: APPEND_MESSAGE,
+    resource: conversationTurnInputScope(input.sessionId),
+    key: input.turnId,
+  });
+}
 
 /** A turn of `session` made at `since` or later. */
 export const turnSince = (session: Expression, since: Expression) =>
