@@ -96,7 +96,7 @@ The default `locked` protection mode requires versioning, Object Lock, and SSE-S
 
 ## Per-data retention [#데이터별-보존]
 
-No delete API can be called with an API key. Content is deleted in two ways: with [Unused session cleanup](#안-쓰는-세션-정리) on, unused sessions lose their content and keep skeleton rows; and an owner can [delete a hidden conversation](/hidden-conversations) in the console, which the table calls conversation deletion.
+No delete API can be called with an API key. Content is deleted in two ways: with [Unused session cleanup](#안-쓰는-세션-정리) on, unused sessions lose their content and keep skeleton rows; and an owner can [delete a conversation](/hidden-conversations#once-deleted) in the console, which the table calls conversation deletion.
 
 | Data | Location | Retention | Deleted by | Configuration |
 | --- | --- | --- | --- | --- |
@@ -125,7 +125,7 @@ No delete API can be called with an API key. Content is deleted in two ways: wit
 | Conversation thread engine ledger (`conversation_topic_sessions`) | PostgreSQL | `10`m after the thread's last turn. Holds the ids of the turn and the runtime, the places of the messages read, the session ids and creation times of the tasks it could not read, and when its first turn was handed out, never any text | Reconciler, conversation deletion | None |
 | Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge; conversation deletion, the text only | None |
 | Locations of the notices of deleted sessions still to be deleted or changed in Slack, with the fixed words to put there (`slack_post_removals`, no session content) | PostgreSQL | Until deleted or changed, at most `30` days | slack role | None |
-| Hidden conversations and requests to hide (`hidden_conversations`, `hidden_sessions`, `conversation_hide_requests`; no content) | PostgreSQL | Indefinite (the hidden rows go when it is restored) | Restoring it | None |
+| Hidden conversations (`hidden_conversations`, `hidden_sessions`) and requests to hide from earlier releases (`conversation_hide_requests`); no content | PostgreSQL | Indefinite (the hidden rows go when it is restored) | Restoring it | None |
 | Web DM / turn-detail Slack body cache | API memory | `30`s (max `1,000` threads) | Expiry, LRU, or API restart | None |
 | Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced; an owner's `admin_deleted` mark is kept until Slack reports the delete). When a message that calls the agent, or one in a DM that is on, is edited before Werft is done with it, the edited text is kept encrypted and removed once no agent has the message waiting or `15`m pass | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |

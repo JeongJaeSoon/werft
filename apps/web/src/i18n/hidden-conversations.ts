@@ -166,7 +166,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.refused.channel_unknown":
     "이 비공개 채널에 누가 있는지 Slack에서 확인하지 못했습니다. 채널에 앱을 다시 초대한 뒤 해 보세요.",
 
-  "hiddenConversations.deleteTag": "{at}부터 삭제",
+  "hiddenConversations.deleteTag": "삭제 예정: {at}",
   "hiddenConversations.releasedTag": "삭제 예약 풀림",
   "hiddenConversations.released": "{at}에 삭제 예약이 풀렸습니다",
   "hiddenConversations.releasedHint":
@@ -390,7 +390,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.refused.channel_unknown":
     "Slack did not confirm who is in this private channel. Invite the app to the channel again, then try again.",
 
-  "hiddenConversations.deleteTag": "Deletes from {at}",
+  "hiddenConversations.deleteTag": "To be deleted: {at}",
   "hiddenConversations.releasedTag": "Deletion called off",
   "hiddenConversations.released":
     "The scheduled deletion was called off on {at}",
@@ -613,7 +613,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.refused.channel_unknown":
     "この非公開チャンネルに誰がいるか、Slack で確認できませんでした。チャンネルにアプリをもう一度招待してから、やり直してください。",
 
-  "hiddenConversations.deleteTag": "{at} から削除",
+  "hiddenConversations.deleteTag": "削除予定: {at}",
   "hiddenConversations.releasedTag": "削除予約 解除済み",
   "hiddenConversations.released": "{at} に削除の予約が解除されました",
   "hiddenConversations.releasedHint":

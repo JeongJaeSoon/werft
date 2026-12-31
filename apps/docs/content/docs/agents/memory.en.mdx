@@ -84,7 +84,7 @@ Memory reaches a turn at one of three levels.
 | `read_only` | Folder is laid out, but changes are discarded and reverted when the turn ends |
 | `read_write` | Folder is laid out and changed files are harvested when the turn ends |
 
-The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. It is decided anew for each turn, and everything is read again at harvest time. If the setting was lowered to `read_only`, or who can see the answer changed, while the turn ran, that turn's harvest is refused.
+The effective level is the lowest of three values: the **agent setting** (`read_write` for a new agent), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. It is decided anew for each turn, and everything is read again at harvest time. If the setting was lowered to `read_only`, or who can see the answer changed, while the turn ran, that turn's harvest is refused.
 
 ### Per-turn judgment
 

@@ -54,14 +54,14 @@ A provider that had **Join without an invite** on with no allowed domains before
 
 ### Signing in again to confirm it is you [#reauth]
 
-A person who signs in only with SSO, without a password, signs in again to prove who they are: a primary owner when they [transfer the role](/members#primary-owner), and an owner or primary owner when they schedule the [deletion of a hidden conversation](/hidden-conversations#once-deleted). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows 1 second. Without `auth_time`, or with one from before the request, the role is not transferred and no deletion is scheduled. Only this value decides, not the provider's name. Signing in again once counts for one transfer or one scheduling.
+A primary owner who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the role](/members#primary-owner). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows 1 second. Without `auth_time`, or with one from before the request, the role is not transferred. Only this value decides, not the provider's name. Signing in again once counts for one transfer.
 
-An owner or primary owner who has no password and signs in only with a service that does not send `auth_time` (Google, for example) first creates a password and confirms with that. **Create** for a password in the console asks for the same confirmation, so they create it this way:
+A primary owner who has no password and signs in only with a service that does not send `auth_time` (Google, for example) first creates a password and confirms with that. **Create** for a password in the console asks for the same confirmation, so they create it this way:
 
 1. The owner asks the server's operator for a link to create a password.
 2. The operator checks some other way that the person asking is that owner, then makes the link with `reset-password` of [login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) and sends it.
 3. The owner opens the link, creates a password, and signs in again through the company login as before.
-4. They enter that password when they transfer the role or schedule the deletion of a hidden conversation.
+4. They enter that password when they transfer the role.
 
 This also works while password login is off. An owner who is not the primary owner then cannot sign in with the password and uses it only to confirm it is them.
 
