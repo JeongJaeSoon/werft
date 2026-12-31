@@ -95,7 +95,7 @@ export async function itemProposedIn(
       JOIN slack_installations i ON i.id = r.installation_id
       WHERE p.source_kind = 'look_around' AND ${open}
         AND i.team_id = ${at.teamId}
-        AND ${lookAroundChannel} = ${at.channelId}
+        AND ${lookAroundChannel()} = ${at.channelId}
         AND NOT ${proposalOfHidden()}`),
   );
   for (const row of looked) {

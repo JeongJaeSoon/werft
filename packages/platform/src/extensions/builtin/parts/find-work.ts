@@ -266,8 +266,14 @@ export function findWorkTool<Call, Place, Work extends FoundWork>(deps: {
    * false for a turn that can read no more.
    */
   keep(call: Call, place: Place, works: readonly Work[]): Promise<boolean>;
+  /** What the call's turn is told of its memory for having read them. */
+  memoryNote?(call: Call): Promise<string | null>;
 }): WerftMcpTool<Call> {
   const ended = () => errorResult(agentError("TURN_OVER"));
+  const noted = async (call: Call, answer: Record<string, unknown>) => {
+    const memory = (await deps.memoryNote?.(call)) ?? null;
+    return answered(memory === null ? answer : { memory, ...answer });
+  };
   return werftTool({
     ...definition,
     async call(args, call: Call) {
@@ -312,7 +318,7 @@ export function findWorkTool<Call, Place, Work extends FoundWork>(deps: {
         while (steps.length > 0 && bytesOf(whole()) > ANSWER_MAX_BYTES) {
           steps.shift();
         }
-        return answered(whole());
+        return noted(call, whole());
       }
       const query: WorkQuery = {
         words: args.words ?? [],
@@ -344,7 +350,7 @@ export function findWorkTool<Call, Place, Work extends FoundWork>(deps: {
       if (works.length > 0 && !(await deps.keep(call, place, works))) {
         return ended();
       }
-      return answered(whole());
+      return noted(call, whole());
     },
   });
 }

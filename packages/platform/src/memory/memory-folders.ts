@@ -159,6 +159,26 @@ export function memoryFoldersFor(audiences: readonly MemoryAudience[]): {
 }
 
 /**
+ * The folders someone from outside the company may read or be answered with: a
+ * guest may be in the managing team, and anyone in a public channel is told
+ * what is everyone's.
+ */
+const GUESTS_MAY_READ: ReadonlySet<MemoryFolderKind> = new Set([
+  "everyone",
+  "team",
+  "shared_channel",
+]);
+
+/** `folder`, unless what is `keptFromGuests` could be read in it by one. */
+export const folderKeptFromGuests = (
+  folder: MemoryFolderKey | null,
+  keptFromGuests: boolean,
+): MemoryFolderKey | null =>
+  folder !== null && keptFromGuests && GUESTS_MAY_READ.has(folder.kind)
+    ? null
+    : folder;
+
+/**
  * What the folders a turn is handed are judged on, when it is handed out and
  * again when it hands files in. What could not be read is `unknown`.
  */
@@ -179,6 +199,11 @@ export type MemoryTurnReach = {
    * in a session members read.
    */
   taken: readonly MemoryFolderKey[] | "unknown";
+  /**
+   * The session updates a repository's packages, or goes on from one that did:
+   * where the repository is vulnerable is written in no folder a guest reads.
+   */
+  keptFromGuests: boolean;
 };
 
 export type MemoryPlan = {
@@ -208,7 +233,8 @@ export function memoryPlanOf(turn: MemoryTurnReach): MemoryPlan {
   // Someone from outside spoke where only members were thought to be. A
   // routine's instructions are not a reader: they only keep it from writing.
   if (!routine && !isMember(turn.askerKind) && !sharedOnly) return NOTHING;
-  const { read, write } = memoryFoldersFor(turn.audiences);
+  const { read, write: own } = memoryFoldersFor(turn.audiences);
+  const write = folderKeptFromGuests(own, turn.keptFromGuests);
   const { taken } = turn;
   const writes =
     access === "read_write" &&
@@ -224,10 +250,15 @@ export function memoryPlanOf(turn: MemoryTurnReach): MemoryPlan {
 
 /**
  * What someone who asks a turn to remember something is told of it: that it is
- * saved `here`, that a `new_thread` would save it, or that it is saved
- * `nowhere`. Null while the agent has no memory at all.
+ * saved `here`, that a `new_thread` would save it, that it is saved
+ * `nowhere`, or that nothing is for what the session holds of a package
+ * `update` alone. Null while the agent has no memory at all.
  */
-export type MemorySaving = "here" | "new_thread" | "nowhere";
+export type MemorySaving = "here" | "new_thread" | "nowhere" | "update";
+
+/** What a turn is told whose session's words of a package update are not saved. */
+export const UPDATE_NOT_SAVED =
+  "This session now holds what a package update says of vulnerable packages, and guests may read the memory you would save to: nothing more of this session is saved there, what you wrote in this turn included. When you would save something, or someone asks you to remember, change or forget something, never say or suggest that it was done: say in one line that it was not saved, and that this is why.";
 
 /** `asker`: the kind of the turn's own requester, whoever else it takes in. */
 export function memorySavingOf(
@@ -236,7 +267,9 @@ export function memorySavingOf(
 ): MemorySaving | null {
   if (lowestMemoryAccess(turn.agentAccess, turn.ceiling) === "off") return null;
   if (memoryPlanOf(turn).write !== null) return "here";
-  const anew = memoryPlanOf({ ...turn, askerKind: asker, taken: [] });
+  const open = { ...turn, keptFromGuests: false };
+  if (memoryPlanOf(open).write !== null) return "update";
+  const anew = memoryPlanOf({ ...open, askerKind: asker, taken: [] });
   return anew.write === null ? "nowhere" : "new_thread";
 }
 

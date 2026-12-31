@@ -123,7 +123,15 @@ export function packageManagerFiles(
           ),
         ];
   return {
-    npm: [`registry=${base}/npm/`, ...npmGitHub, ""].join("\n"),
+    // Else npm asks for its own newest version beside any command, and breaks
+    // the answer off as the command ends: a package nobody asked for would be
+    // told as one that could not be checked.
+    npm: [
+      `registry=${base}/npm/`,
+      "update-notifier=false",
+      ...npmGitHub,
+      "",
+    ].join("\n"),
     bundler: [
       "---",
       `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/: "${base}/rubygems"`,

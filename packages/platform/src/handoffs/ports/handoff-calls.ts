@@ -85,4 +85,13 @@ export interface HandoffCallStore {
   callingTurn(call: HandoffCall): Promise<CallingTurn | null>;
   /** What was handed on from there, the newest first; one of them by `id`. */
   givenBy(from: HandingFrom, id?: HandoffId): Promise<GivenHandoff[]>;
+  /**
+   * Keeps that a session, or a conversation's turn, is told what the agents
+   * these were handed to wrote, before it is: work of theirs closed to guests
+   * for a package update closes to them what the reader leaves too.
+   */
+  toldOf(
+    reader: { sessionId: string } | { turnId: string },
+    ids: readonly HandoffId[],
+  ): Promise<void>;
 }

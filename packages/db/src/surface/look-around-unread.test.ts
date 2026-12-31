@@ -202,6 +202,49 @@ describe("which places a look-around run read, and what its channel is told", ()
     expect(await said()).toHaveLength(1);
   });
 
+  test("[보안] a routine told of a package update says it to members alone, in the agent's home channel, though its run had no session", async () => {
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, home,
+         ceiling_actions, ceiling_disclosure)
+       VALUES (gen_random_uuid(), $1, $2, 'slack', $3, 'C0HOME',
+         'public_channel', 'on', true, '{}', 'summary')`,
+      [world.workspaceId, world.agentId, world.installationId],
+    );
+    off = [ISSUES.id];
+    const told = await lookAround();
+    await client.query(
+      "UPDATE routines SET told_updates = $2::jsonb WHERE id = $1",
+      [
+        told.id,
+        JSON.stringify([
+          { work_id: randomUUID(), channel_ids: [], told_words: true },
+        ]),
+      ],
+    );
+    const own = await lookAround();
+    const skipped = { state: "skipped", reason: "source_unreadable" } as const;
+    const runs = [await run(told.id, skipped), await run(own.id, skipped)];
+    await judge();
+    await post();
+    const { rows } = await client.query(
+      `SELECT dedupe_key, channel_id, body ? 'members_only' AS alone
+       FROM slack_outbox ORDER BY channel_id`,
+    );
+    expect(rows).toEqual([
+      {
+        dedupe_key: `look_around_unread:${runs[0]}`,
+        channel_id: "C0HOME",
+        alone: true,
+      },
+      {
+        dedupe_key: `look_around_unread:${runs[1]}`,
+        channel_id: "C1",
+        alone: false,
+      },
+    ]);
+  });
+
   test("what the card the routine was started from said is not said again", async () => {
     const { id } = await lookAround();
     await recorded(

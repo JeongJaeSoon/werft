@@ -77,6 +77,8 @@ const UPDATE = {
   repository_id: "example-app",
   name: "example/app",
   state: "needed",
+  last_checked_at: null,
+  lockfiles_unread: false,
   packages: [
     {
       registry: "npm",
@@ -85,6 +87,7 @@ const UPDATE = {
       severity: "critical",
       fixed: "2.3.2",
       advisories: [{ id: "GHSA-xxxx-xxxx-xxxx", summary: "Example advisory" }],
+      pull_request: null,
     },
   ],
   session: null,
@@ -105,7 +108,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "listRepositoryUpdates",
     summary: "The repositories whose packages have security updates",
     description:
-      "Owners. One row for each repository whose lockfiles Werft reads and that a session the caller may read took packages in. `packages` are the versions with a critical or high vulnerability that such a session took and the default branch's lockfiles still hold, with the version that fixes each, the critical ones first; one leaves the list once the lockfiles no longer hold it. What only other sessions took is not in it. `state` says how the updates stand, and the list has them in this order: `failed` (the session that was to update them failed), `needed`, `checks_failing` (its pull request is open and a check failed), `in_progress`, `in_review`, `unknown` (`packages` is empty, but a lockfile was not read whole or not checked yet, so there may be updates), `none`. `session` and `pull_request` are of a session the caller may read; `in_progress` with a null `session` is one the caller may not read, while it works. `automatic` is the routine that updates the repository on its own: it is told what sessions everyone in its channel may open took, and `left_out` is how many of `packages` none of those the caller may read is. `pending_count` counts every repository that has updates, whatever the filter, and `hidden_session_count` the sessions the caller may not read that took a version some repository has to update, whichever. It changes nothing.",
+      "Owners. One row for each repository whose lockfiles Werft reads and that a session the caller may read took packages in, and for each one whose Dependabot alerts Werft reads and that an agent or such a session uses. `packages` are the versions with a critical or high vulnerability that such a session took and the default branch's lockfiles still hold, together with those a Dependabot alert names, each once, with the version that fixes it, the critical ones first. A package leaves the list once the lockfiles no longer hold it and its alert is closed. Its `version` is the range a manifest asks for where Dependabot names no exact version, and its `pull_request` is the one Dependabot has open for it: no session is asked to update that package too. What only other sessions took is not in the list. `state` says how the updates stand, and the list has them in this order: `failed` (the session that was to update them failed), `needed`, `checks_failing` (its pull request is open and a check failed), `in_progress`, `in_review` (its pull request is open, or Dependabot has one open for every package), `unknown` (`packages` is empty, but a lockfile was not read whole or not checked yet, or the alerts could not be read, so there may be updates), `none`. `last_checked_at` is set where the alerts could not be read the last time and were read before: what `packages` has of them is from then, and `automatic` starts nothing from it. `lockfiles_unread` is true where a lockfile could not be read, whatever the `state`: the repository may have more than `packages`. `session` and the row's own `pull_request` are of a session the caller may read; `in_progress` with a null `session` is one the caller may not read, while it works. `automatic` is the routine that updates the repository on its own: it is told what sessions everyone in its channel may open took, and `left_out` is how many of `packages` it is not told of. `leaves_out_dependabot` is true until an owner saves the routine with `includes_dependabot_alerts`. `pending_count` counts every repository that has updates, whatever the filter, and `hidden_session_count` the sessions the caller may not read that took a version some repository has to update, whichever. `dependabot` says how reading the alerts went: `not_permitted_count` repositories have a GitHub App without read access to Dependabot alerts, or one an account has not approved it for, GitHub gave no answer for `failed_count` others, and the alerts of `unread_count` were not read yet. The first page asks for alerts older than ten minutes to be read again, and `reading` is true until they are. Werft only reads alerts and never closes or changes one.",
     query: "ListRepositoryUpdatesQuery",
     success: {
       status: 200,
@@ -116,6 +119,12 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
         next_cursor: null,
         pending_count: 1,
         hidden_session_count: 1,
+        dependabot: {
+          not_permitted_count: 0,
+          failed_count: 0,
+          unread_count: 0,
+          reading: false,
+        },
       },
     },
     errors: READ_ERRORS,
@@ -147,7 +156,7 @@ export const PACKAGE_SECURITY_ROUTE_DECLARATIONS = [
     operationId: "startRepositoryUpdate",
     summary: "Have an agent update a repository's vulnerable packages",
     description:
-      "Owners, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/workspace/package-security/update` lists and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another owner is just starting one, nothing starts either and `session_id` is null. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.",
+      "Owners, signed in. Starts a session of the caller's with `agent_id` that updates every package `GET /v1/workspace/package-security/update` lists, but for those Dependabot has a pull request open for, and opens one pull request; a person merges it. Where a session the caller may read is at it already, or its pull request is open, nothing starts: `started` is false and the answer names that one. Where one the caller may not read works at it now, or another owner is just starting one, nothing starts either and `session_id` is null. The same goes for a repository where Dependabot has a pull request open for every package. 404 for a repository with nothing to update, and for an agent that is not among its `agents`.",
     body: "StartRepositoryUpdateRequest",
     requestExample: {
       repository_id: "1101245001",

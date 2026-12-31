@@ -11,7 +11,10 @@ import type { RowDelivery } from "./outbox-delivery.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
 import { slackOutboxFoot } from "./slack-outbox-foot.ts";
 import { slackOutboxText } from "./slack-outbox-render.ts";
-import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
+import {
+  slackRoutineProposalBody,
+  slackRoutineProposalRowBlocks,
+} from "./slack-routine-proposal.ts";
 
 // A row may carry a line for the company's members alone. Who reads the
 // channel is asked as the row is sent, and never holds the row back.
@@ -455,5 +458,126 @@ test.each(READERS)(
     expect(edits[0]?.includes("Some places were not looked at")).toBe(!named);
     expect(edits[1]?.includes("lacks read permission")).toBe(named);
     expect(edits[1]?.includes("Some places cannot be read now")).toBe(!named);
+  },
+);
+
+const HIDDEN_WORDS =
+  /rounds|look at it|C0FOUND|Every morning|acme|\[Start\]|proposal\.start/;
+const hiddenDraft = (): SurfaceOutboxBody => {
+  const { routine_proposal: card, ...body } = told(0)[4] as SurfaceOutboxBody;
+  if (card === undefined) throw new Error("no draft");
+  return {
+    ...body,
+    routine_proposal: {
+      ...card,
+      instructions: "look at it",
+      members_only: true,
+      sources: undefined,
+      found_by_search: { search: [{ id: "C0FOUND" }] } as never,
+    },
+  };
+};
+
+test.each(READERS)(
+  "[보안] a draft no guest is to know of is on its card where members alone read the channel, and elsewhere only that there is one: %s",
+  async (_who, over, shown) => {
+    const { posted } = await drain([[row("1", hiddenDraft())]], over);
+    const [body] = posted.map(slackRoutineProposalBody);
+    if (body === undefined) throw new Error("not sent");
+    const blocks = slackRoutineProposalRowBlocks({
+      kind: "routine_proposal",
+      body,
+    });
+    if (shown) {
+      expect(JSON.stringify(blocks)).toContain("look at it");
+      expect(JSON.stringify(blocks)).toContain("routine_proposal.start");
+      return;
+    }
+    expect(slackOutboxText(body)).toBe("Proposed a routine");
+    expect(JSON.stringify(blocks)).not.toMatch(HIDDEN_WORDS);
+    expect(blocks).toMatchObject([
+      { type: "section", text: { text: "Proposed a routine" } },
+      {
+        type: "actions",
+        elements: [
+          {
+            action_id: "routine_proposal.view",
+            text: { text: "View" },
+            value: JSON.stringify({ p: body.routine_proposal?.id }),
+          },
+        ],
+      },
+    ]);
+  },
+);
+
+test.each(
+  READERS.flatMap(([who, over, shown]) =>
+    (["started", "expired"] as const).map(
+      (state) => [state, who, over, shown] as const,
+    ),
+  ),
+)(
+  "[보안] and once it is %s, its card tells it to members alone: %s",
+  async (state, _who, over, shown) => {
+    const claim = {
+      ...row("routine_proposal:p", hiddenDraft()),
+      kind: "routine_proposal" as const,
+      install: { agentId: "agent-1", installationId: "install-1" },
+      messageTs: "1700000000.000300",
+      rendered: null,
+      uncertainRev: 0,
+      uncertain: false,
+      inherited: false,
+      attempts: 0,
+    } satisfies SurfaceCardClaim;
+    const batches = [[claim]];
+    const edits: string[] = [];
+    await drain([], {
+      ...over,
+      cards: {
+        expireInflight: async () => 0,
+        markDue: async () => 0,
+        claim: async () => batches.shift() ?? [],
+        proposal: async (): Promise<SurfaceCardProposal> => ({
+          state,
+          sessionId: null,
+          starterSlackUserId: "U0KIM",
+        }),
+        beginSend: async () => new Date(0),
+        finish: async () => true,
+      } as never,
+      slack: {
+        updateMessage: async (_token: string, message: unknown) => {
+          edits.push(JSON.stringify(message));
+        },
+      } as never,
+    });
+    expect(edits).toHaveLength(1);
+    expect(edits[0]?.includes("look at it")).toBe(shown);
+    if (shown) return;
+    expect(edits[0]).toContain("Proposed a routine");
+    expect(edits[0]).not.toMatch(HIDDEN_WORDS);
+    expect(edits[0]).not.toMatch(
+      /U0KIM|Started|expired|routine_proposal\.view/,
+    );
+  },
+);
+
+test.each(READERS)(
+  "[보안] a line about a routine no guest is to know of goes up where members alone read the channel: %s",
+  async (who, over, shown) => {
+    // Another organization's people are outsiders too, as its members list says.
+    const outsidersIn: Deps["outsidersIn"] =
+      who === "another company too" ? async () => "present" : undefined;
+    const line = {
+      ...row("1", { ...PLAIN, members_only: true as const }),
+      kind: "routine_notice" as const,
+    };
+    const { posted } = await drain([[line]], {
+      ...over,
+      ...(outsidersIn && { outsidersIn }),
+    });
+    expect(posted).toHaveLength(shown ? 1 : 0);
   },
 );

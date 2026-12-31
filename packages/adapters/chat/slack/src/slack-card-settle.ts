@@ -46,6 +46,7 @@ import {
 import {
   slackEndedRoutineProposalMessage,
   slackExpiredRoutineProposalMessage,
+  slackOverRoutineProposalLine,
   slackRoutineDraftOf,
   slackStartedRoutineProposalMessage,
 } from "./slack-routine-proposal.ts";
@@ -228,6 +229,16 @@ async function drawChoice(
   const routine = claim.body.routine_proposal;
   if (prefix === "routine_proposal" && routine !== undefined) {
     const proposal = await store.proposal(claim);
+    const line = slackOverRoutineProposalLine(claim.body);
+    if (line !== null) {
+      const over =
+        proposal?.state === "expired" || proposal?.state === "started"
+          ? proposal.state
+          : proposal?.agentDeleted
+            ? "ended"
+            : null;
+      return over === null ? "keep" : { rendered: over, ...line };
+    }
     const card = {
       locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
       text: claim.body.text,

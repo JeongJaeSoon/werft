@@ -36,8 +36,10 @@ const HOME = "/home/worker";
 describe("packageManagerFiles", () => {
   const files = packageManagerFiles(RELAY);
 
-  test("npm reads the relay as its registry", () => {
-    expect(files.npm).toBe("registry=http://127.0.0.1:41000/packages/npm/\n");
+  test("npm reads the relay as its registry, and asks it for no version of its own", () => {
+    expect(files.npm).toBe(
+      "registry=http://127.0.0.1:41000/packages/npm/\nupdate-notifier=false\n",
+    );
   });
 
   test("Bundler mirrors rubygems.org to the relay", () => {
@@ -151,6 +153,7 @@ describe("packageManagerFiles", () => {
     expect(github.npm).toBe(
       [
         "registry=http://127.0.0.1:41000/packages/npm/",
+        "update-notifier=false",
         "replace-registry-host=always",
         "@acme:registry=http://127.0.0.1:41000/packages/github-npm/",
         "@acme-labs:registry=http://127.0.0.1:41000/packages/github-npm/",

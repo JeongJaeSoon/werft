@@ -19,7 +19,7 @@ import {
   type SessionSourceParticipation,
   sessionCleanedUp,
 } from "../sessions/index.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { heldCauseOfWait } from "./held-cause.ts";
 import { targetNames } from "./wait-list.ts";
 import { timestamp, type WaitRow } from "./wait-store.ts";
@@ -48,7 +48,8 @@ export function createPostgresStoppedWaitStore(
   return {
     async list({ workspaceId, askedBy, viewer, limit }) {
       const rows = rowsOf<StoppedRow>(
-        await db.execute(sql`
+        await withoutJit(db, (tx) =>
+          tx.execute(sql`
           SELECT w.id, w.session_id, w.agent_id,
             ${parts.servedTitle("sessions", { db, viewer })} AS session_title,
             ${agentNameOfRelease(sql`${sessions}.agent_release_id`)} AS agent_name,
@@ -86,6 +87,7 @@ export function createPostgresStoppedWaitStore(
                   OR n.slack_thread_key = w.slack_thread_key)
                 AND n.created_at > w.created_at))
           ORDER BY ${STOPPED_AT}, w.id LIMIT ${limit}`),
+        ),
       );
       const named = await agentsNamedInSessions(
         db,

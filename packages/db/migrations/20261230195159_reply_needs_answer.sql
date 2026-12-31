@@ -1,1 +1,0 @@
-ALTER TABLE "conversation_turns" ADD COLUMN "needs_answer" boolean;

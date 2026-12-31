@@ -316,6 +316,7 @@ describe("making the author GitHub App from a manifest", () => {
         workflows: "write",
         checks: "read",
         actions: "read",
+        vulnerability_alerts: "read",
       },
       default_events: [],
       request_oauth_on_install: false,
@@ -421,6 +422,7 @@ describe("making the author GitHub App from a manifest", () => {
       actions: "write",
       workflows: "write",
       checks: "read",
+      vulnerability_alerts: "read",
     });
   });
 

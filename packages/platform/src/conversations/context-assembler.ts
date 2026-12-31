@@ -7,6 +7,7 @@ import {
   conversationFreshTextExcess,
   conversationInstructions,
   type ScopeKey,
+  type SessionId,
   type SlackChannelSharing,
   scopeKeyOf,
 } from "@werft-ai/contracts";
@@ -570,9 +571,10 @@ export type TopicTurnContext =
       internal: boolean;
       /**
        * Of a DM, whether the text holds the agent's notes of it, or a thread
-       * that stays its person's, and what its answers were given from; else null.
+       * that stays its person's, what its answers were given from, and the
+       * sessions whose work it tells of; else null.
        */
-      dm: { notes: boolean; said: AnswerHeld[] } | null;
+      dm: { notes: boolean; said: AnswerHeld[]; work: SessionId[] } | null;
     }
   | { outcome: "unknown_conversation" }
   | Extract<FittedContext, { outcome: "too_large" }>;
@@ -604,7 +606,7 @@ function topicTurnText(
       outcome: "assembled";
       text: string;
       sources: { keys: SourceKey[]; overflow: boolean };
-      held: { notes: boolean; said: AnswerHeld[] };
+      held: { notes: boolean; said: AnswerHeld[]; work: SessionId[] };
     }
   | Extract<FittedContext, { outcome: "too_large" }> {
   let kept = fragments;
@@ -647,6 +649,9 @@ function topicTurnText(
             (piece) =>
               piece.kind === "talk_summary" ||
               (piece.kind === "talk_thread" && piece.thread.staysPrivate),
+          ),
+          work: fitted.fragments.flatMap((piece) =>
+            piece.kind === "talk_thread" ? [piece.thread.sessionId] : [],
           ),
           said: fitted.fragments.flatMap((piece) =>
             piece.kind === "conversation_turn"

@@ -33,6 +33,7 @@ import {
   workerLaunches,
   workspaces,
 } from "../schema.ts";
+import { failResumeOf, retryRestoreOf } from "../testing/failed-resume.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -407,6 +408,30 @@ describe("a session that counts no cost, at a turn's end", () => {
     const next = await restored(gateway, worker.sessionId, 0);
     expect((await row(worker.sessionId)).admission).toBe("active");
     expect(await handOut(gateway, next)).toBe("2");
+  });
+
+  test("a person's input whose resume fails to restore still runs, once, after retry_restore", async () => {
+    const { gateway, worker } = await tokenPaused();
+    await send(worker.sessionId, "go on", { principal: await person() });
+    await failResumeOf(db, gateway, worker.sessionId);
+
+    expect(await retryRestoreOf(db, OWNER, worker.sessionId)).toEqual({
+      stopped: "recovery_required",
+      offered: true,
+      outcome: "accepted",
+    });
+
+    const next = await restored(gateway, worker.sessionId, 0);
+    const turnId = await handOut(gateway, next);
+    expect(turnId).toBe("2");
+    await endTurn(gateway, next, turnId, 10_000_001, 1);
+    expect(await turnStatuses(worker.sessionId)).toEqual([
+      [1, "completed"],
+      [2, "completed"],
+    ]);
+    expect(
+      (await gateway.nextInput(next.principal, next.scope)).input,
+    ).toBeNull();
   });
 
   test("T11: a bot's or a key's input does not wake it: taken as accepted, no resumed, still paused, its turn queued", async () => {

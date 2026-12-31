@@ -8,6 +8,8 @@ type FlowProvider = { id: string; configRevision: number };
 type ExternalAccount = {
   issuer: string;
   subject: string;
+  /** The account's id at the provider where it is not the subject (`accountIdOf`). */
+  accountId?: string | null;
   /**
    * The address, only when the provider vouches the person owns it. Kept
    * on the link as a record. An invite's sign-up joins the account that has
@@ -60,6 +62,10 @@ export type InviteSignUpResult =
    * linked to; nothing is joined to it.
    */
   | { outcome: "link_required" }
+  /** As a sign-in answers it. */
+  | { outcome: "address_held" }
+  /** As of a sign-in; answered as `invite_gone`, and the invite is unspent. */
+  | { outcome: "listed_as_member" }
   | { outcome: "provider_off" };
 
 /** Linking an external account to the user of a live session. */

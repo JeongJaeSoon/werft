@@ -2450,6 +2450,11 @@ describe("the [Turn back on] button on a paused look-around's line", () => {
     `https://app.example/agents/${AGENT}/routines/${routineId}`;
   test.each([
     ["resumed", SLACK_NOTICE_MESSAGES.en.routineResumed, "page"],
+    [
+      "resumed_unposted",
+      SLACK_NOTICE_MESSAGES.en.routineResumedUnposted,
+      "page",
+    ],
     ["already_on", SLACK_NOTICE_MESSAGES.en.routineAlreadyOn, "page"],
     ["deleted", SLACK_NOTICE_MESSAGES.en.routineDeleted, null],
     ["unlinked", SLACK_NOTICE_MESSAGES.en.routineResumeUnlinked, "connect"],

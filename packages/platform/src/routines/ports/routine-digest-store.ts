@@ -54,6 +54,8 @@ export type RoutineRunLeftUndone = {
   /** The thread its answer is in. */
   threadTs: string;
   answer: string;
+  /** What it says is kept from guests. */
+  membersOnly: boolean;
 };
 
 export interface RoutineDigestStore {

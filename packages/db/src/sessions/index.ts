@@ -148,6 +148,7 @@ export type {
   HandedSessionParticipation,
   HandingSessionParticipation,
   RemindersParticipation,
+  WordsOf,
 } from "./handed-participation.ts";
 export {
   type HiddenSession,
@@ -520,7 +521,7 @@ export {
   type RoutineRunTokensParticipation,
   sessionProviderTokens,
 } from "./token-pause.ts";
-export { tellRunningSession } from "./told-channels.ts";
+export { closeToldSession, tellRunningSession } from "./told-channels.ts";
 export {
   toolCallDays,
   toolCallHours,
@@ -620,6 +621,15 @@ export {
   confirmTextAuthors,
   unconfirmedAuthors,
 } from "./unconfirmed-authors.ts";
+export {
+  goesOnFromUpdate,
+  holdsUpdateWords,
+  readOfUpdate,
+  turnToldOfUpdate,
+  updatesToldRoutine,
+  updatesToldTurn,
+  updateWorkClosedToGuests,
+} from "./update-work.ts";
 export {
   lastTurnStatus,
   routineTurnStatuses,

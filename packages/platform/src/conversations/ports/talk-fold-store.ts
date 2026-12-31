@@ -2,6 +2,8 @@ import type {
   ConversationId,
   ConversationInputId,
   ConversationTopicId,
+  ConversationTurnId,
+  SessionId,
   TopicSummaryId,
 } from "@werft-ai/contracts";
 import type { SourceKey, SourcePlace } from "../source-sets.ts";
@@ -31,6 +33,8 @@ export type TalkMessage = {
   /** The threads it went to. */
   threads: ConversationTopicId[];
   answer: {
+    /** The turn that gave it. */
+    turnId?: ConversationTurnId;
     text: string;
     sources: SourceKey[];
     posts: SourcePlace[];
@@ -43,6 +47,8 @@ export type TalkMessage = {
 /** A thread of a talk's conversation, as the agent is told of it. */
 export type TalkThread = {
   topicId: ConversationTopicId;
+  /** The session that does its work. */
+  sessionId: SessionId;
   title: string | null;
   status: string;
   /** The start of what its work last came to. */

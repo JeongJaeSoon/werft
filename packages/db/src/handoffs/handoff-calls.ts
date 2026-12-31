@@ -13,6 +13,7 @@ import {
   desc,
   eq,
   getTableColumns,
+  inArray,
   isNull,
   lte,
   or,
@@ -32,12 +33,14 @@ import {
   type SessionPlaceParticipation,
   threadAttachedOf,
   turnStopped,
+  type WordsOf,
 } from "../sessions/index.ts";
 import {
   cutOffOfEach,
   deniedOfEach,
   lastWordOfEach,
   receiverName,
+  writtenIn,
 } from "./handoff-returns.ts";
 import { endReasonOf, uncheckedAnswerOf } from "./handoff-rows.ts";
 import { handoffUnconfirmed } from "./silent-handoffs.ts";
@@ -114,10 +117,32 @@ const personOf = (turn: TurnRow): { userId: string; auth: RequesterAuth } => {
   return { userId: root.requester_id, auth };
 };
 
+/** Keeps that a turn or a session takes words, by the layer above. */
+export type TakeWords = (
+  tx: Database,
+  to: { turnId: string } | { sessionId: string },
+  of: WordsOf,
+) => Promise<void>;
+
 export const createHandoffCallStore = (
   db: Database,
   placeOf: HandingPlace,
+  takeWords: TakeWords,
 ): HandoffCallStore => ({
+  toldOf: (reader, ids) =>
+    db.transaction(async (tx) => {
+      if (ids.length === 0) return;
+      const read = await tx
+        .select({ receiverSessionId: agentHandoffs.receiverSessionId })
+        .from(agentHandoffs)
+        .where(inArray(agentHandoffs.id, [...ids]));
+      await takeWords(
+        tx,
+        reader,
+        writtenIn(read.map((handoff) => ({ handoff }))),
+      );
+    }),
+
   async isHanded(sessionId) {
     const [session] = await db
       .select({ by: sessions.handedByAgentId })

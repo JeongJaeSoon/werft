@@ -280,12 +280,25 @@ export interface ConversationReadToolStore {
    * post it read in Slack; false when the turn is no longer running, and
    * keeps none. `written` is empty for what Werft kept already, whose
    * authors were kept with it. `cut`: it came from more than `keys`.
+   * `answersOf` are the turns whose answers it read: what those, and whoever
+   * wrote the posts, were told of a package update is told to this one too.
    */
   addDirectSources(
     turnId: ConversationTurnId,
     keys: readonly SourceKey[],
     written: readonly WrittenPost[],
     cut?: boolean,
+    answersOf?: readonly ConversationTurnId[],
+  ): Promise<boolean>;
+  /**
+   * Keeps that the turn is given these posts of the agent's, or told of these
+   * routines, before it is: it holds what who wrote them does of a package
+   * update. The posts themselves are not kept. False when it is no longer
+   * running.
+   */
+  keepUpdatesTold(
+    turnId: ConversationTurnId,
+    from: { posts?: readonly PostPlace[]; routineIds?: readonly string[] },
   ): Promise<boolean>;
   /** Whether the turn's sources overflowed. */
   readTooMuch(turnId: ConversationTurnId): Promise<boolean>;

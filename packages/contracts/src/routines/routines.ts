@@ -55,8 +55,8 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * `unchanged`: no place a look-around routine watches changed since its last
  * run that went through, or a routine that updates a repository's packages had
  * none to update. `source_unreadable`: a place a look-around routine watches is
- * no longer one the agent may read, or what a repository's lockfiles hold
- * could not be told. Only a look-around routine's runs have `awaited_input`:
+ * no longer one the agent may read, or what a repository's packages are could
+ * not be told, as while its agent has the repository off. Only a look-around routine's runs have `awaited_input`:
  * its run asked a person something, which a run that only reads may not, and
  * was closed.
  */
@@ -133,6 +133,8 @@ export type LookBackStopResult =
  */
 export type RoutineResumeResult =
   | "resumed"
+  /** On again, and its runs post nothing in its channel. */
+  | "resumed_unposted"
   | "already_on"
   | "deleted"
   | "unlinked"

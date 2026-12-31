@@ -69,7 +69,10 @@ export function createChannelReads(deps: {
   >;
   /** Opens the sealed pass a turn may search with; null when it cannot. */
   openPass(agentId: string, sealed: string): Promise<string | null>;
-  turns: Pick<ConversationReadToolStore, "addDirectSources" | "withheldAmong">;
+  turns: Pick<
+    ConversationReadToolStore,
+    "addDirectSources" | "keepUpdatesTold" | "withheldAmong"
+  >;
   posts: ChannelPostReader;
   /** The zone the turn was told its "today" in; null for UTC. */
   timeZoneOf(turnId: ConversationTurnId): Promise<string | null>;
@@ -222,7 +225,16 @@ export function createChannelReads(deps: {
     // Slack lets nothing its search gave be stored, so where a post is does
     // not join the turn's sources: a later delete of it is not followed. Nor is
     // who wrote it: that the turn searched says it was someone inside
-    // (`unnamedInsideAuthor`), as no other's post comes this far.
+    // (`unnamedInsideAuthor`), as no other's post comes this far. Of the
+    // agent's own, only what Werft has of its work is kept.
+    if (
+      kept.length > 0 &&
+      !(await deps.turns.keepUpdatesTold(turn.turnId, {
+        posts: kept.map(placeOf),
+      }))
+    ) {
+      return { outcome: "not_holder" };
+    }
     for (const id of new Set(kept.map(({ channel }) => channel.id))) {
       const ofIt = kept.filter(({ channel }) => channel.id === id);
       const recorded = await deps.store.record(turn.turnId, {
