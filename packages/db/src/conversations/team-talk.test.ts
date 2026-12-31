@@ -27,6 +27,7 @@ import {
   talkLines as lines,
   teamTalkScene,
 } from "../testing/team-talk.ts";
+import { turnClosedToAsker } from "./turn-asker.ts";
 
 let client: PGlite;
 let db: Database;
@@ -311,6 +312,50 @@ describe("the threads of an agent's talk with its team", () => {
       await s.threadsAs(jun, { cursor: "not one" }).catch((error) => error),
     ).toBeInstanceOf(InvalidCursorError);
   });
+});
+
+describe("what was asked in a talk that closed to its writer since", () => {
+  const closings: [
+    string,
+    (s: Awaited<ReturnType<typeof scene>>, who: Caller) => Promise<unknown>,
+  ][] = [
+    [
+      "as another team has the agent",
+      async (s) => s.manage((await s.anotherTeam()).teamId),
+    ],
+    [
+      "as they left the team",
+      (_, who) =>
+        db
+          .update(memberTeamMembers)
+          .set({ removedAt: new Date() })
+          .where(eq(memberTeamMembers.userId, idOf(who))),
+    ],
+  ];
+
+  test.each(closings)(
+    "%s, gets no turn, runs none that waits, and starts no work",
+    async (_, close) => {
+      const s = await scene();
+      await s.teammate("manager");
+      const mina = await s.teammate();
+      const talk = await s.write(mina);
+      const waiting = await talk.writeOnWeb("sort tickets");
+      const asking = await talk.writeOnWeb("and label them");
+      await talk.askedForWork(asking.turnId);
+      expect(await turnClosedToAsker(db, waiting.turnId)).toBe(false);
+
+      await close(s, mina);
+      expect(await turnClosedToAsker(db, waiting.turnId)).toBe(true);
+      expect(await talk.writeOnWeb("hello?").catch(String)).toContain(
+        "talk_closed",
+      );
+      expect(
+        await s.work.effects(talk).spawn(asking.turnId).catch(String),
+      ).toContain("talk_closed");
+      expect(await s.work.threadsOf(talk)).toEqual([]);
+    },
+  );
 });
 
 describe("a message to an agent in its talk with its team", () => {

@@ -134,6 +134,32 @@ describe("a turn of a team's talk", () => {
       });
     }
   });
+
+  test("finds no work of before another team had the agent, nor any a code channel took", async () => {
+    const s = await talking();
+    const before = await s.work.askedFor(s.talk, "sort the tickets");
+    await s.manage((await s.anotherTeam()).teamId);
+    // The clock counts milliseconds, and a period is one at least.
+    await Bun.sleep(2);
+    await s.manage(await fixtureTeam(db, s.workspaceId));
+    await Bun.sleep(2);
+    const open = await s.work.askedFor(s.talk, "label them");
+    const moved = await s.work.askedFor(s.talk, "fix the form");
+    await client.exec(`
+      SET session_replication_role = replica;
+      INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+        installation_id, origin_link_id, origin_channel_id, origin_thread_ts,
+        origin_private, requested_slack_user_id, locale)
+      VALUES (gen_random_uuid(), '${s.workspaceId}', '${s.agentId}',
+        '${moved.sessionId}', '${s.installationId}', gen_random_uuid(),
+        'C0ORIGIN', '900.1', false, 'U0MINA', 'en');
+      SET session_replication_role = origin;`);
+    const unseen = [before.sessionId, moved.sessionId].sort();
+    expect(await workFor(s, s.mina)).toEqual({
+      found: [open.sessionId],
+      unseen,
+    });
+  });
 });
 
 describe("a draft of work in a team's talk", () => {
