@@ -31,7 +31,7 @@ kubectl -n werft exec <worker-pod> -- df -i /workspace
 ```
 
 - **Kubernetes の StorageClass がサイズを強制するか確認します。** kind の `local-path` は強制しません。すべての PVC が強制すると確認できたときだけ `worker.workspace.enforcedByStorage: true`（既定 `false`）を設定します。
-- **`worker.workspace.quotaMb` は、終わっていないセッションがないときだけ変えます。** 既存の PVC とサイズが違うと worker が起動しません。単一サーバーで変えた後は[既存 workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)に従います。
+- **`worker.workspace.quotaMb` は、終わっていないセッションがないときだけ変えます。** 既存の PVC とサイズが違うと worker が起動しません。単一サーバーで変えた後は[既存 workspace の移行](/run-server/self-hosting/single-server#1-기존-workspace-이전)に従います。
 - **XFS のない単一サーバーは起動を拒否します。** カーネルの強制なしで使うには `EXECUTION_WORKSPACE_QUOTA=off` を書きます。すると worker が定期的に計測し、超えたターンを止めます。
 - **チェックポイントの上限だけを上げても変わりません。** 上限（`checkpoint_workspace_limit_bytes`、既定 `10` GiB）がセッションのディスク（既定 `4096` MiB）より大きく、ディスクが先に埋まります。ディスクも増やします。
 - **復元の空きを残します。** ディスクは、リポジトリの履歴の二倍に作業ファイルと `256` MiB を足したものより大きい必要があります。足りないと、保存はできても復元できません。

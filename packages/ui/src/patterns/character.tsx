@@ -11,8 +11,8 @@ import {
   type CharacterKind,
   type CharacterState,
   characterColors,
+  drawClose,
   drawLarge,
-  drawSmall,
 } from "./character-drawings.ts";
 
 export interface Character {
@@ -27,8 +27,14 @@ export type CharacterTileProps = Omit<ComponentProps<"span">, "children"> & {
 };
 
 /**
- * An agent in a row or beside its name: small, flat and still, on a square
- * tile in a pale shade of its own colour, so lists line up. Decoration: the
+ * A gradient is found by its id in the whole page; useId's colons are not
+ * allowed in `url(#…)`.
+ */
+const useDrawingId = () => `char${useId().replace(/[^\w-]/g, "")}`;
+
+/**
+ * An agent in a row or beside its name: its face, still, filling a square tile
+ * in a pale shade of its own colour, so lists line up. Decoration: the
  * agent's name is always beside it, or on the element that holds it.
  */
 export function CharacterTile({
@@ -38,14 +44,14 @@ export function CharacterTile({
   style,
   ...props
 }: CharacterTileProps): JSX.Element {
-  const { viewBox, content } = drawSmall(kind);
+  const { viewBox, content } = drawClose(kind, useDrawingId());
   return (
     <span
       data-slot="character"
       data-kind={kind}
       aria-hidden="true"
       className={cn(
-        "werft-character-tile inline-grid flex-none place-items-center",
+        "werft-character-tile inline-grid flex-none overflow-hidden",
         size === "lg" ? "size-8" : "size-6",
         className,
       )}
@@ -56,8 +62,7 @@ export function CharacterTile({
         viewBox={viewBox}
         aria-hidden="true"
         focusable="false"
-        // Of the tile, not a padding: a share of that is of what holds the tile.
-        className="block size-[86%] overflow-visible"
+        className="block size-full"
       >
         {content}
       </svg>
@@ -83,10 +88,7 @@ export function CharacterFigure({
   style,
   ...props
 }: CharacterFigureProps): JSX.Element {
-  // A gradient is found by its id in the whole page; useId's colons are not
-  // allowed in `url(#…)`.
-  const id = `char${useId().replace(/[^\w-]/g, "")}`;
-  const { viewBox, content } = drawLarge(kind, state, id);
+  const { viewBox, content } = drawLarge(kind, state, useDrawingId());
   return (
     <svg
       data-slot="character-figure"

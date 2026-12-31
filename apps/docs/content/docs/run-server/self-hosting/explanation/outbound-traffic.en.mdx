@@ -1,6 +1,6 @@
 ---
 title: "Werft outbound traffic"
-description: "Understand where agents and the Werft server connect to, and by which path, in five categories"
+description: "See where agents and the Werft server connect, and how to turn each off"
 pageId: "P44"
 docType: "Explanation"
 audience: "Security operators"
@@ -9,122 +9,73 @@ outcome: "Explain Werft outbound traffic by category and build a list for narrow
 
 ## Principle [#principle]
 
-By default, outbound traffic from agents is blocked. Only what an owner registers or turns on is opened (built-in integrations, model connections, allowed addresses, MCP servers and so on). To keep something blocked, do not register it.
+Agents connect only where an owner has registered or turned something on. To block a place, do not register it. **The only thing open with nothing turned on is downloading public packages.** Agents on a new install can only download from a [fixed set of public registries](/agents/web-reading#package-registries), and you can turn that off too.
 
-Public package downloads are the one exception that opens with nothing registered or turned on. An agent made in a new installation of Werft can download from the fixed [public package registries](/agents/web-reading#package-registries) from the start, and only download. An agent manager or a workspace owner turns this off for an agent, and a workspace owner turns off the default for new agents.
+Cloud metadata addresses, loopback, reserved addresses, and this installation's own addresses stay closed even if you register them in [allowed addresses](/agents/network-access). To reach a private network, register an IP address, not a name.
 
-Among the things that are registered or turned on, these open without a row in [allowed addresses](/agents/network-access).
+The egress proxy is a worker's only way out. On a single server, the worker's network has no other path.
 
-- The GitHub API that sessions of an agent with GitHub on call (`api.github.com`; the registered address for GitHub Enterprise Server). What Werft attaches is a [read-only GitHub App token](/integrations/github-work#session-github).
-- The [address of an API connection](/agents/secrets#api-connections) a workspace owner registered
-- Public addresses, when [public web reading](/agents/web-reading#public-web-read) is on (read only, off by default)
-- Addresses Werft [opens through a dedicated path](/agents/network-access#credential-addresses), such as model connections, repositories and MCP servers
-
-The app does not single out services by name and refuse them. A known LLM service address or `api.github.com` also opens once an owner adds it to the [allowed addresses](/agents/network-access). The following stay closed even when registered.
-
-- Metadata, loopback, link-local, multicast, reserved and unspecified addresses, and this installation's own addresses
-- Names that resolve to a mix of public and private addresses (`address_not_allowed`) and names that resolve to a private address (`resolves_to_private`). Write a private destination as an IP address and confirm it, and it opens as `private`.
-- The trace ingest address (`trace_collector_host`) and the package download addresses in the session rules (`packages_redirect_host`)
-- Addresses where Werft attaches a key or that it opens through a dedicated path: the address of a registered model connection, the Git host of a repository, the object store, a workspace MCP server and the package registries. These are reached only through the dedicated path. Adding one to the allowed addresses is not refused: it only shows an "already open" notice, and requests still take the dedicated path. A model connection address is the one [exception](/agents/network-access#credential-addresses).
-
-Requests a worker sends to Werft itself (the worker gateway and, when set, the trace ingest address) are open without registration. Worker Pods on Kubernetes have no DNS. Only when NetworkPolicy (`networkPolicy.enabled`, default `true`) is on and the cluster's CNI enforces it does a worker reach only ports `3128` and `3129` of the egress proxy. On a single server install, a worker sits on a dedicated network with no way out and meets only the egress proxy. The table of what a worker can connect to is in [Execution backends and isolation](/run-server/self-hosting/explanation/isolation#network).
-
-| Category | Summary |
-| --- | --- |
-| [Direct agent traffic](#direct) | The container connects to allowed addresses. No key is attached. |
-| [Traffic the system passes through](#brokered) | The container does not know the key and can only do set tasks. |
-| [Model traffic](#model) | Model calls, auto mode decisions, the WebFetch pre-check and achievement judgment |
-| [Packages and images](#packages) | Package registries, GitHub Packages and container images |
-| [Werft server traffic](#server) | Server traffic unrelated to agents |
+<Callout type="warn" title="On Kubernetes, nothing forces workers through the proxy unless NetworkPolicy is applied">
+  Check that the chart's `networkPolicy.enabled` is on and that the cluster's CNI applies NetworkPolicy. [Execution backends and isolation](/run-server/self-hosting/explanation/isolation#network) lists what a worker can connect to.
+</Callout>
 
 ## Direct agent traffic [#direct]
 
-| Item | Details |
-| --- | --- |
-| Who starts it | Commands and tools the agent runs (Bash, `curl`, WebFetch and so on) |
-| Where to | A `host:port` among the [allowed addresses](/agents/network-access) registered for the whole workspace or one agent |
-| Path | Direct from the container: through port `3128` of the egress proxy to the target. |
-| Who attaches the key | No one. If a person put a key into the session, the agent can use it. |
-| What is recorded (where to see it) | Allowed connections in the [access record API](/agents/network-access) (`GET /v1/sessions/{id}/egress-accesses` and others), blocked connections under **Access log** in the console, and the `Egress allowed` and `Egress denied` lines of the egress proxy log. Paths, headers and bodies are not kept. |
-| On or off by default | Off. Unless an address is registered or public web reading is on, nothing goes out this way. API connections and GitHub, where a key is attached, are [below](#brokered). |
-| How an owner turns it off | Remove the row under **Workspace settings > Runtime > Website access**. |
+Commands and tools an agent runs reach only the [allowed addresses](/agents/network-access) you register. This is off by default; add and remove them under **Workspace settings > Runtime > Website access**. Werft adds no key. Allowed and blocked connections are in the console's **Access log**; request paths and bodies are not kept.
 
-When you add an address in the console, the default is **Read only** (`GET`, `HEAD`, `OPTIONS`). If an owner opens writes (**All requests**, or `POST` and the like), the agent can send repository contents to that address. **Read only** does not stop values from leaving in the address or headers of a request. Approving an allow request without choosing methods opens reads only too. How methods and paths are judged is described in [narrowing by method and path](/agents/network-access#methods-and-paths).
+<Callout type="warn" title="Even read-only access can let values out">
+  A request can carry values in its address and headers. If you open writes (**All requests**), repository contents can be sent too. Turning on [public web reading](/agents/web-reading#public-web-read) opens this path to every public address. It is off by default.
+</Callout>
 
-When a workspace owner turns on [public web reading](/agents/web-reading#public-web-read), a public address that is not in the table also opens read only (`GET`, `HEAD`, `OPTIONS`) if it is reached by name. A request can still carry values out in its URL and headers, and that path opens to every public address. It is off by default.
-
-The shell of the [Werft Assistant](/agents/assistant) does not reach outside, whatever addresses are allowed and whether or not public web reading is on. The assistant reads the web only with its web reading tool. [Read web pages](/agents/assistant#web) tells which addresses it reads without asking and which it asks about first. That tool opens when an owner turns on the assistant.
-
-Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, sessions of an agent with GitHub off can call the GitHub API directly with their own token, and those calls do not go through Werft's push policy, checks or records. A session of an agent with GitHub on calls it with a [read-only GitHub App token](/integrations/github-work#session-github) even when you do not allow it, and a token of its own is removed on the way out. The GitHub API only reads while it is not an allowed address.
+- **If you allow an LLM service**, those calls are not counted in Werft's usage and cost.
+- **If you allow `api.github.com`**, an agent with GitHub turned off can still call GitHub with its own token. Those calls do not go through Werft's push policy and records.
+- The [Werft assistant](/agents/assistant)'s shell does not connect even to allowed addresses. It reads the web only through [its web reading tool](/agents/assistant#web).
 
 ## Traffic the system passes through for the agent [#brokered]
 
-The container holds only a Werft token that works for that run. The egress proxy or the server attaches the real key and accepts only set requests.
+The container never has the real keys. The egress proxy or the server adds them and sends only fixed kinds of request. You do not need to list these addresses in allowed addresses, and even if you do, traffic goes only this way.
 
-| Item | GitHub tools | MCP servers | Slack | Repository fetch and checkpoints |
-| --- | --- | --- | --- | --- |
-| Who starts it | The agent's `mcp__github__` tool calls, a `git push` in a session | The agent's MCP tool calls | Session answers and notices | The worker (clone, fetch, LFS, checkpoint save and restore) |
-| Where to | `api.github.com`, `github.com` (the registered address for GitHub Enterprise) | The server URL registered in the workspace | `slack.com`, `files.slack.com`, `hooks.slack.com` | The Git host of a registered repository, the object store bucket |
-| Path | Egress proxy `3129` → Werft server → GitHub | Egress proxy `3129` → MCP server | The server sends directly. | Egress proxy `3129` → target |
-| Who attaches the key | The server attaches the GitHub App installation token and acts under the App's name. | The egress proxy attaches the registered credential. | The server attaches the Slack token. | The egress proxy attaches the repository login, and the api signs each object store request. |
-| What is recorded (where to see it) | Receipts, audit log, session events | Session events, `Credential route` lines in the egress proxy log | The posts in the Slack thread. A delivery record in the console: not confirmed | Repositories in the access record (`route: repository`), object store in the egress proxy log |
-| On or off by default | Off. Connect the App and turn on the repository on the agent's **GitHub** page. | Off. No server is registered. | Off. The Slack app must be installed. | Only registered repositories and the configured object store |
-| How an agent manager or an owner turns it off | Turn off the repository switch on the **GitHub** page. To block pushes alone, use GitHub's repository rules. | Delete the server or block it in [tool permissions](/agents/mcp-servers#per-tool-permissions). | Do not install the Slack app, or remove it. | Remove the repository from the agent. |
+| Traffic | Where to | Default | How to turn it off |
+| --- | --- | --- | --- |
+| GitHub tools, `git push` | `github.com`, `api.github.com` (for GitHub Enterprise, the address you registered) | Off | Turn the repository off on the agent's **GitHub** screen. To block only pushes, use GitHub's repository rules |
+| MCP servers | The server addresses you registered | Off | Delete the server or [block tools](/agents/mcp-servers#per-tool-permissions) |
+| [API connections](/agents/secrets#api-connections) | Addresses an owner registered | Off | Delete the connection |
+| Slack messages and files | `slack.com`, `files.slack.com`, `hooks.slack.com` | Off | Remove the Slack app |
+| Getting repositories | The Git host of registered repositories | Registered repositories only | Remove the repository from the agent |
+| Saving checkpoints | The object store you configured | On | Set in the installation |
 
-GitHub tools work only within the permissions given to the App and the repositories turned on for the agent. Turning a repository switch on for the first time saves the push policy as `allow` ([GitHub integration](/integrations/github)). The Werft server takes a `git push` made in a session, [checks it](/integrations/github-work#git-push) and sends it in the App's name. A session has no way to push straight to the Git host of a registered repository. If another host is opened as an allowed address and the session holds a key, a push can reach it.
-
-When a workspace owner registers an [API connection](/agents/secrets#api-connections), its address opens. A workspace connection applies to every agent, and an agent connection to that agent only. A connection an agent manager registers [opens no new address](/agents/secrets#api-connections). The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request.
+Werft [checks](/integrations/github-work#git-push) a `git push`, then sends it in the GitHub App's name. A session cannot push directly to the Git host of a registered repository.
 
 ## Model traffic [#model]
 
-| Item | Model connection | Auto mode decision requests | WebFetch pre-check | Achievement judge Luna |
-| --- | --- | --- | --- | --- |
-| Who starts it | The engine (turns), the server (session titles, conversation judgments and summaries) | The engine in auto mode | The engine before it uses WebFetch | The server's achievement judge |
-| Where to | The address registered on the connection (an internal litellm and so on, `anthropic` default `https://api.anthropic.com`) | The same address as the model connection | `api.anthropic.com` | The address of the `openai_decisions` connection (default `https://api.openai.com`) |
-| Path | The provider path on egress proxy `3129` (Messages API) | The same path as the model connection | Direct from the container: egress proxy `3128`, needs an allowed address | Server → egress proxy `3129` → target |
-| Who attaches the key | The egress proxy attaches the connection's key. | The egress proxy attaches the connection's key. | None is attached. | The egress proxy attaches the connection's key. |
-| What is recorded (where to see it) | Session usage (`GET /v1/sessions/{id}/usage`), egress proxy log | Counted together with model connection calls. | Access record and `Egress allowed`, `Egress denied` lines | `judgment_count` and `judge_cost_usd` of achievements |
-| On or off by default | Off. A connection must be registered. | On for Claude models | Off. It goes out only when the setting is turned on and the address is allowed. | Off. Create a judge connection and choose it. |
-| How an owner turns it off | Disable or delete the connection ([configure model connections](/run-server/self-hosting/model-connections)). | There is no setting to turn it off. The mode follows from the connection and model ([permission modes](/agents/permissions)). | It is off by default. If it was turned on, turn off "Check the domain with Anthropic before WebFetch" on the **Web search & reading** tab of **Workspace settings > Runtime > Website access**. | Choose no judge connection, or disable it. |
+**Model requests carry the conversation and the work.** The egress proxy adds the key.
 
-The engine starts with its side traffic (telemetry and so on) turned off. Model requests and auto mode decision requests carry the conversation and work contents. When the achievement judge setting `transcript` is `recent`, judgment requests can also carry the recent conversation.
+| Traffic | Where to | Default | How to turn it off |
+| --- | --- | --- | --- |
+| Model calls, auto mode decisions | The address registered in the [model connection](/run-server/self-hosting/model-connections) | Off | Turn off or delete the connection. Auto mode decisions cannot be turned off alone |
+| Domain check before WebFetch | `api.anthropic.com` | Off | Turn off "Check the domain with Anthropic before WebFetch" on the **Web search & reading** tab of **Website access** |
+| Outcome decisions | The decision connection's address (default `https://api.openai.com`) | Off | Turn off the decision connection. Depending on the settings, recent conversation may be sent |
 
-If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch fails without fetching the target. An installation whose `anthropic` connection uses that address cannot add it as an allowed address, so turn the pre-check off to use WebFetch.
+With the domain check on and `api.anthropic.com` not allowed, WebFetch fails. If a model connection uses that address, you cannot add it to allowed addresses, so turn the domain check off.
 
 ## Getting packages [#packages]
 
-| Item | Public package registries | GitHub Packages | Container images |
+| Traffic | Where to | Default | How to turn it off |
 | --- | --- | --- | --- |
-| Who starts it | Install commands in the session | Install commands in the session | The node's container runtime or the Docker daemon (pre-pull included) |
-| Where to | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `repo.maven.apache.org`, and the configured package download addresses | `npm.pkg.github.com`, `rubygems.pkg.github.com` | The chart's image repositories (default `ghcr.io`); the Compose PostgreSQL image comes from Docker Hub |
-| Path | The packages path on egress proxy `3129` (`GET`, `HEAD`) | The packages path on egress proxy `3129` | Direct from the node. It does not pass the egress proxy. |
-| Who attaches the key | There is no key. | The egress proxy attaches the registered bot classic PAT. | `images.pullSecrets` |
-| What is recorded (where to see it) | Access record (`route: packages`), failed `fetch_package` receipts, egress proxy log | `fetch_github_package` receipts (success and refusal) | Nothing is kept in Werft. Cluster or daemon records: not confirmed |
-| On or off by default | Set for each agent. [A workspace switch](/agents/web-reading#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
-| How an agent manager or an owner turns it off | Turn off "Package downloads" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
+| Public packages | `registry.npmjs.org`, `rubygems.org`, `proxy.golang.org`, `sum.golang.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `repo.maven.apache.org` | On for new installs, off for installs upgraded from an earlier version | Turn off "Package downloads" under the agent's **Website access** |
+| GitHub Packages | `npm.pkg.github.com`, `rubygems.pkg.github.com` | Off | Delete the token or the allow list |
+| Container images | `ghcr.io`; Docker Hub for PostgreSQL on Compose | On | Change to an internal mirror |
 
-New versions from public registries are served after `7` days by default. [Some versions do not wait, and some are always refused](/agents/web-reading#package-wait). A public registry's address does not open directly even as an allowed address. The period does not apply to downloads from anywhere else, such as GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
+Nodes download images directly, so images do not go through the egress proxy. New versions of public packages are downloaded only once they are [`7` days old](/agents/web-reading#package-wait).
 
-**Installations that use an internal mirror**
+**To use an internal mirror**, do this.
 
-- Packages: the targets of the packages path are fixed, so no setting swaps them for a mirror. Keep the agent's "Package downloads" off, add the mirror as a read-only [allowed address](/agents/network-access), and point the repository's package tool settings at the mirror. Werft attaches no key on this path. A mirror on a private address must be added as an IP address.
-- Images: change `images.registry` or each `images.*.repository` to the mirror, and when authentication is needed put `images.pullSecrets` in both the release namespace and the worker namespace ([build your own images](/run-server/self-hosting/build-images)).
+- Packages: turn off "Package downloads", add the mirror to [allowed addresses](/agents/network-access) as read-only, and point the repository's package tools at the mirror. Werft adds no key on this path.
+- Images: set `images.registry` to the mirror. If it needs authentication, put `images.pullSecrets` in both the release and worker namespaces.
 
 ## Werft server traffic [#server]
 
-Traffic that servers such as api, scheduler, reconciler and slack start regardless of agents, and requests that come in from outside.
-
-| Item | Details |
-| --- | --- |
-| Who starts it | The Werft server. Webhooks and Slack events are started by the outside service. |
-| Where to | The list below |
-| Path | Direct from the server. Model judgments and title generation pass the egress proxy. |
-| Who attaches the key | The server attaches credentials stored in the database or in the installation's Secret. |
-| What is recorded (where to see it) | Server process logs, and the audit log for administrative actions. A record of each outbound request: not confirmed |
-| On or off by default | The database and object store are needed for the installation. The list of malicious packages is fetched from the start. The rest go out only when the integration is set up. |
-| How an owner turns it off | Do not set up the integration, or delete it. No setting turns off fetching the list of malicious packages; if a firewall blocks it, Werft goes on blocking by the list it has. |
-
-When you narrow a firewall or security group, fill in the addresses your installation really uses in the list below.
+These are connections the servers start on their own, and requests that come in from outside. Apart from the database, the object store, and the list of malicious packages, they happen only once you set up that integration. When you narrow a firewall, open only the rows your installation uses.
 
 | Direction | From | To | Port | When |
 | --- | --- | --- | --- | --- |
@@ -134,7 +85,7 @@ When you narrow a firewall or security group, fill in the addresses your install
 | Out | api | OIDC issuer of SSO (discovery, key, token) | Usually `443` | When SSO is set up |
 | Out | api | `admin.googleapis.com`, `oauth2.googleapis.com` (whether each person's account is deactivated; read only) | `443` | When [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) is connected for a Google login provider. Every hour |
 | Out | server | `github.com`, `api.github.com` (App token issue, account link, package token check, reading lockfiles and Dependabot alerts, GitHub tools and push) | `443` | When a GitHub App or GitHub token is registered |
-| Out | api | `raw.githubusercontent.com` (the list of packages known to be malicious; it is only fetched, and nothing about the installation is sent. [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) changes the address) | `443` | Every 6 hours; 30 minutes after a failure |
+| Out | api | `raw.githubusercontent.com` (list of malicious packages, download only; change the address with [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration)) | `443` | Every 6 hours. If you block it, the list built into the installation still applies |
 | Out | api, slack | `slack.com` | `443` | When the Slack app is installed |
 | Out | api | `files.slack.com` | `443` | When a task reads a file attached in Slack or posts one it made |
 | Out | api | `hooks.slack.com` | `443` | When the question of which agent to ask with an emoji is removed after the pick |
@@ -149,11 +100,11 @@ When you narrow a firewall or security group, fill in the addresses your install
 | In | A login provider that sends SCIM | Under `/v1/scim/v2/` of the api | Port of the entry point | When [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) is on for a SCIM provider |
 | In | User browsers and API clients | api (`3000`) | Port of the entry point | Always |
 
-The security group of the egress proxy is where outbound agent (session) traffic passes. Image pulls do not pass it. If NetworkPolicy is off or the CNI does not enforce it, nothing forces a worker through the proxy. If you narrow it, addresses registered in the categories above must also be within that rule to be reached. The Helm chart's NetworkPolicy opens all TCP except the database and metrics ports, plus DNS, for the egress proxy (narrow it further with `networkPolicy.egressProxy`), opens only DNS, `443` and the database port for the slack Pod, and does not narrow the outbound paths of api, scheduler and reconciler.
+If you narrow the egress proxy's security group, addresses registered for agents must also be within its rules to be reached. The chart's NetworkPolicy does not narrow where the api, scheduler, and reconciler connect; to do that, use the example below.
 
 ### An example NetworkPolicy that narrows where the servers connect [#server-network-policy]
 
-The example below lets the server Pods of a chart install (release and namespace named `werft`) connect only to the places it lists. Internal network ranges and the cloud metadata address (`169.254.0.0/16`) are closed except for the listed addresses. Replace the three `10.0.x.x/32` addresses with your own.
+For an installation whose release and namespace are named `werft`, this lets the server Pods connect only to the places listed. Change the three `10.0.x.x/32` entries to your own addresses. Internal ranges you do not list and cloud metadata addresses are closed.
 
 ```yaml
 # werft-egress.yaml
@@ -223,9 +174,7 @@ spec:
       ports: [{protocol: TCP, port: 443}]
 ```
 
-The egress proxy already has a NetworkPolicy from the chart, and NetworkPolicies only add up what they allow, so close its way into internal networks with a chart value. The `werft-egress-proxy-internal` policy above reopens what it still needs after that.
-
-Add the values below to the `values-<installation>.yaml` the install already passes, so that they stay through the next [upgrade](/run-server/self-hosting/upgrade-kubernetes). Set `VERSION` to the chart version installed now, and if you pass other values files with this one (`worker.json` and the like), add them with `-f` in the same order.
+Close the egress proxy's way to the internal network with chart values. Add the lines below to the `values-<installation>.yaml` you install with. Set `VERSION` to the chart version installed now, and pass any other values files with `-f` in the same order as before.
 
 ```yaml
 # add to values-<installation>.yaml
@@ -240,17 +189,15 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
   --namespace werft -f values-<installation>.yaml --timeout 10m
 ```
 
-- For a model connection, MCP server, GitHub Enterprise Server or monitoring destination on an internal network, add its address and port to both policies. A public address on a port other than `443` goes into `werft-server-egress`.
-- If the object store is a public address such as AWS S3, `werft-server-egress` reaches it through the last rule and the egress proxy through the chart's policy, so drop the object store entries.
-- For an install that gets cloud credentials from node metadata or a `169.254.x.x` address (IAM roles and the like), this example closes that address. Behavior on a cloud has not been checked.
-- Where the slack Pod connects is set by the chart's policy (DNS, `443`, the database port); this example does not change it. Workers and the conversation runtime also keep the chart's policies.
-- Checked with kindnet, the default CNI of kind. With a CNI that does not select Pods and nodes by `ipBlock`, such as Cilium, write these with that CNI's own policy (see `networkPolicy.egressProxy.exceptCidrs` in [values](/run-server/self-hosting/reference/configuration)).
+- Add the address and port of model connections, MCP servers, GitHub Enterprise Server, and monitoring targets on your internal network to both policies. If a public address uses a port other than `443`, add it to `werft-server-egress`.
+- If the object store has a public address, as AWS S3 does, remove the object store lines.
+- **If your installation gets cloud credentials from node metadata or `169.254.x.x` (such as IAM roles), this example closes that address.** We have not checked how it behaves in the cloud.
+- With a CNI that does not select Pods and nodes by `ipBlock`, such as Cilium, write it as that CNI's own policy.
 
-A single-server (Compose) install has no setting that decides where each service connects. You can open only the addresses in the table above on a firewall or security group outside the server, but that rule covers the whole server, so narrowing api and the egress proxy separately is hard, and the host's own traffic such as image pulls has to be opened too. A firewall outside the server may not see requests to the cloud metadata address, so check the cloud's metadata settings separately. Filtering each container inside the host has not been checked.
+A single server has no setting for which addresses each service may reach. Narrow them in a firewall outside the server, but that firewall may not see requests to cloud metadata, so check the cloud's metadata settings separately.
 
 ## Where to read next [#next]
 
-- [Allowed addresses](/agents/network-access): registering addresses, blocked addresses and access records
-- [Execution backends and isolation](/run-server/self-hosting/explanation/isolation#network): what a worker can connect to, and the keys it does not have
-- [Security incident response](/run-server/self-hosting/incident-response): collecting traffic records of a suspicious session
-- [What stays where](/run-server/self-hosting/data-locations): where retained data is stored and who can read it
+- [Allowed addresses](/agents/network-access)
+- [Execution backends and isolation](/run-server/self-hosting/explanation/isolation)
+- [Security incident response](/run-server/self-hosting/incident-response)

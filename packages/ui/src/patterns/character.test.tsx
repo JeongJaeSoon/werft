@@ -36,6 +36,29 @@ describe("CharacterTile", () => {
     }
   });
 
+  test("faces on one page each take the shading of their own", () => {
+    const { container } = render(
+      <>
+        {COLORS.flatMap((color) =>
+          CHARACTER_KINDS.map((kind) => (
+            <CharacterTile
+              key={`${kind}-${color}`}
+              character={{ kind, color }}
+            />
+          )),
+        )}
+        <CharacterFigure character={{ kind: "boat", color: "red" }} />
+      </>,
+    );
+    const ids = [...container.querySelectorAll("[id]")].map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const drawing of container.children) {
+      const own = [...drawing.querySelectorAll("[id]")].map(({ id }) => id);
+      const used = [...drawing.innerHTML.matchAll(/url\(#([^)]+)\)/g)];
+      expect(used.filter(([, id = ""]) => !own.includes(id))).toEqual([]);
+    }
+  });
+
   test("is 24px in a line and 32px beside two", () => {
     const sizeOf = (size?: "lg") =>
       render(

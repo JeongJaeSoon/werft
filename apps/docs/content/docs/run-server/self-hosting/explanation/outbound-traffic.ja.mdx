@@ -1,6 +1,6 @@
 ---
 title: "Werft の外向き通信"
-description: "エージェントと Werft サーバーがどこへ、どの経路で通信するかを 5 つの区分で理解します"
+description: "エージェントと Werft サーバーがどこに接続し、何をどうオフにするかを確認します"
 pageId: "P44"
 docType: "説明"
 audience: "セキュリティ運用者"
@@ -9,122 +9,73 @@ outcome: "Werft の外向き通信を区分ごとに説明し、ファイアウ�
 
 ## 原則 [#principle]
 
-エージェントの外向き通信は、既定では遮断です。開くのはオーナーが登録したかオンにしたもの（組み込み連携、モデル接続、許可するアドレス、MCP サーバーなど）だけです。遮断したいものは登録しません。
+エージェントは、オーナーが登録するかオンにした場所にだけ接続します。止めたい場所は登録しません。**何もオンにしなくても開いているのは、公開パッケージの取得だけです。** 新しい設置のエージェントは[決められた公開レジストリ](/agents/web-reading#package-registries)から取得だけができ、これもオフにできます。
 
-何も登録もオンにもしなくても開く例外は、公開パッケージの取得一つです。新しくインストールした Werft で作ったエージェントは、決められた[公開パッケージレジストリ](/agents/web-reading#package-registries)からの取得だけを最初から行えます。エージェントごとのオフはエージェント管理者かワークスペースオーナーが、新しく作るエージェントの既定値のオフはワークスペースオーナーが行います。
+cloud metadata のアドレス、loopback、予約済みのアドレス、この設置自身のアドレスは、[許可するアドレス](/agents/network-access)に登録しても開きません。プライベートネットワークに接続するには、名前ではなく IP アドレスで登録します。
 
-登録したかオンにしたもののうち、次は[許可するアドレス](/agents/network-access)に行がなくても開きます。
+worker が外に出る道は egress proxy だけです。単一サーバーでは、worker のネットワークにほかの道はありません。
 
-- GitHub をオンにしたエージェントのセッションが呼び出す GitHub API（`api.github.com`。GitHub Enterprise Server は登録したアドレス）。Werft が付けるのは [GitHub App の読み取り専用 token](/integrations/github-work#session-github) です。
-- ワークスペースオーナーが登録した [API 接続のアドレス](/agents/secrets#api-connections)
-- [公開 Web の読み取り](/agents/web-reading#public-web-read)をオンにした場合の公開アドレス（読み取り専用、既定はオフ）
-- モデル接続、リポジトリ、MCP サーバーのように Werft が[専用の経路で開くアドレス](/agents/network-access#credential-addresses)
-
-アプリはサービス名を選んで個別に拒否することはしません。知られている LLM サービスのアドレスや `api.github.com` も、オーナーが[許可するアドレス](/agents/network-access)に追加すると開きます。登録しても開かないのは次のものです。
-
-- メタデータ・loopback・link-local・multicast・予約・未指定のアドレスと、このインストール自身のアドレス
-- 公開アドレスとプライベートアドレスが混ざって解決される名前（`address_not_allowed`）と、プライベートアドレスに解決される名前（`resolves_to_private`）です。プライベートな接続先は IP アドレスで書いて確認すると `private` として開きます。
-- trace 収集先（`trace_collector_host`）と、セッションルールのパッケージダウンロード先（`packages_redirect_host`）です。
-- Werft がキーを付けるアドレス、または専用の経路で開くアドレス: 登録したモデル接続のアドレス、リポジトリの Git ホスト、object store、ワークスペースの MCP サーバー、パッケージレジストリです。これらには専用の経路でだけ到達します。許可するアドレスに入れても拒否はせず、「すでに開いている」案内が表示されるだけで、リクエストは引き続き専用の経路を通ります。モデル接続のアドレスだけが[例外](/agents/network-access#credential-addresses)です。
-
-worker が Werft 自身へ送るリクエスト（worker gateway と、設定した場合の trace 収集先）は、登録なしで開きます。Kubernetes の worker Pod には DNS がありません。NetworkPolicy（`networkPolicy.enabled`、既定は `true`）がオンで、クラスターの CNI がそれを適用するときだけ、worker は egress proxy の `3128` と `3129` のポートにしか届きません。単一サーバー構成の worker は外への経路がない専用ネットワークにあり、egress proxy にだけ接続します。worker が接続できる場所の表は[実行基盤と隔離](/run-server/self-hosting/explanation/isolation#network)にあります。
-
-| 区分 | 概要 |
-| --- | --- |
-| [エージェントの直接通信](#direct) | コンテナが許可した接続先へ通信します。キーは付きません。 |
-| [システムが中継する通信](#brokered) | コンテナはキーを知らず、決まった処理だけを行います。 |
-| [モデル通信](#model) | モデル呼び出し、auto モードの判定、WebFetch の事前確認、成果の判定です。 |
-| [パッケージとイメージ](#packages) | パッケージレジストリ、GitHub Packages、コンテナイメージです。 |
-| [Werft サーバーの通信](#server) | エージェントと無関係なサーバーの通信です。 |
+<Callout type="warn" title="Kubernetes で NetworkPolicy が適用されなければ、worker が proxy を通ることは強制されません">
+  chart の `networkPolicy.enabled` がオンで、クラスターの CNI が NetworkPolicy を適用するか確認します。worker が接続できる場所は[実行基盤と隔離](/run-server/self-hosting/explanation/isolation#network)にあります。
+</Callout>
 
 ## エージェントの直接通信 [#direct]
 
-| 項目 | 内容 |
-| --- | --- |
-| 誰が始めるか | エージェントが実行するコマンドとツール（Bash、`curl`、WebFetch など）です。 |
-| どこへ | ワークスペース全体、または 1 つのエージェントに登録した[許可するアドレス](/agents/network-access)の `host:port` です。 |
-| どの経路 | コンテナから直接: egress proxy の `3128` ポートを通って接続先へ接続します。 |
-| キーは誰が付けるか | 誰も付けません。人がセッションにキーを入れた場合、エージェントはそのキーを使えます。 |
-| 何が記録されるか（どこで見るか） | 許可された接続は[接続記録 API](/agents/network-access)（`GET /v1/sessions/{id}/egress-accesses` など）、遮断された接続はコンソールの**アクセス記録**、egress proxy ログの `Egress allowed` と `Egress denied` の行で確認します。パス、ヘッダー、本文は残りません。 |
-| 既定のオン・オフ | オフです。接続先を登録するか公開 Web の読み取りをオンにしなければ、この経路では外へ出られません。キーが付く API 接続と GitHub は[下](#brokered)にあります。 |
-| オーナーが止める方法 | **ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**で行を削除します。 |
+エージェントが実行するコマンドとツールは、[許可するアドレス](/agents/network-access)に登録した場所にだけ接続します。既定はオフで、**ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**で登録し、外します。Werft はキーを付けません。許可した接続と止めた接続はコンソールの**アクセス記録**に残り、リクエストのパスと本文は残りません。
 
-コンソールで接続先を追加するときの既定は**読み取りのみ**（`GET`、`HEAD`、`OPTIONS`）です。オーナーが書き込みを開くと（**すべてのリクエスト**、または `POST` など）、エージェントはリポジトリの内容をその接続先へ送れます。**読み取りのみ**でも、リクエストのアドレスやヘッダーに値を載せて外へ出すことは防げません。許可申請を承認するときも、メソッドを選ばなければ読み取りだけが開きます。メソッドとパスの判定方法は[メソッドとパスで絞る](/agents/network-access#methods-and-paths)にあります。
+<Callout type="warn" title="読み取りだけを開いても、値が外に出ることがあります">
+  リクエストのアドレスとヘッダーに値を載せられるためです。書き込み（**すべてのリクエスト**）を開くと、リポジトリの内容も送れます。[公開 Web の閲覧](/agents/web-reading#public-web-read)をオンにすると、この道がすべての公開アドレスに開きます。既定はオフです。
+</Callout>
 
-ワークスペースオーナーが[公開 Web の読み取り](/agents/web-reading#public-web-read)をオンにすると、表にない公開アドレスも、名前で接続する場合は読み取り専用（`GET`、`HEAD`、`OPTIONS`）で開きます。この場合もリクエストの URL とヘッダーに値を載せて外へ送ることができ、その経路はすべての公開アドレスに開きます。既定はオフです。
-
-[Werft アシスタント](/agents/assistant)のシェルは外部に接続しません。許可するアドレスを追加しても、公開 Web の読み取りをオンにしても同じです。Web はアシスタントの Web 読み取りツールだけで読みます。確認せずに読むアドレスと、先に確認するアドレスは [Web ページを読む](/agents/assistant#web)にあります。このツールは、オーナーがアシスタントをオンにすると開きます。
-
-許可するアドレスを通る LLM サービスの呼び出しはモデル接続（社内の litellm など）を経由しないため、Werft の使用量と費用には数えられません。`api.github.com` を許可すると、GitHub をオフにしたエージェントのセッションは、自分の token で GitHub API を直接呼び出せます。この呼び出しは Werft の push ポリシー、検査、記録を通りません。GitHub をオンにしたエージェントのセッションは、許可しなくても [GitHub App の読み取り専用 token](/integrations/github-work#session-github) で呼び出し、自分の token は外して送ります。許可するアドレスに追加していない GitHub API は読み取りだけができます。
+- **LLM サービスを許可するアドレスに入れると**、その呼び出しは Werft の使用量と費用に含まれません。
+- **`api.github.com` を入れると**、GitHub をオフにしたエージェントも自分の token で GitHub を呼べます。この呼び出しは Werft の push ポリシーと記録を通りません。
+- [Werft アシスタント](/agents/assistant)のシェルは、許可するアドレスにも接続しません。Web は[アシスタントの Web 閲覧ツール](/agents/assistant#web)だけで読みます。
 
 ## システムがエージェントの代わりに中継する通信 [#brokered]
 
-コンテナにはその実行でだけ使える Werft token しかありません。本物のキーは egress proxy かサーバーが付け、決まったリクエストだけを受け付けます。
+コンテナは本物のキーを持ちません。egress proxy かサーバーがキーを付け、決められたリクエストだけを送ります。これらのアドレスは許可するアドレスに書かなくてよく、書いてもこの道だけを通ります。
 
-| 項目 | GitHub ツール | MCP サーバー | Slack | リポジトリの取得と checkpoint |
-| --- | --- | --- | --- | --- |
-| 誰が始めるか | エージェントの `mcp__github__` ツール呼び出しと、セッション内の `git push` です。 | エージェントの MCP ツール呼び出しです。 | セッションの回答と通知です。 | worker です（clone、fetch、LFS、checkpoint の保存と復元）。 |
-| どこへ | `api.github.com`、`github.com`（GitHub Enterprise は登録したアドレス） | ワークスペースに登録したサーバー URL | `slack.com`、`files.slack.com`、`hooks.slack.com` | 登録したリポジトリの Git ホストと object store の bucket |
-| どの経路 | egress proxy `3129` → Werft サーバー → GitHub | egress proxy `3129` → MCP サーバー | サーバーが直接送ります。 | egress proxy `3129` → 接続先 |
-| キーは誰が付けるか | サーバーが GitHub App の installation token を付け、App の名前で動作します。 | egress proxy が登録した認証情報を付けます。 | サーバーが Slack token を付けます。 | リポジトリのログインは egress proxy が付け、object store のリクエストは api が 1 件ずつ署名します。 |
-| 何が記録されるか（どこで見るか） | receipt、監査ログ、セッションイベントです。 | セッションイベントと、egress proxy ログの `Credential route` の行です。 | Slack スレッドの投稿です。コンソールで見る送信記録は未確認です。 | リポジトリは接続記録（`route: repository`）、object store は egress proxy ログです。 |
-| 既定のオン・オフ | オフです。App を接続し、エージェントの **GitHub** 画面でリポジトリをオンにします。 | オフです。登録したサーバーがありません。 | オフです。Slack アプリのインストールが必要です。 | 登録したリポジトリと設定した object store だけです。 |
-| エージェント管理者かオーナーが止める方法 | **GitHub** 画面のリポジトリスイッチをオフにします。push だけを止めるには、GitHub のリポジトリルールを使います。 | サーバーを削除するか、[ツール権限](/agents/mcp-servers#per-tool-permissions)で遮断します。 | Slack アプリをインストールしないか、削除します。 | エージェントからリポジトリを外します。 |
+| 通信 | 接続先 | 既定 | オフにする方法 |
+| --- | --- | --- | --- |
+| GitHub ツール、`git push` | `github.com`、`api.github.com`（GitHub Enterprise は登録したアドレス） | オフ | エージェントの **GitHub** 画面でリポジトリをオフにします。push だけを止めるなら GitHub のリポジトリルールを使います |
+| MCP サーバー | 登録したサーバーのアドレス | オフ | サーバーを削除するか[ツールを止めます](/agents/mcp-servers#per-tool-permissions) |
+| [API 接続](/agents/secrets#api-connections) | オーナーが登録したアドレス | オフ | 接続を削除します |
+| Slack の投稿とファイル | `slack.com`、`files.slack.com`、`hooks.slack.com` | オフ | Slack アプリを削除します |
+| リポジトリの取得 | 登録したリポジトリの Git ホスト | 登録したリポジトリだけ | エージェントからリポジトリを外します |
+| checkpoint の保存 | 設定した object store | オン | 設置で決めます |
 
-GitHub ツールは、App に与えた権限と、エージェントでオンにしたリポジトリの範囲でだけ動作します。リポジトリスイッチを初めてオンにすると、push ポリシーは `allow` で保存されます（[GitHub の接続](/integrations/github)）。セッション内の `git push` は Werft サーバーが受け取り、[検査してから](/integrations/github-work#git-push) App の名前で送ります。登録したリポジトリの Git ホストへセッションが直接 push する経路はありません。別のホストを許可するアドレスとして開き、セッションがキーを持っている場合は、push が届くことがあります。
-
-ワークスペースのオーナーが [API 接続](/agents/secrets#api-connections)を登録すると、そのアドレスが開きます。ワークスペースの接続はすべてのエージェントに、エージェントの接続はそのエージェントだけに適用されます。エージェント管理者が登録した接続は[新しいアドレスを開きません](/agents/secrets#api-connections)。egress proxy は HTTPS を検査するリクエストにだけ保存済みのキーを付け、リクエストごとに 1 行を記録します。
+`git push` は Werft が[検査してから](/integrations/github-work#git-push) GitHub App の名前で送ります。セッションから、登録したリポジトリの Git ホストに直接 push する道はありません。
 
 ## モデル通信 [#model]
 
-| 項目 | モデル接続 | auto モードの判定リクエスト | WebFetch の事前確認 | 成果判定器 Luna |
-| --- | --- | --- | --- | --- |
-| 誰が始めるか | エンジン（turn）とサーバー（セッションタイトル、会話の判断と要約）です。 | auto モードのエンジンです。 | WebFetch を使う前のエンジンです。 | サーバーの成果判定器です。 |
-| どこへ | 接続に登録したアドレス（社内の litellm など。`anthropic` の既定は `https://api.anthropic.com`） | モデル接続と同じアドレス | `api.anthropic.com` | `openai_decisions` 接続のアドレス（既定は `https://api.openai.com`） |
-| どの経路 | egress proxy `3129` の provider 経路（Messages API） | モデル接続と同じ経路 | コンテナから直接: egress proxy `3128`。許可するアドレスが必要です。 | サーバー → egress proxy `3129` → 接続先 |
-| キーは誰が付けるか | egress proxy が接続のキーを付けます。 | egress proxy が接続のキーを付けます。 | 付けません。 | egress proxy が接続のキーを付けます。 |
-| 何が記録されるか（どこで見るか） | セッション使用量（`GET /v1/sessions/{id}/usage`）と egress proxy ログです。 | モデル接続の呼び出しに含まれます。 | 接続記録と `Egress allowed`・`Egress denied` の行です。 | 成果の `judgment_count` と `judge_cost_usd` です。 |
-| 既定のオン・オフ | オフです。接続の登録が必要です。 | Claude モデルではオンです。 | オフです。設定をオンにし、接続先を許可したときに実際に通信します。 | オフです。判定用の接続を作って選びます。 |
-| オーナーが止める方法 | 接続を無効にするか削除します（[モデル接続](/run-server/self-hosting/model-connections)）。 | 止める設定はありません。モードは接続とモデルで決まります（[権限モード](/agents/permissions)）。 | 既定はオフです。オンにした場合は、**ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**の **Web 検索・Web 閲覧** タブで「WebFetch の前に Anthropic でドメインを確認」をオフにします。 | 判定用の接続を選ばないか、無効にします。 |
+**モデルへのリクエストには、会話と作業の内容が載ります。** キーは egress proxy が付けます。
 
-エンジンは付随する通信（telemetry など）を切った状態で起動します。モデルリクエストと auto モードの判定リクエストには、会話と作業の内容が含まれます。成果判定の設定 `transcript` が `recent` の場合、判定リクエストにも直近の会話が含まれることがあります。
+| 通信 | 接続先 | 既定 | オフにする方法 |
+| --- | --- | --- | --- |
+| モデルの呼び出し、自動モードの判定 | [モデル接続](/run-server/self-hosting/model-connections)に登録したアドレス | オフ | 接続をオフにするか削除します。自動モードの判定だけをオフにはできません |
+| WebFetch の前のドメイン確認 | `api.anthropic.com` | オフ | **外部サイトへのアクセス**の **Web 検索・Web 閲覧**タブで「WebFetch の前に Anthropic でドメインを確認」をオフにします |
+| 成果の判定 | 判定用の接続のアドレス（既定 `https://api.openai.com`） | オフ | 判定用の接続をオフにします。設定によっては最近の会話が載ることがあります |
 
-WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可しないと、WebFetch は対象を取得せずに失敗します。`anthropic` 接続がそのアドレスを使うインストールでは、そのアドレスを許可するアドレスに追加できないため、WebFetch を使うには事前確認をオフにします。
+ドメイン確認をオンにして `api.anthropic.com` を許可しなければ、WebFetch は失敗します。このアドレスをモデル接続が使っていると許可するアドレスに追加できないので、ドメイン確認をオフにします。
 
 ## パッケージの取得 [#packages]
 
-| 項目 | 公開パッケージレジストリ | GitHub Packages | コンテナイメージ |
+| 通信 | 接続先 | 既定 | オフにする方法 |
 | --- | --- | --- | --- |
-| 誰が始めるか | セッションのインストールコマンドです。 | セッションのインストールコマンドです。 | ノードの container runtime か Docker daemon です（pre-pull を含みます）。 |
-| どこへ | `registry.npmjs.org`、`rubygems.org`、`proxy.golang.org`、`sum.golang.org`、`pypi.org`、`files.pythonhosted.org`、`index.crates.io`、`static.crates.io`、`repo.maven.apache.org` と、設定したパッケージダウンロード先 | `npm.pkg.github.com`、`rubygems.pkg.github.com` | chart のイメージリポジトリ（既定は `ghcr.io`）。Compose の PostgreSQL イメージは Docker Hub です。 |
-| どの経路 | egress proxy `3129` の packages 経路（`GET`、`HEAD`） | egress proxy `3129` の packages 経路 | ノードから直接です。egress proxy は通りません。 |
-| キーは誰が付けるか | キーはありません。 | egress proxy が登録した bot classic PAT を付けます。 | `images.pullSecrets` |
-| 何が記録されるか（どこで見るか） | 接続記録（`route: packages`）、失敗した `fetch_package` receipt、egress proxy ログです。 | `fetch_github_package` receipt（成功と拒否）です。 | Werft には残りません。クラスターや daemon の記録は未確認です。 |
-| 既定のオン・オフ | エージェントごとに設定します。新しく作るエージェントの値は[ワークスペースのスイッチ](/agents/web-reading#package-registries)が決めます。新しいインストールではオン、以前の版から上げたインストールではオフです。 | オフです。token と許可リストの登録が必要です。 | オンです。インストールに必要です。pre-pull はオフです。 |
-| エージェント管理者かオーナーが止める方法 | エージェントの**設定**で「パッケージの取得」をオフにします。 | token か許可リストを削除します。 | 止めずに社内ミラーへ切り替えます。 |
+| 公開パッケージ | `registry.npmjs.org`、`rubygems.org`、`proxy.golang.org`、`sum.golang.org`、`pypi.org`、`files.pythonhosted.org`、`index.crates.io`、`static.crates.io`、`repo.maven.apache.org` | 新しい設置ではオン、以前の版から上げた設置ではオフ | エージェントの**外部サイトへのアクセス**で「パッケージの取得」をオフにします |
+| GitHub Packages | `npm.pkg.github.com`、`rubygems.pkg.github.com` | オフ | token か許可リストを削除します |
+| コンテナイメージ | `ghcr.io`、Compose の PostgreSQL は Docker Hub | オン | 社内ミラーに変えます |
 
-公開レジストリの新しいバージョンは、既定で `7` 日が経過してから取得できます。[待たないバージョンと、いつでも拒否するバージョン](/agents/web-reading#package-wait)があります。公開レジストリのアドレスは、許可アドレスに入れても直接は開きません。GitHub など、ほかの場所からの取得にはこの期間は適用されません。レジストリの redirect は[パッケージダウンロード先](/run-server/self-hosting/reference/configuration)に書いた場所にだけ従い、既定の一覧は空です。
+イメージはノードが直接取得するので、egress proxy を通りません。公開パッケージの新しいバージョンは、公開から [`7` 日たつと](/agents/web-reading#package-wait)取得できます。
 
-**社内ミラーを使うインストール**
+**社内ミラーを使うには**、次のようにします。
 
-- パッケージ: packages 経路の接続先は固定のため、ミラーに差し替える設定はありません。エージェントの「パッケージの取得」をオフにしたまま、ミラーを読み取り専用の[許可するアドレス](/agents/network-access)に追加し、リポジトリのパッケージツール設定をミラーに向けます。この経路では Werft はキーを付けません。プライベートアドレスのミラーは IP アドレスで追加します。
-- イメージ: `images.registry` または各 `images.*.repository` をミラーに変え、認証が必要な場合は `images.pullSecrets` を release namespace と worker namespace の両方に置きます（[独自イメージのビルド](/run-server/self-hosting/build-images)）。
+- パッケージ: 「パッケージの取得」をオフにし、ミラーを[許可するアドレス](/agents/network-access)に読み取り専用で追加し、リポジトリのパッケージツールがミラーを指すようにします。この道に Werft はキーを付けません。
+- イメージ: `images.registry` をミラーに変えます。認証が必要なら、`images.pullSecrets` を release と worker の namespace の両方に置きます。
 
 ## Werft サーバーの通信 [#server]
 
-エージェントと関係なく api、scheduler、reconciler、slack などのサーバーが始める通信と、外から入ってくるリクエストです。
-
-| 項目 | 内容 |
-| --- | --- |
-| 誰が始めるか | Werft サーバーです。webhook と Slack イベントは外部サービスが始めます。 |
-| どこへ | 下の一覧です。 |
-| どの経路 | サーバーから直接です。モデル判定とタイトル生成は egress proxy を通ります。 |
-| キーは誰が付けるか | サーバーが DB に保存した認証情報か、インストールの Secret を付けます。 |
-| 何が記録されるか（どこで見るか） | サーバープロセスのログと、管理操作の監査ログです。外向きリクエスト 1 件ごとの記録は未確認です。 |
-| 既定のオン・オフ | DB と object store はインストールに必要です。悪意のあるパッケージの一覧は最初から取得します。その他は連携を設定したときだけ通信します。 |
-| オーナーが止める方法 | 連携を設定しないか、削除します。悪意のあるパッケージの一覧の取得を止める設定はなく、ファイアウォールで止めても、手元の一覧で防ぎ続けます。 |
-
-ファイアウォールやセキュリティグループを絞るときは、下の一覧にインストールが実際に使うアドレスを記入します。
+エージェントと関係なくサーバーが始める通信と、外から入ってくるリクエストです。DB、object store、悪意のあるパッケージの一覧のほかは、その連携を設定したときだけ通信します。ファイアウォールを絞るときは、この表のうち設置が使う行だけを開きます。
 
 | 方向 | 送信元 | 接続先 | ポート | いつ |
 | --- | --- | --- | --- | --- |
@@ -134,7 +85,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 外向き | api | SSO の OIDC issuer（discovery、key、token） | 通常 `443` | SSO を設定したとき |
 | 外向き | api | `admin.googleapis.com`、`oauth2.googleapis.com`（各アカウントが無効になっているか。読み取りのみ） | `443` | Google ログインサービスの[自動無効化](/run-server/self-hosting/sso#auto-deactivation)を接続したとき。1 時間ごと |
 | 外向き | サーバー | `github.com`、`api.github.com`（App token の発行、アカウント連携、パッケージ token の確認、lockfile と Dependabot アラートの読み取り、GitHub ツールと push） | `443` | GitHub App か GitHub token を登録したとき |
-| 外向き | api | `raw.githubusercontent.com`（悪意があると知られているパッケージの一覧。取得するだけで、インストールの情報は送りません。アドレスは [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) で変えます） | `443` | 6 時間ごと。失敗したら 30 分後 |
+| 外向き | api | `raw.githubusercontent.com`（悪意のあるパッケージの一覧。取得だけをします。アドレスは [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) で変えます） | `443` | 6 時間ごと。止めても、設置に入っている一覧で止め続けます |
 | 外向き | api、slack | `slack.com` | `443` | Slack アプリをインストールしたとき |
 | 外向き | api | `files.slack.com` | `443` | 作業が Slack に添付されたファイルを読むとき、または作ったファイルを上げるとき |
 | 外向き | api | `hooks.slack.com` | `443` | 絵文字で依頼するエージェントを選んだあと、その質問を消すとき |
@@ -149,11 +100,11 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 内向き | SCIM を送るログインサービス | api の `/v1/scim/v2/` の下 | 入口のポート | SCIM プロバイダーの[自動無効化](/run-server/self-hosting/sso#auto-deactivation)をオンにしたとき |
 | 内向き | ユーザーのブラウザーと API client | api（`3000`） | 入口のポート | 常に |
 
-egress proxy のセキュリティグループは、エージェント（セッション）の外向き通信が通る場所です。イメージの取得は通りません。NetworkPolicy がオフ、または CNI が適用しない場合、worker を proxy 経由にする強制手段はありません。ここを絞ると、上の区分で登録した接続先もその規則の内側になければ到達できません。Helm chart の NetworkPolicy は、egress proxy に対して DB と metrics のポートを除くすべての TCP と DNS を開き（`networkPolicy.egressProxy` でさらに絞れます）、slack Pod には DNS、`443`、DB のポートだけを開き、api・scheduler・reconciler の外向き経路は絞りません。
+egress proxy のセキュリティグループを絞ると、エージェントに登録したアドレスもその規則の中にないと届きません。chart の NetworkPolicy は api、scheduler、reconciler の接続先を絞らないので、絞るには下の例を使います。
 
 ### サーバーの外向きの接続先を絞る NetworkPolicy の例 [#server-network-policy]
 
-次は、chart でインストールした Werft（release と namespace の名前が `werft`）のサーバー Pod が、書いた接続先にだけ出られるようにする例です。内部ネットワークの帯域と cloud metadata のアドレス（`169.254.0.0/16`）は、書いたアドレス以外は閉じます。`10.0.x.x/32` の3か所を自分のアドレスに変えます。
+release と namespace の名前が `werft` の設置で、サーバーの Pod が書いた場所にだけ接続できるようにします。`10.0.x.x/32` の三か所を自分のアドレスに変えます。書いていない内部ネットワークと cloud metadata のアドレスは閉じます。
 
 ```yaml
 # werft-egress.yaml
@@ -223,9 +174,7 @@ spec:
       ports: [{protocol: TCP, port: 443}]
 ```
 
-egress proxy には chart の NetworkPolicy がすでにあり、NetworkPolicy は許可を足し合わせるだけなので、egress proxy が内部ネットワークへ出る経路は chart の値で閉じます。上の `werft-egress-proxy-internal` は、その後も必要な接続先を開き直します。
-
-下の値は、インストールにすでに渡している `values-<installation>.yaml` に足しておくと、次の[アップグレード](/run-server/self-hosting/upgrade-kubernetes)でも残ります。`VERSION` は今インストールされている chart のバージョンにし、このファイルと一緒に渡している別の values ファイル（`worker.json` など）があれば、同じ順序で `-f` に入れます。
+egress proxy が内部ネットワークに出る道は chart の値で閉じます。設置に使う `values-<installation>.yaml` に下を加えます。`VERSION` は今設置している chart のバージョンにし、一緒に渡していたほかの values ファイルも同じ順に `-f` で渡します。
 
 ```yaml
 # add to values-<installation>.yaml
@@ -240,17 +189,15 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
   --namespace werft -f values-<installation>.yaml --timeout 10m
 ```
 
-- 内部ネットワークのモデル接続、MCP サーバー、GitHub Enterprise Server、モニタリングの送信先は、アドレスとポートを両方のポリシーに足します。公開アドレスでも `443` 以外のポートを使う場合は `werft-server-egress` に足します。
-- object store が AWS S3 のような公開アドレスなら、`werft-server-egress` は最後のルールで、egress proxy は chart のポリシーで届くので、object store の行を外します。
-- ノードの metadata や `169.254.x.x` のアドレスからクラウドの認証情報を受け取るインストール（IAM ロールなど）では、この例がそのアドレスを閉じます。クラウド上の動作は確認していません。
-- slack Pod の外向きの経路は chart のポリシー（DNS、`443`、DB のポート）が決め、この例は変えません。worker と会話 runtime も chart のポリシーのままです。
-- kind のデフォルト CNI（kindnet）で確認しました。Cilium のように `ipBlock` で Pod やノードを選ばない CNI では、その CNI のポリシーで書きます（[values](/run-server/self-hosting/reference/configuration) の `networkPolicy.egressProxy.exceptCidrs`）。
+- 内部ネットワークにあるモデル接続、MCP サーバー、GitHub Enterprise Server、モニタリングの送信先のアドレスとポートを、両方のポリシーに加えます。公開アドレスでも `443` 以外のポートを使うなら、`werft-server-egress` に加えます。
+- object store が AWS S3 のように公開アドレスなら、object store の行を外します。
+- **ノードの metadata や `169.254.x.x` からクラウドの資格情報を受け取る設置（IAM ロールなど）では、この例がそのアドレスを閉じます。** クラウドでの動作は確認していません。
+- Cilium のように `ipBlock` で Pod とノードを選ばない CNI では、その CNI のポリシーで書きます。
 
-単一サーバー（Compose）のインストールには、サービスごとに外向きの接続先を決める設定がありません。サーバー外のファイアウォールやセキュリティグループで上の表のアドレスだけを開くことはできますが、そのルールはサーバー全体にかかるため、api と egress proxy を分けて絞るのは難しく、イメージの取得などホストの通信も開く必要があります。サーバー外のファイアウォールは cloud metadata アドレスへのリクエストを見られないことがあるので、クラウドの metadata 設定は別に確認します。ホスト内でコンテナごとに絞る方法は確認していません。
+単一サーバーには、サービスごとに接続先を決める設定がありません。サーバーの外のファイアウォールで絞りますが、cloud metadata へのリクエストはそのファイアウォールから見えないことがあるので、クラウドの metadata の設定を別に確認します。
 
 ## 次に読むページ [#next]
 
-- [許可するアドレス](/agents/network-access): 接続先の登録、拒否されたアドレス、接続記録
-- [実行基盤と隔離](/run-server/self-hosting/explanation/isolation#network): worker が接続できる場所と、worker にないキー
-- [セキュリティインシデント対応](/run-server/self-hosting/incident-response): 疑わしいセッションの通信記録の収集
-- [何がどこに残るか](/run-server/self-hosting/data-locations): 残るデータの保存場所と閲覧できる範囲
+- [許可するアドレス](/agents/network-access)
+- [実行基盤と隔離](/run-server/self-hosting/explanation/isolation)
+- [セキュリティ事故への対応](/run-server/self-hosting/incident-response)
