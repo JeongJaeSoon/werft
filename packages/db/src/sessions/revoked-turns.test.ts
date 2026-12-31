@@ -965,16 +965,19 @@ const takings: Record<string, () => Promise<Taking>> = {
     await use("private");
     const teamId = await newTeam(db, admin);
     await joinTeam(db, admin, teamId, await person(db, workspaceId, "member"));
+    const move = { actor: acting(admin), agentId, teamId };
+    const shown = await createPostgresManagingTeamStore(db).preview(move);
+    if (shown.outcome !== "preview") throw new Error(shown.outcome);
+    const { revision } = shown.preview;
     return {
       lost,
       kept,
       take: async (via) => {
         const set = await createPostgresManagingTeamStore(via).set({
-          actor: acting(admin),
+          ...move,
           receiptId: randomUUID(),
-          agentId,
-          teamId,
           keep: { manager_user_ids: [idOf(named)] },
+          expectedRevision: revision,
         });
         expect(set.outcome).toBe("set");
       },

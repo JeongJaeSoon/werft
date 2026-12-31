@@ -568,6 +568,28 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     }
   });
 
+  test("a card saved with no connection to run on is judged by what was seen too", async () => {
+    const without = {
+      ...record(),
+      settings_history: [],
+      active_settings: null,
+    };
+    const { calls, result } = save(
+      { record: without, update: [{ outcome: "stale" }] },
+      {
+        card: edited,
+        expected_revisions: { behavior_revision: 4, activation_revision: 2 },
+      },
+    );
+    await expect(result).rejects.toMatchObject(CHANGED);
+    expect(calls.update).toEqual([
+      expect.objectContaining({
+        basedOn: { behaviorRevision: 4, activationRevision: 2 },
+      }),
+    ]);
+    expect(calls.update[0]).not.toHaveProperty("behavior");
+  });
+
   test("a card or a connection that says nothing of what was seen is refused, unless it is what is saved", async () => {
     for (const body of [
       { card: edited },

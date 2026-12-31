@@ -5076,6 +5076,38 @@ describe("편집 중 다른 곳의 저장", () => {
     );
   });
 
+  test("지침을 고치는 사이 에이전트를 다시 읽어도, 저장은 고치기 시작할 때 읽은 것에 얹는다", async () => {
+    const server = agentServer();
+    await saveSettings(server);
+    const { api, services } = renderAt(CARD_TAB, {
+      ...meOk,
+      ...server.routes,
+    });
+    const user = await setupUser();
+    const instructions = within(
+      (await screen.findByRole("heading", { name: "에이전트 지침" })).closest(
+        "section",
+      ) as HTMLElement,
+    );
+    const began = server.detail();
+    await user.click(instructions.getByRole("button", { name: "변경" }));
+    fireEvent.change(screen.getByLabelText("지침 (Markdown)"), {
+      target: { value: "내가 쓰던 글" },
+    });
+    const theirs = { ...CARD, role: "다른 탭이 고친 역할" };
+    await saveSettings(server, { card: theirs });
+    await act(() => services.queryClient.refetchQueries());
+    await user.click(instructions.getByRole("button", { name: "저장" }));
+    await changedElsewhere();
+    expect(patchesOf(api).at(-1)?.body).toMatchObject({
+      expected_revisions: {
+        behavior_revision: began.behavior_revision,
+        activation_revision: began.agent.activation_revision,
+      },
+    });
+    expect(server.versions.at(-1)?.card).toEqual(theirs);
+  });
+
   for (const button of ["다시 시도", "버리기"])
     test(`${button}: 그 사이 다른 사람이 저장했으면 저장하지 않고 알린다`, async () => {
       const server = agentServer();

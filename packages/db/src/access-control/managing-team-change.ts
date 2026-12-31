@@ -88,10 +88,11 @@ export type ManagingTeamParts = {
       db: Database,
       agent: AgentRef,
     ): Promise<AgentOwnConnections["addresses"]>;
+    /** Takes these away and no other. */
     cut(
       tx: Database,
       agent: AgentRef,
-      keep: Kept,
+      ids: readonly string[],
     ): Promise<AgentOwnConnections["addresses"]>;
   };
   repositories: {
@@ -335,29 +336,33 @@ const idsAtStake = ({ connections, ...rest }: AtStake) =>
     api_key_ids: rest.api_keys.map(({ id }) => id),
   }) satisfies Required<ManagingTeamKeep>;
 
-/** Moves whenever a list at stake does, or where one of its secrets goes. */
-function revisionOf(stake: AtStake): string {
+/**
+ * Moves whenever the managing team the agent goes `from` or a list at stake
+ * does, or where one of its secrets goes.
+ */
+function revisionOf(stake: AtStake, from: string): string {
   const lists = Object.values(idsAtStake(stake)).map((ids) => ids.sort());
   const hosts = stake.connections.secrets
     .map(({ id, hosts }) => [id, ...hosts.map(addressOf).sort()])
     .sort();
   return createHash("sha256")
-    .update(JSON.stringify([lists, hosts]))
+    .update(JSON.stringify([from, lists, hosts]))
     .digest("hex");
 }
 
 /**
- * Whether the change was decided on other lists than these. One that names
+ * Whether the change was decided on another team or other lists. One that names
  * what to keep without the revision it read is taken only if it keeps all:
  * nobody can tell whether what it leaves out was seen. One that names no list
  * asks for all of it to go, whatever it is.
  */
 function decidedOnOther(
   stake: AtStake,
+  from: string,
   { keep, expectedRevision }: Pick<SetInput, "keep" | "expectedRevision">,
 ): boolean {
   if (expectedRevision !== undefined)
-    return expectedRevision !== revisionOf(stake);
+    return expectedRevision !== revisionOf(stake, from);
   if (Object.keys(keep).length === 0) return false;
   return Object.entries(idsAtStake(stake)).some(([kind, ids]) => {
     const named = kept(keep[kind as keyof ManagingTeamKeep]);
@@ -409,7 +414,7 @@ async function previewMove(
   return {
     outcome: "preview",
     preview: {
-      revision: revisionOf(stake),
+      revision: revisionOf(stake, move.from),
       from,
       to: team(move.to),
       ...stake,
@@ -561,9 +566,11 @@ async function setTeam(
     return { outcome: "unchanged", agent: await agentRow(tx, agentId) };
   }
   if (move.outcome !== "ok") return move;
-  // The agent's row is held, under which each of these is added and removed.
+  // The agent's row is held, under which each of these is added and removed but
+  // the addresses: of those only the ones read here are cut below.
   const stake = await atStake(tx, parts, agent, move.to);
-  if (decidedOnOther(stake, input)) return { outcome: "preview_changed" };
+  if (decidedOnOther(stake, move.from, input))
+    return { outcome: "preview_changed" };
 
   const [earlier] = await tx
     .select()
@@ -577,10 +584,11 @@ async function setTeam(
     secretIds: kept(keep.secret_ids),
     serverIds: kept(keep.mcp_server_ids),
   });
+  const keptAddresses = kept(keep.address_ids);
   const addresses = await parts.addresses.cut(
     tx,
     agent,
-    kept(keep.address_ids),
+    idsAtStake(stake).address_ids.filter((id) => !keptAddresses.has(id)),
   );
   const repositories = await parts.repositories.cut(
     tx,

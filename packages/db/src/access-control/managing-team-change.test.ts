@@ -575,6 +575,64 @@ describe("what a change of managing team takes along", () => {
     });
   }
 
+  test("[보안] a change previewed from another managing team than the agent has now changes nothing", async () => {
+    const w = await world();
+    // With nothing its own, only the team it goes from is left to differ.
+    await moved(w);
+    const [one, two] = [await newTeam(db, w.admin), await newTeam(db, w.admin)];
+    for (const teamId of [one, two])
+      await joinTeam(db, w.admin, teamId, w.newcomer);
+    const revisionTo = async (teamId: string) => {
+      const read = await store().preview({
+        actor: acting(w.admin),
+        agentId: w.agentId,
+        teamId,
+      });
+      if (read.outcome !== "preview") throw new Error(read.outcome);
+      return read.preview.revision;
+    };
+    const [first, second] = [await revisionTo(one), await revisionTo(two)];
+    await moved(w, {}, { teamId: one, expectedRevision: first });
+    expect(
+      await move(w, {}, { teamId: two, expectedRevision: second }),
+    ).toEqual({ outcome: "preview_changed" });
+    expect(await teamOf(w.agentId)).toBe(one);
+    await moved(
+      w,
+      {},
+      { teamId: two, expectedRevision: await revisionTo(two) },
+    );
+    expect(await teamOf(w.agentId)).toBe(two);
+  });
+
+  test("[보안] an address allowed once the lists were compared is not among those cut, and stands", async () => {
+    const w = await world();
+    const c = await connected(w);
+    await client.exec(`
+      CREATE FUNCTION allow_late() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO egress_bundle_entries
+        SELECT (jsonb_populate_record(e, jsonb_build_object(
+          'id', gen_random_uuid(), 'host', 'late.internal.example'))).*
+        FROM egress_bundle_entries e WHERE e.host = 'a.internal.example';
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER allow_late AFTER UPDATE OF managing_team_id ON agents
+        FOR EACH ROW EXECUTE FUNCTION allow_late();`);
+    await moved(w, firstOfEach(c));
+    const { rows } = await client.query<{ id: string }>(
+      "SELECT id FROM egress_bundle_entries WHERE host = 'late.internal.example'",
+    );
+    expect(rows).toHaveLength(1);
+    expect((await held(w)).addresses).toEqual([
+      c.addresses[0] as string,
+      rows[0]?.id as string,
+    ]);
+    expect((await reviewed(w)).cut.addresses.map(({ host }) => host)).toEqual([
+      "b.internal.example",
+    ]);
+  });
+
   test("a change that says no revision goes through when it keeps all there is", async () => {
     const w = await world();
     const c = await connected(w);

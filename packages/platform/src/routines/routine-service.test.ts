@@ -1891,7 +1891,10 @@ describe("stopping, turning on again and deleting", () => {
   });
 
   test("[보안] every change is saved with the rights it was let through by, for the store to judge again", async () => {
-    const made = routine({ kind: "look_around", sources: [] });
+    const made = routine({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
     const rules = [readAgent(MAKER), startIn(BINDING, MAKER)];
     const rightsOf = async (
       allowed: string[],
@@ -1942,6 +1945,8 @@ describe("stopping, turning on again and deleting", () => {
       await rightsOf([...rules, pauseAgent(MAKER)], (service) =>
         service.setChannels(maker, made.id, channels),
       ),
+      await rightsOf(managing, (service) => service.runNow(manager, made.id)),
+      await rightsOf(rules, (service) => service.runNow(maker, made.id)),
     ]).toEqual([
       [["session.submit"]],
       [["session.submit"]],
@@ -1950,6 +1955,8 @@ describe("stopping, turning on again and deleting", () => {
       [["routine.resume"]],
       [["routine.manage"]],
       [["routine.pause"]],
+      [["routine.resume"]],
+      [["session.submit"]],
     ]);
   });
 
