@@ -1,10 +1,4 @@
-import {
-  beforeEach,
-  describe,
-  expect,
-  setDefaultTimeout,
-  test,
-} from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createHmac, randomUUID } from "node:crypto";
 import {
   createOutboxSlackNoticeSink,
@@ -88,8 +82,6 @@ useSlack({
   TEST_RUNTIMES,
   copyFirstTurn,
 });
-
-setDefaultTimeout(40_000); // TEMP slow runner
 
 describe.each(ENGINES)("a reaction on %s", (engine) => {
   useDatabase(engine);
@@ -323,7 +315,6 @@ describe.each(ENGINES)("a progress message on %s", (engine) => {
     const before = await dbNow();
     const pass = await outboxPass();
     const after = await dbNow();
-    await Bun.sleep(3_000); // TEMP slow runner
     const wait = sql`make_interval(secs => ${ms / 1000})`;
     const [row] = await db
       .select({
@@ -349,7 +340,6 @@ describe.each(ENGINES)("a progress message on %s", (engine) => {
       .update(slackOutbox)
       .set({ nextAttemptAt: sql`now() + interval '1 hour'` })
       .where(eq(slackOutbox.dedupeKey, `progress:${KEY}:1`));
-    await Bun.sleep(7_500); // TEMP slow runner
     for (const n of [2, 3, 4, 5]) {
       expect(await progress(n, `step ${n}`)).toBe("enqueued");
       expect(await outboxPass()).toMatchObject({ claimed: 0 });
