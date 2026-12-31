@@ -41,8 +41,9 @@ const UNDER = (UNDER_MENU as readonly ConsoleRow[])
   .filter(({ hash }) => !hash)
   .map(({ to }) => to);
 // Everything about the workspace, an agent, a team or the person that is set.
+const ROLES = "/settings/workspace/permissions";
 const SETTINGS = [
-  ...WORKSPACE.filter((path) => path !== "/audit-log"),
+  ...WORKSPACE.filter((path) => path !== "/audit-log" && path !== ROLES),
   ...UNDER.filter((path) => /^\/(settings|account)/.test(path)),
   ASSISTANT,
   TEAM,
@@ -55,7 +56,6 @@ const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
 // The gaps inside these screens' own parts are still to go to the scale.
 const OWN_GAPS = [
   "/settings/workspace/monitoring",
-  "/settings/workspace/permissions",
   "/settings/workspace/transfer",
   TEAM,
   ...["permissions", "runtime", "secrets"].map((tab) => `${AGENT}?tab=${tab}`),
@@ -520,6 +520,63 @@ describe("one frame on every screen of the menus", () => {
       expect(lists).toBeGreaterThan(5);
     },
     ALL_SCREENS_MS,
+  );
+
+  // A picked role stands beside its list where both fit, and else over it.
+  test.each([
+    [1440, true],
+    [1280, false],
+    [390, false],
+  ])(
+    "at %d px every tab of the roles screen fills the frame, a role beside its list: %p",
+    async (width, column) => {
+      const page = await newPage(width);
+      await page.goto(`${site.url}${ROLES}`);
+      await settle(page);
+      await page.getByRole("tab", { name: "역할", exact: true }).click();
+      await page.getByRole("button", { name: "새 역할", exact: true }).click();
+      const name = page.getByRole("textbox", { name: "이름", exact: true });
+      await name.waitFor();
+      expect(await page.getByRole("dialog").count()).toBe(column ? 0 : 1);
+      expect(
+        await page.locator("[data-slot=detail-panel]").first().isVisible(),
+      ).toBe(column);
+      if (!column) await page.keyboard.press("Escape");
+      for (const tab of ["권한표", "역할", "역할 지정", "멤버별 권한"]) {
+        await page.getByRole("tab", { name: tab, exact: true }).click();
+        await settle(page);
+        const off = await page.evaluate(() => {
+          const frame = document.querySelector("[data-slot=page-frame-body]");
+          const full = frame?.getBoundingClientRect();
+          return [
+            "[data-slot=page-header]",
+            "[role=tablist]",
+            '[role=tabpanel][data-state="active"]',
+            'section[aria-label="저장하지 않은 변경이 있습니다."]',
+          ].filter((part) => {
+            const box = document
+              .querySelector(`main ${part}`)
+              ?.getBoundingClientRect();
+            // A phone's tabs scroll under both edges of the screen.
+            const over =
+              part === "[role=tablist]" && innerWidth < 768 && full
+                ? full.left
+                : 0;
+            return !(
+              box &&
+              full &&
+              Math.abs(box.left + over - full.left) < 1 &&
+              Math.abs(box.right - over - full.right) < 1
+            );
+          });
+        });
+        const sizes = await page.evaluate(offScale);
+        // The gaps inside its own parts are still to go to the scale.
+        off.push(...sizes.filter((what) => !what.startsWith("a gap")));
+        expect([tab, off]).toEqual([tab, []]);
+      }
+      await page.context().close();
+    },
   );
 
   // No page of the demo has both, so the button is put there.

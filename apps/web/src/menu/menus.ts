@@ -146,6 +146,7 @@ export const isSettingsPath = (pathname: string): boolean =>
 // A table, a talk or two panes are these pages' whole work.
 const WHOLE_FRAME: ReadonlySet<string | undefined> = new Set([
   "auditLog",
+  "roles",
   // An agent's.
   "overview",
   "conversations",
