@@ -16,7 +16,7 @@ cloud metadata のアドレス、loopback、予約済みのアドレス、この
 worker が外に出る道は egress proxy だけです。単一サーバーでは、worker のネットワークにほかの道はありません。
 
 <Callout type="warn" title="Kubernetes で NetworkPolicy が適用されなければ、worker が proxy を通ることは強制されません">
-  chart の `networkPolicy.enabled` がオンで、クラスターの CNI が NetworkPolicy を適用するか確認します。詳しい境界は[実行の分離とセキュリティ境界](/run-server/self-hosting/explanation/isolation)にあります。
+  chart の `networkPolicy.enabled` がオンで、クラスターの CNI が NetworkPolicy を適用するか確認します。worker が接続できる場所は[実行基盤と隔離](/run-server/self-hosting/explanation/isolation#network)にあります。
 </Callout>
 
 ## エージェントの直接通信 [#direct]
@@ -66,7 +66,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 | GitHub Packages | `npm.pkg.github.com`、`rubygems.pkg.github.com` | オフ | token か許可リストを削除します |
 | コンテナイメージ | `ghcr.io`、Compose の PostgreSQL は Docker Hub | オン | 社内ミラーに変えます |
 
-イメージはノードが直接取得するので、egress proxy を通りません。公開パッケージの新しいバージョンは、公開から [`7` 日たつと](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)取得できます。
+イメージはノードが直接取得するので、egress proxy を通りません。公開パッケージの新しいバージョンは、公開から [`7` 日たつと](/agents/web-reading#package-wait)取得できます。
 
 **社内ミラーを使うには**、次のようにします。
 
@@ -199,5 +199,5 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 ## 次に読むページ [#next]
 
 - [許可するアドレス](/agents/network-access)
-- [実行の分離とセキュリティ境界](/run-server/self-hosting/explanation/isolation)
+- [実行基盤と隔離](/run-server/self-hosting/explanation/isolation)
 - [セキュリティ事故への対応](/run-server/self-hosting/incident-response)

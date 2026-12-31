@@ -124,7 +124,26 @@ curl -sS -w '\n' "$API/readyz"
 <a id="events-표와-비밀값-마스킹" />
 <a id="접근-권한과-보존-기간" />
 
-Keys and secret values are masked in events and logs, leaving only their kind. A value that cannot be recognized by its format or name is not masked. Only people who can see a session read its events. [Retention by data](/run-server/self-hosting/reference/storage#데이터별-보존) says when they are deleted.
+Only people who can see a session read its events. [Retention by data](/run-server/self-hosting/reference/storage#데이터별-보존) says when they are deleted.
+
+#### What logs and events hide [#masking]
+
+In text that people read (answers, progress notes, tool calls and results, approval cards) and in stored events, only keys and secret values are hidden.
+
+- The value behind a name that stands for a secret, such as `password`, `access_token` or `api-key`, is hidden. So are values behind names written as `API keys` or `Password (staging)`, and UUIDs behind them. The values of `max_tokens` and `token_count`, and file paths, are shown.
+- A text that could not be checked for secrets does not go out. A Slack message is not sent and is tried again.
+- A value of a form the rules do not know is not found, and stays visible.
+
+Process logs (stdout of the API, worker and egress proxy) hide more, with `[REDACTED]`. Audit log exports and telemetry use these rules too. Stored events do not.
+
+| What is hidden | Examples |
+| --- | --- |
+| Values whose name stands for a secret | `authorization`, `cookie`, `token`, `secret`, `password`, `credential`, `api_key`, `access_key`, `private_key` |
+| Values known by their form | `Bearer …`, `sk-…`, `gh?_…`, `AKIA…`, `ASIA…`, `AIza…`, `npm_…` |
+| A login inside an address | Only the credential part of `https://<user>:<password>@<host>` |
+
+- Where nothing says where a value ends, as in `token: …`, everything after it is hidden, the following lines too.
+- A text that could not be checked is left out, with only a mark saying so.
 
 #### Structured log format [#구조화-로그-형식]
 

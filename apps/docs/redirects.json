@@ -209,17 +209,6 @@
   "/run-server/self-hosting/operate/execution": {
     "to": "/run-server/self-hosting/explanation/isolation",
     "anchors": {
-      "/run-server/self-hosting/explanation/isolation#개요": [
-        "reconciler-scheduler-and-worker-isolation",
-        "github-packages-private-npm-and-gem",
-        "draining-claimed-workers-when-the-contract-is-raised",
-        "reconcilerschedulerとworkerの隔離",
-        "github-packagesプライベートnpmgem",
-        "契約が上がるときのclaimされたworkerのdrain",
-        "reconcilerscheduler와-worker-격리",
-        "github-packages사설-npmgem",
-        "계약이-오를-때-claim된-worker의-drain"
-      ],
       "/run-server/self-hosting/recover#1-멈춘-세션-복구": [
         "sessions-whose-checkpoint-restore-keeps-failing",
         "sessions-that-keep-dying-at-startup",
@@ -245,6 +234,21 @@
         "worker-network-address-pool-slot-limit-reclamation",
         "workerネットワーク-アドレスプールslot-limit回収",
         "worker-네트워크-주소-풀-slot-limit-회수"
+      ],
+      "/run-server/self-hosting/explanation/isolation": [
+        "reconciler-scheduler-and-worker-isolation",
+        "reconcilerschedulerとworkerの隔離",
+        "reconcilerscheduler와-worker-격리"
+      ],
+      "/agents/web-reading#package-tools": [
+        "github-packages-private-npm-and-gem",
+        "github-packagesプライベートnpmgem",
+        "github-packages사설-npmgem"
+      ],
+      "/run-server/self-hosting/upgrade-kubernetes#업그레이드-호환성": [
+        "draining-claimed-workers-when-the-contract-is-raised",
+        "契約が上がるときのclaimされたworkerのdrain",
+        "계약이-오를-때-claim된-worker의-drain"
       ]
     }
   },
@@ -279,14 +283,6 @@
         "helm-chart-게시",
         "공급망-취약점-정책"
       ],
-      "/run-server/self-hosting/explanation/isolation#개요": [
-        "author-of-commits-made-inside-the-worker",
-        "github-cli-inside-the-worker",
-        "worker内で作ったcommitの作成者",
-        "worker内のgithub-cli",
-        "worker-안에서-만든-commit의-작성자",
-        "worker-안의-github-cli"
-      ],
       "/run-server/self-hosting/upgrade-compose#실행-전-게이트": [
         "worker-image-upgrade-and-checkpoint-compatibility",
         "worker-and-control-host-rollback-and-incremental-checkpoints",
@@ -303,6 +299,16 @@
         "control-host-롤백-하한-release-도구로-실행",
         "worker-protocol-필드를-걷어내는-순서",
         "db-스키마를-바꾸는-순서"
+      ],
+      "/my-account#github": [
+        "author-of-commits-made-inside-the-worker",
+        "worker内で作ったcommitの作成者",
+        "worker-안에서-만든-commit의-작성자"
+      ],
+      "/integrations/github-work#session-github": [
+        "github-cli-inside-the-worker",
+        "worker内のgithub-cli",
+        "worker-안의-github-cli"
       ]
     }
   },
@@ -316,14 +322,16 @@
         "probe",
         "chart가-넣는-값"
       ],
-      "/run-server/self-hosting/explanation/isolation#개요": [
+      "/run-server/self-hosting/explanation/isolation#installations": [
         "one-scheduler-replica-recreate",
-        "worker-networkpolicy",
         "api-server-authentication",
         "schedulerはreplica-1recreate",
         "api-serverの認証",
         "scheduler는-replica-1-recreate",
         "api-server-인증"
+      ],
+      "/run-server/self-hosting/explanation/isolation#network": [
+        "worker-networkpolicy"
       ]
     }
   },
@@ -1075,11 +1083,12 @@
       ]
     }
   },
-  "/ui": "/ui/package",
-  "/ui/install": "/ui/package",
-  "/ui/session-blocks": "/ui/package",
-  "/ui/tables": "/ui/package",
-  "/ui/theme": "/ui/package",
+  "/ui": "/reference/api-guide",
+  "/ui/package": "/reference/api-guide",
+  "/ui/install": "/reference/api-guide",
+  "/ui/session-blocks": "/reference/api-guide",
+  "/ui/tables": "/reference/api-guide",
+  "/ui/theme": "/reference/api-guide",
   "/run-server/self-hosting/users-and-keys": {
     "anchors": {
       "/api-keys": [
@@ -1832,6 +1841,134 @@
         "よくある問題",
         "元に戻す",
         "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/explanation/isolation": {
+    "anchors": {
+      "/run-server/self-hosting/reference/configuration": [
+        "제어-역할과-실행",
+        "혼잡-제어와-proxy-메모리-바닥",
+        "control-roles-and-execution",
+        "congestion-control-and-proxy-memory-floor",
+        "制御ロールと実行",
+        "輻輳制御と-proxy-メモリ下限"
+      ],
+      "/run-server/self-hosting/recover#1-멈춘-세션-복구": [
+        "reconciler와-도구-호출-투영",
+        "reconciler-and-tool-call-projection",
+        "reconciler-とツール呼び出しの投影"
+      ],
+      "/run-server/self-hosting/recover#scheduler-status": [
+        "scheduler-루프와-pass-순서",
+        "scheduler-loop-and-pass-order",
+        "scheduler-ループと-pass-順序"
+      ],
+      "/run-server/self-hosting/explanation/isolation#keys": [
+        "worker-컨테이너-환경과-프로세스-격리",
+        "provider-키와-저장소-자격-증명",
+        "worker-container-environment-and-process-isolation",
+        "provider-keys-and-repository-credentials",
+        "worker-コンテナ環境とプロセス隔離",
+        "provider-キーとリポジトリ資格情報"
+      ],
+      "/run-server/self-hosting/explanation/isolation#levels": [
+        "에이전트의-실행-격리-수준",
+        "실행-격리-수준과-worker-runtime",
+        "an-agents-execution-isolation-level",
+        "execution-isolation-levels-and-the-worker-runtime",
+        "エージェントの実行の分離レベル",
+        "実行の分離レベルと-worker-の-runtime"
+      ],
+      "/run-server/self-hosting/explanation/isolation#check": [
+        "뜬-기록",
+        "launch-records",
+        "起動記録"
+      ],
+      "/agents/create#docker": [
+        "에이전트의-docker-정책",
+        "an-agents-docker-policy",
+        "エージェントの-docker-ポリシー"
+      ],
+      "/run-server/self-hosting/explanation/isolation#installations": [
+        "단일-서버-설치의-한계",
+        "kubernetes-격리",
+        "scheduler는-replica-1-recreate",
+        "api-server-인증",
+        "limit-of-a-single-server-install",
+        "kubernetes-isolation",
+        "scheduler-uses-1-replica-and-recreate",
+        "api-server-authentication",
+        "単一サーバー構成の限界",
+        "kubernetes-隔離",
+        "scheduler-は-replica-1recreate",
+        "api-server-認証"
+      ],
+      "/run-server/self-hosting/explanation/isolation#network": [
+        "docker-네트워크와-credential-경계",
+        "forward-proxy와-허용-목록",
+        "worker-networkpolicy",
+        "docker-network-and-credential-boundaries",
+        "forward-proxy-and-allowlists",
+        "docker-ネットワークと-credential-境界",
+        "forward-proxy-と許可リスト"
+      ],
+      "/run-server/self-hosting/explanation/isolation#docker-session": [
+        "docker-sessions",
+        "docker-セッション"
+      ],
+      "/agents/web-reading#package-registries": [
+        "공개-패키지-레지스트리와-packages-route",
+        "public-package-registries-and-the-packages-route",
+        "公開パッケージレジストリと-packages-route"
+      ],
+      "/agents/web-reading#package-wait": [
+        "새-버전-대기-기간과-lockfile-보호",
+        "new-release-waiting-period-and-lockfile-protection",
+        "新バージョン待機期間と-lockfile-保護"
+      ],
+      "/agents/web-reading#malicious-packages": ["malicious-packages"],
+      "/agents/web-reading#vulnerable-packages": ["vulnerable-packages"],
+      "/agents/web-reading#package-tools": [
+        "github-packages사설-npmgem",
+        "github-packages-private-npm-and-gem",
+        "github-packagesプライベート-npmgem"
+      ],
+      "/run-server/self-hosting/upgrade-kubernetes#업그레이드-호환성": [
+        "격리-계약-지문과-stale-교체",
+        "계약이-오를-때-claim된-worker의-drain",
+        "isolation-contract-fingerprint-and-stale-replacement",
+        "draining-claimed-workers-when-the-contract-changes",
+        "隔離契約フィンガープリントと-stale-交代",
+        "契約変更時の-claim-済み-worker-の-drain"
+      ],
+      "/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도": [
+        "turn-시간과-재시도를-바꿀-때",
+        "changing-model-request-retries",
+        "モデル要求の再試行を変更するとき"
+      ],
+      "/run-server/self-hosting/build-images": [
+        "이미지-안의-도구와-신원",
+        "tools-and-identity-inside-the-image",
+        "イメージ内のツールと身元"
+      ],
+      "/my-account#github": [
+        "worker-안에서-만든-commit의-작성자",
+        "author-of-commits-made-inside-the-worker",
+        "worker-内で作成した-commit-の作成者"
+      ],
+      "/integrations/github-work#session-github": [
+        "worker-안의-github-cli",
+        "github-cli-inside-the-worker",
+        "worker-内の-github-cli"
+      ],
+      "/run-server/self-hosting/observability#masking": [
+        "로그와-이벤트의-가림",
+        "redaction-in-logs-and-events",
+        "ログとイベントのマスキング"
+      ],
+      "/run-server/self-hosting/kubernetes#4-설치와-rollout": [
+        "worker-namespace"
       ]
     }
   }

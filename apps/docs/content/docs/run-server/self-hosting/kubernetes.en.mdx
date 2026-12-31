@@ -195,8 +195,18 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 A new install puts workers in a separate namespace, `<release namespace>-workers`. We recommend keeping it that way.
 
 <Callout type="warn" title="Workers in the release namespace let the permission that starts workers read the server's keys">
-  If you set `worker.namespace.name` to the release namespace, the scheduler can read that namespace's Secrets (including the master key) and Pod logs, and create and delete Secrets, Pods, and PVCs. [Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace) has the details of the risk.
+  If you set `worker.namespace.name` to the release namespace, the scheduler can read that namespace's Secrets (including the master key) and Pod logs, and create and delete Secrets, Pods, and PVCs. It can also start Pods under another ServiceAccount (IRSA included), change the image of the server's Pods or delete them, receive connections meant for the server, and read what a PVC holds. A Pod that carries worker labels gets the paths to the egress proxy and the api too.
 </Callout>
+
+With a worker namespace of its own, check these.
+
+- If you use `imagePullSecrets`, create a Secret of the same name in the worker namespace too. The chart does not copy it.
+- The chart puts the release namespace's Pod Security Admission labels on it. To use others, set `worker.namespace.podSecurity`. On a namespace you made yourself (`worker.namespace.create: false`), put the labels on yourself too.
+- A GitOps installation rendered with `helm template` sets `worker.namespace.name` itself. Left empty, it uses the release namespace, and neither checks the pull Secret nor moves the labels.
+- A worker namespace the chart made stays after `helm uninstall`.
+- The Roles of the hooks that help the isolation check are here too. Only the hook Pods in the release namespace have their tokens, and worker Pods do not.
+  - `<fullname>-isolation-handoff`: reads and changes the one ConfigMap of the same name. It reaches no Secret or Pod.
+  - `<fullname>-isolation-vm` (only with `worker.vm.runtimeClassName` set): creates Jobs, reads the two isolation check Jobs, and deletes the dedicated VM check Job. It also lists Pods and events and reads Pod logs. Creating a Job cannot be limited by name, so this Role can start Pods in the namespace. The Role and its account are deleted once the hook succeeds.
 
 2. Check that the migrate Job and each Deployment rollout finished. With `slack.enabled: false`, take `slack` out of the loop; if your release name does not contain `werft`, use `<release>-werft-…`.
 
@@ -435,7 +445,7 @@ If the Job does not finish within 240 seconds, the install or upgrade can fail. 
 
 ### Read the node port lines [#node-ports]
 
-Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Job in step 3 also tries the node's kubelet port `10250` and ssh port `22`, and leaves the result before the verdict line. It does not test other ports. **Read these lines even when the verdict is `isolated`.**
+Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Job in step 3 also tries the node's kubelet port `10250` and ssh port `22`, and leaves the result before the verdict line. It does not test other ports, and it has not been measured on EKS yet. **Read these lines even when the verdict is `isolated`.**
 
 | Line | Meaning | What to do |
 | --- | --- | --- |

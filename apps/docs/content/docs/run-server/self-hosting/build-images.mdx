@@ -68,7 +68,7 @@ worker에는 Node.js, `npm`, Bun, Python, Go, `make`, `gcc`, `git`, `gh`, `curl`
 
 - 들어 있는 engine, SDK, CLI의 버전을 바꾸지 않는다.
 - `/workspace` 말고 다른 `VOLUME`을 선언하지 않는다.
-- 레지스트리 설정을 넣지 않는다. worker가 세션마다 [패키지 도구의 설정](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)을 쓴다.
+- 레지스트리 설정을 넣지 않는다. worker가 세션마다 [패키지 도구의 설정](/agents/web-reading#package-registries)을 쓴다.
 - **`/etc/claude-code`를 바꾸거나 지우지 않는다.** Claude Code mod를 막는 설정이 들어 있다.
 
 취약점 검사에서 npm에 든 `tar`의 권고가 나올 수 있다. worker 안에서만 쓰이며, Werft의 이미지 검사는 이미 알려진 권고만 2027-01-31까지 예외로 둔다.
@@ -91,6 +91,7 @@ GitHub Packages의 사설 npm이나 RubyGems를 쓸 때만 한다.
 
 1. **설정 > 시스템 설정 > 세션 규칙**의 "패키지 파일을 받아 올 다른 주소"에 `pkg-npm.githubusercontent.com:443`과 `rubygemsregistryv2prod.blob.core.windows.net:443`을 한 줄에 하나씩 넣는다.
 2. GitHub Enterprise Server면 `GITHUB_PACKAGES_*_URL`도 정한다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)).
+3. 저장소의 `.npmrc`에 `@<owner>:registry`를 `https://npm.pkg.github.com`으로 정한 줄이 있으면 지운다. `Gemfile`의 `source`에는 owner를 소문자로 적는다.
 
 ## 확인
 

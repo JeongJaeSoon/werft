@@ -42,7 +42,7 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 const agentsKo = {
   ...agentOverviewKo,
@@ -902,7 +902,7 @@ describe("새 세션의 누가 보나", () => {
         api.calls.filter((call) => call.path === "/v1/auth/me").length,
       ).toBeGreaterThan(1),
     );
-    history.push(DETAIL);
+    act(() => history.push(DETAIL));
     const second = await openDialog();
     await waitFor(() => expect(checked(second.dialog)).toEqual(["private"]));
   });

@@ -259,6 +259,8 @@ export const agentRoutinesKo = {
     "다른 채널을 고르면 제안은 홈 채널 {channel}에 올라갑니다.",
   "agent.routines.pick.noHome":
     "다른 채널을 고르면 제안은 홈 채널에 올라갑니다. 아직 홈 채널이 없습니다.",
+  "agent.routines.pick.withheld":
+    "이 둘러보기가 보는 채널 중에 내가 볼 수 없는 곳이 있습니다. 그 채널은 이 목록에 나오지 않고, 저장해도 그대로 남습니다.",
   "agent.routines.pick.refused": "{channel} 채널은 넣지 못했습니다:",
   "agent.routines.pick.saved": "볼 채널을 저장했습니다.",
   "agent.routines.channel.private_channel": "비공개 채널이라 고를 수 없음",
@@ -600,6 +602,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Once another channel is picked, proposals go to the home channel {channel}.",
   "agent.routines.pick.noHome":
     "Once another channel is picked, proposals go to the home channel. There is no home channel yet.",
+  "agent.routines.pick.withheld":
+    "This look-around also watches channels you can't see. They aren't in this list, and saving keeps them.",
   "agent.routines.pick.refused": "{channel} was not added:",
   "agent.routines.pick.saved": "The channels to watch are saved.",
   "agent.routines.channel.private_channel": "Private channel, can't be picked",
@@ -941,6 +945,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "ほかのチャンネルを選ぶと、提案はホームチャンネル {channel} に投稿されます。",
   "agent.routines.pick.noHome":
     "ほかのチャンネルを選ぶと、提案はホームチャンネルに投稿されます。ホームチャンネルはまだありません。",
+  "agent.routines.pick.withheld":
+    "この見回りが見るチャンネルの中に、あなたが見られないものがあります。そのチャンネルはこの一覧に表示されず、保存してもそのまま残ります。",
   "agent.routines.pick.refused": "{channel} は追加できませんでした:",
   "agent.routines.pick.saved": "見るチャンネルを保存しました。",
   "agent.routines.channel.private_channel": "非公開チャンネルのため選べません",

@@ -3,7 +3,7 @@ title: "What you can do in conversation"
 description: What you can ask an agent about and have it do in words, and what only a person does in the console.
 ---
 
-These are the things about Werft you can ask an agent, or have it do. They work in Slack channels, direct messages, web conversations and work sessions. The agent checks the asker's rights each time, and does nothing in words that the person could not do in the console.
+These are the things about Werft you can ask an agent, or have it do. They work in Slack channels, direct messages, web conversations and work sessions. The agent checks the asker's rights each time, and does nothing in words that the person could not do in the console. It stops work or puts up a card for a routine only in a turn that a person's new message started, not in one that something it waited for or another agent's answer started.
 
 Where the table says button, the agent puts up a button and nothing changes until someone with the right presses it. Here, managers are the agent's managers and workspace owners, and the team is everyone in the agent's managing team and the teams added to it.
 
@@ -27,8 +27,9 @@ Where the table says button, the agent puts up a button and nothing changes unti
 | Ask: The [routines](/autonomy/routines), when each runs next, how the last run went and why one did not run | In a channel, routines of that channel and of public channels. In a direct message, those you can see |
 | Ask: What the agent is waiting for now | Where everyone who reads the answer can open the work session |
 | Do: Create a routine (button) | Managers and the team |
-| Do: Turn a routine back on (button) | Managers and the person who created it |
-| Do: Pause a routine | Managers, the team and the person who created it |
+| Do: [Change](/autonomy/routines#routine-in-words) a routine's name, task or time (button), or turn it back on (button) | Managers and the person who created it |
+| Do: Run a routine once now. In a work session, with a button | Managers and the person who created it |
+| Do: Pause a routine. In a work session, with a button | Managers, the team and the person who created it |
 | Do: [Wait for a PR, CI or an answer and carry on](/autonomy/waiting-and-handoffs#waits), or stop waiting | Anyone |
 
 ## Work and records
@@ -37,6 +38,7 @@ Where the table says button, the agent puts up a button and nothing changes unti
 | --- | --- |
 | Ask: This agent's past and current work, and what it proposed on look-arounds | In a direct message, what you can see. In a channel, what everyone in it can see |
 | Do: Start a work session, or have one carry on | Anyone who can use this agent |
+| Do: Stop work started from this conversation, or handed to another agent from here. For work started in another thread, the agent first asks by name whether that is the one, and stops it once the person who asked says yes | Whoever can stop that work in the console. Another member of a public channel stops only the answer under way |
 
 Asked about past work, it tells you the answer to the first request and the last answer. If someone [asked to allow](/agents/network-access) an address that was blocked, it also tells you whether that request is still waiting, was allowed, was turned down or was canceled. It does not say who decided that or why. If the request, or a message before it, was deleted in Slack, it leaves out what came from that message and answers with the rest. An answer you chose not to post in the thread is told to you alone, in a direct message.
 
@@ -70,7 +72,7 @@ An agent cannot lift its own limits, so it does not do these even when asked.
 - Allow an address, or change package settings, permissions or secrets
 - Change a budget, answer an approval, or lift an emergency stop
 - Connect an MCP server, or install a skill
-- Edit or delete a routine
+- Change a routine's channel, or delete a routine
 
 When something is blocked, the agent says who can change it and on which screen.
 

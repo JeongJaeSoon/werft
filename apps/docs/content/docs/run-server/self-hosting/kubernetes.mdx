@@ -195,8 +195,18 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 새 설치는 worker를 `<release namespace>-workers`라는 다른 namespace에 둔다. 그대로 두는 것을 권한다.
 
 <Callout type="warn" title="worker를 release namespace에 두면 worker를 띄우는 권한으로 서버의 키를 읽을 수 있다">
-  `worker.namespace.name`에 release namespace 이름을 넣으면, scheduler가 그 namespace의 Secret(master key 포함)과 Pod 로그를 읽고 Secret·Pod·PVC를 만들고 지울 수 있다. 자세한 위험은 [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)에 있다.
+  `worker.namespace.name`에 release namespace 이름을 넣으면, scheduler가 그 namespace의 Secret(master key 포함)과 Pod 로그를 읽고 Secret·Pod·PVC를 만들고 지울 수 있다. 다른 ServiceAccount(IRSA 포함)로 Pod를 띄우고, 서버 Pod의 이미지를 바꾸거나 지우고, 서버로 오는 연결을 받고, PVC의 내용을 읽을 수도 있다. worker 라벨을 단 Pod에는 egress proxy와 api로 가는 길도 열린다.
 </Callout>
+
+worker namespace를 따로 두면 다음을 확인한다.
+
+- `imagePullSecrets`를 쓰면 같은 이름의 Secret을 worker namespace에도 만든다. chart는 복사하지 않는다.
+- chart는 release namespace의 Pod Security Admission 라벨을 옮겨 단다. 다르게 하려면 `worker.namespace.podSecurity`로 정한다. 직접 만든 namespace(`worker.namespace.create: false`)에는 라벨도 직접 단다.
+- `helm template`으로 그리는 GitOps 설치는 `worker.namespace.name`을 직접 정한다. 비우면 release namespace를 쓰고, pull Secret 확인과 라벨 옮기기도 하지 않는다.
+- chart가 만든 worker namespace는 `helm uninstall` 뒤에도 남는다.
+- 격리 확인을 돕는 hook의 Role도 여기에 있다. 그 token은 release namespace의 hook Pod에만 있고 worker Pod에는 없다.
+  - `<fullname>-isolation-handoff`: 같은 이름의 ConfigMap 하나를 읽고 고친다. Secret과 Pod에는 닿지 않는다.
+  - `<fullname>-isolation-vm`(`worker.vm.runtimeClassName`을 채운 설치만): Job을 만들고, 격리 확인 Job 둘을 읽고, 전용 VM 확인 Job을 지운다. Pod와 이벤트의 목록과 Pod 로그도 읽는다. Job 만들기는 이름으로 좁힐 수 없어서 이 namespace에 Pod를 띄울 수 있는 권한이다. hook이 성공하면 Role과 그 계정이 지워진다.
 
 2. migrate Job과 각 Deployment의 rollout 완료를 확인한다. `slack.enabled: false`면 반복문에서 `slack`을 빼고, release 이름에 `werft`가 없으면 `<release>-werft-…`로 바꾼다.
 
@@ -435,7 +445,7 @@ Job이 240초 안에 끝나지 못하면 설치나 업그레이드가 실패할 
 
 ### 노드 포트 줄 읽기 [#node-ports]
 
-네트워크 플러그인에 따라 worker NetworkPolicy가 있어도 worker가 자기 노드의 주소에 닿을 수 있다. 3단계의 Job은 노드의 kubelet 포트 `10250`과 ssh 포트 `22`에도 연결해 보고 판정 줄 앞에 결과를 남긴다. 다른 포트는 시험하지 않는다. **판정이 `isolated`여도 이 줄을 따로 읽는다.**
+네트워크 플러그인에 따라 worker NetworkPolicy가 있어도 worker가 자기 노드의 주소에 닿을 수 있다. 3단계의 Job은 노드의 kubelet 포트 `10250`과 ssh 포트 `22`에도 연결해 보고 판정 줄 앞에 결과를 남긴다. 다른 포트는 시험하지 않고, EKS에서는 아직 재지 않았다. **판정이 `isolated`여도 이 줄을 따로 읽는다.**
 
 | 줄 | 뜻 | 할 일 |
 | --- | --- | --- |

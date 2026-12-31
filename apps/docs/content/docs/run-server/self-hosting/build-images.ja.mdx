@@ -80,7 +80,7 @@ worker には Node.js、`npm`、Bun、Python、Go、`make`、`gcc`、`git`、`gh
 
 - 入っている engine、SDK、CLI のバージョンを変えません。
 - `/workspace` 以外の `VOLUME` を宣言しません。
-- レジストリの設定を入れません。worker がセッションごとに[パッケージツールの設定](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)を書きます。
+- レジストリの設定を入れません。worker がセッションごとに[パッケージツールの設定](/agents/web-reading#package-registries)を書きます。
 - **`/etc/claude-code` を変えたり消したりしません。** Claude Code の mod を止める設定が入っています。
 
 脆弱性の検査で、npm の中の `tar` の勧告が出ることがあります。worker の中だけで使われ、Werft のイメージ検査は、すでに知られている勧告だけを 2027-01-31 まで例外にします。
@@ -107,6 +107,7 @@ GitHub Packages のプライベートな npm か RubyGems を使うときだけ�
 
 1. **設定 > システム設定 > セッションルール**の「パッケージファイルの追加の取得先」に、`pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を一行に一つずつ入れます。
 2. GitHub Enterprise Server なら `GITHUB_PACKAGES_*_URL` も決めます（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
+3. リポジトリの `.npmrc` に `@<owner>:registry` を `https://npm.pkg.github.com` に決めた行があれば削除します。`Gemfile` の `source` には owner を小文字で書きます。
 
 <a id="확인" />
 

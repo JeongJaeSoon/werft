@@ -258,6 +258,7 @@ function world(
     claim: unused,
     openRuns: unused,
     joinedSession: unused,
+    openedSession: unused,
     skipsBefore: unused,
     pause: unused,
     resume: unused,
@@ -1567,7 +1568,7 @@ describe("the channels a look-around routine watches", () => {
     named.delete("C0PRODUCT");
     expect(await told()).toEqual({
       ...foundBySearch,
-      search: [{ id: "C0PRODUCT", name: null, is_private: true }],
+      search: [{ id: null, name: null, is_private: true }],
     });
     authorization.conversationViewerOf = async () => ({
       userId: READER,
@@ -1576,6 +1577,111 @@ describe("the channels a look-around routine watches", () => {
       guest: { dms: true, publicIn: [] },
     });
     expect(await told()).toBeNull();
+  });
+
+  test("[보안] neither the list nor the detail gives a private channel's name or id to someone out of it; who is in it is told both", async () => {
+    const source = { id: crypto.randomUUID(), kind: "channel" } as const;
+    const found = { id: "C0CLOSED", name: "kept-name" };
+    const made = routine({
+      channelId: "C0CLOSED",
+      kind: "look_around",
+      sources: [{ ...source, channelId: "C0CLOSED" }],
+      foundBySearch: {
+        history: [{ ...found, days: 7 }],
+        search: [found],
+        found_at: "2026-12-03T04:12:00.000Z",
+      },
+    });
+    const { service, named } = world([readAgent(READER)], [made]);
+    const read = async () => {
+      const who = person(READER);
+      const [listed] = (await service.list(who, AGENT)).items;
+      const { routine } = await service.get(who, made.id, { limit: 20 });
+      return [listed, routine];
+    };
+    const out = await read();
+    expect(JSON.stringify(out)).not.toMatch(/C0CLOSED|kept-name/);
+    for (const seen of out) {
+      expect(seen?.channel_id).toBeNull();
+      expect(seen?.sources).toEqual([{ ...source, channel_id: null }]);
+    }
+    named.add("C0CLOSED");
+    for (const seen of await read()) {
+      expect(seen?.channel_id).toBe("C0CLOSED");
+      expect(seen?.sources).toEqual([{ ...source, channel_id: "C0CLOSED" }]);
+      expect(seen?.found_by_search?.search).toEqual([found]);
+    }
+  });
+
+  test("saving the rest of a routine that watches a channel its editor is not told of leaves its channels as they are", async () => {
+    const watched = {
+      id: crypto.randomUUID(),
+      kind: "channel",
+      channelId: "C0OTHER",
+    } as const;
+    const made = routine({ kind: "look_around", sources: [watched] });
+    const { service, named, saved, channelSets } = world(
+      [resumeAgent(MANAGER), readAgent(MANAGER)],
+      [made],
+    );
+    named.add(made.channelId);
+    const edited = await service.edit(
+      person(MANAGER),
+      made.id,
+      editBody(made, { name: "renamed" }),
+    );
+    expect(edited.routine).toMatchObject({
+      name: "renamed",
+      channel_id: made.channelId,
+      sources: [{ id: watched.id, kind: "channel", channel_id: null }],
+    });
+    // What is saved holds no channel at all.
+    expect(saved).toEqual([
+      {
+        operation: "edit_routine",
+        name: "renamed",
+        instructions: made.instructions,
+        revision: made.revision,
+      },
+    ]);
+    expect(channelSets).toEqual([]);
+  });
+
+  test("[보안] a channel its editor is not told of stays through what they add and drop, some refused or none", async () => {
+    const channel = (channelId: string) => ({
+      id: crypto.randomUUID(),
+      kind: "channel" as const,
+      channelId,
+    });
+    const made = routine({
+      kind: "look_around",
+      sources: [channel("C2"), channel("C0CLOSED")],
+    });
+    const { service, channelSets, named } = world(
+      [manageAgent(MANAGER), readAgent(MANAGER)],
+      [made],
+    );
+    for (const id of ["C2", "C9"]) named.add(id);
+    /** What the console sends: made of what it was told, and nothing else. */
+    const saves = async (add: string[], remove: string[] = []) => {
+      const { routine: seen } = await service.get(person(MANAGER), made.id, {
+        limit: 20,
+      });
+      expect(JSON.stringify(seen)).not.toContain("C0CLOSED");
+      return service.setChannels(person(MANAGER), made.id, {
+        add_channel_ids: add,
+        remove_channel_ids: remove,
+      });
+    };
+    const first = await saves(["C9", "CSHARED"]);
+    expect(first.refused.map(({ channel_id }) => channel_id)).toEqual([
+      "CSHARED",
+    ]);
+    await saves(["C9"], ["C2"]);
+    expect(channelSets).toEqual([
+      ["C2", "C0CLOSED", "C9"],
+      ["C0CLOSED", "C9"],
+    ]);
   });
 });
 
@@ -3004,10 +3110,11 @@ describe("a routine's runs", () => {
         { id: crypto.randomUUID(), kind: "channel", channelId: "C0OTHER" },
       ],
     });
-    const { service, runs, authorization } = world(
+    const { service, runs, authorization, named } = world(
       [readAgent(READER)],
       [watching],
     );
+    named.add("C0OTHER");
     runs.push(
       run({
         channels: [
@@ -3061,14 +3168,17 @@ describe("a routine's runs", () => {
     named.add("C1");
     const withheld = [
       ["C1", "open", undefined],
-      ["C4", null, true],
-      ["C5", null, undefined],
+      [null, null, true],
+      [null, null, true],
     ];
     expect(await said()).toEqual([withheld, withheld]);
-    expect(nameAsks).toEqual([`${READER} ${AGENT} C1,C4`]);
-    named.add("C4");
-    expect((await said())[0]?.[1]).toEqual(["C4", "kept-name", undefined]);
-    // A guest is told of no channel, so none is asked about.
+    expect(nameAsks[0]).toBe(`${READER} ${AGENT} C1,C4,C5`);
+    named.add("C4").add("C5");
+    expect((await said())[0]?.slice(1)).toEqual([
+      ["C4", "kept-name", undefined],
+      ["C5", null, undefined],
+    ]);
+    // A guest is told of none but where it posts, so no other is asked about.
     nameAsks.length = 0;
     authorization.conversationViewerOf = async () => ({
       userId: READER,
@@ -3077,7 +3187,7 @@ describe("a routine's runs", () => {
       guest: { dms: true, publicIn: ["C1"] },
     });
     expect(await said()).toEqual([undefined, undefined]);
-    expect(nameAsks).toEqual([]);
+    expect(new Set(nameAsks)).toEqual(new Set([`${READER} ${AGENT} C1`]));
   });
 
   test("what the month cost is said to those who read the agent's usage alone", async () => {

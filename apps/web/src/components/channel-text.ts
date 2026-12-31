@@ -8,13 +8,16 @@ import type { Translate } from "../i18n/i18n.tsx";
 export function channelText(
   t: Translate,
   channel: {
-    readonly id: string;
+    /** Null when it is withheld with the name. */
+    readonly id: string | null;
     readonly name: string | null;
     readonly is_private?: boolean | undefined;
   },
 ): string {
   if (channel.name !== null) return `#${channel.name}`;
-  return channel.is_private ? t("slack.privateChannel") : channel.id;
+  return channel.is_private || channel.id === null
+    ? t("slack.privateChannel")
+    : channel.id;
 }
 
 /**

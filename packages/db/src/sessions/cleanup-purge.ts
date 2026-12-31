@@ -108,6 +108,7 @@ export const PURGED_BY = {
   mcp_account_asks: "session_id",
   mcp_connection_waits: "session_id",
   retired_catalog_mcp_notices: "session_id",
+  routine_cards: "session_id",
   session_shares: "session_id",
   session_share_targets: "cascade",
   turn_continuations: "here",

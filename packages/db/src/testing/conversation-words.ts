@@ -254,6 +254,18 @@ export async function putWords(
       ${idOf(world.member)}::uuid, now(), ${routine.id}::uuid
     FROM conversation_turns ct
     WHERE ct.topic_id = ${topicId}::uuid AND ct.decision = 'propose_routine'`);
+  for (const [columns, values] of [
+    [sql`session_id, turn_sequence`, sql`${sessionId}::uuid, 1`],
+    [sql`topic_id, turn_id`, sql`${topicId}::uuid, ${turnId}::uuid`],
+  ] as const) {
+    await run(sql`
+      INSERT INTO routine_cards (id, workspace_id, agent_id, act, subject,
+        routine_id, ${columns}, before, revision, changes, channel_id,
+        closed_to_guests)
+      VALUES (gen_random_uuid(), ${own}, 'change', ${routine.id},
+        ${routine.id}::uuid, ${values}, ${said}::jsonb, 1, ${said}::jsonb,
+        ${HIDING_CHANNEL}, false)`);
+  }
   const proposalId = randomUUID();
   await run(sql`
     INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,

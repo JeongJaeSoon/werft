@@ -110,10 +110,12 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "workspace.name",
   ],
   "a Slack channel or topic": [
+    "card.channel_name",
     "channel.name",
     "channels.name",
     "emergency_stop_channel.name",
     "history.name",
+    "listRoutineCards.channel_name",
     "lookupSlackChannels.name",
     "looked_at.name",
     "managing_slack_channel.name",
@@ -219,6 +221,8 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "providers.display_name",
   ],
   "a routine or an achievement": [
+    "after.name",
+    "before.name",
     "by_category.name",
     "by_type.name",
     "category.name",

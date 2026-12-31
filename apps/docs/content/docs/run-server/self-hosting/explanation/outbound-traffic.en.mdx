@@ -16,7 +16,7 @@ Cloud metadata addresses, loopback, reserved addresses, and this installation's 
 The egress proxy is a worker's only way out. On a single server, the worker's network has no other path.
 
 <Callout type="warn" title="On Kubernetes, nothing forces workers through the proxy unless NetworkPolicy is applied">
-  Check that the chart's `networkPolicy.enabled` is on and that the cluster's CNI applies NetworkPolicy. [Execution isolation and security boundaries](/run-server/self-hosting/explanation/isolation) has the details.
+  Check that the chart's `networkPolicy.enabled` is on and that the cluster's CNI applies NetworkPolicy. [Execution backends and isolation](/run-server/self-hosting/explanation/isolation#network) lists what a worker can connect to.
 </Callout>
 
 ## Direct agent traffic [#direct]
@@ -66,7 +66,7 @@ With the domain check on and `api.anthropic.com` not allowed, WebFetch fails. If
 | GitHub Packages | `npm.pkg.github.com`, `rubygems.pkg.github.com` | Off | Delete the token or the allow list |
 | Container images | `ghcr.io`; Docker Hub for PostgreSQL on Compose | On | Change to an internal mirror |
 
-Nodes download images directly, so images do not go through the egress proxy. New versions of public packages are downloaded only once they are [`7` days old](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호).
+Nodes download images directly, so images do not go through the egress proxy. New versions of public packages are downloaded only once they are [`7` days old](/agents/web-reading#package-wait).
 
 **To use an internal mirror**, do this.
 
@@ -199,5 +199,5 @@ A single server has no setting for which addresses each service may reach. Narro
 ## Where to read next [#next]
 
 - [Allowed addresses](/agents/network-access)
-- [Execution isolation and security boundaries](/run-server/self-hosting/explanation/isolation)
+- [Execution backends and isolation](/run-server/self-hosting/explanation/isolation)
 - [Security incident response](/run-server/self-hosting/incident-response)

@@ -363,15 +363,22 @@ function useOpenProposals(agentId: string, enabled: boolean) {
   return (routineId: string) => open.data?.get(routineId) ?? 0;
 }
 
-/** The channel as the reader is told it; its id until then. */
+/** The channel as the reader is told it; its id until then, null withheld. */
 export function useChannelNames(
   agentId: string,
   manages: boolean,
-  ids: readonly string[],
+  ids: readonly (string | null)[],
 ) {
   const { t } = useI18n();
-  const channels = useSlackChannelNames(agentId, ids, manages);
-  return (id: string) => lookedUpText(t, channels.data?.items, id) ?? id;
+  const channels = useSlackChannelNames(
+    agentId,
+    ids.filter((id) => id !== null),
+    manages,
+  );
+  return (id: string | null) =>
+    id === null
+      ? t("slack.privateChannel")
+      : (lookedUpText(t, channels.data?.items, id) ?? id);
 }
 
 export function placeText(t: Translate, channel: string, row: Routine) {
@@ -442,7 +449,7 @@ function RoutineTable({
   openOf,
 }: {
   readonly rows: readonly Routine[];
-  readonly channelOf: (channelId: string) => string;
+  readonly channelOf: (channelId: string | null) => string;
   readonly openOf: (routineId: string) => number;
 }) {
   const { t, locale } = useI18n();

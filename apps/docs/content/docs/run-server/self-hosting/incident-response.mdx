@@ -157,7 +157,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 - 앞의 세 수단이 걸린 세션의 `git push`는 거절된다. 멤버 비활성화는 다른 사람의 push를 막지 않는다.
 - 취소된 입력과 끊긴 턴은 정지를 풀어도 저절로 다시 돌지 않는다.
 - 비활성화한 사람이 에이전트 API 키의 값을 알면 그 키도 폐기한다.
-- 세션 안의 코드는 실행이 살아 있는 동안 그 세션에 허용된 곳을 부를 수 있다. docker로 격리한 세션에서는 도구가 [그 세션의 자격을 읽을 수 있다](/run-server/self-hosting/explanation/isolation). 읽었는지 따지기 전에 멈춘다.
+- 세션 안의 코드는 실행이 살아 있는 동안 그 세션에 허용된 곳을 부를 수 있다. docker로 격리한 세션에서는 도구가 [그 세션의 자격을 읽을 수 있다](/run-server/self-hosting/explanation/isolation#docker-session). 읽었는지 따지기 전에 멈춘다.
 - 세션의 기록과 파일은 [지워지지 않는다](/run-server/self-hosting/data-locations).
 
 ### GitHub App suspend를 푼 뒤 [#app-suspend]
@@ -180,6 +180,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 | 회수가 `409 REQUEST_STALE`(`details.reason_code`는 `legacy_binding`) | 옛 방식의 Pod로 도는 세션이라 서버가 내릴 수 없다. 3단계로 연결과 키를 끊고, 운영자가 클러스터에서 그 Pod를 직접 내린다 |
 | 막힌 연결 API가 `403` | API 키로 불렀거나 오너, 에이전트 관리자, 팀 멤버가 아니다. 그 권한의 로그인 세션으로 읽는다 |
 | `Egress allowed` 줄에 `session_id`가 없다 | proxy가 연결의 주인을 알아내지 못했다. 시각과 host로 맞춘다 |
+| proxy 로그에 포트 `3200`, `identity_missing: no_token`, `source: unknown`인 `Egress allowed` 줄이 `20`초마다 되풀이된다 | 응답 서버가 다음 턴을 기다리는 요청이다. 정상이므로 할 일이 없다 |
 
 ## 되돌리기
 

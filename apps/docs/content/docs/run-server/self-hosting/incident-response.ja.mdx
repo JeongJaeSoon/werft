@@ -157,7 +157,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 - 最初の三つの手段をかけたセッションの `git push` は拒否されます。メンバーの無効化は、ほかの人の push を止めません。
 - 取り消された入力と途中で切れたターンは、停止を解除しても自動では再び動きません。
 - 無効にした人がエージェント API キーの値を知っていれば、そのキーも取り消します。
-- 実行が生きている間、セッションの中のコードはそのセッションに許可された場所を呼べます。docker で分離したセッションでは、ツールが[そのセッションの資格情報を読めます](/run-server/self-hosting/explanation/isolation)。読んだかどうかを調べる前に止めます。
+- 実行が生きている間、セッションの中のコードはそのセッションに許可された場所を呼べます。docker で分離したセッションでは、ツールが[そのセッションの資格情報を読めます](/run-server/self-hosting/explanation/isolation#docker-session)。読んだかどうかを調べる前に止めます。
 - セッションの記録とファイルは[消えません](/run-server/self-hosting/data-locations)。
 
 ### GitHub App の suspend を解除した後 [#app-suspend]
@@ -180,6 +180,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 | 取り消しが `409 REQUEST_STALE`（`details.reason_code` は `legacy_binding`） | 古い方式の Pod で動くセッションなので、サーバーからは終えられません。手順 3 のとおりに接続とキーを切り、運用者がクラスターでその Pod を直接終えます |
 | 止めた接続の API が `403` | API キーで呼んだか、オーナー、エージェント管理者、チームメンバーではありません。その権限のあるログインで読みます |
 | `Egress allowed` の行に `session_id` がない | proxy が接続の持ち主を特定できませんでした。時刻と host で照らし合わせます |
+| proxy ログに、ポート `3200`、`identity_missing: no_token`、`source: unknown` の `Egress allowed` 行が `20` 秒ごとに繰り返される | 応答サーバーが次のターンを待つリクエストです。正常なので対応は不要です |
 
 ## 元に戻す [#되돌리기]
 

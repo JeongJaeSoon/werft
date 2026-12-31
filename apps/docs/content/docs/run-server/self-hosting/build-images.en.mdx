@@ -80,7 +80,7 @@ A new image must do these.
 
 - Do not change the versions of the engine, SDK, and CLI in it.
 - Declare no `VOLUME` other than `/workspace`.
-- Put no registry settings in it. The worker writes the [package tools' settings](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem) for each session.
+- Put no registry settings in it. The worker writes the [package tools' settings](/agents/web-reading#package-registries) for each session.
 - **Do not change or delete `/etc/claude-code`.** It holds the setting that blocks Claude Code mods.
 
 A vulnerability scan may show advisories for the `tar` inside npm. It is used only inside workers, and Werft's image check makes an exception only for the advisories already known, until 2027-01-31.
@@ -107,6 +107,7 @@ Do this only when you use private npm or RubyGems from GitHub Packages.
 
 1. Under **Settings > System > Session rules**, put `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443` in "Extra addresses for package files", one per line.
 2. For GitHub Enterprise Server, also set `GITHUB_PACKAGES_*_URL` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
+3. Remove any line in the repository's `.npmrc` that sets `@<owner>:registry` to `https://npm.pkg.github.com`. Write the owner in lowercase in the `source` of a `Gemfile`.
 
 <a id="확인" />
 

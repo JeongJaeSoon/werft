@@ -108,6 +108,20 @@ docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 
+#### scheduler 상태 읽기 [#scheduler-status]
+
+새 세션이 시작하지 않거나 대기열이 줄지 않으면 `scheduler --health`와 `/tmp/scheduler-status.json`, scheduler 로그를 본다. pass의 종료 코드는 아래와 같다.
+
+| 종료 코드 | 뜻 | 할 일 |
+| --- | --- | --- |
+| `0` | 끝남 | 없음 |
+| `75` | 다른 pass가 도는 중이라 건너뜀 | 되풀이되어 health가 실패하면 scheduler가 둘 떠 있는지 본다 |
+| `76` | 끝났지만 시작에 거듭 실패한 세션이 있음 | [위 표](#checkpoint-복원-실패시작-실패lease-상실)에서 그 세션의 `reason`을 찾는다 |
+| `77` | api가 [지운 내용을 다시 적용](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)하기를 기다림 | api 로그에서 진행을 본다 |
+| `1` | 실패 | 로그의 오류를 고친다 |
+
+scheduler를 멈춰도 도는 worker는 끝나지 않는다.
+
 ### 2. 로그인 복구 (SSO 장애)
 
 [프라이머리 오너](/members#primary-owner)가 비밀번호를 알면 콘솔 `/login`의 **비상 로그인**으로 들어가, **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 그럴 수 없을 때만 API 컨테이너에서 아래 명령을 쓴다.
@@ -316,6 +330,8 @@ Compose의 DB는 아래 설정을 이미 켜고 시작한다. 직접 운영하�
 | --- | --- |
 | `incompatible_checkpoint`가 다시 실패 | runtime과 설정을 되돌리지 않고 다시 시도했다. 되돌린 뒤 `retry_restore`를 보내거나 `start_fresh`를 보낸다 |
 | 복구 결정이 `409 REQUEST_STALE` | 세션이 이미 다른 상태가 됐다. 세션 상세를 다시 읽는다 |
+| 이전 버전으로 되돌린 뒤 scheduler 로그에 `IsolationContractError` | 새 버전이 띄운 worker가 남아 있다. 다시 새 버전으로 올리거나 그 컨테이너를 직접 지운다 |
+| 설정을 바꾼 뒤 옛 worker가 오래 남는다 | 도는 턴이 끝나기를 기다린다. 로그의 `session_id`로 세션이 멈췄는지 확인한 뒤 [terminate](/sessions/lifecycle#terminate)한다. 돌던 턴은 `outcome_unknown`이 된다 |
 | `reset-password` 종료 코드 3 | 그 이메일의 활성 오너가 없다. **멤버** 화면에서 확인한다 |
 | `reset-password` 종료 코드 4 | 그 오너의 로그인이 막혀 있다. 다른 오너가 **멤버** 화면에서 막은 것을 푼 뒤 다시 실행한다 |
 | 공급자를 껐는데 비밀번호로 로그인할 수 없다 | 다른 공급자가 켜져 있다. `enable-password`를 실행한다 |

@@ -16,7 +16,7 @@ cloud metadata 주소, loopback, 예약된 주소, 이 설치 자신의 주소�
 worker가 바깥으로 나가는 길은 egress proxy 하나다. 단일 서버에서는 worker의 네트워크에 다른 길이 없다.
 
 <Callout type="warn" title="Kubernetes에서 NetworkPolicy가 적용되지 않으면 worker가 proxy를 거치도록 강제되지 않는다">
-  chart의 `networkPolicy.enabled`가 켜져 있고 클러스터의 CNI가 NetworkPolicy를 적용하는지 확인한다. 자세한 경계는 [실행 격리와 보안 경계](/run-server/self-hosting/explanation/isolation)에 있다.
+  chart의 `networkPolicy.enabled`가 켜져 있고 클러스터의 CNI가 NetworkPolicy를 적용하는지 확인한다. worker가 접속할 수 있는 곳은 [실행 기반과 격리](/run-server/self-hosting/explanation/isolation#network)에 있다.
 </Callout>
 
 ## 에이전트가 직접 나가는 통신 [#direct]
@@ -66,7 +66,7 @@ worker가 바깥으로 나가는 길은 egress proxy 하나다. 단일 서버에
 | GitHub Packages | `npm.pkg.github.com`, `rubygems.pkg.github.com` | 꺼짐 | token이나 허용 목록을 지운다 |
 | 컨테이너 이미지 | `ghcr.io`, Compose의 PostgreSQL은 Docker Hub | 켜짐 | 사내 미러로 바꾼다 |
 
-이미지는 노드가 직접 받으므로 egress proxy를 지나지 않는다. 공개 패키지의 새 버전은 나온 지 [`7`일이 지나야](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호) 받는다.
+이미지는 노드가 직접 받으므로 egress proxy를 지나지 않는다. 공개 패키지의 새 버전은 나온 지 [`7`일이 지나야](/agents/web-reading#package-wait) 받는다.
 
 **사내 미러를 쓰려면** 이렇게 한다.
 
@@ -199,5 +199,5 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 ## 다음에 읽을 곳 [#next]
 
 - [허용 주소](/agents/network-access)
-- [실행 격리와 보안 경계](/run-server/self-hosting/explanation/isolation)
+- [실행 기반과 격리](/run-server/self-hosting/explanation/isolation)
 - [보안 사고 대응](/run-server/self-hosting/incident-response)

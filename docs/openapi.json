@@ -1122,6 +1122,22 @@
           }
         }
       },
+      "ListRoutineCardsQuery": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "topic_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "additionalProperties": false
+      },
       "ListUsableAgentsQuery": {
         "type": "object",
         "properties": {
@@ -16731,6 +16747,18 @@
               ],
               "additionalProperties": false
             }
+          },
+          "continue_refused": {
+            "description": "Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -17641,6 +17669,18 @@
               ],
               "additionalProperties": false
             }
+          },
+          "continue_refused": {
+            "description": "Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "result": {
             "anyOf": [
@@ -22793,6 +22833,18 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "continue_refused": {
+                      "description": "Whether `POST /v1/sessions/{id}/turns/{turn_id}/continue` from the console takes this turn, present while its `cut_off` notice is `up`. Null when it does, for whoever may send the session a message. Otherwise why it refuses: `writer_unnamed`, no person is recorded as its writer and no member's routine opened it; `source_edited` or `source_deleted`, its Slack message was edited or deleted since; `context_restarted`, the session was started over; `agent_budget_zero`; `agent_deleted`; `emergency_stopped`; `requester_inactive`, whoever the session ran for was deactivated; `checkpoint_unavailable`, the session cannot be saved; `handed_work`, another agent gave the session its work. More may be added. Absent from a server before the field.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "message_hidden": {
                       "default": false,
@@ -96229,7 +96281,11 @@
                             "type": "object",
                             "properties": {
                               "id": {
-                                "type": "string"
+                                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
                               "name": {
                                 "type": [
@@ -96261,7 +96317,11 @@
                             "type": "object",
                             "properties": {
                               "id": {
-                                "type": "string"
+                                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               },
                               "name": {
                                 "type": [
@@ -96450,7 +96510,11 @@
                   "type": "string"
                 },
                 "channel_id": {
-                  "type": "string"
+                  "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "thread_ts": {
                   "type": [
@@ -96612,10 +96676,18 @@
                                 "const": "channel"
                               },
                               "channel_id": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 64,
-                                "pattern": "^[A-Z0-9]+$"
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64,
+                                    "pattern": "^[A-Z0-9]+$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                               },
                               "id": {
                                 "type": "string",
@@ -97391,7 +97463,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -97423,7 +97499,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -97612,7 +97692,11 @@
                 "type": "string"
               },
               "channel_id": {
-                "type": "string"
+                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "thread_ts": {
                 "type": [
@@ -97774,10 +97858,18 @@
                               "const": "channel"
                             },
                             "channel_id": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[A-Z0-9]+$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Z0-9]+$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                             },
                             "id": {
                               "type": "string",
@@ -98017,7 +98109,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -98049,7 +98145,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -98238,7 +98338,11 @@
                 "type": "string"
               },
               "channel_id": {
-                "type": "string"
+                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "thread_ts": {
                 "type": [
@@ -98400,10 +98504,18 @@
                               "const": "channel"
                             },
                             "channel_id": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[A-Z0-9]+$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Z0-9]+$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                             },
                             "id": {
                               "type": "string",
@@ -98636,7 +98748,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -98668,7 +98784,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -98857,7 +98977,11 @@
                 "type": "string"
               },
               "channel_id": {
-                "type": "string"
+                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "thread_ts": {
                 "type": [
@@ -99019,10 +99143,18 @@
                               "const": "channel"
                             },
                             "channel_id": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[A-Z0-9]+$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Z0-9]+$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                             },
                             "id": {
                               "type": "string",
@@ -99295,7 +99427,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -99327,7 +99463,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -99516,7 +99656,11 @@
                 "type": "string"
               },
               "channel_id": {
-                "type": "string"
+                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "thread_ts": {
                 "type": [
@@ -99678,10 +99822,18 @@
                               "const": "channel"
                             },
                             "channel_id": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[A-Z0-9]+$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Z0-9]+$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                             },
                             "id": {
                               "type": "string",
@@ -100175,7 +100327,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -100207,7 +100363,11 @@
                           "type": "object",
                           "properties": {
                             "id": {
-                              "type": "string"
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "name": {
                               "type": [
@@ -100396,7 +100556,11 @@
                 "type": "string"
               },
               "channel_id": {
-                "type": "string"
+                "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "thread_ts": {
                 "type": [
@@ -100558,10 +100722,18 @@
                               "const": "channel"
                             },
                             "channel_id": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 64,
-                              "pattern": "^[A-Z0-9]+$"
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "pattern": "^[A-Z0-9]+$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                             },
                             "id": {
                               "type": "string",
@@ -100981,10 +101153,18 @@
                     "type": "object",
                     "properties": {
                       "channel_id": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 64,
-                        "pattern": "^[A-Z0-9]+$"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64,
+                            "pattern": "^[A-Z0-9]+$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Null when it is not told to the caller: the channel is private now and the caller is not in it, or Slack could not say."
                       },
                       "name": {
                         "type": [
@@ -101228,6 +101408,975 @@
         },
         "required": [
           "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "ListRoutineCardsResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "agent_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Null when the agent is not told to the caller."
+                },
+                "act": {
+                  "type": "string",
+                  "enum": [
+                    "make",
+                    "change",
+                    "stop",
+                    "run_now",
+                    "resume"
+                  ]
+                },
+                "routine_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Null for a routine nobody made yet."
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991,
+                  "description": "Counts what the card has shown: a press sends back the one it was made on."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "done"
+                  ]
+                },
+                "before": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "instructions": {
+                          "type": "string"
+                        },
+                        "schedule": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "once"
+                                },
+                                "date": {
+                                  "type": "string",
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                                },
+                                "time": {
+                                  "type": "string",
+                                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "date",
+                                "time"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "daily"
+                                },
+                                "time": {
+                                  "type": "string",
+                                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "time"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "weekdays"
+                                },
+                                "time": {
+                                  "type": "string",
+                                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "time"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "weekly"
+                                },
+                                "days": {
+                                  "minItems": 1,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 6
+                                  }
+                                },
+                                "time": {
+                                  "type": "string",
+                                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "days",
+                                "time"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "monthly"
+                                },
+                                "day": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 31
+                                },
+                                "time": {
+                                  "type": "string",
+                                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "day",
+                                "time"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "const": "every_hours"
+                                },
+                                "hours": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991
+                                },
+                                "date": {
+                                  "type": "string",
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                                },
+                                "time": {
+                                  "type": "string",
+                                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "hours",
+                                "date",
+                                "time"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "time_zone": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "instructions",
+                        "schedule",
+                        "time_zone"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The routine as it is; null for one nobody made yet."
+                },
+                "after": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "instructions": {
+                      "type": "string"
+                    },
+                    "schedule": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "once"
+                            },
+                            "date": {
+                              "type": "string",
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                            },
+                            "time": {
+                              "type": "string",
+                              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "date",
+                            "time"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "daily"
+                            },
+                            "time": {
+                              "type": "string",
+                              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "time"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "weekdays"
+                            },
+                            "time": {
+                              "type": "string",
+                              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "time"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "weekly"
+                            },
+                            "days": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 6
+                              }
+                            },
+                            "time": {
+                              "type": "string",
+                              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "days",
+                            "time"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "monthly"
+                            },
+                            "day": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 31
+                            },
+                            "time": {
+                              "type": "string",
+                              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "day",
+                            "time"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "every_hours"
+                            },
+                            "hours": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "date": {
+                              "type": "string",
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                            },
+                            "time": {
+                              "type": "string",
+                              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "hours",
+                            "date",
+                            "time"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "time_zone": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "instructions",
+                    "schedule",
+                    "time_zone"
+                  ],
+                  "additionalProperties": false,
+                  "description": "The routine as it is once the card is pressed."
+                },
+                "channel_id": {
+                  "description": "Where its results go. Null when the channel is not told to the caller.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "channel_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "in_thread": {
+                  "type": "boolean",
+                  "description": "Its results go in one thread rather than a new one a run."
+                },
+                "turn_id": {
+                  "type": "string",
+                  "description": "The turn it was last asked for in, of the session or the conversation."
+                },
+                "decided_by_user_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "decided_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "agent_id",
+                "act",
+                "routine_id",
+                "version",
+                "state",
+                "before",
+                "after",
+                "channel_id",
+                "channel_name",
+                "in_thread",
+                "turn_id",
+                "decided_by_user_id",
+                "decided_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "PressRoutineCardRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "PressRoutineCardResponse": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "done",
+              "changed",
+              "over"
+            ]
+          },
+          "card": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "agent_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null when the agent is not told to the caller."
+              },
+              "act": {
+                "type": "string",
+                "enum": [
+                  "make",
+                  "change",
+                  "stop",
+                  "run_now",
+                  "resume"
+                ]
+              },
+              "routine_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null for a routine nobody made yet."
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "Counts what the card has shown: a press sends back the one it was made on."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "done"
+                ]
+              },
+              "before": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "instructions": {
+                        "type": "string"
+                      },
+                      "schedule": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "once"
+                              },
+                              "date": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                              },
+                              "time": {
+                                "type": "string",
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "date",
+                              "time"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "daily"
+                              },
+                              "time": {
+                                "type": "string",
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "time"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "weekdays"
+                              },
+                              "time": {
+                                "type": "string",
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "time"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "weekly"
+                              },
+                              "days": {
+                                "minItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 6
+                                }
+                              },
+                              "time": {
+                                "type": "string",
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "days",
+                              "time"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "monthly"
+                              },
+                              "day": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 31
+                              },
+                              "time": {
+                                "type": "string",
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "day",
+                              "time"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "every_hours"
+                              },
+                              "hours": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "date": {
+                                "type": "string",
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                              },
+                              "time": {
+                                "type": "string",
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "hours",
+                              "date",
+                              "time"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "time_zone": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "instructions",
+                      "schedule",
+                      "time_zone"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The routine as it is; null for one nobody made yet."
+              },
+              "after": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "instructions": {
+                    "type": "string"
+                  },
+                  "schedule": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "once"
+                          },
+                          "date": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          },
+                          "time": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "date",
+                          "time"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "daily"
+                          },
+                          "time": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "time"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "weekdays"
+                          },
+                          "time": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "time"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "weekly"
+                          },
+                          "days": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 6
+                            }
+                          },
+                          "time": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "days",
+                          "time"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "monthly"
+                          },
+                          "day": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 31
+                          },
+                          "time": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "day",
+                          "time"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "every_hours"
+                          },
+                          "hours": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          },
+                          "date": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          },
+                          "time": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "hours",
+                          "date",
+                          "time"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "time_zone": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "instructions",
+                  "schedule",
+                  "time_zone"
+                ],
+                "additionalProperties": false,
+                "description": "The routine as it is once the card is pressed."
+              },
+              "channel_id": {
+                "description": "Where its results go. Null when the channel is not told to the caller.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "in_thread": {
+                "type": "boolean",
+                "description": "Its results go in one thread rather than a new one a run."
+              },
+              "turn_id": {
+                "type": "string",
+                "description": "The turn it was last asked for in, of the session or the conversation."
+              },
+              "decided_by_user_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "decided_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "agent_id",
+              "act",
+              "routine_id",
+              "version",
+              "state",
+              "before",
+              "after",
+              "channel_id",
+              "channel_name",
+              "in_thread",
+              "turn_id",
+              "decided_by_user_id",
+              "decided_at"
+            ],
+            "additionalProperties": false
+          },
+          "unposted": {
+            "description": "Turned back on, its runs post nothing in its channel as of now: they are read in the console alone. Left out otherwise.",
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "outcome",
+          "card"
         ],
         "additionalProperties": false
       },
@@ -152311,7 +153460,7 @@
             }
           },
           "409": {
-            "description": "- `CONTROL_SUPERSEDED`: Something newer already took the place of this request; read the current state. A later turn of the session already follows the lost one; nothing is queued.\n- `REQUEST_STALE`: The request was made against state that has since moved on. `details.reason_code` says why the turn's input is not run again: `source_edited`, its Slack message was edited since; `writer_unnamed`, asked for on the console, of a turn with no `created_by`. Nothing is queued: send what is needed as a new message.\n- `SESSION_PAUSED`: The session is pausing or paused; resume it first.\n- `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.\n- `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.\n- `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`).\n- `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.\n- `SESSION_CLOSED`: The session is closed and accepts no further commands.\n- `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request.\n- `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.",
+            "description": "- `CONTROL_SUPERSEDED`: Something newer already took the place of this request; read the current state. A later turn of the session already follows the lost one; nothing is queued.\n- `REQUEST_STALE`: The request was made against state that has since moved on. `details.reason_code` says why the turn's input is not run again: `source_edited`, its Slack message was edited since; `writer_unnamed`, asked for on the console, of a turn with no `created_by` that no member's routine opened. The turn's `continue_refused` says it before the call. Nothing is queued: send what is needed as a new message.\n- `SESSION_PAUSED`: The session is pausing or paused; resume it first.\n- `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.\n- `SESSION_STOPPED`: The session is stopping or stopped; resume it first. For a write to GitHub: an emergency stop or a revoked execution holds, so it was not done.\n- `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`).\n- `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.\n- `SESSION_CLOSED`: The session is closed and accepts no further commands.\n- `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request.\n- `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -220114,6 +221263,633 @@
           },
           "409": {
             "description": "- `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `settings_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that. Here `details.reason_code` is why no run opened, in the words of a skipped run's `reason`: `previous_run_open`, `budget_zero`, `agent_stopped` and the others. No run is recorded.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "AGENT_NOT_RUNNABLE",
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/routine-cards": {
+      "get": {
+        "operationId": "listRoutineCards",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "The routine cards of a session or a conversation",
+        "description": "The cards the agent put up when it was asked in words to make, change, stop, run or turn on a routine: the latest 200, oldest first. Give `session_id`, or `topic_id` for a one-to-one conversation of the caller's own. Nothing on a card is done until a person presses it (`POST /v1/routine-cards/{id}/press`). For whoever reads the session or the conversation: a session they may not read is 404, and a conversation that is not theirs has no cards. `channel_id` and `channel_name` are null when the caller is not told the channel. Signed in; API keys are refused. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "topic_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cards.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "id": "4d9b1f3e-6a2c-4e8b-9d57-1c0f8a6b3e25",
+                      "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                      "act": "change",
+                      "routine_id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                      "version": 1,
+                      "state": "open",
+                      "before": {
+                        "name": "Yesterday's failed deploys",
+                        "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                        "schedule": {
+                          "kind": "weekdays",
+                          "time": "09:00"
+                        },
+                        "time_zone": "Asia/Seoul"
+                      },
+                      "after": {
+                        "name": "Yesterday's failed deploys",
+                        "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                        "schedule": {
+                          "kind": "weekdays",
+                          "time": "10:00"
+                        },
+                        "time_zone": "Asia/Seoul"
+                      },
+                      "channel_id": "C0123456789",
+                      "channel_name": "deploys",
+                      "in_thread": false,
+                      "turn_id": "42",
+                      "decided_by_user_id": null,
+                      "decided_at": null
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListRoutineCardsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/routine-cards/{id}/press": {
+      "post": {
+        "operationId": "pressRoutineCard",
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Do what a routine card says",
+        "description": "Makes, changes, stops, runs or turns on the routine as the card says, as the caller: judged now, as the same act on the routine's own page is, its refusals included, and a refused card stays open. `version` is the one the caller was shown. `outcome` is `done` when it was carried out. It is `changed` when the card or the routine was changed since: nothing was done, and `card` is how it stands now, to be pressed anew. It is `over` when the card was already used, so a card is carried out once however many press it. A card in a session or conversation the caller may not read is 404. Writes the receipt of the act, which also names the agent and that a card was pressed. Signed in; API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "version": 1
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PressRoutineCardRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What came of the press, and the card after it.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "outcome": "done",
+                  "card": {
+                    "id": "4d9b1f3e-6a2c-4e8b-9d57-1c0f8a6b3e25",
+                    "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                    "act": "change",
+                    "routine_id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                    "version": 1,
+                    "state": "done",
+                    "before": {
+                      "name": "Yesterday's failed deploys",
+                      "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                      "schedule": {
+                        "kind": "weekdays",
+                        "time": "09:00"
+                      },
+                      "time_zone": "Asia/Seoul"
+                    },
+                    "after": {
+                      "name": "Yesterday's failed deploys",
+                      "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                      "schedule": {
+                        "kind": "weekdays",
+                        "time": "10:00"
+                      },
+                      "time_zone": "Asia/Seoul"
+                    },
+                    "channel_id": "C0123456789",
+                    "channel_name": "deploys",
+                    "in_thread": false,
+                    "turn_id": "42",
+                    "decided_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                    "decided_at": "2026-12-14T02:10:00.000Z"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PressRoutineCardResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `settings_unapproved` (the settings named never ran as the agent's own) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace owner sets one; a session's next message and its resume answer this too). Earlier settings the agent once ran on still start a session while the agent is active. An active agent no one administers (`without_manager`) is not refused for that. For a card that runs the routine: `details.reason_code` is why no run opened, as with `POST /v1/routines/{id}/run`.\n- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"

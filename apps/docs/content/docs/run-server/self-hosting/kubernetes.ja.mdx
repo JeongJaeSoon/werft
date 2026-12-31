@@ -195,8 +195,18 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 新しい設置では、worker を `<release namespace>-workers` という別の namespace に置きます。そのままにすることを勧めます。
 
 <Callout type="warn" title="worker を release namespace に置くと、worker を起動する権限でサーバーのキーを読めます">
-  `worker.namespace.name` に release namespace の名前を入れると、scheduler がその namespace の Secret（master key を含む）と Pod のログを読み、Secret・Pod・PVC を作成・削除できます。詳しいリスクは [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace) にあります。
+  `worker.namespace.name` に release namespace の名前を入れると、scheduler がその namespace の Secret（master key を含む）と Pod のログを読み、Secret・Pod・PVC を作成・削除できます。別の ServiceAccount（IRSA を含む）で Pod を起動したり、サーバーの Pod のイメージを変えたり削除したり、サーバーへの接続を受けたり、PVC の中身を読んだりもできます。worker ラベルを付けた Pod には、egress proxy と api への経路も開きます。
 </Callout>
+
+worker namespace を分ける場合は、次を確認します。
+
+- `imagePullSecrets` を使う場合は、同じ名前の Secret を worker namespace にも作ります。chart はコピーしません。
+- chart は release namespace の Pod Security Admission ラベルを移して付けます。別の値にするには `worker.namespace.podSecurity` で決めます。自分で作った namespace（`worker.namespace.create: false`）には、ラベルも自分で付けます。
+- `helm template` で描く GitOps 設置は、`worker.namespace.name` を自分で決めます。空にすると release namespace を使い、pull Secret の確認とラベルの移動も行いません。
+- chart が作った worker namespace は、`helm uninstall` の後も残ります。
+- 隔離確認を助ける hook の Role もここにあります。その token を持つのは release namespace の hook Pod だけで、worker Pod にはありません。
+  - `<fullname>-isolation-handoff`: 同じ名前の ConfigMap 1 つを読んで変更します。Secret と Pod には届きません。
+  - `<fullname>-isolation-vm`（`worker.vm.runtimeClassName` を設定した設置だけ）: Job を作り、隔離確認の Job 2 つを読み、専用 VM の確認 Job を削除します。Pod とイベントの一覧と Pod ログも読みます。Job の作成は名前で絞れないため、この namespace に Pod を起動できる権限です。hook が成功すると、Role とそのアカウントは削除されます。
 
 2. migrate Job と各 Deployment の rollout 完了を確認します。`slack.enabled: false` ならループから `slack` を除き、release 名に `werft` がなければ `<release>-werft-…` に変えます。
 
@@ -435,7 +445,7 @@ Job が 240 秒以内に終わらないと、設置やアップグレードが�
 
 ### ノードのポートの行を読む [#node-ports]
 
-ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。ほかのポートは試しません。**判定が `isolated` でも、この行を別に読みます。**
+ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあります。手順 3 の Job はノードの kubelet ポート `10250` と ssh ポート `22` にも接続を試し、判定の行の前に結果を残します。ほかのポートは試さず、EKS ではまだ測定していません。**判定が `isolated` でも、この行を別に読みます。**
 
 | 行 | 意味 | 対処 |
 | --- | --- | --- |

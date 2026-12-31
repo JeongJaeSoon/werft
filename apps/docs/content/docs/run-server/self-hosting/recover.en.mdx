@@ -108,6 +108,20 @@ docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 
+#### Read the scheduler's state [#scheduler-status]
+
+If new sessions do not start or the queue does not shrink, look at `scheduler --health`, `/tmp/scheduler-status.json` and the scheduler log. A pass ends with one of these exit codes.
+
+| Exit code | Meaning | What to do |
+| --- | --- | --- |
+| `0` | Finished | Nothing |
+| `75` | Skipped, as another pass is running | If it repeats and health fails, check whether two schedulers are up |
+| `76` | Finished, but some sessions keep failing to start | Find that session's `reason` in [the table above](#checkpoint-복원-실패시작-실패lease-상실) |
+| `77` | Waiting for the api to [apply the recorded deletions again](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | Follow the progress in the api log |
+| `1` | Failed | Fix the error in the log |
+
+Stopping the scheduler does not end the workers that are running.
+
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
 If the [primary owner](/members#primary-owner) knows their password, they sign in with **Emergency login** on the console's `/login` and turn off or fix the broken provider under **Settings > Organization > Login**. Only when that is not possible, use the commands below in the API container.
@@ -316,6 +330,8 @@ The Compose database starts with these settings on. Put them in a database you r
 | --- | --- |
 | `incompatible_checkpoint` fails again | It was retried without putting the runtime and settings back. Put them back and send `retry_restore`, or send `start_fresh` |
 | A recovery decision returns `409 REQUEST_STALE` | The session is already in another state. Read its details again |
+| `IsolationContractError` in the scheduler log after going back to an earlier version | Workers started by the newer version are left. Go forward to the newer version again, or remove those containers yourself |
+| An old worker stays for long after a setting changed | It is waiting for the running turn to end. Check by the `session_id` in the log that the session is stuck, then [terminate](/sessions/lifecycle#terminate) it. The turn that was running becomes `outcome_unknown` |
 | `reset-password` exits 3 | No active owner has that email. Check the **Members** screen |
 | `reset-password` exits 4 | That owner's login is blocked. Have another owner lift the block on the **Members** screen, then run it again |
 | Password sign-in does not work after turning off the provider | Another provider is still on. Run `enable-password` |

@@ -157,7 +157,7 @@ Then hand the work to a new session, which gets the repository from scratch. **B
 - `git push` is refused for a session under any of the first three. Disabling a member does not block other people's pushes.
 - Cancelled input and cut-off turns do not run again by themselves after the stop is lifted.
 - If the person you disabled knows the value of an agent API key, revoke that key too.
-- While its execution is alive, code inside the session can call the places that session is allowed. In a session isolated with docker, tools [can read that session's credentials](/run-server/self-hosting/explanation/isolation). Stop it before working out whether they were read.
+- While its execution is alive, code inside the session can call the places that session is allowed. In a session isolated with docker, tools [can read that session's credentials](/run-server/self-hosting/explanation/isolation#docker-session). Stop it before working out whether they were read.
 - The session's records and files [are not deleted](/run-server/self-hosting/data-locations).
 
 ### After lifting a GitHub App suspend [#app-suspend]
@@ -180,6 +180,7 @@ For an App connected through the settings document, pushes and clones may keep f
 | Revoking returns `409 REQUEST_STALE` (`details.reason_code` is `legacy_binding`) | The session runs in a Pod of the old kind that the server cannot bring down. Cut its connections and keys as in step 3, and have an operator bring that Pod down in the cluster |
 | The blocked-connections API returns `403` | It was called with an API key, or by someone who is not an owner, agent manager, or team member. Read it with a sign-in that has that right |
 | An `Egress allowed` line has no `session_id` | The proxy could not tell whose connection it was. Match it by time and host |
+| The proxy log repeats an `Egress allowed` line with port `3200`, `identity_missing: no_token` and `source: unknown` every `20` seconds | It is the response server waiting for its next turn. This is normal and needs no action |
 
 ## Roll back [#되돌리기]
 

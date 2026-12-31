@@ -59,6 +59,7 @@ import {
   Time,
   useNowFor,
 } from "./dm-topic.tsx";
+import { TurnRoutineCards } from "./routine-cards.tsx";
 
 type TalkMessage = Extract<DmTalkItem, { kind: "message" }>;
 type TalkAnswer = Extract<DmTalkItem, { kind: "answer" }>;
@@ -432,6 +433,15 @@ export function TalkFeed({
               words(outcome.answer)
             )}
           </ChatMessage>,
+        ),
+        line(
+          `c-${key}`,
+          <TurnRoutineCards
+            agentId={agent.id}
+            topicId={message.topic_id}
+            turnId={turn?.id}
+          />,
+          true,
         ),
       );
     else if (
