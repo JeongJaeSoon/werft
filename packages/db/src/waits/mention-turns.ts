@@ -1,0 +1,383 @@
+import {
+  CLOSING_ADMISSION_STATES,
+  type RequesterAuth,
+  UNFINISHED_TURN_STATUSES,
+} from "@werft-ai/contracts";
+import {
+  type BudgetRoot,
+  budgetRootOfTurn,
+  type GitHubMentionStore,
+  type MentionHolder,
+  type MentionItem,
+  type MentionTurnEnd,
+} from "@werft-ai/platform";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { turnRowPlace, workspaceStopHolds } from "../access-control/index.ts";
+import { agentIdOfRelease } from "../agents/index.ts";
+import { transactionWithBindingRetry } from "../control-shared.ts";
+import { newTurnSources } from "../conversations/index.ts";
+import { DB_NOW, dbNow } from "../db-clock.ts";
+import {
+  createMentionRows,
+  endWorkOf,
+  giveMentioned,
+  moveMention,
+} from "../github/index.ts";
+import type { Database } from "../queries.ts";
+import { sessions, turns } from "../schema.ts";
+import {
+  type AskerKindParticipation,
+  askerNow,
+  type CutTurnRequesterParticipation,
+  lastTextOfTurn,
+  lastTurnStatus,
+  mentionIdOf,
+  queueUnsentTurn,
+  requesterRootOf,
+  requesterStands,
+  sessionOutOfSight,
+  turnAwaitsInput,
+  turnCallerRefusal,
+} from "../sessions/index.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { wokenTurnCause } from "./held-cause.ts";
+import { sessionIdle } from "./woken-session-turns.ts";
+
+// A comment on GitHub as the turn of a session: which session has the issue
+// or pull request, whether it may take a turn now, and how that turn ended.
+
+export type MentionTurnParts = CutTurnRequesterParticipation &
+  AskerKindParticipation;
+
+/**
+ * How the session `s` stands for one more turn, but for its hiding. Made as it
+ * is used: the modules it is made of import each other.
+ */
+const standsNow = () => sql<"open" | "busy" | "stopped" | "ended">`CASE
+  WHEN s.source_deleted_at IS NOT NULL
+    OR s.admission_state IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}) THEN 'ended'
+  WHEN s.takeover_required_at IS NOT NULL OR s.admission_state <> 'active'
+    OR ${turnAwaitsInput(sql`s.id`)} THEN 'stopped'
+  WHEN NOT ${sessionIdle(sql`s.id`)} THEN 'busy'
+  WHEN coalesce(${lastTurnStatus(sql`s.id`)}
+    IN ('interrupted', 'cancelled', 'outcome_unknown'), false) THEN 'stopped'
+  ELSE 'open' END`;
+
+/** The sessions `github_work` rows name, newest work first, as they stand. */
+async function worksOf(
+  db: Database,
+  { workspaceId, githubRepositoryId, number }: MentionItem,
+  role: "holder" | "guest",
+): Promise<MentionHolder[]> {
+  const rows = rowsOf<{
+    session_id: string;
+    agent_id: string;
+    owner_id: string;
+    stands: Exclude<MentionHolder["stands"], "hidden">;
+  }>(
+    await db.execute(sql`
+      SELECT * FROM (
+        SELECT DISTINCT ON (k.agent_id) k.session_id, k.agent_id, s.owner_id,
+          (k.ended_at IS NULL) AS has_it, k.started_at, ${standsNow()} AS stands
+        FROM github_work k JOIN sessions s ON s.id = k.session_id
+        WHERE k.workspace_id = ${workspaceId}::uuid
+          AND k.github_repository_id = ${githubRepositoryId}
+          AND k.pull_request_number = ${number} AND k.role = ${role}
+        ORDER BY k.agent_id, k.ended_at IS NULL DESC, k.started_at DESC) one
+      ORDER BY has_it DESC, started_at DESC`),
+  );
+  return await Promise.all(
+    rows.map(async ({ session_id: sessionId, agent_id, owner_id, stands }) => ({
+      sessionId,
+      agentId: agent_id,
+      stands: (await sessionOutOfSight(db, owner_id, sessionId))
+        ? "hidden"
+        : stands,
+    })),
+  );
+}
+
+/** The requester of the session's first turn: whose work it has always been. */
+async function firstAsker(tx: Database, sessionId: string) {
+  const [first] = await tx
+    .select()
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId))
+    .orderBy(asc(turns.sequence))
+    .limit(1);
+  return first;
+}
+
+/** Whose budget the session's work is spent from. */
+export async function budgetRootOfSession(
+  db: Database,
+  sessionId: string,
+): Promise<BudgetRoot> {
+  const first = await firstAsker(db, sessionId);
+  return (first && budgetRootOfTurn(first)) ?? { kind: "none" };
+}
+
+/** The person who first asked for the session's work; null for no person. */
+export async function askerOfSession(
+  db: Database,
+  sessionId: string,
+): Promise<string | null> {
+  const first = await firstAsker(db, sessionId);
+  if (first === undefined) return null;
+  const root = requesterRootOf(first);
+  return root.requester_kind === "user" ? root.requester_id : null;
+}
+
+/** Whether the turn the session runs, or runs next, goes on for a mention. */
+export async function worksForMention(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [turn] = await db
+    .select({ auth: turns.requesterAuth })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        inArray(turns.status, [...UNFINISHED_TURN_STATUSES]),
+      ),
+    )
+    .orderBy(asc(turns.sequence))
+    .limit(1);
+  return mentionIdOf(turn?.auth) !== null;
+}
+
+/** The turn `t` goes on for the mention `id`, or for what such a turn awaited. */
+const turnFor = (id: string) =>
+  sql`t.requester_auth -> 'root' ->> 'mention_id' = ${id}`;
+
+export function createMentionStoreWith(
+  db: Database,
+  parts: MentionTurnParts,
+): GitHubMentionStore {
+  return {
+    ...createMentionRows(db),
+
+    async holder(item) {
+      const [now] = await worksOf(db, item, "holder");
+      return now ?? null;
+    },
+
+    guests: (item) => worksOf(db, item, "guest"),
+
+    hand: (mention, { sessionId, message, asksChange }) =>
+      transactionWithBindingRetry(db, async (tx) => {
+        // The workspace before the session, as its emergency stop locks them.
+        const stopped = await workspaceStopHolds(
+          tx,
+          mention.workspaceId,
+          "share",
+        );
+        const [session] = await tx
+          .select()
+          .from(sessions)
+          .where(
+            and(
+              eq(sessions.id, sessionId),
+              eq(sessions.workspaceId, mention.workspaceId),
+            ),
+          )
+          .for("update");
+        if (session === undefined) return { outcome: "ended" };
+        if (await sessionOutOfSight(tx, session.ownerId, sessionId)) {
+          return { outcome: "hidden" };
+        }
+        const [at] = rowsOf<{
+          stands: "open" | "busy" | "stopped" | "ended";
+          agent_id: string | null;
+        }>(
+          await tx.execute(sql`
+            SELECT ${standsNow()} AS stands,
+              ${agentIdOfRelease(sql`s.agent_release_id`)} AS agent_id
+            FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+        );
+        if (at === undefined || at.agent_id === null) {
+          return { outcome: "ended" };
+        }
+        if (at.stands !== "open") return { outcome: at.stands };
+        if (stopped) return { outcome: "busy" };
+        const first = await firstAsker(tx, sessionId);
+        if (first === undefined) return { outcome: "ended" };
+        // On the permission of whoever first asked for the work, as it is now.
+        const { root, judged } = await askerNow(
+          tx,
+          session.workspaceId,
+          requesterRootOf(first),
+          parts,
+        );
+        const stands = await requesterStands(
+          tx,
+          session,
+          {
+            actorId: null,
+            requesterKind: judged.requester_kind,
+            requesterId: judged.requester_id,
+            requesterAuth: judged.requester_auth,
+          },
+          parts,
+        );
+        const place = await turnRowPlace(tx, async () => [], first.id);
+        if (
+          !stands ||
+          (await turnCallerRefusal(
+            tx,
+            sessionId,
+            String(first.sequence),
+            place?.requesterUserId ?? null,
+          )) !== null
+        ) {
+          return { outcome: "not_permitted" };
+        }
+        const requesterAuth: RequesterAuth = {
+          method: "github_mention",
+          mention_id: mention.id,
+          root: { ...root, mention_id: mention.id },
+          ...(asksChange ? { asks_change: true as const } : {}),
+        };
+        const sequence = await queueUnsentTurn(tx, {
+          sessionId,
+          agentId: at.agent_id,
+          requesterAuth,
+          message,
+          sources: await newTurnSources(tx, { sessionId, slackMessage: null }),
+        });
+        await moveMention(tx, mention.id, {
+          state: "working",
+          agentId: at.agent_id,
+          sessionId,
+          turnSequence: sequence,
+          asksChange,
+          attempts: 0,
+          nextTryAt: DB_NOW,
+        });
+        return { outcome: "queued", sequence };
+      }),
+
+    async startedSession({ id, workspaceId }) {
+      const [row] = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          SELECT s.id FROM github_mentions m
+          JOIN sessions s ON s.workspace_id = m.workspace_id
+            AND s.created_at >= m.received_at
+          JOIN turns t ON t.session_id = s.id AND t.sequence = 1
+          WHERE m.id = ${id}::uuid AND m.workspace_id = ${workspaceId}::uuid
+            AND t.requester_auth ->> 'method' = 'github_mention'
+            AND t.requester_auth ->> 'mention_id' = ${id}
+          LIMIT 1`),
+      );
+      return row?.id ?? null;
+    },
+
+    started: (
+      mention,
+      { sessionId, agentId, asksChange, role, onPullRequest },
+    ) =>
+      db.transaction(async (tx) => {
+        const { workspaceId, repositoryId, githubRepositoryId, number } =
+          mention;
+        await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId))
+          .for("update");
+        if (role !== null) {
+          // The row of a session that is over, before a pass has ended it.
+          for (const one of await worksOf(tx, mention, role)) {
+            if (one.stands !== "ended") continue;
+            await endWorkOf(tx, one.sessionId, mention, await dbNow(tx));
+          }
+          await giveMentioned(tx, {
+            workspaceId,
+            agentId,
+            sessionId,
+            repositoryId,
+            githubRepositoryId,
+            pullRequestNumber: number,
+            role,
+            follow: onPullRequest,
+          });
+        }
+        await moveMention(tx, mention.id, {
+          state: "working",
+          agentId,
+          sessionId,
+          turnSequence: 1,
+          asksChange,
+          attempts: 0,
+          nextTryAt: DB_NOW,
+        });
+      }),
+
+    async turnEnd({ id, sessionId, turnSequence, answerId }) {
+      if (sessionId === null || turnSequence === null) {
+        throw new Error(`mention ${id} is of no turn`);
+      }
+      const told = answerId !== null;
+      // Of a wait that follows the pull request, what it wakes is no answer.
+      const [turn] = rowsOf<{
+        sequence: number;
+        status: string;
+        cause: string | null;
+        text: string | null;
+      }>(
+        await db.execute(sql`
+          SELECT t.sequence, t.status, ${wokenTurnCause} AS cause,
+            ${lastTextOfTurn(sql`t`)} AS text
+          FROM turns t WHERE t.session_id = ${sessionId}::uuid
+            AND ${turnFor(id)}
+            AND ${
+              told
+                ? sql`t.sequence > ${turnSequence}`
+                : // One cut off and run again by itself is the later one.
+                  sql`t.sequence >= ${turnSequence} AND t.requester_auth ->> 'method' <> 'wait'`
+            }
+            AND NOT EXISTS (SELECT 1 FROM agent_waits w
+              WHERE w.id::text = t.requester_auth ->> 'wait_id' AND w.follows_reviews)
+          ORDER BY t.sequence ${told ? sql`ASC` : sql`DESC`} LIMIT 1`),
+      );
+      if (turn === undefined) {
+        const [open] = rowsOf(
+          await db.execute(sql`
+            SELECT 1 FROM agent_waits w JOIN turns t
+              ON t.session_id = w.session_id AND t.sequence = w.armed_turn_sequence
+            WHERE w.session_id = ${sessionId}::uuid AND w.state <> 'ended'
+              AND NOT w.follows_reviews AND ${turnFor(id)} LIMIT 1`),
+        );
+        return { outcome: open === undefined ? "over" : "waits" };
+      }
+      return endOf(turn);
+    },
+  };
+}
+
+function endOf(turn: {
+  sequence: number;
+  status: string;
+  cause: string | null;
+  text: string | null;
+}): MentionTurnEnd {
+  const { sequence, cause, text } = turn;
+  switch (turn.status) {
+    case "completed":
+    case "failed":
+      return {
+        outcome:
+          cause === null ? "answered" : cause === "failed" ? cause : "refused",
+        sequence,
+        text,
+      };
+    case "interrupted":
+    case "cancelled":
+      return { outcome: "stopped", sequence, text: null };
+    case "outcome_unknown":
+      return { outcome: "failed", sequence, text: null };
+    default:
+      return { outcome: "running" };
+  }
+}

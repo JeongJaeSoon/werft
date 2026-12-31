@@ -54,6 +54,7 @@ export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
     parsed.data.method === "push_decision" ||
     parsed.data.method === "wait" ||
     parsed.data.method === "follow_up" ||
+    parsed.data.method === "github_mention" ||
     parsed.data.method === "person_routine"
   ) {
     return rootSlackKindOf(parsed.data.root);
@@ -110,7 +111,9 @@ export function recovererOf(
 ): ReceiptActor | null | undefined {
   const { data } = requesterAuthSchema.safeParse(turn?.requesterAuth);
   if (data?.recovered_by !== undefined) return data.recovered_by;
-  return data?.method === "push_decision" || data?.method === "wait"
+  return data?.method === "push_decision" ||
+    data?.method === "wait" ||
+    data?.method === "github_mention"
     ? recovererOf({ requesterAuth: data.root?.requester_auth ?? null })
     : undefined;
 }

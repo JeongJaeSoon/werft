@@ -70,7 +70,11 @@ import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
-import { onceAllowCovers, sessionAllowCovers } from "./request-places.ts";
+import {
+  mentionIdOf,
+  onceAllowCovers,
+  sessionAllowCovers,
+} from "./request-places.ts";
 import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import {
   announceInputWaitEnded,
@@ -388,6 +392,11 @@ export function createPostgresWorkerPendingStore(
         const auth = turn.requesterAuth as RequesterAuth | null;
         if (auth?.method === "person_routine") {
           return { outcome: "no_approver", scheduled: true };
+        }
+        // Asked for on GitHub, where nobody can press a card: the agent says
+        // there what it could not do. So for what such a turn waits for, too.
+        if (mentionIdOf(auth) !== null) {
+          return { outcome: "no_approver", onGitHub: true };
         }
         // A call the auto mode blocked, told to a person or not. Only a
         // registration that is new gets here, so a retry counts none.

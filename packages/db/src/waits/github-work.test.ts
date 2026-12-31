@@ -26,6 +26,7 @@ import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentUsage,
   agentWaits,
   catalogRepositories,
   githubApps,
@@ -33,6 +34,8 @@ import {
   githubWork,
   hiddenSessions,
   inboundEvents,
+  linkedAccounts,
+  memberships,
   sessionOutcomes,
   sessionPushes,
   sessions,
@@ -43,11 +46,12 @@ import { closeSessionRow } from "../sessions/recovery-control.ts";
 import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
 import {
   createPostgresCiStopStore,
+  createPostgresMentionStore,
   createPostgresWorkTakeOver,
   settleWork,
   signalWork,
 } from "../surface/github-work.ts";
-import { idOf } from "../testing/people.ts";
+import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
 import {
@@ -1265,6 +1269,102 @@ describe("another session goes on with it", () => {
   });
 });
 
+/** A comment on GitHub that calls the agent is the first session's turn, and runs. */
+async function calledOn({
+  asksChange = false,
+  authorId = randomInt(1_000, 1_000_000),
+} = {}) {
+  const store = createPostgresMentionStore(db);
+  const comment = randomInt(1_000, 1_000_000);
+  await store.take(
+    {
+      workspaceId: world.workspaceId,
+      repositoryId: REPOSITORY,
+      githubRepositoryId: GITHUB_REPOSITORY,
+      number: 7,
+      source: "comment",
+      commentId: comment,
+    },
+    { id: authorId, login: "mina", isBot: false },
+  );
+  const [mention] = await store.due(1);
+  if (mention === undefined) throw new Error("no mention");
+  expect(
+    await store.hand(mention, {
+      sessionId: first,
+      message: "A comment on GitHub called you.",
+      asksChange,
+    }),
+  ).toMatchObject({ outcome: "queued" });
+  return running(first);
+}
+
+describe("a turn a comment on GitHub asked for", () => {
+  const judged = async () => {
+    const context = await createPostgresGitHubGateStore(db).context(first);
+    return { mention: context?.mention, unasked: context?.unasked };
+  };
+  const links = async (authorId: number) => {
+    const who = await person(db, world.workspaceId, "member");
+    await db.insert(linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      userId: idOf(who),
+      provider: "github",
+      externalTenant: "github.com",
+      externalUserId: String(authorId),
+      verifiedVia: "github_oauth",
+      verifiedAt: new Date(),
+    });
+    return who;
+  };
+
+  test("has a merge judged by who wrote it, not by the owner who first asked for the work", async () => {
+    await opened(first, 7);
+    expect(await judged()).toEqual({ mention: undefined, unasked: false });
+    const authorId = 41;
+    await calledOn({ authorId });
+    expect(await judged()).toEqual({
+      mention: { authorId, permitted: false },
+      unasked: false,
+    });
+    await links(authorId);
+    expect((await judged()).mention).toEqual({ authorId, permitted: true });
+    await db.insert(agentUsage).values({
+      agentId: world.agentId,
+      workspaceId: world.workspaceId,
+      scope: "private",
+    });
+    expect((await judged()).mention).toEqual({ authorId, permitted: false });
+  });
+
+  test("so is a merge once its checks pass, in the turn they wake; a person's own message is theirs again", async () => {
+    await opened(first, 7);
+    const authorId = 41;
+    const who = await links(authorId);
+    const call = await calledOn({ authorId });
+    const commit = await pushes(first);
+    await waitsFor(call, { commitSha: commit }, "merge it once CI passes");
+    await ends(first);
+    await wake();
+    await readBoth(seen([]), failedOn(commit));
+    expect((await wake()).woken).toBe(1);
+    await running(first);
+    expect(await judged()).toEqual({
+      mention: { authorId, permitted: true },
+      unasked: false,
+    });
+    await db
+      .update(memberships)
+      .set({ disabledAt: new Date() })
+      .where(eq(memberships.userId, idOf(who)));
+    expect((await judged()).mention).toEqual({ authorId, permitted: false });
+    await ends(first);
+    await says(first, "merge it");
+    expect((await judged()).mention).toBeUndefined();
+  });
+});
+
 describe("failed checks", () => {
   /** The lines Slack is told of an end of fixes, or of the checks of a commit. */
   const toldLines = async () =>
@@ -1340,6 +1440,32 @@ describe("failed checks", () => {
     const commit = await pushes(first);
     await ends(first);
     expect(await checked(failedOn(commit))).toBe(4);
+    expect(await workNow()).toMatchObject({
+      fixesFailed: 0,
+      ciStoppedAt: null,
+    });
+  });
+
+  test("a comment on GitHub that asks for a change starts the count over, one that only asks does not", async () => {
+    await opened(first, 7);
+    await checked(failedOn(await pushes(first)));
+    await checked(failedOn(await fixes()));
+    await checked(failedOn(await fixes()));
+    await checked(failedOn(await fixes()));
+    const stopped = { fixesFailed: 3, ciStoppedAt: expect.any(Date) };
+    expect(await workNow()).toMatchObject(stopped);
+
+    /** The turns the checks of what the comment's turn pushed woke. */
+    const wokenAfter = async (asksChange: boolean) => {
+      await calledOn({ asksChange });
+      const before = (await wokenTurns(first)).length;
+      const commit = await pushes(first);
+      await ends(first);
+      return (await checked(failedOn(commit))) - before;
+    };
+    expect(await wokenAfter(false)).toBe(0);
+    expect(await workNow()).toMatchObject({ ciStoppedAt: expect.any(Date) });
+    expect(await wokenAfter(true)).toBe(1);
     expect(await workNow()).toMatchObject({
       fixesFailed: 0,
       ciStoppedAt: null,

@@ -47,7 +47,8 @@ import {
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { createPostgresAgentPushedBranches } from "./agent-pushed-branches.ts";
-import { sessionNeverMerges, sessionUnasked } from "./routine-of-turn.ts";
+import { mentionWriterOf } from "./mention-people.ts";
+import { sessionAskedBy, sessionNeverMerges } from "./routine-of-turn.ts";
 
 /** A row a later image wrote in another shape reads all false; no row reads as the default. */
 function ceilingOf(stored: unknown): GitHubCeiling {
@@ -406,6 +407,7 @@ export function createPostgresGitHubGateStore(
       const policy = githubPolicyOfRow(row);
       const emergencyStopped =
         (await emergencyStopHolds?.(db, sessionId)) === true;
+      const { unasked, mentionId } = await sessionAskedBy(db, sessionId);
       return {
         ownerId: row.ownerId,
         sessionId,
@@ -420,7 +422,18 @@ export function createPostgresGitHubGateStore(
         emergencyStopped,
         adminEnded: row.adminStop !== null,
         neverMerges: await sessionNeverMerges(db, sessionId),
-        unasked: await sessionUnasked(db, sessionId),
+        unasked,
+        // One whose row or agent is not there is no one's to answer for.
+        ...(mentionId === null
+          ? {}
+          : {
+              mention: (row.agentId === null
+                ? null
+                : await mentionWriterOf(db, mentionId, row.agentId)) ?? {
+                authorId: 0,
+                permitted: false,
+              },
+            }),
         repositoryId: row.repositoryId,
         attachedRepositoryIds: row.attachedRepositoryIds,
         repository:
