@@ -17,6 +17,8 @@ import {
   FieldLabel,
   Input,
   Page,
+  RowMenu,
+  RowMenuItem,
   Skeleton,
   Table,
   TableBody,
@@ -132,6 +134,32 @@ function Library() {
             </Button>
           </div>
         ) : undefined
+      }
+      phoneActions={
+        manages ? (
+          <RowMenu
+            label={t("agentSkills.add")}
+            trigger={{ children: <Plus aria-hidden="true" /> }}
+          >
+            {(close) => {
+              const add = (from: "repository" | "upload") => () => {
+                setOutcome(null);
+                setOpener(close());
+                setAdding(from);
+              };
+              return (
+                <>
+                  <RowMenuItem onSelect={add("repository")}>
+                    {t("skills.addGitHub")}
+                  </RowMenuItem>
+                  <RowMenuItem onSelect={add("upload")}>
+                    {t("skills.upload")}
+                  </RowMenuItem>
+                </>
+              );
+            }}
+          </RowMenu>
+        ) : null
       }
     >
       {/* The repositories are the managers' alone; a member has one view. */}

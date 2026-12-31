@@ -50,6 +50,25 @@ html {
   }
 }
 
+.web-shell__main {
+  /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+  @variant max-md {
+    /* A page's tabs and the rule under them, for a talk as high as the rest. */
+    &:has(> [data-slot="phone-tabs-place"]:not(:empty)) {
+      --werft-shell-tabs-h: calc(var(--werft-phone-tabs-height) + 1px);
+    }
+
+    /* Over the keyboard there is room for the talk, not for the bar. */
+    &:has(> [data-slot="page-flush"] textarea:focus) {
+      --werft-shell-foot: 0px;
+
+      & ~ [data-slot="phone-tab-bar"] {
+        display: none;
+      }
+    }
+  }
+}
+
 body {
   margin: 0;
   background: var(--werft-color-canvas);

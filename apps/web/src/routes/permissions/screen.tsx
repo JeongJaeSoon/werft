@@ -16,6 +16,8 @@ import {
   ConfirmDialog,
   Page,
   RefusalNote,
+  RowMenu,
+  RowMenuItem,
   Skeleton,
   Tabs,
   TabsContent,
@@ -258,6 +260,33 @@ function Editor({
               {t("permissions.import")}
             </Button>
           </>
+        )
+      }
+      phoneActions={
+        preview ? null : (
+          <RowMenu label={t("agentSkills.actions")}>
+            {(close) => (
+              <>
+                <RowMenuItem
+                  onSelect={() => {
+                    exportButton.current = close();
+                    setExporting(true);
+                  }}
+                >
+                  {t("permissions.export")}
+                </RowMenuItem>
+                <RowMenuItem
+                  reason={draft ? t("permissions.importOff") : undefined}
+                  onSelect={() => {
+                    importButton.current = close();
+                    setImported({ revision: data.revision, text: "" });
+                  }}
+                >
+                  {t("permissions.import")}
+                </RowMenuItem>
+              </>
+            )}
+          </RowMenu>
         )
       }
     >

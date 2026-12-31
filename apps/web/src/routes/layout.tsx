@@ -937,9 +937,13 @@ function ShellMain({
         "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
         // The fixed tab line covers the page's last 56px; the frame's own
         // 16 and this 16 keep 32 above it, and what sticks to the screen's
-        // foot stands on the line instead of under it.
+        // foot stands on the line instead of under it. A talk's box to write
+        // in stands right on it.
         tabs &&
-          "max-md:pb-[calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))] max-md:[--werft-shell-foot:var(--werft-layout-mobile-tabbar-height)]",
+          "max-md:pb-(--werft-shell-foot) max-md:[--werft-shell-foot:var(--werft-layout-mobile-tabbar-height)]",
+        tabs &&
+          !flush &&
+          "max-md:pb-[calc(var(--werft-shell-foot)+var(--werft-space-4))]",
       )}
     >
       {tabsRef ? (

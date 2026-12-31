@@ -37,10 +37,13 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  PhoneHeaderButton,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
   RowList,
+  RowMenu,
+  RowMenuItem,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -49,6 +52,7 @@ import {
   Textarea,
   type TimestampLocale,
 } from "@werft-ai/ui";
+import { Plus } from "lucide-react";
 import {
   type FormEvent,
   Fragment,
@@ -219,6 +223,32 @@ export function AchievementRulesScreen() {
           >
             {t("achievementRules.addRule")}
           </ReasonButton>
+        </>
+      }
+      phoneActions={
+        <>
+          <PhoneHeaderButton
+            asChild={true}
+            className="aria-disabled:opacity-50"
+            aria-label={t("achievementRules.addRule")}
+          >
+            <ReasonButton reason={writeReason} onClick={() => open("new")}>
+              <Plus aria-hidden="true" />
+            </ReasonButton>
+          </PhoneHeaderButton>
+          <RowMenu label={t("agentSkills.actions")}>
+            {(close) => (
+              <RowMenuItem
+                reason={setup.reason}
+                onSelect={() => {
+                  const button = close();
+                  if (button) setup.open(button);
+                }}
+              >
+                {t("decisionModel.setup")}
+              </RowMenuItem>
+            )}
+          </RowMenu>
         </>
       }
     >

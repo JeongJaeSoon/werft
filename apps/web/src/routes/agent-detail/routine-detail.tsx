@@ -547,6 +547,73 @@ function RoutineView({
           </>
         ) : undefined
       }
+      phoneActions={
+        toggle || editable || pickable ? (
+          <RowMenu
+            label={t("agent.routines.menu", { name: routine.name })}
+            disabled={act.isPending}
+          >
+            {(close) => {
+              const withheld = (off: object | undefined) =>
+                off && t("agent.routines.outsideChannel");
+              return (
+                <>
+                  {editable ? (
+                    <RowMenuItem
+                      reason={withheld(editOff)}
+                      onSelect={() => {
+                        close();
+                        clearSaid();
+                        setEditing(true);
+                      }}
+                    >
+                      {t("agent.routines.edit")}
+                    </RowMenuItem>
+                  ) : null}
+                  {pickable ? (
+                    <RowMenuItem
+                      reason={withheld(pickOff)}
+                      onSelect={() => {
+                        close();
+                        clearSaid();
+                        setPicking(true);
+                      }}
+                    >
+                      {t("agent.routines.pick.title")}
+                    </RowMenuItem>
+                  ) : null}
+                  {toggle ? (
+                    <RowMenuItem
+                      reason={withheld(toggleOff)}
+                      onSelect={() => {
+                        close();
+                        act.mutate(toggle);
+                      }}
+                    >
+                      {t(
+                        toggle === "pause"
+                          ? "agent.routines.pause"
+                          : "agent.routines.resume",
+                      )}
+                    </RowMenuItem>
+                  ) : null}
+                  {editable ? (
+                    <RowMenuItem
+                      reason={withheld(editOff) ?? (runOff && t(runOff))}
+                      onSelect={() => {
+                        close();
+                        act.mutate("run");
+                      }}
+                    >
+                      {t("agent.routines.runNow")}
+                    </RowMenuItem>
+                  ) : null}
+                </>
+              );
+            }}
+          </RowMenu>
+        ) : null
+      }
       stackBelow="wrap"
     >
       {outside.length > 0 ? (

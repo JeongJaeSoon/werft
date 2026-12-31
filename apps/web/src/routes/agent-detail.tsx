@@ -76,6 +76,7 @@ import {
 } from "./agent-detail/navigation.ts";
 import {
   NewSessionAction,
+  NewSessionButton,
   useNewSessionStart,
 } from "./agent-detail/new-session.tsx";
 import { OverviewTab } from "./agent-detail/overview-tab.tsx";
@@ -323,6 +324,15 @@ function AgentView({
       {words}
     </span>
   );
+  const stop = canStop ? (
+    <EmergencyStopButton
+      agent={agent}
+      landing={pageName}
+      onDone={(text) =>
+        onPlaced({ at: "page", outcome: { kind: "notice", text } })
+      }
+    />
+  ) : null;
   return (
     <Page
       // The way back is the trail above the title alone.
@@ -356,18 +366,13 @@ function AgentView({
                   audience={agent}
                   toHistory={historyLink}
                 />
-                {canStop ? (
-                  <EmergencyStopButton
-                    agent={agent}
-                    landing={pageName}
-                    onDone={(text) =>
-                      onPlaced({
-                        at: "page",
-                        outcome: { kind: "notice", text },
-                      })
-                    }
-                  />
-                ) : null}
+                {stop}
+              </>
+            ),
+            phoneActions: (
+              <>
+                {stop}
+                <NewSessionButton start={newSession} audience={agent} inMenu />
               </>
             ),
           }

@@ -40,9 +40,12 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  focusBack,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
+  RowMenu,
+  RowMenuItem,
   Text,
 } from "@werft-ai/ui";
 import { SquarePen } from "lucide-react";
@@ -346,12 +349,15 @@ export function NewSessionButton({
   start,
   audience,
   inBand = false,
+  inMenu = false,
 }: {
   readonly start: NewSessionStart;
   /** The agent the session is opened with. */
   readonly audience: SessionAudience;
   /** Drawn as the way on in a stopped session's band. */
   readonly inBand?: boolean;
+  /** The first item of the ⋯ on a phone's line, where a button has no room. */
+  readonly inMenu?: boolean;
 }) {
   const { agentId, reason, line } = start;
   const { t, locale } = useI18n();
@@ -361,6 +367,7 @@ export function NewSessionButton({
   const navigate = useNavigate();
   const fieldId = useId();
   const [open, setOpen] = useState(false);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [message, setMessage] = useState("");
   // The person's last choice here, until they pick in this dialog; a server
   // before `session_defaults`, or one sending a value this build does not
@@ -460,33 +467,50 @@ export function NewSessionButton({
       // The dialog says why through `create.error`.
       .catch(() => {});
   };
+  const change = (next: boolean) => {
+    if (create.isPending) return;
+    setOpen(next);
+    // Opened again, it starts from the person's choice as now saved.
+    if (next) setPicked(null);
+  };
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (create.isPending) return;
-        setOpen(next);
-        // Opened again, it starts from the person's choice as now saved.
-        if (next) setPicked(null);
-      }}
-    >
-      <DialogTrigger asChild>
-        <ReasonButton
-          className={
-            inBand
-              ? cn(
-                  buttonVariants({ variant: "outline", size: "sm" }),
-                  "border-border-strong",
-                )
-              : buttonVariants({ variant: "outline" })
-          }
-          reason={reason}
-        >
-          <SquarePen aria-hidden="true" />
-          {t(inBand ? "dm.newSession" : "agent.newSession")}
-        </ReasonButton>
-      </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+    <Dialog open={open} onOpenChange={change}>
+      {inMenu ? (
+        <RowMenu label={t("agentSkills.actions")}>
+          {(close) => (
+            <RowMenuItem
+              reason={reason}
+              onSelect={() => {
+                setOpener(close());
+                change(true);
+              }}
+            >
+              {t("agent.newSession")}
+            </RowMenuItem>
+          )}
+        </RowMenu>
+      ) : (
+        <DialogTrigger asChild>
+          <ReasonButton
+            className={
+              inBand
+                ? cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "border-border-strong",
+                  )
+                : buttonVariants({ variant: "outline" })
+            }
+            reason={reason}
+          >
+            <SquarePen aria-hidden="true" />
+            {t(inBand ? "dm.newSession" : "agent.newSession")}
+          </ReasonButton>
+        </DialogTrigger>
+      )}
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        {...(inMenu ? { onCloseAutoFocus: focusBack(opener) } : {})}
+      >
         <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
           <DialogHeader>
             <DialogTitle>{t("agent.newSession.title")}</DialogTitle>
