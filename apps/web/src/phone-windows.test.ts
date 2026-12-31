@@ -31,7 +31,7 @@ const PAGES: Readonly<Record<string, number>> = {
   "apps/web/src/routes/slack-app-approvals.tsx": 1,
   "apps/web/src/routes/workspace-github-repositories.tsx": 1,
   "packages/react/src/components/operations/model-calls/call-detail.tsx": 1,
-  // The panel beside a list, drawn by the eight below.
+  // The panel beside a list, drawn by the seven below.
   "packages/ui/src/patterns/detail-panel.tsx": 1,
 };
 
@@ -40,7 +40,6 @@ const PANELS = [
   "apps/web/src/routes/inbox.tsx",
   "apps/web/src/routes/my-sessions.tsx",
   "apps/web/src/routes/permissions/entry.tsx",
-  "apps/web/src/routes/roster.tsx",
   "apps/web/src/routes/session-carry.tsx",
   "apps/web/src/routes/team-directory.tsx",
   "packages/react/src/blocks/session-detail.tsx",
@@ -122,13 +121,13 @@ describe("the console's windows on a phone", () => {
     expect(own).toEqual([]);
   });
 
-  test("nineteen show one thing and cover the screen", () => {
+  test("eighteen show one thing and cover the screen", () => {
     expect(windows(pages)).toEqual(PAGES);
     const panels = [...files].flatMap(([path, text]) =>
       count(text, /<DetailPanel\b/g) > 0 ? [path] : [],
     );
     expect(panels.sort()).toEqual(PANELS);
-    expect(Object.keys(PAGES).length - 1 + PANELS.length).toBe(19);
+    expect(Object.keys(PAGES).length - 1 + PANELS.length).toBe(18);
   });
 
   test("every other rises from the bottom, and a new one is written down", () => {

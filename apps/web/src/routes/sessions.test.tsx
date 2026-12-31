@@ -1107,7 +1107,7 @@ describe("sessions list", () => {
     );
   });
 
-  test("in ja the sidebar row and the page title both say セッション管理", async () => {
+  test("in ja the title says すべてのセッション and the way beside it 自分のセッション", async () => {
     renderAt(
       "/sessions",
       {
@@ -1116,10 +1116,15 @@ describe("sessions list", () => {
       },
       "ja",
     );
-    await screen.findByRole("heading", { level: 1, name: "セッション管理" });
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "すべてのセッション",
+    });
     expect(
-      screen.getAllByRole("link", { name: /^セッション管理/ }).length,
-    ).toBeGreaterThan(0);
+      within(screen.getByRole("main"))
+        .getByRole("link", { name: "自分のセッション" })
+        .getAttribute("href"),
+    ).toBe("/my-sessions");
   });
 
   test("in ja a running row says 進行中 for the status and the duration", async () => {
@@ -1171,7 +1176,7 @@ describe("sessions list", () => {
       "Owner stop",
     ]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Sessions",
+      "All sessions",
     );
     // The start reads without its year; hovering it says how long ago.
     const time = row.querySelector("time") as HTMLElement;
@@ -1252,7 +1257,7 @@ describe("sessions list", () => {
     });
     expect(link.getAttribute("href")).toBe(`/sessions/${SESSION_ID}`);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "세션 관리",
+      "모든 세션",
     );
     const table = screen.getByRole("table", { name: "세션 표" });
     expect(
@@ -2352,9 +2357,9 @@ describe("sessions list", () => {
     expect(withSessionsFilter(paged, {})).toEqual({ status: "idle" });
   });
 
-  test("the menu links to it", async () => {
+  test("a member reaches it from beside the title of their own sessions", async () => {
     renderAt(
-      "/",
+      "/my-sessions",
       {
         "GET /v1/auth/me": () => json(200, memberMe()),
         "GET /v1/assigned-agents": () =>
@@ -2362,14 +2367,10 @@ describe("sessions list", () => {
       },
       "en",
     );
-    const nav = await screen.findByRole("navigation", { name: "Main menu" });
-    const link = await waitFor(() => {
-      const found = Array.from(nav.querySelectorAll("a")).find(
-        (anchor) => anchor.textContent === "Sessions",
-      );
-      if (!found) throw new Error("no Sessions link");
-      return found;
-    });
+    const link = await within(await screen.findByRole("main")).findByRole(
+      "link",
+      { name: "All sessions" },
+    );
     expect(link.getAttribute("href")).toBe("/sessions");
   });
 });

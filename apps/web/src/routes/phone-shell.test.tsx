@@ -35,8 +35,12 @@ const header = async () => {
   );
   return document.querySelector('[data-slot="phone-header"]') as HTMLElement;
 };
-const headerTitle = (line: HTMLElement) =>
-  line.querySelector('[data-slot="phone-header-title"]')?.textContent;
+/** A page's own title stands in for its list's, which CSS then hides. */
+const headerTitle = (line: HTMLElement) => {
+  const title = line.querySelector('[data-slot="phone-header-title"]');
+  const [own, list] = title?.querySelectorAll(":scope > span") ?? [];
+  return own && list ? own.textContent || list.textContent : title?.textContent;
+};
 const tabBar = () => screen.findByRole("navigation", { name: "탭 메뉴" });
 const tabs = (bar: HTMLElement) =>
   within(bar)
@@ -75,15 +79,15 @@ const answerable = (count: number, more = false) => ({
 });
 
 describe("the phone's header line", () => {
-  test("an owner page: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
-    renderAt("/agents", signedIn);
+  test("a page of More: its title on the line, the way back to More, no new conversation, the h1 kept for screen readers", async () => {
+    renderAt("/achievements", signedIn);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
+    await waitFor(() => expect(headerTitle(line)).toBe("성과"));
     const back = within(line).getByRole("link", { name: "뒤로" });
     expect(back.getAttribute("href")).toBe("/more");
-    expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
+    expect(within(line).queryByRole("button", { name: "새 대화" })).toBeNull();
     // Still the page's h1, so a page change has somewhere to put focus.
-    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
+    await screen.findByRole("heading", { level: 1, name: "성과" });
     expect(titledByLine()).toBe(true);
     expect(main().className).toContain(
       "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
@@ -91,8 +95,8 @@ describe("the phone's header line", () => {
   });
 
   test.each([
-    ["en", "Manage agents"],
-    ["ja", "エージェント管理"],
+    ["en", "Agents"],
+    ["ja", "エージェント"],
   ] as const)(
     "에이전트 목록의 머리 제목은 %s에서도 페이지 제목이다",
     async (locale, title) => {
@@ -105,9 +109,9 @@ describe("the phone's header line", () => {
   test.each([
     ["/", "현황"],
     ["/settings/workspace/", "일반"],
-    // The installed software opens from the session rules, whose row it is.
-    ["/settings/workspace/runtime/packages", "세션 규칙"],
-  ])("%s is named by its row: %s", async (path, title) => {
+    // It opens from the session rules, and says its own name.
+    ["/settings/workspace/runtime/packages", "설치된 프로그램"],
+  ])("%s says its page's name: %s", async (path, title) => {
     renderAt(path, signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe(title));
@@ -128,13 +132,21 @@ describe("the phone's header line", () => {
     expect(titledByLine()).toBe(true);
   });
 
-  test("the agent roster: the agents' title, no way back, and the design's [New conversation] pen for a person who can write sessions", async () => {
-    renderAt("/dm", signedIn);
+  test("the agents: their title, no way back, the new agent's button and no pen", async () => {
+    const { history } = renderAt("/agents", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
-    within(line).getByRole("button", { name: "새 대화" });
+    expect(within(line).queryByRole("button", { name: "새 대화" })).toBeNull();
     expect(titledByLine()).toBe(true);
+    // The page's own button is the line's, not twice.
+    const [add, ...others] = screen.getAllByRole("button", {
+      name: "새 에이전트",
+    });
+    expect(others).toEqual([]);
+    expect(line.contains(add as HTMLElement)).toBe(true);
+    await (await setupUser()).click(add as HTMLElement);
+    await waitFor(() => expect(history.location.pathname).toBe("/agents/new"));
   });
 
   test("the phone pen opens the new conversation dialog", async () => {
@@ -153,7 +165,7 @@ describe("the phone's header line", () => {
   };
   const MISSING_SCOPE = "워크스페이스의 멤버만 할 수 있습니다.";
   for (const [path, title] of [
-    ["/dm", "에이전트"],
+    ["/my-sessions", "내 세션"],
     ["/dm/agent-1", "대화"],
     // No fake for the session, so its read fails and the list's name stands in.
     ["/sessions/session-1", "내 세션"],
@@ -195,10 +207,10 @@ describe("the phone's header line", () => {
     });
   }
 
-  test("an owner page has no pen, for a person who cannot write sessions either", async () => {
+  test("the agents have no pen, for a person who cannot write sessions either", async () => {
     renderAt("/agents", readOnly);
     const line = await header();
-    await waitFor(() => expect(headerTitle(line)).toBe("에이전트 관리"));
+    await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
     expect(within(line).queryByRole("button", { name: "새 대화" })).toBeNull();
     expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
   });
@@ -227,10 +239,8 @@ describe("the phone's header line", () => {
     expect(
       within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
     ).toBe("/my-sessions");
-    // The line names the session but is no page's own title: the screen's
-    // h1 stays in view.
     await screen.findByRole("heading", { level: 1, name: /결제 오류 살피기/ });
-    expect(titledByLine()).toBe(false);
+    expect(titledByLine()).toBe(true);
   });
 
   test("a session puts its side panel's button on the line before [New conversation], and says neither its title nor its state twice", async () => {
@@ -407,8 +417,8 @@ describe("the phone's header line", () => {
         within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
       ).toBe("/more"),
     );
-    expect(headerTitle(line)).toBe("");
-    expect(titledByLine()).toBe(false);
+    expect(headerTitle(line)).toBe("현황");
+    expect(titledByLine()).toBe(true);
   });
 
   test("a workspace settings page no item names for a member leads back to the list of the settings pages", async () => {
@@ -421,7 +431,7 @@ describe("the phone's header line", () => {
         within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
       ).toBe("/more/settings"),
     );
-    expect(headerTitle(line)).toBe("");
+    expect(headerTitle(line)).toBe("설치된 프로그램");
   });
 
   test("my account leads back to More, where its row is", async () => {
@@ -446,17 +456,17 @@ describe("the phone's header line", () => {
   });
 
   // The members page and the usage page keep their title over every tab.
-  for (const [path, title] of [
-    ["/members/invites", "멤버"],
-    ["/operations/usage", "사용량"],
+  for (const [path, title, list] of [
+    ["/members/invites", "멤버", "/more/settings"],
+    ["/operations/usage", "사용량", "/more"],
   ] as const) {
-    test(`${path} is a tab of its item's page: the title on the line, back to More`, async () => {
+    test(`${path} is a tab of its item's page: the title on the line, back to ${list}`, async () => {
       renderAt(path, signedIn);
       const line = await header();
       await waitFor(() => expect(headerTitle(line)).toBe(title));
       expect(
         within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
-      ).toBe("/more");
+      ).toBe(list);
       expect(titledByLine()).toBe(true);
     });
   }
@@ -488,56 +498,81 @@ describe("the phone's header line", () => {
   }
 
   // Slack returns to the second address, still under its old name.
-  for (const path of [
-    "/account/api-keys/new",
-    "/settings/linked-accounts/slack",
-  ]) {
-    test(`${path} is under my account and leads back to it`, async () => {
+  for (const [path, title] of [
+    ["/account/api-keys/new", "새 개인 키"],
+    ["/settings/linked-accounts/slack", "연동 계정"],
+  ] as const) {
+    test(`${path} says its own title and leads back to my account`, async () => {
       renderAt(path, signedIn);
       const line = await header();
-      await waitFor(() => expect(headerTitle(line)).toBe("내 계정"));
+      await waitFor(() => expect(headerTitle(line)).toBe(title));
       expect(
         within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
       ).toBe("/account");
-      expect(titledByLine()).toBe(false);
+      expect(titledByLine()).toBe(true);
     });
   }
 });
 
 describe("the phone's tab line", () => {
-  test("four tabs in the prototype's order; on an owner page More is the current one", async () => {
-    renderAt("/agents", signedIn);
+  test("five tabs in the design's order; on a page of More that one is the current one", async () => {
+    renderAt("/achievements", signedIn);
     const bar = await tabBar();
-    expect(tabs(bar)).toEqual([
-      ["수신함", "/inbox", null],
-      ["에이전트", "/dm", null],
-      ["세션", "/my-sessions", null],
-      ["더보기", "/more", "page"],
-    ]);
+    await waitFor(() =>
+      expect(tabs(bar)).toEqual([
+        ["수신함", "/inbox", null],
+        ["에이전트", "/agents", null],
+        ["내 비서", "/agents/assistant", null],
+        ["세션", "/my-sessions", null],
+        ["더보기", "/more", "page"],
+      ]),
+    );
     expect(main().className).toContain(TABS_ROOM);
   });
 
-  test("on the conversations the agents tab is the current one", async () => {
-    renderAt("/dm", signedIn);
+  test("whoever has no assistant to open has no tab for one", async () => {
+    renderAt("/achievements", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
     const bar = await tabBar();
-    await waitFor(() =>
-      expect(
-        tabs(bar)
-          .filter(([, , current]) => current === "page")
-          .map(([name]) => name),
-      ).toEqual(["에이전트"]),
-    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(tabs(bar).map(([name]) => name)).toEqual([
+      "수신함",
+      "에이전트",
+      "세션",
+      "더보기",
+    ]);
   });
+
+  for (const [path, name] of [
+    ["/agents", "에이전트"],
+    ["/my-sessions", "세션"],
+    ["/sessions", "세션"],
+  ] as const) {
+    test(`on ${path} the ${name} tab is the only current one`, async () => {
+      renderAt(path, signedIn);
+      const bar = await tabBar();
+      await waitFor(() =>
+        expect(
+          tabs(bar)
+            .filter(([, , current]) => current === "page")
+            .map(([label]) => label),
+        ).toEqual([name]),
+      );
+    });
+  }
 
   for (const [path, tab] of [
     ["/inbox", "inbox"],
     ["/inbox/", "inbox"],
-    ["/dm", "agents"],
+    ["/agents", "agents"],
+    ["/agents/agent-1", "agents"],
+    ["/agents/assistant", "assistant"],
     ["/dm/agent-1", "agents"],
     ["/my-sessions", "sessions"],
+    ["/sessions", "sessions"],
     ["/more", "more"],
     ["/", "more"],
-    ["/sessions", "more"],
     ["/settings/workspace", "more"],
     ["/inboxes", "more"],
   ] as const) {
@@ -549,7 +584,7 @@ describe("the phone's tab line", () => {
   const noAgents = () => json(200, { items: [], next_cursor: null });
 
   test("the inbox tab counts the requests the reader may answer", async () => {
-    renderAt("/dm", {
+    renderAt("/more", {
       ...signedIn,
       "GET /v1/pending-requests": () => json(200, answerable(3)),
       "GET /v1/agents": noAgents,
@@ -564,7 +599,7 @@ describe("the phone's tab line", () => {
   });
 
   test("the inbox tab counts the setup the inbox lists too", async () => {
-    renderAt("/dm", {
+    renderAt("/more", {
       ...signedIn,
       "GET /v1/pending-requests": () => json(200, answerable(1)),
       "GET /v1/agents": () =>
@@ -600,7 +635,7 @@ describe("the phone's tab line", () => {
     const other = workAgent("남의 것", {
       summary: { slack_action: "install" },
     });
-    renderAt("/dm", {
+    renderAt("/more", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/pending-requests": () => json(200, answerable(0)),
       "GET /v1/assigned-agents": administered([mine, quiet]),
@@ -613,7 +648,7 @@ describe("the phone's tab line", () => {
   });
 
   test("a member whose agents' setup read failed draws no 0", async () => {
-    const { api } = renderAt("/dm", {
+    const { api } = renderAt("/more", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/pending-requests": () => json(200, answerable(0)),
       "GET /v1/assigned-agents": administered([workAgent("내 것")]),
@@ -630,7 +665,7 @@ describe("the phone's tab line", () => {
   });
 
   test("a member who administers no agent has no setup to wait for", async () => {
-    renderAt("/dm", {
+    renderAt("/more", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/pending-requests": () => json(200, answerable(1)),
       "GET /v1/assigned-agents": administered([]),
@@ -641,7 +676,7 @@ describe("the phone's tab line", () => {
   });
 
   test("a list cut short says there are more", async () => {
-    renderAt("/dm", {
+    renderAt("/more", {
       ...signedIn,
       "GET /v1/pending-requests": () => json(200, answerable(2, true)),
     });
@@ -655,7 +690,7 @@ describe("the phone's tab line", () => {
   });
 
   test("nothing to answer shows no count", async () => {
-    const { api } = renderAt("/dm", {
+    const { api } = renderAt("/more", {
       ...signedIn,
       "GET /v1/pending-requests": () => json(200, answerable(0)),
       "GET /v1/agents": noAgents,
@@ -674,7 +709,7 @@ describe("the phone's tab line", () => {
     ["is still out", () => new Promise<Response>(() => {})],
   ] as const) {
     test(`no request and a setup read that ${when} draws no 0`, async () => {
-      const { api } = renderAt("/dm", {
+      const { api } = renderAt("/more", {
         ...signedIn,
         "GET /v1/pending-requests": () => json(200, answerable(0)),
         "GET /v1/agents": agents,
@@ -690,7 +725,7 @@ describe("the phone's tab line", () => {
   }
 
   test("requests counted while the setup read failed say there may be more", async () => {
-    renderAt("/dm", {
+    renderAt("/more", {
       ...signedIn,
       "GET /v1/pending-requests": () => json(200, answerable(2)),
       "GET /v1/agents": () =>
@@ -702,7 +737,7 @@ describe("the phone's tab line", () => {
   });
 
   test("a list that failed draws no count", async () => {
-    const { api } = renderAt("/dm", {
+    const { api } = renderAt("/more", {
       ...signedIn,
       "GET /v1/pending-requests": () =>
         json(500, { error: { code: "INTERNAL", message: "down" } }),
@@ -720,7 +755,7 @@ describe("the phone's tab line", () => {
   });
 
   test("requests the reader may not read draw no count, though setup waits", async () => {
-    const { api } = renderAt("/dm", {
+    const { api } = renderAt("/more", {
       ...signedIn,
       "GET /v1/pending-requests": () => apiError(403, "FORBIDDEN", "Forbidden"),
       "GET /v1/agents": () =>
@@ -751,7 +786,7 @@ describe("the phone's tab line", () => {
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("대화"));
     const back = within(line).getByRole("link", { name: "뒤로" });
-    expect(back.getAttribute("href")).toBe("/dm");
+    expect(back.getAttribute("href")).toBe("/agents");
     expect(back.getAttribute("aria-current")).toBeNull();
     expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
     expect(main().className).not.toContain(TABS_ROOM);

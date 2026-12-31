@@ -14,7 +14,6 @@ import type {
   AgentManagersView,
   AuthMeResponse,
   CountAgentsResponse,
-  CountSessionsResponse,
   EffectivePermissions,
   ListAgentsResponse,
   ListAnswerablePendingRequestsResponse,
@@ -214,8 +213,6 @@ export function queryKeysOf(client: ApiClient) {
       q: string | undefined,
       limit?: number,
       withoutManager?: boolean,
-      teamId?: string,
-      awaitingBudget?: boolean,
     ) =>
       [
         s,
@@ -224,8 +221,6 @@ export function queryKeysOf(client: ApiClient) {
           pages: q ?? null,
           ...(limit ? { limit } : {}),
           ...(withoutManager ? { withoutManager } : {}),
-          ...(teamId ? { teamId } : {}),
-          ...(awaitingBudget ? { awaitingBudget } : {}),
         },
       ] as const,
     agentCounts: [s, "agents", { counts: true }] as const,
@@ -260,9 +255,6 @@ export function queryKeysOf(client: ApiClient) {
     waitingSessions: [s, "sessions", { status: "needs_input" }] as const,
     waitingSessionsBy: (relation: SessionRelation) =>
       [s, "sessions", { status: "needs_input", relation }] as const,
-    startedSessions: (status: StartedSessionStatus | null) =>
-      [s, "sessions", { list: "started", status }] as const,
-    startedSessionCounts: [s, "sessions", { counts: "started" }] as const,
     // Every agent's list matches agentSessionLists, so a session change
     // refreshes them all without knowing which agent it belongs to.
     agentSessionLists: [s, "sessions", { list: "agent" }] as const,
@@ -562,19 +554,9 @@ export function agentPagesQuery(
   limit?: number,
   /** Only the agents no one manages now. */
   withoutManager?: boolean,
-  /** Only the agents this team manages. */
-  teamId?: string,
-  /** Only the agents whose monthly budget is 0. */
-  awaitingBudget?: boolean,
 ) {
   return infiniteQueryOptions(
-    queryKeysOf(client).agentPages(
-      q,
-      limit,
-      withoutManager,
-      teamId,
-      awaitingBudget,
-    ),
+    queryKeysOf(client).agentPages(q, limit, withoutManager),
     ({ pageParam }) =>
       unwrap(
         client.GET("/v1/agents", {
@@ -584,8 +566,6 @@ export function agentPagesQuery(
               ...(q ? { q } : {}),
               ...(limit ? { limit } : {}),
               ...(withoutManager ? { without_manager: "true" as const } : {}),
-              ...(teamId ? { managing_team_id: teamId } : {}),
-              ...(awaitingBudget ? { awaiting_budget: "true" as const } : {}),
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
@@ -960,56 +940,6 @@ export function waitingSessionsByQuery(
       ) as Promise<ListSessionsResponse>,
     {
       refetchInterval: readOnceMore(),
-    },
-  );
-}
-
-/** The statuses the sidebar reads the caller's own sessions by. */
-export type StartedSessionStatus = "needs_input" | "running";
-
-/** How many of the caller's sessions the sidebar lists at most. */
-export const SIDEBAR_SESSION_ROWS = 6;
-
-/**
- * The first few sessions the caller started, newest first: those of
- * `status`, or of any status. The sidebar puts the lists together.
- */
-export function startedSessionsQuery(
-  client: ApiClient,
-  status: StartedSessionStatus | null,
-) {
-  return queryOptions(
-    queryKeysOf(client).startedSessions(status),
-    () =>
-      unwrap(
-        client.GET("/v1/sessions", {
-          params: {
-            query: {
-              relation: "started",
-              limit: SIDEBAR_SESSION_ROWS,
-              ...(status ? { status } : {}),
-            },
-          },
-        }),
-      ) as Promise<ListSessionsResponse>,
-    {
-      refetchInterval: readOnceMore(30_000),
-    },
-  );
-}
-
-/** How many sessions the caller started, by status and in all. */
-export function startedSessionCountsQuery(client: ApiClient) {
-  return queryOptions(
-    queryKeysOf(client).startedSessionCounts,
-    () =>
-      unwrap(
-        client.GET("/v1/sessions/counts", {
-          params: { query: { relation: "started" } },
-        }),
-      ) as Promise<CountSessionsResponse>,
-    {
-      refetchInterval: readOnceMore(30_000),
     },
   );
 }

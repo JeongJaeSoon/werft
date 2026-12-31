@@ -52,7 +52,7 @@ export function MoreSettingsScreen() {
         className="mt-4 flex min-h-(--werft-row-min-height) items-center gap-3 py-2.5 text-control text-muted-foreground no-underline hover:bg-hover hover:no-underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2 [&>svg]:size-4 [&>svg]:flex-none [&>svg]:stroke-[1.5]"
       >
         <ArrowLeft aria-hidden="true" />
-        {t("shell.backToAdmin")}
+        {t("shell.backToMenu")}
       </Link>
     </>
   );

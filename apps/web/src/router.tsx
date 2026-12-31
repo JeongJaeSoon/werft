@@ -26,6 +26,7 @@ import {
 import { slackInstallSearch } from "./routes/agent-detail/slack-install-search.ts";
 import { AgentDetailScreen } from "./routes/agent-detail.tsx";
 import { AgentsScreen, NewAgentScreen } from "./routes/agents.tsx";
+import { agentsSearch } from "./routes/agents-phone.tsx";
 import {
   NewAgentKeyScreen,
   NewApiKeyScreen,
@@ -117,11 +118,6 @@ import {
   type ProviderCallbackSearch,
   providerCallbackSearch,
 } from "./routes/provider-callback.tsx";
-import {
-  RosterScreen,
-  type RosterSearch,
-  rosterSearch,
-} from "./routes/roster.tsx";
 import { RuntimePackagesScreen } from "./routes/runtime-packages.tsx";
 import { SecretsScreen, secretsSearch } from "./routes/secrets.tsx";
 import {
@@ -375,12 +371,13 @@ const mySessions = createRoute({
   component: MySessionsScreen,
 });
 
-const dm = createRoute({
+// Where the agents to talk to had a list of their own.
+const formerRoster = createRoute({
   getParentRoute: () => authed,
   path: "/dm",
-  validateSearch: (search: Record<string, unknown>): RosterSearch =>
-    rosterSearch(search),
-  component: RosterScreen,
+  beforeLoad: () => {
+    throw redirect({ to: "/agents", replace: true });
+  },
 });
 
 const dmAgent = createRoute({
@@ -391,7 +388,7 @@ const dmAgent = createRoute({
   component: DmAgentScreen,
 });
 
-// The phone's fourth tab: the manager rows and the account.
+// The phone's last tab: the rest of the menu and the account.
 const more = createRoute({
   getParentRoute: () => authed,
   path: "/more",
@@ -813,6 +810,7 @@ const achievements = createRoute({
 const agents = createRoute({
   getParentRoute: () => authed,
   path: "/agents",
+  validateSearch: agentsSearch,
   component: AgentsScreen,
 });
 
@@ -886,7 +884,7 @@ const routeTree = root.addChildren([
     session,
     sessionCarry,
     mySessions,
-    dm,
+    formerRoster,
     dmAgent,
     more,
     moreSettings,

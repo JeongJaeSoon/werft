@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
@@ -171,6 +171,12 @@ export type SessionsPick = (typeof SESSIONS_PICKS)[number];
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+/** The one agent an address keeps a session list to, if it names one. */
+export const agentNamed = (search: Record<string, unknown>) =>
+  typeof search.agent_id === "string" && UUID.test(search.agent_id)
+    ? search.agent_id
+    : undefined;
+
 /**
  * The address after a filter change: a field left out keeps its value, null
  * clears it. The list's `from` is not carried over, so it opens on the first
@@ -211,12 +217,12 @@ export function sessionsSearch(
   const pick = SESSIONS_PICKS.find((name) => name === search.pick);
   const status = pick ? undefined : filterNamed(search.status);
   const relation = SESSION_RELATIONS.find((name) => name === search.relation);
-  const agentId = search.agent_id;
+  const agentId = agentNamed(search);
   return {
     ...(pick ? { pick } : {}),
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
-    ...(typeof agentId === "string" && UUID.test(agentId)
+    ...(agentId
       ? {
           agent_id: agentId,
           ...(search.left === 1 ? { left: 1 as const } : {}),
@@ -367,17 +373,25 @@ export function SessionsScreen() {
     go({});
     search.current?.focus();
   };
+  const stopById = stopsById ? (
+    <ToastProvider dismissLabel={t("common.dismiss")}>
+      <StopSessionById />
+    </ToastProvider>
+  ) : null;
   return (
     <Page
       title={t("menu.sessions")}
       description={t(countsAll ? "sessionList.adminIntro" : "sessions.intro")}
       actions={
-        stopsById ? (
-          <ToastProvider dismissLabel={t("common.dismiss")}>
-            <StopSessionById />
-          </ToastProvider>
-        ) : undefined
+        <>
+          <Button asChild variant="outline">
+            <Link to="/my-sessions">{t("menu.mySessions")}</Link>
+          </Button>
+          {stopById}
+        </>
       }
+      // The way back on the phone's line leads to one's own sessions.
+      phoneActions={stopById}
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
@@ -474,7 +488,7 @@ export function SessionsScreen() {
 }
 
 /** Keeps the list and its counts to one agent of those the viewer can see. */
-function AgentFilter({
+export function AgentFilter({
   value,
   onChange,
 }: {

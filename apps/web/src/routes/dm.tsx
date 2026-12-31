@@ -27,11 +27,11 @@ import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
+import { aboutOf } from "./agents-phone.tsx";
 import { AssistantTalk, type AssistantView } from "./dm-assistant.tsx";
 import { useDmPanel } from "./dm-panel.tsx";
 import { useTalkStanding } from "./dm-talk-data.ts";
 import { DmTalkScreen } from "./dm-talk-screen.tsx";
-import { aboutOf } from "./roster.tsx";
 
 export interface DmSearch {
   /** The thread open beside the talk. */

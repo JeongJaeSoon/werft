@@ -35,6 +35,7 @@ import {
   useTurnOff,
   useWatchPages,
   WatchPages,
+  type WatchScope,
   WatchThread,
   watchState,
   watchTitle,
@@ -51,7 +52,10 @@ type AllWatches = Awaited<
  */
 export function MyWatches({
   open,
+  scope,
 }: {
+  /** What `open` was read for. */
+  readonly scope: WatchScope;
   readonly open: UseQueryResult<AllWatches>;
 }) {
   const { t } = useI18n();
@@ -90,7 +94,7 @@ export function MyWatches({
         )}
         {data && data.ended_count > 0 ? (
           <EndedFold count={data.ended_count}>
-            <EndedItems />
+            <EndedItems scope={scope} />
           </EndedFold>
         ) : null}
       </div>
@@ -111,11 +115,11 @@ function NothingWatched() {
   );
 }
 
-function EndedItems() {
+function EndedItems({ scope }: { readonly scope: WatchScope }) {
   const { t } = useI18n();
   return (
     <WatchPages
-      pages={useWatchPages({}, "ended", true)}
+      pages={useWatchPages(scope, "ended", true)}
       loading={<Skeleton lines={2} label={t("agent.followUps.loading")} />}
       empty={<NothingWatched />}
     >

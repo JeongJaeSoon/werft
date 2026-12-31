@@ -29,13 +29,22 @@ import {
   PageIconProvider,
   PhoneHeader,
   PhoneHeaderButton,
+  PhonePlacesProvider,
   PhoneTab,
   PhoneTabBar,
   RefusalNote,
   SkipLink,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { Bot, ChevronLeft, Inbox, List, Menu, SquarePen } from "lucide-react";
+import {
+  Bot,
+  ChevronLeft,
+  Inbox,
+  LifeBuoy,
+  List,
+  Menu,
+  SquarePen,
+} from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -43,6 +52,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -53,6 +63,11 @@ import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import { agentPageOf } from "../components/agent-menu.tsx";
 import { AppSidebar } from "../components/app-sidebar.tsx";
+import {
+  isAssistantPath,
+  useAssistantLink,
+  useMyAssistant,
+} from "../components/assistant.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
 import { NewConversation } from "../components/new-conversation.tsx";
@@ -65,7 +80,6 @@ import { WindowSteps } from "../components/window-steps.tsx";
 import {
   CARRY_PATH,
   isAccountPath,
-  isWorkPath,
   SESSION_PATH,
   startsConversations,
   useInboxCount,
@@ -76,7 +90,6 @@ import {
   LOCALE_NAMES,
   LOCALES,
   type Locale,
-  type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useSavedLocale } from "../i18n/saved-locale.ts";
@@ -84,10 +97,10 @@ import {
   isSettingsPath,
   keepsSettingsColumn,
   listedScreenAt,
-  type NavGroup,
   type NavItem,
-  navItemFor,
-  useNavGroups,
+  type NavScreens,
+  rowAt,
+  useNavScreens,
   useWorkspaceSettingsNavGroups,
 } from "../menu/menus.ts";
 import { SCREENS } from "../menu/screens.ts";
@@ -265,7 +278,7 @@ function AuthedShell() {
   // nowhere else: the shell mounts again on every sign-in, so a stream a
   // refusal ended opens again with it.
   useConsoleStream(useCan("sessions:read"));
-  const groups = useNavGroups();
+  const screens = useNavScreens();
   const { client } = useWerft();
   const leaveSignedOut = useLeaveSignedOut();
   const sidebarId = useId();
@@ -280,7 +293,7 @@ function AuthedShell() {
   });
   const run = { pending: logout.isPending, run: () => logout.mutate() };
   const pathname = usePathname();
-  const head = usePhoneHead(groups, pathname);
+  const head = usePhoneHead(screens, pathname);
   const threadHead = useThreadHead(pathname);
   const icon = usePageIcon(pathname);
   useTabTitle(head.title);
@@ -288,13 +301,23 @@ function AuthedShell() {
   // the sidebar's rows by name in the document.
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null);
+  const [titlePlace, setTitlePlace] = useState<HTMLElement | null>(null);
+  const [tabsPlace, setTabsPlace] = useState<HTMLElement | null>(null);
+  const places = useMemo(
+    () =>
+      phone ? { title: titlePlace, actions: phoneSlot, tabs: tabsPlace } : null,
+    [phone, titlePlace, phoneSlot, tabsPlace],
+  );
   // Agents are drawn by the characters this list holds, on every screen.
   useQuery(agentsQuery(client));
+  // The assistant is a tab, so its talk keeps the tabs under it.
+  const onAssistant = isAssistantPath(pathname, useMyAssistant()?.id);
   const tabs =
     phone &&
-    ![SESSION_PATH, CARRY_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some((path) =>
-      path.test(pathname),
-    );
+    ((onAssistant && threadHead === null) ||
+      ![SESSION_PATH, CARRY_PATH, DM_AGENT_PATH, HIDDEN_STEP_PATH].some(
+        (path) => path.test(pathname),
+      ));
 
   return (
     // Phone header, sidebar, main, phone tabs in reading order. Below md
@@ -310,31 +333,35 @@ function AuthedShell() {
             head={threadHead ?? head}
             icon={head.own ? icon : null}
             slotRef={setPhoneSlot}
-            // A phone's header starts a new conversation on the work side's
-            // screens, the agent roster too, as the design draws it: it has
-            // no sidebar to hold the button. The account page and the teams
-            // are settings, where the design draws none.
-            work={threadHead === null && startsConversations(pathname)}
+            titleRef={setTitlePlace}
+            // It has no sidebar to hold the button.
+            starts={threadHead === null && startsConversations(pathname)}
           />
         ) : null}
         <AppSidebar
           id={sidebarId}
           openBelowMd={false}
-          groups={groups}
+          screens={screens}
           onNavigate={() => {}}
           logout={run}
         />
-        <ShellMain pathname={pathname} titled={phone && head.own} tabs={tabs}>
+        <ShellMain
+          pathname={pathname}
+          tabs={tabs}
+          tabsRef={phone ? setTabsPlace : undefined}
+        >
           <RefusalNote>{localeRefused && t(localeRefused)}</RefusalNote>
           {logout.error ? (
             <RefusalNote>
               {t("common.logoutFailed")} {t(errorKey(logout.error.code))}
             </RefusalNote>
           ) : null}
-          <PageBreadcrumbProvider breadcrumb={<PageTrail groups={groups} />}>
+          <PageBreadcrumbProvider breadcrumb={<PageTrail screens={screens} />}>
             <PageIconProvider icon={icon}>
               <PhoneHeaderSlotProvider value={phone ? phoneSlot : null}>
-                <Outlet />
+                <PhonePlacesProvider value={places}>
+                  <Outlet />
+                </PhonePlacesProvider>
               </PhoneHeaderSlotProvider>
             </PageIconProvider>
           </PageBreadcrumbProvider>
@@ -358,7 +385,6 @@ export function useShellLogout() {
 // The conversation screens fill the phone; they have their own way back and
 // no tab line under the message box.
 const DM_AGENT_PATH = /^\/dm\/([^/]+)\/?$/;
-const DM_LIST_PATH = /^\/dm\/?$/;
 
 // Under these items every address is a tab of one page, under the item's
 // title, not a screen of its own.
@@ -402,7 +428,6 @@ interface PhoneHead {
   readonly own: boolean;
   readonly back?:
     | NavItem["to"]
-    | "/dm"
     | "/more"
     | "/more/settings"
     | "/my-sessions"
@@ -445,14 +470,11 @@ function settingsBack(pathname: string): "/more" | "/more/settings" {
 
 /**
  * What a phone's header line says. An item's own page has its title there,
- * the h1's words; the owner side's and the settings' lead back to "More",
- * where the phone reaches them. A screen under an item names that item's
- * list and leads back to it, its own title staying in the page.
+ * the h1's words; one without a tab at the foot leads back to "More", where
+ * the phone reaches it. A screen under an item names that item's list and
+ * leads back to it, its own title staying in the page.
  */
-function usePhoneHead(
-  groups: readonly NavGroup[],
-  pathname: string,
-): PhoneHead {
+function usePhoneHead({ work, rest }: NavScreens, pathname: string): PhoneHead {
   const { t } = useI18n();
   const settings = useWorkspaceSettingsNavGroups();
   const { client } = useWerft();
@@ -490,7 +512,13 @@ function usePhoneHead(
   if (managedId === "new")
     return { title: t("agents.newTitle"), own: true, back: "/agents" };
   if (managedId === "assistant")
-    return { title: t("assistant.name"), own: true, back: "/agents" };
+    return {
+      title: t("assistant.settings"),
+      own: true,
+      ...(assistant?.usable && assistant.ready
+        ? { back: { talkWith: assistant.id, threads: false } }
+        : {}),
+    };
   const routineName = routine.data?.pages[0]?.routine.name;
   if (routinesOf && routineName && !routine.isError)
     return { title: routineName, own: true, back: { routinesOf } };
@@ -519,38 +547,24 @@ function usePhoneHead(
   if (/^\/more\/settings\/?$/.test(pathname)) {
     return { title: t("menu.workspaceSettings"), own: true, back: "/more" };
   }
-  // On either side's menu, the phone reaches the teams from "More".
-  if (/^\/teams\/?$/.test(pathname)) {
-    return { title: t("menu.teams"), own: true, back: "/more" };
-  }
-  // Nor is the account page, with its key forms and the accounts' callbacks.
+  // The account page, with its key forms and the accounts' callbacks.
   if (isAccountPath(pathname)) {
     const own = /^\/account\/?$/.test(pathname);
     return { title: t("menu.account"), own, back: own ? "/more" : "/account" };
   }
-  const work = groups[0];
-  // The settings come first: the owner side's "Workspace settings" row and the
+  // The settings come first: the menu's "Workspace settings" row and the
   // settings' "General" share an address, and the line says the page's own
   // word, as its h1 does.
-  const here = navItemFor([...settings, ...groups], pathname);
-  // The conversations are no row of the nav (the work side draws them), so
-  // the h1's own word stands for them: the agent roster at /dm says the
-  // agents' tab, and a conversation leads back to it.
-  if (DM_LIST_PATH.test(pathname)) {
-    return { title: t("shell.tab.agents"), own: true };
-  }
-  // Nor are the person's own sessions.
-  if (/^\/my-sessions\/?$/.test(pathname)) {
-    return { title: t("menu.mySessions"), own: true };
-  }
+  const pages = settings.flatMap(({ items }) => items);
+  const here = rowAt([...pages, ...work, ...rest], pathname);
   if (DM_AGENT_PATH.test(pathname)) {
     // Read from the cache the screen fills, as a session's title is.
     const agentId = DM_AGENT_PATH.exec(pathname)?.[1];
-    const name =
-      assistant?.id === agentId
-        ? t("assistant.mine")
-        : agents.data?.items.find((item) => item.id === agentId)?.name;
-    return { title: name ?? t("dm.title"), own: true, back: "/dm" };
+    const name = agents.data?.items.find((item) => item.id === agentId)?.name;
+    // The person's assistant has a tab of its own; the rest open from the list.
+    return assistant && assistant.id === agentId
+      ? { title: t("assistant.mine"), own: true }
+      : { title: name ?? t("dm.title"), own: true, back: "/agents" };
   }
   if (HIDDEN_CONVERSATION_PATH.test(pathname)) {
     return {
@@ -559,22 +573,30 @@ function usePhoneHead(
       back: "/sessions/hidden",
     };
   }
-  // A page no item names for this person still leads back to where the
-  // phone reaches the owner side, unless it is the work side's.
-  if (!here) {
-    return isWorkPath(pathname)
-      ? { own: false }
-      : { own: false, back: settingsBack(pathname) };
-  }
+  // A page no item names for this person still leads back to "More".
+  if (!here) return { own: false, back: settingsBack(pathname) };
   const own =
-    pathname === here.item.to ||
-    pathname === `${here.item.to}/` ||
+    pathname === here.to ||
+    pathname === `${here.to}/` ||
     ONE_PAGE_ITEMS.test(pathname);
-  const title = t(here.item.label);
-  if (!own) return { title, own, back: here.item.to };
-  return here.group === work
-    ? { title, own }
-    : { title, own, back: settingsBack(pathname) };
+  const title = t(here.label);
+  if (!own) return { title, own, back: here.to };
+  switch (here.id) {
+    // These have a tab of their own at the foot.
+    case "inbox":
+    case "mySessions":
+    case "agents":
+      return { title, own };
+    // The person's own come first, and lead to everyone's.
+    case "sessions":
+      return { title, own, back: "/my-sessions" };
+    default:
+      return {
+        title,
+        own,
+        back: pages.includes(here) ? "/more/settings" : "/more",
+      };
+  }
 }
 
 /**
@@ -601,14 +623,18 @@ function useThreadHead(pathname: string): PhoneHead | null {
 function ShellPhoneHeader({
   head,
   icon,
-  work,
+  starts,
   slotRef,
+  titleRef,
 }: {
   readonly head: PhoneHead;
   readonly icon: ReactNode;
-  readonly work: boolean;
+  /** Whether a new conversation starts from here. */
+  readonly starts: boolean;
   /** Receives where a screen's own header button goes. */
   readonly slotRef: (element: HTMLElement | null) => void;
+  /** Receives where a page under this one's list says its own title. */
+  readonly titleRef: (element: HTMLElement | null) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -636,25 +662,33 @@ function ShellPhoneHeader({
               {head.sub}
             </span>
           </>
-        ) : (
+        ) : head.own ? (
           head.title
+        ) : (
+          // Its own title once the page is drawn, its list's until then.
+          <>
+            <span ref={titleRef} className="peer/title empty:hidden" />
+            <span className="peer-[:not(:empty)]/title:hidden">
+              {head.title}
+            </span>
+          </>
         )
       }
       actions={
         <>
-          <span ref={slotRef} className="contents" />
-          <ShellNewChat work={work} />
+          <span ref={slotRef} data-slot="phone-header-actions" />
+          {starts ? <ShellNewChat /> : null}
         </>
       }
     />
   );
 }
 
-function ShellNewChat({ work }: { readonly work: boolean }) {
+function ShellNewChat() {
   const { t } = useI18n();
   const reason = useScopeReason("sessions:write");
   const agents = useWorkAgents();
-  return !work ? null : reason === undefined ? (
+  return reason === undefined ? (
     <NewConversation
       agents={agents}
       trigger={
@@ -682,16 +716,12 @@ function ShellNewChat({ work }: { readonly work: boolean }) {
   );
 }
 
-type PhoneTabId = "inbox" | "agents" | "sessions" | "more";
+type PhoneTabId = "inbox" | "agents" | "assistant" | "sessions" | "more";
 
-const PHONE_TABS: readonly {
-  readonly id: PhoneTabId;
-  readonly to: "/inbox" | "/dm" | "/my-sessions" | "/more";
-  readonly label: MessageKey;
-  readonly icon: typeof Inbox;
-}[] = [
+const PHONE_TABS = [
   { id: "inbox", to: "/inbox", label: "menu.inbox", icon: Inbox },
-  { id: "agents", to: "/dm", label: "shell.tab.agents", icon: Bot },
+  { id: "agents", to: "/agents", label: "menu.agents", icon: Bot },
+  { id: "assistant", label: "assistant.mine", icon: LifeBuoy },
   {
     id: "sessions",
     to: "/my-sessions",
@@ -699,23 +729,31 @@ const PHONE_TABS: readonly {
     icon: List,
   },
   { id: "more", to: "/more", label: "shell.tab.more", icon: Menu },
-];
+] as const;
 
-/** The tab a path belongs to: the work side's three, and "More" for the rest. */
-export function phoneTabOf(pathname: string): PhoneTabId {
+/** The tab a path belongs to: "More" for what has none of its own. */
+export function phoneTabOf(
+  pathname: string,
+  assistantId?: string | undefined,
+): PhoneTabId {
+  if (isAssistantPath(pathname, assistantId)) return "assistant";
   if (/^\/inbox(?:\/|$)/.test(pathname)) return "inbox";
-  if (/^\/dm(?:\/|$)/.test(pathname)) return "agents";
-  if (/^\/my-sessions(?:\/|$)/.test(pathname)) return "sessions";
+  if (/^\/(?:dm|agents)(?:\/|$)/.test(pathname)) return "agents";
+  if (/^\/(?:my-)?sessions(?:\/|$)/.test(pathname)) return "sessions";
   return "more";
 }
 
 function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
   const { t } = useI18n();
   const inbox = useInboxCount();
-  const current = phoneTabOf(pathname);
+  const assistant = useAssistantLink();
+  const current = phoneTabOf(pathname, useMyAssistant()?.id);
   return (
     <PhoneTabBar aria-label={t("shell.tabs")}>
       {PHONE_TABS.map((tab) => {
+        const link = "to" in tab ? { to: tab.to } : assistant;
+        // Whoever has no assistant has no tab for one.
+        if (link === null) return null;
         const count = tab.id === "inbox" ? inbox : undefined;
         return (
           <PhoneTab
@@ -739,9 +777,10 @@ function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
             countTone="attention"
           >
             <Link
-              to={tab.to}
+              {...link}
               // The current tab is this shell's to say: "More" stands for
-              // every owner page, and a link marks only its own address.
+              // many pages, and a link marks only its own address.
+              activeOptions={{ exact: true }}
               aria-current={tab.id === current ? "page" : undefined}
             >
               {t(tab.label)}
@@ -799,10 +838,10 @@ function useLeafShown(pathname: string): boolean {
  * The way up from the page, for the line above its title. A sidebar item's own
  * page has none: its title already says where it is.
  */
-function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
+function PageTrail({ screens }: { readonly screens: NavScreens }) {
   const { t } = useI18n();
   const pathname = usePathname();
-  const here = navItemFor(groups, pathname);
+  const here = rowAt([...screens.work, ...screens.rest], pathname);
   const leaf = useLeafShown(pathname);
   const agent = useTrailAgent(pathname);
   if (isSettingsPath(pathname)) {
@@ -816,7 +855,7 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
     );
   }
   if (!leaf) return null;
-  // A session is opened from the work side; it leads back to the person's own.
+  // A session leads back to the person's own.
   if (SESSION_PATH.test(pathname)) {
     return (
       <PageBreadcrumb label={t("shell.breadcrumb")}>
@@ -833,8 +872,8 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
     <PageBreadcrumb label={t("shell.breadcrumb")}>
       <PageBreadcrumbLink asChild>
         {/* The list is above this page, not this page. */}
-        <Link to={here.item.to} activeOptions={{ exact: true }}>
-          {t(here.item.label)}
+        <Link to={here.to} activeOptions={{ exact: true }}>
+          {t(here.label)}
         </Link>
       </PageBreadcrumbLink>
       {agent ? (
@@ -865,16 +904,16 @@ function useTrailAgent(pathname: string) {
 
 function ShellMain({
   pathname,
-  titled,
   tabs,
+  tabsRef,
   children,
 }: {
   /** The screen on show (see `usePathname`). */
   readonly pathname: string;
-  /** The phone's header line says the page's title. */
-  readonly titled: boolean;
   /** The phone's tab line is under the page. */
   readonly tabs: boolean;
+  /** On a phone, receives where a page's own tabs go. */
+  readonly tabsRef: ((element: HTMLElement | null) => void) | undefined;
   readonly children: ReactNode;
 }) {
   // A session's chat and a conversation fill the screen's height, so they
@@ -890,7 +929,7 @@ function ShellMain({
   });
   return (
     <Main
-      phoneTitled={titled}
+      phoneTitled={tabsRef !== undefined}
       className={cn(
         "web-shell__main flex w-full min-w-0 flex-col bg-background md:col-start-2 md:row-start-1",
         // Below md the header's back button is the way up, so the line above
@@ -903,6 +942,15 @@ function ShellMain({
           "max-md:pb-[calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))] max-md:[--werft-shell-foot:var(--werft-layout-mobile-tabbar-height)]",
       )}
     >
+      {tabsRef ? (
+        <div
+          ref={tabsRef}
+          data-slot="phone-tabs-place"
+          // The tabs' own look reads it off what is around them.
+          data-orientation="horizontal"
+          className="group/tabs"
+        />
+      ) : null}
       <InstallationNotices />
       {flush ? (
         <div

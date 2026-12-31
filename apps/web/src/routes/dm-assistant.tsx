@@ -18,6 +18,7 @@ import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { useHasPermission } from "../auth/guard.tsx";
 import { RosterStateText } from "../components/agent-state.tsx";
+import { AssistantGear } from "../components/assistant.tsx";
 import { adminNames, withAdminNames } from "../components/budget-zero.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -66,6 +67,7 @@ export function AssistantTalk({
           {t("assistant.about")}
         </Text>
       }
+      actions={phone ? undefined : <AssistantGear />}
       under={under && !phone}
     />
   );
@@ -73,9 +75,12 @@ export function AssistantTalk({
   return (
     <PageFrame className={CHAT_FRAME}>
       {phone ? null : head}
-      {held && phoneHeaderSlot && openThread === null && !listOpen
+      {phoneHeaderSlot && openThread === null && !listOpen
         ? createPortal(
-            <span className="me-1 md:hidden">{held}</span>,
+            <>
+              {held ? <span className="me-1">{held}</span> : null}
+              <AssistantGear phone={true} />
+            </>,
             phoneHeaderSlot,
           )
         : null}

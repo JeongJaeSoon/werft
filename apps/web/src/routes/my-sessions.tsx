@@ -22,6 +22,7 @@ import {
   DetailPanel,
   DetailPanelRoot,
   EmptyState,
+  FilterBar,
   Heading,
   KeyValueList,
   Page,
@@ -79,6 +80,8 @@ import {
   useSessionSource,
 } from "./session-overview.tsx";
 import {
+  AgentFilter,
+  agentNamed,
   loadError,
   SESSION_TAB_LABEL,
   type SessionTabCounts,
@@ -106,13 +109,19 @@ const STARTED = { relation: "started" } as const;
 
 export interface MySessionsSearch {
   readonly tab?: Exclude<MySessionsTab, "all">;
+  /** One agent's sessions; absent for every agent's. */
+  readonly agent_id?: string;
 }
 
 export function mySessionsSearch(
   search: Record<string, unknown>,
 ): MySessionsSearch {
   const tab = TABS.find((name) => name === search.tab);
-  return tab && tab !== "all" ? { tab } : {};
+  const agentId = agentNamed(search);
+  return {
+    ...(tab && tab !== "all" ? { tab } : {}),
+    ...(agentId ? { agent_id: agentId } : {}),
+  };
 }
 
 function tabCounts(
@@ -135,21 +144,26 @@ function tabCounts(
   };
 }
 
-/** The work side's list of the sessions the person started, with the picked one's details beside it. */
+/** The sessions the person started, with the picked one's details beside the list. */
 export function MySessionsScreen() {
   const { t } = useI18n();
   const { client } = useWerft();
-  const { tab = "all" } = mySessionsSearch(
+  const { tab = "all", agent_id: agentId } = mySessionsSearch(
     useSearch({ from: "/authed/my-sessions" }),
   );
+  const of = agentId ? { agent_id: agentId } : {};
   const [from, goTo] = useListFrom();
   const navigate = useNavigate({ from: "/my-sessions" });
-  const started = useSessionTabCounts(STARTED);
-  const watches = useQuery(allWatchesQuery(client, {}, "open"));
+  const started = useSessionTabCounts({ ...STARTED, ...of });
+  const watches = useQuery(allWatchesQuery(client, of, "open"));
   const marks = useSessionMarks(watches.data?.items);
   const counts = tabCounts(started.data, watches.data?.open_count);
   const tabRow = useActiveTabInView(tab, Object.values(counts).join());
-  const sessions = useListedSessions({ ...STARTED, ...TAB_FILTER[tab] });
+  const sessions = useListedSessions({
+    ...STARTED,
+    ...of,
+    ...TAB_FILTER[tab],
+  });
   const stale = sessions.isPlaceholderData;
   const total = counts[tab];
   const listed = useCursorPage({
@@ -176,7 +190,15 @@ export function MySessionsScreen() {
   const picked = rows.find((session) => session.id === opened.id) ?? rows[0];
   const busy = stale || listed.busy;
   return (
-    <Page title={t("menu.mySessions")} description={t("mySessions.intro")}>
+    <Page
+      title={t("menu.mySessions")}
+      description={t("mySessions.intro")}
+      actions={
+        <Button asChild variant="outline">
+          <Link to="/sessions">{t("menu.sessions")}</Link>
+        </Button>
+      }
+    >
       <DetailPanelRoot
         open={opened.open && picked?.id === opened.id}
         onOpenChange={opened.setOpen}
@@ -188,7 +210,7 @@ export function MySessionsScreen() {
             activationMode="manual"
             onValueChange={(next) =>
               void navigate({
-                search: mySessionsSearch({ tab: next }),
+                search: mySessionsSearch({ tab: next, agent_id: agentId }),
                 replace: true,
               })
             }
@@ -225,6 +247,17 @@ export function MySessionsScreen() {
               ))}
             </TabsList>
           </Tabs>
+          <FilterBar>
+            <AgentFilter
+              value={agentId}
+              onChange={(next) =>
+                void navigate({
+                  search: mySessionsSearch({ tab, agent_id: next }),
+                  replace: true,
+                })
+              }
+            />
+          </FilterBar>
           <DetailLayout>
             <div
               className={cn(
@@ -242,9 +275,11 @@ export function MySessionsScreen() {
                 <EmptyState
                   size="sm"
                   title={t(
-                    tab === "all"
-                      ? "mySessions.empty"
-                      : "sessionList.filter.empty",
+                    tab !== "all"
+                      ? "sessionList.filter.empty"
+                      : agentId
+                        ? "mySessions.emptyOf"
+                        : "mySessions.empty",
                   )}
                 />
               ) : (
@@ -271,7 +306,7 @@ export function MySessionsScreen() {
               (tab === "all" &&
                 watches.data &&
                 watches.data.open_count + watches.data.ended_count > 0) ? (
-                <MyWatches open={watches} />
+                <MyWatches open={watches} scope={of} />
               ) : tab === "all" && watches.isPending ? (
                 <Skeleton lines={2} label={t("agent.followUps.loading")} />
               ) : null}

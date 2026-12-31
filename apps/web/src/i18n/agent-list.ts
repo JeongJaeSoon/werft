@@ -12,10 +12,6 @@ export const agentListKo = {
   "agents.costSum": "비용 합계",
   "agents.costOf": "30일 비용은 세션과 대화의 비용을 더한 값입니다.",
   "agents.costWithheld": "볼 수 없음",
-  "agents.team.label": "팀",
-  "agents.team.all": "모든 팀",
-  "agents.team.empty": "이 팀이 담당하는 에이전트가 없습니다",
-  "agents.team.showAll": "모든 팀 보기",
   "agents.slackActionShort": "Slack 조치 필요",
   "agents.listWithheld":
     "전체 에이전트 목록은 오너만 봅니다. 새 에이전트를 만들면 아래 '내 담당 에이전트'에 나옵니다.",
@@ -73,10 +69,6 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.costOf":
     "The 30-day cost adds up the cost of sessions and conversations.",
   "agents.costWithheld": "Not visible to you",
-  "agents.team.label": "Team",
-  "agents.team.all": "All teams",
-  "agents.team.empty": "This team manages no agents",
-  "agents.team.showAll": "Show all teams",
   "agents.slackActionShort": "Slack needs attention",
   "agents.listWithheld":
     "Only owners can see the full agent list. Agents you create appear under 'My agents' below.",
@@ -166,10 +158,6 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.costSum": "費用合計",
   "agents.costOf": "30日間の費用は、セッションと会話の費用の合計です。",
   "agents.costWithheld": "表示できません",
-  "agents.team.label": "チーム",
-  "agents.team.all": "すべてのチーム",
-  "agents.team.empty": "このチームが担当するエージェントはありません",
-  "agents.team.showAll": "すべてのチームを表示",
   "agents.slackActionShort": "Slack の対応が必要",
   "agents.ownerless.alert": "管理者がいないエージェント {count}件",
   "agents.ownerless.alertText":

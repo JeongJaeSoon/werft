@@ -1,36 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import type {
-  AgentListItem,
-  AgentSlackAction,
-  SessionSummary,
-} from "@werft-ai/contracts";
+import type { AgentListItem, AgentSlackAction } from "@werft-ai/contracts";
 import {
   agentSlackActionsQuery,
   answerablePendingRequestsQuery,
   repositoryDockerNoticesQuery,
-  SIDEBAR_SESSION_ROWS,
-  sessionQuery,
-  startedSessionCountsQuery,
-  startedSessionsQuery,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import {
-  AgentFace,
-  piledCountText,
-  shortSessionId,
-} from "@werft-ai/react/components";
+import { AgentFace, piledCountText } from "@werft-ai/react/components";
 import {
   AppNavGroup,
   AppNavItem,
   AppNavList,
+  ItemCount,
   useAppNavRows,
 } from "@werft-ai/ui";
-import { Bot, ChevronRight, Inbox, List } from "lucide-react";
+import { Bot, ChevronRight, Inbox } from "lucide-react";
 import { agentsQuery } from "../api/queries.ts";
-import { useCan, useMe } from "../auth/guard.tsx";
+import { useCan } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { HiddenAgentTile } from "./agent-avatar.tsx";
+import { useOwnerlessAttention } from "./agent-ownerless.tsx";
 import {
   listedAgentState,
   RosterStateDot,
@@ -40,7 +29,7 @@ import { useAgentsAllowing } from "./assigned-agents.ts";
 import { AssistantNavItem } from "./assistant.tsx";
 import { useInboxProposals } from "./inbox-proposals.ts";
 import { NewConversation } from "./new-conversation.tsx";
-import { SessionStateDot } from "./session-state.tsx";
+import { type Attention, attentionOf } from "./skill-pending-marker.tsx";
 import { useSlackApprovals } from "./slack-approvals.tsx";
 
 /** An emergency stop holds the agent, whatever else it is. */
@@ -48,26 +37,11 @@ export function emergencyStopped(agent: AgentListItem): boolean {
   return listedAgentState(agent) === "emergencyStopped";
 }
 
-/**
- * The addresses the work side stands for: the inbox, the conversations with
- * agents, the person's own sessions and a session opened from them, and the
- * teams and account pages the account menu leads to. The sessions list itself
- * is the owner side's.
- */
-export function isWorkPath(pathname: string): boolean {
-  return (
-    /^\/(inbox|my-sessions|dm|teams)(\/|$)/.test(pathname) ||
-    isAccountPath(pathname) ||
-    SESSION_PATH.test(pathname) ||
-    CARRY_PATH.test(pathname)
-  );
-}
-
-/** The work side's screens whose phone header has the new-conversation button. */
+/** The screens whose phone header has the new-conversation button. */
 export const startsConversations = (pathname: string): boolean =>
-  isWorkPath(pathname) &&
-  !isAccountPath(pathname) &&
-  !/^\/teams(\/|$)/.test(pathname);
+  /^\/(inbox|my-sessions|dm)(\/|$)/.test(pathname) ||
+  SESSION_PATH.test(pathname) ||
+  CARRY_PATH.test(pathname);
 
 /** "My account", its pages, and where Slack and GitHub return to it. */
 export const isAccountPath = (pathname: string): boolean =>
@@ -94,52 +68,15 @@ function agentRank(agent: AgentListItem): number {
   return workingSessions(agent) > 0 ? RUNNING : REST;
 }
 
-function sessionRank(session: Pick<SessionSummary, "status">): number {
-  if (session.status === "needs_input") return WAITING;
-  return session.status === "running" || session.status === "queued"
-    ? RUNNING
-    : REST;
-}
-
-/** Stable: equal ranks keep the order they came in. */
-function byRank<T>(items: readonly T[], rank: (item: T) => number): T[] {
-  return items
-    .map((item, at) => ({ item, at, rank: rank(item) }))
-    .sort((a, b) => a.rank - b.rank || a.at - b.at)
-    .map(({ item }) => item);
-}
-
 /**
- * The agents the work side lists, in its order: those people can talk to,
- * and those an emergency stop holds, which say so. Drafts, paused and
- * archived agents are left out.
+ * The agents the menu lists, in its order: those people can talk to, and
+ * those an emergency stop holds, which say so. Drafts, paused and archived
+ * agents are left out. Equal ranks keep the order they came in.
  */
 export function workAgents(agents: readonly AgentListItem[]): AgentListItem[] {
-  return byRank(
-    agents.filter(
-      (agent) => agent.activation === "active" || emergencyStopped(agent),
-    ),
-    agentRank,
-  );
-}
-
-/**
- * The person's sessions from the lists read by status and the newest, each
- * once, in the work side's order.
- */
-export function workSessions(
-  lists: readonly (readonly SessionSummary[])[],
-): SessionSummary[] {
-  const seen = new Set<string>();
-  const merged: SessionSummary[] = [];
-  for (const list of lists) {
-    for (const session of list) {
-      if (seen.has(session.id)) continue;
-      seen.add(session.id);
-      merged.push(session);
-    }
-  }
-  return byRank(merged, sessionRank);
+  return agents
+    .filter((agent) => agent.activation === "active" || emergencyStopped(agent))
+    .sort((a, b) => agentRank(a) - agentRank(b));
 }
 
 /**
@@ -167,47 +104,6 @@ export function useWorkAgents(): readonly AgentListItem[] {
   const { client } = useWerft();
   const agents = useQuery(agentsQuery(client));
   return agents.data ? workAgents(agents.data.items) : [];
-}
-
-function useWorkSessions(currentId: string | undefined) {
-  const { client } = useWerft();
-  const canRead = useCan("sessions:read");
-  const me = useMe()?.user?.id;
-  const waiting = useQuery({
-    ...startedSessionsQuery(client, "needs_input"),
-    enabled: canRead,
-  });
-  const running = useQuery({
-    ...startedSessionsQuery(client, "running"),
-    enabled: canRead,
-  });
-  const newest = useQuery({
-    ...startedSessionsQuery(client, null),
-    enabled: canRead,
-  });
-  const counts = useQuery({
-    ...startedSessionCountsQuery(client),
-    enabled: canRead,
-  });
-  // The open session as its screen read it: one the person started shows
-  // here even when it is past the lists read.
-  const open = useQuery({
-    ...sessionQuery(client, currentId ?? ""),
-    enabled: false,
-  }).data;
-  const ordered = workSessions(
-    [waiting.data, running.data, newest.data].map((page) => page?.items ?? []),
-  );
-  return {
-    ordered,
-    current:
-      open !== undefined &&
-      currentId !== undefined &&
-      open.created_by?.user_id === me
-        ? (ordered.find((session) => session.id === currentId) ?? open)
-        : ordered.find((session) => session.id === currentId),
-    total: counts.data?.total ?? ordered.length,
-  };
 }
 
 /**
@@ -296,40 +192,66 @@ export function useInboxCount() {
   return { count, more: requests.more || proposals.more || !known };
 }
 
-/** The heading's link to a whole list: "전체 30 ›", named for what it opens. */
-function AllLink({
-  to,
-  name,
-  total,
+/** What waits in the pages of the agents, for whoever may settle it. */
+export function useAgentsAttention(): Attention {
+  const { t } = useI18n();
+  const count = useSlackApprovals().left;
+  return attentionOf([
+    useOwnerlessAttention(),
+    { count, label: t("slackApprovals.todo", { count }) },
+  ]);
+}
+
+/** The list of the agents and the pages beside it. */
+const AGENTS_PAGE = /^\/agents(?:\/(?:new|ownerless|slack-approvals))?\/?$/;
+
+/** The heading's link to every agent, with what waits there before it. */
+function AllAgentsLink({
+  waiting,
   onNavigate,
 }: {
-  readonly to: "/dm" | "/my-sessions";
-  readonly name: string;
-  readonly total: number | string;
+  readonly waiting: Attention;
   readonly onNavigate: () => void;
 }) {
   const { t } = useI18n();
-  const shown = t("shell.all", { count: total });
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const shown = t("shell.all");
+  const name = t("shell.agentsAll");
+  const waits = waiting.count > 0 ? [waiting.label] : [];
   return (
     <Link
-      to={to}
+      to="/agents"
       activeOptions={{ exact: true }}
-      // Starts with the words shown, so a voice command saying them reaches it.
-      aria-label={`${shown}, ${name}`}
-      title={name}
+      aria-current={AGENTS_PAGE.test(pathname) ? "page" : undefined}
+      // Starts with the word shown, so a voice command saying it reaches it.
+      aria-label={[shown, name, ...waits].join(", ")}
+      title={[name, ...waits].join(" · ")}
       onClick={onNavigate}
-      className="-my-1 -mr-1 inline-flex h-6 items-center gap-0.5 rounded-[var(--werft-radius-key)] px-1 font-normal text-subtle-foreground tabular-nums no-underline hover:bg-sidebar-hover hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text"
+      className="-my-1 -mr-1 inline-flex h-6 items-center gap-0.5 rounded-[var(--werft-radius-key)] px-1 font-normal text-subtle-foreground no-underline hover:bg-sidebar-hover hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text"
     >
+      {waits.length > 0 ? (
+        <span aria-hidden="true" className="mr-1 flex">
+          <ItemCount
+            count={waiting.count}
+            countLabel={undefined}
+            tone="attention"
+          />
+        </span>
+      ) : null}
       {shown}
       <ChevronRight aria-hidden="true" className="size-3 stroke-[1.5]" />
     </Link>
   );
 }
 
+/** The most agents listed; a short window draws fewer. */
+const AGENT_ROWS = 20;
+
 /**
- * The work side's list: the new conversation, the inbox, and the person's
- * agents and sessions, the first few of each and a way to all of them.
- * Folded, each list is one row with its total.
+ * The menu's list: the new conversation, the inbox, the person's assistant
+ * and the agents. Folded, the agents are one row with their total.
  */
 export function WorkNavList({
   label,
@@ -344,20 +266,15 @@ export function WorkNavList({
   });
   const agentId = AGENT_PATH.exec(pathname)?.[1];
   const agents = useWorkAgents();
-  const sessions = useWorkSessions(SESSION_PATH.exec(pathname)?.[1]);
   const inbox = useInboxCount();
-  const { ref, shown } = useAppNavRows(
-    [agents.length, sessions.total],
-    SIDEBAR_SESSION_ROWS,
-  );
+  const waiting = useAgentsAttention();
+  const { ref, shown } = useAppNavRows([agents.length], AGENT_ROWS);
   const agentRows = rowsShown(
     agents,
     shown,
     agents.find((agent) => agent.id === agentId),
   );
-  const sessionRows = rowsShown(sessions.ordered, shown, sessions.current);
   const agentsTotal = piledCountText(agents.length);
-  const sessionsTotal = piledCountText(sessions.total);
   return (
     <AppNavList aria-label={label} ref={ref}>
       <NewConversation agents={agents} onStarted={onNavigate} />
@@ -385,23 +302,29 @@ export function WorkNavList({
       <AppNavGroup
         label={t("shell.group.agents")}
         only="open"
-        action={
-          <AllLink
-            to="/dm"
-            name={t("shell.agentsAll")}
-            total={agentsTotal}
-            onNavigate={onNavigate}
-          />
-        }
+        action={<AllAgentsLink waiting={waiting} onNavigate={onNavigate} />}
       >
         <AppNavItem
           only="collapsed"
           icon={<Bot aria-hidden="true" />}
-          count={agentsTotal}
-          countFolded={countFolded(agents.length)}
+          {...(waiting.count > 0
+            ? {
+                count: waiting.count,
+                countFolded: countFolded(waiting.count),
+                countLabel: waiting.label,
+                countTone: "attention" as const,
+              }
+            : {
+                count: agentsTotal,
+                countFolded: countFolded(agents.length),
+              })}
           asChild={true}
         >
-          <Link to="/dm" activeOptions={{ exact: true }} onClick={onNavigate}>
+          <Link
+            to="/agents"
+            activeOptions={{ exact: true }}
+            onClick={onNavigate}
+          >
             {t("shell.agentsAll")}
           </Link>
         </AppNavItem>
@@ -425,79 +348,6 @@ export function WorkNavList({
           </AppNavItem>
         ))}
       </AppNavGroup>
-      <AppNavGroup
-        label={t("shell.group.sessions")}
-        only="open"
-        action={
-          <AllLink
-            to="/my-sessions"
-            name={t("shell.sessionsAll")}
-            total={sessionsTotal}
-            onNavigate={onNavigate}
-          />
-        }
-      >
-        <AppNavItem
-          only="collapsed"
-          icon={<List aria-hidden="true" />}
-          count={sessionsTotal}
-          countFolded={countFolded(sessions.total)}
-          asChild={true}
-        >
-          <Link to="/my-sessions" onClick={onNavigate}>
-            {t("shell.sessionsAll")}
-          </Link>
-        </AppNavItem>
-        {sessionRows.map((session) => (
-          <SessionNavRow
-            key={session.id}
-            session={session}
-            onNavigate={onNavigate}
-          />
-        ))}
-      </AppNavGroup>
     </AppNavList>
-  );
-}
-
-function SessionNavRow({
-  session,
-  onNavigate,
-}: {
-  readonly session: SessionSummary;
-  readonly onNavigate: () => void;
-}) {
-  const { t } = useI18n();
-  const title =
-    session.title ??
-    (session.title_deleted_at
-      ? t("session.sourceDeleted")
-      : shortSessionId(session.id));
-  const agent =
-    session.agent?.name ??
-    (session.agent_hidden ? t("session.agent.hidden") : undefined);
-  return (
-    <AppNavItem
-      only="open"
-      icon={
-        session.agent_hidden ? (
-          <HiddenAgentTile />
-        ) : (
-          <AgentFace agent={session.agent ?? { name: "" }} />
-        )
-      }
-      end={<SessionStateDot session={session} />}
-      title={agent ? `${agent} · ${title}` : title}
-      asChild={true}
-    >
-      <Link
-        to="/sessions/$id"
-        params={{ id: session.id }}
-        activeOptions={{ includeSearch: false }}
-        onClick={onNavigate}
-      >
-        {title}
-      </Link>
-    </AppNavItem>
   );
 }
