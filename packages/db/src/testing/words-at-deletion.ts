@@ -53,6 +53,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   conversations: "team_id channel_id channel_state channel_name",
   hidden_conversations:
     "slack_team_id slack_channel_id slack_thread_ts state reason delete_reason",
+  routine_cards: "act subject -before -changes target channel_id thread_ts",
   routine_proposals: "channel_id thread_ts -draft state found_by_search",
   task_proposal_sources: "team_id channel_id ts",
   task_proposals:

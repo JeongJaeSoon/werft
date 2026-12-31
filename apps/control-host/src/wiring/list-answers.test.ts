@@ -156,11 +156,23 @@ test("two routines of one agent, in a public channel and in a private one the re
     webCaller(world.workspaceId, reader, "member"),
     world.agents[0]?.agentId as string,
   );
+  const channels = await db
+    .select({ id: schema.routines.id, channelId: schema.routines.channelId })
+    .from(schema.routines);
   expect(
     Object.fromEntries(
-      items.map((routine) => [routine.channel_id, routine.allowed?.edit]),
+      items.map((routine) => [
+        channels.find(({ id }) => id === routine.id)?.channelId,
+        routine.allowed?.edit,
+      ]),
     ),
   ).toEqual({ C10: true, C11: true, C12: false });
+  // Slack says each is private now, and the reader is in none.
+  expect(items.map((routine) => routine.channel_id)).toEqual([
+    null,
+    null,
+    null,
+  ]);
 });
 
 test("two Slack apps in channels of one id, each with members of its own", async () => {

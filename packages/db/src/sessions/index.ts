@@ -270,6 +270,7 @@ export {
 export {
   attemptEndedTurn,
   newTurnQueue,
+  personSpoke,
   personWaitsOnTurn,
   runningTurnPersonFlags,
 } from "./queue-keys.ts";
