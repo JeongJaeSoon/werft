@@ -96,9 +96,10 @@
 | `task_proposal_sources` | `conversations` | Wache. 작업 제안이 나온 Slack 글의 자리(팀, 채널, ts)만 적고 본문은 없다. 글이 지워지면 이 표로 그 글을 출처로 가진 열린 제안을 찾는다 |
 | `task_proposals` | `conversations` | Wache. 에이전트가 스레드에 스스로 낸 작업 제안. 그 스레드의 첫 사람 답은 시각(`first_reply_at`)만 적고 본문은 없다. 제안한 turn이 지워지면 같이 지워진다 |
 | `agent_api_connections` | `extensions` | Takelage |
-| `agent_workspace_mcp_server_tools` | `extensions` | Takelage |
-| `agent_workspace_mcp_servers` | `extensions` | Takelage |
-| `agent_workspace_mcp_servers_off` | `extensions` | Takelage |
+| `agent_mcp_server_settings` | `extensions` | Takelage. 에이전트마다 켜거나 끈 MCP 서버와 막은 도구. 정하지 않은 짝은 줄이 없다 |
+| `agent_workspace_mcp_server_tools` | `extensions` | Takelage. 앞 판만 읽고 쓴다. `agent_mcp_server_settings`와 trigger로 맞는다 |
+| `agent_workspace_mcp_servers` | `extensions` | Takelage. 앞 판만 읽고 쓴다. `agent_mcp_server_settings`와 trigger로 맞는다 |
+| `agent_workspace_mcp_servers_off` | `extensions` | Takelage. 앞 판만 읽고 쓴다. `agent_mcp_server_settings`와 trigger로 맞는다 |
 | `api_connection_fields` | `extensions` | Takelage |
 | `api_connection_hosts` | `extensions` | Takelage |
 | `api_connection_keys` | `extensions` | Takelage. 키 값은 없고 단계(주인)와 판 번호만 적는다. 값은 `secret_values`에 봉해 둔다 |

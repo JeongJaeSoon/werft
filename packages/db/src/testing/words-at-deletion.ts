@@ -252,6 +252,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_github_settings:
     "repositories features actions_allow start_repository_id push_attached",
   agent_identities: "external_principal_id credential_ref",
+  agent_mcp_server_settings: "state blocked_tools",
   agent_releases:
     "id card_sha256 runtime_config_snapshot effective_tools policy_pins repository_id runtime_spec spec_source spec_source_digest spec_digest connection_id instructions_snapshot",
   agent_routine_digests: "starts_at ends_at time_zone",

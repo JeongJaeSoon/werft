@@ -7,6 +7,10 @@ import {
 } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
+import {
+  ONE_PLACE,
+  sharedCredentialRefs,
+} from "./access-control/shared-credential-refs.ts";
 import { APPLIED_MIGRATIONS_SQL } from "./migration-head.ts";
 import {
   type AppliedMigration,
@@ -205,15 +209,19 @@ async function applyPendingMigrations(
 ): Promise<MigrationRun> {
   const applied = await readApplied(client);
   const replaced = migrations.find(({ replaces }) => replaces)?.replaces;
-  const problem = migrationRefusal(
-    migrations,
-    applied,
-    applied.length === 0 && (await hasSessions(client)),
-  );
+  const pending = pendingMigrations(migrations, applied);
+  const problem =
+    migrationRefusal(
+      migrations,
+      applied,
+      applied.length === 0 && (await hasSessions(client)),
+    ) ??
+    (applied.length > 0 && pending.some(({ tag }) => tag === ONE_PLACE)
+      ? await sharedCredentialRefs(client)
+      : null);
   if (problem) {
     throw new Error(`Refusing to migrate, nothing was changed: ${problem}`);
   }
-  const pending = pendingMigrations(migrations, applied);
   let batch: Migration[] = [];
   for (const migration of pending) {
     if (!runsOutsideTransaction(migration.sql)) {
