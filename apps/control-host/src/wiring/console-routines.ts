@@ -23,6 +23,7 @@ import {
   type SurfaceBindingService,
 } from "@werft-ai/platform";
 import { wireLookAroundWatch } from "./look-around-watch.ts";
+import { wireCompanyMasking } from "./masking-rules.ts";
 import { wirePackageUpdates } from "./package-updates.ts";
 import { wireRoutineRunPlaces } from "./routine-run-places.ts";
 
@@ -59,6 +60,7 @@ export function wireConsoleRoutines(
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     threads: deps.threads,
     budgets: createPostgresAgentBudgetStore(db),
+    checked: wireCompanyMasking(db).checked,
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
     sharingOf,
@@ -87,4 +89,5 @@ export const wireRoutineCards = (db: Database, consoleOver: ConsoleRoutines) =>
     routines: createPostgresRoutineStore(db),
     consoleOver,
     console: consoleOver(),
+    checked: wireCompanyMasking(db).checked,
   });

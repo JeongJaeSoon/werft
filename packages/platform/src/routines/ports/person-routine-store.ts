@@ -29,6 +29,11 @@ export type PersonRoutineRecord = RoutinePerson & {
   id: string;
   name: string;
   instructions: string;
+  /**
+   * They hold a part the person was shown hidden, as in a draft the assistant
+   * wrote.
+   */
+  hiddenFromWriter: boolean;
   schedule: RoutineSchedule;
   timeZone: RoutineTimeZone;
   state: PersonRoutineState;
@@ -59,7 +64,7 @@ export type PersonRoutineRunRecord = {
 /** What a person writes of a routine. */
 export type PersonRoutineWords = Pick<
   PersonRoutineRecord,
-  "name" | "instructions" | "schedule" | "timeZone"
+  "name" | "instructions" | "hiddenFromWriter" | "schedule" | "timeZone"
 >;
 
 /** A routine as its person reads it, with its latest run. */

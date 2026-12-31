@@ -172,12 +172,31 @@ export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
 
 const routineRevisionSchema = z.int().min(0);
 
+/** What a save says of the parts hidden in the instructions it was made from. */
+export const hiddenPartsSentFields = {
+  hidden_digest: z.string().optional().meta({
+    description:
+      "The `hidden_digest` read with the instructions. The mark of each hidden part is sent back where it stands in them, and the part is kept there.",
+  }),
+  drop_hidden: z.boolean().optional().meta({
+    description:
+      "Saves though the mark of a hidden part is not in the instructions sent, which takes the part out of them. Without it such a save is refused as `hidden_part_missing`.",
+  }),
+};
+export const hiddenDigestField = {
+  hidden_digest: z.string().optional().meta({
+    description:
+      "Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save.",
+  }),
+};
+
 /** The instructions as the caller read them, changed or not. */
 export const saveRoutineInstructionsRequestSchema = z
   .object({
     instructions: messageInputSchema,
     /** The `revision` the caller read; left out, whatever is there now. */
     revision: routineRevisionSchema.optional(),
+    ...hiddenPartsSentFields,
   })
   .strict();
 export type SaveRoutineInstructionsRequest = z.infer<
@@ -194,6 +213,7 @@ export const editRoutineRequestSchema = z
     includes_dependabot_alerts: includesDependabotAlertsSchema.optional(),
     /** The `revision` the caller read. */
     revision: routineRevisionSchema,
+    ...hiddenPartsSentFields,
   })
   .strict();
 export type EditRoutineRequest = z.infer<typeof editRoutineRequestSchema>;
@@ -246,6 +266,7 @@ export const routineSchema = z
     name: z.string(),
     /** Null for a caller who may start work in its channel but not read the agent. */
     instructions: z.string().nullable(),
+    ...hiddenDigestField,
     found_by_search: toldChannelsReadSchema.nullable().optional().meta({
       description:
         "The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field.",

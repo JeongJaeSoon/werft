@@ -170,7 +170,7 @@ const saved = (
   store.saveAudited(
     world.workspaceId,
     routineId,
-    { instructions },
+    { instructions, hiddenFromWriter: false },
     {
       principal,
       receiptId: randomUUID(),
@@ -308,7 +308,7 @@ describe("what a routine keeps of who wrote its instructions", () => {
       await store.saveAudited(
         randomUUID(),
         id,
-        { instructions: "x" },
+        { instructions: "x", hiddenFromWriter: false },
         {
           principal: by(SAVER),
           receiptId: randomUUID(),
@@ -326,7 +326,11 @@ describe("what a routine keeps of who wrote its instructions", () => {
     await store.saveAudited(
       world.workspaceId,
       id,
-      { instructions: "list last week's pull requests", name: "renamed" },
+      {
+        instructions: "list last week's pull requests",
+        hiddenFromWriter: false,
+        name: "renamed",
+      },
       {
         principal: by(SAVER, "guest"),
         receiptId: randomUUID(),

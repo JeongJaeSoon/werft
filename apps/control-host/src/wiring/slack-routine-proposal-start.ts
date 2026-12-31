@@ -29,6 +29,7 @@ import {
   slackCallerOf,
   type TaskProposalStarter,
 } from "./chat-slack.ts";
+import { wireCompanyMasking } from "./masking-rules.ts";
 import { slackConnectUrl } from "./slack-shared.ts";
 
 /**
@@ -55,6 +56,7 @@ export function slackRoutineProposalStarter(deps: {
     messages: createPostgresRoutineProposalMessages(deps.db),
     logger: deps.logger,
     guestsIn: deps.guestsIn,
+    checked: wireCompanyMasking(deps.db).checked,
     sharingOf: channelSharingNow({
       ...deps,
       switchesOf: createPostgresSharedChannelReader(deps.db).switchesOf,

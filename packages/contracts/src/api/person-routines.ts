@@ -6,6 +6,7 @@ import {
   timestampSchema,
 } from "../shared/index.ts";
 import { messageInputSchema } from "../shared/message-text.ts";
+import { hiddenDigestField, hiddenPartsSentFields } from "./routines.ts";
 import { sessionTitleSchema } from "./session.ts";
 
 // The signed-in person's own routines with the assistant, from the console.
@@ -32,7 +33,7 @@ export type CreatePersonRoutineRequest = z.infer<
 >;
 
 export const editPersonRoutineRequestSchema = z
-  .object({ ...words, revision })
+  .object({ ...words, revision, ...hiddenPartsSentFields })
   .strict();
 export type EditPersonRoutineRequest = z.infer<
   typeof editPersonRoutineRequestSchema
@@ -48,6 +49,7 @@ export const personRoutineSchema = z
     id: z.uuid(),
     name: z.string(),
     instructions: z.string(),
+    ...hiddenDigestField,
     schedule: routineScheduleSchema,
     time_zone: z.string(),
     state: z.enum(["draft", "on", "paused", "ended"]).meta({

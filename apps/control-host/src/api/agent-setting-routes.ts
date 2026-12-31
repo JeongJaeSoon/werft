@@ -189,6 +189,7 @@ export function agentSettingRoutes(deps: {
     authorization,
     assistants,
     store: createPostgresPersonRoutineStore(db),
+    checked: wireCompanyMasking(db).checked,
   });
   return (router) => {
     registerAssistantRoutes(router, assistant);

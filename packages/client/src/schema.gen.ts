@@ -7951,7 +7951,7 @@ export interface paths {
         get: operations["getRoutine"];
         /**
          * Edit a routine
-         * @description Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. `includes_dependabot_alerts` changes whether a routine that updates a repository's packages also updates what its Dependabot alerts name. Only the workspace's owners may send it (403 `role`), and only for such a routine (400 `updates_not_task`); left out, it stays as it is. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.
+         * @description Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. `includes_dependabot_alerts` changes whether a routine that updates a repository's packages also updates what its Dependabot alerts name. Only the workspace's owners may send it (403 `role`), and only for such a routine (400 `updates_not_task`); left out, it stays as it is. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. Where the workspace's masking rules hide a part of the instructions from the caller, `hidden_digest` is sent as read and each mark is kept where it stands: a mark left out is 400 `hidden_part_missing` with the marks in `details.missing` unless `drop_hidden` is true, one that is not of these instructions is 400 `hidden_part_unknown`, one whose part the changed words would show is 400 `hidden_part_uncovered`, and another `hidden_digest` than now is 409 `routine_changed`. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -8045,7 +8045,7 @@ export interface paths {
         get?: never;
         /**
          * Save a routine's instructions
-         * @description Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. With `revision`, the save is refused as 409 `routine_changed` when another was made since the caller read the routine. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.
+         * @description Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. With `revision`, the save is refused as 409 `routine_changed` when another was made since the caller read the routine. Where the workspace's masking rules hide a part of the instructions from the caller, `hidden_digest` is sent as read and each mark is kept where it stands: a mark left out is 400 `hidden_part_missing` with the marks in `details.missing` unless `drop_hidden` is true, one that is not of these instructions is 400 `hidden_part_unknown`, one whose part the changed words would show is 400 `hidden_part_uncovered`, and another `hidden_digest` than now is 409 `routine_changed`. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -13414,6 +13414,10 @@ export interface components {
             };
             time_zone: string;
             revision: number;
+            /** @description The `hidden_digest` read with the instructions. The mark of each hidden part is sent back where it stands in them, and the part is kept there. */
+            hidden_digest?: string;
+            /** @description Saves though the mark of a hidden part is not in the instructions sent, which takes the part out of them. Without it such a save is refused as `hidden_part_missing`. */
+            drop_hidden?: boolean;
         };
         StartPersonRoutineRequest: {
             revision: number;
@@ -24772,6 +24776,8 @@ export interface components {
                 id: string;
                 name: string;
                 instructions: string;
+                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                hidden_digest?: string;
                 schedule: {
                     /** @constant */
                     kind: "once";
@@ -24834,6 +24840,8 @@ export interface components {
                 id: string;
                 name: string;
                 instructions: string;
+                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                hidden_digest?: string;
                 schedule: {
                     /** @constant */
                     kind: "once";
@@ -31128,6 +31136,8 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
+                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
@@ -31390,6 +31400,8 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
+                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
@@ -31529,6 +31541,8 @@ export interface components {
                 agent_id: string | null;
                 name: string;
                 instructions: string | null;
+                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
@@ -31669,6 +31683,8 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
+                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
@@ -31823,6 +31839,8 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
+                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {
@@ -31963,6 +31981,10 @@ export interface components {
             /** @description At most 32768 bytes of UTF-8, not whitespace alone */
             instructions: string;
             revision?: number;
+            /** @description The `hidden_digest` read with the instructions. The mark of each hidden part is sent back where it stands in them, and the part is kept there. */
+            hidden_digest?: string;
+            /** @description Saves though the mark of a hidden part is not in the instructions sent, which takes the part out of them. Without it such a save is refused as `hidden_part_missing`. */
+            drop_hidden?: boolean;
         };
         EditRoutineRequest: {
             /** @description Stored with runs of whitespace and line breaks collapsed to one space and the ends trimmed; at most 80 characters (grapheme clusters) after that. */
@@ -32003,6 +32025,10 @@ export interface components {
             /** @description Whether a routine with `updates_repository_id` also updates what the repository's Dependabot alerts name. Everyone in its channel then sees those alerts. Only for a workspace owner. Left out, a new routine does not, and an edited one stays as it is. */
             includes_dependabot_alerts?: boolean;
             revision: number;
+            /** @description The `hidden_digest` read with the instructions. The mark of each hidden part is sent back where it stands in them, and the part is kept there. */
+            hidden_digest?: string;
+            /** @description Saves though the mark of a hidden part is not in the instructions sent, which takes the part out of them. Without it such a save is refused as `hidden_part_missing`. */
+            drop_hidden?: boolean;
         };
         RunRoutineResponse: {
             /** Format: uuid */
@@ -32023,6 +32049,8 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
+                /** @description Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save. */
+                hidden_digest?: string;
                 /** @description The Slack channels a search found the posts in that the instructions were written from (`search`; `history` is empty), and when the first was found. `in_conversation` when the search was an earlier turn's of the conversation the routine was made in. Null for a routine made without a search, once a person changes its instructions, for a caller `instructions` is null for and for a guest; absent from a server older than the field. */
                 found_by_search?: {
                     history: {

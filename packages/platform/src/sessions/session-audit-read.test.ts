@@ -3,6 +3,7 @@ import {
   AUDIT_TOOL_CALLS_MAX_CHARS,
   type RoutineLocalTime,
 } from "@werft-ai/contracts";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import type { Caller } from "../access-control/policy.ts";
 import type { AuditMcpAccounts } from "./ports/session-unit-of-work.ts";
 import { sessionReads } from "./session-reads.ts";
@@ -52,6 +53,7 @@ function auditRead(
       authorization: {
         authorize: async () => ({ outcome: "allow" }),
       },
+      rulesOf: async () => companyRules({ name: "사번", regex: /staff-\d+/g }),
       reader: {
         listTurns: async () => ({ items, next_cursor: null }),
         auditStoredTexts: async (
@@ -489,4 +491,27 @@ test("a tool call read refused, or naming no turn, reads no event", async () => 
     await expect(read(turnId)).rejects.toMatchObject({ code: "NOT_FOUND" });
   }
   expect(asked).toEqual([]);
+});
+
+test("[보안] an audit read of a routine's run shows what the rules hide in what it was asked as hidden", async () => {
+  const startingRoutine = {
+    id: "r",
+    name: "nightly",
+    agentId: "a",
+    scheduleText: "daily",
+    schedule: { kind: "daily" as const, time: "09:00" as RoutineLocalTime },
+    timeZone: "Asia/Seoul",
+    deleted: false,
+  };
+  const words = { message: "about staff-1", person_message: "ask staff-1" };
+  const { turns } = await auditRead(null, [
+    { ...turn("web", null, "0"), ...words, startingRoutine },
+    { ...turn("web", null, "1"), ...words },
+  ] as never).read;
+  expect(
+    turns.items.map(({ message, person_message }) => [message, person_message]),
+  ).toEqual([
+    ["about [Hidden value: 사번]", "ask [Hidden value: 사번]"],
+    ["about staff-1", "ask staff-1"],
+  ]);
 });

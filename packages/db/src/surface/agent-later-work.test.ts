@@ -255,7 +255,7 @@ test("what was judged before the deletion and written after it turns on, makes, 
     await store.saveAudited(
       workspaceId,
       before.id,
-      { instructions: "go on" },
+      { instructions: "go on", hiddenFromWriter: false },
       { ...judged(), operation: "save_routine_instructions" },
     ),
     await store.runNowAudited(

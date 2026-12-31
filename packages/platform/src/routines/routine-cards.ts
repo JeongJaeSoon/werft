@@ -6,12 +6,14 @@ import {
   type RoutineSchedule,
   type RoutineScheduleInput,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import {
   type Caller,
   NOT_FOUND,
   reasonCodeOf,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { hiddenInstructions } from "./hidden-instructions.ts";
 import {
   type RoutineAsked,
   type RoutineCard,
@@ -112,8 +114,10 @@ export function createRoutineCards(deps: {
   /** The console's routines, saving through the store given. */
   consoleOver(store: RoutineStore): RoutineService;
   console: Pick<RoutineService, "get" | "preview">;
+  checked?: CheckedForWorkspace;
 }) {
   const { cards } = deps;
+  const hidden = hiddenInstructions(deps.checked);
 
   /** The routine, if the person may do `act` to it; else why not. */
   async function judged(
@@ -204,7 +208,14 @@ export function createRoutineCards(deps: {
       if (request.act !== "change") {
         return await shown({ ...card, act: request.act });
       }
-      const { instructions, schedule, timeZone } = request.changes;
+      const { instructions: written, schedule, timeZone } = request.changes;
+      const repeated =
+        written === undefined
+          ? undefined
+          : await hidden.repeated(workspaceId, routine.instructions, written);
+      // A mark would be saved where the hidden part was.
+      if (repeated === null) return refused("unavailable");
+      const instructions = repeated?.instructions;
       const name =
         request.changes.name && normalizeSessionTitle(request.changes.name);
       const read = readRoutineSchedule(
@@ -214,8 +225,11 @@ export function createRoutineCards(deps: {
       if ("problem" in read) return refused("bad_time");
       const changes: Partial<RoutineWords> = {
         ...(name && name !== routine.name && { name }),
+        // Where a part is hidden, that nothing changed would say what it is.
         ...(instructions !== undefined &&
-          instructions !== routine.instructions && { instructions }),
+          (instructions !== routine.instructions || repeated?.hides) && {
+            instructions,
+          }),
         ...(!isDeepStrictEqual(read.schedule, routine.schedule) && {
           schedule: read.schedule,
         }),
@@ -289,6 +303,7 @@ export function createRoutineCards(deps: {
           kind: "task",
           sources: null,
         },
+        card: true,
       });
       return;
     }
@@ -298,13 +313,18 @@ export function createRoutineCards(deps: {
     }
     switch (card.act) {
       case "change":
-        await service.edit(caller, routineId, {
-          name: after.name,
-          instructions: after.instructions,
-          schedule: asWritten(after.schedule),
-          time_zone: after.timeZone,
-          revision,
-        });
+        await service.edit(
+          caller,
+          routineId,
+          {
+            name: after.name,
+            instructions: after.instructions,
+            schedule: asWritten(after.schedule),
+            time_zone: after.timeZone,
+            revision,
+          },
+          { rewrites: card.changes.instructions !== undefined },
+        );
         return;
       case "stop":
         await service.pause(caller, routineId);

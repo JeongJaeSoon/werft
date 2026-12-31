@@ -1,0 +1,2 @@
+ALTER TABLE "person_routines" ADD COLUMN "hidden_from_writer" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "routines" ADD COLUMN "hidden_from_writer" boolean DEFAULT false NOT NULL;

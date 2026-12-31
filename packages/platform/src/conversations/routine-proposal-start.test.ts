@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationTurnId } from "@werft-ai/contracts";
+import { checkedWith } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 import type {
   RoutineProposalStartStore,
@@ -99,6 +101,13 @@ function world(
         if (input.closeFails) throw new Error("not_posted");
       },
     },
+    checked: <T>(_owner: unknown, run: () => T) =>
+      checkedWith(
+        {
+          rules: companyRules({ name: "Customer", regex: /C-\d+/g }),
+        },
+        run,
+      ),
     now: () => NOW,
     logger: {
       info: () => {},
@@ -131,6 +140,7 @@ describe("a press of a routine draft's [Start]", () => {
         timeZone: "Asia/Seoul",
         // 09:00 tomorrow in Seoul, not today's past one.
         nextRunAt: Date.parse("2026-12-18T00:00:00.000Z"),
+        hiddenFromWriter: false,
         audit: {
           principal: { ownerId: WORKSPACE },
           receiptId: expect.any(String),
@@ -208,6 +218,15 @@ describe("a press of a routine draft's [Start]", () => {
     const w = world({ started: "team_changed" });
     expect(await w.press()).toBe("unavailable");
     expect(w.closed).toEqual([]);
+  });
+
+  test("[보안] one whose card hid a part of the draft is kept as hiding it from the presser", async () => {
+    const instructions = "Sum up C-1234.";
+    const w = world({
+      proposal: { ...PROPOSAL, draft: { ...PROPOSAL.draft, instructions } },
+    });
+    expect(await w.press()).toBe("started");
+    expect(w.starts).toMatchObject([{ hiddenFromWriter: true }]);
   });
 
   test("a once whose time passed turns nothing on: no run is left to it", async () => {

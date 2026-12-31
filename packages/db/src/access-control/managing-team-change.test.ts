@@ -917,7 +917,7 @@ describe("what a change of managing team takes along", () => {
       routineStore.saveAudited(
         w.workspaceId,
         old.id,
-        { instructions: "edited" },
+        { instructions: "edited", hiddenFromWriter: false },
         { ...audit(), operation: "edit_routine", teamChangedAt },
       );
     const runNow = (teamChangedAt: string | null) =>

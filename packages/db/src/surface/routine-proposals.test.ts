@@ -650,6 +650,7 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
       workspaceId: WORKSPACE,
       proposalId,
       createdByUserId: PERSON,
+      hiddenFromWriter: false,
       teamChangedAt,
       schedule: read.schedule,
       timeZone: read.timeZone,
@@ -892,6 +893,29 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
     expect(await start(id)).toBe("started");
   });
 
+  test("[보안] keeps that its instructions hold what the presser was not shown", async () => {
+    const { id } = await proposed();
+    await starts().start({
+      workspaceId: WORKSPACE,
+      proposalId: id,
+      createdByUserId: PERSON,
+      hiddenFromWriter: true,
+      teamChangedAt: null,
+      schedule: read.schedule,
+      timeZone: read.timeZone,
+      nextRunAt: NEXT,
+      audit: {
+        principal: { ownerId: WORKSPACE },
+        receiptId: crypto.randomUUID(),
+      },
+    });
+    const { rows } = await client.query<{ hidden_from_writer: boolean }>(
+      "SELECT r.hidden_from_writer FROM routines r JOIN routine_proposals p ON p.routine_id = r.id WHERE p.id = $1",
+      [id],
+    );
+    expect(rows).toEqual([{ hidden_from_writer: true }]);
+  });
+
   test("pressed for a workspace that is not the proposal's it finds none and turns nothing on", async () => {
     const { id } = await proposed();
     const before = await routineCount();
@@ -900,6 +924,7 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
         workspaceId: crypto.randomUUID(),
         proposalId: id,
         createdByUserId: PERSON,
+        hiddenFromWriter: false,
         teamChangedAt: null,
         schedule: read.schedule,
         timeZone: read.timeZone,

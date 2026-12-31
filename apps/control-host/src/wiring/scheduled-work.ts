@@ -35,6 +35,7 @@ import {
   wouldAllow,
 } from "@werft-ai/platform";
 import type { HomeMove } from "./chat-slack.ts";
+import { wireCompanyMasking } from "./masking-rules.ts";
 
 export type ScheduledWorkDeps = {
   db: Database;
@@ -70,6 +71,7 @@ export const refusedBy = (error: unknown, codes: ReadonlySet<string>) =>
  */
 export function consoleScheduledWork(deps: ScheduledWorkDeps) {
   const { db, authorization } = deps;
+  const { checked } = wireCompanyMasking(db);
   const lookBacksOn = (deps.followUps ?? FOLLOW_UP_WAKING) === "on";
   const routines = createRoutineService({
     authorization,
@@ -78,6 +80,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     github: createPostgresAgentGitHubStore(db),
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     budgets: createPostgresAgentBudgetStore(db),
+    checked,
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
     sharingOf:
@@ -103,6 +106,7 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     authorization,
     assistants: createPostgresAssistantStore(db),
     store: personRoutineStore,
+    checked,
   });
   const followUps = createConversationFollowUpService({
     authorization,

@@ -52,6 +52,10 @@ export type RoutineRecord = {
   createdByUserId: string | null;
   name: string;
   instructions: string;
+  /** Who saved the instructions last; null where no person is known to have. */
+  writtenByUserId: string | null;
+  /** They hold a part that was hidden from that person as they saved them. */
+  hiddenFromWriter: boolean;
   /**
    * The channels a search found the posts in that the instructions were
    * written from; null for none, and once a person changes them.
@@ -117,7 +121,10 @@ export type RoutineCreateInput = Pick<
   Partial<
     Pick<
       RoutineRecord,
-      "foundBySearch" | "updatesRepositoryId" | "includesDependabotAlerts"
+      | "foundBySearch"
+      | "updatesRepositoryId"
+      | "includesDependabotAlerts"
+      | "hiddenFromWriter"
     >
   > & {
     /** Those the turn that proposed it was told of; none for a person's own. */
@@ -272,6 +279,12 @@ export type RoutineTurnOn = {
 /** What a person saves of a routine; what is left out stays as it is. */
 export type RoutineSave = {
   instructions: string;
+  hiddenFromWriter: boolean;
+  /**
+   * Written over a part the person was not shown: told as changed even where it
+   * is the same, which would tell them what the part was.
+   */
+  overHidden?: boolean;
   name?: string;
   /** Another schedule than it had, with that one's next time. */
   times?: Pick<RoutineRecord, "schedule" | "timeZone" | "nextRunAt">;

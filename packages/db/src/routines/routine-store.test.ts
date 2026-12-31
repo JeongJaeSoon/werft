@@ -1735,7 +1735,7 @@ describe("routine store", () => {
       store.saveAudited(
         world.workspaceId,
         id,
-        { instructions: "new" },
+        { instructions: "new", hiddenFromWriter: false },
         { ...by(right), operation: "edit_routine", teamChangedAt: null },
       );
     const watch = (id: string, right: RoutineRight) =>
@@ -1847,11 +1847,14 @@ describe("routine store", () => {
 
   test("an edit saves what it names under the next revision, refuses an older one, and its receipt names what changed, when it ran before and runs since, and none of the words", async () => {
     const routine = await created({ nextRunAt: 1_900_000_000_000 });
-    const edit = (save: Omit<RoutineSave, "instructions">, words = "new") =>
+    const edit = (
+      save: Omit<RoutineSave, "instructions" | "hiddenFromWriter">,
+      words = "new",
+    ) =>
       store.saveAudited(
         world.workspaceId,
         routine.id,
-        { instructions: words, ...save },
+        { instructions: words, hiddenFromWriter: false, ...save },
         { ...audit(), operation: "edit_routine", teamChangedAt: null },
       );
     const times = {
@@ -2003,6 +2006,7 @@ describe("routine store", () => {
       routine.id,
       {
         instructions: "x",
+        hiddenFromWriter: false,
         times: { ...routine, nextRunAt },
       },
       { ...audit(), operation: "edit_routine", teamChangedAt: null },

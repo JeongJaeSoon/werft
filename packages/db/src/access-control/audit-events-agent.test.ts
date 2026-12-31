@@ -626,7 +626,7 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     await store.saveAudited(
       world.workspaceId,
       routine.id,
-      { instructions: words, name: words },
+      { instructions: words, hiddenFromWriter: false, name: words },
       { ...audit(), operation: "edit_routine", teamChangedAt: null },
     );
     for (const block of [null, null]) {

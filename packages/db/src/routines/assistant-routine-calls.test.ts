@@ -6,13 +6,15 @@ import {
   expect,
   test,
 } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   createAssistantRoutines,
   type OwnRoutineWords,
   type WorkerGateway,
 } from "@werft-ai/platform";
+import { checkedWith } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -39,6 +41,7 @@ beforeAll(async () => {
   tools = createAssistantRoutines({
     calls: createPostgresAssistantRoutineCalls(db),
     consoleOrigin: "https://werft.example.com",
+    checked: (_owner, run) => checkedWith({ rules: RULES }, run),
   });
 }, 60_000);
 afterAll(() => client.close());
@@ -52,6 +55,7 @@ const WORDS: OwnRoutineWords = {
   schedule: { kind: "daily", time: "09:00" },
   time_zone: "Asia/Seoul",
 };
+const RULES = companyRules({ name: "Customer", regex: /C-\d+/g });
 const LATER = { nextRunAt: Date.now() + 86_400_000 };
 
 /** A worker answering a message its person wrote, signed in on the web. */
@@ -154,6 +158,55 @@ describe("the assistant's tools for its person's routines", () => {
       message: "The schedule's one run is past",
     });
     expect(await own()).toEqual([]);
+  });
+});
+
+describe("[보안] what the assistant writes for its person", () => {
+  const customer = `C-${randomInt(1000, 10_000)}`;
+  const draftedWords = async (instructions: string, replaces: string | null) =>
+    tools.draft(mine.call, { ...WORDS, instructions }, replaces);
+  const draft = async () => {
+    const [row] = await db
+      .select({
+        instructions: routinesTable.instructions,
+        hidden: routinesTable.hiddenFromWriter,
+      })
+      .from(routinesTable)
+      .where(
+        and(
+          eq(routinesTable.state, "draft"),
+          eq(routinesTable.userId, mine.dm.userId),
+        ),
+      );
+    return row;
+  };
+
+  test("is kept as hiding a part from them, unless the part is their own", async () => {
+    await draftedWords(`About ${customer}`, null);
+    expect(await draft()).toEqual({
+      instructions: `About ${customer}`,
+      hidden: true,
+    });
+    const { id } = await mine.routines.made(mine.dm, {
+      ...LATER,
+      instructions: `Ask ${customer}`,
+    });
+    await db.delete(routinesTable).where(eq(routinesTable.state, "draft"));
+    await draftedWords(`Ask ${customer} daily`, id);
+    expect(await draft()).toMatchObject({ hidden: false });
+  });
+
+  test("keeps a part whose mark it repeats, and is refused with any other mark", async () => {
+    const { id } = await mine.routines.made(mine.dm, {
+      ...LATER,
+      instructions: `Ask ${customer}`,
+    });
+    await draftedWords("Tell [Hidden value: Customer]", id);
+    expect(await draft()).toMatchObject({ instructions: `Tell ${customer}` });
+    expect((await draftedWords("Tell [Hidden value: Staff]", id)).outcome).toBe(
+      "refused",
+    );
+    expect(await draft()).toMatchObject({ instructions: `Tell ${customer}` });
   });
 });
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   CSRF_HEADER_NAME,
@@ -17,6 +17,8 @@ import {
   releaseAgent,
 } from "@werft-ai/db/testing/spec-pins";
 import { createPersonRoutineService } from "@werft-ai/platform";
+import { checkedWith } from "@werft-ai/system";
+import { companyRules } from "@werft-ai/testkit/company-rules";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -48,6 +50,7 @@ let store: ReturnType<typeof schema.createPostgresPersonRoutineStore>;
 let agentId: string;
 
 const PATH = "/v1/assistant/routines";
+const RULES = companyRules({ name: "고객 번호", regex: /C-\d+/g });
 const WORDS = {
   name: "Quiet list",
   instructions: "Gather the quiet things due today.",
@@ -88,14 +91,20 @@ const personOf = (who: Who) => ({
   agentId,
   userId: parseUserId(people[who]),
 });
-const drafted = (who: Who, replacesId: string | null = null) =>
+const drafted = (
+  who: Who,
+  replacesId: string | null = null,
+  over: Partial<Parameters<typeof store.draft>[1]> = {},
+) =>
   store.draft(personOf(who), {
     id: randomUUID(),
     name: "Draft",
     instructions: "The draft's words.",
+    hiddenFromWriter: false,
     schedule: { kind: "daily", time: "10:00" as RoutineLocalTime },
     timeZone: "Asia/Seoul" as RoutineTimeZone,
     replacesId,
+    ...over,
   });
 
 beforeAll(async () => {
@@ -145,6 +154,7 @@ beforeAll(async () => {
           authorization,
           assistants: schema.createPostgresAssistantStore(db),
           store,
+          checked: (_owner, run) => checkedWith({ rules: RULES }, run),
         }),
       ),
   });
@@ -250,6 +260,51 @@ test("[보안] a draft waits for its person, and is started only as they read it
     instructions: "The draft's words.",
   });
   expect((await ask("member", "DELETE", `/${first.id}`)).status).toBe(200);
+});
+
+test("[보안] a person reads their own words as they wrote them, and what the assistant wrote with its hidden parts hidden", async () => {
+  const customer = `C-${randomInt(1000, 10_000)}`;
+  const own = await made("member", { instructions: `고객 ${customer}` });
+  expect(own.instructions).toBe(`고객 ${customer}`);
+  expect(own).not.toHaveProperty("hidden_digest");
+
+  const draft = await drafted("member", own.id, {
+    instructions: `고객 ${customer} 정리`,
+    hiddenFromWriter: true,
+  });
+  const hidden = "고객 [가린 값: 고객 번호] 정리";
+  const listed = (await ask("member", "GET")).body.routines as PersonRoutine[];
+  expect(listed.find(({ id }) => id === draft.id)?.instructions).toBe(hidden);
+  const started = (
+    await ask("member", "POST", `/${draft.id}/start`, {
+      revision: draft.revision,
+    })
+  ).body.routine as PersonRoutine;
+  expect(started).toMatchObject({ id: own.id, instructions: hidden });
+
+  const edit = (instructions: string, over: object = {}) =>
+    ask("member", "PUT", `/${own.id}`, {
+      ...WORDS,
+      instructions,
+      revision: started.revision,
+      hidden_digest: started.hidden_digest,
+      ...over,
+    });
+  const gone = await edit("고객 정리");
+  expect([gone.status, gone.body.error.details]).toEqual([
+    400,
+    {
+      reason_code: "hidden_part_missing",
+      missing: ["[가린 값: 고객 번호]"],
+    },
+  ]);
+  const stale = await edit(hidden, { hidden_digest: undefined });
+  expect(stale.status).toBe(409);
+  const saved = await edit(`${hidden}, 매일`);
+  expect(saved.body.routine.instructions).toBe(`${hidden}, 매일`);
+  const kept = (await store.find(personOf("member"), own.id))?.routine;
+  expect(kept?.instructions).toBe(`고객 ${customer} 정리, 매일`);
+  expect((await ask("member", "DELETE", `/${own.id}`)).status).toBe(200);
 });
 
 test("whoever may not use the assistant any more only looks, stops and deletes", async () => {

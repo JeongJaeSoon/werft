@@ -1,6 +1,8 @@
 import type { TaskProposalStartResult } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import type { Principal } from "../access-control/index.ts";
 import {
+  hiddenInstructions,
   keptOffChannel,
   nextRunAt,
   readRoutineSchedule,
@@ -190,6 +192,8 @@ export async function startRoutineProposal(
         agentId: string;
       }): Promise<void>;
     };
+    /** What the workspace's masking rules hid on the card. */
+    checked?: CheckedForWorkspace;
     now?: () => number;
   },
   press: RoutineProposalPress,
@@ -239,6 +243,13 @@ export async function startRoutineProposal(
     schedule: read.schedule,
     timeZone: read.timeZone,
     nextRunAt: first,
+    hiddenFromWriter: (
+      await hiddenInstructions(deps.checked).offered(
+        press.workspaceId,
+        proposal.draft.instructions,
+        null,
+      )
+    ).hiddenFromWriter,
     audit: { principal: judged.principal, receiptId: crypto.randomUUID() },
   });
   // The card keeps its [Start]: pressed again, the presser is judged again.

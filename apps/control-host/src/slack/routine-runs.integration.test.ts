@@ -1564,7 +1564,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       createPostgresRoutineStore(db).saveAudited(
         fixture.workspaceId,
         routine.id,
-        { instructions },
+        { instructions, hiddenFromWriter: false },
         {
           principal: fixture.owner,
           receiptId: randomUUID(),

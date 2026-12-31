@@ -12,7 +12,7 @@ const isTest = (path: string): boolean =>
   /\.(?:test|test-d|fixture)\.ts$/.test(path) ||
   /\/(?:test-support|testing|__fixtures__)\//.test(path);
 const MASKS =
-  /\b(?:maskAnswer|maskFileSecrets|maskForReader|maskSecretShapes|maskSecrets|maskSecretsIn|redactValue|slackMaskedBody|slackMaskedCall)\b(?!["/-])/;
+  /\b(?:markHidden|maskAnswer|maskFileSecrets|maskForReader|maskSecretShapes|maskSecrets|maskSecretsIn|redactValue|slackMaskedBody|slackMaskedCall)\b(?!["/-])/;
 const BY_RULES =
   /\b(?:checked\(|checkedWith\(|handoffLineByRules\(|slackRowByRules\()/;
 
@@ -31,7 +31,9 @@ const BY_WORKSPACE = [
   "packages/platform/src/handoffs/handoff-confirmation.ts",
   "packages/platform/src/handoffs/session-handoffs.ts",
   "packages/platform/src/memory/harvest-checks.ts",
+  "packages/platform/src/routines/hidden-instructions.ts",
   "packages/platform/src/routines/routine-card-views.ts",
+  "packages/platform/src/sessions/shown-run-words.ts",
   "packages/platform/src/titles/session-title.ts",
   "packages/platform/src/workers/approval-words.ts",
   "packages/platform/src/workers/event-words.ts",
@@ -144,6 +146,36 @@ const WIRED: readonly (readonly [place: string, file: string, text: RegExp])[] =
       "a routine's card on the web",
       "wiring/console-routine-cards.ts",
       /createRoutineCardViews\(\{[^;]*checked: wireCompanyMasking\(deps\.db\)\.checked,/,
+    ],
+    [
+      "a routine's instructions in the console",
+      "wiring/console-routines.ts",
+      /const rules = \{[^;]*checked: wireCompanyMasking\(db\)\.checked,/,
+    ],
+    [
+      "a routine an agent's card changes or makes",
+      "wiring/console-routines.ts",
+      /createRoutineCards\(\{[^;]*checked: wireCompanyMasking\(db\)\.checked,/,
+    ],
+    [
+      "a routine started from its proposal",
+      "wiring/slack-routine-proposal-start.ts",
+      /checked: wireCompanyMasking\(deps\.db\)\.checked,/,
+    ],
+    [
+      "a person's own routines in the console",
+      "api/agent-setting-routes.ts",
+      /createPersonRoutineService\(\{[^;]*checked: wireCompanyMasking\(db\)\.checked,/,
+    ],
+    [
+      "routines and a person's own, as a conversation reads and changes them",
+      "wiring/scheduled-work.ts",
+      /const \{ checked \} = wireCompanyMasking\(db\);[\s\S]*createRoutineService\(\{[^;]*\bchecked,[\s\S]*createPersonRoutineService\(\{[^;]*\bchecked,/,
+    ],
+    [
+      "a person's own routines, as the assistant writes them",
+      "wiring/werft-mcp.ts",
+      /createAssistantRoutines\(\{[^;]*checked: wireCompanyMasking\(db\)\.checked,/,
     ],
     [
       "why an address is asked for",

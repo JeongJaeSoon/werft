@@ -120,6 +120,9 @@ type RoutineRow = StoredPause & {
   created_by_user_id: string | null;
   name: string;
   instructions: string;
+  instructions_by_user_id: string | null;
+  instructions_by_kind: string | null;
+  hidden_from_writer: boolean;
   found_by_search: AnswerChannelsRead | null;
   told_updates: RoutineToldUpdate[] | null;
   schedule: RoutineSchedule;
@@ -181,6 +184,11 @@ function routineOf(row: RoutineRow): RoutineRecord {
     createdByUserId: row.created_by_user_id,
     name: row.name,
     instructions: row.instructions,
+    // Neither is kept of one from before they were, whose maker wrote them.
+    writtenByUserId:
+      row.instructions_by_user_id ??
+      (row.instructions_by_kind === null ? row.created_by_user_id : null),
+    hiddenFromWriter: row.hidden_from_writer,
     foundBySearch: row.found_by_search,
     closedToGuests: row.told_updates !== null,
     schedule: row.schedule,
@@ -391,7 +399,7 @@ export async function insertRoutine(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, instructions_by_user_id, instructions_by_kind,
-        found_by_search, told_updates, schedule, time_zone, installation_id,
+        hidden_from_writer, found_by_search, told_updates, schedule, time_zone, installation_id,
         channel_id, thread_ts, run_token_max, kind, sources,
         updates_repository_id, includes_dependabot_alerts, state, next_run_at,
         maker_checked, created_at)
@@ -399,6 +407,7 @@ export async function insertRoutine(
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
         ${kind && input.createdByUserId}::uuid, ${kind},
+        ${input.hiddenFromWriter ?? false},
         ${input.foundBySearch ? JSON.stringify(input.foundBySearch) : null}::jsonb,
         ${input.toldUpdates?.length ? JSON.stringify(input.toldUpdates) : null}::jsonb,
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
@@ -1265,12 +1274,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           includesDependabotAlerts = before.includesDependabotAlerts,
           instructions,
         } = save;
+        const rewritten =
+          save.overHidden === true || instructions !== before.instructions;
         const [row] = rowsOf<RoutineRow>(
           await tx.execute(sql`
             UPDATE routines SET name = ${name}, instructions = ${instructions},
               instructions_by_user_id = ${audit.principal.actor?.userId ?? null}::uuid,
               instructions_by_kind = ${kind},
-              found_by_search = CASE WHEN instructions = ${instructions}
+              hidden_from_writer = ${save.hiddenFromWriter},
+              found_by_search = CASE WHEN NOT ${rewritten}::boolean
                 THEN found_by_search END,
               schedule = ${JSON.stringify(times.schedule)}::jsonb,
               time_zone = ${times.timeZone},
@@ -1283,7 +1295,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (row === undefined) throw new Error("routine store: held row lost");
         const changed = [
           ...(name === before.name ? [] : ["name"]),
-          ...(instructions === before.instructions ? [] : ["instructions"]),
+          ...(rewritten ? ["instructions"] : []),
           ...(save.times === undefined ? [] : ["schedule"]),
           ...(includesDependabotAlerts === before.includesDependabotAlerts
             ? []

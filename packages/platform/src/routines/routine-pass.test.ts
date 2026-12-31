@@ -82,6 +82,8 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     createdByUserId: crypto.randomUUID(),
     name: "Monday pull requests",
     instructions: "List the pull requests that wait for review.",
+    writtenByUserId: null,
+    hiddenFromWriter: false,
     foundBySearch: null,
     schedule: { kind: "daily", time },
     timeZone,

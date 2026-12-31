@@ -88,6 +88,8 @@ export interface RoutineProposalStartStore {
     schedule: RoutineSchedule;
     timeZone: RoutineTimeZone;
     nextRunAt: number;
+    /** The draft was shown to them with a part of its instructions hidden. */
+    hiddenFromWriter: boolean;
     audit: { principal: Principal; receiptId: string };
   }): Promise<
     "started" | "already_started" | "expired" | "team_changed" | "refused"

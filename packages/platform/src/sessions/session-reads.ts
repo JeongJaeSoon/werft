@@ -86,6 +86,7 @@ import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
 import { viewerFor, viewerOf } from "./session-viewer.ts";
 import { withFileNamesShown } from "./shown-files.ts";
+import { withRunWordsShown } from "./shown-run-words.ts";
 import { turnRecordFields } from "./turn-record-fields.ts";
 
 /**
@@ -695,7 +696,16 @@ export function sessionReads(
         },
         turns: {
           ...page,
-          items: page.items.map((turn) => {
+          items: (
+            await withRunWordsShown(
+              deps.rulesOf,
+              sessionId,
+              page.items.map((turn) => ({
+                ...turn,
+                message: stored.get(turn.turn_id)?.message ?? turn.message,
+              })),
+            )
+          ).map((turn) => {
             // A platform rerun keeps the channel and drops the link.
             const fromSlack =
               answeredInSlack.get(turn.turn_id) ??
@@ -708,9 +718,7 @@ export function sessionReads(
             return {
               // The setting wins over what was deleted. The answer is the
               // agent's own words, which the setting does not cover.
-              ...(hidden
-                ? turnRecordFields(turn)
-                : { ...turn, message: kept?.message ?? turn.message }),
+              ...(hidden ? turnRecordFields(turn) : turn),
               terminal_reason: kept?.terminal_reason ?? turn.terminal_reason,
               message_hidden: hidden,
               author_kind: hidden ? null : (kept?.author_kind ?? null),
@@ -745,7 +753,11 @@ export function sessionReads(
       const shown = await shownTurns(actor, page);
       return {
         ...shown,
-        items: await withFileNamesShown(deps.rulesOf, sessionId, shown.items),
+        items: await withRunWordsShown(
+          deps.rulesOf,
+          sessionId,
+          await withFileNamesShown(deps.rulesOf, sessionId, shown.items),
+        ),
       };
     },
 
@@ -767,12 +779,16 @@ export function sessionReads(
       if (!turn) {
         throw NOT_FOUND();
       }
-      const [shown] = await withFileNamesShown(
+      const [shown] = await withRunWordsShown(
         deps.rulesOf,
         sessionId,
-        await shownTurnsOf(actor, [
-          await withRoutine(turn, routineAgentReader(authorization, actor)),
-        ]),
+        await withFileNamesShown(
+          deps.rulesOf,
+          sessionId,
+          await shownTurnsOf(actor, [
+            await withRoutine(turn, routineAgentReader(authorization, actor)),
+          ]),
+        ),
       );
       if (!shown) throw NOT_FOUND();
       return shown;

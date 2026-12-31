@@ -10,6 +10,7 @@ import type { RoutineRunState } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  boolean,
   check,
   foreignKey,
   index,
@@ -69,6 +70,8 @@ export const personRoutines = pgTable(
     userId: uuid("user_id").notNull(),
     name: text().notNull(),
     instructions: text().notNull(),
+    /** They hold a part of a draft that was hidden from the person. */
+    hiddenFromWriter: boolean("hidden_from_writer").notNull().default(false),
     /**
      * The login or Slack account the person last gave these instructions on,
      * by writing them or by starting them as they were shown. A draft, which

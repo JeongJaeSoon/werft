@@ -9,6 +9,7 @@ import {
   parseUserId,
   type StartPersonRoutineRequest,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
@@ -18,8 +19,13 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AssistantStore } from "../agents/ports/assistant-store.ts";
+import {
+  hiddenInstructions,
+  type InstructionsShown,
+} from "./hidden-instructions.ts";
 import type {
   PersonRoutineChange,
+  PersonRoutineRead,
   PersonRoutineRecord,
   PersonRoutineRefusal,
   PersonRoutineRunRecord,
@@ -37,11 +43,12 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 const viewOf = (
   routine: PersonRoutineRecord,
+  words: InstructionsShown,
   lastRun: PersonRoutineRunRecord | null,
 ): PersonRoutine => ({
   id: routine.id,
   name: routine.name,
-  instructions: routine.instructions,
+  ...words,
   schedule: routine.schedule as PersonRoutine["schedule"],
   time_zone: routine.timeZone,
   state: routine.state,
@@ -94,10 +101,27 @@ export function createPersonRoutineService(deps: {
   authorization: AuthorizationPolicy;
   assistants: Pick<AssistantStore, "find">;
   store: PersonRoutineStore;
+  /** What the workspace's masking rules hide of what the assistant wrote. */
+  checked?: CheckedForWorkspace;
   now?: () => number;
 }) {
   const { store } = deps;
   const now = deps.now ?? Date.now;
+  const hidden = hiddenInstructions(deps.checked);
+
+  const shownTo = async ({
+    routine,
+    lastRun,
+  }: PersonRoutineRead): Promise<PersonRoutine> =>
+    viewOf(
+      routine,
+      await hidden.shown(
+        routine.workspaceId,
+        routine.instructions,
+        !routine.hiddenFromWriter,
+      ),
+      lastRun,
+    );
 
   const personOf = async (
     caller: Caller,
@@ -138,7 +162,7 @@ export function createPersonRoutineService(deps: {
     const { routine, receiptId } = change;
     const read = await store.find(person, routine.id);
     return {
-      routine: viewOf(routine, read?.lastRun ?? null),
+      routine: await shownTo({ routine, lastRun: read?.lastRun ?? null }),
       receipt_id: receiptId,
     };
   };
@@ -150,7 +174,6 @@ export function createPersonRoutineService(deps: {
     return {
       ...times,
       name: normalizeSessionTitle(body.name),
-      instructions: body.instructions,
       nextRunAt: nextRunOf(times, now()),
     };
   };
@@ -159,7 +182,7 @@ export function createPersonRoutineService(deps: {
     async list(caller: Caller): Promise<ListPersonRoutinesResponse> {
       const read = await store.ofPerson(await personOf(caller, "look"));
       return {
-        routines: read.map(({ routine, lastRun }) => viewOf(routine, lastRun)),
+        routines: await Promise.all(read.map(shownTo)),
       };
     },
 
@@ -172,7 +195,12 @@ export function createPersonRoutineService(deps: {
         person,
         await store.create(
           person,
-          { ...wordsOf(body), id: body.id },
+          {
+            ...wordsOf(body),
+            instructions: body.instructions,
+            hiddenFromWriter: false,
+            id: body.id,
+          },
           auditOf(caller),
         ),
       );
@@ -184,12 +212,23 @@ export function createPersonRoutineService(deps: {
       body: EditPersonRoutineRequest,
     ): Promise<PersonRoutineResponse> {
       const person = await personOf(caller, "use");
+      const words = wordsOf(body);
+      const read = await store.find(person, routineId);
+      if (read === null) throw NOT_FOUND();
+      const { instructions, hiddenFromWriter, revision } = read.routine;
+      if (body.revision !== revision) throw refusalOf("moved");
+      const kept = await hidden.kept(
+        person.workspaceId,
+        instructions,
+        !hiddenFromWriter,
+        body,
+      );
       return answer(
         person,
         await store.save(
           person,
           routineId,
-          { ...wordsOf(body), revision: body.revision },
+          { ...words, ...kept, revision },
           auditOf(caller),
         ),
       );

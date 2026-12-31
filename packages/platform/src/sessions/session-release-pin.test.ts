@@ -30,6 +30,7 @@ import {
   type SessionLimits,
   type Setting,
 } from "../limits/installation-limits.ts";
+import { ROUTINE_RUN_FIRST_LINE } from "../routines/routine-pass.ts";
 import {
   testCatalog,
   testConnection,
@@ -2008,6 +2009,28 @@ describe("the Slack channel a session and its turns started in", () => {
           held: "secret",
         },
       ]);
+    }
+  });
+
+  test("[보안] turns show what the rules hide in what a routine asked as hidden", async () => {
+    const s = setup({
+      rulesOf: async () => companyRules({ name: "사번", regex: /staff-\d+/g }),
+      session: sessionOn(),
+      turns: [
+        {
+          ...turn("1", null),
+          message: `${ROUTINE_RUN_FIRST_LINE}\n\nask staff-1`,
+        },
+      ],
+    });
+    const { items } = await s.service.listTurns(s.caller, SESSION, {
+      limit: 10,
+    });
+    const one = await s.service.getTurn(s.caller, SESSION, "1");
+    for (const shown of [items[0], one]) {
+      expect(shown?.message).toBe(
+        `${ROUTINE_RUN_FIRST_LINE}\n\nask [Hidden value: 사번]`,
+      );
     }
   });
 

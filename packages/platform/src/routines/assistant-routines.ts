@@ -2,12 +2,14 @@ import {
   createPersonRoutineRequestSchema,
   normalizeSessionTitle,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import { SessionServiceError } from "../access-control/index.ts";
 import type {
   OwnRoutine,
   OwnRoutineChange,
   OwnRoutines,
 } from "../extensions/ports/own-routines.ts";
+import { hiddenInstructions } from "./hidden-instructions.ts";
 import type {
   AskingPerson,
   AssistantRoutineCalls,
@@ -38,6 +40,9 @@ const changeOf = (change: PersonRoutineChange): OwnRoutineChange =>
       ? { outcome: "not_found" }
       : { outcome: "refused", message: STATE_REFUSED };
 
+const UNKNOWN_MARK =
+  "The instructions hold a mark that stands where a value is hidden. Read the routine again and keep that part as it is there, or have the person edit the routine themselves";
+
 const wordsSchema = createPersonRoutineRequestSchema.omit({ id: true });
 
 /**
@@ -50,9 +55,12 @@ export function createAssistantRoutines(deps: {
   calls: AssistantRoutineCalls;
   /** Null where the installation has no address of its own set. */
   consoleOrigin?: string | null;
+  /** What the workspace's masking rules hide of what the assistant writes. */
+  checked?: CheckedForWorkspace;
   now?: () => number;
 }): OwnRoutines {
   const now = deps.now ?? Date.now;
+  const hidden = hiddenInstructions(deps.checked);
   const startAt = (agentId: string) =>
     deps.consoleOrigin
       ? {
@@ -108,21 +116,39 @@ export function createAssistantRoutines(deps: {
         const replacesId = isDraft
           ? (target?.routine.replacesId ?? null)
           : replaces;
+        const { workspaceId } = person;
+        const over = target?.routine;
+        const written = over
+          ? await hidden.repeated(
+              workspaceId,
+              over.instructions,
+              words.instructions,
+            )
+          : words;
+        if (written === null) {
+          return { outcome: "refused", message: UNKNOWN_MARK };
+        }
+        const { instructions, hiddenFromWriter } = await hidden.offered(
+          workspaceId,
+          written.instructions,
+          over && !over.hiddenFromWriter ? over.instructions : null,
+        );
         const routine = await store.draft(person, {
           ...to,
           id: crypto.randomUUID(),
           name: normalizeSessionTitle(words.name),
-          instructions: words.instructions,
+          instructions,
+          hiddenFromWriter,
           replacesId,
           overId: isDraft ? replaces : null,
         });
         // One draft at a time waits to take a routine's place.
         for (const { routine: earlier } of own) {
-          const over =
+          const taken =
             earlier.state === "draft" &&
             (earlier.id === replaces ||
               (replacesId !== null && earlier.replacesId === replacesId));
-          if (over) await store.remove(person, earlier.id, audit());
+          if (taken) await store.remove(person, earlier.id, audit());
         }
         return {
           outcome: "done",

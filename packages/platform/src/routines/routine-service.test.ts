@@ -146,6 +146,8 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     createdByUserId: MAKER,
     name: "daily report",
     instructions: "sum up yesterday's failures",
+    writtenByUserId: MAKER,
+    hiddenFromWriter: false,
     foundBySearch: null,
     schedule: daily("10:00"),
     timeZone: "Asia/Seoul" as RoutineTimeZone,
@@ -1641,6 +1643,8 @@ describe("the channels a look-around routine watches", () => {
         operation: "edit_routine",
         name: "renamed",
         instructions: made.instructions,
+        hiddenFromWriter: false,
+        overHidden: false,
         revision: made.revision,
       },
     ]);
@@ -2476,6 +2480,8 @@ describe("editing a routine and running it now", () => {
           operation: "edit_routine",
           name: "weekly report",
           instructions: made.instructions,
+          hiddenFromWriter: false,
+          overHidden: false,
           revision: 0,
         },
         expect.objectContaining({

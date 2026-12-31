@@ -43,6 +43,7 @@ type RoutineRow = {
   user_id: UserId;
   name: string;
   instructions: string;
+  hidden_from_writer: boolean;
   asked_on: RequesterAuth | null;
   replaces_id: string | null;
   revision: number;
@@ -78,6 +79,7 @@ const routineOf = (row: RoutineRow): PersonRoutineRecord => ({
   userId: row.user_id,
   name: row.name,
   instructions: row.instructions,
+  hiddenFromWriter: row.hidden_from_writer,
   schedule: row.schedule,
   timeZone: row.time_zone,
   // Every read leaves a deleted one out, but a run still open of one, which
@@ -352,11 +354,11 @@ export function createPostgresPersonRoutineStore(
     const [row] = rowsOf<RoutineRow>(
       await tx.execute(sql`
         INSERT INTO person_routines (id, workspace_id, agent_id, user_id, name,
-          instructions, asked_on, replaces_id, schedule, time_zone, state,
+          instructions, hidden_from_writer, asked_on, replaces_id, schedule, time_zone, state,
           next_run_at, came_of)
         VALUES (${input.id}::uuid, ${person.workspaceId}::uuid,
           ${person.agentId}::uuid, ${person.userId}::uuid, ${input.name},
-          ${input.instructions},
+          ${input.instructions}, ${input.hiddenFromWriter},
           ${as.askedOn === null ? null : JSON.stringify(as.askedOn)}::jsonb,
           ${input.replacesId}::uuid, ${JSON.stringify(input.schedule)}::jsonb,
           ${input.timeZone}, ${as.state}, ${instant(as.nextRunAt)}::timestamptz,
@@ -386,9 +388,10 @@ export function createPostgresPersonRoutineStore(
   const wordsSet = (
     words: Pick<
       PersonRoutineRecord,
-      "name" | "instructions" | "schedule" | "timeZone"
+      "name" | "instructions" | "hiddenFromWriter" | "schedule" | "timeZone"
     >,
   ) => sql`name = ${words.name}, instructions = ${words.instructions},
+    hidden_from_writer = ${words.hiddenFromWriter},
     schedule = ${JSON.stringify(words.schedule)}::jsonb,
     time_zone = ${words.timeZone}, revision = revision + 1`;
 
@@ -469,7 +472,8 @@ export function createPostgresPersonRoutineStore(
           }
           // The routine keeps its id and its runs, and takes the draft's words.
           const { instructions, name, schedule } = shown;
-          const words = { name, instructions, schedule };
+          const hiddenFromWriter = shown.hidden_from_writer;
+          const words = { name, instructions, hiddenFromWriter, schedule };
           const routine = await set(
             tx,
             replaced.id,

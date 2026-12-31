@@ -8,7 +8,6 @@ import type {
   LookAroundSource,
   PreviewRoutineRequest,
   ResumeRoutineResponse,
-  Routine,
   RoutineAllowed,
   RoutineChannelRefusal,
   RoutineCounts,
@@ -28,6 +27,7 @@ import {
   storedAgentGitHubSettingsSchema,
   TURN_AGENT_DELETED_REASON,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import {
   type Caller,
   type ChannelNameGate,
@@ -57,6 +57,7 @@ import type {
   SurfaceBindingReads,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
+import { hiddenInstructions } from "./hidden-instructions.ts";
 import { keptOffChannel, onlyMembersIn } from "./kept-off-channel.ts";
 import { watchedChannels, watchesNothing } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
@@ -73,6 +74,13 @@ import { packagesToUpdate, type RoutinePassDeps } from "./routine-pass.ts";
 import { routineCounts } from "./routine-schedule.ts";
 import { runTokensUsed } from "./routine-stop.ts";
 import { badRequest, nextRunOf, scheduleOf } from "./routine-times.ts";
+import {
+  iso,
+  routineView,
+  runChannels,
+  type ToldChannel,
+  wrote,
+} from "./routine-view.ts";
 import { instantOf, localDateTimeAt } from "./zoned-time.ts";
 
 /** What the judgements a list shows of each routine are read through. */
@@ -103,34 +111,6 @@ const resumerOf = (caller: Caller): string | null =>
     ? (caller.subject.actor_user_id ?? null)
     : null);
 
-const iso = (ms: number) => new Date(ms).toISOString();
-
-const sourceView = (
-  source: LookAroundSource,
-  told: ToldChannel,
-): NonNullable<Routine["sources"]>[number] => {
-  switch (source.kind) {
-    case "code":
-    case "issues":
-    case "ci":
-      return {
-        id: source.id,
-        kind: source.kind,
-        repository_id: source.repositoryId,
-      };
-    case "connector":
-      return { id: source.id, kind: source.kind, server_id: source.serverId };
-    case "past_tasks":
-      return { id: source.id, kind: source.kind };
-    case "channel":
-      return {
-        id: source.id,
-        kind: source.kind,
-        channel_id: told(source.channelId) ? source.channelId : null,
-      };
-  }
-};
-
 /**
  * Whether the thread a routine is made in starts with a message of its
  * channel, as Slack answers the agent's app now. Slack takes a reply to a
@@ -148,92 +128,12 @@ export type RoutineThreadFinder = {
   >;
 };
 
-/** Whether the caller is told of a channel, by its id or its name. */
-type ToldChannel = (channelId: string) => boolean;
-
-/** A run over before a channel was read left it unread. */
-const runChannels = (
-  { state, channels }: Pick<RoutineRunRead, "state" | "channels">,
-  told: ToldChannel,
-): NonNullable<RoutineDetail["runs"][number]["channels"]> =>
-  channels.map(({ channelId, name, ...channel }) => ({
-    ...(told(channelId)
-      ? { channel_id: channelId, name }
-      : { channel_id: null, name: null, is_private: true }),
-    posts: channel.posts,
-    ...(channel.state === "read"
-      ? { state: channel.state, reason: null }
-      : channel.state === "skipped" || state !== "open"
-        ? { state: "skipped", reason: channel.reason ?? "unavailable" }
-        : { state: "waiting", reason: null }),
-  }));
-
 /** What was judged was judged for a team that manages the agent no more. */
 const TEAM_CHANGED = () =>
   new SessionServiceError(
     "REVISION_CONFLICT",
     "The agent's managing team changed meanwhile; try again",
   );
-
-/**
- * `readable`: the caller may read the agent; a start-only caller gets no
- * instructions or places. `guest`: a Slack guest, who is not told of the
- * channels among its places.
- */
-function routineView(
-  routine: RoutineRecord,
-  {
-    readable,
-    guest,
-    told,
-  }: {
-    readable: boolean;
-    guest: boolean;
-    told: ToldChannel;
-  },
-): Routine {
-  if (routine.state === "deleted") throw NOT_FOUND();
-  const found = readable && !guest ? routine.foundBySearch : null;
-  const toldOf = <Channel extends { id: string }>(channel: Channel) =>
-    told(channel.id)
-      ? channel
-      : { ...channel, id: null, name: null, is_private: true };
-  return {
-    id: routine.id,
-    agent_id: routine.agentId,
-    name: routine.name,
-    instructions: readable ? routine.instructions : null,
-    found_by_search: found && {
-      ...found,
-      history: found.history.map(toldOf),
-      search: found.search.map(toldOf),
-    },
-    schedule: routine.schedule as Routine["schedule"],
-    time_zone: routine.timeZone,
-    channel_id: told(routine.channelId) ? routine.channelId : null,
-    thread_ts: routine.threadTs,
-    run_token_max: routine.runTokenMax,
-    kind: routine.kind,
-    sources:
-      readable && routine.sources !== null
-        ? routine.sources
-            .filter((source) => !guest || source.kind !== "channel")
-            .map((source) => sourceView(source, told))
-        : null,
-    updates_repository_id: readable ? routine.updatesRepositoryId : null,
-    state: routine.state,
-    paused_reason: routine.pausedReason,
-    // A paused routine keeps its next time for resuming, but will not run then.
-    next_run_at:
-      routine.state === "paused" || routine.nextRunAt === null
-        ? null
-        : iso(routine.nextRunAt),
-    consecutive_misses: routine.consecutiveMisses,
-    created_by_user_id: routine.createdByUserId,
-    created_at: iso(routine.createdAt),
-    revision: routine.revision,
-  };
-}
 
 /** Whether the caller is a guest of the agent's; one who cannot be told is. */
 export async function isGuestOf(
@@ -295,10 +195,13 @@ export function createRoutineService(deps: {
   ): Promise<RoutineChannelRefusal | null>;
   /** What a scheduled run is judged by, for one a person starts. */
   runs: Pick<RoutinePassDeps, "placeOf" | "watched" | "packageUpdates">;
+  /** What the workspace's masking rules hide of another's instructions. */
+  checked?: CheckedForWorkspace;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
   const now = deps.now ?? Date.now;
+  const hidden = hiddenInstructions(deps.checked);
 
   const pauses = (caller: Caller, agentId: string) =>
     wouldAllow(authorization, caller, "routine.pause", {
@@ -351,9 +254,26 @@ export function createRoutineService(deps: {
     }
     const named = await deps.channelNames(caller, agentId, [...channels]);
     const told: ToldChannel = (channelId) => named.has(channelId);
+    const words = new Map(
+      readable
+        ? await Promise.all(
+            routines.map(
+              async (routine) =>
+                [
+                  routine,
+                  await hidden.shown(
+                    routine.workspaceId,
+                    routine.instructions,
+                    wrote(personOf(caller), routine),
+                  ),
+                ] as const,
+            ),
+          )
+        : [],
+    );
     return Object.assign(
       (routine: RoutineRecord) =>
-        routineView(routine, { readable, guest, told }),
+        routineView(routine, words.get(routine), { readable, guest, told }),
       {
         guest,
         told,
@@ -1005,7 +925,12 @@ export function createRoutineService(deps: {
     async create(
       caller: Caller,
       rawAgentId: string,
-      input: { idempotencyKey: string; body: CreateRoutineRequest },
+      input: {
+        idempotencyKey: string;
+        body: CreateRoutineRequest;
+        /** The caller took on what an agent's card says. */
+        card?: true;
+      },
     ): Promise<{ created: boolean; response: RoutineReceiptResponse }> {
       const agentId = rawAgentId.toLowerCase();
       const { body } = input;
@@ -1078,6 +1003,10 @@ export function createRoutineService(deps: {
           createdByUserId: caller.actor?.userId ?? null,
           name: normalizeSessionTitle(body.name),
           instructions: body.instructions,
+          hiddenFromWriter:
+            input.card === true &&
+            (await hidden.offered(caller.ownerId, body.instructions, null))
+              .hiddenFromWriter,
           schedule,
           timeZone,
           installationId: place.installationId,
@@ -1325,25 +1254,51 @@ export function createRoutineService(deps: {
       body: SaveRoutineInstructionsRequest,
     ): Promise<RoutineReceiptResponse> {
       const judged = await editable(caller, routineId);
-      return save(caller, judged, body, "save_routine_instructions");
+      const { routine } = judged;
+      return save(
+        caller,
+        judged,
+        {
+          ...(await hidden.kept(
+            routine.workspaceId,
+            routine.instructions,
+            wrote(resumerOf(caller), routine),
+            body,
+          )),
+          // The hidden parts are of the instructions read here.
+          revision: body.revision ?? routine.revision,
+        },
+        "save_routine_instructions",
+      );
     },
 
     /**
      * Its name, instructions and schedule; the instructions are the caller's
      * word from then on, whichever of them changed. Its next time moves only
-     * with its schedule, and a paused one stays paused.
+     * with its schedule, and a paused one stays paused. `card`: the caller took
+     * on what an agent's card says, and whether it says other instructions.
      */
     async edit(
       caller: Caller,
       routineId: string,
       body: EditRoutineRequest,
+      card?: { rewrites: boolean },
     ): Promise<RoutineReceiptResponse> {
       const judged = await editable(caller, routineId);
       const { routine } = judged;
+      const { workspaceId, instructions } = routine;
       const { schedule, timeZone } = scheduleOf(body.schedule, body.time_zone);
+      const own = wrote(resumerOf(caller), routine);
       const changes: RoutineSave = {
         name: normalizeSessionTitle(body.name),
-        instructions: body.instructions,
+        ...(card === undefined
+          ? await hidden.kept(workspaceId, instructions, own, body)
+          : await hidden.offered(
+              workspaceId,
+              body.instructions,
+              own ? instructions : null,
+              card.rewrites && !own ? instructions : null,
+            )),
         revision: body.revision,
       };
       if (body.includes_dependabot_alerts !== undefined) {
