@@ -39,7 +39,10 @@ export const seenByWholeTalk: SQL = sql`(${shareScope} = 'workspace'
   AND NOT EXISTS (SELECT 1 FROM code_channels cc
     WHERE cc.session_id = ${sessions}.id))`;
 
-/** Whether `userId` may speak in the talk now: their own DM, or their team's. */
+/**
+ * Whether `userId` may speak in the talk now: their own DM with an agent that
+ * takes one-to-one conversations, or their team's.
+ */
 export async function talkOpenTo(
   tx: Database,
   conversationId: string,
@@ -51,7 +54,9 @@ export async function talkOpenTo(
     rowsOf(
       await tx.execute(sql`
         SELECT 1 FROM conversations c WHERE c.id = ${conversationId}::uuid
-          AND ((c.kind = 'dm' AND c.person_user_id = ${person}::uuid)
+          AND ((c.kind = 'dm' AND c.person_user_id = ${person}::uuid
+              AND EXISTS (SELECT 1 FROM agents da
+                WHERE da.id = c.agent_id AND da.dm_enabled))
             OR ${teamTalkOpenTo(tx, person, sql`c`)})`),
     ).length > 0
   );

@@ -40,6 +40,7 @@ import {
   sessionControlRoute,
 } from "../errors.ts";
 import { registerSessionCarryRoutes } from "./session-carry.ts";
+import { registerSessionThreadRoutes } from "./session-threads.ts";
 import { requestTraceContext } from "./trace-context.ts";
 
 async function startOf(
@@ -59,6 +60,7 @@ export function registerSessionRoutes(
   service: SessionService,
 ) {
   registerSessionCarryRoutes(router, service);
+  registerSessionThreadRoutes(router, service);
   apiRoute(router, "createSession", async (context) => {
     const key = requireIdempotencyKey(context);
     const body = await startOf(context);

@@ -1,4 +1,17 @@
-import { boolean, index, pgTable, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  THREAD_NOT_CARRIED_VALUES,
+  type ThreadNotCarried,
+} from "@werft-ai/contracts";
+import { sql } from "drizzle-orm";
+import {
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { sqlList } from "../schema-shared.ts";
 import { sessions } from "./schema.ts";
 
 /**
@@ -15,8 +28,8 @@ export const sessionContinuations = pgTable(
     fromSessionId: uuid("from_session_id")
       .notNull()
       .references(() => sessions.id, { onDelete: "cascade" }),
-    /** Whether what was said there went along. */
-    carried: boolean().notNull(),
+    /** Why what was said there did not go along; null when it did. */
+    notCarried: text("not_carried").$type<ThreadNotCarried>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -25,6 +38,10 @@ export const sessionContinuations = pgTable(
     index("session_continuations_from_idx").on(
       table.fromSessionId,
       table.createdAt,
+    ),
+    check(
+      "session_continuations_not_carried_check",
+      sql`${table.notCarried} IS NULL OR ${table.notCarried} IN (${sql.raw(sqlList(THREAD_NOT_CARRIED_VALUES))})`,
     ),
   ],
 );

@@ -53,6 +53,13 @@ export const MESSAGE_THREAD_PLACER_VALUES = ["agent", "person"] as const;
 export type MessageThreadPlacer = (typeof MESSAGE_THREAD_PLACER_VALUES)[number];
 
 /**
+ * Why a thread that goes on from an ended one did not take along what was said
+ * there: people who may not read it see the new one, or there was nothing.
+ */
+export const THREAD_NOT_CARRIED_VALUES = ["audience", "nothing_said"] as const;
+export type ThreadNotCarried = (typeof THREAD_NOT_CARRIED_VALUES)[number];
+
+/**
  * The key a web client gives an input so a retry finds it again: unique per
  * agent and person, with no expiry. The DB checks the same pattern.
  */

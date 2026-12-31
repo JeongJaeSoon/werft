@@ -479,6 +479,7 @@ export {
   type EgressAccessTally,
   recordEgressAccess,
 } from "./sessions/egress-accesses.ts";
+export { createPostgresSessionThreadStore } from "./sessions/session-continuations.ts";
 export const createPostgresEgressAllowRequestStore = (db: Database) =>
   createEgressAllowRequestStoreWith(db, enqueueAddressRequestsDecidedDms);
 export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";

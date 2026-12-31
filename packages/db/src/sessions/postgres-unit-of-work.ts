@@ -555,6 +555,8 @@ export function createPostgresSessionUnitOfWork(
           callerLimitDigest:
             callerLimit === null ? null : callerLimitDigest(callerLimit),
           ...taskRecord(input.task),
+          // The next thread closes by the rules of the one it goes on from.
+          ...(thread && { taskClosing: carriedOn?.taskClosing ?? null }),
         });
         await writeStartShare(tx, {
           sessionId,
@@ -570,7 +572,11 @@ export function createPostgresSessionUnitOfWork(
           await writeContinuation(tx, {
             sessionId,
             fromSessionId: carriedOn.id,
-            carried: carried.rows.length > 0,
+            notCarried: !carried.inside
+              ? "audience"
+              : carried.rows.length === 0
+                ? "nothing_said"
+                : null,
           });
         }
         if (input.talkId !== undefined) {

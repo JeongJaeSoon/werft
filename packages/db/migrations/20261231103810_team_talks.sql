@@ -11,10 +11,11 @@ SET lock_timeout = '30s';--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "session_continuations" (
 	"session_id" uuid PRIMARY KEY NOT NULL,
 	"from_session_id" uuid NOT NULL,
-	"carried" boolean NOT NULL,
+	"not_carried" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "session_continuations_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action,
-	CONSTRAINT "session_continuations_from_session_id_sessions_id_fk" FOREIGN KEY ("from_session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action
+	CONSTRAINT "session_continuations_from_session_id_sessions_id_fk" FOREIGN KEY ("from_session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action,
+	CONSTRAINT "session_continuations_not_carried_check" CHECK ("session_continuations"."not_carried" IS NULL OR "session_continuations"."not_carried" IN ('audience','nothing_said'))
 );
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "session_continuations_from_idx" ON "session_continuations" USING btree ("from_session_id","created_at");--> statement-breakpoint

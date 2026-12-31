@@ -47,7 +47,13 @@ export function wireScheduledWorkTool(
     const { workspaceId, agentId, turnId, place, thread } = turn;
     const slackUserId = await slackAskerOf(db, turnId);
     const app = await deps.appStore.findForAgent(workspaceId, agentId);
-    const channel = place.kind === "dm" ? place.channel : place;
+    // A team's talk is not in Slack: nobody there is asked of it.
+    const channel =
+      place.kind === "team"
+        ? undefined
+        : place.kind === "dm"
+          ? place.channel
+          : place;
     if (slackUserId === null || channel === undefined || !app?.appId) {
       return null;
     }

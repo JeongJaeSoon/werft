@@ -45,6 +45,7 @@ import {
   createPostgresSessionReader,
   createPostgresSessionShareStore,
   createPostgresSessionStops,
+  createPostgresSessionThreadStore,
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
@@ -753,6 +754,7 @@ const sessions = createSessionService({
   place: sessionPlace,
   tools,
   fleet: createPostgresSessionFleet(db),
+  threads: createPostgresSessionThreadStore(db),
 });
 const sessionOutputs = createSessionOutputService({
   sessions,

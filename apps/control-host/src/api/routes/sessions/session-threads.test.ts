@@ -1,0 +1,639 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type ConversationId,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
+  continueSessionResponseSchema,
+  parseUserId,
+  readSessionConversationResponseSchema,
+  type SessionId,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  agents,
+  conversationTopics,
+  createPostgresConversationAccess,
+  createPostgresConversationStore,
+  createPostgresSessionReader,
+  createPostgresSessionShareStore,
+  type Database,
+  memberTeamMembers,
+  memberTeams,
+  sessionContinuations,
+  sessions,
+  turns,
+} from "@werft-ai/db";
+import { moveToChannel } from "@werft-ai/db/testing/channel-session";
+import {
+  fixtureTeam,
+  joinFixtureTeam,
+} from "@werft-ai/db/testing/fixture-team";
+import { idOf, person } from "@werft-ai/db/testing/people";
+import { databasePolicy } from "@werft-ai/db/testing/policy";
+import { type Caller, createSessionShareService } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { errorOf } from "../../../testing/api-error.ts";
+import {
+  endLastTurn,
+  type HandoffWorld,
+  handoffSessions,
+  handoffWorld,
+} from "../../../testing/handoffs.ts";
+import { fakeWebSessions } from "../../../testing/web-session.ts";
+import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { registerSessionRoutes } from "./sessions.ts";
+
+const createApiApp = recordRouteErrors(
+  "routes/sessions/session-threads.test.ts",
+);
+
+// A session as a thread of a team's talk or a DM, and going on from it once
+// its work ended.
+
+const ASKED = "Sort the open tickets.";
+const ANSWER = "Sorted, twelve in all.";
+const NONE = {
+  conversation: null,
+  continues: null,
+  continued_by: null,
+  going_on: {
+    refused: "no_conversation",
+    giver_session_id: null,
+    not_carried: null,
+  },
+};
+
+let client: PGlite;
+let db: Database;
+let world: HandoffWorld;
+let app: ReturnType<typeof createApiApp>;
+let web: ReturnType<typeof fakeWebSessions>;
+let room: ConversationId;
+/** Another of the agent's team. */
+let colleague: Caller;
+/** Outside the agent's team; anyone in the workspace may use the agent. */
+let outsider: Caller;
+let authorization: ReturnType<typeof databasePolicy>;
+
+const appOver = (service: ReturnType<typeof handoffSessions>) =>
+  createApiApp({
+    identity: web.identity,
+    keyStore: web.keyStore,
+    registerRoutes: (router) => registerSessionRoutes(router, service),
+  });
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+
+afterAll(async () => {
+  await client?.close();
+});
+
+beforeEach(async () => {
+  world = await handoffWorld(db);
+  web = fakeWebSessions(world.workspaceId);
+  authorization = databasePolicy(db, {
+    conversations: createPostgresConversationAccess(db, {
+      members: { subject: async () => null as never },
+      channelMembers: {
+        isMember: async () => false,
+        membership: async () => "not_member",
+        cachedMembership: async () => "not_member",
+        answerMembership: async () => "not_member",
+      },
+    }),
+  });
+  app = appOver(handoffSessions(db, { authorization }));
+  colleague = await person(db, world.workspaceId, "member");
+  await joinFixtureTeam(db, world.workspaceId, idOf(colleague), "member");
+  outsider = await person(db, world.workspaceId, "member");
+  room = await talkOf(await fixtureTeam(db, world.workspaceId));
+}, 60_000);
+
+async function talkOf(managingTeamId: string): Promise<ConversationId> {
+  const talk = await createPostgresConversationStore(
+    db,
+  ).findOrCreateConversation({
+    kind: "team",
+    workspaceId: world.workspaceId,
+    agentId: world.giver.agentId,
+    managingTeamId,
+  });
+  return talk.id;
+}
+
+const dmOf = async (who: Caller) =>
+  (
+    await createPostgresConversationStore(db).findOrCreateConversation({
+      kind: "dm",
+      workspaceId: world.workspaceId,
+      agentId: world.giver.agentId,
+      personUserId: parseUserId(idOf(who)),
+    })
+  ).id;
+
+type Start = Partial<
+  Parameters<ReturnType<typeof handoffSessions>["createSession"]>[1]
+>;
+
+/** A session with one turn done, a thread of the room unless `start` says. */
+async function thread(
+  who: Caller,
+  start: Start = { talkId: room },
+): Promise<SessionId> {
+  const { session_id } = await handoffSessions(db).createSession(who, {
+    idempotencyKey: randomUUID(),
+    body: { agent_id: world.giver.agentId, message: ASKED },
+    ...start,
+  });
+  const id = session_id as SessionId;
+  await endLastTurn(db, id, "completed", { result: ANSWER });
+  return id;
+}
+
+const end = (id: string) =>
+  db
+    .update(sessions)
+    .set({ admissionState: "closed" })
+    .where(eq(sessions.id, id));
+
+async function endedThread(who: Caller, start?: Start): Promise<SessionId> {
+  const id = await thread(who, start);
+  await end(id);
+  return id;
+}
+
+const share = (
+  who: Caller,
+  id: SessionId,
+  to: Parameters<ReturnType<typeof createSessionShareService>["setShare"]>[2],
+) =>
+  createSessionShareService({
+    authorization: databasePolicy(db),
+    store: createPostgresSessionShareStore(db),
+  }).setShare(who, id, to);
+
+function send(
+  who: Caller,
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+) {
+  return app.request(path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: web.cookieFor("member", { userId: idOf(who) }),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      ...headers,
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+const goOn = (
+  who: Caller,
+  from: string,
+  { key = randomUUID() as string, message = "Now the closed ones." } = {},
+) =>
+  send(
+    who,
+    "POST",
+    `/v1/sessions/${from}/continue`,
+    { message },
+    { "Idempotency-Key": key },
+  );
+
+async function wentOn(response: Response) {
+  const text = await response.text();
+  expect(response.status, text).toBe(201);
+  return continueSessionResponseSchema.parse(JSON.parse(text));
+}
+
+async function place(who: Caller, id: string) {
+  const response = await send(who, "GET", `/v1/sessions/${id}/conversation`);
+  const text = await response.text();
+  expect(response.status, text).toBe(200);
+  return readSessionConversationResponseSchema.parse(JSON.parse(text));
+}
+
+async function refusal(response: Response) {
+  const { details } = await errorOf(response);
+  return [response.status, details];
+}
+
+const carriedInto = async (id: string) =>
+  (
+    await createPostgresSessionReader(db).carriedTurns(world.workspaceId, id)
+  ).map(({ asked, answered }) => ({ asked, answered }));
+
+const saidIn = async (id: string) =>
+  (
+    await db
+      .select({ message: turns.message })
+      .from(turns)
+      .where(eq(turns.sessionId, id))
+  ).map(({ message }) => message);
+
+const threadsOf = (conversationId: string) =>
+  db.$count(
+    conversationTopics,
+    and(
+      eq(conversationTopics.conversationId, conversationId),
+      isNotNull(conversationTopics.sessionId),
+    ),
+  );
+
+const SAID = { asked: ASKED, answered: `Let me look.\n\n${ANSWER}` };
+
+async function moveToAnotherTeam(): Promise<string> {
+  const teamId = randomUUID();
+  await db
+    .insert(memberTeams)
+    .values({ id: teamId, workspaceId: world.workspaceId, name: "others" });
+  await db.insert(memberTeamMembers).values({
+    id: randomUUID(),
+    workspaceId: world.workspaceId,
+    teamId,
+    userId: idOf(await person(db, world.workspaceId, "member")),
+    role: "manager",
+  });
+  await manage(teamId);
+  return teamId;
+}
+
+const manage = (teamId: string) =>
+  db
+    .update(agents)
+    .set({ managingTeamId: teamId })
+    .where(eq(agents.id, world.giver.agentId));
+
+describe("a thread of a team's talk", () => {
+  test("takes the message itself while its work is open", async () => {
+    const id = await thread(world.asker);
+    expect(await wentOn(await goOn(colleague, id))).toMatchObject({
+      session_id: id,
+      turn_id: "2",
+      created: false,
+      not_carried: null,
+    });
+    expect(await threadsOf(room)).toBe(1);
+  });
+
+  test("goes on in a new thread of the talk once it ended, with what was said", async () => {
+    const id = await endedThread(world.asker);
+    const next = await wentOn(await goOn(colleague, id));
+    expect(next).toMatchObject({ created: true, not_carried: null });
+    expect(next.session_id).not.toBe(id);
+    expect(await carriedInto(next.session_id)).toEqual([SAID]);
+    const [there] = await db
+      .select({ conversationId: conversationTopics.conversationId })
+      .from(conversationTopics)
+      .where(eq(conversationTopics.sessionId, next.session_id));
+    expect(there?.conversationId).toBe(room);
+    expect(await place(world.asker, id)).toMatchObject({
+      conversation: { id: room, kind: "team" },
+      continues: null,
+      continued_by: next.session_id,
+    });
+    expect(await place(world.asker, next.session_id)).toMatchObject({
+      conversation: { id: room, kind: "team" },
+      continues: { session_id: id, not_carried: null },
+      continued_by: null,
+      going_on: { refused: null, not_carried: null },
+    });
+  });
+
+  test("is gone on from once by two people who speak at once", async () => {
+    const id = await endedThread(world.asker);
+    const both = await Promise.all([
+      goOn(world.asker, id, { message: "First of two." }).then(wentOn),
+      goOn(colleague, id, { message: "Second of two." }).then(wentOn),
+    ]);
+    expect(new Set(both.map(({ session_id }) => session_id)).size).toBe(1);
+    expect(both.map(({ created }) => created).sort()).toEqual([false, true]);
+    expect(await db.$count(sessionContinuations)).toBeGreaterThan(0);
+    const said = (await saidIn(both[0].session_id)).join();
+    expect(said).toContain("First of two.");
+    expect(said).toContain("Second of two.");
+    expect(await threadsOf(room)).toBe(2);
+  });
+
+  test("sends a message to the end of the threads that go on from it", async () => {
+    const id = await endedThread(world.asker);
+    const second = await wentOn(await goOn(colleague, id));
+    await endLastTurn(db, second.session_id as SessionId, "completed", {
+      result: "Closed ones too.",
+    });
+    await end(second.session_id);
+    const third = await wentOn(await goOn(world.asker, id));
+    expect(third.created).toBe(true);
+    expect(await place(world.asker, third.session_id)).toMatchObject({
+      continues: { session_id: second.session_id },
+    });
+    expect(await carriedInto(third.session_id)).toEqual([
+      SAID,
+      {
+        asked: "Now the closed ones.",
+        answered: "Let me look.\n\nClosed ones too.",
+      },
+    ]);
+    expect((await wentOn(await goOn(colleague, id))).session_id).toBe(
+      third.session_id,
+    );
+  });
+
+  test("answers the same request the same, whatever ended since", async () => {
+    const id = await endedThread(world.asker);
+    const key = randomUUID();
+    const first = await wentOn(await goOn(world.asker, id, { key }));
+    await end(first.session_id);
+    expect(await wentOn(await goOn(world.asker, id, { key }))).toEqual(first);
+    expect(await saidIn(first.session_id)).toHaveLength(1);
+    const other = await goOn(world.asker, id, { key, message: "Else." });
+    expect((await errorOf(other)).code).toBe("IDEMPOTENCY_CONFLICT");
+  });
+
+  test("a next thread the speaker may not see takes nothing and is not told of", async () => {
+    const id = await endedThread(world.asker);
+    const theirs = await wentOn(await goOn(colleague, id));
+    await share(colleague, theirs.session_id as SessionId, {
+      scope: "private",
+    });
+    expect(await place(world.asker, id)).toMatchObject({ continued_by: null });
+    const own = await wentOn(
+      await goOn(world.asker, id, { message: "Mine to say." }),
+    );
+    expect(own.created).toBe(true);
+    expect(own.session_id).not.toBe(theirs.session_id);
+    expect(await saidIn(theirs.session_id)).toHaveLength(1);
+    expect(await place(world.asker, id)).toMatchObject({
+      continued_by: own.session_id,
+    });
+  });
+});
+
+describe("what was said stays behind", () => {
+  const leftBehind = async (id: SessionId) => {
+    expect((await place(world.asker, id)).going_on).toEqual({
+      refused: null,
+      giver_session_id: null,
+      not_carried: "audience",
+    });
+    const next = await wentOn(await goOn(world.asker, id));
+    expect(next).toMatchObject({ created: true, not_carried: "audience" });
+    expect(await carriedInto(next.session_id)).toEqual([]);
+    expect(await place(world.asker, next.session_id)).toMatchObject({
+      continues: { session_id: id, not_carried: "audience" },
+    });
+    return next.session_id;
+  };
+
+  test("where the ended thread was closed to all but its person", async () => {
+    const id = await thread(world.asker);
+    await share(world.asker, id, { scope: "private" });
+    await end(id);
+    const next = await leftBehind(id);
+    expect(await place(colleague, next)).toMatchObject({ continues: null });
+  });
+
+  test("where another team had the agent since, though the first is back", async () => {
+    const team = await fixtureTeam(db, world.workspaceId);
+    const id = await endedThread(world.asker);
+    await moveToAnotherTeam();
+    await manage(team);
+    await leftBehind(id);
+  });
+
+  test("of an earlier thread closed to the speaker since", async () => {
+    const id = await endedThread(world.asker);
+    const second = await wentOn(await goOn(colleague, id));
+    await endLastTurn(db, second.session_id as SessionId, "completed", {
+      result: "Closed ones too.",
+    });
+    await end(second.session_id);
+    await db
+      .update(sessions)
+      .set({ admissionState: "active" })
+      .where(eq(sessions.id, id));
+    await share(world.asker, id, { scope: "private" });
+    await end(id);
+    const third = await wentOn(await goOn(colleague, second.session_id));
+    expect(third.not_carried).toBeNull();
+    expect(await carriedInto(third.session_id)).toEqual([
+      {
+        asked: "Now the closed ones.",
+        answered: "Let me look.\n\nClosed ones too.",
+      },
+    ]);
+  });
+});
+
+describe("a session one sees, of a conversation one does not", () => {
+  const alike = async (who: Caller, id: SessionId) => {
+    expect(await place(who, id)).toEqual(NONE as never);
+    expect(await refusal(await goOn(who, id))).toEqual([
+      403,
+      { reason_code: "no_conversation" },
+    ]);
+  };
+
+  test("reads as one no conversation asked for", async () => {
+    const people = [parseUserId(idOf(outsider))];
+    const threaded = await thread(world.asker);
+    await share(world.asker, threaded, { scope: "people", user_ids: people });
+    const apart = await thread(world.asker, {});
+    await share(world.asker, apart, { scope: "people", user_ids: people });
+    await end(threaded);
+    await end(apart);
+    await alike(outsider, threaded);
+    await alike(outsider, apart);
+  });
+
+  test("a talk of the team that no longer has the agent", async () => {
+    const id = await endedThread(world.asker);
+    await moveToAnotherTeam();
+    await alike(world.asker, id);
+  });
+
+  test("a session one may not see is not there", async () => {
+    const id = await thread(world.asker);
+    await share(world.asker, id, { scope: "private" });
+    await end(id);
+    for (const response of [
+      await goOn(colleague, id),
+      await send(colleague, "GET", `/v1/sessions/${id}/conversation`),
+    ]) {
+      expect(response.status).toBe(404);
+    }
+  });
+});
+
+describe("a thread of one's own DM", () => {
+  test("goes on in the DM, for them alone, with what was said", async () => {
+    const dm = await dmOf(world.asker);
+    const id = await endedThread(world.asker, {
+      shareScope: "private",
+      parentConversationId: dm,
+      talkId: dm,
+    });
+    const next = await wentOn(await goOn(world.asker, id));
+    expect(next).toMatchObject({ created: true, not_carried: null });
+    expect(await carriedInto(next.session_id)).toEqual([SAID]);
+    expect(await place(world.asker, next.session_id)).toMatchObject({
+      conversation: { id: dm, kind: "dm" },
+      continues: { session_id: id },
+    });
+    const seen = await send(
+      colleague,
+      "GET",
+      `/v1/sessions/${next.session_id}/conversation`,
+    );
+    expect(seen.status).toBe(404);
+  });
+
+  test("not while the agent takes no one-to-one conversations", async () => {
+    const dm = await dmOf(world.asker);
+    const id = await endedThread(world.asker, {
+      shareScope: "private",
+      parentConversationId: dm,
+      talkId: dm,
+    });
+    await db
+      .update(agents)
+      .set({ dmEnabled: false })
+      .where(eq(agents.id, world.giver.agentId));
+    expect(await refusal(await goOn(world.asker, id))).toEqual([
+      403,
+      { reason_code: "talk_closed" },
+    ]);
+    expect(await threadsOf(dm)).toBe(1);
+  });
+});
+
+describe("a thread nothing goes on from says why", () => {
+  test("work another agent handed on, with the giver one sees", async () => {
+    const id = await thread(world.asker);
+    const giver = await thread(world.asker);
+    await db
+      .update(sessions)
+      .set({
+        handedByAgentId: world.receiver.agentId,
+        handedFromSessionId: giver,
+        handedShareScope: "workspace",
+      })
+      .where(eq(sessions.id, id));
+    const refused = {
+      reason_code: "handed_work",
+      giver_session_id: giver,
+    };
+    expect(await refusal(await goOn(world.asker, id))).toEqual([422, refused]);
+    await end(id);
+    expect(await refusal(await goOn(colleague, id))).toEqual([422, refused]);
+    expect((await place(colleague, id)).going_on).toEqual({
+      refused: "handed_work",
+      giver_session_id: giver,
+      not_carried: null,
+    });
+    // Closed to them, the giver takes what it handed on along.
+    await share(world.asker, giver, { scope: "private" });
+    for (const response of [
+      await goOn(colleague, id),
+      await send(colleague, "GET", `/v1/sessions/${id}/conversation`),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain(giver);
+    }
+  });
+
+  test("work handed on in a conversation, with no session to name", async () => {
+    const id = await endedThread(world.asker);
+    await db
+      .update(sessions)
+      .set({
+        handedByAgentId: world.receiver.agentId,
+        handedShareScope: "workspace",
+      })
+      .where(eq(sessions.id, id));
+    expect(await refusal(await goOn(colleague, id))).toEqual([
+      422,
+      { reason_code: "handed_work" },
+    ]);
+  });
+
+  test("a preview", async () => {
+    const id = await endedThread(world.asker);
+    await db.update(sessions).set({ preview: true }).where(eq(sessions.id, id));
+    expect(await refusal(await goOn(world.asker, id))).toEqual([
+      403,
+      { reason_code: "preview" },
+    ]);
+  });
+
+  test("a thread of a Slack channel", async () => {
+    const id = await endedThread(world.asker, {});
+    await moveToChannel(db, id, "public_channel");
+    const { conversation, going_on } = await place(world.asker, id);
+    expect(conversation).toMatchObject({ kind: "channel", team: null });
+    expect(conversation?.channel?.id).toMatch(/^C0/);
+    expect(going_on.refused).toBe("slack_thread");
+    expect(await refusal(await goOn(world.asker, id))).toEqual([
+      403,
+      { reason_code: "slack_thread" },
+    ]);
+  });
+});
+
+test("an API key is refused both", async () => {
+  const id = await endedThread(world.asker);
+  for (const [method, path] of [
+    ["GET", "conversation"],
+    ["POST", "continue"],
+  ] as const) {
+    const response = await app.request(`/v1/sessions/${id}/${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${web.key.plaintext}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": randomUUID(),
+      },
+      ...(method === "POST" && {
+        body: JSON.stringify({ message: "Go on." }),
+      }),
+    });
+    expect(response.status).toBe(403);
+  }
+});
+
+test("what no new session could start with is refused as it is there", async () => {
+  const id = await endedThread(world.asker);
+  expect((await goOn(world.asker, id, { message: " " })).status).toBe(400);
+  await db
+    .update(agents)
+    .set({ status: "paused" })
+    .where(eq(agents.id, world.giver.agentId));
+  expect((await errorOf(await goOn(world.asker, id))).code).toBe(
+    "AGENT_NOT_RUNNABLE",
+  );
+  expect(await threadsOf(room)).toBe(1);
+  await db
+    .update(agents)
+    .set({ status: "active" })
+    .where(eq(agents.id, world.giver.agentId));
+  app = appOver(handoffSessions(db, { authorization, storageLimitBytes: 1 }));
+  expect((await goOn(world.asker, id)).status).toBe(413);
+});
