@@ -7,6 +7,7 @@ import {
   ENDED_ATTEMPT_STATES,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
+  permissionModeOf,
   STOPPED_BY_PERSON_FIELD,
   TURN_INPUT_WAIT_EXPIRED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -106,7 +107,12 @@ import {
 } from "../control-shared.ts";
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, DB_NOW_EPOCH_MS, dbNow, fromDbNow } from "../db-clock.ts";
-import { sessionGitHubMcpOf, writerUnseen } from "../github/index.ts";
+import {
+  claimedForMention,
+  mentionMissedBy,
+  sessionGitHubMcpOf,
+  writerUnseen,
+} from "../github/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -1223,6 +1229,12 @@ async function bindingOf(
     providerTokens: session.providerTokens,
     ...(await claimedMcpFieldsOf(tx, session)),
     ...(await releaseRunOf(tx, session)),
+    ...((await claimedForMention(tx, {
+      sessionId: session.id,
+      attemptId: attempt.id,
+    }))
+      ? { askedOnGitHub: true }
+      : {}),
     ...(await builtinToolsOf(tx, session)),
     platformPrompt: session.platformPrompt,
     agentsMd: await sessionAgentsMd(tx, session),
@@ -2077,6 +2089,14 @@ export function createPostgresWorkerUnitOfWork(
           return { ...none, draining: true as const };
         }
         if (held && !redelivery) return none;
+        // The same for a comment on GitHub the claim knew nothing of.
+        if (
+          !redelivery &&
+          (await mentionMissedBy(tx, turn, fence.attemptId)) &&
+          permissionModeOf(sessionSpecOf(fenced.session).spec) === "auto"
+        ) {
+          return { ...none, draining: true as const };
+        }
         // Every slot taken and someone ahead of this session in line: the
         // worker goes, its slot with it, and the turn waits its place.
         const { attempt, session } = fenced;

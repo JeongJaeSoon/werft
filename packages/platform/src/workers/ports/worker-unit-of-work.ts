@@ -163,6 +163,8 @@ export type WorkerBinding = {
   // The session is a personal one attached to the Slack thread it was asked
   // from (ThreadPersonalSession), from its start to its end.
   threadAttached?: boolean;
+  // A comment on GitHub asked for the turn the attempt is claimed for.
+  askedOnGitHub?: boolean;
   // The answer language the release pins (`runtime_config_snapshot.language`),
   // only ko, en or ja. Null, or absent, for `follow-user`, a release made
   // before the field, and a session without a release.

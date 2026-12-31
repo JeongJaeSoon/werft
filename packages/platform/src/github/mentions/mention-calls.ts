@@ -51,21 +51,42 @@ export async function agentAnswered(
   );
 }
 
+type CallDeps = {
+  api: Pick<GitHubMentionApi, "listNewestWords">;
+  store: Pick<
+    GitHubMentionStore,
+    "agentOfAnswer" | "guests" | "writtenThrough"
+  >;
+};
+
 /**
- * Whether the text is a call: it names the App, or answers an agent called
- * there as a guest, whose session hears of nothing else on the pull request.
+ * Whether the text is a person's call: it names the App, or answers an agent
+ * called there as a guest, whose session hears of nothing else on the pull
+ * request. One an agent wrote through a person's account is none, where
+ * GitHub says which App it was written through.
  */
 export async function isCall(
-  deps: {
-    api: Pick<GitHubMentionApi, "listNewestWords">;
-    store: Pick<GitHubMentionStore, "agentOfAnswer" | "guests">;
-  },
+  deps: CallDeps,
   item: MentionItem,
   words: GitHubWords,
   slug: string,
 ): Promise<boolean> {
   if (words.author === null || words.byThisApp) return false;
-  if (callsApp(words.body, slug)) return true;
+  if (!callsApp(words.body, slug) && !(await answersGuest(deps, item, words))) {
+    return false;
+  }
+  const { viaApp } = words;
+  return (
+    viaApp === null ||
+    !(await deps.store.writtenThrough(item.workspaceId, viaApp))
+  );
+}
+
+async function answersGuest(
+  deps: CallDeps,
+  item: MentionItem,
+  words: GitHubWords,
+): Promise<boolean> {
   if (words.source !== "line" || words.replyTo === null) return false;
   const guests = await deps.store.guests(item);
   if (guests.length === 0) return false;

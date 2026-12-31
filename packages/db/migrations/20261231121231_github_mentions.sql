@@ -36,6 +36,7 @@ CREATE TABLE "github_mentions" (
 	"head_sha" text,
 	"late" boolean DEFAULT false NOT NULL,
 	"writer_seen_at" timestamp with time zone,
+	"told_attempt_id" text,
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"settled_at" timestamp with time zone,
 	CONSTRAINT "github_mentions_source_check" CHECK ("github_mentions"."source" IN ('item', 'comment', 'line')

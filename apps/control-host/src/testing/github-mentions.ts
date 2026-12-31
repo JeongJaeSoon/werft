@@ -1,7 +1,7 @@
 // Test fixtures only: a workspace whose agents work on one GitHub repository,
 // what people write there, and the two passes over it. GitHub is a list in
 // memory and the judgment is given; everything between is the api's own.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { GITHUB_LINK_TENANT, type SessionId } from "@werft-ai/contracts";
 import {
   agents,
@@ -9,6 +9,7 @@ import {
   createPostgresAgentStore,
   createPostgresGitHubGateStore,
   createPostgresPullRequests,
+  createPostgresSessionStops,
   createPostgresTurnInterrupts,
   type Database,
   githubApps,
@@ -25,12 +26,15 @@ import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
   type Caller,
   createInterruptService,
+  createSessionStop,
+  GitHubCallError,
   type GitHubMentionApi,
+  GitHubUnavailableError,
   type GitHubWords,
   type GitHubWordsSource,
   type MentionJudged,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { wireMentionAnswer, wireMentions } from "../wiring/github-mentions.ts";
 import { testCatalog } from "./catalog.ts";
 import {
@@ -64,6 +68,12 @@ export function fakeGitHub() {
   const seen: number[] = [];
   /** What the App posted, in order: a comment upserted again is one. */
   const posts: { number: number; body: string; replyTo: number | null }[] = [];
+  /** What GitHub answers with an error of its own for now. */
+  const failing = new Set<"permissions" | "posts">();
+  const answers = (what: "permissions" | "posts") => {
+    if (failing.has(what)) throw new GitHubCallError(what, 502, null);
+  };
+  const pull = { headSha: "a".repeat(40) };
 
   const add = (
     words: Pick<GitHubWords, "source" | "number" | "body" | "author"> &
@@ -76,6 +86,7 @@ export function fakeGitHub() {
       onPullRequest: true,
       title: words.source === "item" ? "Fix login timeout" : null,
       byThisApp: words.author?.id === APP.id,
+      viaApp: null,
       replyTo: null,
       at: null,
       nodeId: `node-${ids}`,
@@ -141,11 +152,14 @@ export function fakeGitHub() {
         state: "open",
         mergedAt: null,
         head: "fix/login",
-        headSha: "a".repeat(40),
+        headSha: pull.headSha,
         base: "main",
       },
     }),
-    permissionOfAccount: async (id: number) => permissions.get(id) ?? "none",
+    async permissionOfAccount(id: number) {
+      answers("permissions");
+      return permissions.get(id) ?? "none";
+    },
     async markSeen(_: GitHubWordsSource, { id }: { id: number }) {
       if (!seen.includes(id)) seen.push(id);
     },
@@ -160,6 +174,7 @@ export function fakeGitHub() {
       whole: true,
     }),
     async upsertComment(number: number, marker: string | null, body: string) {
+      answers("posts");
       const before = written.find(
         (one) =>
           one.source === "comment" &&
@@ -180,6 +195,18 @@ export function fakeGitHub() {
     seen,
     posts,
     permissions,
+    failing,
+    /** A commit is pushed to each pull request's branch. */
+    pushes() {
+      pull.headSha = randomBytes(20).toString("hex");
+    },
+    /** All that is written there becomes older by `ms`. */
+    ages(ms: number) {
+      for (const one of written) {
+        one.createdAt = new Date(+one.createdAt - ms);
+        one.updatedAt = new Date(+one.updatedAt - ms);
+      }
+    },
     /** The issue or pull request itself. */
     opens: (number: number, author: Person, more: Partial<GitHubWords> = {}) =>
       add({ source: "item", number, body: "", author, ...more }),
@@ -241,6 +268,14 @@ export async function mentionWorld(db: Database) {
     outcome: "undecided",
   };
   const warnings: unknown[] = [];
+  /** What this api has read of its repositories, and of its agents' settings. */
+  const has = { repositories: true, settings: true };
+  const interrupts = createInterruptService({
+    authorization,
+    store: createPostgresTurnInterrupts(db, {
+      logger: { info() {}, warn() {}, error() {} } as never,
+    }),
+  });
 
   const { agentId } = await anotherAgent(db, workspaceId);
   const agentNamed = async (id: string, name: string) => {
@@ -277,6 +312,7 @@ export async function mentionWorld(db: Database) {
     db,
     gate: {
       mentionWork: async (_, beforeWrite) => {
+        if (!has.repositories) return null;
         await beforeWrite();
         return {
           api: github.api,
@@ -284,18 +320,22 @@ export async function mentionWorld(db: Database) {
           connectionId,
         };
       },
-      conversationRepositories: async ({ agentId: id }) => ({
-        repositories: working.has(id)
-          ? [
-              {
-                id: REPOSITORY,
-                repo: { owner: "acme", name: "api" },
-                branch: "main",
-              },
-            ]
-          : [],
-        ci: true,
-      }),
+      async conversationRepositories({ agentId: id }) {
+        if (!has.settings) throw new GitHubUnavailableError("not read");
+        return {
+          repositories:
+            has.repositories && working.has(id)
+              ? [
+                  {
+                    id: REPOSITORY,
+                    repo: { owner: "acme", name: "api" },
+                    branch: "main",
+                  },
+                ]
+              : [],
+          ci: true,
+        };
+      },
     },
     agents: createPostgresAgentStore(db),
     checkText: async ({ body }) =>
@@ -309,12 +349,8 @@ export async function mentionWorld(db: Database) {
       ...posting,
       sessions,
       authorization,
-      interrupts: createInterruptService({
-        authorization,
-        store: createPostgresTurnInterrupts(db, {
-          logger: { info() {}, warn() {}, error() {} } as never,
-        }),
-      }),
+      interrupts,
+      repositoriesKnown: () => has.repositories,
       logger: {
         info() {},
         warn: (message: string, fields?: object) =>
@@ -363,13 +399,20 @@ export async function mentionWorld(db: Database) {
       .readsWith(() => {})
       .runOnce();
   }
-  /** Works on what was taken in, waits left out. */
-  async function work() {
+  const { pass, store } = wired();
+  /** Works on what was taken in, waits left out, on this api or on `other`. */
+  async function work(other = pass) {
     await db
       .update(githubMentions)
       .set({ nextTryAt: new Date(0) })
       .where(isNotNull(githubMentions.nextTryAt));
-    await wired().pass.runOnce();
+    await other.workOnce();
+  }
+  /** Asks of the writers of the turns in line, as once a while has passed. */
+  async function confirm() {
+    await db.update(githubMentions).set({ writerSeenAt: null });
+    // One that waits before it asks again is not this api's.
+    await wired().pass.confirmOnce();
   }
   const mentionsOf = () =>
     db
@@ -389,10 +432,28 @@ export async function mentionWorld(db: Database) {
     asked,
     warnings,
     connectionId,
-    store: wired().store,
+    store,
+    has,
     writer,
     read,
     work,
+    confirm,
+    /** One more api on the same database. */
+    replica: () => wired().pass,
+    /** All that was written and asked for is older by `ms`. */
+    async ages(ms: number) {
+      github.ages(ms);
+      await db.update(githubMentions).set({
+        calledAt: sql`${githubMentions.calledAt} - ${ms} * interval '1 millisecond'`,
+      });
+    },
+    /** Stops the session's work, as its person does in Slack or on the web. */
+    stops: (caller: Caller, sessionId: string) =>
+      createSessionStop({
+        authorization,
+        stops: createPostgresSessionStops(db),
+        interrupts,
+      }).stop(caller, sessionId, { idempotencyKey: randomUUID() }),
     mentionsOf,
     judges(next: typeof answers) {
       answers = next;

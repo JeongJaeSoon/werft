@@ -1,9 +1,13 @@
-import { GITHUB_LINK_TENANT, scopesForRole } from "@werft-ai/contracts";
+import {
+  GITHUB_LINK_TENANT,
+  scopesForRole,
+  UNFINISHED_TURN_STATUSES,
+} from "@werft-ai/contracts";
 import type { GitHubSessionContext, LinkedWriter } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { turnSubmitter } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { githubMentions, linkedAccounts } from "../schema.ts";
+import { githubMentions, linkedAccounts, turns } from "../schema.ts";
 import { mentionIdOf } from "../sessions/index.ts";
 import { usageOf } from "../usage/index.ts";
 
@@ -127,4 +131,59 @@ export async function writerUnseen(
       ),
     );
   return seen === undefined;
+}
+
+/**
+ * Notes that the attempt is claimed for what a comment on GitHub asked: the
+ * first turn of the session that is not over. Its worker leaves each call of
+ * the built-in GitHub server to auto mode.
+ */
+export async function claimedForMention(
+  tx: Database,
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
+): Promise<boolean> {
+  const [turn] = await tx
+    .select({ auth: turns.requesterAuth })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        inArray(turns.status, [...UNFINISHED_TURN_STATUSES]),
+      ),
+    )
+    .orderBy(asc(turns.sequence))
+    .limit(1);
+  const id = askedOnGitHub(turn?.auth);
+  if (id === null) return false;
+  const told = await tx
+    .update(githubMentions)
+    .set({ toldAttemptId: attemptId })
+    .where(eq(githubMentions.id, id))
+    .returning({ id: githubMentions.id });
+  return told.length > 0;
+}
+
+/**
+ * Whether the turn in line was asked for by a comment on GitHub, and the
+ * attempt was claimed for none: the next claim is told.
+ */
+export async function mentionMissedBy(
+  tx: Database,
+  turn: { sessionId: string; requesterAuth: unknown },
+  attemptId: string,
+): Promise<boolean> {
+  const id = askedOnGitHub(turn.requesterAuth);
+  if (id === null) return false;
+  const known = await tx
+    .select({ toldAttemptId: githubMentions.toldAttemptId })
+    .from(githubMentions)
+    .where(
+      or(
+        eq(githubMentions.id, id),
+        eq(githubMentions.sessionId, turn.sessionId),
+      ),
+    );
+  return (
+    known.length > 0 && known.every((one) => one.toldAttemptId !== attemptId)
+  );
 }

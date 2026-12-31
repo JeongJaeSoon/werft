@@ -30,6 +30,7 @@ import {
   agentWaits,
   catalogRepositories,
   githubApps,
+  githubMentions,
   githubWebhookDeliveries,
   githubWork,
   hiddenSessions,
@@ -1286,6 +1287,7 @@ async function calledOn({
       commentId: comment,
     },
     { id: authorId, login: "mina", isBot: false },
+    { at: new Date(), headSha: null },
   );
   const [mention] = await store.due(1);
   if (mention === undefined) throw new Error("no mention");
@@ -1296,7 +1298,7 @@ async function calledOn({
       asksChange,
     }),
   ).toMatchObject({ outcome: "queued" });
-  return running(first);
+  return { ...(await running(first)), mentionId: mention.id };
 }
 
 describe("a turn a comment on GitHub asked for", () => {
@@ -1362,6 +1364,67 @@ describe("a turn a comment on GitHub asked for", () => {
     await ends(first);
     await says(first, "merge it");
     expect((await judged()).mention).toBeUndefined();
+  });
+
+  /** The comment's row, as the pass over them finds it. */
+  const mentionNow = async (id: string) => {
+    await db.update(githubMentions).set({ nextTryAt: new Date(0) });
+    const found = await createPostgresMentionStore(db).due(10);
+    const mention = found.find((one) => one.id === id);
+    if (mention === undefined) throw new Error("no mention");
+    return mention;
+  };
+
+  test("goes on in the turn a review wakes that it waited for, on a pull request followed before", async () => {
+    const store = createPostgresMentionStore(db);
+    await opened(first, 7);
+    const { mentionId, ...call } = await calledOn();
+    expect(await store.answering(call)).toMatchObject({
+      mention: { id: mentionId },
+    });
+    await waitsFor(call, { pullRequestNumber: 7 }, "merge it once approved");
+    await ends(first);
+    const answerId = randomInt(1, 1_000_000);
+    const ended = await store.turnEnd(await mentionNow(mentionId));
+    expect(ended).toMatchObject({ outcome: "ended" });
+    if (ended.outcome !== "ended") throw new Error(ended.outcome);
+    await store.told(await mentionNow(mentionId), {
+      sequence: ended.sequence,
+      answerId,
+    });
+    expect(await store.turnEnd(await mentionNow(mentionId))).toEqual({
+      outcome: "waits",
+    });
+
+    await read(() => seen([review(1)]));
+    expect((await wake()).woken).toBe(1);
+    expect(await store.turnEnd(await mentionNow(mentionId))).toEqual({
+      outcome: "running",
+    });
+    const woken = await running(first);
+    expect(await store.answering(woken)).toMatchObject({
+      mention: { id: mentionId },
+    });
+    expect((await judged()).mention).toBeDefined();
+  });
+
+  test("does not go on in a turn that only follows its pull request", async () => {
+    const store = createPostgresMentionStore(db);
+    await opened(first, 7);
+    const { mentionId } = await calledOn();
+    await ends(first);
+    const ended = await store.turnEnd(await mentionNow(mentionId));
+    if (ended.outcome !== "ended") throw new Error(ended.outcome);
+    await store.told(await mentionNow(mentionId), {
+      sequence: ended.sequence,
+      answerId: randomInt(1, 1_000_000),
+    });
+    const over = { outcome: "over", answered: false };
+    expect(await store.turnEnd(await mentionNow(mentionId))).toEqual(over);
+    await read(() => seen([review(1)]));
+    expect((await wake()).woken).toBe(1);
+    expect(await store.answering(await running(first))).toBeNull();
+    expect(await store.turnEnd(await mentionNow(mentionId))).toEqual(over);
   });
 });
 

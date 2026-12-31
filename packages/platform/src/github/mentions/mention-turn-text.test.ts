@@ -9,7 +9,11 @@ import {
 
 const text = (
   body: string,
-  { confirmed = false, material = "[text] A pull request." } = {},
+  {
+    confirmed = false,
+    material = "[text] A pull request.",
+    later = false,
+  } = {},
 ) =>
   mentionTurnText({
     login: "mina",
@@ -19,6 +23,7 @@ const text = (
     body,
     confirmed,
     material: dataBlock(material),
+    later,
   });
 const count = (whole: string, part: string) => whole.split(part).length - 1;
 

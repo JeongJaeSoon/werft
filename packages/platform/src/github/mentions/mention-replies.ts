@@ -8,6 +8,7 @@ export type MentionReply =
   | "unknown_agent"
   | "which_agent"
   | "session_stopped"
+  | "late"
   | "stopped"
   | "nothing_to_stop"
   | "not_stopped"
@@ -26,6 +27,7 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
       "어느 에이전트를 부르셨는지 정하지 못했습니다. 이름을 붙여 다시 불러 주세요.",
     session_stopped:
       "이 일을 맡은 세션은 지금 멈춰 있어 새 부탁을 받지 않습니다. Werft에서 세션을 다시 이어 간 뒤 불러 주세요.",
+    late: "부르신 지 하루가 넘어 이 일을 하지 않았습니다. 지금도 필요하면 다시 불러 주세요.",
     stopped: "하던 일을 멈췄습니다.",
     nothing_to_stop: "지금 이곳에서 하고 있는 일이 없습니다.",
     not_stopped:
@@ -47,6 +49,7 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
       "It is not clear which agent you mean. Call again with its name.",
     session_stopped:
       "The session that has this work is stopped and takes no new request. Resume it in Werft, then call again.",
+    late: "This was not done: more than a day had passed since you called. Call again if you still want it.",
     stopped: "The work here has been stopped.",
     nothing_to_stop: "No work is going on here right now.",
     not_stopped:
@@ -68,6 +71,7 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
       "どのエージェントを呼んだのか分かりませんでした。名前を付けてもう一度呼んでください。",
     session_stopped:
       "この作業を担当しているセッションは停止中のため、新しい依頼を受けられません。Werft でセッションを再開してから呼んでください。",
+    late: "呼ばれてから 1 日以上たっていたため、この作業は行いませんでした。今も必要であれば、もう一度呼んでください。",
     stopped: "作業を止めました。",
     nothing_to_stop: "今ここで進めている作業はありません。",
     not_stopped:

@@ -212,6 +212,32 @@ describe("pull request and repository tools, across worker versions", () => {
     ).toEqual(["default", true]);
   });
 
+  test("[보안] in auto the engine judges every GitHub tool of a worker claimed for a comment there, and of no other", async () => {
+    const { connection } = testSpecSource();
+    const trustedOf = async (model: string, extra: Partial<WorkerBinding>) => {
+      const { runtime_config: config } = await claimWith(
+        { platform_tool_trust: true },
+        {
+          ...extra,
+          spec: testSpecSource({
+            model,
+            connection: { ...connection, kind: "litellm" },
+          }),
+        },
+      );
+      expect(config.tools).toContain("mcp__github__open_pull_request");
+      return [
+        config.permission_mode,
+        config.mcp_servers?.[0]?.trusted !== undefined,
+      ];
+    };
+    const claude = "claude-sonnet-5";
+    const asked = { askedOnGitHub: true };
+    expect(await trustedOf(claude, asked)).toEqual(["auto", false]);
+    expect(await trustedOf(claude, {})).toEqual(["auto", true]);
+    expect(await trustedOf("another-model", asked)).toEqual(["default", true]);
+  });
+
   test("in auto the engine judges each answer to a comment on GitHub, and outside auto it goes as any comment does", async () => {
     const { connection } = testSpecSource();
     const trustedOf = async (model: string) => {

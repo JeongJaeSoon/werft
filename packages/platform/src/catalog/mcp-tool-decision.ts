@@ -51,14 +51,16 @@ export type WorkspaceMcpToolChoice = "allow" | "block";
  * Who keeps a workspace server's tool from an agent's sessions.
  * `not_turned_on`: the server listed or changed it since its tools were first
  * read, and no one turned it on. `look_around`: the turn is a look-around
- * run's, which only reads.
+ * run's, which only reads. `github_comment`: a comment on GitHub asked for the
+ * turn, which writes there with the built-in server alone.
  */
 export type WorkspaceMcpToolBlocker =
   | "agent"
   | "not_turned_on"
   | "admin"
   | "server_default"
-  | "look_around";
+  | "look_around"
+  | "github_comment";
 
 /** A workspace server's tool rules as stored, read by bare tool name. */
 export type WorkspaceMcpToolRules = {

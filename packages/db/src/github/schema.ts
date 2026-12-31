@@ -556,6 +556,8 @@ export const githubMentions = pgTable(
     late: boolean().notNull().default(false),
     /** When GitHub last said that its writer may write to the repository. */
     writerSeenAt: timestamp("writer_seen_at", { withTimezone: true }),
+    /** The attempt whose worker was told of it at its claim. */
+    toldAttemptId: text("told_attempt_id"),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

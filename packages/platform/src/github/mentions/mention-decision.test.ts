@@ -3,6 +3,7 @@ import {
   mentionDecisionSystem,
   readMentionDecision,
 } from "./mention-decision.ts";
+import { LATER_COMMENT } from "./mention-material.ts";
 
 const answer = (fields: Record<string, unknown>) =>
   JSON.stringify({
@@ -27,6 +28,7 @@ describe("what a comment becomes", () => {
       repository: "acme/webapp",
       number: 7,
       kind: "pull request",
+      later: false,
     } as const;
     expect(mentionDecisionSystem({ ...scene, held: true }, "")).toContain(
       '"route_to_task"',
@@ -35,6 +37,21 @@ describe("what a comment becomes", () => {
       "route_to_task",
     );
   });
+
+  test.each([true, false])(
+    "what was written after it may take it back, and is spoken of only where there is some (held: %p)",
+    (held) => {
+      const scene = {
+        repository: "acme/webapp",
+        number: 7,
+        kind: "issue",
+        held,
+      } as const;
+      const told = (later: boolean) =>
+        mentionDecisionSystem({ ...scene, later }, "").includes(LATER_COMMENT);
+      expect([told(true), told(false)]).toEqual([true, false]);
+    },
+  );
 
   test("the model names no session: one it adds is dropped", () => {
     const read = readMentionDecision(

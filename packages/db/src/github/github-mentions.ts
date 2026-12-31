@@ -12,13 +12,18 @@ import {
   asc,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
+  isNull,
+  lte,
+  ne,
   type SQL,
   sql,
 } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -73,9 +78,10 @@ export const mentionOf = (
     answers: _answers,
     late: _late,
     writerSeenAt: _writerSeenAt,
-    nextTryAt,
-    receivedAt,
-    settledAt,
+    toldAttemptId: _toldAttemptId,
+    nextTryAt: _nextTryAt,
+    receivedAt: _receivedAt,
+    settledAt: _settledAt,
     ...mention
   } = row;
   return mention;
@@ -173,7 +179,7 @@ const TOLD_OF_ALL = sql<boolean>`(
     AND lower(d.repository) = lower(r.owner || '/' || r.name)
     AND d.received_at > now() - interval '7 days')`;
 
-/** Ends a mention, and records it. One settled before stays as it is. */
+/** Ends a mention, and records it. One that moved on since stays as it is. */
 export async function settleMention(
   tx: Database,
   mention: GitHubMention,
@@ -194,6 +200,7 @@ export async function settleMention(
     .where(
       and(
         eq(githubMentions.id, mention.id),
+        eq(githubMentions.state, mention.state),
         isNotNull(githubMentions.nextTryAt),
       ),
     )
@@ -451,6 +458,26 @@ export function createMentionRows(
     settle: (mention, outcome, told) =>
       db.transaction((tx) => settleMention(tx, mention, outcome, told)),
 
+    async calledOff(mention, agentId) {
+      const [one] = await db
+        .select({ id: githubMentions.id })
+        .from(githubMentions)
+        .where(
+          and(
+            mentionsOnItem(mention),
+            eq(githubMentions.workspaceId, mention.workspaceId),
+            eq(githubMentions.outcome, "stopped"),
+            isNull(githubMentions.answerId),
+            agentId === null ? undefined : eq(githubMentions.agentId, agentId),
+            lte(githubMentions.calledAt, mention.calledAt),
+            gte(githubMentions.settledAt, mention.calledAt),
+            ne(githubMentions.id, mention.id),
+          ),
+        )
+        .limit(1);
+      return one !== undefined;
+    },
+
     async late(id, headSha) {
       await db
         .update(githubMentions)
@@ -458,11 +485,15 @@ export function createMentionRows(
         .where(eq(githubMentions.id, id));
     },
 
-    async writerSeen(id) {
+    async writerSeen(id, sessionId) {
       await db
         .update(githubMentions)
         .set({ writerSeenAt: DB_NOW })
         .where(eq(githubMentions.id, id));
+      // Its worker asks for the turn it was held from.
+      if (sessionId !== undefined) {
+        await notifyAfterCommit(db, "session_events", sessionId);
+      }
     },
 
     async writtenThrough(workspaceId, { id, clientId }) {

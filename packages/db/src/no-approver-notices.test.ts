@@ -323,7 +323,7 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     expect(await register(gateway, "toolu_mention")).toMatchObject({
       status: 409,
       code: "NO_APPROVER",
-      message: expect.stringContaining("your last message, which is posted"),
+      message: expect.stringContaining("say with answer_comment"),
     });
     expect(
       await db

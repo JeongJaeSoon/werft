@@ -37,6 +37,8 @@ export type McpClaimSession = {
   githubMcp?: SessionGitHubMcp | null;
   /** `WorkerBinding.threadAttached`. */
   threadAttached?: boolean;
+  /** `WorkerBinding.askedOnGitHub`. */
+  askedOnGitHub?: boolean;
   /** It runs in auto. */
   auto?: boolean;
   /**
@@ -97,14 +99,16 @@ export function builtinMcpServers(deps: {
         session.githubMcp
           ? claimedGitHubMcp(
               session.githubMcp,
-              // The writes to GitHub of an attached session, and of one that
-              // may write where anyone reads, are the engine's auto mode to
-              // judge. None of its tools is trusted, not only the
-              // ones that write: a run with a trusted tool gets auto mode's
-              // smaller rules, which allow no pull request.
+              // The writes to GitHub of an attached session, of one that may
+              // write where anyone reads, and of one a comment there asked,
+              // are the engine's auto mode to judge. None of its tools is
+              // trusted, not only the ones that write: a run with a trusted
+              // tool gets auto mode's smaller rules, which allow no pull
+              // request.
               worker.trust &&
                 session.threadAttached !== true &&
-                session.publicInAuto !== true,
+                session.publicInAuto !== true &&
+                !(session.auto === true && session.askedOnGitHub === true),
               session.auto === true,
             )
           : null,

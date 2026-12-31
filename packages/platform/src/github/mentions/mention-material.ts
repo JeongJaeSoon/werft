@@ -17,6 +17,9 @@ const FILES_NAMED = 100;
 const COMMITS = 30;
 const CHECKS = 30;
 
+/** What was written after the comment, by those whose word can undo it. */
+export const LATER_COMMENT = "[later comment]";
+
 const CUT = "… (cut here: there is more on GitHub)";
 const cut = (text: string, chars: number) =>
   text.length <= chars ? text : `${text.slice(0, chars)}\n${CUT}`;
@@ -65,6 +68,8 @@ export async function mentionMaterial(input: {
   task: { working: boolean } | null;
   /** Its commits, checks and diff too: a session reads those itself. */
   changes: boolean;
+  /** What those who may write there wrote after it, oldest first. */
+  later: readonly GitHubWords[];
 }): Promise<string> {
   const { api, words, item, writers, task } = input;
   const { number, onPullRequest } = words;
@@ -141,6 +146,11 @@ export async function mentionMaterial(input: {
   for (const one of said.slice(-COMMENTS)) {
     rows.push(
       `[comment] ${await sayerOf(one, writers)}: ${cut(visibleText(one.body), COMMENT_CHARS)}`,
+    );
+  }
+  for (const one of input.later.slice(-COMMENTS)) {
+    rows.push(
+      `${LATER_COMMENT} ${await sayerOf(one, writers)}: ${cut(visibleText(one.body), COMMENT_CHARS)}`,
     );
   }
   return dataBlock(rows.join("\n"));

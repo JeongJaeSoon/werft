@@ -49,7 +49,11 @@ export {
   worksToArm,
 } from "./github-work.ts";
 export { actorOf, sessionGitHubMcpOf } from "./mcp-egress.ts";
-export { writerUnseen } from "./mention-people.ts";
+export {
+  claimedForMention,
+  mentionMissedBy,
+  writerUnseen,
+} from "./mention-people.ts";
 export {
   attemptReadsOnly,
   causeIsLookAround,

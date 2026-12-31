@@ -223,6 +223,7 @@ export function createMentionStoreWith(
           row: githubMentions,
           sessionId: t.sessionId,
           turnId: t.id,
+          queuedAt: t.createdAt,
           first: sql<boolean>`t.requester_auth ->> 'method' = 'github_mention'
             AND t.requester_auth -> 'carried_from' IS NULL`,
         })
@@ -300,6 +301,18 @@ export function createMentionStoreWith(
           )
           .for("update");
         if (session === undefined) return { outcome: "ended" };
+        const [asks] = await tx
+          .select({ id: githubMentions.id })
+          .from(githubMentions)
+          .where(
+            and(
+              eq(githubMentions.id, mention.id),
+              eq(githubMentions.state, mention.state),
+            ),
+          )
+          .for("update");
+        // Called off meanwhile: whoever did so has settled it.
+        if (asks === undefined) return { outcome: "ended" };
         if (await sessionOutOfSight(tx, session.ownerId, sessionId)) {
           return { outcome: "hidden" };
         }
@@ -375,20 +388,20 @@ export function createMentionStoreWith(
       }),
 
     async startedSession({ id, workspaceId }) {
-      const [row] = rowsOf<{ id: string }>(
+      const [row] = rowsOf<{ id: string; begun: boolean }>(
         await db.execute(sql`
-          SELECT s.id FROM github_mentions m
+          SELECT s.id, t.terminal_reason
+            IS DISTINCT FROM ${TURN_PERMISSION_REVOKED_REASON} AS begun
+          FROM github_mentions m
           JOIN sessions s ON s.workspace_id = m.workspace_id
             AND s.created_at >= m.received_at
           JOIN turns t ON t.session_id = s.id AND t.sequence = 1
           WHERE m.id = ${id}::uuid AND m.workspace_id = ${workspaceId}::uuid
             AND t.requester_auth ->> 'method' = 'github_mention'
             AND t.requester_auth ->> 'mention_id' = ${id}
-            -- Taken out of line, it began nothing.
-            AND t.terminal_reason IS DISTINCT FROM ${TURN_PERMISSION_REVOKED_REASON}
           LIMIT 1`),
       );
-      return row?.id ?? null;
+      return row === undefined ? null : { sessionId: row.id, begun: row.begun };
     },
 
     started: (

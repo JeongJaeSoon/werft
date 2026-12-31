@@ -15,7 +15,10 @@ export type ReviewAt = {
  * would do once more what it is asked to by the call.
  */
 export function createCallsOfReview(deps: {
-  store: Pick<GitHubMentionStore, "calledAt" | "agentOfAnswer" | "guests">;
+  store: Pick<
+    GitHubMentionStore,
+    "calledAt" | "agentOfAnswer" | "guests" | "writtenThrough"
+  >;
   gate: GitHubMentionGate;
 }) {
   const { store, gate } = deps;

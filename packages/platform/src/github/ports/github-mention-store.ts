@@ -94,6 +94,7 @@ export type MentionTurnDue = {
   turnId: number;
   /** What the comment asked for has not begun. */
   first: boolean;
+  queuedAt: Date;
 };
 
 /** A repository read for mentions, and from when each list is. */
@@ -215,10 +216,18 @@ export interface GitHubMentionStore {
    * session or are worked on in one, but for a session kept out of sight.
    */
   before(mention: GitHubMention): Promise<GitHubMention[]>;
+  /**
+   * Whether an earlier one there, for `agentId` or with null for any agent,
+   * was let go with no word since this one was written.
+   */
+  calledOff(mention: GitHubMention, agentId: string | null): Promise<boolean>;
   /** Begun late: with `headSha` when nothing was pushed there since. */
   late(id: string, headSha: string | null): Promise<void>;
-  /** GitHub said just now that its writer may write to the repository. */
-  writerSeen(id: string): Promise<void>;
+  /**
+   * GitHub said just now that its writer may write to the repository, for
+   * which a turn in line of `sessionId` was held.
+   */
+  writerSeen(id: string, sessionId?: string): Promise<void>;
   /** The turns in line for a mention whose writer was last seen a while ago. */
   turnsDue(limit: number): Promise<MentionTurnDue[]>;
   /**
@@ -231,6 +240,7 @@ export interface GitHubMentionStore {
   ): Promise<boolean>;
   /** `failed` counts one more try that came to nothing. */
   again(id: string, at: Date, failed?: true): Promise<void>;
+  /** Ends it, where it is still as it was read. */
   settle(
     mention: GitHubMention,
     outcome: GitHubMentionOutcome,
@@ -278,8 +288,13 @@ export interface GitHubMentionStore {
     input: { sessionId: string; agentId: string; asksChange: boolean },
     at: Date,
   ): Promise<void>;
-  /** The session the mention started before, found again after a crash. */
-  startedSession(mention: GitHubMention): Promise<string | null>;
+  /**
+   * The session the mention started before, found again after a crash. Not
+   * `begun` when its first turn was taken out of line.
+   */
+  startedSession(
+    mention: GitHubMention,
+  ): Promise<{ sessionId: string; begun: boolean } | null>;
   /** The session has it, and with `role` the issue or pull request too. */
   started(
     mention: GitHubMention,

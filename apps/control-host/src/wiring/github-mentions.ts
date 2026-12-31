@@ -35,7 +35,7 @@ type Deps = {
   db: Database;
   gate: MentionPassDeps["gate"];
   agents: Pick<AgentStore, "get">;
-  catalog: Pick<SessionCatalog, "connections">;
+  catalog: Pick<SessionCatalog, "connections"> & RepositoriesRead;
   sessions: Pick<SessionService, "createSession" | "carrySession">;
   authorization: AuthorizationPolicy;
   interrupts: Parameters<typeof createSessionStop>[0]["interrupts"];
@@ -46,6 +46,21 @@ type Deps = {
   logger: MentionPassDeps["logger"] &
     Parameters<typeof wireConversationCallExecutor>[0]["logger"];
 };
+
+type RepositoriesRead = Pick<
+  SessionCatalog,
+  "settings_generation" | "unavailable_repositories"
+>;
+
+/** The catalog is empty until its first read, and may miss some after it. */
+export const repositoriesKnownIn =
+  (catalog: RepositoriesRead): MentionPassDeps["repositoriesKnown"] =>
+  (id) => {
+    const { settings_generation: read, unavailable_repositories: missing } =
+      catalog;
+    if (read === undefined) return false;
+    return id === undefined ? !missing?.size : !missing?.has(id);
+  };
 
 /** The agent's active release, on the model it works and answers with. */
 const mentionRelease =
@@ -159,7 +174,7 @@ function stopOf({
     const { outcome } = await service.stop(
       askerCaller(workspaceId, { userId, auth: null }, randomUUID()),
       sessionId,
-      { idempotencyKey: `github-mention:${id}` },
+      { idempotencyKey: `github-mention:${id}:${sessionId}` },
     );
     switch (outcome) {
       case "stopped":
@@ -220,13 +235,15 @@ export const wireMentionAnswer =
 export function wireMentions(
   deps: Omit<Deps, "catalog" | "egressUrl"> & {
     judge: MentionPassDeps["judge"];
+    repositoriesKnown: MentionPassDeps["repositoriesKnown"];
   },
 ) {
-  const { db, gate, logger } = deps;
+  const { db, gate, logger, repositoriesKnown } = deps;
   const posting = postingWith(deps);
   const { store } = posting;
   const pass = createMentionPass({
     ...posting,
+    repositoriesKnown,
     judge: deps.judge,
     rootOf: (sessionId) => budgetRootOfSession(db, sessionId),
     start: startOf(deps),
@@ -234,7 +251,7 @@ export function wireMentions(
     logger,
   });
   const readsWith = (found: () => void) =>
-    createMentionReads({ store, gate, found, logger });
+    createMentionReads({ store, gate, repositoriesKnown, found, logger });
   return { store, pass, readsWith };
 }
 
@@ -243,7 +260,7 @@ export function wireMentions(
  * on them. `wordsWritten` has a repository a webhook told of read now.
  */
 export function startMentions(deps: Deps) {
-  const { egressUrl } = deps;
+  const { egressUrl, catalog } = deps;
   const executor =
     egressUrl === null
       ? null
@@ -251,6 +268,7 @@ export function startMentions(deps: Deps) {
   const release = mentionRelease(deps);
   const wired = wireMentions({
     ...deps,
+    repositoriesKnown: repositoriesKnownIn(catalog),
     judge: async (input) =>
       executor === null
         ? { outcome: "undecided" }

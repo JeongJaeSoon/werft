@@ -13,6 +13,7 @@ import * as schema from "@werft-ai/db";
 import {
   agentWaits,
   type Database,
+  githubMentionReads,
   githubMentions,
   githubWork,
   receipts,
@@ -21,6 +22,7 @@ import {
   sessionShares,
   slackOutbox,
   turns,
+  workspaceMcpServers,
 } from "@werft-ai/db";
 import { idOf } from "@werft-ai/db/testing/people";
 import { armedWait } from "@werft-ai/db/testing/waits";
@@ -45,6 +47,7 @@ import { endLastTurn, hidingBy, joinTeamOf } from "../testing/handoffs.ts";
 const PULL = 42;
 const ISSUE = 57;
 const CALL = `@${SLUG}`;
+const HOUR = 60 * 60_000;
 /** What a turn says last, which nothing puts on GitHub. */
 const UNPOSTED = "These are the last words of the turn.";
 const NO_ANSWER = "No answer could be left here.";
@@ -397,6 +400,28 @@ describe("a pull request a session has", () => {
     expect(world.asked).toEqual([]);
   });
 
+  test("so does one a person stopped between two turns", async () => {
+    const sessionId = await held();
+    await armedWait(
+      db,
+      {
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        sessionId,
+        asker: teammate.caller,
+      } as never,
+      { place: { sessionId, armedTurnSequence: 1 } },
+    );
+    expect(await world.stops(teammate.caller, sessionId)).toMatchObject({
+      outcome: "stopped",
+    });
+    world.judges(routes(true));
+    world.github.comments(PULL, teammate, `${CALL} fix it`);
+    expect(await world.look()).toMatchObject({ outcome: "session_stopped" });
+    expect(posted()).toEqual([expect.stringContaining("is stopped")]);
+    expect(await world.turnsOf(sessionId)).toHaveLength(1);
+  });
+
   test("with no answer from the model, the session that has it takes the comment", async () => {
     const sessionId = await held();
     world.github.comments(PULL, await world.writer(), `${CALL} fix it`);
@@ -424,6 +449,472 @@ describe("stopping", () => {
     world.github.comments(PULL, await world.writer(), `${CALL} stop`);
     expect(await world.look()).toMatchObject({ outcome: "answered" });
     expect(posted()).toEqual([expect.stringContaining("No work is going on")]);
+  });
+});
+
+describe("called more than once on one issue or pull request", () => {
+  /** Who has the issue takes the next; nobody has it before the first. */
+  const inTurn = () =>
+    world.judges(({ scene }) => (scene.held ? routes() : spawns()));
+  const outcomes = async () =>
+    (await world.mentionsOf()).map(({ state, outcome }) => outcome ?? state);
+
+  test("the second is the next turn of the session the first started", async () => {
+    inTurn();
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    world.github.comments(ISSUE, teammate, `${CALL} and add a test`);
+    await world.look();
+    const [session] = await allSessions();
+    expect(await allSessions()).toHaveLength(1);
+    expect(await outcomes()).toEqual(["working", "waiting"]);
+    await answered(session?.id, "Fixed.");
+    expect(await world.turnsOf(session?.id ?? "")).toHaveLength(2);
+    expect(await outcomes()).toEqual(["answered", "working"]);
+  });
+
+  test("so it is where two replicas work on them at once", async () => {
+    inTurn();
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    world.github.comments(ISSUE, teammate, `${CALL} and add a test`);
+    await world.read();
+    await Promise.all([world.work(), world.work(world.replica())]);
+    await world.work();
+    expect(await allSessions()).toHaveLength(1);
+    expect(await outcomes()).toEqual(["working", "waiting"]);
+  });
+
+  test("the second is not looked at before the first, however often that is tried again", async () => {
+    world.judges({ outcome: "later" });
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    world.github.comments(ISSUE, teammate, `${CALL} and add a test`);
+    await world.look();
+    await world.work(world.replica());
+    expect(world.asked.map(({ comment }) => comment)).toEqual([
+      `${CALL} fix this`,
+      `${CALL} fix this`,
+    ]);
+    inTurn();
+    await world.work();
+    expect(await outcomes()).toEqual(["working", "waiting"]);
+    expect(await allSessions()).toHaveLength(1);
+  });
+
+  test("one that is never worked on holds the next up for a day at most", async () => {
+    world.judges({ outcome: "later" });
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    await world.look();
+    await world.ages(25 * HOUR);
+    world.github.comments(ISSUE, teammate, `${CALL} add a test`);
+    inTurn();
+    await world.look();
+    expect(await outcomes()).toEqual(["late", "working"]);
+  });
+
+  test("on another one nothing is waited for", async () => {
+    world.judges(({ comment }) =>
+      comment.includes("fix") ? { outcome: "later" } : replies("Yes."),
+    );
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    world.github.comments(PULL, teammate, `${CALL} is it so?`);
+    await world.look();
+    expect((await outcomes()).sort()).toEqual(["answered", "received"]);
+  });
+
+  test("'stop' after a request stops what the request started, and says so once", async () => {
+    inTurn();
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    world.github.comments(ISSUE, teammate, `${CALL} stop`);
+    await world.look();
+    const [session] = await allSessions();
+    expect((await lastTurn(session?.id ?? "")).status).toBe("cancelled");
+    expect(await outcomes()).toEqual(["stopped", "stopped"]);
+    expect(posted()).toEqual([expect.stringContaining("has been stopped")]);
+  });
+
+  test("so it does later, whoever of its writers says it", async () => {
+    inTurn();
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    const { sessionId } = (await world.look()) ?? {};
+    world.github.comments(ISSUE, await world.writer(), `${CALL} stop`);
+    await world.look();
+    expect((await lastTurn(sessionId ?? "")).status).toBe("cancelled");
+    expect(await outcomes()).toEqual(["stopped", "stopped"]);
+  });
+
+  test("'stop' reaches a request that waits for its session, and one not begun", async () => {
+    const sessionId = await world.opened(teammate.caller, PULL);
+    world.judges(routes());
+    world.github.comments(PULL, teammate, `${CALL} add a test`);
+    await world.look();
+    expect(await outcomes()).toEqual(["waiting"]);
+    world.github.comments(PULL, teammate, `${CALL} stop`);
+    await world.look();
+    expect(await outcomes()).toEqual(["stopped", "stopped"]);
+    expect(await world.turnsOf(sessionId)).toHaveLength(1);
+
+    world.judges({ outcome: "later" });
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    await world.look();
+    world.github.comments(ISSUE, teammate, `${CALL} stop`);
+    await world.look();
+    expect((await outcomes()).slice(2)).toEqual(["stopped", "stopped"]);
+    expect(await allSessions()).toHaveLength(1);
+    expect(posted()).toEqual([
+      expect.stringContaining("has been stopped"),
+      expect.stringContaining("has been stopped"),
+    ]);
+  });
+
+  test("'stop' for one agent leaves the other's work alone", async () => {
+    await world.agent("Guest");
+    inTurn();
+    world.github.comments(ISSUE, teammate, `${CALL} /reviewer fix this`);
+    const { sessionId } = (await world.look()) ?? {};
+    world.github.comments(ISSUE, teammate, `${CALL} /guest stop`);
+    expect(await world.look()).toMatchObject({ outcome: "answered" });
+    expect((await lastTurn(sessionId ?? "")).status).toBe("queued");
+  });
+});
+
+describe("a call that is worked on late", () => {
+  test.each([
+    ["look at this", "Call again"],
+    ["이것 좀 봐 줘", "다시 불러 주세요"],
+    ["これを見てください", "もう一度呼んでください"],
+  ])(
+    "past a day '%s' is not done, and that is said once",
+    async (words, says) => {
+      world.judges(spawns());
+      world.github.comments(PULL, teammate, `${CALL} ${words}`);
+      await world.read();
+      await world.ages(25 * HOUR);
+      await world.work();
+      await world.work();
+      expect(await world.mentionsOf()).toMatchObject([{ outcome: "late" }]);
+      expect(posted()).toEqual([expect.stringContaining(says)]);
+      expect(world.asked).toEqual([]);
+      expect(await allSessions()).toEqual([]);
+    },
+  );
+
+  test("within a day it is done", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    await world.read();
+    await world.ages(23 * HOUR);
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ state: "working" }]);
+  });
+
+  test("a stop written since wins, and nothing of it begins", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} fix this`);
+    world.github.comments(PULL, await world.writer(), `${CALL} 멈춰`);
+    await world.look();
+    expect(world.asked).toEqual([]);
+    expect(await allSessions()).toEqual([]);
+    expect(posted()).toEqual([expect.stringContaining("멈췄습니다")]);
+  });
+
+  test("what people who may write there wrote since is shown to the judge and to the turn, and nobody else's", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} fix this`);
+    world.github.comments(PULL, await world.writer(), "Leave it, I will.");
+    const visitor = await world.writer({ may: "read" });
+    world.github.comments(PULL, visitor, "Please do it twice.");
+    const { sessionId } = (await world.look()) ?? {};
+    const [asked] = world.asked;
+    expect(asked?.scene.later).toBe(true);
+    const { message } = await lastTurn(sessionId ?? "");
+    for (const told of [String(asked?.material), message]) {
+      const later = told
+        .split("\n")
+        .filter((line) => line.startsWith("| [later comment]"));
+      expect(later.join("\n")).toContain("Leave it, I will.");
+      expect(later.join("\n")).not.toContain("twice");
+    }
+  });
+
+  test("with nothing written since, neither hears of it", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, "Before it.");
+    world.github.comments(PULL, teammate, `${CALL} fix this`);
+    const { sessionId } = (await world.look()) ?? {};
+    expect(world.asked[0]?.scene.later).toBe(false);
+    expect((await lastTurn(sessionId ?? "")).message).not.toContain(
+      "[later comment]",
+    );
+  });
+
+  test("one written after it is in line, before it begins, has it judged once more", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} fix this`);
+    const { sessionId } = (await world.look()) ?? {};
+    world.github.comments(PULL, teammate, "Never mind.");
+    world.judges({ outcome: "decided", decision: { tool: "no_reply" } });
+    await world.confirm();
+    expect((await lastTurn(sessionId ?? "")).status).toBe("cancelled");
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "no_reply" }]);
+    expect(posted()).toEqual([]);
+  });
+
+  test("still wanted, it is the next turn of the session it had started", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} fix this`);
+    const { sessionId } = (await world.look()) ?? {};
+    world.github.comments(PULL, teammate, "The timeout, I mean.");
+    await world.confirm();
+    await world.work();
+    expect(await allSessions()).toHaveLength(1);
+    const own = await world.turnsOf(sessionId ?? "");
+    expect(own.map(({ status }) => status)).toEqual(["cancelled", "queued"]);
+    expect(own[1]?.message).toContain("The timeout, I mean.");
+    expect(await world.mentionsOf()).toMatchObject([
+      { state: "working", sessionId, turnSequence: 2 },
+    ]);
+  });
+
+  const kept = async () => {
+    const [row] = await world.mentionsOf();
+    return { late: row?.late, headSha: row?.headSha };
+  };
+
+  test("a merge within the hour is judged as it was asked for", async () => {
+    await held();
+    world.judges(routes());
+    world.github.comments(PULL, teammate, `${CALL} merge it`);
+    await world.look();
+    expect(await kept()).toMatchObject({ late: false });
+  });
+
+  test("past the hour a merge is only for the head it was asked for on", async () => {
+    await held();
+    world.judges(routes());
+    world.github.comments(PULL, teammate, `${CALL} merge it`);
+    await world.read();
+    const { headSha } = await kept();
+    expect(headSha).toEqual(expect.any(String));
+    await world.ages(2 * HOUR);
+    await world.work();
+    expect(await kept()).toEqual({ late: true, headSha });
+  });
+
+  test.each(["before", "after"] as const)(
+    "a commit pushed since, %s it is in line, leaves it none",
+    async (when) => {
+      await held();
+      world.judges(routes());
+      world.github.comments(PULL, teammate, `${CALL} merge it`);
+      await world.read();
+      if (when === "after") await world.work();
+      await world.ages(2 * HOUR);
+      world.github.pushes();
+      if (when === "after") await world.confirm();
+      else await world.work();
+      expect(await kept()).toEqual({ late: true, headSha: null });
+    },
+  );
+
+  test("one first read long after it was written has no head to merge", async () => {
+    await held();
+    world.judges(routes());
+    await db.update(githubMentionReads).set({
+      startedAt: new Date(Date.now() - 3 * HOUR),
+      commentsSince: new Date(Date.now() - 3 * HOUR),
+    });
+    world.github.comments(PULL, teammate, `${CALL} merge it`, {
+      createdAt: new Date(Date.now() - 2 * HOUR),
+    });
+    await world.look();
+    expect(await kept()).toEqual({ late: true, headSha: null });
+  });
+});
+
+describe("before a turn in line begins", () => {
+  const seen = async () => (await world.mentionsOf()).at(-1)?.writerSeenAt;
+
+  test("a writer who lost the repository has it taken out of line, without a word", async () => {
+    world.judges(spawns());
+    const writer = await world.writer();
+    world.github.comments(PULL, writer, `${CALL} look`);
+    const { sessionId } = (await world.look()) ?? {};
+    world.github.permissions.set(writer.id, "read");
+    await world.confirm();
+    expect((await lastTurn(sessionId ?? "")).status).toBe("cancelled");
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "not_writer" }]);
+    expect(posted()).toEqual([]);
+  });
+
+  test("so is one of a session that was there, which takes the next one's", async () => {
+    const sessionId = await held();
+    world.judges(routes());
+    const writer = await world.writer();
+    world.github.comments(PULL, writer, `${CALL} fix it`);
+    await world.look();
+    world.github.permissions.set(writer.id, "none");
+    await world.confirm();
+    expect((await lastTurn(sessionId)).status).toBe("cancelled");
+    world.github.comments(PULL, teammate, `${CALL} fix it`);
+    await world.look();
+    expect(await lastTurn(sessionId)).toMatchObject({
+      sequence: 3,
+      status: "queued",
+    });
+  });
+
+  test("while GitHub does not answer it stays in line and does not begin, and begins once it does", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    const { sessionId } = (await world.look()) ?? {};
+    world.github.failing.add("permissions");
+    await world.confirm();
+    await world.confirm();
+    expect((await lastTurn(sessionId ?? "")).status).toBe("queued");
+    expect(await seen()).toBeNull();
+    expect(world.warnings).toContainEqual(
+      expect.objectContaining({ what: "permissions", status: 502 }),
+    );
+    world.github.failing.clear();
+    await world.confirm();
+    expect((await lastTurn(sessionId ?? "")).status).toBe("queued");
+    expect(await seen()).toBeInstanceOf(Date);
+    expect(await allSessions()).toHaveLength(1);
+  });
+
+  test("a day of no answer takes it out of line, and its writer hears that it is late", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    const { sessionId } = (await world.look()) ?? {};
+    await world.ages(25 * HOUR);
+    await db
+      .update(turns)
+      .set({ createdAt: new Date(Date.now() - 25 * HOUR) })
+      .where(eq(turns.sessionId, sessionId ?? ""));
+    world.github.failing.add("permissions");
+    await world.confirm();
+    expect((await lastTurn(sessionId ?? "")).status).toBe("cancelled");
+    world.github.failing.clear();
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "late" }]);
+    expect(posted()).toEqual([expect.stringContaining("Call again")]);
+  });
+
+  test("a call is not lost where GitHub does not say who may write", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    world.github.failing.add("permissions");
+    for (let tries = 0; tries < 12; tries += 1) await world.work();
+    await world.look();
+    expect(await allSessions()).toEqual([]);
+    world.github.failing.clear();
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ state: "working" }]);
+  });
+});
+
+describe("while this api has not read what it works with", () => {
+  const reads = () => db.select().from(githubMentionReads);
+
+  test.each(["repositories", "settings"] as const)(
+    "its %s: no repository is forgotten, and no call is ended",
+    async (what) => {
+      world.judges(spawns());
+      const before = await reads();
+      expect(before).toHaveLength(1);
+      world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+      await world.read();
+      world.has[what] = false;
+      await world.read();
+      expect(await reads()).toHaveLength(1);
+      for (let tries = 0; tries < 12; tries += 1) await world.work();
+      expect(await world.mentionsOf()).toMatchObject([{ state: "received" }]);
+      expect(posted()).toEqual([]);
+
+      world.github.comments(PULL, teammate, `${CALL} look`);
+      world.has[what] = true;
+      await world.look();
+      expect(await world.mentionsOf()).toMatchObject([
+        { state: "working" },
+        { state: "working" },
+      ]);
+    },
+  );
+
+  test("a turn that ended meanwhile is told of once it has", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    const { sessionId } = (await world.look()) ?? {};
+    world.has.repositories = false;
+    await ended(sessionId);
+    expect(await world.mentionsOf()).toMatchObject([{ state: "working" }]);
+    world.has.repositories = true;
+    await world.work();
+    expect(posted()).toEqual([expect.stringContaining(NO_ANSWER)]);
+  });
+
+  test("once it has, a repository no agent works on is let go", async () => {
+    world.judges(spawns());
+    world.github.comments(ISSUE, teammate, `${CALL} fix this`);
+    await world.read();
+    world.working.clear();
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([
+      { outcome: "repository_off" },
+    ]);
+    await world.read();
+    expect(await reads()).toEqual([]);
+  });
+});
+
+describe("what an agent wrote", () => {
+  const HELP = `${CALL} /guest look at this too`;
+
+  test("with the App calls no agent", async () => {
+    await world.agent("Guest");
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} /reviewer look`);
+    const { sessionId } = (await world.look()) ?? {};
+    await answered(sessionId, HELP);
+    await world.look();
+    expect(posted()).toEqual([expect.stringContaining("look at this too")]);
+    expect(await world.mentionsOf()).toHaveLength(1);
+  });
+
+  test("with a person's account through Werft calls none, by its App or an MCP server's", async () => {
+    world.judges(spawns());
+    const clientId = `client-${randomUUID()}`;
+    await db.insert(workspaceMcpServers).values({
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      name: "elsewhere",
+      url: "https://mcp.example.com/mcp",
+      authKind: "oauth",
+      oauth: { client: { clientId } } as never,
+    });
+    const viaApp = (id: number | null, client: string | null) => ({
+      viaApp: { id, clientId: client },
+    });
+    world.github.comments(PULL, teammate, HELP, viaApp(7, null));
+    world.github.comments(PULL, teammate, HELP, viaApp(null, clientId));
+    expect(await world.look()).toBeUndefined();
+    await expectNothingDone();
+
+    world.judges(replies("Yes."));
+    const another = viaApp(8, `client-${randomUUID()}`);
+    world.github.comments(PULL, teammate, `${CALL} is it so?`, another);
+    expect(await world.look()).toMatchObject({ outcome: "answered" });
+  });
+
+  test("is no word of a person's about a call before it", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} fix this`);
+    world.github.comments(PULL, teammate, "Leave it.", {
+      viaApp: { id: 7, clientId: null },
+    });
+    await world.look();
+    expect(world.asked[0]?.scene.later).toBe(false);
   });
 });
 
@@ -517,6 +1008,50 @@ describe("which agent", () => {
     // One they may not use is answered as one there is not.
     expect(kept).toBe(unknown);
     expect(kept).not.toContain("Secret");
+  });
+
+  /** What `words` are answered with, but for the mark that tells answers apart. */
+  async function answerTo(words: string, writer: Person) {
+    const before = posted().length;
+    world.github.comments(PULL, writer, `${CALL} ${words}`);
+    const row = await world.look();
+    const said = posted()
+      .slice(before)
+      .map((body) => body.replace(/<!--.*?-->/g, "").trim());
+    return { outcome: row?.outcome, said };
+  }
+
+  test.each([
+    ["with no linked account", { linked: false }],
+    ["who may not use it", {}],
+  ])("'stop' from one %s names no agent kept from them", async (_, who) => {
+    await world.keepFromAll(world.agentId);
+    const { said } = await answerTo("stop", await world.writer(who));
+    expect(said).toHaveLength(1);
+    expect(said.join()).not.toContain("Reviewer");
+  });
+
+  test.each([
+    ["whose name begins with a known one's", "Reviewer Plans"],
+    ["of the same name", "Reviewer"],
+  ])("an agent kept from them %s changes no answer", async (_, name) => {
+    world.judges(replies("Yes."));
+    const writer = await world.writer();
+    const words = "/reviewer plans, are they fine?";
+    const without = await answerTo(words, writer);
+    expect(without.outcome).toBe("answered");
+    await world.keepFromAll(await world.agent(name));
+    expect(await answerTo(words, writer)).toEqual(without);
+  });
+
+  test("the only one they may know of, whatever else works there", async () => {
+    world.judges(replies("Yes."));
+    await world.keepFromAll(await world.agent("Secret Plan"));
+    world.github.comments(PULL, await world.writer(), `${CALL} is it so?`);
+    expect(await world.look()).toMatchObject({
+      agentId: world.agentId,
+      outcome: "answered",
+    });
   });
 
   test("the one whose comment on the line it answers", async () => {
@@ -835,6 +1370,7 @@ describe("the answer", () => {
         ...(last.requesterAuth as object),
         method: "wait",
         wait_id: waitId,
+        ...(followsReviews ? { unasked: true } : {}),
       },
     } as typeof turns.$inferInsert);
     await db
@@ -917,6 +1453,20 @@ describe("the answer", () => {
     expect(posted()).toEqual([]);
     await answered(sessionId, "It is set.");
     expect(posted()).toEqual([expect.stringContaining("It is set.")]);
+  });
+
+  test("a model decides once on what could not be posted at first", async () => {
+    world.judges(replies("It is ten seconds."));
+    world.github.failing.add("posts");
+    world.github.comments(PULL, teammate, `${CALL} how long is it?`);
+    await world.look();
+    await world.work();
+    expect(posted()).toEqual([]);
+    world.github.failing.clear();
+    await world.work();
+    expect(posted()).toEqual([expect.stringContaining("It is ten seconds.")]);
+    expect(world.asked).toHaveLength(1);
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "answered" }]);
   });
 
   test("a session whose answer was held to the end leaves the one line", async () => {

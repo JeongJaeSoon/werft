@@ -25,7 +25,7 @@ Call the GitHub App by name on a pull request or an issue, and the agent answers
 @harbor-werft stop
 ```
 
-When the agent takes it, 👀 appears on the comment, and the agent posts its answer in the same place once it is done. While it works on the call, it comments nowhere else, reviews aside. In auto mode the engine looks at the text before it is posted. When no answer could be left, Werft says so in one line. Everyone who can see the repository can read the answer. A `github_mention` [receipt](#receipts) keeps who asked and how it ended.
+When the agent takes it, 👀 appears on the comment, and the agent posts its answer in the same place once it is done. While it works on the call, it comments nowhere else, reviews aside, and only reads with a connected GitHub MCP server. In auto mode the engine looks at the text before it is posted. When no answer could be left, Werft says so in one line. Everyone who can see the repository can read the answer. A `github_mention` [receipt](#receipts) keeps who asked and how it ended.
 
 ### Who may ask [#who-may-call]
 
@@ -44,11 +44,19 @@ Write `/name` right after the App's name to pick an agent. Without it, the one t
 
 A session that has the pull request finishes what it is doing and goes on with yours. If that session is over, a new one goes on from the same branch. It gets a summary of the earlier session only when whoever called can see that session.
 
+### When it is late or called off [#late-calls]
+
+- Several calls on one pull request or issue are done in the order they were written. "Stop" also stops what was asked for before it.
+- What someone who can write to the repository calls off there before it starts is not done.
+- When the work starts, the caller's write access to the repository is checked again. Without it, the work does not start. While GitHub does not answer, it waits until it does.
+- What could not start within a day is not done, and the agent asks once to be called again. A merge that comes up more than an hour after the call is not done if a new commit was pushed in between, and the agent asks to be called again.
+
 ### What it can and cannot do [#call-limits]
 
 - A merge needs [**Merge PRs**](/integrations/github) on; when it cannot be done, the answer says why. Only the writer's own words in the comment that calls the agent are asking. "Merge it" in a quote or another comment is not.
 - A stopped session cannot be opened again from GitHub. Go on with it in Werft.
-- Taking over another session's pull request, stopping other work, changing a routine and approving a tool are done in Slack or the console.
+- Taking over another session's pull request, giving work to another agent, stopping other work, changing a routine and approving a tool are done in Slack or the console.
+- What an agent writes is no call, not even when it writes with a person's GitHub account connected in Werft.
 - It does not answer a comment that calls the App only inside a code block or a quote, one someone else edited, one edited after it was handled, a pull request a hidden session has, or a repository on GitHub Enterprise Server.
 
 ## Move a task to a code channel [#code-channel]

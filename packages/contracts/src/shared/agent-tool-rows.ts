@@ -491,7 +491,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "Nothing was set: the task in this thread that opened the pull request goes on with each review of it by itself, and its reply comes here. What more the person wants done with a review can be handed to that task.",
   ),
   STARTED_BY_A_WAIT: asksRequester(
-    "Nothing was handed on: something that was waited for started this turn, not a person.",
+    "Nothing was handed on: something that was waited for, or a comment on GitHub, started this turn, not a person's message in Slack or Werft.",
   ),
   WEB_CONVERSATION: final(
     "Nothing was handed on: work is not handed on from a one-to-one conversation on the web.",

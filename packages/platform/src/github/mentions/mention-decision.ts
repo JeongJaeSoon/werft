@@ -11,6 +11,7 @@ import {
 } from "../../conversations/index.ts";
 import { NO_CONVERSATION } from "../../conversations/ports/conversation-call-store.ts";
 import type { BudgetRoot } from "../../limits/index.ts";
+import { LATER_COMMENT } from "./mention-material.ts";
 
 const ASKED_TIMES = 2;
 const MAX_TOKENS = 4_000;
@@ -24,6 +25,8 @@ export type MentionScene = {
   kind: "issue" | "pull request";
   /** An open task of the agent has it. The server knows which. */
   held: boolean;
+  /** People who may write there wrote more after it. */
+  later: boolean;
 };
 
 export type MentionDecision =
@@ -54,6 +57,11 @@ export function mentionDecisionSystem(
     ...tools.map((tool) => `- ${tool}: ${DECISION_WORDS[tool]}`),
     "Choose by what the comment asks:",
     "- nothing of you: thanks, praise, letting you know, or words to someone else that only name you, whatever they ask of that person: no_reply.",
+    ...(scene.later
+      ? [
+          `- something that a line tagged ${LATER_COMMENT} takes back, or asks the opposite of: no_reply. Those were written after [now] by people whose word counts here; whatever else one asks is not for you to do now.`,
+        ]
+      : []),
     ...(held
       ? [
           `- something to change, check, fix, decide, merge, close or stop in this ${kind}: route_to_task, also when the task is working now (it takes it next) and when the comment asks why besides.`,
@@ -68,7 +76,7 @@ export function mentionDecisionSystem(
     held
       ? `- work that is not this ${kind}'s, or that they want done apart from it: spawn_task.`
       : "- work to do, a review or a check included, or something they say went wrong: spawn_task.",
-    "- taking over a pull request another task has, stopping work that is not this one's, or changing a routine: reply that it is done from Slack or the Werft console, not from GitHub.",
+    "- taking over a pull request another task has, giving work to another agent, stopping work that is not this one's, or changing a routine: reply that it is done from Slack or the Werft console, not from GitHub.",
     "Write in the language of the comment. What you say is posted there, where anyone who sees the repository reads it: say nothing of Werft's sessions, people or settings that the material does not hold.",
     `Answer with one JSON object and nothing else: {"decision": ${tools.map((tool) => `"${tool}"`).join(" or ")}, "body": the answer with reply, else null, "goal": with spawn_task, else null, "done_when": with spawn_task, else null, "asks_change": true when it asks for something to be changed or fixed, false when it only asks to know or to look, "reason": why}.`,
     ...(instructions === ""

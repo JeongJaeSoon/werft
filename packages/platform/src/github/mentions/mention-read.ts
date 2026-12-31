@@ -29,6 +29,8 @@ const PLACES_EVERY_MS = 60_000;
 const READS_AT_ONCE = 5;
 /** A change GitHub lists late is still among the ones read next time. */
 const READ_AGAIN_FROM_MS = 30_000;
+/** Read later than this after it was called on, a head may be another one. */
+const HEAD_KNOWN_FOR_MS = 60_000;
 
 type Gate = GitHubMentionGate &
   Pick<GitHubConversationReadGate, "conversationRepositories">;
@@ -36,30 +38,44 @@ type Logger = {
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
 };
 
-/** The agents that may work on each repository of a workspace now. */
+/**
+ * Whether the list of repositories was read, and this one, or each, with it:
+ * until then one that is not there may be there all the same.
+ */
+export type RepositoriesKnown = (repositoryId?: string) => boolean;
+
+/** Which failure it was, for whoever runs the server: never what was said. */
+export const failureOf = (error: unknown) => ({
+  error: error instanceof Error ? error.name : "error",
+  ...(error instanceof GitHubCallError
+    ? { what: error.what, status: error.status }
+    : {}),
+});
+
+/**
+ * The agents that may work on each repository of a workspace now. `whole`:
+ * none is missing for what could not be told just then.
+ */
 export async function agentsByRepository(
   gate: Pick<GitHubConversationReadGate, "conversationRepositories">,
   workspaceId: string,
   agents: readonly NamedAgent[],
-): Promise<Map<string, NamedAgent[]>> {
+): Promise<{ by: Map<string, NamedAgent[]>; whole: boolean }> {
   const by = new Map<string, NamedAgent[]>();
+  let whole = true;
   for (const agent of agents) {
     const { repositories } = await gate
       .conversationRepositories({ workspaceId, agentId: agent.id })
       .catch((error: unknown) => {
-        if (
-          error instanceof GitHubGateError ||
-          error instanceof GitHubUnavailableError
-        ) {
-          return { repositories: [] };
-        }
-        throw error;
+        if (error instanceof GitHubUnavailableError) whole = false;
+        else if (!(error instanceof GitHubGateError)) throw error;
+        return { repositories: [] };
       });
     for (const { id } of repositories) {
       by.set(id, [...(by.get(id) ?? []), agent]);
     }
   }
-  return by;
+  return { by, whole };
 }
 
 /**
@@ -70,6 +86,7 @@ export async function agentsByRepository(
 export function createMentionReads(deps: {
   store: GitHubMentionStore;
   gate: Gate;
+  repositoriesKnown: RepositoriesKnown;
   /** Something was taken in, to be worked on now. */
   found(): void;
   logger: Logger;
@@ -83,28 +100,51 @@ export function createMentionReads(deps: {
 
   async function follow(): Promise<void> {
     const places: { workspaceId: string; repositoryId: string }[] = [];
+    // Asked first: what is read meanwhile is only more.
+    let all = deps.repositoriesKnown();
     for (const { workspaceId, agents } of await store.callable()) {
-      const by = await agentsByRepository(gate, workspaceId, agents);
+      const { by, whole } = await agentsByRepository(gate, workspaceId, agents);
+      all &&= whole;
       for (const repositoryId of by.keys()) {
         places.push({ workspaceId, repositoryId });
       }
     }
-    await store.follow(places);
+    await store.follow(places, all);
   }
 
-  /** Whether an old text its writer edited since calls the App only now. */
-  async function calledSince(
+  /**
+   * When the text called the App: as it was written, or as its writer edited
+   * it last. Null for an old one that called nobody since it is read.
+   */
+  async function calledAt(
     api: GitHubMentionApi,
     words: GitHubWords,
     startedAt: Date,
-  ): Promise<boolean> {
-    if (words.createdAt >= startedAt) return true;
-    if (passedOver.get(words.nodeId) === +words.updatedAt) return false;
+  ): Promise<Date | null> {
+    const isNew = words.createdAt >= startedAt;
+    if (!isNew && passedOver.get(words.nodeId) === +words.updatedAt) {
+      return null;
+    }
     const written = await writtenBy(api, words);
-    if (written.by === "writer" && written.at >= startedAt) return true;
+    if (written.by === "writer" && written.at >= startedAt) return written.at;
+    if (isNew) return words.createdAt;
     if (passedOver.size >= 10_000) passedOver.clear();
     passedOver.set(words.nodeId, +words.updatedAt);
-    return false;
+    return null;
+  }
+
+  /** What it was written on, where nothing can have been pushed since. */
+  async function headThen(
+    api: GitHubMentionApi,
+    { onPullRequest, number }: GitHubWords,
+    at: Date,
+  ): Promise<string | null> {
+    if (!onPullRequest || now().getTime() - +at > HEAD_KNOWN_FOR_MS) {
+      return null;
+    }
+    // Not known, a late merge is asked for again: no reason to lose the call.
+    const read = await api.getPullRequest(number).catch(() => null);
+    return read?.pullRequest.headSha ?? null;
   }
 
   async function readList(
@@ -136,9 +176,11 @@ export function createMentionReads(deps: {
           number,
         };
         if (!(await isCall({ api, store }, item, words, slug))) continue;
-        if (!(await calledSince(api, words, startedAt))) continue;
+        const at = await calledAt(api, words, startedAt);
+        if (at === null) continue;
         const place = { ...item, source, commentId: words.id };
-        if (await store.take(place, author)) taken += 1;
+        const headSha = await headThen(api, words, at);
+        if (await store.take(place, author, { at, headSha })) taken += 1;
       }
       if (!more) break;
     }
@@ -153,6 +195,9 @@ export function createMentionReads(deps: {
     const later = (ms: number) => new Date(at + ms);
     try {
       const work = await gate.mentionWork(reading, async () => {});
+      if (work === null && !deps.repositoriesKnown(reading.repositoryId)) {
+        throw new GitHubUnavailableError("the repositories are not read yet");
+      }
       const app = work && (await store.appOf(work.connectionId));
       // One App in two workspaces would have two agents answer one comment.
       if (work === null || app?.workspaceId !== reading.workspaceId) {
@@ -183,7 +228,7 @@ export function createMentionReads(deps: {
       logger.warn("Comments that call an agent were not read", {
         workspace_id: reading.workspaceId,
         repository_id: reading.repositoryId,
-        error: error instanceof Error ? error.name : "error",
+        ...failureOf(error),
       });
     }
   }

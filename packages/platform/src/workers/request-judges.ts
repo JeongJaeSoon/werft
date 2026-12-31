@@ -77,7 +77,7 @@ function noApproverWords(
     return "This is a scheduled run and no one is here to answer, so this was not done. Do not try it again: go on without it, and say in your result what you could not send, read or ask.";
   }
   if (judged?.onGitHub === true) {
-    return "A comment on GitHub asked for this turn, and nobody can answer a question or an approval there, so this was not done. Do not try it again: go on without it, and say in your last message, which is posted there, what was not done and why, or what you have to know.";
+    return "A comment on GitHub asked for this turn, and nobody can answer a question or an approval there, so this was not done. Do not try it again: go on without it, and say with answer_comment, the only way your words get there, what was not done and why, or what you have to know.";
   }
   return judged?.unattended === true
     ? UNATTENDED_REFUSAL

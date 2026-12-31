@@ -107,6 +107,26 @@ describe("[보안] turnBegunBy", () => {
     expect(begunBy("agent", wait("user"))).toEqual([true, "other"]);
     expect(begunBy("agent", wait("routine"))).toEqual([false, "other"]);
   });
+
+  test("a turn a comment on GitHub asked for hands nothing on, nor does one woken for it", () => {
+    const mention_id = id();
+    const root = {
+      requester_kind: "user",
+      requester_id: id(),
+      requester_auth: null,
+      via: [],
+      mention_id,
+    };
+    for (const by of [
+      auth({ method: "github_mention", mention_id, root }),
+      auth({ method: "wait", wait_id: id(), root }),
+    ]) {
+      const begun = turnBegunBy({ kind: "agent", auth: by });
+      expect(handOffRefusal({ ...allowed, ...begun })).toBe(
+        "not_a_person_turn",
+      );
+    }
+  });
 });
 
 test("[보안] words told of channels go only where all of them were told of", () => {

@@ -2,7 +2,10 @@ import type { UserLocale } from "@werft-ai/contracts";
 import type { WrittenTextCheck } from "../../action/index.ts";
 import type { BudgetRoot } from "../../limits/index.ts";
 import { type Polling, startPolling } from "../../polling.ts";
-import { GitHubCallError } from "../ports/github-gate.ts";
+import {
+  GitHubCallError,
+  GitHubUnavailableError,
+} from "../ports/github-gate.ts";
 import type {
   GitHubMentionApi,
   GitHubWords,
@@ -15,10 +18,16 @@ import type {
   MentionHolder,
   MentionReasonTold,
   MentionRole,
+  MentionTurnDue,
   NamedAgent,
 } from "../ports/github-mention-store.ts";
 import { agentAnswered, isCall, writtenBy } from "./mention-calls.ts";
-import type { judgeMention, MentionDecision } from "./mention-decision.ts";
+import type {
+  judgeMention,
+  MentionDecision,
+  MentionJudged,
+} from "./mention-decision.ts";
+import { createMentionLater } from "./mention-later.ts";
 import {
   mentionMaterial,
   type WritersThere,
@@ -30,7 +39,11 @@ import {
   type MentionWork,
   mentionAnswering,
 } from "./mention-posts.ts";
-import { agentsByRepository } from "./mention-read.ts";
+import {
+  agentsByRepository,
+  failureOf,
+  type RepositoriesKnown,
+} from "./mention-read.ts";
 import { type MentionReply, mentionReply } from "./mention-replies.ts";
 import {
   asksToStop,
@@ -47,8 +60,16 @@ const BUSY_AGAIN_MS = 10_000;
 const TURN_AGAIN_MS = 4_000;
 const WAITS_AGAIN_MS = 30_000;
 const FAILED_AGAIN_MS = 15_000;
-/** Past this many failures in a row the writer is told. */
+/** Past this many failures in a row it is let go, and its writer told. */
 const FAILURES_TOLD = 8;
+/** What asks for work is not begun later than this after it was written. */
+const CALL_KEPT_MS = 24 * 60 * 60_000;
+/** Past this a merge is done only on what it was asked for on. */
+const MERGE_FRESH_MS = 60 * 60_000;
+/** About a day of tries at the longest wait between two. */
+const TRIES_OF_A_DAY = CALL_KEPT_MS / (FAILED_AGAIN_MS * 2 ** 5);
+const TURNS_CONFIRMED = 100;
+const DECISIONS_KEPT = 1_000;
 
 /** What came of starting the session a comment asks for. */
 export type MentionStart =
@@ -62,6 +83,7 @@ export type MentionStart =
 
 export type MentionPassDeps = MentionPostDeps & {
   store: GitHubMentionStore;
+  repositoriesKnown: RepositoriesKnown;
   judge(
     input: Parameters<typeof judgeMention>[1],
   ): ReturnType<typeof judgeMention>;
@@ -101,11 +123,34 @@ type Read = MentionWork & {
   words: GitHubWords;
   writers: WritersThere;
   locale: UserLocale;
+  /** What people who may write there wrote after it. */
+  later: GitHubWords[];
+};
+
+/** The agents of the repository, as the writer of a comment may know them. */
+type Agents = {
+  all: readonly NamedAgent[];
+  /** Everyone's, or ones the writer may use. */
+  known: readonly NamedAgent[];
+  /** Those, and the ones seen at work on the issue or pull request. */
+  named: readonly NamedAgent[];
+  answered: string | null;
 };
 
 type Chosen =
-  | { is: "agent"; agent: NamedAgent; rest: string }
-  | { is: "unknown" | "unclear" };
+  /** `named`: by its name or an answer to it, not for being there. */
+  | { is: "agent"; agent: NamedAgent; rest: string; named: boolean }
+  | { is: "unknown" }
+  | { is: "unclear"; rest: string };
+
+/** Whether what failed is GitHub's, and may well pass. */
+const passes = (error: unknown): boolean =>
+  error instanceof GitHubUnavailableError ||
+  (error instanceof GitHubCallError &&
+    (error.retryAt !== null ||
+      error.status === null ||
+      error.status === 429 ||
+      error.status >= 500));
 
 /**
  * Works on the comments that called an agent: who may ask, which agent it is
@@ -116,38 +161,28 @@ type Chosen =
 export function createMentionPass(deps: MentionPassDeps) {
   const { store, gate, logger } = deps;
   const { workOn, standing, post } = createMentionPosts(deps);
+  const { saidAfter, callsOff } = createMentionLater({ store });
   const now = deps.now ?? (() => new Date());
   const soon = (ms: number) => new Date(now().getTime() + ms);
+  const calledFor = ({ calledAt }: GitHubMention) =>
+    now().getTime() - +calledAt;
+  const tooLate = (mention: GitHubMention) => calledFor(mention) > CALL_KEPT_MS;
+  /**
+   * What a model decided of a comment, by all people wrote of it: one whose
+   * answer could not be posted is not decided on again.
+   */
+  const decided = new Map<string, { of: string; decision: MentionDecision }>();
+  /** Turns whose writer could not be asked of, by when to ask next. */
+  const unconfirmed = new Map<number, { tries: number; at: number }>();
 
-  /** Says one of the platform's own sentences, and is done with it. */
-  async function tell(
-    read: Pick<Read, keyof MentionWork | "locale">,
-    reply: MentionReply,
-    outcome: GitHubMentionOutcome,
-    agentId: string | null = null,
-    names?: readonly string[],
-  ): Promise<void> {
-    const text = mentionReply(
-      reply,
-      read.locale,
-      names && { slug: read.slug, names },
-    );
-    const answerId = await post(read, text, { agentId, seenBy: null });
-    await store.settle(read.mention, outcome, { agentId, answerId });
+  /** Null, or a thrown error where the repository may be there after all. */
+  function gone(repositoryId: string): null {
+    if (deps.repositoriesKnown(repositoryId)) return null;
+    throw new GitHubUnavailableError("the repositories are not read yet");
   }
 
-  /** Why nothing is done, said once on each issue or pull request. */
-  async function refuse(read: Read, reason: MentionReasonTold, agent: string) {
-    if (await store.toldBefore(read.mention, reason)) {
-      return store.settle(read.mention, "told_before", { agentId: agent });
-    }
-    const answerId = await post(read, mentionReply(reason, read.locale), {
-      // Which agent it would have been is not theirs to know.
-      agentId: null,
-      seenBy: null,
-    });
-    return store.settle(read.mention, reason, { agentId: agent, answerId });
-  }
+  const workOf = async (mention: GitHubMention): Promise<MentionWork | null> =>
+    (await workOn(mention)) ?? gone(mention.repositoryId);
 
   async function askerOf(
     { workspaceId, authorId }: GitHubMention,
@@ -161,45 +196,130 @@ export function createMentionPass(deps: MentionPassDeps) {
       : { may: false, reason: "no_agent_use", writer };
   }
 
+  const knownTo = async (mention: GitHubMention, agent: NamedAgent) =>
+    agent.scope === "workspace" || (await askerOf(mention, agent.id)).may;
+
+  /** The agent, where an answer to the comment may open with its line. */
+  async function signedBy(
+    mention: GitHubMention,
+    agentId: string | null,
+  ): Promise<string | null> {
+    if (agentId === null) return null;
+    const [callable] = await store.callable(mention.workspaceId);
+    const agent = callable?.agents.find(({ id }) => id === agentId);
+    return agent !== undefined && (await knownTo(mention, agent))
+      ? agentId
+      : null;
+  }
+
+  /** Says one of the platform's own sentences, and is done with it. */
+  async function tell(
+    read: Pick<Read, keyof MentionWork | "locale">,
+    reply: MentionReply,
+    outcome: GitHubMentionOutcome,
+    of: string | null = null,
+    names?: readonly string[],
+  ): Promise<void> {
+    const text = mentionReply(
+      reply,
+      read.locale,
+      names && { slug: read.slug, names },
+    );
+    const agentId = await signedBy(read.mention, of);
+    const answerId = await post(read, text, { agentId, seenBy: null });
+    await store.settle(read.mention, outcome, { agentId, answerId });
+  }
+
+  /** Why nothing is done, said once on each issue or pull request. */
+  async function refuse(
+    read: Read,
+    reason: MentionReasonTold,
+    agentId: string | null,
+  ) {
+    if (await store.toldBefore(read.mention, reason)) {
+      return store.settle(read.mention, "told_before", { agentId });
+    }
+    const answerId = await post(read, mentionReply(reason, read.locale), {
+      // Which agent it would have been is not theirs to know.
+      agentId: null,
+      seenBy: null,
+    });
+    return store.settle(read.mention, reason, { agentId, answerId });
+  }
+
+  /** The repository's agents; null where it has none now. */
+  async function agentsThere({
+    workspaceId,
+    repositoryId,
+  }: GitHubMention): Promise<NamedAgent[] | null> {
+    const [callable] = await store.callable(workspaceId);
+    if (callable === undefined) return gone(repositoryId);
+    const { by, whole } = await agentsByRepository(
+      gate,
+      workspaceId,
+      callable.agents,
+    );
+    // With one missing, a name could be told to be nobody's.
+    if (!whole) throw new GitHubUnavailableError("an agent could not be read");
+    return by.get(repositoryId) ?? gone(repositoryId);
+  }
+
+  async function agentsFor(
+    { mention, api, words }: Omit<Read, "later">,
+    all: readonly NamedAgent[],
+    there: readonly MentionHolder[],
+  ): Promise<Agents> {
+    const known: NamedAgent[] = [];
+    for (const agent of all) {
+      if (await knownTo(mention, agent)) known.push(agent);
+    }
+    const answered = await agentAnswered({ api, store }, mention, words);
+    const seen = new Set([
+      answered,
+      ...there
+        .filter(({ stands }) => stands !== "hidden")
+        .map(({ agentId }) => agentId),
+    ]);
+    const named = all.filter(
+      (agent) => known.includes(agent) || seen.has(agent.id),
+    );
+    return { all, known, named, answered };
+  }
+
   /**
    * Which agent the comment is for: the one it names, the one it answers, the
    * one that has the work, the one called there last, or the only one there.
+   * One its writer may not know of is as if it were not there.
    */
   async function choose(
-    { mention, api, words, slug }: Read,
-    agents: readonly NamedAgent[],
+    { mention, words, slug }: Omit<Read, "later">,
+    { all, known, named, answered }: Agents,
     holder: MentionHolder | null,
   ): Promise<Chosen> {
-    const named = namedAgent(words.body, slug, agents);
-    switch (named.is) {
+    const says = namedAgent(words.body, slug, named);
+    switch (says.is) {
+      case "agent":
+        return { ...says, named: true };
       case "unknown":
-        return { is: "unknown" };
+        return says;
       case "several":
-        return { is: "unclear" };
-      case "agent": {
-        const { agent } = named;
-        // One not everyone may use is told of only to whoever may.
-        const known =
-          agent.scope === "workspace" ||
-          agent.id === holder?.agentId ||
-          (await askerOf(mention, agent.id)).may;
-        return known ? named : { is: "unknown" };
-      }
+        return { is: "unclear", rest: "" };
     }
-    const of = (id: string | null | undefined) =>
-      agents.find((agent) => agent.id === id);
+    const of = (id: string | null | undefined, among = all) =>
+      among.find((agent) => agent.id === id);
     const agent =
-      of(await agentAnswered({ api, store }, mention, words)) ??
+      of(answered) ??
       of(holder?.agentId) ??
-      of(await store.lastCalled(mention)) ??
-      (agents.length === 1 ? agents[0] : undefined);
+      of(await store.lastCalled(mention), known) ??
+      (known.length === 1 ? known[0] : undefined);
+    const { rest } = says;
     return agent === undefined
-      ? { is: "unclear" }
-      : { is: "agent", agent, rest: named.rest };
+      ? { is: "unclear", rest }
+      : { is: "agent", agent, rest, named: agent.id === answered };
   }
 
   const turnTextOf = async (
-    { mention, api, repository, words, writers }: Read,
+    { mention, api, repository, words, writers, later }: Read,
     confirmed: boolean,
     goal?: { goal: string; doneWhen: string },
   ) =>
@@ -210,6 +330,7 @@ export function createMentionPass(deps: MentionPassDeps) {
       kind: words.onPullRequest ? "pull request" : "issue",
       body: words.body,
       confirmed,
+      later: later.length > 0,
       material: await mentionMaterial({
         api,
         words,
@@ -217,19 +338,55 @@ export function createMentionPass(deps: MentionPassDeps) {
         writers,
         task: null,
         changes: false,
+        later,
       }),
       ...(goal === undefined ? {} : { goal }),
     });
 
-  /** Asked anew just before a turn is queued: a model was asked in between. */
-  const stillWrites = ({ api, words }: Read): Promise<boolean> =>
-    writersOf(api)(words.author);
+  /**
+   * A merge asked for a while ago is done only where nothing was pushed since:
+   * kept with the head as it is now, or with none where that may be another.
+   */
+  async function markLate(
+    { mention, api }: MentionWork,
+    { onPullRequest }: GitHubWords,
+  ): Promise<void> {
+    if (calledFor(mention) <= MERGE_FRESH_MS) return;
+    const { id, number, headSha } = mention;
+    const head =
+      onPullRequest && headSha !== null
+        ? (await api.getPullRequest(number)).pullRequest.headSha
+        : null;
+    await store.late(id, head === headSha ? head : null);
+  }
+
+  /**
+   * Asked anew just before a turn is queued: a model was asked in between.
+   * False where that settled it, or has it looked at once more.
+   */
+  async function mayBegin(read: Read): Promise<boolean> {
+    const { mention, api, words, later } = read;
+    if (!(await writersOf(api)(words.author))) {
+      await store.settle(mention, "not_writer");
+      return false;
+    }
+    const said = await saidAfter(read, words, writersOf(api));
+    if (said.at(-1)?.nodeId !== later.at(-1)?.nodeId) {
+      await store.again(mention.id, soon(0));
+      return false;
+    }
+    await markLate(read, words);
+    await store.writerSeen(mention.id);
+    return true;
+  }
 
   /** Gives it to the session that has the work, once that has nothing to end. */
   async function route(
     read: Read,
-    to: MentionHolder,
+    to: Pick<MentionHolder, "sessionId" | "agentId" | "stands">,
     asksChange: boolean,
+    /** Its own session, taken out of line before it began. */
+    own?: { goal: string; doneWhen: string },
   ): Promise<void> {
     const { mention } = read;
     const { sessionId, agentId } = to;
@@ -239,12 +396,16 @@ export function createMentionPass(deps: MentionPassDeps) {
         { sessionId, agentId, asksChange },
         soon(BUSY_AGAIN_MS),
       );
-    if (to.stands === "busy") return wait();
-    if (!(await stillWrites(read))) return store.settle(mention, "not_writer");
+    const waitsBefore = async () =>
+      (await store.before(mention)).some(
+        (one) => one.state === "waiting" && one.sessionId === sessionId,
+      );
+    if (to.stands === "busy" || (await waitsBefore())) return wait();
+    if (!(await mayBegin(read))) return;
     const { may } = await askerOf(mention, agentId);
     const handed = await store.hand(mention, {
       sessionId,
-      message: await turnTextOf(read, may),
+      message: await turnTextOf(read, may, own),
       asksChange,
     });
     switch (handed.outcome) {
@@ -256,7 +417,9 @@ export function createMentionPass(deps: MentionPassDeps) {
         return tell(read, "cannot_work", "failed", agentId);
       // Looked at anew, as it stands by then.
       default:
-        return store.again(mention.id, soon(0));
+        return own === undefined
+          ? store.again(mention.id, soon(0))
+          : tell(read, "failed", "failed", agentId);
     }
   }
 
@@ -269,13 +432,16 @@ export function createMentionPass(deps: MentionPassDeps) {
   ): Promise<void> {
     const { mention } = read;
     const { asksChange, goal, doneWhen } = decision;
-    let sessionId = await store.startedSession(mention);
+    const before = await store.startedSession(mention);
+    let sessionId = before?.begun === true ? before.sessionId : null;
     if (sessionId === null) {
-      if (!(await stillWrites(read))) {
-        return store.settle(mention, "not_writer");
-      }
       const asker = await askerOf(mention, agent.id);
       if (!asker.may) return refuse(read, asker.reason, agent.id);
+      if (before !== null) {
+        const own = { ...before, agentId: agent.id, stands: "open" as const };
+        return route(read, own, asksChange, { goal, doneWhen });
+      }
+      if (!(await mayBegin(read))) return;
       const started = await deps.start({
         mention,
         agentId: agent.id,
@@ -306,6 +472,53 @@ export function createMentionPass(deps: MentionPassDeps) {
     });
   }
 
+  /** The model's decision; of what it decided before, the same one. */
+  async function judged(
+    { mention, api, repository, words, writers, later }: Read,
+    agent: NamedAgent,
+    root: BudgetRoot,
+    task: MentionHolder | null,
+  ): Promise<MentionJudged> {
+    const { workspaceId, number } = mention;
+    const of = JSON.stringify([
+      agent.id,
+      words.body,
+      task?.sessionId ?? null,
+      later.map(({ nodeId, body }) => [nodeId, body]),
+    ]);
+    const before = decided.get(mention.id);
+    if (before?.of === of) {
+      return { outcome: "decided", decision: before.decision };
+    }
+    const judgment = await deps.judge({
+      workspaceId,
+      agentId: agent.id,
+      root,
+      scene: {
+        repository,
+        number,
+        kind: words.onPullRequest ? "pull request" : "issue",
+        held: task !== null,
+        later: later.length > 0,
+      },
+      material: await mentionMaterial({
+        api,
+        words,
+        item: await itemOf(api, words),
+        writers,
+        task: task && { working: task.stands === "busy" },
+        changes: true,
+        later,
+      }),
+      comment: visibleText(words.body),
+    });
+    if (judgment.outcome === "decided") {
+      if (decided.size >= DECISIONS_KEPT) decided.clear();
+      decided.set(mention.id, { of, decision: judgment.decision });
+    }
+    return judgment;
+  }
+
   /** What a comment that may be worked on is to become, and doing it. */
   async function decide(
     read: Read,
@@ -314,53 +527,34 @@ export function createMentionPass(deps: MentionPassDeps) {
     task: MentionHolder | null,
     holder: MentionHolder | null,
   ): Promise<void> {
-    const { mention, api, repository, words, writers } = read;
-    const { workspaceId, number } = mention;
-    const open = task?.stands === "open" || task?.stands === "busy";
+    const { mention, api, words } = read;
+    const open =
+      task?.stands === "open" || task?.stands === "busy" ? task : null;
     let root: BudgetRoot;
-    if (open) root = await deps.rootOf(task.sessionId);
+    if (open !== null) root = await deps.rootOf(open.sessionId);
     else {
       const asker = await askerOf(mention, agent.id);
       if (!asker.may) return refuse(read, asker.reason, agent.id);
       root = { kind: "user", userId: asker.writer.userId };
     }
-    await api.markSeen(words.source, { number, id: words.id });
+    await api.markSeen(words.source, { number: mention.number, id: words.id });
     // One that waited for its session, or whose session a crash hid.
-    if (open && mention.state === "waiting") {
-      return route(read, task, mention.asksChange);
+    if (open !== null && mention.state === "waiting") {
+      return route(read, open, mention.asksChange);
     }
-    const judged = await deps.judge({
-      workspaceId,
-      agentId: agent.id,
-      root,
-      scene: {
-        repository,
-        number,
-        kind: words.onPullRequest ? "pull request" : "issue",
-        held: open,
-      },
-      material: await mentionMaterial({
-        api,
-        words,
-        item: await itemOf(api, words),
-        writers,
-        task: open ? { working: task.stands === "busy" } : null,
-        changes: true,
-      }),
-      comment: visibleText(words.body),
-    });
-    if (judged.outcome === "later") {
+    const judgment = await judged(read, agent, root, open);
+    if (judgment.outcome === "later") {
       return store.again(mention.id, soon(FAILED_AGAIN_MS), true);
     }
-    if (judged.outcome === "refused") {
+    if (judgment.outcome === "refused") {
       return tell(read, "cannot_work", "failed", agent.id);
     }
-    if (judged.outcome === "undecided") {
-      return open
-        ? route(read, task, false)
+    if (judgment.outcome === "undecided") {
+      return open !== null
+        ? route(read, open, false)
         : tell(read, "no_answer", "failed", agent.id);
     }
-    const { decision } = judged;
+    const { decision } = judgment;
     switch (decision.tool) {
       case "no_reply":
         return store.settle(mention, "no_reply", { agentId: agent.id });
@@ -369,27 +563,39 @@ export function createMentionPass(deps: MentionPassDeps) {
         if (refused !== null) {
           return tell(read, "no_answer", "failed", agent.id);
         }
-        const at = { agentId: agent.id, seenBy: null };
-        const answerId = await post(read, decision.body, at);
-        return store.settle(mention, "answered", { ...at, answerId });
+        const answerId = await post(read, decision.body, {
+          agentId: await signedBy(mention, agent.id),
+          seenBy: null,
+        });
+        return store.settle(mention, "answered", {
+          agentId: agent.id,
+          answerId,
+        });
       }
       case "route_to_task":
-        return open
-          ? route(read, task, decision.asksChange)
+        return open !== null
+          ? route(read, open, decision.asksChange)
           : tell(read, "no_answer", "failed", agent.id);
       case "spawn_task": {
         const held = holder !== null && holder.stands !== "ended";
         // Work apart from an open task's leaves the pull request with it.
-        const role = open ? null : held ? "guest" : "holder";
-        return startNew(read, agent, decision, open ? null : task, role);
+        const role = open !== null ? null : held ? "guest" : "holder";
+        const after = open !== null ? null : task;
+        return startNew(read, agent, decision, after, role);
       }
     }
   }
 
-  /** One nothing was decided of yet, or that waits for its session. */
-  async function judgeOne(work: MentionWork): Promise<void> {
+  /** Read anew as its writer's own words; null where that settled it. */
+  async function readAgain(
+    work: MentionWork,
+  ): Promise<Omit<Read, "later"> | null> {
     const { mention, api, slug } = work;
     const { source, number, commentId } = mention;
+    const over = async (outcome: GitHubMentionOutcome) => {
+      await store.settle(mention, outcome);
+      return null;
+    };
     const words = await api.readWords(source, { number, id: commentId });
     const { author } = words ?? {};
     if (
@@ -398,79 +604,125 @@ export function createMentionPass(deps: MentionPassDeps) {
       author.id !== mention.authorId ||
       !(await isCall({ api, store }, mention, words, slug))
     ) {
-      return store.settle(mention, "gone");
+      return over("gone");
     }
-    if (author.isBot) return store.settle(mention, "not_a_person");
+    if (author.isBot) return over("not_a_person");
     const writers = writersOf(api);
-    if (!(await writers(author))) return store.settle(mention, "not_writer");
+    if (!(await writers(author))) return over("not_writer");
     if ((await writtenBy(api, words)).by === "other") {
-      return store.settle(mention, "edited_by_other");
+      return over("edited_by_other");
     }
-    const { workspaceId, repositoryId } = mention;
-    const [callable] = await store.callable(workspaceId);
-    const agents =
-      (callable &&
-        (await agentsByRepository(gate, workspaceId, callable.agents)).get(
-          repositoryId,
-        )) ??
-      [];
-    if (agents.length === 0) return store.settle(mention, "repository_off");
+    return { ...work, words, writers, locale: localeOf(words.body) };
+  }
 
-    const read: Read = {
-      ...work,
-      words,
-      writers,
-      locale: localeOf(words.body),
-    };
+  /** One nothing was decided of yet, or that waits for its session. */
+  async function judgeOne(work: MentionWork): Promise<void> {
+    const { mention } = work;
+    const found = await readAgain(work);
+    if (found === null) return;
+    const all = await agentsThere(mention);
+    if (all === null) return store.settle(mention, "repository_off");
+    // What a crash hid has begun: neither its age nor a stop is new to it.
+    const begun = (await store.startedSession(mention))?.begun === true;
+    if (!begun && tooLate(mention)) return tell(found, "late", "late");
+
     const holder = await store.holder(mention);
-    const chosen = await choose(read, agents, holder);
-    if (chosen.is !== "agent") {
-      const names = agents
-        .filter(({ scope }) => scope === "workspace")
-        .map(({ name }) => name);
-      const why =
-        chosen.is === "unknown" ? "unknown_agent" : ("which_agent" as const);
-      return tell(read, why, why, null, names);
-    }
-    const { agent, rest } = chosen;
-    const task =
-      holder?.agentId === agent.id
-        ? holder
-        : ((await store.guests(mention)).find(
-            ({ agentId }) => agentId === agent.id,
-          ) ?? null);
+    const guests = await store.guests(mention);
+    const there = holder === null ? guests : [holder, ...guests];
+    const agents = await agentsFor(found, all, there);
+    const chosen = await choose(found, agents, holder);
+    const agent = chosen.is === "agent" ? chosen.agent : null;
+    const task = there.find(({ agentId }) => agentId === agent?.id) ?? null;
     if (task?.stands === "hidden") {
-      return store.settle(mention, "session_hidden", { agentId: agent.id });
+      return store.settle(mention, "session_hidden", { agentId: task.agentId });
     }
-    if (asksToStop(rest)) return stop(read, agent, task);
+    if (chosen.is !== "unknown" && asksToStop(chosen.rest)) {
+      const only =
+        chosen.is === "agent" && chosen.named ? chosen.agent.id : null;
+      return stop(found, task, agent, only);
+    }
+    const { words, writers } = found;
+    const read: Read = {
+      ...found,
+      later: await saidAfter(found, words, writers),
+    };
+    if (!begun && (await callsOff(read, read.later, agents.named, agent))) {
+      return store.settle(mention, "stopped", { agentId: agent?.id ?? null });
+    }
+    if (agent === null) return askWhich(read, chosen.is, agents);
     if (task?.stands === "stopped") {
       return tell(read, "session_stopped", "session_stopped", agent.id);
     }
     return decide(read, agent, task, holder);
   }
 
-  async function stop(
+  /** No agent is known by what the comment says. */
+  async function askWhich(
     read: Read,
-    agent: NamedAgent,
-    task: MentionHolder | null,
+    is: Exclude<Chosen["is"], "agent">,
+    { all, known }: Agents,
   ): Promise<void> {
-    if (task === null || task.stands === "ended" || task.stands === "stopped") {
-      return tell(read, "nothing_to_stop", "answered", agent.id);
+    if (is === "unclear" && known.length === 0) {
+      const { workspaceId, authorId } = read.mention;
+      const linked = await store.linkedWriter(workspaceId, authorId);
+      const only = all.length === 1 ? (all[0]?.id ?? null) : null;
+      return refuse(read, linked ? "no_agent_use" : "not_linked", only);
     }
+    const names = all
+      .filter(({ scope }) => scope === "workspace")
+      .map(({ name }) => name);
+    const why = is === "unknown" ? "unknown_agent" : "which_agent";
+    return tell(read, why, why, null, names);
+  }
+
+  /**
+   * Stops what was asked for there before it, of the agent it means or, where
+   * it means none, of each; and what the agent that has the work is doing.
+   */
+  async function stop(
+    read: Omit<Read, "later">,
+    task: MentionHolder | null,
+    agent: NamedAgent | null,
+    only: string | null,
+  ): Promise<void> {
     const { mention } = read;
-    const stopped = await deps.stop({
-      mention,
-      sessionId: task.sessionId,
-      writer: await store.linkedWriter(mention.workspaceId, mention.authorId),
-    });
-    switch (stopped) {
-      case "stopped":
-        return tell(read, "stopped", "stopped", agent.id);
-      case "nothing_running":
-        return tell(read, "nothing_to_stop", "answered", agent.id);
-      case "not_permitted":
-        return tell(read, "not_stopped", "failed", agent.id);
+    let done = false;
+    let kept = false;
+    const meant = async () =>
+      (await store.before(mention)).filter(
+        ({ agentId }) => only === null || agentId === only,
+      );
+    let earlier = await meant();
+    for (;;) {
+      const waiting = earlier.filter(({ state }) => state === "waiting");
+      if (waiting.length === 0) break;
+      for (const one of waiting) await store.settle(one, "stopped");
+      done = true;
+      earlier = await meant();
     }
+    const sessions = new Set(earlier.flatMap((one) => one.sessionId ?? []));
+    if (task?.stands === "open" || task?.stands === "busy") {
+      sessions.add(task.sessionId);
+    }
+    const { workspaceId, authorId } = mention;
+    const writer = await store.linkedWriter(workspaceId, authorId);
+    for (const sessionId of sessions) {
+      const stopped = await deps.stop({ mention, sessionId, writer });
+      if (stopped === "not_permitted") kept = true;
+      if (stopped !== "stopped") continue;
+      done = true;
+      // Told here: the ones it was doing need no word of their own.
+      for (const one of earlier) {
+        if (one.sessionId === sessionId) await store.settle(one, "stopped");
+      }
+    }
+    const by = agent?.id ?? null;
+    if (done || (await store.calledOff(mention, only))) {
+      return tell(read, "stopped", "stopped", by);
+    }
+    return kept
+      ? tell(read, "not_stopped", "failed", by)
+      : tell(read, "nothing_to_stop", "answered", by);
   }
 
   /**
@@ -488,14 +740,13 @@ export function createMentionPass(deps: MentionPassDeps) {
       case "over":
         return store.settle(mention, end.answered ? "answered" : "failed");
     }
-    const work = await workOn(mention);
+    const work = await workOf(mention);
     if (work === null) return store.settle(mention, "repository_off");
     const { source, number, commentId } = mention;
     const words = await work.api.readWords(source, { number, id: commentId });
     // Deleted since, there is nobody there to tell.
     if (words === null) return store.settle(mention, "gone");
     const { outcome, sequence, key } = end;
-    const at = mentionAnswering(mention, key);
     let written = end.posted;
     if (written === null) {
       // On GitHub, where the agent's call was cut off before it was kept.
@@ -511,7 +762,10 @@ export function createMentionPass(deps: MentionPassDeps) {
       (await post(
         work,
         mentionReply(ENDED_REPLY[outcome], localeOf(words.body)),
-        at,
+        {
+          ...mentionAnswering(mention, key),
+          agentId: await signedBy(mention, mention.agentId),
+        },
       ));
     switch (outcome) {
       case "stopped":
@@ -525,7 +779,7 @@ export function createMentionPass(deps: MentionPassDeps) {
 
   async function step(mention: GitHubMention): Promise<void> {
     if (mention.state === "working") return finish(mention);
-    if (mention.state === "waiting") {
+    if (mention.state === "waiting" && !tooLate(mention)) {
       const there = [
         await store.holder(mention),
         ...(await store.guests(mention)),
@@ -534,22 +788,50 @@ export function createMentionPass(deps: MentionPassDeps) {
         return store.again(mention.id, soon(BUSY_AGAIN_MS));
       }
     }
-    const work = await workOn(mention);
+    const work = await workOf(mention);
     return work === null
       ? store.settle(mention, "repository_off")
       : judgeOne(work);
   }
 
+  /** Lets one go that could not be worked on; its writer is told if at all. */
+  async function letGo(mention: GitHubMention): Promise<void> {
+    try {
+      const work = await workOn(mention);
+      const read = work && (await readAgain(work));
+      if (read !== null) {
+        const why = tooLate(mention) ? "late" : "failed";
+        return await tell(read, why, why);
+      }
+    } catch (error) {
+      logger.warn("Nobody was told that a comment was not worked on", {
+        mention_id: mention.id,
+        error: error instanceof Error ? error.name : "error",
+      });
+    }
+    await store.settle(mention, "failed");
+  }
+
   async function failed(mention: GitHubMention, error: unknown): Promise<void> {
     const retryAt = error instanceof GitHubCallError ? error.retryAt : null;
-    const givenUp = retryAt === null && mention.attempts >= FAILURES_TOLD;
+    const { state, attempts } = mention;
+    const givenUp = passes(error)
+      ? state === "working"
+        ? attempts >= TRIES_OF_A_DAY
+        : tooLate(mention)
+      : attempts >= FAILURES_TOLD;
     logger.warn("A comment that called an agent was not worked on", {
       mention_id: mention.id,
       tried_again: !givenUp,
-      error: error instanceof Error ? error.name : "error",
+      ...failureOf(error),
     });
-    if (givenUp) return store.settle(mention, "failed");
-    const after = soon(FAILED_AGAIN_MS * 2 ** Math.min(mention.attempts, 5));
+    if (givenUp) {
+      // What a turn did there may be answered already.
+      return state === "working"
+        ? store.settle(mention, "failed")
+        : letGo(mention);
+    }
+    const after = soon(FAILED_AGAIN_MS * 2 ** Math.min(attempts, 5));
     await store.again(
       mention.id,
       retryAt !== null && retryAt > after ? retryAt : after,
@@ -557,26 +839,130 @@ export function createMentionPass(deps: MentionPassDeps) {
     );
   }
 
-  async function runOnce(stopped: () => boolean = () => false): Promise<void> {
+  async function workOnce(stopped: () => boolean): Promise<void> {
     while (!stopped()) {
       const due = await store.due(AT_ONCE);
       if (due.length === 0) return;
       await Promise.all(
-        due.map((mention) =>
-          step(mention).catch((error: unknown) => failed(mention, error)),
-        ),
+        due.map(async (mention) => {
+          try {
+            await step(mention);
+          } catch (error) {
+            await failed(mention, error);
+          }
+        }),
+      );
+    }
+  }
+
+  /**
+   * Whether the turn in line may start: its writer may still write to the
+   * repository, and what the comment asks for still stands, if that has not
+   * begun. Until GitHub said so the turn is held (`writerUnseen`).
+   */
+  async function confirm(turn: MentionTurnDue): Promise<void> {
+    const { mention, sessionId, first, queuedAt } = turn;
+    const work = await workOf(mention);
+    if (work === null) {
+      return void (await store.withdraw(turn, "repository_off"));
+    }
+    const { api, slug } = work;
+    let words: GitHubWords | null = null;
+    if (first) {
+      const { source, number, commentId } = mention;
+      words = await api.readWords(source, { number, id: commentId });
+      if (
+        words === null ||
+        words.author?.id !== mention.authorId ||
+        !(await isCall({ api, store }, mention, words, slug))
+      ) {
+        return void (await store.withdraw(turn, "gone"));
+      }
+    }
+    const level = await api.permissionOfAccount(mention.authorId);
+    if (level !== "admin" && level !== "write") {
+      return void (await store.withdraw(turn, "not_writer"));
+    }
+    if (words !== null) {
+      const said = await saidAfter(work, words, writersOf(api));
+      if (
+        tooLate(mention) ||
+        said.some(({ createdAt }) => createdAt > queuedAt)
+      ) {
+        return void (await store.withdraw(turn, "again"));
+      }
+      await markLate(work, words);
+    }
+    await store.writerSeen(mention.id, sessionId);
+  }
+
+  async function unconfirmedYet(
+    turn: MentionTurnDue,
+    error: unknown,
+  ): Promise<void> {
+    const { turnId, mention, first, queuedAt } = turn;
+    logger.warn("A turn a comment asked for waits: GitHub did not answer", {
+      mention_id: mention.id,
+      ...failureOf(error),
+    });
+    if (now().getTime() - +queuedAt > CALL_KEPT_MS) {
+      // Decided on anew it is late, and its writer hears so.
+      await store.withdraw(turn, first ? "again" : "failed");
+      unconfirmed.delete(turnId);
+      return;
+    }
+    const tries = (unconfirmed.get(turnId)?.tries ?? 0) + 1;
+    const retryAt = error instanceof GitHubCallError ? error.retryAt : null;
+    const after = soon(FAILED_AGAIN_MS * 2 ** Math.min(tries - 1, 5));
+    unconfirmed.set(turnId, {
+      tries,
+      at: Math.max(+after, +(retryAt ?? 0)),
+    });
+  }
+
+  async function confirmOnce(): Promise<void> {
+    const due = await store.turnsDue(TURNS_CONFIRMED);
+    const inLine = new Set(due.map(({ turnId }) => turnId));
+    for (const turnId of unconfirmed.keys()) {
+      if (!inLine.has(turnId)) unconfirmed.delete(turnId);
+    }
+    const ready = due.filter(
+      ({ turnId }) => (unconfirmed.get(turnId)?.at ?? 0) <= now().getTime(),
+    );
+    for (let from = 0; from < ready.length; from += AT_ONCE) {
+      await Promise.all(
+        ready.slice(from, from + AT_ONCE).map(async (turn) => {
+          try {
+            await confirm(turn);
+            unconfirmed.delete(turn.turnId);
+          } catch (error) {
+            await unconfirmedYet(turn, error);
+          }
+        }),
       );
     }
   }
 
   return {
-    runOnce,
-    start: (): Polling & { wake(): void } =>
-      startPolling(PASS_EVERY_MS, runOnce, (error) =>
-        logger.warn("The pass over calls on GitHub failed", {
-          error: String(error),
-        }),
-      ),
+    workOnce: (stopped: () => boolean = () => false) => workOnce(stopped),
+    confirmOnce,
+    start: (): Polling & { wake(): void } => {
+      const every = (run: (stopped: () => boolean) => Promise<void>) =>
+        startPolling(PASS_EVERY_MS, run, (error) =>
+          logger.warn("The pass over calls on GitHub failed", {
+            error: String(error),
+          }),
+        );
+      // Apart: a model asked about one comment holds no turn up.
+      const works = every(workOnce);
+      const confirms = every(confirmOnce);
+      return {
+        wake: () => works.wake(),
+        stop: async () => {
+          await Promise.all([works.stop(), confirms.stop()]);
+        },
+      };
+    },
   };
 }
 

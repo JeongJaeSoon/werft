@@ -65,7 +65,7 @@ GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치�
 
 ## GitHub 알림 바로 받기 [#follow-events]
 
-켜지 않아도 에이전트가 연 PR의 [리뷰와 CI 실패](/autonomy/waiting-and-handoffs#opened-reviews), [GitHub에서 에이전트를 부른 글](/integrations/github-work#call-on-github)은 1분쯤마다, 스킬 저장소는 하루에 한 번쯤 확인한다. 켜면 몇 초 안에 안다. **GitHub App 만들기**로 만든 App에는 권한과 이벤트가 이미 들어 있다. 이벤트를 켜지 않아도, 부른 글에 답하려면 아래 2와 3에서 **Issues** 권한은 더해야 한다.
+켜지 않아도 에이전트가 연 PR의 [리뷰와 CI 실패](/autonomy/waiting-and-handoffs#opened-reviews), [GitHub에서 에이전트를 부른 글](/integrations/github-work#call-on-github)은 1분쯤마다, 스킬 저장소는 하루에 한 번쯤 확인한다. 켜면 몇 초 안에 안다. **GitHub App 만들기**로 만든 App에는 권한과 이벤트가 이미 들어 있다. 이벤트를 켜지 않아도, 부른 글에 답하려면 아래 2와 3에서 **Issues** 권한은 더해야 한다. App ID로 연결한 App에는 **Actions**와 **Checks**의 읽기 권한도 있어야 한다. 권한이 모자라면 답하지 않고, API 로그의 `Comments that call an agent were not read` 줄에 GitHub가 답한 `status`가 남는다.
 
 1. 오너가 **워크스페이스 설정 > 연결 > GitHub**의 **GitHub 알림을 받는 주소**에 GitHub가 닿는 API의 `https` 주소를 저장한다.
 2. App 줄에 **GitHub에서 더하기**가 보이면 GitHub의 App 설정에서 **Permissions & events**를 연다. **Issues**와 **Checks**를 **Read and write**로 바꾸고, **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite**, **Push**를 켠다.

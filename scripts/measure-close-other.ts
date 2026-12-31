@@ -309,6 +309,7 @@ const commented = (input: {
     kind,
     body,
     confirmed: unconfirmed !== true,
+    later: false,
     material: dataBlock(
       [
         found === undefined
