@@ -85,7 +85,9 @@ describe("the phone's header line", () => {
     await waitFor(() => expect(headerTitle(line)).toBe("성과"));
     const back = within(line).getByRole("link", { name: "뒤로" });
     expect(back.getAttribute("href")).toBe("/more");
-    expect(within(line).queryByRole("button", { name: "새 대화" })).toBeNull();
+    expect(
+      within(line).queryByRole("button", { name: "새 대화" }) === null,
+    ).toBe(true);
     // Still the page's h1, so a page change has somewhere to put focus.
     await screen.findByRole("heading", { level: 1, name: "성과" });
     expect(titledByLine()).toBe(true);
@@ -137,13 +139,15 @@ describe("the phone's header line", () => {
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
-    expect(within(line).queryByRole("button", { name: "새 대화" })).toBeNull();
+    expect(
+      within(line).queryByRole("button", { name: "새 대화" }) === null,
+    ).toBe(true);
     expect(titledByLine()).toBe(true);
     // The page's own button is the line's, not twice.
     const [add, ...others] = screen.getAllByRole("button", {
       name: "새 에이전트",
     });
-    expect(others).toEqual([]);
+    expect(others.length).toBe(0);
     expect(line.contains(add as HTMLElement)).toBe(true);
     await (await setupUser()).click(add as HTMLElement);
     await waitFor(() => expect(history.location.pathname).toBe("/agents/new"));

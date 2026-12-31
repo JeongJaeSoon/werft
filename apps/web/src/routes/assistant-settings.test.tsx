@@ -340,7 +340,7 @@ describe("비서 설정", () => {
         ).toBe(to);
       else {
         await new Promise((resolve) => setTimeout(resolve, 100));
-        expect(menu.queryAllByRole("link", { name: "내 비서" })).toEqual([]);
+        expect(menu.queryAllByRole("link", { name: "내 비서" }).length).toBe(0);
       }
     });
 
@@ -361,7 +361,7 @@ describe("비서 설정", () => {
       await screen.findByRole("link", { name: "내 비서" });
       const table = within(await screen.findByRole("table"));
       await table.findByRole("link", { name: "문서 정리" });
-      expect(table.queryAllByText(/비서/)).toEqual([]);
+      expect(table.queryAllByText(/비서/).length).toBe(0);
     });
 });
 

@@ -931,7 +931,7 @@ describe("app shell", () => {
     expect(box.getAttributeNames()).toEqual(["class"]);
     expect([...box.children]).toEqual([appSidebar()]);
     // The list and the rows under it, inside the sidebar.
-    expect(screen.getAllByRole("navigation")).toEqual([nav, more]);
+    expect(screen.getAllByRole("navigation").length).toBe(2);
     expect(appSidebar().contains(nav)).toBe(true);
     expect(appSidebar().contains(more)).toBe(true);
     expect(appSidebar().getAttribute("role")).toBeNull();

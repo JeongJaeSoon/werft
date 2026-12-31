@@ -665,7 +665,7 @@ describe("에이전트 목록", () => {
     });
     const search = await screen.findByRole("searchbox");
     const all = await screen.findByRole("button", { name: /^전체/ });
-    expect(screen.queryAllByRole("combobox")).toEqual([]);
+    expect(screen.queryAllByRole("combobox").length).toBe(0);
     search.focus();
     await user.tab();
     expect(document.activeElement === all).toBe(true);

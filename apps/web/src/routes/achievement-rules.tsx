@@ -37,13 +37,10 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
-  PhoneHeaderButton,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
   RowList,
-  RowMenu,
-  RowMenuItem,
   SettingRow,
   SettingsSection,
   Skeleton,
@@ -52,7 +49,6 @@ import {
   Textarea,
   type TimestampLocale,
 } from "@werft-ai/ui";
-import { Plus } from "lucide-react";
 import {
   type FormEvent,
   Fragment,
@@ -93,6 +89,7 @@ import {
   ruleChanged,
   typeWithheld,
 } from "./achievement-rule-checks.ts";
+import { PhoneRuleActions, RuleActions } from "./achievement-rules-actions.tsx";
 import { rulesQuery, useCatalog, useUsage } from "./achievement-rules-data.ts";
 import { AchievementTabs } from "./achievements.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
@@ -202,55 +199,14 @@ export function AchievementRulesScreen() {
     setOutcome(null);
     setEditing(target);
   };
+  const actions = { setup, reason: writeReason, onAdd: () => open("new") };
 
   return (
     <Page
       title={t("menu.achievements")}
       description={t("achievementRules.description")}
-      actions={
-        <>
-          <ReasonButton
-            className={buttonVariants({ variant: "outline" })}
-            reason={setup.reason}
-            onClick={(event) => setup.open(event.currentTarget)}
-          >
-            {t("decisionModel.setup")}
-          </ReasonButton>
-          <ReasonButton
-            className={buttonVariants()}
-            reason={writeReason}
-            onClick={() => open("new")}
-          >
-            {t("achievementRules.addRule")}
-          </ReasonButton>
-        </>
-      }
-      phoneActions={
-        <>
-          <PhoneHeaderButton
-            asChild={true}
-            className="aria-disabled:opacity-50"
-            aria-label={t("achievementRules.addRule")}
-          >
-            <ReasonButton reason={writeReason} onClick={() => open("new")}>
-              <Plus aria-hidden="true" />
-            </ReasonButton>
-          </PhoneHeaderButton>
-          <RowMenu label={t("agentSkills.actions")}>
-            {(close) => (
-              <RowMenuItem
-                reason={setup.reason}
-                onSelect={() => {
-                  const button = close();
-                  if (button) setup.open(button);
-                }}
-              >
-                {t("decisionModel.setup")}
-              </RowMenuItem>
-            )}
-          </RowMenu>
-        </>
-      }
+      actions={<RuleActions {...actions} />}
+      phoneActions={<PhoneRuleActions {...actions} />}
     >
       <AchievementTabs current="/achievements/rules" />
       <div className="flex min-w-0 flex-col gap-[var(--werft-space-section)]">
