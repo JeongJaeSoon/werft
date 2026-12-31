@@ -24,7 +24,7 @@ When a workspace owner turns it on, a public address that is not in the allowed 
 
 | Scope | Where to change it |
 | --- | --- |
-| The whole workspace | **Public web reading** under **Settings > System > Website access** |
+| The whole workspace | **Public web reading** under **Workspace settings > Runtime > Website access** |
 | One agent | **Website access › Web search & reading** on the agent's page |
 
 It applies to an agent's sessions when either of the two is on. Only workspace owners turn it on or off; agent managers can see it.
@@ -46,7 +46,7 @@ Werft [opens HTTPS](/agents/network-access#https-inspection) to check requests, 
 - An address WebFetch reads must be in the allowed addresses.
 - A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
 - A **Read only** row is enough. `curl` in the session uses the same table.
-- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Settings > System > Website access**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
+- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Workspace settings > Runtime > Website access**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
 
 ## Web search [#web-search]
 
@@ -54,7 +54,7 @@ A session uses web search only when the workspace has it on and the agent does n
 
 | Scope | Default | Where | Who changes it |
 | --- | --- | --- | --- |
-| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › System › Website access › Web search (WebSearch)** | Workspace owners |
+| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Workspace settings › Runtime › Website access › Web search (WebSearch)** | Workspace owners |
 | One agent | Follows the workspace | Agent detail **Website access** › **Web search & reading** | Workspace owners (agent managers only read it) |
 
 <Callout type="warn" title="Queries go to the model provider">
@@ -76,7 +76,7 @@ A newly released version is fetched once the set period has passed ([versions th
 | Scope | Where to change it | Who changes it |
 | --- | --- | --- |
 | One agent | **Package downloads** under **Website access › Allowed addresses** on the agent's page | Agent managers, workspace owners |
-| The default for new agents | **New agents fetch from public registries** under **Settings > System > Website access** | Workspace owners |
+| The default for new agents | **New agents fetch from public registries** under **Workspace settings > Runtime > Website access** | Workspace owners |
 
 - A new installation of Werft starts with the default on. In an installation upgraded from an earlier version it is off until an owner turns it on.
 

@@ -7,9 +7,9 @@ Each agent has its own Slack app. An owner saves a token once, and agent manager
 
 ## Connect a Slack workspace and install the agent app
 
-1. An owner saves a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. If Slack's events arrive at a different host than the console, also save the **Address for Slack notifications**.
+1. An owner saves a Slack App Configuration Token under **Workspace settings > Connections > Slack**. If Slack's events arrive at a different host than the console, also save the **Address for Slack notifications**.
 2. On the agent's **Slack** page, click **Create and install Slack app** and allow it in Slack.
-3. Choose a channel in **Pick home channel**. Change it later with **Set home** and **Remove home** under **Channels**.
+3. Choose a channel in **Choose home channel**. Change it later with **Set home** and **Remove home** under **Channels**.
 4. Connect channels with **Add channel**. The app joins public channels by itself.
 5. In a private channel, run `/invite @<agent-slug>`, and then an agent manager clicks **Approve** on the channel's row. Until then the agent does not answer. An owner who does not manage the agent cannot approve it.
 
@@ -42,7 +42,7 @@ To see why it answered or stayed quiet, open **Judgments** on the **Slack** page
 | Answers in one channel | Turn off the switch in the channel's row |
 | All work in one channel, at once | The menu (⋯) in the channel's row > **Emergency stop**. **Lift the emergency stop** in the same menu lifts it |
 | One-to-one conversations and DMs | Turn off **One-to-one conversations** on the agent's **General** page |
-| The whole workspace | An owner uses **Emergency-stop every agent** under **Settings > Organization > General** |
+| The whole workspace | An owner uses **Emergency-stop every agent** under **Workspace settings > Basics > General** |
 
 During an emergency stop, answers and results are not posted to Slack, and they are not posted by themselves after it is lifted either. Approvals and questions that were waiting are cancelled. A person resumes the stopped sessions on the web after the stop is lifted. Work moved to a code channel stops when either its original channel or the code channel is stopped.
 
@@ -59,7 +59,7 @@ When the response server is back, agents return to it by themselves. Propose fir
 
 These are channels shared through Slack Connect. People in the other organization also see what an agent answers or posts there. Only your own members can call an agent.
 
-Three switches decide what the agent can do here. Tools and files work only when both an owner and an agent manager have turned them on: the owner under **Settings > Connections & tools > App integrations > Slack**, the manager in **Channel settings**.
+Three switches decide what the agent can do here. Tools and files work only when both an owner and an agent manager have turned them on: the owner under **Workspace settings > Connections > Slack**, the manager in **Channel settings**.
 
 | Switch | Owner | Agent manager | First value |
 | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ Slack guests and people from other organizations cannot use agents. A guest cann
 
 ## Channel reading [#channel-reading]
 
-In a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in. An owner sets how many days back it first reads and how many messages at a time in **Slack channel reading** under **Settings > Connections & tools > App integrations > Slack**. The defaults are 7 days and 50 messages, the most 90 days and 100 messages. To search public channels the agent is not in, turn on **Public channel search**.
+In a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in. An owner sets how many days back it first reads and how many messages at a time in **Slack channel reading** under **Workspace settings > Connections > Slack**. The defaults are 7 days and 50 messages, the most 90 days and 100 messages. To search public channels the agent is not in, turn on **Public channel search**.
 
 ## Task reports
 
@@ -117,7 +117,7 @@ If your company's Slack requires admin approval for apps, a Slack admin has to a
 
 ## Disconnect or delete the app [#disconnect]
 
-Use the **Danger zone** on the agent's **Slack** page. **Disconnect Slack** ends the connection and keeps the app. **Delete the Slack app** removes the app too, and from that moment the agent does not answer in Slack. Deleting only the agent keeps its app, so an owner clicks **Delete app** in the list under **Settings > Connections & tools > App integrations > Slack**.
+Use the **Danger zone** on the agent's **Slack** page. **Disconnect Slack** ends the connection and keeps the app. **Delete the Slack app** removes the app too, and from that moment the agent does not answer in Slack. Deleting only the agent keeps its app, so an owner clicks **Delete app** in the list under **Workspace settings > Connections > Slack**.
 
 <Callout type="warn" title="An app left as needing attention may still have a working bot token">
   If an app you deleted stays in the list as needing attention, an owner deletes it at `api.slack.com/apps` and clicks **Recheck**. Deleting the app ends its token. If creating an app was cut short, delete the app of the same name there and click **Create again**.
@@ -127,7 +127,7 @@ Use the **Danger zone** on the agent's **Slack** page. **Disconnect Slack** ends
 
 The workspace has one of these. Members use it to link their Slack accounts, and it sends each person account and security notices by DM. Without it, notices show on the console only. Members can link a Slack account only when this app or an agent app is installed.
 
-1. An owner clicks **Install to Slack** under **Werft Notifications** in **Settings > Connections & tools > App integrations > Slack**.
+1. An owner clicks **Install to Slack** under **Werft Notifications** in **Workspace settings > Connections > Slack**.
 2. Click **Allow** in Slack within 10 minutes.
 3. Click **Send me a test** and see whether the DM arrives. Your own Slack account must be linked first.
 

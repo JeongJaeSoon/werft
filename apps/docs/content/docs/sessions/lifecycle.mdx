@@ -236,7 +236,7 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 
 ## 토큰 대량 사용으로 자동 일시 정지된 세션 [#heavy-token-use]
 
-과금하지 않는 연결의 세션은 모델 토큰을 10,000,000 쓸 때마다 턴 사이에서 멈춘다(`pause_reason: heavy_token_use`). [루틴](/autonomy/routines)에 정한 한 회차 최대 토큰을 다 써도 같다.
+과금하지 않는 연결의 세션은 모델 토큰을 10,000,000 쓸 때마다 턴 사이에서 멈춘다(`pause_reason: heavy_token_use`). [루틴](/autonomy/routines)에 정한 회차당 최대 토큰을 다 써도 같다.
 
 - **깨우기**: 사람 메시지(웹, Slack 멘션, 개인 키)는 세션을 깨우며 응답에 `resumed: true`가 실린다. 봇 멘션·에이전트 키·멘션 없는 Slack 답글은 대기 턴으로만 쌓이며, API 전용 세션은 `resume`으로 푼다.
 - **세션 예산 초과 시**: 세션 비용·토큰 예산에 이미 닿았다면 사람 메시지도 대기만 되고 `held_by: "session_limit"`이 실리며 `resume`은 `403 BUDGET_EXCEEDED`로 거절된다. 오너가 [사용량과 예산](/usage-and-limits)에서 예산을 올리면 이어 갈 수 있다.

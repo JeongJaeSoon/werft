@@ -9,7 +9,7 @@ A session is one conversation with an agent, together with its working folder. T
 
 1. Open **Agents** in the left sidebar and choose the agent.
 2. Click **New session with this agent** and write the first message.
-3. Under **Who can see it**, choose **Only me** or **Responsible team**, and send. It starts as **Responsible team**, and your choice is used next time too.
+3. Under **Visibility**, choose **Only me** or **Responsible team**, and send. It starts as **Responsible team**, and your choice is used next time too.
 
 You can also start with **New conversation** in the sidebar. It has no choice of who can see the session and uses your last one. When a session cannot start, the button or the dialog says why.
 
@@ -50,8 +50,8 @@ For a session you started, change who can see it with **Change** beside **Visibi
 | On screen | `scope` in the API | Who can see it |
 | --- | --- | --- |
 | **Responsible team** | `workspace` | Whoever started it and people [on the agent's side](/agents/access-by-place). Started in a public channel, it is **Follows the channel** and whoever can use the agent sees it |
-| **Chosen teams** | `team` | Whoever started it and people in those teams now |
-| **Chosen people** | `people` | Whoever started it and the people chosen |
+| **Selected teams** | `team` | Whoever started it and people in those teams now |
+| **Selected people** | `people` | Whoever started it and the people selected |
 | **Only me** | `private` | Only whoever started it |
 | Started in a private channel | `private_channel` | People in that channel now who can use the agent |
 

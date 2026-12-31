@@ -21,13 +21,13 @@ What each relation lets you do is in the table under [Roles and permissions](/ro
 
 **Agent members**, on the agent's **People and access** page, sets who besides the responsible team, the agent's managers and workspace owners can use the agent.
 
-- **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team, the agent's managers and workspace owners can always use the agent.
+- **Everyone in the workspace** (the default) or **Selected teams only** (choose at least one team). The responsible team, the agent's managers and workspace owners can always use the agent.
 - A workspace owner can choose any team. An agent manager who is a `member` can add only teams they are in, and can remove any team.
 - Whoever can use the agent can call it from Slack channels, DMs and the web, and sees the sessions started in public channels, past ones included. It does not let them manage the agent or see its settings ([members outside the responsible team](#outside-members)).
-- With chosen teams only, people outside those teams cannot call the agent, see its public channel sessions, or send new input to existing sessions. It applies from the next request.
+- With selected teams only, people outside those teams cannot call the agent, see its public channel sessions, or send new input to existing sessions. It applies from the next request.
 
 <Callout type="warn" title="The default is everyone in the workspace">
-  Left as it is, every member can call this agent and see the sessions started in public channels, past ones included. To narrow it, choose **Chosen teams only**.
+  Left as it is, every member can call this agent and see the sessions started in public channels, past ones included. To narrow it, choose **Selected teams only**.
 </Callout>
 
 ## Members outside the responsible team [#outside-members]
@@ -104,7 +104,7 @@ A responsible team must have at least one active team manager.
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys.
 
-1. Open **Agents › Needs a manager** in the console. Only owners see it.
+1. Open **Manage agents > Agents without a manager** in the console. Only owners see it.
 2. On the agent's row, click **Name manager** and pick a person or a team. The team needs an active team manager.
 
 A session frozen because the person who asked was deactivated stays frozen after you name a manager. A [frozen session](/audit#outside-share-scope) can only be ended.

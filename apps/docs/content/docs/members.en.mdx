@@ -65,7 +65,7 @@ Open **Manage** on the member's row, click **Disable**, and confirm. You cannot 
 | --- | --- |
 | Cut off at once | Sign-ins, personal API keys, Slack and GitHub links, personal MCP connections, and invites they sent |
 | Stops | Turns they asked for, approvals and waits still open, and reminders |
-| Stays | Agent keys, connections on the workspace and on agents, and sessions shared with others |
+| Stays | Agent API keys, connections on the workspace and on agents, and sessions shared with others |
 
 <Callout type="warn" title="Accounts they connected and agent keys are not cut off by themselves">
   Disconnect or reconnect with another account any workspace or agent connection made with that person's account. For agent keys they knew, [issue new ones and revoke the old](/api-keys).
@@ -114,7 +114,7 @@ The key's owner sees that an owner revoked it, and why. Who did it is kept only 
 
 There is one per workspace. Only they use [Audit view](/audit#audit-view) and change the audit retention period, the session cleanup period and the sign-in methods ([full list](/roles-and-permissions#primary-owner)). Before other owners can disable them or make them a member, the role has to be transferred.
 
-1. The current primary owner clicks **Transfer primary owner** under **Settings > Organization > General**.
+1. The current primary owner clicks **Transfer primary owner** under **Workspace settings > Basics > General**.
 2. Choose the owner who will receive it and enter your own password. If you sign in only with SSO, sign in again at the login service.
 
 It passes at once without the receiver accepting, and the previous one stays an owner. Both see a notice in the console for 14 days. When password sign-in is closed, the receiver must have a password, and the previous one can no longer sign in with theirs. If the service does not confirm a fresh sign-in (Google, for example), [create a password from the operator's link](/run-server/self-hosting/reference/sso-providers#reauth) first. If the primary owner cannot get in, [the server operator gives the role to another owner](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).

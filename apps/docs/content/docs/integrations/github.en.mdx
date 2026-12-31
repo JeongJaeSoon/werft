@@ -7,9 +7,9 @@ An owner connects the App and sets the limits for the whole workspace, and then 
 
 ## Connect a GitHub App and workspace settings
 
-An owner does this under **Settings > Connections & tools > App integrations > GitHub**.
+An owner does this under **Workspace settings > Connections > GitHub**.
 
-1. Create a new App with **Create GitHub App**, or connect an existing App with its App ID and private key (PEM). Creating one requires `CONSOLE_ORIGIN` on the server ([single-server installation](/run-server/self-hosting/single-server)).
+1. Create a new App with **Create a GitHub App**, or connect an existing App with its App ID and private key (PEM). Creating one requires `CONSOLE_ORIGIN` on the server ([single-server installation](/run-server/self-hosting/single-server)).
 2. Install the App on an organization or a personal account with **Add organization**. For an existing App, set its **Setup URL** in GitHub's App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
 3. Set the workspace's limits under **Features agents may use**. If the App lacks a permission, click **Add permissions on GitHub** on that row.
 
@@ -18,8 +18,8 @@ If GitHub asks for a passkey and you land on an empty form, finish the check and
 | Switch | Default | Required App permissions |
 | --- | --- | --- |
 | Base repository access (clone, push, PR) | Always required | `contents: write`, `pull_requests: write` (and `issues: read` to read issues) |
-| **Edit workflow files and view CI results** | On | `workflows: write`, `actions: read`, `checks: read` |
-| **Run workflows directly (dispatch, rerun, cancel)** | Off | `actions: write` |
+| **Edit workflow files and see CI results** | On | `workflows: write`, `actions: read`, `checks: read` |
+| **Run workflows directly (run, rerun, cancel)** | Off | `actions: write` |
 | **Approve reviews** | Off | Review App: `contents: read`, `pull_requests: write` |
 | **Merge PRs** | Off | Author App: `contents: write`, `pull_requests: read` |
 
@@ -50,24 +50,24 @@ An agent manager turns on the repositories to use on the agent's **GitHub** page
   When it proposes first in an internal channel, it looks at files, pull requests and CI results, read only and in private repositories too. It does not read paths that look like env files, keys or certificates. The server keeps only where it read, shown in the agent's **Conversation log**. To stop it, turn the repository's switch off.
 </Callout>
 
-## Member GitHub account linking [#member-accounts]
+## Member GitHub accounts [#member-accounts]
 
-To have members named as co-authors of commits they asked for, an owner selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking** and registers the Callback URL and the client secret. How members link is in [Your account and connections](/my-account#github).
+To have members named as co-authors of commits they asked for, an owner selects the authoring App under **Workspace settings > Connections > GitHub → Member GitHub accounts** and registers the Callback URL and the client secret. How members link is in [Your account and connections](/my-account#github).
 
 ## Skill repositories
 
 An owner imports skills from `github.com` repositories. A private repository needs the authoring App installed on it. How to approve skills and give them to agents is in [Skills](/agents/skills).
 
-1. Under **Settings > Connections & tools > Skill library > Repositories**, click **Add repository** and enter `owner/name` and a branch or tag. Left empty, the default branch is read.
+1. Under **Workspace settings > Basics > Skills > Repositories**, click **Add repository** and enter `owner/name` and a branch or tag. Left empty, the default branch is read.
 2. Turn on the skills to use. They are checked and wait for approval.
 
-New versions are checked about once a day, or at once with **Check now**. When a repository leaves the App (`access_lost`), only versions already approved stay in use. When an App is later installed on a repository added as public (`access_changed`), click **Read via App installation**.
+New versions are checked about once a day, or at once with **Check now**. When a repository leaves the App (`access_lost`), only versions already approved stay in use. When an App is later installed on a repository added as public (`access_changed`), click **Read with the App installation**.
 
 ## Get GitHub events right away [#follow-events]
 
-Without this, [reviews and CI failures](/autonomy/waiting-and-handoffs#opened-reviews) on pull requests an agent opened are checked about once a minute, and skill repositories about once a day. With it, Werft knows within seconds. An App made with **Create GitHub App** already has the permissions and events.
+Without this, [reviews and CI failures](/autonomy/waiting-and-handoffs#opened-reviews) on pull requests an agent opened are checked about once a minute, and skill repositories about once a day. With it, Werft knows within seconds. An App made with **Create a GitHub App** already has the permissions and events.
 
-1. An owner saves the API's `https` address that GitHub can reach under **Settings > Connections & tools > App integrations > GitHub → Address that receives GitHub events**.
+1. An owner saves the API's `https` address that GitHub can reach under **Workspace settings > Connections > GitHub → Address that receives GitHub events**.
 2. If an App's row shows **Add on GitHub**, open **Permissions & events** in the App's settings on GitHub. Set **Issues** and **Checks** to **Read and write**, and turn on **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite** and **Push**.
 3. The owner of each organization or account where the App is installed accepts the permission request on GitHub.
 
@@ -98,7 +98,7 @@ Give the author App read permission, and what Dependabot found shows on the [pac
 Apps in the console handle `github.com` only. Add repositories on GitHub Enterprise Server like this.
 
 1. [Import](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기) a settings document written like the one below.
-2. An owner enters the RSA private key (PEM) under **Still to do** in **Settings > System > Export & import**.
+2. An owner enters the RSA private key (PEM) under **Needs setup** in **Workspace settings > Basics > General > Export & import**.
 3. Open the way out to `<ghes-host>:443` from the API and the egress proxy. For a private address, also put `<ghes-host>:443` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and restart it.
 
 ```json

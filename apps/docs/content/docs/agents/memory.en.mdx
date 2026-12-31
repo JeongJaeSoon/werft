@@ -13,7 +13,7 @@ Memory is off by default. Set it to `read_write` on the agent's **Memory** page,
 | `read_only` | Reads only |
 | `read_write` | Reads, and writes when a turn ends |
 
-1. A workspace owner sets the ceiling for every agent in **Agent memory** under **Settings > Organization > General**. The default is `read_write`.
+1. A workspace owner sets the ceiling for every agent in **Memory** under **Workspace settings > Basics > General**. The default is `read_write`.
 2. An agent manager or an owner picks the level on the agent's **Memory** page.
 
 The lower of the two applies from the next turn. Turning it `off` does not delete the memory already there.
@@ -78,7 +78,7 @@ A file past a limit is not saved, and the agent is told on its next turn.
 
 ## See what was not saved [#not-saved]
 
-What the agent tried to write but was not saved is in the table **Not written down** on the **Memory** page, with the reason: files holding a secret, files past a limit, files with text that looks like instructions or hidden characters, and what a failed or stopped turn wrote. Only owners and agent managers see this table.
+What the agent tried to write but was not saved is in the table **Not saved** on the **Memory** page, with the reason: files holding a secret, files past a limit, files with text that looks like instructions or hidden characters, and what a failed or stopped turn wrote. Only owners and agent managers see this table.
 
 When two sessions change the same file, both changes are merged. A version that cannot be merged is kept in this table, not thrown away. Read it with **View text**.
 
@@ -92,7 +92,7 @@ Owners and agent managers click **Delete** on a row to clear the text of a revis
 
 ## Memory from before folders [#earlier-memory]
 
-When memory from before folders remains, **Needs a folder** appears at the top of the **Memory** page. It is not used in answers until you give it a folder.
+When memory from before folders remains, **Unsorted memory** appears at the top of the **Memory** page. It is not used in answers until you give it a folder.
 
 1. Press the line to unfold it and pick a file to read it.
 2. Press **Move to a folder** (**Move** for several) and choose the managing team or everyone. You see who newly hears it, and you can open each text in that window.

@@ -55,13 +55,13 @@ Read a key's kind and scopes with [`GET /v1/auth/me`](/reference/http-api/auth/g
 A revoked key gets `401` from the next request. It cannot be restored; make a new one if you need it.
 
 - **Personal keys**: The maker revokes them under **My account › Personal API keys**. An owner can also [revoke a member's key](/members#revoke-personal-key), and the key's maker sees the reason.
-- **Agent keys**: A workspace owner or that agent's manager revokes them. [Changing the responsible team](/agents/managers#change-team) revokes every key not picked to stay.
+- **Agent API keys**: A workspace owner or that agent's manager revokes them. [Changing the responsible team](/agents/managers#change-team) revokes every key not picked to stay.
 
 With the API, `GET /v1/api-keys` lists keys and when each was last used (`last_used_at`), and `DELETE /v1/api-keys/{id}` revokes one. Send both with a login cookie.
 
 ## Maximum lifetime of sign-ins and API keys [#credential-lifetimes]
 
-Owners set it in **How long sign-ins and API keys last** under **Settings > Organization > Login**.
+Owners set it in **How long sign-ins and API keys last** under **Workspace settings > Manage > Sign-in**.
 
 | Kind | Field | Default | Allowed |
 | --- | --- | --- | --- |

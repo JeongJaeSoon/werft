@@ -7,7 +7,7 @@ description: "GitHub App을 연결하고, 에이전트가 쓸 기능과 저장�
 
 ## GitHub App 연결과 워크스페이스 설정
 
-오너가 **설정 > 연결·도구 > 앱 연동 > GitHub**에서 한다.
+오너가 **워크스페이스 설정 > 연결 > GitHub**에서 한다.
 
 1. **GitHub App 만들기**로 새 App을 만들거나, 있는 App을 App ID와 private key(PEM)로 연결한다. 새로 만들려면 서버에 `CONSOLE_ORIGIN`이 있어야 한다([단일 서버 설치](/run-server/self-hosting/single-server)).
 2. **조직 추가**로 조직이나 개인 계정에 App을 설치한다. 있던 App이면 GitHub의 App 설정에서 **Setup URL**을 `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`로 맞춘다.
@@ -52,13 +52,13 @@ GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치�
 
 ## 멤버 GitHub 계정 연결 [#member-accounts]
 
-멤버가 자기 commit에 공동 작성자로 남게 하려면, 오너가 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **멤버 GitHub 계정 연결**에서 작성용 App을 고르고 Callback URL과 client secret을 등록한다. 멤버가 연결하는 법은 [내 계정과 연결](/my-account#github)에 있다.
+멤버가 자기 commit에 공동 작성자로 남게 하려면, 오너가 **워크스페이스 설정 > 연결 > GitHub**의 **멤버 GitHub 계정 연결**에서 작성용 App을 고르고 Callback URL과 client secret을 등록한다. 멤버가 연결하는 법은 [내 계정과 연결](/my-account#github)에 있다.
 
 ## 스킬 저장소
 
 오너가 `github.com` 저장소의 스킬을 들여온다. 비공개 저장소에는 작성용 App을 설치해야 한다. 승인하고 에이전트에 붙이는 법은 [스킬](/agents/skills)에 있다.
 
-1. **설정 > 연결·도구 > 스킬 라이브러리 > 저장소**에서 **저장소 추가**를 누르고 `owner/name`과 브랜치나 태그를 넣는다. 비우면 기본 브랜치를 읽는다.
+1. **워크스페이스 설정 > 기본 > 스킬 > 저장소**에서 **저장소 추가**를 누르고 `owner/name`과 브랜치나 태그를 넣는다. 비우면 기본 브랜치를 읽는다.
 2. 쓸 스킬의 스위치를 켠다. 검사를 거쳐 승인을 기다린다.
 
 하루에 한 번쯤 새 버전을 확인하고, **지금 확인**을 누르면 바로 확인한다. 저장소가 App에서 빠지면(`access_lost`) 이미 승인한 버전만 계속 쓰인다. 공개로 추가한 저장소에 나중에 App이 설치되면(`access_changed`) **App 설치로 읽기**를 누른다.
@@ -67,7 +67,7 @@ GitHub가 passkey 확인을 요구해 빈 화면이 나오면, 확인을 마치�
 
 켜지 않아도 에이전트가 연 PR의 [리뷰와 CI 실패](/autonomy/waiting-and-handoffs#opened-reviews)는 1분쯤마다, 스킬 저장소는 하루에 한 번쯤 확인한다. 켜면 몇 초 안에 안다. **GitHub App 만들기**로 만든 App에는 권한과 이벤트가 이미 들어 있다.
 
-1. 오너가 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **GitHub 알림을 받는 주소**에 GitHub가 닿는 API의 `https` 주소를 저장한다.
+1. 오너가 **워크스페이스 설정 > 연결 > GitHub**의 **GitHub 알림을 받는 주소**에 GitHub가 닿는 API의 `https` 주소를 저장한다.
 2. App 줄에 **GitHub에서 더하기**가 보이면 GitHub의 App 설정에서 **Permissions & events**를 연다. **Issues**와 **Checks**를 **Read and write**로 바꾸고, **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite**, **Push**를 켠다.
 3. App을 설치한 조직이나 계정의 주인이 GitHub에서 권한 요청을 받아들인다.
 
@@ -98,7 +98,7 @@ App ID와 키로 연결한 App은 GitHub의 Webhook 설정에서 URL(`<저장한
 콘솔의 App은 `github.com`만 다룬다. GitHub Enterprise Server의 저장소는 이렇게 넣는다.
 
 1. 아래처럼 쓴 설정 문서를 [가져온다](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기).
-2. 오너가 **설정 > 시스템 설정 > 설정 내보내기·가져오기**의 **할 일이 남은 것**에서 RSA private key(PEM)를 넣는다.
+2. 오너가 **워크스페이스 설정 > 기본 > 일반 > 설정 내보내기·가져오기**의 **추가 설정 필요**에서 RSA private key(PEM)를 넣는다.
 3. API와 egress proxy에서 `<ghes-host>:443`으로 나가는 길을 연다. 사설 주소면 API의 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`에도 `<ghes-host>:443`을 넣고 다시 시작한다.
 
 ```json

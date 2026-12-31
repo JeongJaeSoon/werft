@@ -7,7 +7,7 @@ description: "GitHub App を接続し、エージェントが使う機能とリ�
 
 ## GitHub App の接続とワークスペース設定
 
-オーナーが**設定 > 連携・ツール > アプリ連携 > GitHub**で行います。
+オーナーが**ワークスペース設定 > 接続 > GitHub**で行います。
 
 1. **GitHub App を作成**で新しい App を作るか、既存の App を App ID と秘密鍵（PEM）で接続します。新しく作るには、サーバーに `CONSOLE_ORIGIN` が必要です（[単一サーバー設置](/run-server/self-hosting/single-server)）。
 2. **組織を追加**で、組織か個人アカウントに App をインストールします。既存の App なら、GitHub の App 設定で **Setup URL** を `<CONSOLE_ORIGIN>/settings/workspace/integrations/github` に合わせます。
@@ -18,8 +18,8 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 | スイッチ | 既定値 | 必要な App 権限 |
 | --- | --- | --- |
 | 基本リポジトリ操作（clone・push・PR） | 常に必要 | `contents: write`、`pull_requests: write`（issue を読むには `issues: read` も） |
-| **workflow ファイルの編集と CI 結果の閲覧** | オン | `workflows: write`、`actions: read`、`checks: read` |
-| **workflow の直接実行（実行・再実行・キャンセル）** | オフ | `actions: write` |
+| **ワークフローファイルの変更と CI 結果の確認** | オン | `workflows: write`、`actions: read`、`checks: read` |
+| **ワークフローの直接実行 (実行・再実行・キャンセル)** | オフ | `actions: write` |
 | **レビュー承認** | オフ | レビュー承認用 App: `contents: read`、`pull_requests: write` |
 | **PR のマージ** | オフ | 作成用 App: `contents: write`、`pull_requests: read` |
 
@@ -40,7 +40,7 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 3. タグを守るには **New tag ruleset** で同じルールをオンにします。
 4. **Bypass list** に Werft の GitHub App を入れません。
 
-デプロイを守るには、GitHub の environment のルールもオンにします。push で自動的に始まる workflow は、**workflow の直接実行**スイッチに関係なく GitHub が動かします。
+デプロイを守るには、GitHub の environment のルールもオンにします。push で自動的に始まる workflow は、**ワークフローの直接実行**スイッチに関係なく GitHub が動かします。
 
 ## エージェントでリポジトリをオンにする [#agent-repositories]
 
@@ -52,22 +52,22 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 
 ## メンバーの GitHub アカウント連携 [#member-accounts]
 
-メンバーが自分の commit に共同作成者として残るようにするには、オーナーが**設定 > 連携・ツール > アプリ連携 > GitHub**の**メンバーの GitHub アカウント連携**で作成用 App を選び、Callback URL と client secret を登録します。メンバーが連携する方法は[自分のアカウントと連携](/my-account#github)にあります。
+メンバーが自分の commit に共同作成者として残るようにするには、オーナーが**ワークスペース設定 > 接続 > GitHub**の**メンバーの GitHub アカウント連携**で作成用 App を選び、Callback URL と client secret を登録します。メンバーが連携する方法は[自分のアカウントと連携](/my-account#github)にあります。
 
 ## スキルリポジトリ
 
 オーナーが `github.com` リポジトリのスキルを取り込みます。非公開リポジトリには作成用 App のインストールが必要です。承認してエージェントに付ける方法は[スキル](/agents/skills)にあります。
 
-1. **設定 > 連携・ツール > スキルライブラリ > リポジトリ**で**リポジトリを追加**を押し、`owner/name` とブランチかタグを入力します。空なら既定ブランチを読みます。
+1. **ワークスペース設定 > 基本 > スキル > リポジトリ**で**リポジトリを追加**を押し、`owner/name` とブランチかタグを入力します。空なら既定ブランチを読みます。
 2. 使うスキルのスイッチをオンにします。検査を経て承認を待ちます。
 
-1 日に 1 回ほど新しいバージョンを確認し、**今すぐ確認**を押すとすぐに確認します。リポジトリが App から外れると（`access_lost`）、承認済みのバージョンだけが使われ続けます。公開として追加したリポジトリに後から App がインストールされると（`access_changed`）、**App インストールで読む**を押します。
+1 日に 1 回ほど新しいバージョンを確認し、**今すぐ確認**を押すとすぐに確認します。リポジトリが App から外れると（`access_lost`）、承認済みのバージョンだけが使われ続けます。公開として追加したリポジトリに後から App がインストールされると（`access_changed`）、**App のインストールで読む**を押します。
 
 ## GitHub の通知をすぐに受け取る [#follow-events]
 
 オンにしなくても、エージェントが開いた PR の[レビューと CI の失敗](/autonomy/waiting-and-handoffs#opened-reviews)は約 1 分ごとに、スキルリポジトリは 1 日に 1 回ほど確認します。オンにすると数秒以内に分かります。**GitHub App を作成**で作った App には、権限とイベントがすでに入っています。
 
-1. オーナーが**設定 > 連携・ツール > アプリ連携 > GitHub**の**GitHub の通知を受け取るアドレス**に、GitHub から届く API の `https` アドレスを保存します。
+1. オーナーが**ワークスペース設定 > 接続 > GitHub**の**GitHub の通知を受け取るアドレス**に、GitHub から届く API の `https` アドレスを保存します。
 2. App の行に**GitHub で追加**が表示されたら、GitHub の App 設定で **Permissions & events** を開きます。**Issues** と **Checks** を **Read and write** に変え、**Pull request**、**Pull request review**、**Pull request review comment**、**Issue comment**、**Issues**、**Check suite**、**Push** をオンにします。
 3. App をインストールした組織やアカウントの所有者が、GitHub で権限の依頼を承認します。
 
@@ -98,7 +98,7 @@ App ID と鍵で接続した App は、GitHub の Webhook 設定に URL（`<保�
 コンソールの App は `github.com` だけを扱います。GitHub Enterprise Server のリポジトリは次のように追加します。
 
 1. 下のように書いた設定文書を[取り込みます](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)。
-2. オーナーが**設定 > システム設定 > 設定の書き出し・取り込み**の**まだ設定が必要なもの**で RSA 秘密鍵（PEM）を入力します。
+2. オーナーが**ワークスペース設定 > 基本 > 一般 > 設定の書き出し・取り込み**の**追加設定が必要**で RSA 秘密鍵（PEM）を入力します。
 3. API と egress プロキシから `<ghes-host>:443` への経路を開きます。プライベートアドレスなら、API の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` にも `<ghes-host>:443` を入れて再起動します。
 
 ```json
