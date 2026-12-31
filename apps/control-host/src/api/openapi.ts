@@ -8002,7 +8002,7 @@ export const API_ROUTE_DECLARATIONS = [
       FORBIDDEN:
         "`details.reason_code` says why: `no_conversation` (the session is no thread of a conversation the caller may write in), `slack_thread` (it is a thread of a Slack channel, where more is said in Slack), `preview` (a preview session), `talk_closed` (the conversation takes no new work from the caller now), `agent_private` (the caller cannot use the agent), `agent_deleted`, `terminated` or `requester_inactive`.",
       SOURCE_DELETED:
-        "The Slack message the session began from, or one its words rest on, was deleted.",
+        "The Slack message the session began from was deleted. Words that rest on another deleted message do not refuse it: they are left out of the new thread.",
       UNSUPPORTED_CAPABILITY:
         "Another agent handed the session its work (`handed_work`; `details.giver_session_id` names that agent's session when it was handed over in one), or the agent's settings cannot run a new session, as for `POST /v1/sessions`.",
     },

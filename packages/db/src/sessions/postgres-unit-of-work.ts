@@ -192,6 +192,7 @@ import {
 import { publicPendingReason, saveBlockOfRow } from "./save-block-row.ts";
 import { countVisibleSessions } from "./session-agent-counts.ts";
 import {
+  alsoRestingOn,
   carriedTurnViews,
   carryLinksOf,
   lockCarried,
@@ -469,6 +470,14 @@ export function createPostgresSessionUnitOfWork(
                   carriedOn,
                   { ...input.carry, thread: input.carry.thread },
                   input.shareScope,
+                  async (readBefore) =>
+                    (await participation.startRefused(tx, {
+                      workspaceId,
+                      releaseId: input.agentReleaseId,
+                      task: {},
+                      from: undefined,
+                      readBefore,
+                    })) === "source_deleted",
                 )
               : {
                   ...(await takeCarried(tx, carriedOn, input.carry, {
@@ -483,7 +492,7 @@ export function createPostgresSessionUnitOfWork(
           return { outcome: "carry_refused", reason: carried.refused };
         }
         const wordsFrom = carried?.inside === true ? carriedOn : undefined;
-        const readBefore = carried?.readBefore ?? input.readBefore;
+        const readBefore = alsoRestingOn(input.readBefore, carried?.readBefore);
         // What its surface refuses the input for, with the locks that takes:
         // after all of those above, before the task count's and the policy's.
         const surfaceRefusal = await participation.startRefused(tx, {

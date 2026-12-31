@@ -5,7 +5,7 @@ import type {
   SurfaceChannelKind,
 } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/index.ts";
-import type { SessionService } from "../sessions/index.ts";
+import type { SessionService, ThreadGoneOn } from "../sessions/index.ts";
 import type {
   ToldChannels,
   WokenBy,
@@ -70,6 +70,12 @@ export type ThreadOpening = {
   wokenBy?: WokenBy;
   /** The terms of a session opened as a task. */
   task?: SessionTask;
+  /**
+   * The thread's last session, whose work ended (`endedInSlack`): this one
+   * goes on from it. `open` throws `ThreadContinued` where another already
+   * does, as one of a DM may on the web.
+   */
+  goesOnFrom?: ThreadGoneOn;
   /** The traceparent its first turn links back to: the Slack event's. */
   traceContext?: string;
 };
@@ -313,6 +319,7 @@ export function createThreadSessionRouter(deps: {
         ...(opening.readBefore && { readBefore: opening.readBefore }),
         ...(opening.wokenBy && { wokenBy: opening.wokenBy }),
         ...(opening.task === undefined ? {} : { task: opening.task }),
+        ...(opening.goesOnFrom && { carry: opening.goesOnFrom }),
         ...(opening.traceContext === undefined
           ? {}
           : { traceContext: opening.traceContext }),

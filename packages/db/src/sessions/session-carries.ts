@@ -228,21 +228,44 @@ export async function takeCarried(
 /**
  * The same for the next thread of the conversation, shared as `scope`: one
  * whose words may not be told to all who will see it, or that said nothing, is
- * gone on from with none.
+ * gone on from with none. Words that rest on a deleted message stay behind:
+ * `gone` answers whether any that a set of them rests on is.
  */
 export async function takeThread(
   tx: Database,
   source: SessionRow,
   carry: Carry & { thread: NonNullable<Carry["thread"]> },
   scope: AcceptSessionInput["shareScope"],
+  gone: (readBefore: Carried) => Promise<boolean>,
 ): Promise<
   (Taken & { refused: null; inside: boolean }) | { refused: CarryRefusal }
 > {
   const refused = neverGoneOn(source);
   if (refused !== null) return { refused };
   const inside = await wordsStayInside(tx, source, scope);
-  const rows = inside ? await wordsOf(tx, source, carry) : [];
-  return { ...takenOf(rows), inside };
+  const all = takenOf(inside ? await wordsOf(tx, source, carry) : []);
+  if (all.readBefore === undefined || !(await gone(all.readBefore))) {
+    return { ...all, inside };
+  }
+  const left: CarriedRow[] = [];
+  for (const row of all.rows) {
+    const { readBefore } = takenOf([row]);
+    if (readBefore === undefined || !(await gone(readBefore))) left.push(row);
+  }
+  return { ...takenOf(left), inside };
+}
+
+/** What a start read before it, `before`, with what the words it takes rest on. */
+export function alsoRestingOn(before: unknown, carried?: Carried): unknown {
+  if (before === undefined || carried === undefined) return carried ?? before;
+  const { restsOn } = before as { restsOn?: Posts };
+  return {
+    ...before,
+    restsOn: {
+      direct: restsOn?.direct ?? [],
+      inherited: [...(restsOn?.inherited ?? []), ...carried.restsOn.inherited],
+    },
+  };
 }
 
 /**

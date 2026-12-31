@@ -16,6 +16,7 @@ import {
 } from "../access-control/index.ts";
 import { handedWorkError } from "./handed-work.ts";
 import type { SessionThreadPlace } from "./ports/session-threads.ts";
+import type { AcceptSessionInput } from "./ports/session-unit-of-work.ts";
 import { carriedReads, carriedWords } from "./session-carry.ts";
 import type { sessionReads } from "./session-reads.ts";
 import { agentDeletedError } from "./session-refusals.ts";
@@ -23,6 +24,11 @@ import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { type sessionStart, ThreadContinued } from "./session-start.ts";
 import { viewerFor } from "./session-viewer.ts";
 import { sessionWorkClosed } from "./session-work.ts";
+
+/** An ended thread and what was said in it, for the one that goes on from it. */
+export type ThreadGoneOn = NonNullable<AcceptSessionInput["carry"]> & {
+  thread: unknown;
+};
 
 type Refused = { reason: ThreadRefusal; giver?: SessionId };
 
@@ -126,7 +132,44 @@ export function sessionThreads(
     return { agentId: session.agent.id, place };
   }
 
+  /** The ended `sessionId` as the next thread, asked for in `askedOf`, takes it. */
+  async function goingOn(actor: Caller, sessionId: string, askedOf: string) {
+    const { viewer } = await viewerFor(authorization, actor);
+    const turns = await turnsOf(actor, sessionId);
+    return {
+      sessionId,
+      turns: carriedWords(turns, await answersIn(actor, sessionId)),
+      thread: { askedOf, viewer },
+    };
+  }
+
   return {
+    /**
+     * What the next session of a Slack thread starts with, as
+     * `ThreadOpening.goesOnFrom`: `sessionId` is the thread's last one. Null
+     * while its work is open, where nothing goes on from it, and for one the
+     * caller may not see: the thread then starts anew, with nothing of it.
+     */
+    async endedInSlack(
+      actor: Caller,
+      sessionId: string,
+    ): Promise<ThreadGoneOn | null> {
+      try {
+        const session = await reads
+          .listTurns(actor, sessionId, { limit: 1 })
+          .then(() => read(actor, sessionId));
+        return !sessionWorkClosed(session.admission_state) ||
+          session.preview ||
+          (await threads?.handedOf(sessionId))
+          ? null
+          : await goingOn(actor, sessionId, sessionId);
+      } catch (error) {
+        if (error instanceof SessionServiceError && error.code === "NOT_FOUND")
+          return null;
+        throw error;
+      }
+    },
+
     /**
      * Says something in the thread a session is, whether or not its work
      * ended: the session takes it, or the thread that goes on from it does,
@@ -162,9 +205,7 @@ export function sessionThreads(
           };
         } catch (error) {
           const { agentId, place } = await goesOnFrom(actor, current, error);
-          const { viewer } = await viewerFor(authorization, actor);
-          const turns = await turnsOf(actor, current);
-          const words = carriedWords(turns, await answersIn(actor, current));
+          const carry = await goingOn(actor, current, sessionId);
           try {
             const created = await createSession(actor, {
               ...input,
@@ -173,18 +214,17 @@ export function sessionThreads(
                 agent_id: agentId,
                 remember_share_scope: false,
               },
-              carry: {
-                sessionId: current,
-                turns: words,
-                thread: { askedOf: sessionId, viewer },
-              },
+              carry,
               talkId: place.conversationId,
               ...(place.kind === "dm" && {
                 shareScope: "private" as const,
                 parentConversationId: place.conversationId,
               }),
             });
-            const links = await threads?.linksOf(created.session_id, viewer);
+            const links = await threads?.linksOf(
+              created.session_id,
+              carry.thread.viewer,
+            );
             return {
               session_id: created.session_id,
               turn_id: created.turn_id,
