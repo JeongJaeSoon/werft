@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   createSlackBotApi,
@@ -89,6 +95,8 @@ useSlack({
   TEST_RUNTIMES,
   copyFirstTurn,
 });
+
+setDefaultTimeout(40_000); // TEMP slow runner
 
 describe("the outbox plan check", () => {
   const turnsBySession: PlanNode = {

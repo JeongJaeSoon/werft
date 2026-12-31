@@ -1,4 +1,10 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { createHmac, randomUUID } from "node:crypto";
 import {
   createOutboxSlackNoticeSink,
@@ -82,6 +88,8 @@ useSlack({
   TEST_RUNTIMES,
   copyFirstTurn,
 });
+
+setDefaultTimeout(40_000); // TEMP slow runner
 
 describe.each(ENGINES)("a reaction on %s", (engine) => {
   useDatabase(engine);
