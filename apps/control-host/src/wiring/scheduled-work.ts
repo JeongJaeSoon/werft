@@ -96,22 +96,27 @@ export function channelNamedIn(
         (one.membership === null || one.membership.state === "joined"),
     );
     if (bound === undefined) return null;
-    if (viewerUserId !== null) {
-      // First: what names it below knows only who was asked of by then.
-      await deps.channelMembers.answerMembership({
-        workspaceId,
-        agentId,
-        channelId,
-        userId: viewerUserId,
-      });
-    }
+    // First: what names it below knows only who was asked of by then.
+    const membership =
+      viewerUserId === null
+        ? null
+        : await deps.channelMembers.answerMembership({
+            workspaceId,
+            agentId,
+            channelId,
+            userId: viewerUserId,
+          });
     const told = await deps.startChannels.named({
       workspaceId,
       agentId,
       channelId,
       viewerUserId,
     });
-    if (told?.unconfirmed) return "unavailable";
+    // Only who is in it is told that there is such a channel to try again for:
+    // to anyone else the answer is the one a name nobody uses has.
+    if (told?.unconfirmed) {
+      return membership === "member" ? "unavailable" : null;
+    }
     return told === null || told.name === null
       ? null
       : { bindingId: bound.id, channelId };

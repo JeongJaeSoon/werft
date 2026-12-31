@@ -290,7 +290,8 @@ describe("[보안] a change asked for in a session", () => {
 describe("a routine drafted in a session", () => {
   test("has its results in the session's thread, or in its channel when they say so, on their clock", async () => {
     const { use, offered } = rig();
-    await use("propose_routine", DRAFT);
+    const up = await use("propose_routine", DRAFT);
+    expect(up.note).toContain("A routine has no end date");
     await use("propose_routine", {
       ...DRAFT,
       results_in: "channel",

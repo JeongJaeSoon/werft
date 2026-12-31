@@ -579,6 +579,29 @@ describe("the channel's stored binding (94S-177)", () => {
     expect((await judge(input(slackUser("U0B")))).pending).toBeNull();
   });
 
+  test("nothing starts from a person whose Slack account is deactivated, a message or a press, whatever their Werft account says", async () => {
+    link("U0B", 1, "owner");
+    const before = recorded.length;
+    const active = slackUser("U0B", { deleted: false });
+    const gone = slackUser("U0B", { deleted: true });
+    for (const asked of [
+      (user: SlackUser) => input(user),
+      (user: SlackUser) => pressing(user),
+      (user: SlackUser) =>
+        input(user, {
+          action: "session.control",
+          resource: { kind: "session", id: SESSION },
+        }),
+    ]) {
+      expect(await authorizeSlackInput(deps(), asked(gone))).toEqual({
+        status: "dropped",
+        reason: "account_deactivated",
+      });
+      expect(recorded).toHaveLength(before);
+    }
+    expect((await judge(input(active))).decision.outcome).toBe("allow");
+  });
+
   test("a channel the bot left is dropped: nobody is told, a press or a follow-up included, and no decision is recorded", async () => {
     link("U0B", 1);
     const before = recorded.length;

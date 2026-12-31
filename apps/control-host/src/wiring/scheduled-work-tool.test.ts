@@ -703,7 +703,6 @@ describe("[보안] a new routine asked for in a direct message", () => {
     const { named } = wired();
     expect(await named(people.maker, false)).toEqual(there);
     expect(await named(null, false)).toEqual(there);
-    expect(await named(people.maker, null)).toBe("unavailable");
     expect(await named(people.maker, false, "left")).toBeNull();
     expect(await named(people.maker, false, "nowhere")).toBeNull();
 
@@ -721,6 +720,15 @@ describe("[보안] a new routine asked for in a direct message", () => {
       expect(await named(people.maker, true)).toEqual(there);
       expect(await named(people.admin, true)).toBeNull();
       expect(await named(null, true)).toBeNull();
+
+      // While Slack does not say what the channel is, who is in it may try
+      // again; to anyone else it is as a name nobody uses.
+      expect(await named(people.maker, null)).toBe("unavailable");
+      for (const other of [people.admin, null]) {
+        expect(await named(other, null)).toEqual(
+          await named(other, null, "nowhere"),
+        );
+      }
     } finally {
       await client.query("DELETE FROM slack_channel_member_cache");
     }

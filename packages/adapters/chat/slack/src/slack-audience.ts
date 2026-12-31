@@ -50,14 +50,17 @@ export type SlackAuthorQuestion = SlackChannelQuestion & {
  * judgment and the read tools ask here, so they agree.
  */
 export type SlackAudience = {
-  /** Why an unmentioned post is not heard; null when it may be. */
+  /**
+   * Why a post is not taken as something to judge or act on; null when it may
+   * be. One by an account Slack turned off never is.
+   */
   unheardReason(
     question: SlackAuthorQuestion,
-  ): Promise<SlackUnheardReason | null>;
+  ): Promise<SlackUnheardReason | "author_deactivated" | null>;
   /**
    * Why a post of a channel already found not shared is not heard: its
    * author is a guest or a stranger, or could not be told. Asks only of the
-   * author.
+   * author. For reading what was written: who has left since is still read.
    */
   authorUnheardReason(
     question: SlackAuthorQuestion,
@@ -82,8 +85,10 @@ type Kept<T> = Map<string, { value: T; at: number }>;
  */
 export type SlackAudienceCache = {
   channels: Kept<SlackChannelSharing>;
-  authors: Kept<SlackUserKind>;
+  authors: Kept<SlackAuthor>;
 };
+
+type SlackAuthor = { kind: SlackUserKind; deactivated: boolean };
 
 export function createSlackAudienceCache(): SlackAudienceCache {
   return { channels: new Map(), authors: new Map() };
@@ -201,9 +206,9 @@ export function createSlackAudience(deps: {
     return held ?? sharing;
   }
 
-  async function authorKind(
+  async function authorOf(
     question: SlackAuthorQuestion,
-  ): Promise<SlackUserKind | null> {
+  ): Promise<SlackAuthor | null> {
     const key = `${question.agentId}:${question.slackUserId}`;
     if (question.fresh) authors.delete(key);
     const hit = kept(authors, key);
@@ -214,9 +219,12 @@ export function createSlackAudience(deps: {
         question.botToken,
         question.slackUserId,
       );
-      const kind = slackUserKindOf(user, question.teamId);
-      keep(authors, key, kind);
-      return kind;
+      const author = {
+        kind: slackUserKindOf(user, question.teamId),
+        deactivated: user.deleted === true,
+      };
+      keep(authors, key, author);
+      return author;
     } catch (error) {
       if (question.rateLimitThrows && error instanceof SlackRateLimitedError) {
         throw error;
@@ -225,6 +233,9 @@ export function createSlackAudience(deps: {
       return null;
     }
   }
+
+  const authorKind = async (question: SlackAuthorQuestion) =>
+    (await authorOf(question))?.kind ?? null;
 
   return {
     channelSharing,
@@ -238,10 +249,14 @@ export function createSlackAudience(deps: {
     async unheardReason(question) {
       const sharing = await channelSharing(question);
       // A shared channel is not heard whoever wrote; its author is not asked.
-      return slackUnheardReasonOf({
+      const author = sharing === "internal" ? await authorOf(question) : null;
+      const reason = slackUnheardReasonOf({
         sharing,
-        author: sharing === "internal" ? await authorKind(question) : null,
+        author: author?.kind ?? null,
       });
+      return reason === null && author?.deactivated
+        ? "author_deactivated"
+        : reason;
     },
   };
 }

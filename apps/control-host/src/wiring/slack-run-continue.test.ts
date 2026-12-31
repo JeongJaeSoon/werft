@@ -31,6 +31,7 @@ let world: RoutineWorld;
 let runId: string;
 let presser: LinkedSubject;
 let allowed: boolean;
+let deactivated: boolean;
 let asked: { userId: string | undefined; sessionId: string; input: unknown }[];
 let refuses: Error | null;
 let link: {
@@ -60,6 +61,7 @@ const person = async () => {
 
 beforeEach(async () => {
   allowed = true;
+  deactivated = false;
   asked = [];
   refuses = null;
   client = await migratedPGlite();
@@ -110,7 +112,11 @@ const press = (
     db,
     secrets: () => ({ get: async () => "a-token" }) as never,
     botApi: {
-      userInfo: async (_token: string, id: string) => ({ id, team_id: "T1" }),
+      userInfo: async (_token: string, id: string) => ({
+        id,
+        team_id: "T1",
+        deleted: deactivated,
+      }),
     },
     authorization: {
       authorize: async () => ({
@@ -250,6 +256,12 @@ test("[보안] a person who may not give this agent work, or with no linked acco
   allowed = true;
   presser = { status: "unlinked" } as LinkedSubject;
   expect(await press()).toEqual({ result: "unlinked" });
+  expect([asked, await continuedBy()]).toEqual([[], null]);
+});
+
+test("a person whose Slack account is deactivated continues nothing", async () => {
+  deactivated = true;
+  await press();
   expect([asked, await continuedBy()]).toEqual([[], null]);
 });
 

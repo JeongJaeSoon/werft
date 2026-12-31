@@ -6,17 +6,12 @@ import {
 import { textLanguage } from "@werft-ai/system";
 import { nextRunAt, readRoutineSchedule } from "./routine-schedule.ts";
 import type { NewScheduledWork } from "./scheduled-work-definition.ts";
+import { type LocalDateTime, localDateTimeAt } from "./zoned-time.ts";
 
 /** Slack starts a task within this many minutes of the time it is set to. */
 const STARTS_WITHIN_MIN = 15;
 const DAY_HOURS = 24;
 const WORKDAYS = "1,2,3,4,5";
-/**
- * Words to paste that still say how often: sent as they are, they read as one
- * more request to set it up. Taken for it wrongly, they get one line too many.
- */
-const SAYS_OFTEN =
-  /매일|매주|매월|매달|날마다|아침마다|저녁마다|평일|(every|each) (other )?(day|morning|afternoon|evening|night|week|month|hour|\d|mon|tue|wed|thu|fri|sat|sun)|daily|weekly|monthly|毎/i;
 
 type Clock = { hour: number; minute: number };
 
@@ -37,21 +32,31 @@ type Copy = {
   starts(between: string): string;
   /** For a schedule Slack has no choice for. */
   tooOften: string;
-  /** Heads the words to paste when they say how often. */
+  /** The first time of such a one. */
+  first(date: string, time: string): string;
+  /** Of one that repeats: Slack is told of no last day here. */
+  noEnd: string;
+  /**
+   * Heads the words to paste: words that still say when or how often read,
+   * sent as they are, as one more request to set it up.
+   */
   doItNow: string;
   noTab: { assistant: string; none: string };
   channel: string;
-  date(date: Date): string;
 };
 
-const dateIn = (locale: UserLocale) => {
-  const format = new Intl.DateTimeFormat(locale, {
+/** A day, with its year when it is not this one. */
+const dateText = (
+  locale: UserLocale,
+  { year, month, day }: LocalDateTime,
+  thisYear: number,
+) =>
+  new Intl.DateTimeFormat(locale, {
+    ...(year === thisYear ? {} : { year: "numeric" }),
     month: "long",
     day: "numeric",
     timeZone: "UTC",
-  });
-  return (date: Date) => format.format(date);
-};
+  }).format(Date.UTC(year, month - 1, day));
 // A Sunday: day `n` of the week is `n` days after it.
 const SUNDAY_MS = Date.UTC(2026, 0, 4);
 const weekdays = (locale: UserLocale, days: readonly number[], join: string) =>
@@ -84,7 +89,7 @@ const COPY: Record<UserLocale, Copy> = {
         case "month":
           return `매월 ${often.day}일로`;
         case "days":
-          return `${often.count}일마다로`;
+          return `${often.count}일마다 반복으로`;
       }
     },
     how: ({ time, date, often }) =>
@@ -93,6 +98,10 @@ const COPY: Record<UserLocale, Copy> = {
     starts: (between) => `${between}에 시작돼요.`,
     tooOften:
       "나만 받으려면 Slack에서 저와의 DM 위쪽 ‘작업’ 탭에서 새 작업을 만들고 아래 글을 프롬프트에 붙여 넣으세요. 몇 시간마다 되풀이하는 빈도는 없으니, 받을 시각마다 작업을 하나씩 만들어야 해요.",
+    first: (date, time) =>
+      `첫 시각은 ${date} ${time}${time.endsWith("분") ? "이에요" : "예요"}.`,
+    noEnd:
+      "끝나는 날은 넣지 않았으니, 끝낼 날이 있으면 그날 작업을 직접 멈추세요.",
     doItNow: "이미 예약된 일이니, 지금 이번 한 번을 해 주세요.",
     noTab: {
       assistant: "‘작업’ 탭이 보이지 않으면 Werft 비서에게 부탁하세요.",
@@ -100,7 +109,6 @@ const COPY: Record<UserLocale, Copy> = {
     },
     channel:
       "팀과 함께 보려면 어느 채널에 올릴지 말해 주세요. 제가 루틴으로 만들게요.",
-    date: dateIn("ko"),
   },
   en: {
     clock: ({ hour, minute }, bare) =>
@@ -128,6 +136,9 @@ const COPY: Record<UserLocale, Copy> = {
     starts: (between) => `It starts ${between}.`,
     tooOften:
       "To get this just for yourself, make a new task in the Tasks tab at the top of your DM with me in Slack, and paste the text below as its prompt. A task cannot repeat every few hours, so make one for each time you want it.",
+    first: (date, time) => `The first time is ${date} at ${time}.`,
+    noEnd:
+      "This sets no last day, so if you want it to end on one, stop the task yourself then.",
     doItNow: "This is already scheduled, so do it now, this one time.",
     noTab: {
       assistant: "If you see no Tasks tab, ask the Werft Assistant instead.",
@@ -135,7 +146,6 @@ const COPY: Record<UserLocale, Copy> = {
     },
     channel:
       "To share it with your team, tell me which channel to post in and I will make it a routine.",
-    date: dateIn("en"),
   },
   ja: {
     clock: ({ hour, minute }, bare) =>
@@ -163,6 +173,9 @@ const COPY: Record<UserLocale, Copy> = {
     starts: (between) => `${between}に始まります。`,
     tooOften:
       "自分だけで受け取るには、Slackで私とのDMの上にあるタスクのタブで新しいタスクを作り、下の文をプロンプトに貼り付けてください。数時間ごとに繰り返す頻度はないため、受け取りたい時刻ごとにタスクを1つずつ作ります。",
+    first: (date, time) => `最初は${date}${time}です。`,
+    noEnd:
+      "終わる日は入れていないので、終えたい日があれば、その日に自分でタスクを止めてください。",
     doItNow: "すでに予約済みの仕事なので、今、今回の分を行ってください。",
     noTab: {
       assistant:
@@ -171,7 +184,6 @@ const COPY: Record<UserLocale, Copy> = {
     },
     channel:
       "チームと一緒に見るには、どのチャンネルに投稿するかを教えてください。私がルーティンにします。",
-    date: dateIn("ja"),
   },
 };
 
@@ -218,35 +230,41 @@ function slackTaskHowTo(asked: {
   instructions: string;
   schedule: RoutineSchedule;
   timeZone: string | null;
+  /** Its first run by the clock it is set to. */
+  first: LocalDateTime;
+  /** Whether it starts later than how often it repeats would have it. */
+  startsLater: boolean;
+  thisYear: number;
   /** Whether they have the assistant to ask. */
   assistant: boolean;
 }): string {
-  const { instructions, schedule, timeZone } = asked;
+  const { instructions, schedule, timeZone, first } = asked;
   const locale = textLanguage(instructions) ?? DEFAULT_USER_LOCALE;
   const copy = COPY[locale];
   const joined = (sentences: string[]) =>
     sentences.join(locale === "ja" ? "" : " ");
   const [hour = 0, minute = 0] = schedule.time.split(":").map(Number);
   const often = oftenOf(schedule);
-  const dated =
-    "date" in schedule && often?.every !== "day"
-      ? copy.date(new Date(`${schedule.date}T00:00:00Z`))
-      : null;
+  const day = dateText(locale, first, asked.thisYear);
+  const zone = timeZone === null ? [] : [copy.zone(timeZone)];
+  const noEnd = schedule.kind === "once" ? [] : [copy.noEnd];
   const how =
     often === null
-      ? [copy.tooOften]
+      ? [copy.tooOften, copy.first(day, copy.clock(first)), ...zone, ...noEnd]
       : [
           copy.how({
             time: copy.clock({ hour, minute }),
-            date: dated,
+            date:
+              "date" in schedule && (often.every !== "day" || asked.startsLater)
+                ? day
+                : null,
             often: copy.often(often),
           }),
-          ...(timeZone === null ? [] : [copy.zone(timeZone)]),
+          ...zone,
           copy.starts(startsBetween(copy, { hour, minute })),
+          ...noEnd,
         ];
-  const words = SAYS_OFTEN.test(instructions)
-    ? `${copy.doItNow}\n${instructions}`
-    : instructions;
+  const words = `${copy.doItNow}\n${instructions}`;
   const fence = words.includes("```") ? "````" : "```";
   return [
     joined(how),
@@ -265,17 +283,20 @@ export function ownWorkAnswer(
   now: Date,
 ) {
   const read = readRoutineSchedule(schedule, named ?? person.timeZone ?? "UTC");
-  if (
-    "problem" in read ||
-    nextRunAt(read.schedule, read.timeZone, now.getTime()) === null
-  ) {
-    return null;
-  }
+  if ("problem" in read) return null;
+  const nextOf = (asked: RoutineSchedule) =>
+    nextRunAt(asked, read.timeZone, now.getTime());
+  const first = nextOf(read.schedule);
+  if (first === null) return null;
+  const nextDaily = nextOf({ kind: "daily", time: read.schedule.time });
   return {
     state: "nothing_made",
     answer: slackTaskHowTo({
       instructions,
       schedule: read.schedule,
+      first: localDateTimeAt(read.timeZone, first),
+      startsLater: nextDaily !== null && first > nextDaily,
+      thisYear: localDateTimeAt(read.timeZone, now.getTime()).year,
       timeZone:
         named === undefined || read.timeZone === person.timeZone
           ? null

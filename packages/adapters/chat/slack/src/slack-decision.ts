@@ -101,10 +101,15 @@ const NO_CEILING: SurfaceCeiling = { actions: [], disclosure: "summary" };
 export type SlackDecision =
   // Not this agent's app, or the app is gone: nothing runs and nobody is told.
   // `channel_left`: the bot is out of the channel, so nobody is told either;
-  // `channel_gone`: Slack deleted it.
+  // `channel_gone`: Slack deleted it. `account_deactivated`: Slack turned the
+  // account off, so nobody is there to be told.
   | {
       status: "dropped";
-      reason: SlackEventDropReason | "channel_left" | "channel_gone";
+      reason:
+        | SlackEventDropReason
+        | "account_deactivated"
+        | "channel_left"
+        | "channel_gone";
     }
   | {
       status: "decided";
@@ -262,6 +267,11 @@ export async function authorizeSlackInput(
   const agent = await agentForSlackEvent(deps.agents, input.event);
   if (agent.status === "dropped") {
     return { status: "dropped", reason: agent.reason };
+  }
+  // Slack still lists a deactivated account: nothing starts from what it
+  // wrote or pressed, and its Werft link may not say so yet.
+  if (input.user.deleted === true) {
+    return { status: "dropped", reason: "account_deactivated" };
   }
   const { workspaceId, agentId } = agent;
   const stored = await deps.bindings.resolveSlackChannel(

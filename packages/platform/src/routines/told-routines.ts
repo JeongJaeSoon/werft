@@ -173,7 +173,11 @@ export const cardUp = ({
     edited
       ? "The card for this routine that is up already now shows this too"
       : "A card that shows it is up here"
-  }, and it is done only when someone who may do it presses its button. Say in your answer that it waits for that press; you are not told when it comes.`,
+  }, and it is done only when someone who may do it presses its button. Say in your answer that it waits for that press; you are not told when it comes.${
+    card.act === "make" || card.act === "change"
+      ? " A routine has no end date: if they named one, say that it is not set and that they turn the routine off themselves then."
+      : ""
+  }`,
 });
 
 /**

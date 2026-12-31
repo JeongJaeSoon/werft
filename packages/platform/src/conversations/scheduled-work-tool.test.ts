@@ -762,10 +762,10 @@ describe("what one person's words do at once, and what waits for a button", () =
     "[보안] %s is a card, and nothing is done",
     async (action) => {
       const { use, seen } = rig(ALL);
-      expect(await use(asked(action))).toMatchObject({
-        state: "card_shown",
-        action,
-      });
+      const up = await use(asked(action));
+      expect(up).toMatchObject({ state: "card_shown", action });
+      // Only one whose times may be new has it said that none of them is a last.
+      expect(up.note?.includes("has no end date")).toBe(action === "change");
       expect(seen).toMatchObject({
         stopped: [],
         ran: [],
