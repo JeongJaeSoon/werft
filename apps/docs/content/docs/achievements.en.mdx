@@ -1,57 +1,41 @@
 ---
 title: "Achievement rules"
-description: Define achievement rules and decision models for session outputs, review OpenAI data and cost, and query achievements via API.
+description: "Decide with rules which results of sessions count as achievements, and confirm them."
 ---
 
-This page explains how workspace owners configure achievement rules and a decision model to count session outputs, and how members and developers confirm or query achievements through the API.
-
-Werft records factual session outputs (**evidence**) and counts evidence matching workspace **achievement rules** as **achievements**. A session's **Outputs** tab shows its achievements and a row for each changed file, pull request, review, push, and `out/` file, while the **Achievements** screen in the sidebar aggregates counted achievements.
-
-## Evidence and achievements
-
-Evidence kinds are fixed in code and cannot be extended. No API creates an achievement directly; people only confirm or reject them.
-
-| Evidence kind | Source | When counted |
-| --- | --- | --- |
-| PR (`github_pull_request`) | PR opened by the session (updates on open/merge state changes) | Counted immediately |
-| Review (`github_review`) | PR review submitted by the session | Counted immediately |
-| `out/` file (`out_file`) | File left in `out/` of the last checkpoint | Counted after human confirmation |
-| Conversation (`conversation`) | Session conversation | Counted after human confirmation |
-
-Because `out/` files and conversations are agent-authored text, they are excluded from counts until a person confirms them.
+Pull requests a session opened, its reviews, files in `out/` and its conversation are **evidence**, and only evidence that matches an owner's **achievement rules** becomes an **achievement**. Turn on the decision model before using rules. Sessions from before that are not counted.
 
 ## Connect a decision model
 
-Achievement rules require an enabled decision model (`openai_decisions` connection fixed to `gpt-6-luna`). Without an enabled decision model, the **Achievement rules** screen locks to read-only, all rule edits, confirmations, rejections, and re-judgments are refused, and even count-at-once rules stop counting.
-
 1. As a workspace owner, open **Achievements > Achievement rules** and click **Set up decision model** in the header.
-2. Enter the endpoint (default `https://api.openai.com`) and OpenAI API key, then save. The key is stored encrypted with only its last four characters shown; rotate keys, disable, or re-enable in the same dialog.
+2. Enter the endpoint (default `https://api.openai.com`) and OpenAI API key, then save.
 3. If **AI that judges** has no connection selected, the first connection created is selected automatically. This connection is used only for judging and never runs agents.
 
-Enabling a decision model does not retroactively judge past sessions; counting starts from evidence created or changed afterward (PR state changes, new reviews, newly finished conversation turns, and first-uploaded `out/` files). Disabling all decision models and re-enabling later resumes from that point while preserving existing rules and achievements.
+The only decision model is OpenAI's `gpt-6-luna`, and it never runs agents. With no decision model on, rules cannot be edited and no new achievements are counted. The server operator has to allow `api.openai.com:443` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
 
-If no connection is selected or the selected one is disabled, rules judged by AI stay as "no judge". Judgment calls pass through the egress proxy, so operator settings must allow `api.openai.com:443` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
+<Callout type="warn" title="AI judging sends parts of conversations and files to OpenAI">
+  The [table below](#openai-data) lists what is sent. To send nothing, use only **Counted at once** rules, or turn off **Send the conversation**.
+</Callout>
 
-## Create categories, types, and rules
+## Make rules [#rules]
 
-Workspace owners configure rules under **Achievements > Achievement rules** (other members have read-only access).
+Owners make them under **Achievements > Achievement rules**.
 
-1. Create a **category** to group rules (name 1–32 characters). Renaming updates past achievements' category label; categories with active rules cannot be archived.
-2. Pick a built-in **achievement type** (`pull_request`, `code_review`, `document`) or create a custom type with a name, key, and one evidence kind (up to 50 unarchived types per workspace). A custom type's key and evidence kind are immutable after creation, and its achievements carry only title, link, evidence kind, and evidence ID.
-3. Add a **rule** under a category with a title, achievement type (1:1 with active rules; up to 30 active rules per workspace), achievement definition sentence (put state conditions like "merged PRs only" here), and judging mode.
-
-Editing a rule creates a new version while leaving previously counted achievements tied to the version they matched (past sessions are not re-judged automatically).
+1. Create a **category** to group rules.
+2. Pick an **achievement type** or create one. Its key and evidence kind cannot be changed afterwards.
+3. Add a **rule** under the category and write in one sentence what counts. Conditions such as "merged PRs only" go here too.
+4. Choose how it is judged.
 
 | Judging mode | Behavior | Cost |
 | --- | --- | --- |
 | Count at once (`always`) | Counts matching evidence unconditionally the first time it appears | None |
 | Judged by AI (`luna`) | Sends definition and evidence to `gpt-6-luna`; counts when "yes" probability meets threshold (default `0.9`) | Per judgment |
 
-Luna generates no text—only `yes`/`no` and a probability stored as "probability it fits the definition". When evidence changes (such as a PR merge), Luna re-evaluates the session's pairs unless the full input (rule version, evidence, threshold) matches the prior judgment. Confirmed or rejected achievements never change on re-judgment.
+Files in `out/` and conversations are written by the agent, so they count only once a person confirms them. Owners, that agent's managers and team members can confirm or reject. Editing a rule does not change achievements already counted.
 
 ### Judging triggers and limits
 
-Configure these under **AI judging** on **Achievement rules**. Sessions without evidence are skipped. Judgments run 2 minutes after the last trigger and the judge polls every 30 seconds, so achievements typically appear 2 to 3 minutes after a trigger.
+Change these in the AI judging settings on the **Achievement rules** screen. Results usually show after 2 to 3 minutes. A failure is retried up to three times. If it still fails, the session detail says why, and an owner can judge again.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -62,11 +46,9 @@ Configure these under **AI judging** on **Achievement rules**. Sessions without 
 | Judging cost per day (USD) | $1 | Daily workspace Luna cost cap (defers Luna to 00:00 UTC next day; `always` continues) |
 | Most judgments per session | 20 | Maximum Luna-calling judgments per session (`always` excluded) |
 
-Failed judgments (error, 10-second timeout, or malformed response) retry up to three times after 1, 5, and 30 minutes. Persistent failures show their reason on the session detail, where owners can trigger a manual re-judgment.
+## What is sent to OpenAI [#openai-data]
 
-## Data sent to OpenAI and cost
-
-Only rules judged by AI send data to OpenAI. Each rule is paired with each piece of matching evidence for one question, routed through the egress proxy which attaches the connection key.
+Only rules **Judged by AI** send anything. The bodies of pull requests and reviews are not sent. Judging is counted apart from session cost and monthly budgets, and has a daily cap.
 
 | Evidence kind | Sent to OpenAI |
 | --- | --- |
@@ -75,33 +57,9 @@ Only rules judged by AI send data to OpenAI. Each rule is paired with each piece
 | `out/` file | Definition, path, size, first 2,000 characters of file |
 | Conversation | Definition, excerpt of last 20 turns (max 16,000 tokens, no tool results; omitted when set to "none") |
 
-PR bodies and review bodies are never sent (and review bodies are not stored). PR titles, file contents, and conversations are tagged as untrusted input, and achievement titles and links are populated by the platform directly from evidence.
-
-Luna pricing is $0.10 per million input tokens and $0.125 per million cache-write tokens, with free output. For requests with more than 272,000 input tokens, these rates are $0.20 and $0.25.
-
-| Evidence | Input per pair | Estimated cost per pair |
-| --- | --- | --- |
-| PR or review summary | ~600 tokens | ~$0.00006 |
-| First 2,000 characters of a file | ~1,200 tokens | ~$0.00012 |
-| Recent conversation excerpt | ~16,500 tokens | ~$0.00165 |
-
-One judgment covering four PR/review pairs costs about $0.00025, so the default $1 daily budget covers roughly 4,000 judgments. Judging cost is tracked separately from session cost and is excluded from "Cost per achievement" (total session cost in the period divided by counted achievements). A judge call whose usage is never reported is counted from an estimate, a quarter of its request's bytes as input tokens and no output tokens; when there are such calls, an "Estimated: n calls" line shows under the judging cost.
-
-## Permissions
-
-| Action | Allowed roles |
-| --- | --- |
-| Read categories, types, rules, and judging settings | Workspace members |
-| Set up the decision model | Owners |
-| Edit categories, types, rules, and judging settings; re-judge a session | Owners |
-| Confirm or reject an achievement | Owners, that agent's managers and team members |
-| View judging cost and 30-day counts (settings screen) | Whole-workspace usage readers (owners) |
-
-Editing rules or judging settings, confirming or rejecting achievements, and re-judging sessions require a web login cookie (API keys are refused), and confirming/rejecting/re-judging also requires read access to the session. Every change writes a receipt without including the rule definition text.
-
 ## Read achievements with the API
 
-Read a single session's achievements with the login cookie (`$WERFT_COOKIE`, see "Before you start" in the [API guide](/reference/api-guide#before-you-start) for how to get one). An API key cannot call this route and is refused with `403` `web_session_required`.
+These take only the login cookie ([how to get one](/reference/api-guide#before-you-start)), and API keys are refused.
 
 ```bash
 curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Cookie: $WERFT_COOKIE" \
@@ -112,8 +70,6 @@ curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Cookie: $WERFT_COOKIE" 
 {"title":"JeongJaeSoon/werft-sandbox#33","judge":"always","review_state":"auto"}
 ```
 
-Read achievement counts and cost per achievement for a period by calling `GET /v1/usage/achievements` with the same login cookie (follows `GET /v1/usage/summary` scope rules). An API key cannot call this route either.
-
 ```bash
 curl -sS "$API/v1/usage/achievements?scope=me&since=$SINCE" -H "Cookie: $WERFT_COOKIE" \
   | jq -c '{achievement_count, needs_review_count, cost_usd, cost_per_achievement_usd, judge_cost_usd}'
@@ -123,11 +79,13 @@ curl -sS "$API/v1/usage/achievements?scope=me&since=$SINCE" -H "Cookie: $WERFT_C
 {"achievement_count":1,"needs_review_count":0,"cost_usd":"0.000105","cost_per_achievement_usd":"0.000105","judge_cost_usd":"0.000000"}
 ```
 
+Reference: [`GET /v1/sessions/{id}/achievements`](/reference/http-api/sessions/listSessionAchievements), [`GET /v1/usage/achievements`](/reference/http-api/limits-and-receipts/getUsageAchievements), [`GET /v1/achievement-rules`](/reference/http-api/achievements/listAchievementRules)
+
 ## Cost per merged pull request
 
-The **Cost per merged pull request** card on the **Achievements** screen adds the cost of the task sessions started in the period to the cost of the conversations that opened them, and divides the sum by the number of pull requests those sessions merged. It needs no achievement rule. The card is hidden while the screen is narrowed to one category. Read the same figures with `GET /v1/usage/outcomes`.
+See the card on the **Achievements** screen. It adds the cost of task sessions started in the period and of the conversations that opened them, and divides it by the number of merged pull requests. It needs no achievement rule. Over the API it is `GET /v1/usage/outcomes`.
 
 ## Read next
 
-- API reference: [`GET /v1/sessions/{id}/achievements`](/reference/http-api/sessions/listSessionAchievements), [`GET /v1/usage/achievements`](/reference/http-api/limits-and-receipts/getUsageAchievements), [`GET /v1/achievement-rules`](/reference/http-api/workspace-settings/listAchievementRules)
 - [Budgets and usage](/usage-and-limits): the cost of a period and preview session counting
+- [Start and follow a session](/sessions/start#console-screen): see the outputs of one session

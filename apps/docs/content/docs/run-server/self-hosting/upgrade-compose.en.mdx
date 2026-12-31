@@ -245,7 +245,7 @@ There is nothing to set. The history of a repository attached along the way is n
 
 #### Release that downloads old file contents of large repositories later [#큰-저장소의-옛-파일-내용을-나중에-받는-릴리스]
 
-There is nothing to set. A new session on a repository that GitHub says is 200 MB or larger downloads the contents of old files [later](/sessions/start#large-repository).
+There is nothing to set. A new session on a repository that GitHub says is 200 MB or larger downloads the contents of old files [later](/sessions/start#start-on-web).
 
 - **When you roll back**: you can roll back to `v0.8.0`. This item does not change the format of checkpoints, but because of another change in this release, a saved session of an agent with GitHub on does not go on ([When you roll back to `v0.8.0`](#v080로-되돌릴-때)). `v0.8.0` may be unable to save a session on a large repository that was never saved before. Before you roll back, wait until the turns of such sessions end and are saved, or commit the changes to keep and push them.
 
@@ -1042,7 +1042,7 @@ Only an installation with a compose file it changed itself has something to do, 
 
 #### The release that deletes the memory of deleted agents [#삭제한-에이전트의-기억을-지우는-릴리스]
 
-Read this only if you deleted an agent before. Deleting an agent now [deletes its memory for good right away](/agents/create#에이전트-보관).
+Read this only if you deleted an agent before. Deleting an agent now [deletes its memory for good right away](/agents/create#archive-an-agent).
 
 <Callout type="warn" title="What is left of deleted agents' memory is deleted by the upgrade and cannot be brought back">
   A rollback to `v0.6.21` does not bring it back.
