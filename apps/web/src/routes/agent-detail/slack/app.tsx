@@ -309,7 +309,7 @@ export function SlackAppSection({
         title={appName}
         status={status}
         description={
-          <span className="flex flex-wrap items-center gap-x-1.5">
+          <span className="flex flex-wrap items-center gap-x-2">
             {record.app_id ? (
               <>
                 {t("slack.appId")} <Code>{record.app_id}</Code>

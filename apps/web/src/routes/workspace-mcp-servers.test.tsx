@@ -704,6 +704,42 @@ describe("워크스페이스 MCP 서버", () => {
     ]);
   });
 
+  test("the tools of a server disconnected here stay listed as not usable now, and are not counted as usable", async () => {
+    let current = oauthServer();
+    renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items: [current] }),
+      [`POST ${LIST}/${WIKI}/disconnect`]: () => {
+        current = oauthServer({
+          connection: UNCONNECTED,
+          tools: current.tools.map((tool) => ({ ...tool, unavailable: true })),
+        });
+        return json(200, { server: current, revoked: true });
+      },
+    });
+    const user = await setupUser();
+    const said = async () =>
+      within(await screen.findByRole("table", { name: "wiki의 도구" }))
+        .getAllByRole("row")
+        .slice(1)
+        .map((tool) => tool.textContent?.includes("지금은 못 씀"));
+    const page = await pageOf("wiki");
+    expect(await said()).toEqual([false, false]);
+    expect(page.textContent).toContain("도구 2개");
+    await user.click(
+      within(page).getByRole("button", { name: "wiki 연결 끊기" }),
+    );
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "끊기",
+      }),
+    );
+    await waitFor(async () => expect(await said()).toEqual([true, true]));
+    expect(screen.getByRole("main").textContent).toContain(
+      "도구 0개 · 지금은 못 씀 2개",
+    );
+  });
+
   test("disconnecting a token says it is deleted here, not that anyone is asked to revoke it", async () => {
     renderAt(PAGE, routes([bearerServer()]));
     const user = await setupUser();

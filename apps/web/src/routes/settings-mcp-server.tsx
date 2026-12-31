@@ -21,6 +21,7 @@ import {
 } from "@werft-ai/ui";
 import { type MouseEvent, type ReactNode, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
+import { AddressWords } from "../components/address-code.tsx";
 import {
   ConnectionPage,
   ConnectionParts,
@@ -56,6 +57,7 @@ import {
   TakenBoxes,
   workspaceMcpServersQuery,
 } from "./workspace-mcp-servers.tsx";
+import { toolsCountText } from "./workspace-mcp-tools.tsx";
 
 const LIST = "/settings/workspace/mcp-servers";
 
@@ -208,7 +210,11 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
           <>
             <SettingRow
               title={t("workspaceMcp.register.url")}
-              description={<Code className="wrap-anywhere">{server.url}</Code>}
+              description={
+                <Code className="wrap-anywhere">
+                  <AddressWords address={server.url} />
+                </Code>
+              }
             />
             <SettingRow
               title={t("workspaceMcp.column.auth")}
@@ -278,9 +284,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                   {[
                     unchecked
                       ? t("workspaceMcp.unchecked.toolsUnread")
-                      : t("workspaceMcp.tools", {
-                          count: String(server.tools.length),
-                        }),
+                      : toolsCountText(t, server.tools),
                     server.tools_skipped > 0
                       ? t("workspaceMcp.toolsSkipped", {
                           count: String(server.tools_skipped),

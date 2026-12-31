@@ -119,7 +119,7 @@ export function SettingRow({
           className={cn(
             // The 2px more keeps a menu's 44px off the switch beside it. A
             // control is taller than the words; the row keeps their height.
-            "col-start-2 row-start-1 -my-1 flex flex-wrap items-center justify-end gap-2 self-center max-lg:gap-2.5",
+            "col-start-2 row-start-1 -my-1 flex flex-wrap items-center justify-end gap-2 self-center max-lg:gap-3",
             below && "row-span-2",
           )}
         >

@@ -542,19 +542,33 @@ describe("에이전트 계정 연결", () => {
             server(1, { tool_count: 5 }),
             server(2, { ...none, agent_connection: agents }),
             server(3, { tool_count: 5, agent_connection: agents }),
+            // Both its accounts are out: what they listed cannot be used.
+            server(4, {
+              ...none,
+              tool_count: 1,
+              tools: [
+                {
+                  name: "search",
+                  read_only: true,
+                  workspace_allowed: true,
+                  agent_blocked: false,
+                  unavailable: true,
+                },
+              ],
+            }),
           ],
         }),
     });
     const mcp = await section();
     await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
     expect(
-      [1, 2, 3].map(
+      [1, 2, 3, 4].map(
         (n) =>
           within(mcp)
             .getByRole("switch", { name: `srv-${n} 켜기` })
             .closest("tr")?.children[2]?.textContent,
       ),
-    ).toEqual(["5", "3", "3"]);
+    ).toEqual(["5", "3", "3", "0"]);
   });
 
   test("a manager puts in the agent's token on the agent's path, and the answer shows", async () => {

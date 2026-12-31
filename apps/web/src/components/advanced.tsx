@@ -1,4 +1,5 @@
 import { useLocation } from "@tanstack/react-router";
+import { PART_TITLE } from "@werft-ai/ui";
 import { ChevronDown } from "lucide-react";
 import {
   createContext,
@@ -69,11 +70,8 @@ export function Advanced({
           onClick={() => setOpen(!open)}
           className="flex min-h-(--werft-row-lines-min-height) w-full cursor-pointer items-center gap-3 rounded-card bg-card px-4 py-(--werft-list-row-padding-y) text-left shadow-card hover:bg-accent focus-visible:outline-2 focus-visible:outline-focus-ring"
         >
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span
-              id={titleId}
-              className="font-semibold text-part tracking-[-0.01em]"
-            >
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span id={titleId} className={PART_TITLE}>
               {t("connection.advanced")}
             </span>{" "}
             <span className="font-normal text-description text-muted-foreground leading-5">

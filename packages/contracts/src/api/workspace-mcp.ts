@@ -212,6 +212,12 @@ export const workspaceMcpToolSchema = z
     choice: workspaceMcpToolChoiceSchema.nullable(),
     /** Agents may call it, unless an agent manager blocks it for one. */
     allowed: z.boolean(),
+    /**
+     * Neither the workspace's account nor an agent's own is connected and
+     * listed it now: no agent can call it with either, whatever `allowed`
+     * says. Absent while one is, and from a release before it.
+     */
+    unavailable: z.literal(true).optional(),
     /** Set while it waits for an owner's word, which its `choice` then is. */
     off: mcpToolOffReasonSchema.optional(),
     /**
@@ -803,6 +809,12 @@ export const agentWorkspaceMcpServerSchema = z
           off: mcpToolOffReasonSchema.optional(),
           /** An agent manager blocked it for this agent. */
           agent_blocked: z.boolean(),
+          /**
+           * The account the agent's calls use (its own once it has one, else
+           * the workspace's) is not connected now, or is not listed it.
+           * Absent while it is, and from a release before it.
+           */
+          unavailable: z.literal(true).optional(),
           /**
            * The server lists it to this agent's own account and not to the
            * workspace's: sent to whoever manages the agent alone.

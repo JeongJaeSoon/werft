@@ -466,7 +466,6 @@ function apiApp() {
       registerSessionOutcomeRoutes(router, {} as SessionOutcomeService);
       registerSlackAppRoutes(router, {
         apps: {} as SlackAppService,
-        secrets: {} as SlackSecretService,
       });
       registerSlackInstallRoutes(router, {
         service: {} as SlackInstallService,

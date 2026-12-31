@@ -506,7 +506,6 @@ import {
   putSlackBindingResponseSchema,
   putSlackConfigTokenResponseSchema,
   putSlackSecretRequestSchema,
-  putSlackSecretResponseSchema,
   putWorkspaceMcpAcceptedAuthKindsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
@@ -646,7 +645,6 @@ import {
   skillVersionFilesSchema,
   skillVersionParamsSchema,
   slackAppParamsSchema,
-  slackAppSecretParamsSchema,
   slackAppSettingsSchema,
   slackBindingParamsSchema,
   slackConfigTokenSummarySchema,
@@ -1196,7 +1194,6 @@ const responseComponents = {
   ReenableWorkspaceResponse: reenableWorkspaceResponseSchema,
   RenameWorkspaceResponse: renameWorkspaceResponseSchema,
   SlackSecretSummary: slackSecretSummarySchema,
-  PutSlackSecretResponse: putSlackSecretResponseSchema,
   DeleteSlackSecretResponse: deleteSlackSecretResponseSchema,
   SlackConfigTokenSummary: slackConfigTokenSummarySchema,
   SlackOverduePurges: slackOverduePurgesSchema,
@@ -5120,37 +5117,6 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 403, 404, 503],
-    idempotent: false,
-  },
-  {
-    method: "put",
-    path: "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
-    operationId: "putSlackAppSecret",
-    screenPending: true,
-    tag: "Workspace settings",
-    summary: "Set a secret of a Slack app made by hand (owner)",
-    description:
-      "`purpose` is `slack_signing_secret`, `slack_client_secret` or `slack_bot_token`. Only an app of kind `manual` takes values from a person: the platform writes the secrets of the apps it created (403 `server_managed_secret`), since whoever knew an app's signing secret could sign events as Slack. The value is stored encrypted under the app; the response and the `set_slack_secret` receipt carry its last four characters only. API keys are refused.",
-    auth: "session",
-    body: "PutSlackSecretRequest",
-    requestExample: { value: "<value-from-api.slack.com>" },
-    success: {
-      status: 200,
-      schema: "PutSlackSecretResponse",
-      description: "Stored; its summary and the receipt.",
-      example: {
-        configured: true,
-        last4: "a9f3",
-        updated_at: "2026-10-23T09:00:00Z",
-        updated_by: { user_id: EXAMPLE_USER_ID, display_name: "Jae" },
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    errors: [400, 401, 403, 404, 413, 503],
-    errorNotes: {
-      BAD_REQUEST:
-        "Also when `app_id` is not a UUID or `purpose` is not one of the three, `slack_config_token` included.",
-    },
     idempotent: false,
   },
   {
@@ -15212,7 +15178,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Which of the workspace's MCP servers the agent may call",
     description:
-      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. " +
+      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent), and with `unavailable` while the account the agent's calls use is not connected or is not listed it; `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. " +
       AGENT_MCP_CONNECTION_USE +
       " No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the active people in its managing team and additional teams.",
     auth: "session",
@@ -18781,8 +18747,6 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return achievementRuleFamilyParamsSchema;
   if (path.startsWith("/v1/workspaces/{id}/members/{userId}"))
     return memberParamsSchema;
-  if (path.includes("{app_id}/secrets/{purpose}"))
-    return slackAppSecretParamsSchema;
   if (path.includes("{app_id}")) return slackAppParamsSchema;
   if (path === "/v1/invites/{id}") return inviteIdParamsSchema;
   if (path === "/v1/api-keys/{id}") return apiKeyIdParamsSchema;

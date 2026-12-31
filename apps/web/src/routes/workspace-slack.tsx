@@ -56,6 +56,7 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
+import { AddressWords } from "../components/address-code.tsx";
 import { SlackMark } from "../components/brand-marks.tsx";
 import {
   ConnectionPage,
@@ -356,6 +357,7 @@ function useAppToken({
     if (
       !editing &&
       wasEditing.current &&
+      focusOnState.current === null &&
       document.activeElement === document.body
     )
       focusFirst(actionRef, tokenHeadingRef);
@@ -639,7 +641,7 @@ function AddressRow({
               getSelection()?.selectAllChildren(event.currentTarget)
             }
           >
-            {value}
+            <AddressWords address={value} />
           </Code>
           <Text as="span" variant="meta">
             {hint}

@@ -9,6 +9,7 @@ import {
 import { cn } from "../foundations/cn.ts";
 import { RowList } from "../primitives/row-list.tsx";
 import { useSaidSection } from "./page-header.tsx";
+import { PART_TITLE } from "./section.tsx";
 
 export interface SettingsSectionProps {
   /** A fragment others link to. */
@@ -143,10 +144,7 @@ export function SettingsSection({
               id={titleId}
               ref={titleRef}
               tabIndex={titleRef ? -1 : undefined}
-              className={cn(
-                "m-0 font-semibold text-part tracking-[-0.01em]",
-                said && "sr-only",
-              )}
+              className={cn(PART_TITLE, said && "sr-only")}
             >
               {title}
             </Heading>

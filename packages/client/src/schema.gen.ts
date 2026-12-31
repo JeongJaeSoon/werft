@@ -1364,28 +1364,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set a secret of a Slack app made by hand (owner)
-         * @description `purpose` is `slack_signing_secret`, `slack_client_secret` or `slack_bot_token`. Only an app of kind `manual` takes values from a person: the platform writes the secrets of the apps it created (403 `server_managed_secret`), since whoever knew an app's signing secret could sign events as Slack. The value is stored encrypted under the app; the response and the `set_slack_secret` receipt carry its last four characters only. API keys are refused.
-         *
-         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the owner right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
-         */
-        put: operations["putSlackAppSecret"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/login-providers": {
         parameters: {
             query?: never;
@@ -8526,7 +8504,7 @@ export interface paths {
         };
         /**
          * Which of the workspace's MCP servers the agent may call
-         * @description Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team or an additional team, a manager of the agent or a workspace owner, in direct messages and in web sessions only its owner or those same people see; elsewhere they use the workspace's. No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the active people in its managing team and additional teams.
+         * @description Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an owner connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent), and with `unavailable` while the account the agent's calls use is not connected or is not listed it; `tool_default` is what a tool no owner chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an owner turned agents' own connections off for the server. The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team or an additional team, a manager of the agent or a workspace owner, in direct messages and in web sessions only its owner or those same people see; elsewhere they use the workspace's. No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the active people in its managing team and additional teams.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -19509,20 +19487,6 @@ export interface components {
                 photo_url?: string;
             } | null;
         };
-        PutSlackSecretResponse: {
-            configured: boolean;
-            last4: string | null;
-            updated_at: string | null;
-            updated_by: {
-                /** Format: uuid */
-                user_id: string;
-                display_name: string;
-                /** @description The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none or are not named here, and from an API older than this field. */
-                photo_url?: string;
-            } | null;
-            /** Format: uuid */
-            receipt_id: string;
-        };
         DeleteSlackSecretResponse: {
             /** Format: uuid */
             receipt_id: string;
@@ -21066,7 +21030,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21134,7 +21098,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21269,7 +21233,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21313,7 +21277,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21348,7 +21312,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     /** @enum {string} */
-                    kind: "agent" | "link" | "manual";
+                    kind: "agent" | "link";
                     agent_id: string | null;
                     /** @enum {string} */
                     state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21382,7 +21346,7 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                     /** @enum {string} */
-                    kind: "agent" | "link" | "manual";
+                    kind: "agent" | "link";
                     agent_id: string | null;
                     /** @enum {string} */
                     state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -21541,7 +21505,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "agent" | "link" | "manual";
+                kind: "agent" | "link";
                 agent_id: string | null;
                 /** @enum {string} */
                 state: "creating" | "created" | "failed" | "abandoned" | "deleting" | "deleted";
@@ -25775,6 +25739,8 @@ export interface components {
                 read_only: boolean;
                 choice: ("allow" | "block") | null;
                 allowed: boolean;
+                /** @constant */
+                unavailable?: true;
                 /** @enum {string} */
                 off?: "new" | "now_writes" | "now_reads";
                 /** @constant */
@@ -25953,6 +25919,8 @@ export interface components {
                     read_only: boolean;
                     choice: ("allow" | "block") | null;
                     allowed: boolean;
+                    /** @constant */
+                    unavailable?: true;
                     /** @enum {string} */
                     off?: "new" | "now_writes" | "now_reads";
                     /** @constant */
@@ -26328,6 +26296,8 @@ export interface components {
                     /** @enum {string} */
                     off?: "new" | "now_writes" | "now_reads";
                     agent_blocked: boolean;
+                    /** @constant */
+                    unavailable?: true;
                     /** @constant */
                     agent_account_only?: true;
                 }[];
@@ -42265,165 +42235,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
-                        };
-                    };
-                };
-            };
-            500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
-            503: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BACKEND_UNAVAILABLE";
-                        };
-                    };
-                };
-            };
-        };
-    };
-    putSlackAppSecret: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Required with a cookie session: the literal `werft-web`. */
-                "X-Requested-With"?: "werft-web";
-            };
-            path: {
-                /** @description The workspace's id. */
-                id: string;
-                /** @description The Slack app's id. */
-                app_id: string;
-                /** @description Which of the Slack app's secrets. */
-                purpose: "slack_signing_secret" | "slack_client_secret" | "slack_bot_token";
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "value": "<value-from-api.slack.com>"
-                 *     }
-                 */
-                "application/json": components["schemas"]["PutSlackSecretRequest"];
-            };
-        };
-        responses: {
-            /** @description Stored; its summary and the receipt. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "configured": true,
-                     *       "last4": "a9f3",
-                     *       "updated_at": "2026-10-23T09:00:00Z",
-                     *       "updated_by": {
-                     *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
-                     *         "display_name": "Jae"
-                     *       },
-                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["PutSlackSecretResponse"];
-                };
-            };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. Also when `app_id` is not a UUID or `purpose` is not one of the three, `slack_config_token` included. */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST";
-                        };
-                    };
-                };
-            };
-            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
-            401: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "UNAUTHORIZED";
-                        };
-                    };
-                };
-            };
-            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
-            403: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "FORBIDDEN";
-                        };
-                    };
-                };
-            };
-            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
-            404: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
-            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
-            408: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "REQUEST_TIMEOUT";
-                        };
-                    };
-                };
-            };
-            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
-            413: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };

@@ -363,8 +363,11 @@ function ServerRow({
   const toolCount = server.unchecked
     ? null
     : own
-      ? (own.tool_count ?? (server.tool_count || null))
-      : server.tool_count;
+      ? own.state === "active"
+        ? (own.tool_count ?? (server.tool_count || null))
+        : 0
+      : server.tool_count -
+        server.tools.filter((tool) => tool.unavailable).length;
   const state = server.unchecked ? (
     <StatusText status="wait">{t("workspaceMcp.unchecked.check")}</StatusText>
   ) : (
@@ -412,7 +415,7 @@ function ServerRow({
                   aria-expanded={open}
                   aria-controls={open ? detailId : undefined}
                   className={cn(
-                    "inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-control border-0 bg-transparent p-0 text-left text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
+                    "inline-flex min-w-0 cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent p-0 text-left text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
                     TOUCH_CLASS,
                   )}
                   onClick={() => setToggled(!open)}
@@ -427,7 +430,7 @@ function ServerRow({
                   {name}
                 </button>
               ) : (
-                <span className="inline-flex min-w-0 items-center gap-1.5 pl-5.5">
+                <span className="inline-flex min-w-0 items-center gap-2 pl-6">
                   {name}
                 </span>
               )}

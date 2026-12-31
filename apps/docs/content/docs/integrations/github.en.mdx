@@ -11,16 +11,16 @@ An owner does this under **Workspace settings > Connections > GitHub**.
 
 1. Create a new App with **Create a GitHub App**, or connect an existing App with its App ID and private key (PEM). Creating one requires `CONSOLE_ORIGIN` on the server ([single-server installation](/run-server/self-hosting/single-server)).
 2. Install the App on an organization or a personal account with **Add organization**. For an existing App, set its **Setup URL** in GitHub's App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
-3. Set the workspace's limits under **Features agents may use**. If the App lacks a permission, click **Add permissions on GitHub** on that row.
+3. Set the workspace's limits under **Features**. If the App lacks a permission, click **Add permissions on GitHub** on that row.
 
 If GitHub asks for a passkey and you land on an empty form, finish the check and click **Create on GitHub** in the console again.
 
 | Switch | Default | Required App permissions |
 | --- | --- | --- |
 | Base repository access (clone, push, PR) | Always required | `contents: write`, `pull_requests: write` (and `issues: read` to read issues) |
-| **Edit workflow files and see CI results** | On | `workflows: write`, `actions: read`, `checks: read` |
-| **Run workflows directly (run, rerun, cancel)** | Off | `actions: write` |
-| **Approve reviews** | Off | Review App: `contents: read`, `pull_requests: write` |
+| **Edit workflows and read CI results** | On | `workflows: write`, `actions: read`, `checks: read` |
+| **Run workflows** | Off | `actions: write` |
+| **Approve PRs** | Off | Review App: `contents: read`, `pull_requests: write` |
 | **Merge PRs** | Off | Author App: `contents: write`, `pull_requests: read` |
 
 A feature works only when it is on for both the workspace and the agent. An agent manager or an owner turns it on for the agent on its **GitHub** page. Turning one off refuses it from the next call.
@@ -40,7 +40,7 @@ An agent with **Merge PRs** off cannot push the commits of an open pull request 
 3. To protect tags, enable the same rules in a **New tag ruleset**.
 4. Do not add the Werft GitHub App to the **Bypass list**.
 
-To protect deployments, turn on GitHub's environment rules too. A workflow that starts by itself on a push is run by GitHub, whatever the **Run workflows directly** switch says.
+To protect deployments, turn on GitHub's environment rules too. A workflow that starts by itself on a push is run by GitHub, whatever the **Run workflows** switch says.
 
 ## Turn repositories on for an agent [#agent-repositories]
 
@@ -67,7 +67,7 @@ New versions are checked about once a day, or at once with **Check now**. When a
 
 Without this, [reviews and CI failures](/autonomy/waiting-and-handoffs#opened-reviews) on pull requests an agent opened are checked about once a minute, and skill repositories about once a day. With it, Werft knows within seconds. An App made with **Create a GitHub App** already has the permissions and events.
 
-1. An owner saves the API's `https` address that GitHub can reach under **Workspace settings > Connections > GitHub → Receiving address**.
+1. An owner saves the API's `https` address that GitHub can reach under **Workspace settings > Connections > GitHub**, in **Receiving address** under **Advanced**.
 2. If an App's row shows **Add on GitHub**, open **Permissions & events** in the App's settings on GitHub. Set **Issues** and **Checks** to **Read and write**, and turn on **Pull request**, **Pull request review**, **Pull request review comment**, **Issue comment**, **Issues**, **Check suite** and **Push**.
 3. The owner of each organization or account where the App is installed accepts the permission request on GitHub.
 

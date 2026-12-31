@@ -520,7 +520,7 @@ export function SlackSystemNotices() {
         <Text as="span" weight="medium">
           {t("slackSystem.notices")}
         </Text>
-        <span className="flex items-center gap-1.5 text-description text-muted-foreground">
+        <span className="flex items-center gap-2 text-description text-muted-foreground">
           {t("slackSystem.notices.show", { count: NOTICES.length })}
           <ChevronDown
             strokeWidth={1.5}

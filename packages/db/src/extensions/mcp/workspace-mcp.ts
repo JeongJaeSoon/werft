@@ -194,7 +194,10 @@ export async function dropWorkspaceMcpConnectionsOf(
   for (const { server, connection } of held) {
     const row = connectionOf(server.id, ref);
     await (agentStays
-      ? tx.update(workspaceMcpConnections).set(takenOut(connection)).where(row)
+      ? tx
+          .update(workspaceMcpConnections)
+          .set(takenOut(connection, false))
+          .where(row)
       : tx.delete(workspaceMcpConnections).where(row));
   }
   for (const { server, connection } of held) {
@@ -575,7 +578,7 @@ export function createPostgresWorkspaceMcpStore(
           if (own || (row.authKind ?? server.authKind) !== "oauth") continue;
           await tx
             .update(workspaceMcpConnections)
-            .set(takenOut(row))
+            .set(takenOut(row, true))
             .where(connectionOf(server.id, row.subject));
         }
         await writeReceipt(
@@ -898,7 +901,7 @@ export function createPostgresWorkspaceMcpStore(
             revocationId: null,
           };
         }
-        const out = takenOut(connection);
+        const out = takenOut(connection, true);
         const { generation } = out;
         await tx
           .update(workspaceMcpConnections)
@@ -1433,7 +1436,7 @@ export function createPostgresWorkspaceMcpStore(
             ? tx.delete(workspaceMcpConnections).where(where)
             : tx
                 .update(workspaceMcpConnections)
-                .set(takenOut(row))
+                .set(takenOut(row, true))
                 .where(where));
         }
         let receiptId: string | null = null;

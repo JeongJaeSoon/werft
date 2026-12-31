@@ -62,6 +62,7 @@ import {
   useI18n,
 } from "../../../i18n/i18n.tsx";
 import { reasonCodeOf } from "../../workspace-slack.tsx";
+import { useAgentUsage } from "../usable-by.tsx";
 import type { SlackApp } from "./actions.ts";
 import { Outcome, RecheckButton, RecheckResult } from "./app.tsx";
 import {
@@ -574,6 +575,9 @@ export function SlackChannels({
     return () => clearTimeout(timer);
   }, [input]);
   const manages = useManagesAgent();
+  const usage = useAgentUsage(agentId, manages);
+  const narrowed =
+    usage !== null && "usage" in usage && usage.usage.scope === "private";
   const sharedAllowed = useMe()?.workspace?.settings;
   const bindings = useSlackBindings(agentId);
   const channels = useSlackChannels(agentId, query, manages);
@@ -988,6 +992,9 @@ export function SlackChannels({
             {homeStep ? <p className="m-0">{t("slack.homeStepHint")}</p> : null}
             {/* A channel's replies follow no session sharing. */}
             <p className="m-0">{t("slack.channelsAudience")}</p>
+            {narrowed ? (
+              <p className="m-0">{t("agentUsage.channelsNarrowed")}</p>
+            ) : null}
           </>
         }
         actions={actions}
@@ -1039,7 +1046,7 @@ export function SlackChannels({
                       return (
                         <li
                           key={row.id}
-                          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-muted px-3 py-2.5 text-control"
+                          className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-muted px-3 py-3 text-control"
                         >
                           <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-2 gap-y-1">
                             <StatusText status="wait">

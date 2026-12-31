@@ -34,7 +34,7 @@ import { TOC_SIDE } from "./settings-fit.ts";
 const WIDE_QUERY = "(min-width: 80rem)";
 const WIDE = {
   // Its words start on the page title's left edge; a row's fill reaches past it.
-  nav: "xl:top-4 xl:z-auto xl:mr-0 xl:-ml-2.5 xl:w-[calc(var(--werft-layout-toc-width)+0.625rem)] xl:flex-none xl:self-start xl:border-0 xl:bg-transparent xl:px-0",
+  nav: "xl:top-4 xl:z-auto xl:mr-0 xl:-ml-2 xl:w-[calc(var(--werft-layout-toc-width)+0.5rem)] xl:flex-none xl:self-start xl:border-0 xl:bg-transparent xl:px-0",
   // The list scrolls, which cuts off a focus ring outside the rows (2px wide,
   // 2px off): 4px of padding on every side holds it. The app's own
   // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.
@@ -131,7 +131,7 @@ export function SideNav({
     // biome-ignore lint/a11y/useKeyWithClickEvents: a link's Enter key reaches it as a click
     <div
       data-slot="side-nav-list"
-      className={cn("flex flex-col gap-0.5", className)}
+      className={cn("flex flex-col gap-1", className)}
       onClick={picked}
     >
       {children}
@@ -208,13 +208,13 @@ export function SideNavGroup({
     <div
       role="group"
       aria-labelledby={label ? headingId : undefined}
-      className={cn("flex flex-col gap-0.5", className)}
+      className={cn("flex flex-col gap-1", className)}
       {...props}
     >
       {label ? (
         <p
           id={headingId}
-          className="m-0 px-2.5 pt-3 pb-1 text-caption leading-4 text-subtle-foreground"
+          className="m-0 px-2 pt-3 pb-1 text-caption leading-4 text-subtle-foreground"
         >
           {label}
         </p>
@@ -249,7 +249,7 @@ export function SideNavLink({
       variant="ghost"
       className={cn(
         // A name longer than the list is wide goes on to a second line.
-        "h-auto min-h-[var(--werft-control-height)] w-full justify-start whitespace-normal border-0 px-2.5 py-1.5 text-left font-normal leading-5",
+        "h-auto min-h-[var(--werft-control-height)] w-full justify-start whitespace-normal border-0 px-2 py-1.5 text-left font-normal leading-5",
         current &&
           "bg-sidebar-selected font-medium text-sidebar-selected-text hover:bg-sidebar-selected hover:text-sidebar-selected-text",
         className,

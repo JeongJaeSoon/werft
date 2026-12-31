@@ -747,7 +747,7 @@ export function TableCell({
       ) : (
         <div className="flex min-w-0 items-center gap-2 as-rows:items-start as-rows:gap-3">
           {/* The middle of two lines, and the top of more. */}
-          <span className="flex flex-none as-rows:mt-1.5 as-rows:*:size-8 as-rows:*:text-caption">
+          <span className="flex flex-none as-rows:mt-2 as-rows:*:size-8 as-rows:*:text-caption">
             {lead}
           </span>
           <div className="min-w-0 flex-1 truncate overflow-x-clip overflow-y-visible">

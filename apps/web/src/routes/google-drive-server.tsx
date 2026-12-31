@@ -43,6 +43,7 @@ import {
   layersText,
   MCP_STATE_DOT,
 } from "./workspace-mcp-servers.tsx";
+import { toolsCountText } from "./workspace-mcp-tools.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -234,9 +235,7 @@ export function GoogleDriveServer({
                     />
                     <SettingRow
                       title={t("drive.range.each")}
-                      description={t("drive.range.eachCount", {
-                        count: String(server.tools.length),
-                      })}
+                      description={toolsCountText(t, server.tools)}
                       actions={
                         <RowAction
                           aria-expanded={showsTools}

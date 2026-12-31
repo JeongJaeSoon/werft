@@ -194,15 +194,16 @@
       "Pretendard Variable", monospace;
 
     /*
-     * Six sizes, each with one job: 12 labels (badges, times, table heads,
-     * axes), 13 notes (what explains the line above it) and commands, 14 the
-     * text itself, 16 titles of parts, 24 page titles and figures, 32 the one
-     * total of a page. 3xs is only for the letters in a face without a photo
+     * Five sizes, each with one job: 12 labels (badges, times, table heads,
+     * axes), 14 the text itself, what explains it and buttons, 16 titles of
+     * parts, 24 page titles and figures, 32 the one total of a page. A note is
+     * told from the text by its fainter colour, not by its size. 3xs is only
+     * for the letters in a face without a photo
      * and a count badge on an icon's corner.
      */
     --werft-text-3xs: 0.625rem;
     --werft-text-xs: 0.75rem;
-    --werft-text-note: 0.8125rem;
+    --werft-text-note: 0.875rem;
     --werft-text-sm: 0.875rem;
     /* A button's and a dropdown's words. */
     --werft-text-button: 0.875rem;
@@ -214,7 +215,7 @@
     --werft-leading-tight: 1.35;
     --werft-leading-normal: 1.7;
     --werft-leading-caption: 1rem;
-    /* 13 and 14px text on a 20px line; a conversation reads on 24px. */
+    /* 14px text on a 20px line; a conversation reads on 24px. */
     --werft-leading-body: 1.25rem;
     --werft-leading-bubble: 1.5rem;
     --werft-leading-part: 1.5rem;
@@ -385,7 +386,7 @@
     --werft-row-lines-min-height: 4rem;
     --werft-list-row-padding-y: 0.625rem;
     --werft-row-head-min-height: 2.5rem;
-    --werft-row-line-gap: 0.125rem;
+    --werft-row-line-gap: 0.25rem;
     /* An actions column's floor in a grid of rows. */
     --werft-row-action-min-width: 6rem;
     /*
@@ -442,28 +443,25 @@
   }
 
   /*
-   * A phone is read closer and pressed with a thumb: text is one step larger
-   * (labels 13, notes 14, buttons 15, text 16, titles of parts 18; page titles
-   * and totals stay), every line height is at least 1.5 times its text, and
+   * A phone is read closer and pressed with a thumb: labels are 14 and the
+   * text itself 16 (notes, buttons, titles of parts, page titles and totals
+   * stay; only a tab's words are 12), every line height is at least 1.5 times
+   * its text, and
    * controls are taller. foundations/touch.ts makes what is still drawn under
    * 44px pressable over 44px, on a tablet too.
    */
   @media (width < 48rem) {
     :root {
-      --werft-text-xs: 0.8125rem;
-      --werft-text-note: 0.875rem;
+      --werft-text-xs: 0.875rem;
       --werft-text-sm: 1rem;
-      --werft-text-part: 1.125rem;
 
       --werft-leading-tight: 1.5;
       --werft-leading-caption: 1.3125rem;
       --werft-leading-body: 1.5rem;
-      --werft-leading-part: 1.75rem;
       --werft-leading-title: 2.25rem;
       --werft-leading-number: 2.25rem;
       --werft-leading-total: 3rem;
 
-      --werft-text-button: 0.9375rem;
       --werft-control-height: 2.25rem;
       --werft-control-height-sm: 2rem;
       --werft-switch-width: 2.75rem;

@@ -398,6 +398,7 @@ export function memoryWorkspaceMcpStore(
           tools: [],
           agentTools: [],
           agentToolsWhole: true,
+          agentToolsNow: new Set(),
           toolsSkipped: 0,
           toolsIncomplete: null,
           toolsReadAt: null,

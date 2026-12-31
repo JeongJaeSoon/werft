@@ -15,7 +15,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const BASE = "/settings/workspace/integrations";
 const SLACK = `${BASE}/slack`;
@@ -129,6 +129,62 @@ describe("Slack과 GitHub 화면의 목차", () => {
       expect(nav !== null).toBe(names.length >= 4);
     },
   );
+
+  const FOLD = { name: /^고급/ };
+  const folded = (text: string) =>
+    screen.getByText(text).closest("[hidden]") !== null;
+  test("Slack의 토큰과 등록할 주소는 연결되면 고급에 접히고, 연결 전과 토큰이 듣지 않을 때는 처음부터 보인다", async () => {
+    const at = (state: "unset" | "active" | "needs_reentry") => ({
+      "GET /v1/auth/me": admin,
+      ...slack(state !== "unset"),
+      [`GET ${WORKSPACE}/slack/config-token`]: () =>
+        json(200, { ...token(state !== "unset"), state }),
+    });
+    renderAt(SLACK, at("unset"));
+    await screen.findByText("앱 생성 토큰");
+    expect(folded("앱 생성 토큰")).toBe(false);
+    expect(screen.queryByRole("button", FOLD)).toBeNull();
+    cleanup();
+
+    renderAt(SLACK, at("needs_reentry"));
+    await screen.findByText("앱에 등록할 주소");
+    expect(folded("앱 생성 토큰")).toBe(false);
+    expect(folded("앱에 등록할 주소")).toBe(false);
+    cleanup();
+
+    renderAt(SLACK, at("active"));
+    const fold = await screen.findByRole("button", FOLD);
+    await screen.findByText("앱에 등록할 주소");
+    expect(folded("앱 생성 토큰")).toBe(true);
+    expect(folded("앱에 등록할 주소")).toBe(true);
+    await (await setupUser()).click(fold);
+    expect(folded("앱 생성 토큰")).toBe(false);
+  });
+
+  test("GitHub의 수신 주소는 App이 있으면 고급에 접히고, 없으면 처음부터 보인다", async () => {
+    renderAt(GITHUB, { "GET /v1/auth/me": admin, ...github(false) });
+    await screen.findByText("수신 주소");
+    expect(folded("수신 주소")).toBe(false);
+    expect(screen.queryByRole("button", FOLD)).toBeNull();
+    cleanup();
+
+    renderAt(GITHUB, { "GET /v1/auth/me": admin, ...github(true) });
+    const fold = await screen.findByRole("button", FOLD);
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(fold.textContent).toContain("수신 주소");
+  });
+
+  test.each([
+    ["고급의 줄 이름", "slack-token"],
+    ["고급", "slack-advanced"],
+  ])("주소가 %s을 가리키면 고급이 열린 채로 선다", async (_, hash) => {
+    renderAt(`${SLACK}#${hash}`, { "GET /v1/auth/me": admin, ...slack(true) });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", FOLD).getAttribute("aria-expanded"),
+      ).toBe("true"),
+    );
+  });
 
   test("390에서는 고르는 단추로 접히고, 고르면 그 구역으로 간다", async () => {
     await resizeViewport(390);

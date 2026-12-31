@@ -239,6 +239,11 @@ export type WorkspaceMcpHeldToolList = Omit<
    * they already were when another account was first listed them, or changed.
    */
   on?: readonly string[];
+  /**
+   * Its account was disconnected and the list still shows. Absent where the
+   * agent went to another managing team, whose own the account never was.
+   */
+  kept?: true;
   generation: number;
   /** ISO 8601. */
   readAt: string;
@@ -318,6 +323,8 @@ export type WorkspaceMcpServerRecord = {
    * the workspace; empty on a record read for an agent or a person.
    */
   agentTools: ListedWorkspaceMcpTool[];
+  /** The tools an agent's own connection is listed now, `agentTools` or not. */
+  agentToolsNow: ReadonlySet<string>;
   /**
    * Whether every agent's own connection stands and was read whole: without
    * it a tool in neither list may be unread, and not gone.

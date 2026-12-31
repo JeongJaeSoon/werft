@@ -61,7 +61,7 @@ export function Alert({
   const content = (inner: ReactNode) => (
     <div
       data-slot="alert-content"
-      className="flex min-w-0 flex-1 flex-col gap-0.5 [overflow-wrap:anywhere]"
+      className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]"
     >
       {inner}
     </div>
@@ -132,7 +132,7 @@ export function AlertActions({
   return (
     <div
       data-slot="alert-actions"
-      className={cn("mt-1.5 flex flex-wrap items-center gap-2", className)}
+      className={cn("mt-2 flex flex-wrap items-center gap-2", className)}
       {...props}
     />
   );
