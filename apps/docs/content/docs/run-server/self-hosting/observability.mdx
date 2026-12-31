@@ -1,6 +1,6 @@
 ---
 title: "로그와 모니터링"
-description: "세션 데이터 흐름과 로그·트레이스·Datadog 감시를 구성하고 검증한다"
+description: "콘솔에서 모니터링 도구를 연결하고, 로그를 번호로 찾는다"
 pageId: "P40"
 docType: "작업"
 audience: "감시 운영자"
@@ -9,37 +9,109 @@ outcome: "세션 데이터 흐름과 로그·트레이스·Datadog 감시를 구
 
 ## 무엇을 하게 되나
 
-세션 데이터 흐름과 구조화 로그를 살피고, 콘솔에서 로그·메트릭·트레이스를 모니터링 도구로 보낸다. 로컬 OTLP 예제 수집기(Grafana LGTM·Langfuse)로 수신을 시험하고, Compose 설치에 Datadog Agent 감시를 구성한다.
+Werft의 로그, 메트릭, 트레이스를 회사의 모니터링 도구로 보내고, 문제가 생긴 세션의 로그를 찾는다. **보통은 콘솔에서 [모니터링 도구를 연결](#모니터링-연동)하면 된다.** 연결하기 전에는 아무것도 바깥으로 보내지 않는다.
 
-Werft는 [콘솔에서 연결](#모니터링-연동)하기 전에는 로그·메트릭·트레이스를 바깥으로 보내지 않는다. 환경 변수로 남은 설정은 [설정 레퍼런스의 트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)에서, Prometheus 지표 수집은 [지표 수집](/run-server/self-hosting/collect-metrics)에서 다룬다.
+Prometheus로 지표를 모으려면 [지표 수집](/run-server/self-hosting/collect-metrics)을 본다.
 
 ## 준비물
 
-- 세션 이벤트·상태 확인: `$API` 주소, `sessions:read` 스코프 인증 수단, `curl`, `jq`.
-- OTLP 예제 수집기: 저장소 체크아웃과 Docker Compose.
-- Datadog 감시: Docker Compose 운영 설치, PostgreSQL admin 접속 권한, `DD_API_KEY`·`DD_SITE`·`DD_ENV`·`DD_VERSION`·읽기 전용 DB 비밀번호.
+| 하려는 일 | 필요한 것 |
+| --- | --- |
+| 콘솔에서 연결 | 오너 계정과 모니터링 도구의 주소와 키 |
+| 세션 상태 조회 | `sessions:read` 스코프의 API key, `curl`, `jq` |
+| Datadog Agent로 감시 | Docker Compose 운영 설치, PostgreSQL 관리자 접속, Datadog API 키 |
 
-## 단계
+<a id="단계" />
 
-### 1. 세션 데이터 흐름과 로그·이벤트 확인
+## 1. 콘솔에서 모니터링 도구 연결하기 [#모니터링-연동]
 
-worker가 엔진에서 받은 세션 데이터는 Worker Gateway(`/append-events`)를 거쳐 PostgreSQL `events` 표에 저장된다. 이 표가 모든 세션 기능의 정본이다.
+1. 오너가 **워크스페이스 설정 > 연결 > 모니터링**을 연다.
+2. 카드를 고른다. **Werft 서버**는 서버의 자료를, **Claude Code**는 세션과 대화에서 도는 Claude Code의 [자세한 자료](#claude-code-연동)를 보낸다. 둘은 따로 연결한다.
+3. 전송 대상과 항목을 고르고 **테스트 후 연결**을 누른다. 모두 보내지면 저장되고, 이 서버의 모든 워크스페이스에 바로 적용된다.
 
-```text
-engine (Claude Agent SDK)
-  -> worker
-  -> API Worker Gateway          (events)
-  -> PostgreSQL events table     (source of truth)
-  -> SSE and Last-Event-ID reconnect, public API clients,
-     turn finalization, pending-request notification
-```
-
-| 대상 | 확인 위치 | 비고 |
+| 전송 대상 | 넣는 값 | 보내는 항목 |
 | --- | --- | --- |
-| 세션 진행(답변·도구·권한·상태) | `GET /v1/sessions/{id}/events` ([스트리밍 받기](/reference/api-guide#streaming)) | DB `events` 표 정본 |
-| 명령 결과 | `GET /v1/receipts/{id}` ([영수증](/integrations/github-work#receipts)) | 쓰기·승인 결과 기록 |
-| 비용과 토큰 | `GET /v1/sessions/{id}/usage` ([세션 상태와 제어](/sessions/lifecycle)) | `provider_usage` 표 정본 |
-| 서버 준비와 로그 | `GET /readyz`, 프로세스 stdout JSON 로그 | 줄마다 JSON 한 개 |
+| Grafana Cloud | OTLP 엔드포인트, 인스턴스 ID, API 토큰 | 로그, 메트릭, 트레이스 |
+| Datadog | 사이트, API 키 | 로그, 메트릭, 트레이스 |
+| Langfuse | 리전, 프로젝트 ID, 비밀 키 | 트레이스 |
+| 직접 입력 | OTLP 엔드포인트, 인증 헤더 | 로그, 메트릭, 트레이스 |
+
+- **직접 입력**은 OTLP/HTTP(protobuf)를 받는 수집기면 된다. 엔드포인트에는 `/v1/logs` 같은 끝을 빼고, 인증 헤더에는 `Authorization` 헤더의 값 전체(예: `Bearer <토큰>`)를 적는다.
+- **회사 안 수집기**: 엔드포인트가 사설망 주소면 `http://`와 빈 인증 헤더도 된다. 공개 주소는 `https://`와 인증 헤더가 모두 있어야 한다. 메타데이터 주소, loopback, Werft 서버 자신의 주소로는 보내지 않는다.
+- **키**: 암호화해 저장하고 다시 보여 주지 않는다. 엔드포인트나 전송 대상을 바꾸면 저장한 키를 새 주소로 보내지 않으므로 다시 넣는다. 연결을 해제하면 지운다.
+
+### 무엇이 나가나
+
+**Werft 서버** 카드가 보내는 것이다. 대화, 코드, 프롬프트, 도구의 입출력은 이 카드의 어떤 설정에서도 나가지 않는다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 로그 | API, Slack, scheduler, reconciler, egress proxy는 [구조화 로그](#구조화-로그-형식)의 줄에서 [정해진 칸](/run-server/self-hosting/data-locations#sent-logs)만 보낸다. 저장소 이름, 에이전트가 요청한 주소의 호스트, Slack 채널과 사람의 ID가 실린다. 오류의 문장은 표준 출력에만 남는다. worker와 응답 서버의 줄은 레벨, 이벤트 이름, 번호, 오류 코드와 종류만 보낸다 |
+| 메트릭 | [`/metrics`의 지표](/run-server/self-hosting/reference/metrics#otlp-이름)를 60초마다 보낸다. 세션이나 사람의 번호는 싣지 않는다 |
+| 트레이스 | 턴, 모델 호출, 도구, API 요청, Slack 처리의 이름, 시각, 길이, 상태, 번호, 토큰 수 |
+
+바깥으로 여는 길은 API에서 전송 대상으로 가는 것 하나다.
+
+- **이미 컨테이너 로그나 `/metrics`를 수집하면 같은 도구에 두 번 쌓인다.** 한쪽을 끈다.
+- **Werft 서버가 완전히 멈춘 것은 이 연동으로 알 수 없다.** 컨테이너의 로그나 `/metrics`로 지켜본다.
+- 보내지 못한 자료는 메모리에만 두고, 차거나 세 번 실패하면 오래된 것부터 버린다. 서버를 다시 띄우면 남은 것은 없어진다. 전송 대상이 느리거나 멈춰도 세션과 답은 기다리지 않는다. 버린 수는 표준 출력의 `monitoring.dropped` 줄에 남는다.
+
+### Claude Code 연동
+
+Claude Code가 본 모델 요청, 도구 실행, 토큰 수를 보낸다. 기본은 연결 안 됨이고, 연결하지 않으면 Claude Code는 이 자료를 만들지 않는다. 자료의 뜻은 [Claude Code의 모니터링 문서](https://code.claude.com/docs/en/monitoring-usage)에 있다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 로그 | 모델 요청, 도구 실행, 오류 같은 이벤트의 이름, 시각, 길이, 모델, 토큰 수 |
+| 메트릭 | 토큰 수, 추정 비용, 작업한 시간, 바뀐 줄 수 |
+| 트레이스 (베타) | 턴 하나의 모델 요청과 도구 실행을 잇는 span. Claude Code가 이름과 모양을 바꿀 수 있다 |
+
+- **세션과 에이전트로 찾는다.** 자료마다 `werft.session_id`와 `werft.agent_id`가 붙고, 세션 없이 답하는 대화에는 `werft.conversation_id`가 붙는다. 사용자 이메일과 계정 번호는 버린다.
+- **비용은 추정값이다.** 예산과 비용은 [Werft의 사용량](/usage-and-limits)으로 본다.
+
+**대화와 코드 포함**은 꺼져 있다. 끄면 이름, 결과의 크기, 성공 여부처럼 Werft가 미리 아는 값만 나간다. 켜면 프롬프트와 답, 도구의 입력(명령, 파일 경로, 고친 내용)이 나가고, 트레이스를 보내면 도구의 결과도 나간다.
+
+<Callout type="warn" title="대화와 코드를 포함하면 가리지 못한 비밀 값이 함께 나갈 수 있다">
+  세션의 자격 증명과 알려진 형식의 비밀은 가린다. 형식이 알려지지 않은 값은 가리지 못한다. 회사의 대화와 코드를 보내도 되는 대상에만 켠다.
+</Callout>
+
+켜도 **오너 모두가 볼 수 있는 세션과 공개 채널의 글만** 나간다. 아래는 토큰 수와 걸린 시간 같은 숫자만 나간다.
+
+- DM, 나만 보기, 비공개 채널, 골라 공유한 세션
+- 오너 모두가 볼 수는 없는 글이나 기억을 읽었거나 이어받은 세션과 대화
+- 무엇을 읽었는지, 지금 누가 볼 수 있는지 확인할 수 없는 세션과 대화
+
+보낼 때마다 지금의 공개 범위를 확인하므로, 공개 범위를 좁히거나 대화를 숨기면 기다리던 글도 나가지 않는다.
+
+켜는 변경은 그 뒤에 뜨는 Claude Code부터 적용된다. 연결을 해제하거나 항목을 끄면 5초 안에 모두 멈춘다. 이미 보낸 자료는 Werft가 지울 수 없다. `OTEL_`로 시작하는 이름은 Werft가 쓰므로 API 연결의 환경 변수 이름으로 등록할 수 없다.
+
+### 연결이 실패할 때
+
+카드에 까닭과 마지막 전송 시각이 보인다. 보낼 것이 없어 조용한 것은 실패가 아니다.
+
+| 보이는 까닭 | 할 일 |
+| --- | --- |
+| 인증 실패(401, 403) | 토큰, 키, 인스턴스 ID나 사이트가 맞는지 본다. Datadog은 다른 사이트의 키에 `403`으로 답한다 |
+| 주소를 찾을 수 없음(404, 405) | 엔드포인트에 `/v1/…`까지 적었거나 OTLP를 받지 않는 주소다 |
+| 전송한 데이터가 너무 큼(413) | 전송 대상이 한 번에 받는 크기를 본다 |
+| 요청이 너무 많음(429), 전송 대상 오류(5xx) | 잠시 뒤 다시 보낸다. 계속되면 전송 대상의 상태와 요금제를 본다 |
+| 다른 주소로 이동됨(3xx) | redirect를 따라가지 않는다. 이동된 주소를 엔드포인트에 넣는다 |
+| 요청이 거절됨(그 밖의 4xx) | 전송 대상이 OTLP/HTTP(protobuf)를 받는지 본다 |
+| 일부가 거절됨 | 전송 대상이 요청의 일부 기록을 거절했다. 전송 대상의 수집 규칙을 본다 |
+| 연결할 수 없음, 응답 시간 초과 | 서버에서 그 주소로 나가는 길(방화벽, DNS)을 본다 |
+| 쓸 수 없는 주소 | 메타데이터, link-local, loopback, Werft 서버 자신의 주소다. 다른 주소를 넣는다 |
+| 공개 주소인데 `http://`이거나 인증 헤더가 없음 | `https://`와 인증 헤더를 넣거나, 사설망 주소를 쓴다 |
+| 저장한 키를 읽을 수 없음 | 서버의 마스터 키가 바뀌었다. 키를 다시 넣는다 |
+
+## 2. 로그와 이벤트 찾기 [#1-세션-데이터-흐름과-로그이벤트-확인]
+
+| 볼 것 | 보는 곳 |
+| --- | --- |
+| 세션의 답, 도구, 권한 요청 | `GET /v1/sessions/{id}/events` ([스트리밍 받기](/reference/api-guide#streaming)) |
+| 명령의 결과 | `GET /v1/receipts/{id}` ([영수증](/integrations/github-work#receipts)) |
+| 비용과 토큰 | `GET /v1/sessions/{id}/usage` ([세션 상태와 제어](/sessions/lifecycle)) |
+| 서버가 준비됐는지 | `GET /readyz` |
+| 서버 로그 | 컨테이너의 표준 출력. 줄마다 JSON 한 개 |
 
 ```bash
 curl -sS -w '\n' "$API/readyz"
@@ -49,28 +121,12 @@ curl -sS -w '\n' "$API/readyz"
 {"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
 ```
 
-#### `events` 표와 비밀값 마스킹
+<a id="events-표와-비밀값-마스킹" />
+<a id="접근-권한과-보존-기간" />
 
-| 항목 | 계약 |
-| --- | --- |
-| 이벤트 종류 | `system`·`assistant`·`tool_use`·`tool_result`·`question`·`result`·`status`·`error` |
-| 전달 보장 | attempt별 `source_sequence` 순서대로 중복 없이 저장(`events_attempt_sequence_uniq`) |
-| 장애 영향 | 저장이 끊기면 SSE가 멈추고 turn finalize가 실패(`sequence_gap`·`events_incomplete`) |
-| 길이·저장소 | worker가 본문을 자르지 않으며 설치한 PostgreSQL에 저장 |
+이벤트는 그 세션을 볼 수 있는 사람만 읽는다. 언제 지워지는지는 [데이터별 보존](/run-server/self-hosting/reference/storage#데이터별-보존)에 있다.
 
-worker는 gateway 응답을 받기 전까지 전송 큐에서 이벤트를 지우지 않는다.
-
-질문·권한 요청의 `question` 이벤트와 `needs_input` 상태는 같은 트랜잭션에서 커밋되며, 응답 결과는 `pending_requests` 표에 `settled_outcome`(`answered`·`expired`·`cancelled`), `settled_reason`(`park`·`shutdown`·`interrupt`·`refused`, 허용한 사람이 더는 승인할 수 없어 쓰지 않은 허용은 `allow_refused`), `settled_answer_result`(`applied`·`stale`·`unknown`)로 남는다. 사람이 거절한 요청은 `settled_outcome`이 `answered`이고 `decision`이 `deny`다.
-
-비용과 사용량의 정본은 `events`가 아니라 egress proxy가 보고해 API가 기록하는 `provider_usage` 표다.
-
-엔진(Claude Code CLI) 자체 telemetry는 [Claude Code 연동](#claude-code-연동)을 연결했을 때만 켜고, 그 밖에는 OTel 환경변수를 엔진에 넘기지 않는다. 이벤트에는 assistant 텍스트, 도구 입출력, 질문·권한 요청 입력이 담기며 비밀값은 세 단계로 가린다.
-
-1. **엔진 메시지 정리**: Claude adapter가 키와 비밀 값만 `[가린 키: AWS]`나 `[가린 값]`으로 바꾼 뒤 이벤트를 생성한다. 비밀 값이 있는지 확인하지 못한 글은 싣지 않고, 확인하지 못했다는 문장으로 바꾼다. 콜론 형태(`password: â¦`)나 `password=` 형태로 이름 붙은 값도 값만 가린다.
-2. **claim 비밀값 치환**: worker가 해당 attempt에서 받은 비밀값을 찾아 `[가린 값]`으로 바꾼다. base64나 URL 인코딩으로 적힌 값도 찾는다.
-3. **프로세스 로그 마스킹**: API·worker·egress proxy의 stdout 로그는 [프로세스 로그의 규칙](#masking)(`sanitizeText`)으로 줄 단위로 가린다.
-
-#### 로그와 이벤트를 가리는 규칙 [#masking]
+### 로그와 이벤트를 가리는 규칙 [#masking]
 
 사람이 읽는 글(답, 진행 글, 도구 호출과 결과, 승인 카드)과 저장하는 이벤트에서는 키와 비밀 값만 가린다.
 
@@ -86,18 +142,12 @@ worker는 gateway 응답을 받기 전까지 전송 큐에서 이벤트를 지�
 | 꼴로 알아보는 값 | `Bearer …`, `sk-…`, `gh?_…`, `AKIA…`, `ASIA…`, `AIza…`, `npm_…` |
 | 주소 속의 로그인 정보 | `https://<user>:<password>@<host>`의 자격 부분만 |
 
-- 여러 줄은 한 줄씩 가린다. `token: …`처럼 값이 어디서 끝나는지 알 수 없으면 그 뒤를 모두 가린다.
-- 확인하지 못한 줄은 글을 빼고, 빠졌다는 표시만 남긴다.
+- `token: …`처럼 값이 어디서 끝나는지 알 수 없으면 뒤의 줄까지 모두 가린다.
+- 확인하지 못한 글은 빼고, 빠졌다는 표시만 남긴다.
 
-#### 접근 권한과 보존 기간
+### 구조화 로그 형식
 
-세션 이벤트는 `sessions:read` 스코프를 가진 주체가 같은 범위(사용자는 워크스페이스, API key는 key 소유자)의 세션을 볼 수 있을 때만 읽는다. 공유 범위가 `workspace`면 멤버 모두, `people`·`team`이면 생성자와 지정 대상만 읽으며 볼 수 없는 세션은 `404`를 반환한다. 에이전트 key는 해당 에이전트 세션에 한정된다. 공유 범위는 [공유 범위](/sessions/start#공유-범위), 감사 보기와 관리 종료는 [감사 기록과 보존 기간](/audit#audit-log) 및 [공유 범위 밖의 세션](/audit#outside-share-scope)을 본다.
-
-오래 쉰 세션의 `events` 행은 object store로 옮겨져 같은 API로 읽힌다([API 가이드](/reference/api-guide)의 `410 CURSOR_EXPIRED`). 보존 기간은 설치 설정 `session_cleanup_after_days`(기본 `0`, 꺼짐)가 정하며, 켜면 미사용 기간 만료 `7`일 전 알림 후 가리고 `7`일 뒤 이벤트·스냅샷·보관 object를 삭제한다(세션 id·비용·감사 기록은 유지). 전체 데이터별 보존 규칙은 [데이터별 보존](/run-server/self-hosting/reference/storage#데이터별-보존)을 본다.
-
-#### 구조화 로그 형식
-
-stdout 로그는 줄마다 JSON 한 개를 출력하며 최상위에 `timestamp`, `level`, `service`, `version`, `event`, `message`, 신원 필드(`request_id`·`session_id`·`turn_id`·`conversation_turn_id`·`attempt_id`·`workspace_id`·`runtime_token_id`), `trace_id`·`span_id`, `error`를 두고 나머지 값은 `fields` 아래에 둔다. 모든 컴포넌트가 같은 형식을 쓰므로 `@session_id` 하나로 그 세션이 적힌 줄을 모두 묶을 수 있다. `Egress denied`처럼 누구의 연결인지 모르는 줄에는 세션 ID가 없다. 프로그램이 잡지 못한 오류와 실패한 명령은 같은 형식의 한 줄로 stderr에 남는다. `LOG_FORMAT=text`면 같은 내용을 사람이 읽는 모양으로 낸다.
+문제가 된 세션의 `session_id`로 찾으면 그 세션이 적힌 줄이 모든 프로그램에서 나온다. 막힌 주소를 알리는 `Egress denied`처럼 누구의 연결인지 모르는 줄에는 세션 ID가 없다. 번호는 줄의 맨 위에 있고, 나머지 값은 `fields` 아래에 있다. `trace_id`와 `span_id`는 트레이스를 켰을 때 나온다.
 
 | 레벨 | 뜻 |
 | --- | --- |
@@ -118,159 +168,21 @@ stdout 로그는 줄마다 JSON 한 개를 출력하며 최상위에 `timestamp`
 | 번호 | 무엇의 번호인가 | 조회 예 |
 | --- | --- | --- |
 | `request_id` | API가 받은 HTTP 요청. 응답의 `X-Request-Id`와 같다 | `@request_id:<값>` |
-| `session_id`, `attempt_id`, `workspace_id` | 세션, 그 세션의 실행 시도, 워크스페이스. 세션을 맡은 worker의 모든 줄에 있다 | `@session_id:<값> service:werft-worker` |
+| `session_id`, `attempt_id`, `workspace_id` | 세션, 그 세션의 실행 시도, 워크스페이스 | `@session_id:<값> service:werft-worker` |
 | `turn_id` | 세션 안의 턴 | `@session_id:<값> @turn_id:<값>` |
 | `conversation_turn_id` | 세션 없이 답하는 대화의 턴 | `@conversation_turn_id:<값>` |
-| `exchange_id` | 모델 호출 하나. 성공, `429`, `5xx`의 줄에 모두 있고 `model_calls`와 `provider_usage`의 `exchange_id`, 트레이스의 `werft.exchange_id`와 같다 | `@exchange_id:<값> service:werft-egress-proxy` |
+| `runtime_token_id` | 실행 시도가 쓰는 토큰 | `@runtime_token_id:<값>` |
+| `exchange_id` | 모델 호출 하나. 트레이스의 `werft.exchange_id`와 같다 | `@exchange_id:<값> service:werft-egress-proxy` |
 | `fields.approval_request_id` | 사람에게 물은 승인 요청 | `@fields.approval_request_id:<값>` |
 | `fields.mcp_call_id` | Werft MCP와 GitHub 도구의 호출 | `@fields.mcp_call_id:<값>` |
 
-`service` 값은 `werft-api`, `werft-metrics`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-cli`(운영자 명령·일회성 job), `werft-migrate`(마이그레이션)다. `OTEL_SERVICE_NAME`을 바꿔도 로그의 `service`는 바뀌지 않으며, 로컬 빌드의 `version`은 `0.0.0-unknown`이다. 트레이스 내보내기를 켜면 활성 span 안에서 `trace_id`와 `span_id`가 함께 기록된다.
+`service`로 프로그램을 좁힌다. 값은 `werft-api`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-metrics`, `werft-cli`(운영자 명령), `werft-migrate`다. `LOG_FORMAT=text`면 사람이 읽는 모양으로 나온다.
 
-### 2. 콘솔에서 모니터링 도구 연결하기 [#모니터링-연동]
+## 3. Datadog Agent로 감시하기 [#3-datadog-agent-감시-구성]
 
-**워크스페이스 설정 > 연결 > 모니터링**에서 오너가 전송 대상과 전송 항목을 고르고 **테스트 후 연결**을 누른다. 다시 띄우지 않아도 바로 적용되고, 이 서버의 모든 워크스페이스에 적용된다. 고른 항목을 하나씩 보내 보고, 모두 성공해야 저장한다.
+Compose 설치에서 서버와 DB, 호스트까지 Datadog으로 지켜보려면 [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml)을 더한다. Agent가 컨테이너의 로그, `/readyz`, 읽기 전용 DB 조회, 호스트 지표를 모은다. 콘솔의 Datadog 연결과 함께 쓰면 로그가 두 번 쌓인다.
 
-카드는 둘이고 따로 연결한다. **Werft 서버**는 서버가 스스로 남기는 자료를, **Claude Code**는 세션과 대화에서 도는 Claude Code가 남기는 [자세한 자료](#claude-code-연동)를 보낸다. 아래의 전송 대상과 규칙은 두 카드에 똑같이 적용된다.
-
-| 전송 대상 | 넣는 값 | 보내는 항목 |
-| --- | --- | --- |
-| Grafana Cloud | OTLP 엔드포인트, 인스턴스 ID, API 토큰 | 로그, 메트릭, 트레이스 |
-| Datadog | 사이트, API 키 | 로그, 메트릭, 트레이스 |
-| Langfuse | 리전, 프로젝트 ID, 비밀 키 | 트레이스 |
-| 직접 입력 | OTLP 엔드포인트, 인증 헤더 | 로그, 메트릭, 트레이스 |
-
-- **직접 입력**은 OTLP/HTTP(protobuf)를 받는 어느 수집기나 된다. 엔드포인트에는 `/v1/logs` 같은 끝을 빼고 적는다. 인증 헤더는 `Authorization` 헤더의 값 전체(예: `Bearer <토큰>`)다.
-- **회사 안 수집기**: 직접 입력에서 엔드포인트가 사설망 주소면 `http://`와 빈 인증 헤더를 받는다. 공개 주소는 `https://`와 인증 헤더가 모두 있어야 한다. 보낼 때마다 이름이 풀리는 주소로 다시 판정한다. 메타데이터 주소, link-local, loopback, Werft 서버 자신의 주소로는 보내지 않고, redirect도 따라가지 않는다.
-- **엔드포인트나 전송 대상을 바꾸면** 저장한 키를 새 주소로 보내지 않는다. 키를 다시 넣는다. 사설망 주소에서 인증 헤더 칸을 비우면 헤더 없이 보낸다.
-- 저장한 키는 마스터 키로 암호화하고 다시 보여 주지 않는다. 연결을 해제하면 지운다.
-
-#### 무엇이 나가나
-
-**Werft 서버** 카드가 보내는 것이다. 대화, 코드, 프롬프트, 도구의 입출력은 이 카드의 어떤 설정에서도 나가지 않는다.
-
-| 항목 | 내용 |
-| --- | --- |
-| 로그 | API, Slack, scheduler, reconciler, egress proxy는 [구조화 로그](#구조화-로그-형식)의 줄에서 [정해진 칸](/run-server/self-hosting/data-locations#sent-logs)만 보낸다. 저장소 이름, 에이전트가 요청한 주소의 호스트, Slack 채널과 사람의 ID가 실린다. 오류의 문장은 표준 출력에만 남는다. worker와 응답 서버의 줄은 레벨, 이벤트 이름, 번호, 오류 코드와 종류만 보낸다 |
-| 메트릭 | [`/metrics`의 지표](/run-server/self-hosting/reference/metrics#otlp-이름)를 60초마다 보낸다. 세션이나 사람의 번호는 싣지 않는다 |
-| 트레이스 | 턴, 모델 호출, 도구, API 요청, Slack 처리의 이름, 시각, 길이, 상태, 번호, 토큰 수 |
-
-네 프로세스와 worker의 자료는 API가 모아서 보낸다. 바깥으로 여는 길은 API에서 전송 대상으로 가는 것 하나다.
-
-- **이미 컨테이너 로그나 `/metrics`를 수집하면 같은 도구에 두 번 쌓인다.** 한쪽을 끈다.
-- **Werft 서버가 완전히 멈춘 것은 이 연동으로 알 수 없다.** 컨테이너의 로그나 `/metrics`로 지켜본다.
-- 보내지 못한 자료는 정해진 크기의 메모리에만 두고, 차거나 세 번 실패하면 오래된 것부터 버린다. 서버를 다시 띄우면 남은 것은 없어진다. 전송 대상이 느리거나 멈춰도 세션과 답은 기다리지 않는다. 버린 수는 표준 출력의 `monitoring.dropped` 줄에 남는다.
-- 카운터는 Datadog에는 마지막으로 보낸 뒤 늘어난 값(delta)으로, 다른 곳에는 누적 값(cumulative)으로 보낸다. Datadog은 누적 카운터에 성공으로 답하고 버린다.
-
-#### Claude Code 연동
-
-**Claude Code** 카드를 연결하면 세션과 대화의 Claude Code가 [자기 모니터링 자료](https://code.claude.com/docs/en/monitoring-usage)를 보낸다. 모델 요청, 도구 실행, 토큰 수를 Claude Code가 본 대로 볼 수 있다. 기본은 연결 안 됨이고, 연결하지 않으면 Claude Code는 이 자료를 만들지 않는다.
-
-| 항목 | 내용 |
-| --- | --- |
-| 로그 | 모델 요청, 도구 실행, 오류 같은 이벤트의 이름, 시각, 길이, 모델, 토큰 수 |
-| 메트릭 | 토큰 수, 추정 비용, 작업한 시간, 바뀐 줄 수 |
-| 트레이스 (베타) | 턴 하나의 모델 요청과 도구 실행을 잇는 span. Claude Code가 이름과 모양을 바꿀 수 있다 |
-
-- **세션과 에이전트로 찾는다.** 자료마다 Werft 서버가 확인한 `werft.session_id`와 `werft.agent_id`를 붙인다. 세션 없이 답하는 대화에는 `werft.conversation_id`를 붙인다. Claude Code가 적어 보낸 세션 ID, 사용자 이메일, 계정 번호는 버린다.
-- **비용은 추정값이다.** Claude Code가 스스로 셈한 값이라 실제 청구액과 다를 수 있다. 예산과 비용은 [Werft의 사용량](/usage-and-limits)으로 본다.
-- **대화와 코드 포함**은 꺼져 있다. 켜면 아래 표의 글이 전송 대상으로 나간다. worker는 자기 세션의 자격 증명을, API는 알려진 형식의 비밀을 가린다. 등록한 비밀 값은 세션에 자리표시 값만 들어 있어 진짜 값이 나가지 않는다. 그 밖에 형식이 알려지지 않은 값은 가리지 못한다.
-- **켜도 오너 모두가 볼 수 있는 세션의 글만 나간다. DM, 나만 보기, 비공개 채널, 골라 공유한 세션은 숫자만 나간다.** 글은 프롬프트, 답, 도구의 입력과 결과, 코드, 대화 제목과 채널 이름이고, 숫자는 토큰 수, 걸린 시간, 추정 비용, 오류 같은 값이다. 세션 없이 답한 대화는 공개 채널의 글만 나간다. 다른 세션에서 맡은 세션은 맡긴 세션도 그래야 글이 나간다.
-
-  보낼 때마다 지금의 공개 범위를 확인하므로, 도중에 공개 범위를 좁히거나, 채널이 비공개로 바뀌거나, 봇이 채널에서 나가거나, 채널의 연결이 해제되거나, 세션이나 대화를 숨기면 전송을 기다리던 글도 보내지 않는다. 공개 범위를 확인하지 못해도 글을 보내지 않고, 표준 출력에 `monitoring.words_left_out` 줄을 남긴다.
-- **오너 모두가 볼 수 있는 것만 읽은 대화의 글을 내보낸다.** 오너 모두가 볼 수는 없는 세션이나 작업, 비공개 채널의 글, 한 사람이나 한 채널만의 기억을 읽거나 이어받은 세션과 대화는 숫자만 나간다. 그것을 읽은 대화에서 이어진 턴과 거기서 연 세션, 갈라져 나오거나 이어 가는 세션, 맡긴 일의 답을 받은 세션도 같다.
-
-  세션 없이 답하는 대화는 자기 스레드의 글, 채널 요약, 공개 채널의 글만 읽었을 때 글이 나간다. 다른 채널의 글은 검색으로 찾은 것도, 봇이 들어가 있어 지금 공개라고 확인되는 채널의 것만 읽었어야 한다. 그 글을 이어받은 세션도 같다.
-
-  앞선 대화나 작업의 목록, 스레드의 작업 진행, 예약한 일, 저장소를 읽거나, 다른 에이전트에게 일을 맡기거나, 다시 볼 때를 정하는 등 다른 도구를 쓴 턴은 숫자만 나간다. 작업의 제목만 보았어도 같다. 대화에서 맡은 세션도 숫자만 나간다. 둘러보기가 제안한 세션은 둘러본 세션이, 대화에서 만든 루틴의 세션은 루틴을 쓴 턴이 그런 것만 읽었어야 글이 나간다. 회사 밖 사람이 함께 있는 공개 채널에서 채널의 기억을 쓰는 대화도 숫자만 나간다.
-
-  무엇을 읽었는지 확인할 수 없으면 글을 보내지 않는다. 기억을 폴더로 나누기 전에 기억을 읽은 세션, 세션을 연 턴이 남아 있지 않은 세션, 채널의 기록이나 대화를 삭제하기 전에 시작한 세션과 스레드, 그런 삭제가 있던 채널에서 대화로 만들었는지 알 수 없는 루틴의 세션, 확인할 세션과 턴이 1,000개를 넘는 경우가 그렇다.
-- **켜거나 더하는 변경은 새로 뜨는 Claude Code부터 적용된다.** 이미 떠 있던 세션은 Claude Code가 다시 뜬 뒤의 턴부터 보낸다. 연결을 해제하거나 항목이나 **대화와 코드 포함**을 끄면, 떠 있는 Claude Code가 보내는 자료와 전송을 기다리던 자료도 더 보내지 않는다. 설정을 바꾼 요청을 처리한 api 프로세스는 바로, 다른 api 프로세스는 5초 안에 새 설정을 따른다. 대상을 바꾸거나 다시 연결해도, 앞의 연결에서 받은 글은 새 연결로 보내지 않는다.
-- 전송 대상의 키는 API에만 있다. Claude Code는 worker 안의 주소로 보내고, worker가 자기 실행의 토큰으로 API에 넘긴다. 전송 대상이나 API의 수신 주소가 멈춰도 턴은 기다리지 않는다. 그동안의 자료는 없어질 수 있다.
-- `OTEL_`로 시작하는 이름은 Werft가 쓴다. API 연결의 환경 변수 이름으로 등록할 수 없다.
-
-| 대화와 코드 포함 | 나가는 글 |
-| --- | --- |
-| 끔 | 없음. Werft가 미리 아는 이름과 값만 나간다. 기본 도구의 이름, 결과의 크기, 성공 여부, 등록한 모델의 이름 같은 것이다. MCP 도구와 스킬의 이름처럼 목록에 없는 것은 뺀다. 요청과 트레이스의 번호는 Werft가 다시 만든다 |
-| 켬 | 위에 적은 대화를 뺀 나머지의 프롬프트와 답, 도구의 입력(명령, 파일 경로, 고친 내용). 트레이스를 보내면 도구의 결과도 나간다 |
-
-#### 연결이 실패할 때
-
-상태는 **연결됨**, **일부 전송 실패**, **전송 실패**, **연결 안 됨**이다. 실패하면 까닭과 마지막 전송 시각이 보인다. 보낼 것이 없어 조용한 것은 실패가 아니다. 전송 대상이 보낸 글은 화면과 로그에 옮기지 않는다.
-
-| 보이는 까닭 | 할 일 |
-| --- | --- |
-| 인증 실패(401, 403) | 토큰, 키, 인스턴스 ID나 사이트가 맞는지 본다. Datadog은 다른 사이트의 키에 `403`으로 답한다 |
-| 주소를 찾을 수 없음(404, 405) | 엔드포인트에 `/v1/…`까지 적었거나 OTLP를 받지 않는 주소다 |
-| 전송한 데이터가 너무 큼(413) | 전송 대상이 한 번에 받는 크기를 본다 |
-| 요청이 너무 많음(429), 전송 대상 오류(5xx) | 잠시 뒤 다시 보낸다. 계속되면 전송 대상의 상태와 요금제를 본다 |
-| 다른 주소로 이동됨(3xx) | redirect를 따라가지 않는다. 이동된 주소를 엔드포인트에 넣는다 |
-| 요청이 거절됨(그 밖의 4xx) | 전송 대상이 OTLP/HTTP(protobuf)를 받는지 본다 |
-| 일부가 거절됨 | 전송 대상이 요청의 일부 기록을 거절했다. 전송 대상의 수집 규칙을 본다 |
-| 연결할 수 없음, 응답 시간 초과 | 서버에서 그 주소로 나가는 길(방화벽, DNS)을 본다 |
-| 쓸 수 없는 주소 | 메타데이터, link-local, loopback, Werft 서버 자신의 주소다. 다른 주소를 넣는다 |
-| 공개 주소인데 `http://`이거나 인증 헤더가 없음 | `https://`와 인증 헤더를 넣거나, 사설망 주소를 쓴다 |
-| 저장한 키를 읽을 수 없음 | 서버의 마스터 키가 바뀌었다. 키를 다시 넣는다 |
-
-### 3. OTLP 예제 수집기 띄우기 (Grafana LGTM · Langfuse) [#2-otlp-예제-수집기-띄우기]
-
-저장소의 `infra/observability/`는 단일 머신에서 OTLP/HTTP 수신을 시험하는 두 Compose 예제를 제공한다. 두 예제 모두 Werft 스택과 별도로 뜨고 loopback 포트만 열며 운영 권장 구성이 아니다.
-
-| 예제 | 디렉터리 | OTLP/HTTP 수신 | 웹 화면 | 수신 신호 |
-| --- | --- | --- | --- | --- |
-| Grafana LGTM | `infra/observability/lgtm/` | `http://127.0.0.1:26318` | `http://localhost:26000` | trace, 로그, 메트릭 |
-| Langfuse | `infra/observability/langfuse/` | `http://127.0.0.1:25318` | `http://localhost:25000` | trace |
-
-#### 수집기 띄우기와 테스트 trace 보내기
-
-1. 저장소 루트에서 원하는 예제 수집기를 띄운다(Langfuse는 첫 기동 DB 마이그레이션에 `1`~`2`분 걸린다).
-
-```bash
-docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml up -d --wait
-docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --wait
-```
-
-2. `send-test-span.sh`로 `werft.turn`·`werft.llm_request`·`werft.tool`로 구성된 테스트 trace를 보낸다. LGTM에는 `--with-log`를 붙여 연관 로그도 함께 보내고, 로그를 받지 않는 Langfuse에는 생략한다.
-
-```bash
-infra/observability/send-test-span.sh http://127.0.0.1:26318 --with-log | tee span.txt
-TRACE_ID=$(sed -n 's/^trace_id=\([0-9a-f]*\) .*/\1/p' span.txt)
-infra/observability/send-test-span.sh http://127.0.0.1:25318
-```
-
-```text
-trace_id=… session_id=ses_test_…
-```
-
-3. Grafana(`http://localhost:26000`, 로그인 없음)의 **Explore → Tempo**에서 `trace_id`나 TraceQL `{ span.werft.session_id = "<session_id>" }`로, 로그는 **Explore → Loki**에서 `{service_name="werft-api"}`로 조회한다.
-
-#### Langfuse 프로젝트 키와 화면 매핑
-
-Langfuse 예제는 첫 기동 시 조직 `Werft local`, 프로젝트 `werft-local`, 기본 계정 `admin@example.com` / `local-password`와 예시 키 쌍을 초기화한다. 로컬 밖에서 쓰려면 `LANGFUSE_POSTGRES_PASSWORD`, `LANGFUSE_CLICKHOUSE_PASSWORD`, `LANGFUSE_REDIS_PASSWORD`, `LANGFUSE_MINIO_PASSWORD`, `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`(`openssl rand -hex 32` `64`자), `LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_INIT_USER_EMAIL`, `LANGFUSE_INIT_USER_PASSWORD`를 모두 새 값으로 넘겨 볼륨을 새로 만든다.
-
-새 API 키 쌍을 적용하려면 `http://localhost:25000`의 **Settings > API Keys > Create new API keys**에서 발급한 뒤 collector만 환경변수로 재기동한다.
-
-```bash
-LANGFUSE_PUBLIC_KEY='<public key>' LANGFUSE_SECRET_KEY='<secret key>' \
-  docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --no-deps otel-collector
-```
-
-`http://localhost:25000/project/werft-local/traces/<trace_id>` 또는 **Sessions**에서 `session_id`로 조회한다. Langfuse `4.66.0` 기준 매핑은 아래와 같다.
-
-| span 속성 | Langfuse 화면 |
-| --- | --- |
-| `gen_ai.input.messages` | Input |
-| `gen_ai.output.messages` | Output |
-| `session.id` | Sessions |
-| `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | Generation(모델 이름·토큰 수) |
-| `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` | Tool(도구 이름) |
-| `werft.*` 및 resource 속성 | Metadata |
-
-### 4. Datadog Agent 감시 구성 [#3-datadog-agent-감시-구성]
-
-Werft 앱은 Datadog SDK를 포함하지 않는다. 선택형 [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml) overlay만 추가하면 고정 이미지 `gcr.io/datadoghq/agent:7.83.3`이 Docker JSON stdout 로그, `/readyz`, 읽기 전용 PostgreSQL custom query, 호스트 지표를 수집한다. 정의 파일은 [`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions)에서 관리하며 CI나 CLI가 Datadog API를 호출하지 않는다.
-
-#### 비밀 파일과 읽기 전용 DB 역할 준비
+### 비밀 파일과 읽기 전용 DB 역할 준비
 
 1. 서버에 `/etc/werft/datadog.env`를 만들고 소유자를 `root:root`, 권한을 `600`으로 제한한다(경로 변경 시 `DATADOG_ENV_FILE` 지정).
 
@@ -308,75 +220,62 @@ docker compose \
   --profile apps up -d
 ```
 
-Agent는 Docker socket과 로그 디렉터리를 read-only로 마운트하고 `DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true`로 동적 worker 로그도 수집한다. `DD_API_KEY`는 `env_file`로만 전달되며 `DD_ENV`·`DD_VERSION`은 `--env-file`로 unified tags에 쓰인다(`DD_TAGS`는 동적 worker 버전 전달용). `session_id`·`turn_id`는 조사 속성으로만 남기고 metric tag나 facet으로 쓰지 않는다.
+Agent는 Docker socket을 읽기 전용으로 마운트하고, 이 서버의 모든 컨테이너의 로그를 모은다.
 
-#### 신호와 초기 monitor
+<a id="db-점검-query-계약과-정의-적용" />
 
-모든 임계는 첫 `7`일 동안 조정하는 초기값(`threshold_stage:first-week-tuning`)이다. 로그 기반 metric 이름은 [`log-metrics.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-metrics.json)과 PostgreSQL custom query에서 만든다.
+### 경보 걸기 [#신호와-초기-monitor]
 
-| 위험 | 핵심 신호 | 초기 임계·창 | 대응 문서 |
+[`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions)에 경보(`monitors.json`), 대시보드, 로그 지표의 정의가 있다. 검토한 뒤 각 파일의 `endpoint`에 직접 적용한다. 이미 등록한 것이 있으면 새로 만들지 않고 고친다. 임계값은 처음 며칠을 지켜보며 맞춘다.
+
+| 경보가 뜬 것 | 볼 곳 |
+| --- | --- |
+| 멈춤 요청의 지연, 저장 실패나 지연, worker가 되풀이해 죽거나 못 뜸, 노드 부족 | [멈춘 세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| 모델 비용, 단가를 모르는 호출 | [설치 상한](/run-server/self-hosting/reference/configuration#설치-상한) |
+| 막힌 주소, 거절된 토큰, 거절된 도구 호출이 갑자기 늘어남 | [보안 사고 대응](/run-server/self-hosting/incident-response) |
+| 디스크와 inode가 80%를 넘음 | [저장소와 상한](/run-server/self-hosting/reference/storage) |
+
+**경보가 떠도 Werft는 세션을 멈추거나 격리하지 않는다.** S3 오류, 모델 공급자의 429와 5xx, 백업 실패, 세션별 디스크 사용량에는 준비된 경보가 없으므로 로그로 따로 지켜본다.
+
+## 4. 시험용 수집기 [#2-otlp-예제-수집기-띄우기]
+
+받는 쪽이 아직 없으면 저장소의 [`infra/observability`](https://github.com/JeongJaeSoon/werft/tree/main/infra/observability)로 시험해 본다. 한 서버에서만 접속되는 시험용이고, 운영에는 쓰지 않는다. 기본 암호가 공개돼 있으므로 다른 곳에서 접속하게 열지 않는다.
+
+| 예제 | 보낼 주소 | 웹 화면 | 받는 것 |
 | --- | --- | --- | --- |
-| interrupt 지연·결과 불명 | `control.result`(`effect_ms`, `outcome`), `worker.turn.interrupt.stage` | p95 `> 5000`ms(`5`m), unknown `> 0`(`5`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| terminate 수락 지연 | `api.request.completed` → `werft.terminate.acceptance.duration_ms` | p95 `> 200`ms(`5`m) | [설정 레퍼런스](/run-server/self-hosting/reference/configuration#계약) |
-| 세션 생성 p95 | `api.request.completed`(`POST /v1/sessions`) → `werft.session.create.duration_ms` | 첫 주 관찰 후 확정 | [설정 레퍼런스](/run-server/self-hosting/reference/configuration#계약) |
-| checkpoint 실패 | `worker.checkpoint.failed` → `werft.checkpoint.failed` | count `> 0`(`5`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| checkpoint pending 경과 | `werft.checkpoint.pending_age_seconds` | max `> 300`s(`5`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| capture 지연·크기 | `worker.checkpoint.result`, `worker.checkpoint.published`, `worker.checkpoint.late` | p95 `> 20,000`ms(`5`m), late `> 0`, bundle `> 214,748,364`B, manifest `> 6,710,886`B | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| worker launch·exit 반복 | `werft.launch.failed`, `werft.execution.exited` | launch `> 3`(`10`m), exit `> 5`(`10`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| Kubernetes 노드 부족 | `werft_sessions_waiting_for_capacity` (`Execution waiting for capacity; no node has room`) | OpenMetrics 예: `max > 0`(`5`m), `15`분 초과 시 슬롯 반납 | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| lease 상실 | `Expired lease reconciliation completed`, `werft.lease.stale_count` | max `> 0`(`5`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| queue 대기 시간 | `werft.queue.oldest_age_seconds` | max `> 30`s(`5`m) | [scheduler 상태 읽기](/run-server/self-hosting/recover#scheduler-status) |
-| readyz 가용률 | HTTP check `werft-readyz`(`http.can_connect`) | 최근 `3`회 실패 또는 `5`m no-data | [설정 레퍼런스](/run-server/self-hosting/reference/configuration#계약) |
-| provider 비용·단가 미상 | `werft.provider.cost_usd_1h`, `werft.provider.fallback_pricing_count_1h`, `werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h, unknown `> 0`/1h | [설치 상한](/run-server/self-hosting/reference/configuration#설치-상한) |
-| 보안 이상(막힌 주소, 판정기 거절, 도구 거절) | `werft.egress.denials_top_attempt_10m`, `event:egress.authorizer.refused` → `werft.egress.authorizer_refusals`(`status`), `werft.tool.denials_10m`(`basis`) | 실행 시도 하나 `> 20`(`10`m), 401·409 각각 `> 5`(`10`m), 도구 거절 합 `> 20`(`10`m). 자동 격리 없음 | [지표 계약](/run-server/self-hosting/reference/metrics) |
-| 호스트 disk·inode | `system.disk.in_use`, `system.fs.inodes.in_use`, 수동 `xfs_quota` | `> 0.8`(`10`m) | [저장소 레퍼런스](/run-server/self-hosting/reference/storage#계약) |
+| Grafana LGTM | `http://127.0.0.1:26318` | `http://localhost:26000` | 로그, 메트릭, 트레이스 |
+| Langfuse | `http://127.0.0.1:25318` | `http://localhost:25000` | 트레이스 |
 
-S3 5xx·stall([저장 지점 버킷 준비](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429·5xx, 저장소 장애 후 전체 수렴 시간, workspace별 XFS 사용량, legal hold·orphan([저장소 레퍼런스](/run-server/self-hosting/reference/storage#공통-object-store-보호)), backup 실패([백업과 복원](/run-server/self-hosting/backup-and-restore#1-백업))에는 별도 monitor 정의가 없으므로 배포 후 로그와 수동 점검으로 보완한다.
+<a id="수집기-띄우기와-테스트-trace-보내기" />
 
-#### DB 점검 query 계약과 정의 적용
+```bash
+docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml up -d --wait
+docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --wait
+```
 
-[`infra/datadog/conf.d/postgres.d/conf.yaml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/conf.d/postgres.d/conf.yaml)의 `custom_queries`는 모두 읽기 전용 `SELECT`다.
+시험 트레이스를 보낸 뒤 웹 화면에서 찾는다. Grafana는 **Explore → Tempo**에 나온다.
 
-- **queue oldest age**: 미할당 visible `queue_messages.created_at`의 최솟값과 DB 시각 차이다.
-- **checkpoint pending age**: `checkpoint_pending_reason IS NOT NULL` 세션의 `updated_at` 최솟값 기준 보수적 하한이다.
-- **`outcome_unknown`**: 최근 `5`분간 `turns.outcome_unknown = true` 행 수다.
-- **stale lease**: `exited`·`lost`가 아닌 attempt 중 `lease_expires_at < clock_timestamp()` 수다.
-- **provider 비용**: 최근 `1`시간 `cost_usd` 합계, `priced_by`가 `unknown`·`fallback`인 행 수, 그리고 `billing: none` 오기입 감지용 `werft.provider.unmetered_tokens_1h`(`priced_by = 'unmetered'` 토큰 합계)를 잰다.
-- **막힌 주소**: 최근 `10`분에 기록된 `egress_denials` 행 수와, 실행 시도 하나가 기록한 행 수의 최댓값이다. 질의에는 세션 id를 쓰지 않으므로 세션이 아니라 실행 시도로 묶는다. 경보가 뜨면 세션은 막힌 주소 기록에서 찾는다.
-- **도구 거절**: 최근 `10`분 `tool_call_audits`의 `decision = 'deny'` 행 수를 `basis` 태그별로 센다. 거절이 없는 `basis`는 series가 없다.
+<a id="langfuse-프로젝트-키와-화면-매핑" />
 
-어느 query도 `session_id`를 반환하지 않으며 `log-metrics.json` group-by도 `service`·`env` 등 저카디널리티 값만 쓴다. 정의는 [`log-facets.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-facets.json), `log-metrics.json`, [`dashboard.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/dashboard.json), `monitors.json`을 검토한 뒤 각 파일의 `endpoint`에 수동 적용한다. 기존 monitor·dashboard·log pipeline이 있으면 새로 create하지 말고 기존 정의를 수정한다.
+```bash
+infra/observability/send-test-span.sh http://127.0.0.1:26318 --with-log
+infra/observability/send-test-span.sh http://127.0.0.1:25318
+```
 
 ## 확인
 
-1. **LGTM 테스트 trace 확인**: Tempo API에서 `werft.llm_request werft.tool werft.turn` 세 span이 조회되는지 확인한다.
-
-```bash
-until curl -sf "http://127.0.0.1:26000/api/datasources/proxy/uid/tempo/api/traces/$TRACE_ID" -o trace.json; do
-  sleep 2
-done
-jq -r '[.batches[].scopeSpans[].spans[].name] | sort | join(" ")' trace.json
-```
-
-```text
-werft.llm_request werft.tool werft.turn
-```
-
-2. **Datadog overlay 구성 확인**: overlay 없이 기본 스택이 이전과 같은지 확인하고, overlay를 붙인 `docker compose config`가 `DD_ENV`·`DD_VERSION` 누락을 거부하며 Agent의 Docker socket mount가 `ro`이고 `/etc/werft/datadog.env`만 읽는지 확인한다.
-3. **Agent 수집 확인**: `datadog-agent` status에서 Docker log, `http_check:werft-readyz`, PostgreSQL custom query 성공을 확인하고 `/readyz` 일시 중단 후 상태 전환과 복구를 확인한다.
+1. 콘솔의 카드에 **연결됨**이 나온다. **테스트 전송**을 누르고 모니터링 도구에서 자료를 찾는다.
+2. Datadog Agent를 썼다면 Agent의 status에서 Docker 로그, `http_check:werft-readyz`, PostgreSQL 조회가 성공인지 본다.
 
 ## 자주 막히는 곳
 
 - **트레이스가 수집기에 안 들어온다**: 콘솔의 [모니터링](#모니터링-연동)에서 상태와 까닭을 보고 **테스트 전송**을 누른다. 연결됐는데 일부만 오면 `OTEL_TRACES_SAMPLER`를 본다.
 - **연결됐는데 Slack이나 worker의 자료만 없다**: 그 프로세스가 API의 수신 주소에 닿지 못한다. 직접 만든 compose 파일이면 `api`, `slack`, `scheduler`, `reconciler`, `egress-proxy`에 같은 `TRACE_INGEST_URL`을 넣는다.
-- **도구 결과의 일부가 이벤트에서 `[가린 값]`으로 보인다**: `password: â¦`처럼 비밀을 뜻하는 이름 뒤의 값은 mapper가 가린다. 글 전체가 확인하지 못했다는 문장으로 바뀌었으면, 너무 길거나(32MiB 넘음) 시간 안에 검사가 끝나지 않은 글이다.
-- **Langfuse 비밀번호 변경이 적용되지 않는다**: 계정과 비밀번호는 볼륨을 처음 만들 때 고정되므로 `down -v`로 볼륨을 지운 뒤 다시 띄운다.
 - **Datadog compose 렌더가 실패한다**: `/etc/werft/datadog.env`에 `DD_ENV`나 `DD_VERSION`이 빠지면 `docker compose config`가 렌더를 거부한다.
-- **Datadog monitor가 중복 생성된다**: 이미 등록된 정의를 수정할 때는 create가 아니라 update로 이름·query·filter를 덮어쓴다.
 
 ## 되돌리기
 
-예제 수집기를 내려 저장된 테스트 trace까지 정리한다.
+콘솔의 연결은 카드에서 해제한다. 시험용 수집기는 받은 자료까지 지우며 내린다.
 
 ```bash
 docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml down -v
@@ -387,8 +286,5 @@ Datadog Agent를 제거하려면 Compose 명령에서 `-f infra/compose.datadog.
 
 ## 다음에 읽을 곳
 
-- [지표 수집](/run-server/self-hosting/collect-metrics): Kubernetes `/metrics` 스크랩과 알람
-- [지표](/run-server/self-hosting/reference/metrics): 노출 지표 이름과 라벨
-- [트레이스 내보내기 설정](/run-server/self-hosting/reference/configuration#트레이스-내보내기): 표본 비율, 서비스 이름, 수신 주소
-- [저장소와 상한](/run-server/self-hosting/reference/storage#데이터별-보존): 데이터별 보존 기간과 삭제 조건
-- [스트리밍 받기](/reference/api-guide#streaming)
+- [지표 수집](/run-server/self-hosting/collect-metrics): Kubernetes에서 지표를 모으고 경보를 건다
+- [보안 사고 대응](/run-server/self-hosting/incident-response): 의심스러운 세션의 기록을 모은다

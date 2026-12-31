@@ -1,6 +1,6 @@
 ---
 title: "ログと監視"
-description: "セッションデータフローとログ・トレース・Datadog 監視を構成し検証する"
+description: "コンソールで監視ツールを接続し、ログを番号で探します"
 pageId: "P40"
 docType: "作業"
 audience: "監視運用者"
@@ -9,37 +9,109 @@ outcome: "セッションデータフローとログ・トレース・Datadog �
 
 ## 作業内容 [#무엇을-하게-되나]
 
-セッションのデータの流れと構造化ログを確認し、コンソールからログ・メトリクス・トレースを監視ツールへ送ります。ローカルの OTLP サンプルコレクター（Grafana LGTM・Langfuse）で受信を確認し、Compose 環境に Datadog Agent の監視を構成します。
+Werft のログ、メトリクス、トレースを会社の監視ツールに送り、問題が起きたセッションのログを探します。**通常は、コンソールで[監視ツールを接続](#모니터링-연동)すれば十分です。** 接続するまでは、何も外部に送りません。
 
-Werft は[コンソールで接続](#모니터링-연동)するまで、ログ・メトリクス・トレースを外へ送りません。環境変数に残る設定は[設定リファレンスのトレース出力](/run-server/self-hosting/reference/configuration#트레이스-내보내기)、Prometheus のメトリクス収集は[指標収集](/run-server/self-hosting/collect-metrics)を参照してください。
+Prometheus で指標を集めるには[指標の収集](/run-server/self-hosting/collect-metrics)を見ます。
 
 ## 準備 [#준비물]
 
-- セッションイベント・状態確認: `$API` アドレス、`sessions:read` スコープの認証手段、`curl`、`jq`。
-- OTLP サンプルコレクター: リポジトリのチェックアウトと Docker Compose。
-- Datadog 監視: Docker Compose 本番環境、PostgreSQL admin 接続権限、`DD_API_KEY`・`DD_SITE`・`DD_ENV`・`DD_VERSION`・読み取り専用 DB ロールのパスワード。
+| やりたいこと | 必要なもの |
+| --- | --- |
+| コンソールで接続 | オーナーのアカウントと、監視ツールのアドレスとキー |
+| セッションの状態を確認 | `sessions:read` スコープの API key、`curl`、`jq` |
+| Datadog Agent で監視 | Docker Compose の本番の設置、PostgreSQL の管理者接続、Datadog の API キー |
 
-## 手順 [#단계]
+<a id="단계" />
 
-### 1. セッションデータフローとログ・イベントの確認 [#1-세션-데이터-흐름과-로그이벤트-확인]
+## 1. コンソールで監視ツールを接続する [#모니터링-연동]
 
-worker がエンジンから受け取ったセッションデータは Worker Gateway（`/append-events`）を経て PostgreSQL の `events` テーブルに保存されます。このテーブルがすべてのセッション機能の正本です。
+1. オーナーが **ワークスペース設定 > 接続 > モニタリング** を開きます。
+2. カードを選びます。**Werft サーバー**はサーバーのデータを、**Claude Code** はセッションと会話で動く Claude Code の[詳しいデータ](#claude-code-연동)を送ります。二つは別々に接続します。
+3. 送信先と項目を選び、**テストして接続**を押します。すべて送れると保存され、このサーバーのすべてのワークスペースにすぐ適用されます。
 
-```text
-engine (Claude Agent SDK)
-  -> worker
-  -> API Worker Gateway          (events)
-  -> PostgreSQL events table     (source of truth)
-  -> SSE and Last-Event-ID reconnect, public API clients,
-     turn finalization, pending-request notification
-```
-
-| 対象 | 確認場所 | 備考 |
+| 送信先 | 入力する値 | 送る項目 |
 | --- | --- | --- |
-| セッション進行（応答・ツール・承認・状態） | `GET /v1/sessions/{id}/events`（[ストリーミング受信](/reference/api-guide#streaming)） | DB `events` テーブル正本 |
-| コマンド結果 | `GET /v1/receipts/{id}`（[レシート](/integrations/github-work#receipts)） | 書き込み・承認結果の記録 |
-| コストとトークン | `GET /v1/sessions/{id}/usage`（[セッションの状態と制御](/sessions/lifecycle)） | `provider_usage` テーブル正本 |
-| サーバー準備状態とログ | `GET /readyz`、プロセス stdout JSON ログ | 行ごとに JSON 一件 |
+| Grafana Cloud | OTLP エンドポイント、インスタンス ID、API トークン | ログ、メトリクス、トレース |
+| Datadog | サイト、API キー | ログ、メトリクス、トレース |
+| Langfuse | リージョン、プロジェクト ID、シークレットキー | トレース |
+| 直接入力 | OTLP エンドポイント、認証ヘッダー | ログ、メトリクス、トレース |
+
+- **直接入力**は、OTLP/HTTP（protobuf）を受けるコレクターなら使えます。エンドポイントには `/v1/logs` のような末尾を付けず、認証ヘッダーには `Authorization` ヘッダーの値全体（例: `Bearer <トークン>`）を書きます。
+- **社内のコレクター**: エンドポイントがプライベートアドレスなら、`http://` と空の認証ヘッダーも使えます。公開アドレスには `https://` と認証ヘッダーの両方が必要です。メタデータのアドレス、loopback、Werft サーバー自身のアドレスには送りません。
+- **キー**: 暗号化して保存し、再び表示しません。エンドポイントや送信先を変えると、保存したキーを新しいアドレスに送らないため、入力し直します。接続を解除すると削除します。
+
+### 何が送られるか [#무엇이-나가나]
+
+**Werft サーバー**のカードが送るものです。会話、コード、プロンプト、ツールの入出力は、このカードのどの設定でも送られません。
+
+| 項目 | 内容 |
+| --- | --- |
+| ログ | API、Slack、scheduler、reconciler、egress proxy は、[構造化ログ](#구조화-로그-형식)の行から[決まった項目](/run-server/self-hosting/data-locations#sent-logs)だけを送ります。リポジトリ名、エージェントがリクエストしたアドレスのホスト、Slack のチャンネル ID とユーザー ID が含まれます。エラーの文章は標準出力にだけ残ります。worker と応答サーバーの行は、レベル、イベント名、番号、エラーのコードと種類だけを送ります |
+| メトリクス | [`/metrics` の指標](/run-server/self-hosting/reference/metrics#otlp-이름)を 60 秒ごとに送ります。セッションや人の番号は載せません |
+| トレース | ターン、モデル呼び出し、ツール、API リクエスト、Slack 処理の名前、時刻、長さ、状態、番号、トークン数 |
+
+外へ開く経路は、API から送信先への一つだけです。
+
+- **すでにコンテナのログや `/metrics` を収集していると、同じツールに二重にたまります。** どちらかを止めます。
+- **Werft サーバーが完全に止まったことは、この連携ではわかりません。** コンテナのログや `/metrics` で見守ります。
+- 送れなかったデータは決まった大きさのメモリにだけ置き、いっぱいになるか 3 回失敗すると古いものから捨てます。サーバーを再起動すると残りはなくなります。送信先が遅くても止まっても、セッションと返答は待ちません。捨てた数は標準出力の `monitoring.dropped` の行に残ります。
+
+### Claude Code の連携 [#claude-code-연동]
+
+Claude Code から見たモデルのリクエスト、ツールの実行、トークン数を送ります。既定は未接続で、接続しなければ Claude Code はこのデータを作りません。データの意味は [Claude Code のモニタリングの文書](https://code.claude.com/docs/en/monitoring-usage)にあります。
+
+| 項目 | 内容 |
+| --- | --- |
+| ログ | モデルへのリクエスト、ツールの実行、エラーなどのイベントの名前、時刻、長さ、モデル、トークン数 |
+| メトリクス | トークン数、推定費用、作業時間、変更した行数 |
+| トレース（ベータ） | 1 ターンのモデルへのリクエストとツールの実行をつなぐ span。Claude Code が名前や形を変えることがあります |
+
+- **セッションとエージェントで探せます。** すべてのデータに `werft.session_id` と `werft.agent_id` が付き、セッションなしで返答する会話には `werft.conversation_id` が付きます。ユーザーのメールアドレスとアカウント番号は捨てます。
+- **費用は推定値です。** 予算と費用は [Werft の使用量](/usage-and-limits)で見ます。
+
+**会話とコードを含める**はオフです。オフのときは、名前、結果の大きさ、成功したかどうかなど、Werft があらかじめ知っている値だけを送ります。オンにすると、プロンプトと返答、ツールの入力（コマンド、ファイルパス、編集内容）を送り、トレースを送る場合はツールの結果も送ります。
+
+<Callout type="warn" title="会話とコードを含めると、伏せられなかった秘密の値も送られることがあります">
+  セッションの認証情報と、既知の形式のシークレットは伏せます。形式が知られていない値は伏せられません。会社の会話とコードを送ってよい送信先でだけオンにします。
+</Callout>
+
+オンにしても、**オーナー全員が見られるセッションと公開チャンネルの文章だけ**を送ります。次は、トークン数や所要時間のような数値だけを送ります。
+
+- DM、「自分だけ」、非公開チャンネル、相手を選んで共有したセッション
+- オーナー全員が見られるわけではない文章や記憶を読んだか引き継いだセッションと会話
+- 何を読んだか、今誰が見られるかを確認できないセッションと会話
+
+送るたびに今の公開範囲を確認するため、公開範囲を狭めたり会話を非表示にしたりすると、待っていた文章も送りません。
+
+オンにする変更は、その後に起動した Claude Code から適用されます。接続を解除するか項目をオフにすると、5 秒以内にすべて止まります。すでに送ったデータは Werft では削除できません。`OTEL_` で始まる名前は Werft が使うため、API 接続の環境変数名として登録できません。
+
+### 接続に失敗したとき [#연결이-실패할-때]
+
+カードに理由と最後に送った時刻が出ます。送るものがなくて静かなのは失敗ではありません。
+
+| 表示される理由 | すること |
+| --- | --- |
+| 認証に失敗しました（401、403） | トークンやキー、インスタンス ID やサイトが正しいか確認します。Datadog は別のサイトのキーに `403` と答えます |
+| アドレスが見つかりません（404、405） | エンドポイントに `/v1/…` まで書いたか、OTLP を受けないアドレスです |
+| データが大きすぎます（413） | 送信先が一度に受け取る大きさを確認します |
+| リクエストが多すぎます（429）、送信先でエラーが発生しました（5xx） | 少し後に送り直します。続く場合は、送信先の状態と料金プランを確認します |
+| 別のアドレスにリダイレクトされました（3xx） | リダイレクトには従いません。リダイレクト先のアドレスをエンドポイントに入れます |
+| リクエストが拒否されました（そのほかの 4xx） | 送信先が OTLP/HTTP（protobuf）を受けるか確認します |
+| 一部のデータが拒否されました | 送信先がリクエストの一部の記録を拒否しました。送信先の取り込みルールを確認します |
+| 接続できません、応答がタイムアウトしました | サーバーからそのアドレスへ出る経路（ファイアウォール、DNS）を確認します |
+| 使用できないアドレスです | メタデータ、link-local、loopback、Werft サーバー自身のアドレスです。別のアドレスを入れます |
+| 公開アドレスなのに `http://` か、認証ヘッダーがない | `https://` と認証ヘッダーを入れるか、プライベートネットワークのアドレスを使います |
+| 保存済みのキーを読み取れません | サーバーのマスターキーが変わりました。キーを入れ直します |
+
+## 2. ログとイベントを探す [#1-세션-데이터-흐름과-로그이벤트-확인]
+
+| 見るもの | 見る場所 |
+| --- | --- |
+| セッションの返答、ツール、権限の依頼 | `GET /v1/sessions/{id}/events`（[ストリーミングで受け取る](/reference/api-guide#streaming)） |
+| コマンドの結果 | `GET /v1/receipts/{id}`（[受領記録](/integrations/github-work#receipts)） |
+| 費用とトークン | `GET /v1/sessions/{id}/usage`（[セッションの状態と操作](/sessions/lifecycle)） |
+| サーバーの準備ができたか | `GET /readyz` |
+| サーバーのログ | コンテナの標準出力。1 行に JSON 一つ |
 
 ```bash
 curl -sS -w '\n' "$API/readyz"
@@ -49,28 +121,12 @@ curl -sS -w '\n' "$API/readyz"
 {"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
 ```
 
-#### `events` テーブルと秘密値マスキング [#events-표와-비밀값-마스킹]
+<a id="events-표와-비밀값-마스킹" />
+<a id="접근-권한과-보존-기간" />
 
-| 項目 | 契約 |
-| --- | --- |
-| イベント種類 | `system`・`assistant`・`tool_use`・`tool_result`・`question`・`result`・`status`・`error` |
-| 配信保証 | attempt ごとの `source_sequence` 順で重複なく保存（`events_attempt_sequence_uniq`） |
-| 障害時の影響 | 保存が止まると SSE が停止し turn finalize が失敗（`sequence_gap`・`events_incomplete`） |
-| 長さ・保存先 | worker は本文を切り捨てず、設置先 PostgreSQL に保存 |
+イベントは、そのセッションを見られる人だけが読めます。いつ削除されるかは[データごとの保持](/run-server/self-hosting/reference/storage#데이터별-보존)にあります。
 
-worker は gateway の応答を受け取るまで送信キューからイベントを消しません。
-
-質問・権限要求の `question` イベントと `needs_input` 状態は同一トランザクションでコミットされ、回答と終了理由は `pending_requests` テーブルに `settled_outcome`（`answered`・`expired`・`cancelled`）、`settled_reason`（`park`・`shutdown`・`interrupt`・`refused`、許可した人がもう承認できないため使わなかった許可は `allow_refused`）、`settled_answer_result`（`applied`・`stale`・`unknown`）として残ります。人が拒否した要求は `settled_outcome` が `answered`、`decision` が `deny` です。
-
-コストと使用量の正本は `events` ではなく、egress proxy が報告して API が記録する `provider_usage` テーブルです。
-
-エンジン（Claude Code CLI）自体の telemetry は [Claude Code の連携](#claude-code-연동)を接続したときだけ有効になり、それ以外では OTel 環境変数はエンジンへ渡されません。イベントには assistant テキスト、ツール入出力、質問・権限要求の入力が含まれ、秘密値は三層でマスクします。
-
-1. **エンジンメッセージ整理**: Claude adapter がキーと秘密の値だけを `[伏せたキー: AWS]` や `[伏せた値]` に置き換えてからイベントを作成します。秘密の値がないか確認できなかった文章は載せず、確認できなかったという文に替えます。コロン形式（`password: â¦`）や `password=` の形で名前の付いた値も、値だけをマスクします。
-2. **claim 秘密値置換**: worker がその attempt に渡された秘密値を検索して `[伏せた値]` に置き換えます。base64 や URL エンコードで書かれた値も見つけます。
-3. **プロセスログマスキング**: API・worker・egress proxy の stdout ログは[プロセスログの規則](#masking)（`sanitizeText`）で行単位にマスクします。
-
-#### ログとイベントを伏せる規則 [#masking]
+### ログとイベントを伏せる規則 [#masking]
 
 人が読む文章（回答、進捗の投稿、ツールの呼び出しと結果、承認カード）と保存するイベントでは、キーと秘密の値だけを伏せます。
 
@@ -86,18 +142,12 @@ worker は gateway の応答を受け取るまで送信キューからイベン�
 | 形で見分ける値 | `Bearer …`、`sk-…`、`gh?_…`、`AKIA…`、`ASIA…`、`AIza…`、`npm_…` |
 | アドレスの中のログイン情報 | `https://<user>:<password>@<host>` の資格部分だけ |
 
-- 複数行は 1 行ずつ伏せます。`token: …` のように値がどこで終わるか分からなければ、その後ろをすべて伏せます。
-- 確認できなかった行は、文章を除き、除いたという印だけを残します。
+- `token: …` のように値がどこで終わるか分からなければ、後ろの行まですべて伏せます。
+- 確認できなかった文章は除き、除いたという印だけを残します。
 
-#### アクセス権限と保存期間 [#접근-권한과-보존-기간]
+### 構造化ログ形式 [#구조화-로그-형식]
 
-セッションイベントは `sessions:read` スコープを持つ主体が同一スコープ（ユーザーはワークスペース、API key はキー所有者）内のセッションを閲覧できる場合のみ読めます。共有範囲が `workspace` なら全メンバー、`people`・`team` なら作成者と指定対象のみ閲覧でき、権限外セッションは `404` を返します。エージェント key はそのエージェントのセッションに限定されます。共有範囲は[共有範囲](/sessions/start#공유-범위)、監査閲覧と管理終了は[監査記録と保存期間](/audit#audit-log)および[共有範囲外のセッション](/audit#outside-share-scope)を参照してください。
-
-長く休止したセッションの `events` 行は object store へアーカイブされ、同じ API で読み出せます（[API ガイド](/reference/api-guide)の `410 CURSOR_EXPIRED`）。保存期間はインストール設定 `session_cleanup_after_days`（既定 `0`、オフ）で決まり、有効にすると未使用期限の `7` 日前に通知したあと非表示にし、さらに `7` 日後にイベント・スナップショット・保管 object を完全削除します（セッション ID・コスト・監査記録は残ります）。データ別の保存規則は[データ別保存](/run-server/self-hosting/reference/storage#데이터별-보존)を参照してください。
-
-#### 構造化ログ形式 [#구조화-로그-형식]
-
-stdout ログは行ごとに JSON 一件を出力し、トップレベルに `timestamp`、`level`、`service`、`version`、`event`、`message`、識別子（`request_id`・`session_id`・`turn_id`・`conversation_turn_id`・`attempt_id`・`workspace_id`・`runtime_token_id`）、`trace_id`・`span_id`、`error` を置き、残りの値は `fields` 配下に置きます。全コンポーネントが共通形式のため、`@session_id` でそのセッションが記録された行をすべて集められます。`Egress denied` のように誰の接続か分からない行には、セッションIDがありません。プログラムが捕まえられなかったエラーと失敗したコマンドは、同じ形式の 1 行として stderr に残ります。`LOG_FORMAT=text` にすると、同じ内容を人が読む形で出力します。
+問題のあったセッションの `session_id` で探すと、そのセッションに関する行がすべてのプログラムから出ます。遮断したアドレスを知らせる `Egress denied` のように、誰の接続かわからない行にはセッション ID がありません。番号は行のいちばん上の階層にあり、ほかの値は `fields` の下にあります。`trace_id` と `span_id` はトレースを有効にしたときに出ます。
 
 | レベル | 意味 |
 | --- | --- |
@@ -117,160 +167,22 @@ stdout ログは行ごとに JSON 一件を出力し、トップレベルに `ti
 
 | 番号 | 何の番号か | 検索例 |
 | --- | --- | --- |
-| `request_id` | API が受けた HTTP リクエスト。レスポンスの `X-Request-Id` と同じです | `@request_id:<値>` |
-| `session_id`、`attempt_id`、`workspace_id` | セッション、その実行試行、ワークスペース。セッションを担当する worker のすべての行にあります | `@session_id:<値> service:werft-worker` |
+| `request_id` | API が受けた HTTP リクエスト。応答の `X-Request-Id` と同じです | `@request_id:<値>` |
+| `session_id`, `attempt_id`, `workspace_id` | セッション、その実行の試行、ワークスペース | `@session_id:<値> service:werft-worker` |
 | `turn_id` | セッション内のターン | `@session_id:<値> @turn_id:<値>` |
-| `conversation_turn_id` | セッションなしで答える会話のターン | `@conversation_turn_id:<値>` |
-| `exchange_id` | モデル呼び出し 1 件。成功、`429`、`5xx` のどの行にもあり、`model_calls` と `provider_usage` の `exchange_id`、トレースの `werft.exchange_id` と同じです | `@exchange_id:<値> service:werft-egress-proxy` |
-| `fields.approval_request_id` | 人に尋ねた承認リクエスト | `@fields.approval_request_id:<値>` |
+| `conversation_turn_id` | セッションなしで返答する会話のターン | `@conversation_turn_id:<値>` |
+| `runtime_token_id` | 実行の試行が使うトークン | `@runtime_token_id:<値>` |
+| `exchange_id` | モデル呼び出し一つ。トレースの `werft.exchange_id` と同じです | `@exchange_id:<値> service:werft-egress-proxy` |
+| `fields.approval_request_id` | 人に尋ねた承認の依頼 | `@fields.approval_request_id:<値>` |
 | `fields.mcp_call_id` | Werft MCP と GitHub ツールの呼び出し | `@fields.mcp_call_id:<値>` |
 
-`service` 値は `werft-api`、`werft-metrics`、`werft-scheduler`、`werft-reconciler`、`werft-slack`、`werft-worker`、`werft-conversation-runtime`、`werft-egress-proxy`、`werft-cli`（運用者コマンド・単発 job）、`werft-migrate`（マイグレーション）です。`OTEL_SERVICE_NAME` を変えてもログの `service` は変わらず、ローカルビルドの `version` は `0.0.0-unknown` です。トレース出力を有効にすると、アクティブな span 内で `trace_id` と `span_id` が記録されます。
+`service` でプログラムを絞ります。値は `werft-api`、`werft-scheduler`、`werft-reconciler`、`werft-slack`、`werft-worker`、`werft-conversation-runtime`、`werft-egress-proxy`、`werft-metrics`、`werft-cli`（運用者のコマンド）、`werft-migrate` です。`LOG_FORMAT=text` にすると、人が読む形で出ます。
 
-### 2. コンソールで監視ツールを接続する [#모니터링-연동]
+## 3. Datadog Agent で監視する [#3-datadog-agent-감시-구성]
 
-**ワークスペース設定 > 接続 > モニタリング**で、オーナーが送信先と送信する項目を選び、**テストして接続**を押します。再起動しなくてもすぐに適用され、このサーバーのすべてのワークスペースに適用されます。選んだ項目を一つずつ送ってみて、すべて成功したときだけ保存します。
+Compose の設置で、サーバーと DB、ホストまで Datadog で監視するには、[`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml) を追加します。Agent がコンテナのログ、`/readyz`、読み取り専用の DB 照会、ホストの指標を集めます。コンソールの Datadog 接続と一緒に使うと、ログが二重にたまります。
 
-カードは二つあり、別々に接続します。**Werft サーバー**はサーバー自身が残すデータを、**Claude Code** はセッションと会話で動く Claude Code が残す[詳しいデータ](#claude-code-연동)を送ります。以下の送信先とルールは、どちらのカードにも同じように適用されます。
-
-| 送信先 | 入力する値 | 送る項目 |
-| --- | --- | --- |
-| Grafana Cloud | OTLP エンドポイント、インスタンス ID、API トークン | ログ、メトリクス、トレース |
-| Datadog | サイト、API キー | ログ、メトリクス、トレース |
-| Langfuse | リージョン、プロジェクト ID、シークレットキー | トレース |
-| 直接入力 | OTLP エンドポイント、認証ヘッダー | ログ、メトリクス、トレース |
-
-- **直接入力**は、OTLP/HTTP（protobuf）を受けるどのコレクターでも使えます。エンドポイントには `/v1/logs` のような末尾を付けずに入力します。認証ヘッダーは `Authorization` ヘッダーの値全体（例: `Bearer <トークン>`）です。
-- **社内のコレクター**: 直接入力でエンドポイントがプライベートネットワークのアドレスなら、`http://` と空の認証ヘッダーを受け付けます。公開アドレスには `https://` と認証ヘッダーの両方が必要です。送るたびに、名前が解決されるアドレスで判定し直します。メタデータアドレス、link-local、loopback、Werft サーバー自身のアドレスには送らず、リダイレクトにも従いません。
-- **エンドポイントや送信先を変えると**、保存したキーを新しいアドレスへ送りません。キーを入れ直します。プライベートネットワークのアドレスで認証ヘッダーの欄を空にすると、ヘッダーなしで送ります。
-- 保存したキーはマスターキーで暗号化し、再び表示しません。接続を解除すると削除します。
-
-#### 何が送られるか [#무엇이-나가나]
-
-**Werft サーバー**のカードが送るものです。会話、コード、プロンプト、ツールの入出力は、このカードのどの設定でも送られません。
-
-| 項目 | 内容 |
-| --- | --- |
-| ログ | API、Slack、scheduler、reconciler、egress proxy は、[構造化ログ](#구조화-로그-형식)の行から[決まった項目](/run-server/self-hosting/data-locations#sent-logs)だけを送ります。リポジトリ名、エージェントがリクエストしたアドレスのホスト、Slack のチャンネル ID とユーザー ID が含まれます。エラーの文章は標準出力にだけ残ります。worker と応答サーバーの行は、レベル、イベント名、番号、エラーのコードと種類だけを送ります |
-| メトリクス | [`/metrics` の指標](/run-server/self-hosting/reference/metrics#otlp-이름)を 60 秒ごとに送ります。セッションや人の番号は載せません |
-| トレース | ターン、モデル呼び出し、ツール、API リクエスト、Slack 処理の名前、時刻、長さ、状態、番号、トークン数 |
-
-ほかのプロセスと worker のデータは API が集めて送ります。外へ開く経路は、API から送信先への一つだけです。
-
-- **すでにコンテナのログや `/metrics` を収集していると、同じツールに二重にたまります。** どちらかを止めます。
-- **Werft サーバーが完全に止まったことは、この連携ではわかりません。** コンテナのログや `/metrics` で見守ります。
-- 送れなかったデータは決まった大きさのメモリにだけ置き、いっぱいになるか 3 回失敗すると古いものから捨てます。サーバーを再起動すると残りはなくなります。送信先が遅くても止まっても、セッションと返答は待ちません。捨てた数は標準出力の `monitoring.dropped` の行に残ります。
-- カウンターは、Datadog には前回送ってから増えた値（delta）で、ほかには累積値（cumulative）で送ります。Datadog は累積カウンターに成功と答えて捨てます。
-
-#### Claude Code の連携 [#claude-code-연동]
-
-**Claude Code** のカードを接続すると、セッションと会話の Claude Code が[自身のモニタリングデータ](https://code.claude.com/docs/en/monitoring-usage)を送ります。モデルへのリクエスト、ツールの実行、トークン数を、Claude Code が見たとおりに確認できます。既定では接続されておらず、接続しなければ Claude Code はこのデータを作りません。
-
-| 項目 | 内容 |
-| --- | --- |
-| ログ | モデルへのリクエスト、ツールの実行、エラーなどのイベントの名前、時刻、長さ、モデル、トークン数 |
-| メトリクス | トークン数、推定費用、作業時間、変更した行数 |
-| トレース（ベータ） | 1 ターンのモデルへのリクエストとツールの実行をつなぐ span。Claude Code が名前や形を変えることがあります |
-
-- **セッションとエージェントで探せます。** すべてのデータに、Werft サーバーが確認した `werft.session_id` と `werft.agent_id` を付けます。セッションなしで答える会話には `werft.conversation_id` を付けます。Claude Code が書いたセッションの番号、ユーザーのメールアドレス、アカウントの番号は捨てます。
-- **費用は推定値です。** Claude Code が自分で計算した値なので、実際の請求額と異なることがあります。予算と費用は [Werft の使用量](/usage-and-limits)で確認します。
-- **会話とコードを含める**はオフです。オンにすると、下の表の文章が送信先へ送られます。worker は自分のセッションの認証情報を、API は既知の形式のシークレットを伏せます。登録したシークレットの値は、セッションにはプレースホルダーしか入っていないため、本当の値は送られません。それ以外の、形式が知られていない値は伏せられません。
-- **オンにしても、文章を送るのはワークスペースオーナー全員が見られるセッションだけです。DM、「自分だけ」、非公開チャンネル、相手を選んで共有したセッションは数値だけを送ります。** 文章とは、プロンプト、返答、ツールの入力と結果、コード、会話のタイトル、チャンネル名です。数値とは、トークン数、所要時間、推定費用、エラーなどの値です。セッションなしで返答した会話は、公開チャンネルの文章だけを送ります。ほかのセッションから仕事を任されたセッションは、任せたセッションも同じ条件を満たすときだけ文章を送ります。
-
-  送るたびにその時点の公開範囲を確認するため、途中で公開範囲を狭めたり、チャンネルが非公開に変わったり、ボットがチャンネルから退出したり、チャンネルの連携が解除されたり、セッションや会話を非表示にしたりすると、送信を待っていた文章も送りません。公開範囲を確認できないときも文章を送らず、標準出力に `monitoring.words_left_out` の行を残します。
-- **オーナー全員が見られるものだけを読んだ会話の文章を送ります。** オーナー全員が見られるわけではないセッションやタスク、非公開チャンネルの投稿、一人または一つのチャンネルだけのメモリを読んだり引き継いだりしたセッションと会話は、数値だけを送ります。その会話に続くターンとそこで開いたセッション、分岐したセッションや続きのセッション、任せた仕事の返答を受け取ったセッションも同じです。
-
-  セッションなしで答える会話は、自分のスレッドの投稿、チャンネルの要約、公開チャンネルの投稿だけを読んだときに文章を送ります。ほかのチャンネルの投稿は、検索で見つけたものも、ボットが参加していて今公開だと確認できるチャンネルのものに限ります。その投稿を引き継いだセッションも同じです。
-
-  以前の会話やタスクの一覧、スレッドのタスクの進捗、予約した仕事、リポジトリを読んだり、ほかのエージェントに仕事を任せたり、もう一度確認する時刻を決めたりと、ほかのツールを使ったターンは数値だけを送ります。タスクのタイトルだけを見た場合も同じです。会話から仕事を任されたセッションも数値だけを送ります。見回りの提案から始めたセッションは見回りをしたセッションが、会話で作ったルーティンのセッションはルーティンを書いたターンが、そうしたものだけを読んだときに文章を送ります。社外の人が参加している公開チャンネルで、チャンネルのメモリを使う会話も数値だけを送ります。
-
-  何を読んだかを確認できないときは、文章を送りません。メモリをフォルダーに分ける前にメモリを読んだセッション、開いたターンが残っていないセッション、チャンネルの記録や会話を削除する前に始まったセッションとスレッド、そうした削除があったチャンネルで会話から作ったかどうか分からないルーティンのセッション、確認するセッションとターンが 1,000 個を超える場合がそうです。
-- **オンにする変更は、その後に起動した Claude Code から適用されます。** すでに動いていたセッションは、Claude Code が再び起動した後のターンから送ります。接続を解除したり、項目や**会話とコードを含める**をオフにしたりすると、動いている Claude Code が送るデータも、送信を待っていたデータも、それ以上送りません。変更を処理した api プロセスはすぐに、ほかの api プロセスは 5 秒以内に新しい設定に従います。送信先を変えたり接続し直したりしても、前の接続で受け取った文章は新しい接続へ送りません。
-- 送信先のキーは API にだけあります。Claude Code は worker の中のアドレスへ書き、worker が自分の実行のトークンで API へ渡します。送信先や API の受信アドレスが止まってもターンは待ちません。その間のデータは失われることがあります。
-- `OTEL_` で始まる名前は Werft が使います。API 接続の環境変数名としては登録できません。
-
-| 会話とコードを含める | 送られる文章 |
-| --- | --- |
-| オフ | なし。Werft があらかじめ知っている名前と値だけを送ります。組み込みツールの名前、結果の大きさ、成功したかどうか、登録したモデルの名前などです。MCP ツールやスキルの名前など、一覧にないものは除きます。リクエストとトレースの番号は Werft が作り直します |
-| オン | 上に挙げた会話を除く、プロンプトと返答、ツールの入力（コマンド、ファイルパス、編集内容）。トレースを送る場合はツールの結果も送ります |
-
-#### 接続に失敗したとき [#연결이-실패할-때]
-
-状態は**接続済み**、**一部送信失敗**、**送信失敗**、**未接続**です。失敗すると理由と最後に送った時刻が表示されます。送るものがなくて静かなのは失敗ではありません。送信先が書いた文は画面にもログにも写しません。
-
-| 表示される理由 | すること |
-| --- | --- |
-| 認証に失敗しました（401、403） | トークンやキー、インスタンス ID やサイトが正しいか確認します。Datadog は別のサイトのキーに `403` と答えます |
-| アドレスが見つかりません（404、405） | エンドポイントに `/v1/…` まで書いたか、OTLP を受けないアドレスです |
-| データが大きすぎます（413） | 送信先が一度に受け取る大きさを確認します |
-| リクエストが多すぎます（429）、送信先でエラーが発生しました（5xx） | 少し後に送り直します。続く場合は、送信先の状態と料金プランを確認します |
-| 別のアドレスにリダイレクトされました（3xx） | リダイレクトには従いません。リダイレクト先のアドレスをエンドポイントに入れます |
-| リクエストが拒否されました（そのほかの 4xx） | 送信先が OTLP/HTTP（protobuf）を受けるか確認します |
-| 一部のデータが拒否されました | 送信先がリクエストの一部の記録を拒否しました。送信先の取り込みルールを確認します |
-| 接続できません、応答がタイムアウトしました | サーバーからそのアドレスへ出る経路（ファイアウォール、DNS）を確認します |
-| 使用できないアドレスです | メタデータ、link-local、loopback、Werft サーバー自身のアドレスです。別のアドレスを入れます |
-| 公開アドレスなのに `http://` か、認証ヘッダーがない | `https://` と認証ヘッダーを入れるか、プライベートネットワークのアドレスを使います |
-| 保存済みのキーを読み取れません | サーバーのマスターキーが変わりました。キーを入れ直します |
-
-### 3. OTLP サンプルコレクターを起動する（Grafana LGTM・Langfuse） [#2-otlp-예제-수집기-띄우기]
-
-リポジトリの `infra/observability/` には、単一マシンで OTLP/HTTP 受信を確認する Compose サンプルが二つあります。いずれも Werft スタックとは別に起動し、loopback ポートのみを開く確認用構成です。
-
-| サンプル | ディレクトリ | OTLP/HTTP 受信先 | Web 画面 | 受信シグナル |
-| --- | --- | --- | --- | --- |
-| Grafana LGTM | `infra/observability/lgtm/` | `http://127.0.0.1:26318` | `http://localhost:26000` | トレース、ログ、メトリクス |
-| Langfuse | `infra/observability/langfuse/` | `http://127.0.0.1:25318` | `http://localhost:25000` | トレース |
-
-#### コレクター起動とテストトレース送信 [#수집기-띄우기와-테스트-trace-보내기]
-
-1. リポジトリルートから対象のサンプルコレクターを起動します（Langfuse の初回起動は DB マイグレーションに `1`〜`2` 分かかります）。
-
-```bash
-docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml up -d --wait
-docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --wait
-```
-
-2. `send-test-span.sh` で `werft.turn`・`werft.llm_request`・`werft.tool` から成るテストトレースを送ります。LGTM には `--with-log` を付けて関連ログも送り、ログを受けない Langfuse では省略します。
-
-```bash
-infra/observability/send-test-span.sh http://127.0.0.1:26318 --with-log | tee span.txt
-TRACE_ID=$(sed -n 's/^trace_id=\([0-9a-f]*\) .*/\1/p' span.txt)
-infra/observability/send-test-span.sh http://127.0.0.1:25318
-```
-
-```text
-trace_id=… session_id=ses_test_…
-```
-
-3. Grafana（`http://localhost:26000`、ログイン不要）の **Explore → Tempo** で `trace_id` または TraceQL `{ span.werft.session_id = "<session_id>" }` を検索し、ログは **Explore → Loki** で `{service_name="werft-api"}` を検索します。
-
-#### Langfuse プロジェクトキーと画面マッピング [#langfuse-프로젝트-키와-화면-매핑]
-
-Langfuse サンプルは初回起動時に組織 `Werft local`、プロジェクト `werft-local`、既定アカウント `admin@example.com` / `local-password`、およびサンプルキーペアを初期化します。ローカル外で使う場合は `LANGFUSE_POSTGRES_PASSWORD`、`LANGFUSE_CLICKHOUSE_PASSWORD`、`LANGFUSE_REDIS_PASSWORD`、`LANGFUSE_MINIO_PASSWORD`、`LANGFUSE_SALT`、`LANGFUSE_ENCRYPTION_KEY`（`openssl rand -hex 32` の `64` 文字）、`LANGFUSE_NEXTAUTH_SECRET`、`LANGFUSE_INIT_USER_EMAIL`、`LANGFUSE_INIT_USER_PASSWORD` をすべて新しい値で指定してボリュームを作り直します。
-
-別の API キーを使う場合は、`http://localhost:25000` の **Settings > API Keys > Create new API keys** で発行し、環境変数で collector だけ再起動します。
-
-```bash
-LANGFUSE_PUBLIC_KEY='<public key>' LANGFUSE_SECRET_KEY='<secret key>' \
-  docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --no-deps otel-collector
-```
-
-`http://localhost:25000/project/werft-local/traces/<trace_id>` または **Sessions** で `session_id` を確認します。Langfuse `4.66.0` でのマッピングは次のとおりです。
-
-| span 属性 | Langfuse 画面 |
-| --- | --- |
-| `gen_ai.input.messages` | Input |
-| `gen_ai.output.messages` | Output |
-| `session.id` | Sessions |
-| `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | Generation（モデル名・トークン数） |
-| `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` | Tool（ツール名） |
-| `werft.*` および resource 属性 | Metadata |
-
-### 4. Datadog Agent 監視の構成 [#3-datadog-agent-감시-구성]
-
-Werft アプリは Datadog SDK を内蔵しません。選択式の [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml) overlay を追加すると、固定イメージ `gcr.io/datadoghq/agent:7.83.3` が Docker の JSON stdout ログ、`/readyz`、読み取り専用 PostgreSQL custom query、ホストメトリクスを収集します。定義は [`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions) で管理し、リポジトリのツールや CI は Datadog API を呼び出しません。
-
-#### シークレットファイルと読み取り専用 DB ロールの準備 [#비밀-파일과-읽기-전용-db-역할-준비]
+### シークレットファイルと読み取り専用 DB ロールの準備 [#비밀-파일과-읽기-전용-db-역할-준비]
 
 1. サーバー上に `/etc/werft/datadog.env` を作成し、所有者を `root:root`、権限を `600` に設定します（別パスを使う場合のみ `DATADOG_ENV_FILE` を指定）。
 
@@ -308,75 +220,62 @@ docker compose \
   --profile apps up -d
 ```
 
-Agent は Docker socket とログディレクトリを read-only マウントし、`DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true` で動的 worker ログも収集します。`DD_API_KEY` は `env_file` 経由のみで読み込み、`DD_ENV`・`DD_VERSION` は `--env-file` で unified tags に使われます（`DD_TAGS` は動的 worker へのバージョン伝播用）。`session_id`・`turn_id` は調査用ログ属性のみにとどめ、metric tag や facet にはしません。
+Agent は Docker socket を読み取り専用でマウントし、このサーバーのすべてのコンテナのログを集めます。
 
-#### シグナルと初期 monitor [#신호와-초기-monitor]
+<a id="db-점검-query-계약과-정의-적용" />
 
-すべてのしきい値は初週 `7` 日間で調整する初期値（`threshold_stage:first-week-tuning`）です。ログ由来メトリクス名は [`log-metrics.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-metrics.json) と PostgreSQL custom query が生成します。
+### アラートを設定する [#신호와-초기-monitor]
 
-| リスク | 主なシグナル | 初期しきい値・ウィンドウ | 対応ドキュメント |
+[`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions) に、アラート（`monitors.json`）、ダッシュボード、ログ指標の定義があります。確認してから、各ファイルの `endpoint` に自分で適用します。すでに登録したものがあれば、新しく作らずに直します。しきい値は最初の数日を見ながら調整します。
+
+| アラートの内容 | 見る場所 |
+| --- | --- |
+| 停止依頼の遅延、保存の失敗や遅延、worker が繰り返し落ちるか起動しない、ノード不足 | [止まったセッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| モデルの費用、単価がわからない呼び出し | [設置の上限](/run-server/self-hosting/reference/configuration#설치-상한) |
+| 遮断したアドレス、拒否したトークン、拒否したツール呼び出しの急増 | [セキュリティ事故への対応](/run-server/self-hosting/incident-response) |
+| ディスクや inode が 80% を超えた | [ストレージと上限](/run-server/self-hosting/reference/storage) |
+
+**アラートが出ても、Werft はセッションを止めたり隔離したりしません。** S3 のエラー、モデル提供元の 429 と 5xx、バックアップの失敗、セッションごとのディスク使用量には用意されたアラートがないため、ログで別に見ておきます。
+
+## 4. 試験用のコレクター [#2-otlp-예제-수집기-띄우기]
+
+受ける側がまだなければ、リポジトリの [`infra/observability`](https://github.com/JeongJaeSoon/werft/tree/main/infra/observability) で試します。同じサーバーからだけ接続できる試験用で、本番には使いません。既定のパスワードが公開されているため、ほかの場所から接続できるように開けません。
+
+| 例 | 送る先 | Web 画面 | 受けるもの |
 | --- | --- | --- | --- |
-| interrupt 遅延・結果不明 | `control.result`（`effect_ms`、`outcome`）、`worker.turn.interrupt.stage` | p95 `> 5000`ms（`5`m）、unknown `> 0`（`5`m） | [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| terminate 受付遅延 | `api.request.completed` → `werft.terminate.acceptance.duration_ms` | p95 `> 200`ms（`5`m） | [設定リファレンス](/run-server/self-hosting/reference/configuration#계약) |
-| セッション作成 p95 | `api.request.completed`（`POST /v1/sessions`）→ `werft.session.create.duration_ms` | 初週の観測後に確定 | [設定リファレンス](/run-server/self-hosting/reference/configuration#계약) |
-| checkpoint 失敗 | `worker.checkpoint.failed` → `werft.checkpoint.failed` | count `> 0`（`5`m） | [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| checkpoint pending 経過 | `werft.checkpoint.pending_age_seconds` | max `> 300`s（`5`m） | [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| capture 遅延・サイズ | `worker.checkpoint.result`、`worker.checkpoint.published`、`worker.checkpoint.late` | p95 `> 20,000`ms（`5`m）、late `> 0`、bundle `> 214,748,364`B、manifest `> 6,710,886`B | [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| worker launch・exit 反復 | `werft.launch.failed`、`werft.execution.exited` | launch `> 3`（`10`m）、exit `> 5`（`10`m） | [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| Kubernetes ノード不足 | `werft_sessions_waiting_for_capacity`（`Execution waiting for capacity; no node has room`） | OpenMetrics 例: `max > 0`（`5`m）、`15` 分超でスロット返却 | [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| lease 喪失 | `Expired lease reconciliation completed`、`werft.lease.stale_count` | max `> 0`（`5`m） | [セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| queue 滞留時間 | `werft.queue.oldest_age_seconds` | max `> 30`s（`5`m） | [scheduler の状態を読む](/run-server/self-hosting/recover#scheduler-status) |
-| readyz 可用性 | HTTP check `werft-readyz`（`http.can_connect`） | 直近 `3` 回失敗または `5`m no-data | [設定リファレンス](/run-server/self-hosting/reference/configuration#계약) |
-| provider コスト・単価不明 | `werft.provider.cost_usd_1h`、`werft.provider.fallback_pricing_count_1h`、`werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h、unknown `> 0`/1h | [設置上限](/run-server/self-hosting/reference/configuration#설치-상한) |
-| セキュリティ上の異常（ブロック先、判定器の拒否、ツールの拒否） | `werft.egress.denials_top_attempt_10m`、`event:egress.authorizer.refused` → `werft.egress.authorizer_refusals`（`status`）、`werft.tool.denials_10m`（`basis`） | 実行の試行一つ `> 20`（`10`m）、401・409 それぞれ `> 5`（`10`m）、ツール拒否の合計 `> 20`（`10`m）。自動隔離なし | [メトリクス契約](/run-server/self-hosting/reference/metrics) |
-| ホスト disk・inode | `system.disk.in_use`、`system.fs.inodes.in_use`、手動 `xfs_quota` | `> 0.8`（`10`m） | [ストレージリファレンス](/run-server/self-hosting/reference/storage#계약) |
+| Grafana LGTM | `http://127.0.0.1:26318` | `http://localhost:26000` | ログ、メトリクス、トレース |
+| Langfuse | `http://127.0.0.1:25318` | `http://localhost:25000` | トレース |
 
-S3 5xx・stall（[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)）、provider 429・5xx、ストレージ障害後の全体収束時間、workspace 別 XFS 使用量、legal hold・orphan（[ストレージリファレンス](/run-server/self-hosting/reference/storage#공통-object-store-보호)）、バックアップ失敗（[バックアップと復元](/run-server/self-hosting/backup-and-restore#1-백업)）には個別の monitor 定義がないため、デプロイ後のログと手動点検で補完します。
+<a id="수집기-띄우기와-테스트-trace-보내기" />
 
-#### DB 点検 query 契約と定義の適用 [#db-점검-query-계약과-정의-적용]
+```bash
+docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml up -d --wait
+docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --wait
+```
 
-[`infra/datadog/conf.d/postgres.d/conf.yaml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/conf.d/postgres.d/conf.yaml) の `custom_queries` はすべて読み取り専用の `SELECT` です。
+試験用のトレースを送り、Web 画面で探します。Grafana では **Explore → Tempo** に出ます。
 
-- **queue oldest age**: 未取得かつ visible な `queue_messages.created_at` の最小値と DB 時刻の差です。
-- **checkpoint pending age**: `checkpoint_pending_reason IS NOT NULL` のセッションの `updated_at` 最小値に基づく保守的な下限値です。
-- **`outcome_unknown`**: 直近 `5` 分間に作成された `turns.outcome_unknown = true` の行数です。
-- **stale lease**: `exited`・`lost` 以外の attempt のうち `lease_expires_at < clock_timestamp()` の件数です。
-- **provider コスト**: 直近 `1` 時間の `cost_usd` 合計、`priced_by` が `unknown` または旧 `fallback` の行数、および `billing: none` の誤設定を検知するための `werft.provider.unmetered_tokens_1h`（`priced_by = 'unmetered'` のトークン合計）を計測します。
-- **ブロック先**: 直近 `10` 分に記録された `egress_denials` の行数と、実行の試行一つが記録した行数の最大値です。クエリにはセッション id を書かないため、セッションではなく実行の試行でまとめます。アラートが出たら、セッションはブロック先の記録から探します。
-- **ツールの拒否**: 直近 `10` 分の `tool_call_audits` のうち `decision = 'deny'` の行数を `basis` タグ別に数えます。拒否のない `basis` には series がありません。
+<a id="langfuse-프로젝트-키와-화면-매핑" />
 
-いずれの query も `session_id` を返さず、`log-metrics.json` の group-by も `service`・`env` など低カーディナリティ項目のみを使います。[`log-facets.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-facets.json)、`log-metrics.json`、[`dashboard.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/dashboard.json)、`monitors.json` を確認のうえ、各ファイルの `endpoint` へ手動で適用します。既存の monitor・dashboard・log pipeline は再作成せず更新してください。
+```bash
+infra/observability/send-test-span.sh http://127.0.0.1:26318 --with-log
+infra/observability/send-test-span.sh http://127.0.0.1:25318
+```
 
 ## 確認 [#확인]
 
-1. **LGTM テストトレース確認**: Tempo API で `werft.llm_request werft.tool werft.turn` の三つの span が返ることを確認します。
-
-```bash
-until curl -sf "http://127.0.0.1:26000/api/datasources/proxy/uid/tempo/api/traces/$TRACE_ID" -o trace.json; do
-  sleep 2
-done
-jq -r '[.batches[].scopeSpans[].spans[].name] | sort | join(" ")' trace.json
-```
-
-```text
-werft.llm_request werft.tool werft.turn
-```
-
-2. **Datadog overlay の構成確認**: overlay なしの基本スタックが変わらないことを確認し、overlay 付きの `docker compose config` が `DD_ENV`・`DD_VERSION` 欠落を拒否し、Agent の Docker socket マウントが `ro` で `/etc/werft/datadog.env` のみを読むことを確認します。
-3. **Agent 収集確認**: `datadog-agent` status で Docker ログ、`http_check:werft-readyz`、PostgreSQL custom query がすべて成功していることを確認し、`/readyz` を一時停止して状態遷移と回復を確認します。
+1. コンソールのカードに**接続済み**と出ます。**テスト送信**を押し、監視ツールでデータを探します。
+2. Datadog Agent を使う場合は、Agent の status で Docker のログ、`http_check:werft-readyz`、PostgreSQL の照会が成功しているかを見ます。
 
 ## よくある問題 [#자주-막히는-곳]
 
 - **トレースがコレクターに届かない**: コンソールの[モニタリング](#모니터링-연동)で状態と理由を確認し、**テスト送信**を押します。接続済みなのに一部しか届かない場合は `OTEL_TRACES_SAMPLER` を確認します。
 - **接続済みなのに Slack や worker のデータだけない**: そのプロセスが API の受信アドレスに届いていません。自作の compose ファイルでは、`api`、`slack`、`scheduler`、`reconciler`、`egress-proxy` に同じ `TRACE_INGEST_URL` を入れます。
-- **ツール結果の一部がイベントで `[伏せた値]` になる**: `password: â¦` のように、秘密を表す名前の後の値は mapper がマスクします。文章全体が確認できなかったという文に替わっている場合は、長すぎる（32 MiB 超）か、時間内に検査が終わらなかった文章です。
-- **Langfuse のパスワード変更が反映されない**: 初期アカウントとパスワードはボリューム作成時に固定されるため、`down -v` でボリュームを消してから再起動してください。
 - **Datadog の compose レンダーが失敗する**: `/etc/werft/datadog.env` に `DD_ENV` または `DD_VERSION` がないと `docker compose config` が拒否します。
-- **Datadog monitor が重複作成される**: 既存の monitor・dashboard・log pipeline を変更する場合は create ではなく update で上書きしてください。
 
 ## 元に戻す [#되돌리기]
 
-サンプルコレクターを停止し、保存したテストトレースも削除します。
+コンソールの接続はカードで解除します。試験用のコレクターは、受けたデータごと削除して止めます。
 
 ```bash
 docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml down -v
@@ -387,8 +286,5 @@ Datadog Agent を外すには、Compose コマンドから `-f infra/compose.dat
 
 ## 次に読む [#다음에-읽을-곳]
 
-- [指標収集](/run-server/self-hosting/collect-metrics): Kubernetes の `/metrics` スクレイプとアラート
-- [プラットフォーム指標契約](/run-server/self-hosting/reference/metrics): 公開メトリクス名とラベル
-- [トレース出力設定](/run-server/self-hosting/reference/configuration#트레이스-내보내기): サンプリング、サービス名、受信アドレス
-- [ストレージと上限](/run-server/self-hosting/reference/storage#데이터별-보존): データ別保存期間と削除条件
-- [ストリーミング受信](/reference/api-guide#streaming)
+- [指標の収集](/run-server/self-hosting/collect-metrics): Kubernetes で指標を集め、アラートを設定します
+- [セキュリティ事故への対応](/run-server/self-hosting/incident-response): 疑わしいセッションの記録を集めます
