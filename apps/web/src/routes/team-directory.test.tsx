@@ -550,10 +550,11 @@ describe("the team page", () => {
         ).toEqual(["담당 에이전트 1"]),
       );
       await user.click(screen.getByRole("link", { name: "팀 설정" }));
-      const settings = await screen.findByRole("region", {
-        name: /^담당 에이전트/,
-      });
-      await within(settings).findByRole("link", { name: "일하는 에이전트" });
+      const held = await screen.findByRole("table", { name: "담당 에이전트" });
+      within(held).getByRole("link", { name: "일하는 에이전트" });
+      const settings = screen
+        .getByRole("heading", { name: /^담당 에이전트/ })
+        .closest("section") as HTMLElement;
       expect(within(settings).queryByText("보관한 에이전트") === null).toBe(
         true,
       );

@@ -743,7 +743,8 @@ describe("room", () => {
 
     test("an answer's lines end before the room a scrollbar over them takes", async () => {
       const page = await open(`/sessions/${id}`, 1440, { on });
-      await page.locator('[data-slot="chat-list"]').first().waitFor();
+      // Not the carried words, which are folded.
+      await page.locator('[data-slot="chat-list"]:visible').first().waitFor();
       const [scroller, words] = await page.evaluate(() => {
         const lists = [
           ...document.querySelectorAll('[data-slot="chat-list"]'),

@@ -357,7 +357,8 @@ function Editor({
             >
               <TabsList ref={tabList} variant="line" className={TAB_ROW}>
                 {tabs.map(([id, label]) => (
-                  <TabsTrigger key={id} value={id}>
+                  // A tab of one letter would take a finger's room from the next.
+                  <TabsTrigger key={id} value={id} className="max-lg:min-w-6">
                     {t(label)}
                   </TabsTrigger>
                 ))}
