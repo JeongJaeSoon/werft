@@ -21,6 +21,7 @@ import {
 } from "@werft-ai/ui";
 import { type MouseEvent, type ReactNode, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
+import { AddressWords } from "../components/address-code.tsx";
 import {
   ConnectionPage,
   ConnectionParts,
@@ -209,7 +210,11 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
           <>
             <SettingRow
               title={t("workspaceMcp.register.url")}
-              description={<Code className="wrap-anywhere">{server.url}</Code>}
+              description={
+                <Code className="wrap-anywhere">
+                  <AddressWords address={server.url} />
+                </Code>
+              }
             />
             <SettingRow
               title={t("workspaceMcp.column.auth")}
