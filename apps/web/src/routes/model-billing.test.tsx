@@ -14,7 +14,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
+const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace/model-connections";
 const CONNECTIONS = "/v1/installation/settings/connections";
@@ -70,6 +70,17 @@ const listed = (item: SettingsConnection) =>
 
 const writes = <C extends { readonly method: string }>(calls: readonly C[]) =>
   calls.filter((call) => call.method !== "GET");
+
+/** What each write changes, without the charge it says it was made on. */
+const changesOf = (
+  calls: readonly { readonly method: string; readonly body: unknown }[],
+) =>
+  writes(calls).map((call) => {
+    const { expected_model_billing: _seen, ...change } = call.body as {
+      expected_model_billing: unknown;
+    };
+    return change;
+  });
 
 async function openCharges() {
   const user = await setupUser();
@@ -174,7 +185,14 @@ describe("모델별 비용", () => {
       "lite-internal의 모델별 비용을 저장했습니다. 단가표가 아는 모델 claude-sonnet-5의 호출은 이제 0원으로 셉니다.",
     );
     expect(writes(api.calls).map((call) => [call.path, call.body])).toEqual([
-      [BILLING, { model: "claude-sonnet-5", billing: "none" }],
+      [
+        BILLING,
+        {
+          model: "claude-sonnet-5",
+          billing: "none",
+          expected_model_billing: { billing: "per_token" },
+        },
+      ],
     ]);
     // Nothing on the connection is billed any more.
     await waitFor(() =>
@@ -320,11 +338,69 @@ describe("모델별 비용", () => {
     await screen.findByText(
       "lite-internal의 모델별 비용을 저장했습니다. 단가표가 아는 모델 claude-opus-5의 호출은 이제 0원으로 셉니다.",
     );
-    expect(writes(api.calls).map((call) => call.body)).toEqual([
+    expect(changesOf(api.calls)).toEqual([
       { model: "claude-sonnet-5", billing: "none" },
       { model: "claude-opus-5", billing: "none" },
       { model: "claude-opus-5", billing: "none" },
     ]);
+  });
+
+  test("[보안] 대화상자를 연 뒤 다른 곳에서 바꾼 단가 위에는 저장하지 않고 알리고, 불러오면 지금 값을 보인 채 넣던 글로 저장한다", async () => {
+    const rates = (input: string) =>
+      ({ input, output: "2" }) as SettingsModelBilling["rates"];
+    const priced = (input: string): SettingsModelBilling => ({
+      ...charge("qwen3-coder", "per_token", "admin"),
+      rates: rates(input),
+    });
+    let held = priced("0.5");
+    const { api, services } = renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () => listed(internal([held])),
+      [`POST ${BILLING}`]: async (request: Request) => {
+        const body = (await request.json()) as {
+          expected_model_billing: { rates: { input: string } };
+        };
+        return body.expected_model_billing.rates.input === held.rates?.input
+          ? json(200, { id: "lite-internal", receipt_id: RECEIPT_ID })
+          : apiError(409, "REVISION_CONFLICT", "changed", false, {
+              reason_code: "settings_changed",
+            });
+      },
+    });
+    const { user, dialog } = await openCharges();
+    const output = rateField(ratesGroup(dialog, "qwen3-coder"), "출력");
+    await user.clear(output);
+    await user.type(output, "7");
+    held = priced("9");
+    // The list behind the dialog is read again; the dialog stays on its own.
+    await act(() => services.queryClient.refetchQueries());
+    const save = within(dialog).getByRole("button", { name: "비용 저장" });
+    await user.click(save);
+    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다");
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await within(dialog).findByText(/^지금 저장된 값: .*9/);
+    expect(output).toHaveProperty("value", "7");
+    await user.click(save);
+    await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
+    expect(
+      writes(api.calls).map(
+        (call) =>
+          (call.body as { expected_model_billing: unknown })
+            .expected_model_billing,
+      ),
+    ).toEqual([
+      { billing: "per_token", rates: { input: "0.5", output: "2" } },
+      { billing: "per_token", rates: { input: "9", output: "2" } },
+    ]);
+    expect(changesOf(api.calls).at(-1)).toEqual({
+      model: "qwen3-coder",
+      billing: "per_token",
+      rates: { input: "9", output: "7" },
+    });
   });
 
   test("두 모델을 함께 0원으로 바꾸면 저장 알림이 두 모델을 모두 적는다", async () => {
@@ -579,7 +655,7 @@ describe("운영자 단가", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
-    expect(writes(api.calls).map((call) => call.body)).toEqual([
+    expect(changesOf(api.calls)).toEqual([
       {
         model: "qwen3-coder",
         billing: "per_token",
@@ -602,7 +678,7 @@ describe("운영자 단가", () => {
     }
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
-    expect(writes(api.calls).map((call) => call.body)).toEqual([
+    expect(changesOf(api.calls)).toEqual([
       {
         model: "qwen3-coder",
         billing: "per_token",
@@ -633,7 +709,7 @@ describe("운영자 단가", () => {
     await user.type(output, "5");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
-    expect(writes(api.calls).map((call) => call.body)).toEqual([
+    expect(changesOf(api.calls)).toEqual([
       {
         model: "glm-5",
         billing: "per_token",
@@ -658,7 +734,7 @@ describe("운영자 단가", () => {
     await user.type(rateField(group, "출력"), "0.6");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
-    expect(writes(api.calls).map((call) => call.body)).toEqual([
+    expect(changesOf(api.calls)).toEqual([
       {
         model: "gpt-oss-120b",
         billing: "per_token",
@@ -763,7 +839,7 @@ describe("운영자 단가", () => {
     expect(select(dialog, "qwen3-coder").value).toBe("none");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
-    expect(writes(api.calls).map((call) => call.body)).toEqual([
+    expect(changesOf(api.calls)).toEqual([
       {
         model: "qwen3-coder",
         billing: "none",
@@ -789,7 +865,7 @@ describe("운영자 단가", () => {
     await user.selectOptions(select(dialog, "gpt-oss-120b"), "none");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
-    expect(writes(api.calls).map((call) => call.body)).toEqual([
+    expect(changesOf(api.calls)).toEqual([
       {
         model: "gpt-oss-120b",
         billing: "none",
@@ -820,7 +896,7 @@ describe("운영자 단가", () => {
       await user.click(
         within(dialog).getByRole("button", { name: "비용 저장" }),
       );
-      const sent = () => writes(api.calls).map((call) => call.body);
+      const sent = () => changesOf(api.calls);
       if (billing === "none") {
         await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
         expect(sent()).toEqual([{ model: "qwen3-coder", billing }]);
@@ -844,7 +920,7 @@ describe("운영자 단가", () => {
     await user.type(rateField(group, "출력"), "2");
     await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
     await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
-    expect(writes(api.calls).map((call) => call.body)).toEqual([
+    expect(changesOf(api.calls)).toEqual([
       {
         model: "qwen3-coder",
         billing: "per_token",

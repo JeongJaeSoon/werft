@@ -7,8 +7,22 @@ import {
   AlertTitle,
   Button,
   RefusalNote,
+  Text,
 } from "@werft-ai/ui";
 import { useI18n } from "../i18n/i18n.tsx";
+
+/**
+ * What was read again after a conflict, beside a form that still shows what
+ * its reader put in.
+ */
+export function SavedNow({ value }: { readonly value: string }) {
+  const { t } = useI18n();
+  return (
+    <Text as="p" variant="meta" role="status" className="m-0 wrap-anywhere">
+      {t("agent.conflict.now", { value: value || t("agent.noActive") })}
+    </Text>
+  );
+}
 
 /**
  * Said when settings are not the ones the reader changed: nothing was saved,

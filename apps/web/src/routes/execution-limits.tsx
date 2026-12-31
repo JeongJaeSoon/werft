@@ -43,11 +43,16 @@ import {
   useRole,
   useWithheldReason,
 } from "../auth/guard.tsx";
+import { settingsChanged } from "../components/agent-settings-conflict.tsx";
 import { Notes } from "../components/form-row.tsx";
 import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { LockedNote } from "../components/locked-note.tsx";
 import { useCleanupCounts } from "../components/session-cleanup-counts.ts";
+import {
+  SavedNow,
+  SettingsConflict,
+} from "../components/settings-conflict.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
@@ -79,7 +84,11 @@ const PERMISSION = "installation.settings.manage";
 type Save = UseMutationResult<
   UpdateInstallationConfigResponse,
   ApiError,
-  unknown
+  {
+    readonly value: unknown;
+    /** What a list was changed from; a single value needs none. */
+    readonly seen?: unknown;
+  }
 >;
 
 const entryOf = (config: InstallationConfig, name: LimitName) =>
@@ -362,10 +371,15 @@ function useSaveLimit(name: LimitName): Save {
   const cache = useQueryClient();
   const notify = useNotify();
   return useMutation({
-    mutationFn: (value) =>
+    mutationFn: ({ value, seen }) =>
       unwrap(
         client.PATCH("/v1/installation-config", {
-          body: { [limitOf(name).key]: value },
+          body: {
+            [limitOf(name).key]: value,
+            ...(name === "redirects"
+              ? { expected_packages_redirect_hosts: seen as string[] }
+              : {}),
+          },
         }),
       ),
     onSuccess: ({ receipt_id: _receipt, ...next }) => {
@@ -492,7 +506,7 @@ function LimitRow({
               disabled={cannotTurnOn}
               aria-disabled={save.isPending || undefined}
               onCheckedChange={(next) => {
-                if (!save.isPending) save.mutate(next);
+                if (!save.isPending) save.mutate({ value: next });
               }}
             />
           ) : undefined
@@ -606,6 +620,12 @@ function LimitDialog({
   const { rule } = limitOf(name);
   const entry = entryOf(config, name);
   const [draft, setDraft] = useState<Draft>(() => draftOf(rule, entry.value));
+  // What the draft was begun on; the settings may be read again meanwhile.
+  const [seen, setSeen] = useState<unknown>(entry.value);
+  const [readAgain, setReadAgain] = useState(false);
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const conflict = save.error !== null && settingsChanged(save.error);
   const [invalid, setInvalid] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const value = savedValue(rule, draft);
@@ -615,14 +635,15 @@ function LimitDialog({
   const change = (next: Draft) => {
     setDraft(next);
     setInvalid(false);
-    save.reset();
+    if (!conflict) save.reset();
   };
   const send = () =>
-    save.mutate(value, {
-      onSuccess: onClose,
-      onError: () => setConfirming(false),
-    });
+    save.mutate(
+      { value, seen },
+      { onSuccess: onClose, onError: () => setConfirming(false) },
+    );
   const submit = () => {
+    if (conflict) return;
     if (value === null) setInvalid(true);
     else if (same(entry.value) && !entry.blocked) onClose();
     // Turning the cleanup on deletes sessions: said once, before the save.
@@ -648,12 +669,13 @@ function LimitDialog({
         title={title}
         description={t(`limits.${name}.hint`)}
         error={
-          save.error && !refused
+          save.error && !refused && !conflict
             ? refusalText(t, save.error, PERMISSION, role)
             : null
         }
         submitLabel={t("limits.save")}
         pendingLabel={t("limits.saving")}
+        blocked={conflict}
         onSubmit={submit}
       >
         <div className="flex min-w-0 flex-col gap-2">
@@ -703,6 +725,25 @@ function LimitDialog({
               ),
             ]}
           />
+          {conflict ? (
+            <SettingsConflict
+              read={() =>
+                cache.fetchQuery({
+                  ...installationConfigQuery(client),
+                  staleTime: 0,
+                })
+              }
+              refusal={(failure) => refusalText(t, failure, PERMISSION, role)}
+              onReloaded={(latest) => {
+                setSeen(entryOf(latest, name).value);
+                setReadAgain(true);
+                save.reset();
+              }}
+            />
+          ) : readAgain ? (
+            // Only the hosts are sent with what they were changed from.
+            <SavedNow value={(seen as string[]).join(", ")} />
+          ) : null}
         </div>
       </FormDialog>
       <ConfirmDialog

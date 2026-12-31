@@ -11,7 +11,7 @@ import {
 } from "../test-support/fake-secrets.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 const PAGE = "/settings/workspace/secrets";
 const ID = crypto.randomUUID();
@@ -28,6 +28,13 @@ const routes = (connections: List, destinations: readonly unknown[] = []) => ({
 const SEVEN = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 /** As the list tells of one that goes with every request. */
 const EVERY = { methods: null, follows_allowed: false };
+/** What the dialog tells it read, of each choice. */
+const READS = {
+  methods: ["GET", "HEAD", "OPTIONS"],
+  path_patterns: [] as string[],
+  follows_allowed: true,
+};
+const ALL = { ...EVERY, path_patterns: [] };
 const allowed = (host: string) => ({
   id: crypto.randomUUID(),
   agent_id: null,
@@ -356,8 +363,57 @@ describe("[보안] the workspace's secrets", () => {
         api.calls
           .filter(({ method }) => method !== "GET")
           .map(({ method, body }) => [method, body]),
-      ).toEqual([["PATCH", { methods }]]);
+      ).toEqual([
+        ["PATCH", { methods, expected_rules: now === "읽기만" ? READS : ALL }],
+      ]);
     });
+
+  test("[보안] rules changed elsewhere since the dialog opened stand: the reader is told, sees them, and saves the choice made over them", async () => {
+    const stored = (over: object) =>
+      shared("SENTRY_TOKEN", "sentry.example.com", { id: ID, ...over });
+    let held = stored({});
+    const { api, services } = renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${WORKSPACE_LIST}`]: () => json(200, { connections: [held] }),
+      [`PATCH ${WORKSPACE_LIST}/${ID}`]: async (request: Request) => {
+        const { expected_rules } = (await request.json()) as {
+          expected_rules: typeof READS;
+        };
+        return expected_rules.path_patterns.length ===
+          held.path_patterns?.length
+          ? json(200, { id: ID })
+          : apiError(409, "REVISION_CONFLICT", "changed", false, {
+              reason_code: "settings_changed",
+            });
+      },
+    });
+    const { user, dialog } = await openChange("SENTRY_TOKEN");
+    const all = within(dialog).getByRole("radio", { name: "모든 요청" });
+    await user.click(all);
+    const theirs = {
+      methods: ["GET"],
+      path_patterns: ["^/api/"],
+      follows_allowed: false,
+    };
+    held = stored(theirs);
+    await act(() => services.queryClient.refetchQueries());
+    const save = within(dialog).getByRole("button", { name: "저장" });
+    await user.click(save);
+    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다");
+    await user.click(
+      within(dialog).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await within(dialog).findByText(/^지금 저장된 값: .*GET.*\^\/api\//);
+    expect(all.getAttribute("aria-checked")).toBe("true");
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      api.calls.filter(({ method }) => method === "PATCH").map((c) => c.body),
+    ).toEqual([
+      { methods: SEVEN, expected_rules: READS },
+      { methods: SEVEN, path_patterns: [], expected_rules: theirs },
+    ]);
+  });
 
   test("[보안] limits set through the API are shown, kept while no choice is made even as a new value is saved, and gone once one is", async () => {
     const { api } = renderAt(PAGE, {
@@ -402,7 +458,18 @@ describe("[보안] the workspace's secrets", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(writes()).toEqual([
       valueSaved,
-      ["PATCH", { methods: null, path_patterns: [] }],
+      [
+        "PATCH",
+        {
+          methods: null,
+          path_patterns: [],
+          expected_rules: {
+            methods: ["GET", "POST"],
+            path_patterns: ["^/api/"],
+            follows_allowed: false,
+          },
+        },
+      ],
     ]);
   });
 
