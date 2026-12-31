@@ -1,8 +1,16 @@
 #### Release that lets a session whose resume failed go on [#재개하다-실패해-멈춘-세션을-이어-가는-릴리스]
 
-Read this only if your installation has a session that stopped in "Needs recovery" because its checkpoint could not be restored when it was resumed from a pause. The same goes for one that stopped as it resumed because someone answered the request it waited on, or sent a message to a session paused for heavy token use. Up to `v0.9.0`, such a session does not offer **Retry the restore**. From this release on it does, and a session that an earlier release already left stopped goes on after you upgrade, too.
+Read this only if your installation has a session that stopped in "Needs recovery" because its checkpoint could not be restored when it was resumed from a pause. The same goes for one that stopped as it resumed because someone answered the request it waited on, or sent a message to a session paused for heavy token use. Up to `v0.9.0`, such a session does not offer **Open again**. From this release on it does, and a session that an earlier release already left stopped goes on after you upgrade, too.
 
 - **Before you upgrade**, do not choose **Start over** on such a session, and leave it as it is. Starting over does not bring back changes in the workspace that were not pushed.
-- **After you upgrade**, fix what made the restore fail, and choose **Retry the restore** on the session's page. Through the API, send `retry_restore` ([Recovery](/run-server/self-hosting/recover)). The session goes on from its checkpoint, and changes that were not pushed come back as far as the checkpoint holds them. Answers and messages it already received are kept and handled next.
-- For a session that you resumed while rolled back to `v0.8.0`, upgrading to this release removes the cause, so choose it right after you upgrade.
+- **After you upgrade**, fix what made the restore fail, and choose **Open again** on the session's page. Through the API, send `retry_restore` ([Recovery](/run-server/self-hosting/recover)). The session goes on from its checkpoint, and changes that were not pushed come back as far as the checkpoint holds them. Answers and messages it already received are kept and handled next.
+- For a session that you resumed while rolled back to `v0.8.0`, upgrading to this release removes the cause, so there is nothing else to fix.
 - You can roll back to `vPREVIOUS`. The database does not change. While rolled back, such a session does not offer the button, and it does again after you upgrade.
+
+**If you rolled back and upgraded again, confirm that the server and the worker are both on the new release before you choose it.** Run this from the checkout of the release you upgraded to.
+
+```bash
+scripts/test-ops.sh status
+```
+
+The `IMAGE` of the server containers, and `images.control_host`, `images.egress_proxy` and `images.worker` on the `release:` line, must match the release file you upgraded with, and there must be no `UNFINISHED upgrade to:` line. If you chose it before you confirmed this, confirm it and then send a message to the session again. The session goes on.
