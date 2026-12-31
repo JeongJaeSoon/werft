@@ -8,6 +8,7 @@ import {
   type ScheduledWorkRefusal,
   type ScheduledWorkToolArgs,
 } from "@werft-ai/contracts";
+import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
 import type { Caller } from "../access-control/index.ts";
 import { errorResult, jsonResult } from "../extensions/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
@@ -109,7 +110,7 @@ type Acted =
       outcome: "to_do_themselves";
       told: NonNullable<ReturnType<typeof ownWorkAnswer>>;
     }
-  | { outcome: "no_such_channel" }
+  | { outcome: "not_made"; error: AgentError }
   | { outcome: "refused"; reason: ScheduledWorkRefusal };
 
 const LIST_READ_SO = [
@@ -385,14 +386,18 @@ export function createScheduledWorkTool(deps: {
         now(),
       );
       return told === null
-        ? refused("bad_time")
+        ? { outcome: "not_made", error: agentError("SCHEDULE_UNCLEAR") }
         : { outcome: "to_do_themselves", told };
     }
     if (caller === null) return denied(asker);
     const timeZone = routine.time_zone ?? own;
-    if (timeZone === null) return refused("bad_time");
+    if (timeZone === null) {
+      return { outcome: "not_made", error: agentError("SCHEDULE_UNCLEAR") };
+    }
     const target = await deps.channelNamed(turn, caller, channel);
-    if (target === null) return { outcome: "no_such_channel" };
+    if (target === null) {
+      return { outcome: "not_made", error: CHANNEL_NOT_THERE() };
+    }
     if (target === "unavailable") return refused("unavailable");
     const { name, instructions, schedule } = routine;
     const offered = await deps.routineCards.offer(caller, {
@@ -472,8 +477,8 @@ export function createScheduledWorkTool(deps: {
             return jsonResult(acted.up);
           case "to_do_themselves":
             return jsonResult(acted.told);
-          case "no_such_channel":
-            return errorResult(CHANNEL_NOT_THERE());
+          case "not_made":
+            return errorResult(acted.error);
           case "not_holder":
           case "refused":
             return errorResult(
@@ -517,7 +522,7 @@ export function createScheduledWorkTool(deps: {
           return { outcome: "asked" };
         case "started":
         case "to_do_themselves":
-        case "no_such_channel":
+        case "not_made":
           throw new Error("A runtime from before it asks for no such thing");
         case "listed":
         case "refused":

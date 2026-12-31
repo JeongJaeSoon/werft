@@ -130,6 +130,13 @@ describe("a routine's card in Slack", () => {
       }),
     );
     expect(new Set(seen.map(String)).size).toBe(15);
+    // A new one is a draft that is started, as a channel's other drafts are.
+    const started = (["ko", "ja", "en"] as const).map(
+      (locale) => drawn(card({ act: "make" }), locale).button?.text,
+    );
+    expect(started).toMatchObject(
+      ["시작", "開始", "Start"].map((text) => ({ text })),
+    );
   });
 
   test("[보안] what is written in a routine mentions nobody and links nowhere", () => {

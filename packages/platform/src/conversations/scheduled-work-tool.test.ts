@@ -719,7 +719,14 @@ describe("new work at a set time, asked for in a one-to-one talk", () => {
     const past = { kind: "once", date: "2026-12-01", time: "09:00" };
     expect(
       await use({ ...MAKE, changes: { ...MAKE.changes, schedule: past } }),
-    ).toEqual({ refused: "time_not_taken" });
+    ).toEqual({ refused: "schedule_unclear" });
+    // No zone given, and none known of the person's.
+    expect(
+      await rig([], { place: DM, zone: null }).use({
+        ...MAKE,
+        channel: "#deploys",
+      }),
+    ).toEqual({ refused: "schedule_unclear" });
     const { name: _name, ...unnamed } = MAKE.changes;
     for (const bad of [
       { action: "make" },
