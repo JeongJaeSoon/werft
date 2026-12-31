@@ -850,10 +850,7 @@ export function destinationOf(denial: {
 }
 
 /** The phases of a status event that no session state names. */
-const OWN_PHASES: ReadonlySet<unknown> = new Set([
-  "interrupting",
-  "engine_stopped",
-]);
+const OWN_PHASES = new Set<unknown>(["interrupting", "engine_stopped"]);
 
 export interface SessionChatProps {
   /** Where its files are downloaded from; without it none are. */
