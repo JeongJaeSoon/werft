@@ -464,11 +464,12 @@ describe("a session shown to people chosen for it, no owner among them", () => {
   });
 
   test("counts an owner who is one no more, or was deactivated, as none", async () => {
-    const [former, away] = [
+    const [former, away, gone] = [
+      await person(db, world.workspaceId, "owner"),
       await person(db, world.workspaceId, "owner"),
       await person(db, world.workspaceId, "owner"),
     ];
-    const id = await shared(former, away);
+    const id = await shared(former, away, gone);
     const refusal = async () => {
       const found = await preview(id);
       return found.outcome === "found" ? found.rights.delete : found.outcome;
@@ -481,11 +482,39 @@ describe("a session shown to people chosen for it, no owner among them", () => {
     await db.execute(sql`
       UPDATE memberships SET disabled_at = now()
       WHERE user_id = ${idOf(away)}::uuid`);
+    expect(await refusal()).toBe("owner_in_share");
+    await db.execute(sql`
+      UPDATE users SET disabled_at = now()
+      WHERE id = ${idOf(gone)}::uuid`);
     expect(await refusal()).toBeNull();
+  });
+
+  test("counts the owner whose session it is", async () => {
+    const id = await openedSession(db, world, world.primaryOwner, null);
+    await shareWith(db, id, { people: [colleague] });
+    expect(await preview(id)).toMatchObject({
+      rights: { hide: "unseen", delete: "owner_in_share" },
+    });
   });
 });
 
 describe("a session its person alone sees, opened from a channel's thread", () => {
+  test("is the thread's to who is in the private channel now, though nothing else is of that thread", async () => {
+    world = await hidingWorld(db, "private_channel");
+    const { conversationId } = await hidingThread(db, world, thread());
+    const mine = await aloneInThread(db, world, world.admin, thread());
+    const hides = async (privateChannels: string[]) => {
+      const found = await store.preview({
+        ...act(),
+        viewer: { ...act().viewer, privateChannels },
+        ref: byId(mine),
+      });
+      return found.outcome === "found" ? found.rights.hide : found.outcome;
+    };
+    expect(await hides([])).toBe("unseen");
+    expect(await hides([conversationId])).toBeNull();
+  });
+
   test("is deleted with the whole thread and every session opened there", async () => {
     const ts = thread();
     const original = await hidingThread(db, world, ts);
