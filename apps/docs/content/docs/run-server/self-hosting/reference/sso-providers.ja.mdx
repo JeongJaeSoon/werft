@@ -7,28 +7,17 @@ audience: "プライマリーオーナー"
 outcome: "プロバイダーごとの入力値と画面の理由コードを調べます"
 ---
 
+**プロバイダーごとに入れる値と、失敗したとき画面に表示される理由コードを調べる場所です。** つなぐ手順は [SSO ログイン](/run-server/self-hosting/sso)にあります。実際のサーバーで確認したのは Keycloak だけです。Google Workspace、OneLogin、Entra ID、Okta は試験用の IdP でだけ確認しました。食い違いは [issue](https://github.com/JeongJaeSoon/werft/issues) で知らせてください。
+
 <a id="계약" />
-## 契約
-
-このページは [SSO ログイン](/run-server/self-hosting/sso)の値をプロバイダーごとに調べる場所です。werft 側の値（画面の名前、状態、理由コード）は werft のコードが決めたものです。IdP 側の画面とメニューの名前は各プロバイダーが変えることがあるので、プロバイダーのドキュメントも合わせて見てください。
-
+<a id="契約" />
 <a id="확인-상태" />
-### 確認の状態
-
-| プロバイダー | 確認した方法 |
-| --- | --- |
-| Keycloak | 実際の Keycloak サーバーで、プロバイダーの追加、テストログイン、オン、ログイン、最初の参加、招待での参加、アカウントの接続と接続の要求、許可ドメインと未検証アドレスの拒否、オフとセッションの切断、誤った PKCE verifier の拒否、パスワードログインを閉じること、復旧コマンドを確認しました |
-| Google Workspace | 公開ドキュメントの形をまねた試験用 IdP でだけ確認しました。実際の Google Workspace では未確認です |
-| OneLogin | 試験用 IdP でだけ確認しました。実際の OneLogin では未確認です。特に、client secret を使うアプリで OneLogin が誤った PKCE verifier を拒否するかはわかりません |
-| Microsoft Entra ID | 試験用 IdP でだけ確認しました。実際の Entra ID では未確認です |
-| Okta | 試験用 IdP でだけ確認しました。実際の Okta では未確認です |
-
-実際のプロバイダーで食い違いを見つけたら、テストログインの理由コードと一緒に [issue](https://github.com/JeongJaeSoon/werft/issues) で知らせてください。
-
+<a id="確認の状態" />
+<a id="許可ドメインなしで招待なしで参加がオンのプロバイダー" />
 <a id="공급자별-값" />
 ## プロバイダーごとの値
 
-どのプロバイダーでも werft に入れる値は四つです: Issuer、Client ID、Client secret、Client 認証方式。IdP には画面の **Redirect URI** を一つ登録します。werft が要求する scope は `openid email profile` で、常に PKCE（S256）を送ります。
+どのプロバイダーでも Werft に入れる値は四つです: Issuer、Client ID、Client secret、Client 認証方式。IdP には画面の **Redirect URI** を一つ登録します。Werft が要求する scope は `openid email profile` で、常に PKCE（S256）を送ります。
 
 | プロバイダー | Issuer の形 | メールの確認 | 招待なしで参加 |
 | --- | --- | --- | --- |
@@ -40,115 +29,103 @@ outcome: "プロバイダーごとの入力値と画面の理由コードを調�
 
 「メールの確認」がないプロバイダーの人は、招待リンクかアカウントの接続でだけ入ります。そうしたプロバイダーに許可ドメインを入れると、すべてのログインが拒否されます（`403`）。
 
-**招待なしで参加**は、どのプロバイダーでも許可ドメインが一つ以上あるときだけオンにできます。会社の IdP にもゲストや協力会社のアカウントが混ざりやすく、ドメインなしでオンにすると、その IdP のアカウントなら誰でもメンバーとして入るためです。
-
 <a id="허용-도메인-없이-초대-없이-가입이-켜진-공급자" />
-### 許可ドメインなしで招待なしで参加がオンのプロバイダー
 
-このルールの前に、許可ドメインなしで**招待なしで参加**をオンにしたプロバイダーはそのままです。ログインも参加も以前どおりです。プロバイダーの画面の**招待なしで参加**の行に警告が表示されます。こうしたプロバイダーでは、プロバイダーがメールアドレスを保証したアカウントなら誰でも招待なしでメンバーとして入ります。アドレスを保証しないプロバイダー（上の表で「メールの確認」がないもの）では、招待なしの参加は起きません。
+<Callout type="warn" title="許可ドメインがないと、招待なしで参加はオンにできない">
+ドメインがないと、アドレスを証明する IdP では、ゲストや協力会社のアカウントまで、誰でもメンバーになります。このルールができる前にオンにしたプロバイダーは今もそのように開いているため、確認します。
+</Callout>
 
-- 名前、client ID、secret など、ほかの設定は以前どおり変更できます。
-- **参加条件**のルールを保存するには、許可ドメインを一つ以上書くか、ログインの設定画面で**招待された人のみ**をオンにします。どちらでもなければ `400 jit_requires_domains` で拒否されます。
-- アドレスを保証するプロバイダー（Okta、Keycloak など）では許可ドメインを書きます。その前に、メンバー一覧ですでに参加したメンバーのメールドメインを確認してください。すでに参加したアカウントは残りますが、許可ドメインの外のアカウントは次のログインから拒否されます（接続済みのアカウントも同じです）。
-- アドレスを保証しないプロバイダー（Entra ID、既定の設定の OneLogin）では許可ドメインを書かず、**招待された人のみ**をオンにします。許可ドメインを書くとアドレスが証明されていないアカウントはすべて拒否されるため、接続済みのアカウントもログインできなくなります。
+そのようなプロバイダーは、画面の**招待なしで参加**の行に警告が表示されます。直し方はプロバイダーによって違います。どちらもせずに**参加条件**を保存すると、`400 jit_requires_domains` で拒否されます。
 
-### 再ログインによる本人確認 [#reauth]
-
-パスワードがなく SSO だけでログインするプライマリーオーナーは[役割を移すとき](/members#primary-owner)に、オーナーとプライマリーオーナーは[非表示の会話の削除](/hidden-conversations#once-deleted)を予約するときに、再ログインして本人であることを示します。werft は IdP に再ログインを要求し（`max_age=0`、Google 以外では `prompt=login` も）、返ってきた id_token の `auth_time` が要求した時刻以降かを確かめます。`auth_time` と `iat` の間隔を、要求してから戻るまでにかかった時間と比べるので、サーバーと IdP の時計がずれていてもかまいません。どちらの値も秒単位なので、1 秒までは許容します。`auth_time` がないか、要求する前の時刻の場合は、移すことも予約することもしません。プロバイダーの名前ではなく、この値だけで決めます。1 回の再ログインで移せる、または予約できるのは 1 回だけです。
-
-`auth_time` を返さないログインサービス（Google など）だけでログインし、パスワードのないオーナーとプライマリーオーナーは、先にパスワードを作成して本人確認に使います。コンソールのパスワードの**作成**も同じ本人確認を求めるため、次の順で作成します。
-
-1. オーナーがサーバーの運用者に、パスワードを作成するリンクを依頼します。
-2. 運用者は、依頼した人がそのオーナーかを別の方法で確認し、[ログイン復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)の `reset-password` でリンクを作って送ります。
-3. オーナーがリンクを開いてパスワードを作成し、これまでどおり会社のログインで再ログインします。
-4. 役割を移すときや非表示の会話の削除を予約するときに、そのパスワードを入力します。
-
-パスワードログインをオフにしている間も使えます。その間、プライマリーオーナーではないオーナーは、このパスワードではログインできず、本人確認にだけ使います。
-
-パスワードのない人が[ログイン方法を連携するとき](/run-server/self-hosting/sso#8-계정-연결과-끊기)も、同じ方法で確認します。違いは一つです。`auth_time` がなくても連携はできますが、その方法は **未確認** で、ここで説明する本人確認には使えません。`auth_time` が要求する前の時刻の場合は連携しません。メールアドレスが同じで[自動連携された方法](/run-server/self-hosting/sso#8-계정-연결과-끊기)と、この機能より前に既存のアカウントに連携した方法も **未確認** です。元の方法でログインできないプライマリーオーナーは、[運用者コマンド](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)で役割を移します。
-
-| プロバイダー | `auth_time` |
-| --- | --- |
-| Google Workspace | Google は、認証リクエストの `claims` で `auth_time` を求め、設定で有効にしたアプリにだけ送ります。werft は `claims` で求めないため届きません。本人確認には、上の手順で作成したパスワードを使います |
-| Microsoft Entra ID | アプリ登録のオプションの要求（ID トークン）に `auth_time` を追加すると届きます |
-| そのほかの OIDC プロバイダー | 標準では、`max_age` を受け取ったプロバイダーは `auth_time` を送ります。送らない場合は、本人確認に上の手順で作成したパスワードを使います |
+- **アドレスを証明するプロバイダー**（Google、Okta、Keycloak）では許可ドメインを書きます。先にメンバー一覧でメールのドメインを見ます。ドメイン外のアカウントは、接続済みでも次のログインから拒否されます。
+- **証明しないプロバイダー**（Entra ID、既定の設定の OneLogin）では、ログインの設定画面で**招待された人のみ**をオンにします。許可ドメインは書きません。
 
 ### Google Workspace
 
-IdP で作るもの: Google Cloud コンソールで OAuth client を Web アプリケーションとして作成し、承認済みのリダイレクト URI に画面の **Redirect URI** を入れます。受け取った client ID と client secret を werft に入れます。
+IdP で作るもの: Google Cloud コンソールで OAuth client を Web アプリケーションとして作成し、承認済みのリダイレクト URI に画面の **Redirect URI** を入れます。受け取った client ID と client secret を Werft に入れます。
 
-| werft の値 | 入れるもの |
+| Werft の値 | 入れるもの |
 | --- | --- |
 | Issuer | `https://accounts.google.com` |
 | Client 認証方式 | 初期値（`client_secret_basic`） |
 | 検証済みメール | **要求する**。Google のプロバイダーではオフにできません |
 | 許可ドメイン | Workspace のドメイン。**招待なしで参加**をオンにするには必要です |
 
-Google だけのルール:
-
-- メールの確認: `email_verified` が `true` で、アドレスが `gmail.com` であるか、アカウントの Workspace のドメイン（`hd`）と同じである必要があります。Google アカウントに付けた別ドメインのアドレスは、ログインはできますが証明されたアドレスとは見なしません。
-- 許可ドメインがあると Workspace アカウントだけを受け付けます。`hd` がアドレスのドメインと同じで、リストにある必要があります。個人の `gmail.com` アカウントは、リストに `gmail.com` を入れても入れません。
-- 許可ドメインが一つなら、werft は Google に `hd` を渡し、そのドメインのアカウントを先に選ばせます。判定は戻ってきた token でやり直します。
-- id_token の `iss` がスキームなしの `accounts.google.com` でも受け付けます。
-- Google は認可応答に `iss` を付けると表明しているので、戻ってきたアドレスに `iss` がなければ拒否します（`response_issuer_mismatch`）。
-- 同じ Google アカウントの `sub` は OAuth client が違っても同じです。client を作り直しても既存の接続は生きます。
+- `gmail.com` か、アカウントの Workspace ドメイン（`hd`）のアドレスだけを証明されたものと見なします。Google アカウントに付けた別ドメインのアドレスは証明されません。
+- 許可ドメインがあると、Workspace アカウントだけを受け付けます。リストに `gmail.com` を入れても、個人のアカウントは入れません。
+- OAuth client を作り直しても、既存の接続はそのまま使えます。
 
 ### OneLogin
 
-IdP で作るもの: OneLogin の管理画面で OpenID Connect アプリを作成します。Application Type は Web、Token Endpoint の認証方式は Basic か POST にします。「None (PKCE)」には werft は対応していません。Redirect URI に画面の値を入れます。
+IdP で作るもの: OneLogin の管理画面で OpenID Connect アプリを作成します。Application Type は Web、Token Endpoint の認証方式は Basic か POST にします。「None (PKCE)」には Werft は対応していません。Redirect URI に画面の値を入れます。
 
-| werft の値 | 入れるもの |
+| Werft の値 | 入れるもの |
 | --- | --- |
 | Issuer | `https://<subdomain>.onelogin.com/oidc/2` |
 | Client 認証方式 | OneLogin アプリで選んだ方式と同じもの。OneLogin アプリは方式を一つだけ受け付けます。違うとテストが `code_refused` で失敗します |
 | 検証済みメール | 既定の設定では**要求しない**。要求すると、すべてのログインが `email_unverified` で拒否されます |
 | 許可ドメイン | 既定の設定では空にします |
 
-OneLogin は既定では `email_verified` を送りません。そのため、既定の設定の OneLogin の人はアドレスが証明されません。招待リンクで参加し、既存のアカウントはログインしてから接続します。**招待なしで参加**は使えません。OneLogin の管理者がカスタム属性 `email_verified`（値 `true`）を作り、アプリの parameter として id_token に入れると、アドレスが証明されるので、**検証済みメール**を要求し、許可ドメインと**招待なしで参加**を使えます。この属性は、OneLogin でユーザーが自分のメールを変更できない場合にだけ入れてください。どちらかはテストログインの結果の `email_verified` で確認します。
+OneLogin は既定では `email_verified` を送らないため、アドレスは証明されません。人は招待リンクで参加するか、ログインしてからアカウントを接続します。アドレスを証明するには、カスタム属性 `email_verified`（値 `true`）を作り、アプリの parameter として id_token に入れます。**ユーザーが自分のメールを変更できない場合にだけ入れます。** 入ったかはテストログインの結果で確認します。
 
 ### Microsoft Entra ID
 
 IdP で作るもの: Entra 管理センターのアプリの登録で、Web プラットフォームの redirect URI に画面の値を入れ、client secret を作成します。id_token に `email` を入れるには、オプションの要求に `email` を追加します。
 
-| werft の値 | 入れるもの |
+| Werft の値 | 入れるもの |
 | --- | --- |
 | Issuer | `https://login.microsoftonline.com/<tenant-id>/v2.0`。`<tenant-id>` はディレクトリ（テナント）ID です |
 | Client 認証方式 | 初期値 |
 | 検証済みメール | **要求しない**。要求すると、すべてのログインが拒否されます |
 | 許可ドメイン | 空にします |
 
-Entra ID だけのルール:
-
-- `common`・`organizations` の issuer は、設定ドキュメントの issuer が `{tenantid}` のひな形なので、`issuer_mismatch` で作成できません。テナントごとの issuer を使います。
-- Entra ID は `email_verified` を送りません。人は招待リンクで参加するか、ログインしてから接続します。**招待なしで参加**は使えません。
-- id_token に `email` がなければ、werft は UserInfo endpoint に一度問い合わせます。それでもアドレスは証明されません。
-- Entra ID の `sub` はアプリの登録ごとに異なります。client ID を別のアプリの登録のものに変えると、全員の接続が切れます。
-- client secret には期限があります。期限の前に、プロバイダーをオンのまま新しい secret を入れ、テストログインで切り替えます（[元に戻す](/run-server/self-hosting/sso#되돌리기)）。
-- 設定ドキュメントは PKCE への対応を表明しませんが、werft は PKCE を送ります。
+- `common` と `organizations` の issuer は使えません（`issuer_mismatch`）。テナントごとの issuer を使います。
+- アドレスが証明されないため、人は招待リンクで参加するか、ログインしてからアカウントを接続します。
+- **client ID を別のアプリの登録のものに変えません。** 全員の接続が切れます。
+- client secret には期限があります。その前に、プロバイダーをオンのまま新しい secret を入れ、テストログインで切り替えます（[元に戻す](/run-server/self-hosting/sso#되돌리기)）。
 
 ### Okta
 
 IdP で作るもの: Okta の管理画面で OIDC の Web Application アプリを作成し、Sign-in redirect URI に画面の値を入れます。client の認証は client secret で行います。
 
-| werft の値 | 入れるもの |
+| Werft の値 | 入れるもの |
 | --- | --- |
 | Issuer | org サーバーは `https://<org>.okta.com`、カスタム認可サーバーは `https://<org>.okta.com/oauth2/<server>`（例: `default`）。アプリが使うサーバーの issuer を入れます |
 | Client 認証方式 | Okta アプリで選んだ方式と同じもの |
 | 検証済みメール | **要求する** |
 
-Okta の id_token にはアドレスがないことがあります。そのとき werft は UserInfo から `email` と `email_verified` を読みます。UserInfo の `sub` が id_token と違えば拒否します（`userinfo_subject_mismatch`）。UserInfo がアドレスを検証していないと言えば、どの設定でも拒否します。
-
 ### Keycloak
 
-IdP で作るもの: realm に OpenID Connect の client を作成します。Client authentication をオンにし（confidential）、Standard flow を使い、Valid redirect URIs に画面の値を入れます。Credentials タブの client secret を werft に入れます。
+IdP で作るもの: realm に OpenID Connect の client を作成します。Client authentication をオンにし（confidential）、Standard flow を使い、Valid redirect URIs に画面の値を入れます。Credentials タブの client secret を Werft に入れます。
 
-| werft の値 | 入れるもの |
+| Werft の値 | 入れるもの |
 | --- | --- |
 | Issuer | `https://<host>/realms/<realm>` |
 | Client 認証方式 | Keycloak client の Client Authenticator が「Client Id and Secret」なら初期値 |
 | 検証済みメール | **要求する** |
 
-Keycloak はユーザーごとに `email_verified` を送ります。Keycloak でアドレスを検証していないユーザーは `false` なので、どの設定でも拒否します（`email_unverified`）。Keycloak で検証します。Keycloak は `RS256` と `ES256` のどちらの署名でも使えます。
+Keycloak でアドレスを検証していないユーザーは、どの設定でも拒否されます（`email_unverified`）。Keycloak で検証します。
+
+## 再ログインによる本人確認 [#reauth]
+
+パスワードがなく SSO だけでログインする人は、[プライマリーオーナーを移すとき](/members#primary-owner)と、[非表示の会話の削除](/hidden-conversations#once-deleted)を予約するときに、再ログインして本人であることを示します。IdP が再ログインした時刻（`auth_time`）を知らせない場合、この方法は使えません。一度の再ログインは一度だけ使えます。
+
+| プロバイダー | `auth_time` | すること |
+| --- | --- | --- |
+| Google Workspace | 届かない | 下の手順でパスワードを作成する |
+| Microsoft Entra ID | 設定すると届く | アプリの登録のオプションの要求（ID トークン）に `auth_time` を追加する |
+| その他の OIDC プロバイダー | 標準どおりなら届く | 届かなければパスワードを作成する |
+
+`auth_time` が届かないと、コンソールで自分ではパスワードを作成できません。同じ本人確認を求めるためです。
+
+1. オーナーがサーバーの運用者に、パスワードを作成するリンクを依頼します。
+2. 運用者は、依頼した人がそのオーナーかを別の方法で確認し、[ログイン復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)の `reset-password` でリンクを作って送ります。
+3. オーナーがリンクを開いてパスワードを作成し、これまでどおり会社のログインで再ログインします。
+4. 役割を移すときや非表示の会話の削除を予約するときに、そのパスワードを入力します。
+
+- パスワードログインをオフにしている間も使えます。その間、プライマリーオーナーではないオーナーは、このパスワードではログインできず、本人確認にだけ使います。
+- [ログイン方法を連携するとき](/run-server/self-hosting/sso#8-계정-연결과-끊기)に `auth_time` が届かなかった方法と、メールアドレスが同じで自動連携された方法は **未確認** です。この方法では本人確認ができません。
+- 元の方法でログインできないプライマリーオーナーは、[運用者コマンド](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)で役割を移します。
 
 <a id="설정-문서의-문제" />
 ## 設定ドキュメントの問題
@@ -200,11 +177,11 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 <a id="이-계정이-로그인하면" />
 ## このアカウントがログインすると
 
-テストが通ると、そのアカウントが実際にログインしたときの結果が表示されます。
+テストが通ると、そのアカウントが実際にログインしたときの結果が**ログイン結果**に表示されます。
 
 | 結果 | 意味 |
 | --- | --- |
-| 連携済みのアカウントでログインします | このプロバイダーのアカウントが werft のユーザーに接続されています |
+| 連携済みのアカウントでログインします | このプロバイダーのアカウントが Werft のユーザーに接続されています |
 | 同じアドレスのアカウントに自動で連携され、そのアカウントでログインします | 接続はなく、証明されたアドレスのアカウントがあります。最初のログインでそのアカウントに接続されます |
 | 同じアドレスのアカウントがありますが … ログインできません | 接続はなく、証明されたアドレスのアカウントにこのプロバイダーの別のアカウントがすでに接続されています |
 | 新しいメンバーとして参加します | **招待なしで参加**でメンバーになります |
@@ -246,24 +223,9 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 <a id="감사-기록" />
 ## 監査記録
 
-プロバイダーとログイン設定の変更は DB の `receipts` テーブルに残ります。`operation` の値は次のとおりです。
+プロバイダーとログイン設定の変更は、監査記録と DB の `receipts` に残ります。client secret、パスワード、トークンの値は残りません。復旧コマンドによる変更は `actor` が空で、`result` の `by` か `issued_by` が `operator_cli` です。
 
-| `operation` | 何 |
-| --- | --- |
-| `create_login_provider`, `update_login_provider`, `delete_login_provider` | プロバイダーの作成、名前・client・ルールの変更、削除 |
-| `set_login_provider_secret` | client secret の入力（値は残しません） |
-| `refresh_login_provider_discovery` | 設定ドキュメントの読み直し |
-| `test_login_provider` | テストログインの合格 |
-| `enable_login_provider`, `disable_login_provider` | オン、オフ（切ったセッション数） |
-| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | [自動無効化](/run-server/self-hosting/sso#auto-deactivation)をオンにする（新しいトークンの作成や Google 管理者としての接続を含む）、すでに無効な人を確認してオンにする、オフにする。トークンの値は残しません。別の会社の Google に接続して会社アカウントから外れた有効なメンバーがいれば、`connect_login_directory` の `result` にその人数が `members_unlinked` として残ります |
-| `unlink_company_account` | 対応付いていた会社アカウントからメンバーが外れた。もう一度対応付くまで一度だけ残ります。別の会社の Google に接続して外れた人は、上の人数だけに残ります |
-| `set_password_login` | パスワードログインを開く・閉じる |
-| `set_emergency_admin` | 緊急ログイン担当（以前の設定）の変更。今は記録されず、以前のバージョンの記録にだけあります |
-| `set_credential_lifetimes` | ログインと API key の最大有効期間の変更 |
-| `apply_credential_lifetimes` | 有効期限のない API key に 30 日後の期限を付ける |
-| `link_login_method`, `unlink_login_method` | アカウントの接続、解除。画面から接続した場合、`result` の `confirmed_with` は本人確認に使ったもの（`password`、`provider`）で、確認できなかった場合は `null` です。パスワードと証拠の値は残しません |
-| `rename_self` | 自分の表示名の変更 |
-| `accept_invite` | 招待の承諾（プロバイダーでの参加を含む） |
-| `issue_password_reset`, `reset_password` | 再設定 token の発行、使用 |
+## 次に読む [#다음에-읽을-곳]
 
-復旧コマンドによる変更は `actor` が空で、`result` の `by` か `issued_by` が `operator_cli` です。
+- [SSO ログイン](/run-server/self-hosting/sso): プロバイダーをつないでオンにします
+- [ログイン復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애): ログインできないときに解消します
