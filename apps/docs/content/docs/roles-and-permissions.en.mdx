@@ -32,7 +32,7 @@ In each team a person is either a team manager (`manager`) or a team member (`me
 | Role | What they can do |
 | --- | --- |
 | Team manager | Adds and removes the team's people (owners only for [a team with a role or an exception](#assigned-teams)), names its managers and renames it. Is an agent manager of every agent the team is responsible for or was added to. |
-| Team member | On the agents the team is responsible for or was added to: views settings and usage, answers approval requests, stops the agent in an emergency and pauses routines. Cannot change settings or turn back on what was stopped. |
+| Team member | On the agents the team is responsible for or was added to: views settings and usage, answers approval requests and stops the agent in an emergency. Can create routines and pause other people's routines, but edits and turns back on only the routines they made. Cannot change settings or lift the agent's emergency stop. |
 
 Only workspace owners create and delete teams. A team that is responsible for an agent keeps at least one team manager. Removing its last team manager, or making them a team member, is refused with `409 LAST_TEAM_MANAGER`. Name another team manager first.
 
@@ -239,7 +239,7 @@ The team manager and team member columns apply only to the teams they are on.
 
 | Action | Workspace owner | Agent manager | Team member | Other members | Assignable | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| Agent creation | Yes | Yes | Yes | Yes | Yes | A member picks a team they are on as the responsible team. |
+| Agent creation | Yes | Yes | Yes | Yes | Yes | A member picks a team they are on as the responsible team. A member on no team cannot create one. |
 | View agents | Yes | Yes | Yes | — | — | Decided by the [relation to the agent](#agent-relations). |
 | View agent settings | Yes | Yes | Yes | — | — | Decided by the [relation to the agent](#agent-relations). |
 | Agent management | Yes | Yes | — | — | — | |
@@ -254,11 +254,11 @@ The team manager and team member columns apply only to the teams they are on.
 | Manage channel bindings | Yes | Yes | — | — | — | |
 | Approve a binding | Conditional | Yes | — | — | — | A workspace owner only if they also manage that agent. |
 | Re-enable a channel binding | Conditional | Conditional | Conditional | Conditional | — | Anyone who is in the stopped private channel. |
-| Manage routines | Yes | Yes | — | — | — | The person who made a routine manages their own. |
+| Manage routines | Yes | Yes | — | — | — | Team members can create routines too; in a private channel, only someone in it can. The person who made a routine manages their own. |
 | Pause routines | Yes | Yes | Yes | — | — | The person who made a routine can pause it too. |
 | Edit routines, run them now, turn them back on | Yes | Yes | — | — | — | The person who made it can too, if they can create a routine in its channel. For a routine in a private channel, only people in that channel can, and only they change the channels it watches. A manager who is not in the channel can only pause or delete it. |
 | View website access | Yes | Yes | Yes | — | — | |
-| Request outbound access | Yes | Yes | — | — | — | |
+| Request outbound access | Yes | Yes | — | — | — | The member who asked for the refused turn can request that address. |
 | Review achievements | Yes | Yes | Yes | — | — | |
 
 ### Sessions and conversations
@@ -269,9 +269,9 @@ The team manager and team member columns apply only to the teams they are on.
 | Send session messages | Conditional | Conditional | Conditional | Conditional | Yes | You need a [session you can see](#session-acts) and the right to use its agent. Starting one is decided by the [relation to the agent](#agent-relations). |
 | Answer session requests | Conditional | Conditional | Conditional | Conditional | — | Decided by [where the request came up](#approvals). |
 | Session control | Conditional | Conditional | Conditional | Conditional | Yes | Only [sessions you can see](#session-acts). A workspace owner who gives a reason also stops sessions outside their share, except a private channel's. |
-| Recover sessions | Conditional | — | — | — | — | Recovers [sessions you can see](#session-acts). One outside its share needs a reason. |
+| Recover sessions | Conditional | — | — | — | — | Recovers [sessions you can see](#session-acts). Anyone who can control the session and send messages to it can also decide `abandon` and `start_fresh`; the other decisions are for owners only. One outside its share needs a reason. |
 | Change session sharing | Conditional | Conditional | Conditional | Conditional | — | The [person who started it](#session-acts) changes it. |
-| Rename sessions | Conditional | Conditional | Conditional | Conditional | — | It must be a [session you can see](#session-acts), and a member renames only the ones they started. |
+| Rename sessions | Conditional | Conditional | Conditional | Conditional | — | It must be a [session you can see](#session-acts), and anyone who is not an agent manager, team member or owner renames only the ones they started. |
 | Audit view of sessions outside sharing | Primary owner only | — | — | — | — | Needs a reason, a category and a reference. |
 | List sessions for administration | Yes | — | — | — | — | Titles and messages are not shown. |
 | Restore a cleaned-up session | Yes | — | — | — | — | |

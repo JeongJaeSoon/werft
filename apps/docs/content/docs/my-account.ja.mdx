@@ -23,7 +23,7 @@ description: "Slack・GitHub アカウントと MCP サーバーの自分のア�
 
 ## GitHub アカウント [#github]
 
-commit 作成者は常に GitHub App bot（`<App slug>[bot]`）になる。自分の GitHub アカウントを連携しておくと、自分が依頼したターンの commit に `Co-authored-by:` トレーラーが付く。個人のセッション（自分だけ、DM）の commit も同じで、作成者は App、依頼した人は共同作成者になる。
+プライマリリポジトリがコンソールに登録した GitHub App を使う場合、commit の作成者とコミッターはその App bot（`<App slug>[bot]`）になる。それ以外は、作成者もコミッターも `Werft <noreply@werft.invalid>` になる。リポジトリの `user.name`、`user.email` の設定ではこれは変わらず、セッションがコマンドで直接指定した値はそのまま残る。自分の GitHub アカウントを連携しておくと、自分が依頼したターンの commit に `Co-authored-by:` トレーラーが付く。個人のセッション（自分だけ、DM）の commit も同じで、作成者はそのままで、依頼した人は共同作成者になる。
 
 1. メンバーが **アカウント > 連携アカウント** で **アカウントを接続** を押し、**GitHub** を選んで GitHub の同意を完了する。プラットフォームは id と login だけを保存し、トークンは保管しない。
 2. 連携後は行に `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>` が表示される。
