@@ -45,10 +45,6 @@ const MENU = (["top", ...CONSOLE_GROUPS] as const).map((group) => ({
   }),
 }));
 
-/** The icon of a page's row, for its title. */
-export const agentTabIcon = (tab: AgentTab): ScreenIcon | undefined =>
-  MENU.flatMap(({ items }) => items).find((item) => item.tab === tab)?.icon;
-
 const AGENT_PAGE = /^\/agents\/([^/]+)(?:\/routines\/[^/]+)?\/?$/;
 
 /** The agent an address is of, and its page there; null for any other address. */

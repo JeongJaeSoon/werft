@@ -12,7 +12,7 @@ import { cn } from "../foundations/cn.ts";
 
 const PageIconContext = createContext<ReactNode>(null);
 
-/** Hands every head below it the icon of the menu row the page is under. */
+/** Hands every head below it the logo of the service the page connects. */
 export function PageIconProvider({
   icon,
   children,
@@ -111,7 +111,7 @@ export interface PageHeaderProps {
    * tag, so the heading's name stays the page's name.
    */
   readonly titleAside?: ReactNode | undefined;
-  /** In place of the menu's icon, such as an agent's own face; 32px. */
+  /** Before the title, for what has a face of its own: an agent, a person; 32px. */
   readonly icon?: ReactNode | undefined;
   /** Receives where each `PageHeadPart` goes; `Page` fills it. */
   readonly placeRef?:
@@ -177,7 +177,7 @@ const STACK = {
 
 /**
  * The head of a console page: a breadcrumb line when the page has a way up, a
- * 24/32 title with its menu's icon, a 13/20 description 4px under it, actions
+ * 24/32 title, a 13/20 description 4px under it, actions
  * on the right and no divider. From 768px the title starts at one height and
  * the content under it at another on every page, with or without a way up and
  * a description; a second line of description moves the content down.
@@ -196,7 +196,7 @@ export function PageHeader({
 }: PageHeaderProps): JSX.Element {
   const descriptionId = useId();
   const inherited = useContext(PageBreadcrumbContext);
-  const menuIcon = useContext(PageIconContext);
+  const logo = useContext(PageIconContext);
   const hasDescription =
     description !== undefined && description !== null && description !== "";
   const heading = (
@@ -230,7 +230,7 @@ export function PageHeader({
             data-slot="page-title"
             className="flex min-w-0 items-start gap-3"
           >
-            {icon || menuIcon ? (
+            {icon || logo ? (
               <span
                 data-slot="page-icon"
                 aria-hidden="true"
@@ -240,7 +240,7 @@ export function PageHeader({
                     "rounded-control bg-(--werft-color-tile) text-(--werft-color-tile-foreground) [&_svg]:size-4.5",
                 )}
               >
-                {icon || menuIcon}
+                {icon || logo}
               </span>
             ) : null}
             {heading}

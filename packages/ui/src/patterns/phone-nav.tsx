@@ -25,7 +25,7 @@ const FOCUS =
 export type PhoneHeaderProps = Omit<ComponentProps<"header">, "title"> & {
   /** A `PhoneHeaderButton` leading back up, before the title. */
   readonly back?: ReactNode;
-  /** The page's icon, 20px, before the title. */
+  /** A face or a service's logo, 20px, before the title. */
   readonly icon?: ReactNode;
   /** The page's title. The page's own `h1` should then not repeat it on a phone. */
   readonly title?: ReactNode;

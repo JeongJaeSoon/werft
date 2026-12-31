@@ -116,36 +116,40 @@ function broken(width: number): string[] {
   if (document.documentElement.scrollWidth > innerWidth + 1)
     bad.push("wider than the window");
 
-  // The title: the menu's own icon at its left, on one height everywhere.
+  // The title: a picture before it only where the page is an agent's own or a
+  // service's, and one height and one left edge everywhere.
+  const service = /[/=](slack|github)$/.test(location.href);
+  const face = /^\/agents\/[\w-]{36}$/.test(
+    location.pathname + location.search,
+  );
   const icons = all('[data-slot="page-icon"]', document);
-  if (icons.length !== 1) bad.push(`${icons.length} title icons`);
+  const pictures = all(
+    '[data-slot="page-title"] :is(svg, img), [data-slot="phone-header"] > :not(:has(a, button)) :is(svg, img)',
+    document,
+  );
+  if (!service && !face && icons.length + pictures.length > 0)
+    bad.push("a picture before the title");
+  if ((service || face) && icons.length !== 1)
+    bad.push(`${icons.length} pictures before the title`);
   const icon = icons[0];
   const mark = (part: Element | null | undefined) =>
     part?.innerHTML.replace(/id="[^"]*"|url\([^)]*\)/g, "");
-  // A phone lists no row beside the page. An agent's first page has its face,
-  // and the link to all of one's sessions has no icon of its own.
-  const row =
-    phone ||
-    location.pathname === "/my-sessions" ||
-    /^\/agents\/[\w-]{36}$/.test(location.pathname + location.search)
-      ? undefined
-      : all("nav [data-slot=app-nav-item][aria-current=page] svg", document)[0];
-  if (icon && row)
-    if (mark(row) !== mark(icon.querySelector("svg")))
-      bad.push("not the menu's icon");
+  if (service && !phone) {
+    const row = all(
+      "nav [data-slot=app-nav-item][aria-current=page] svg",
+      document,
+    )[0];
+    if (mark(row) !== mark(icon?.querySelector("svg")))
+      bad.push("not the service's logo");
+  }
   const head = main.querySelector<HTMLElement>('[data-slot="page-header"]');
   const title = main.querySelector("h1");
   const tabs = all(
     '[data-slot="link-tabs"] > [data-variant="line"], [data-slot="tabs-list"][data-variant="line"]',
   )[0];
   if (!head || !title) bad.push("no head");
-  else if (!phone && icon) {
-    if (
-      Math.round(box(icon).width) !== 32 ||
-      Math.round(box(icon).height) !== 32
-    )
-      bad.push(`icon of ${box(icon).width}x${box(icon).height}`);
-    if (Math.abs(box(icon).left - box(head).left) > 1)
+  else if (!phone) {
+    if (Math.abs(box(icon ?? title).left - box(head).left) > 1)
       bad.push("title off the page's edge");
     if (desk) {
       if (Math.abs(box(title).top - 40) > 1)
@@ -512,5 +516,77 @@ describe("from screen to screen without a reload", () => {
       expect(left).toEqual([]);
     },
     240_000,
+  );
+});
+
+/** Opens each window with a field that files go with. */
+const WRITES: Record<string, (page: Page) => Promise<void>> = {
+  "new conversation": async (page) => {
+    await page.goto(`${site.url}/my-sessions`);
+    await settle(page);
+    await page.getByRole("button", { name: "새 대화", exact: true }).click();
+  },
+  "new session with an agent": async (page) => {
+    await page.goto(`${site.url}${AGENT}`);
+    await settle(page);
+    await page.locator("[data-slot=new-session] button").click();
+  },
+};
+
+describe.each(Object.keys(WRITES))("the text of a %s", (name) => {
+  test.each([1440, 390])(
+    "starts at its field's left padding, clear of the button for files, at %d px",
+    async (width) => {
+      const page = await newPage(width);
+      await page.route("**/v1/files", (route) =>
+        route.fulfill({
+          status: 201,
+          json: { id: "file-1", name: "매출.csv", bytes: 12 },
+        }),
+      );
+      await WRITES[name]?.(page);
+      const field = page.locator("[role=dialog] [data-slot=attach-box]");
+      const text = field.locator("textarea");
+      await text.waitFor();
+      const placed = () =>
+        field.evaluate((box) => {
+          const words = box.querySelector("textarea") as HTMLElement;
+          const button = box.querySelector(":scope > button") as HTMLElement;
+          const [out, inner, plus] = [box, words, button].map((part) =>
+            part.getBoundingClientRect(),
+          ) as [DOMRect, DOMRect, DOMRect];
+          const style = getComputedStyle(words);
+          return {
+            start: inner.left + Number.parseFloat(style.paddingLeft) - out.left,
+            clear: plus.top >= inner.bottom && plus.bottom <= out.bottom,
+            scrolls: words.scrollHeight > words.clientHeight,
+          };
+        });
+      // 12px as in every other field, and its 1px line.
+      expect(await placed()).toEqual({
+        start: 13,
+        clear: true,
+        scrolls: false,
+      });
+      await field.locator("input[type=file]").setInputFiles({
+        name: "매출.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from("a,b"),
+      });
+      await field.locator("[data-slot=file-card]").waitFor();
+      await text.fill("긴 글입니다. ".repeat(400));
+      expect(await placed()).toEqual({ start: 13, clear: true, scrolls: true });
+
+      // The keyboard goes from the button to the text. A phone's window gives
+      // no field the focus until it is pressed.
+      await text.click();
+      await field.locator(":scope > button").focus();
+      await page.keyboard.press("Tab");
+      expect(
+        await text.evaluate((part) => part === document.activeElement),
+      ).toBe(true);
+      await page.context().close();
+    },
+    30_000,
   );
 });

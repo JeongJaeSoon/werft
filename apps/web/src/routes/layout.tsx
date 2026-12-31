@@ -50,7 +50,7 @@ import { agentQuery, agentsQuery } from "../api/queries.ts";
 import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
-import { agentPageOf, agentTabIcon } from "../components/agent-menu.tsx";
+import { agentPageOf } from "../components/agent-menu.tsx";
 import { AppSidebar } from "../components/app-sidebar.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
@@ -85,11 +85,10 @@ import {
   type NavGroup,
   type NavItem,
   navItemFor,
-  screenAt,
   useNavGroups,
   useWorkspaceSettingsNavGroups,
 } from "../menu/menus.ts";
-import { SCREENS, type ScreenIcon } from "../menu/screens.ts";
+import { SCREENS } from "../menu/screens.ts";
 import { useAppServices } from "../services.tsx";
 import { AGENT_TAB_LABEL } from "./agent-detail/navigation.ts";
 import { routineRunsQuery } from "./agent-detail/routines.tsx";
@@ -364,47 +363,28 @@ const DM_LIST_PATH = /^\/dm\/?$/;
 const ONE_PAGE_ITEMS =
   /^\/(?:members|operations|package-security|settings\/workspace\/integrations|agents\/(?:ownerless|slack-approvals)|sessions\/(?:cleanups|hidden)|achievements\/rules)(?:\/|$)/;
 
-const MORE_ICONS: Readonly<Record<string, ScreenIcon>> = {
-  "/dm": Bot,
-  "/more": Menu,
-  "/more/settings": SCREENS.workspaceSettings.icon,
-};
-
 /**
- * The icon of the menu row the page is under, for its title. A conversation
- * has none: its own head stands in the page.
+ * What a title has before it: an agent's face, or the logo of the service a
+ * page connects. No other page has a picture there.
  */
 function usePageIcon(pathname: string): ReactNode {
   const { client } = useWerft();
   const tab = useAgentTab();
-  const ofRow = ONE_PAGE_ITEMS.test(pathname);
-  const agentId = ofRow
-    ? undefined
-    : (AGENT_PATH.exec(pathname) ?? ROUTINE_PATH.exec(pathname))?.[1];
+  const agentId = AGENT_PATH.exec(pathname)?.[1];
+  const ofAgent = agentId !== undefined && agentId !== "new";
   // Read from the cache the screen fills.
   const read = useQuery({
-    ...agentQuery(client, agentId === "new" ? "" : (agentId ?? "")),
+    ...agentQuery(client, ofAgent ? agentId : ""),
     enabled: false,
   });
-  if (
-    [SESSION_PATH, CARRY_PATH, DM_AGENT_PATH].some((path) =>
-      path.test(pathname),
-    )
-  )
-    return null;
-  if (agentId && agentId !== "new" && tab === "overview")
+  if (ofAgent && tab === "overview")
     return read.data && !read.isError ? (
       <AgentFace agent={read.data.agent} />
     ) : null;
-  const screen = isAccountPath(pathname)
-    ? "account"
-    : (ofRow ? listedScreenAt : screenAt)(pathname);
-  const Icon =
-    agentId && agentId !== "new"
-      ? agentTabIcon(tab)
-      : (MORE_ICONS[pathname.replace(/(.)\/$/, "$1")] ??
-        (screen && SCREENS[screen].icon));
-  return Icon ? <Icon aria-hidden="true" /> : null;
+  const screen = ofAgent ? tab : listedScreenAt(pathname);
+  if (screen !== "slack" && screen !== "github") return null;
+  const Logo = SCREENS[screen].icon;
+  return <Logo aria-hidden="true" />;
 }
 
 const HIDDEN_CONVERSATION_PATH = /^\/sessions\/hidden\/[^/]+/;

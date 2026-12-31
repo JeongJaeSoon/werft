@@ -185,15 +185,6 @@ const LISTED_ROWS: readonly ConsoleRow[] = [
   ...WORK_MENU,
   ACCOUNT_ROW,
 ];
-const EVERY_ROW: readonly ConsoleRow[] = [
-  ...LISTED_ROWS,
-  ...UNDER_MENU.filter((row) => !("hash" in row)),
-];
-
-/** The screen an address is of, whether or not the reader's menus have it. */
-export const screenAt = (pathname: string): ConsoleScreen | undefined =>
-  rowAt(EVERY_ROW, pathname)?.id;
-
 /** The screen whose menu row an address is under. */
 export const listedScreenAt = (pathname: string): ConsoleScreen | undefined =>
   rowAt(LISTED_ROWS, pathname)?.id;

@@ -10,7 +10,7 @@ import {
 
 const { render } = await setupDom();
 
-/** The title's line: the icon and the heading, then what stands beside them. */
+/** The title's line: a face or a logo and the heading, then what stands beside them. */
 const lineOf = (heading: HTMLElement) =>
   heading.closest("[data-slot=page-title]")?.parentElement ?? null;
 
