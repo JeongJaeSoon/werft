@@ -430,7 +430,8 @@ export function sessionStart(
         // Handed work came in on no surface, and a routine's run on none either.
         ...(input.handoffId !== undefined
           ? { handoffId: input.handoffId }
-          : input.wokenBy?.method === "person_routine"
+          : input.wokenBy?.method === "person_routine" ||
+              input.wokenBy?.method === "github_mention"
             ? {}
             : { channel: actor.subject.surface.kind }),
         title:

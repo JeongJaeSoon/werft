@@ -409,6 +409,8 @@ export type PullRequestBodyDeps = {
   /** Who the session's work is attributed to, for the body's tail. */
   attribution: SessionAttributionStore;
   consoleOrigin: string | null;
+  /** The name its App is called by there; null where no call is read. */
+  calledAs?(repositoryId: string): Promise<string | null>;
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
@@ -439,6 +441,7 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
     sessionId,
     commit,
     turnSequence,
+    repositoryId,
   }: PullRequestSource): Promise<string> {
     return pullRequestTail({
       sessionId,
@@ -446,6 +449,7 @@ export function createPullRequestBodyBuilder(deps: PullRequestBodyDeps) {
       commit,
       record: await deps.attribution.attribution(sessionId),
       requester: await requesterOf(sessionId, turnSequence),
+      calledAs: (await deps.calledAs?.(repositoryId)) ?? null,
     });
   }
 

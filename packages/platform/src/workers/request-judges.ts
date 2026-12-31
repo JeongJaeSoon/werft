@@ -62,16 +62,27 @@ export const requestJudges = (
 export const noApproverRefusal = (judged?: {
   unattended?: true;
   scheduled?: true;
+  onGitHub?: true;
 }) =>
   new WorkerGatewayError(
     API_ERROR_DEFINITIONS.NO_APPROVER.status as WorkerGatewayStatus,
     "NO_APPROVER",
-    judged?.scheduled === true
-      ? "This is a scheduled run and no one is here to answer, so this was not done. Do not try it again: go on without it, and say in your result what you could not send, read or ask."
-      : judged?.unattended === true
-        ? UNATTENDED_REFUSAL
-        : "No one may answer this request where its session was asked, so it is refused without waiting",
+    noApproverWords(judged),
   );
+
+function noApproverWords(
+  judged: Parameters<typeof noApproverRefusal>[0],
+): string {
+  if (judged?.scheduled === true) {
+    return "This is a scheduled run and no one is here to answer, so this was not done. Do not try it again: go on without it, and say in your result what you could not send, read or ask.";
+  }
+  if (judged?.onGitHub === true) {
+    return "A comment on GitHub asked for this turn, and nobody can answer a question or an approval there, so this was not done. Do not try it again: go on without it, and say in your last message, which is posted there, what was not done and why, or what you have to know.";
+  }
+  return judged?.unattended === true
+    ? UNATTENDED_REFUSAL
+    : "No one may answer this request where its session was asked, so it is refused without waiting";
+}
 
 /** Throws for a web address the person is not to be asked about. */
 async function refuseUnreadable(

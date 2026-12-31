@@ -49,6 +49,7 @@ import {
   type GitHubGateStore,
   type GitHubGrant,
   type GitHubLockfileReadGate,
+  type GitHubMentionGate,
   GitHubPermissionError,
   type GitHubPermissions,
   type GitHubPullRequestChecksReadGate,
@@ -60,6 +61,7 @@ import {
   type GitHubWork,
   githubRefusalMessage,
   LOCKFILE_READ_PERMISSIONS,
+  MENTION_PERMISSIONS,
   type PrivateRepositories,
   PULL_REQUEST_CHECKS_READ_PERMISSIONS,
   RELEASE_INSTRUCTIONS_PERMISSIONS,
@@ -124,6 +126,19 @@ const writeStopOf = (
       : null;
 
 /**
+ * Whether the work is a merge or a close asked for in a comment on GitHub,
+ * which is judged by who wrote it. An owner's own close is theirs.
+ */
+const mentionAsks = ({
+  purpose,
+  pullRequestUrl,
+  closesOther,
+  adminClose,
+}: GitHubWork): boolean =>
+  adminClose !== true &&
+  (purpose === "merge" || pullRequestUrl !== undefined || closesOther === true);
+
+/**
  * The one place a GitHub credential is issued: a session's work, a new
  * release's instructions, repository config and an agent's conversation read.
  * Every grant reads the session, its release and agent again, so a switch
@@ -143,7 +158,8 @@ export function createGitHubGate(deps: {
   GitHubConfigReadGate &
   GitHubLockfileReadGate &
   GitHubPullRequestChecksReadGate &
-  GitHubDependabotAlertsReadGate {
+  GitHubDependabotAlertsReadGate &
+  GitHubMentionGate {
   const { store, catalog, connections } = deps;
   const resolver =
     deps.resolver ??
@@ -162,7 +178,8 @@ export function createGitHubGate(deps: {
       | "lockfile_read"
       | "pull_request_checks_read"
       | "dependabot_alerts_read"
-      | "visibility_read",
+      | "visibility_read"
+      | "mention",
     permissions = RELEASE_INSTRUCTIONS_PERMISSIONS,
   ) {
     const release = "ownerId" in read;
@@ -222,7 +239,13 @@ export function createGitHubGate(deps: {
         error: null,
       });
     }
-    return { repo, api: connection.api(repo, issued.credential) };
+    return {
+      repo,
+      api: connection.api(repo, issued.credential),
+      connection,
+      connectionId,
+      issued,
+    };
   }
 
   type AgentSettings = Exclude<
@@ -409,6 +432,9 @@ export function createGitHubGate(deps: {
       if (writes) {
         const stopped = writeStopOf(context, work);
         if (stopped !== null) return await refuse(stopped);
+      }
+      if (context.mention?.permitted === false && mentionAsks(work)) {
+        return await refuse("mention_not_permitted");
       }
       if (named === null) return await refuse("repository_not_allowed");
       if (repositoryId === null) {
@@ -760,6 +786,13 @@ export function createGitHubGate(deps: {
           "mint_github_token",
         );
       }
+      // By GitHub's number of the account, asked just before the write.
+      const writesThere = async (accountId: number): Promise<boolean> => {
+        const permission = await connection
+          .mentionApi?.(async () => {}, repo, gitCredential)
+          .permissionOfAccount(accountId);
+        return permission === "admin" || permission === "write";
+      };
       const api = writes
         ? connection.writeApi(
             async () => {
@@ -767,6 +800,11 @@ export function createGitHubGate(deps: {
               const stopped =
                 now === null ? "session_stopped" : writeStopOf(now, work);
               if (stopped !== null) await refuse(stopped, {}, now);
+              if (now?.mention === undefined || !mentionAsks(work)) return;
+              const { authorId, permitted } = now.mention;
+              if (!permitted || !(await writesThere(authorId))) {
+                await refuse("mention_not_permitted", {}, now);
+              }
             },
             repo,
             gitCredential,
@@ -820,8 +858,12 @@ export function createGitHubGate(deps: {
                   : ("both" as const),
             }),
         ...(workflowsUngranted ? { workflowsUngranted: true as const } : {}),
+        // A comment's merge is judged by who wrote it, which a push is not.
         ...(work.purpose === "push" &&
-        (context.neverMerges || context.unasked || mergeOffIn(context) !== null)
+        (context.neverMerges ||
+          context.unasked ||
+          context.mention !== undefined ||
+          mergeOffIn(context) !== null)
           ? { mergeOff: true as const }
           : {}),
         ...(work.purpose === "push" && context.neverMerges
@@ -869,6 +911,21 @@ export function createGitHubGate(deps: {
         DEPENDABOT_ALERTS_READ_PERMISSIONS,
       );
       return grant?.api ?? null;
+    },
+    async mentionWork({ workspaceId, repositoryId }, beforeWrite) {
+      const grant = await contentsRead(
+        { workspaceId, repositoryId },
+        "mention",
+        MENTION_PERMISSIONS,
+      );
+      if (grant === null) return null;
+      const { connection, connectionId, repo, issued } = grant;
+      const api = connection.githubCom
+        ? connection.mentionApi?.(beforeWrite, repo, issued.credential)
+        : undefined;
+      return api === undefined || connectionId === null
+        ? null
+        : { api, repo, connectionId };
     },
 
     // An agent's own turn has no session and no person: the agent's settings

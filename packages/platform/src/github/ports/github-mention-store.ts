@@ -1,0 +1,225 @@
+import type { AgentUsageScope } from "@werft-ai/contracts";
+import type { GitHubAuthor, GitHubWordsSource } from "./github-mention-api.ts";
+
+/**
+ * `received`: taken in, nothing decided yet. `waiting`: for the session it
+ * goes to, which has a turn to end first. `working`: a turn of a session has
+ * it, or something that turn waits for. `settled`: over, for `outcome`.
+ */
+export const GITHUB_MENTION_STATES = [
+  "received",
+  "waiting",
+  "working",
+  "settled",
+] as const;
+export type GitHubMentionState = (typeof GITHUB_MENTION_STATES)[number];
+
+/** How a mention came out. */
+export const GITHUB_MENTION_OUTCOMES = [
+  // Nobody is told, and no model was asked.
+  "not_writer",
+  "not_a_person",
+  "edited_by_other",
+  "gone",
+  "repository_off",
+  "session_hidden",
+  // Told where it was written, and no model was asked.
+  "not_linked",
+  "no_agent_use",
+  "unknown_agent",
+  "which_agent",
+  "session_stopped",
+  // Told why, once for each issue or pull request, by an earlier one.
+  "told_before",
+  "answered",
+  "no_reply",
+  "stopped",
+  "failed",
+] as const;
+export type GitHubMentionOutcome = (typeof GITHUB_MENTION_OUTCOMES)[number];
+
+/** Those that tell people why, said once on an issue or pull request. */
+export type MentionReasonTold = Extract<
+  GitHubMentionOutcome,
+  "not_linked" | "no_agent_use"
+>;
+
+/** An issue or a pull request, by GitHub's own numbers. */
+export type MentionItem = {
+  workspaceId: string;
+  githubRepositoryId: number;
+  repositoryId: string;
+  number: number;
+};
+
+/** Which text on it. */
+export type MentionPlace = MentionItem & {
+  source: GitHubWordsSource;
+  /** 0 for an item's own text. */
+  commentId: number;
+};
+
+export type GitHubMention = MentionPlace & {
+  id: string;
+  state: GitHubMentionState;
+  authorId: number;
+  authorLogin: string;
+  agentId: string | null;
+  sessionId: string | null;
+  /** The turn that has it, or had it last. */
+  turnSequence: number | null;
+  /** The comment that told how that turn ended; null until it is told. */
+  answerId: number | null;
+  asksChange: boolean;
+  /** How often working on it failed. */
+  attempts: number;
+};
+
+/** A repository read for mentions, and from when each list is. */
+export type MentionReading = {
+  workspaceId: string;
+  repositoryId: string;
+  /** What was written before is nobody's call. */
+  startedAt: Date;
+  since: Record<GitHubWordsSource, Date>;
+  /** GitHub's webhook tells of what is written, so a read finds the rest. */
+  signalled: boolean;
+};
+
+/** An agent as a comment may name it. */
+export type NamedAgent = {
+  id: string;
+  name: string;
+  scope: AgentUsageScope;
+};
+
+export type LinkedWriter = {
+  userId: string;
+  linkedAccountId: string;
+  linkedAccountRevision: number;
+};
+
+/** The session that has an issue or pull request as its work. */
+export type MentionHolder = {
+  sessionId: string;
+  agentId: string;
+  /** `busy`: a turn is to end first. `stopped`: a person has to act first. */
+  stands: "open" | "busy" | "stopped" | "hidden" | "ended";
+};
+
+/** What became of handing a mention to a session. */
+export type MentionHanded =
+  | { outcome: "queued"; sequence: number }
+  | { outcome: "busy" | "stopped" | "hidden" | "ended" | "not_permitted" };
+
+/** How a turn that goes on for a mention ended. */
+export type MentionTurnEnd =
+  | { outcome: "running" }
+  /** What it waits for has not come yet. */
+  | { outcome: "waits" }
+  | { outcome: "over" }
+  | {
+      outcome: "answered" | "stopped" | "failed" | "refused";
+      sequence: number;
+      text: string | null;
+    };
+
+/** Which work row a session a mention started gets. */
+export type MentionRole = "holder" | "guest" | null;
+
+export interface GitHubMentionStore {
+  /**
+   * The agents of each workspace a comment may reach: active, with GitHub on.
+   * An emergency-stopped workspace has none.
+   */
+  callable(
+    workspaceId?: string,
+  ): Promise<{ workspaceId: string; agents: NamedAgent[] }[]>;
+  /** The App of a connection registered in the console. */
+  appOf(
+    connectionId: string,
+  ): Promise<{ workspaceId: string; slug: string } | null>;
+  /** The repositories read from now on. One that is not listed is let go. */
+  follow(
+    repositories: readonly { workspaceId: string; repositoryId: string }[],
+  ): Promise<void>;
+  /** Those whose read is due, taken for this pass alone. */
+  readsDue(limit: number): Promise<MentionReading[]>;
+  /** Without `found` the read failed, and what it read is read again. */
+  readDone(
+    at: { workspaceId: string; repositoryId: string },
+    nextReadAt: Date,
+    found?: { since: MentionReading["since"]; slug: string },
+  ): Promise<void>;
+  /** Has the repository read now. False when nothing reads it. */
+  signalled(
+    workspaceIds: readonly string[],
+    githubRepositoryId: number,
+  ): Promise<boolean>;
+  /** The name the App is called by where mentions are read; else null. */
+  calledAt(
+    repositoryId: string,
+  ): Promise<{ workspaceId: string; slug: string } | null>;
+  /** False when the text was taken in before, whoever saw it first. */
+  take(place: MentionPlace, author: GitHubAuthor): Promise<boolean>;
+  /** Those due, each held for this pass for a while. */
+  due(limit: number): Promise<GitHubMention[]>;
+  /** `failed` counts one more try that came to nothing. */
+  again(id: string, at: Date, failed?: true): Promise<void>;
+  settle(
+    mention: GitHubMention,
+    outcome: GitHubMentionOutcome,
+    told?: { agentId?: string | null; answerId?: number | null },
+  ): Promise<void>;
+  /** A turn's end was told, and what it waits for goes on. */
+  told(
+    mention: GitHubMention,
+    turn: { sequence: number; answerId: number },
+  ): Promise<void>;
+  /** Whether people were told this on the issue or pull request before. */
+  toldBefore(item: MentionItem, reason: MentionReasonTold): Promise<boolean>;
+  linkedWriter(
+    workspaceId: string,
+    authorId: number,
+  ): Promise<LinkedWriter | null>;
+  mayUse(input: {
+    workspaceId: string;
+    agentId: string;
+    userId: string;
+  }): Promise<boolean>;
+  /** The agent a comment of the App's is from, by what it was written for. */
+  agentOfAnswer(
+    workspaceId: string,
+    of: { mentionId: string } | { sessionId: string },
+  ): Promise<string | null>;
+  /** Who has the issue or pull request now, or had it last. */
+  holder(item: MentionItem): Promise<MentionHolder | null>;
+  /** The agents called to it beside the one that has it. */
+  guests(item: MentionItem): Promise<MentionHolder[]>;
+  /** The agent called there last. */
+  lastCalled(item: MentionItem): Promise<string | null>;
+  /** Hands it to the session as a turn, where the session may take one now. */
+  hand(
+    mention: GitHubMention,
+    input: { sessionId: string; message: string; asksChange: boolean },
+  ): Promise<MentionHanded>;
+  waits(
+    mention: GitHubMention,
+    input: { sessionId: string; agentId: string; asksChange: boolean },
+    at: Date,
+  ): Promise<void>;
+  /** The session the mention started before, found again after a crash. */
+  startedSession(mention: GitHubMention): Promise<string | null>;
+  /** The session has it, and with `role` the issue or pull request too. */
+  started(
+    mention: GitHubMention,
+    input: {
+      sessionId: string;
+      agentId: string;
+      asksChange: boolean;
+      role: MentionRole;
+      onPullRequest: boolean;
+    },
+  ): Promise<void>;
+  turnEnd(mention: GitHubMention): Promise<MentionTurnEnd>;
+}

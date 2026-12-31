@@ -13,7 +13,7 @@ import {
   type Caller,
   NOT_FOUND,
 } from "../access-control/index.ts";
-import type { CarriedTurn } from "./ports/session-unit-of-work.ts";
+import type { CarriedTurn, WokenBy } from "./ports/session-unit-of-work.ts";
 import type { sessionReads } from "./session-reads.ts";
 import { agentDeletedError } from "./session-refusals.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
@@ -140,15 +140,20 @@ export function sessionCarry(
         traceContext?: string;
         /** As `AppendMessageInput.timeZone`. */
         timeZone?: string;
+        /** As `createSession`'s, for one a comment on GitHub asks for. */
+        titleFrom?: string;
+        wokenBy?: WokenBy;
+        repositoryId?: string;
       },
     ): Promise<CreateSessionResponse> {
+      const { repositoryId, ...start } = input;
       const turns = await turnsOf(actor, sessionId);
       const source = await reader.getSession(actor.ownerId, sessionId);
       if (source === null) throw NOT_FOUND();
       if (source.agent === null) throw agentPrivateError();
       if (source.agent.archived) throw agentDeletedError();
       return createSession(actor, {
-        ...input,
+        ...start,
         carry: {
           sessionId: source.id,
           turns: carriedWords(turns, await answersIn(actor, sessionId)),
@@ -158,6 +163,9 @@ export function sessionCarry(
           message: input.body.message,
           share_scope: input.body.share_scope ?? "private",
           remember_share_scope: false,
+          ...(repositoryId === undefined
+            ? {}
+            : { repository_id: repositoryId }),
         },
       });
     },

@@ -105,6 +105,14 @@ export type WokenBy =
   // A run of a person's own routine: it came in on no login, so its root is
   // that person with the credential they last set the routine's words on.
   | { method: "person_routine"; routine_id: string; asked_on: RequesterAuth }
+  // A comment on GitHub: its root is who wrote it, known by the account they
+  // linked.
+  | {
+      method: "github_mention";
+      mention_id: string;
+      asks_change?: true;
+      asked_on: RequesterAuth;
+    }
   | Pick<Extract<RequesterAuth, { method: "wait" }>, "method" | "wait_id">;
 
 /**

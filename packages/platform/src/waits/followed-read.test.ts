@@ -66,6 +66,8 @@ function world() {
     reviews: [] as GitHubPullRequestReview[],
     /** The reviews that comment on a line. */
     onLines: [] as number[],
+    /** The reviews whose every comment calls an agent. */
+    calls: [] as number[],
     comments: [] as GitHubPullRequestComment[],
     checks: [] as GitHubCiRun[],
     workflowRuns: [] as GitHubCiRun[],
@@ -157,6 +159,7 @@ function world() {
       noteRateLimit: async () => {},
     },
     tools: async () => ({ refused: null, shared: false }),
+    callsOfReview: async ({ reviewId }) => state.calls.includes(reviewId),
     now: () => NOW,
   });
   const look: FollowedLook = { asked: false, since: NOW, signalled: false };
@@ -221,6 +224,28 @@ describe("the reviews of a session's own pull request", () => {
     ]);
     // Kept from before the first a turn is to come of.
     expect(next.baseline).toEqual(passed.baseline);
+  });
+
+  test("one that only calls an agent on lines is no turn besides: each call is one by itself", async () => {
+    const { state, read } = world();
+    state.onLines = [5, 6, 7, 8];
+    state.calls = [5, 6, 8];
+    state.reviews = [
+      review(5, person("mina"), at(0), false),
+      // It has words of its own to answer too.
+      review(6, person("mina"), at(1)),
+      review(7, person("mina"), at(2), false),
+      {
+        ...review(8, person("mina"), at(3), false),
+        state: "CHANGES_REQUESTED",
+      },
+    ];
+    expect(becomes(await read())).toEqual([
+      [5, "nothing_to_do"],
+      [6, "turn"],
+      [7, "turn"],
+      [8, "turn"],
+    ]);
   });
 
   test("a bare approval is a turn where a person asked for the reviews too", async () => {

@@ -171,6 +171,8 @@ function fakeConnection(
     unit?: (repo: RepoRef) => string;
     /** Any token asked for fails with this ForgeCredentialError. */
     credentialError?: string;
+    /** What the account of this number may do in the repository. */
+    permissions?: (accountId: number) => string;
   } = {},
 ) {
   const issued: Array<{
@@ -248,7 +250,21 @@ function fakeConnection(
         await beforeWrite();
         return { id: 1, html_url: "https://github.com/acme/app/pull/7" };
       },
+      async mergePullRequest() {
+        await beforeWrite();
+        return { merged: true, sha: null };
+      },
+      async updatePullRequest() {
+        await beforeWrite();
+        return {} as never;
+      },
     }),
+    mentionApi: (beforeWrite, repo, issued) =>
+      ({
+        ...connection.writeApi(beforeWrite, repo, issued),
+        permissionOfAccount: async (id: number) =>
+          options.permissions?.(id) ?? "none",
+      }) as never,
     grantedPermissions: async () => options.granted ?? null,
   };
   return {
@@ -314,6 +330,7 @@ function harness(
     writesStopped: options.writesStopped === true,
     neverMerges: false,
     unasked: false,
+    mention: undefined as GitHubSessionContext["mention"],
     githubEnabled: options.githubEnabled ?? true,
     ceiling: options.ceiling ?? GITHUB_CEILING_NONE,
     // The workspace ceiling judges every session; by default it holds every
@@ -355,6 +372,7 @@ function harness(
             writesStopped: state.writesStopped,
             neverMerges: state.neverMerges,
             unasked: state.unasked,
+            ...(state.mention === undefined ? {} : { mention: state.mention }),
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -1737,6 +1755,152 @@ describe("merge", () => {
     );
     state.unasked = false;
     expect(await grant({ purpose: "push" })).not.toHaveProperty("mergeOff");
+  });
+
+  describe("asked for in a comment on GitHub", () => {
+    const WRITER = 41;
+    const OWN = {
+      [PR_URL]: { sessionId: SESSION, repositoryId: "app" },
+    };
+    const asked = (
+      options: Parameters<typeof harness>[0] = {},
+      level: string = "write",
+    ) => {
+      const may = { level };
+      const world = harness({
+        github: MERGE_ON,
+        ceiling: ALL_ON,
+        pullRequests: OWN,
+        author: fakeConnection("author", {
+          permissions: (id) => (id === WRITER ? may.level : "admin"),
+        }),
+        ...options,
+      });
+      world.state.mention = { authorId: WRITER, permitted: true };
+      return { ...world, may };
+    };
+    const MERGE = { number: 7, sha: "a".repeat(40), method: "squash" } as const;
+    const works = [
+      ["a merge", { purpose: "merge" }],
+      [
+        "a close of its own",
+        { purpose: "pull_request", pullRequestUrl: PR_URL },
+      ],
+      ["a close of another", { purpose: "pull_request", closesOther: true }],
+    ] as const;
+    /** Granted, and then the write itself. */
+    const does = async (
+      { grant }: Pick<ReturnType<typeof asked>, "grant">,
+      work: (typeof works)[number][1],
+    ) => {
+      const { api } = (await grant(work)) ?? {};
+      if (api === undefined) throw new Error("no grant");
+      return work.purpose === "merge"
+        ? api.mergePullRequest(MERGE)
+        : api.updatePullRequest(7, { state: "closed" });
+    };
+
+    test.each(works)(
+      "%s is done for a writer who may write there and use the agent",
+      async (_, work) => {
+        const world = asked();
+        await does(world, work);
+        expect(
+          world.receipts.filter(({ status }) => status === "failed"),
+        ).toEqual([]);
+      },
+    );
+
+    // `permitted` is the linked account and the use of the agent, as one.
+    test.each(works)(
+      "%s is refused for one with no linked account or no use of the agent, before any token",
+      async (_, work) => {
+        const world = asked();
+        world.state.mention = { authorId: WRITER, permitted: false };
+        const { reason, receiptId } = await refused(world.grant(work));
+        expect(reason).toBe("mention_not_permitted");
+        expect(receiptId).not.toBeNull();
+        expect(world.author?.issued).toEqual([]);
+      },
+    );
+
+    test.each(works)(
+      "%s is refused for one who may not write there, though everyone else may",
+      async (_, work) => {
+        for (const level of ["read", "none"]) {
+          expect((await refused(does(asked({}, level), work))).reason).toBe(
+            "mention_not_permitted",
+          );
+        }
+      },
+    );
+
+    test.each(works)(
+      "%s is judged again just before it is written",
+      async (_, work) => {
+        const write = async (
+          world: ReturnType<typeof asked>,
+          lose: () => void,
+        ) => {
+          const { api } = (await world.grant(work)) ?? {};
+          lose();
+          return refused(
+            work.purpose === "merge"
+              ? (api?.mergePullRequest(MERGE) ?? Promise.resolve())
+              : (api?.updatePullRequest(7, { state: "closed" }) ??
+                  Promise.resolve()),
+          );
+        };
+        const byAccess = asked();
+        expect(
+          (
+            await write(byAccess, () => {
+              byAccess.may.level = "read";
+            })
+          ).reason,
+        ).toBe("mention_not_permitted");
+        const byUse = asked();
+        expect(
+          (
+            await write(byUse, () => {
+              byUse.state.mention = { authorId: WRITER, permitted: false };
+            })
+          ).reason,
+        ).toBe("mention_not_permitted");
+      },
+    );
+
+    test("the switches hold for it as for anyone: off, it is merge_off", async () => {
+      for (const [off, offIn] of [
+        [{ github: settings() }, "agent"],
+        [{ ceiling: { ...ALL_ON, merge: false } }, "ceiling"],
+      ] as const) {
+        expect(
+          await mergeRefused(asked(off).grant({ purpose: "merge" })),
+        ).toEqual({ reason: "merge_off", offIn });
+      }
+    });
+
+    test("other work of the turn is on the session's own permission, and its push merges nothing", async () => {
+      const { grant, state } = asked();
+      state.mention = { authorId: WRITER, permitted: false };
+      expect(await grant({ purpose: "pull_request" })).not.toBeNull();
+      expect(await grant({ purpose: "push" })).toMatchObject({
+        mergeOff: true,
+      });
+    });
+
+    test("an owner's own close from the console is theirs", async () => {
+      const { grant, state } = asked();
+      state.mention = { authorId: WRITER, permitted: false };
+      expect(
+        await grant({
+          purpose: "pull_request",
+          pullRequestUrl: PR_URL,
+          adminClose: true,
+        }),
+      ).not.toBeNull();
+    });
   });
 
   test("the agent's merge switch gives no other work a wider token", async () => {

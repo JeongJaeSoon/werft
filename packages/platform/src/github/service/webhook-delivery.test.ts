@@ -36,6 +36,7 @@ function setup() {
       pushed.push(push);
     },
     pullRequestSignalled: async () => {},
+    wordsWritten: async () => {},
     gate: { lookup: () => ({ ok: true }) },
     log: { received: async () => {}, mismatched: async () => {} },
     logFailed: () => {},
@@ -225,6 +226,7 @@ describe("the counters a delivery meets", () => {
         },
       },
       pullRequestSignalled: async () => {},
+      wordsWritten: async () => {},
     });
     const deliver = (
       appId: string,

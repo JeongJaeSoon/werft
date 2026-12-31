@@ -13,6 +13,7 @@ import type {
   GitHubCommitCi,
   GitHubPullRequestReview,
 } from "../action/ports/github-api.ts";
+import type { ReviewAt } from "../github/index.ts";
 import {
   GitHubCallError,
   type GitHubConversationReadGate,
@@ -217,6 +218,8 @@ export function createWaitGitHubReader(deps: {
     Pick<GitHubConversationReadGate, "conversationRead">;
   quota: Pick<SessionOutcomeStore, "spend" | "noteRateLimit">;
   tools: SessionToolsGate;
+  /** For a pull request that is a session's work; absent, none is a call. */
+  callsOfReview?(at: ReviewAt): Promise<boolean>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -475,6 +478,12 @@ export function createWaitGitHubReader(deps: {
             granted: (purpose) => granted(target, purpose),
             ignoredFor,
             spend,
+            onlyCalls: async (reviewId) =>
+              (await deps.callsOfReview?.({
+                repositoryId: target.repositoryId,
+                number: target.pullRequestNumber,
+                reviewId,
+              })) ?? false,
             giveBack: async (grant) => {
               const unchanged = grant.api.unchangedReads();
               if (unchanged > 0) {
