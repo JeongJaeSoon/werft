@@ -529,7 +529,7 @@ function TurnBody({
             <ModelMark
               key={model}
               model={model}
-              className="mr-1.5 align-[-3px]"
+              className="mr-1.5 align-text-bottom"
             />
           ))}
           {[
