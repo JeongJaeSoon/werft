@@ -219,7 +219,6 @@ export const slackEn = {
     "All its channel connections are revoked too, and it takes no more messages from Slack. The app stays, but once it is installed again the channels have to be connected anew.",
   "slack.revoked": "Slack disconnected.",
   "slack.activateFirst": "Turn on the agent before creating its Slack app.",
-  "slack.channels": "Channels",
   "slack.saved": "Channel use saved.",
   "slack.homeSaved": "Home channel set.",
   "slack.noHome": "No home channel",

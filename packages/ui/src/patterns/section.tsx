@@ -51,7 +51,6 @@ export function Section({
       <div
         className={cn(
           "mb-3 flex justify-between gap-3",
-          !said && "min-h-8",
           said && !badge && !description && !actions && "sr-only",
           // Beside a description the actions stay on the title's line.
           description ? "items-start" : "items-center",
@@ -61,6 +60,7 @@ export function Section({
           <div
             className={cn(
               "flex flex-wrap items-center gap-x-2",
+              !said && "min-h-8",
               said && !badge && "sr-only",
             )}
           >

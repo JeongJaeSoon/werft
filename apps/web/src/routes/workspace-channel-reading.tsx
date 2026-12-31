@@ -32,7 +32,7 @@ import {
   useSlackApprovals,
 } from "../components/slack-approvals.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import { FormDialog } from "./settings-entries.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 
@@ -144,6 +144,7 @@ export function ChannelReadingRow({
             </Text>
             <ReasonButton
               className={buttonVariants({ variant: "outline", size: "sm" })}
+              data-size="sm"
               reason={reason}
               aria-label={t("limits.changeOf", { name: t(title) })}
               disabled={!ready}

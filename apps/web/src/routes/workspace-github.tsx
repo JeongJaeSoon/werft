@@ -87,7 +87,7 @@ import {
   type Shortfall,
   unapproved,
 } from "./github-permission-table.ts";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import {
   FeatureList,
   featureName,

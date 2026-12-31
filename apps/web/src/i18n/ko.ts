@@ -226,7 +226,6 @@ export const slackKo = {
     "채널 연결도 모두 해지되고, Slack의 글을 더 받지 않습니다. 앱은 남지만, 다시 설치하면 채널을 새로 연결해야 합니다.",
   "slack.revoked": "Slack 연결을 해제했습니다.",
   "slack.activateFirst": "에이전트를 먼저 켠 뒤 Slack 앱을 만들 수 있습니다.",
-  "slack.channels": "채널",
   "slack.saved": "채널 사용 설정을 저장했습니다.",
   "slack.homeSaved": "홈 채널을 지정했습니다.",
   "slack.noHome": "홈 채널 없음",

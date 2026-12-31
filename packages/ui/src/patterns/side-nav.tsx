@@ -33,7 +33,8 @@ import { TOC_SIDE } from "./settings-fit.ts";
 // a sheet left open past this width closes.
 const WIDE_QUERY = "(min-width: 80rem)";
 const WIDE = {
-  nav: "xl:top-4 xl:z-auto xl:mx-0 xl:w-[var(--werft-layout-toc-width)] xl:flex-none xl:self-start xl:border-0 xl:bg-transparent xl:px-0",
+  // Its words start on the page title's left edge; a row's fill reaches past it.
+  nav: "xl:top-4 xl:z-auto xl:mr-0 xl:-ml-2.5 xl:w-[calc(var(--werft-layout-toc-width)+0.625rem)] xl:flex-none xl:self-start xl:border-0 xl:bg-transparent xl:px-0",
   // The list scrolls, which cuts off a focus ring outside the rows (2px wide,
   // 2px off): 4px of padding on every side holds it. The app's own
   // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.

@@ -100,15 +100,17 @@ export function ConnectionParts({
       aria-labelledby={titleId}
       className={cn("scroll-mt-4 outline-none", PARTS)}
     >
-      <h2
-        id={titleId}
-        className={cn(
-          "m-0 -mb-3 font-semibold text-part tracking-[-0.01em]",
-          alone && "sr-only",
-        )}
+      {/* As high as a SettingsSection's title, so every page's first name is. */}
+      <div
+        className={cn("-mb-4 grid min-h-8 content-center", alone && "sr-only")}
       >
-        {title}
-      </h2>
+        <h2
+          id={titleId}
+          className="m-0 font-semibold text-part tracking-[-0.01em]"
+        >
+          {title}
+        </h2>
+      </div>
       {/* A part of the section's own name does not say it twice. */}
       <PageHeadContext.Provider value={null}>
         <PageSaysContext.Provider value={title}>

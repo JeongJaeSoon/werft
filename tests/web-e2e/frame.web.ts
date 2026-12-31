@@ -51,11 +51,7 @@ const SETTINGS = [
   ),
 ];
 // What stands over the first section here is still to go to the title's lines.
-const STARTS_LOWER = [
-  "/settings/workspace/integrations/github",
-  "/settings/workspace/login",
-  ASSISTANT,
-];
+const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
 const EVERY = [
   ...new Set<string>([
     ...[...WORK_MENU, ...ADMIN_MENU, ACCOUNT_ROW].map(({ to }) => to),
@@ -279,8 +275,16 @@ function offColumn([alone, beside]: readonly [number, number]): string[] {
   const list = body.querySelector("[data-slot=side-nav]");
   if (list && innerWidth >= 1280) {
     column = beside;
-    if (Math.abs(at(list).left - left) > 1)
-      bad.push(`its contents list at ${at(list).left}`);
+    const text = document.createRange();
+    text.selectNodeContents(
+      list.querySelector("[data-slot=side-nav-link]") as Element,
+    );
+    const from = text.getBoundingClientRect().left;
+    const title = at(
+      head.querySelector("[data-slot=page-icon], h1") as Element,
+    );
+    if (Math.abs(from - title.left) > 1)
+      bad.push(`its contents list's words at ${from}`);
     left = at(list).right + 32;
     const words = list.nextElementSibling as Element;
     if (Math.abs(at(words).left - left) > 1)
@@ -288,12 +292,16 @@ function offColumn([alone, beside]: readonly [number, number]): string[] {
     if (at(list).top > at(words).top + 1) bad.push("its list under its words");
   }
   // On a phone the header line says the title and the head is not drawn.
-  for (const [part, wide] of [
-    [head, alone],
-    [body, at(body).left === left ? column : column + 232],
-  ] as const)
+  const wide = left === at(body).left ? column : column + 232;
+  for (const part of [head, body])
     if (at(part).width > 2 && Math.abs(at(part).width - wide) > 1)
       bad.push(`${(part as HTMLElement).dataset.slot} of ${at(part).width}`);
+  const buttons = head.querySelectorAll(
+    "[data-slot=page-actions] :is(a, button)",
+  );
+  const last = buttons[buttons.length - 1];
+  if (last && innerWidth >= 768 && Math.abs(at(last).right - left - column) > 1)
+    bad.push(`the head's button ends at ${at(last).right}`);
   const cards = [...body.querySelectorAll("section, .shadow-card")].filter(
     (part) =>
       at(part).width > 2 &&
@@ -323,7 +331,7 @@ function offColumn([alone, beside]: readonly [number, number]): string[] {
     if (first) {
       const top = Math.round(at(first).top);
       const named = first.matches("h2, h3");
-      if (top < 112 || top > (named ? 116 : 124))
+      if (named ? top !== 116 : top < 112 || top > 124)
         bad.push(`${named ? "a name" : "a card"} at ${top}`);
     }
   }
@@ -383,6 +391,31 @@ describe("one frame on every screen of the menus", () => {
       expect(lists).toBeGreaterThan(5);
     },
     ALL_SCREENS_MS,
+  );
+
+  // No page of the demo has both, so the button is put there.
+  test.each([
+    [1440, 896],
+    [1280, 749],
+  ])(
+    "at %d px a button on the head of a page with a contents list ends where its cards do",
+    async (width, beside) => {
+      const page = await newPage(width);
+      await page.goto(`${site.url}/settings/workspace/integrations/github`);
+      await settle(page);
+      await page.evaluate(() =>
+        document
+          .querySelector("[data-slot=page-actions] > span")
+          ?.append(document.createElement("button")),
+      );
+      expect(
+        await page.locator("[data-slot=page-actions] button").count(),
+      ).toBe(1);
+      expect(await page.evaluate(offColumn, [896, beside] as const)).toEqual(
+        [],
+      );
+      await page.context().close();
+    },
   );
 
   // Its parts are saved one by one, so a save stands in each and none above.

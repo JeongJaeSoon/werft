@@ -36,7 +36,7 @@ import { refusalText, useMe, useRole } from "../auth/guard.tsx";
 import { SECRET_VALUE_LENGTH, SECRET_VALUE_PATTERN } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { namedConnections } from "./github-permission-table.ts";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import { githubSettingsKey } from "./workspace-github-access.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { storeOff } from "./workspace-slack.tsx";

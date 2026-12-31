@@ -219,7 +219,6 @@ export const slackJa = {
   "slack.revoked": "Slack の接続を解除しました。",
   "slack.activateFirst":
     "Slack アプリの作成前にエージェントを有効にしてください。",
-  "slack.channels": "チャンネル",
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
   "slack.noHome": "ホームチャンネルなし",
