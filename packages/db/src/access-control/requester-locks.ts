@@ -310,11 +310,16 @@ export async function lockAgentUsage(
   releaseId: string,
 ): Promise<UsageReading> {
   const [release] = await tx
-    .select({ agentId: agentReleases.agentId })
+    .select({ agentId: agentReleases.agentId, kind: agents.kind })
     .from(agentReleases)
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
     .where(eq(agentReleases.id, releaseId))
     .limit(1);
   if (!release) return { allowed: false, relation: null };
+  // The assistant is asked in its talk, never through a key.
+  if (release.kind === "assistant" && requester.apiKeyId !== null) {
+    return { allowed: false, relation: null };
+  }
   const usage = await usageOf(tx, {
     workspaceId,
     agentId: release.agentId,

@@ -219,24 +219,40 @@ export function slackRequestInput(
   };
 }
 
-/** Whether an agent's text is read whole on its card, as it will be sent. */
-export function readsWhole(
+/** The input over a card's blocks as it will be sent; null where not all of it shows. */
+function wholeIn(
   input: unknown,
   kept: (value: string) => string,
-): boolean {
+): Run[][] | null {
   const said = written(input) ?? "";
   const { blocks, cut } = filled([text(said)], {
     blocks: FOLDED_BLOCKS_MAX,
     bytes: Number.POSITIVE_INFINITY,
   });
-  return (
-    !cut &&
+  return !cut &&
     blocks.length > 0 &&
     [said, ...blocks.flat().map((run) => run.text)].every(
       (value) => kept(value) === value,
     )
-  );
+    ? blocks
+    : null;
 }
+
+/** Whether an agent's text is read whole on its card, as it will be sent. */
+export const readsWhole = (
+  input: unknown,
+  kept: (value: string) => string,
+): boolean => wholeIn(input, kept) !== null;
+
+/**
+ * An input lying open whole, as JSON, so no text in it reads as a field of
+ * its own; null where not all of it shows.
+ */
+export const openInput = (
+  input: unknown,
+  kept: (value: string) => string,
+): unknown[] | null =>
+  wholeIn(JSON.stringify(input, null, 2), kept)?.map(preformatted) ?? null;
 
 /**
  * Right over the buttons, that some of the input is not shown: on a card with

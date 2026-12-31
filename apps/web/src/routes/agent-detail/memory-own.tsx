@@ -19,15 +19,22 @@ import {
 } from "./memory-files-data.ts";
 import { shownPath } from "./memory-text.ts";
 
-/** The files an agent wrote about the person reading, from their 1:1 conversation. */
-export function useOwnMemory(agentId: string) {
+/**
+ * The files an agent wrote about the person reading, from their 1:1
+ * conversation. The assistant keeps none outside a folder, and is asked for none.
+ */
+export function useOwnMemory(agentId: string, { assistant = false } = {}) {
   const { client } = useWerft();
   const list = useQuery(memoryFilesQuery(client, agentId, true));
   // Whoever manages the agent is given places, and every file without a
   // folder: whose each is they are not told, so those stay on its page.
   const manages = (list.data?.places.length ?? 0) > 0;
   const none = useQuery(
-    unplacedQuery(client, agentId, list.data !== undefined && !manages),
+    unplacedQuery(
+      client,
+      agentId,
+      !assistant && list.data !== undefined && !manages,
+    ),
   );
   const folders = (list.data?.folders ?? []).filter(
     ({ kind }) => kind === "person",
@@ -49,8 +56,11 @@ export function OwnMemory({
   memory,
   onUnsaved,
   leave,
+  hint,
 }: {
-  readonly agent: AgentListItem;
+  /** Whose files they are and who reads them, where that is not an agent's. */
+  readonly hint?: string;
+  readonly agent: Pick<AgentListItem, "id" | "name">;
   readonly memory: ReturnType<typeof useOwnMemory>;
   readonly onUnsaved: (unsaved: boolean) => void;
   readonly leave: (go: () => void) => void;
@@ -118,7 +128,7 @@ export function OwnMemory({
       ) : (
         <>
           <Text variant="sub">
-            {t("agent.memory.own.hint", { agent: agent.name })}
+            {hint ?? t("agent.memory.own.hint", { agent: agent.name })}
           </Text>
           {none.error ? (
             <LoadFailure

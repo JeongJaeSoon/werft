@@ -92,7 +92,7 @@ import { createMemoryFileStoreWith } from "./memory/memory-files.ts";
 import { createMemoryStoreWith } from "./memory/memory-store.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
-import { readStartingRoutines } from "./routines/index.ts";
+import { readStartingRoutines, withPersonRoutine } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
 import { stoppedRoutines } from "./routines/stopped-routines.ts";
 import {
@@ -297,7 +297,6 @@ export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/session-pushes.ts";
-export { agentDeleted } from "./agents/agent-deletion.ts";
 export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
@@ -629,13 +628,15 @@ const continuationSources = {
 };
 
 /** The acceptance of a session's input: a parked turn it wakes keeps its sources. */
-export const createPostgresSessionUnitOfWork = (db: Database) =>
-  createSessionUnitOfWorkWith(
+export function createPostgresSessionUnitOfWork(db: Database, box?: SecretBox) {
+  return createSessionUnitOfWorkWith(
     db,
     slackSessionInputParticipation,
     continuationSources,
     handedSessions,
+    box,
   );
+}
 /**
  * The acceptance alone, for an installation no surface takes part in. A
  * refusal still tells the thread, which writes nothing where none is.
@@ -745,6 +746,7 @@ export const createPostgresSessionReader = (
       held: emergencyStopHolds,
       sources,
     });
+    found = await withPersonRoutine(db, ownerId, sessionId, found);
     const seen = await withoutUnseenWords(db, sessionId, found, readBy);
     const messages = seen.map(({ message }) => message);
     const named = await agentsNamedIn(db, sessionId, messages, readBy);
@@ -1227,12 +1229,12 @@ export const createPostgresSessionPurge = (
   );
 
 /** The pending requests: a deleted source hides its request and title. */
-export const createPostgresPendingRequests = (db: Database) =>
-  createPendingRequestsWith(db, {
-    ...continuationSources,
-    ...stopsWork,
-    withheldTurns: judgedTurnsOf,
-  });
+export const createPostgresPendingRequests = (db: Database, box?: SecretBox) =>
+  createPendingRequestsWith(
+    db,
+    { ...continuationSources, ...stopsWork, withheldTurns: judgedTurnsOf },
+    box,
+  );
 
 /** What `get_status` reads of a session. */
 export const sessionStatusReads = (db: Database) => ({
@@ -1406,6 +1408,7 @@ export { notDeleted } from "./soft-delete.ts";
 export { endLaterWorkOfDeletedAgents } from "./surface/agent-later-work.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/asked-turns.ts";
+export * from "./surface/assistant-stores.ts";
 export { agentsBoundTo } from "./surface/binding-reads.ts";
 export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
@@ -1440,6 +1443,7 @@ export {
   createPostgresToldFollowUps,
 } from "./surface/follow-up-notices.ts";
 export * from "./surface/handoff-lines.ts";
+export { keepWebReadRefusal, threadOfRoutineRun } from "./surface/index.ts";
 export * from "./surface/judgment-answers.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/look-around-posts.ts";

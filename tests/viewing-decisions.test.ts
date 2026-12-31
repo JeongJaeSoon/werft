@@ -195,6 +195,8 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
+  "/v1/assistant/routines":
+    "the reader's own routines, read by their own id alone, with their runs",
   "/v1/workspace/egress-requests": [
     [`${DB}/sessions/egress-access-reads.ts`, "sessionVisibleTo("],
   ],

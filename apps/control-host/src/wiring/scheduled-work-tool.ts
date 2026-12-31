@@ -1,5 +1,6 @@
 import type { UserId } from "@werft-ai/contracts";
 import {
+  agentDoorOf,
   createPostgresFollowUpStore,
   createPostgresScheduledWork,
   lookBackStoppedKey,
@@ -189,6 +190,8 @@ export function wireScheduledWorkTool(
         return channel?.name ?? null;
       },
       askerOf,
+      ofAssistant: ({ workspaceId, agentId }) =>
+        agentDoorOf(db).assistant(workspaceId, agentId),
       workOf: async ({ workspaceId, agentId }) => [
         ...(await stored.routines(workspaceId, agentId)),
         ...(console.lookBacksOn

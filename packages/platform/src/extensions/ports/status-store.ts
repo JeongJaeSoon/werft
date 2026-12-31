@@ -14,6 +14,11 @@ export type StatusAsk = {
    * a run no person asked for and for work another agent handed on.
    */
   alone: string | null;
+  /**
+   * For the workspace's assistant, the person it works for, who alone reads
+   * the answer: its servers are signed in to as them.
+   */
+  assistantOf?: string;
   /** Someone from outside the company may read it, or nobody can tell. */
   outsiders: boolean;
   /**
@@ -74,7 +79,12 @@ export type StatusConnections = {
      * them on, by name alone: nothing else of a tool is the server's to say
      * here. `agentMcpToolsShown` says who is told of which.
      */
-    toolsOff: readonly { name: string; agentAccountOnly: boolean }[];
+    toolsOff: readonly {
+      name: string;
+      agentAccountOnly: boolean;
+      /** Off in the list of the assistant's person, who turns it on alone. */
+      personTurnsOn?: boolean;
+    }[];
   }[];
   skills: readonly { name: string; scope: string }[];
   /** The engine tools the release allows. */

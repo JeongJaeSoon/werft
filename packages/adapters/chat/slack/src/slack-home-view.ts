@@ -72,7 +72,10 @@ export type HomeScheduled =
       kind: "routine";
       id: string;
       name: string;
-      /** Null when the person is not told which it is. */
+      /**
+       * Null for one set with the assistant, which answers in its DM, and
+       * when the person is not told which it is.
+       */
       channelId: string | null;
       schedule: RoutineSchedule;
       timeZone: string;

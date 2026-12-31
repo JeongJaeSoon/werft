@@ -58,6 +58,7 @@ export function createPostgresPublishDmStore(db: Database): PublishDmStore {
             AND la.user_id = fe.actor_user_id AND la.provider = 'slack'
             AND la.status = 'active' AND la.external_tenant = i.team_id
           WHERE a.status = 'active' AND a.deleted_at IS NULL
+            AND a.kind = 'agent'
             AND fe.created_at > ${since.toISOString()}::timestamptz
             AND NOT EXISTS (
               SELECT 1 FROM slack_outbox o

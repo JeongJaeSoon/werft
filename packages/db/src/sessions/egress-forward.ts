@@ -30,7 +30,7 @@ import {
   recordEgressStopRefusal,
   workspaceStoppedOf,
 } from "../access-control/index.ts";
-import { agentIdOfRelease } from "../agents/index.ts";
+import { agentIdOfRelease, releaseOfAssistant } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { agentApiConnectionFields } from "../extensions/index.ts";
 import { attemptReadsOnly, sessionGitHubApi } from "../github/index.ts";
@@ -55,7 +55,7 @@ const narrowed = (entry: {
 }): boolean => entry.methods !== null || entry.pathPatterns.length > 0;
 
 /** Whether the session's workspace or its agent has public web read on. */
-const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
+export const publicWebReadOf = (workspaceId: Column, agentId: SQL) =>
   sql<boolean>`(EXISTS (SELECT 1 FROM ${workspaces} WHERE ${workspaces.id} = ${workspaceId} AND ${workspaces.settings} -> 'public_web_read' = 'true'::jsonb) OR EXISTS (SELECT 1 FROM ${agents} WHERE ${agents.id} = ${agentId} AND ${agents.publicWebRead}))`;
 
 /** What is set for one address, for one agent. */
@@ -91,7 +91,7 @@ type AddressSettings = {
  * holding. Whether the name's addresses are public is the proxy's to judge,
  * as for any public row.
  */
-async function findForEntryRules(
+export async function findForEntryRules(
   db: Database,
   where: {
     workspaceId: string;
@@ -302,6 +302,7 @@ export function createPostgresEgressForwardRead(
           owns: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
           workspaceId: sessions.workspaceId,
           agentId: agentIdOfRelease(sessions.agentReleaseId),
+          ofAssistant: releaseOfAssistant(sessions.agentReleaseId),
           stopped: workspaceStoppedOf(sql`${sessions.workspaceId}`),
           publicWebRead: publicWebReadOf(
             sessions.workspaceId,
@@ -335,7 +336,9 @@ export function createPostgresEgressForwardRead(
         });
         return { outcome: "stale" };
       }
-      // A session of no workspace has no allowed addresses.
+      // A session of no workspace has no allowed addresses. The assistant's
+      // go nowhere out of the worker, whatever is allowed.
+      if (token.ofAssistant) return { outcome: "unlisted", closed: true };
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
       const workspaceId = token.workspaceId;
@@ -491,12 +494,13 @@ export function createPostgresEgressForwardRead(
     async boundAt({ client }) {
       // The address index holds live rows alone and leaves `expires_at` out,
       // which every heartbeat moves; expiry is read off the rows it finds.
-      return db
+      const found = await db
         .select({
           sessionId: attempts.sessionId,
           attemptId: attempts.id,
           // Not while its workspace is emergency-stopped.
           holds: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))} AND NOT ${workspaceStoppedOf(sql`${sessions.workspaceId}`)}`,
+          closed: releaseOfAssistant(sessions.agentReleaseId),
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -511,6 +515,9 @@ export function createPostgresEgressForwardRead(
         )
         .orderBy(attempts.id)
         .limit(2);
+      return found.map(({ closed, ...attempt }) =>
+        closed ? { ...attempt, closed } : attempt,
+      );
     },
   };
 }

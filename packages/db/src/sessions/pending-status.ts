@@ -51,6 +51,16 @@ export function askerIsLive(at: Date | typeof DB_NOW) {
   );
 }
 
+/** A turn already carried on is no group a late answer can still close. */
+export async function groupCarriedOn(tx: Database, turnRowId: number) {
+  const [carried] = await tx
+    .select({ one: sql`1` })
+    .from(turnContinuations)
+    .where(eq(turnContinuations.parkedTurnId, turnRowId))
+    .limit(1);
+  return carried !== undefined;
+}
+
 // One instant for a whole statement: a status and a count read in the same
 // SELECT must not straddle an expiry or a lease end.
 const STATEMENT_NOW = sql<Date>`statement_timestamp()`;

@@ -135,6 +135,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   package_allowances: { allowed_by_user_id: "record" },
   password_resets: { user_id: "asked", issued_by: "record" },
   pending_requests: { answered_by: "record" },
+  // Each run asks; one whose person may not use the assistant pauses.
+  person_routines: { user_id: "asked" },
   provider_connections: { disabled_by: "record", created_by: "record" },
   push_intents: { actor: "record" },
   push_requests: { requested_by: "record", decided_by: "record" },
@@ -215,6 +217,8 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   user_photos: { user_id: "asked" },
   view_marks: { user_id: "asked" },
   web_sessions: { user_id: "ends" },
+  // Whose addresses the assistant may read: asked in a session of theirs.
+  web_addresses: { person_id: "asked" },
   // A person's own connection. An agent's and the workspace's are the team's.
   workspace_mcp_connections: {
     pending_started_by_user_id: "ends",

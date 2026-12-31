@@ -1,5 +1,6 @@
 import {
   createHandoffSaidStops,
+  createPostgresAssistantRoutineCalls,
   createPostgresScheduledWork,
   createPostgresSessionStops,
   createPostgresWorkReadStore,
@@ -11,6 +12,7 @@ import {
   createWorkStops,
   sessionRoutinesPart,
   sessionStopWorkPart,
+  type WerftMcpCall,
   type WerftMcpPart,
 } from "@werft-ai/platform";
 import {
@@ -59,7 +61,8 @@ export function saidWorkParts(
   const reads = createPostgresWorkReadStore(db);
   const callerOf: PartDeps["callerOf"] = (workspaceId, userId, requestId) =>
     askerCaller(workspaceId, { userId, auth: null }, requestId);
-  return [
+  const assistant = createPostgresAssistantRoutineCalls(db);
+  const parts = [
     sessionRoutinesPart({
       cards: deps.cards,
       reads,
@@ -99,4 +102,15 @@ export function saidWorkParts(
       callerOf,
     }),
   ];
+  // The assistant has tools of its own for its person's routines, and hands
+  // no work on that could be stopped.
+  return parts.map(({ tools = [], ...part }) => ({
+    ...part,
+    tools: tools.map((tool) => ({
+      ...tool,
+      availableTo: async (call: WerftMcpCall) =>
+        !(await assistant.availableTo(call.sessionId)) &&
+        (tool.availableTo === undefined || (await tool.availableTo(call))),
+    })),
+  }));
 }

@@ -19,6 +19,9 @@ export async function lockRoutinesOfAgent(
   await tx.execute(
     sql`SELECT id FROM routines WHERE ${openOf(agentId)} ORDER BY id FOR UPDATE`,
   );
+  await tx.execute(
+    sql`SELECT id FROM person_routines WHERE ${openOf(agentId)} ORDER BY id FOR UPDATE`,
+  );
 }
 
 /**
@@ -30,6 +33,11 @@ export async function endRoutinesOfAgent(
   tx: Database,
   agentId: string,
 ): Promise<string[]> {
+  // Those people set with the assistant are not named to who deleted it.
+  await tx.execute(sql`
+    UPDATE person_routines SET state = 'ended', paused_reason = NULL,
+      next_run_at = NULL
+    WHERE ${openOf(agentId)}`);
   return rowsOf<{ id: string }>(
     await tx.execute(sql`
       UPDATE routines SET state = 'ended', paused_reason = NULL,

@@ -53,6 +53,7 @@ export {
 export { startChannelReads } from "./session-start-channel-reads.ts";
 export type { SessionStop } from "./session-stop.ts";
 export { viewerFor, viewerOf } from "./session-viewer.ts";
+export { assistantThere } from "./status-part.ts";
 export type { TextAuthor } from "./turn-text-authors.ts";
 export {
   NOT_DONE_LINE_STARTS,

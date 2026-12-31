@@ -30,10 +30,13 @@ import { slackAppQuery, slackKey } from "./slack/queries.ts";
 export function AgentDangerZone({
   anchor,
   agent,
+  assistant = false,
 }: {
   /** What the page's section links point at. */
   readonly anchor: string;
-  readonly agent: Agent;
+  readonly agent: Pick<Agent, "id" | "name" | "status" | "workspace_id">;
+  /** The workspace's assistant: what goes with it is each person's own. */
+  readonly assistant?: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -53,11 +56,11 @@ export function AgentDangerZone({
       ? slackApp
       : null;
   const files = useQuery({
-    ...memoryFilesQuery(client, agent.id, confirming),
+    ...memoryFilesQuery(client, agent.id, confirming && !assistant),
     staleTime: 0,
   });
   const unplaced = useQuery({
-    ...unplacedQuery(client, agent.id, confirming),
+    ...unplacedQuery(client, agent.id, confirming && !assistant),
     staleTime: 0,
   });
   // Only what this person may read: that there is more is said to everyone,
@@ -155,6 +158,7 @@ export function AgentDangerZone({
         onConfirm={() => remove.mutate()}
       >
         <div className="flex flex-col gap-2 text-control leading-5">
+          {assistant ? <Text>{t("assistant.settings.deleteWhat")}</Text> : null}
           <Text>{t("agent.deleteMemory")}</Text>
           {memoryCount > 0 ? (
             <Text weight="medium">

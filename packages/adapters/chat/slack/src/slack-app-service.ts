@@ -57,6 +57,7 @@ import type { SlackConfigTokens } from "./slack-config-token.ts";
 import { slackEventsUrl } from "./slack-events-finalize.ts";
 import {
   agentManifestDrift,
+  assistantAppNames,
   buildAgentAppManifest,
   slackAppRedirectUrl,
   slackPermissionsHeld,
@@ -225,6 +226,8 @@ export function createSlackAppService(deps: {
   /** Read on each use: an owner can change it while the API runs. */
   eventsPublicUrl?: () => Promise<string | null>;
   onAgentAppChanged?: (agentId: string) => void;
+  /** Gives a new app of the assistant its picture, with the config token. */
+  assistantIcon?: (configToken: string, appId: string) => Promise<void>;
   /** Sends what the workspace's own app says last, before its token goes. */
   lastNotice?: SlackLastNotice;
   /** Why the agent's Slack sessions would be refused now; null when they would start. */
@@ -558,6 +561,9 @@ export function createSlackAppService(deps: {
     });
     if (record === null) throw answerLost("apps.manifest.create");
     deps.onAgentAppChanged?.(agentId);
+    if (begun.agent.assistant && record.appId) {
+      await setAssistantIcon(workspaceId, record.appId);
+    }
     const warnings: SlackWarning[] =
       previousTokenUser !== null && previousTokenUser !== created.tokenUserId
         ? [
@@ -573,6 +579,22 @@ export function createSlackAppService(deps: {
       created: true,
       warnings: [...warnings, ...(await agentWarnings(workspaceId, agentId))],
     };
+  }
+
+  /** An app without its picture works as it is, so a failure is logged. */
+  async function setAssistantIcon(workspaceId: string, appId: string) {
+    const { assistantIcon } = deps;
+    if (assistantIcon === undefined) return;
+    try {
+      await ready().tokens.withToken(workspaceId, (token) =>
+        assistantIcon(token, appId),
+      );
+    } catch (error) {
+      deps.logger?.warn("The assistant's Slack app got no icon", {
+        app_id: appId,
+        error: error instanceof SlackApiError ? error.code : "not_sent",
+      });
+    }
   }
 
   const service = {
@@ -915,9 +937,10 @@ export function createSlackAppService(deps: {
      * whole manifest, which Slack takes without a new install. One whose
      * scopes differ, or that has no event subscription yet, is left alone.
      * What could not be done is recorded on the app and tried again at the
-     * next start or recheck; nothing here runs on a timer.
+     * next start or recheck. The assistants' `only` are checked on a timer
+     * too: their name follows the primary owner's language.
      */
-    async syncAgentAppManifests(): Promise<{
+    async syncAgentAppManifests(only?: "assistant"): Promise<{
       checked: number;
       sent: number;
       failed: number;
@@ -926,7 +949,7 @@ export function createSlackAppService(deps: {
       if (deps.apps === null || deps.tokens === null) return summary;
       const { apps } = deps;
       const tokenActive = new Map<string, boolean>();
-      for (const target of await apps.listAgentAppsForManifestCheck()) {
+      for (const target of await apps.listAgentAppsForManifestCheck(only)) {
         const at = now();
         const claimed = await apps.claimManifestCheck({
           workspaceId: target.workspaceId,
@@ -1349,12 +1372,14 @@ function manifestOf(
     name: agent.name,
     botName: agent.slug,
     description: agent.role,
+    ...(agent.assistant && assistantAppNames(agent.assistant)),
     questions: agent.questions,
     language: agent.language,
     redirectUrl: record.redirectUrl,
     eventsUrl: sent.eventsUrl,
     permissions: sent.permissions ?? slackAppPermissions(record),
-    tasksTab: sent.tasksTab,
+    // A person's tasks with the assistant are not shown in Slack's own tab.
+    tasksTab: agent.assistant ? false : sent.tasksTab,
   });
 }
 
@@ -1374,7 +1399,9 @@ function approvalOf(
 }
 
 /** What a manifest check records for a failure; null for one it cannot name. */
-function manifestSyncErrorOf(error: unknown): SlackManifestSyncError | null {
+export function manifestSyncErrorOf(
+  error: unknown,
+): SlackManifestSyncError | null {
   if (error instanceof SlackApiError)
     return error.answered ? "slack_refused" : "no_answer";
   if (

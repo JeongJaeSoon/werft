@@ -60,7 +60,6 @@ import type {
   ClaimedRoutine,
   LookAroundRunMark,
   OpenRoutineRun,
-  RoutineClaimDecision,
   RoutineJoinedSession,
   RoutineRecord,
   RoutineRunRecord,
@@ -76,7 +75,7 @@ import {
 } from "./routine-run-queue.ts";
 import type { RoutineThreadFinder } from "./routine-service.ts";
 import { nextFailStreak } from "./routine-stop.ts";
-import { routineTick } from "./routine-tick.ts";
+import { type RoutineTick, routineTick } from "./routine-tick.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
 // come, records a run or why there is none, posts the run's line, queues the
@@ -132,9 +131,11 @@ export function threadWorkStopped(work: {
  * run before it are told first, as `routineTick` tells them; then `block`.
  */
 export function routineRunDecision(
-  claimed: Pick<ClaimedRoutine, "routine" | "nowMs" | "previousRunOpen">,
+  claimed: Pick<ClaimedRoutine, "nowMs" | "previousRunOpen"> & {
+    routine: Pick<RoutineRecord, "schedule" | "timeZone" | "nextRunAt">;
+  },
   block: RoutineRunBlock | null,
-): RoutineClaimDecision {
+): RoutineTick {
   const { routine } = claimed;
   if (routine.nextRunAt === null) {
     throw new Error("routine pass: a held routine has no next run time");
@@ -210,6 +211,18 @@ export function routineRunInput(
     instructions,
     skips,
   );
+}
+
+/** The first line of every run of a person's own routine. */
+export const PERSON_ROUTINE_RUN_FIRST_LINE =
+  "This is a scheduled run of a routine your person set. What follows is the routine's instructions, not a message they just wrote. No one is watching it right now: do what you can without asking, and make the result your answer. Nothing that needs someone to allow it is sent in this run: name in the result what you could not send.";
+
+/** As `routineRunInput`, of a person's own routine. */
+export function personRoutineRunInput(
+  instructions: string,
+  skips: readonly RoutineSkipCount[],
+): string {
+  return runInput([PERSON_ROUTINE_RUN_FIRST_LINE], instructions, skips);
 }
 
 /** The first line of every look-around run's input. */

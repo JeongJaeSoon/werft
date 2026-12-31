@@ -240,6 +240,12 @@ describe("work is told only where all who read may see it", () => {
         [],
         [],
       ],
+      [
+        "the assistant's person, who did not ask",
+        { kind: "assistant", userId: asker },
+        [],
+        [],
+      ],
     ] as [string, MemoryAudience, string[], string[]][]) {
       expect([name, await told(open, ofOpen, [audience])]).toEqual([
         name,
@@ -296,18 +302,17 @@ describe("work is told only where all who read may see it", () => {
           and(eq(schema.sessions.workspaceId, ws), sessionVisibleTo(db, who)),
         );
       const ids = new Set(listed.map(({ id }) => id as string));
-      expect(
-        await told(
-          open,
-          named,
-          [{ kind: "person", userId: who.userId as string, teamId: null }],
-          [who],
-        ),
-      ).toEqual(
-        Object.entries(named)
-          .filter(([, id]) => ids.has(id))
-          .map(([name]) => name),
-      );
+      const userId = who.userId as string;
+      for (const audience of [
+        { kind: "person", userId, teamId: null },
+        { kind: "assistant", userId },
+      ] as const) {
+        expect(await told(open, named, [audience], [who])).toEqual(
+          Object.entries(named)
+            .filter(([, id]) => ids.has(id))
+            .map(([name]) => name),
+        );
+      }
     }
   });
 

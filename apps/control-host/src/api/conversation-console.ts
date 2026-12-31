@@ -189,7 +189,7 @@ export function conversationConsoleRoutes(deps: {
     files: createPostgresMessageFiles(db),
     turns: webTurns,
     moves: deps.moves,
-    drafts: createPostgresWebTaskDrafts(db),
+    drafts: createPostgresWebTaskDrafts(db, deps.secretKey),
   });
   return {
     directMessages,

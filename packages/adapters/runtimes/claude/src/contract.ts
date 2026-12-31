@@ -249,6 +249,8 @@ function mcpConfig(
           ...(s.platform === true
             ? { platform: true }
             : { files: { workspaceRoot } }),
+          ...(s.asks === undefined ? {} : { asks: s.asks }),
+          ...(s.confirms === true ? { confirms: true } : {}),
         }),
       ]),
     ),
@@ -283,6 +285,10 @@ function servedToolsOf(
   const served = servers.flatMap(servedMcpTools);
   return served.length === 0 ? {} : { servedTools: served };
 }
+
+/** The tools of its servers a person is asked about before each call. */
+export const askedEachCallOf = ({ bundle }: RuntimeStart): string[] =>
+  bundle.mcpServers.flatMap((server) => server.asks ?? []);
 
 export function claudeStartConfig(
   start: RuntimeStart,
@@ -424,6 +430,7 @@ export class ClaudeAgentRuntime implements AgentRuntime {
         ...(start.toolDecisions === undefined
           ? {}
           : { toolDecisions: start.toolDecisions }),
+        askedEachCall: askedEachCallOf(start),
       },
     );
   }
@@ -503,12 +510,15 @@ export function claudeContractRun(
   options: {
     toolCallWaitMs?: number;
     toolDecisions?: ToolDecisionObserver;
+    /** Tools whose every call its person is asked about (`asks`). */
+    askedEachCall?: readonly string[];
   } = {},
 ): AgentRun {
   return new ClaudeContractRun(
     start,
     options.toolCallWaitMs ?? TOOL_CALL_WAIT_MS,
     options.toolDecisions,
+    options.askedEachCall,
   );
 }
 
@@ -527,6 +537,8 @@ class ClaudeContractRun implements AgentRun {
   private readonly unaskedCalls = new Map<string, number>();
   /** Calls whose event went out and that a person was asked about. */
   private readonly askedCalls = new Set<string>();
+  /** Calls of `askedEachCall` a person allowed, till they go out. */
+  private readonly allowedCalls = new Set<string>();
   private readonly emitted = new Set<string>();
   private readonly answered = new Set<string>();
   /** Notes handed to the engine whose call has not settled yet: tool by call id. */
@@ -540,10 +552,12 @@ class ClaudeContractRun implements AgentRun {
     start: (hooks: RuntimeHooks) => DriverRun,
     private readonly toolCallWaitMs: number,
     private readonly toolDecisions?: ToolDecisionObserver,
+    private readonly askedEachCall: readonly string[] = [],
   ) {
     this.driver = start({
       onPermission: (request) => this.ask(request),
       onMcpAsk: (ask) => this.askForServer(ask),
+      takeAllowed: (toolUseId) => this.allowedCalls.delete(toolUseId),
       noteSettled: (toolUseId, delivered) => {
         const tool = this.notes.get(toolUseId);
         if (tool === undefined) return;
@@ -760,13 +774,18 @@ class ClaudeContractRun implements AgentRun {
     }
     // An allow posts or sends the text as the model wrote it. Where the person
     // would not see all of it, they are not asked, and nothing leaves.
+    const oneCall = this.askedEachCall.includes(request.tool);
     const leaves =
-      request.tool === THREAD_POST_REQUEST_TOOL || writesToAgent(request.tool);
+      oneCall ||
+      request.tool === THREAD_POST_REQUEST_TOOL ||
+      writesToAgent(request.tool);
     if (
       leaves &&
-      Object.values(request.input).some(
+      (Object.values(request.input).some(
         (value) => typeof value === "string" && holdsUnseen(value),
-      )
+      ) ||
+        // Another server's input may hold text at any depth, and in its keys.
+        (oneCall && holdsUnseen(JSON.stringify(request.input))))
     ) {
       return {
         behavior: "deny",
@@ -790,7 +809,7 @@ class ClaudeContractRun implements AgentRun {
     // rules can redact to the same text, so the copy shown would not tell a
     // later answer or a resumed turn which one the person agreed to.
     const offered =
-      view.kind === "permission" && sameRules(suggested, redacted)
+      !oneCall && view.kind === "permission" && sameRules(suggested, redacted)
         ? suggested
         : [];
     const shown = offered.length === 0 ? [] : redacted;
@@ -822,6 +841,9 @@ class ClaudeContractRun implements AgentRun {
       ...(view.kind === "permission" && request.held === true
         ? { held: true as const }
         : {}),
+      ...(view.kind === "permission" && oneCall
+        ? { oneCall: true as const }
+        : {}),
       ...(view.kind === "permission" && request.refusedBefore === true
         ? { refusedBefore: true as const }
         : {}),
@@ -841,6 +863,9 @@ class ClaudeContractRun implements AgentRun {
     const decision = decisionOf(answer, request.input, { offered, shown });
     if (decision.behavior === "allow" && decision.note !== undefined) {
       this.notes.set(request.toolUseId, request.tool);
+    }
+    if (decision.behavior === "allow" && oneCall) {
+      this.allowedCalls.add(request.toolUseId);
     }
     if (
       decision.behavior === "allow" &&

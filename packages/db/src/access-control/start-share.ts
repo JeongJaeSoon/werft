@@ -1,5 +1,6 @@
 import type { NewSessionShareScope } from "@werft-ai/contracts";
 import { and, eq } from "drizzle-orm";
+import { isAssistantRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { memberships, sessionShares } from "../schema.ts";
 
@@ -14,12 +15,23 @@ export async function writeStartShare(
     sessionId: string;
     ownerId: string;
     actor: { workspaceId: string | null; userId: string | null } | undefined;
-    scope: "private" | "private_channel" | undefined;
-    remember: NewSessionShareScope | undefined;
+    /** Another agent opened it for its person. */
+    handed: boolean;
+    input: {
+      agentReleaseId?: string;
+      shareScope?: "private" | "private_channel";
+      rememberShareScope?: NewSessionShareScope;
+    };
   },
 ): Promise<void> {
   const { actor } = start;
-  if (start.scope !== undefined) {
+  const { agentReleaseId, rememberShareScope, shareScope } = start.input;
+  // The assistant's sessions are the person's alone, whatever was asked for.
+  const ofAssistant =
+    agentReleaseId !== undefined &&
+    (await isAssistantRelease(tx, agentReleaseId));
+  const scope = ofAssistant || start.handed ? "private" : shareScope;
+  if (scope !== undefined) {
     if (!actor?.workspaceId) {
       throw new Error("a share scope needs the session's workspace");
     }
@@ -27,16 +39,16 @@ export async function writeStartShare(
       sessionId: start.sessionId,
       ownerId: start.ownerId,
       workspaceId: actor.workspaceId,
-      scope: start.scope,
+      scope,
     });
   }
-  if (start.remember === undefined) return;
+  if (rememberShareScope === undefined) return;
   if (!actor?.workspaceId || !actor.userId) {
     throw new Error("a remembered share scope needs the person's membership");
   }
   await tx
     .update(memberships)
-    .set({ newSessionShareScope: start.remember })
+    .set({ newSessionShareScope: rememberShareScope })
     .where(
       and(
         eq(memberships.workspaceId, actor.workspaceId),

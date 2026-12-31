@@ -97,6 +97,7 @@ function rig(
     marked?: boolean;
     kept?: boolean;
     zone?: string | null;
+    assistant?: boolean;
   } = {},
 ) {
   const seen = {
@@ -157,6 +158,7 @@ function rig(
       options.zone === undefined ? "Asia/Seoul" : options.zone,
     now: () => new Date("2026-12-26T00:00:00.000Z"),
     consoleOrigin: "https://werft.example/",
+    ofAssistant: async () => options.assistant ?? false,
     routineCards: {
       offer: async (_caller, request) => {
         if (options.refusal !== undefined) {
@@ -467,6 +469,18 @@ describe("what is told", () => {
       "In a public channel",
       "In a private channel",
     ]);
+  });
+
+  test("the assistant is told that its person's own routines are not in the list, and given no page of an agent's", async () => {
+    const own = await rig([], { place: DM, assistant: true }).list();
+    expect(own).toHaveProperty(
+      "own_routines",
+      expect.stringContaining("Start a task to read or change them"),
+    );
+    expect(own).not.toHaveProperty("page_of_a_routine");
+    expect(await rig([], { place: DM }).list()).not.toHaveProperty(
+      "own_routines",
+    );
   });
 
   test("who is in each private channel is read before the list, and one that could not be is said", async () => {

@@ -159,6 +159,7 @@ import {
 } from "../wiring/installation-config.ts";
 import { wireLookAroundRuns } from "../wiring/look-around-watch.ts";
 import { wirePackageUpdates } from "../wiring/package-updates.ts";
+import { withPersonRoutineRuns } from "../wiring/person-routine-runs.ts";
 import { hearingPrivateChannels } from "../wiring/private-channel-heard.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import type { RoleTelemetry } from "../wiring/role-telemetry.ts";
@@ -565,7 +566,7 @@ export function slackSessionHandler(deps: {
         }),
     }),
     restarts: createPostgresSessionRestartStore(db),
-    pending: wireInbox(db, authorization).pendingRequests,
+    pending: wireInbox({ db, secretKey }, authorization).pendingRequests,
     agentDetails: agentStore,
     releaseRepositoryRefusal: async (workspaceId, releaseId) => {
       const release = await agentStore.findRelease(workspaceId, releaseId);
@@ -749,9 +750,8 @@ export function slackConversationTasks(deps: {
 /**
  * The pass's step that opens routines' runs and reads the open ones for
  * their end. A run waits its turn in its thread's conversation line behind
- * the mentions before it; its session goes through the session service a
- * mention's does, asked as its routine; its line goes through the outbox,
- * so the step runs before the outbox is drained.
+ * the mentions before it; its session is made as a mention's is, asked as its
+ * routine; its line needs the step to run before the outbox is drained.
  */
 export function slackRoutineRuns(deps: {
   db: Database;
@@ -848,8 +848,10 @@ export function slackRoutineRuns(deps: {
     links,
     logger,
   };
-  return (options: { limit: number; deadline: number }) =>
-    runRoutinePass(pass, options);
+  return withPersonRoutineRuns(
+    { ...deps, authorization, sessions, botApi },
+    (options) => runRoutinePass(pass, options),
+  );
 }
 
 /**

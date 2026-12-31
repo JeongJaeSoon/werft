@@ -466,6 +466,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["check_first"],
     actor: "werft",
   }),
+  ASSISTANT_REACHES_NEITHER: final(
+    "Werft did not send this request: the assistant's sessions reach no repository and no package registry.",
+  ),
   CONNECTION_KEY_NOT_USED: told("forbidden", {
     message: "Werft did not send this request to {host}: {why}.",
     next: ["ask_person", "fix_call", "stop"],
@@ -567,6 +570,13 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["ask_person"],
     who: "agent_manager",
     where: "agent_mcp",
+    actor: "werft",
+  }),
+  MCP_WRITE_NOT_ALLOWED: told("forbidden", {
+    message:
+      "Werft did not send this call: this tool writes, and the person has not allowed this very call. An allow is for one call, with exactly the input they were shown. The server was not asked.",
+    next: ["ask_person"],
+    who: "requester",
     actor: "werft",
   }),
   MCP_UNANSWERED: told("outside", {

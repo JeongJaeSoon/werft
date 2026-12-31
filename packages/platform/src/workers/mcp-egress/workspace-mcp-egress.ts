@@ -351,6 +351,15 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         deps,
       );
     }
+    // Told nothing of what goes into the tool by a proxy that cannot say it.
+    if (
+      state.ofAssistant === true &&
+      method === "tools/call" &&
+      !request.regrant &&
+      request.toolInput !== true
+    ) {
+      return refuse("egress_proxy_outdated");
+    }
     const at = new URL(url);
     let mark: Pick<EgressUpstream, "allow" | "deny"> | null = null;
     if (state.network === "private") {
@@ -454,6 +463,8 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         : credential.kind === "bearer"
           ? credential.token
           : credential.accessToken;
+    const named = `mcp__${request.server}__${tool}`;
+    const reads = tool !== null && chosen.reads?.includes(named) === true;
     if (method === "tools/call" && tool !== null && !request.regrant) {
       // Last before the call goes out, so an answer is used up by the call
       // it lets through and by nothing refused above.
@@ -483,6 +494,18 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         };
       }
       const recorded = await store.recordCall({
+        // An answer used up above is its person's allow for this very call.
+        ...(state.ofAssistant === true &&
+        !reads &&
+        request.confirm === undefined
+          ? {
+              write: {
+                tool: named,
+                inputHash: request.inputHash ?? null,
+                exchangeId: request.exchangeId,
+              },
+            }
+          : {}),
         id: randomUUID(),
         ownerId: state.ownerId,
         sessionId: fenced.sessionId,
@@ -511,6 +534,16 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           "The attempt this token belongs to no longer owns its session",
           agentError("STALE_EPOCH"),
         );
+      }
+      if (recorded === "not_allowed") {
+        return {
+          kind: "refused",
+          status: 403,
+          code: "FORBIDDEN",
+          message: "The person has not allowed this very call",
+          reasonCode: "write_not_allowed",
+          agent: agentError("MCP_WRITE_NOT_ALLOWED"),
+        };
       }
       // Reconnected since the state was read: the credential may be the
       // new connection's, which the receipt would not name.

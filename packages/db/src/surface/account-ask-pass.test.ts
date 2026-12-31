@@ -53,6 +53,7 @@ import {
   createPostgresAccountNeedStore,
   noteAccountNeed,
 } from "./account-needs.ts";
+import { accountsOfWork } from "./account-use.ts";
 import { connectionWaitOffers } from "./connection-wait-offers.ts";
 import { createPostgresConnectionWaitStore } from "./connection-waits.ts";
 import { tellMcpRefusal } from "./mcp-refusal-notices.ts";
@@ -1496,6 +1497,44 @@ describe("work that stopped for want of an account", () => {
     expect(await needs().unconnected(of)).not.toContain("linear");
     expect(await needs().waitFor({ ...of, server: "linear" })).toBe(false);
     expect(await states()).toEqual([]);
+  });
+
+  test("[보안] the assistant's work uses its person's own account alone, and waits for no other", async () => {
+    const of = await directSession();
+    await roleOf("owner");
+    await run("UPDATE sessions SET created_by_user_id = $1", [MINJI]);
+    await takes("{workspace,agent,user}");
+    const used = async () =>
+      (await accountsOfWork(db, { ...of, asked: 1 })).get(LINEAR);
+    expect(await used()).toEqual(["own", "agent", "workspace"]);
+    await stop(of, null);
+    await ended(of);
+    await connect(LINEAR, "active", "workspace");
+    await connect(LINEAR, "active", `agent:${AGENT}`);
+    expect(await waits().due(10)).toHaveLength(1);
+    const {
+      rows: [was],
+    } = await run(
+      "SELECT kind, github_enabled, packages_enabled, docker_policy FROM agents WHERE id = $1",
+      [AGENT],
+    );
+    const agentIs = (values: unknown[]) =>
+      run(
+        "UPDATE agents SET kind = $2, github_enabled = $3, packages_enabled = $4, docker_policy = $5 WHERE id = $1",
+        [AGENT, ...values],
+      );
+    await agentIs(["assistant", false, false, "blocked"]);
+    try {
+      expect(await used()).toEqual(["own"]);
+      expect(await waits().due(10)).toEqual([]);
+      await takes("{workspace,agent}");
+      expect(await used()).toEqual([]);
+      await takes("{workspace,agent,user}");
+      await connect();
+      expect(await waits().due(10)).toHaveLength(1);
+    } finally {
+      await agentIs(Object.values(was ?? {}));
+    }
   });
 
   test("a server they have to sign in to again is told as such", async () => {

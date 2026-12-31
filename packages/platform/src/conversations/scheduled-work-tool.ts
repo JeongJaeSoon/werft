@@ -108,6 +108,9 @@ const LIST_READ_SO = [
   COVERS_READ_SO,
 ].join(" ");
 
+const OWN_ROUTINES_ELSEWHERE =
+  "Not listed here: the routines this person set with you. Never say they have none. Start a task to read or change them, or send them to Routines beside their talk with you on the web.";
+
 const toldToMembersAlone = (work: ScheduledWork) =>
   work.kind === "routine" && work.closedToGuests;
 
@@ -151,6 +154,8 @@ export function createScheduledWorkTool(deps: {
   /** The time zone of whoever the turn answers; null when it is not known. */
   timeZoneOf(turn: ConversationToolTurn): Promise<string | null>;
   consoleOrigin: string | null;
+  /** Whether the turn is of the assistant, whose routines are its person's own. */
+  ofAssistant(turn: ConversationToolTurn): Promise<boolean>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -233,9 +238,10 @@ export function createScheduledWorkTool(deps: {
     ) {
       return { outcome: "not_holder" };
     }
-    const [own, names] = await Promise.all([
+    const [own, names, ofAssistant] = await Promise.all([
       deps.timeZoneOf(turn),
       toldChannelNames(items, (channelId) => deps.channelName(turn, channelId)),
+      deps.ofAssistant(turn),
     ]);
     const zone = listZone(
       own,
@@ -248,7 +254,9 @@ export function createScheduledWorkTool(deps: {
           read: SCHEDULED_WORK_TOOL,
           covers,
           time_zone: zone,
-          ...routinePages(deps.consoleOrigin, turn.agentId),
+          ...(ofAssistant
+            ? { own_routines: OWN_ROUTINES_ELSEWHERE }
+            : routinePages(deps.consoleOrigin, turn.agentId)),
           ...(unread === true ? { may_be_missing: true } : {}),
         },
         "work",
