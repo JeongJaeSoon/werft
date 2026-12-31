@@ -160,10 +160,14 @@ describe("감사 기록의 표", () => {
       "req-0123",
     ])
       expect(grid.textContent, hidden).not.toContain(hidden);
-    // A phone's one line stands for the hidden cells.
+    // A phone's row is named by what was done; its one line has the rest.
+    const first = grid.querySelector("tbody tr");
+    expect(first?.querySelector("time + span")?.textContent).toBe(
+      "공유 밖 세션의 감사 보기",
+    );
     expect(
-      grid.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toEndWith("Owner · 공유 밖 세션의 감사 보기 · 결제 웹훅 고치기");
+      first?.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toMatch(/^Owner · 결제 웹훅 고치기 · 11월 20일 \d\d:\d\d$/);
   });
 
   test("사람에게만 얼굴이 있고, 루틴이 한 일에는 없다", async () => {

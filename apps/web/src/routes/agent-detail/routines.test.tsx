@@ -289,8 +289,9 @@ describe("에이전트 루틴 쪽", () => {
       await within(first).findByText(said);
       expect(second.querySelector("[data-slot=badge]")).toBeNull();
       expect(
+        // The sidebar's own read, for its count, names no agent.
         api.calls
-          .filter((call) => call.path === "/v1/task-proposals")
+          .filter((call) => call.path === "/v1/task-proposals" && call.search)
           .map((call) => call.search),
       ).toEqual([
         `?agent_id=${AGENT_ID}&limit=50`,

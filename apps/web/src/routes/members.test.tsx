@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   type MemberRow,
   type MemberView,
@@ -190,6 +197,10 @@ const pendingInvite = {
 };
 
 describe("멤버 화면", () => {
+  // The screen adds the year to a date outside this one.
+  beforeEach(() => setSystemTime(new Date("2026-12-20T09:00:00.000Z")));
+  afterEach(() => setSystemTime());
+
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     for (const view of [owner, teammate, gone])
       expect(memberViewSchema.safeParse(view).success).toBe(true);
@@ -291,14 +302,11 @@ describe("멤버 화면", () => {
     // On a phone a row is its name, the address, a line of facts and ⋯.
     expect(region.getAttribute("data-stack")).toBe("true");
     const line = (name: string) =>
-      [
-        ...(rowOf(name).querySelector("[data-slot=table-summary]")?.children ??
-          []),
-      ].map((part) => part.textContent);
-    expect(line("Mate")).toEqual(["mate@example.com", "문서 팀, 플랫폼 팀"]);
-    // The state is said only when it is not the usual one.
-    expect(line("Owner")).toEqual(["owner@example.com"]);
-    expect(line("Gone")[1]).toStartWith("비활성");
+      rowOf(name).querySelector("[data-slot=table-summary]")?.textContent;
+    expect(line("Mate")).toBe("mate@example.com · 문서 팀, 플랫폼 팀");
+    // The state is said only when it is not the usual one, and then first.
+    expect(line("Owner")).toBe("owner@example.com");
+    expect(line("Gone")).toStartWith("비활성");
     expect(cellsOf(mateRow).map((cell) => cell.dataset.keep)).toEqual([
       undefined,
       undefined,

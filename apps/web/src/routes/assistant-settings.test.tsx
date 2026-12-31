@@ -11,7 +11,13 @@ import {
   CONNECTIONS,
   TEAM,
 } from "../test-support/fake-agents.ts";
-import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  coAdminMe,
+  json,
+  me,
+  memberMe,
+} from "../test-support/fake-api.ts";
 import {
   ASSISTANT_ID,
   assistantWorld,
@@ -314,21 +320,36 @@ describe("비서 설정", () => {
     expect(history.location.hash).toBe("#set-budget");
   });
 
-  test("에이전트가 하나도 없는 목록에서도 오너는 설정으로 간다", async () => {
-    renderAt(
-      "/agents",
-      admin(null, { "GET /v1/auth/me": () => json(200, me()) }),
-    );
-    const link = await screen.findByRole("link", { name: "비서 설정" });
-    expect(link.getAttribute("href")).toBe(AT);
-  });
-
-  for (const [who, world, rows, asked] of [
-    ["오너에게는 첫 줄에 있다", admin, ["비서", "문서 정리"], true],
-    ["멤버에게는 없다", assistantWorld, ["문서 정리"], false],
+  for (const [who, self, to] of [
+    ["오너의 메뉴는 설정으로 간다", me(), AT],
+    ["멤버의 메뉴에는 줄이 없다", memberMe(), undefined],
   ] as const)
-    test(`에이전트 목록에서 ${who}`, async () => {
-      const { api } = renderAt("/agents", {
+    test(`비서를 켜지 않았으면 ${who}`, async () => {
+      renderAt(
+        "/agents",
+        admin(null, { "GET /v1/auth/me": () => json(200, self) }),
+      );
+      const menu = within(
+        await screen.findByRole("navigation", { name: "주요 메뉴" }),
+      );
+      if (to)
+        expect(
+          (await menu.findByRole("link", { name: "내 비서" })).getAttribute(
+            "href",
+          ),
+        ).toBe(to);
+      else {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        expect(menu.queryAllByRole("link", { name: "내 비서" })).toEqual([]);
+      }
+    });
+
+  for (const [who, world] of [
+    ["오너", admin],
+    ["멤버", assistantWorld],
+  ] as const)
+    test(`비서는 ${who}의 에이전트 목록에 없다`, async () => {
+      renderAt("/agents", {
         ...world(ON),
         "GET /v1/agents": () =>
           json(200, {
@@ -336,14 +357,11 @@ describe("비서 설정", () => {
             next_cursor: null,
           }),
       });
-      await screen.findByRole("link", { name: "문서 정리" });
-      await waitFor(() => {
-        const links = within(screen.getByRole("table")).getAllByRole("link");
-        expect(links.map(({ textContent }) => textContent)).toEqual([...rows]);
-      });
-      expect(api.calls.some(({ path }) => path === "/v1/assistant")).toBe(
-        asked,
-      );
+      // Its row in the menu says the assistant is read by now.
+      await screen.findByRole("link", { name: "내 비서" });
+      const table = within(await screen.findByRole("table"));
+      await table.findByRole("link", { name: "문서 정리" });
+      expect(table.queryAllByText(/비서/)).toEqual([]);
     });
 });
 

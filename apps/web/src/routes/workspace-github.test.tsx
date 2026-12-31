@@ -161,22 +161,22 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
     renderAt(PATH, routes(twoAccounts()));
     const table = await installationTable();
     const first = within(table).getAllByRole("row")[1] as HTMLElement;
-    // Status and menu stay beside the name; the rest folds under it.
-    expect(first.querySelectorAll("[data-keep]")).toHaveLength(2);
-    const lines = first.querySelectorAll("[data-slot=table-summary] > * > *");
-    expect(Array.from(lines, (line) => line.textContent)).toEqual([
-      "조직 · 12개 선택 · werft-agent",
-      expect.stringMatching(/^연결: Kim · 2026/),
-    ]);
+    // The menu stays beside the name; the rest folds under it, state first.
+    expect(first.querySelectorAll("[data-keep]")).toHaveLength(1);
+    expect(
+      first.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toMatch(/^\S.* · 조직 · 12개 선택 · werft-agent · 연결: Kim · 2026/);
   });
 
   test("연결한 사람이 없으면 설치 날짜를 보인다", async () => {
     renderAt(PATH, routes(twoAccounts()));
     const rows = within(await installationTable()).getAllByRole("row");
     // In its column, and under the name where the columns fold.
-    expect(
-      within(rows[2] as HTMLElement).getAllByText(/^설치 2026/),
-    ).toHaveLength(2);
+    const row = rows[2] as HTMLElement;
+    expect(within(row).getByText(/^설치 2026/)).toBeDefined();
+    expect(row.querySelector("[data-slot=table-summary]")?.textContent).toMatch(
+      / · 설치 2026/,
+    );
   });
 
   test("확인 못 한 설치는 승인 대기로 보이지 않는다", async () => {
@@ -198,7 +198,8 @@ describe("GitHub 연결 › 카드와 설치 표", () => {
     ]);
     renderAt(PATH, routes(unread));
     const table = await installationTable();
-    expect(within(table).getByText("확인 못 함")).toBeDefined();
+    // Its cell, and a phone's line.
+    expect(within(table).getAllByText("확인 못 함")).toHaveLength(2);
     await screen.findByRole("heading", { level: 2, name: "기능" });
     expect(screen.queryByText(/승인 대기/) === null).toBe(true);
     expect(screen.queryByText("GitHub에서 승인") === null).toBe(true);
@@ -230,7 +231,8 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
       screen.getAllByRole("link", { name: /GitHub에서 권한 추가/ }),
     ).toHaveLength(1);
     expect(hrefs()).toEqual([PERMISSIONS_URL]);
-    expect(screen.getByText("권한 추가 필요")).toBeDefined();
+    // Its cell, and a phone's line.
+    expect(screen.getAllByText("권한 추가 필요")).toHaveLength(2);
   });
 
   test("PR 소식을 바로 받는 데 빠진 권한과 이벤트가 App 행에 보이고, 고칠 곳은 한 번만 링크한다", async () => {
@@ -334,7 +336,8 @@ describe("GitHub 연결 › App 목록과 GitHub 링크", () => {
       { ceiling: { ...githubSettings().ceiling, actions: true } },
     );
     renderAt(PATH, routes(pending));
-    expect(await screen.findByText("승인 대기 1곳")).toBeDefined();
+    // Its cell, and a phone's line.
+    expect(await screen.findAllByText("승인 대기 1곳")).toHaveLength(2);
     expect(
       screen.getByText(/acme의 owner가 승인하면 .*기다리는 승인: Issues 쓰기/),
     ).toBeDefined();

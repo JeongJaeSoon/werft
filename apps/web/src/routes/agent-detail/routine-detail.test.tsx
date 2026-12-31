@@ -973,6 +973,8 @@ describe("끝난 한 번짜리", () => {
 });
 
 const PROPOSALS = "/v1/task-proposals";
+/** The page's own questions: the sidebar asks for every routine's, to count. */
+const ofRoutine = (search: string) => search.includes("routine_id=");
 const made = (over: Partial<NonNullable<Run["proposals"]>> = {}) => ({
   open: 0,
   started: 0,
@@ -1932,7 +1934,7 @@ describe("둘러보기의 열린 제안", () => {
     ]);
     expect(
       api.calls
-        .filter((call) => call.path === PROPOSALS)
+        .filter((call) => call.path === PROPOSALS && ofRoutine(call.search))
         .map((call) => call.search),
     ).toEqual([
       `?routine_id=${line.id}`,
@@ -2037,7 +2039,11 @@ describe("둘러보기의 열린 제안", () => {
       });
       expect(await screen.findByText("아직 회차가 없습니다")).toBeDefined();
       await waitFor(() =>
-        expect(api.calls.some((call) => call.path === PROPOSALS)).toBe(asks),
+        expect(
+          api.calls.some(
+            (call) => call.path === PROPOSALS && ofRoutine(call.search),
+          ),
+        ).toBe(asks),
       );
       expect(
         screen.queryByRole("region", { name: "대기 중인 제안" }),
@@ -2050,7 +2056,8 @@ describe("둘러보기의 열린 제안", () => {
     let reads = 0;
     renderAt(detailAt(line.id), {
       ...page(line),
-      [`GET ${PROPOSALS}`]: () => {
+      [`GET ${PROPOSALS}`]: (request: Request) => {
+        if (!ofRoutine(request.url)) return listing([]);
         reads += 1;
         return reads === 1
           ? apiError(500, "INTERNAL", "boom", true)
