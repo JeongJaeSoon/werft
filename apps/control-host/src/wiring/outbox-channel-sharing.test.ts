@@ -161,13 +161,15 @@ describe("posts to a channel no one has said the sharing of", () => {
     );
     await pass();
     expect(posted).toBe(0);
-    const ended = await rows();
-    expect(ended).toHaveLength(2);
-    expect(ended).toEqual(
-      expect.arrayContaining([
-        { status: "failed", code: "sharing_unconfirmed", n: 1 },
-        { status: "pending", code: "sharing_unconfirmed", n: WAITING - 1 },
-      ]),
+    const { rows: ended } = await client.query(
+      `SELECT status, error_code AS code, attempts, count(*)::int AS n FROM slack_outbox
+       WHERE dedupe_key LIKE 'many:%' AND dedupe_key <> 'many:1'
+       GROUP BY status, error_code, attempts ORDER BY attempts DESC`,
     );
+    const code = "sharing_unconfirmed";
+    expect(ended).toEqual([
+      { status: "failed", code, attempts: 5, n: 1 },
+      { status: "pending", code, attempts: 4, n: WAITING - 1 },
+    ]);
   });
 });
