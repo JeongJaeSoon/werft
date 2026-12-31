@@ -21,6 +21,7 @@ import {
   type SessionCatalog,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { savesWhatItSees } from "@werft-ai/platform/testing/agent-saves";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -146,14 +147,16 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
   }, 60_000);
 
   function service(catalog: SessionCatalog = CATALOG): AgentService {
-    return createAgentService({
-      authorization: createAuthorizationPolicy({
-        identity: createDatabaseIdentityReader(db),
+    return savesWhatItSees(
+      createAgentService({
+        authorization: createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+        }),
+        store: createPostgresAgentStore(db),
+        catalog,
+        runtimes: TEST_RUNTIMES,
       }),
-      store: createPostgresAgentStore(db),
-      catalog,
-      runtimes: TEST_RUNTIMES,
-    });
+    );
   }
 
   async function workspace() {

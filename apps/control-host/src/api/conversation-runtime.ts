@@ -328,6 +328,7 @@ export function createMentionConversationTurns(deps: {
           ...(waking === "on" && issued.place === "channel"
             ? { follow_up_tools: [FOLLOW_UP_TOOL] }
             : {}),
+          ...(issued.place === "channel" ? { reply_calls_asker: true } : {}),
           // In a DM too, where it is refused with what works instead.
           ...(WAITS === "on" ? { wait_tools: [CONVERSATION_WAIT_TOOL] } : {}),
           handoff_tools: [

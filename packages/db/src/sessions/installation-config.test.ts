@@ -216,6 +216,35 @@ describe("package download hosts saved over allowed addresses that already overl
     expect(await store.readAll()).toEqual({ packages_redirect_hosts: after });
   });
 
+  test("[보안] a list put in the place of another than its sender read is refused with the whole save", async () => {
+    const store = await overlapping();
+    const after = ["free.example.test:443"];
+    const save = (hosts: string[], read?: string[]) =>
+      store.setValues({
+        values: {
+          packages_redirect_hosts: hosts,
+          session_archive_dry_run: true,
+        },
+        audit: audit(),
+        seenRedirectHosts: { read },
+      });
+    for (const refused of [() => save(after, []), () => save(after)])
+      await expect(refused()).rejects.toMatchObject({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "settings_changed" },
+      });
+    expect(await store.readAll()).toEqual({ packages_redirect_hosts: saved });
+    expect(await previousOf()).toEqual([]);
+
+    // The same list needs no word of what was read.
+    expect(await save(saved)).toEqual({ changed: true });
+    expect(await save(after, saved)).toEqual({ changed: true });
+    expect(await store.readAll()).toEqual({
+      packages_redirect_hosts: after,
+      session_archive_dry_run: true,
+    });
+  });
+
   test("[보안] adding an entry that newly overlaps refuses the whole save, naming only it, and writes nothing", async () => {
     const store = await overlapping();
     expect(

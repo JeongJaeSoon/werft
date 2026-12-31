@@ -245,7 +245,12 @@ export {
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { repliesBecame } from "./thread-replies.ts";
-export { deleteTopicContents, proposalsOfHidden } from "./topic-contents.ts";
+export {
+  deleteInputs,
+  deleteTopicContents,
+  deleteTurns,
+  proposalsOfHidden,
+} from "./topic-contents.ts";
 export {
   createPostgresTalkFoldStore,
   dropTopicSummariesOfSource,

@@ -246,6 +246,13 @@ export function createSlackConfigTokens(deps: {
           await sleep(BUSY_POLL_MS);
           continue;
         }
+        if (claim.outcome === "first_being_set") {
+          throw new SessionServiceError(
+            "BACKEND_UNAVAILABLE",
+            "Someone else is putting in the workspace's token; try again shortly",
+            { afterSeconds: 5 },
+          );
+        }
         if (claim.outcome !== "claimed") return claim;
         let rotated: RotatedConfigToken;
         try {

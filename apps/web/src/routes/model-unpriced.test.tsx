@@ -3,12 +3,12 @@ import type {
   SettingsConnection,
   SettingsModelBilling,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { json, me, RECEIPT_ID } from "../test-support/fake-api.ts";
+import { reasonOf, setupUser } from "@werft-ai/ui/test-support/dom";
+import { apiError, json, me, RECEIPT_ID } from "../test-support/fake-api.ts";
 import { workAgent } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 const { unpricedModels } = await import("./model-unpriced.tsx");
 
 const PAGE = "/settings/workspace/model-connections";
@@ -48,7 +48,18 @@ const using = (name: string, model: string) =>
     summary: { settings_model: model, connection_id: "lite-internal" },
   });
 
-function open(read: () => SettingsConnection) {
+type Posted = {
+  readonly expected_model_billing: Pick<
+    SettingsModelBilling,
+    "billing" | "rates"
+  >;
+};
+
+function open(
+  read: () => SettingsConnection,
+  answer: (body: Posted) => Response = () =>
+    json(200, { id: "lite-internal", receipt_id: RECEIPT_ID }),
+) {
   return renderAt(PAGE, {
     "GET /v1/auth/me": () => json(200, me()),
     [`GET ${CONNECTIONS}`]: () =>
@@ -66,8 +77,9 @@ function open(read: () => SettingsConnection) {
         ],
         next_cursor: null,
       }),
-    [`POST ${CONNECTIONS}/lite-internal/model-billing`]: () =>
-      json(200, { id: "lite-internal", receipt_id: RECEIPT_ID }),
+    [`POST ${CONNECTIONS}/lite-internal/model-billing`]: async (
+      request: Request,
+    ) => answer((await request.json()) as Posted),
   });
 }
 
@@ -107,6 +119,55 @@ describe("단가 없는 모델", () => {
     // Priced now, so the section goes.
     await waitFor(() =>
       expect(screen.queryByRole("table", { name: TITLE }) === null).toBe(true),
+    );
+  });
+
+  test("[보안] 창을 연 뒤 다른 곳에서 넣은 단가 위에는 저장하지 않고 알리고, 불러오면 지금 값을 보인 채 넣던 글로 저장한다", async () => {
+    const theirs = {
+      ...entry("qwen3-coder", false),
+      rates: { input: "9", output: "2" } as SettingsModelBilling["rates"],
+    };
+    let held = entry("qwen3-coder", false);
+    const { api, services } = open(
+      () => connection([held]),
+      ({ expected_model_billing: { rates } }) =>
+        rates?.input === held.rates?.input
+          ? json(200, { id: "lite-internal", receipt_id: RECEIPT_ID })
+          : apiError(409, "REVISION_CONFLICT", "changed", false, {
+              reason_code: "settings_changed",
+            }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: /qwen3-coder/ }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "qwen3-coder" });
+    const [input, output] = within(dialog).getAllByRole("textbox");
+    await user.type(input as HTMLElement, "0.5");
+    await user.type(output as HTMLElement, "3");
+    held = theirs;
+    await act(() => services.queryClient.refetchQueries());
+    const save = within(dialog).getByRole("button", { name: "저장" });
+    await user.click(save);
+    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다", {
+      selector: '[role="alert"] *',
+    });
+    expect(reasonOf(save)).toBe("다른 곳에서 지금 설정을 먼저 바꿨습니다");
+    await user.click(
+      within(dialog).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await within(dialog).findByText(/^지금 저장된 값: .*9/);
+    expect(input).toHaveProperty("value", "0.5");
+    await user.click(save);
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "POST")
+          .map((call) => (call.body as Posted).expected_model_billing),
+      ).toEqual<unknown>([
+        { billing: "none" },
+        { billing: "none", rates: { input: "9", output: "2" } },
+      ]),
     );
   });
 

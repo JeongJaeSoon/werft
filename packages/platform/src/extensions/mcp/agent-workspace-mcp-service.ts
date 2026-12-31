@@ -20,6 +20,7 @@ import {
   SessionServiceError,
   wouldAllow,
 } from "../../access-control/index.ts";
+import { LIST_CHANGED, listChangeOf } from "../../list-change.ts";
 import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
@@ -50,8 +51,8 @@ const REFUSALS = {
   not_found: NOT_FOUND,
   actor_inactive: ACTOR_INACTIVE,
   outranked: OUTRANKED,
-  server_unknown: (result: { at: number }) =>
-    refused(`server_ids.${result.at}`, "server_unknown"),
+  server_unknown: NOT_FOUND,
+  list_changed: LIST_CHANGED,
   tool_unknown: (result: { tool: string }) =>
     refused(`tool_choices.${result.tool}`, "tool_unknown"),
   stale: SAVED_SINCE,
@@ -61,7 +62,7 @@ type Refusal = keyof typeof REFUSALS;
 /** Throws a refusal's error; any other outcome comes back, narrowed. */
 function accepted<R extends { outcome: string }>(
   result: R,
-  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+  own: Partial<Record<Refusal, (result: never) => SessionServiceError>> = {},
 ): Exclude<R, { outcome: Refusal }> {
   if (Object.hasOwn(REFUSALS, result.outcome)) {
     const outcome = result.outcome as Refusal;
@@ -230,26 +231,35 @@ export function createAgentWorkspaceMcpService(deps: {
       request: PutAgentWorkspaceMcpServersRequest,
     ): Promise<PutAgentWorkspaceMcpServersResponse> {
       const userId = await agentManager(caller, agentId);
-      const ids = request.server_ids.map((id) => id.toLowerCase());
-      const repeated = ids.findIndex((id, at) => ids.indexOf(id) !== at);
-      if (repeated >= 0) throw refused(`server_ids.${repeated}`, "duplicate");
-      const seen = request.seen_server_ids?.map((id) => id.toLowerCase());
-      if (seen !== undefined) {
-        const again = seen.findIndex((id, at) => seen.indexOf(id) !== at);
-        if (again >= 0) {
-          throw refused(`seen_server_ids.${again}`, "duplicate");
-        }
-      }
+      const idsIn = (field: keyof PutAgentWorkspaceMcpServersRequest) => {
+        const ids = request[field]?.map((id) => id.toLowerCase());
+        const repeated =
+          ids?.findIndex((id, at) => ids.indexOf(id) !== at) ?? -1;
+        if (repeated >= 0) throw refused(`${field}.${repeated}`, "duplicate");
+        return ids;
+      };
+      const whole = idsIn("server_ids");
       const workspaceId = caller.ownerId;
       const result = accepted(
         await store.put({
           workspaceId,
           agentId,
-          serverIds: ids,
-          seenServerIds: seen,
+          change: listChangeOf(
+            whole,
+            idsIn("add_server_ids"),
+            idsIn("remove_server_ids"),
+          ),
+          seenServerIds: idsIn("seen_server_ids"),
           userId,
           principal: caller,
         }),
+        {
+          server_unknown: ({ at }: { at: number }) =>
+            refused(
+              `${whole === undefined ? "add_server_ids" : "server_ids"}.${at}`,
+              "server_unknown",
+            ),
+        },
       );
       if (result.outcome !== "saved") throw NOT_FOUND();
       return {
@@ -288,8 +298,6 @@ export function createAgentWorkspaceMcpService(deps: {
           userId,
           principal: caller,
         }),
-        // The server is in the path, not in the request body.
-        { server_unknown: NOT_FOUND },
       );
       if (result.outcome !== "saved") throw NOT_FOUND();
       return {

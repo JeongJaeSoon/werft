@@ -281,6 +281,7 @@ export function wireM1JudgmentRunner(deps: Deps) {
       db: deps.db,
       secrets: deps.proposals.secrets,
       slack: deps.proposals.botApi,
+      consoleOrigin: deps.proposals.consoleOrigin,
     }),
     // Read at startup: a value not read stops the api.
     diskBytes: judgmentBufferDiskBytesFromEnv(process.env),

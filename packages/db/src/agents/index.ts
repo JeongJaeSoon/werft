@@ -6,7 +6,7 @@ export {
   insideTeamNames,
   managingTeamName,
 } from "./agent-row.ts";
-export { lockAgent, lockAgentToChange, releaseSuperseded } from "./agents.ts";
+export { lockAgent, lockAgentToChange } from "./agents.ts";
 export { agentsByUse, agentsNamedTo, usingAgent } from "./agents-using.ts";
 export {
   agentDoorOf,
@@ -49,6 +49,7 @@ export {
 } from "./release-agent-name.ts";
 export { earlierInSecond, releaseLabel } from "./release-labels.ts";
 export { releaseMcpOf } from "./release-mcp.ts";
+export { releaseSuperseded } from "./release-reads.ts";
 export { releaseSnapshotOf } from "./release-snapshot.ts";
 export { turnOffAccountIfRelinked } from "./relinked-agent.ts";
 export { deleteRepositoryConfigs } from "./repository-configs.ts";

@@ -400,6 +400,26 @@ describe("a Slack binding's listen setting (94S-2013)", () => {
     ]);
   });
 
+  test("a whole save carries the revision it was decided on, or that it saw no binding", async () => {
+    const seen: unknown[] = [];
+    const { bindings } = service(async () => "public_channel", {
+      async set(input) {
+        seen.push(input.expectedRevision);
+        return { outcome: "conflict" };
+      },
+    });
+    for (const revision of [{ expected_revision: 3 }, {}])
+      await bindings
+        .putSlackBinding(caller, AGENT, {
+          channel_id: "C0OPS",
+          mode: "on",
+          home: false,
+          ...revision,
+        })
+        .catch(() => undefined);
+    expect(seen).toEqual([3, null]);
+  });
+
   test("a save names the setting it changes, and one without it leaves the store's", async () => {
     const { bindings } = service(async () => "public_channel");
     const narrowed = await bindings.putSlackBinding(caller, AGENT, {

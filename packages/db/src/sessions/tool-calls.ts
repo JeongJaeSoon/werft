@@ -389,8 +389,8 @@ export async function toolDescriptionsOf(
 ): Promise<Map<string, string>> {
   if (names.length === 0) return new Map();
   const scope = scopeOf(filter, agentId);
-  // One index walk per name, newest first, stopping at the first session in
-  // scope: a common MCP tool is described in every session that has it.
+  // Every session with a common MCP tool describes it, so a name's rows are
+  // read whole and its newest in scope taken.
   const result = await db.execute(sql`
     SELECT n.name, latest.description
     FROM unnest(ARRAY[${sql.join(

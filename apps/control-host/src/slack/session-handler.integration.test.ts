@@ -4590,13 +4590,20 @@ describe.each(ENGINES)(
       expect(await heldTs(fixture)).toEqual(["100.000100"]);
       slack.channels.set(CHANNEL, { isExtShared: true });
       const service = bindingService();
-      const put = (listen: "free" | "mention" | "off") =>
-        service.putSlackBinding(fixture.owner, fixture.agentId, {
+      const put = async (listen: "free" | "mention" | "off") => {
+        const { items } = await service.listSlackBindings(
+          fixture.owner,
+          fixture.agentId,
+        );
+        const read = items.find((one) => one.external_surface_id === CHANNEL);
+        return service.putSlackBinding(fixture.owner, fixture.agentId, {
           channel_id: CHANNEL,
           mode: "on",
           listen,
           home: false,
+          ...(read && { expected_revision: read.revision }),
         });
+      };
       const refused = await put("free").catch((error: unknown) => error);
       expect(refused).toMatchObject({
         code: "BAD_REQUEST",

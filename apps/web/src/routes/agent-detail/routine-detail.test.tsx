@@ -1307,6 +1307,84 @@ describe("둘러보기가 보는 채널", () => {
     },
   );
 
+  test("[보안] a save names only what its reader picked and dropped, and what they are not told of stays, also when some were refused and more are picked", async () => {
+    const HIDDEN = "C0CLOSED";
+    const line = watcher([SUPPORT]);
+    let stored = [SUPPORT, HIDDEN];
+    const now = (): Routine => ({
+      ...line,
+      sources: stored.map((id) => ({
+        id: crypto.randomUUID(),
+        kind: "channel",
+        channel_id: id === HIDDEN ? null : id,
+      })),
+    });
+    const { api } = renderAt(detailAt(line.id), {
+      ...page(now()),
+      ...slack(
+        [BINDING],
+        [
+          item(SUPPORT, "support"),
+          item("C0PRODUCT", "product"),
+          item("C0SHARED", "shared"),
+          item("C0SALES", "sales"),
+        ],
+      ),
+      [`GET ${routinePath(line.id)}`]: () => detailOf(now()),
+      [`PUT ${routinePath(line.id)}/channels`]: async (request) => {
+        const { add_channel_ids: add, remove_channel_ids: remove } =
+          (await request.json()) as Record<string, string[]>;
+        const refused = (add ?? []).filter((id) => id === "C0SHARED");
+        stored = [
+          ...stored.filter((id) => !remove?.includes(id)),
+          ...(add ?? []).filter((id) => !refused.includes(id)),
+        ];
+        return json(200, {
+          routine: now(),
+          receipt_id: null,
+          refused: refused.map((channel_id) => ({
+            channel_id,
+            reason: "external_shared",
+          })),
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "볼 채널" }));
+    const dialog = await screen.findByRole("dialog", { name: "볼 채널" });
+    const tick = async (name: RegExp) =>
+      user.click(await within(dialog).findByRole("checkbox", { name }));
+    const save = () =>
+      user.click(within(dialog).getByRole("button", { name: "저장" }));
+    const stays = () => within(dialog).getByText(/저장해도 그대로 남습니다/);
+    stays();
+    expect(within(dialog).queryByText(/비공개 채널|C0CLOSED/)).toBeNull();
+    await tick(/#product/);
+    await tick(/#shared/);
+    await save();
+    await within(dialog).findByText(/#shared 채널은 넣지 못했습니다/);
+    stays();
+    await tick(/#sales/);
+    await tick(/#support/);
+    await save();
+    await screen.findByText("볼 채널을 저장했습니다.");
+    expect(
+      api.calls
+        .filter(({ path }) => path === `${routinePath(line.id)}/channels`)
+        .map(({ body }) => body),
+    ).toEqual([
+      {
+        add_channel_ids: ["C0PRODUCT", "C0SHARED"],
+        remove_channel_ids: [],
+      },
+      { add_channel_ids: ["C0SALES"], remove_channel_ids: [SUPPORT] },
+    ]);
+    expect(stored).toEqual([HIDDEN, "C0PRODUCT", "C0SALES"]);
+    await waitFor(() =>
+      expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널, #product, #sales"),
+    );
+  });
+
   test("with no home channel it says so", async () => {
     const line = watcher([SUPPORT]);
     renderAt(detailAt(line.id), {
@@ -1378,7 +1456,7 @@ describe("둘러보기가 보는 채널", () => {
     },
   );
 
-  test("picking: only a public channel the agent is on in can be ticked, the others say why; joining is said before saving, and the whole list is saved", async () => {
+  test("picking: only a public channel the agent is on in can be ticked, the others say why; joining is said before saving, and what was changed is saved", async () => {
     const line = watcher([SUPPORT]);
     const off = { ...BINDING, id: crypto.randomUUID(), home: false };
     const PUT = `/v1/routines/${line.id}/channels`;
@@ -1436,7 +1514,8 @@ describe("둘러보기가 보는 채널", () => {
     saving.resolve();
     expect(await screen.findByText("볼 채널을 저장했습니다.")).toBeDefined();
     expect(api.calls.find((call) => call.path === PUT)?.body).toEqual({
-      channel_ids: [SUPPORT, "C0PRODUCT"],
+      add_channel_ids: ["C0PRODUCT"],
+      remove_channel_ids: [],
     });
     expect(screen.queryByRole("dialog") === null).toBe(true);
   });
@@ -1519,7 +1598,8 @@ describe("둘러보기가 보는 채널", () => {
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await screen.findByText("볼 채널을 저장했습니다.");
     expect(api.calls.find((call) => call.path === PUT)?.body).toEqual({
-      channel_ids: ["C0PRODUCT"],
+      add_channel_ids: ["C0PRODUCT"],
+      remove_channel_ids: [SUPPORT],
     });
     await user.click(edit);
     await user.click(await screen.findByRole("button", { name: "취소" }));
@@ -1776,7 +1856,8 @@ describe("둘러보기가 보는 채널", () => {
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await screen.findByText("볼 채널을 저장했습니다.");
     expect(api.calls.find((call) => call.path === PUT)?.body).toEqual({
-      channel_ids: [],
+      add_channel_ids: [],
+      remove_channel_ids: ["C0CLOSED"],
     });
   });
 });

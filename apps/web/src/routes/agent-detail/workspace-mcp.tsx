@@ -100,8 +100,8 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   const { server: asked } = useSearch({ strict: false });
   const cut = useTeamCut(agentId);
   useAgentMcpConnected(setOutcome);
-  // Each save sends a whole set, so it starts from the set as it is now: one
-  // that another person just changed is not put back.
+  // A save of blocked tools sends them all, so it starts from them as they are
+  // now: one that another person just changed is not put back.
   const latest = async () =>
     (
       await cache.fetchQuery({
@@ -128,22 +128,15 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
     ApiError,
     { readonly server: AgentWorkspaceMcpServer; readonly on: boolean }
   >({
-    mutationFn: async ({ server, on }) => {
-      const items = await latest();
-      return unwrap(
+    mutationFn: ({ server, on }) =>
+      unwrap(
         client.PUT("/v1/agents/{id}/mcp/workspace-servers", {
           params: { path: { id: agentId } },
-          body: {
-            server_ids: items
-              .filter((item) =>
-                item.server_id === server.server_id ? on : item.on,
-              )
-              .map((item) => item.server_id),
-            seen_server_ids: items.map((item) => item.server_id),
-          },
+          body: on
+            ? { add_server_ids: [server.server_id] }
+            : { remove_server_ids: [server.server_id] },
         }),
-      );
-    },
+      ),
     onMutate: () => setOutcome(null),
     onSuccess: (answer) => {
       cache.setQueryData<AgentWorkspaceMcpServerList>(

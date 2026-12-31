@@ -771,7 +771,10 @@ describe("모델 연결", () => {
         ],
         [
           `${CONNECTIONS}/fresh-a/models`,
-          { models: ["claude-sonnet-5", "claude-opus-5"] },
+          {
+            add_models: ["claude-sonnet-5", "claude-opus-5"],
+            remove_models: [],
+          },
         ],
       ]);
     });
@@ -824,7 +827,7 @@ describe("모델 연결", () => {
       expect(writes(api.calls).map((call) => [call.path, call.body])).toEqual([
         [
           `${CONNECTIONS}/console-key/models`,
-          { models: ["claude-sonnet-5", "claude-haiku-5"] },
+          { add_models: ["claude-haiku-5"], remove_models: [] },
         ],
       ]);
     });
@@ -862,7 +865,7 @@ describe("모델 연결", () => {
       );
       await screen.findByText("console-key의 모델 1개를 저장했습니다.");
       expect(writes(api.calls).map((call) => call.body)).toEqual([
-        { models: ["claude-sonnet-5"] },
+        { add_models: [], remove_models: [] },
       ]);
     });
 
@@ -905,7 +908,7 @@ describe("모델 연결", () => {
       );
       await screen.findByText("console-key의 모델 2개를 저장했습니다.");
       expect(writes(api.calls).map((call) => call.body)).toEqual([
-        { models: ["claude-sonnet-5", "claude-opus-5"] },
+        { add_models: ["claude-opus-5"], remove_models: [] },
       ]);
     });
 

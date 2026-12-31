@@ -104,6 +104,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       channelShared: string;
       repositoryGone: string;
       needsPerson: Readonly<Record<WaitSeen, string>>;
+      /** Of one for a time, in place of `armed`, while its work is stopped. */
+      heldForWords: string;
       turnOff: string;
       /** What the presser of [Turn off] alone is told. */
       told: Readonly<Record<WaitTurnOffResult, string>>;
@@ -189,6 +191,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} 일의 push가 됐는지 알 수 없어요. 여기에 글을 쓰면 이어서 해요.",
       time: "다시 보기로 한 때가 됐어요. 여기에 글을 쓰면 이어서 해요.",
     },
+    heldForWords:
+      "{due} 리마인드는 멈춰 있어요. 다시 말하면 그 말과 함께 전해요.",
     turnOff: "끄기",
     told: {
       turned_off: "껐어요. 이제 기다리지 않아요",
@@ -281,6 +285,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} のプッシュができたかどうか分かりません。ここに書き込むと続けます。",
       time: "もう一度確認する時刻になりました。ここに書き込むと続けます。",
     },
+    heldForWords:
+      "{due} のリマインドは停止しています。次にメッセージを送ると、一緒にエージェントへ伝えます。",
     turnOff: "オフにする",
     told: {
       turned_off: "オフにしました。もう待ちません",
@@ -378,6 +384,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "I can't tell whether the push for {pr} went through. Write here and I'll carry on.",
       time: "It's time to look at this again. Write here and I'll carry on.",
     },
+    heldForWords:
+      "The reminder for {due} is paused. Write again, and it goes to the agent with your message.",
     turnOff: "Turn off",
     told: {
       turned_off: "Turned off. The agent no longer waits for this",
@@ -484,6 +492,12 @@ export function waitNoticeName(notice: WaitNotice): SlackNoticeName {
       return "wait.needs_person";
   }
 }
+
+/** What the line of a wait for `dueAt` says while it goes with the next words. */
+export const waitHeldForWordsText = (locale: UserLocale, dueAt: Date): string =>
+  SLACK_WAIT_MESSAGES[locale].heldForWords.replaceAll("{due}", () =>
+    slackDate(dueAt, "time"),
+  );
 
 /** The line's words in one language. */
 export function waitNoticeText(

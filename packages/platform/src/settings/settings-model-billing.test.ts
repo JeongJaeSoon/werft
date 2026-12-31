@@ -247,6 +247,7 @@ describe("an operator sets one model's charge", () => {
       await settings.setConnectionModelBilling(admin, "relay", {
         model: "claude-sonnet-5",
         billing: "none",
+        expected_model_billing: { billing: "per_token" },
       }),
     ).toEqual({
       id: "relay",
@@ -255,7 +256,14 @@ describe("an operator sets one model's charge", () => {
       zeroed_models: ["claude-sonnet-5"],
     });
     expect(writes).toEqual([
-      ["relay", { model: "claude-sonnet-5", billing: "none" }],
+      [
+        "relay",
+        {
+          model: "claude-sonnet-5",
+          billing: "none",
+          seen: { read: { billing: "per_token", rates: null } },
+        },
+      ],
     ]);
     expect(rereads()).toBe(1);
   });
@@ -320,13 +328,11 @@ describe("an operator gives a model no price table names its own rates", () => {
         }),
       ).toEqual({ id, receipt_id: RECEIPT });
     }
+    const set = { billing: "per_token", rates: RATES, seen: {} };
     expect(writes).toEqual([
-      ["relay", { model: UNLISTED, billing: "per_token", rates: RATES }],
-      ["routed", { model: UNLISTED, billing: "per_token", rates: RATES }],
-      [
-        "routed",
-        { model: "deepseek-chat", billing: "per_token", rates: RATES },
-      ],
+      ["relay", { model: UNLISTED, ...set }],
+      ["routed", { model: UNLISTED, ...set }],
+      ["routed", { model: "deepseek-chat", ...set }],
     ]);
     expect(rereads()).toBe(3);
   });

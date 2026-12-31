@@ -9,7 +9,11 @@ import {
 } from "@werft-ai/contracts";
 import { withQueryScope } from "@werft-ai/core";
 import { formatTimestamp } from "@werft-ai/ui";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  reasonOf,
+  refusalNote,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
   executionLimitsJa,
@@ -37,7 +41,7 @@ import {
   unitsOf,
 } from "./execution-limits-data.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 const { installationConfigQuery } = await import("./audit-export-status.tsx");
 
 const PAGE = "/settings/workspace/limits";
@@ -96,9 +100,17 @@ function open(
       "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
       [`GET ${API}`]: () => json(200, current),
       [`PATCH ${API}`]: async (request) => {
-        const saved = Object.entries(
-          (await request.json()) as Record<string, unknown>,
-        ).map(([key, value]) => [
+        const { expected_packages_redirect_hosts: read, ...changes } =
+          (await request.json()) as Record<string, unknown>;
+        if (
+          "packages_redirect_hosts" in changes &&
+          JSON.stringify(read) !==
+            JSON.stringify(current.packages_redirect_hosts.value)
+        )
+          return apiError(409, "REVISION_CONFLICT", "changed", false, {
+            reason_code: "settings_changed",
+          });
+        const saved = Object.entries(changes).map(([key, value]) => [
           key,
           {
             ...current[key as InstallationConfigKey],
@@ -116,6 +128,17 @@ function open(
   );
   return {
     ...app,
+    /** Someone else saves this meanwhile. */
+    savedElsewhere: (hosts: string[]) => {
+      current = {
+        ...current,
+        packages_redirect_hosts: {
+          ...current.packages_redirect_hosts,
+          value: hosts,
+          saved: true,
+        },
+      };
+    },
     patches: () =>
       app.api.calls
         .filter((call) => call.method === "PATCH")
@@ -762,9 +785,46 @@ describe("the other addresses for package files", () => {
           "cdn.example.com:443",
           "files.example.com:8443",
         ],
+        expected_packages_redirect_hosts: [],
       },
-      { packages_redirect_hosts: [] },
+      {
+        packages_redirect_hosts: [],
+        expected_packages_redirect_hosts: [
+          "cdn.example.com:443",
+          "files.example.com:8443",
+        ],
+      },
     ]);
+  });
+
+  test("[보안] a list saved elsewhere since the dialog opened is not put away: the reader is told, sees it, and saves what they typed over it", async () => {
+    const { patches, savedElsewhere, services } = open();
+    const user = await setupUser();
+    const dialog = await openDialog(user, "redirects");
+    const box = input(dialog, "redirects");
+    await type(user, box, "cdn.example.com:443");
+    savedElsewhere(["theirs.example.com:443"]);
+    await act(() => services.queryClient.refetchQueries());
+    await save(user, dialog);
+    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다", {
+      selector: '[role="alert"] *',
+    });
+    expect(reasonOf(within(dialog).getByRole("button", { name: "저장" }))).toBe(
+      "다른 곳에서 지금 설정을 먼저 바꿨습니다",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await within(dialog).findByText(/^지금 저장된 값: .*theirs\.example\.com/);
+    expect(box.value).toBe("cdn.example.com:443");
+    await save(user, dialog);
+    await closed();
+    expect(patches()).toEqual(
+      [[], ["theirs.example.com:443"]].map((read) => ({
+        packages_redirect_hosts: ["cdn.example.com:443"],
+        expected_packages_redirect_hosts: read,
+      })),
+    );
   });
 
   test("[보안] one a workspace also allows is refused in the field with its name", async () => {

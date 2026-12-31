@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type {
   CreateApiConnectionRequest,
   EgressEntryMethod,
+  UpdateApiConnectionRequest,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -133,6 +134,23 @@ async function save(
     ...more,
   });
   return { id, value };
+}
+
+/** Changes a workspace key's rules as the console does: on what it lists. */
+async function change(
+  id: string,
+  rules: Pick<UpdateApiConnectionRequest, "methods" | "path_patterns">,
+) {
+  const { connections } = await service().list(world.admin);
+  const listed = connections.find((one) => one.id === id);
+  await service().update(world.admin, id, {
+    ...rules,
+    expected_rules: {
+      methods: listed?.methods ?? null,
+      path_patterns: listed?.path_patterns ?? [],
+      follows_allowed: listed?.follows_allowed ?? false,
+    },
+  });
 }
 
 const allow = (methods?: EgressEntryMethod[], pathPatterns?: string[]) =>
@@ -281,9 +299,9 @@ test("[보안] a workspace's key goes with reads, with what an allowed address o
   await close(row);
   expect(await send(key, "POST")).toBe("method");
 
-  await service().update(world.admin, key.id, { methods: ALL });
+  await change(key.id, { methods: ALL });
   expect(await send(key, "POST")).toBe("sent");
-  await service().update(world.admin, key.id, { methods: null });
+  await change(key.id, { methods: null });
   expect(await send(key, "POST")).toBe("method");
   expect(await send(key, "GET")).toBe("sent");
 });
@@ -293,9 +311,9 @@ test("[보안] an agent's key goes only with requests an owner opened: by an all
   const mine = await save(world.agentAdmin, world.agentId);
   expect(await send(mine, "GET")).toBe("sent");
   expect(await send(mine, "POST")).toBe("method");
-  await service().update(world.admin, theirs.id, { methods: ALL });
+  await change(theirs.id, { methods: ALL });
   expect(await send(mine, "POST")).toBe("sent");
-  await service().update(world.admin, theirs.id, {
+  await change(theirs.id, {
     methods: ["POST"],
     path_patterns: ["^/v1/"],
   });
@@ -307,7 +325,7 @@ test("[보안] an agent's key goes only with requests an owner opened: by an all
   const named = await save(world.agentAdmin, world.agentId, {
     methods: ["GET", "POST"],
   });
-  await service().update(world.admin, theirs.id, { methods: null });
+  await change(theirs.id, { methods: null });
   expect(await send(named, "GET")).toBe("sent");
   expect(await send(named, "POST")).toBe("method");
 });
@@ -332,7 +350,11 @@ test("[보안] an agent's key an owner saved goes with what it opens itself, an 
   expect(await send(mine, "GET", "/v2/things")).toBe("sent");
   expect(await send(mine, "GET", "/v2/group%2Fthing")).toBe("sent");
   expect(await send(mine, "POST", "/v1/group%2Fthing")).toBe("traversal");
-  await service().update(world.admin, theirs.id, { methods: ALL });
+  await change(theirs.id, { methods: ALL });
+  expect(await send(mine, "PUT")).toBe("sent");
+  // The paths stay as they were until they are changed themselves.
+  expect(await send(mine, "PUT", "/v2/things")).not.toBe("sent");
+  await change(theirs.id, { path_patterns: [] });
   expect(await send(mine, "PUT", "/v2/things")).toBe("sent");
 
   await service().remove(world.admin, world.agentId, mine.id);
@@ -356,7 +378,7 @@ test("[보안] a key whose methods or paths were named goes with those alone, wh
   const key = await save(world.admin, null, { methods: READS });
   expect(await send(key, "GET")).toBe("sent");
   expect(await send(key, "POST")).toBe("key_rules");
-  await service().update(world.admin, key.id, {
+  await change(key.id, {
     methods: ["POST"],
     path_patterns: ["^/v1/"],
   });

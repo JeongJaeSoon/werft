@@ -1,5 +1,6 @@
 import {
   CONVERSATION_READ_TOOL_VALUES,
+  CONVERSATION_THREAD_PART_CALLS_LEFT,
   CONVERSATION_TURN_THREAD_READ_LIMIT,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationDecision,
@@ -263,8 +264,12 @@ export function createPostgresConversationReadToolStore(
         const toolCalls = row.tool_calls + 1;
         const readsThread =
           input.tool === "read_thread" &&
-          toolCalls <= CONVERSATION_TURN_TOOL_CALL_LIMIT &&
-          row.thread_reads < CONVERSATION_TURN_THREAD_READ_LIMIT;
+          (input.part
+            ? row.thread_reads <= CONVERSATION_TURN_THREAD_READ_LIMIT &&
+              toolCalls <=
+                CONVERSATION_TURN_TOOL_CALL_LIMIT -
+                  CONVERSATION_THREAD_PART_CALLS_LEFT
+            : row.thread_reads < CONVERSATION_TURN_THREAD_READ_LIMIT);
         const admitted =
           toolCalls <= CONVERSATION_TURN_TOOL_CALL_LIMIT &&
           (input.tool !== "read_thread" || readsThread);
@@ -277,7 +282,7 @@ export function createPostgresConversationReadToolStore(
         await tx.execute(sql`
           UPDATE conversation_turn_permits
           SET tool_calls = ${toolCalls},
-            thread_reads = thread_reads + ${readsThread ? 1 : 0},
+            thread_reads = thread_reads + ${admitted && readsThread && !input.part ? 1 : 0},
             read_tools = CASE
               WHEN ${named} AND read_tools IS NOT NULL
                 AND NOT ${input.tool} = ANY(read_tools)
@@ -360,6 +365,11 @@ export function createPostgresConversationReadToolStore(
                     decision.tool === "propose_routine" ||
                     decision.tool === "introduce"
                       ? decision.body
+                      : null
+                  },
+                  needs_answer = ${
+                    decision.tool === "reply" && decision.needs_answer === true
+                      ? true
                       : null
                   },
                   routine_draft = ${
@@ -464,9 +474,10 @@ export function createPostgresConversationReadToolStore(
     },
 
     async closeThreadReads(turnId) {
+      // Past the limit, not at it: a turn at it may still read parts of posts.
       await db.execute(sql`
         UPDATE conversation_turn_permits
-        SET thread_reads = GREATEST(thread_reads, ${CONVERSATION_TURN_THREAD_READ_LIMIT})
+        SET thread_reads = GREATEST(thread_reads, ${CONVERSATION_TURN_THREAD_READ_LIMIT + 1})
         WHERE turn_id = ${turnId}::uuid`);
     },
 

@@ -1,18 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { scopesForRole } from "@werft-ai/contracts";
+import { CONNECTION_MODELS_MAX, scopesForRole } from "@werft-ai/contracts";
 import {
   admitsReservations,
   type BudgetChoice,
   callerFor,
   chargeSettledUsage,
+  type ListChange,
+  modelBillingOf,
   PRICE_VERSION,
   type ProviderUsage,
   parseSettingsDocument,
   SecretKey,
   type SettingsImportAdd,
   settingsDocumentOf,
+  storedModelRates,
   type TeamActor,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -89,7 +92,48 @@ afterEach(async () => {
   await client.close();
 });
 
-const store = () => createPostgresSettingsDocumentStore(db, key);
+const documents = () => createPostgresSettingsDocumentStore(db, key);
+
+type SetBilling = Parameters<
+  ReturnType<typeof documents>["setConnectionModelBilling"]
+>;
+
+/** The store, with a model's charge changed by one who just read it. */
+const store = () => ({
+  ...documents(),
+  async setConnectionModelBilling(
+    id: SetBilling[0],
+    set: Omit<SetBilling[1], "seen">,
+    actor: SetBilling[2],
+  ) {
+    const read = await readBilling(id, set.model);
+    return documents().setConnectionModelBilling(
+      id,
+      { ...set, seen: { read } },
+      actor,
+    );
+  },
+});
+
+/** One model's charge, as the settings screen reads it. */
+async function readBilling(id: string, model: string) {
+  const row = (await documents().listRows("connection")).find(
+    (one) => one.id === id,
+  );
+  if (!row?.network) throw new Error(`no connection ${id}`);
+  const { billing } = modelBillingOf(model, {
+    billing: (row.entry as { billing?: "none" }).billing,
+    billingOverrides: Object.fromEntries(
+      Object.entries(row.billingOverrides ?? {}).map(([name, set]) => [
+        name,
+        set.billing,
+      ]),
+    ),
+    rates: storedModelRates(row.billingOverrides),
+    network: row.network,
+  });
+  return { billing, rates: row.billingOverrides?.[model]?.rates ?? null };
+}
 
 // Call U: a million input and a hundred thousand output tokens, $3 on
 // claude-sonnet-5.
@@ -144,7 +188,11 @@ async function made(
     }),
   ).toMatchObject({ outcome: "done" });
   expect(
-    await store().setConnectionModels(id, { models: connection.models }, owner),
+    await store().setConnectionModels(
+      id,
+      { add: connection.models, remove: [] },
+      owner,
+    ),
   ).toMatchObject({ outcome: "done" });
 }
 
@@ -507,15 +555,66 @@ describe("no write makes a priced model cost nothing without the warning and a r
     expect(
       await store().setConnectionModels(
         "lite-old",
-        { models: [UNLISTED, "claude-sonnet-5"] },
+        { add: ["claude-sonnet-5"], remove: [] },
         owner,
       ),
     ).toMatchObject({ outcome: "done", zeroedModels: ["claude-sonnet-5"] });
     expect((await receiptsOf("set_connection_models")).at(-1)?.result).toEqual({
       connection_id: "lite-old",
-      models: [UNLISTED, "claude-sonnet-5"],
+      added: ["claude-sonnet-5"],
+      removed: [],
       zeroed_models: ["claude-sonnet-5"],
     });
+  });
+
+  test("two people's changes of one connection's models both stay", async () => {
+    await made("lite-two", {
+      endpoint: RELAY,
+      network: "private",
+      models: ["model-a", "model-b"],
+    });
+    const send = (change: ListChange) =>
+      store().setConnectionModels("lite-two", change, owner);
+    const listed = async () =>
+      (await store().listRows("connection")).find(
+        (row) => row.id === "lite-two",
+      )?.models;
+    expect(await send({ add: ["model-c"], remove: [] })).toMatchObject({
+      outcome: "done",
+    });
+    expect(await send({ add: [], remove: ["model-a"] })).toMatchObject({
+      outcome: "done",
+    });
+    expect(await listed()).toEqual(["model-b", "model-c"]);
+    // A whole list says what it wants, not what it saw.
+    expect(await send({ whole: ["model-a", "model-b"] })).toEqual({
+      outcome: "conflict",
+      reason: "list_changed",
+    });
+    expect(await send({ whole: ["model-c", "model-b"] })).toMatchObject({
+      outcome: "done",
+    });
+    expect(await listed()).toEqual(["model-b", "model-c"]);
+  });
+
+  test("a connection's models stay within the most it lists", async () => {
+    await made("lite-full", {
+      endpoint: RELAY,
+      network: "private",
+      models: Array.from(
+        { length: CONNECTION_MODELS_MAX },
+        (_, index) => `model-${index}`,
+      ),
+    });
+    const send = (change: ListChange) =>
+      store().setConnectionModels("lite-full", change, owner);
+    expect(await send({ add: ["one-more"], remove: [] })).toEqual({
+      outcome: "conflict",
+      reason: "too_many_models",
+    });
+    expect(
+      await send({ add: ["one-more"], remove: ["model-0"] }),
+    ).toMatchObject({ outcome: "done" });
   });
 
   test("an imported connection made billing: none that lists a priced model", async () => {
@@ -845,6 +944,54 @@ describe("an operator's own rates for a model no price table names", () => {
   });
 });
 
+test("a charge put in the place of another than its sender read is refused and changes nothing", async () => {
+  await made("lite-internal", {
+    endpoint: RELAY,
+    network: "private",
+    models: [UNLISTED],
+  });
+  const rates = (input: string) => ({ input, output: "6" }) as never;
+  const set = (
+    input: string,
+    read: SetBilling[1]["seen"]["read"] = undefined,
+  ) =>
+    documents().setConnectionModelBilling(
+      "lite-internal",
+      {
+        model: UNLISTED,
+        billing: "per_token",
+        rates: rates(input),
+        seen: { read },
+      },
+      owner,
+    );
+  const began = await readBilling("lite-internal", UNLISTED);
+  await set("1", began);
+  const stored = await overrides("lite-internal");
+  for (const refused of [
+    () => set("2", began),
+    () => set("2"),
+    // The rates alone differ, then the charge alone.
+    () => set("2", { billing: "per_token", rates: rates("9") }),
+    () => set("2", { billing: "none", rates: rates("1") }),
+  ])
+    await expect(refused()).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "settings_changed" },
+    });
+  expect(await overrides("lite-internal")).toEqual(stored);
+
+  // The same charge needs no word of what was read.
+  expect(await set("1")).toMatchObject({ outcome: "done" });
+  expect(
+    await set("2", { billing: "per_token", rates: rates("1") }),
+  ).toMatchObject({ outcome: "done" });
+  expect(await readBilling("lite-internal", UNLISTED)).toEqual({
+    billing: "per_token",
+    rates: rates("2"),
+  });
+});
+
 describe("a call of a model the operator gave rates", () => {
   // On callU: $0.50 in and $2 out per million make $0.70.
   const RATES = { input: "0.5", output: "2" } as never;
@@ -1052,7 +1199,7 @@ test("an export names a model's setting and an import of it reads back the same"
   // A setting of a model taken off the list stays on the row, unexported.
   await store().setConnectionModels(
     "lite-internal",
-    { models: ["claude-opus-5"] },
+    { add: ["claude-opus-5"], remove: ["claude-sonnet-5"] },
     owner,
   );
   expect((await exportedEntries(db)).entries).not.toHaveProperty(

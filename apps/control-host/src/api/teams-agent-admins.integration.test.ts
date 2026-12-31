@@ -476,6 +476,16 @@ integration("teams and agent managers refuse every API key over HTTP", () => {
 
     // The same requests by an owner's cookie.
     const byAdmin = refusedRequests.map(() => 200);
+    /** The revision a screen shows with what a move to this team would cut. */
+    const moveRevision = async (cookie: string, toTeamId: string) => {
+      const preview = await send(
+        "GET",
+        `/v1/agents/${agentId}/managing-team/change?team_id=${toTeamId}`,
+        asCookie(cookie),
+      );
+      expect(preview.status).toBe(200);
+      return ((await preview.json()) as { revision: string }).revision;
+    };
     const adminSuccess = async (index: number) => {
       const request = refusedRequests[index];
       if (!request) throw new Error("no request");
@@ -483,7 +493,12 @@ integration("teams and agent managers refuse every API key over HTTP", () => {
         request.method,
         request.path,
         { ...asCookie(owner), ...request.headers },
-        request.body,
+        request.name === "managing team"
+          ? {
+              ...request.body,
+              expected_revision: await moveRevision(owner, otherManagingId),
+            }
+          : request.body,
       );
       expect({ name: request.name, status: done.status }).toEqual({
         name: request.name,
@@ -614,7 +629,15 @@ integration("teams and agent managers refuse every API key over HTTP", () => {
         method,
         path,
         { ...asCookie(agentAdminCookie), ...extra },
-        body,
+        path.endsWith("/managing-team")
+          ? {
+              ...(body as object),
+              expected_revision: await moveRevision(
+                agentAdminCookie,
+                managingId,
+              ),
+            }
+          : body,
       );
       expect({ method, path, status: done.status }).toEqual({
         method,

@@ -285,6 +285,14 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     );
   };
 
+  // The message's interval stretched, so what follows lands inside it however
+  // long it takes.
+  const intervalRunning = () =>
+    db
+      .update(slackOutbox)
+      .set({ nextAttemptAt: sql`now() + interval '1 hour'` })
+      .where(eq(slackOutbox.kind, "progress"));
+
   const progressRows = () =>
     db
       .select({
@@ -567,6 +575,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await db.update(sessionLinks).set({ reportMode: "progress" });
     await setTurn(sessionId, "running");
     await outboxPass({ closeLinks: true });
+    await intervalRunning();
     await endTurn(sessionId, 1, "completed", [[text("Done.")]]);
     await db
       .update(sessions)
@@ -791,6 +800,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await db.update(sessionLinks).set({ reportMode: "progress" });
     await setTurn(sessionId, "queued");
     await outboxPass();
+    await intervalRunning();
     await setTurn(sessionId, "running");
     await outboxPass();
     await db.update(sessionLinks).set({ reportMode: "per_step" });

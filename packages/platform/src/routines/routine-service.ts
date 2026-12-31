@@ -43,6 +43,7 @@ import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { agentWorkBudget } from "../limits/index.ts";
+import { LIST_CHANGED, listChangeOf } from "../list-change.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { viewerFor } from "../sessions/index.ts";
 import type { ChannelSharingNow, WatchedChannel } from "../surface/index.ts";
@@ -62,6 +63,7 @@ import { lookAroundRoutineMark } from "./look-around-rules.ts";
 import type { LookAroundPlaceRead } from "./ports/look-around-read-store.ts";
 import type {
   RoutineRecord,
+  RoutineRight,
   RoutineRunRead,
   RoutineSave,
   RoutineStore,
@@ -789,6 +791,7 @@ export function createRoutineService(deps: {
    */
   const requireToResume = async (caller: Caller, routine: RoutineRecord) => {
     let asked = false;
+    let right: RoutineRight = "routine.resume";
     const team = await store.teamOf(routine.id);
     await unlessUnseen(authorization, caller, routine.agentId, async () => {
       const live = await liveBindingOf(routine);
@@ -801,20 +804,21 @@ export function createRoutineService(deps: {
         !team.madeForEarlier &&
         !(await wouldAllow(authorization, caller, "routine.resume", agent))
       ) {
-        await requirePermitted(authorization, caller, "session.submit", {
+        right = "session.submit";
+        await requirePermitted(authorization, caller, right, {
           kind: "surface_binding",
           id: live.id,
           channel_change: true,
         });
       } else {
-        await requirePermitted(authorization, caller, "routine.resume", agent);
+        await requirePermitted(authorization, caller, right, agent);
       }
       if (await membersOnly(caller, routine, live?.channelKind)) {
         await requireInChannel(caller, routine, resumer);
       }
       asked = live !== null;
     });
-    return { makerChecked: asked, teamChangedAt: team.changedAt };
+    return { makerChecked: asked, teamChangedAt: team.changedAt, right };
   };
 
   /**
@@ -861,9 +865,14 @@ export function createRoutineService(deps: {
     };
   };
 
-  const audit = (caller: Caller) => ({
+  /** The right to what only an owner sets, when a request names it. */
+  const ownerRight = (named: unknown): RoutineRight[] =>
+    named === undefined ? [] : ["workspace.manage"];
+
+  const audit = (caller: Caller, ...rights: RoutineRight[]) => ({
     principal: caller,
     receiptId: crypto.randomUUID(),
+    ...(rights.length > 0 && { rights }),
   });
 
   /** The routine, for whoever may edit it and run it now. */
@@ -874,21 +883,21 @@ export function createRoutineService(deps: {
       kind: "agent",
       id: routine.agentId,
     });
-    const { teamChangedAt } = await requireToResume(caller, routine);
+    const { teamChangedAt, right } = await requireToResume(caller, routine);
     if (routine.state === "ended") {
       throw badRequest("no_run_left", "The schedule's one run is past");
     }
-    return { routine, teamChangedAt };
+    return { routine, teamChangedAt, right };
   };
 
   const save = async (
     caller: Caller,
-    { routine, teamChangedAt }: Awaited<ReturnType<typeof editable>>,
+    { routine, teamChangedAt, right }: Awaited<ReturnType<typeof editable>>,
     changes: RoutineSave,
     operation: Parameters<RoutineStore["saveAudited"]>[3]["operation"],
   ): Promise<RoutineReceiptResponse> => {
     const saved = await store.saveAudited(caller.ownerId, routine.id, changes, {
-      ...audit(caller),
+      ...audit(caller, right, ...ownerRight(changes.includesDependabotAlerts)),
       operation,
       teamChangedAt,
     });
@@ -1083,7 +1092,13 @@ export function createRoutineService(deps: {
         },
         teamChangedAt,
         {
-          ...audit(caller),
+          ...audit(
+            caller,
+            "session.submit",
+            ...ownerRight(
+              body.updates_repository_id ?? body.includes_dependabot_alerts,
+            ),
+          ),
           idempotencyKey: input.idempotencyKey,
           payloadHash: payloadHash(body),
         },
@@ -1205,7 +1220,7 @@ export function createRoutineService(deps: {
     ): Promise<ResumeRoutineResponse> {
       const routine = await liveRoutine(caller, routineId);
       await refuseOfDeletedAgent(caller, routine);
-      const judged = await requireToResume(caller, routine);
+      const { right, ...judged } = await requireToResume(caller, routine);
       const next = nextRunOf(routine, now());
       const live = routine.closedToGuests ? await liveBindingOf(routine) : null;
       const unposted =
@@ -1215,30 +1230,36 @@ export function createRoutineService(deps: {
           channelId: routine.channelId,
         }));
       return {
-        ...(await moved(caller, routine, {
-          to: "on",
-          nextRunAt: next,
-          ...judged,
-        })),
+        ...(await moved(
+          caller,
+          routine,
+          { to: "on", nextRunAt: next, ...judged },
+          right,
+        )),
         ...(unposted && { unposted }),
       };
     },
 
     /**
-     * The public channels a look-around routine's runs read, whole: for those
-     * with `routine.manage` on its agent, and for its maker while they are of
-     * the agent's teams and see it. Each new
-     * one is judged and the agent gets into it first; one that is not taken
-     * is told of and left out, the others saved. One already watched stays
-     * whatever became of it: a run skips it and says why.
+     * Adds to and takes from the public channels a look-around routine's runs
+     * read: for those with `routine.manage` on its agent, and for its maker
+     * while they are of the agent's teams and see it. Each new one is judged
+     * and the agent gets into it first; one that is not taken is told of and
+     * left out, the others saved. One already watched stays whatever became of
+     * it: a run skips it and says why.
      */
     async setChannels(
       caller: Caller,
       routineId: string,
-      { channel_ids: asked }: SetRoutineChannelsRequest,
+      {
+        channel_ids: whole,
+        add_channel_ids: added = [],
+        remove_channel_ids: removed,
+      }: SetRoutineChannelsRequest,
     ): Promise<SetRoutineChannelsResponse> {
       const routine = await liveRoutine(caller, routineId);
       await refuseOfDeletedAgent(caller, routine);
+      let right: RoutineRight = "routine.pause";
       await unlessUnseen(authorization, caller, routine.agentId, async () => {
         const agent = { kind: "agent", id: routine.agentId } as const;
         if (
@@ -1246,12 +1267,8 @@ export function createRoutineService(deps: {
           !(await pauses(caller, routine.agentId)) ||
           !(await wouldAllow(authorization, caller, "agent.read", agent))
         ) {
-          await requirePermitted(
-            authorization,
-            caller,
-            "routine.manage",
-            agent,
-          );
+          right = "routine.manage";
+          await requirePermitted(authorization, caller, right, agent);
         }
         const live = await liveBindingOf(routine);
         if (await membersOnly(caller, routine, live?.channelKind)) {
@@ -1268,7 +1285,8 @@ export function createRoutineService(deps: {
         watchedChannels(routine.sources).map((source) => source.channelId),
       );
       const refused: SetRoutineChannelsResponse["refused"] = [];
-      for (const channelId of new Set(asked)) {
+      // A whole list is saved only when it is the saved one: it adds nothing.
+      for (const channelId of new Set(added)) {
         if (watched.has(channelId)) continue;
         const reason = await deps.watchChannel(caller, {
           agentId: routine.agentId,
@@ -1280,10 +1298,15 @@ export function createRoutineService(deps: {
       const set = await store.setChannelsAudited(
         caller.ownerId,
         routine.id,
-        asked.filter((id) => !refused.some((one) => one.channel_id === id)),
-        audit(caller),
+        listChangeOf(
+          whole,
+          added.filter((id) => !refused.some((one) => one.channel_id === id)),
+          removed,
+        ),
+        audit(caller, right),
       );
       if (set === null) throw NOT_FOUND();
+      if (set === "list_changed") throw LIST_CHANGED();
       const view = await viewFor(caller, routine.agentId, [set.routine]);
       return {
         routine: view(set.routine),
@@ -1349,8 +1372,11 @@ export function createRoutineService(deps: {
       caller: Caller,
       routineId: string,
     ): Promise<RunRoutineResponse> {
-      const { routine, teamChangedAt } = await editable(caller, routineId);
-      const receipt = audit(caller);
+      const { routine, teamChangedAt, right } = await editable(
+        caller,
+        routineId,
+      );
+      const receipt = audit(caller, right);
       const opened = await store.runNowAudited(
         caller.ownerId,
         routine.id,
@@ -1393,12 +1419,13 @@ export function createRoutineService(deps: {
     caller: Caller,
     routine: RoutineRecord,
     move: { to: "paused" } | RoutineTurnOn,
+    ...rights: RoutineRight[]
   ): Promise<RoutineReceiptResponse> {
     const result = await store.moveAudited(
       caller.ownerId,
       routine.id,
       move,
-      audit(caller),
+      audit(caller, ...rights),
     );
     if (result === "team_changed") throw TEAM_CHANGED();
     if (result === null || result.routine.state === "deleted") {

@@ -7,6 +7,7 @@ import {
 } from "../../access-control/slack-secrets.ts";
 import { workspaceParamsSchema } from "../../access-control/workspaces.ts";
 import { agentIdSchema, timestampSchema } from "../../shared/index.ts";
+import { LIST_OR_CHANGE, listOrChange } from "../../shared/setting-change.ts";
 
 /**
  * `agent`: one app per agent, created by the platform. `link`: the
@@ -309,15 +310,27 @@ export const SLACK_BOT_REFUSAL_VALUES = [
   "slack_bot_unknown",
 ] as const;
 
+const botIdsSchema = z
+  .array(slackIdSchema)
+  .refine((ids) => new Set(ids).size === ids.length, {
+    message: "must not repeat a bot",
+  });
+
 export const putSlackAppBotsRequestSchema = z
   .object({
-    allowed_user_ids: z
-      .array(slackIdSchema)
-      .refine((ids) => new Set(ids).size === ids.length, {
-        message: "must not repeat a bot",
-      }),
+    add_user_ids: botIdsSchema.optional(),
+    remove_user_ids: botIdsSchema.optional(),
+    allowed_user_ids: botIdsSchema.optional().meta({
+      deprecated: true,
+      description:
+        "The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.",
+    }),
   })
-  .strict();
+  .strict()
+  .refine(
+    listOrChange("allowed_user_ids", "add_user_ids", "remove_user_ids"),
+    LIST_OR_CHANGE,
+  );
 
 export type SlackBot = z.infer<typeof slackBotSchema>;
 export type SlackBotRefusal = (typeof SLACK_BOT_REFUSAL_VALUES)[number];

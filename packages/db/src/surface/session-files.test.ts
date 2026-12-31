@@ -1,13 +1,38 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { TurnFileHeld } from "@werft-ai/contracts";
+import type {
+  ConversationTopicId,
+  ConversationTurnId,
+  HandoffId,
+  SessionId,
+  TaskProposalId,
+  TurnFileHeld,
+} from "@werft-ai/contracts";
+import {
+  EMPTY_SOURCE_SET,
+  placeSource,
+  readSources,
+  type SourceKey,
+  type StoredSourceSet,
+  storedSourceSet,
+  withDirectSources,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { followUpSources } from "../conversations/follow-up-wake.ts";
+import { lookAroundSources } from "../conversations/look-around-proposals.ts";
 import { createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { sessions } from "../schema.ts";
+import {
+  agentHandoffs,
+  conversationTopics,
+  conversationTurns,
+  sessionLinks,
+  sessions,
+} from "../schema.ts";
 import {
   FIRST_TS,
   SECOND_TS,
@@ -16,6 +41,8 @@ import {
   slackAcceptanceStage,
   slackReply,
   slackStart,
+  slackTask,
+  slackTaskOrigin,
 } from "../testing/slack-acceptance.ts";
 import {
   createPostgresSessionFiles,
@@ -175,6 +202,185 @@ test("[보안] a file of another channel,posted at the same instant or not, is n
     "F2",
     "F3",
   ]);
+});
+
+describe("a session's files are those of the posts that asked for its work", () => {
+  const ELSEWHERE_TS = "1792700000.000100";
+  const EARLIER_TS = "1792800000.000050";
+  const key = (ts: string) => placeSource(placeOf(ts));
+  const setOf = (direct: SourceKey[]) =>
+    storedSourceSet({ ...EMPTY_SOURCE_SET, direct });
+  const readBoth = readSources([key(ELSEWHERE_TS), key(EARLIER_TS)]);
+
+  /** A person asked in both threads before, each time with a file. */
+  async function twoThreads() {
+    const stage = await slackAcceptanceStage(db);
+    const elsewhere = randomUUID() as ConversationTopicId;
+    await db.insert(conversationTopics).values({
+      id: elsewhere,
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      conversationId: stage.conversationId,
+      conversationKind: "channel",
+      slackTeamId: SLACK_TEAM,
+      slackChannelId: SLACK_CHANNEL,
+      slackThreadTs: ELSEWHERE_TS,
+    });
+    const asked = (
+      topicId: ConversationTopicId,
+      ts: string,
+      read: SourceKey[] = [],
+    ) =>
+      db.insert(conversationTurns).values({
+        id: randomUUID() as ConversationTurnId,
+        workspaceId: stage.workspaceId,
+        agentId: stage.agentId,
+        conversationId: stage.conversationId,
+        topicId,
+        origin: "m2",
+        state: "running",
+        requesterKind: "user",
+        requesterId: stage.userId,
+        sources: setOf([key(ts), ...read]),
+        releaseId: stage.releaseId,
+      });
+    await asked(elsewhere, ELSEWHERE_TS);
+    await asked(stage.topicId, EARLIER_TS);
+    // The turn that asks for the work keeps what it read.
+    await asked(stage.topicId, FIRST_TS, readBoth);
+    await recordSlackPostAuthors(
+      db,
+      stage.workspaceId,
+      (
+        [
+          [ELSEWHERE_TS, "U0OTHER", "F0ELSEWHERE"],
+          [EARLIER_TS, "U0OTHER", "F0EARLIER"],
+          [FIRST_TS, "U0ASKER", "F0ASKED"],
+        ] as const
+      ).map(([ts, id, file]) => ({
+        place: placeOf(ts),
+        writer: { kind: "slack_user", id },
+        files: [{ id: file, name: `${file}.pdf` }],
+      })),
+    );
+    return stage;
+  }
+
+  type Threads = Awaited<ReturnType<typeof twoThreads>>;
+
+  const linked = (stage: Threads, sessionId: string) =>
+    db.insert(sessionLinks).values({
+      id: randomUUID(),
+      workspaceId: stage.workspaceId,
+      ownerId: stage.userId,
+      sessionId,
+      installationId: stage.installationId,
+      surfaceBindingId: stage.bindingId,
+      surfaceRef: `${SLACK_CHANNEL}:${FIRST_TS}`,
+      channelId: SLACK_CHANNEL,
+      threadId: FIRST_TS,
+      openedByTs: FIRST_TS,
+      agentId: stage.agentId,
+      releaseId: stage.releaseId,
+    });
+
+  const started = async (input: ReturnType<typeof slackStart>) => {
+    const made = await uow().acceptInputAtomic(input);
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    return made.response.session_id;
+  };
+
+  const byTask = async (stage: Threads, sources: StoredSourceSet | null) => {
+    const sessionId = await started(
+      slackStart(stage, {
+        task: slackTask(),
+        origin: slackTaskOrigin(stage, sources),
+      }),
+    );
+    await linked(stage, sessionId);
+    return sessionId;
+  };
+
+  const cases: Record<string, (stage: Threads) => Promise<string>> = {
+    "a mention opened": (stage) =>
+      byTask(stage, setOf([key(FIRST_TS), ...readBoth])),
+    "a proposal's [Start] opened": async (stage) => {
+      const [proposalId, runId] = [randomUUID(), randomUUID()];
+      await db.execute(sql`SET session_replication_role = replica`);
+      await db.execute(sql`
+        INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+          routine_run_id, target_key, draft, state, expires_at)
+        VALUES (${proposalId}::uuid, ${stage.workspaceId}::uuid,
+          ${stage.agentId}::uuid, 'look_around', ${runId}::uuid, 'k',
+          '{}'::jsonb, 'open', now() + interval '1 day')`);
+      await db.execute(sql`SET session_replication_role = origin`);
+      await db.execute(sql`
+        INSERT INTO task_proposal_sources (proposal_id, workspace_id, team_id,
+          channel_id, ts)
+        VALUES (${proposalId}::uuid, ${stage.workspaceId}::uuid,
+          ${SLACK_TEAM}, ${SLACK_CHANNEL}, ${ELSEWHERE_TS})`);
+      const about = await lookAroundSources(db, runId, [
+        proposalId as TaskProposalId,
+      ]);
+      return byTask(
+        stage,
+        storedSourceSet(withDirectSources(about, [key(FIRST_TS), ...readBoth])),
+      );
+    },
+    "a look back handed on": (stage) =>
+      byTask(
+        stage,
+        followUpSources(setOf(readBoth), {
+          teamId: SLACK_TEAM,
+          channelId: SLACK_CHANNEL,
+          ts: FIRST_TS,
+        }),
+      ),
+    "another agent handed on": async (stage) => {
+      const restsOn = setOf([key(FIRST_TS), ...readBoth]);
+      const { origin: _, ...unasked } = slackStart(stage);
+      const sessionId = await started({
+        ...unasked,
+        channel: "api",
+        readBefore: {
+          sources: { direct: [], inherited: [] },
+          restsOn,
+          standings: [],
+        },
+      });
+      // Of a receiver no row is kept of here.
+      await db.execute(sql`SET session_replication_role = replica`);
+      await db.insert(agentHandoffs).values({
+        id: randomUUID() as HandoffId,
+        workspaceId: stage.workspaceId,
+        giverAgentId: stage.agentId,
+        receiverAgentId: randomUUID(),
+        giverTopicId: stage.topicId,
+        giverTurnId: randomUUID(),
+        giverSourceTs: FIRST_TS,
+        conversationId: stage.conversationId,
+        sendKey: "k",
+        askedByUserId: stage.userId,
+        personWroteAt: new Date(),
+        state: "working",
+        receiverSessionId: sessionId as SessionId,
+        openedAt: new Date(),
+      });
+      await db.execute(sql`SET session_replication_role = origin`);
+      return sessionId;
+    },
+  };
+
+  test.each(Object.keys(cases))("%s", async (name) => {
+    const stage = await twoThreads();
+    const sessionId = (await cases[name]?.(stage)) as string;
+    expect(
+      (await files().upToTurn(sessionId, 1)).map(({ id }) => id).sort(),
+    ).toEqual(["F0ASKED", "F0EARLIER"]);
+    expect(await files().reader(sessionId, "F0ELSEWHERE")).toBeNull();
+    // What was stored of it is still the session's to delete.
+    expect(await files().kept(sessionId)).toContain("F0ELSEWHERE");
+  });
 });
 
 test("a file that could not be read shows on the turn it came with, until it is read or gone", async () => {

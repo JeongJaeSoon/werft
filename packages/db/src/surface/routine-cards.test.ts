@@ -70,6 +70,16 @@ describe("a routine's card", () => {
       "INSERT INTO users (id, email, display_name) VALUES (gen_random_uuid(), 'ada@example.com', 'Ada') RETURNING id",
     );
     user = rows[0]?.id as string;
+    // A manager of the team that manages the agent, as a save asks once more.
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [world.workspaceId, user],
+    );
+    await client.query(
+      `INSERT INTO member_team_members (id, workspace_id, team_id, user_id, role)
+       SELECT gen_random_uuid(), $1, managing_team_id, $2, 'manager' FROM agents WHERE id = $3`,
+      [world.workspaceId, user, world.agentId],
+    );
   }, 60_000);
   afterAll(() => client.close());
   beforeEach(async () => {
@@ -545,6 +555,33 @@ describe("a routine's card", () => {
     expect(await now(routine)).toEqual(routine);
     expect((await cards.find(world.workspaceId, card.id))?.state).toBe("open");
     allowed.add("routine.resume");
+    expect((await press(card)).outcome).toBe("done");
+  });
+
+  test("[보안] pressed by one who holds the right no more as it is saved, changes nothing and stays up", async () => {
+    const routine = await routineOf();
+    const { card } = await offered({
+      act: "change",
+      place: place(),
+      routineId: routine.id,
+      changes: { name: "weekly" },
+    });
+    const become = (role: "member" | "manager") =>
+      client.query(
+        "UPDATE member_team_members SET role = $1 WHERE user_id = $2",
+        [role, user],
+      );
+    await client.query("BEGIN");
+    try {
+      await client.query("SET LOCAL session_replication_role = replica");
+      await become("member");
+      await client.query("COMMIT");
+      await expect(press(card)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    } finally {
+      await become("manager");
+    }
+    expect(await now(routine)).toEqual(routine);
+    expect((await cards.find(world.workspaceId, card.id))?.state).toBe("open");
     expect((await press(card)).outcome).toBe("done");
   });
 

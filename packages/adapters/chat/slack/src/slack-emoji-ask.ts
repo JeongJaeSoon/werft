@@ -42,6 +42,7 @@ import {
 } from "./slack-inbox.ts";
 import type { slackReactedSchema } from "./slack-message-place.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+import { slackPermalinkOf } from "./slack-permalink.ts";
 import type { SlackPostFile } from "./slack-post-files.ts";
 import { button } from "./slack-prompts.ts";
 import { slackNamedPost, slackPostSender } from "./slack-sender-name.ts";
@@ -77,16 +78,17 @@ export type SlackEmojiAsks = {
     agentId: string;
   }): Promise<boolean>;
   /**
-   * Who has answered the message in its thread with no one asking; `sending`,
-   * such an answer is on its way there. Read once the ask is claimed.
+   * The last answer the message has, asked for or not, and which post it is;
+   * `sending`, one is on its way there. Read once the ask `ts` is claimed.
    */
   answeredBy(input: {
     workspaceId: string;
     teamId: string;
     channelId: string;
     postTs: string;
+    ts: string;
     agentId: string;
-  }): Promise<"self" | "other" | "sending" | null>;
+  }): Promise<{ by: "self" | "other"; ts: string | null } | "sending" | null>;
 };
 
 /** How soon an ask looks again for an answer on its way to the thread. */
@@ -121,14 +123,18 @@ export function slackReactedMessage(
   request: string,
   reacted: Pick<
     SlackReacted,
-    "ask" | "user" | "text" | "answered_by" | "locale"
+    "ask" | "user" | "text" | "answered_by" | "answer_url" | "locale"
   >,
 ): string {
   const notes = SLACK_EMOJI_ASK_NOTES[reacted.locale ?? DEFAULT_USER_LOCALE];
   const tail =
     reacted.answered_by === undefined
       ? ""
-      : `\n\n${notes.answered[reacted.answered_by]}`;
+      : `\n\n${notes.answered[reacted.answered_by]} ${notes.unsettled} ${
+          reacted.answer_url === undefined
+            ? notes.settled
+            : notes.settledAt.replace("{url}", reacted.answer_url)
+        }`;
   const head = `${request}\n\n${notes.about
     .replace("{sign}", SLACK_EMOJI_ASK_SIGNS[reacted.ask])
     .replace("{writer}", `<@${reacted.user}>`)}\n`;
@@ -208,7 +214,7 @@ export function createSlackReactionHandler(deps: {
   readers: Pick<SurfaceOutboxWriter, "readerLocale">;
   notices: Pick<SlackNoticeSink, "record">;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
-  slack: Pick<SlackBotApi, "userInfo"> &
+  slack: Pick<SlackBotApi, "userInfo" | "permalink"> &
     Pick<SlackBotSender, "postEphemeral"> &
     SlackThreadApi;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
@@ -437,15 +443,25 @@ export function createSlackReactionHandler(deps: {
       deps.logger.info("Slack emoji asks for what is asked already", ids);
       return;
     }
-    const answeredBy = await deps.asks.answeredBy({
+    const answer = await deps.asks.answeredBy({
       ...place,
       postTs,
+      ts: event.event_ts,
       agentId,
     });
     // Waited for, so the thread the agent reads holds it.
-    if (answeredBy === "sending") {
+    if (answer === "sending") {
       throw new SlackInboundDeferred(ANSWER_SENDING_RECHECK_MS);
     }
+    const answerUrl =
+      answer === null || answer.ts === null
+        ? null
+        : await slackPermalinkOf(
+            deps,
+            botToken,
+            { channelId, ts: answer.ts },
+            ids,
+          );
     return mention({
       ...at,
       reacted: {
@@ -455,7 +471,8 @@ export function createSlackReactionHandler(deps: {
         user: post.user,
         text: post.text,
         locale: await localeOf(),
-        ...(answeredBy === null ? {} : { answered_by: answeredBy }),
+        ...(answer === null ? {} : { answered_by: answer.by }),
+        ...(answerUrl === null ? {} : { answer_url: answerUrl }),
         ...(post.files === undefined ? {} : { files: post.files }),
       },
     });

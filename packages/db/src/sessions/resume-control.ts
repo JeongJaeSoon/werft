@@ -63,8 +63,7 @@ type ReceiptError = { code: ApiErrorCode; message: string };
 
 /**
  * The resume receipt waiting on a new worker's restore. Only a `resuming`
- * session holds one, and it is looked up only then, for the same reason as
- * openPauseReceipt: the target_ref match has no index.
+ * session holds one, and it is looked up only then.
  */
 export function openResumeReceipt(sessionId: string) {
   return and(

@@ -7,9 +7,11 @@ import {
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
+  type ApiConnectionRules,
   type ApiConnectionStore,
   type Caller,
   type KeysAtHand,
+  requireSeen,
   roleHolds,
   type SecretBox,
 } from "@werft-ai/platform";
@@ -226,7 +228,7 @@ export function createPostgresApiConnectionStore(
       });
     },
 
-    setRules(caller, connectionId, rules) {
+    setRules(caller, connectionId, change, seen) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, caller, null);
         if ("refused" in actor) return actor;
@@ -240,6 +242,14 @@ export function createPostgresApiConnectionStore(
         );
         if (!held) return { refused: "not_found" };
         const { rules: before, named } = held;
+        const merged = { ...before, ...change };
+        const rules = {
+          ...merged,
+          // One held to paths goes with no other request, whatever is allowed.
+          followsAllowed:
+            merged.followsAllowed && merged.pathPatterns.length === 0,
+        };
+        requireSeen<ApiConnectionRules>(before, rules, seen);
         if (isDeepStrictEqual(before, rules)) {
           return { saved: { id: connectionId } };
         }
@@ -258,12 +268,22 @@ export function createPostgresApiConnectionStore(
           result: {
             connection_id: connectionId,
             ...named,
-            methods: rules.methods,
-            methods_before: before.methods,
-            path_patterns: rules.pathPatterns,
-            path_patterns_before: before.pathPatterns,
-            follows_allowed: rules.followsAllowed,
-            follows_allowed_before: before.followsAllowed,
+            ...Object.fromEntries(
+              (
+                [
+                  ["methods", "methods"],
+                  ["path_patterns", "pathPatterns"],
+                  ["follows_allowed", "followsAllowed"],
+                ] as const
+              )
+                .filter(
+                  ([, key]) => !isDeepStrictEqual(before[key], rules[key]),
+                )
+                .flatMap(([name, key]) => [
+                  [name, rules[key]],
+                  [`${name}_before`, before[key]],
+                ]),
+            ),
           },
         });
         return { saved: { id: connectionId } };

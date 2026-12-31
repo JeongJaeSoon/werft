@@ -1082,6 +1082,85 @@ describe("deleted for good", () => {
     expect(await rowsHolding(db, word)).toEqual({});
     expect(await rowsHolding(db, keptWord)).toEqual(before);
   });
+
+  test("the judgments of the thread go, and the others of its channel stay", async () => {
+    const work = await moved();
+    const [inCode, other] = [
+      await hidingThread(db, world, thread(), world.member, work.channel),
+      await hidingThread(db, world, thread()),
+    ];
+    // The same time in the code channel and in another thread of the first.
+    const both = "1755000000.000100";
+    for (const [{ topicId }, channel] of [
+      [inCode, work.channel],
+      [other, HIDING_CHANNEL],
+    ] as const) {
+      await run(sql`
+        INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+          seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+          requester_id, body, buffer_expires_at)
+        VALUES (gen_random_uuid(), ${world.workspaceId}::uuid,
+          ${world.agentId}::uuid, ${topicId}::uuid, 50, ${HIDING_TEAM},
+          ${channel}, ${both}, 'slack_user', 'U0A', 'hi',
+          now() + interval '1 day')`);
+    }
+    const turn = await one<{ id: string; conversation_id: string }>(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind, requester_id,
+        ended_at, decision, answer_text)
+      SELECT gen_random_uuid(), workspace_id, agent_id, conversation_id, id,
+        'm2', 'decided', 'user', ${randomUUID()}, now(), 'reply', 'hi'
+      FROM conversation_topics
+      WHERE workspace_id = ${world.workspaceId}::uuid
+        AND slack_thread_ts = ${work.threadTs}
+      RETURNING id::text, conversation_id::text`);
+    if (turn === undefined) throw new Error("no topic");
+    const judged = async (
+      refs: string[],
+      [outcome, decision, reason]: [string, string | null, string],
+      turnId: string | null = null,
+    ) => {
+      const id = randomUUID();
+      await run(sql`
+        INSERT INTO conversation_judgments (id, workspace_id, agent_id,
+          slack_team_id, slack_channel_id, conversation_id, grade, refs,
+          prompt_version, outcome, decision, reason, judged_at, turn_id,
+          target_ts)
+        VALUES (${id}::uuid, ${world.workspaceId}::uuid,
+          ${world.agentId}::uuid, ${HIDING_TEAM}, ${HIDING_CHANNEL},
+          ${turn.conversation_id}::uuid, 'buffer_m1',
+          ${`{${refs.join(",")}}`}::text[], 1, ${outcome}, ${decision},
+          ${reason}, now(), ${turnId}::uuid, ${turnId && refs[0]})`);
+      return id;
+    };
+    const quiet: [string, string, string] = ["judged", "quiet", "out_of_scope"];
+    const ids = {
+      ofTheThread: await judged([work.threadTs], quiet),
+      ofAnother: await judged([both], quiet),
+      ofNoMessage: await judged([], ["voided", null, "voided_by_delete"]),
+      answeredInTheThread: await judged(
+        [work.threadTs, "1756000000.000100"],
+        ["judged", "speak", "needs_agent"],
+        turn.id,
+      ),
+    };
+    await deleted(await hide(byId(work.sessionId)));
+    const left = rowsOf<{ id: string }>(
+      await run(sql`
+        SELECT id::text FROM conversation_judgments
+        WHERE workspace_id = ${world.workspaceId}::uuid`),
+    ).map(({ id }) => id);
+    expect(
+      Object.fromEntries(
+        Object.entries(ids).map(([name, id]) => [name, left.includes(id)]),
+      ),
+    ).toEqual({
+      ofTheThread: false,
+      ofAnother: true,
+      ofNoMessage: true,
+      answeredInTheThread: false,
+    });
+  });
 });
 
 /** What went on record of code channels that could not be archived. */

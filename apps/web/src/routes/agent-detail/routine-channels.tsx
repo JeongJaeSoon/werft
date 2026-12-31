@@ -22,6 +22,7 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
 import { useRole } from "../../auth/guard.tsx";
+import { useListDraft } from "../../components/list-draft.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import {
@@ -85,7 +86,7 @@ export function PickChannels({
   const queryClient = useQueryClient();
   const role = useRole();
   const watched = watchedChannels(routine);
-  const [picked, setPicked] = useState<readonly string[]>(watched);
+  const draft = useListDraft(watched);
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
@@ -114,7 +115,10 @@ export function PickChannels({
             path: { id: routine.id },
             header: { "Idempotency-Key": crypto.randomUUID() },
           },
-          body: { channel_ids: [...picked] },
+          body: {
+            add_channel_ids: draft.add,
+            remove_channel_ids: draft.remove,
+          },
         }),
       ),
     onSuccess: async (saved) => {
@@ -126,7 +130,7 @@ export function PickChannels({
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
       if (saved.refused.length === 0) onSaved();
-      else setPicked(watchedChannels(saved.routine));
+      else draft.reset();
     },
   });
   const blockedWhy = (id: string): LookAroundChannelSkip | null => {
@@ -142,7 +146,7 @@ export function PickChannels({
   };
   const rows = [
     ...new Set([
-      ...(query === "" ? [...watched, ...picked] : []),
+      ...(query === "" ? [...watched, ...draft.on] : []),
       ...offered.map((channel) => channel.id),
     ]),
   ];
@@ -179,7 +183,7 @@ export function PickChannels({
           aria-busy={channels.isFetching || input.trim() !== query}
         >
           {rows.map((id) => {
-            const on = picked.includes(id);
+            const on = draft.isOn(id);
             const why = blockedWhy(id);
             const joins =
               listed.find((channel) => channel.id === id)?.is_member === false;
@@ -201,11 +205,7 @@ export function PickChannels({
                   onCheckedChange={(checked) => {
                     const name = nameOf(id);
                     if (name) setNames((kept) => ({ ...kept, [id]: name }));
-                    setPicked(
-                      checked === true
-                        ? [...picked, id]
-                        : picked.filter((one) => one !== id),
-                    );
+                    draft.set(id, checked === true);
                   }}
                 />
                 <FieldLabel className="min-w-0 flex-wrap wrap-anywhere">
@@ -276,7 +276,9 @@ export function PickChannels({
             type="button"
             aria-disabled={save.isPending || undefined}
             onClick={() => {
-              if (!save.isPending) save.mutate();
+              if (save.isPending) return;
+              if (draft.add.length + draft.remove.length > 0) save.mutate();
+              else onClose();
             }}
           >
             {t("settings.save")}

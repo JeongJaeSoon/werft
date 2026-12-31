@@ -372,6 +372,12 @@ describe("a mention's conversation turn", () => {
       [...four, "propose_routine"],
       [...four],
     ]);
+    // Its question calls who asked in a channel's thread, not in their DM.
+    expect(queuedTurns.map((turn) => turn.reply_calls_asker)).toEqual([
+      true,
+      true,
+      undefined,
+    ]);
     // A person's turn reads no repository, wherever it is.
     for (const turn of queuedTurns) {
       expect(turn).not.toHaveProperty("repository_read_tools");

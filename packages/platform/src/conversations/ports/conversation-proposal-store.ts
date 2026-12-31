@@ -76,7 +76,8 @@ export interface RoutineProposalStartStore {
    * and moves to `started`. One past its expiry moves to `expired` instead
    * and makes nothing; one moved on before says what it moved to. The press
    * was judged as of `teamChangedAt`: `team_changed` when the agent's managing
-   * team changed since, nothing made and the proposal still open.
+   * team changed since, nothing made and the proposal still open. `refused`
+   * likewise, when `createdByUserId` may ask the agent nothing any more.
    */
   start(input: {
     workspaceId: string;
@@ -88,5 +89,7 @@ export interface RoutineProposalStartStore {
     timeZone: RoutineTimeZone;
     nextRunAt: number;
     audit: { principal: Principal; receiptId: string };
-  }): Promise<"started" | "already_started" | "expired" | "team_changed">;
+  }): Promise<
+    "started" | "already_started" | "expired" | "team_changed" | "refused"
+  >;
 }

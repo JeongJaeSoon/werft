@@ -429,12 +429,15 @@ describe("워크스페이스 설정", () => {
     };
     const { api } = renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withSearch()),
-      [`POST ${SEARCH}`]: async (request: Request) =>
-        json(200, {
+      [`POST ${SEARCH}`]: async (request: Request) => {
+        const { expected_web_search_domains: _read, ...change } =
+          (await request.json()) as Record<string, unknown>;
+        return json(200, {
           web_search: true,
-          ...((await request.json()) as object),
+          ...change,
           receipt_id: "019a0000-0000-7000-8000-00000000f003",
-        }),
+        });
+      },
     });
     const region = await screen.findByRole("region", {
       name: "웹 검색(WebSearch)",
@@ -472,8 +475,81 @@ describe("워크스페이스 설정", () => {
           kind: "allow",
           domains: ["docs.example.com", "example.org/Blog"],
         },
+        expected_web_search_domains: null,
       },
     ]);
+  });
+
+  test("[보안] 목록을 고치는 사이 다른 곳에서 바꾼 도메인 목록 위에는 저장하지 않고 알리고, 불러오면 지금 값을 보인 채 넣던 글로 저장한다", async () => {
+    const SEARCH = `/v1/workspaces/${WORKSPACE_ID}/web-search`;
+    const list = (domain: string) => ({
+      kind: "allow" as const,
+      domains: [domain],
+    });
+    let held = list("a.example.com");
+    const { api, services } = renderAt(NETWORK_ACCESS, {
+      "GET /v1/auth/me": () => {
+        const body = adminMe();
+        return json(200, {
+          ...body,
+          workspace: body.workspace && {
+            ...body.workspace,
+            settings: {
+              ...body.workspace.settings,
+              web_search: true,
+              web_search_domains: held,
+            },
+          },
+        });
+      },
+      [`POST ${SEARCH}`]: async (request: Request) => {
+        const body = (await request.json()) as {
+          web_search_domains: typeof held;
+          expected_web_search_domains: typeof held;
+        };
+        if (body.expected_web_search_domains.domains[0] !== held.domains[0])
+          return apiError(409, "REVISION_CONFLICT", "changed", false, {
+            reason_code: "settings_changed",
+          });
+        held = body.web_search_domains;
+        return json(200, {
+          web_search: true,
+          web_search_domains: held,
+          receipt_id: "019a0000-0000-7000-8000-00000000f003",
+        });
+      },
+    });
+    const region = await screen.findByRole("region", {
+      name: "웹 검색(WebSearch)",
+    });
+    const user = await setupUser();
+    const field = within(region).getByRole("textbox", { name: "도메인" });
+    await user.clear(field);
+    await user.type(field, "mine.example.com");
+    held = list("theirs.example.com");
+    await harness.act(() => services.queryClient.refetchQueries());
+    expect(field).toHaveProperty("value", "mine.example.com");
+    const save = within(region).getByRole("button", { name: "목록 저장" });
+    await user.click(save);
+    await within(region).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다");
+    expect(save).toHaveProperty("disabled", true);
+    await user.click(
+      within(region).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await within(region).findByText(
+      "지금 저장된 값: 허용 목록: 이 도메인의 결과만 · theirs.example.com",
+    );
+    expect(field).toHaveProperty("value", "mine.example.com");
+    await user.click(save);
+    await screen.findByText("검색 도메인 목록을 저장했습니다.");
+    expect(
+      api.calls.filter((c) => c.path === SEARCH).map((c) => c.body),
+    ).toEqual(
+      ["a.example.com", "theirs.example.com"].map((read) => ({
+        web_search_domains: list("mine.example.com"),
+        expected_web_search_domains: list(read),
+      })),
+    );
   });
 
   test("멤버가 MCP 서버 주소를 열면 권한이 없다고 한다", async () => {

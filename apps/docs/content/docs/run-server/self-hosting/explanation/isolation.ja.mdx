@@ -260,7 +260,7 @@ worker は claim 時に `HOME` tmpfs へ `0600` 権限のユーザー設定の�
 | --- | --- | --- |
 | npm（pnpm・Bun も参照） | `.npmrc` | `registry=<relay>/packages/npm/` |
 | Bundler | `.bundle/config` | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/` を `<relay>/packages/rubygems` に指定 |
-| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go`（`direct` なし）、`GOSUMDB=sum.golang.org <relay>/packages/gosum`、`GOFLAGS=-mod=readonly -modcacherw`、`GOTMPDIR=~/go/tmp` |
+| Go | `.config/go/env` | `GOPROXY=<relay>/packages/go`（`direct` なし）、`GOSUMDB=sum.golang.org <relay>/packages/gosum`、`GOFLAGS=-mod=readonly -modcacherw` |
 | pip | `.config/pip/pip.conf` | `[global]` の `index-url = <relay>/packages/pypi/simple/`、`break-system-packages = true` |
 | uv（`0.13.13` 以降） | `.config/uv/uv.toml` | `proxy-index` で `https://pypi.org/simple` を `<relay>/packages/pypi/simple/` から、ファイルを `<relay>/packages/pypi-files/packages/` から取得。`uv.lock` には元のアドレスが残る |
 | yarn 2 以降 | `.yarnrc.yml` | `npmRegistryServer: "<relay>/packages/npm"`、`unsafeHttpWhitelist` に `127.0.0.1` |

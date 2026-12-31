@@ -36,6 +36,8 @@ export type ConfigTokenClaim =
 export type ReplaceClaim =
   | { outcome: "claimed"; leaseId: string }
   | { outcome: "busy"; until: Date }
+  // Someone else is putting in the workspace's first token right now.
+  | { outcome: "first_being_set" }
   | { outcome: "actor_inactive" | "outranked" | "workspace_not_found" };
 
 export type CompleteResult =

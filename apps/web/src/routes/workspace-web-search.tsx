@@ -1,9 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ApiError, unwrap } from "@werft-ai/client";
-import type {
-  WebSearchDomains,
-  WebSearchSetting as WebSearchValues,
-} from "@werft-ai/contracts";
+import { type ApiError, type components, unwrap } from "@werft-ai/client";
+import type { WebSearchDomains } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -20,7 +17,7 @@ import {
   Textarea,
 } from "@werft-ai/ui";
 import { type FormEvent, useId, useState } from "react";
-import { queryKeys } from "../api/queries.ts";
+import { meQuery, queryKeys } from "../api/queries.ts";
 import {
   permissionReason,
   refusalText,
@@ -28,7 +25,12 @@ import {
   useMe,
   useRole,
 } from "../auth/guard.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import { settingsChanged } from "../components/agent-settings-conflict.tsx";
+import {
+  SavedNow,
+  SettingsConflict,
+} from "../components/settings-conflict.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import type { OnOutcome } from "./workspace-settings.tsx";
 
 // The contract's bounds; the web takes contracts as types only.
@@ -36,6 +38,7 @@ export const WEB_SEARCH_DOMAINS_MAX = 100;
 const DOMAIN =
   /^(?=[^/]{1,253}(?:\/|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?:\/[^\s?#*]*)?$/;
 
+type WebSearchRequest = components["schemas"]["WebSearchRequest"];
 type Kind = "none" | WebSearchDomains["kind"];
 
 /** The lines typed, each trimmed, its host lowercased; blank lines dropped. */
@@ -103,7 +106,9 @@ export function WebSearchSetting({
     ? undefined
     : permissionReason(t, "workspace.manage", role);
 
-  const save = useMutation<unknown, ApiError, Partial<WebSearchValues>>({
+  const [conflict, setConflict] = useState(false);
+
+  const save = useMutation<unknown, ApiError, WebSearchRequest>({
     mutationFn: (body) =>
       unwrap(
         client.POST("/v1/workspaces/{id}/web-search", {
@@ -126,10 +131,12 @@ export function WebSearchSetting({
       await queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
     onError: (error) =>
-      onOutcome({
-        kind: "error",
-        text: refusalText(t, error, "workspace.manage", role),
-      }),
+      settingsChanged(error)
+        ? setConflict(true)
+        : onOutcome({
+            kind: "error",
+            text: refusalText(t, error, "workspace.manage", role),
+          }),
   });
 
   return (
@@ -172,13 +179,20 @@ export function WebSearchSetting({
       }
       foot={
         <DomainList
-          key={JSON.stringify(stored)}
           stored={stored}
           disabled={reason !== undefined || me?.workspace === undefined}
           pending={save.isPending}
-          onSave={(domains) => {
-            if (JSON.stringify(domains) === JSON.stringify(stored)) return;
-            save.mutate({ web_search_domains: domains });
+          conflict={conflict}
+          onReloaded={() => setConflict(false)}
+          onSave={(domains, seen, onSaved) => {
+            if (JSON.stringify(domains) === JSON.stringify(seen)) return;
+            save.mutate(
+              {
+                web_search_domains: domains,
+                expected_web_search_domains: seen,
+              },
+              { onSuccess: onSaved },
+            );
           }}
         />
       }
@@ -186,28 +200,63 @@ export function WebSearchSetting({
   );
 }
 
+type DomainEdit = {
+  /** The list the edit was begun on. */
+  readonly seen: WebSearchDomains | null;
+  readonly kind: Kind;
+  readonly text: string;
+  /** `seen` was read after a refused save, so it is shown beside the edit. */
+  readonly readAgain?: boolean;
+};
+
+const KIND_LABEL = {
+  none: "workspace.webSearchDomainsNone",
+  allow: "workspace.webSearchDomainsAllow",
+  block: "workspace.webSearchDomainsBlock",
+} as const satisfies Record<Kind, MessageKey>;
+const KINDS = ["none", "allow", "block"] as const;
+
 function DomainList({
   stored,
   disabled,
   pending,
+  conflict,
+  onReloaded,
   onSave,
 }: {
   readonly stored: WebSearchDomains | null;
   readonly disabled: boolean;
   readonly pending: boolean;
-  readonly onSave: (domains: WebSearchDomains | null) => void;
+  /** The last save was refused: the list is not the one it was begun on. */
+  readonly conflict: boolean;
+  readonly onReloaded: () => void;
+  readonly onSave: (
+    domains: WebSearchDomains | null,
+    seen: WebSearchDomains | null,
+    onSaved: () => void,
+  ) => void;
 }) {
   const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const role = useRole();
   const id = useId();
-  const [kind, setKind] = useState<Kind>(stored?.kind ?? "none");
-  const [text, setText] = useState(stored?.domains.join("\n") ?? "");
+  // Null while nothing is changed: the list then shows what is stored.
+  const [edit, setEdit] = useState<DomainEdit | null>(null);
+  const { seen, kind, text } = edit ?? {
+    seen: stored,
+    kind: stored?.kind ?? "none",
+    text: stored?.domains.join("\n") ?? "",
+  };
   const [error, setError] = useState<string | undefined>(undefined);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (conflict) return;
+    const onSaved = () => setEdit(null);
     if (kind === "none") {
       setError(undefined);
-      onSave(null);
+      onSave(null, seen, onSaved);
       return;
     }
     const domains = domainsOfText(text);
@@ -223,14 +272,9 @@ function DomainList({
             ? undefined
             : t("workspace.webSearchDomainsInvalid", { domain: bad });
     setError(problem);
-    if (problem === undefined) onSave({ kind, domains: [...new Set(domains)] });
+    if (problem === undefined)
+      onSave({ kind, domains: [...new Set(domains)] }, seen, onSaved);
   };
-
-  const kinds = [
-    ["none", "workspace.webSearchDomainsNone"],
-    ["allow", "workspace.webSearchDomainsAllow"],
-    ["block", "workspace.webSearchDomainsBlock"],
-  ] as const;
 
   return (
     <form className="flex w-full flex-col gap-4" onSubmit={submit} noValidate>
@@ -250,16 +294,16 @@ function DomainList({
           value={kind}
           disabled={disabled}
           onValueChange={(value) => {
-            setKind(value as Kind);
+            setEdit({ ...edit, seen, kind: value as Kind, text });
             setError(undefined);
           }}
           className="gap-2"
         >
-          {kinds.map(([value, label]) => (
+          {KINDS.map((value) => (
             <Field key={value} orientation="horizontal">
               <RadioGroupItem id={`${id}-${value}`} value={value} />
               <FieldLabel htmlFor={`${id}-${value}`} className="font-normal">
-                {t(label)}
+                {t(KIND_LABEL[value])}
               </FieldLabel>
             </Field>
           ))}
@@ -282,7 +326,7 @@ function DomainList({
             aria-invalid={error !== undefined || undefined}
             aria-describedby={`${id}-field-hint${error === undefined ? "" : ` ${id}-error`}`}
             onChange={(event) => {
-              setText(event.target.value);
+              setEdit({ ...edit, seen, kind, text: event.target.value });
               setError(undefined);
             }}
           />
@@ -294,11 +338,33 @@ function DomainList({
           )}
         </Field>
       )}
+      {conflict ? (
+        <SettingsConflict
+          read={() =>
+            queryClient.fetchQuery({ ...meQuery(client), staleTime: 0 })
+          }
+          refusal={(failure) =>
+            refusalText(t, failure, "workspace.manage", role)
+          }
+          onReloaded={({ workspace }) => {
+            const latest = workspace?.settings.web_search_domains ?? null;
+            setEdit({ seen: latest, kind, text, readAgain: true });
+            onReloaded();
+          }}
+        />
+      ) : edit?.readAgain ? (
+        <SavedNow
+          value={[
+            t(KIND_LABEL[seen?.kind ?? "none"]),
+            ...(seen === null ? [] : [seen.domains.join(", ")]),
+          ].join(" · ")}
+        />
+      ) : null}
       <div>
         <Button
           type="submit"
           variant="outline"
-          disabled={disabled}
+          disabled={disabled || conflict}
           aria-disabled={pending || undefined}
         >
           {t("workspace.webSearchDomainsSave")}

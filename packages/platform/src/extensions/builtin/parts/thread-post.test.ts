@@ -119,7 +119,7 @@ describe("the post tool as an engine lists it", () => {
       "req-1",
     )) as { result: { tools: { name: string; _meta?: unknown }[] } };
     expect(listed.result.tools.map((tool) => [tool.name, tool._meta])).toEqual([
-      ["read_skill", undefined],
+      ["read_skill", { "anthropic/alwaysLoad": true }],
       ["post_to_thread", { "anthropic/requiresUserInteraction": true }],
     ]);
   });

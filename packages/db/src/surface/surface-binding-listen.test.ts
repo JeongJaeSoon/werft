@@ -785,6 +785,62 @@ describe("the console's save", () => {
       ceiling: DEFAULT_SURFACE_CEILING,
     });
 
+  test("of a whole channel changes only the one it was decided on", async () => {
+    const store = createPostgresSurfaceBindingStore(db);
+    const stored = () => store.findLiveSlackChannel(installationId, CHANNEL);
+    const seen = await stored();
+    if (!seen) throw new Error("no binding");
+    const whole = {
+      principal: inputOf(admin, { kind: "undo", bindingId }).principal,
+      workspaceId,
+      agentId,
+      channelId: CHANNEL,
+      channelKind: "public_channel" as const,
+      mode: seen.mode,
+      home: seen.home,
+      ceiling: seen.ceiling,
+    };
+    // Someone else changes what the channel listens to.
+    await store.change({ ...whole, listen: "mention" });
+    const now = await stored();
+    if (!now) throw new Error("no binding");
+
+    const conflict = { outcome: "conflict" } as const;
+    for (const change of [
+      { mode: "off" as const },
+      { home: true },
+      { listen: "free" as const },
+      { m1JudgmentsPerHour: 7 },
+      { reportMode: "per_step" as const },
+      { agentAccount: true },
+      { ceiling: { ...seen.ceiling, disclosure: "summary" as const } },
+      { ceiling: { ...seen.ceiling, actions: ["session.read" as const] } },
+    ])
+      for (const expectedRevision of [null, seen.revision])
+        expect(
+          await store.set({ ...whole, ...change, expectedRevision }),
+        ).toEqual(conflict);
+    expect(await stored()).toEqual(now);
+
+    expect(
+      await store.set({ ...whole, listen: "mention", expectedRevision: null }),
+    ).toMatchObject({ outcome: "set", binding: { listen: "mention" } });
+    expect(
+      await store.set({
+        ...whole,
+        mode: "off",
+        expectedRevision: now.revision + 1,
+      }),
+    ).toMatchObject({
+      outcome: "set",
+      binding: { mode: "off", listen: "mention" },
+    });
+    // One gone since is not made again.
+    expect(
+      await store.set({ ...whole, channelId: "C0GONE", expectedRevision: 1 }),
+    ).toEqual(conflict);
+  });
+
   test("stamps web only when the listen value really changes", async () => {
     expect((await binding())?.via).toBeNull();
 

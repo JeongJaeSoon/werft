@@ -91,6 +91,11 @@ function cardWith(tools: string[]) {
   });
 }
 
+/** What a screen that read `detail` sends with its save. */
+const SEEN = {
+  expected_revisions: { behavior_revision: 0, activation_revision: -1 },
+};
+
 const detail: Omit<AgentDetail, "effective_behavior"> = {
   behavior_revision: 0,
   draft: null,
@@ -1619,7 +1624,7 @@ describe("a card's declared variable names", () => {
     };
     const service = serviceOver(store);
     const reserved = withEnv("REGION", "ANTHROPIC_API_KEY", "PATH");
-    await service.updateAgent(owner, AGENT, { card: reserved });
+    await service.updateAgent(owner, AGENT, { card: reserved, ...SEEN });
     await service.createAgent(owner, {
       slug: "finance",
       name: "재무 분석가",
@@ -1663,6 +1668,7 @@ describe("a card's declared variable names", () => {
       await codeOf(
         serviceOver(store).updateAgent(owner, AGENT, {
           connection_id: "conn-1",
+          ...SEEN,
         }),
       ),
     ).toBe("NOT_FOUND");
@@ -1742,6 +1748,7 @@ describe("a card's declared variable names", () => {
     expect(memory.activations()).toBe(1);
     await service.updateAgent(owner, AGENT, {
       card: withEnv("REGION", "TEAM"),
+      ...SEEN,
     });
   });
 });
@@ -1958,10 +1965,11 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     403,
     { reason_code: "role" },
   );
-  const KEEPS_CHANGING = error(
+  const SETTINGS_CHANGED = error(
     "REVISION_CONFLICT",
-    "The agent keeps changing; try the save again",
+    "The agent's settings are not the ones this change was made to; read the agent again",
     409,
+    { reason_code: "settings_changed" },
   );
   const CRASH = { thrown: "TypeError" };
   // A kind outside every result type, and a name every object inherits.
@@ -2065,7 +2073,11 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       .then((answer) => answer.settings_save);
   const resave: Act = (s) =>
     s
-      .updateAgent(owner, AGENT, { card: saved, connection_id: "conn-1" })
+      .updateAgent(owner, AGENT, {
+        card: saved,
+        connection_id: "conn-1",
+        ...SEEN,
+      })
       .then((answer) => answer.settings_save);
   const pending = answers("update", PENDING);
 
@@ -2240,10 +2252,10 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
 
     ["updateAgent, release → updated", resave, pending, APPLIED],
     [
-      "updateAgent, release → stale every time",
+      "updateAgent, release → stale",
       resave,
       answers("update", { outcome: "stale" }),
-      KEEPS_CHANGING,
+      SETTINGS_CHANGED,
     ],
     ...refusals("updateAgent, release", resave, "update"),
     ...odd("updateAgent, release", resave, "update", OUTRANKED),

@@ -594,6 +594,35 @@ describe("the skill service", () => {
     ).toMatchObject({ attachment: null, receipt_id: null });
   });
 
+  test("[보안] an attachment goes to the store with what its sender read: of one that follows, no version", async () => {
+    const { service, calls } = setup();
+    const web = caller("web");
+    const { version } = await service.register(web, upload("research"));
+    const pinned = {
+      version_id: version.id,
+      follows: false,
+      mode: "forbidden" as const,
+    };
+    const reads = [
+      undefined,
+      null,
+      pinned,
+      { ...pinned, follows: true, mode: "required" as const },
+    ];
+    for (const expected_attachment of reads)
+      await service.putAgentAttachment(web, AGENT, "research", {
+        version_id: version.id,
+        mode: "required",
+        expected_attachment,
+      });
+    expect(calls.map((call) => (call as { seen?: unknown }).seen)).toEqual([
+      { read: undefined },
+      { read: null },
+      { read: { bundleId: version.id, follows: false, mode: "forbidden" } },
+      { read: { bundleId: null, follows: true, mode: "required" } },
+    ]);
+  });
+
   test("without an id source of its own, every write still gets a receipt id", async () => {
     const { service, rows, attachments, outcomes, archives } = setup({
       ownIds: false,

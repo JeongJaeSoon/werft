@@ -118,6 +118,8 @@ export const skillReviewKo = {
   "skills.refused.version_not_approved": "승인된 버전만 지정할 수 있습니다.",
   "skills.refused.outranked":
     "워크스페이스가 이미 정한 지정은 바꿀 수 없습니다.",
+  "skills.refused.settings_changed":
+    "다른 곳에서 이 스킬의 지정을 먼저 바꿔서 덮어쓰지 않고 멈췄습니다. 지금 지정을 확인하고 다시 정하세요.",
 } as const;
 
 export const skillReviewEn = {
@@ -242,6 +244,8 @@ export const skillReviewEn = {
     "Only an approved version can be attached.",
   "skills.refused.outranked":
     "The workspace already set this attachment; it cannot be changed here.",
+  "skills.refused.settings_changed":
+    "This skill's attachment was changed elsewhere first, so nothing was overwritten. Check it as it is now, then decide again.",
 } as const satisfies Record<keyof typeof skillReviewKo, string>;
 
 export const skillReviewJa = {
@@ -367,4 +371,6 @@ export const skillReviewJa = {
     "承認済みのバージョンのみ指定できます。",
   "skills.refused.outranked":
     "ワークスペースがすでに決めた指定のため変更できません。",
+  "skills.refused.settings_changed":
+    "このスキルの指定が別の場所で先に変更されたため、上書きせずに中断しました。現在の指定を確認してから、あらためて決めてください。",
 } as const satisfies Record<keyof typeof skillReviewKo, string>;

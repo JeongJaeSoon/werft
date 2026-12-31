@@ -1023,10 +1023,15 @@ describe("the conversation runtime's routes", () => {
       { ...call, tool: "mcp__conversation__read_thread" },
       { ...call, arguments: { channel: "C0OTHER" } },
       { ...call, thread_ts: "1700000000.000100" },
+      { ...call, args: { post: "1700000000.000100" } },
+      { ...call, tool: "read_turns", args: { post: "1700000000.000100" } },
     ]) {
       expect((await errorOf(await read(body))).status).toBe(400);
     }
     expect(h.readCalls).toHaveLength(2);
+    const args = { post: "1700000000.000100", from: 2_000 };
+    await read({ ...call, args });
+    expect(h.readCalls.at(-1)).toMatchObject({ tool: "read_thread", args });
 
     for (const [outcome, status, code] of [
       ["unknown_turn", 404, "NOT_FOUND"],

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { scopesForRole, type WorkspaceRole } from "@werft-ai/contracts";
 import {
+  type AttachedVersion,
   type BundleInputFile,
   callerFor,
   createExtensionBundleService,
@@ -13,6 +14,7 @@ import {
   repositoryVersionUsable,
   resolveSessionExtensions,
   type SecretFinding,
+  type Seen,
   type SkillListingEntry,
   type SkillRepositorySkillCheck,
   type SkillRepositoryTrigger,
@@ -368,6 +370,7 @@ async function agentOf(ws: Checked) {
     bundleId: string,
     mode: "required" | "forbidden",
     follow = false,
+    seen?: Seen<AttachedVersion | null>,
   ) =>
     (
       await ws.store.recordAttachment({
@@ -380,6 +383,7 @@ async function agentOf(ws: Checked) {
         follow,
         kind: "attach",
         principal: ws.owner.caller,
+        ...(seen && { seen }),
       })
     ).outcome;
   const listed = () =>
@@ -1367,6 +1371,62 @@ describe("an attachment an earlier host left on a version approved by the gate a
       { follows: true, pinnedBeforeApproval: false, bundle: { id: three.id } },
     ]);
   });
+});
+
+test("[보안] an attachment put in the place of another than its sender read is refused and changes nothing", async () => {
+  const ws = await switchedOn();
+  const one = await approve(ws, (await written(ws, "First.")).id);
+  const two = await approve(
+    ws,
+    (await written(ws, "Second.", { commit: COMMIT_B })).id,
+  );
+  const agent = await agentOf(ws);
+  const at = (bundleId: string): AttachedVersion => ({
+    bundleId,
+    follows: false,
+    mode: "required",
+  });
+  const following = {
+    bundleId: null,
+    follows: true,
+    mode: "required" as const,
+  };
+  const refused = async (change: Promise<unknown>) =>
+    expect(change).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "settings_changed" },
+    });
+
+  // Said to be there, while nothing is.
+  await refused(agent.attach(one.id, "required", false, { read: at(two.id) }));
+  expect(await agent.listed()).toEqual([]);
+  // What is attached where nothing was takes the place of none.
+  expect(
+    await agent.attach(one.id, "required", false, { read: undefined }),
+  ).toBe("recorded");
+  const before = await agent.listed();
+  for (const read of [
+    undefined,
+    null,
+    at(two.id),
+    following,
+    { ...at(one.id), mode: "forbidden" as const },
+  ])
+    await refused(agent.attach(two.id, "required", false, { read }));
+  expect(await agent.listed()).toEqual(before);
+
+  expect(
+    await agent.attach(one.id, "required", false, { read: undefined }),
+  ).toBe("recorded");
+  expect(
+    await agent.attach(two.id, "required", true, { read: at(one.id) }),
+  ).toBe("recorded");
+  expect(
+    await agent.attach(one.id, "required", false, { read: following }),
+  ).toBe("recorded");
+  expect(await agent.listed()).toMatchObject([
+    { follows: false, bundle: { id: one.id } },
+  ]);
 });
 
 describe("what changed between the gate's answer and the write", () => {

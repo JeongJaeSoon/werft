@@ -62,6 +62,11 @@ const card = {
   rules: [],
 };
 
+/** What a screen that read `detail` sends with its save. */
+const SEEN = {
+  expected_revisions: { behavior_revision: 0, activation_revision: -1 },
+};
+
 const detail: Omit<AgentDetail, "effective_behavior"> = {
   behavior_revision: 0,
   draft: null,
@@ -1147,6 +1152,7 @@ describe("PATCH /v1/agents/{id}", () => {
     const response = await send(api, "PATCH", `/v1/agents/${AGENT}`, {
       card,
       connection_id: TEST_CONNECTION_ID,
+      ...SEEN,
     });
     expect(response.status).toBe(409);
     expect(await codeOf(response)).toBe("REVISION_CONFLICT");
@@ -1167,7 +1173,7 @@ describe("PATCH /v1/agents/{id}", () => {
       ),
       "PATCH",
       `/v1/agents/${AGENT}`,
-      { card, connection_id: "missing" },
+      { card, connection_id: "missing", ...SEEN },
     );
     expect(released.status).toBe(200);
     const body = saveAgentResponseSchema.parse(await released.json());
@@ -1625,7 +1631,7 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
       api,
       "PATCH",
       path,
-      { card: { ...card, agents_md: full } },
+      { card: { ...card, agents_md: full }, ...SEEN },
       consoleHeaders,
     );
     expect(saved.status).toBe(200);

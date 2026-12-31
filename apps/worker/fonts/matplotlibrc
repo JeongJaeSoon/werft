@@ -1,0 +1,4 @@
+# matplotlib's own default font has no Korean or Japanese. The second line is
+# for a chart that asks for sans-serif by name.
+font.family: Sarasa UI J, DejaVu Sans
+font.sans-serif: Sarasa UI J, DejaVu Sans

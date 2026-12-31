@@ -28,10 +28,20 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
-import { scopedKey } from "../api/queries.ts";
+import { useRole } from "../auth/guard.tsx";
+import { settingsChanged } from "../components/agent-settings-conflict.tsx";
 import type { Outcome } from "../components/outcome.tsx";
+import {
+  SavedNow,
+  SettingsConflict,
+} from "../components/settings-conflict.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { FormDialog, useSettingsWrite } from "./settings-entries.tsx";
+import {
+  FormDialog,
+  settingsConnectionsQuery,
+  settingsRefusal,
+  useSettingsWrite,
+} from "./settings-entries.tsx";
 
 type Billing = SettingsModelBilling["billing"];
 
@@ -55,6 +65,22 @@ export type RatePart = (typeof RATE_PARTS)[number];
 export type RateTexts = Partial<Record<RatePart, string>>;
 export type RateErrors = Partial<Record<RatePart, "required" | "invalid">>;
 export type SentRates = RateTexts & { input: string; output: string };
+type SeenBilling = { readonly billing: Billing; readonly rates?: SentRates };
+type SentBilling = {
+  readonly model: string;
+  readonly billing: Billing;
+  readonly rates?: SentRates;
+  readonly expected_model_billing: SeenBilling;
+};
+
+/** What a change of the entry says it was made on. */
+export const seenBilling = ({
+  billing,
+  rates,
+}: SettingsModelBilling): SeenBilling => ({
+  billing,
+  ...(rates === undefined ? {} : { rates: rates as SentRates }),
+});
 
 const RATE_LABEL: Record<RatePart, MessageKey> = {
   input: "settings.billing.rates.input",
@@ -179,13 +205,17 @@ export function ModelBillingDialog({
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
+  const role = useRole();
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<Readonly<Record<string, Billing>>>({});
   const [typed, setTyped] = useState<Readonly<Record<string, RateTexts>>>({});
   const [rateErrors, setRateErrors] = useState<
     Readonly<Record<string, RateErrors>>
   >({});
-  const entries = item?.model_billing ?? [];
+  // The charges the dialog was opened on; the list may be read again meanwhile.
+  const [entries, setEntries] = useState(item?.model_billing ?? []);
+  const [conflict, setConflict] = useState(false);
+  const [readAgain, setReadAgain] = useState(false);
   // First rates typed for a model ask for it to be charged by them; one that
   // has rates and is not billed only counts them in the monthly budget.
   const billingOf = (entry: SettingsModelBilling): Billing =>
@@ -200,29 +230,50 @@ export function ModelBillingDialog({
   const zeroing = changes
     .filter((entry) => billingOf(entry) === "none" && priced(entry))
     .map((entry) => entry.model);
+  const chargesNow = async (id: string | undefined) => {
+    const { items } = await cache.fetchQuery({
+      ...settingsConnectionsQuery(client),
+      staleTime: 0,
+    });
+    return items.find((one) => one.id === id)?.model_billing ?? [];
+  };
   const save = useSettingsWrite(
     "connection",
     async (
       client,
       variables: {
         readonly id: string;
-        readonly changes: readonly {
-          readonly model: string;
-          readonly billing: Billing;
-          readonly rates?: SentRates;
-        }[];
+        readonly changes: readonly SentBilling[];
       },
     ) => {
       const zeroed: string[] = [];
+      const saved = new Set<string>();
       let last: SettingsChangeResponse | undefined;
-      for (const body of variables.changes) {
-        last = await unwrap(
-          client.POST(
-            "/v1/installation/settings/connections/{id}/model-billing",
-            { params: { path: { id: variables.id } }, body },
-          ),
-        );
-        zeroed.push(...(last.zeroed_models ?? []));
+      try {
+        for (const body of variables.changes) {
+          last = await unwrap(
+            client.POST(
+              "/v1/installation/settings/connections/{id}/model-billing",
+              { params: { path: { id: variables.id } }, body },
+            ),
+          );
+          zeroed.push(...(last.zeroed_models ?? []));
+          saved.add(body.model);
+        }
+      } finally {
+        // The models before a refused one were saved, and show as they are
+        // now. One read again and not saved here would be put in the place of
+        // what the change was made on, so the others stay.
+        if (saved.size < variables.changes.length) {
+          const now = await chargesNow(variables.id).catch(() => []);
+          setEntries((current) =>
+            current.map((entry) =>
+              saved.has(entry.model)
+                ? (now.find(({ model }) => model === entry.model) ?? entry)
+                : entry,
+            ),
+          );
+        }
       }
       if (last === undefined) throw new Error("nothing to save");
       return { ...last, zeroed_models: zeroed };
@@ -242,12 +293,9 @@ export function ModelBillingDialog({
                 }),
         });
       },
-      onRefused: (text) => {
-        setError(text);
-        // The models before the refused one were saved.
-        void cache.invalidateQueries({
-          queryKey: scopedKey(client, "installation-settings"),
-        });
+      onRefused: (text, refused) => {
+        if (settingsChanged(refused)) setConflict(true);
+        else setError(text);
       },
     },
   );
@@ -267,28 +315,33 @@ export function ModelBillingDialog({
       error={error}
       submitLabel={t("settings.billing.save")}
       pendingLabel={t("settings.models.saving")}
-      blocked={changes.length === 0 && t("common.noChange")}
+      blocked={
+        conflict
+          ? t("agent.conflict.title")
+          : changes.length === 0 && t("common.noChange")
+      }
       onSubmit={() => {
         if (item === undefined || changes.length === 0) return;
         setError(null);
-        const bodies: {
-          model: string;
-          billing: Billing;
-          rates?: SentRates;
-        }[] = [];
+        const bodies: SentBilling[] = [];
         const refused: Record<string, RateErrors> = {};
         for (const entry of changes) {
           const billing = billingOf(entry);
+          const change = {
+            model: entry.model,
+            billing,
+            expected_model_billing: seenBilling(entry),
+          };
           const given = RATE_PARTS.some(
             (part) => rateText(entry, typed[entry.model], part).trim() !== "",
           );
           if (billing === "none" && !given) {
-            bodies.push({ model: entry.model, billing });
+            bodies.push(change);
             continue;
           }
           const sent = ratesToSend(entry, typed[entry.model]);
           if ("errors" in sent) refused[entry.model] = sent.errors;
-          else bodies.push({ model: entry.model, billing, ...sent });
+          else bodies.push({ ...change, ...sent });
         }
         setRateErrors(refused);
         if (Object.keys(refused).length > 0) return;
@@ -311,6 +364,7 @@ export function ModelBillingDialog({
           value={billingOf(entry)}
           typed={typed[entry.model]}
           errors={rateErrors[entry.model]}
+          savedNow={readAgain && changes.includes(entry)}
           onChange={(billing) =>
             setPicked((current) => ({ ...current, [entry.model]: billing }))
           }
@@ -333,7 +387,39 @@ export function ModelBillingDialog({
           </AlertDescription>
         </Alert>
       ) : null}
+      {conflict ? (
+        <SettingsConflict
+          read={() => chargesNow(item?.id)}
+          refusal={(refused) => settingsRefusal(t, refused, "connection", role)}
+          onReloaded={(now) => {
+            setEntries(now);
+            setReadAgain(true);
+            setConflict(false);
+          }}
+        />
+      ) : null}
     </FormDialog>
+  );
+}
+
+/** A model's charge and rates as they are saved, in one line. */
+export function BillingNow({
+  entry,
+}: {
+  readonly entry: SettingsModelBilling;
+}) {
+  const { t } = useI18n();
+  return (
+    <SavedNow
+      value={[
+        t(`settings.billing.${entry.billing}`),
+        ...RATE_PARTS.flatMap((part) =>
+          entry.rates?.[part] === undefined
+            ? []
+            : [`${t(RATE_LABEL[part])} ${entry.rates[part]}`],
+        ),
+      ].join(" · ")}
+    />
   );
 }
 
@@ -342,10 +428,13 @@ function ModelBillingField({
   value,
   typed,
   errors,
+  savedNow,
   onChange,
   onRate,
 }: {
   readonly entry: SettingsModelBilling;
+  /** The entry was read again under the change begun on another. */
+  readonly savedNow: boolean;
   readonly value: Billing;
   readonly typed: RateTexts | undefined;
   readonly errors: RateErrors | undefined;
@@ -395,6 +484,7 @@ function ModelBillingField({
           </span>
         </FieldDescription>
       </Field>
+      {savedNow ? <BillingNow entry={entry} /> : null}
       {rateable(entry) ? (
         <FieldSet className="gap-3" aria-describedby={hintId}>
           <FieldLegend variant="label">

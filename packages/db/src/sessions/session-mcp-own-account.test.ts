@@ -10,6 +10,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
+import { ownAccountsHeldIn } from "../handoffs/own-account-reads.ts";
 import {
   createPostgresSessionReader,
   createPostgresWorkspaceMcpEgressStore,
@@ -17,6 +18,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentWorkReads,
   agentWorkspaceMcpServerTools,
   attempts,
   linkedAccounts,
@@ -997,8 +999,52 @@ test("a call on the account is recorded under it while that connection stands", 
   expect((await call(own.generation)).outcome).toBe("reconnected");
   // The record is the session's from before the call goes out, whatever
   // becomes of the connection, and no other session's.
-  expect(await ownAccountsUsedIn(db, sessionId)).toEqual([owner]);
-  expect(await ownAccountsUsedIn(db, slackWorld.sessionId)).toEqual([]);
+  expect(await ownAccountsUsedIn(db, [sessionId])).toEqual([owner]);
+  expect(await ownAccountsUsedIn(db, [slackWorld.sessionId])).toEqual([]);
+  expect(
+    await ownAccountsUsedIn(db, [slackWorld.sessionId, sessionId]),
+  ).toEqual([owner]);
+});
+
+test("whose accounts a session holds is asked at once, however much work it was told of", async () => {
+  const { ownerId } = await state();
+  let sent = 0;
+  const counted = drizzle(client, {
+    schema,
+    logger: { logQuery: () => void sent++ },
+  }) as unknown as Database;
+  const held = async () => {
+    sent = 0;
+    return { people: await ownAccountsHeldIn(counted, sessionId), sent };
+  };
+  /** The session is told of work that called on `account`, or on the shared. */
+  const toldOfWork = async (account?: string) => {
+    const workId = await privateSession(owner);
+    await insertUnlinkedReceipt(db, {
+      id: randomUUID(),
+      ownerId,
+      requestId: null,
+      operation: "call_mcp",
+      targetRef: { session_id: workId, turn_id: "1", request_id: null },
+      status: "accepted",
+      result: {
+        connection_owner: account === undefined ? "workspace" : "user",
+        connection_user_id: account,
+      },
+      actor: null,
+      createdAt: new Date(Date.now() + 1_000),
+    });
+    await db.insert(agentWorkReads).values({ sessionId, workId });
+  };
+  await toldOfWork("one");
+  const one = await held();
+  expect(one.people).toEqual(["one"]);
+  for (const account of ["two", undefined, "three", "one"]) {
+    await toldOfWork(account);
+  }
+  const many = await held();
+  expect(many.people.sort()).toEqual(["one", "three", "two"]);
+  expect(many.sent).toBe(one.sent);
 });
 
 test("why the person's own account was not used is told where it would have come first, and nowhere else", async () => {
@@ -1317,7 +1363,7 @@ test("an audit read is told of a call by an unrecorded connection alone, and of 
   };
   const before = await forkOf(sessionId, -1);
   expect(await accounts(before)).toEqual({ tools: [], beforeOrIn: false });
-  expect(await ownAccountsUsedIn(db, before)).toEqual([]);
+  expect(await ownAccountsUsedIn(db, [before])).toEqual([]);
   const copied = await forkOf(sessionId, 1);
   const again = await forkOf(copied, 2);
   const carried = await forkOf(sessionId, 1, true);
@@ -1326,6 +1372,6 @@ test("an audit read is told of a call by an unrecorded connection alone, and of 
   for (const id of [copied, again, carried, carriedAgain, copyOfCarried]) {
     // Its own turn of the same number called none of them.
     expect(await accounts(id)).toEqual({ tools: [], beforeOrIn: true });
-    expect(await ownAccountsUsedIn(db, id)).toEqual([""]);
+    expect(await ownAccountsUsedIn(db, [id])).toEqual([""]);
   }
 });

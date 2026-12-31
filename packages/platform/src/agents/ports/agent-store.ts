@@ -92,9 +92,15 @@ export type SavedBehavior = {
   behaviorRevision: number;
 };
 
+/** What moves whenever what the agent does, or was asked to do, changes. */
+export type AgentRevisions = {
+  behaviorRevision: number;
+  activationRevision: number;
+};
+
 export type UpdateAgentResult =
   | { outcome: "updated"; detail: AgentRecord; saved: SavedBehavior | null }
-  // The agent changed since the values the request left out were read.
+  // The agent moved since what the request was based on.
   | { outcome: "stale" }
   | { outcome: "not_found" }
   | Inactive
@@ -282,14 +288,12 @@ export interface AgentStore {
      * Makes the save a change of behavior (needs `card`): it takes a
      * `behavior_revision` and is judged against the active release.
      */
-    behavior?: {
-      connectionId: string;
-      /**
-       * The agent as the request's omitted values were read from it:
-       * `stale` when it has moved since. Absent when nothing was left out.
-       */
-      basedOn?: { behaviorRevision: number; activationRevision: number };
-    };
+    behavior?: { connectionId: string };
+    /**
+     * The agent as whoever asked saw it, or as what the request left out was
+     * read from it: `stale`, with nothing written, when it has moved since.
+     */
+    basedOn?: AgentRevisions;
     updatedBy: string;
   }): Promise<UpdateAgentResult>;
   /**

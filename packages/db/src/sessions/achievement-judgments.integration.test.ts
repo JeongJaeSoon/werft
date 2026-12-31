@@ -1371,6 +1371,7 @@ integration("achievement judgments on PostgreSQL", () => {
       actor: ws.owner,
       receiptId: randomUUID(),
       familyId: first.family_id,
+      expectedVersion: first.version,
       rule: {
         category_id: ws.categoryId,
         title: "Counted, renamed",

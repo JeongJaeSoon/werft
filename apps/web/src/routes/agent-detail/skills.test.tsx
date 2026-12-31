@@ -70,6 +70,14 @@ function attached(
   };
 }
 
+/** The attachment a change of `attached(_, n)` says it was made on. */
+const seenAt = (n: number, over: { mode?: "forbidden" } = {}) => ({
+  version_id: version("pdf", n).id,
+  follows: false,
+  mode: "required",
+  ...over,
+});
+
 function librarySkill(name: string, n: number): Skill {
   return {
     name,
@@ -294,8 +302,16 @@ describe("에이전트의 스킬", () => {
     await user.click(toggle);
     await waitFor(() =>
       expect(held.puts).toEqual([
-        { version_id: version("pdf", 1).id, mode: "forbidden" },
-        { version_id: version("pdf", 1).id, mode: "required" },
+        {
+          version_id: version("pdf", 1).id,
+          mode: "forbidden",
+          expected_attachment: seenAt(1),
+        },
+        {
+          version_id: version("pdf", 1).id,
+          mode: "required",
+          expected_attachment: seenAt(1, { mode: "forbidden" }),
+        },
       ]),
     );
   });
@@ -318,8 +334,13 @@ describe("에이전트의 스킬", () => {
     await pick("follow");
     await waitFor(() =>
       expect(held.puts).toEqual([
-        { version_id: version("pdf", 2).id, mode: "required" },
-        { follow: true, mode: "required" },
+        {
+          version_id: version("pdf", 2).id,
+          mode: "required",
+          expected_attachment: seenAt(1),
+        },
+        // The fake keeps the version; the row is read again before each.
+        { follow: true, mode: "required", expected_attachment: seenAt(1) },
       ]),
     );
   });
@@ -343,7 +364,11 @@ describe("에이전트의 스킬", () => {
     await user.selectOptions(box, version("pdf", 2).id);
     await waitFor(() =>
       expect(held.puts).toEqual([
-        { version_id: version("pdf", 2).id, mode: "forbidden" },
+        {
+          version_id: version("pdf", 2).id,
+          mode: "forbidden",
+          expected_attachment: seenAt(1, { mode: "forbidden" }),
+        },
       ]),
     );
     await waitFor(() =>
@@ -382,7 +407,11 @@ describe("에이전트의 스킬", () => {
     await user.click(toggle);
     await waitFor(() =>
       expect(held.puts).toEqual([
-        { version_id: version("pdf", 2).id, mode: "forbidden" },
+        {
+          version_id: version("pdf", 2).id,
+          mode: "forbidden",
+          expected_attachment: seenAt(2),
+        },
       ]),
     );
     await waitFor(() =>
@@ -578,7 +607,15 @@ describe("에이전트의 스킬", () => {
       expect(toggle.getAttribute("aria-checked")).toBe("false"),
     );
     expect(held.puts).toEqual([
-      { version_id: version("pdf", 2).id, mode: "forbidden" },
+      {
+        version_id: version("pdf", 2).id,
+        mode: "forbidden",
+        expected_attachment: {
+          version_id: null,
+          follows: true,
+          mode: "required",
+        },
+      },
     ]);
   });
 
@@ -631,9 +668,40 @@ describe("에이전트의 스킬", () => {
     await user.click(submit);
     await waitFor(() =>
       expect(held.puts).toEqual([
-        { version_id: version("pdf", 1).id, mode: "required" },
+        {
+          version_id: version("pdf", 1).id,
+          mode: "required",
+          expected_attachment: null,
+        },
       ]),
     );
+  });
+
+  test("[보안] 저장하는 사이 다른 곳에서 바꾼 스킬은 덮어쓰지 않고 까닭을 말하며, 지금 값을 다시 보인다", async () => {
+    const { held, routes } = pdfServer();
+    renderAt(ACCESS, {
+      ...routes,
+      [`PUT ${PATH}/skills/pdf`]: () => {
+        held.row = { ...attached("pdf", 1), mode: "forbidden" };
+        return apiError(409, "REVISION_CONFLICT", "changed", false, {
+          reason_code: "settings_changed",
+        });
+      },
+    });
+    const user = await setupUser();
+    const box = await within(await rowOf("pdf")).findByRole("combobox", {
+      name: "pdf 버전",
+    });
+    const toggle = await switchOf("pdf");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await user.selectOptions(box, version("pdf", 2).id);
+    await screen.findByText(
+      "다른 곳에서 이 스킬의 지정을 먼저 바꿔서 덮어쓰지 않고 멈췄습니다. 지금 지정을 확인하고 다시 정하세요.",
+    );
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("false"),
+    );
+    expect(box).toHaveProperty("value", version("pdf", 1).id);
   });
 
   test("라이브러리를 읽지 못하면 추가 단추 없이 까닭을 말하고, 더할 것이 없으면 그렇다고 말한다", async () => {

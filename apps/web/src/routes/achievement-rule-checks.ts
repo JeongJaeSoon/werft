@@ -46,6 +46,10 @@ export function changeRefusal(
   return reasonRefusal(t, error, REFUSALS, "achievement_rule.manage", role);
 }
 
+/** The rule has a later version than the one that was edited. */
+export const ruleChanged = (error: ApiError) =>
+  reasonCode(error) === "rule_changed";
+
 export interface JudgeDraft {
   /** "" for none. */
   readonly connection: string;
@@ -71,14 +75,14 @@ export function judgeDraft(settings: AchievementJudgeSettings): JudgeDraft {
   };
 }
 
-// The threshold has no field here; it goes back as read.
-export function judgeBody(
+/** The values the form changes; the rest stay as the server has them. */
+export function judgeChange(
   settings: AchievementJudgeSettings,
   draft: JudgeDraft,
-): AchievementJudgeSettings {
-  return {
+): Partial<AchievementJudgeSettings> {
+  // The threshold has no field here.
+  const written: Omit<AchievementJudgeSettings, "threshold"> = {
     connection_id: draft.connection === "" ? null : draft.connection,
-    threshold: settings.threshold,
     on_evidence: draft.on_evidence,
     every_n_turns: draft.turnsOn ? Number(draft.turns) : null,
     on_idle: draft.on_idle,
@@ -86,6 +90,11 @@ export function judgeBody(
     daily_budget_usd: Number(draft.budget),
     max_per_session: Number(draft.perSession),
   };
+  return Object.fromEntries(
+    Object.entries(written).filter(
+      ([name, value]) => value !== settings[name as keyof typeof settings],
+    ),
+  );
 }
 
 /** Whether each number is one the server takes; an empty one is not. */
