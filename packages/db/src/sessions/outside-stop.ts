@@ -24,8 +24,6 @@ export type OutsideStop = {
     | "source_deleted";
   /** The turn a failed pause cut: its line is this one, not a second. */
   cutTurn?: number | null;
-  /** It stopped what an ended turn left running, not the turn. */
-  leftWork?: true;
   actorUserId: string | null;
   /** One line per key. */
   key: string;

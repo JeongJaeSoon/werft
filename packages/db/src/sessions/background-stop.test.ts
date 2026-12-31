@@ -23,6 +23,7 @@ import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSessionReader,
+  createPostgresSessionStops,
   createPostgresTurnInterrupts,
   createPostgresWorkerUnitOfWork,
   expireOverdueInterrupts,
@@ -310,6 +311,23 @@ test("pressed twice, both are answered; pressed once it has ended, it did nothin
   expect(receipt_status).toBe("succeeded");
   expect((await settled(receipt_id)).result).toMatchObject({ no_op: true });
   expect(await polls(worker)).toEqual(NOTHING);
+});
+
+test("a stop of the session's work names the turn that left it, once no turn is open; a restart of its context names none", async () => {
+  const stop = (worker: Running, restart?: true) =>
+    createPostgresSessionStops(db).cancelQueued({
+      principal: owner,
+      sessionId: worker.sessionId,
+      idempotencyKey: randomUUID(),
+      ...(restart ? { restart } : {}),
+    });
+  const worker = await leftRunning();
+  expect(await stop(worker)).toMatchObject({ runningTurnId: worker.turnId });
+  await saves(worker);
+  expect(await stop(worker)).toMatchObject({ runningTurnId: null });
+  expect(await stop(await leftRunning(), true)).toMatchObject({
+    runningTurnId: null,
+  });
 });
 
 test("a turn that is not the last names nothing to stop", async () => {

@@ -25,6 +25,7 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { pendingRequests, sessionStops, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { backgroundWorkOf } from "./background-stop.ts";
 import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import { messageGoesOnFromSave } from "./cut-turn-wait.ts";
@@ -357,6 +358,15 @@ export function createPostgresSessionStops(
           )
           .orderBy(desc(turns.sequence))
           .limit(1);
+        // With no turn open, what the last one left running is the work.
+        const behind =
+          running === undefined && holds
+            ? await backgroundWorkOf(tx, session)
+            : null;
+        const runningTurnId =
+          running === undefined
+            ? (behind?.turn_id ?? null)
+            : String(running.sequence);
         const closed =
           wholeWork &&
           running === undefined &&
@@ -444,8 +454,7 @@ export function createPostgresSessionStops(
         const result = {
           cancelled,
           waits,
-          runningTurnId:
-            running === undefined ? null : String(running.sequence),
+          runningTurnId,
         };
         const did = {
           ...result,
@@ -454,7 +463,7 @@ export function createPostgresSessionStops(
           othersWait,
           // One that stopped nothing holds nothing.
           heldBy:
-            running !== undefined || cancelled + waits > 0 ? heldBy : null,
+            runningTurnId !== null || cancelled + waits > 0 ? heldBy : null,
         };
         await tx
           .insert(sessionStops)
