@@ -1,6 +1,7 @@
-import type {
-  AdminSubjectInactiveReason,
-  ApiErrorCode,
+import {
+  type AdminSubjectInactiveReason,
+  type ApiErrorCode,
+  COMPANY_ACCOUNT_OFF,
 } from "@werft-ai/contracts";
 import type { RetryCase } from "@werft-ai/contracts/errors";
 import { AppError, CodedError } from "@werft-ai/runtime-core";
@@ -73,6 +74,15 @@ export const EMERGENCY_LOGIN = () =>
     "While password sign-in is closed, this person is the one who can still sign in with a password; open password sign-in first",
     undefined,
     { reason_code: "emergency_login" },
+  );
+
+/** Whom the company turned off comes back when it turns them on again. */
+export const COMPANY_ACCOUNT = () =>
+  new SessionServiceError(
+    "REVISION_CONFLICT",
+    "A sign-in provider says this person's account is off; turn it on there first",
+    undefined,
+    { reason_code: COMPANY_ACCOUNT_OFF },
   );
 
 export const ACTOR_INACTIVE = () =>

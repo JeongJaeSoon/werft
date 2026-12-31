@@ -104,7 +104,7 @@ What to create at the IdP: create an OpenID Connect app in the OneLogin admin sc
 | Verified email | **Not required** with the default setup. If required, every sign-in is refused with `email_unverified` |
 | Allowed domains | Leave empty with the default setup |
 
-By default OneLogin does not send `email_verified`, so people from a OneLogin with the default setup have no proven address. They join through invite links, and existing accounts link after signing in. **Join without an invite** cannot be used. If a OneLogin manager creates a custom attribute `email_verified` (value `true`) and adds it to the id_token as an app parameter, addresses are proven, so you can require **Verified email** and use allowed domains and **Join without an invite**. Check which case applies from `email_verified` in the test sign-in result.
+By default OneLogin does not send `email_verified`, so people from a OneLogin with the default setup have no proven address. They join through invite links, and existing accounts link after signing in. **Join without an invite** cannot be used. If a OneLogin manager creates a custom attribute `email_verified` (value `true`) and adds it to the id_token as an app parameter, addresses are proven, so you can require **Verified email** and use allowed domains and **Join without an invite**. Add this attribute only if users cannot change their own email in OneLogin. Check which case applies from `email_verified` in the test sign-in result.
 
 ### Microsoft Entra ID
 
@@ -255,6 +255,8 @@ Changes to providers and sign-in settings are recorded in the database's `receip
 | `refresh_login_provider_discovery` | Reading the configuration document again |
 | `test_login_provider` | A test sign-in that passed |
 | `enable_login_provider`, `disable_login_provider` | Turning on, turning off (with the number of sessions ended) |
+| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | Turning [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) on (including a new token or a Google administrator's connection), agreeing to who is already deactivated, turning it off. The token's value is not recorded. When connecting another company's Google leaves enabled members apart from their company account, `result` of `connect_login_directory` has how many as `members_unlinked` |
+| `unlink_company_account` | A member came apart from the company account they were matched to. Recorded once until they are linked again. Those who came apart by connecting another company's Google are only in the number above |
 | `set_password_login` | Opening or closing password sign-in |
 | `set_emergency_admin` | Changing the emergency login holder (earlier setting). No longer written; only records of earlier versions have it |
 | `set_credential_lifetimes` | Changing the maximum lifetime of sign-ins and API keys |

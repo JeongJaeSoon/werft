@@ -427,10 +427,12 @@ export function sessionStart(
         ...(extensionRefusal === null
           ? {}
           : { extensionsRefused: true as const }),
-        // Handed work came in on no surface.
-        ...(input.handoffId === undefined
-          ? { channel: actor.subject.surface.kind }
-          : { handoffId: input.handoffId }),
+        // Handed work came in on no surface, and a routine's run on none either.
+        ...(input.handoffId !== undefined
+          ? { handoffId: input.handoffId }
+          : input.wokenBy?.method === "person_routine"
+            ? {}
+            : { channel: actor.subject.surface.kind }),
         title:
           input.body.title === undefined
             ? deriveSessionTitle(input.titleFrom ?? input.body.message)

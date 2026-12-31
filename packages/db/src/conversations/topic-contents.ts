@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { dropWebAddressesOfTopics } from "../sessions/index.ts";
 import { proposalOfHidden } from "./hidden-conversations.ts";
 import { dropTopicSummariesOfTopics } from "./topic-summaries.ts";
 
@@ -29,9 +30,10 @@ export async function deleteTurns(tx: Database, turns: SQL): Promise<void> {
 /**
  * Deletes what the topics `topics` names hold, for a deletion of their
  * conversation with `sessionIds`: each turn with all it read, proposed and
- * waited for, each message taken in, and which posts were. The topics stay:
- * they hold no words, and are how the cost of their model calls is known to
- * be of a hidden conversation. Whatever points at an input goes before.
+ * waited for, each message taken in, which posts were, and the web addresses
+ * met. The topics stay: they hold no words, and are how the cost of their
+ * model calls is known to be of a hidden conversation. Whatever points at an
+ * input goes before.
  */
 export async function deleteTopicContents(
   tx: Database,
@@ -39,6 +41,7 @@ export async function deleteTopicContents(
   sessionIds: readonly string[],
 ): Promise<void> {
   await dropTopicSummariesOfTopics(tx, topics);
+  await dropWebAddressesOfTopics(tx, topics);
   await tx.execute(sql`
     DELETE FROM conversation_message_threads
     WHERE floor_topic_id IN (${topics})`);

@@ -73,6 +73,8 @@ const NAMED_TO_THOSE_TOLD = {
     "recheckDeletedSlackApp",
     "retrySlackEventsUpdates",
     "startRepositoryUpdate",
+    "turnOnAssistant",
+    "updateAssistant",
     "updateSlackSettings",
   ],
   "it takes audit_log.read, a right over the workspace's whole log": [

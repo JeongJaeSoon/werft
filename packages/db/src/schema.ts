@@ -2,6 +2,7 @@
 // table lives in its owner folder (docs/architecture/table-owners.md).
 export * from "./access-control/schema.ts";
 export * from "./access-control/schema-agent-teams.ts";
+export * from "./access-control/schema-login-directories.ts";
 export * from "./access-control/schema-permissions.ts";
 export * from "./action/schema.ts";
 export * from "./agents/schema.ts";
@@ -32,6 +33,7 @@ export * from "./package-security/schema.ts";
 export * from "./routines/schema.ts";
 export * from "./routines/schema-look-around-channels.ts";
 export * from "./routines/schema-look-around-marks.ts";
+export * from "./routines/schema-person-routines.ts";
 export * from "./scheduler/schema-isolation-checks.ts";
 export * from "./scheduler/schema-launch-plans.ts";
 export {
@@ -61,6 +63,7 @@ export * from "./sessions/schema-scheduler-totals.ts";
 export * from "./sessions/schema-stops.ts";
 export * from "./sessions/schema-told-errors.ts";
 export * from "./sessions/schema-turn-settled-totals.ts";
+export * from "./sessions/schema-web-reads.ts";
 export * from "./surface/schema.ts";
 export * from "./surface/schema-app-questions.ts";
 export * from "./surface/schema-code-channels.ts";

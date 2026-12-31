@@ -429,6 +429,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "'{name}' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
   routineRunTokenMax:
     "이 회차가 한 회차 최대 토큰({tokens})을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
+  routineDraftsDeleted:
+    "메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
   routineServerDown:
     "서버가 쉬는 동안 '{name}' 루틴의 회차 {count}번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
   // A follow-up the agent set in the thread, whose time the server let pass.
@@ -453,6 +455,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // What the presser of a routine draft's [Start] alone is told, besides the
   // proposal's own expired and unavailable lines.
   routineProposalAlreadyStarted: "이 루틴은 이미 켜졌어요",
+  routineProposalStartedUnposted:
+    "루틴을 켰어요. 이 채널에는 시작과 결과를 올리지 않아요. 콘솔의 회차 기록에서 확인할 수 있어요",
+  routineProposalStartedHome:
+    "루틴을 켰어요. 할 만한 일을 찾으면 에이전트의 홈 채널에 제안해요. 올리지 못하면 콘솔의 회차 기록에서 확인할 수 있어요",
   routineProposalNoRight:
     "이 채널에서 루틴을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
   routineProposalSharingUnconfirmed:
@@ -462,6 +468,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   ...SLACK_ADDRESS_ASK_NOTICES.ko,
   // What the presser of [Turn back on] alone is told.
   routineResumed: "루틴을 다시 켰어요",
+  routineResumedUnposted:
+    "루틴을 다시 켰어요. 루틴의 채널에는 시작과 결과를 올리지 않아요. 콘솔의 회차 기록에서 확인할 수 있어요",
   routineAlreadyOn: "이 루틴은 이미 켜져 있어요",
   routineResumeNoRight: "이 루틴을 다시 켤 권한이 없어요",
   routineResumeUnlinked:
@@ -815,6 +823,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ルーティン「{name}」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
     routineRunTokenMax:
       "この実行は1回あたりの最大トークン（{tokens}）を超えたため止まりました。続けるには、このスレッドに一言書いてください。",
+    routineDraftsDeleted:
+      "メッセージが削除されたため、そのメッセージから作ったルーティンの下書きも削除しました。",
     routineServerDown:
       "サーバーが止まっていた間に、ルーティン「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
     followUpServerDown:
@@ -833,6 +843,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "今はルーティンを停止できませんでした。しばらくしてからもう一度押してください",
     routineProposalAlreadyStarted: "このルーティンはすでに開始されています",
+    routineProposalStartedUnposted:
+      "ルーティンを開始しました。このチャンネルには開始も結果も投稿しません。コンソールの実行記録で確認できます",
+    routineProposalStartedHome:
+      "ルーティンを開始しました。やる価値のある作業を見つけると、エージェントのホームチャンネルに提案します。投稿できなかったときはコンソールの実行記録で確認できます",
     routineProposalNoRight:
       "このチャンネルでルーティンを開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
     routineProposalSharingUnconfirmed:
@@ -841,6 +855,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ...SLACK_DOCKER_BLOCK_NOTICES.ja,
     ...SLACK_ADDRESS_ASK_NOTICES.ja,
     routineResumed: "ルーティンを再開しました",
+    routineResumedUnposted:
+      "ルーティンを再開しました。ルーティンのチャンネルには開始も結果も投稿しません。コンソールの実行記録で確認できます",
     routineAlreadyOn: "このルーティンはすでに動いています",
     routineResumeNoRight: "このルーティンを再開する権限がありません",
     routineResumeUnlinked:
@@ -1176,6 +1192,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This run of the routine '{name}' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
     routineRunTokenMax:
       "This run stopped past its per-run token maximum ({tokens}). To carry on, write a line in this thread.",
+    routineDraftsDeleted:
+      "A message was deleted, so the routine drafts made from it were deleted too.",
     routineServerDown:
       "{count} runs of the routine '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
     followUpServerDown:
@@ -1195,6 +1213,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "The routine couldn't be paused right now. Press again in a moment",
     routineProposalAlreadyStarted: "This routine is already on",
+    routineProposalStartedUnposted:
+      "The routine is on. Its starts and results are not posted in this channel. See its runs in the console",
+    routineProposalStartedHome:
+      "The routine is on. When it finds work worth doing, it proposes it in the agent's home channel. If it can't be posted there, see its runs in the console",
     routineProposalNoRight:
       "You don't have permission to turn on a routine in this channel. Ask the agent's managing team to turn it on",
     routineProposalSharingUnconfirmed:
@@ -1203,6 +1225,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ...SLACK_DOCKER_BLOCK_NOTICES.en,
     ...SLACK_ADDRESS_ASK_NOTICES.en,
     routineResumed: "The routine is back on",
+    routineResumedUnposted:
+      "The routine is back on. Its starts and results are not posted in its channel. See its runs in the console",
     routineAlreadyOn: "This routine is already on",
     routineResumeNoRight:
       "You don't have permission to turn this routine back on",

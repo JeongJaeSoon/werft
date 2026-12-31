@@ -1,4 +1,6 @@
 import type {
+  DependabotAlertsState,
+  DependabotPackage,
   EarlyPackageWay,
   PackageAdvisoryNote,
   PackageHoldReason,
@@ -248,6 +250,42 @@ export const repositoryVulnerablePackages = pgTable(
     check(
       "repository_vulnerable_packages_severity_check",
       sql`${table.severity} IN ('critical','high')`,
+    ),
+  ],
+);
+
+// What GitHub's Dependabot last said of a repository that the workspace's
+// agents or sessions use.
+export const repositoryDependabotAlerts = pgTable(
+  "repository_dependabot_alerts",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    repositoryId: text("repository_id")
+      .notNull()
+      .references(() => catalogRepositories.id),
+    // Null until the first answer.
+    state: text().$type<DependabotAlertsState>(),
+    // Kept as they were while the latest read failed.
+    packages: jsonb()
+      .$type<DependabotPackage[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    // When `packages` was read; null where there is no such read to go by.
+    readAt: timestamp("read_at", { withTimezone: true }),
+    // `epoch` where a read is asked for now.
+    triedAt: timestamp("tried_at", { withTimezone: true }).notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      name: "repository_dependabot_alerts_pk",
+      columns: [table.workspaceId, table.repositoryId],
+    }),
+    check(
+      "repository_dependabot_alerts_state_check",
+      sql`${table.state} IN ('read','off','not_permitted','failed')`,
     ),
   ],
 );

@@ -28,6 +28,7 @@ import { agentSlackEn } from "./agent-slack.ts";
 import { agentSpokeFirstEn } from "./agent-spoke-first.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
+import { assistantEn } from "./assistant.ts";
 import { auditExportEn } from "./audit-export.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
@@ -49,6 +50,7 @@ import { homeEn } from "./home.ts";
 import { inboxEn } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedEn } from "./linked.ts";
+import { loginDirectoryEn } from "./login-directory.ts";
 import { loginMethodsEn } from "./login-methods.ts";
 import { loginProvidersEn } from "./login-providers.ts";
 import { loginSessionsEn } from "./login-sessions.ts";
@@ -533,10 +535,12 @@ export const en: Record<MessageKey, string> = {
   ...personalMcpEn,
   ...mcpToolChangesEn,
   ...loginMethodsEn,
+  ...loginDirectoryEn,
   ...loginProvidersEn,
   ...loginSessionsEn,
   ...dmEn,
   ...dmTalkEn,
+  ...assistantEn,
   ...rosterEn,
   ...executionLimitsEn,
   ...budgetZeroEn,

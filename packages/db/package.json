@@ -17,6 +17,7 @@
     "./turn-clock": "./src/surface/turn-clock.ts",
     "./testing/archive-bucket": "./src/testing/archive-bucket.ts",
     "./testing/asking-session": "./src/testing/asking-session.ts",
+    "./testing/assistant-calls": "./src/testing/assistant-calls.ts",
     "./testing/checkpoints": "./src/testing/checkpoints.ts",
     "./testing/conversation-records": "./src/testing/conversation-records.ts",
     "./testing/conversation-words": "./src/testing/conversation-words.ts",
@@ -39,6 +40,7 @@
     "./testing/sessions": "./src/testing/sessions.ts",
     "./testing/settle-notices": "./src/testing/settle-notices.ts",
     "./testing/setup-link": "./src/testing/setup-link.ts",
+    "./testing/login-directory": "./src/testing/login-directory.ts",
     "./testing/login-provider": "./src/testing/login-provider.ts",
     "./testing/retired-catalog": "./src/testing/retired-catalog.ts",
     "./testing/session-thread": "./src/testing/session-thread.ts",
@@ -46,7 +48,8 @@
     "./testing/spec-pins": "./src/testing/spec-pins.ts",
     "./testing/topic-turn-rows": "./src/testing/topic-turn-rows.ts",
     "./testing/turn-permit": "./src/testing/turn-permit.ts",
-    "./testing/waits": "./src/testing/waits.ts"
+    "./testing/waits": "./src/testing/waits.ts",
+    "./testing/web-address-key": "./src/testing/web-address-key.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

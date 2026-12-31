@@ -2,6 +2,7 @@ export {
   claimPackageAdvisoryFetch,
   readPackageAdvisoryList,
   readPackageAdvisoryListAt,
+  releasePackageAdvisoryFetch,
   settlePackageAdvisoryFetch,
   storePackageAdvisoryList,
 } from "./advisory-list.ts";

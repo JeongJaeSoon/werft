@@ -7,6 +7,7 @@ import {
   SLACK_NOTE_VIEW_CALLBACK,
   SLACK_NOTICE_MESSAGES,
   SLACK_QUESTION_VIEW_CALLBACK,
+  SLACK_ROUTINE_PROPOSAL_VIEW_CALLBACK,
   type SlackBlockActionsPayload,
   type SlackInteractionResponse,
   type SlackInteractionValue,
@@ -23,7 +24,6 @@ import {
   slackInteractionValueSchema,
   slackMessageActionPayloadSchema,
   slackNoticeSaid,
-  slackProposalValueSchema,
   slackQuestionViewMetadataSchema,
   slackRoutineValueSchema,
   slackViewSubmissionPayloadSchema,
@@ -116,6 +116,7 @@ import {
   ROUTINE_PROPOSAL_NOTICES,
   type TaskProposalStarter,
 } from "./slack-proposal-notice.ts";
+import { createProposalPress } from "./slack-proposal-press.ts";
 import { slackOptionAnswer } from "./slack-question-card.ts";
 import {
   createRequestWindow,
@@ -129,6 +130,10 @@ import {
   type RoutinePress,
   routineUrl,
 } from "./slack-routine-notice.ts";
+import {
+  createRoutineProposalViewPress,
+  type RoutineProposalViewer,
+} from "./slack-routine-proposal-window.ts";
 import { type RunContinuer, runContinuePress } from "./slack-run-continue.ts";
 import { postWerftEphemeral } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
@@ -172,6 +177,8 @@ export type SlackInteractionDeps = WorkPressDeps & {
   /** Asks for an address for whoever pressed [Ask to allow]. */
   addresses?: AddressAsker;
   routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
+  /** Hands a routine draft to whoever pressed [View] and may read it. */
+  routineDrafts?: RoutineProposalViewer;
   /** Ends a wait for whoever pressed [Turn off] on its line. */
   waits?: WaitTurner;
   continues?: RunContinuer;
@@ -322,6 +329,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     handled,
   };
   const listening = { ...pressHost, changer: deps.listen, channelLeftFor };
+  const proposalPress = createProposalPress(pressHost);
   const pressListen = createListenPress(listening);
   const presses = new Map<string, ReturnType<typeof createWaitPress>>([
     [SLACK_INTERACTION_ACTIONS.waitTurnOff, createWaitPress(pressHost, deps)],
@@ -333,6 +341,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     [
       SLACK_INTERACTION_ACTIONS.handoffView,
       createHandoffPress(pressHost, { ...deps, channelLeftFor }),
+    ],
+    [
+      SLACK_INTERACTION_ACTIONS.routineProposalView,
+      createRoutineProposalViewPress(pressHost, { ...deps, channelLeftFor }),
     ],
     [
       SLACK_INTERACTION_ACTIONS.dockerBlock,
@@ -767,7 +779,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   ): Promise<SlackInteractionOutcome> {
     const [action] = payload.actions;
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.proposalStart) {
-      return pressProposalStart(
+      return proposalPress.press(
         agentId,
         app,
         payload,
@@ -777,7 +789,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       );
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineProposalStart) {
-      return pressProposalStart(
+      return proposalPress.press(
         agentId,
         app,
         payload,
@@ -975,64 +987,6 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   /**
-   * [Start] on a proposal, a task's or a routine draft's: answered at once,
-   * then the presser's language is read and the proposal's starter called
-   * once; a press it did not start tells the presser why, in its `notices`.
-   */
-  async function pressProposalStart<Result extends string>(
-    agentId: string,
-    app: { workspaceId: string; slackAppId: string; appId: string },
-    payload: SlackBlockActionsPayload,
-    raw: string | undefined,
-    starter: TaskProposalStarter<Result> | undefined,
-    notices: Record<NoInfer<Result> | "unavailable", SlackNoticeMessage | null>,
-  ): Promise<SlackInteractionOutcome> {
-    let proposalId: string;
-    try {
-      proposalId = slackProposalValueSchema.parse(JSON.parse(raw ?? "")).p;
-    } catch {
-      return ok("ignored");
-    }
-    const input = {
-      teamId: payload.team.id,
-      userId: payload.user.id,
-      channelId: payload.channel.id,
-      threadTs: payload.message.thread_ts ?? payload.message.ts,
-    };
-    const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
-    if (botToken === null) return ok("refused:no_bot_token");
-    defer(async () => {
-      const locale = await localeOf(agentId, app, input);
-      const pressed = { agentId, ...app, ...input, botToken, locale };
-      let result: Result | "unavailable";
-      try {
-        result =
-          starter === undefined
-            ? "unavailable"
-            : await starter.start({
-                agentId,
-                workspaceId: app.workspaceId,
-                slackAppId: app.slackAppId,
-                appId: app.appId,
-                teamId: input.teamId,
-                slackUserId: input.userId,
-                channelId: input.channelId,
-                threadTs: input.threadTs,
-                messageTs: payload.message.ts,
-                proposalId,
-              });
-      } catch (error) {
-        failedQuietly(pressed, error);
-        result = "unavailable";
-      }
-      const told = notices[result];
-      if (told !== null) await notice(pressed, told);
-      handled(agentId, ok(`proposal:${result}`));
-    });
-    return ok("accepted");
-  }
-
-  /**
    * [Pause] on a routine run's first line, or [Turn back on] on a paused
    * routine's line: answered at once, then the routine's pauser called once
    * and the presser alone told what came of it.
@@ -1093,7 +1047,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         slackNoticeSaid(pressed.locale, {
           message: notices[result] ?? "routineResumeUnavailable",
         }),
-        ["paused", "already_paused", "resumed", "already_on"].includes(result)
+        [
+          "paused",
+          "already_paused",
+          "resumed",
+          "resumed_unposted",
+          "already_on",
+        ].includes(result)
           ? routineUrl(origin, agentId, routineId)
           : result === "unlinked"
             ? deps.connectUrl
@@ -1262,6 +1222,15 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
     if (payload.view.callback_id === SLACK_HOME_UNLINK_CALLBACK) {
       return ok(await submitUnlink(agentId, app, payload), CLEAR);
+    }
+    if (payload.view.callback_id === SLACK_ROUTINE_PROPOSAL_VIEW_CALLBACK) {
+      const started = await proposalPress.submit(
+        agentId,
+        app,
+        payload,
+        deps.routineProposals,
+      );
+      return started.kind === "ok" ? ok(started.result, CLEAR) : started;
     }
     if (payload.view.callback_id !== SLACK_QUESTION_VIEW_CALLBACK) {
       return ok("ignored", CLEAR);

@@ -28,6 +28,7 @@ import { agentSlackJa } from "./agent-slack.ts";
 import { agentSpokeFirstJa } from "./agent-spoke-first.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
+import { assistantJa } from "./assistant.ts";
 import { auditExportJa } from "./audit-export.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { auditViewJa } from "./audit-view.ts";
@@ -49,6 +50,7 @@ import { homeJa } from "./home.ts";
 import { inboxJa } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedJa } from "./linked.ts";
+import { loginDirectoryJa } from "./login-directory.ts";
 import { loginMethodsJa } from "./login-methods.ts";
 import { loginProvidersJa } from "./login-providers.ts";
 import { loginSessionsJa } from "./login-sessions.ts";
@@ -532,10 +534,12 @@ export const ja: Record<MessageKey, string> = {
   ...personalMcpJa,
   ...mcpToolChangesJa,
   ...loginMethodsJa,
+  ...loginDirectoryJa,
   ...loginProvidersJa,
   ...loginSessionsJa,
   ...dmJa,
   ...dmTalkJa,
+  ...assistantJa,
   ...rosterJa,
   ...executionLimitsJa,
   ...budgetZeroJa,

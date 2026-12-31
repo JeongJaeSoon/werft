@@ -24,6 +24,7 @@ import { findLiveRole } from "../access-control/identity-reader.ts";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresTalkFoldStore } from "../conversations/topic-summaries.ts";
+import { updatesToldTo, worksReadBy } from "../conversations/work-reads.ts";
 import {
   createPostgresSessionUnitOfWork,
   createPostgresTalkToldStore,
@@ -53,13 +54,37 @@ export const NOTHING_READ = {
   }),
 };
 
+/** No turn read another channel, and what each was told of others' work. */
+const worksRead = (db: Database) => ({
+  standing: async (turnId: ConversationTurnId) => {
+    const works = await worksReadBy(db, turnId);
+    const updates = await updatesToldTo(db, turnId);
+    const channels =
+      works?.channels === null || updates?.channels === null
+        ? null
+        : [
+            ...new Set([
+              ...(works?.channels ?? []),
+              ...(updates?.channels ?? []),
+            ]),
+          ];
+    return {
+      open: true,
+      elsewhere: updates !== null || channels?.length !== 0,
+      channels,
+      found: null,
+    };
+  },
+});
+
 export function dmWork(db: Database, world: World) {
+  const acceptance = createPostgresSessionUnitOfWork(db, world.secretKey);
   /** The session a start makes, by the real acceptance. */
   const createSession: SessionService["createSession"] = async (
     caller,
     { body, idempotencyKey, ...given },
   ) => {
-    const taken = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+    const taken = await acceptance.acceptInputAtomic({
       principal: caller,
       callerSubject: caller.subject,
       idempotencyKey,
@@ -90,7 +115,7 @@ export function dmWork(db: Database, world: World) {
     sessionId,
     { body, ...given },
   ) => {
-    const taken = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    const taken = await acceptance.appendInputAtomic({
       principal: caller,
       callerSubject: caller.subject,
       sessionId,
@@ -159,7 +184,7 @@ export function dmWork(db: Database, world: World) {
                 findLiveRole(db, userId, workspaceId),
             }),
       repositoriesOf: async () => null,
-      channelReads: NOTHING_READ,
+      channelReads: worksRead(db),
       talkBefore: createPostgresTopicTurnContexts(db, async () => null)
         .talkBefore,
       talk: createPostgresTalkToldStore(db),

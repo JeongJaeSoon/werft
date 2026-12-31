@@ -13,7 +13,7 @@ import {
   sameSource,
   sourceSetOf,
   storedSourceSet,
-  type TalkTold,
+  type TalkHeld,
   type TalkToldStore,
   type WebTaskDrafted,
   type WebTaskDraftStart,
@@ -26,15 +26,18 @@ import {
   conversationMemory,
   creditedRequesterKindOf,
   sessionAlias,
+  type WebAddressBox,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { textAuthorsFor } from "../surface/index.ts";
+import { keepStartedAddresses } from "./assistant-words.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { lockedTopicHidden } from "./hidden-conversations.ts";
 import { JUDGMENT_BUFFER_TTL_MS } from "./judgment-buffer.ts";
 import { handedUnknownMemory } from "./talk-messages.ts";
 import { wokenTurns } from "./turn-asks.ts";
+import { takeWords } from "./work-reads.ts";
 
 /** A web turn whose task its person starts from a draft. */
 type DraftingTurn = {
@@ -253,24 +256,24 @@ export function createTalkToldStoreWith(
   db: Database,
   readers: MemoryReaders,
 ): TalkToldStore & {
-  keepTold(
-    turnId: ConversationTurnId,
-    told: Pick<TalkTold, "sources" | "notes">,
-  ): Promise<void>;
+  keepTold(turnId: ConversationTurnId, held: TalkHeld): Promise<void>;
 } {
   return {
-    async keepTold(turnId, { sources, notes }) {
+    keepTold(turnId, { sources, notes, work }) {
       const listed = storedSourceSet(sources) ?? { direct: [], inherited: [] };
-      // What woke a turn, work handed on or its own plan, may be made of what
-      // an earlier turn held; and one handed out again may have read the notes.
-      await db.execute(sql`
-        UPDATE conversation_turns ct SET told = jsonb_build_object(
-          'sources', ${JSON.stringify(listed)}::jsonb,
-          'notes', ${notes}::boolean
-            OR coalesce((ct.told->>'notes')::boolean, false)
-            OR EXISTS (SELECT 1 FROM ${wokenTurns} woke
-              WHERE woke.turn_id = ct.id))
-        WHERE ct.id = ${turnId}::uuid`);
+      return db.transaction(async (tx) => {
+        // What woke a turn, work handed on or its own plan, may be made of what
+        // an earlier turn held; and one handed out again may have read the notes.
+        await tx.execute(sql`
+          UPDATE conversation_turns ct SET told = jsonb_build_object(
+            'sources', ${JSON.stringify(listed)}::jsonb,
+            'notes', ${notes}::boolean
+              OR coalesce((ct.told->>'notes')::boolean, false)
+              OR EXISTS (SELECT 1 FROM ${wokenTurns} woke
+                WHERE woke.turn_id = ct.id))
+          WHERE ct.id = ${turnId}::uuid`);
+        await takeWords(tx, { turnId }, { sessions: work });
+      });
     },
 
     async told(turnId) {
@@ -326,9 +329,10 @@ export function createTalkToldStoreWith(
 }
 
 /** A person starting the draft their DM shows. */
-export function createPostgresWebTaskDrafts(db: Database): {
-  start: WebTaskDraftStart;
-} {
+export function createPostgresWebTaskDrafts(
+  db: Database,
+  box: WebAddressBox,
+): { start: WebTaskDraftStart } {
   return {
     start: (request) =>
       db.transaction(async (tx) => {
@@ -369,6 +373,7 @@ export function createPostgresWebTaskDrafts(db: Database): {
           UPDATE web_task_drafts
           SET accepted_body = ${request.text}, accepted_at = now()
           WHERE turn_id = ${request.turnId}::uuid`);
+        await keepStartedAddresses(tx, box, request.turnId, request.text);
         // Back in the pass that opens a turn's task.
         await tx.execute(sql`
           UPDATE conversation_turns

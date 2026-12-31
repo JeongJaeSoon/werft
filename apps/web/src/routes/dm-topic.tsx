@@ -1,7 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { isApiError, unwrap } from "@werft-ai/client";
 import type {
-  AgentListItem,
   AnswerChannelsRead,
   DmMessage,
   DmTurn,
@@ -67,7 +66,7 @@ import {
   taskRefusedKey,
   waitLine,
 } from "./dm-state.ts";
-import { openPace } from "./dm-talk-data.ts";
+import { openPace, type TalkAgent } from "./dm-talk-data.ts";
 import { TaskDraft } from "./dm-task-draft.tsx";
 
 /** A thread's own messages, the newest page first; each page is oldest first. */
@@ -130,7 +129,7 @@ export function DmConversation({
   agent,
   topicId,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: TalkAgent;
   readonly topicId: string;
 }) {
   const { t } = useI18n();
@@ -177,7 +176,7 @@ export function ThreadComposer({
   off,
   notOn,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: TalkAgent;
   readonly topicId: string;
   readonly off: boolean;
   readonly notOn: boolean;
@@ -203,7 +202,7 @@ export function TopicLead({
   agent,
   topicId,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: TalkAgent;
   readonly topicId: string;
 }): ReactNode {
   const { t } = useI18n();
@@ -268,7 +267,7 @@ function TopicMessages({
   agent,
   messages,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: TalkAgent;
   readonly messages: readonly DmMessage[];
 }) {
   const { t, locale } = useI18n();

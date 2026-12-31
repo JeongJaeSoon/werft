@@ -29,6 +29,7 @@ import type {
   AgentWorkspaceMcpService,
   ApiConnectionService,
   ApiKeyService,
+  AssistantService,
   AuditLogService,
   AuthorizationPolicy,
   ConsoleTaskProposalStart,
@@ -70,6 +71,7 @@ import type {
   OverviewService,
   PackageSecurityService,
   PendingRequestService,
+  PersonRoutineService,
   PullRequestService,
   RoutineService,
   SessionAchievementService,
@@ -105,6 +107,7 @@ import type { ConversationRuntimeTokensAdmin } from "./conversation-runtime-toke
 import type { GitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
 import type { InstallationStatusReader } from "./installation/installation-status.ts";
 import type { InstallationConfigAdmin } from "./installation-config.ts";
+import type { LoginDirectoryAdmin } from "./login-directory-admin.ts";
 import type { LoginSettingsAdmin } from "./login-settings.ts";
 import type { LostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { buildOpenApiDocument, DOCUMENTED_ROUTE_SCOPES } from "./openapi.ts";
@@ -125,6 +128,7 @@ import {
   registerPublicInviteRoutes,
 } from "./routes/access-control/invites.ts";
 import { registerLinkedAccountRoutes } from "./routes/access-control/linked-accounts.ts";
+import { registerLoginDirectoryRoutes } from "./routes/access-control/login-directories.ts";
 import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
@@ -141,6 +145,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
+import { registerAssistantRoutes } from "./routes/agents/assistant.ts";
 import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
@@ -175,6 +180,7 @@ import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryFileRoutes } from "./routes/memory/memory-files.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import { registerPackageSecurityRoutes } from "./routes/package-security/package-security.ts";
+import { registerPersonRoutineRoutes } from "./routes/routines/person-routines.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -349,6 +355,8 @@ function apiApp() {
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
       registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
+      registerAssistantRoutes(router, {} as AssistantService);
+      registerPersonRoutineRoutes(router, {} as PersonRoutineService);
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerShadowDayResultRoutes(router, {} as ShadowDayResultService);
       registerRoutineRoutes(router, {} as RoutineService);
@@ -408,6 +416,7 @@ function apiApp() {
       registerInstallationSettingsRoutes(router, {} as SettingsTransferService);
       registerSettingsConsoleRoutes(router, {} as SettingsConsoleService);
       registerLoginProviderRoutes(router, {} as ProviderAdmin);
+      registerLoginDirectoryRoutes(router, {} as LoginDirectoryAdmin);
       registerLoginSettingsRoutes(router, {} as LoginSettingsAdmin);
       registerSlackSettingsRoutes(router, {} as SlackSettingsAdmin);
       registerGitHubWebhookSettingsRoutes(

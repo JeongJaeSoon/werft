@@ -330,9 +330,7 @@ describe("a proxy granted by a billing ref", () => {
     const response = await post(server.port, "/provider/v1/messages");
     expect(response.status).toBe(200);
     await response.text();
-    expect(auth.features.map((sent) => sent?.split(",").at(-1))).toEqual([
-      "billing-ref",
-    ]);
+    expect(auth.features).toEqual([EGRESS_FEATURES]);
   });
 
   test("ledger: the call is opened and its usage reported under the ref as given, and no id field goes with it", async () => {

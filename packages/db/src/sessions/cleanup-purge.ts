@@ -37,6 +37,7 @@ import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 import { recordSessionPurge } from "./purge-again.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { failForksOf } from "./session-forks.ts";
+import { dropWebAddressesOfSession } from "./web-addresses.ts";
 
 /** The receipt of a deleted session purged. */
 export const PURGE_INACTIVE_SESSION = "purge_inactive_session";
@@ -93,12 +94,13 @@ export const PURGED_BY = {
   session_opened_files: "session_id",
   session_package_notices: "session_id",
   session_package_versions: "session_id",
-  package_update_sessions: "session_id",
   session_sent_files: "session_id",
   told_errors: "session_id",
   session_file_origins: "session_id",
   message_files: "session_id",
   unassigned_sessions: "session_id",
+  web_addresses: "here",
+  web_read_grants: "session_id",
   no_approver_notices: "session_id",
   mcp_account_asks: "session_id",
   mcp_connection_waits: "session_id",
@@ -300,6 +302,7 @@ export function createPostgresSessionPurge(
         DELETE FROM worker_launches WHERE ${of}
           OR execution_id IN (SELECT e.id FROM executions e
             WHERE e.session_id = ${sessionId}::uuid)`);
+      done.other += await dropWebAddressesOfSession(db, sessionId);
       for (const [table, by] of Object.entries(PURGED_BY)) {
         if (by === "session_id") {
           done.other += await gone(

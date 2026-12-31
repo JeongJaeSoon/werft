@@ -7,6 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { readEach, readOfSession, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
+  directKeysOf,
   fromSessions,
   fromTurns,
   goesOnFrom,
@@ -31,7 +32,7 @@ import {
 // one whose rows are about to go.
 
 /** A Slack message's place in the workspace, as one name. */
-type Place = string;
+export type Place = string;
 export type Deleted = (place: Place) => boolean;
 
 /** How one turn goes on with another's request. */
@@ -109,16 +110,9 @@ export type SessionRequests = {
 const placeOf = (team: SQL, channel: SQL, ts: SQL) =>
   sql`${team} || '/' || ${channel} || '/' || ${ts}`;
 
-// The direct keys of turn `t`, each with the input it names. One a tool read
-// is listed as inherited too (source-sets.ts), and asks for nothing unless it
-// came in as the turn's own input. A row from before the two were told apart
-// says of none that it was read.
-const directKeys = sql`jsonb_array_elements(
-    CASE WHEN jsonb_typeof(t.sources->'direct') = 'array'
-      THEN t.sources->'direct' ELSE '[]'::jsonb END) k
-  CROSS JOIN LATERAL (SELECT coalesce(t.sources->'inherited'
-    @> jsonb_build_array(k.value), false) AS read) was
-  LEFT JOIN conversation_inputs i ON i.id = (k.value->>'input_id')::uuid`;
+// Built on call, as is what it is part of: sessions/index.ts may still be
+// loading when a cycle reaches here.
+const directKeys = () => directKeysOf(sql.raw("t"));
 const askedByKey = sql`(NOT was.read OR i.turn_id = t.id)`;
 
 const postOfTurn = placeOf(
@@ -132,18 +126,18 @@ const talkKeys = sql`jsonb_array_elements(t.talk_before->'direct') k
   LEFT JOIN conversation_inputs i ON i.id = (k.value->>'input_id')::uuid`;
 
 /** The messages that asked for turn `t`, and those of the talk told with it. */
-const placesOfTurn = sql`array_remove(ARRAY(
+const placesOfTurn = () => sql`array_remove(ARRAY(
   SELECT ${postOfTurn}
   UNION SELECT ${placeOf(
     sql`(k.value->>'team_id')`,
     sql`(k.value->>'channel_id')`,
     sql`(k.value->>'ts')`,
-  )} FROM ${directKeys} WHERE ${askedByKey}
+  )} FROM ${directKeys()} WHERE ${askedByKey}
   UNION SELECT ${placeOf(
     sql`i.slack_team_id`,
     sql`i.slack_channel_id`,
     sql`i.slack_ts`,
-  )} FROM ${directKeys} WHERE ${askedByKey}
+  )} FROM ${directKeys()} WHERE ${askedByKey}
   UNION SELECT ${placeOf(
     sql`(k.value->>'team_id')`,
     sql`(k.value->>'channel_id')`,
@@ -185,12 +179,12 @@ const turnRowsOf = readOfSession<TurnRow>(
           THEN t.prepended_turn END AS prepended,
         (t.slack_message IS NOT NULL OR t.asked_sequence IS NOT NULL
           OR coalesce(t.channel IN ('web', 'api'), false)
-          OR EXISTS (SELECT 1 FROM ${directKeys} WHERE i.turn_id = t.id
+          OR EXISTS (SELECT 1 FROM ${directKeys()} WHERE i.turn_id = t.id
             OR (NOT was.read AND i.id IS NOT NULL AND i.turn_id IS NULL
               AND t.slack_message IS NULL))) AS known,
         coalesce(t.sources->'inherited' = '[]'::jsonb
           AND t.sources->'overflow' IS NULL, false) AS alone,
-        ${placesOfTurn} AS places
+        ${placesOfTurn()} AS places
       ${fromTurns("t")}
       LEFT JOIN unsaved ON t.quoted_after IS NULL
         AND t.delivery_started_at IS NOT NULL
@@ -570,6 +564,34 @@ export function judgeTurns(
       session.turns.map((turn) => ({ ...turn, told: [], quoted: null })),
     ),
   };
+}
+
+/**
+ * The messages turn `turn` came of, as its session has them now: what was made
+ * in it goes once any one of them is deleted.
+ */
+export async function requestsBehind(
+  db: Database,
+  sessionId: string,
+  turn: number,
+): Promise<Place[]> {
+  const session = await requestsOf(db, sessionId);
+  if (session === null) return [];
+  return placesIn(session).filter((place) => {
+    const { all, turns } = judgeTurns(session, (one) => one === place);
+    return all === "session_request" || turns.has(turn);
+  });
+}
+
+/** Whether anything the session made goes with a message deleted by now. */
+export async function madeOfDeleted(
+  db: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const session = await requestsOf(db, sessionId);
+  if (session === null) return false;
+  const { all, turns } = judgeTurns(session, await deletedIn(db, session));
+  return all !== null || turns.size > 0;
 }
 
 /** The revisions, each with the first turn that may have worked on it. */
@@ -1132,7 +1154,7 @@ export async function unnotedFiles(
 ): Promise<ReadonlyMap<string, { places: Place[]; unread: boolean }>> {
   const asked = rowsOf<{ places: Place[] }>(
     await db.execute(sql`
-      SELECT ${placesOfTurn} AS places
+      SELECT ${placesOfTurn()} AS places
       ${fromTurns("t")} WHERE t.session_id = ${sessionId}::uuid`),
   ).flatMap(({ places }) => places);
   if (asked.length === 0) return new Map();

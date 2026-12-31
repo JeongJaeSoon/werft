@@ -153,6 +153,8 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     kind: "task",
     sources: null,
     updatesRepositoryId: null,
+    includesDependabotAlerts: false,
+    closedToGuests: false,
     state: "on",
     pausedReason: null,
     nextRunAt: NOW + 3_600_000,
@@ -723,6 +725,55 @@ describe("a routine that updates a repository's packages", () => {
     expect([maker.created, admin.created]).toEqual([[], []]);
     expect(await make(admin)).toBe("ok");
     expect(admin.created).toMatchObject([{ updatesRepositoryId: REPO }]);
+  });
+
+  test("is told of Dependabot alerts only once an owner says so, as it is made or edited", async () => {
+    const includes = { includes_dependabot_alerts: true };
+    const maker = world([startIn(BINDING, MAKER), readAgent(MAKER)]);
+    // Not even of a routine that updates nothing.
+    expect(
+      await make(maker, { updates_repository_id: undefined, ...includes }),
+    ).toBe("FORBIDDEN role");
+    const owner = world([startIn(BINDING, MAKER), readAgent(MAKER), manage]);
+    expect(
+      await make(owner, { updates_repository_id: undefined, ...includes }),
+    ).toBe("BAD_REQUEST repository_not_on");
+    expect([await make(owner), await make(owner, includes)]).toEqual([
+      "ok",
+      "ok",
+    ]);
+    expect(
+      [maker, owner].map(({ created }) =>
+        created.map((one) => one.includesDependabotAlerts),
+      ),
+    ).toEqual([[], [false, true]]);
+
+    const edits = async (
+      granted: string[],
+      made = routine({ updatesRepositoryId: REPO }),
+    ) => {
+      const at = world(
+        [readAgent(MAKER), resumeAgent(MAKER), ...granted],
+        [made],
+      );
+      const edit = (changed: Partial<EditRoutineRequest>) =>
+        outcome(
+          at.service.edit(person(MAKER), made.id, editBody(made, changed)),
+        );
+      return [
+        await edit(includes),
+        await edit({}),
+        at.saved.map((one) => one.includesDependabotAlerts),
+      ];
+    };
+    // Whoever else may edit it leaves that as it is.
+    expect(await edits([])).toEqual(["FORBIDDEN role", "ok", [undefined]]);
+    expect((await edits([manage]))[0]).toBe("ok");
+    expect(await edits([manage], routine())).toEqual([
+      "BAD_REQUEST updates_not_task",
+      "ok",
+      [undefined],
+    ]);
   });
 
   test("is made in no channel with a guest, someone of another organization, or where that is not known", async () => {
@@ -1359,6 +1410,88 @@ describe("the channels a look-around routine watches", () => {
       guest: { dms: true, publicIn: [] },
     });
     expect(await kinds()).toEqual(["past_tasks"]);
+  });
+
+  test("[보안] a routine no guest is to know of is not there for a guest, nor counted, whatever they may do, and a member has it as before", async () => {
+    const made = routine({ createdByUserId: READER, closedToGuests: true });
+    const other = routine();
+    const { service, authorization, moves, saves } = world(
+      [
+        readAgent(READER),
+        startIn(BINDING, READER),
+        `routine.manage agent ${AGENT} ${READER}`,
+        `routine.resume agent ${AGENT} ${READER}`,
+        `routine.pause agent ${AGENT} ${READER}`,
+      ],
+      [made, other],
+    );
+    const listed = async () => {
+      const { items, on_count } = await service.list(person(READER), AGENT);
+      return { ids: items.map(({ id }) => id), on_count };
+    };
+    const { schedule } = made;
+    const preview = async () =>
+      (
+        await service.preview(person(READER), AGENT, {
+          binding_id: BINDING,
+          schedule: schedule as never,
+          time_zone: made.timeZone,
+        })
+      ).on_count;
+    expect(await listed()).toEqual({ ids: [made.id, other.id], on_count: 2 });
+    expect(await preview()).toBe(3);
+    const detail = await service.get(person(READER), made.id, { limit: 1 });
+    expect(detail.routine.name).toBe(made.name);
+
+    authorization.conversationViewerOf = async () => ({
+      userId: READER,
+      agentIds: [AGENT],
+      presentIn: [],
+      guest: { dms: true, publicIn: ["C1"] },
+    });
+    expect(await listed()).toEqual({ ids: [other.id], on_count: 1 });
+    expect(await preview()).toBe(2);
+    const guest = person(READER);
+    const change = { name: "Mine", instructions: "mine", schedule } as never;
+    for (const [what, ask] of [
+      ["read", () => service.get(guest, made.id, { limit: 1 })],
+      ["pause", () => service.pause(guest, made.id)],
+      ["resume", () => service.resume(guest, made.id)],
+      ["edit", () => service.edit(guest, made.id, change)],
+      ["save", () => service.saveInstructions(guest, made.id, change)],
+      ["run", () => service.runNow(guest, made.id)],
+      ["watch", () => service.setChannels(guest, made.id, { channel_ids: [] })],
+      ["delete", () => service.remove(guest, made.id)],
+    ] as const) {
+      expect(await outcome(ask()), what).toBe(
+        await outcome(
+          service.get(guest, crypto.randomUUID(), {
+            limit: 1,
+          }),
+        ),
+      );
+    }
+    expect([moves, saves]).toEqual([[], []]);
+    const seen = await service.get(guest, other.id, { limit: 1 });
+    expect(seen.routine.instructions).toBe(other.instructions);
+  });
+
+  test("[보안] turning on a routine no guest is to know of tells a member its runs are not posted, unless members alone are known to be in its channel", async () => {
+    const unposted = async (
+      channelId: string,
+      guests: "absent" | "present" | "unknown",
+      closedToGuests = true,
+    ) => {
+      const made = routine({ state: "paused", channelId, closedToGuests });
+      const { service, judged } = world([resumeAgent(MANAGER)], [made]);
+      judged.guests = guests;
+      return (await service.resume(person(MANAGER), made.id)).unposted;
+    };
+    expect(await unposted("C1", "absent")).toBeUndefined();
+    expect(await unposted("C1", "present")).toBe(true);
+    expect(await unposted("C1", "unknown")).toBe(true);
+    expect(await unposted("C3", "absent")).toBe(true);
+    expect(await unposted("C1", "present", false)).toBeUndefined();
   });
 
   test("[보안] the channels a search found its task in are told to who may read the agent, and to no guest", async () => {

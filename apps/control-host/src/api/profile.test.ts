@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   IdentityStore,
+  InviteSignUpResult,
   LoginMethodStore,
   LoginProvider,
   LoginProviderStore,
@@ -61,6 +62,7 @@ function harness(
     idp?: MockOidcServer;
     fetchPhoto?: () => Promise<Buffer>;
     profiles?: Partial<ProfileStore>;
+    joins?: InviteSignUpResult;
   } = {},
 ) {
   const idp = options.idp ?? google;
@@ -164,7 +166,8 @@ function harness(
         outcome: "pending",
         inviteId: randomUUID(),
       }),
-      signUpWithInvite: async () => ({ ...signedIn, via: "invite" }),
+      signUpWithInvite: async () =>
+        options.joins ?? { ...signedIn, via: "invite" },
       changes: async () => [],
     } as unknown as LoginMethodStore,
     passwords: new PasswordChecks(),
@@ -354,6 +357,20 @@ describe("a Google sign-in", () => {
     const answer = await h.signIn({ name: "Alice", picture: PICTURE });
     expect(answer.status).toBe(200);
     await Promise.all(h.syncs);
+  });
+
+  test("from an invite is refused alike for an invite that ended and an account that is a member's, and changes nobody", async () => {
+    const answers: unknown[] = [];
+    for (const outcome of ["invite_gone", "listed_as_member"] as const) {
+      const h = harness({ joins: { outcome } });
+      const answer = await h.signIn({ name: "Alice" }, "invite/start");
+      expect(answer.status).toBe(401);
+      const { error } = await answer.json();
+      answers.push({ ...error, request_id: null });
+      expect(h.fills).toEqual([]);
+    }
+    expect(answers[0]).toMatchObject({ code: "UNAUTHORIZED", details: null });
+    expect(answers[1]).toEqual(answers[0]);
   });
 
   test("offers no name when Google gives none", async () => {

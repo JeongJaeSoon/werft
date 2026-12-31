@@ -1,5 +1,4 @@
 import { Link as RouterLink, useNavigate } from "@tanstack/react-router";
-import type { AgentListItem } from "@werft-ai/contracts";
 import {
   type RenderTalkLink,
   TalkLayout,
@@ -23,7 +22,12 @@ import { DmComposer } from "./dm-composer.tsx";
 import { DmScroll } from "./dm-scroll.tsx";
 import { dmOn, rolloutOn } from "./dm-state.ts";
 import { DmThreadList, TalkFeed } from "./dm-talk.tsx";
-import { useDmTalk, useDmThreads, useTalkInStep } from "./dm-talk-data.ts";
+import {
+  type TalkAgent,
+  useDmTalk,
+  useDmThreads,
+  useTalkInStep,
+} from "./dm-talk-data.ts";
 import { OpenThread, useThreadRequests } from "./dm-thread.tsx";
 
 /**
@@ -36,8 +40,14 @@ export function DmTalkScreen({
   listOpen,
   head,
   onUnder,
+  tabs,
+  first,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: TalkAgent;
+  /** What else the page holds, on the bar over the talk. */
+  readonly tabs?: ReactNode;
+  /** Stands in the talk until something is said in it. */
+  readonly first?: ReactNode;
   readonly openThread: string | null;
   /** The list covers the talk where there is no room for both. */
   readonly listOpen: boolean;
@@ -51,7 +61,7 @@ export function DmTalkScreen({
   const beside = useMediaQuery(TALK_BESIDE_QUERY, true);
   const sideOpen = openThread !== null || listOpen;
   const [sought, setSought] = useState<string | null>(null);
-  const bar = <TalkBar agentId={agentId} />;
+  const bar = <TalkBar agentId={agentId} tabs={tabs} />;
   useFocusBetween(openThread, listOpen);
   return (
     <>
@@ -99,6 +109,7 @@ export function DmTalkScreen({
           onUnder={onUnder}
           sought={sideOpen && !beside ? null : sought}
           onSought={() => setSought(null)}
+          first={first}
         />
       </TalkLayout>
     </>
@@ -149,51 +160,93 @@ const toTalk =
   );
 
 /** Whose talk this is, the way to it in Slack, and to its threads on a phone. */
-function TalkBar({ agentId }: { readonly agentId: string }) {
-  const { t } = useI18n();
+function TalkBar({
+  agentId,
+  tabs,
+}: {
+  readonly agentId: string;
+  readonly tabs: ReactNode;
+}) {
   const slackUrl = useDmTalk(agentId).data?.pages[0]?.in_slack?.url;
   const waiting = (useDmThreads(agentId).data?.pages ?? [])
     .flatMap((page) => page.items)
     .filter(({ group }) => group === "waiting").length;
   return (
+    <PrivateBar tabs={tabs}>
+      <TalkBarLinks agentId={agentId} slackUrl={slackUrl} waiting={waiting} />
+    </PrivateBar>
+  );
+}
+
+/** Says that what is under it is the reader's alone; with `tabs`, at its end. */
+export function PrivateBar({
+  tabs,
+  children,
+}: {
+  readonly tabs: ReactNode;
+  readonly children?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const mine = (
+    <span className="inline-flex flex-none items-center gap-1.5 font-medium text-control">
+      <Lock
+        aria-hidden="true"
+        strokeWidth={1.5}
+        className="size-4 text-muted-foreground"
+      />
+      {t("dm.talk.mine")}
+    </span>
+  );
+  return (
     <div
       data-slot="talk-bar"
       // The pixel at the end keeps the button's edge inside the scroller.
-      className="flex min-h-10 flex-none items-center justify-between gap-3 border-b py-1.5 pr-px"
+      className="flex min-h-10 flex-none items-center justify-between gap-3 border-b py-1.5 pr-px has-[>nav]:py-0"
     >
-      <span className="inline-flex items-center gap-1.5 font-medium text-control">
-        <Lock
-          aria-hidden="true"
-          strokeWidth={1.5}
-          className="size-4 text-muted-foreground"
-        />
-        {t("dm.talk.mine")}
-      </span>
-      <span className="flex items-center gap-3">
-        {slackUrl === undefined ? null : (
-          <Link
-            href={slackUrl}
-            target="_blank"
-            newTabLabel={t("dm.newTab")}
-            className="inline-flex items-center gap-1.5 text-control text-muted-foreground"
-          >
-            <span className="max-md:sr-only">{t("dm.slackLink")}</span>
-            <SlackMark />
-          </Link>
-        )}
-        <ThreadsButton
-          waiting={waiting}
-          renderLink={(link) => (
-            <RouterLink
-              to="/dm/$agentId"
-              params={{ agentId }}
-              search={{ threads: true }}
-              {...link}
-            />
-          )}
-        />
+      {tabs ?? mine}
+      <span className="flex flex-none items-center gap-3">
+        {tabs ? mine : null}
+        {children}
       </span>
     </div>
+  );
+}
+
+function TalkBarLinks({
+  agentId,
+  slackUrl,
+  waiting,
+}: {
+  readonly agentId: string;
+  readonly slackUrl: string | undefined;
+  readonly waiting: number;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      {slackUrl === undefined ? null : (
+        <Link
+          href={slackUrl}
+          target="_blank"
+          newTabLabel={t("dm.newTab")}
+          className="inline-flex items-center gap-1.5 text-control text-muted-foreground"
+        >
+          <span className="max-md:sr-only">{t("dm.slackLink")}</span>
+          <SlackMark />
+        </Link>
+      )}
+      <ThreadsButton
+        waiting={waiting}
+        renderLink={(link) => (
+          <RouterLink
+            to="/dm/$agentId"
+            params={{ agentId }}
+            search={{ threads: true }}
+            {...link}
+          />
+        )}
+      />
+    </>
   );
 }
 
@@ -204,8 +257,10 @@ function Talk({
   onUnder,
   sought,
   onSought,
+  first,
 }: {
-  readonly agent: AgentListItem;
+  readonly agent: TalkAgent;
+  readonly first: ReactNode;
   readonly openThread: string | null;
   readonly head: ReactNode;
   readonly onUnder: (under: boolean) => void;
@@ -273,7 +328,7 @@ function Talk({
       }
     >
       {items.length === 0 && hiddenTopics.length === 0 ? (
-        <EmptyState size="sm" title={t("dm.messages.none")} />
+        (first ?? <EmptyState size="sm" title={t("dm.messages.none")} />)
       ) : (
         <TalkFeed
           agent={agent}

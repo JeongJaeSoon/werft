@@ -40,6 +40,8 @@ export type SetAccessResult =
   | { outcome: "primary_owner" }
   /** The account also belongs to a workspace the actor does not manage. */
   | { outcome: "elsewhere" }
+  /** Enabling: a sign-in provider says their account with it is off. */
+  | { outcome: "company_account_off" }
   // What `memberVerdict` refuses.
   | { outcome: "self_protected" | "account_disabled" }
   | { outcome: "actor_inactive" };
@@ -59,6 +61,8 @@ export type UnblockResult =
   | { outcome: "unchanged"; member: MemberRecord }
   | { outcome: "not_found" }
   | { outcome: "self_protected" }
+  /** A sign-in provider says their account with it is off. */
+  | { outcome: "company_account_off" }
   | { outcome: "actor_inactive" };
 
 export const unblockRefusal = refusals<UnblockResult["outcome"]>({
@@ -69,7 +73,7 @@ export const unblockRefusal = refusals<UnblockResult["outcome"]>({
 /** A Slack account as `users.list` or a `user_change` event says it is. */
 export type SeenAccount = { slackUserId: string; deactivated: boolean };
 
-/** What the owners are told Slack did to someone's access. */
+/** What the owners are told Slack or a provider did to someone's access. */
 export type MemberAccessNotice =
   /** `agents`: the names of those left with no active manager. */
   | { how: "disabled"; invites: number; agents: string[] }

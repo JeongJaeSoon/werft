@@ -103,7 +103,7 @@ export {
   postEngaged,
   turnAskedTs,
 } from "./engagements.ts";
-export { endFloorsOf } from "./floor-topics.ts";
+export { endFloorsOf, floorTopicOf } from "./floor-topics.ts";
 export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
 export { followUpWorkStopped } from "./follow-up-rest.ts";
@@ -174,9 +174,9 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
+  keptFromGuests,
   liveHome,
   lookedAtChannels,
-  watchedOtherChannels,
 } from "./look-around-channels.ts";
 export {
   deleteProposalRows,
@@ -292,3 +292,4 @@ export {
   recordTaskDraft,
   webTaskDrafted,
 } from "./web-task-drafts.ts";
+export { takeWords, updatesHeld } from "./work-reads.ts";

@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/platform";
 import { ACCESS_WORDS } from "./slack-access-notice.ts";
 import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
+import { COMPANY_WORDS } from "./slack-company-notice.ts";
 import {
   SlackApiError,
   type SlackBotSender,
@@ -153,7 +154,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "app_disconnected":
           return {
             title: "Slack 알림이 꺼졌습니다",
-            body: `${notice.facts.by_name} 님이 ${workspace}의 Werft 앱을 Slack에서 해제했습니다. 이 앱의 마지막 알림입니다. 앱을 다시 설치할 때까지 보안 알림은 콘솔에만 보입니다. 모르는 일이라면 이 사람이나 다른 오너에게 물어보세요.`,
+            body: `${notice.facts.by_name} 님이 ${workspace}의 Werft 알림 앱을 Slack에서 해제했습니다. 이 앱의 마지막 알림입니다. 앱을 다시 설치할 때까지 보안 알림은 콘솔에만 보입니다. 모르는 일이라면 이 사람이나 다른 오너에게 물어보세요.`,
             link: "Slack 설정 열기",
             path: SETTINGS_PATH,
           };
@@ -166,6 +167,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
           };
         case "member_access_ended":
           return ACCESS_WORDS.ko(notice.facts);
+        case "company_accounts_off":
+        case "company_accounts_unread":
+          return COMPANY_WORDS.ko(notice);
         case "test":
           return {
             title: "시험 알림입니다",
@@ -255,7 +259,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "app_disconnected":
           return {
             title: "Slack notices are off",
-            body: `${notice.facts.by_name} disconnected the Werft app of ${workspace} from Slack. This is the app's last notice. Until it is installed again, security notices show only in the console. If you didn't expect this, ask them or another owner.`,
+            body: `${notice.facts.by_name} disconnected the Werft Notifications app of ${workspace} from Slack. This is the app's last notice. Until it is installed again, security notices show only in the console. If you didn't expect this, ask them or another owner.`,
             link: "Open Slack settings",
             path: SETTINGS_PATH,
           };
@@ -273,6 +277,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         }
         case "member_access_ended":
           return ACCESS_WORDS.en(notice.facts);
+        case "company_accounts_off":
+        case "company_accounts_unread":
+          return COMPANY_WORDS.en(notice);
         case "test":
           return {
             title: "This is a test notice",
@@ -362,7 +369,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "app_disconnected":
           return {
             title: "Slack 通知がオフになりました",
-            body: `${notice.facts.by_name} さんが${workspace}の Werft アプリを Slack から解除しました。このアプリからの最後の通知です。アプリを再インストールするまで、セキュリティ通知はコンソールにのみ表示されます。心当たりがない場合は、本人か別のオーナーに確認してください。`,
+            body: `${notice.facts.by_name} さんが${workspace}の Werft 通知アプリを Slack から解除しました。このアプリからの最後の通知です。アプリを再インストールするまで、セキュリティ通知はコンソールにのみ表示されます。心当たりがない場合は、本人か別のオーナーに確認してください。`,
             link: "Slack 設定を開く",
             path: SETTINGS_PATH,
           };
@@ -375,6 +382,9 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
           };
         case "member_access_ended":
           return ACCESS_WORDS.ja(notice.facts);
+        case "company_accounts_off":
+        case "company_accounts_unread":
+          return COMPANY_WORDS.ja(notice);
         case "test":
           return {
             title: "テスト通知です",

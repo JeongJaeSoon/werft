@@ -54,6 +54,10 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/look-around-posts.ts`]: 2,
     [`${db}/mention-turn-retries.ts`]: 2,
     [`${db}/muted-lines.ts`]: 1,
+    // The name of a person's own routine, to that person alone.
+    [`${db}/person-routine-lines.ts`]: 1,
+    // To that person alone, and names no draft.
+    [`${db}/assistant-deletions.ts`]: 1,
     [`${db}/routine-proposals.ts`]: 1,
     [`${db}/routine-run-notices.ts`]: 4,
     // What a person asked for in the thread itself, or pressed there.
@@ -178,6 +182,8 @@ test("each call that writes in Slack is one of these", () => {
     [`${slack}/slack-owner-card.ts`]: 3,
     // The window of a request, to a presser its card would take an answer of.
     [`${slack}/slack-request-window.ts`]: 3,
+    // The window of a routine draft, to a presser judged as its [Start] is.
+    [`${slack}/slack-routine-proposal-window.ts`]: 3,
     // `postWerftEphemeral` and the post in it, for the callers listed here.
     [`${slack}/slack-sender-name.ts`]: 2,
     // The workspace's own app, to one member of their own account, and what

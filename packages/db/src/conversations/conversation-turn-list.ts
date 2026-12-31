@@ -22,7 +22,11 @@ import {
 } from "../cursors.ts";
 import { closedCallCost } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { auditSlackTextHidden, sessionCleanupHid } from "../sessions/index.ts";
+import {
+  auditSlackTextHidden,
+  sessionCleanupHid,
+  turnToldOfUpdate,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   cameInLate,
@@ -466,6 +470,12 @@ export function createPostgresConversationTurnListStore(
         sql`${agentTurns(input.workspaceId, input.agentId)}
           AND ${conversationSeenBy(input.viewer, sql`c`)}
           ${
+            input.viewer.guest === undefined
+              ? sql``
+              : sql`AND NOT (ct.decision IS NOT DISTINCT FROM 'propose_routine'
+                  AND ${turnToldOfUpdate(sql`ct.id`)})`
+          }
+          ${
             input.rootKinds === null
               ? sql``
               : sql`AND EXISTS (
@@ -507,8 +517,15 @@ export function createPostgresConversationTurnListStore(
         ),
       );
       if (row === undefined) return null;
-      const [detail = null] = await detailsOf([row]);
-      return detail;
+      const [detail] = await detailsOf([row]);
+      if (detail === undefined) return null;
+      const [told] = rowsOf<{ of_update: boolean }>(
+        await db.execute(
+          sql`SELECT ${turnToldOfUpdate(sql`ct.id`)} AS of_update
+            FROM conversation_turns ct WHERE ct.id = ${row.id}::uuid`,
+        ),
+      );
+      return { ...detail, toldOfUpdate: told?.of_update !== false };
     },
 
     async conversationPage(input) {

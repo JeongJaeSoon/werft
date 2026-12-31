@@ -31,11 +31,15 @@ import {
 import {
   EGRESS_BUDGET_WAIT_HEADER,
   EGRESS_EXCHANGE_CALL_HEADER,
+  EGRESS_EXCHANGE_ID_HEADER,
   EGRESS_MCP_SESSION_ACCOUNT_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
+  EGRESS_TOOL_INPUT_HEADER,
+  headerOf,
   proxyKeepsTo,
   REGISTERED_REDIRECTS,
   REGISTERED_UPSTREAM_ROUTES,
+  TOOL_INPUT,
 } from "./headers.ts";
 import { problem, readAtMost, undecided } from "./http.ts";
 import {
@@ -53,6 +57,12 @@ import { authorizeProvider, lineFailedFor } from "./provider.ts";
 import { noteRefusal } from "./refusal.ts";
 import { noteThrottle } from "./throttle.ts";
 import { endedCallOf, recordUsage, usageReportSchema } from "./usage.ts";
+import {
+  answerWebAddresses,
+  EGRESS_WEB_ADDRESSES_PATH,
+  MAX_REPORT_BODY_BYTES,
+} from "./web-addresses.ts";
+import { grantWebRead, webReadRequestSchema } from "./web-read.ts";
 
 export type { EgressAuthorizerDeps } from "./deps.ts";
 export {
@@ -103,7 +113,8 @@ export const EGRESS_EXCHANGES_PATH = "/exchanges";
 // where this route answers, and a proxy asks only of a grant that says so.
 export const EGRESS_PRIVATE_DENY_PATH = "/private-deny";
 // A token, a purpose and, for the object store, one S3 request line and its
-// headers; anything bigger is not a request from the proxy.
+// headers; anything bigger is not a request from the proxy, but for a report
+// of what came out of a tool.
 const MAX_BODY_BYTES = 16 * 1024;
 // The proxy waits for this before the worker's request goes anywhere, so a
 // slow database answers 503 rather than holding the engine's call open. Under
@@ -208,6 +219,8 @@ const authorizeRequestSchema = z.union([
       push: z.literal(true).optional(),
     })
     .strict(),
+  // One page of the assistant's: the token stands for its address.
+  webReadRequestSchema,
   // The judge's own calls: a judgment token, never a session's.
   z
     .object({ token: tokenSchema, purpose: z.literal("judgment") })
@@ -323,6 +336,8 @@ export function createEgressAuthorizer(
         (url.pathname !== EGRESS_MODEL_CALLS_PATH ||
           deps.modelCalls === undefined) &&
         (url.pathname !== EGRESS_EXCHANGES_PATH || exchanges === undefined) &&
+        (url.pathname !== EGRESS_WEB_ADDRESSES_PATH ||
+          deps.webAddresses === undefined) &&
         (url.pathname !== EGRESS_PRIVATE_DENY_PATH ||
           deps.privateDeny === undefined))
     ) {
@@ -347,7 +362,9 @@ export function createEgressAuthorizer(
     const most =
       url.pathname === EGRESS_MCP_TOOL_LISTS_PATH
         ? MAX_TOOL_LIST_BYTES
-        : MAX_BODY_BYTES;
+        : url.pathname === EGRESS_WEB_ADDRESSES_PATH
+          ? MAX_REPORT_BODY_BYTES
+          : MAX_BODY_BYTES;
     const declared = Number(request.headers.get("content-length") ?? "0");
     if (!Number.isFinite(declared) || declared > most) {
       return problem(413, "PAYLOAD_TOO_LARGE", "Request body is too large");
@@ -428,6 +445,9 @@ export function createEgressAuthorizer(
     if (url.pathname === EGRESS_MODEL_CALLS_PATH && deps.modelCalls) {
       return answerModelCall(deps.modelCalls, text, answerWithin);
     }
+    if (url.pathname === EGRESS_WEB_ADDRESSES_PATH && deps.webAddresses) {
+      return answerWebAddresses(deps.webAddresses, text, answerWithin);
+    }
     if (url.pathname === EGRESS_EXCHANGES_PATH && exchanges !== undefined) {
       let body: z.infer<typeof exchangeRequestSchema>;
       try {
@@ -501,6 +521,17 @@ export function createEgressAuthorizer(
             return deps.gateway.authorizeMcpEgress({
               ...body,
               ...(sessionAccount === null ? {} : { sessionAccount }),
+              toolInput: proxyKeepsTo(request, TOOL_INPUT),
+              inputHash: headerOf(
+                request,
+                EGRESS_TOOL_INPUT_HEADER,
+                sha256HexSchema,
+              ),
+              exchangeId: headerOf(
+                request,
+                EGRESS_EXCHANGE_ID_HEADER,
+                z.uuid(),
+              ),
               registeredUpstream: proxyKeepsTo(request, "registered-upstream"),
               registeredPrivateUpstream: proxyKeepsTo(
                 request,
@@ -525,6 +556,8 @@ export function createEgressAuthorizer(
                 ),
               })
               .then((grant) => withRedirectHosts(deps, request, grant));
+          case "web_read":
+            return grantWebRead(deps.webReads, body.token);
           case "judgment":
             return deps.gateway.authorizeJudgmentEgress({
               ...body,

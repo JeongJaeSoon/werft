@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CONFIRMED_HAND_OFF_REQUEST_TOOL,
+  CONFIRMED_WEB_READ_REQUEST_TOOL,
   type ControlIntent,
   type PermissionGrant,
   type RuntimeConfig,
@@ -201,44 +202,71 @@ describe("WorkerHost: a call auto mode refused", () => {
     expect(runtime.permissionDecisions).toEqual([DENIED]);
   });
 
-  test("what is written to another agent is held too, and a person's allow of the very call from its parked turn answers it, once", async () => {
-    const tool = CONFIRMED_HAND_OFF_REQUEST_TOOL;
-    const input = { agent_id: "agent", title: "Sales", request: "Add up." };
-    const written: ScriptedPermission = {
-      input,
-      requestId: "sdk-written",
-      tool,
-      toolUseId: "toolu_written",
-      held: true,
-    };
-    const { gateway, host, runtime } = harness([
-      written,
-      { ...written, requestId: "sdk-again", toolUseId: "toolu_again" },
-    ]);
-    gateway.grants = [
-      {
-        request_id: "req_parked_written",
-        turn_id: "1",
+  const KEEP = "mcp__notes__keep";
+  test.each([
+    ["what is written to another agent", CONFIRMED_HAND_OFF_REQUEST_TOOL],
+    ["[보안] a web address to read", CONFIRMED_WEB_READ_REQUEST_TOOL],
+    ["[보안] a tool the server says to ask about before each call", KEEP],
+  ])(
+    "%s is held too, and a person's allow of the very call from its parked turn answers it, once",
+    async (_, tool) => {
+      const input = { agent_id: "agent", title: "Sales", request: "Add up." };
+      const written: ScriptedPermission = {
+        input,
+        requestId: "sdk-written",
         tool,
-        input_hash: approvalInputHash(tool, input),
-        policy_digest: DIGEST,
-      },
-    ];
-    gateway.enqueue("hand it on");
-    const loop = host.runLoop();
-    await waitFor(() => gateway.registrations.length === 1, "the second ask");
-    expect(runtime.permissionDecisions).toMatchObject([{ behavior: "allow" }]);
-    gateway.answer({
-      request_id: gateway.registrations[0]?.request_id ?? "",
-      kind: "permission",
-      decision: "deny",
-    });
-    await loop;
-    expect(runtime.permissionDecisions).toMatchObject([
-      { behavior: "allow" },
-      DENIED,
-    ]);
-  });
+        toolUseId: "toolu_written",
+        held: true,
+      };
+      const { auth } = CONFIG.provider;
+      if (auth.kind !== "egress_token") throw new Error("no route token");
+      const runtimeConfig: RuntimeConfig = {
+        ...CONFIG,
+        tools: ["Bash", KEEP],
+        mcp_servers: [
+          {
+            name: "notes",
+            endpoint: "https://notes.example.com/mcp",
+            binding: `sha256:${"0".repeat(64)}`,
+            access: auth,
+            asks: [KEEP],
+          },
+        ],
+      };
+      const { gateway, host, runtime } = harness(
+        [
+          written,
+          { ...written, requestId: "sdk-again", toolUseId: "toolu_again" },
+        ],
+        new FakeWorkerGateway({ runtimeConfig }),
+      );
+      gateway.grants = [
+        {
+          request_id: "req_parked_written",
+          turn_id: "1",
+          tool,
+          input_hash: approvalInputHash(tool, input),
+          policy_digest: permissionPolicyDigest(runtimeConfig),
+        },
+      ];
+      gateway.enqueue("hand it on");
+      const loop = host.runLoop();
+      await waitFor(() => gateway.registrations.length === 1, "the second ask");
+      expect(runtime.permissionDecisions).toMatchObject([
+        { behavior: "allow" },
+      ]);
+      gateway.answer({
+        request_id: gateway.registrations[0]?.request_id ?? "",
+        kind: "permission",
+        decision: "deny",
+      });
+      await loop;
+      expect(runtime.permissionDecisions).toMatchObject([
+        { behavior: "allow" },
+        DENIED,
+      ]);
+    },
+  );
 
   test("under a server that parks such a wait, a park while it waits cuts the turn there and leaves the request open for the turn that carries it on", async () => {
     const { gateway, host, runtime } = harness(

@@ -1,4 +1,8 @@
-import { permissionModeOf, specSourceSchema } from "@werft-ai/contracts";
+import {
+  authorizationSubjectSchema,
+  permissionModeOf,
+  specSourceSchema,
+} from "@werft-ai/contracts";
 import { type CallApproval, permissionEffect } from "@werft-ai/platform";
 import { approvalInputHash } from "@werft-ai/runtime-core";
 import { and, desc, eq, or, sql } from "drizzle-orm";
@@ -19,6 +23,14 @@ import { sessionAllowCovers } from "./request-places.ts";
 import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import { turnCallerRefusal } from "./turn-caller-limit.ts";
 import { rememberedOffer } from "./unspent-grants.ts";
+
+/** The person an allow was given by; null for one that names none. */
+export function allowGiverOf(subject: unknown): string | null {
+  const read = authorizationSubjectSchema.safeParse(subject);
+  if (!read.success) return null;
+  const { actor_user_id, principal } = read.data;
+  return actor_user_id ?? (principal?.kind === "user" ? principal.id : null);
+}
 
 /**
  * What lets a built-in server run a call a person must approve, read from the

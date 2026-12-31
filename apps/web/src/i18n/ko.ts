@@ -28,6 +28,7 @@ import { agentSlackKo } from "./agent-slack.ts";
 import { agentSpokeFirstKo } from "./agent-spoke-first.ts";
 import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
+import { assistantKo } from "./assistant.ts";
 import { auditExportKo } from "./audit-export.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { auditViewKo } from "./audit-view.ts";
@@ -48,6 +49,7 @@ import { hiddenConversationsKo } from "./hidden-conversations.ts";
 import { homeKo } from "./home.ts";
 import { inboxKo } from "./inbox.ts";
 import { linkedKo } from "./linked.ts";
+import { loginDirectoryKo } from "./login-directory.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
 import { loginSessionsKo } from "./login-sessions.ts";
@@ -531,8 +533,10 @@ export const ko = {
   ...loginSessionsKo,
   ...dmKo,
   ...dmTalkKo,
+  ...assistantKo,
   ...rosterKo,
   ...loginMethodsKo,
+  ...loginDirectoryKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
   ...budgetZeroKo,

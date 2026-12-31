@@ -35,6 +35,7 @@ export {
   memoryFolderFull,
 } from "./limits.ts";
 export {
+  folderKeptFromGuests,
   type HeldMemoryFolder,
   MEMORY_FOLDER_DIRECTORIES,
   MEMORY_FOLDER_TABLE,
@@ -50,6 +51,8 @@ export {
   memoryPlanOf,
   memorySavingOf,
   sameMemoryFolder,
+  soleReaderOf,
+  UPDATE_NOT_SAVED,
 } from "./memory-folders.ts";
 export type {
   MemoryAccessStore,

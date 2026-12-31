@@ -53,6 +53,8 @@ describe("values already handed out", () => {
       wct_: mint("conversationTurnToken"),
       wec_: mint("conversationCallToken"),
       wet_: mint("titleToken"),
+      wew_: mint("webReadToken"),
+      wdt_: mint("directoryToken"),
     };
     const odd = Object.entries(issued).filter(
       ([prefix, value]) =>
@@ -159,6 +161,9 @@ describe("the one definition", () => {
     "packages/db/src/sessions/archive-objects.ts": ["an object's name"],
     "packages/db/src/sessions/audit-export-key.ts": [
       "the key the audit export's marks are proved with",
+    ],
+    "packages/db/src/sessions/web-address-key.ts": [
+      "the key web addresses are compared with",
     ],
     "packages/db/src/sessions/workspace-stamp.ts": [
       "a mark that tells one kept workspace from another",

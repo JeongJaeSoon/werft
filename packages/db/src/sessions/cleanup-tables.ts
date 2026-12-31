@@ -79,11 +79,15 @@ export const SESSION_TABLES_ON_PURGE = {
   // figures would not add up to them.
   model_call_day_places: "keep",
   no_approver_notices: "purge",
-  package_update_sessions: "purge",
+  // That it updated a repository's packages, by id: a session that goes on
+  // from it holds what it said.
+  package_update_sessions: "keep",
   // But for a denied permission request, which stays emptied: the metrics
   // count its call as denied by it.
   pending_requests: "purge",
   permission_grants: "purge",
+  // As a routine's runs below.
+  person_routine_runs: "keep",
   provider_exchanges: "keep",
   pull_requests: "keep",
   push_follow_ups: "purge",
@@ -135,6 +139,9 @@ export const SESSION_TABLES_ON_PURGE = {
   tool_descriptions: "keep",
   turn_continuations: "purge",
   unassigned_sessions: "purge",
+  // Digests of web addresses, and the few reads under way.
+  web_addresses: "purge",
+  web_read_grants: "purge",
   // Tokens of an attempt, nothing a reader sees; no aggregate trigger.
   worker_credentials: "purge",
   // Operator record of an image; its execution_id names no session row.

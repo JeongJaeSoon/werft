@@ -4,8 +4,10 @@ import {
 } from "@werft-ai/contracts";
 import {
   IN_FLIGHT_STATUSES,
+  isUpdateTitle,
   REQUEST_DENIED,
   type StoredWork,
+  soleReaderOf,
   WORK_TEXT_CHARS,
   type WorkPlace,
   type WorkQuery,
@@ -34,6 +36,7 @@ import {
   sessionCleanedUp,
   shareScopeOf,
   toldSession,
+  turnToldOfUpdate,
   waitsForPerson,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -50,6 +53,7 @@ import { conversationSessionSourceParticipation } from "./session-source-partici
 import { standaloneTaskOf } from "./standalone-tasks.ts";
 import { handedUnknownMemory } from "./talk-messages.ts";
 import { addressesToldTo } from "./told-addresses.ts";
+import { channelsOfWork } from "./work-reads.ts";
 
 /** Read past what is shown, for a secret across its end to be masked whole. */
 const READ_CHARS = WORK_TEXT_CHARS + 8_192;
@@ -148,7 +152,7 @@ const shownText = (text: SQL, stand: SQL) =>
 
 /** A person alone reads all they see of a work; others less of some. */
 const alone = ({ audiences }: WorkPlace) =>
-  audiences.every(({ kind }) => kind === "person");
+  audiences.every((audience) => soleReaderOf(audience) !== null);
 
 /**
  * Asked of one row after the other. Left to the planner, the rules are turned
@@ -273,10 +277,7 @@ function tasksOf(db: Database, place: WorkPlace, words: readonly string[]) {
         FROM session_outcomes pr
         WHERE pr.session_id = ${s}.id AND pr.type = 'github_pull_request')
         AS pull_requests,
-      CASE WHEN NOT ${s}.closed_to_guests OR ${s}.told_channel_ids IS NOT NULL
-        THEN ARRAY(SELECT pc.channel_id FROM conversations pc
-            WHERE pc.id = ${s}.parent_conversation_id AND pc.kind = 'channel')
-          || coalesce(${s}.told_channel_ids, '{}') END AS channels,
+      ${channelsOfWork(s)} AS channels,
       (${s}.stays_private OR (${shareScopeOf("sessions")} = 'private'
         AND ${handedUnknownMemory(sql`${s}.id`)})) AS stays_private,
       ${wordless} AS wordless,
@@ -323,7 +324,7 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
     THEN 'proposed' ELSE 'not_taken_up' END`;
   // One made from what other channels said is told on only where its card is.
   const here = place.audiences.map((audience) => {
-    if (audience.kind === "person") return sql`true`;
+    if (soleReaderOf(audience) !== null) return sql`true`;
     return "channelId" in audience && audience.channelId !== undefined
       ? sql`(c.team_id = ${audience.slackTeamId} AND c.channel_id = ${audience.channelId})`
       : sql`false`;
@@ -368,7 +369,8 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
         NOT IN ('source_deleted', ${UNPOSTED_REASONS_SQL}))
       AND NOT ${topicIdHidden(sql`p.topic_id`)} AND NOT ${proposalOfHidden()}
       AND ${conversationToldTo(db, place, sql`c`, place.audiences, place.viewers)}
-      AND (NOT coalesce(l.closed_to_guests, false)
+      AND (NOT (coalesce(l.closed_to_guests, false)
+          OR ${turnToldOfUpdate(sql`p.turn_id`)})
         OR (${sql.join(here, sql` AND `)}))`,
   };
 }
@@ -477,6 +479,16 @@ export function createPostgresWorkStore(db: Database): WorkStore {
         ].filter((sources) => sources !== null),
         channels: row.channels,
         staysPrivate: row.stays_private,
+        ...((row.title === null || isUpdateTitle(row.title)) &&
+          !row.request &&
+          !first?.text &&
+          !row.answer &&
+          // A question is in its own words; a tool's name is not.
+          !waitsFor.some(
+            ({ kind, what }) => kind === "question" && what !== null,
+          ) &&
+          requests.length === 0 &&
+          row.pull_requests === null && { statusOnly: true as const }),
       };
     });
   }

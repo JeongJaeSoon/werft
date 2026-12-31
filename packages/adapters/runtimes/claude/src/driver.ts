@@ -110,6 +110,8 @@ export type RuntimeHooks = {
   onPermission(request: PermissionRequest): Promise<PermissionDecision>;
   /** An MCP server asked a person about a call it was sent. */
   onMcpAsk?: (ask: McpAsk) => Promise<McpAskAnswer>;
+  /** `McpAskHost.takeAllowed`. */
+  takeAllowed?: (toolUseId: string) => boolean;
   /** An allow's note was handed to the model with its call's result, or its call ended without one. */
   noteSettled?: (toolUseId: string, delivered: boolean) => void;
   /** The main thread's ScheduleWakeup call returned this, unread. */

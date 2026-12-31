@@ -9,10 +9,25 @@ export {
   endRoutinesOfAgent,
   lockRoutinesOfAgent,
 } from "./deleted-agent-routines.ts";
-export { recordChannelFindings } from "./look-around-channels.ts";
+export {
+  recordChannelFindings,
+  turnsOfRunsReads,
+} from "./look-around-channels.ts";
 export { lookAroundKeptFrom, lookAroundRowKept } from "./look-around-kept.ts";
 export { noteUnreadTarget } from "./look-around-marks.ts";
 export { UNREAD_TOLD_WITHIN } from "./look-around-reads.ts";
+export {
+  type NamedPersonRun,
+  namedPersonRuns,
+  openedByPersonRoutine,
+  withPersonRoutine,
+} from "./person-routine-names.ts";
+export {
+  deleteDraftsOf,
+  deleteDraftsOfTopics,
+  draftCameOf,
+  placeDraftsOf,
+} from "./person-routine-store.ts";
 export {
   leaveRoutineContinue,
   routineDigestHandled,
@@ -64,3 +79,5 @@ export async function readStartingRoutines(
     scheduleText: `${routineScheduleText(routine.schedule)} (${routine.timeZone})`,
   }));
 }
+export { createPostgresAssistantRoutineCalls } from "./assistant-routine-calls.ts";
+export { createPostgresPersonRoutineStore } from "./person-routine-store.ts";

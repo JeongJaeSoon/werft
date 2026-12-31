@@ -1,3 +1,4 @@
+import type { UserId } from "@werft-ai/contracts";
 import type {
   FollowUpItem,
   ListFollowUpsResponse,
@@ -8,16 +9,23 @@ import {
   createPostgresAgentGitHubStore,
   createPostgresAgentStore,
   createPostgresAgentWorkspaceMcpStore,
+  createPostgresAssistantStore,
   createPostgresFollowUpStore,
+  createPostgresPersonRoutineStore,
   createPostgresRoutineStore,
+  createPostgresSharedChannelReader,
   createPostgresSurfaceBindingStore,
   type Database,
 } from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
   type Caller,
+  type ChannelGuestsReadable,
+  type ChannelSharingReadable,
   channelNameGate,
+  channelSharingNow,
   createConversationFollowUpService,
+  createPersonRoutineService,
   createRoutineService,
   FOLLOW_UP_WAKING,
   SessionServiceError,
@@ -36,6 +44,9 @@ export type ScheduledWorkDeps = {
   /** Tells a public channel from one only its members turn a routine on in. */
   startChannels: SessionStartChannels;
   bindings?: SurfaceBindingStore & SurfaceBindingReads;
+  /** Who is in the channel a routine is turned back on in; for a role that takes such a press. */
+  sharing?: ChannelSharingReadable;
+  guestsIn?: ChannelGuestsReadable["guestsIn"];
   /** Whether a look back wakes its agent now; tests alone name another. */
   followUps?: typeof FOLLOW_UP_WAKING;
 };
@@ -69,17 +80,29 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
     budgets: createPostgresAgentBudgetStore(db),
     members: deps.channelMembers,
     channelNames: channelNameGate(deps.startChannels),
+    sharingOf:
+      deps.sharing === undefined
+        ? async () => null
+        : channelSharingNow({
+            sharing: deps.sharing,
+            switchesOf: createPostgresSharedChannelReader(db).switchesOf,
+          }),
+    guestsIn: deps.guestsIn ?? (async () => "unknown"),
     // Only making a routine and running one now ask these, and neither is
     // done here.
     threads: { find: async () => "unavailable" },
-    sharingOf: async () => null,
-    guestsIn: async () => "unknown",
     watchChannel: async () => "not_in_channel",
     runs: {
       placeOf: async () => ({ block: "place_unreachable" }),
       watched: async () => ({ unreadable: [] }),
       packageUpdates: async () => ({ block: "unchanged" }),
     },
+  });
+  const personRoutineStore = createPostgresPersonRoutineStore(db);
+  const personRoutines = createPersonRoutineService({
+    authorization,
+    assistants: createPostgresAssistantStore(db),
+    store: personRoutineStore,
   });
   const followUps = createConversationFollowUpService({
     authorization,
@@ -134,6 +157,18 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
       }
     },
 
+    /** The person's own routines with the assistant; none of another agent. */
+    async own(workspaceId: string, agentId: string, userId: UserId) {
+      const read = await personRoutineStore.ofPerson({
+        workspaceId,
+        agentId,
+        userId,
+      });
+      return read.flatMap(({ routine }) =>
+        routine.state === "on" || routine.state === "paused" ? [routine] : [],
+      );
+    },
+
     /** Whether the person may stop a look back someone else asked for. */
     manages: (caller: Caller, agentId: string) =>
       wouldAllow(authorization, caller, "routine.pause", {
@@ -143,20 +178,27 @@ export function consoleScheduledWork(deps: ScheduledWorkDeps) {
 
     /**
      * `unchanged`: another press moved it there first. `refused` says
-     * neither why nor whether there is such a thing.
+     * neither why nor whether there is such a thing. `moved_unposted`: a
+     * routine on again whose runs post nothing in its channel.
      */
     async move(
       caller: Caller,
       agentId: string,
       { act, id }: HomeMove,
-    ): Promise<"moved" | "unchanged" | "refused"> {
+    ): Promise<"moved" | "moved_unposted" | "unchanged" | "refused"> {
       try {
-        const { receipt_id } = await (act === "follow_up_stop"
+        const answer = await (act === "follow_up_stop"
           ? followUps.cancel(caller, agentId, id)
           : act === "routine_pause"
-            ? routines.pause(caller, id)
+            ? routines.pause(caller, id).catch((error: unknown) => {
+                if (!refusedBy(error, UNSEEN)) throw error;
+                return personRoutines.pause(caller, id);
+              })
             : routines.resume(caller, id));
-        return receipt_id === null ? "unchanged" : "moved";
+        if (answer.receipt_id === null) return "unchanged";
+        return "unposted" in answer && answer.unposted
+          ? "moved_unposted"
+          : "moved";
       } catch (error) {
         if (refusedBy(error, MOVE_REFUSALS)) return "refused";
         throw error;

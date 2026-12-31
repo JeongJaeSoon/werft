@@ -12,16 +12,29 @@ export type FixtureAdmin = { userId: string } | { teamId: string };
 /** Inserts the agent and its manager row in one transaction; returns its id. */
 export async function fixtureAgent(
   db: Database,
-  values: typeof agents.$inferInsert,
+  values: Omit<typeof agents.$inferInsert, "managingTeamId"> & {
+    /** Of an agent; the assistant's is made for it. */
+    managingTeamId?: string | null;
+  },
   admin?: FixtureAdmin,
 ): Promise<string> {
   // Only the columns given are named, so a test on the schema of a migration
   // before a newer agents column still makes its agent.
   const columns = getTableColumns(agents);
-  const given = Object.entries(values).flatMap(([key, value]) => {
-    const column = columns[key as keyof typeof columns];
-    return value === undefined || !column ? [] : [{ column, value }];
-  });
+  const closed =
+    values.kind === "assistant"
+      ? ({
+          githubEnabled: false,
+          packagesEnabled: false,
+          dockerPolicy: "blocked",
+        } as const)
+      : {};
+  const given = Object.entries({ ...closed, ...values }).flatMap(
+    ([key, value]) => {
+      const column = columns[key as keyof typeof columns];
+      return value === undefined || !column ? [] : [{ column, value }];
+    },
+  );
   return db.transaction(async (tx) => {
     const [inserted] = rowsOf<{ id: string; workspace_id: string }>(
       await tx.execute(sql`
@@ -37,6 +50,7 @@ export async function fixtureAgent(
     );
     if (!inserted) throw new Error("fixture agent not inserted");
     const row = { id: inserted.id, workspaceId: inserted.workspace_id };
+    if (values.kind === "assistant") return row.id;
     // Its trigger writes this row, save where the test turned triggers off.
     const [off] = rowsOf<{ off: boolean }>(
       await tx.execute(

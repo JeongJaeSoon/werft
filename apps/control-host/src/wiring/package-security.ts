@@ -21,6 +21,7 @@ import {
   createPackageSecurityService,
   type DefaultBranchVersion,
   defaultBranchVersions,
+  type GitHubDependabotAlertsReadGate,
   type GitHubLockfileReadGate,
   type GitHubPullRequestChecksReadGate,
   type SessionService,
@@ -95,7 +96,10 @@ function advisoriesInUse(db: Database) {
 }
 
 export function wirePackageSecurity(
-  deps: Deps & { gate: GitHubPullRequestChecksReadGate; blocked(): void },
+  deps: Deps & {
+    gate: GitHubPullRequestChecksReadGate & GitHubDependabotAlertsReadGate;
+    blocked(): void;
+  },
 ) {
   const { db, logger } = deps;
   const advisories = startPackageAdvisories({
@@ -103,17 +107,25 @@ export function wirePackageSecurity(
     logger,
     url: packageAdvisoriesUrlFromEnv(process.env),
   });
+  const stopping = new AbortController();
   const findings = createPackageFindings({
     store: createPostgresPackageFindingsStore(db),
     gate: deps.gate,
     advisories: advisoriesInUse(db),
+    stopping: stopping.signal,
     logger,
   });
   const following = new Set<Promise<void>>();
   const looking = startPolling(
     LOOK_MS,
-    (stopped) => findings.pass(stopped),
+    () => findings.pass(),
     (error) => logger.warn("Package findings pass failed", { error }),
+  );
+  // Apart from the rest, which GitHub not answering here must not hold up.
+  const alerts = startPolling(
+    LOOK_MS,
+    () => findings.readDependabotAlerts(),
+    (error) => logger.warn("Dependabot alerts pass failed", { error }),
   );
   return {
     /** The authorizer's listener with the proxy's package reports in front. */
@@ -161,8 +173,16 @@ export function wirePackageSecurity(
     loops: [
       { name: "package-advisories", close: () => advisories.stop() },
       {
+        name: "dependabot-alerts",
+        close: () => {
+          stopping.abort();
+          return alerts.stop();
+        },
+      },
+      {
         name: "package-findings",
         close: async () => {
+          stopping.abort();
           await looking.stop();
           await Promise.all(following);
         },
@@ -181,6 +201,7 @@ export function wirePackageSecurity(
           store: createPostgresPackageSecurityStore(db),
           agentsUsing: createPostgresCatalogRepositoryStore(db).agentsUsing,
           startSession: sessions.createSession,
+          dependabotReadsAsked: () => alerts.wake(),
         }),
       ),
   };

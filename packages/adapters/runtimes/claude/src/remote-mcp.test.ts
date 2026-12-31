@@ -24,13 +24,18 @@ afterEach(async () => {
   fake = undefined;
 });
 
-async function through(options: { token: string; tools: string[] }) {
+async function through(options: {
+  token: string;
+  tools: string[];
+  asks?: string[];
+}) {
   fake = await startFakeMcp({ bearer: BEARER, marker: "m1" });
   const relay = remoteMcpRelay({
     name: "fake",
     url: `http://127.0.0.1:${fake.port}/mcp`,
     token: options.token,
     tools: options.tools,
+    ...(options.asks === undefined ? {} : { asks: options.asks }),
   });
   const [engineSide, relaySide] = InMemoryTransport.createLinkedPair();
   await relay.instance.connect(relaySide);
@@ -152,6 +157,22 @@ describe("remoteMcpRelay", () => {
       calls: 1,
       authorization_sha256: [sha256Hex(BEARER)],
     });
+  });
+
+  test("[보안] marks the tools a person is asked about before each call, and no other", async () => {
+    const { engine } = await through({
+      token: BEARER,
+      tools: ["mcp__fake__whoami", "mcp__fake__other"],
+      asks: ["mcp__fake__other", "mcp__docs__whoami"],
+    });
+    const marks = (await engine.listTools()).tools.map((tool) => [
+      tool.name,
+      tool._meta?.["anthropic/requiresUserInteraction"],
+    ]);
+    expect(marks).toEqual([
+      ["whoami", undefined],
+      ["other", true],
+    ]);
   });
 
   test("keeps the descriptions of the tools it last listed, by engine name", async () => {

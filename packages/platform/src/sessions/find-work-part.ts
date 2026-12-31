@@ -6,7 +6,11 @@ import {
   type WerftMcpPart,
   type WorkFinder,
 } from "../extensions/index.ts";
-import type { MemoryAudience } from "../memory/index.ts";
+import {
+  type MemoryAudience,
+  soleReaderOf,
+  UPDATE_NOT_SAVED,
+} from "../memory/index.ts";
 import type { SessionPlaceReaders } from "./ports/session-place-readers.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import type {
@@ -65,8 +69,7 @@ export function aloneThere(
     others.length === 0 &&
     audiences.length > 0 &&
     audiences.every(
-      (audience) =>
-        audience.kind === "person" && audience.userId.toLowerCase() === asker,
+      (audience) => soleReaderOf(audience)?.toLowerCase() === asker,
     )
     ? asker
     : null;
@@ -79,7 +82,10 @@ export function aloneThere(
  */
 export function findWorkPart(deps: {
   finder: AgentWorkFinder;
-  reads: Pick<WorkReadStore, "callingTurn" | "keepForSession">;
+  reads: Pick<
+    WorkReadStore,
+    "callingTurn" | "keepForSession" | "updateNotSaved"
+  >;
   readers: SessionPlaceReaders;
   authorization: AuthorizationPolicy;
 }): WerftMcpPart {
@@ -119,6 +125,8 @@ export function findWorkPart(deps: {
           };
         },
         keep: (call, _place, works) => deps.reads.keepForSession(call, works),
+        memoryNote: async (call) =>
+          (await deps.reads.updateNotSaved(call)) ? UPDATE_NOT_SAVED : null,
       }),
     ],
   };

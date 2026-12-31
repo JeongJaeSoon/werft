@@ -108,6 +108,7 @@ import {
 } from "./agent-spoke-first.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
+import { assistantEn, assistantJa, assistantKo } from "./assistant.ts";
 import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
@@ -159,6 +160,11 @@ import { inboxEn, inboxJa, inboxKo } from "./inbox.ts";
 import { ja, slackJa } from "./ja.ts";
 import { ko, slackKo } from "./ko.ts";
 import { linkedEn, linkedJa, linkedKo } from "./linked.ts";
+import {
+  loginDirectoryEn,
+  loginDirectoryJa,
+  loginDirectoryKo,
+} from "./login-directory.ts";
 import {
   loginMethodsEn,
   loginMethodsJa,
@@ -483,6 +489,15 @@ describe("i18n", () => {
       expect([locale, password[locale].test(text)]).toEqual([locale, false]);
       // Someone who cannot sign in any way they had is told whom to ask.
       expect(text.toLowerCase()).toContain(catalog["role.owner"].toLowerCase());
+    }
+  });
+
+  test("a refused sign-in, and a refused invite, name where whoever uses Werft already connects the account", () => {
+    for (const locale of LOCALES) {
+      const catalog = catalogs[locale];
+      const place = `${catalog["nav.account"]} > ${catalog["nav.loginMethods"]}`;
+      expect(catalog["login.provider.rejected"]).toContain(place);
+      expect(catalog["invite.provider.refused"]).toContain(place);
     }
   });
 
@@ -984,10 +999,12 @@ describe("i18n", () => {
         personalMcpKo,
         mcpToolChangesKo,
         loginMethodsKo,
+        loginDirectoryKo,
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
         dmTalkKo,
+        assistantKo,
         rosterKo,
         executionLimitsKo,
         slackApprovalsKo,
@@ -1081,10 +1098,12 @@ describe("i18n", () => {
         personalMcpJa,
         mcpToolChangesJa,
         loginMethodsJa,
+        loginDirectoryJa,
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
         dmTalkJa,
+        assistantJa,
         rosterJa,
         executionLimitsJa,
         slackApprovalsJa,
@@ -1178,10 +1197,12 @@ describe("i18n", () => {
         personalMcpEn,
         mcpToolChangesEn,
         loginMethodsEn,
+        loginDirectoryEn,
         loginProvidersEn,
         loginSessionsEn,
         dmEn,
         dmTalkEn,
+        assistantEn,
         rosterEn,
         executionLimitsEn,
         slackApprovalsEn,

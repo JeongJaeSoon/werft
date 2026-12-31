@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import {
+  type ADDRESS_DM_TO,
   addressRequestsCancelledDmKey,
   addressRequestsCancelledText,
   addressRequestsDecidedDmKey,
@@ -45,7 +46,7 @@ async function tellAskers(
   input: {
     agentId: string;
     tellings: readonly Telling[];
-    tells: "addresses.cancelled" | "addresses.decided";
+    tells: keyof typeof ADDRESS_DM_TO;
     textOf: (locale: UserLocale, agent: string, addresses: string[]) => string;
   },
 ): Promise<void> {

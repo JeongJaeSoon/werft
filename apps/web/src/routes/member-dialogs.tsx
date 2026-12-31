@@ -16,6 +16,7 @@ import {
 import type { ReactNode } from "react";
 import { memberDepartureQuery, queryKeysOf } from "../api/queries.ts";
 import { roleLabel } from "../auth/guard.tsx";
+import { NO_OTHER_WAY } from "../components/company-account-apart.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
@@ -161,6 +162,7 @@ function LeftToSee({ member }: { readonly member: MemberRow }) {
 
 function Returning({ member }: { readonly member: MemberRow }) {
   const { t } = useI18n();
+  const { new_account: anew, way_in: wayIn } = member.company_account ?? {};
   const teams = member.teams?.map((team) => team.name).join(", ");
   return (
     <>
@@ -171,6 +173,17 @@ function Returning({ member }: { readonly member: MemberRow }) {
             : roleLabel(t, member.role as WorkspaceRole),
         })}
       </Line>
+      {anew || wayIn ? (
+        <span className="my-3 block text-foreground [overflow-wrap:anywhere]">
+          {t(
+            wayIn === "none" || wayIn === "earlier"
+              ? NO_OTHER_WAY[wayIn]
+              : anew
+                ? "members.companyAccount.notLinked"
+                : "members.companyAccount.connects",
+          )}
+        </span>
+      ) : null}
       {teams === undefined ? null : (
         <Line>
           {teams === ""
@@ -181,7 +194,7 @@ function Returning({ member }: { readonly member: MemberRow }) {
       <Line>{t("members.enableSessions")}</Line>
       <span className="mt-3 block">
         <Line>{t("members.enableGone")}</Line>
-        <Line>{t("members.enableReconnect")}</Line>
+        {wayIn === "none" ? null : <Line>{t("members.enableReconnect")}</Line>}
       </span>
     </>
   );

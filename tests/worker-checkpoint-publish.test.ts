@@ -9,12 +9,21 @@ import type {
   RuntimeConfig,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
+import { createPostgresCheckpointStore } from "@werft-ai/db";
+import { testWorkerGateway } from "@werft-ai/db/testing/gateway";
+import {
+  confirmExecutionGone,
+  launchSession,
+} from "@werft-ai/db/testing/launches";
+import { sampleAppCatalog, sendInput } from "@werft-ai/db/testing/sessions";
+import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   type CheckpointPointer,
   type CheckpointStore,
   createCheckpointService,
   IDLE_BACKGROUND_WAIT_MS,
   restorePlanOnWire,
+  serviceCheckpointVerifier,
 } from "@werft-ai/platform";
 import {
   type CommitCheckpoint,
@@ -35,11 +44,14 @@ import {
   textReply,
   toolReply,
 } from "@werft-ai/testkit/fake-anthropic";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
 
+import { createApiApp } from "../apps/control-host/src/api/app.ts";
+import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import {
   checkpointFingerprints,
   imageRuntime,
@@ -51,6 +63,7 @@ import type {
   WorkerTimeouts,
 } from "../apps/worker/src/config.ts";
 import { EngineProcesses } from "../apps/worker/src/engine-processes.ts";
+import { HttpWorkerGatewayClient } from "../apps/worker/src/gateway-client.ts";
 import { SessionCheckpoints } from "../apps/worker/src/session-checkpoints.ts";
 import {
   type FakeCheckpointProtocol,
@@ -58,6 +71,7 @@ import {
 } from "../apps/worker/src/testing/fake-gateway.ts";
 import {
   WorkerHost,
+  type WorkerHostOptions,
   type WorkerLogger,
 } from "../apps/worker/src/worker-host.ts";
 import { OUTSIDE_TURN_CHECKPOINT } from "../apps/worker/src/worker-host-types.ts";
@@ -66,6 +80,10 @@ import {
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type WorkspaceCaptureLimits,
 } from "../apps/worker/src/workspace-capture.ts";
+import {
+  type LifecycleStep,
+  sessionLifecycle,
+} from "../packages/db/src/testing/session-lifecycle.ts";
 
 /**
  * Workers as the composition root wires them: the real Agent SDK against a
@@ -260,11 +278,15 @@ function workerOn(input: {
   stampedWith?: (
     config: WorkerConfig,
   ) => ConstructorParameters<typeof SessionCheckpoints>[0]["fingerprint"];
-  gateway: FakeWorkerGateway;
+  gateway: WorkerHostOptions["gateway"];
   generation: number;
   home: string;
+  /** The launch a scheduler reserved; none of its own by default. */
+  launch?: { executionId: string; nonce: string };
   limits?: WorkspaceCaptureLimits;
   logger: WorkerLogger;
+  repositoryTransport?: () => string;
+  sessionId?: string;
   workspace: string;
 }): WorkerHost {
   const { gateway, home, logger, workspace } = input;
@@ -274,8 +296,12 @@ function workerOn(input: {
     runtime: { claudeConfigDir: home, cwd: workspace, home },
   } as WorkerConfig;
   const engines = new EngineProcesses();
-  const prepared = new GitWorkspace(workspace, "CLAUDE.md");
-  const prefix = `sessions/${SESSION_ID}/`;
+  const prepared = new GitWorkspace(
+    workspace,
+    "CLAUDE.md",
+    input.repositoryTransport,
+  );
+  const prefix = `sessions/${input.sessionId ?? SESSION_ID}/`;
   return new WorkerHost({
     checkpoints: new SessionCheckpoints({
       ...checkpointFingerprints(config),
@@ -291,12 +317,24 @@ function workerOn(input: {
       instructionsFile: "CLAUDE.md",
       runtime: imageRuntime(),
       ...(input.limits === undefined ? {} : { limits: input.limits }),
+      ...(input.repositoryTransport === undefined
+        ? {}
+        : {
+            remoteBase: {
+              repositoryTransport: input.repositoryTransport,
+              egressTraceId: () => undefined,
+              clone: (descriptor, signal) =>
+                prepared.replace({ descriptor, signal }),
+              attach: (repository, signal) =>
+                prepared.attachRepository(repository, signal),
+            },
+          }),
     }),
     engines,
     execution: {
-      bootstrapNonce: "wln_local",
+      bootstrapNonce: input.launch?.nonce ?? "wln_local",
       generation: input.generation,
-      id: `exec-${input.generation}`,
+      id: input.launch?.executionId ?? `exec-${input.generation}`,
     },
     gateway,
     logger,
@@ -735,6 +773,126 @@ describe("the worker's checkpoints against the control plane's service", () => {
         ),
       }),
     );
+  }, 180_000);
+
+  test("a session whose resume failed goes on from its checkpoint once that is fixed, the change it never pushed included", async () => {
+    isolated = await createIsolatedWorkspace({ prefix: "resume-failed-" });
+    const { root, workspace } = isolated;
+    // Where the worker's relay takes the claim's repository.
+    const origin = join(root, "repository");
+    const seed = join(root, "seed");
+    git(["init", "--quiet", "--bare", "--initial-branch=main", origin], root);
+    git(["clone", "--quiet", origin, seed], root);
+    await writeFile(join(seed, "README.md"), "original\n");
+    git(["add", "-A"], seed);
+    git(["commit", "--quiet", "-m", "seed"], seed);
+    git(["push", "--quiet", "origin", "HEAD:main"], seed);
+
+    // The first turn edits the readme and commits nothing.
+    server = startFakeAnthropicServer(async (_request, index) => {
+      if (index === 0)
+        await writeFile(join(workspace, "README.md"), "edited\n");
+      return textReply("done");
+    });
+    const client = await migratedPGlite();
+    const { db, fire, principal, reach, rowOf } =
+      await sessionLifecycle(client);
+    const { sessionId } = await reach(db, []);
+    const bucket = createMemoryCheckpointObjectStore({ versioned: true });
+
+    let runs = 0;
+    /** A new worker on an empty volume, until it goes; the api reads `objects`. */
+    const run = async (objects: MemoryCheckpointObjectStore) => {
+      const service = createCheckpointService({
+        codecs: { claude: imageRuntime().checkpointCodec },
+        objects,
+        store: createPostgresCheckpointStore(db),
+        workspaceBundles: createGitWorkspaceBundleVerifier(),
+      });
+      const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
+        checkpointProtocol: service,
+        checkpoints: serviceCheckpointVerifier(service),
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 60_000,
+        },
+      });
+      const app = createApiApp({
+        registerInternalRoutes: (router) =>
+          registerWorkerRoutes(router, {
+            ...gateway,
+            // The fake model serves no MCP: the engine would wait on it.
+            bootstrapClaim: (principal, { capabilities, ...request }) =>
+              gateway.bootstrapClaim(principal, {
+                ...request,
+                capabilities: { ...capabilities, werft_mcp: undefined },
+              }),
+          }),
+      });
+      await rm(workspace, { force: true, recursive: true });
+      await mkdir(workspace);
+      runs += 1;
+      const home = join(root, `home-${runs}`);
+      await mkdir(home);
+      const { generation, ...launch } = await launchSession(db, { sessionId });
+      const recorded = recorder();
+      const summary = await workerOn({
+        bucket,
+        gateway: new HttpWorkerGatewayClient({
+          baseUrl: "http://gateway.test",
+          credential: launch.nonce,
+          fetch: async (input, init) => app.request(input, init),
+          requestTimeoutMs: 5_000,
+        }),
+        generation,
+        home,
+        launch,
+        logger: recorded.logger,
+        repositoryTransport: () => `file://${root}`,
+        sessionId,
+        workspace,
+      }).runLoop();
+      await confirmExecutionGone(db, launch.executionId);
+      return { recorded, summary };
+    };
+    const does = async (step: LifecycleStep) => {
+      const { observed } = await fire(db, step, { sessionId });
+      expect(observed?.refused).toBeNull();
+      return observed?.to;
+    };
+
+    const first = await run(bucket);
+    expect(first.recorded.failures).toEqual([]);
+    const saved = (await rowOf(db, sessionId)).checkpointRevision;
+    expect(saved).not.toBeNull();
+    expect(await does("pause")).toBe("paused");
+    expect(await does("resume")).toBe("resuming");
+
+    // The api reads its checkpoints from a store that has none of them.
+    const failed = await run(
+      createMemoryCheckpointObjectStore({ versioned: true }),
+    );
+    expect(failed.summary.outcome).toBe("failed");
+    expect((await rowOf(db, sessionId)).admissionState).toBe(
+      "recovery_required",
+    );
+
+    expect(await does("retry_restore")).toBe("active");
+    await sendInput(db, principal, sessionId, "go on");
+    const again = await run(bucket);
+    expect(again.recorded.failures).toEqual([]);
+    expect(again.summary.turns).toEqual([
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+    expect(git(["status", "--porcelain"], workspace)).toBe(" M README.md\n");
+    // The engine goes on in the same conversation.
+    expect(JSON.stringify(server.requests.at(-1)?.body.messages)).toContain(
+      "first input",
+    );
+    await client.close();
   }, 180_000);
 });
 

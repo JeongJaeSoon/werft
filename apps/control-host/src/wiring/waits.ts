@@ -19,6 +19,7 @@ import {
   createStoppedWaitService,
   createWaitGitHubReader,
   createWaitReadPass,
+  type SecretBox,
   type SessionToolsGate,
   WAITS,
 } from "@werft-ai/platform";
@@ -28,7 +29,10 @@ type WaitGate = Parameters<typeof createWaitGitHubReader>[0]["gate"];
 type EndingReadDeps = Parameters<typeof createSessionEndingReads>[0];
 
 /** What a person finds in their inbox: requests to answer, and waits that stopped. */
-export function wireInbox(db: Database, authorization: AuthorizationPolicy) {
+export function wireInbox(
+  { db, secretKey }: { db: Database; secretKey: SecretBox },
+  authorization: AuthorizationPolicy,
+) {
   const stoppedWaits = createStoppedWaitService({
     authorization,
     stopped: createPostgresStoppedWaitStore(db),
@@ -40,7 +44,7 @@ export function wireInbox(db: Database, authorization: AuthorizationPolicy) {
   const accountNotices = wireAccountNotices(db, authorization);
   const pendingRequests = createPendingRequestService({
     authorization,
-    store: createPostgresPendingRequests(db),
+    store: createPostgresPendingRequests(db, secretKey),
     stoppedWaits,
     endingNotices,
     accountNotices,

@@ -69,3 +69,18 @@ MCP 서버의 계정이 없거나 풀려 일이 멈춘 안내는 부탁한 사�
 2. `SLACK_NOTICE_KINDS`에 한 줄을 더한다. 종류는 위 표의 위에서부터 처음 맞는 것이다. 문구만 있고 이 줄이 없으면 컴파일되지 않는다. 다른 글의 일부이면 `part`다.
 3. 올리는 행에 `tells`로 그 이름을 적는다. `slackNoticeSaid`가 문구와 이름을 함께 돌려준다. 이름이 없으면 `enqueue`가 컴파일되지 않는다.
 4. `enqueue`를 거치지 않고 `slack_outbox`에 직접 쓰는 문장은 `surfaceOutboxSaid`로 감싼다. 감싸지 않으면 `tests/slack-write-paths.test.ts`가 실패한다.
+
+## Werft 앱의 알림을 받는 사람
+
+워크스페이스의 Werft 앱이 DM으로 보내는 알림(`slack_member_notices`)은 종류마다 받을 자격을 [`MEMBER_NOTICE_TO`](../../packages/platform/src/surface/ports/member-notice-store.ts)에 적는다. 적지 않은 종류는 컴파일되지 않는다.
+
+| 자격 | 보내는 그때 무엇이어야 하나 |
+| --- | --- |
+| `self` | 알림이 말하는 본인 |
+| `owner` | 워크스페이스 오너 |
+| `primary_owner` | 프라이머리 오너 |
+| `approver` | 알림이 세는 앱을 하나라도 승인할 수 있는 사람 |
+
+누구든 로그인할 수 있는 활성 멤버여야 한다. 처음 보낼 때, 다시 보낼 때, 보낸 글을 고칠 때 모두 `keptFrom` 하나가 판정하고, 아니면 보내거나 고치지 않는다. 앱을 뺄 때의 마지막 알림은 그 자리에서 프라이머리 오너를 읽어 바로 보낸다. 본인에게 로그인이 막혔다고 알리는 종류는 없다.
+
+에이전트 앱이 주소를 부탁한 사람에게 보내는 두 글은 받을 자격을 [`ADDRESS_DM_TO`](../../packages/platform/src/access-control/ports/address-dm-to.ts)에 적고, 나가기 직전에 `agentAdminDmHolds`가 본다.

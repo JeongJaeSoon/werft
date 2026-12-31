@@ -123,7 +123,7 @@ const PAUSED_REASON = {
   ignored: "agent.routines.paused.ignored",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
 
-const RUN_REASON = {
+export const RUN_REASON = {
   previous_run_open: "agent.routines.run.reason.previous_run_open",
   server_down: "agent.routines.run.serverDown",
   failed: "agent.routines.run.reason.failed",
@@ -378,17 +378,18 @@ function RoutineView({
         await unwrap(client.POST("/v1/routines/{id}/run", path));
         return "agent.routines.runNow.opened";
       }
-      const moved = await unwrap(
-        kind === "pause"
-          ? client.POST("/v1/routines/{id}/pause", path)
-          : client.POST("/v1/routines/{id}/resume", path),
-      );
-      if (kind === "pause")
-        return moved.receipt_id === null
+      if (kind === "pause") {
+        const paused = await unwrap(
+          client.POST("/v1/routines/{id}/pause", path),
+        );
+        return paused.receipt_id === null
           ? "agent.routines.alreadyPaused"
           : "agent.routines.paused";
-      return moved.receipt_id === null
-        ? "agent.routines.alreadyOn"
+      }
+      const on = await unwrap(client.POST("/v1/routines/{id}/resume", path));
+      if (on.receipt_id === null) return "agent.routines.alreadyOn";
+      return on.unposted
+        ? "agent.routines.resumedUnposted"
         : "agent.routines.resumed";
     },
     onSuccess: async (said, kind) => {

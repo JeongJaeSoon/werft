@@ -1,5 +1,6 @@
 import { MEMORY_INDEX_FILE } from "@werft-ai/contracts";
 import {
+  folderKeptFromGuests,
   type MemoryAudience,
   type MemoryFolderKey,
   memoryFolderKeyText,
@@ -25,6 +26,7 @@ import {
 } from "../schema.ts";
 import {
   conversationAudiences,
+  goesOnFromUpdate,
   outsiderBefore,
   sessionAudiences,
 } from "../sessions/index.ts";
@@ -161,7 +163,10 @@ export async function sortMemory(
       }
       await slack?.settle({ sessionId });
       const { audiences } = await sessionAudiences(db, session, agent, readers);
-      return placeOf(audiences);
+      return folderKeptFromGuests(
+        placeOf(audiences),
+        await goesOnFromUpdate(db, sessionId),
+      );
     });
   }
 

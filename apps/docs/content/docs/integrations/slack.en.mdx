@@ -45,18 +45,32 @@ Click a feature's name to see what happens until it is approved and which Slack 
 ### Events URL checks, action notices, and removal
 
 - **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
-- **Created apps and action notices**: Workspace owners view the agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). An app kept when its agent was deleted shows as **Agent deleted** and is never deleted on its own; an owner deletes it with **Delete app** on its row. The app that links accounts and sends notices is on the same screen under [Werft app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and owner **Overview > Needs attention** lists them, one row for each kind of action.
-- **An app whose creation was cut short**: When Slack's answer to creating an app is lost, the app needs attention after a minute. A workspace owner deletes the app of the same name at `api.slack.com/apps` if it is there, then selects **Create again**. The agent's own managers can't. The [Werft app](#werft-app) is created again the same way, under **App integrations > Slack**. The audit log keeps who created it again and how it ended.
+- **Created apps and action notices**: Workspace owners view the agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). An app kept when its agent was deleted shows as **Agent deleted** and is never deleted on its own; an owner deletes it with **Delete app** on its row. The app that links accounts and sends notices is on the same screen under [Werft Notifications app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and owner **Overview > Needs attention** lists them, one row for each kind of action.
+- **An app whose creation was cut short**: When Slack's answer to creating an app is lost, the app needs attention after a minute. A workspace owner deletes the app of the same name at `api.slack.com/apps` if it is there, then selects **Create again**. The agent's own managers can't. The [Werft Notifications app](#werft-app) is created again the same way, under **App integrations > Slack**. The audit log keeps who created it again and how it ended.
 - **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack. From that moment the agent neither receives messages nor answers through this app. When Slack doesn't answer, Werft tries again after 1 minute, 5 minutes, 30 minutes and 2 hours. When Slack refused to delete the app, only an unanswered token revocation is tried again. The bot token stays stored, encrypted, until Slack confirms it is revoked or the cleanup is over. If that isn't enough, or Slack refuses, the app is listed under **App integrations > Slack** as needing attention, which also says so when the bot token may still work. A workspace owner deletes the app at `api.slack.com/apps`, which ends the token too, and selects **Check again**.
 
-## Werft app and security notices [#werft-app]
+## Werft Notifications app and security notices [#werft-app]
 
-The Werft app is the workspace's one system app. Members link their Slack accounts through it, and once installed it sends security notices to the person concerned by Slack DM. Until then notices show in the console only. Linking an account needs this app or an agent app to be installed.
+A workspace has one Werft Notifications app, and it sends only news about accounts. Members link their Slack accounts through it, and once installed it sends security notices to the person concerned by Slack DM. Until then notices show in the console only. Linking an account needs this app or an agent app to be installed.
+
+### Its name
+
+The app's name in Slack follows the primary owner's display language.
+
+| Display language | App name |
+| --- | --- |
+| Korean | Werft 알림 |
+| English, or none chosen | Werft Notifications |
+| Japanese | Werft 通知 |
+
+- When several Werft workspaces are connected to one Slack workspace, the apps made later have the company's name at the end, like `Werft Notifications · Acme`.
+- When the language or the primary owner changes, Werft updates the app's name within an hour. Nobody has to do anything, and the install and linked accounts stay as they are.
+- When the App Configuration Token cannot be used or Slack refuses, the name is not changed. Notices keep going out under the current name, and the reason shows in **Werft Notifications** under **Settings > Connections & tools > App integrations > Slack**.
 
 ### Install it
 
 1. An owner registers an App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. A token that is already registered is used as it is.
-2. On the same screen, click **Install to Slack** under **Werft app**. Werft creates the app if there is none, and fills in its name, icon and permissions.
+2. On the same screen, click **Install to Slack** under **Werft Notifications**. Werft creates the app if there is none, and fills in its name, icon and permissions.
 3. Click **Allow** on Slack's approval screen within 10 minutes. Back in the console the state is **Connected**.
 4. Click **Send me a test**. It goes to the owner who clicked it and nobody else. That owner has to [link their own Slack account](/my-account#slack) first.
 
@@ -93,7 +107,7 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 
 - Members cannot turn these notices off. Revoking your own key sends none.
 - A notice of a hidden conversation has the agent's name, whether it was a thread or a DM, and the first 8 characters of the session ID. It never has the conversation's title or text, or the channel's name. The notice an owner gets of a request has only who asked and the reason they chose. Once the conversation is hidden, an owner decides not to hide it, or the person withdraws the request, the notice already sent changes to say so and loses its link. So does the notice of a scheduled deletion, once it is cancelled or its time has passed. The notice of deletions called off has only how many. Bringing a conversation back or deleting it sends none.
-- They go only to active members who linked their Slack account. Werft never guesses a person from a matching email. Others see them in the console only, and linking later does not bring past notices by DM.
+- They go only to active members who linked their Slack account and can log in. Whether someone is the recipient in the table above is checked again when a notice goes out and before a sent one is changed. If they are not, it is not sent or changed. Werft never guesses a person from a matching email. Others see them in the console only, and linking later does not bring past notices by DM.
 - A notice of a key or a sign-in method names the key or the sign-in service at most. It never contains the key's value or the reason it was revoked.
 - A notice of a new owner has only the names of the new owner and of whoever changed the role or sent the invite. An invite is told when the person joins, not when it is sent. Enabling a suspended owner again sends none.
 - The notice of apps to approve goes out when a new version asks for Slack permissions it did not ask for before: one message per person, however many apps there are. It has only how many apps are theirs to approve and the link to the approvals screen. An approval needed because a feature was turned on later or an app was added shows in the console only.
@@ -107,7 +121,7 @@ When another owner disconnects notices or deletes the app, the primary owner is 
 
 ### How it differs from an agent app
 
-There is one agent app for each agent, and it answers and works when it is mentioned in a channel. There is one Werft app for the workspace, and it only sends notices. Nobody can talk to it or give it work, and no agent or routine can send through it. Installing or disconnecting one does not change the other.
+There is one agent app for each agent, and it answers and works when it is mentioned in a channel. There is one Werft Notifications app for the workspace, and it only sends notices. Nobody can talk to it or give it work, and no agent or routine can send through it. Installing or disconnecting one does not change the other.
 
 ## Guest use
 
@@ -115,7 +129,7 @@ Slack multi-channel and single-channel guests cannot use agents. This includes w
 
 In Slack, on the console and over the API, personal keys included, a guest cannot give an agent work or answer its requests, and cannot see conversations or sessions that came from Slack. Whether someone is a guest is known from the Slack account they linked. A guest who calls an agent in Slack, or writes a `!` command, is told they cannot use it, in a message only they see. Members use agents as usual in a channel that has guests. External organization users on Slack Connect cannot use agents in Slack either.
 
-- A session started on the console has no channel, so its share decides who sees it.
+- A session started on the console has no channel, so its share decides who sees it. The exception is a session started with **Start update** on the package security screen: a guest never sees it, whoever it is shared with. The same holds for a session copied from it or carried on from it, for another session in which the agent looked it up or was handed its answers or results, and for work started from a conversation in which that happened. A routine the agent proposed in such a conversation, and the sessions it opens, are not shown to a guest either, even after a person edits its instructions. A routine a person made is not affected.
 - When Slack cannot confirm whether a linked account is a guest's, the person is treated as a guest until it is confirmed. A workspace owner is not blocked meanwhile.
 - A console user whose Slack account belongs to another company is treated as a guest too. A workspace owner is not blocked.
 - Someone confirmed as a guest, or as belonging to another company, stays so after disconnecting Slack. Linking again in the same Slack workspace and being confirmed as a member there clears it. Linking in another Slack workspace does not.

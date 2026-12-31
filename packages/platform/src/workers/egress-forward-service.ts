@@ -79,9 +79,10 @@ export type EgressMarkedBy = "token" | "address" | "none";
 /**
  * Why a listed destination was refused: the attempt lost its session or its
  * token is dead (`stale`), or more than one attempt is bound to the peer's
- * address, so whose request it is cannot be told (`shared_address`).
+ * address, so whose request it is cannot be told (`shared_address`), or the
+ * session is the assistant's, which reaches no address (`closed`).
  */
-export type EgressMarkRefusal = "stale" | "shared_address";
+export type EgressMarkRefusal = "stale" | "shared_address" | "closed";
 
 export type EgressForwardOutcome =
   | { kind: "answer"; answer: EgressForwardAnswer }
@@ -197,6 +198,39 @@ export function openedByOwnRow(
   );
 }
 
+/**
+ * What opens an address that is listed: an owner's own row, with none of our
+ * keys, or null when a credential is carried there and nothing opens it.
+ */
+export async function openedAddress(
+  deps: Pick<EgressForwardServiceDeps, "credentialRoute" | "modelEndpoint">,
+  found: Extract<EgressForwardFinding, { outcome: "listed" }>,
+  host: string,
+  port: number,
+) {
+  const own = openedByOwnRow(found);
+  const direct =
+    own !== undefined &&
+    (await deps.modelEndpoint(found.workspaceId, host, port));
+  const asCredentialHost = direct || found.enterpriseApi === true;
+  if (
+    !asCredentialHost &&
+    (await deps.credentialRoute(found.workspaceId, host, port))
+  ) {
+    return null;
+  }
+  return {
+    ...(direct
+      ? { network: own.network, rules: own.rules, allowedBy: undefined }
+      : {
+          network: found.network,
+          rules: found.rules,
+          allowedBy: found.allowedBy,
+        }),
+    asCredentialHost,
+  };
+}
+
 export function createEgressForwardService(deps: EgressForwardServiceDeps) {
   async function refuse(
     tokenHash: Uint8Array,
@@ -251,7 +285,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     const [only] = found;
     if (only === undefined) return "none";
     if (found.length > 1) return "shared_address";
-    return only.holds ? "address" : "stale";
+    if (!only.holds) return "stale";
+    return only.closed ? "closed" : "address";
   }
 
   return {
@@ -310,20 +345,11 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           found.outcome === "unlisted" && found.blocked === true,
         );
       }
-      const own = openedByOwnRow(found);
-      const direct =
-        own !== undefined &&
-        (await deps.modelEndpoint(found.workspaceId, host, port));
-      const judged = direct
-        ? { network: own.network, rules: own.rules, allowedBy: undefined }
-        : found;
-      const asCredentialHost = direct || found.enterpriseApi === true;
-      if (
-        !asCredentialHost &&
-        (await deps.credentialRoute(found.workspaceId, host, port))
-      ) {
+      const judged = await openedAddress(deps, found, host, port);
+      if (judged === null) {
         return refuse(tokenHash, host, port, "credential_route");
       }
+      const { asCredentialHost } = judged;
       const [deny, routedHosts] = await Promise.all([
         deps.installationHosts(),
         deps.credentialHosts(found.workspaceId, port),
@@ -427,6 +453,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
         return "stale";
       }
+      if (found.outcome === "unlisted" && found.closed) return "closed";
       const bound = await deps.binding.heldAt({ tokenHash, client });
       return bound.outcome === "held" ? "token" : markAt(client);
     },

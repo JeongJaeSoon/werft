@@ -9,6 +9,7 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationTurnId,
   type TaskProposalId,
   THREAD_POST_REQUEST_TOOL,
 } from "@werft-ai/contracts";
@@ -23,7 +24,7 @@ import {
   type WorkQuery,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { encodeEventCursor } from "../cursors.ts";
 import {
@@ -233,6 +234,12 @@ describe("an agent finds its own work", () => {
     addressReader: { userId: asker, manages: false },
   });
 
+  /** The same person's, in their conversation with the assistant. */
+  const withAssistant = (): WorkPlace => ({
+    ...inDm(),
+    audiences: [{ kind: "assistant", userId: asker }],
+  });
+
   const search = async (
     query: Partial<WorkQuery>,
     place: WorkPlace = inPublic(),
@@ -405,14 +412,16 @@ describe("an agent finds its own work", () => {
       answer: null,
       addressRequests: [],
     });
-    expect(await search({ words: [mark] }, inDm())).toMatchObject([
-      {
-        title: mark,
-        addressRequests: [
-          { address: "told.example.com:443", state: "waiting" },
-        ],
-      },
-    ]);
+    for (const alone of [inDm(), withAssistant()]) {
+      expect(await search({ words: [mark] }, alone)).toMatchObject([
+        {
+          title: mark,
+          addressRequests: [
+            { address: "told.example.com:443", state: "waiting" },
+          ],
+        },
+      ]);
+    }
   });
 
   test("[보안] of the requests for its addresses, none of another agent and none decided before it was refused", async () => {
@@ -498,6 +507,74 @@ describe("an agent finds its own work", () => {
     };
     expect(await told(asker)).toEqual([[null], ["mine.example.com:443"]]);
     expect(await told(other)).toEqual([["theirs.example.com:443"], [null]]);
+  });
+
+  test("[보안] a work whose title Werft wrote for a package update is told by how it stands alone, and by any other title in words", async () => {
+    const mark = `held${randomUUID().slice(0, 8)}`;
+    // Its words are withheld here, and its title is not.
+    const statusOnlyOf = async (title: string, over: Work = {}) => {
+      const id = await work({ title, request: "", ...over });
+      await db
+        .update(schema.turns)
+        .set({ message: "", status: "running" })
+        .where(eq(schema.turns.sessionId, id));
+      const listed = (await search({})).find((one) => one.id === id);
+      return [listed?.title, listed?.statusOnly ?? false];
+    };
+    for (const title of [
+      `acme/${mark} 저장소의 취약한 패키지를 고친 버전으로 올려 주세요.`,
+      `Update the vulnerable packages of acme/${mark} to their fixed versions.`,
+      `acme/${mark} リポジトリの脆弱なパッケージを修正済みのバージョンに更新してください。`,
+    ]) {
+      expect(await statusOnlyOf(title)).toEqual([title, true]);
+    }
+    for (const title of [
+      `Update ${mark}`,
+      `Update the vulnerable packages of ${mark}, lib to their fixed versions.`,
+    ]) {
+      expect(await statusOnlyOf(title)).toEqual([title, false]);
+    }
+    const said =
+      "Update the vulnerable packages of acme/app to their fixed versions.";
+    const answered = await work({ title: said, answer: "lib is held" });
+    await db
+      .update(schema.turns)
+      .set({ message: "" })
+      .where(eq(schema.turns.sessionId, answered));
+    const [one] = (await search({})).filter(({ id }) => id === answered);
+    expect([one?.answer, one?.statusOnly]).toEqual(["lib is held", undefined]);
+    // So is what it answered first, and an address it was refused.
+    const twice = await answeredTwice({ title: said });
+    await db
+      .delete(schema.events)
+      .where(eq(schema.events.turnId, (await lastTurn(twice)) ?? 0));
+    const stopped = await work({ title: said, request: "" });
+    await refused(stopped, `${mark}.example`);
+    await db
+      .update(schema.turns)
+      .set({ message: "" })
+      .where(inArray(schema.turns.sessionId, [twice, stopped]));
+    const rest = new Map((await search({})).map((work) => [work.id, work]));
+    const first = rest.get(twice);
+    expect([first?.firstAnswer, first?.answer, first?.statusOnly]).toEqual([
+      "It is 5 minutes.",
+      null,
+      undefined,
+    ]);
+    expect(rest.get(stopped)?.addressRequests).toHaveLength(1);
+    expect(rest.get(stopped)?.statusOnly).toBeUndefined();
+    // Read in detail, its steps are words too.
+    const working = { title: said, answer: "a look", ended: "running" };
+    const id = await work({ ...working, request: "" });
+    await db
+      .update(schema.turns)
+      .set({ message: "" })
+      .where(eq(schema.turns.sessionId, id));
+    const [listed] = (await search({})).filter((one) => one.id === id);
+    expect(listed?.statusOnly).toBe(true);
+    const read = await finder().read(inPublic(), id);
+    expect(read?.steps).not.toEqual([]);
+    expect(read?.statusOnly).toBeUndefined();
   });
 
   test("[보안] a routine's name is told, and found by, only where all who ask are inside its agent", async () => {
@@ -1022,7 +1099,18 @@ describe("an agent finds its own work", () => {
   });
 
   test("[보안] work that waits for a person says so wherever it is told of, and what it asks only where its words are told", async () => {
-    const id = await work({ session: { status: "running" }, ended: "running" });
+    // What it asks is all it says: its title is Werft's own.
+    const id = await work({
+      session: { status: "running" },
+      ended: "running",
+      title:
+        "Update the vulnerable packages of acme/app to their fixed versions.",
+      request: "",
+    });
+    await db
+      .update(schema.turns)
+      .set({ message: "" })
+      .where(eq(schema.turns.sessionId, id));
     const asksFor = (kind: string, payload: object, minutesAgo: number) =>
       client.query(
         `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id, kind, payload, input_hash, expires_at, parked_at, created_at)
@@ -1049,9 +1137,13 @@ describe("an agent finds its own work", () => {
     await asksFor("question", question, 1);
     const told = async (place: WorkPlace): Promise<unknown[]> => {
       const one = (await search({}, place)).find((each) => each.id === id);
-      return [one?.state, one?.waitsFor.map(({ what }) => what)];
+      return [
+        one?.state,
+        one?.waitsFor.map(({ what }) => what),
+        one?.statusOnly ?? false,
+      ];
     };
-    const whole = ["waits_for_a_person", ["Bash", "Which of the two?"]];
+    const whole = ["waits_for_a_person", ["Bash", "Which of the two?"], false];
     expect(await told(inPublic())).toEqual(whole);
     expect(await told(inDm())).toEqual(whole);
     // Told of, it rests on what that turn read.
@@ -1076,12 +1168,13 @@ describe("an agent finds its own work", () => {
     expect(await told(inPublic())).toEqual([
       "waits_for_a_person",
       ["Bash", null],
+      true,
     ]);
     await db
       .update(schema.sessions)
       .set({ closedToGuests: true, toldChannelIds: ["C0OTHER"] })
       .where(eq(schema.sessions.id, id));
-    expect(await told(inPublic())).toEqual(["waits_for_a_person", []]);
+    expect(await told(inPublic())).toEqual(["waits_for_a_person", [], true]);
   });
 
   test("the answer to its first request too, when it answered another after it", async () => {
@@ -1630,7 +1723,31 @@ describe("an agent finds its own work", () => {
       expect(await search({ words: [mine] }, elsewhere)).toHaveLength(1);
       expect(await search({ words: [others] }, elsewhere)).toEqual([]);
       expect(await search({ words: [others] })).toHaveLength(1);
-      expect(await search({ words: [others] }, inDm())).toHaveLength(1);
+      for (const alone of [inDm(), withAssistant()]) {
+        expect(await search({ words: [others] }, alone)).toHaveLength(1);
+      }
+    });
+
+    test("[보안] so is one of a turn that holds what a package update closed to guests says", async () => {
+      const elsewhere: WorkPlace = {
+        ...inPublic(),
+        audiences: [
+          { kind: "workspace", slackTeamId: TEAM, channelId: "C0ELSE" },
+        ],
+      };
+      for (const ofUpdate of [true, false]) {
+        const mark = `held${randomUUID()}`;
+        const turnId = randomUUID() as ConversationTurnId;
+        await proposal(mark, PUBLIC, { turnId });
+        await db
+          .insert(schema.agentWorkReads)
+          .values({ turnId, workId: randomUUID(), channelIds: [], ofUpdate });
+        expect(await search({ words: [mark] }, elsewhere)).toHaveLength(
+          ofUpdate ? 0 : 1,
+        );
+        expect(await search({ words: [mark] })).toHaveLength(1);
+        expect(await search({ words: [mark] }, inDm())).toHaveLength(1);
+      }
     });
 
     test("[보안] of a thread an owner hid, or made from one, is told nowhere", async () => {

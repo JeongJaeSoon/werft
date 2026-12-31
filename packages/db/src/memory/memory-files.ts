@@ -29,7 +29,7 @@ import {
   sessionShownTo,
   uuidIn,
 } from "../access-control/index.ts";
-import { memoryLevelsOf } from "../agents/index.ts";
+import { isAssistant, memoryLevelsOf } from "../agents/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { memoryDocuments, memoryRevisions } from "../schema.ts";
@@ -136,17 +136,20 @@ export function createMemoryFileStoreWith(
       now?.ceiling ?? "off",
     );
     const place = (
-      kind: Exclude<MemoryAudience["kind"], "members">,
+      kind: Exclude<MemoryAudience["kind"], "members" | "assistant">,
       channel: MemoryPlace["channel"] = null,
+      { reads, writes } = MEMORY_FOLDER_TABLE[kind] as {
+        reads: readonly MemoryFolderKind[];
+        writes: MemoryFolderKind | null;
+      },
     ): MemoryPlace => {
-      const { reads, writes } = MEMORY_FOLDER_TABLE[kind];
       return {
         kind,
         channel,
         reads:
           access === "off"
             ? []
-            : (reads as readonly MemoryFolderKind[]).filter(
+            : reads.filter(
                 (folder) =>
                   folder !== "team" ||
                   (team !== null && (kind !== "person" || now?.inside)),
@@ -154,6 +157,9 @@ export function createMemoryFileStoreWith(
         writes: access === "read_write" ? writes : null,
       };
     };
+    if (await isAssistant(db, workspaceId, agentId)) {
+      return [place("person", null, MEMORY_FOLDER_TABLE.assistant)];
+    }
     const present = rowsOf<{
       team_id: string;
       channel_id: string;

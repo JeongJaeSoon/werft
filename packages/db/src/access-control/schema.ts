@@ -120,6 +120,10 @@ export const memberships = pgTable(
     // the workspace cannot do without: until it can, or the block is lifted.
     blockedAt: timestamp("blocked_at", { withTimezone: true }),
     blockedVia: text("blocked_via").$type<AccessEndedBy>(),
+    // Which provider, where either of the two above says `login_provider`.
+    endedByProviderId: uuid("ended_by_provider_id").references(
+      () => loginProviders.id,
+    ),
     // Who sees the next session the person opens in the console, as they
     // last chose it there; null until they first choose, read as workspace.
     // Kept through leaving and rejoining the workspace.
@@ -203,6 +207,11 @@ export const loginMethods = pgTable(
     /** Ties an external row to its provider by the issuer's exact text. */
     issuer: text(),
     subject: text(),
+    /**
+     * The account's id at the provider where a sign-in says it beside the
+     * subject (`accountIdOf`), as the last one did.
+     */
+    accountId: text("account_id"),
     /** The address the provider vouched for when the account was linked. */
     emailAtLink: text("email_at_link"),
     createdAt: timestamp("created_at", { withTimezone: true })

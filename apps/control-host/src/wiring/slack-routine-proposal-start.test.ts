@@ -3,12 +3,15 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationDecision,
+  DEFAULT_SURFACE_CEILING,
   type LookAroundSource,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -17,6 +20,7 @@ import {
   proposalPressStage,
   wiredProposalPresses,
 } from "../testing/proposal-press.ts";
+import { wireAuthorization } from "./authorization.ts";
 
 let client: PGlite;
 let db: Database;
@@ -129,6 +133,18 @@ async function cardOf(proposalId: string) {
   );
   return rows[0];
 }
+
+/** All a window's sections and fields say, a cut between two read as a space. */
+const windowText = (window: Record<string, unknown> | undefined) =>
+  (
+    (window?.blocks ?? []) as {
+      text?: { text: string };
+      fields?: { text: string }[];
+    }[]
+  )
+    .flatMap(({ text, fields = [] }) => [...(text ? [text] : []), ...fields])
+    .map(({ text }) => text)
+    .join(" ");
 
 // The API role's interactions as wireSlackInteractions builds them: a signed
 // press of a routine draft's [Start] reaches its starter over the database.
@@ -377,5 +393,268 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     expect(wired.created).toHaveLength(1);
     expect(await routinesOf(stage.workspaceId)).toEqual([]);
     expect((await proposalOf(card.proposalId))?.state).toBe("open");
+  });
+
+  /** The stage's card of a draft whose turn was told of a package update. */
+  async function hiddenCard(
+    stage: ProposalPressStage,
+    instructions = DRAFT.instructions,
+    draft: typeof DRAFT | typeof LOOK_AROUND = DRAFT,
+  ) {
+    const card = await routineCard(stage, draft);
+    const update = randomUUID();
+    await db.execute(sql`
+      INSERT INTO sessions (id, workspace_id, owner_id, repository_mode,
+        closed_to_guests, told_channel_ids)
+      VALUES (${update}::uuid, ${stage.workspaceId}::uuid, ${stage.workspaceId},
+        'none', true, '{}')`);
+    await db.execute(sql`
+      INSERT INTO agent_work_reads (turn_id, work_id, of_update)
+      SELECT turn_id, ${update}::uuid, true FROM routine_proposals
+      WHERE id = ${card.proposalId}::uuid`);
+    const body = {
+      text: "I can post it nightly.",
+      locale: "en",
+      routine_proposal: {
+        id: card.proposalId,
+        name: DRAFT.name,
+        instructions,
+        ...("sources" in draft && { sources: [{ kind: "past_tasks" }] }),
+        schedule: DRAFT.schedule,
+        time_zone: DRAFT.timeZone,
+        next_run_at: "2026-12-18T00:00:00.000Z",
+        thread_ts: null,
+        on_count: 1,
+        runs_within_day: 1,
+        run_token_max: DRAFT.runTokenMax,
+        members_only: true,
+      },
+    };
+    await db.execute(sql`
+      UPDATE slack_outbox SET body = ${JSON.stringify(body)}::jsonb
+      WHERE slack_ts = ${card.press.ts}`);
+    return {
+      ...card,
+      view: {
+        ...card.press,
+        actionId: SLACK_INTERACTION_ACTIONS.routineProposalView,
+      },
+    };
+  }
+
+  test("[보안] a member reads a hidden draft in a window of their own, turns it on from there, and is told its runs are not posted where a guest may be", async () => {
+    for (const guests of ["present", "unknown", "absent"] as const) {
+      const stage = await proposalPressStage(db);
+      const { userId, slackUserId } = await stage.member();
+      const card = await hiddenCard(stage);
+      const wired = wiredProposalPresses(db, stage);
+      wired.guestsAre(guests);
+      const quiet = guests !== "absent";
+
+      await wired.press(slackUserId, card.view);
+      expect(await wired.results(1)).toEqual(["routine_proposal_view:open"]);
+      const window = JSON.stringify(wired.views.at(-1));
+      expect(window).toContain(DRAFT.name);
+      expect(window).toContain(DRAFT.instructions);
+      expect(window.includes("Not posted in this channel")).toBe(quiet);
+      expect(await routinesOf(stage.workspaceId)).toEqual([]);
+
+      const answer = await wired.submit(slackUserId);
+      expect(answer).toMatchObject({ body: { response_action: "clear" } });
+      const started = quiet ? "started_unposted" : "started";
+      expect(await wired.results(2)).toContain(`proposal:${started}`);
+      expect(await routinesOf(stage.workspaceId)).toMatchObject([
+        { created_by_user_id: userId, name: DRAFT.name },
+      ]);
+      expect((await cardOf(card.proposalId))?.settle_state).toBe("due");
+      expect(wired.ephemerals).toEqual(
+        quiet
+          ? [
+              {
+                userId: slackUserId,
+                text: SLACK_NOTICE_MESSAGES.en.routineProposalStartedUnposted,
+              },
+            ]
+          : [],
+      );
+    }
+  });
+
+  describe("[보안] judged by the policy the API role wires", () => {
+    /** The stage in a channel people work in, its presses judged for real. */
+    async function judged(
+      person: Record<string, unknown>,
+      { linked = true, guestsLetIn = false } = {},
+    ) {
+      const stage = await proposalPressStage(db);
+      const { slackUserId } = await stage.member(linked ? {} : null);
+      await db.execute(sql`
+        UPDATE surface_bindings SET ceiling_actions =
+          ${`{${DEFAULT_SURFACE_CEILING.actions.join(",")}}`}::text[]
+        WHERE workspace_id = ${stage.workspaceId}::uuid`);
+      if (guestsLetIn) {
+        await db.execute(sql`
+          UPDATE workspaces SET settings =
+            jsonb_set(settings, '{slack_guest_enabled}', 'true')
+          WHERE id = ${stage.workspaceId}::uuid`);
+      }
+      const { authorization } = wireAuthorization({
+        db,
+        apiUrl: "https://slack.invalid/api",
+        fetch: (async () =>
+          Response.json({ ok: false })) as unknown as typeof fetch,
+        appStore: {} as never,
+        secrets: () => ({ get: async () => null }) as never,
+        logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
+      });
+      const wired = wiredProposalPresses(db, stage, (request) =>
+        authorization.authorize(request),
+      );
+      wired.personIs(slackUserId, person);
+      return { stage, slackUserId, wired };
+    }
+    const lettingGuestsIn = async (run: () => Promise<void>) => {
+      guestUse.open = true;
+      try {
+        await run();
+      } finally {
+        guestUse.open = false;
+      }
+    };
+
+    test("a linked member reads and turns on a hidden draft", async () => {
+      const { stage, slackUserId, wired } = await judged({});
+      const card = await hiddenCard(stage);
+      await wired.press(slackUserId, card.view);
+      expect(await wired.results(1)).toEqual(["routine_proposal_view:open"]);
+      await wired.submit(slackUserId);
+      expect(await wired.results(2)).toContain("proposal:started");
+      expect(await routinesOf(stage.workspaceId)).toHaveLength(1);
+    });
+
+    const guest = { is_restricted: true };
+    test.each([
+      ["a guest", guest, {}],
+      ["a guest the workspace lets in", guest, { guestsLetIn: true }],
+      [
+        "one with no account linked",
+        guest,
+        { guestsLetIn: true, linked: false },
+      ],
+      ["a person of another company", { team_id: "T0OTHER" }, {}],
+      ["one Slack does not say the team of", { team_id: undefined }, {}],
+      ["the same, not linked", { team_id: undefined }, { linked: false }],
+    ])(
+      "%s is told only that they cannot view a hidden draft, and turns nothing on",
+      (_, person, of) =>
+        lettingGuestsIn(async () => {
+          const { stage, slackUserId, wired } = await judged(person, of);
+          const card = await hiddenCard(stage);
+          await wired.press(slackUserId, card.view);
+          expect(await wired.results(1)).toEqual([
+            "routine_proposal_view:refused",
+          ]);
+          const window = wired.views.at(-1);
+          expect(window).toMatchObject({
+            blocks: [
+              { type: "section", text: { text: "You can't view this" } },
+            ],
+          });
+          expect(window).not.toHaveProperty("submit");
+          expect(JSON.stringify(window)).not.toContain(DRAFT.name);
+          await wired.press(slackUserId, card.press);
+          expect(await wired.results(2)).toContain("proposal:refused");
+          expect(await routinesOf(stage.workspaceId)).toEqual([]);
+        }),
+    );
+
+    test("a guest the workspace lets in turns on any other draft", () =>
+      lettingGuestsIn(async () => {
+        const { stage, slackUserId, wired } = await judged(guest, {
+          guestsLetIn: true,
+        });
+        const card = await routineCard(stage);
+        await wired.press(slackUserId, card.press);
+        expect(await wired.results(1)).toEqual(["proposal:started"]);
+      }));
+
+    test("a member with no account linked is told to link one, and nothing of the draft", async () => {
+      const { stage, slackUserId, wired } = await judged({}, { linked: false });
+      const card = await hiddenCard(stage);
+      await wired.press(slackUserId, card.view);
+      expect(await wired.results(1)).toEqual([
+        "routine_proposal_view:unlinked",
+      ]);
+      const window = wired.views.at(-1);
+      expect(window).toMatchObject({
+        blocks: [
+          {
+            text: {
+              text: "Only someone who linked their Slack account can view this. Link yours in the web console",
+            },
+            accessory: {
+              url: "https://console.example/settings/linked-accounts",
+            },
+          },
+        ],
+      });
+      expect(window).not.toHaveProperty("submit");
+      expect(JSON.stringify(window)).not.toContain(DRAFT.name);
+      await wired.press(slackUserId, card.press);
+      expect(await wired.results(2)).toContain("proposal:refused");
+      expect(await routinesOf(stage.workspaceId)).toEqual([]);
+    });
+  });
+
+  test("a member reads a long hidden draft's task to its end", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const task = `${"Check it. ".repeat(399)}The end.`;
+    const card = await hiddenCard(stage, task);
+    const wired = wiredProposalPresses(db, stage);
+    await wired.press(slackUserId, card.view);
+    expect(await wired.results(1)).toEqual(["routine_proposal_view:open"]);
+    expect(windowText(wired.views.at(-1))).toContain(task);
+  });
+
+  test("a hidden look-around's window, and what its presser is told, name the agent's home channel, whoever is in this one", async () => {
+    for (const guests of ["present", "absent"] as const) {
+      const stage = await proposalPressStage(db);
+      const { slackUserId } = await stage.member();
+      const card = await hiddenCard(stage, DRAFT.instructions, LOOK_AROUND);
+      const wired = wiredProposalPresses(db, stage);
+      wired.guestsAre(guests);
+      await wired.press(slackUserId, card.view);
+      expect(await wired.results(1)).toEqual(["routine_proposal_view:open"]);
+      const window = windowText(wired.views.at(-1));
+      expect(window).toContain("The agent's home channel");
+      expect(window).not.toContain("this channel");
+      await wired.submit(slackUserId);
+      expect(await wired.results(2)).toContain("proposal:started_home");
+      expect(wired.ephemerals).toEqual([
+        {
+          userId: slackUserId,
+          text: SLACK_NOTICE_MESSAGES.en.routineProposalStartedHome,
+        },
+      ]);
+    }
+  });
+
+  test("a window of a draft turned on since says so and starts no second one", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const card = await hiddenCard(stage);
+    const wired = wiredProposalPresses(db, stage);
+    await wired.press(slackUserId, card.view);
+    await wired.results(1);
+    await wired.submit(slackUserId);
+    await wired.results(2);
+    await wired.submit(slackUserId);
+    expect(await wired.results(3)).toContain("proposal:already_started");
+    await wired.press(slackUserId, card.view);
+    expect(await wired.results(4)).toContain(
+      "routine_proposal_view:already_started",
+    );
+    expect(await routinesOf(stage.workspaceId)).toHaveLength(1);
   });
 });

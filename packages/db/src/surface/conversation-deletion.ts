@@ -34,6 +34,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { forgetNotesOf } from "../waits/index.ts";
+import { dropRoutineDraftsOfHidden } from "./assistant-deletions.ts";
 import { clearIntroductions } from "./channel-introductions.ts";
 import { shutDeletedCodeChannels } from "./code-channels.ts";
 import {
@@ -181,6 +182,7 @@ async function deleteAround(
   tx: Database,
   place: HidingPlace,
   hiddenId: string,
+  sessionIds: readonly string[],
   now: Date,
 ): Promise<void> {
   const { workspaceId, thread } = place;
@@ -223,6 +225,13 @@ async function deleteAround(
   if (thread !== null) {
     await deleteLookAroundProposals(tx, proposalsOfHidden(hiddenId));
   }
+  await dropRoutineDraftsOfHidden(
+    tx,
+    workspaceId,
+    hiddenId,
+    topics,
+    sessionIds,
+  );
 }
 
 /** What `deleteAround` and the parts left, beside what the purge takes. */
@@ -423,9 +432,10 @@ export function createPostgresConversationDeletion(
       await part((tx) => emptyPosts(tx, sql`o.id IN (${ids})`));
       if (Date.now() > till) return false;
     }
-    await part(async (tx, place) =>
-      deleteAround(tx, place, hiddenId, await dbNow(tx)),
-    );
+    await part(async (tx, place) => {
+      const sessionIds = (await sessionsOf(tx, hiddenId)).map(({ id }) => id);
+      await deleteAround(tx, place, hiddenId, sessionIds, await dbNow(tx));
+    });
     // To their end, however long: only then may a message go.
     for (const spot of found.spots) {
       for (const agentId of found.agents) {
@@ -482,7 +492,7 @@ export function createPostgresConversationDeletion(
       const sessions = await sessionsOf(tx, hiddenId);
       const sessionIds = sessions.map((session) => session.id);
       const place = placeOfHidden(workspaceId, row);
-      await deleteAround(tx, place, hiddenId, now);
+      await deleteAround(tx, place, hiddenId, sessionIds, now);
       await deleteRest(tx, place, sessionIds);
       if (sessions.some((session) => session.state !== "purged")) {
         return "waiting" as const;

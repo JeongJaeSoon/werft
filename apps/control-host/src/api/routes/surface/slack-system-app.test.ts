@@ -93,8 +93,9 @@ const identity = {
 type Person = { id: string; cookie: string; slackUserId: string };
 
 /** One workspace of an API whose Slack is a fake of its own. */
-async function world(options: { configToken?: boolean } = {}) {
-  const slack = startFakeSlackApi({ teamId: TEAM, userId: "U0ISSUER" });
+async function world(options: { configToken?: boolean; team?: string } = {}) {
+  const team = options.team ?? TEAM;
+  const slack = startFakeSlackApi({ teamId: team, userId: "U0ISSUER" });
   const logs = new MemoryLogSink();
   const logger = new StructuredLogger({ sinks: [logs] });
   const authorization = createAuthorizationPolicy({
@@ -174,7 +175,7 @@ async function world(options: { configToken?: boolean } = {}) {
         workspaceId,
         userId: id,
         provider: "slack",
-        externalTenant: TEAM,
+        externalTenant: team,
         externalUserId: slackUserId,
         verifiedVia: "slack_oidc",
         verifiedAt: new Date(),
@@ -843,6 +844,115 @@ describe("what comes back from Slack", () => {
   });
 });
 
+/** Installed by a release before this one, which no check has read since. */
+async function installedUnderFormerName(w: World) {
+  await w.install();
+  const [app] = [...w.slack.apps.values()];
+  if (!app) throw new Error("no app at the fake Slack");
+  app.manifest = {
+    ...(app.manifest as object),
+    display_information: { name: "Werft · 한빛랩", description: "옛 설명" },
+  };
+  await db
+    .update(slackApps)
+    .set({ manifestSyncCheckedAt: null })
+    .where(eq(slackApps.workspaceId, w.workspaceId));
+  return app;
+}
+const shownName = (app: { manifest: unknown } | undefined) =>
+  (app?.manifest as { display_information: { name: string } })
+    .display_information.name;
+const newTeam = () => `T${randomBytes(4).toString("hex").toUpperCase()}`;
+
+describe("its name", () => {
+  test("an upgrade renames it once, in the primary owner's language, and installs nothing again", async () => {
+    await using w = await world({ team: newTeam() });
+    await w.primaryOwner();
+    const app = await installedUnderFormerName(w);
+    const agentApp = structuredClone(app);
+    agentApp.appId = `${app.appId}X`;
+    w.slack.apps.set(agentApp.appId, agentApp);
+    const tokens = [...app.botTokens];
+    const updates = () =>
+      w.slack.calls.filter(({ method }) => method === "apps.manifest.update")
+        .length;
+    const before = updates();
+
+    expect(await w.service.syncNames()).toMatchObject({ sent: 1, failed: 0 });
+    expect(shownName(app)).toBe("Werft 알림");
+    expect(shownName(w.slack.apps.get(agentApp.appId))).toBe("Werft · 한빛랩");
+    expect(app.botTokens).toEqual(tokens);
+    expect(await w.get()).toMatchObject({
+      state: "connected",
+      app_name: "Werft 알림",
+      manifest_sync: { error: null },
+    });
+
+    await db
+      .update(slackApps)
+      .set({ manifestSyncCheckedAt: null })
+      .where(eq(slackApps.workspaceId, w.workspaceId));
+    expect(await w.service.syncNames()).toMatchObject({ checked: 1, sent: 0 });
+    expect(updates()).toBe(before + 1);
+  });
+
+  test("with no primary owner's language it is the English one", async () => {
+    await using w = await world({ team: newTeam() });
+    await w.install();
+    expect(shownName([...w.slack.apps.values()][0])).toBe(
+      "Werft Notifications",
+    );
+  });
+
+  test("the second workspace of one Slack has its own name after it, the first keeps the bare one", async () => {
+    const team = newTeam();
+    await using first = await world({ team });
+    await using second = await world({ team });
+    await first.install();
+    await second.install();
+    expect(shownName([...first.slack.apps.values()][0])).toBe(
+      "Werft Notifications",
+    );
+    expect(shownName([...second.slack.apps.values()][0])).toBe(
+      "Werft Notifications · 한빛랩",
+    );
+    expect((await second.get()).app_name).toBe("Werft Notifications · 한빛랩");
+  });
+
+  test.each([
+    ["the config token is gone", "config_token_inactive"],
+    ["Slack refuses", "slack_refused"],
+  ])(
+    "when %s, it keeps the old one, the console is told, and notices go on",
+    async (_name, reason) => {
+      await using w = await world({ team: newTeam() });
+      const app = await installedUnderFormerName(w);
+      if (reason === "slack_refused") {
+        w.slack.failures.set("apps.manifest.update", "invalid_manifest");
+      } else {
+        await db
+          .update(schema.slackConfigTokens)
+          .set({ state: "needs_reentry" })
+          .where(eq(schema.slackConfigTokens.workspaceId, w.workspaceId));
+      }
+      expect(await w.service.syncNames()).toMatchObject({ sent: 0, failed: 1 });
+      expect(shownName(app)).toBe("Werft · 한빛랩");
+      expect(await w.get()).toMatchObject({
+        state: "connected",
+        manifest_sync: { error: reason },
+      });
+
+      expect((await w.send("POST", `${w.base}/test-notice`)).status).toBe(200);
+      await w.pass();
+      expect(
+        w.slack.messages.filter(
+          ({ channelId }) => channelId === w.admin.slackUserId,
+        ),
+      ).toHaveLength(1);
+    },
+  );
+});
+
 describe("an app removed in Slack", () => {
   test("shows as disconnected once Slack says its token is dead", async () => {
     await using w = await world();
@@ -944,7 +1054,7 @@ describe("the app's last notice", () => {
       await remove(w, how, w.admin);
       const said = texts(w, owner);
       expect(said).toHaveLength(1);
-      expect(said[0]).toContain("Werft 앱을 Slack에서 해제했습니다");
+      expect(said[0]).toContain("Werft 알림 앱을 Slack에서 해제했습니다");
       expect(w.slack.messages).toHaveLength(1);
       const calls = w.slack.calls.map((call) => call.method);
       expect(calls.indexOf("chat.postMessage")).toBeLessThan(
