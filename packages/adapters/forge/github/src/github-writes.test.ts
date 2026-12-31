@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { join } from "node:path";
-import { type GitHubApi, GitHubGateError } from "@werft-ai/platform";
+import { GitHubGateError, type GitHubMentionApi } from "@werft-ai/platform";
 import { Glob } from "bun";
 import { createGitHubConnection } from "./forge-github.ts";
 
@@ -26,17 +26,20 @@ const REQUESTS = {
   "POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs":
     "rerunWorkflow",
   "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews": "submitReview",
+  "POST /repos/{owner}/{repo}/issues/{number}/reactions": "markSeen",
+  "POST /repos/{owner}/{repo}/issues/comments/{id}/reactions": "markSeen",
+  "POST /repos/{owner}/{repo}/pulls/comments/{id}/reactions": "markSeen",
   "POST /graphql": "a query: it changes nothing",
   "PATCH /app/hook/config": "the App's own setting, by an owner",
   "POST /app-manifests/{code}/conversions": "the App's making, by an owner",
 } as const;
 
-type Method = Exclude<keyof GitHubApi, "maxBodyLength">;
+type Method = Exclude<keyof GitHubMentionApi, "maxBodyLength">;
 
 /** Every method of a grant's API. One that writes says how it is called. */
 const METHODS: Record<
   Method,
-  "read" | ((api: GitHubApi) => Promise<unknown>)[]
+  "read" | ((api: GitHubMentionApi) => Promise<unknown>)[]
 > = {
   getRepository: "read",
   getBranchHead: "read",
@@ -71,6 +74,17 @@ const METHODS: Record<
   listWorkflowRuns: "read",
   checkedByActionsAlone: "read",
   listOpenPullRequestHeads: "read",
+  listChangedWords: "read",
+  readWords: "read",
+  listNewestWords: "read",
+  listReviewWords: "read",
+  listCommitTitles: "read",
+  permissionOfAccount: "read",
+  markSeen: [
+    (api) => api.markSeen("item", { number: 7, id: 0 }),
+    (api) => api.markSeen("comment", { number: 7, id: 5 }),
+    (api) => api.markSeen("line", { number: 7, id: 5 }),
+  ],
   createPullRequest: [
     (api) =>
       api.createPullRequest({
@@ -186,11 +200,12 @@ function world(
       );
     }) as unknown as typeof fetch,
   });
-  const api = connection.writeApi(
+  const api = connection.mentionApi?.(
     beforeWrite,
     { owner: "acme", name: "app" },
     { username: "x-access-token", password: crypto.randomUUID() },
   );
+  if (api === undefined) throw new Error("no such API");
   return { api, sent };
 }
 

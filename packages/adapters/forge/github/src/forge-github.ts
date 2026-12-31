@@ -17,7 +17,6 @@ import {
   type ForgePullRequest,
   GITHUB_API_BASE,
   type GitCredential,
-  type GitHubApi,
   GitHubAppCheckError,
   type GitHubAppDirectory,
   type GitHubAppInstallationView,
@@ -27,6 +26,7 @@ import {
   type GitHubConnection,
   type GitHubConnections,
   type GitHubInstallationRepository,
+  type GitHubMentionApi,
   GitHubPermissionError,
   type GitHubPermissions,
   type GitHubSkillReader,
@@ -48,6 +48,7 @@ import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { installationOf, ownerOf, permissionsOf } from "./installation-view.ts";
 import { itemReadsOf } from "./item-reads.ts";
+import { mentionCallsOf } from "./mention-calls.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
 import { mergeReadsOf } from "./merge-reads.ts";
 import {
@@ -253,7 +254,7 @@ export function createGitHubConnection(
     beforeWrite: () => Promise<void>,
     repo: RepoRef,
     issued: GitCredential,
-  ): GitHubApi {
+  ): GitHubMentionApi {
     const headers = { authorization: `token ${issued.password}` };
     const target = { owner: repo.owner, repo: repo.name };
     // Every request here that changes something on GitHub goes through this.
@@ -662,6 +663,14 @@ export function createGitHubConnection(
         );
       },
       ...reviewRepliesOf({ call, write, target, headers }),
+      ...mentionCallsOf({
+        once: again.once,
+        write,
+        failed,
+        target,
+        headers,
+        appId: credentials.appId,
+      }),
       async dispatchWorkflow(input) {
         const { status, data } = await sentBefore(
           input.sendBefore,
@@ -742,6 +751,7 @@ export function createGitHubConnection(
     grantedPermissions: granted,
     api: (repo, issued) => apiOf(async () => {}, repo, issued),
     writeApi: apiOf,
+    mentionApi: apiOf,
   };
 }
 
