@@ -105,23 +105,15 @@ describe("a text whose hidden parts are marks of their own", () => {
     expect((await filled(`번호 ${mark} 로 연락`, text)).bare).toEqual([mark]);
     // One of the two places is as it was.
     expect((await filled(`내선 ${mark}, ${mark}`, text)).bare).toEqual([mark]);
-    const halves = companyRules({ name: "반", regex: /(?<=앞)ab|ab(?=뒤)/g });
-    const whole = "앞abab뒤";
-    const { parts } = await checkedWith({ rules: halves }, () =>
-      markHidden(whole),
+    // Now only its ends are found.
+    const wide = companyRules({
+      name: "내선",
+      regex: /(?<=내선 )[\d-]+|\d{4}/g,
+    });
+    const long = `내선 ${number()}-${number()}`;
+    const { bare } = await checkedWith({ rules: wide }, () =>
+      fillHidden(`번호 ${mark}`, long, markHidden(long).parts),
     );
-    const { bare } = await checkedWith({ rules: halves }, () =>
-      fillHidden(parts.map((part) => part.mark).join(""), whole, [
-        {
-          ...parts[0],
-          start: 0,
-          end: 4,
-          mark: parts[0]?.mark ?? "",
-          value: "abab",
-        },
-        ...parts.slice(1),
-      ]),
-    );
-    expect(bare).toContain(parts[0]?.mark ?? "");
+    expect(bare).toEqual([mark]);
   });
 });
