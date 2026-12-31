@@ -1382,6 +1382,9 @@ describe("a turn a comment on GitHub asked for", () => {
     expect(await store.answering(call)).toMatchObject({
       mention: { id: mentionId },
     });
+    expect(
+      await store.answering({ ...call, attemptId: randomUUID() }),
+    ).toBeNull();
     await waitsFor(call, { pullRequestNumber: 7 }, "merge it once approved");
     await ends(first);
     const answerId = randomInt(1, 1_000_000);

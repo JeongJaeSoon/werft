@@ -1287,6 +1287,16 @@ describe("one text, one work", () => {
     await expectNothingDone();
   });
 
+  test("one GitHub names another writer of by then is let go", async () => {
+    world.judges(spawns());
+    const comment = world.github.comments(PULL, teammate, `${CALL} look`);
+    await world.read();
+    comment.author = await world.writer();
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "gone" }]);
+    await expectNothingDone();
+  });
+
   test("a start cut off before it was kept is found again, not done again", async () => {
     world.judges(spawns());
     world.github.comments(PULL, await world.writer(), `${CALL} look`);
