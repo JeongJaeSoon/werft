@@ -82,7 +82,6 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import {
   AutomaticDeactivation,
   ToConnectOnceDeleted,
@@ -95,6 +94,7 @@ import {
   loginSettingsQuery,
   PasswordLoginSettings,
 } from "./login-settings.tsx";
+import { sectionTarget } from "./section-target.ts";
 import { FormDialog, SecretInput } from "./settings-entries.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 

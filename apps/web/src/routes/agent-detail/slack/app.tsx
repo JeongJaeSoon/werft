@@ -3,7 +3,6 @@ import {
   Badge,
   Button,
   Code,
-  DangerZone,
   MoreLink,
   RefusalNote,
   RelativeTime,
@@ -119,7 +118,6 @@ export function RecheckResult({
 export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
   const { t } = useI18n();
   const manageWorkspace = useHasPermission("workspace.manage");
-  // An older API sends no state; say nothing rather than guess.
   const state = slack.app.data?.config_token;
   const stateHint =
     state === "unset"
@@ -127,20 +125,16 @@ export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
       : state === "needs_reentry"
         ? t("workspace.tokenNeedsReentryHint")
         : null;
+  // While it works it is the workspace's business alone, and an older API
+  // does not say.
+  if (state !== "unset" && state !== "needs_reentry") return null;
   // One token, so its state and link sit on the section's own title line.
   return (
     <SettingsSection
-      id={SECTION.token}
-      tabIndex={-1}
-      className={SECTION_TARGET}
       titleAs="h3"
-      title={t("slack.creation")}
+      title={t("workspace.tokenSection")}
       badge={
-        slack.app.isPending ? (
-          <Skeleton className="h-4 w-20" label={t("status.loading.title")} />
-        ) : state === "active" ? (
-          <StatusText status="done">{t("workspace.tokenActive")}</StatusText>
-        ) : state === "needs_reentry" ? (
+        state === "needs_reentry" ? (
           <StatusText status="failed">
             {t("workspace.tokenNeedsReentry")}
           </StatusText>
@@ -196,11 +190,10 @@ export function SlackAppSection({
     rest: { rows?: ReactNode; foot?: ReactNode } = {},
   ) => (
     <SettingsSection
-      id={SECTION.app}
-      tabIndex={-1}
-      className={SECTION_TARGET}
-      titleAs={words ? "h2" : "h3"}
-      title={t("slack.app")}
+      {...(words
+        ? { id: SECTION.app, tabIndex: -1, className: SECTION_TARGET }
+        : { titleAs: "h3" })}
+      title={t(words ? "slack.app" : "connection.app")}
       description={words?.about ?? t("agentSlack.appHint")}
       {...rest}
     >
@@ -418,28 +411,17 @@ export function SlackAppSection({
   });
 }
 
-/** Disconnect and delete, last, while there is an app to act on. */
-export function SlackDangerSection({ slack }: { readonly slack: SlackApp }) {
-  const { t } = useI18n();
+/** Disconnect and delete: what a danger zone holds while there is an app. */
+export function SlackDangerBody({ slack }: { readonly slack: SlackApp }) {
   const [deleting, setDeleting] = useState(false);
   const [revoking, setRevoking] = useState(false);
-  if (!slack.removable) return null;
   return (
     <>
-      <DangerZone
-        id={SECTION.danger}
-        tabIndex={-1}
-        className={SECTION_TARGET}
-        title={t("workspace.danger")}
-        titleAs="h3"
-        titleId={`${SECTION.danger}-title`}
-      >
-        <SlackDangerRows
-          slack={slack}
-          onRevoke={() => setRevoking(true)}
-          onDelete={() => setDeleting(true)}
-        />
-      </DangerZone>
+      <SlackDangerRows
+        slack={slack}
+        onRevoke={() => setRevoking(true)}
+        onDelete={() => setDeleting(true)}
+      />
       <SlackRemovalDialog
         slack={slack}
         action="delete"

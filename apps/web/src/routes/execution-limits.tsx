@@ -75,8 +75,8 @@ import {
   unitsOf,
 } from "./execution-limits-data.ts";
 import { INSTALLATION_READ } from "./execution-now.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import { hasIsolationChecks, IsolationChecks } from "./isolation-checks.tsx";
+import { sectionTarget } from "./section-target.ts";
 import { FormDialog } from "./settings-entries.tsx";
 
 const PERMISSION = "installation.settings.manage";

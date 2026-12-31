@@ -85,7 +85,7 @@ async function opened() {
   await user.click(within(list).getByRole("link", { name: "wiki" }));
   const row = await screen.findByRole("region", { name: "도구 권한" });
   /** Where what changed among the tools is said. */
-  const connection = screen.getByRole("region", { name: "연결" });
+  const connection = screen.getByRole("main");
   return { row, connection, user };
 }
 
@@ -116,13 +116,16 @@ describe("워크스페이스 MCP 도구 권한", () => {
       within(tools)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["도구", "서버 표시", "지금", "오너 값"]);
+    ).toEqual(["도구", "서버가 밝힌 종류", "현재 권한", "지정한 권한"]);
     const [, search, edit] = within(tools).getAllByRole("row");
     expect(search?.textContent).toContain("searchFinds pages읽기허용됨");
     expect(edit?.textContent).toContain("edit_page쓰기허용됨");
     expect(
-      (within(row).getByLabelText("edit_page 오너 값") as HTMLSelectElement)
-        .value,
+      (
+        within(row).getByLabelText(
+          "edit_page의 지정한 권한",
+        ) as HTMLSelectElement
+      ).value,
     ).toBe("allow");
     expect(row.textContent).toContain(
       "읽기 허용은 서버가 알린 readOnlyHint를 그대로 믿습니다. 서버가 쓰기 도구를 읽기로 알리면 그 도구도 허용됩니다. 믿지 못하는 서버는 도구별로 막거나 서버를 끄세요.",
@@ -148,11 +151,11 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     await user.click(within(row).getByRole("radio", { name: "모두 허용" }));
     await user.selectOptions(
-      within(row).getByLabelText("search 오너 값"),
+      within(row).getByLabelText("search의 지정한 권한"),
       "block",
     );
     await user.selectOptions(
-      within(row).getByLabelText("edit_page 오너 값"),
+      within(row).getByLabelText("edit_page의 지정한 권한"),
       "follow",
     );
     await user.click(
@@ -182,12 +185,13 @@ describe("워크스페이스 MCP 도구 권한", () => {
     });
     const { row, user } = await opened();
     const search = () =>
-      (within(row).getByLabelText("search 오너 값") as HTMLSelectElement).value;
+      (within(row).getByLabelText("search의 지정한 권한") as HTMLSelectElement)
+        .value;
     const button = () =>
       within(row).getByRole("button", { name: "wiki 도구 권한 저장" });
     const save = () => user.click(button());
     await user.selectOptions(
-      within(row).getByLabelText("search 오너 값"),
+      within(row).getByLabelText("search의 지정한 권한"),
       "allow",
     );
     current = server({
@@ -278,7 +282,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     await user.click(within(row).getByRole("radio", { name: "모두 허용" }));
     await user.selectOptions(
-      within(row).getByLabelText("search 오너 값"),
+      within(row).getByLabelText("search의 지정한 권한"),
       "block",
     );
     await user.click(
@@ -293,7 +297,8 @@ describe("워크스페이스 MCP 도구 권한", () => {
       ),
     ).toBeDefined();
     expect(
-      (within(row).getByLabelText("search 오너 값") as HTMLSelectElement).value,
+      (within(row).getByLabelText("search의 지정한 권한") as HTMLSelectElement)
+        .value,
     ).toBe("block");
     expect(
       (
@@ -339,7 +344,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     expect(row.textContent).not.toContain("저장하면");
     await user.selectOptions(
-      within(row).getByLabelText("search 오너 값"),
+      within(row).getByLabelText("search의 지정한 권한"),
       "block",
     );
     await user.click(
@@ -385,7 +390,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     for (const tool of ["alpha", "beta", "gamma"]) {
       await user.selectOptions(
-        within(row).getByLabelText(`${tool} 오너 값`),
+        within(row).getByLabelText(`${tool}의 지정한 권한`),
         "block",
       );
     }
@@ -653,7 +658,7 @@ describe("워크스페이스 MCP 서버의 바뀐 도구", () => {
       "이 서버의 도구가 바뀌었습니다",
     );
     const choice = (name: string) =>
-      within(row).getByLabelText(`${name} 오너 값`) as HTMLSelectElement;
+      within(row).getByLabelText(`${name}의 지정한 권한`) as HTMLSelectElement;
     expect(choice("create_issue").selectedOptions[0]?.textContent).toBe("꺼짐");
 
     await user.selectOptions(choice("search"), "block");
@@ -710,7 +715,7 @@ describe("워크스페이스 MCP 서버의 바뀐 도구", () => {
     expect(cells?.textContent).toContain("—");
     expect(connection.textContent).not.toContain("꺼져 있는 도구");
     const choice = within(row).getByLabelText(
-      "gone_since 오너 값",
+      "gone_since의 지정한 권한",
     ) as HTMLSelectElement;
     expect(choice.selectedOptions[0]?.textContent).toBe("꺼짐");
     await user.selectOptions(choice, "block");

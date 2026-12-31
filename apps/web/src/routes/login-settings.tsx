@@ -45,11 +45,11 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { Action } from "../components/setting-action.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import {
   CreatePasswordDialog,
   usePasswordCreated,
 } from "./password-create.tsx";
+import { sectionTarget } from "./section-target.ts";
 import { FormDialog } from "./settings-entries.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 

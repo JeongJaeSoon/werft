@@ -17,6 +17,7 @@ import {
   RadioGroup,
   RadioGroupItem,
   SettingsSection,
+  StatusText,
   Table,
   TableBody,
   TableCell,
@@ -204,7 +205,7 @@ export function WorkspaceMcpTools({
   return (
     <SettingsSection
       title={t(each ? "drive.range.each" : "workspaceMcp.toolRules.title")}
-      titleAs={each ? "h3" : "h2"}
+      titleAs="h3"
       description={t("workspaceMcp.toolRules.trust")}
       actions={actions}
     >
@@ -330,7 +331,7 @@ export function WorkspaceMcpTools({
                         className={PHONE_LINE}
                         data-label={t("workspaceMcp.toolRules.column.now")}
                       >
-                        <Badge variant={tool.allowed ? "green" : "gray"}>
+                        <StatusText status={tool.allowed ? "done" : "idle"}>
                           {t(
                             tool.off
                               ? "mcpToolChanges.off"
@@ -338,7 +339,7 @@ export function WorkspaceMcpTools({
                                 ? "workspaceMcp.toolRules.allowed"
                                 : "workspaceMcp.toolRules.blocked",
                           )}
-                        </Badge>
+                        </StatusText>
                       </TableCell>
                       <TableCell
                         keepOnPhone

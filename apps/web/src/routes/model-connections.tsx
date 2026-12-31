@@ -63,7 +63,6 @@ import { useOpened } from "../components/window-steps.tsx";
 import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import {
   ModelBillingDialog,
   unlisted,
@@ -75,6 +74,7 @@ import {
   UnpricedModels,
   unpricedModels,
 } from "./model-unpriced.tsx";
+import { sectionTarget } from "./section-target.ts";
 import {
   credentialText,
   entryActions,

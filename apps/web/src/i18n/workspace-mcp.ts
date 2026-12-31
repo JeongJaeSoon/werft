@@ -372,7 +372,7 @@ export const workspaceMcpKo = {
     "켜면 봇이 들어간 공개 채널의 MCP 호출이 에이전트 계정으로 나갑니다. 나중에 들어가는 공개 채널도 포함됩니다. 외부 조직과 공유한 채널, 게스트나 다른 조직 사람이 있거나 있는지 확인하지 못한 채널에서는 쓰지 않습니다. 채널마다 Slack 화면에서 따로 켜고 끕니다.",
   "agentAccountChannels.on": "켜짐",
   "agentAccountChannels.off": "꺼짐",
-  "agentAccountChannels.saved": "에이전트 계정을 쓰는 채널을 저장했습니다.",
+  "agentAccountChannels.saved": "에이전트 계정 사용 채널을 저장했습니다.",
   "agentMcpConnection.title": "에이전트 계정",
   "agentMcpConnection.use":
     "에이전트 계정을 켠 채널의 호출은 이 계정으로 나갑니다. DM과, 나만 보거나 담당 팀만 보는 웹 세션은 말을 보탠 사람이 모두 담당 팀, 에이전트 관리자, 워크스페이스 오너일 때만 이 계정을 씁니다. 나머지는 워크스페이스 연결로 나갑니다.",

@@ -24,9 +24,9 @@ import {
   cn,
   EmptyState,
   MoreLink,
+  PageHeadPart,
   RowLines,
   SettingsSection,
-  type StatusDotStatus,
   StatusText,
   Switch,
   Table,
@@ -64,7 +64,10 @@ import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
-import { MCP_LEFT_OUT_MESSAGE } from "../workspace-mcp-servers.tsx";
+import {
+  MCP_LEFT_OUT_MESSAGE,
+  MCP_STATE_DOT,
+} from "../workspace-mcp-servers.tsx";
 import {
   AgentConnection,
   useAgentMcpConnected,
@@ -196,7 +199,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   });
   const busy = save.isPending || block.isPending;
 
-  const title = t("menu.mcp");
+  const title = t("workspaceMcp.column.server");
   if (servers.isPending)
     return (
       <SettingsSection title={title}>
@@ -219,24 +222,22 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
 
   const { items } = servers.data;
   return (
-    <SettingsSection
-      title={title}
-      description={t("agentWorkspaceMcp.description")}
-      actions={
-        managesWorkspace ? (
-          <MoreLink asChild size="control" arrow>
+    <SettingsSection title={title}>
+      <PageHeadPart at="description">
+        {t("agentWorkspaceMcp.description")}{" "}
+        {managesWorkspace ? (
+          <MoreLink asChild>
             <Link to="/settings/workspace/mcp-servers">
               {t("agentWorkspaceMcp.settings")}
             </Link>
           </MoreLink>
-        ) : null
-      }
-    >
+        ) : null}
+      </PageHeadPart>
       <OutcomeLine outcome={outcome} live />
       {items.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentWorkspaceMcp.empty")} />
       ) : (
-        <TableContainer label={title}>
+        <TableContainer label={t("menu.mcp")} framed>
           <Table aria-label={title} stackOnPhone>
             <TableHeader>
               <TableRow>
@@ -299,12 +300,6 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
     </SettingsSection>
   );
 }
-
-const STATE_DOT = {
-  none: "idle",
-  active: "done",
-  needs_reauth: "wait",
-} as const satisfies Record<AgentWorkspaceMcpServer["state"], StatusDotStatus>;
 
 const intoView = (row: HTMLElement | null) =>
   row?.scrollIntoView?.({ block: "center" });
@@ -373,7 +368,7 @@ function ServerRow({
   const state = server.unchecked ? (
     <StatusText status="wait">{t("workspaceMcp.unchecked.check")}</StatusText>
   ) : (
-    <StatusText status={STATE_DOT[stands]}>
+    <StatusText status={MCP_STATE_DOT[stands]}>
       {t(`workspaceMcp.state.${stands}`)}
     </StatusText>
   );

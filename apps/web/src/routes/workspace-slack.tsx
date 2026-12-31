@@ -67,7 +67,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { SlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import {
   ChannelReadingRow,
   ChannelSearch,

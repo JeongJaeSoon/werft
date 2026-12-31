@@ -7,7 +7,6 @@ import {
   MoreLink,
   RefusalNote,
   SettingRow,
-  SettingsSection,
   Skeleton,
   Switch,
   Text,
@@ -29,7 +28,7 @@ import { SECTION, SECTION_TARGET } from "./shared.ts";
  * manages it. Only the workspace's owners get a switch, and only while the
  * workspace has it on; an app not approved for it yet searches nothing.
  */
-export function SlackSearchSection({
+export function SlackSearchRow({
   agentId,
   unapproved,
   notify,
@@ -80,68 +79,73 @@ export function SlackSearchSection({
     on && unapproved ? t("agentChannelSearch.unapproved") : null,
     workspaceOn && !on ? t("agentChannelSearch.approvalAfter") : null,
   ].filter((line) => line !== null);
+  const title = t("agentChannelSearch.label");
+  if (read.data === undefined)
+    return (
+      <SettingRow
+        title={title}
+        meta={
+          read.error ? (
+            <LoadFailure
+              error={read.error}
+              kept={false}
+              onRetry={() => void read.refetch()}
+            />
+          ) : (
+            <Skeleton className="h-4 w-48" label={t("status.loading.title")} />
+          )
+        }
+      />
+    );
   return (
-    <SettingsSection
+    <SettingRow
       id={SECTION.search}
-      tabIndex={-1}
       className={SECTION_TARGET}
-      titleAs="h3"
-      title={t("agentChannelSearch.title")}
-      description={t("workspace.channelSearchDescription")}
-      actions={
-        <MoreLink asChild size="control" arrow>
-          <Link to="/settings/workspace/integrations/slack" hash="slack-search">
-            {t("agentChannelSearch.settings")}
-          </Link>
-        </MoreLink>
+      title={title}
+      description={t("agentChannelSearch.hint")}
+      status={
+        <Text as="span" variant="sub">
+          {t(on ? "workspace.switchOn" : "workspace.switchOff")}
+        </Text>
       }
-      rows={
-        read.data ? (
-          <SettingRow
-            title={t("agentChannelSearch.label")}
-            description={t("agentChannelSearch.hint")}
-            status={
-              <Text as="span" variant="sub">
-                {t(on ? "workspace.switchOn" : "workspace.switchOff")}
-              </Text>
-            }
-            meta={
-              <>
-                {why.length > 0 ? (
-                  <div id={whyId} className="flex flex-col gap-1">
-                    {why.map((line) => (
-                      <Text key={line} variant="meta">
-                        {line}
-                      </Text>
-                    ))}
-                  </div>
-                ) : null}
-                {save.error ? (
-                  <RefusalNote>
-                    {refusalText(t, save.error, "workspace.manage", role)}
-                  </RefusalNote>
-                ) : null}
-              </>
-            }
-            control={
-              <Switch
-                checked={on}
-                aria-label={t("agentChannelSearch.label")}
-                aria-describedby={why.length > 0 ? whyId : undefined}
-                aria-disabled={save.isPending || undefined}
-                disabled={!admin || !workspaceOn}
-                onCheckedChange={(next) => save.mutate(!next)}
-              />
-            }
-          />
-        ) : undefined
+      meta={
+        <>
+          {why.length > 0 ? (
+            <div id={whyId} className="flex flex-col gap-1">
+              {why.map((line) => (
+                <Text key={line} variant="meta">
+                  {line}
+                </Text>
+              ))}
+            </div>
+          ) : null}
+          {admin && !workspaceOn ? (
+            <MoreLink asChild>
+              <Link
+                to="/settings/workspace/integrations/slack"
+                hash="slack-search"
+              >
+                {t("agentChannelSearch.settings")}
+              </Link>
+            </MoreLink>
+          ) : null}
+          {save.error ? (
+            <RefusalNote>
+              {refusalText(t, save.error, "workspace.manage", role)}
+            </RefusalNote>
+          ) : null}
+        </>
       }
-    >
-      {read.isPending ? (
-        <Skeleton className="h-16 w-full" label={t("status.loading.title")} />
-      ) : read.isLoadingError ? (
-        <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
-      ) : null}
-    </SettingsSection>
+      control={
+        <Switch
+          checked={on}
+          aria-label={title}
+          aria-describedby={why.length > 0 ? whyId : undefined}
+          aria-disabled={save.isPending || undefined}
+          disabled={!admin || !workspaceOn}
+          onCheckedChange={(next) => save.mutate(!next)}
+        />
+      }
+    />
   );
 }

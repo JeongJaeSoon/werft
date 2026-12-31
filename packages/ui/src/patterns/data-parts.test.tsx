@@ -89,7 +89,7 @@ describe("Section", () => {
     const head = heading.parentElement?.parentElement?.parentElement;
     expect(head?.className.split(" ")).toContain("mb-3");
     // 32px, the same head height as SettingsSection's.
-    expect(head?.className.split(" ")).toContain("min-h-8");
+    expect(heading.parentElement?.className.split(" ")).toContain("min-h-8");
   });
 
   test("titleAs로 제목 수준을 바꾼다", () => {

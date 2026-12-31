@@ -71,10 +71,9 @@ export const agentAccessKo = {
   "agentWebSearch.savedOn":
     "이 에이전트가 다시 워크스페이스의 웹 검색 설정을 따릅니다.",
   "agentWebSearch.savedOff": "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
-  "agentChannelSearch.title": "공개 채널 검색",
   "agentChannelSearch.label": "공개 채널 검색",
   "agentChannelSearch.hint":
-    "워크스페이스가 켜 두었을 때만 이 에이전트에서 끌 수 있습니다. 끄면 들어간 채널만 읽습니다. 워크스페이스 오너만 바꿉니다.",
+    "들어가지 않은 공개 채널의 글도 찾아 답합니다. 워크스페이스 오너만 바꿉니다.",
   "agentChannelSearch.settings": "워크스페이스 설정",
   "agentChannelSearch.workspaceOff":
     "워크스페이스 설정에서 꺼져 있어 이 에이전트도 들어간 채널만 읽습니다.",
@@ -160,10 +159,9 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentWebSearch.savedOn":
     "This agent follows the workspace's web search setting again.",
   "agentWebSearch.savedOff": "This agent no longer uses web search.",
-  "agentChannelSearch.title": "Public channel search",
   "agentChannelSearch.label": "Public channel search",
   "agentChannelSearch.hint":
-    "It can be turned off for this agent only while the workspace has it on. When off, the agent reads only the channels it has joined. Only workspace owners change it.",
+    "The agent also finds messages in public channels it hasn't joined. Only workspace owners can change this.",
   "agentChannelSearch.settings": "Workspace settings",
   "agentChannelSearch.workspaceOff":
     "It is off in the workspace settings, so this agent reads only the channels it has joined.",
@@ -252,10 +250,9 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "このエージェントは再びワークスペースの Web 検索の設定に従います。",
   "agentWebSearch.savedOff":
     "このエージェントは Web 検索を使わなくなりました。",
-  "agentChannelSearch.title": "公開チャンネルの検索",
   "agentChannelSearch.label": "公開チャンネルの検索",
   "agentChannelSearch.hint":
-    "ワークスペースがオンにしているときだけ、このエージェントでオフにできます。オフにすると、参加しているチャンネルだけを読みます。変更できるのはワークスペースオーナーだけです。",
+    "参加していない公開チャンネルの投稿も探して答えます。変更できるのはワークスペースオーナーだけです。",
   "agentChannelSearch.settings": "ワークスペースの設定",
   "agentChannelSearch.workspaceOff":
     "ワークスペースの設定でオフのため、このエージェントも参加しているチャンネルだけを読みます。",

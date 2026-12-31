@@ -33,7 +33,6 @@ import {
   RowMenu,
   RowMenuItem,
   SettingRow,
-  SettingsSection,
   Skeleton,
   StatusText,
   Switch,
@@ -54,6 +53,7 @@ import {
   useAgentAction,
   useManagesAgent,
 } from "../../../components/agent-access.tsx";
+import { ConnectionSection } from "../../../components/connection-page.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import {
@@ -93,7 +93,6 @@ import {
   eventSubscriptionsUrl,
   isLive,
   SECTION,
-  SECTION_TARGET,
   slackFailure,
   slackReason,
 } from "./shared.ts";
@@ -983,12 +982,7 @@ export function SlackChannels({
   const stepOnly = homeStep && rows.length === 0;
   return (
     <>
-      <SettingsSection
-        id={SECTION.channels}
-        tabIndex={-1}
-        className={SECTION_TARGET}
-        titleAs="h3"
-        title={t(stepOnly ? "slack.homeStep" : "slack.channels")}
+      <ConnectionSection
         description={
           <>
             {homeStep ? <p className="m-0">{t("slack.homeStepHint")}</p> : null}
@@ -1114,7 +1108,7 @@ export function SlackChannels({
             )}
           </div>
         )}
-      </SettingsSection>
+      </ConnectionSection>
       <EmergencyStopDialog
         agentId={agentId}
         target={stopTarget}
@@ -1362,21 +1356,24 @@ function InviteRow({
     <SettingRow
       title={t("slack.inviteTitle")}
       description={t("slack.inviteHint")}
-      // On a refused copy the reader selects this line by hand.
-      meta={<Code>{command}</Code>}
+      stackOnPhone
       actions={
-        <CopyButton
-          value={command}
-          variant="outline"
-          size="sm"
-          aria-label={t("slack.copyInvite")}
-          label={t("slack.copy")}
-          icon="copy"
-          iconClassName="stroke-[1.5]"
-          onResult={(ok) =>
-            notify(t(ok ? "slack.copied" : "slack.copyInviteFailed"))
-          }
-        />
+        <>
+          {/* On a refused copy the reader selects this line by hand. */}
+          <Code>{command}</Code>
+          <CopyButton
+            value={command}
+            variant="outline"
+            size="sm"
+            aria-label={t("slack.copyInvite")}
+            label={t("slack.copy")}
+            icon="copy"
+            iconClassName="stroke-[1.5]"
+            onResult={(ok) =>
+              notify(t(ok ? "slack.copied" : "slack.copyInviteFailed"))
+            }
+          />
+        </>
       }
     />
   );

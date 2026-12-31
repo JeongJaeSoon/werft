@@ -12,7 +12,7 @@ import {
 } from "@werft-ai/ui";
 import { Action } from "../components/setting-action.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 
 const DOES = {
   invited: "loginProviders.join.does.invited",

@@ -219,8 +219,6 @@ export const slackJa = {
   "slack.revoked": "Slack の接続を解除しました。",
   "slack.activateFirst":
     "Slack アプリの作成前にエージェントを有効にしてください。",
-  "slack.channels": "チャンネル",
-  "slack.creation": "Slack アプリの作成",
   "slack.saved": "チャンネルの使用設定を保存しました。",
   "slack.homeSaved": "ホームチャンネルを設定しました。",
   "slack.noHome": "ホームチャンネルなし",
@@ -329,8 +327,6 @@ export const slackJa = {
   "slack.judgments.proposalResultCount": "{result} {count}件",
   "slack.judgments.recent": "最近の判断",
   "slack.judgments.when": "判断日時",
-  "slack.judgments.decision": "判断",
-  "slack.judgments.reason": "理由",
   "slack.judgments.reasonFilter": "理由で絞り込む",
   "slack.judgments.reasonAll": "すべての理由",
   "slack.judgments.recentNone": "選んだ条件の判断は最近の一覧にありません",

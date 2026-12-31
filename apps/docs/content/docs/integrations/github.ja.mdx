@@ -52,7 +52,7 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 
 ## メンバーの GitHub アカウント連携 [#member-accounts]
 
-メンバーが自分の commit に共同作成者として残るようにするには、オーナーが**ワークスペース設定 > 接続 > GitHub**の**メンバーの GitHub アカウント連携**で作成用 App を選び、Callback URL と client secret を登録します。メンバーが連携する方法は[自分のアカウントと連携](/my-account#github)にあります。
+メンバーが自分の commit に共同作成者として残るようにするには、オーナーが**ワークスペース設定 > 接続 > GitHub**の**メンバーのアカウント連携**で作成用 App を選び、Callback URL と client secret を登録します。メンバーが連携する方法は[自分のアカウントと連携](/my-account#github)にあります。
 
 ## スキルリポジトリ
 
@@ -67,7 +67,7 @@ GitHub が passkey の確認を求めて空のフォームになったら、確�
 
 オンにしなくても、エージェントが開いた PR の[レビューと CI の失敗](/autonomy/waiting-and-handoffs#opened-reviews)は約 1 分ごとに、スキルリポジトリは 1 日に 1 回ほど確認します。オンにすると数秒以内に分かります。**GitHub App を作成**で作った App には、権限とイベントがすでに入っています。
 
-1. オーナーが**ワークスペース設定 > 接続 > GitHub**の**GitHub の通知を受け取るアドレス**に、GitHub から届く API の `https` アドレスを保存します。
+1. オーナーが**ワークスペース設定 > 接続 > GitHub**の**受信アドレス**に、GitHub から届く API の `https` アドレスを保存します。
 2. App の行に**GitHub で追加**が表示されたら、GitHub の App 設定で **Permissions & events** を開きます。**Issues** と **Checks** を **Read and write** に変え、**Pull request**、**Pull request review**、**Pull request review comment**、**Issue comment**、**Issues**、**Check suite**、**Push** をオンにします。
 3. App をインストールした組織やアカウントの所有者が、GitHub で権限の依頼を承認します。
 
@@ -75,7 +75,7 @@ App ID と鍵で接続した App は、GitHub の Webhook 設定に URL（`<保�
 
 ### 通知が届いているか確認する [#webhook-deliveries]
 
-**GitHub の通知を受け取るアドレス** の下に、App ごとに通知が届いているかが表示されます。
+**受信アドレス** の下に、App ごとに通知が届いているかが表示されます。
 
 | 状態 | 意味 |
 | --- | --- |

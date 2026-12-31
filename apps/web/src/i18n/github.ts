@@ -3,8 +3,6 @@ export const githubKo = {
   "github.copied": "복사했습니다",
   "github.card.counts": "App {apps}개 · 계정 {accounts}곳",
   "github.card.none": "연결 없음",
-  "github.card.hint":
-    "에이전트가 작업할 조직과 개인 계정에 GitHub App을 설치합니다. 어느 저장소까지 열지는 설치할 때 GitHub에서 정합니다.",
   "github.card.addAccount": "조직 추가",
   "github.card.install": "{name} 설치",
   "github.empty.title": "아직 연결된 GitHub App이 없습니다",
@@ -345,8 +343,6 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.copied": "Copied",
   "github.card.counts": "{apps} Apps · {accounts} accounts",
   "github.card.none": "Not connected",
-  "github.card.hint":
-    "Install a GitHub App on the organizations and personal accounts agents work in. Which repositories it reaches is chosen on GitHub when installing.",
   "github.card.addAccount": "Add organization",
   "github.card.install": "Install {name}",
   "github.empty.title": "No GitHub App connected yet",
@@ -692,8 +688,6 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.copied": "コピーしました",
   "github.card.counts": "App {apps} 件 · アカウント {accounts} 件",
   "github.card.none": "未接続",
-  "github.card.hint":
-    "エージェントが作業する組織と個人アカウントに GitHub App をインストールします。どのリポジトリまで開くかは、インストール時に GitHub で決めます。",
   "github.card.addAccount": "組織を追加",
   "github.card.install": "{name} をインストール",
   "github.empty.title": "接続された GitHub App はまだありません",

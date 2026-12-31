@@ -335,8 +335,10 @@ export function ServerToolRules({
       each={each}
       turnedOn={actions.turnedOn}
       actions={
-        // Elsewhere it is by the connection, over what it finds changed.
-        each ? <ReadToolsAgain server={server} actions={actions} /> : null
+        // The notice above asks for it once the tools changed.
+        server.tools_unread ? null : (
+          <ReadToolsAgain server={server} actions={actions} />
+        )
       }
       outcome={<OutcomeLine outcome={actions.rulesOutcome} live />}
       onSave={actions.saveRules}

@@ -50,7 +50,7 @@ import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
 import { slackFailure } from "./agent-detail/slack/shared.ts";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 import type { OnOutcome } from "./workspace-settings.tsx";
 import { reasonCodeOf } from "./workspace-slack.tsx";
 import { useWorkspaceSlackApps } from "./workspace-slack-apps.tsx";

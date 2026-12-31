@@ -37,7 +37,6 @@ import { SettingsConflict } from "../components/settings-conflict.tsx";
 import { AgentNames } from "../components/using-agents.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import {
   BillingNow,
   RATE_PARTS,
@@ -48,6 +47,7 @@ import {
   type SentRates,
   seenBilling,
 } from "./model-billing.tsx";
+import { sectionTarget } from "./section-target.ts";
 import {
   FormDialog,
   settingsConnectionsQuery,

@@ -35,7 +35,7 @@ import { type Outcome, ResultLine } from "../components/outcome.tsx";
 import { SlackAppCheck } from "../components/slack-app-check.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { appDeletedKey, slackFailure } from "./agent-detail/slack/shared.ts";
-import { sectionTarget } from "./integration-sections.tsx";
+import { sectionTarget } from "./section-target.ts";
 
 type MadeApp = ListWorkspaceSlackAppsResponse["items"][number];
 
