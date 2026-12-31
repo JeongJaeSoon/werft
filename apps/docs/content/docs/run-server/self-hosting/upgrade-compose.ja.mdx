@@ -85,7 +85,7 @@ API の `/readyz` 応答だけではアップグレードの安全性を判定�
 - **現在・直前イメージのサポート窓口**: scheduler は checkpoint ポインターに記録された runtime 組み合わせ（engine・SDK・CLI・profile digest scheme）に合うイメージを現在 → 直前の順で選びます。どちらも合わなければ `recovery_required` で停止します。窓口は 1 リリース分のため、次の worker 更新までに旧イメージのセッションを継続または終了してください。
 - **ローリング更新の順序**: migration と control-host が worker より先でないと、厳格な API が新 worker の報告を拒否します。`billing: none`、session prompt、transcript reason、`outputs` のように DB にデータが残る機能は、設定をオフにすることと旧バイナリへ戻すことが同じではありません。
 - **checkpoint と復元**: incremental bundle 連鎖と release ツール一覧も復元契約に含まれます。旧ビルドが知らない形式は `/readyz` が成功しても読めず、`start_fresh` は以前の context を破棄する復旧判断です。
-- **schema と実行中 worker**: migration は rollout より先に走るため拡張 → 切替 → 整理の順を守ります。worker イメージ更新で実行中コンテナを即座には止めず、隔離 stamp が変わった worker は現行 turn 境界まで drain します。バージョンを上げた後も、バックグラウンドのビルドが動いていた worker は最大で約 32 分、旧イメージのまま残ります。隔離契約バージョン上昇、egress proxy アドレス・credential ポート変更、撤回済みイメージで動く worker には drain 期限（turn の時間 + `5` 分）があり、超過した turn は `worker_gone` で終わって人が再開します（[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)）。
+- **schema と実行中 worker**: migration は rollout より先に走るため拡張 → 切替 → 整理の順を守ります。worker イメージ更新で実行中コンテナを即座には止めず、隔離 stamp が変わった worker は現行 turn 境界まで drain します。バージョンを上げた後も、バックグラウンドのビルドが動いていた worker は最大で約 32 分、旧イメージのまま残ります。隔離契約バージョン上昇、egress proxy アドレス・credential ポート変更、撤回済みイメージで動く worker には drain 期限（turn の時間 + `5` 分）があり、超過した turn は `worker_gone` で終わって人が再開します。
 
 ## 実行前ゲート [#실행-전-게이트]
 
@@ -280,7 +280,7 @@ scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/t
 
 #### パッケージセキュリティ画面を追加するリリース [#패키지-보안-화면이-생기는-릴리스]
 
-このリリースから、ワークスペースオーナーは、エージェントがインストールしたパッケージの[セキュリティ更新と遮断したバージョン](/run-server/self-hosting/explanation/isolation#vulnerable-packages)をコンソールで確認できます。上げるときに必ず行う作業はありません。
+このリリースから、ワークスペースオーナーは、エージェントがインストールしたパッケージの[セキュリティ更新と遮断したバージョン](/agents/web-reading#vulnerable-packages)をコンソールで確認できます。上げるときに必ず行う作業はありません。
 
 - **api と egress proxy を web より先に上げます。** コンソールを別に配信している場合だけ該当します。egress proxy が前の版の間は、許可したバージョンも遮断されたままです。
 - すでに接続しているリポジトリの lockfile は、上げてから数分以内に初めて読みます。それまではセキュリティ更新に表示されません。
@@ -296,7 +296,7 @@ scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/t
 当てはまるものだけを行います。バックアップはすべての環境で取ります。
 
 1. **`v0.7.0` を飛ばして上げる環境**: [`v0.7.0` の節の、上げる前と上げた後にすること](#v070으로-올리기-전에-할-일)も行います。上げる順序はこの節に従います。
-2. **`Unassigned agents` チームがある環境**: [メンバーを確認し、担当する人を決めます](#모든-팀이-같은-규칙을-따르는-릴리스)。そのチームのエージェントを担当するチームが別にあれば、担当チームを変更します。
+2. **`Unassigned agents` チームがある環境**: [メンバーを確認し、担当する人を決めます](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)。そのチームのエージェントを担当するチームが別にあれば、担当チームを変更します。
 3. **API キーで動く自動処理**: [誰が作ったキーを使っているかを確認します](#agent-account-sessions)。
 4. **API を直接呼ぶプログラム、サーバーコマンドや `login-recovery.ts` の出力を読むスクリプト**: [変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)の `v0.8.0` の互換性のない変更と、[削除する名前の表](#쓰지-않는-이름과-설정을-api에서-지우는-릴리스)を見て直します。
 5. **複製したセッション**: [必要なファイルをダウンロードします](#지운-부탁의-파일을-가리는-릴리스)。
@@ -308,7 +308,7 @@ scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/t
 
 #### `v0.8.0` へ上げる順序 [#v080으로-올리는-순서]
 
-**`api`、`slack`、`scheduler` をすべて停止してから migrate します。** [手順 2](#2-control-host--egress-proxy--worker-순서) の中間 release は作りません。[手順 1](#1-대상-입력과-백업) の準備を済ませ、最終の release ファイルで [`upgrade`](#3-upgrade와-영향-세션) を一度だけ実行します。サーバーと worker を停止してから migrate します。
+**`api`、`slack`、`scheduler` をすべて停止してから migrate します。** [手順 2](#2-control-host--egress-proxy--worker-순서) の中間 release は作りません。[手順 1](#1-대상-입력과-백업) の準備を済ませ、最終の release ファイルで [`upgrade`](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션) を一度だけ実行します。サーバーと worker を停止してから migrate します。
 
 - その間、Web と Slack は応答せず、ログインできません。実行中のターンは途切れることがあります。実行中のターンがないか少ないときに上げます。
 - 途中で止まった場合は、原因を直し、同じ release ファイルで `upgrade` をもう一度実行します。途中で止まったまま前の版に戻してはいけません（[migrate が失敗する場合](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)）。
@@ -567,7 +567,7 @@ LocalStack の設置は、ここでも[ロールバックしません](#moved-ca
 - チーム管理者は全員リードになります。上げる前に誰がリードだったかは元に戻せません。前の版でリードとメンバーができることは同じです。
 - **前の版に戻してからもう一度上げると、チームメンバーに変えた人も再びチーム管理者になります。** 最初に上げたときと同じ規則で移すためです。上げ直した後、チームごとにもう一度変えます。
 - 権限設定で作ったロールと割り当ては、前の版でも同じ判定になります。まとめたり置き換えたりしたグループが元に分かれることはありません。
-- **`Unassigned agents` チームのエージェントで「担当チーム」に共有したセッションは、そのチームを選んだ共有に変わります。** 引き続き見られる人は、[すべてのチームが同じルールに従う節](#모든-팀이-같은-규칙을-따르는-릴리스)の戻し方にあります。
+- **`Unassigned agents` チームのエージェントで「担当チーム」に共有したセッションは、そのチームを選んだ共有に変わります。** 引き続き見られる人は、[すべてのチームが同じルールに従う節](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)の戻し方にあります。
 - 最後の `DELETE` は、もう一度上げるときに migration を動かすためのものです。省いて上げ直すと、ロールは移りません。
 
 ```sql
@@ -1144,7 +1144,7 @@ GROUP BY a.id, a.name;
 公開パッケージレジストリを許可アドレスで使っていたエージェントがあるか、外向きのアドレスを絞っているインストールだけが、上げる前に次のことを行います。ほかのインストールですることはありません。セッションが取得する公開パッケージを、悪意があると知られているパッケージの一覧と照合し、インストールしたバージョンを記録します。Rust（crates.io）と Java（Maven Central）のパッケージも「公開パッケージの取得」で受け取るようになります。
 
 - **crates.io、Maven Central、npm、PyPI などの公開レジストリを[許可アドレス](/agents/network-access)で使っていた場合は、そのエージェントの設定で「パッケージレジストリ」をオンにします。** 公開レジストリのアドレスは、許可アドレスにあっても直接は開きません。保存済みの行は消えません。消してもかまいません。npm、PyPI、Go、crates.io、Maven Central のセットは**セットを取り込む**からなくなります。
-- egress proxy を上げてから worker を上げるまで、前のイメージの worker で動くセッションでは、cargo、Maven、Gradle、uv、yarn 2 以降でのインストールが拒否されます。新しいイメージの worker に移ると使えます。ツールごとの設定と使えないツールは[実行隔離](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)にあります。
+- egress proxy を上げてから worker を上げるまで、前のイメージの worker で動くセッションでは、cargo、Maven、Gradle、uv、yarn 2 以降でのインストールが拒否されます。新しいイメージの worker に移ると使えます。使えないツールと対応は[パッケージツールが失敗するとき](/agents/web-reading#package-tools)にあります。
 - uv は `0.13.13` 以降で使えます。それより古い uv を使っている場合は、イメージかプロジェクトで上げます。
 - `registry.npmjs.org` や `registry.yarnpkg.com` を許可アドレスで開いて yarn 1 を使っていた場合は、`npm install` か `bun install` に切り替えます。どちらも `yarn.lock` に書かれたバージョンを取得します。
 - api が 6 時間ごとに `raw.githubusercontent.com` の `443` から一覧を取得します。外向きのアドレスを絞っているインストールでは、このアドレスを開きます。開かなければ、リリースに入っている一覧で防ぎます。社内のアドレスに変えるには、api の `PACKAGE_ADVISORIES_URL` に書きます（[設定](/run-server/self-hosting/reference/configuration)）。

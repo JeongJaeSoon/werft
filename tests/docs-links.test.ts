@@ -417,6 +417,19 @@ const NOT_SETTINGS: Record<string, string> = {
     "kept out of public docs; an existing install sets it to keep its volumes",
   WORKER_WORKSPACE_PVC_CAPACITY_BYTES:
     "derived by the Kubernetes scheduler from the PVC's reported capacity",
+  ANTHROPIC_AUTH_TOKEN: "written into the engine's environment, not read",
+  ANTHROPIC_BASE_URL: "written into the engine's environment, not read",
+  CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR:
+    "written into the engine's environment, not read",
+  HTTP_PROXY: "given to each worker by the execution backend",
+  HTTPS_PROXY: "given to each worker by the execution backend",
+  NODE_USE_ENV_PROXY: "given to each worker by the execution backend",
+  WORKER_BOOTSTRAP_NONCE: "given to each worker by the execution backend",
+  WORKER_EGRESS_CREDENTIAL_URL: "given to each worker by the execution backend",
+  WORKER_EXECUTION_GENERATION: "given to each worker by the execution backend",
+  WORKER_EXECUTION_ID: "given to each worker by the execution backend",
+  WORKER_OBJECT_PREFIX: "given to each worker by the execution backend",
+  KUBERNETES_SERVICE_PORT: "set in every Pod by the kubelet",
   WERFT_HANDOFF_PROXY:
     "set by the chart for the isolation check's hook Pod, which hands the Service addresses the kubelet gave it to the check",
   WERFT_HANDOFF_CLOSED:

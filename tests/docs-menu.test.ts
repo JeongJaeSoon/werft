@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Node } from "fumadocs-core/page-tree";
 import { i18n, type Locale } from "../apps/docs/src/lib/i18n";
+import { pageRoles } from "../apps/docs/src/lib/page-roles";
 import { buildSidebarTree } from "../apps/docs/src/lib/sidebar-tree";
 
 const docsRoot = join(import.meta.dir, "..", "apps/docs/content/docs");
@@ -72,4 +73,10 @@ describe("the docs menu", () => {
     for (const lang of i18n.languages)
       expect(shape(sidebar(lang))).toEqual(korean);
   });
+});
+
+test("every line of roles belongs to a page", () => {
+  expect(
+    Object.keys(pageRoles).filter((path) => !pages.includes(path)),
+  ).toEqual([]);
 });
