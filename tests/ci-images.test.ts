@@ -358,6 +358,21 @@ describe("assert-no-docker-hub-images.sh", () => {
       expect(check(listing, { mirrors: mirror, hub }).code).toBe(0);
   });
 
+  test("fails on a Docker Hub image pulled by tag, even from the mirror", () => {
+    const listing = [
+      // Pulled by tag: the repository has a tag beside its digest.
+      `alpine${at} alpine:3`,
+      // Pulled by digest, then tagged under another name.
+      `busybox${at} local/helper:1`,
+      `ghcr.io/o/r${at} ghcr.io/o/r:1`,
+    ].join("\n");
+    const { code, out } = check(listing, { mirrors: mirror, hub: "::1" });
+    expect(code).toBe(1);
+    expect(out.match(/::error::.*/g)).toEqual([
+      "::error::alpine was pulled by tag; name it by digest",
+    ]);
+  });
+
   test("skips an image built on the daemon, which has no RepoDigests", () => {
     expect(check("").code).toBe(0);
   });
@@ -424,6 +439,43 @@ describe("the registry mirror", () => {
     expect(missing).toEqual([]);
   });
 
+  // Whatever a job runs, such as a suite that lays the overlay on by itself.
+  test("is set up in every job that runs the Docker Hub check", () => {
+    const checked: string[] = [];
+    for (const path of workflows) {
+      for (const [name, { steps = [] }] of Object.entries(
+        workflow(path).jobs,
+      )) {
+        if (
+          !steps.some((step) =>
+            step.run?.includes("assert-no-docker-hub-images.sh"),
+          )
+        )
+          continue;
+        checked.push(`${path}: ${name}`);
+        const mirror = steps.findIndex((step) => step.uses === MIRROR_ACTION);
+        const login = steps.findIndex((step) =>
+          step.uses?.startsWith("docker/login-action@"),
+        );
+        expect({ path, name, mirror: mirror > -1 }).toEqual({
+          path,
+          name,
+          mirror: true,
+        });
+        // In `job` mode a login made earlier is left behind with its
+        // configuration.
+        if (login > -1 && steps[mirror]?.with?.anonymous !== "step")
+          expect({ path, name, first: mirror < login }).toEqual({
+            path,
+            name,
+            first: true,
+          });
+      }
+    }
+    for (const job of ["compat", "resume"])
+      expect(checked).toContain(`.github/workflows/worker-compat.yml: ${job}`);
+  });
+
   test("is set up before the image cache and anything that pulls", () => {
     for (const path of workflows) {
       for (const [name, { steps = [] }] of Object.entries(
@@ -448,6 +500,11 @@ describe("the registry mirror", () => {
     expect(action).toContain('"registry-mirrors"');
     expect(action).toContain("127.0.0.1 registry-1.docker.io");
     expect(action).toContain("::1 registry-1.docker.io");
+    // Before it blocks Docker Hub, it refuses an image already held from there.
+    expect(
+      action.indexOf('assert-no-docker-hub-images.sh" docker'),
+    ).toBeLessThan(action.indexOf('"registry-mirrors"'));
+    expect(action).toContain('assert-no-docker-hub-images.sh" docker');
   });
 });
 

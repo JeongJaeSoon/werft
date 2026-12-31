@@ -108,6 +108,8 @@ jobs:
       - run: scripts/bun-install.sh --frozen-lockfile
       - working-directory: old-release
         run: ../scripts/bun-install.sh --frozen-lockfile
+      # Before the login, which then lands in the empty client configuration.
+      - uses: ./.github/actions/registry-mirror
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
@@ -196,6 +198,8 @@ jobs:
       - run: scripts/bun-install.sh --frozen-lockfile
       - working-directory: old-release
         run: ../scripts/bun-install.sh --frozen-lockfile
+      # Before the login, which then lands in the empty client configuration.
+      - uses: ./.github/actions/registry-mirror
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
