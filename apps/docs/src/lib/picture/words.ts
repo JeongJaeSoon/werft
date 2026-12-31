@@ -189,9 +189,9 @@ export const DOCKER_NOTICE: Text = {
 
 export const LEVELS = {
   title: {
-    ko: "에이전트의 실행 격리 수준",
-    en: "Agent execution isolation levels",
-    ja: "エージェントの実行の分離レベル",
+    ko: "에이전트의 격리 수준",
+    en: "Agent isolation levels",
+    ja: "エージェントの分離レベル",
   },
   picture: {
     ko: "가벼움은 다른 프로그램과 서버 커널을 함께 쓴다. 표준은 worker와 서버 커널 사이에서 gVisor가 요청을 대신 받는다. 전용 VM은 세션마다 가상 머신을 하나 띄우고 그 안에 자체 커널을 둔다.",

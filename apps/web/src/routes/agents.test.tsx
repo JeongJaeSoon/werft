@@ -906,7 +906,7 @@ describe("에이전트 목록", () => {
   test.each([
     [
       "en",
-      ["Agent", "Description", "Status", "Activity", "Managing team"],
+      ["Agent", "Description", "Status", "Activity", "Responsible team"],
       ["On", "In progress 2 · Waiting for an answer 1", "Dec 2"],
       "Total cost",
     ],

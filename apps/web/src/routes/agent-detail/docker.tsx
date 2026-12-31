@@ -33,8 +33,10 @@ import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
+import { DockerGuide } from "../../components/docker-guide.tsx";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
+import { runsAt } from "./isolation.tsx";
 
 function RepositoryStatus({ read }: Pick<RepositoryConfigStatus, "read">) {
   const { t, locale } = useI18n();
@@ -138,8 +140,24 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
             ? t("agent.docker.notInstalled")
             : t("agent.docker.on", { names });
   const title = t("agent.docker.title");
+  const agentLevel = runsAt(detail);
+  // The file moves a repository to a VM only where Docker really starts.
+  const levelOf = (read: RepositoryConfigStatus["read"]) => {
+    const level =
+      read?.docker && policy === "repository" && available
+        ? "highest"
+        : agentLevel;
+    return t(level ? `agent.isolation.${level}` : "agent.docker.waits");
+  };
   return (
-    <Section title={title} description={t("agent.docker.description")}>
+    <Section
+      title={title}
+      description={
+        <>
+          {t("agent.docker.description")} <DockerGuide />
+        </>
+      }
+    >
       {/* What a session with Docker can read is folded only once it is on. */}
       {enabled ? (
         <Fold label={t("common.more")} className="-mt-2 mb-2">
@@ -154,6 +172,9 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
         <RowList variant="joined" aria-label={title}>
           <RowListItem>
             <RowLines className="basis-auto wrap-anywhere">
+              <Text as="span" weight="medium">
+                {t("agent.docker.use")}
+              </Text>
               <StatusText
                 status={enabled ? "done" : "idle"}
                 className="whitespace-normal"
@@ -214,6 +235,9 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
                     <TableHead scope="col" ratio={1}>
                       {title}
                     </TableHead>
+                    <TableHead scope="col" ratio={2}>
+                      {t("agent.docker.column.level")}
+                    </TableHead>
                     <TableHead scope="col" ratio={3}>
                       {t("agent.docker.column.status")}
                     </TableHead>
@@ -225,15 +249,16 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
                       <TableCell
                         summary={
                           <span className="flex flex-col whitespace-normal wrap-anywhere">
-                            {read?.docker == null ? null : (
-                              <span>
-                                {t(
-                                  read.docker
-                                    ? "agent.docker.yes"
-                                    : "agent.docker.no",
-                                )}
-                              </span>
-                            )}
+                            <span>
+                              {read?.docker == null
+                                ? null
+                                : `${t(
+                                    read.docker
+                                      ? "agent.docker.yes"
+                                      : "agent.docker.no",
+                                  )} · `}
+                              {levelOf(read)}
+                            </span>
                             <RepositoryState read={read} />
                           </span>
                         }
@@ -249,6 +274,7 @@ export function AgentDocker({ detail }: { readonly detail: AgentDetail }) {
                                 : "agent.packages.off",
                             )}
                       </TableCell>
+                      <TableCell>{levelOf(read)}</TableCell>
                       <TableCell className="whitespace-normal wrap-anywhere">
                         <RepositoryState read={read} />
                       </TableCell>

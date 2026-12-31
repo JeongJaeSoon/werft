@@ -272,8 +272,9 @@ describe("the page", () => {
     const nav = await screen.findByRole("navigation", {
       name: "목차",
     });
-    within(nav).getByRole("link", { name: "실행 격리 수준" });
+    within(nav).getByRole("link", { name: "격리 수준" });
     const section = document.getElementById("isolation") as HTMLElement;
+    within(section).getByText("최소 격리 수준");
     within(section).getByText("표준");
     expect(within(section).queryAllByRole("button")).toEqual([]);
     expect(within(section).queryAllByRole("combobox")).toEqual([]);

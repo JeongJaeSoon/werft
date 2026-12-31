@@ -307,7 +307,7 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 ### 6. より強い隔離（gVisor・Kata、任意） [#6-더-강한-격리gvisor-선택]
 
-worker Pod の実行の分離レベルは「軽量」「標準」「専用VM」の三つで、エージェントの既定は標準です。レベルごとに worker Pod が動く runtime が違います。専用VMは、設置に VM runtime がある場合だけ選べます。
+worker Pod の分離レベルは「軽量」「標準」「専用VM」の三つで、エージェントの既定は標準です。レベルごとに worker Pod が動く runtime が違います。専用VMは、設置に VM runtime がある場合だけ選べます。
 
 | レベル | 技術名 | 設置で準備するもの |
 | --- | --- | --- |

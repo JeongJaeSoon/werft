@@ -92,13 +92,15 @@ What the repository's code needs to run goes in the file. Permissions and secret
 | Where | What | Who decides |
 | --- | --- | --- |
 | Repository file | Non-secret values, setup and start commands and when they run, the tools and docker it needs | Whoever commits to the repository |
-| Console | Secret keys (API connections), allowed hosts, the package switch, the execution isolation level, blocking docker | Workspace owners and agent managers (allowed hosts: workspace owners only) |
+| Console | Secret keys (API connections), allowed hosts, the package switch, the isolation level, blocking docker | Workspace owners and agent managers (allowed hosts: workspace owners only) |
 
 Never put a secret key in the file, neither its value nor its name. Enter the environment variable name, the key and the destination address in an API connection in the console. The session then gets only a placeholder under that name, and the real key is attached only to requests sent to that address. If the workspace and the agent both have a key with the same name, the agent's is used. If the file's `env` has that name too, the line is left out and you are told.
 
 ### docker
 
-It does not work yet. A session starts without docker even if the file says `docker: true`. You can already choose **Block Docker** in the agent's settings, and a block overrides the file.
+When a repository's `.werft/config.yaml` turns Docker on, only that repository runs in a **Dedicated VM · Kata** instead of the agent's **Default isolation level**.
+
+It does not work yet. A session starts without docker, at the agent's isolation level, even if the file says `docker: true`. You can already choose **Block Docker** in the agent's settings, and a block overrides the file.
 
 ## When the configuration cannot be read
 

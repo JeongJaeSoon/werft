@@ -88,9 +88,9 @@ const routes = (session: SessionDetail) => ({
 
 describe("the session's isolation level and launch records", () => {
   for (const [locale, line] of [
-    ["ko", "실행 격리 수준표준"],
-    ["en", "Execution isolation levelStandard"],
-    ["ja", "実行の分離レベル標準"],
+    ["ko", "격리 수준표준"],
+    ["en", "Isolation levelStandard"],
+    ["ja", "分離レベル標準"],
   ] as const) {
     test(`the details tab names the running level in ${locale}`, async () => {
       renderAt(

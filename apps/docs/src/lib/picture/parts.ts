@@ -99,9 +99,9 @@ export const PARTS = {
     code: "scheduler",
     count: times(1),
     about: {
-      ko: "세션마다 실행 격리 수준을 정해 worker를 띄우고, 끝난 worker를 치운다. worker를 만드는 권한은 worker가 뜨는 네임스페이스에서만 통한다.",
-      en: "Settles each session's execution isolation level, starts its worker and removes the worker when it ends. Its permission to create workers holds only in the namespaces where workers run.",
-      ja: "セッションごとに実行の分離レベルを決めて worker を起動し、終わった worker を片付けます。worker を作る権限は、worker が動く名前空間でだけ使えます。",
+      ko: "세션마다 격리 수준을 정해 worker를 띄우고, 끝난 worker를 치운다. worker를 만드는 권한은 worker가 뜨는 네임스페이스에서만 통한다.",
+      en: "Settles each session's isolation level, starts its worker and removes the worker when it ends. Its permission to create workers holds only in the namespaces where workers run.",
+      ja: "セッションごとに分離レベルを決めて worker を起動し、終わった worker を片付けます。worker を作る権限は、worker が動く名前空間でだけ使えます。",
     },
     to: `${SH}/recover#scheduler-status`,
   },

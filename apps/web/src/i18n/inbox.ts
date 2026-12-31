@@ -199,7 +199,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.role": "My role: agent manager",
   "inbox.setup.open": "Set up on the Slack page",
   "inbox.setup.openTeam": "Set up on the managing team page",
-  "inbox.setup.team": "Managing team",
+  "inbox.setup.team": "Responsible team",
   "inbox.setup.about": "Details",
   "inbox.setup.agent": "Agent",
   "inbox.setup.role.label": "My role",

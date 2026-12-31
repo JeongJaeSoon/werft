@@ -63,7 +63,7 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.column.name": "Agent",
   "agents.column.description": "Description",
   "agents.column.now": "Activity",
-  "agents.column.team": "Managing team",
+  "agents.column.team": "Responsible team",
   "agents.column.model": "Model",
   "agents.column.settings": "Last changed",
   "agents.column.cost": "30-day cost",

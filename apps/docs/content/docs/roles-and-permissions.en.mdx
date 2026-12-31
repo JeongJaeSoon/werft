@@ -79,7 +79,7 @@ A personal key is also bound by the denials of the person who issued it. Grants 
 | | Built-in roles | Custom roles |
 | --- | --- | --- |
 | What they are | The fixed roles of a workspace, a team and an agent: primary owner, owner, member, team manager, team member, agent manager and agent member. | A name an owner chooses, with an allow or a denial for each of the [assignable actions](#assignable). |
-| Who gets them | Set on the members, teams and agent screens. | Given to a team or a member in **Assign roles**. One person can have several. |
+| Who gets them | Set on the members, teams and agent screens. | Given to a member or a team in the **Members** and **Teams** tabs. One person can have several. |
 | Editing and deleting | Not possible. | Done by owners. |
 
 A custom role given to a team applies to the people on that team. Someone who joins has it from their next request, and someone who leaves loses it from their next request. Editing or deleting a role applies right away to the teams and people who have it. Deleting a role that holds a denial can allow again what it blocked.
@@ -106,11 +106,11 @@ A denial overrides any grant, wherever it comes from. To lift an inherited denia
 
 Owners change permissions in **Workspace settings > Manage > Roles and permissions**. Members do not see this screen, and API keys cannot change permissions.
 
-1. In **Matrix**, check each action's default access and whether it is assignable.
-2. In **Roles**, create a role and allow or deny each action.
-3. In **Assign roles**, choose a member or team and set roles and individual actions. Roles assigned to inactive members and teams stay, and you can find and remove them with **Show only inactive**.
+1. In the **Roles** tab, press **See all permissions** to check each action's default access and whether it is assignable.
+2. In the **Roles** tab, create a role and allow or deny each action.
+3. In the **Members** or **Teams** tab, choose a member or team and set roles and exceptions. Roles assigned to inactive members and to teams that are gone stay, and you can find and remove them with **Show only inactive**.
 4. In **Review changes**, check what is added, edited and removed, then save.
-5. In **Access by member**, choose a member to see the result and where it comes from. A denial that reaches the primary owner is marked **Not applied**.
+5. In the **Members** tab, choose a member and press **See effective permissions** to see the result and where it comes from. It is worked out from the saved permissions. A denial that reaches the primary owner is marked **Not applied**.
 
 If you leave the screen with unsaved changes, the console asks you to confirm.
 
@@ -202,7 +202,7 @@ In a session with work another agent handed over, only the person who first aske
 
 ## All actions [#all-actions]
 
-Action names match the console's **Matrix**. Each column shows what that position alone allows. The agent manager and team member columns apply only to the agents they manage or their team has. **Conditional** means the condition in the notes is checked as well.
+Action names match **See all permissions** in the console. Each column shows what that position alone allows. The agent manager and team member columns apply only to the agents they manage or their team has. **Conditional** means the condition in the notes is checked as well.
 
 ### Workspace
 
