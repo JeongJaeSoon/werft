@@ -140,6 +140,8 @@ export type SetSessionShareInput = {
   expectedRevision?: number;
   updatedBy: string;
   receiptId: string;
+  /** Whom the share is answered to, as in `get`. */
+  viewer?: SessionViewer;
 };
 
 /**
@@ -295,7 +297,15 @@ export interface SessionShareStore {
     agentId: string | null,
     requesterUserId: string | null,
   ): AsyncIterable<ApproverCandidate[]>;
-  get(ownerId: string, sessionId: string): Promise<SessionShare | null>;
+  /**
+   * Told to `viewer`, it has no `audience` for a session of a private channel
+   * they do not see.
+   */
+  get(
+    ownerId: string,
+    sessionId: string,
+    viewer?: SessionViewer,
+  ): Promise<SessionShare | null>;
   /**
    * What each person and team named could do in the session were it shared with
    * them, as `shareAccess` and their use of the agent have it now: a team

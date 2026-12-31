@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSessionCleanupAdmin,
   createPostgresSessionReader,
+  createPostgresSessionShareStore,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -20,6 +21,7 @@ import {
   shareWith,
   viewerIn,
 } from "../testing/hiding.ts";
+import { idOf } from "../testing/people.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 
 let client: PGlite;
@@ -49,7 +51,7 @@ test.each([
   ["private_channel", "in it", true],
   ["public_channel", "outside it", true],
 ] as const)(
-  "[보안] a session of a %s, shown to one %s: its message's link and channel are told: %p",
+  "[보안] a session of a %s, shown to one %s: its message's link and channel, and whom its share reaches, are told: %p",
   async (kind, where, told) => {
     const world = await hidingWorld(db, kind);
     const { sessionId, conversationId } = await hidingThread(
@@ -106,11 +108,36 @@ test.each([
         parent: detail?.parent_conversation_id,
       };
     };
+    const link = told ? LINK : null;
     expect(await links(sessionId)).toEqual({
-      links: Array(5).fill(told ? LINK : null),
+      // The list has no session of a channel they do not see.
+      links: [link, told ? LINK : undefined, link, link, link],
       channels: Array(4).fill(told ? HIDING_CHANNEL : null),
       parent: told ? conversationId : null,
     });
+    const shares = createPostgresSessionShareStore(db);
+    const whole = await shares.get(owner, sessionId);
+    expect(whole?.audience).toBeDefined();
+    expect(whole?.audience === "channel_members").toBe(
+      kind === "private_channel",
+    );
+    const share = await shares.get(owner, sessionId, viewer);
+    expect(share?.scope).toBe("people");
+    expect(share?.audience).toBe(told ? whole?.audience : undefined);
+    // What a change of it answers is the same.
+    const change = await shares.set({
+      principal: world.member,
+      ownerId: owner,
+      workspaceId: world.workspaceId,
+      sessionId,
+      scope: "people",
+      userIds: [idOf(world.admin)],
+      teamIds: [],
+      updatedBy: idOf(world.member),
+      receiptId: crypto.randomUUID(),
+      viewer,
+    });
+    expect(change).toEqual({ outcome: "unchanged", share });
     expect(await links(bare)).toEqual({
       links: Array(5).fill(LINK),
       channels: Array(4).fill(HIDING_CHANNEL),
