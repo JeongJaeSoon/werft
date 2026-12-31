@@ -136,7 +136,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | 팀 관리자, 팀 멤버 | `TeamMemberRole` = `manager`, `member` | `member_team_members.role` | `role`, 팀 목록의 `managers` |
 | 담당 팀 | `managingTeam` | `agents.managing_team_id`, 지난 기간은 `agent_team_periods` | `/v1/agents/{id}/managing-team` |
 | 추가한 팀 | `additionalTeams` | `agent_admin_teams` | `/v1/agents/{id}/additional-teams` |
-| 따로 지정한 에이전트 관리자 | `agentAdmins` | `agent_admins` | `/v1/agents/{id}/managers` |
+| 개별 지정한 에이전트 관리자 | `agentAdmins` | `agent_admins` | `/v1/agents/{id}/managers` |
 | 관리자 없는 에이전트 | `withoutManager` | `agents.ownerless_since` | `/v1/agents-without-manager`, `without_manager` |
 | 에이전트 멤버 | `AgentUsageScope` | `agent_usage`, `agent_usage_targets` | `/v1/agents/{id}/usage` |
 | 세션의 공유 | `SessionShareScope` | `session_shares`, `session_share_targets` | `share` |
@@ -315,7 +315,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 | 설정, 지침, 스킬, 변경 이력 | 넘어간다 | 볼 수 없다 | 보고 고친다 |
 | 이 에이전트에만 붙인 비밀 값과 그 주소, 허용 주소, 저장소, MCP 연결 | 끊는다. 고른 것만 넘긴다 | 볼 수 없다 | 끊긴 것의 이름과 붙는 주소를 보고 다시 연결한다 |
 | 워크스페이스가 모든 에이전트에 연 연결과 모델 | 그대로다 | 그대로다 | 그대로다 |
-| 추가한 팀과 따로 지정한 에이전트 관리자(만든 사람도) | 뺀다. 고른 것만 남긴다 | 남긴 사람만 관리한다 | 팀 관리자가 관리한다 |
+| 추가한 팀과 개별 지정한 에이전트 관리자(만든 사람도) | 뺀다. 고른 것만 남긴다 | 남긴 사람만 관리한다 | 팀 관리자가 관리한다 |
 | API 키 | 폐기한다. 고른 것만 남긴다 | 볼 수 없다 | 남은 키를 보고 폐기한다 |
 | 루틴 | 넘어가되 멈춘다 | 만든 사람은 자기 것을 멈추고 삭제할 수 있다. 켤 수는 없다 | 내용과 보내는 곳을 보고 다시 켠다 |
 | 기다리는 승인, 질문, 주소 허용 요청 | 취소하고 요청한 사람에게 알린다 | 알림을 받는다 | 볼 수 없다 |
@@ -338,7 +338,7 @@ DB의 표와 열 이름은 역할의 이름이 바뀌기 전의 것이 남아 �
 4. **도는 세션은 멈추지 않는다.** 연결과 주소는 쓰는 순간마다 다시 확인하므로, 끊긴 것을 쓰려는 호출만 까닭과 함께 실패한다. 폐기한 키로 시작한 턴과 더 쓸 수 없게 된 사람이 시작한 턴은 실행 중인 턴의 판정(`submitterStands`)대로 멈춘다.
 5. **바꾸기와 끊기는 한 transaction이다.** `managing-team-change.ts`의 `createPostgresManagingTeamStoreWith`가 연결, 키, 관리자, 루틴, 요청(승인, 질문, 주소 허용)을 함께 잠그고 끊는다. 창을 연 뒤 더해진 것도 끊고, `keep`에 적지 않은 것은 모두 끊는다. 같은 순간의 다른 쓰기(키 발급, 비밀 값 등록, 루틴 만들기와 켜기, 답, 세션 공유)는 에이전트나 세션의 잠금에서 차례를 기다린다. 먼저면 끊기고, 나중이면 바뀐 팀으로 다시 판정한다(`managing-team-overlap.integration.test.ts`).
 6. **비밀 값과 그 주소는 한 쌍이다.** 함께 넘어가거나 함께 끊긴다.
-7. **기간이 끝난 세션은 그 팀에 지금 있는 사람과 워크스페이스 오너가 본다.** 따로 지정한 에이전트 관리자는 지금 기간만 본다. 판정은 `session-team.ts` 하나이고, 세션의 공유(`openedToTeamAt`), 세션 하나의 비용(`sessionMadeAt`), 사용량(`agentSpans`)이 같은 기간을 읽는다. 세션을 다시 "담당 팀이 보기"로 공유하면 그 순간의 팀에 묶인다.
+7. **기간이 끝난 세션은 그 팀에 지금 있는 사람과 워크스페이스 오너가 본다.** 개별 지정한 에이전트 관리자는 지금 기간만 본다. 판정은 `session-team.ts` 하나이고, 세션의 공유(`openedToTeamAt`), 세션 하나의 비용(`sessionMadeAt`), 사용량(`agentSpans`)이 같은 기간을 읽는다. 세션을 다시 "담당 팀이 보기"로 공유하면 그 순간의 팀에 묶인다.
 8. **팀의 합계는 쓴 때로 나눈다.** 기간이 바뀐 뒤에도 이어진 세션의 비용, 토큰, 실행 시간은 쓴 때의 팀에 센다(`session-parts.ts`, `usage-parts.ts`). 뒤 기간에 쓴 것을 기록에서 더하고, 나머지를 세션을 만든 때의 팀에 두므로 두 팀의 합은 늘 전체와 같다. 세션 수와 성과는 만든 때의 팀에 센다. 세션 하나의 비용은 나누지 않고 전체를 보이며, 월 예산도 나누지 않는다.
    - 시각이 남지 않은 것은 만든 때의 팀에 센다: 호출마다의 기록이 생기기 전의 비용(`session_pre_metering_cost`)과 비용을 어림한 판정 호출의 수.
    - 새 팀에는 금액과 수만 나온다. 볼 수 없는 세션의 제목과 ID는 어느 사용량 응답에도 없다.

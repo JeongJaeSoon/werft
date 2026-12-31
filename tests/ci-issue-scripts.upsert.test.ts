@@ -560,7 +560,7 @@ describe("daily-suite-failures.sh", () => {
       "quickstart (docs/quickstart.md)",
       "workspace-quota",
       "web-snapshots",
-      "web-e2e",
+      "web-e2e (phone)",
       "k8s-smoke-levels",
       "compose-scenes",
       "otel-ingest",
