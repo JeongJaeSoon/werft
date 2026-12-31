@@ -63,6 +63,7 @@ describe("the guide part of the built-in werft server", () => {
     );
     expect(ofSession).toEqual([
       "cjk-fonts",
+      "excel-files",
       "package-installs",
       "github-pushes",
     ]);

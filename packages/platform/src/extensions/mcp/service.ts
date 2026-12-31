@@ -9,7 +9,6 @@ import {
   type DisconnectWorkspaceMcpServerResponse,
   type DiscoverWorkspaceMcpServerResponse,
   isGoogleDriveMcp,
-  type McpAccountFolders,
   type McpConnectionImpact,
   type PersonalMcpConnection,
   type PersonalMcpConnectionList,
@@ -64,6 +63,7 @@ import {
 } from "../ports/workspace-mcp-store.ts";
 import { createMcpAccountSteps, tokenOf } from "./account-steps.ts";
 import { createWorkspaceMcpCredentials } from "./credentials.ts";
+import { createFolderMethods } from "./default-folder.ts";
 import { googleDriveAccount } from "./google-drive.ts";
 import { createWorkspaceMcpNetwork } from "./network.ts";
 import {
@@ -1214,6 +1214,17 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
 
   return {
     ...service,
+    ...createFolderMethods({
+      store,
+      remoteFor,
+      credentialFor,
+      existingChecked,
+      connectedToken,
+      foldersOf,
+      now,
+      workspaceWriter,
+      agentWriter,
+    }),
 
     async startOAuth(
       caller: Caller,
@@ -1253,14 +1264,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       const writer = await workspaceWriter(caller);
       const saved = await saveServiceAccount(caller, serverId, body, writer);
       return view(await readTools(saved, writer));
-    },
-
-    async listFolders(
-      caller: Caller,
-      serverId: string,
-    ): Promise<McpAccountFolders> {
-      const { subject } = await workspaceWriter(caller);
-      return foldersOf(caller, serverId, subject);
     },
 
     async getImpact(
@@ -1403,15 +1406,6 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         await saveServiceAccount(caller, serverId, body, writer),
         writer,
       );
-    },
-
-    async listAgentFolders(
-      caller: Caller,
-      agentId: string,
-      serverId: string,
-    ): Promise<McpAccountFolders> {
-      const { subject } = await agentWriter(caller, agentId);
-      return foldersOf(caller, serverId, subject);
     },
 
     async getAgentImpact(

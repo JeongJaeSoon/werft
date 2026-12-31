@@ -11,6 +11,7 @@ import {
   SessionServiceError,
 } from "../../access-control/index.ts";
 import type {
+  ListedWorkspaceMcpTool,
   ManagerCheck,
   WorkspaceMcpCredential,
   WorkspaceMcpImpactStore,
@@ -46,6 +47,20 @@ export const tokenOf = (credential: WorkspaceMcpCredential): string | null =>
     : credential.kind === "bearer"
       ? credential.token
       : credential.accessToken;
+
+/** The tools last read for the connection `record` was read with. */
+const listedBefore = ({
+  connection,
+  tools,
+  toolsReadOnly,
+}: WorkspaceMcpServerRecord): readonly ListedWorkspaceMcpTool[] =>
+  // The workspace's own names no kind of sign-in, and its list is the row's.
+  connection.authKind === null
+    ? tools.map((tool) => ({
+        ...tool,
+        readOnly: toolsReadOnly.includes(tool.name),
+      }))
+    : (connection.toolList?.tools ?? []);
 
 /**
  * The steps that ask a server as the account a connection stands for. Who may
@@ -110,6 +125,7 @@ export function createMcpAccountSteps(deps: {
       const { icons = [], ...list } = await listTools(remote, {
         url: at.url,
         serverName: record.name,
+        before: listedBefore(record),
         token,
         now,
       });

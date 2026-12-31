@@ -26,6 +26,7 @@ import {
 } from "./slack-time-zone.ts";
 import { waitReaderOf } from "./waits.ts";
 import { wireWerftMcpStores } from "./werft-mcp.ts";
+import { wireDocumentPlaces } from "./workspace-mcp.ts";
 
 /** How long one read of a look-around target may take before it is unknown. */
 const LOOK_AROUND_TARGET_READ_MS = 5_000;
@@ -48,7 +49,9 @@ export function werftMcpStores(
   reads: SlackTimeZoneDeps & {
     logger: StructuredLogger;
     consoleOrigin: string | null;
-    access: Pick<WerftMcpPartDeps, "authorization">;
+    access: Pick<WerftMcpPartDeps, "authorization"> &
+      Parameters<typeof wireDocumentPlaces>[1];
+    workspaceMcp: Parameters<typeof wireDocumentPlaces>[2];
     webPages: WerftMcpPartDeps["webPages"];
   },
   config: Pick<ReturnType<typeof createInstallationConfigSource>, "get">,
@@ -66,6 +69,7 @@ export function werftMcpStores(
     authorization: access.authorization,
     channels: { sharing },
     ...wireWerftMcpStores(db, consoleOrigin),
+    documentPlaces: wireDocumentPlaces(db, access, reads.workspaceMcp, tools),
     waitReader: waitReaderOf(db, github, tools),
     waitEndTextOf: waitEndTextIn(waitTimeZoneOf),
     waitTimeZoneOf,

@@ -408,8 +408,12 @@ describe("listTools", () => {
       [GOOGLE_DRIVE_MCP.url]: "drive",
       [GOOGLE_DRIVE_MCP.parts.docs]: "docs",
       [GOOGLE_DRIVE_MCP.parts.sheets]: "sheets",
+      [GOOGLE_DRIVE_MCP.parts.slides]: "slides",
     };
-    const listed = (down?: FakeGoogleService) =>
+    const listed = (
+      down?: FakeGoogleService,
+      before: Parameters<typeof listTools>[1]["before"] = [],
+    ) =>
       listTools(
         {
           allowsUrl: () => true,
@@ -433,22 +437,44 @@ describe("listTools", () => {
           url: GOOGLE_DRIVE_MCP.url,
           serverName: "google-drive",
           token: FAKE_TOKEN,
+          before,
         },
       );
     const { tools, skipped, incomplete } = await listed();
-    expect(tools.map(({ name, readOnly }) => [name, readOnly])).toEqual([
+    const others = [
       ["list_recent_files", true],
       ["search_files", true],
       ["download_file_content", true],
+      ["get_file_metadata", true],
+      ["get_file_permissions", true],
       ["create_file", false],
       ["trash_file", false],
       ["read_doc", true],
       ["update_doc", false],
       ["get_values", true],
       ["update_values", false],
+    ];
+    const marks = (of: typeof tools) =>
+      of.map(({ name, readOnly }) => [name, readOnly]);
+    expect(marks(tools)).toEqual([
+      ...others,
+      ["read_presentation", true],
+      ["read_slide_page", true],
+      ["update_presentation", false],
     ]);
     expect([skipped, incomplete]).toEqual([0, null]);
     expect(await reasonOf(listed("sheets"))).toBe("mcp_failed");
+
+    // Slides alone may be off: the rest is read, and its tools stay as they
+    // were where the account had them. No other part's tool comes back so.
+    expect(marks((await listed("slides")).tools)).toEqual(others);
+    const [, , , , , , , , , , , ...slides] = tools;
+    const gone = {
+      name: "find_and_replace",
+      description: null,
+      readOnly: false,
+    };
+    expect((await listed("slides", [...slides, gone])).tools).toEqual(tools);
   });
 
   test("tools are not counted: 300 tools over three pages are all kept, the 300th last", async () => {

@@ -208,6 +208,7 @@ beforeEach(async () => {
     { version: WERFT_VERSION },
     {
       ...wireWerftMcpStores(db),
+      documentPlaces: { serverOf: async () => null, placeOf: async () => null },
       authorization,
       lookAroundProposals: createPostgresLookAroundProposals(db, {
         openForMs: async () => 86_400_000,
@@ -1528,6 +1529,8 @@ describe("the built-in werft MCP server on stored rows", () => {
           // from; and it lacks no connection.
           name !== "needs_own_account" &&
           name !== "needs_connection" &&
+          // Nor has it Google Drive.
+          name !== "document_place" &&
           name !== WERFT_CODE_CHANNEL_TOOL &&
           // The assistant's alone.
           !name.startsWith("read_web_page") &&

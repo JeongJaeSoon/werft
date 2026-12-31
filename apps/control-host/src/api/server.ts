@@ -1587,7 +1587,7 @@ const agentStatus = wireAgentStatus({
 const werftMcp = wireWerftMcpServer(
   werftVersion,
   [handoffs.tools, work.part, ...agentStatus.parts],
-  { ...slackDeps, webPages: webReads.reader },
+  { ...slackDeps, webPages: webReads.reader, workspaceMcp },
   installationConfig,
   github,
   tools,

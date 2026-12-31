@@ -89,6 +89,15 @@ const IN_A_SESSION = {
 - In a PDF, embed it. With reportlab use \`TTFont\`, not \`UnicodeCIDFont\`, which only names a font the reader may not have.
 `,
   },
+  "excel-files": {
+    when: "before you make or change an Excel file",
+    text: `# Excel files
+
+- Make a new file with XlsxWriter, not \`openpyxl\`, which saves no formula's value: without one beside it, previews show the cell empty. Give \`write_formula\` the value you worked out, or \`''\` (it writes 0 otherwise) and name those cells in your answer.
+- Change an existing file with \`openpyxl\`. It drops the values already saved: say so when you hand that file over.
+- Text from outside is never a formula: \`write_string\`, or openpyxl's \`data_type = "s"\`.
+`,
+  },
   "package-installs": {
     when: "a package install, download or build fails or is refused",
     text: `# Installing packages in this session

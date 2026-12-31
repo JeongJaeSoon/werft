@@ -70,6 +70,8 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "GET /v1/agents/{id}/managing-team/change": "404",
   "GET /v1/agents/{id}/managing-team/review": "404",
   "GET /v1/agents/{id}/mcp/workspace-servers": "404",
+  "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/default-folder": "404",
+  "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/folder-choices": "404",
   "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/folders": "404",
   "GET /v1/agents/{id}/mcp/workspace-servers/{server_id}/impact": "404",
   "GET /v1/agents/{id}/memory-access": "404",
@@ -152,6 +154,7 @@ const ROUTES: Record<string, "404" | "itself"> = {
   "PUT /v1/agents/{id}/github/settings": "404",
   "PUT /v1/agents/{id}/managing-team": "404",
   "PUT /v1/agents/{id}/mcp/workspace-servers": "404",
+  "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/default-folder": "404",
   "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/service-account":
     "404",
   "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/token": "404",

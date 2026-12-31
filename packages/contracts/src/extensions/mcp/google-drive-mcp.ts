@@ -1,7 +1,7 @@
 /**
- * Google's own MCP servers for Drive, Docs and Sheets, registered as one: a
- * person signs in once, and one row holds the account, the tool rules and the
- * disconnect. `url` is the row's; `parts` are the other two servers its
+ * Google's own MCP servers for Drive, Docs, Sheets and Slides, registered as
+ * one: a person signs in once, and one row holds the account, the tool rules
+ * and the disconnect. `url` is the row's; `parts` are the other servers its
  * tools also come from. No tool name is in two of them.
  */
 export const GOOGLE_DRIVE_MCP = {
@@ -11,8 +11,25 @@ export const GOOGLE_DRIVE_MCP = {
   parts: {
     docs: "https://docsmcp.googleapis.com/mcp/v1",
     sheets: "https://sheetsmcp.googleapis.com/mcp/v1",
+    slides: "https://slidesmcp.googleapis.com/mcp/v1",
   },
 } as const;
+
+/**
+ * The parts a registered server works without, with the tools each is known
+ * to have. Slides came after the others, so a company that connected before
+ * has not turned its API on.
+ */
+export const OPTIONAL_MCP_PARTS: Readonly<Record<string, readonly string[]>> = {
+  slides: [
+    "read_presentation",
+    "read_slide_page",
+    "read_slide_page_thumbnail",
+    "update_presentation",
+  ],
+};
+
+export const GOOGLE_FOLDER_TYPE = "application/vnd.google-apps.folder";
 
 export const SERVICE_ACCOUNT_KEY_FILE_MAX = 16_384;
 

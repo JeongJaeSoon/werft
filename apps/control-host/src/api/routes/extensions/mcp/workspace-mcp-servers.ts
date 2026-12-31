@@ -8,7 +8,12 @@ import {
   discoverWorkspaceMcpServerResponseSchema,
   mcpAccountFoldersSchema,
   mcpConnectionImpactSchema,
+  mcpDefaultFolderSchema,
+  mcpFolderChoicesQuerySchema,
+  mcpFolderListSchema,
   mcpServerIconQuerySchema,
+  putMcpDefaultFolderRequestSchema,
+  putMcpDefaultFolderResponseSchema,
   putMcpServiceAccountRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
@@ -125,6 +130,35 @@ export function registerWorkspaceMcpServerRoutes(
     const params = requireParams(context, workspaceMcpServerParamsSchema);
     const found = await service.listFolders(context.get("caller"), params.id);
     return jsonWithSchema(context, mcpAccountFoldersSchema, found);
+  });
+
+  apiRoute(router, "listWorkspaceMcpFolderChoices", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const { name } = requireQuery(context, mcpFolderChoicesQuerySchema);
+    return jsonWithSchema(
+      context,
+      mcpFolderListSchema,
+      await service.folderChoices(context.get("caller"), params.id, name),
+    );
+  });
+
+  apiRoute(router, "getWorkspaceMcpDefaultFolder", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    return jsonWithSchema(
+      context,
+      mcpDefaultFolderSchema,
+      await service.getDefaultFolder(context.get("caller"), params.id),
+    );
+  });
+
+  apiRoute(router, "putWorkspaceMcpDefaultFolder", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const body = await parseJsonBody(context, putMcpDefaultFolderRequestSchema);
+    return jsonWithSchema(
+      context,
+      putMcpDefaultFolderResponseSchema,
+      await service.putDefaultFolder(context.get("caller"), params.id, body),
+    );
   });
 
   apiRoute(router, "getWorkspaceMcpImpact", async (context) => {

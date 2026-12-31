@@ -7,10 +7,11 @@ import {
 } from "./google-drive-mcp.ts";
 
 describe("the servers a registered address stands for", () => {
-  test("Drive's address stands for Docs and Sheets too, and for no other", () => {
+  test("Drive's address stands for Docs, Sheets and Slides too, and for no other", () => {
     expect(mcpPartsOf(GOOGLE_DRIVE_MCP.url)).toEqual({
       docs: "https://docsmcp.googleapis.com/mcp/v1",
       sheets: "https://sheetsmcp.googleapis.com/mcp/v1",
+      slides: "https://slidesmcp.googleapis.com/mcp/v1",
     });
     expect(mcpPartUrl(GOOGLE_DRIVE_MCP.url, "docs")).toBe(
       GOOGLE_DRIVE_MCP.parts.docs,
@@ -22,9 +23,10 @@ describe("the servers a registered address stands for", () => {
     expect(mcpPartUrl(GOOGLE_DRIVE_MCP.url, "constructor")).toBeNull();
   });
 
-  test("each of the three is Google's", () => {
+  test("each of the four is Google's", () => {
     const { url, parts } = GOOGLE_DRIVE_MCP;
-    expect([url, parts.docs, parts.sheets].map(isGoogleMcp)).toEqual([
+    expect([url, ...Object.values(parts)].map(isGoogleMcp)).toEqual([
+      true,
       true,
       true,
       true,

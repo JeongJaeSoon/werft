@@ -47,7 +47,7 @@ export const MCP_PATH = /^\/mcp\/([a-z0-9](?:[a-z0-9-]|_(?!_)){0,31})$/;
 // The parts a registered server may stand for. Which address each one is, and
 // whether this server has it, is the authorizer's to say.
 const MCP_PART_PATH =
-  /^(\/mcp\/[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31})\/(docs|sheets)$/;
+  /^(\/mcp\/[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31})\/(docs|sheets|slides)$/;
 /** Where a push grant sends it: a path on the authorizer's own listener. */
 export const GIT_PUSH_PATH = /^\/git-push\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 // `/repository/...`, the session's own repository, or `/repository/<id>/...`,
