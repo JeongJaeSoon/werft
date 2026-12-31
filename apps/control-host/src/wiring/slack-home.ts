@@ -4,6 +4,7 @@ import {
   listSessionsQuerySchema,
   parseUserId,
   type RoutineSchedule,
+  sessionStateOf,
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import {
@@ -206,6 +207,7 @@ export function slackHome(
           sessionId: session.id,
           title: session.title,
           place: placeOf(link?.channelId ?? attached.get(session.id)),
+          state: session.state ?? sessionStateOf(session),
           since:
             session.status === "queued"
               ? null

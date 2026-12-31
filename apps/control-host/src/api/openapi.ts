@@ -6675,7 +6675,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "List the owner's sessions, newest first",
     description:
-      "Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes, and finds the sessions of a pull request by its number (`42`, `#42`) or its address; `agent_id` keeps the sessions of one agent, on any of its settings. Every filter only narrows what the caller can read. It changes nothing. `status` and `admission_state` each accept one value or a comma-separated list. A session must match at least one value from each supplied filter.",
+      "Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `state` keeps only sessions at that state, the one word the console shows; `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes, and finds the sessions of a pull request by its number (`42`, `#42`) or its address; `agent_id` keeps the sessions of one agent, on any of its settings. Every filter only narrows what the caller can read. It changes nothing. `state`, `status` and `admission_state` each accept one value or a comma-separated list. A session must match at least one value from each supplied filter.",
     scope: "read",
     query: "ListSessionsQuery",
     success: {
@@ -6696,7 +6696,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Count the sessions a list would return, per status",
     description:
-      "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`. `by=agent` also answers `agents`, the `running`, `needs_input` and `idle` sessions of each agent, which add up to the same counts. An agent that `GET /v1/sessions` does not name to the caller is never named here: its sessions stand in one row for all such agents. A server older than `by` ignores it and sends no `agents`.",
+      "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`. `by=agent` also answers `agents`, the `running`, `needs_input` and `idle` sessions of each agent, which add up to the same counts. `by=state` also answers `states`, the same sessions counted by `state`, each under exactly one, so they add up to `total`. An agent that `GET /v1/sessions` does not name to the caller is never named here: its sessions stand in one row for all such agents. A server older than `by` ignores it and sends no `agents`.",
     scope: "read",
     auth: "session",
     query: "CountSessionsQuery",
@@ -7023,9 +7023,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/session-cleanups",
     operationId: "listSessionCleanups",
     tag: "Owner",
-    summary: "The sessions the unused-session cleanup told, hid or put off",
+    summary: "The sessions soon to be hidden as unused, hidden, or kept",
     description:
-      "Owners. `state=notified` lists the sessions told they go, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those being purged, soonest purge first; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/workspace/session-cleanups/{session_id}/restore` can still bring a session back. `title` and `slack_permalink` are null for a session the caller may not read. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.",
+      "Owners. `state=notified` lists the sessions told they are soon hidden, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those whose content is being deleted, soonest deletion first, each with its `cause`; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/workspace/session-cleanups/{session_id}/restore` can still bring a session back. `title`, `agent_id`, `requested_by_user_id` and `slack_permalink` are null for a session the caller may not read. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.",
     auth: "session",
     query: "ListSessionCleanupsQuery",
     success: {
@@ -7038,6 +7038,7 @@ export const API_ROUTE_DECLARATIONS = [
           {
             session_id: EXAMPLE_SESSION_ID,
             state: "notified",
+            cause: "unused",
             title: "Fix the flaky checkout test",
             agent_id: EXAMPLE_AGENT_ID,
             requested_by_user_id: EXAMPLE_USER_ID,
@@ -7065,7 +7066,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "Bring back a session the unused-session cleanup hid",
     description:
-      "Owners, signed in. Brings back, as it was, a session the cleanup deleted, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not deleted (told only, being purged or purged), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).",
+      "Owners, signed in. Brings back, as it was, a session the cleanup hid, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not hidden (told only, or its content being deleted or gone), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).",
     auth: "session",
     success: {
       status: 200,
@@ -12984,6 +12985,7 @@ export const API_ROUTE_DECLARATIONS = [
               status: "idle",
               admission_state: "active",
               pause_reason: null,
+              state: "idle",
               awaiting: [],
               last_turn_cut_off: false,
               closed_unfinished: false,

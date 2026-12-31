@@ -67,7 +67,7 @@ export const talkJa: Record<keyof typeof talkKo, string> = {
   "talk.threads.waiting": "自分の返事待ち {count}件",
   "talk.group.waiting": "自分の返事待ち",
   "talk.group.working": "進行中",
-  "talk.group.resting": "休止中",
+  "talk.group.resting": "待機中",
   "talk.thread.open": "スレッドを開く: {title}",
   "talk.back.threads": "スレッドの一覧へ",
   "talk.back.talk": "会話へ",

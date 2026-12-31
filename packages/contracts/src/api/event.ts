@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SESSION_STATE_VALUES } from "../domain/session-state.ts";
 import {
   attemptIdSchema,
   opaqueCursorSchema,
@@ -554,6 +555,10 @@ export const sseEventSchema = z.discriminatedUnion("event", [
 export const consoleSessionChangeSchema = z.object({
   session_id: z.uuid(),
   status: z.enum(SESSION_STATUS_VALUES),
+  state: z.enum(SESSION_STATE_VALUES).optional().meta({
+    description:
+      "As the session's own `state`. Absent from a server older than the field.",
+  }),
   open_request_ids: z.array(z.string()).meta({
     description:
       "The requests of the session a person can still answer now, as GET /v1/sessions/{id}/pending-requests lists them; empty when none.",

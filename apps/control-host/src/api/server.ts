@@ -110,7 +110,6 @@ import {
   createSessionOutputService,
   createSessionPushList,
   createSessionService,
-  createSessionShareService,
   createSessionTitler,
   createSettingsConsoleService,
   createSkillRepositoryService,
@@ -171,6 +170,7 @@ import {
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
 import { loadSecretKey, openSecretBox } from "../wiring/secret-box.ts";
+import { wireSessionShares } from "../wiring/session-shares.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { wireSignIn } from "../wiring/sign-in.ts";
 import { startDailySkillCheck } from "../wiring/skill-daily-check.ts";
@@ -1223,10 +1223,7 @@ const apiKeys = createApiKeyService({
     return { secret, hash: hashApiKey(secret) };
   },
 });
-const shares = createSessionShareService({
-  authorization,
-  store: sessionShares,
-});
+const shares = wireSessionShares(db, { authorization, store: sessionShares });
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({
   authorization,

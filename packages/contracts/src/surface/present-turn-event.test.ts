@@ -199,7 +199,7 @@ describe("presentTurnEvent", () => {
           key:
             phase === "interrupting" || phase === "engine_stopped"
               ? `session.event.phase.${phase}`
-              : `sessions.status.${phase}`,
+              : `sessions.status.${phase === "failed" ? "needs_look" : phase}`,
         },
       ]);
     }

@@ -9,7 +9,6 @@ export const sessionNoticesKo = {
   "session.notice.account": "{server} 연결이 필요합니다",
   "session.notice.account.reconnect": "다시 연결한 뒤 한 번 더 부탁해 주세요.",
   "session.notice.account.connect": "연결한 뒤 다시 부탁해 주세요.",
-  "session.notice.accountState": "연결 필요",
 };
 
 export const sessionNoticesEn: Record<keyof typeof sessionNoticesKo, string> = {
@@ -22,7 +21,6 @@ export const sessionNoticesEn: Record<keyof typeof sessionNoticesKo, string> = {
   "session.notice.account": "{server} needs to be connected",
   "session.notice.account.reconnect": "Connect it again, then ask again.",
   "session.notice.account.connect": "Connect it, then ask again.",
-  "session.notice.accountState": "Needs connecting",
 };
 
 export const sessionNoticesJa: Record<keyof typeof sessionNoticesKo, string> = {
@@ -36,5 +34,4 @@ export const sessionNoticesJa: Record<keyof typeof sessionNoticesKo, string> = {
   "session.notice.account.reconnect":
     "連携し直してから、もう一度依頼してください。",
   "session.notice.account.connect": "連携してから、もう一度依頼してください。",
-  "session.notice.accountState": "連携が必要",
 };

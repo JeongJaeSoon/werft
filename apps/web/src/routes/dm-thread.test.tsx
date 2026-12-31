@@ -336,6 +336,51 @@ describe("열린 스레드", () => {
     within(side).getByRole("button", { name: "끝난 단계 1개" });
   });
 
+  test("턴이 끝나도 배경 작업이 돌면 하고 있는 단계가 그대로 보인다", async () => {
+    const work = thread("결제 테스트 고치기");
+    renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+      ...server([work]),
+      ...workOf(work, {
+        turns: ["고쳐 주세요"],
+        frames: NOTED,
+        over: { background_work: { turn_id: "1", stopping: false } },
+      }),
+    });
+    const side = await besideTalk();
+    const left = await within(side).findByRole("list", { name: "남은 단계" });
+    const now = within(left).getByText("시험 고치기").closest("li");
+    expect(now?.getAttribute("aria-current")).toBe("step");
+    expect(
+      now?.querySelector("[data-slot=status-dot]")?.getAttribute("data-status"),
+    ).toBe("run");
+    within(side).getByRole("button", { name: "끝난 단계 1개" });
+  });
+
+  test.each([
+    ["모두 끝낸", "completed", ALL, "3단계를 모두 끝냄"],
+    ["끝냈다고 적지 않은 단계가 있는", "completed", NOTED, "끝난 단계"],
+    ["멈춘", "interrupted", NOTED, "3단계 중 1개 끝냄"],
+  ])(
+    "%s 일의 세션이 종료되어도 끝난 단계의 말은 같다",
+    async (_name, ended, frames, title) => {
+      const work = thread("결제 테스트 고치기");
+      renderAt(`/dm/${AGENT.id}?topic=${work.id}`, {
+        ...server([work]),
+        ...workOf(work, {
+          turns: ["고쳐 주세요"],
+          frames,
+          ended,
+          over: { status: "stopped", admission_state: "closed" },
+        }),
+      });
+      const side = await besideTalk();
+      await within(side).findByRole("button", { name: title });
+      expect(
+        within(side).queryByRole("list", { name: "남은 단계" }),
+      ).toBeNull();
+    },
+  );
+
   test("하고 있는 단계, 대화에서 전달된 말, 옮겨진 말, 되돌리라고 전한 줄을 보인다", async () => {
     const [passed, moved] = [
       from(2),

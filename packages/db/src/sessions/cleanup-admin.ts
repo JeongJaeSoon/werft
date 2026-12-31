@@ -20,6 +20,7 @@ import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionHiddenByAdmin, sessionHidingOf } from "./cleanup-hidden.ts";
 import { lockSessionForControl } from "./control-locks.ts";
+import { bringBack, removalCause } from "./put-away.ts";
 import { insertPrincipalReceipt } from "./receipt-writes.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -56,6 +57,7 @@ const LISTS: Record<SessionCleanupList, { rows: SQL; at: SQL }> = {
 type Row = {
   session_id: string;
   state: SessionCleanupRow["state"];
+  cause: SessionCleanupRow["cause"];
   title: string | null;
   agent_id: string | null;
   requested_by_user_id: string | null;
@@ -117,14 +119,18 @@ export function createPostgresSessionCleanupAdmin(
       const rows = rowsOf<Row>(
         await db
           .execute(sql`
-            SELECT c.session_id, c.state, c.last_used_at, c.notified_at,
+            SELECT c.session_id, c.state, ${removalCause} AS cause,
+              c.last_used_at, c.notified_at,
               c.delete_after, c.slack_notice, c.deleted_at, c.purge_after,
               (c.state = 'deleted' AND c.purge_after > now()) AS restorable,
               c.deferred_at, c.deferred_reason,
               CASE WHEN ${visible}
                 THEN ${parts.servedTitle("sessions", { db, viewer })} END AS title,
-              ${agentIdOfRelease(sql`${sessions}.agent_release_id`)} AS agent_id,
-              ${sessions}.created_by_user_id AS requested_by_user_id,
+              CASE WHEN ${visible} THEN ${agentIdOfRelease(
+                sql`${sessions}.agent_release_id`,
+              )} END AS agent_id,
+              CASE WHEN ${visible}
+                THEN ${sessions}.created_by_user_id END AS requested_by_user_id,
               CASE WHEN ${visible} THEN (
                 SELECT ft.slack_message->>'permalink' FROM turns ft
                 WHERE ft.session_id = c.session_id
@@ -151,6 +157,7 @@ export function createPostgresSessionCleanupAdmin(
         items: page.map((row) => ({
           sessionId: row.session_id,
           state: row.state,
+          cause: row.cause,
           title: row.title,
           agentId: row.agent_id,
           requestedByUserId: row.requested_by_user_id,
@@ -187,18 +194,8 @@ export function createPostgresSessionCleanupAdmin(
         if (!session || (await sessionHidingOf(tx, sessionId)) !== null) {
           return { outcome: "not_found" as const };
         }
-        const [row] = rowsOf<{
-          restored_at: Date | string;
-          deleted_at: Date | string;
-        }>(
-          await tx.execute(sql`
-            UPDATE session_cleanups SET state = 'restored',
-              restored_at = now(), restored_by_user_id = ${userId}::uuid
-            WHERE session_id = ${sessionId}::uuid AND state = 'deleted'
-              AND purge_after > now()
-            RETURNING restored_at, deleted_at`),
-        );
-        if (row === undefined) {
+        const row = await bringBack(tx, { cause: "unused", sessionId, userId });
+        if (row === null) {
           const [found] = rowsOf<{
             state: string;
             restored_at: Date | string | null;

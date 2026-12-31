@@ -28,6 +28,7 @@ import { draftCameOf } from "../routines/index.ts";
 import {
   type Expression,
   expression,
+  keepEditedMessage,
   stopSessionsOnDeletedSource,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -148,12 +149,14 @@ export function createPostgresSlackSourceMarkStore(
   /**
    * `body` is the edited text as the judgment buffer holds one; `original`
    * the text as Slack wrote it, given for an agent the message itself may
-   * still come to.
+   * still come to; `input` the text as that agent's turn would have it, null
+   * for one a turn takes none of, and `by` the Slack user who edited it.
    */
   markEdited(
     mark: SlackSourceMark,
     body?: string,
     original?: EditedOriginal,
+    input?: { agentId: string; by: string | null; text: string | null },
   ): Promise<"recorded" | "deleted">;
   dropFile(file: Parameters<typeof dropSlackFile>[1]): Promise<void>;
 } {
@@ -252,7 +255,7 @@ export function createPostgresSlackSourceMarkStore(
       await dropSessionAddressesOfDeleted(db, mark);
       return recorded;
     },
-    async markEdited(mark, body, original) {
+    async markEdited(mark, body, original, input) {
       const textKey =
         editedTexts === undefined || original === undefined
           ? null
@@ -318,6 +321,10 @@ export function createPostgresSlackSourceMarkStore(
         return rowsOf(written).length > 0;
       });
       if (!recorded) return "deleted";
+      // After the mark commits: a hand-over holds its session's turns and
+      // waits for the mark.
+      if (input !== undefined)
+        await keepEditedMessage(db, { ...mark, ...input });
       if (editedTexts !== undefined && original !== undefined) {
         await applyEditedText(db, editedTexts, mark);
       }

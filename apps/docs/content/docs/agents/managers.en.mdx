@@ -133,7 +133,7 @@ Only workspace owners, the agent's managers, and the people of its responsible a
 - Web and API sessions they started, and those shared with them through `people` or `team`, stay visible after they can no longer use the agent.
 - In the API a hidden agent has `agent_hidden: true` in place of its id and name. Usage folds hidden agents into one row and keeps the totals.
 - A session's cost is shown only to people inside and to the person who started it.
-- Every screen shows sessions by the same rule as the session list. A session you can't see leaves only its run in a routine's history, and reads "Session whose title you can't see" in a workspace owner's cleanup list.
+- Every screen shows sessions by the same rule as the session list. A session you can't see leaves only its run in a routine's history, and once unused session cleanup hides it, it reads "Session whose title you can't see" under a workspace owner's [**Hidden conversations**](/hidden-conversations).
 - A [Slack guest](/integrations/slack#guest-use) cannot use agents, nor see conversations and sessions that came from Slack.
 - Someone who leaves a team stops seeing that team's sessions from the next request; open event streams close at the next check. After the responsible team changes, past sessions stay with [the team of that time](#past-team-sessions).
 

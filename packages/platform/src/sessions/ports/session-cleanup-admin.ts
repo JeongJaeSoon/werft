@@ -3,6 +3,7 @@ import type {
   SESSION_CLEANUP_LIST_VALUES,
   SESSION_CLEANUP_NOTICE_VALUES,
   SESSION_CLEANUP_ROW_STATE_VALUES,
+  SessionRemovalCause,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "./session-share-store.ts";
@@ -13,6 +14,7 @@ export type SessionCleanupList = (typeof SESSION_CLEANUP_LIST_VALUES)[number];
 export type SessionCleanupRow = {
   sessionId: string;
   state: (typeof SESSION_CLEANUP_ROW_STATE_VALUES)[number];
+  cause: SessionRemovalCause;
   title: string | null;
   agentId: string | null;
   requestedByUserId: string | null;

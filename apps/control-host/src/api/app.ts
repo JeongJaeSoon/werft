@@ -679,6 +679,17 @@ function useRequestLog(
   });
 }
 
+/**
+ * Who may read a thing decides whether it answers 404, so no error is one a
+ * proxy in front may keep and hand to the next person.
+ */
+function useUncachedErrors(app: ApiRouter): void {
+  app.use("*", async (context, next) => {
+    await next();
+    if (context.res.status >= 400) context.header("Cache-Control", "no-store");
+  });
+}
+
 /** A storage 503's log fields, or null when the error is no storage failure. */
 export function storageFailureFields(
   error: unknown,
@@ -869,6 +880,7 @@ export function createInternalApiApp(options: {
   const logger = options.logger ?? createLogger();
   const app = new OpenAPIHono<ApiEnvironment>({ strict: false });
   useRequestLog(app, logger, new RequestTracing(options.tracer));
+  useUncachedErrors(app);
   mountInternalRoutes(app, options.registerInternalRoutes);
   useErrorHandlers(app, logger, options.storagePressure);
   return app;
@@ -881,6 +893,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
   const v1 = new OpenAPIHono<ApiEnvironment>({ strict: false });
   const tracing = new RequestTracing(options.tracer);
   useRequestLog(app, logger, tracing);
+  useUncachedErrors(app);
 
   // Probes sit outside /v1 so an orchestrator needs no API key to call them.
   registerOpenApiRoute(app, "getHealth", (context) =>

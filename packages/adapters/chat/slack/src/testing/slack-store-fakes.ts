@@ -1453,6 +1453,8 @@ export function createMemorySlackSourceMarkStore() {
   const editedOriginals: NonNullable<
     Parameters<SlackSourceMarkStore["markEdited"]>[2]
   >[] = [];
+  /** The text each edit handed over for the agent's turn, in order. */
+  const editedInputs: { by: string | null; text: string | null }[] = [];
   const droppedFiles: string[] = [];
   const keyOf = (mark: SlackSourceMark) =>
     [mark.workspaceId, mark.teamId, mark.channelId, mark.ts].join("|");
@@ -1464,9 +1466,12 @@ export function createMemorySlackSourceMarkStore() {
       deleted.set(key, mark);
       return "recorded";
     },
-    async markEdited(mark, body, original) {
+    async markEdited(mark, body, original, input) {
       const key = keyOf(mark);
       if (deleted.has(key)) return "deleted";
+      if (input !== undefined) {
+        editedInputs.push({ by: input.by, text: input.text });
+      }
       if (original !== undefined) editedOriginals.push(original);
       if (body !== undefined) editedBodies.push(body);
       const before = edited.get(key);
@@ -1486,6 +1491,7 @@ export function createMemorySlackSourceMarkStore() {
     edited,
     editedBodies,
     editedOriginals,
+    editedInputs,
     droppedFiles,
   };
 }

@@ -50,6 +50,7 @@ import { actionableOfSession } from "./pending-status.ts";
 import { routineTitleWithheld } from "./routine-titles.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import { FORKED_COLUMNS, PARTS_NOT_FORKED } from "./session-state.ts";
+import { sessionStateWord } from "./session-state-sql.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
@@ -541,6 +542,7 @@ export async function forkLinksOf(
       title,
       status: sessions.status,
       awaitingInput: sql<boolean>`exists (${actionableOfSession(tx)})`,
+      state: sessionStateWord(tx),
       createdAt: sessions.createdAt,
       revision: sql<number>`${sessions.forkedFromRevision}`,
     })
@@ -562,6 +564,7 @@ export async function forkLinksOf(
       id: row.id,
       title: row.title,
       status: publicStatus(row.status, row.awaitingInput),
+      state: row.state,
       created_at: row.createdAt.toISOString(),
       revision: row.revision,
     })),

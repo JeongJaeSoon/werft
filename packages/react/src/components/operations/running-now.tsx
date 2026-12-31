@@ -4,6 +4,7 @@ import type {
   ExecutionQueueFlow,
   SeatSession,
 } from "@werft-ai/contracts/execution-queue";
+import { SESSION_STATE_WORDS } from "@werft-ai/contracts/session-state";
 import {
   ItemCount,
   KeyValueList,
@@ -22,6 +23,7 @@ import { useWerft } from "../../provider.tsx";
 import { AgentFace } from "../agent-face.tsx";
 import { shortSessionId } from "../session/session-overview.tsx";
 import { SessionStatusLabel } from "../session/session-status-label.tsx";
+import { sessionStateName } from "../status/vocabulary.ts";
 import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
 import { PersonName } from "./person-name.tsx";
@@ -119,7 +121,7 @@ export function SeatSessionsCard({
 }: SeatSessionsCardProps): JSX.Element {
   const { locale, renderLink } = useWerft();
   const messages = RUNNING_NOW_MESSAGES[locale].seats;
-  const { format, sessionCounts } = OPERATIONS_MESSAGES[locale];
+  const { format } = OPERATIONS_MESSAGES[locale];
   const held = (since: string) =>
     format.elapsed(
       Math.max(0, Date.parse(readAt ?? since) - Date.parse(since)),
@@ -155,7 +157,11 @@ export function SeatSessionsCard({
             <Rows items={sessions} columns={5} empty={messages.empty}>
               {(session) => {
                 const agent = session.agent?.name ?? messages.noAgent;
-                const status = sessionCounts.status(session.status);
+                const state = sessionStateName({
+                  admission_state: "active",
+                  ...session,
+                });
+                const status = SESSION_STATE_WORDS[locale][state];
                 const time = held(session.held_since);
                 return (
                   <TableRow key={session.session_id}>
@@ -180,7 +186,7 @@ export function SeatSessionsCard({
                     <TableCell variant="numeric">{time}</TableCell>
                     <TableCell variant="nowrap">
                       <SessionStatusLabel
-                        status={session.status}
+                        state={state}
                         label={status}
                         appearance="dot"
                       />

@@ -7,6 +7,12 @@ export {
   useConsoleStream,
 } from "./console-stream.ts";
 export {
+  draftKey,
+  forgetDrafts,
+  keepDraft,
+  keptDraft,
+} from "./draft-store.ts";
+export {
   type FormMessageKey,
   type IssueFacts,
   type IssueMessage,

@@ -12,7 +12,6 @@ export interface SessionTableProps {
   readonly messages: {
     readonly id: string;
     readonly status: string;
-    readonly admission: string;
     readonly runtime: string;
     readonly lastEvent: string;
     readonly created: string;
@@ -34,9 +33,6 @@ export function SessionTable({ label, messages, children }: SessionTableProps) {
         <GridTableHeader>
           <GridTableColumnHeader>{messages.id}</GridTableColumnHeader>
           <GridTableColumnHeader>{messages.status}</GridTableColumnHeader>
-          <GridTableColumnHeader hideNarrow={true}>
-            {messages.admission}
-          </GridTableColumnHeader>
           <GridTableColumnHeader hideNarrow={true}>
             {messages.runtime}
           </GridTableColumnHeader>

@@ -1,5 +1,5 @@
 import { z } from "zod";
-
+import { SESSION_STATE_VALUES } from "../domain/session-state.ts";
 import {
   agentIdSchema,
   personSchema,
@@ -86,6 +86,8 @@ const seatSessionSchema = z
     /** Null when no person started it, as a routine's run. */
     created_by: personSchema.nullable(),
     status: sessionStatusSchema,
+    /** As a session's own `state`. Absent from an older server. */
+    state: z.enum(SESSION_STATE_VALUES).optional(),
     /** When it took the slot it holds. */
     held_since: timestampSchema,
   })

@@ -8,6 +8,7 @@ import {
 } from "@werft-ai/client";
 import { acceptInviteStep } from "@werft-ai/core/forms";
 import {
+  forgetDrafts,
   formAlerts,
   submitStep,
   useStepForm,
@@ -67,6 +68,7 @@ export function InviteScreen() {
       }),
     onSuccess: () => {
       queryClient.clear();
+      forgetDrafts();
     },
   });
 

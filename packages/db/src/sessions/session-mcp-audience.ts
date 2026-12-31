@@ -374,7 +374,7 @@ export const askedAgainMcpTurn = (
     const counted = await turnRequestersOf(db, {
       sessionId: session.id,
       sequence,
-      prepended: null,
+      prepended: [],
     });
     return {
       own: counted.filter((turn) => turn.sequence === sequence),

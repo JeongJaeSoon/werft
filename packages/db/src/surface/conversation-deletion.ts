@@ -372,6 +372,7 @@ export function createPostgresConversationDeletion(
           session,
           await dbNow(tx),
           "superseded by the deletion of its conversation",
+          "person_deleted",
         );
       }
     });

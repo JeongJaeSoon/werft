@@ -15,7 +15,7 @@ import type {
   ListMembersResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { shortSessionId } from "@werft-ai/react/components";
+import { sessionStateName, shortSessionId } from "@werft-ai/react/components";
 import {
   Badge,
   Button,
@@ -443,7 +443,9 @@ function Targets({
                         ) : item.frozen ? (
                           <Badge>{t("auditView.frozen")}</Badge>
                         ) : (
-                          t(`sessions.status.${item.status}`)
+                          t(
+                            `sessions.status.${sessionStateName({ admission_state: "active", ...item })}`,
+                          )
                         )}
                       </TableCell>
                       <TableCell keepOnPhone className={PHONE_LINE}>

@@ -18,6 +18,7 @@ import {
 } from "./direct-messages.ts";
 import { FILES_WITHHELD_VALUES } from "./output.ts";
 import {
+  sessionDetailSchema,
   sessionSummarySchema,
   TERMINAL_TURN_STATUS_VALUES,
 } from "./session.ts";
@@ -152,7 +153,12 @@ export const dmThreadSchema = dmTopicItemSchema
         closed_unfinished: true,
       })
       .required()
-      .extend({ awaiting: sessionSummarySchema.shape.awaiting.unwrap() })
+      .extend({
+        awaiting: sessionSummarySchema.shape.awaiting.unwrap(),
+        state: sessionSummarySchema.shape.state,
+        /** As the session's detail has it. */
+        background_work: sessionDetailSchema.shape.background_work,
+      })
       .strict()
       .nullable(),
     /**

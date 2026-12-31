@@ -2,6 +2,7 @@ import {
   type SessionDetail as SessionDetailData,
   TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
+import type { SessionState } from "@werft-ai/contracts/session-state";
 import {
   cn,
   formatClockTime,
@@ -13,10 +14,7 @@ import {
 } from "@werft-ai/ui";
 import { Clock, ListChecks, Wrench } from "lucide-react";
 import { type ReactNode, useId } from "react";
-import {
-  type SessionStateName,
-  statusDot,
-} from "../components/status/vocabulary.ts";
+import { statusDot } from "../components/status/vocabulary.ts";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
@@ -33,7 +31,7 @@ import { type BlockText, useBlockText } from "./text.ts";
 import { instructionOf } from "./turn-words.tsx";
 
 const inSession = (
-  state: SessionStateName,
+  state: SessionState,
 ): readonly [StatusDotStatus, ModuleMessageKey] => [
   statusDot("session", state),
   `sessions.status.${state}`,
@@ -48,8 +46,8 @@ const STEP_STATE: Record<
   running: inSession("running"),
   approval: inSession("needs_approval"),
   answer: inSession("needs_input"),
-  done: inSession("finished"),
-  failed: inSession("failed"),
+  done: ["done", "session.steps.state.done"],
+  failed: ["failed", "session.steps.state.failed"],
   cut_off: inSession("cut_off"),
   stopped: inSession("stopped"),
   went_on: ["idle", "session.steps.state.went_on"],

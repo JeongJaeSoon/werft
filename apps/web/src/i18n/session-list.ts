@@ -6,6 +6,7 @@ export const sessionListKo = {
   "sessionList.admin.turnTimeHint": "끝난 턴의 합, 지금 도는 턴은 빠짐",
   "sessionList.filter.label": "상태로 보기",
   "sessionList.filter.all": "전체",
+  "sessionList.filter.idle": "쉬는 중·멈춤",
   "sessionList.filter.empty": "이 상태의 세션이 없습니다.",
   "sessionList.search": "제목, ID, PR로 찾기",
   "sessionList.noMatch": "조건에 맞는 세션이 없습니다",
@@ -36,7 +37,6 @@ export const sessionListKo = {
   "sessionList.admin.costSum": "비용 합계",
   "sessionList.source.routine": "루틴",
   "mySessions.intro": "내가 시작한 세션입니다.",
-  "mySessions.tab.ended": "끝남",
   "mySessions.watching": "지켜보는 중",
   "mySessions.watching.hint":
     "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오거나, 기다리던 답글이 달리거나, 스레드를 다시 보기로 한 때가 되면 이어서 합니다.",
@@ -164,6 +164,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "Sum of finished turns; the turn running now is not counted",
   "sessionList.filter.label": "Show by status",
   "sessionList.filter.all": "All",
+  "sessionList.filter.idle": "Idle or stopped",
   "sessionList.filter.empty": "No sessions in this status.",
   "sessionList.search": "Find by title, ID or PR",
   "sessionList.noMatch": "No sessions match",
@@ -195,7 +196,6 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.costSum": "Total cost",
   "sessionList.source.routine": "Routine",
   "mySessions.intro": "Sessions you started.",
-  "mySessions.tab.ended": "Ended",
   "mySessions.watching": "Watching",
   "mySessions.watching.hint":
     "What agents set for themselves while working. They go on when a pull request has news, a reply they wait for comes, or it is time to look at a thread again.",
@@ -326,6 +326,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "終わったターンの合計。今動いているターンは含みません",
   "sessionList.filter.label": "状態で表示",
   "sessionList.filter.all": "すべて",
+  "sessionList.filter.idle": "待機中・停止",
   "sessionList.filter.empty": "この状態のセッションはありません。",
   "sessionList.search": "タイトル、ID、PRで探す",
   "sessionList.noMatch": "条件に合うセッションはありません",
@@ -357,7 +358,6 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.costSum": "費用合計",
   "sessionList.source.routine": "ルーティン",
   "mySessions.intro": "自分が開始したセッションです。",
-  "mySessions.tab.ended": "終了",
   "mySessions.watching": "見守り中",
   "mySessions.watching.hint":
     "エージェントが作業の途中で見守ると決めたものです。PRに動きがあったとき、待っていた返信が来たとき、スレッドをもう一度見る時刻になったときに続けます。",

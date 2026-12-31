@@ -1,7 +1,5 @@
-import { randomUUID } from "node:crypto";
 import type { DeletionRecords, SessionPurgeRecord } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { readScope } from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   claimDeletionRecord,
@@ -12,31 +10,11 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
+import { putAway } from "./put-away.ts";
 import { closeSessionRow } from "./recovery-control.ts";
 
 // Apart from cleanup-purge.ts: the folder's index gives these out, and the
 // cleanup's modules build SQL from other folders' as they load.
-
-/**
- * Leaves a closed session to the purge, which takes over a claim this old at
- * once. There is no restore from there.
- */
-async function leaveToPurge(tx: Database, sessionId: string): Promise<void> {
-  await tx.execute(sql`
-    INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
-      period_days, last_used_at, notified_at, slack_notice, deleted_at,
-      purge_after, purge_claimed_at, share_scope)
-    SELECT s.id, s.workspace_id, 'purging', ${randomUUID()}::uuid, 30,
-      s.updated_at, now(), 'no_thread', now(), now(), 'epoch',
-      ${readScope(sql`s`)}
-    FROM sessions s WHERE s.id = ${sessionId}::uuid
-    ON CONFLICT (session_id) DO UPDATE SET state = 'purging',
-      share_scope = EXCLUDED.share_scope,
-      deleted_at = coalesce(session_cleanups.deleted_at, now()),
-      purge_after = now(), purge_claimed_at = 'epoch',
-      deferred_at = NULL, deferred_reason = NULL
-    WHERE session_cleanups.state NOT IN ('purging', 'purged')`);
-}
 
 /**
  * Gives up the workspace a rule's close keeps for someone to look into. That
@@ -62,6 +40,7 @@ export async function closeToPurge(
   session: Parameters<typeof closeSessionRow>[1],
   now: Date,
   supersededBy: string,
+  cause: "person_deleted" | "slack_removed",
 ): Promise<"waiting" | "handed"> {
   if (session.admissionState !== "closed") {
     await closeSessionRow(tx, session, now, supersededBy);
@@ -76,7 +55,7 @@ export async function closeToPurge(
             AND wl.slot_released_at IS NULL))`),
   );
   if (busy.length > 0) return "waiting";
-  await leaveToPurge(tx, session.id);
+  await putAway(tx, { cause, sessionId: session.id });
   return "handed";
 }
 
@@ -136,7 +115,8 @@ export async function emptyJoinedSlackTurns(
           AND t.session_id IN (SELECT session_id FROM joined)
         FOR UPDATE OF t),
       emptied AS (
-        UPDATE turns SET message = '', talk_before = NULL FROM held
+        UPDATE turns SET message = '', edited_message = NULL,
+          talk_before = NULL FROM held
         WHERE turns.id = held.id AND held.status NOT IN ('queued', 'running')
         RETURNING held.bytes),
       freed AS (
@@ -176,7 +156,7 @@ export function purgeSessionAgain(
         "superseded by the session's recorded deletion",
       );
     }
-    await leaveToPurge(tx, sessionId);
+    await putAway(tx, { cause: "recorded", sessionId });
     return true;
   });
 }

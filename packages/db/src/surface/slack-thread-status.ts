@@ -1,4 +1,3 @@
-import type { AdmissionState } from "@werft-ai/contracts";
 import type {
   SurfaceThreadStatusClaim,
   SurfaceThreadStatusFacts,
@@ -6,12 +5,10 @@ import type {
   SurfaceThreadStatusReconcile,
   SurfaceThreadStatusStore,
 } from "@werft-ai/platform";
-import { publicStatus } from "@werft-ai/platform";
-import { exists, type SQL, sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
-  actionableOfSession,
-  sessionExecutionRevoked,
+  sessionStateWord,
   sessionsJoined,
   sessionTurnUnknown,
 } from "../sessions/index.ts";
@@ -86,11 +83,9 @@ export function createPostgresSlackThreadStatusStore(
     const rows = await db
       .select({
         id: sessions.id,
-        admissionState: sessions.admissionState,
-        status: sessions.status,
-        awaitingInput: exists(actionableOfSession(db)),
-        executionRevoked: sessionExecutionRevoked(),
-        unknownTurn: sessionTurnUnknown('"sessions"."id"'),
+        state: sessionStateWord(db),
+        undecided: sql<boolean>`(${sessions.admissionState} = 'recovery_required'
+          OR ${sessionTurnUnknown('"sessions"."id"')})`,
       })
       .from(sessions.table)
       .where(
@@ -100,14 +95,9 @@ export function createPostgresSlackThreadStatusStore(
         )})`,
       );
     return new Map(
-      rows.map((row) => [
-        row.id,
-        {
-          admissionState: row.admissionState as AdmissionState,
-          status: publicStatus(row.status, Boolean(row.awaitingInput)),
-          executionRevoked: Boolean(row.executionRevoked),
-          unknownTurn: Boolean(row.unknownTurn),
-        } satisfies SurfaceThreadStatusFacts,
+      rows.map(({ id, ...facts }) => [
+        id,
+        facts satisfies SurfaceThreadStatusFacts,
       ]),
     );
   };

@@ -133,6 +133,7 @@ test("each person reads only the sessions they may, the slot held longest first"
       agent: { id: agent.id, name: agent.name },
       createdBy: { userId: alice, displayName: "Alice" },
       status: "running",
+      state: "running",
       heldSince: expect.any(Date),
     },
     {
@@ -141,6 +142,7 @@ test("each person reads only the sessions they may, the slot held longest first"
       agent: null,
       createdBy: null,
       status: "running",
+      state: "running",
       heldSince: expect.any(Date),
     },
   ]);

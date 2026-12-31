@@ -67,15 +67,15 @@ import { giveUpWakesOfTurns, stopHiddenHandoffs } from "../handoffs/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import {
+  bringBack,
   cancelWaitingRequests,
   failForksOf,
-  hideSessions,
   insertPrincipalReceipt,
   insertRequestReceiptAs,
   lockSessionForControl,
+  putAway,
   receiptExists,
   stopSessionsWork,
-  unhideSessions,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { cancelWaitsOf } from "../waits/index.ts";
@@ -349,14 +349,14 @@ async function withdraw(
   for (;;) {
     const found = (await sessionsNow()).filter(({ id }) => !hidden.has(id));
     const sessionIds = found.map((session) => session.id);
-    await hideSessions(
-      tx,
-      id,
-      found.map((session) => ({
+    await putAway(tx, {
+      cause: "person_hid",
+      hiddenId: id,
+      sessions: found.map((session) => ({
         sessionId: session.id,
         relation: session.relation,
       })),
-    );
+    });
     await stopSessionsWork(
       tx,
       sessionIds,
@@ -1093,7 +1093,7 @@ export async function lockedHidden(
 
 async function unhide(tx: Database, hiddenId: string): Promise<void> {
   await deleteHiddenConversation(tx, hiddenId);
-  await unhideSessions(tx, hiddenId);
+  await bringBack(tx, { cause: "person_hid", hiddenId });
 }
 
 /**

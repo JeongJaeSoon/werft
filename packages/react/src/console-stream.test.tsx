@@ -159,6 +159,43 @@ describe("the console stream's frames draw into the cache", () => {
     ).toEqual([{ id, status: "idle" }]);
   });
 
+  test("a session takes the frame's state, without the reason of the one it left, and leaves the tabs it is no longer under", () => {
+    const client = scoped();
+    const queryClient = new QueryClient();
+    const id = randomUUID();
+    const keys = queryKeysOf(client);
+    const tab = (state: string) => [...keys.sessions, "status", { state }];
+    const idle = {
+      id,
+      status: "idle",
+      state: "idle",
+      state_reason: null,
+    };
+    for (const key of [keys.sessions, tab("idle,stopped"), tab("idle")])
+      queryClient.setQueryData(key, { items: [idle], next_cursor: null });
+    queryClient.setQueryData(keys.session(id), {
+      ...idle,
+      state: "queued",
+      state_reason: "waiting_for_slot",
+    });
+    // Stopped by a person: its status alone would have told of no change.
+    applyConsoleChanges(queryClient, client, [
+      {
+        session_id: id,
+        status: "idle",
+        state: "stopped",
+        open_request_ids: [],
+      },
+    ]);
+    const stopped = { ...idle, state: "stopped" };
+    const items = (key: readonly unknown[]) =>
+      queryClient.getQueryData<{ items: object[] }>(key)?.items;
+    expect(items(keys.sessions)).toEqual([stopped]);
+    expect(items(tab("idle,stopped"))).toEqual([stopped]);
+    expect(items(tab("idle"))).toEqual([]);
+    expect(queryClient.getQueryData<object>(keys.session(id))).toEqual(stopped);
+  });
+
   test("a session the cache never read is left for the next read", () => {
     const client = scoped();
     const { queryClient, keys } = seededCache(client);

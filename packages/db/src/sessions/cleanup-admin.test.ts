@@ -384,7 +384,7 @@ describe("the owner's list of the cleanup", () => {
     for (const item of items) expect(item.deferredAt).toBeInstanceOf(Date);
   });
 
-  test("lists and counts a session its reader may not see, without its title and Slack link", async () => {
+  test("lists and counts a session its reader may not see, with nothing of what or whose it is", async () => {
     const at = await sessionIn("notified");
     // Only a workspace's session is shared.
     await db.insert(workspaces).values({
@@ -425,7 +425,12 @@ describe("the owner's list of the cleanup", () => {
       });
       expect(counts.notified).toBe(1);
       expect(items.map((item) => item.sessionId)).toEqual([at.sessionId]);
-      return items.map((item) => [item.title, item.slackPermalink]);
+      return items.map((item) => [
+        item.title,
+        item.slackPermalink,
+        item.requestedByUserId,
+        item.agentId !== null,
+      ]);
     };
     await db.insert(sessionShares).values({
       sessionId: at.sessionId,
@@ -433,7 +438,9 @@ describe("the owner's list of the cleanup", () => {
       workspaceId: at.workspaceId,
       scope: "private",
     });
-    expect(await named(starter)).toEqual([["Quarterly plan", permalink]]);
-    expect(await named(randomUUID())).toEqual([[null, null]]);
+    expect(await named(starter)).toEqual([
+      ["Quarterly plan", permalink, starter, true],
+    ]);
+    expect(await named(randomUUID())).toEqual([[null, null, null, false]]);
   });
 });

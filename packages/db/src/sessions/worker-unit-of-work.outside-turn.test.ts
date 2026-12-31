@@ -13,6 +13,7 @@ import { attempts, checkpoints, events, sessions, turns } from "../schema.ts";
 import { withoutLastTurn } from "../testing/last-turn.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
+  backgroundStoppedByPersonLine,
   deliveredTurnInput,
   NEW_WORKER_LINE,
   stoppedBackgroundLine,
@@ -1015,8 +1016,36 @@ describe("the next turn's input after an idle worker stopped background work", (
       })),
     );
 
-    expect(await delivered(sessionId, 3)).toBe(
-      `${stoppedBackgroundLine(["sleep"])}\n\nturn 3`,
+    expect(await delivered(sessionId, 3)).toContain(
+      `\n\n${stoppedBackgroundLine(["sleep"])}\n\n`,
+    );
+  });
+
+  test("says a person stopped it, by name and ahead of the new worker's line, however the worker told of it", async () => {
+    const sessionId = await sessionWith(A);
+    const ended = await turn(sessionId, 1, "completed", A);
+    await append(fenceOf(sessionId, A), [stopped(1, ["npm"])]);
+    const receiptId = crypto.randomUUID();
+    await db.insert(schema.receipts).values({
+      id: receiptId,
+      ownerId: "owner",
+      operation: "interrupt",
+      targetRef: {},
+      status: "succeeded",
+      result: { turn_id: "1", terminal: "completed", no_op: false },
+    });
+    await db.insert(schema.controlIntents).values({
+      id: crypto.randomUUID(),
+      sessionId,
+      kind: "interrupt",
+      targetTurnId: ended.id,
+      attemptId: `${A}-${sessionId}`,
+      receiptId,
+      issuedAt: new Date(AT.getTime() + 1_000),
+    });
+
+    expect(await delivered(sessionId, 2, B)).toBe(
+      `${backgroundStoppedByPersonLine(["npm"])}\n\n${NEW_WORKER_LINE}\n\nturn 2`,
     );
   });
 

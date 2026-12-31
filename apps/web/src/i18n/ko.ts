@@ -69,7 +69,6 @@ import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { secretsKo } from "./secrets.ts";
 import { sessionCarryKo } from "./session-carry.ts";
-import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionEmergencyStopKo } from "./session-emergency-stop.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
@@ -85,6 +84,7 @@ import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
 import { slackApprovalsKo } from "./slack-approvals.ts";
 import { teamsKo } from "./teams.ts";
+import { unusedSessionsKo } from "./unused-sessions.ts";
 import { usageKo } from "./usage.ts";
 import { usingAgentsKo } from "./using-agents.ts";
 import { watchedWaitsKo } from "./watched-waits.ts";
@@ -549,7 +549,7 @@ export const ko = {
   ...sessionTaskKo,
   ...agentEmergencyStopKo,
   ...sessionEmergencyStopKo,
-  ...sessionCleanupsKo,
+  ...unusedSessionsKo,
   ...hiddenConversationsKo,
   ...runtimePackagesKo,
   ...apiKeysKo,

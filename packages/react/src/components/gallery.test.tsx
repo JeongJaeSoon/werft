@@ -48,7 +48,6 @@ function Gallery(): JSX.Element {
     <div className="gallery">
       <h2>StatusLabel</h2>
       <AxisRow axis="session" />
-      <AxisRow axis="admission" />
       <AxisRow axis="turn" />
       <AxisRow axis="receipt" />
       <AxisRow axis="execution" />
@@ -60,8 +59,8 @@ function Gallery(): JSX.Element {
           stale={true}
         />
         <StatusLabel
-          axis="admission"
-          state="paused"
+          axis="session"
+          state="stopped"
           label="관리자가 세웠습니다"
         />
         {/* An unbreakable identifier: the case that pushed the row past 360px

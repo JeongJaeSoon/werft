@@ -258,7 +258,7 @@ function SessionRules() {
         actions={
           listsCleanups ? (
             <MoreLink asChild size="control" arrow>
-              <Link to="/sessions/cleanups">{t("limits.cleanups")}</Link>
+              <Link to="/sessions/hidden">{t("hiddenConversations.nav")}</Link>
             </MoreLink>
           ) : null
         }
@@ -946,8 +946,8 @@ function RedirectsWarning({ config }: { readonly config: InstallationConfig }) {
 }
 
 /**
- * Turning the cleanup off stops its notices and deletions, not the purge of
- * what it already deleted: said while 0 is typed over a period.
+ * Turning the cleanup off stops its notices and hidings, not the deletion of
+ * what it already hid: said while 0 is typed over a period.
  */
 function CleanupOffNotice({ id }: { readonly id: string }) {
   const { t, locale } = useI18n();
@@ -966,9 +966,7 @@ function CleanupOffNotice({ id }: { readonly id: string }) {
       {lists ? (
         <AlertDescription>
           <TextLink asChild underline="always">
-            <Link to="/sessions/cleanups" search={{ tab: "deleted" }}>
-              {t("limits.cleanup.offLink")}
-            </Link>
+            <Link to="/sessions/hidden">{t("limits.cleanup.offLink")}</Link>
           </TextLink>
         </AlertDescription>
       ) : null}

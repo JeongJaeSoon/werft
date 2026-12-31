@@ -115,7 +115,7 @@ const writersOf = async ({ sessionId, turnId }: Running) =>
     await turnRequestersOf(db, {
       sessionId,
       sequence: Number(turnId),
-      prepended: null,
+      prepended: [],
     })
   ).map(({ requesterId }) => requesterId);
 

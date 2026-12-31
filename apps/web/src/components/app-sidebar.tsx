@@ -100,7 +100,6 @@ type NavPath =
   | "/"
   | "/inbox"
   | "/sessions"
-  | "/sessions/cleanups"
   | "/sessions/hidden"
   | "/agents"
   | "/agents/ownerless"
@@ -178,16 +177,6 @@ function KeyIcon(props: SVGProps<SVGSVGElement>) {
       <path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" />
       <path d="m21 2-9.6 9.6" />
       <circle cx="7.5" cy="15.5" r="5.5" />
-    </svg>
-  );
-}
-
-function TrashIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg aria-hidden="true" {...RAIL_SVG} {...props}>
-      <path d="M3 6h18" />
-      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
     </svg>
   );
 }
@@ -426,13 +415,7 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
       icon: MessageSquare,
       under: "nav.agents",
     },
-    cleanups && {
-      to: "/sessions/cleanups",
-      label: "sessionCleanups.nav",
-      icon: TrashIcon,
-      under: "nav.sessions",
-    },
-    hides && {
+    (hides || cleanups) && {
       to: "/sessions/hidden",
       label: "hiddenConversations.nav",
       icon: EyeOff,

@@ -4,6 +4,7 @@ import { type JSX, type ReactNode, useId, useState } from "react";
 
 import type { WorkStep } from "../work-steps.ts";
 import { useBlockText } from "./text.ts";
+import type { WorkGoing } from "./work-going.ts";
 
 const ROW =
   "grid min-h-6.5 w-full grid-cols-[--spacing(4)_minmax(0,1fr)_auto] items-center gap-2 text-left text-description max-md:min-h-8";
@@ -28,17 +29,6 @@ function Row({
     </li>
   );
 }
-
-/**
- * How the work of a thread stands: `resting` goes on later, `finished` ended
- * by itself, and `stopped` by a person or a failure.
- */
-export type WorkGoing =
-  | "working"
-  | "waiting"
-  | "resting"
-  | "finished"
-  | "stopped";
 
 /**
  * The to-do list the agent keeps for a thread's work: what is done folded,

@@ -171,7 +171,6 @@ import {
   actionableOfTurn,
   awaitingOfSession,
   READ_AT,
-  sessionStanding,
 } from "./pending-status.ts";
 import { personTurn } from "./queue-keys.ts";
 import { insertQueuedTurn, withAuthors } from "./queued-turn.ts";
@@ -207,11 +206,7 @@ import {
   LAST_EVENT_AT,
   sameChunks,
 } from "./session-event-archives.ts";
-import {
-  cutOffSessions,
-  lastTurnCutOff,
-  sessionFilter,
-} from "./session-fleet.ts";
+import { lastTurnCutOff, sessionFilter } from "./session-fleet.ts";
 import {
   forkLinksOf,
   lockCopiedFork,
@@ -219,12 +214,12 @@ import {
   openFork,
 } from "./session-forks.ts";
 import {
-  executionRevocationOf,
   repositoryColumns,
   sharedToDm,
   toldColumns,
 } from "./session-projections.ts";
 import { newSessionPin, pinRefusesLive, specOf } from "./session-spec-pin.ts";
+import { sessionStandings, workspaceStanding } from "./session-standings.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
   refuseWithoutSources,
@@ -1218,7 +1213,7 @@ export function createPostgresSessionReader(
       .from(turns)
       .where(and(inArray(turns.sessionId, ids), eq(turns.sequence, 1)));
     const turnTimes = await finishedTurnTimes(executor, ids);
-    const cutOff = await cutOffSessions(executor, ids);
+    const standingOf = await sessionStandings(executor, ids);
     const firstTurnOf = (session: SessionRow) =>
       firstTurns.find((turn) => turn.sessionId === session.id);
     const starterOf = (session: SessionRow) =>
@@ -1276,6 +1271,7 @@ export function createPostgresSessionReader(
         (candidate) => candidate.releaseId === row.agentReleaseId,
       );
       return {
+        ...standingOf(row, awaiting, waits.get(row.id)?.reason ?? null),
         id: row.id,
         ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
@@ -1301,10 +1297,7 @@ export function createPostgresSessionReader(
         slack_channel: null,
         slackPlace: slackPlaceOf(saved?.id, firstTurnOf(row)?.slackMessage),
         revision: row.revision,
-        admission_state: row.admissionState,
-        ...sessionStanding(row, awaiting),
         input_wait: summaryWait(inputWaits.get(row.id) ?? null),
-        wait_reason: waits.get(row.id)?.reason ?? null,
         waiting_since: waits.get(row.id)?.since.toISOString() ?? null,
         spec: specOf(row.specSource),
         model: row.model,
@@ -1316,12 +1309,7 @@ export function createPostgresSessionReader(
         queued_turn_count: mine.filter((turn) => turn.status === "queued")
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
-        last_turn_cut_off: cutOff.has(row.id),
-        closed_unfinished:
-          row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
-        termination: row.adminStop,
-        execution_revocation: executionRevocationOf(row),
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
@@ -1576,13 +1564,7 @@ export function createPostgresSessionReader(
                   : (checkpoint?.transcriptBytes ?? null),
               ),
             ...(await availableActions(tx, row, read.pendingCount, fromSave)),
-            // A removal begun before the close (taken while it was paused)
-            // may still be running or have run: no keep to promise then.
-            workspace_retained_until:
-              row.workspaceReclaimedAt === null &&
-              row.workspaceReclaimId === null
-                ? (row.workspaceRetainedUntil?.toISOString() ?? null)
-                : null,
+            ...workspaceStanding(row, execution !== undefined, read.readAt),
             spent_usd: row.costUsd,
             provider_tokens: row.providerTokens,
             repo_url: row.repoUrl,

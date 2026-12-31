@@ -75,8 +75,9 @@ import {
 } from "./session-overview.tsx";
 import {
   loadError,
+  SESSION_TAB_LABEL,
   type SessionTabCounts,
-  TAB_READ,
+  tabRead,
   useListedSessions,
   useSessionTabCounts,
   useUnavailable,
@@ -85,10 +86,11 @@ import {
 /** What each tab asks the API for; every one is a single read. */
 const TAB_FILTER = {
   all: {},
-  waiting: TAB_READ.needs_input,
-  running: { status: "queued,running" },
-  idle: TAB_READ.idle,
-  ended: TAB_READ.ended,
+  waiting: tabRead("needs_input"),
+  running: tabRead("running"),
+  idle: tabRead("idle"),
+  needs_look: tabRead("needs_look"),
+  ended: tabRead("ended"),
   // Lists what is watched, not sessions; the table's read stays "all".
   watching: {},
 } as const;
@@ -119,8 +121,9 @@ function tabCounts(
       ? {
           all: listed.all,
           waiting: listed.needs_input,
-          running: listed.queued + listed.running,
+          running: listed.running,
           idle: listed.idle,
+          needs_look: listed.needs_look,
           ended: listed.ended,
         }
       : {}),
@@ -287,10 +290,11 @@ export function MySessionsScreen() {
 
 const TAB_LABEL = {
   all: "sessionList.filter.all",
-  waiting: "sessions.status.needs_input",
-  running: "sessions.status.running",
-  idle: "sessions.status.idle",
-  ended: "mySessions.tab.ended",
+  waiting: SESSION_TAB_LABEL.needs_input,
+  running: SESSION_TAB_LABEL.running,
+  idle: SESSION_TAB_LABEL.idle,
+  needs_look: SESSION_TAB_LABEL.needs_look,
+  ended: SESSION_TAB_LABEL.ended,
   watching: "agent.followUps.title",
 } as const satisfies Record<MySessionsTab, string>;
 

@@ -410,22 +410,10 @@ describe("the owner sessions table's status", () => {
           { awaiting: ["question", "permission"] },
         ],
         ["idle", "idle", "쉬는 중", "2분"],
-        ["idle", "wait", "하던 일이 끊김", "2분", { last_turn_cut_off: true }],
-        ["failed", "failed", "실패", "2분"],
-        // Only a success is green: a stopped one rests.
+        ["idle", "wait", "끊김", "2분", { last_turn_cut_off: true }],
+        ["failed", "failed", "확인 필요", "2분"],
         ["stopped", "idle", "멈춤", "2분"],
-        ["stopped", "done", "마침", "2분", { admission_state: "closed" }],
-        [
-          "stopped",
-          "failed",
-          "실패",
-          "2분",
-          {
-            title: "실패한 채 닫힌 세션",
-            admission_state: "closed",
-            closed_unfinished: true,
-          },
-        ],
+        ["stopped", "idle", "종료됨", "2분", { admission_state: "closed" }],
       ] as const
     ).map(([status, dot, words, duration, rest]) => ({
       session: summary({
@@ -459,17 +447,18 @@ describe("the owner sessions table's status", () => {
 
   test("the status cell: its axis for screen readers, then the dot and words, then the extra words in the design's subtle grey", async () => {
     const session = summary({
-      title: "멈춘 세션",
-      status: "idle",
-      admission_state: "paused",
+      title: "실패한 채 닫힌 세션",
+      status: "stopped",
+      admission_state: "closed",
+      closed_unfinished: true,
     });
     show([session]);
     const cell = statusCell(await rowOf(session));
     const axis = cell.firstElementChild;
     expect(classes(axis)).toEqual(["sr-only"]);
-    expect(axis?.textContent).toBe("작업 상태: ");
-    expect(cell.textContent).toBe("작업 상태: 쉬는 중 일시 정지됨");
-    const extra = within(cell).getByText("일시 정지됨");
+    expect(axis?.textContent).toBe("상태: ");
+    expect(cell.textContent).toBe("상태: 종료됨 끝내지 못함");
+    const extra = within(cell).getByText("끝내지 못함");
     expect(classes(extra)).toEqual(["text-subtle-foreground"]);
   });
 
@@ -496,8 +485,8 @@ describe("the owner sessions table's status", () => {
         .slice(0, 7)
         .map((part) => [part.textContent, part.getAttribute("aria-hidden")]),
     ).toEqual([
-      ["실패", null],
-      [" 복구 필요", null],
+      ["확인 필요", null],
+      [" 마지막 일이 실패함", null],
       ["·", "true"],
       // Letters stand for the face of an agent whose character is not known.
       [`RH${AGENT}`, null],
@@ -505,28 +494,6 @@ describe("the owner sessions table's status", () => {
       ["하나김하나", null],
       ["·", "true"],
     ]);
-  });
-
-  test("admission: active and closed say nothing beyond the status, the others say theirs", async () => {
-    const closed = summary({
-      title: "닫힌 세션",
-      status: "stopped",
-      admission_state: "closed",
-    });
-    const active = summary({ title: "열린 세션", status: "idle" });
-    const paused = summary({
-      title: "멈춘 세션",
-      status: "idle",
-      admission_state: "paused",
-    });
-    show([closed, active, paused]);
-    expect(statusCell(await rowOf(closed)).textContent).toBe("작업 상태: 마침");
-    expect(statusCell(await rowOf(active)).textContent).toBe(
-      "작업 상태: 쉬는 중",
-    );
-    expect(statusCell(await rowOf(paused)).textContent).toBe(
-      "작업 상태: 쉬는 중 일시 정지됨",
-    );
   });
 
   test("a session waiting for a slot or for capacity says so in the cell and on the phone's line", async () => {
@@ -551,19 +518,15 @@ describe("the owner sessions table's status", () => {
       waiting_since: new Date().toISOString(),
     });
     show([slot, capacity, fresh]);
-    const words = (row: HTMLElement) => [
-      statusCell(row).querySelector("[data-slot=status-text]")?.textContent,
-      phoneLine(row)?.querySelector("[data-slot=status-text]")?.textContent,
-    ];
-    expect(words(await rowOf(slot))).toEqual([
-      "작업 자리를 기다리는 중",
-      "작업 자리를 기다리는 중",
-    ]);
-    expect(words(await rowOf(capacity))).toEqual([
-      "서버에 빈 곳을 기다리는 중",
-      "서버에 빈 곳을 기다리는 중",
-    ]);
-    expect(words(await rowOf(fresh))).toEqual(["대기 중", "대기 중"]);
+    for (const [session, words] of [
+      [slot, "대기 중 빈 자리를 기다림"],
+      [capacity, "대기 중 빈 자리를 기다림"],
+      [fresh, "대기 중"],
+    ] as const) {
+      const row = await rowOf(session);
+      expect(statusCell(row).textContent).toBe(`상태: ${words}`);
+      expect(phoneLine(row)?.textContent).toStartWith(`${words}·`);
+    }
   });
 
   test("a session that stopped waiting drops its wait time, though its requests are still in the cache", async () => {
@@ -595,7 +558,7 @@ describe("the owner sessions table's status", () => {
     });
     const row = await rowOf(waiting);
     await waitFor(() =>
-      expect(statusCell(row).textContent).toBe("작업 상태: 답변 대기 12분"),
+      expect(statusCell(row).textContent).toBe("상태: 답변 대기 12분"),
     );
     // How long it has waited takes the place of when it started.
     expect(phoneLine(row)?.querySelector("time") === null).toBe(true);
@@ -615,7 +578,7 @@ describe("the owner sessions table's status", () => {
       status = "idle";
       again();
       await waitFor(() =>
-        expect(statusCell(row).textContent).toBe("작업 상태: 쉬는 중"),
+        expect(statusCell(row).textContent).toBe("상태: 쉬는 중"),
       );
     } finally {
       focusManager.setFocused(undefined);

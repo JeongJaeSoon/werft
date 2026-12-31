@@ -55,6 +55,7 @@ const adminsKey = callerFor(
 const ROW: SessionCleanupRow = {
   sessionId: SESSION,
   state: "deleted",
+  cause: "unused",
   title: null,
   agentId: null,
   requestedByUserId: null,
