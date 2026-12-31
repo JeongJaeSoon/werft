@@ -1,0 +1,42 @@
+name: Measure first turn
+on:
+  push:
+    branches: [JeongJaeSoon/measure-first-turn-4110]
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: measure-first-turn
+  cancel-in-progress: true
+jobs:
+  measure:
+    name: ${{ matrix.pair }} ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: ["B=7e714e4526 C=bc2dc0186c", "C=bc2dc0186c A=56eb888a52", "B=7e714e4526 A=56eb888a52"]
+        runner: [1]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/bun-setup
+      - uses: ./.github/actions/image-cache
+      - name: Room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1; nproc; free -m | head -2
+      - name: Measure
+        env:
+          BUILDS: ${{ matrix.pair }}
+          ROUNDS: "4"
+          SESSIONS: "12"
+        run: bash measure/run.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: measure-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore

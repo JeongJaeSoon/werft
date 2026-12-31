@@ -1,0 +1,2 @@
+{"id":"first-turn","description":"SESSIONS at once","slots":SESSIONS,"duration_sec":60,"seed":11,"timed_park":false,"window":[20,60],"overflow":null,"checks":[],
+"owners":[{"id":"G","kind":"agent","sessions":1,"continuous":true,"turn":{"p50_sec":30,"p90_sec":90,"max_sec":600,"sigma":0.9},"count":SESSIONS,"start_attached":true}]}
