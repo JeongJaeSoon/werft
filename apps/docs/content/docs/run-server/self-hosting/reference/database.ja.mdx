@@ -7,17 +7,14 @@ audience: "DB運用担当者"
 outcome: "役割ごとの接続数とtimeoutを確認します"
 ---
 
+**PostgreSQL 16 を使い、アプリは表を変更できない role `werft_app` で接続します。** superuser のアカウントは運用者と migrate だけが使います。接続が足りない、または SQL が遅いときは[DB遅延の診断](/run-server/self-hosting/diagnose-database)を参照してください。
+
 <a id="계약" />
-## 契約
-
-PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査は[DB遅延の診断](/run-server/self-hosting/diagnose-database)を参照してください。
-
+<a id="契約" />
 <a id="앱이-db에-붙는-role" />
 ## アプリが接続する role
 
-アプリ（api・scheduler・reconciler・slack・maintenance）に必要なのは、表の行を読み書きする権限だけです。schemaを変えるのはmigrateだけです。アプリがsuperuserで接続すると、アプリを通ってDBに届いたSQLがDBサーバーのファイルを読んだり、roleを作ったりできます。
-
-**Compose。** アプリはrole `werft_app` で接続し、superuser（`POSTGRES_USER`）で接続するのはmigrateと運用者だけです。migrateはmigrationを適用したあと、毎回このroleを作るか合わせ直します。roleはログインだけができ（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、受け取る権限は次のものがすべてです。
+schema を変えるのは migrate だけです。アプリが superuser で接続すると、アプリを通って DB に届いた SQL が DB サーバーのファイルを読んだり、role を作ったりできます。migrate は動くたびに、`werft_app` に下の権限だけを与えます。
 
 | 対象 | 権限 |
 |---|---|
@@ -27,19 +24,19 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 | `drizzle.__drizzle_migrations` | `SELECT` |
 | DB（`PUBLIC` が持つものそのまま） | `CONNECT`, `TEMP` |
 
-あとのmigrationが作る表とsequenceにも同じ権限が付きます。`public` schemaに誰でもオブジェクトを作れたDB（PostgreSQL 15より前に作ったDB）では、その権限を `PUBLIC` から取り消します。このroleでは、サーバーのファイルの読み取り（`pg_read_file`、`COPY` のファイル・プログラム）、roleの作成、表の作成・変更・削除、`TRUNCATE` が拒否されます。
+**監査の行はこの role では削除できず、保存期間を過ぎても削除されません。** 保存期間（`audit_retention_days`）は、監査ログの画面に表示する期間にすぎません。外部から届いた出来事（`inbound_events`）、遮断した宛先（`egress_denials`）、ワーカーを起動した記録（`launch_plans`）も削除する経路がありません。
 
-監査の行はこのroleでは削除できず、ワークスペースの監査記録の保存期間（`audit_retention_days`）を過ぎても削除する経路はありません。保存期間は監査ログの画面に表示する期間です。`receipts`、`authz_decisions`、`tool_call_audits`、egress proxyがブロックした宛先（`egress_denials`）が対象です。1 時間の枠に繰り返された読み取りの許可の回数を持つ `authz_decision_repeats` の行も削除する経路がなく、変更できるのは回数を増やし、最後の時刻を後ろへ動かすことだけです。それ以外の `UPDATE` は表のtriggerが拒否します。セッションのワーカーを起動するか保留するかと、その runtime を記録する `launch_plans` の行も削除する経路がなく、変更できるのは、使われた launch を記録する `worker_launch_id`、新しい計画に置き換えられた時刻を記録する `superseded_at`、その worker の[起動記録](/run-server/self-hosting/explanation/isolation#뜬-기록)を持つ `generation`、`image`、`runtime_class_name`、`disk`、`extensions`、`launched_at` だけで、それぞれ一度しか書けません。この表は監査の表と同じように監査記録のエクスポートにも含まれます。外部からエージェントに届いた出来事とその結末を記録する `inbound_events` の行も削除する経路がなく、結末は一度しか書けません。監査記録のエクスポートには、届いたときに一度、結末が決まったあとにもう一度含まれます。関数 `authz_decisions_expire`、`tool_call_audits_expire` は名前だけがあり、行を削除しません。
+### Compose の場合 [#compose에서]
 
-パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。roleに保存された設定（`ALTER ROLE … SET`。roleは自分の設定を自分で保存できます）と接続数の上限も、そのたびに既定値に戻します。
+migrate が `werft_app` を作り、合わせます。パスワードは `POSTGRES_APP_PASSWORD` で、`POSTGRES_PASSWORD` とは別の値にします。同じ値は migrate が拒否します。
 
-`werft_app` がほかのroleのメンバーであれば（たとえば `pg_read_server_files`）、migrateはそのroleの名前を示して止まります。そのmembershipを取り消してから、もう一度起動します。バックアップは権限を含みません（`pg_dump --no-privileges`）。リストアが最後に動かすmigrateがroleと権限を作り直します。
+### Kubernetes の場合 [#kubernetes에서]
 
-**Kubernetes（チャート）。** SecretにはDBのURLが二つあります。`DATABASE_URL` は表の所有者のroleのURLで、migrate Jobとアップグレード前の検査だけが使います。`APP_DATABASE_URL` は `werft_app` のURLで、そのほかのすべてのworkload（api・scheduler・reconciler・slack・metrics、CronJob、途切れたturnをもう一度動かすhook）が自分の `DATABASE_URL` として受け取ります。migrate Jobはmigrationを適用したあと、毎回 `werft_app` に上の表の権限を与えます。そのため、Composeと同じく、アプリは表を変更・削除できず、監査の行も削除できません。Secretに `APP_DATABASE_URL` がなければ、migrate Jobは `APP_DATABASE_URL is required` で失敗し、インストールやアップグレードが止まります。アップグレードの場合は、前のreleaseがそのまま動き続けます。
+Secret にアドレスを二つ入れます。`DATABASE_URL` は表の所有者の role で、migrate Job とアップグレード前の検査だけが使います。`APP_DATABASE_URL` は `werft_app` で、残りすべてが使います。`APP_DATABASE_URL` がなければ、インストールやアップグレードは `APP_DATABASE_URL is required` で止まり、前の release はそのまま動きます。
 
-1. `DATABASE_URL` のroleは、superuserではない専用のroleにし（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、このインストールのDBだけを所有させます。superuserのアカウントはDBAだけが使い、Secretには入れません。
-2. そのroleに `pg_read_server_files` を与えません。インストールの外のDB（マネージドDBなど）では[DBサーバーのアドレスを読む関数](#db-서버의-주소를-읽는-함수)は呼ばれないので、与える理由がありません。関数が呼ばれる配置では、その節の二つ目の方法（DBAが関数の所有者をsuperuserに変える）を使います。一つ目の方法では、表の所有者のroleがサーバーのファイルを読めるようになります。
-3. そのroleはroleを作れないので、インストールの前に（動いているインストールでは、`APP_DATABASE_URL` を初めて入れるアップグレードの前に）DBAが `werft_app` を一度作ります。ログインのほかに属性を与えず、ほかのroleのメンバーにせず、roleの設定（`ALTER ROLE werft_app SET …`）も置きません。
+1. `DATABASE_URL` の role は superuser ではない専用の role にし（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、このインストールの DB だけを所有させます。superuser のアカウントは Secret に入れません。
+2. その role に `pg_read_server_files` を与えません。サーバーのファイルを読める権限です。
+3. インストールの前に、DBA が `werft_app` を一度作ります。ログインのほかに、属性、ほかの role の membership、role の設定を置きません。
 
 ```sql
 CREATE ROLE werft_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '<app-password>';
@@ -47,21 +44,21 @@ CREATE ROLE werft_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NO
 
 4. Secretの `APP_DATABASE_URL` に `postgresql://werft_app:<app-password>@<host>:5432/<db>` を入れます。hostとDBは `DATABASE_URL` と同じです。パスワードには英数字と `.` `_` `~` `-` だけを使い（`openssl rand -hex 16`）、`DATABASE_URL` のパスワードとは別の値にします。同じ値はmigrateが拒否します。パスワードを変えるときは、DBAが `ALTER ROLE werft_app PASSWORD …` で変え、この値を合わせます。
 
-`DATABASE_URL` のroleがsuperuserでなければ、migrateは `werft_app` を作ることも変えることもせず、権限だけを与えます。その前にroleを調べ、次のいずれかなら原因の名前を示して止まります（設定は名前だけを示し、値は書きません）。DBAが直したあと、もう一度アップグレードします。
+migrate が次の理由を示して止まったら、DBA が直してからもう一度アップグレードします。
 
-- `werft_app` がない。
-- `SUPERUSER`、`CREATEROLE`、`CREATEDB`、`REPLICATION`、`BYPASSRLS` のいずれかを持っている。`ALTER ROLE werft_app NO<属性>` で外します。
-- ほかのroleのメンバーである。そのmembershipを取り消します。
-- 設定を保存している。アプリが乗っ取られると、自分のroleに設定を保存し、その後のすべてのアプリの接続に残せます。`ALTER ROLE werft_app RESET ALL` と、DBごとに保存したものは `ALTER ROLE werft_app IN DATABASE <db> RESET ALL` で消します。
-
-`DATABASE_URL` のroleがsuperuserであれば（ローカルの試験クラスター）、migrateはComposeと同じく `werft_app` を作るか合わせ、パスワードは `APP_DATABASE_URL` のものにします。
-
-migrateは権限を与えた最後に、`werft_app` が実際に持つ権限をサーバーに問い合わせます。上の表にないものが1つでもあれば、オブジェクトと権限の名前、DBAが実行する `REVOKE` 文を示して止まります（権限は何も変わりません）。表にないものとは、`public`・`drizzle` スキーマの通常表・パーティション表の `TRUNCATE`・`TRIGGER`・`REFERENCES`（1つの列に与えた `REFERENCES` を含む）、監査表の `DELETE`、`drizzle` の表への書き込み（1つの列に与えた `INSERT`・`UPDATE` を含む）、`public`・`drizzle` スキーマとDBの `CREATE`、`werft_app` が所有するオブジェクトです。ほかのスキーマ、viewとforeign table、large objectの権限は見ません。migrateが取り消すのは、自分が `public` の表・sequenceと `public` スキーマに与えた権限なので、手で与えられた権限のうち、ほかのroleが与えたものと `drizzle`・DB側のものはDBAが取り消します。ほかのroleが与えた権限は、そのroleに `SET ROLE` してから `REVOKE` しないと取り消せず（そのroleが1つの列にだけ与えた権限は列名を書いて取り消します）、メッセージがその順序まで示します。その権限を `werft_app` ではなく `PUBLIC` が持っているときは、メッセージの文では取り消せないので `REVOKE … FROM PUBLIC` で取り消します。所有しているオブジェクトは `REASSIGN OWNED BY werft_app TO <表の所有role>` で渡します。
+| 理由 | 直し方 |
+| --- | --- |
+| `werft_app` がない | 上の SQL で作る |
+| ログイン以外の属性がある | `ALTER ROLE werft_app NO<属性>` |
+| ほかの role のメンバーである | その membership を取り消す |
+| role に設定が保存されている | `ALTER ROLE werft_app RESET ALL` と `ALTER ROLE werft_app IN DATABASE <db> RESET ALL` |
+| 上の表にない権限を持っている | メッセージにある `REVOKE` 文を実行する。`PUBLIC` が持つ権限なら `REVOKE … FROM PUBLIC` で取り消す |
+| オブジェクトの所有者である | `REASSIGN OWNED BY werft_app TO <表の所有者の role>` |
 
 <a id="역할별-연결-수" />
 ## 監査ログ [#audit-log]
 
-データベースで行われた操作をデータベース側の記録としても残すには、[pgaudit](https://github.com/pgaudit/pgaudit/blob/REL_16_STABLE/README.md) を有効にします。マネージド DB は [Amazon RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.pgaudit.html) または [Cloud SQL](https://cloud.google.com/sql/docs/postgres/pg-audit) の案内で有効にし、下と同じ値をパラメータに設定します。自分で動かす PostgreSQL では pgaudit をインストールし（公式の `postgres` イメージには含まれていません）、下の内容を `postgresql.conf` に入れて再起動し、DB で `CREATE EXTENSION pgaudit;` を一度実行します。下の値は監査の行に SQL 文とパラメータを載せず、PostgreSQL のほかのログ行にも文、パラメータ、エラーの `DETAIL` が残らないようにします。そのため、秘密の値や会話の内容ではなく、誰が、どの表に、どの種類の操作をしたかが残ります。
+DB で行われた操作を DB 側の記録としても残すには、[pgaudit](https://github.com/pgaudit/pgaudit/blob/REL_16_STABLE/README.md) を有効にします。マネージド DB は [Amazon RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.pgaudit.html) か [Cloud SQL](https://cloud.google.com/sql/docs/postgres/pg-audit) の案内で有効にし、同じ値をパラメータに設定します。自分で動かす PostgreSQL では pgaudit をインストールし、下の内容を `postgresql.conf` に入れて再起動し、`CREATE EXTENSION pgaudit;` を一度実行します。公式の `postgres` イメージに pgaudit は含まれていません。
 
 ```ini
 shared_preload_libraries = 'pgaudit'
@@ -80,54 +77,56 @@ log_error_verbosity = 'terse'
 log_line_prefix = '%m [%p] %u@%d '
 ```
 
-`write` は行を書き込む文です。読み取りも残すには `read` を足しますが、行が大きく増えます。`ERROR` 行の最初の文に入力値を引用する PostgreSQL のエラー（形式が誤った値など）は、上の値でも残ります。それも除くには `log_min_messages = 'log'` を足します。その代わり `ERROR` 行はサーバーログに残りません。`shared_preload_libraries` をすでに使っている場合はカンマで足します。[DB 遅延の診断](/run-server/self-hosting/diagnose-database) で有効にする `log_min_duration_statement` は遅い文の SQL をログに載せるため、ここでは無効にします。ほかの拡張（`auto_explain` など）が出すログは、この値の対象外です。
+**この値は、SQL 文とパラメータをログに載せません。** そのため、秘密の値や会話の内容ではなく、誰が、どの表に、何をしたかが残ります。
+
+- 読み取りも残すには `pgaudit.log` に `read` を足します。行が大きく増えます。
+- 形式が誤った値のように入力値を引用する `ERROR` 行は、この値でも残ります。除くには `log_min_messages = 'log'` を足します。すると `ERROR` 行がすべてなくなります。
+- [DB 遅延の診断](/run-server/self-hosting/diagnose-database)の `log_min_duration_statement` と、`auto_explain` などほかの拡張は、SQL をログに載せることがあります。
 
 ## 役割ごとの接続数
 
-すべての役割は同じ方法で DB プールを作ります。上限は役割ごとに異なります。
+役割一つが開く接続の上限です。PostgreSQL の既定の `max_connections` は 100 で、そのうち 3 は superuser 用です。
 
-| 役割 | プール上限 | 理由 |
-|---|---|---|
-| api | 8 以上（[下の式](#api-풀의-크기)） + heartbeat 2 + readiness probe 1 + アドレス通知 2 + LISTEN 1（応答サーバー有効時は2） + 通知送信 1 | リクエストを並列処理します。workerのheartbeatは接続2本の専用プール（`werft:api-heartbeat`）を使い、他のリクエストの後ろに並びません。この2本はリクエスト用プールの10から分けたもので、apiの接続数は変わりません。probeは専用プール（上限1）を使い、通常のリクエストと競合しません。自分のinterfaceアドレスを知らせ、他のコンポーネントが知らせたアドレスを読むプール（上限2、`api-addresses`）も別に持ちます。イベント通知用LISTEN接続（`werft:api-listen`）はプール外に1本あります。応答サーバーを有効にしたapiは、会話ターンのキューの通知を受けるLISTEN接続（`werft:api-listen-turns`）をもう1本持ちます。LISTENは、DBセッションを1つ保ち続ける接続でだけ通知を受け取ります。transactionモードのpoolerを経由すると通知は届きません。その場合apiは警告 `Conversation turn notices do not arrive on the listening connection` を1回記録し、キューを250 msごとに読みます。トランザクションが出した通知は、commitの後にプール外の接続1本（`werft:api-notify`）で送ります |
-| metrics | 10 | 1回のscrapeで7つの集計を並列に読みます |
-| scheduler | 6 + アドレス通知 1 + LISTEN 1 + 通知送信 1 | passは実行の確認とセッションの席の確保を1つずつ接続1本で行い、消えた実行を作り直すstartと確保したセッションのstartを合わせて一度に4つまで送ります。送ったstartの1つが接続を1つ使うことがあります。pass lockが別の接続を保持します。passを動かすloopプロセスが、自分のinterfaceアドレスを知らせる接続を1本（Kubernetesでは隔離確認の結果もこの接続で読み書きします）と、passを起こす通知を受けるLISTEN接続（`werft:scheduler-listen`）をプール外に1本持ちます。通知を出したpassは、終わるまで通知を送る接続（`werft:scheduler-notify`）をプール外に1本持ちます |
-| reconciler | 4 + アドレス通知 1 + 通知送信 1 | pass内のSQLを逐次実行します。アドレス通知と通知送信（`werft:reconciler-notify`）はschedulerと同じです |
-| slack | 7 + アドレス通知 1 + LISTEN 1 + 通知送信 1 | inboxのイベントをチャンネルごとに1つずつ、同時に4つまで処理してからoutboxを処理します。処理中の1つが接続を1つ使うことがあります。アドレス通知と通知送信（`werft:slack-notify`）はschedulerと同じで、passを起こす通知を受けるLISTEN接続（`werft:slack-listen`）をプール外に1本持ちます |
-| checkpoint GC、session archive、upgrade check、migrate、運用CLI（`settings`・`login-recovery`など） | 10 | 1回実行して終了します。既定値（`DEFAULT_POOL_MAX`）を使います |
+| 役割 | 接続 |
+| --- | --- |
+| api | replica ごとに 15。応答サーバーを有効にすると 1 を足す |
+| slack | replica ごとに 10 |
+| scheduler | 9。Compose は 10 |
+| reconciler | 6 |
+| metrics | 10 |
+| 一度だけ実行する作業（migrate、checkpoint GC、session archive、運用者 CLI） | それぞれ 10 |
+| [モニタリング連携](/run-server/self-hosting/observability#모니터링-연동) | 4 |
 
-Helmの既定値（api 2、slack 1、scheduler・reconciler各1、metrics無効）と `max_connections` 100では、常時開き得る接続はapi 30 + scheduler 9 + reconciler 6 + slack 10 = 55です。応答サーバーを有効にするとapiのreplicaごとに1が加わります。`metrics.enabled` を有効にすると10が加わります。checkpoint GC（既定は日曜04:00）とsession archive（既定は日曜05:00）はCronJobで `concurrencyPolicy: Forbid` のため、それぞれ同時に1つだけ動きます。upgrade checkとmigrateはHelm hookで、1つが終わってから次が始まるため同時に動くのは1つだけです。この3つが重なると最大30が加わります。既定の日程では、GCが1時間を超えて動くか日程を変えた場合にだけGCとsession archiveが重なります。Composeではapi 15 + scheduler 10 + reconciler 6 + slack 10 = 41です。Composeのschedulerは、インストールが調べるサービスのアドレスを読む接続（`werft:inspected-addresses`）をもう1本持ちます。heartbeatプールの2本はapiの15に含まれます。リクエスト用プールの10から分けたものなので、合計は増えません。通知を送る接続は、役割ごとに1本ずつ合計に含まれます。PostgreSQLの既定 `max_connections` は100で、3はsuperuser用です。apiを増やす場合はreplicaごとに16、slackは10を足し、max_connectionsと比較してください。管理DBはインスタンスによって100未満の場合があるため、実際の値を確認します。
-
-すべてを有効にした最悪の合計は、Helmの既定値55 + 応答サーバー 2 + metrics 10 + 重なったjob 30 = 97です。superuser用を除いた97をすべて使うため、運用者がpsqlや運用者CLIを1つ足すだけで拒否されることがあります。[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)を使うと、さらに4つ開くことがあります。1つのapiがメトリクスを60秒ごとに読む読み取り専用の接続（`api-monitoring`）が1つと、slack・scheduler・reconcilerがAPIへ送るためのトークンを受け取る短い接続（`telemetry-token`）が1つずつです。接続できない場合は、そのデータだけが遅れるか欠けます。この構成では `max_connections` を120以上に上げます。101に運用者CLI 1回分（10）、psqlなどの余裕（5）、superuser用（3）を足した119を切り上げた値です。
+- 既定のインストールは Helm が 55、Compose が 41 を使います。
+- **応答サーバー、metrics、モニタリング連携をすべて有効にするなら、`max_connections` を 120 以上に上げます。** 週次の作業が重なると 100 では足りません。
+- マネージド DB は、インスタンスの大きさによって既定値が 100 より小さいことがあります。
 
 <a id="api-풀의-크기" />
 ### apiプールの大きさ
 
-apiは起動時にDBへ `SHOW max_connections` を問い合わせ、リクエスト用プールの大きさを決めます。大きなDBを使うインストールだけプールが大きくなり、既定値の100では8です。
+api は起動時に `max_connections` を読み、リクエスト用プールの大きさを決めます。既定値の 100 では 8 で、それより大きい DB でだけ大きくなります。
 
 ```text
 floor((max_connections - 68) / (API_MAX_REPLICAS + 1)) - 8
 ```
 
-- 68は、superuser用3、ほかの役割35（metrics 10、scheduler 9、reconciler 6、slack 10）、重なり得る1回限りのジョブ30の合計です。8は、apiがリクエスト用プールの外で開く接続です。
-- `API_MAX_REPLICAS` はapiの最大数です。運用者が決める値ではなく、chartが渡します。`api.replicas` で、`api.autoscaling` を有効にすると `maxReplicas` です。Composeでは1です。足す1は、rolling中に多く動く1つです。
-- 計算した値が8より小さい場合は8を使います。最大数 × 16 + 68が `max_connections` を超えると、警告 `The database takes too few connections for this many APIs beside the other roles` を残します。
-- 接続がこの大きさまで開くのは、リクエストが集中したときだけです。この式はDBサーバーをWerftだけが使うものとしています。ほかのアプリと共有すると、集中時にそのアプリの接続が足りなくなることがあります。
+- `API_MAX_REPLICAS` は chart が渡します。`api.replicas` で、`api.autoscaling` を有効にすると `maxReplicas` です。Compose では 1 です。
+- 足りないと警告 `The database takes too few connections for this many APIs beside the other roles` が残ります。`max_connections` を上げるか、api の数を減らします。
+- この式は DB サーバーを Werft だけが使うものとしています。ほかのアプリと共有すると、そのアプリの接続が足りなくなることがあります。
+- DB サーバーのメモリは、同時に動く api 一つごとに約 210 MB の余裕を置きます。rolling 中に多く動く一つも数えます。Compose の既定は約 210 MB、chart の既定は約 630 MB です。
 
 <a id="알림-연결" />
-### 通知用の接続
+<a id="通知用の接続" />
+### 接続 pooler を経由するとき [#연결-풀러를-거칠-때]
 
-イベント通知用LISTEN接続（`werft:api-listen`）の通知は、セッションのイベントストリームと、次の入力を待つアイドル中のworkerのリクエストを起こします。通知が届くと、apiはそのリクエストをすぐに読み直します。通知がない間は5秒ごとに読み直します。キューの先頭の入力が待機中で、まだ渡せないセッション（引き継ぎが必要なセッションなど）は、250 msごとに読み直します。接続が切れると、再接続した時点で待機中のリクエストをすべて起こします。再接続できない間は、切断から遅くとも5秒後以降、250 msごとに読み直します。接続するたびに別の接続で通知を1つ送り、その通知がこの接続に戻ってくるかを確かめます。transactionモードのpoolerのように、LISTENが成功しても通知が届かない場合は、警告 `Session event notices do not arrive on the listening connection` を1回記録し、アイドル中のworkerのリクエストを250 msごとに読み直します。このときセッションのイベントストリームは15秒ごとに読み直します。
+transaction モードの pooler を経由すると、役割どうしがやり取りする通知（`LISTEN`）が届きません。Werft は `… notices do not arrive on the listening connection` という警告を残して一定の間隔でだけ読むため、動きはしますが、応答と開始が遅れます。DB に直接接続するか、session モードを使います。transaction モードでは[モデル呼び出しの保管](/run-server/self-hosting/reference/storage#모델-호출-보관)も動きません。
 
-通知を送る接続（`werft:<役割>-notify`）は、トランザクションが出した通知を、そのトランザクションがcommitされた後に送ります。通知を10 msの間集めて1つの文で送り、同じチャンネルの同じ内容は1回だけ送ります。ロールバックされたトランザクションの通知は送りません。トランザクションの中で通知を出すと、そのcommitがサーバー全体に1つしかないロックを待つため、処理中のトランザクションから通知を切り離しています。apiは起動時にこの接続を開きます。scheduler・reconciler・slackは、passが最初に通知を出すときに開き、passの終わりに残りの通知を送ってから閉じます。接続が切れると1秒後に再接続し、その間にたまった通知は再接続の後に送ります。commitと送信の間にプロセスが終了すると、その通知は失われます。失われた通知は、読む側の周期が補います。セッションのイベントストリームは15秒以内に、次の入力を待つworkerと会話ターンのキューは5秒以内に読み直します。schedulerのpassは5秒ごと、slackのpassは10秒ごとに動きます。運用者のCLIと1回実行して終わるjobは、この接続を開かずにトランザクションの中で通知を出します。
-
-schedulerのLISTEN接続（`werft:scheduler-listen`）に通知が届くと、次のpassがすぐに始まります。通知が届くのは、セッションがworkerを待つ列に並んだとき（workerのいないセッションに入力が届いたとき、再開や復旧がセッションを列に戻したとき、担当のworkerが消えたセッションが仕事を残したまま列に戻ったとき）と、列に並んだセッションのリポジトリ設定を読み終えたとき、workerが終了したときです。起動できずに終わったworkerのセッションは通知せず、次の周期でもう一度試します。workerの終了を知らせる通知では、0.5秒後にもう一度passを回します。コンテナの終了が少し遅れても、次の周期を待たずにslotを取り戻すためです。100 ms以内に続けて届いた通知は1回のpassにまとめます。passの実行中に届いた通知では、そのpassの終了後にもう1回だけpassを回します。passが失敗した後は、通知が届いても周期を守ります。通知がなくても、passは5秒ごとに動きます。接続するたびに短い接続をもう1本開いて通知を1つ送り、その通知がこの接続に戻ってくるかを確かめます。transactionモードのpoolerのように通知が届かない場合は、警告 `Pass wake notices do not arrive on the listening connection; passes run at the interval only` を1回記録し、周期だけでpassを回します。接続が切れると1秒後に再接続し、再接続したらpassを1回回します。
-
-slackのLISTEN接続（`werft:slack-listen`）に通知が届くと、次のpassがすぐに始まります。通知が届くのは、apiがSlackのイベントを記録したとき、turnが終わったとき、ほかのロールがoutboxに投稿を入れたとき（お知らせ、承認を待っているという案内、Slackのスレッドに写すWebの入力、rolloutを下げて取り消した会話のturnのスレッドへの案内など）です。セッションのturnは、workerが終えたとき、承認を待ってparkしたとき、leaseを失ったか実行が消えたとき、実行を起動できずにあきらめたとき、取り消されたか運用者が決めたときに通知します。会話のturnは、会話turnのキューで終わったとき（runtimeが終わりを知らせたとき、leaseが切れたとき、誰も引き取らなかったとき）、決定なしで終わったときに通知します。緊急停止が切った実行中のturnは通知せず、周期のpassが受け持ちます。通知のまとめ方、pass実行中に届いた通知、失敗後の周期、接続の確認と警告、再接続はschedulerと同じです。通知がなくても、passは10秒ごとに動きます。時間がたって初めて生じる仕事（進捗メッセージの更新、少しのあいだ保留した投稿の送信など）は、この周期のpassが受け持ちます。schedulerとslackのpass完了ログには、通知がそのpassを始めたかどうかが `woken` として付きます。
-
+<a id="큰-문장의-계획을-다시-쓰기" />
+<a id="大きなsqlの実行計画の再利用" />
 <a id="연결마다-거는-세션-설정" />
 ## 接続ごとのセッション設定
 
-createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery parameterがあってもtimeoutはコードの値が優先されます。`connectionString`パラメータの中に書いた値も同じです。読み取り専用プールの読み取り専用設定も、その中の`options`では解除されません。
+コードが決める値です。`DATABASE_URL` に同じ名前のパラメータを書いても timeout は変わりません。
 
 | 設定 | api・job | migrate | 意味 |
 |---|---|---|---|
@@ -135,56 +134,24 @@ createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery
 | `statement_timeout` | 10秒 | 300秒 | サーバーがSQLを取り消します。ロック待ちも含みます |
 | 応答読み取り（`query_timeout`） | 20秒 | 330秒 | 応答しないソケットをクライアントが破棄します |
 | `idle_in_transaction_session_timeout` | 30秒 | 30秒 | transactionを開いたまま30秒SQLを送らない接続を切り、保持ロックも解放します |
-| `application_name` | `werft:<role>+moved-calls` | `werft:migrate+moved-calls` | pg_stat_activityとログで役割を区別します。DATABASE_URLにapplication_nameがあれば、`werft:<role>`の代わりにその値を使います。末尾の`+moved-calls`は、[bucketへ移したモデル呼び出し](/run-server/self-hosting/reference/storage#모델-호출-보관)を読めるリリースの印です。このページのほかの箇所では印を省いて書きます。LISTEN接続には、通知が届くことを確かめた後に印を付けます |
-
-プールの接続がすべて使われている間に来たリクエストは、プールの前の列に並び、順番を待ちます。列は、すでに動いている作業を終わらせるリクエスト（`finishing`）、人が待っているリクエスト（`person`）、その他（`other`）の順に通し、同じ等級の中では来た順に通します。`other` のリクエストが5秒を超えて待つと `person` の等級に上がり、その等級の中では最初に来た時刻の順に並びます。前のリクエストが接続を返して列が進んでいる間は、列が長くても失敗しません。列が5秒間まったく進まなければ、DBが応答していないとみなし、列に並んだリクエストをすべて失敗にします。apiは503を返し、警告 `Storage unavailable during API request` の `cause` に `line_stalled` を、`line_rank` にそのリクエストの等級を記録します。apiのリクエストは列の中でもリクエスト期限の30秒を超えません。apiの停止中も同じ規則で、停止の最後にプールを閉じるとき、列に残ったリクエストは5秒を待たずにすぐ同じ503で終わります。5秒を変える設定はありません。
-
-アドレス通知用のプール（apiの `werft:api-addresses`、scheduler・reconciler・slackのloopの `werft:<role>-addresses`）は小さなSQLだけを送るため、最初の3つの値が短くなります。接続を開く2秒、`statement_timeout` 2秒、応答読み取り3秒です。残りの2つの設定は表と同じです。
-
-apiのheartbeatプール（`werft:api-heartbeat`）は、表のapiの値に加えて接続ごとに `lock_timeout` 2秒を設定します。heartbeatの更新は1文なので、別のトランザクションがセッション行を2秒を超えて保持していると、そのheartbeatは503で終わり、workerは次のheartbeatを送ります。
-
-<a id="큰-문장의-계획을-다시-쓰기" />
-### 大きなSQLの実行計画の再利用
-
-apiのリクエスト用プールは、2,000文字以上のSQLに接続ごとの名前を付けて送り（prepared statement）、PostgreSQLが同じSQLの計画をリクエストのたびに立て直さないようにします。再利用するのは計画だけです。行は実行のたびに読み直すので、取り消した権限はすぐ次のリクエストから拒否されます。
-
-- 保持するSQLの分だけDBサーバーのメモリを使います。1つの接続が保持するのはSQLの文字数の合計で200,000文字までで、超えると最も長く使っていないものから閉じます。通常は接続ごとに約20 MB、最大でも約26 MBで、接続が閉じると解放されます。api 1台でSQLを保持する接続は最大8つなので、1台が使うのは最大でも約210 MBです。残りの接続は大きなSQLも名前なしで送ります。[apiプールの大きさ](#api-풀의-크기)が8を超えてもこの値は増えないため、`max_connections` を上げても、マネージドDBがメモリに合わせて大きく設定しても同じです。
-- DBサーバーのメモリには、約210 MB × 同時に動くapiの最大台数の余裕を持たせます。最大台数には、rolling中に増える1台も数えます。Composeの既定（1台）では約210 MB、chartの既定（2台、rolling中は3台）では約630 MBです。`api.autoscaling` を有効にした場合は、`maxReplicas` に1を足して掛けます。既定値の4なら約1,050 MBです。
-- transactionモードのpoolerを経由する場合は使いません。接続を開いた後、最初の大きなSQLの前に `SELECT pg_backend_pid()` で、応答するサーバーが接続を開いたサーバーと同じかを確かめ、違えばその接続ではこれまでどおり名前なしで送ります。オン・オフの設定はありません。
-- 保持しているSQLは、その接続の中の `pg_prepared_statements` にだけ表示されます。名前は `kept_` で始まります。
+| `application_name` | `werft:<role>+moved-calls` | `werft:migrate+moved-calls` | DB の画面とログで、どの役割の接続かを見分けます。`DATABASE_URL` に `application_name` があれば `werft:<role>` の代わりにその値を使います。`+moved-calls` は[移したモデル呼び出し](/run-server/self-hosting/reference/storage#모델-호출-보관)を読めるリリースの印です |
 
 <a id="migration이-잠그는-시간" />
 ## migrationによるロック時間
 
-v0.7.0のmigrationは、空のDBか、v0.6.21まで更新したDBからだけ始まります。v0.6.21までのmigrationは1つのファイルにまとまり、空のDBでだけ実行されます。v0.6.21から来たDBでは実行されません。それ以外のDBでは、表をロックしたり変更したりする前に止まり、先に何をすべきかを知らせます。
-
-migrateのSQL上限は各300秒です。手動db:migrateとHelm hookなどが重なった場合、後の処理は先の終了を待ち、残りだけを適用します。Helm hook Jobはmigrate.activeDeadlineSeconds（既定600秒）で終了します。成長する表のindexはCREATE INDEX CONCURRENTLYで書き込みを止めずに作成します。300秒を超えそうなmigrationはrelease notesで告知します。CONCURRENTLYは開始時に開いていたtransactionの終了を待つため、運用者のpsqlでBEGINを開いたままだとその分遅れます。
+- 文一つは 300 秒、Helm の migrate Job 全体は `migrate.activeDeadlineSeconds`（既定 600 秒）まで動きます。300 秒を超えそうな migration はリリースノートで知らせます。
+- **`psql` で `BEGIN` を開いたままアップグレードしません。** index を作る migration は、先に開いた transaction がすべて終わるのを待ちます。
+- migrate が二つ重なると、後のものが待ち、残りだけを適用します。
+- v0.7.0 は、空の DB か v0.6.21 まで上げた DB でだけ始まります。ほかの DB では、変更する前に止まってすることを知らせます。
 
 <a id="db-서버의-주소를-읽는-함수" />
 ## DBサーバーのアドレスを読む関数
 
-migrationが関数 `installation_database_network_files()` を作ります。`DATABASE_URL` のドライバーが接続するhost（`connectionString` パラメーターがあればその中のhost、なく `?host=` パラメーターがあればその値）かURLのhostのどちらかがインストール自身のコンポーネント名のとき（Composeの `postgres`）、APIは内部ネットワークの宛先一覧を作るたびにこの関数を呼んでDBサーバーのinterfaceアドレスを読み、内部ネットワークのMCPサーバーとモデル接続がそのアドレスに届かないよう拒否します（[環境変数とHelm values](/run-server/self-hosting/reference/configuration)の `EGRESS_PRIVATE_DENY_HOSTS`）。値は保持しないので、postgresを止めて起動し直しても、別のネットワークに接続しても、次の一覧にすぐ反映されます。二つのhostがどちらもコンポーネント名でなければ（チャート、外部・マネージドDB）呼びません。URLのhostにコンポーネント名を置き `?host=` で別のDBを指すと、ドライバーが接続したそのDBで呼び、そこに関数がなければ下のとおり読み取り失敗として閉じます。
+**既定の Compose と chart ではすることはありません。** Compose の DB のようにインストールの中にある DB へ、superuser ではない role で migrate するときだけ読みます。外部の DB やマネージド DB では、この関数は呼ばれません。
 
-関数は引数を取らず、DBサーバーの `/proc/net/fib_trie` と `/proc/net/if_inet6` の二つのファイルだけを読みます。呼び出したroleではなく関数の所有者の権限で動き（`SECURITY DEFINER`）、`search_path` は `pg_catalog, pg_temp` に固定されています。`PUBLIC` は実行できません。APIはこの関数を `public` schemaのものとして呼ぶため（`public.installation_database_network_files()`）、API roleの `search_path` で前にあるschema（role名と同じ `"$user"` schemaなど）に同じ名前の関数があっても、それは読みません。関数が `public` の外にあるインストールでは読み取りが失敗し、下の答えを読めない場合と同じく閉じます。
+API は関数 `installation_database_network_files()` で DB サーバーのアドレスを読み、内部ネットワークの MCP サーバーとモデル接続がそのアドレスに届かないようにします。アドレスを読めないと、内部ネットワークの接続がすべて閉じ、長く続くと公開のモデル呼び出しも失敗します。このとき API のログと `GET /v1/installation-status` に `database_function_refused` が表示されます。
 
-関数の所有者はmigrationを実行したroleです。このroleがsuperuserであるか、`pg_read_server_files` と `pg_catalog.pg_read_file` の実行権限を両方持っている場合にだけ、関数はファイルを読めます（PostgreSQL 16で確認しました）。Composeの既定構成はsuperuserでmigrateするので、することはありません。サーバーのファイルを読めないrole（superuserではなく、二つのどちらかを持たないrole）でmigrateした場合は関数が拒否されるので、次のどちらかで解消してください。migrationはこれを自分では直しません。
-
-一つ目: superuserがmigrate roleに二つの権限を与えます。この権限は、そのroleにDBサーバーのファイルを読ませる広い権限です。PostgreSQL 16以降で、migrate roleが `NOINHERIT` であるか、すでに `INHERIT FALSE` でmembershipを受けているなら、一行目の末尾に `WITH INHERIT TRUE` を付けてください。オプションなしで与え直すと、既存の `INHERIT FALSE` はそのまま残ります。継承しないmembershipでは関数は読めません。
-
-```sql
-GRANT pg_read_server_files TO werft_migrate;
-GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
-```
-
-二つ目: DBAが一度だけ、関数の所有者をsuperuserに変えます（`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`）。migrate roleに広い権限を与える必要はありません。関数はmigrateが作るので、migrateが終わった後に変えます。新しいAPIが先に起動していれば、その間は一覧ができず、変えた後の次の問い合わせでできます。所有者を変えると元の所有者の実行権限は新しい所有者に移るので、APIが元の所有者（migrate role）と同じroleで接続していても、下の実行権限を与えます。
-
-APIが関数の所有者と別のroleでDBに接続するなら、そのroleに実行権限を与えます（`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`）。同じroleならすることはありません。この権限もmigrateが関数を作った後に与えます。下の確認SQLはこの権限を見ないので、確認の結果にかかわらず別に確かめます。なければ原因 `database_function_refused` で一覧ができません。
-
-`werft_migrate`、`werft_api`、`postgres` は例の名前です。自分のインストールのrole名に置き換えてください。
-
-広い二つの権限は関数の所有者（migrate role）にだけ与え、APIが接続するroleには与えません。そのroleには上の関数の実行権限だけがあれば足ります。関数は所有者の権限で動くからです。
-
-**インストールの前に確かめます。** 関数は最初のmigrateが作るので、その前はmigrate roleが二つの権限を持っているかを権限カタログから読みます。読むだけで何も変えず、どのroleで実行しても同じ答えになります。`werft_migrate` をmigrate roleの名前に置き換えてください。
+migrate role が読めるかを先に確かめます。`werft_migrate` を自分の role 名に置き換えます。
 
 ```sql
 SELECT rolname, rolsuper,
@@ -194,13 +161,16 @@ SELECT rolname, rolsuper,
 FROM pg_roles WHERE rolname = 'werft_migrate';
 ```
 
-`rolsuper` が `t` であるか、`reads_server_files` と `runs_pg_read_file` が両方 `t` なら、migrate roleについてすることはありません。`reads_server_files` は権限を継承して使えるmembershipだけを数えます（`INHERIT FALSE` で与えたものは `f` です）。それ以外なら上の二つのどちらかで解消してください。GRANT 二行はmigrateの前に、関数の所有者の変更はmigrateが関数を作った後に行います。PostgreSQL 16で見た結果（`rolsuper | reads_server_files | runs_pg_read_file`）と、解消せずにmigrateしたときに関数が受けるエラーは次のとおりです。
+`rolsuper` が `t` か、後の二つが両方 `t` なら問題ありません。そうでなければ、二つのどちらかで解消します。
 
-- `t | t | t`（superuser）または `f | t | t`（上の二行を与えたrole）: migrate roleについてすることはありません。
-- `f | t | f`: `pg_read_server_files` だけがあります。関数は `ERROR:  permission denied for function pg_read_file` で拒否されます。
-- `f | f | t`: 実行権限だけがあります。関数は `ERROR:  absolute path not allowed` で拒否されます。
-- `f | f | f`: どちらもありません。関数は `ERROR:  permission denied for function pg_read_file` で拒否されます。
+1. **関数の所有者を superuser に変えます。** migrate が終わった後に DBA が一度実行します。migrate role に広い権限を与える必要がありません: `ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`
+2. **migrate role に二つの権限を与えます。** その role に DB サーバーのファイルを読ませる広い権限です。migrate の前に下を実行します。role が `NOINHERIT` か、`INHERIT FALSE` で受けた membership があれば、一行目の末尾に `WITH INHERIT TRUE` を付けます。
 
-解消しないと、APIのログに原因 `database_function_refused` を書いたエラーが一行残り、運用者向けの状態（`GET /v1/installation-status` の `installation_hosts`）がその原因で `pending` のままになります。その間、公開モデル呼び出しはegress proxyが保留する間待ってから失敗し、内部ネットワークの宛先の登録とdiscoverは503 `installation_hosts_unavailable` ですぐに失敗します。
+```sql
+GRANT pg_read_server_files TO werft_migrate;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
+```
 
-関数が拒否されるか答えを読めない間は、閉じるのは内部ネットワークのMCPサーバーとモデル接続、インストール自身のものと分かっているhost、そして下に書く公開の宛先です。新しい登録とdiscoverでは、インストール自身のものと分かっているhostとアドレスは `address_not_allowed` で、それ以外の内部ネットワークの宛先は503 `installation_hosts_unavailable` で拒否され、応答の文言が理由（関数が拒否された、またはDBサーバーのアドレスを読めなかった）を示します。登録済みの内部ネットワークのサーバーと接続には要求を送りません。control-hostが直接送る要求は到達できなかったものとして答え、セッションの私設の印が付いたgrantは発行されません。私設の印を読まない以前のegress proxyには、これまでどおり運用者のprivate一覧にあるhostだけが、そのproxyの一覧どおりに渡されます。読み取りが失敗し始めると、APIのログに警告が残ります。その間は公開の宛先も新しい登録とdiscoverが503 `installation_hosts_pending` になり、登録済みの公開MCPサーバーへcontrol-hostが送る要求とセッションのtool呼び出しも送られません。登録済みの公開モデル接続のモデル一覧の読み取りと、セッション・title・判定の呼び出しも503 `installation_hosts_pending` になります。egress proxyが最大20秒保持して尋ね直しますが、読み取りがそれより長く失敗するとモデル呼び出しは失敗します。DBサーバーがloopback以外のIPv4アドレス範囲全体に応答するよう設定されている場合（範囲単位のlocal route）は、アドレスを一つずつ数えられないため、読み取り失敗として扱います。IPv6のそのような範囲は読み取るファイルに現れません。`EGRESS_PRIVATE_DENY_HOSTS` は個々のアドレスだけを受け付け、範囲（CIDR）は受け付けないので、そのような範囲はファイアウォールやネットワークポリシーで閉じてください。APIは起動時に、DBサーバーのアドレスを読むかどうかとその理由をログ1行で示します。
+**API が接続する role には、この二つの権限を与えません。** その role が関数の所有者と違えば、実行権限だけを与えます: `GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;` 所有者を変えた後にも、この権限を確認します。
+
+`EGRESS_PRIVATE_DENY_HOSTS` は個々のアドレスだけを受け付けます。DB サーバーがアドレス範囲全体に応答するよう設定されている場合は、ファイアウォールやネットワークポリシーで遮断します。

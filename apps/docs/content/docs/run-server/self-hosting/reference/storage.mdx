@@ -7,9 +7,9 @@ audience: "스토리지 운영자"
 outcome: "저장소별 보장과 데이터 보존 조건을 확인한다"
 ---
 
-## 계약
+**세션을 잇는 기준은 작업 공간이 아니라 object store의 checkpoint다.** 그래서 bucket을 DB와 함께 백업한다. 크기를 바꾸려면 [용량 늘리고 줄이기](/run-server/self-hosting/capacity)를, 멈춘 세션은 [멈춘 세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)를 본다.
 
-작업 공간, transcript와 성과물의 크기 기준, object store 보호, 데이터의 보존과 삭제 규칙을 찾아본다. 크기를 바꾸려면 [용량 늘리고 줄이기](/run-server/self-hosting/capacity)을, 오류 뒤 복구는 [멈춘 세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)를 본다.
+<a id="계약" />
 
 ## backend별 workspace
 
@@ -20,9 +20,8 @@ outcome: "저장소별 보장과 데이터 보존 조건을 확인한다"
 | inode 상한 | `EXECUTION_WORKSPACE_QUOTA_INODES` (기본 `1,000,000`) | 없음(파일시스템 기본값) |
 | 강제 주체 | XFS `prjquota` 커널 강제(scheduler preflight 검증) | CSI 드라이버와 파일시스템(Werft preflight 없음) |
 | 넘었을 때 | worker 쓰기 `ENOSPC` | StorageClass 강제 시 `ENOSPC`, 노드 디스크는 `worker.ephemeralStorageMb`(기본 `1024` MiB) 초과 시 evict |
-| 주요 설정 | 호스트 XFS 파일시스템 및 위 두 값 | `worker.storageClass`, `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage`, `worker.ephemeralStorageMb` |
 
-단일 서버 확인은 `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"`와 `xfs_quota -x -c 'report -p'`로, Kubernetes 확인은 아래 명령으로 한다.
+실제로 막는지는 이렇게 확인한다. 단일 서버에서는 `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"`와 `xfs_quota -x -c 'report -p'`를, Kubernetes에서는 아래 명령을 실행한다.
 
 ```bash
 kubectl get storageclass
@@ -32,71 +31,60 @@ kubectl -n werft exec <worker-pod> -- df -h /workspace
 kubectl -n werft exec <worker-pod> -- df -i /workspace
 ```
 
-- **Kubernetes PVC**: worker Pod는 늘 PVC를 쓰고(`/tmp`·HOME은 메모리 emptyDir), 교체돼도 같은 PVC에 다시 붙는다. `StorageClass`가 크기를 실제로 강제하는지(kind 기본 `local-path`는 안 한다)와 zonal PVC(EBS 등)가 다른 AZ에서 다시 붙는지는 인프라에서 확인한다. `worker.workspace.quotaMb`를 바꾸면 기존 PVC의 `werft.workspace-size` annotation과 달라져 launch가 거절되므로, 끝나지 않은 세션이 없을 때만 바꾼다.
-- **`worker.workspace.enforcedByStorage: true` (기본 `false`)**: 모든 workspace PVC가 요청한 바이트를 하드 강제한다는 운영자의 선언이다. 전용 `rw` 마운트(`/` 제외), 파일시스템 총량이 요청의 `0.95`–`1.05`배, PVC `capacity >= request`가 모두 맞으면 worker가 `hard`/`unknown`으로, 아니면 `unknown`이나 `soft`로 판별한다. 선언을 바꿔도 기존 PVC와 isolation stamp는 그대로이고 새 Pod부터 반영된다.
+- **Kubernetes의 StorageClass가 크기를 강제하는지 확인한다.** kind의 `local-path`는 강제하지 않는다. 모든 PVC가 강제한다고 확인했을 때만 `worker.workspace.enforcedByStorage: true`(기본 `false`)를 둔다.
+- **`worker.workspace.quotaMb`는 끝나지 않은 세션이 없을 때만 바꾼다.** 기존 PVC와 크기가 다르면 worker가 뜨지 않는다. 단일 서버에서 바꾼 뒤에는 [기존 workspace 이전](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)을 따른다.
+- **XFS가 없는 단일 서버는 기동을 거절한다.** 커널의 강제 없이 쓰려면 `EXECUTION_WORKSPACE_QUOTA=off`를 적는다. 그러면 worker가 주기적으로 재서 넘은 턴을 멈춘다.
+- **작업 저장본의 한도만 올리면 달라지지 않는다.** 한도(`checkpoint_workspace_limit_bytes`, 기본 `10` GiB)가 세션 디스크(기본 `4096` MiB)보다 커서 디스크가 먼저 찬다. 디스크도 늘린다.
+- **되살릴 자리를 남긴다.** 디스크는 저장소 기록의 두 배에 작업 파일과 `256` MiB를 더한 것보다 커야 한다. 모자라면 저장은 되어도 되살리지 못한다.
+- `/workspace` 밖에 `VOLUME`을 선언한 worker 이미지는 `ImageVolumeError`로 거절한다.
+
+<a id="docker-quota와-회수" />
+
+### 작업 공간을 회수하는 때
+
+| 세션 | 회수하는 때 |
+| --- | --- |
+| 끝난 세션, 되살릴 수 있는 일시 정지 세션 | 기본 `24`시간 뒤 |
+| 쉬는 세션 | 기본 `24`시간이 지나고 checkpoint가 마지막 턴까지 담았을 때 |
+| 작업 규칙이 복구 결정 없이 닫은 세션 | `14`일 뒤 |
+| 만든 지 `1`시간이 안 된 작업 공간, 마운트 중인 작업 공간 | 회수하지 않는다 |
+
+`14`일을 뺀 시간은 [세션 규칙](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)에서 바꾼다. 회수하기 전에 세션이 다시 뜨면 남은 파일(`node_modules`, 빌드 캐시)을 그대로 쓰기도 한다. 늘 그런 것은 아니므로 남아 있다고 믿지 않는다.
+
+<a id="80-경고" />
+<a id="상한을-넘으면" />
 
 ## transcript 상한
 
-checkpoint 하나의 transcript 합계(root와 모든 subagent의 JSONL)는 `512` MiB, part 하나는 `16` MiB까지다. worker 업로드 전(`captureTranscripts`), API finalize(기준 판정), restore 전(`#checkManifest`)에 같은 값으로 검사한다.
+checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나는 `16` MiB까지다.
 
-### `80`% 경고 [#80-경고]
-
-커밋된 checkpoint의 transcript가 처음 `80`%(`409.6` MiB)에 이르면 SSE `system` 이벤트(`transcript_near_limit`)를 한 번 보내고 세션 `attention`을 `TRANSCRIPT_LIMIT`로 표시한다. 실행은 막지 않는다. Slack 스레드가 있으면 거기에도 세션마다 한 번만 알리며, `start_fresh` 뒤에 다시 넘어도 더 알리지 않는다.
-
-### 상한을 넘으면
-
-- `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached`를 보낸다. Slack 스레드에는 크기와 기준, 이어 가는 길(새 세션이나 웹의 "새로 시작")을 세션마다 한 번 알린다.
-- 그 turn은 `completed`로 끝나지만 checkpoint가 커밋되지 않아, 새 메시지와 일반 `close`는 `409 CHECKPOINT_UNAVAILABLE`로 거절된다. 새 세션을 열거나 `start_fresh`·terminate를 쓴다.
-- interrupt한 turn에서 거절되면 `outcome_unknown`(`interrupt_checkpoint_unavailable`)으로 끝나 세션이 `recovery_required`가 되고, 마지막 커밋 checkpoint로만 복원할 수 있다(`CONTEXT_GAP`).
+| 때 | 일어나는 일 | 할 일 |
+| --- | --- | --- |
+| `80`%(`409.6` MiB)에 닿음 | 세션 `attention`이 `TRANSCRIPT_LIMIT`가 되고 스레드에 한 번 알린다. 일은 계속된다. | 새 세션을 준비한다 |
+| 한도를 넘음 | 그 턴의 checkpoint를 저장하지 못한다. 새 메시지는 `409 CHECKPOINT_UNAVAILABLE`로 거절된다. | 새 세션을 열거나 웹의 "새로 시작"을 쓴다 |
+| 중단한 턴에서 한도를 넘음 | 세션이 `recovery_required`가 된다 | 마지막 checkpoint로 되살린다. 그 뒤의 일은 사라진다. |
 
 <a id="결과물out-색인-상한" />
+
 ## 성과물(`out/`) 색인 상한
 
-worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `outputs`에 기록하고 파일별 객체를 `sessions/<id>/checkpoints/<revision>/<attempt>/<publish>/outputs/<sha256>`에 올린다.
+에이전트가 `out/`에 둔 파일은 checkpoint마다 저장된다. 아래를 넘은 파일은 저장되지 않지만 checkpoint는 실패하지 않는다.
 
-| 값 | 기본값 | 넘으면 |
+| 기준 | 한도 | 넘으면 |
 | --- | --- | --- |
-| 파일 하나 (`maxFileBytes`) | `64` MiB | `{path, bytes, omitted: "too_large"}`로 기록하고 미업로드 |
-| checkpoint 합계 (`maxTotalBytes`) | `256` MiB | 합계를 넘기는 파일부터 `too_large` 처리 |
-| 파일 수 (`maxFiles`) | `1,000`개 | 경로 순 `1,000`개 이후 제외(`outputs_dropped` 로그) |
+| 파일 하나 | `64` MiB | 이름과 크기만 남는다 |
+| checkpoint 하나의 합계 | `256` MiB | 넘기는 파일부터 이름과 크기만 남는다 |
+| 파일 수 | `1,000`개 | 경로 순서로 뒤의 파일이 빠진다 |
 
-색인이나 manifest의 한도(객체 `20,000`개, `8` MiB)를 넘어도 checkpoint는 실패하지 않고 `outputs_refused`를 남긴다. symlink, `.git`, UTF-8이 아닌 이름은 색인하지 않는다. 파일을 하나씩 읽으므로 메모리는 `64` MiB까지만 더 든다. 같은 digest는 다시 올리지 않고, control plane이 legal hold로 보존한다.
-
-## Docker quota와 회수
-
-세션마다 Docker `local` volume `werft-ws-<installationId>-<sessionId>-<접미사>`를 `/workspace`에 붙이고 label(`werft.managed`·`.installation`·`.session-id`·`.workspace-quota`)로 관리한다. 접미사는 XFS `local` 드라이버의 이름 재사용 버그를 피하려고 매번 새로 뽑는다. `terminate`는 컨테이너만 지우고, volume은 scheduler pass `4`단계가 회수한다.
-
-- **preflight**: scheduler는 처음 뜰 때와 설정이 바뀔 때 시험용 volume으로 XFS 바이트 용량과 `EXECUTION_WORKSPACE_QUOTA_INODES`를 확인하고, 지원하지 않는 환경이면 기동을 거절한다. 그때도 디스크를 비우려고 `reclaimWorkspaces`는 한 번 돌린다. 통과하면 `DOCKER_HOST` 등의 해시를 마커 파일 `<SCHEDULER_STATUS_FILE>.quota-verified`에 남긴다. 그 경로는 pass에 `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 전달된다.
-- **커널 강제 끄기**: `EXECUTION_WORKSPACE_QUOTA=off`를 명시한다. 그러면 worker가 주기적으로 재서 넘은 턴을 멈추며, `WORKSPACE_ENFORCE`와는 상관없다.
-- **inode 상한과 이미지 검사**: 짧게 뜨는 helper 컨테이너(`WORKER_IMAGE`, `CAP_SYS_ADMIN`·`MKNOD`, `NetworkMode none`, read-only rootfs)가 `xfs_quota`로 project `ihard`/`isoft`를 걸고 `ISOLATION_CONTRACT` 지문에 반영한다. `/workspace` 밖에 `VOLUME`을 선언한 이미지는 `ImageVolumeError`로 거절한다.
-- **복원에 드는 자리**: 세션 디스크는 `1024` MiB 이상이어야 한다. checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked 파일 `U`(`checkpoint_workspace_limit_bytes` 이내, 기본 `10` GiB. `256` MiB가 넘는 파일은 `256` MiB 조각으로 나눈다), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 차례로 쓴다. 저장소의 원격에서 받은 이력은 `B`에 들지 않고 복원할 때 다시 받으므로, 아래 표의 모든 단계에 이력 크기 `R`을 더해 디스크를 정한다. 도중에 저장소를 붙인 세션의 `R`은 저장소마다의 이력을 모두 더한 것이다.
-- **저장 기준과 디스크 크기**: `checkpoint_workspace_limit_bytes`의 기본 `10` GiB는 기본 세션 디스크(`4096` MiB)보다 크다. 그래서 기본 설치에서는 디스크가 먼저 차서 쓰기가 `ENOSPC`로 실패하고, 이 값만 올려서는 달라지지 않는다. 디스크(`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`)도 늘린다. `U`가 디스크에서 `2B + T + 256` MiB를 뺀 값을 넘으면 저장은 되어도 복원할 자리가 모자란다. 오너가 바꾼 값은 저장이 막혔던 세션에도 다음 저장부터 적용된다.
-
-| 단계 | 동시 점유 | 최대 크기 |
-| --- | --- | --- |
-| 내려받기 | `B`, `U` | `256` MiB + `U` |
-| staging · workspace fetch | staged 저장소(`≈B`), `B` 또는 `W`, `U` | `≈512` MiB + `U` |
-| untracked 쓰기 | `W`, `I`, `T`, `U` + 쓰는 중인 조각 | `2B + T + U + 256` MiB |
-| checkout 이후 | `W`, `I`, `T`, `U` | `2B + T + U` |
-| fresh fetch (checkpoint 없이 reuse) | 기존 `W, I, T, U` + bare mirror `M` + `Δ` | 세션 사용량 + `M + Δ` |
-
-- **회수하는 때**: `stopped` 세션(기준 `sessions.updated_at`, 옛 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`)과 복원할 수 있는 `paused` 세션(기준 `sessions.paused_at`, 옛 `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`)은 기본 `86400`초(`24`시간) 뒤다. worker가 떠난 열린 세션은 세션 규칙 "쉬는 세션의 작업 공간"(`workspace_detached_ttl_sec`, 기본 `86400`초)이 지나고 checkpoint가 마지막 턴까지 담았을 때다. 작업 규칙이 복구 결정 없이 닫은 세션은 `sessions.workspace_retained_until`(`14`일)까지 둔다.
-- **건너뛰는 volume**: 세션 규칙 "새 작업 공간은 삭제하지 않는 시간"(기본 `3600`초)보다 새것과 마운트 중인 것(`409`)은 회수하지 않는다. scheduler는 volume을 먼저 나열하고 그다음 DB를 조회한다.
-- **남은 작업 공간 그대로 쓰기**: 회수 전에 세션이 다시 뜨면, volume이 마지막 checkpoint와 같을 때는 그대로 써서 git이 무시하는 파일(`node_modules`, 빌드 캐시)이 남는다. volume의 수명과 용량은 달라지지 않는다. 다음 때에는 비우고 checkpoint에서 다시 만든다.
-  - worker가 깨끗이 내려가지 않았거나 확인을 끝내지 못했을 때, 내용이나 worker image가 달라졌을 때
-  - 사용자가 일시 정지·종료한 세션, 긴급 정지나 복구 결정 뒤, Docker를 켠 세션
-  - 추가 저장소를 다시 받지 못했을 때, 앞 worker가 남긴 volume에서 checkpoint를 복원하지 않고 시작한 worker 뒤
-  - [데운 자리](/run-server/self-hosting/capacity#데운-자리선택)를 받았을 때와 그 뒤 자기 volume에서 처음 다시 뜰 때
-- **회수 중의 resume**: scheduler는 회수 전에 DB에 claim(`workspace_reclaim_id`)을 잡고, 그동안의 resume과 parked 응답은 `503 BACKEND_UNAVAILABLE`(`retryable: true`)로 거절한다.
-- **용량을 바꾼 뒤**: volume의 바이트 용량 label이 새 설정과 다르면 `WorkspaceQuotaError`로 교체를 막고 기존 worker를 둔다([기존 workspace 이전](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
+심볼릭 링크, `.git`, 이름이 UTF-8이 아닌 파일은 담지 않는다.
 
 ## 공통 object store 보호
 
-기본 보호 모드 `locked`는 versioning, Object Lock, SSE-S3(`AES256`)를 요구하며, checkpoint 객체 version에 legal hold를 건다. 기본 retention과 만료 lifecycle은 두지 않는다. AWS 생성과 최소 권한은 [저장소 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비), 백업·복원 대조는 [백업과 복원](/run-server/self-hosting/backup-and-restore)을 따른다.
+기본 보호 모드는 `locked`다. bucket에 versioning, Object Lock, SSE-S3(`AES256`)를 켜고, 기본 retention과 만료 lifecycle은 두지 않는다. 만드는 방법과 최소 권한은 [저장소 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)에, 백업은 [백업과 복원](/run-server/self-hosting/backup-and-restore)에 있다.
 
 ## 데이터별 보존
 
-API key로 부르는 삭제 API는 없다. 내용이 지워지는 길은 둘이다. [안 쓰는 세션 정리](#안-쓰는-세션-정리)를 켜면 쓰지 않는 세션의 본문을 비우고 뼈대를 남긴다. 그리고 오너가 콘솔에서 [숨긴 대화를 삭제](/hidden-conversations)할 수 있다. 표의 `대화 삭제`가 이것이다.
+대부분의 데이터는 저절로 지워지지 않는다. 내용이 지워지는 길은 둘이다. [안 쓰는 세션 정리](#안-쓰는-세션-정리)를 켜거나, 오너가 콘솔에서 [숨긴 대화를 삭제](/hidden-conversations)한다. 표의 `대화 삭제`가 뒤의 것이다. API key로 부르는 삭제 API는 없다.
 
 | 데이터 | 위치 | 보존 기간 | 삭제 주체 | 설정 위치 |
 | --- | --- | --- | --- | --- |
@@ -106,114 +94,97 @@ API key로 부르는 삭제 API는 없다. 내용이 지워지는 길은 둘이�
 | 권한 판정·도구 감사·바깥 접속 기록(닿은 주소, 막힌 주소, 등록한 연결로 나간 요청) | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
 | worker 실행 결정·에이전트를 움직인 일·Slack 앱을 지운 기록 | PostgreSQL | 무기한 | 없음 | 없음 |
 | 설치한 공개 패키지의 버전(`package_versions`·`session_package_versions`) | PostgreSQL | 무기한. 어느 버전이 처음과 마지막으로 언제 설치되었는지와, 세션마다 설치한 버전. 새 버전을 기다리지 않고 받았으면 그 까닭도 적는다 | 세션마다의 줄은 안 쓰는 세션 정리와 대화 삭제 때. 버전의 줄은 남는다(세션을 적지 않는다) | 없음 |
-| 패키지 보안의 상태(`package_allowances`·`package_alerts`·`repository_lockfiles`·`repository_vulnerable_packages`·`repository_dependabot_alerts`·`package_update_sessions`·`session_package_notices`) | PostgreSQL | 허용한 버전과 설치 뒤에 악성으로 확인된 버전은 무기한. 저장소마다 기본 브랜치 lockfile에 든 버전, 그 가운데 취약한 버전, Dependabot 알림의 패키지는 마지막으로 읽은 것만. 세션마다 맡은 업데이트(저장소 번호, 시작한 때, PR 검사의 상태)는 무기한, 에이전트에게 알린 버전은 세션과 함께 | 에이전트에게 알린 버전의 줄은 안 쓰는 세션 정리와 대화 삭제 때. 맡은 업데이트의 줄은 남는다 | 없음 |
+| 패키지 보안의 상태(`package_allowances`·`package_alerts`·`package_update_sessions`·`session_package_notices`와 저장소의 lockfile·취약점·Dependabot 알림) | PostgreSQL | 허용한 버전, 뒤늦게 악성으로 확인된 버전, 세션이 맡은 업데이트는 무기한. 저장소의 상태는 마지막으로 읽은 것만 | 에이전트에게 알린 버전만 안 쓰는 세션 정리와 대화 삭제 때 | 없음 |
 | [감사 기록의 사본](#감사-기록의-사본) | checkpoint bucket `audit-log/` | 켠 설치에만 있고, 무기한 | 없음. 지우려면 운영자가 bucket에서 지운다 | 세션 규칙 "감사 기록의 사본을 파일 저장소에 두기" |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
-| Slack 비공개 채널 멤버 캐시 | PostgreSQL | `5`분 | reconciler·멤버 변동·앱 해제 시 즉시 | 없음 |
-| Slack 설치 state | PostgreSQL | `600`초 | 사용 또는 재발급 시 | 없음 |
 | Slack 이벤트 inbox 원문(`payload`) | PostgreSQL | 처리 완료까지(실패 시 `7`일) | slack 역할 즉시·reconciler(`7`일) | 없음 |
-| 입력 접수 줄(`conversation_inputs`) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
 | 판단 버퍼(`conversation_inputs` 버퍼 행) | PostgreSQL | 판단·따라잡기 완료까지(`3`분/`10`분, 또는 디스크 용량이 찰 때) | reconciler | `JUDGMENT_BUFFER_DISK_MB`([설정](/run-server/self-hosting/reference/configuration)) |
-| 관여 기록(`conversation_engagements`) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
 | 읽은 Slack 글의 글쓴이(`slack_post_authors`, id만) | PostgreSQL | 그 글을 출처로 쓰는 기록이 있는 동안(하루에 한 번 확인) | reconciler·출처 삭제·앱 삭제 | 없음 |
-| 대화 턴(`conversation_turns`)·허가(`conversation_turn_permits`) | PostgreSQL | 무기한(허가는 턴 lease와 연동) | 대화 삭제 | 없음 |
+| 대화의 입력·관여 기록·턴(`conversation_inputs`·`conversation_engagements`·`conversation_turns`) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
 | 다른 에이전트에게 맡긴 일과 주고받은 글(`agent_handoffs`·`handoff_messages`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 글만 | 없음 |
 | 채널 요약(`channel_summaries` 등) | PostgreSQL | 현재 판 무기한, 옛 판 `7`일 | reconciler·출처 삭제/수정·대화 삭제 | 없음 |
 | 대화 턴 큐(`conversation_turn_queue`) | PostgreSQL | 대기 중 암호화 보관(효과 대기 최대 `60`분, 종료 `10`분 후 정리) | sweep | 없음 |
 | 에이전트가 찾아 받은 자기 작업(`agent_work_reads`, 번호와 채널 id, 내용까지 받았는지, 패키지 업데이트의 것인지만) | PostgreSQL | 무기한 | 대화 삭제 | 없음 |
 | Werft가 막은 것을 세션의 에이전트에게 말한 글(`told_errors`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시 | 없음 |
-| 대화 스레드의 엔진 장부(`conversation_topic_sessions`) | PostgreSQL | 스레드의 마지막 턴 뒤 `10`분. 턴과 런타임의 id, 읽은 글의 위치, 읽을 수 없던 작업의 세션 id와 만든 시각, 첫 턴을 내준 시각을 두고 글은 두지 않는다 | reconciler·대화 삭제 | 없음 |
 | Slack 발송 줄(`slack_outbox`) | PostgreSQL | 무기한 | 안 쓰는 세션 정리 purge 시, 대화 삭제 시 본문만 | 없음 |
 | 비운 세션의 안내 가운데 Slack에서 지우거나 고칠 글의 위치와 대신 넣을 정해진 문구(`slack_post_removals`, 세션의 내용 없음) | PostgreSQL | 지우거나 고칠 때까지, 최대 `30`일 | slack 역할 | 없음 |
 | 숨긴 대화와 부탁(`hidden_conversations`·`hidden_sessions`·`conversation_hide_requests`, 내용 없음) | PostgreSQL | 무기한(되살리면 숨긴 줄은 삭제) | 되살리기 | 없음 |
-| 웹 DM·턴 상세 Slack 본문 캐시 | API 메모리 | `30`초(최대 `1,000` 스레드) | 만료·LRU·API 재시작 | 없음 |
-| 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지, 오너 삭제 표식 `admin_deleted`는 Slack 삭제 알림 전까지 유지). 에이전트를 부른 글이나 켜 둔 개인 대화의 글이 처리를 끝내기 전에 고쳐지면 고친 본문을 암호화해 두고, 그 글을 기다리는 에이전트가 더 없거나 `15`분이 지나면 지움 | reconciler | 없음 |
+| 삭제·수정 표식(`deleted_sources`·`edited_sources`) | PostgreSQL | `70`분(참조가 있으면 유지). 처리하기 전에 고쳐진 글은 고친 본문을 암호화해 최대 `15`분 둔다 | reconciler | 없음 |
 | API key·사용자·초대·연동·암호화 비밀값 | PostgreSQL | 무기한 | 비밀값은 연결·App 삭제 시 | 없음 |
 | transcript·checkpoint 객체 | bucket `sessions/<id>/` | 포인터 + 부모 `3`개 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)·purge job | `checkpointGc.*`, 세션 규칙 |
 | 보관한 세션 이벤트 | bucket `session-archive/` | 무기한 | purge job | 세션 규칙 "안 쓰는 세션 삭제" |
 | 지운 기록(id·판 번호·Slack 글의 위치·시각) | bucket `deletions/` | 무기한. [백업보다 오래 남아야 한다](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | 없음 | 없음 |
-| 아직 bucket에 쓰지 못한 지운 기록(`pending_deletion_records`) | PostgreSQL | bucket에 쓸 때까지 | API·reconciler | 없음 |
 | 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 세션 규칙 작업 공간 TTL |
 | 프로세스 stdout 로그 | json-file / 노드 log driver | Docker는 Compose 서비스와 세션 컨테이너마다 `50` MB × `5`파일(시험용 LocalStack은 제한 없음) | 로그 회전. 세션 컨테이너의 로그는 컨테이너와 함께 삭제 | Compose 서비스는 `x-logging`, 세션 컨테이너는 고정, Kubernetes는 노드 설정 |
-| 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler | 없음 |
 
-- **모델 호출에 적는 것**: 시도마다 한 줄이다. 모델 회사가 답에 붙인 모델 회사 요청 ID와 메시지 ID를 적고(오류로 답한 호출은 메시지 ID가 빈다), 세션 호출에는 턴 시도 ID와 턴 번호를, 대화 호출에는 대화 ID를 더한다. 답이 온 호출에는 사용량과 같은 토큰 수(입력, 출력, 캐시 쓰기, 캐시 읽기)도 적는다. 물음·답·오류 글은 남기지 않는다. 시간은 proxy가 요청을 보내기 시작한 때부터 응답 머리가 온 때까지와 응답이 끝난 때까지다.
-- **본문과 마스킹**: 프롬프트, 답변, 도구 입출력은 `turns.message`, 세션 이벤트, transcript, 보관 이벤트에 남는다. 이벤트와 로그는 [가리는 규칙](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)이 있지만 `turns.message`와 transcript는 원문 그대로다.
-- **대화 기록과 버퍼**: Slack 글이 삭제되거나 에이전트가 채널 듣기를 끄면 판단 버퍼 행을 바로 지운다(`werft_conversation_overheard_unlistened_dropped_total`). 채널 요약이 `4,608`바이트를 넘으면 `10`분 간격으로 오래된 줄을 접는다.
-- **미정산 사용량 예약**: 세션 비용 예산에 계속 합산되고, lease가 만료되면 reconciler가 경고를 남긴다. 트레이스는 [트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)를 본다.
+- **`turns.message`와 transcript는 가리지 않은 원문이다.** 프롬프트, 답변, 도구 입출력이 그대로 있다. 이벤트와 로그에는 [가리는 규칙](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)이 있다.
+- **모델 호출 기록에는 물음, 답, 오류 글이 없다.** 모델 회사의 요청 ID와 메시지 ID, 세션이나 대화의 ID, 토큰 수, 걸린 시간만 둔다.
+- 사용량이 보고되지 않은 모델 호출은 예약한 금액이나 요청 크기로 어림한 금액을 쓴 것으로 친다. 나중에 실제 사용량이 오면 맞춘다. 사람이 할 일은 없다.
+
+<a id="끝을-모르는-예산-예약" />
 
 ## 안 쓰는 세션 정리
 
-설치 설정 `session_cleanup_after_days`(기본 `0` 꺼짐, `30`–`3650`일)를 켜면 reconciler가 만료 `7`일 전에 스레드와 콘솔에 알리고, 만료되면 숨긴다. 되살릴 수 있는 `7`일이 지나면 열린 세션을 닫고 purge job이 완전히 삭제한다. 알린 뒤 스레드에 활동이 있거나 대기·실행 중인 세션은 빠진다. 에이전트가 건 기다리기가 남았거나 스레드에 때가 안 된 [리마인드](/autonomy/waiting-and-handoffs#follow-ups)가 있으면, 끝날 때까지 알리지도 숨기지도 않는다.
+<Callout type="warn" title="켜면 오래 쉰 세션의 본문이 영구히 삭제된다">
+되살릴 수 있는 기간은 숨긴 뒤 `7`일뿐이다. 켜기 전에 모든 구성요소를 이 설정이 있는 릴리스로 올린다.
+</Callout>
 
-- **지우는 것**: 세션 이벤트, checkpoint 행과 객체(`sessions/<id>/`), 보관 이벤트(`session-archive/`), push 기록, `slack_outbox`. 세션과 turn 행은 뼈대만 남긴다. receipt, 도구 호출, 사용량, PR, 대화 기록, 메모리는 남고 `purge_inactive_session` receipt를 적는다.
-- **Slack의 안내**: 세션의 내용을 비울 때 그 세션이 Slack에 남긴 Werft의 안내 가운데 할 일이 있거나 일이 이어지는 것처럼 보이는 것(답을 기다리는 카드, 기다린다는 줄 등)을 지운다. 멈췄거나 끝났거나 안 됐다고 알리는 안내, 채널이나 스레드의 설정이 바뀌었다는 안내, 답이 정해진 요청 카드는 남기되, 명령, 파일 이름, 작업 제목 같은 세션의 내용과 버튼, 링크를 빼고 어떻게 됐는지만 한 줄로 남긴다. 남길 만한 한 줄이 없는 안내는 지운다. Slack이 고치지 못하게 하면 지운다. 에이전트의 답과 사람의 글은 그대로 둔다. Slack이 받지 않으면 글의 위치와 정해진 문구만 적어 두고 최대 `30`일 동안 다시 시도하며, 세션을 비우는 일은 기다리지 않는다.
-- **일정**: Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 하루 한 번(UTC 자정) 돌린다. [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)과 겹치지 않게 한다. 손으로 돌리는 명령은 다음과 같다.
+프라이머리 오너가 `session_cleanup_after_days`를 정한다. 기본은 `0`(꺼짐)이고 `30`–`3650`일 가운데 고른다.
+
+1. 만료 `7`일 전에 스레드와 콘솔에 알린다.
+2. 만료되면 숨긴다. `7`일 동안 되살릴 수 있다.
+3. 그 뒤 세션을 닫고, 매일 도는 작업이 내용을 삭제한다.
+
+알린 뒤 스레드에 활동이 있거나, 대기 중이거나 실행 중인 세션은 빠진다. 에이전트가 기다리는 일이나 [리마인드](/autonomy/waiting-and-handoffs#follow-ups)가 남은 세션은 알리지도 숨기지도 않는다.
+
+| 삭제되는 것 | 남는 것 |
+| --- | --- |
+| 세션 이벤트와 보관한 이벤트 | 세션과 턴의 뼈대 |
+| checkpoint와 그 안의 파일 | receipt, 도구 호출, 사용량, PR |
+| push 기록, Slack 발송 기록 | 대화 기록, 메모리 |
+| Slack에 남은 Werft의 안내 가운데 답이나 일을 기다리는 것 | 에이전트의 답과 사람의 글, 결과만 남긴 안내 |
+
+- Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 하루 한 번 돌린다. [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)과 겹치지 않게 한다.
+- 삭제하기 전에 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)을 bucket에 쓴다. object store가 멈추면 삭제도 미뤄진다.
+- 정리가 하루 넘게 돌지 않았으면 알림부터 다시 시작한다. 설정을 읽지 못하면 아무것도 삭제하지 않는다.
+
+바로 돌리려면 다음을 실행한다.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 ```
 
-purge job은 내용을 지우기 전에 [지운 기록](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)을 쓴다. 못 쓰면 남은 세션을 다음 실행으로 미루므로, object store가 멈춘 동안은 내용이 더 오래 남는다. 정리가 하루 넘게 안 돌았으면 예고했거나 숨긴 세션을 다시 보이고 예고부터 새로 시작한다. 설정을 읽지 못하면 reconciler는 건너뛰고, purge job은 아무것도 지우지 않은 채 exit `1`로 끝난다.
-
-켜기 전에 모든 구성요소를 이 설정이 있는 릴리스로 올린다.
-
-## 끝을 모르는 예산 예약
-
-lease(`5`분) 안에 사용량 보고가 없는 호출은 얼마를 썼는지 알 수 없어 예약한 금액이 묶인다(`unknown_at`). reconciler가 아래 때에 저절로 쓴 것으로 처리하므로 사람이 할 일은 없다.
-
-| 호출 | 처리하는 때 | 쓴 것으로 치는 금액 |
-| --- | --- | --- |
-| 취소되거나 실패한 턴의 호출 | 호출을 시작하고 `1`시간 뒤 | 예약한 금액 |
-| 턴 없는 판단·요약 호출 | 호출을 시작하고 `1`시간 뒤 | 요청 크기로 추정한 금액(보낸 바이트의 4분의 1이 입력 토큰, 출력은 `0`) |
-| 그 밖의 모든 호출 | 끝을 모르게 되고 하루 뒤 | 예약한 금액 |
-
-- 처리한 금액은 예산과 사용량 화면에 똑같이 더해지고, 감사 기록 `resolve_unknown_budget`이 남는다.
-- 나중에 실제 사용량이 오면 그 금액으로 맞춘다. 차이는 호출했던 달의 예산에 한 번만 반영하고, 감사 기록 `adjust_unknown_budget`에 남긴다.
-
 ## 세션 이벤트 보관
 
-오래 쉰 세션의 이벤트를 checkpoint bucket의 `session-archive/<session id>/`로 옮기는 주간 job이다. `locked` 보호 모드에서만 돈다. 세션 규칙 "이만큼 쉰 세션의 기록을 옮김"(기본 `180`일, `0` 꺼짐 또는 `30`–`3650`일, dry-run 기본 `true`)으로 정한다.
+세션 규칙 **이만큼 쉰 세션의 기록을 옮김**(기본 `180`일)을 정하면, 오래 쉰 세션의 이벤트를 checkpoint bucket의 `session-archive/`로 옮긴다. 보호 모드가 `locked`일 때만 돈다. **처음에는 세기만 한다.** 실제로 옮기려면 **옮기는 작업이 할 일**을 바꾼다.
 
-- 도는 turn이나 기다리는 승인·질문이 있는 세션은 건너뛴다. `1000`개 또는 `8` MiB마다 JSONL.gz 객체를 만들고, legal hold와 대조를 마친 뒤에만 DB 행을 지운다.
-- Compose `maintenance`는 주 한 번(`604800`초), Helm은 `sessionArchive.schedule`(기본 `0 5 * * 0`)에 돌린다. 손으로는 `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`다.
-- 되돌릴 때는 다시 옮겨지지 않게 쉰 기간을 먼저 늘리고 `bun run apps/control-host/src/cli/session-archive.ts restore <session id>`를 실행한다. 보관 객체는 이벤트의 유일한 사본이므로 bucket을 DB와 함께 [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)한다.
+<Callout type="warn" title="옮긴 파일이 유일한 사본이다">
+bucket을 DB와 함께 [백업](/run-server/self-hosting/backup-and-restore#kubernetes-설치)한다.
+</Callout>
+
+- Compose는 주 한 번, Helm은 `sessionArchive.schedule`(기본 `0 5 * * 0`)에 돈다. 바로 돌리려면 `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`를 실행한다.
+- 되돌리려면 쉰 기간을 먼저 늘리고 `bun run apps/control-host/src/cli/session-archive.ts restore <session id>`를 실행한다.
 
 ## 모델 호출 보관
 
-같은 job이 이어서 오래된 모델 호출(`model_calls`)을 checkpoint bucket의 `model-call-archive/<workspace id>/<날>/`로 옮긴다. 설정과 일정은 [세션 이벤트 보관](#세션-이벤트-보관)을 따르고 따로 끄지 않는다. dry-run이면 옮길 날과 호출 수만 로그에 남긴다.
+같은 작업이 오래된 모델 호출(`model_calls`)도 `model-call-archive/`로 옮긴다. 설정과 일정은 [세션 이벤트 보관](#세션-이벤트-보관)을 따른다. 최근 `30`일과 비용이 정해지지 않은 호출은 남긴다.
 
-- **옮기는 것**: 끝난 날(UTC)부터 정한 일수가 지난 날의 호출이다. 최근 `30`일과 비용이 아직 정산되지 않은 호출은 남긴다.
-- **옮기는 순서**: 워크스페이스의 하루치를 호출 `5000`개까지의 파일로 올려 legal hold를 걸고, 다시 읽어 맞는지 본 뒤에만 DB 행을 지운다. 중간에 멈추면 다음 실행이 이어서 옮긴다.
-- **화면과 API**: 요약, 목록, 상세, CSV는 전과 같고 볼 수 있는 사람도 같다. 옮긴 날이 든 기간의 요약은 한 번에 24시간까지 읽는다. api 하나는 옮긴 호출을 읽는 요청을 한 번에 셋씩 처리하므로, 여럿이 열면 늦을 수 있지만 다른 화면은 느려지지 않는다. bucket을 읽지 못하면 `0`이나 빈 목록이 아니라 오류로 답한다.
-- **옮기지 않는 때**: 하루치를 옮기기 전마다 DB 연결을 본다. 옮긴 호출을 읽는 api가 하나도 없거나, 읽을 수 있는지 모를 연결이 하나라도 있으면 거기서 멈추고 `Model call archive stopped; the next pass goes on` 경고에 까닭을 적는다. 연결은 [`application_name`](/run-server/self-hosting/reference/database#연결마다-거는-세션-설정)으로 가른다.
-- **계속 멈추면**: 까닭에 적힌 연결을 찾는다. 앞선 판의 서버는 내린다. 모니터링 도구나 `psql`이 Werft와 같은 DB 사용자를 쓰면 다른 사용자로 바꾼다. transaction 모드 pooler를 거치는 설치는 연결을 확인할 수 없어 옮기지 않는다.
-- **되돌리기**: DB에 되돌려 넣는 명령은 없다. 옮긴 파일이 유일한 사본이므로 bucket을 DB와 함께 백업한다.
+- **DB로 되돌리는 명령이 없다.** 옮긴 파일이 유일한 사본이므로 bucket을 DB와 함께 백업한다.
+- 화면과 API는 전처럼 보인다. 옮긴 날이 든 요약은 한 번에 24시간까지 읽는다.
+- `Model call archive stopped; the next pass goes on` 경고가 이어지면 까닭에 적힌 연결을 찾는다. 앞선 판의 서버는 내리고, 모니터링 도구와 `psql`에는 Werft와 다른 DB 사용자를 준다. transaction 모드 pooler를 거치면 옮기지 않는다.
 
 ## 감사 기록의 사본
 
-세션 규칙 "감사 기록의 사본을 파일 저장소에 두기"(기본 꺼짐)를 켜면 reconciler가 모든 워크스페이스의 감사 행을 checkpoint bucket의 `audit-log/`에 복사한다. 회사의 SIEM이 이 객체를 읽는 것이며 Werft가 SIEM으로 보내지는 않는다. object store를 끈 설치는 켤 수 없다.
+세션 규칙 **감사 기록의 사본을 파일 저장소에 두기**(기본 꺼짐)를 켜면, 모든 워크스페이스의 감사 행을 checkpoint bucket의 `audit-log/`에 복사한다. 회사의 SIEM이 이 파일을 읽는다. Werft가 SIEM으로 보내지는 않는다.
 
-- **무엇이 가나.** `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`, `launch_plans`의 행이다. 켜기 전과 꺼 둔 동안의 행도 켜면 간다. 대화 내용은 이 표들에 없고 비밀 값은 가린다. `receipts`는 저장된 그대로 나가되 주소의 로그인 정보와 쿼리는 뺀다.
-- **DB의 행은 그대로다.** DB와 백업의 크기는 줄지 않는다.
-- **빠지지 않는다.** 객체를 올려 다시 읽어 맞을 때만 끝난 것으로 적고, 실패하면 다음에 다시 올린다. 같은 행이 두 번 있을 수는 있다.
-- **잠근다.** 보호 모드가 `locked`면 객체 version에 legal hold를 건다. 지우려면 운영자가 그 hold를 먼저 푼다. checkpoint 정리와 세션 완전 삭제는 `audit-log/`를 건드리지 않는다. bucket에 만료 lifecycle도 두지 않는다.
-- **상태.** 세션 규칙 화면과 감사 기록 화면에 마지막으로 만든 때와 아직 사본이 없는 행의 수가 보인다. 멈추면 까닭과 때가 보이고 reconciler가 오류 로그를 남긴다. "내보내기 키"가 없거나 다르다고 나오면 같은 버전으로 업그레이드 명령을 한 번 더 실행한다. 이 키는 설치가 만들며 운영자가 넣는 값이 아니다.
-- **LocalStack을 쓰면** 사본도 같은 서버에 있어, 서버를 잃으면 함께 잃는다.
+- 켜기 전의 행도 복사한다. 대화 내용은 없고 비밀 값은 가린다. DB의 행은 그대로 남는다.
+- 보호 모드가 `locked`면 사본에도 legal hold가 걸린다. 지우려면 운영자가 hold를 먼저 푼다.
+- 멈추면 세션 규칙 화면과 감사 기록 화면에 까닭이 보인다. "내보내기 키"가 없거나 다르다고 나오면 같은 버전으로 업그레이드 명령을 한 번 더 실행한다.
+- LocalStack을 쓰면 사본도 같은 서버에 있어, 서버를 잃으면 함께 잃는다.
 
-객체는 줄마다 행 하나인 gzip JSON Lines이고, 키는 `audit-log/<워크스페이스 id>/<표>/<첫 행의 UTC 날짜>/<첫 행의 시각>-<sha256 앞 16자>.jsonl.gz`다. 워크스페이스에 속하지 않는 행은 id 자리가 `_installation`이다.
-
-| 칸 | 뜻 |
-| --- | --- |
-| `table`, `id` | 어느 표의 어느 행인가 |
-| `version` | 그 행의 판 번호. 행이 바뀌면 더 큰 번호로 다시 간다 |
-| `row` | 행의 열 |
-| `counted` | `authz_decisions`에만 있다. 묶어 센 읽기의 횟수와 마지막 시각이고, 묶지 않은 행은 `null`이다 |
-
-SIEM을 붙일 때는 다음을 지킨다.
-
-- **읽기 권한은 `audit-log/`로 좁힌다.** bucket 전체를 읽게 하면 checkpoint와 대화 원문까지 읽힌다.
-- **읽을 사람도 좁힌다.** 사본에는 화면에서 프라이머리 오너에게만 보이는 값(예: 에이전트를 삭제할 때 지운 기억 파일 수)도 들어 있다. bucket을 읽을 수 있는 사람을 그에 맞게 제한한다.
+<Callout type="warn" title="SIEM에는 audit-log/만 읽게 한다">
+bucket 전체를 읽게 하면 checkpoint와 대화 원문까지 읽힌다. 사본에는 화면에서 프라이머리 오너에게만 보이는 값도 있으므로 읽을 사람도 좁힌다.
+</Callout>
 
 ```json
 {
@@ -234,21 +205,31 @@ SIEM을 붙일 때는 다음을 지킨다.
 }
 ```
 
-- **객체 생성 알림**을 쓰면 접두사 `audit-log/`로 거른다.
-- **중복은 `table`과 `id`로 가른다.** 같은 행이 여럿이면 `version`이 가장 큰 것이 지금 값이다. `version`은 64비트 정수이므로 정밀도를 잃지 않게 읽는다.
+파일은 한 줄에 행 하나인 gzip JSON Lines이고, 이름은 `audit-log/<워크스페이스 id>/<표>/<첫 행의 UTC 날짜>/`로 시작한다. 워크스페이스가 없는 행은 id 자리가 `_installation`이다.
 
-DB를 백업에서 되살린 설치는 [복원 뒤에 할 일](/run-server/self-hosting/backup-and-restore#감사-기록의-사본)을 먼저 한다.
+| 칸 | 뜻 |
+| --- | --- |
+| `table`, `id` | 어느 표의 어느 행인가 |
+| `version` | 그 행의 판 번호. 행이 바뀌면 더 큰 번호로 다시 간다 |
+| `row` | 행의 열 |
+| `counted` | `authz_decisions`에만 있다. 묶어 센 읽기의 횟수와 마지막 시각이고, 묶지 않은 행은 `null`이다 |
+
+같은 행이 두 번 올 수 있다. `table`과 `id`가 같으면 `version`이 가장 큰 것이 지금 값이다. `version`은 64비트 정수로 읽는다. DB를 백업에서 되살렸으면 [복원 뒤에 할 일](/run-server/self-hosting/backup-and-restore#감사-기록의-사본)을 먼저 한다.
 
 ## workspace volume을 잃었을 때
 
-세션을 잇는 기준은 volume이 아니라 object store의 checkpoint다. volume이 없어진 세션을 resume하면 scheduler가 빈 volume을 만들어 마지막 커밋 checkpoint(`checkpoint_revision`·`durability.last_checkpointed_turn_id`)에서 복원한다.
+세션을 다시 이으면 빈 작업 공간에 마지막 checkpoint를 되살린다. **다음은 사라진다.**
 
-- **사라지는 것**: 마지막 checkpoint 뒤의 작업, `.gitignore`·`.git/info/exclude`에 걸린 untracked 파일(빌드 산출물, 의존성 등), untracked 심볼릭 링크, 작업 디렉터리 밖의 상태(tmpfs HOME). 남길 파일은 ignore되지 않는 경로(예: `out/`)에 둔다.
-- **빠진 경로 알림**: ignore로 빠진 경로는 `ignored.json`(이름 `20`개까지, 나머지는 개수)을 바탕으로 스레드, 콘솔, 에이전트의 다음 입력에 알린다(`AGENTS.md`·`CLAUDE.md` 제외).
+- 마지막 checkpoint 뒤에 한 일
+- git이 무시하는 파일(빌드 결과, 의존성)
+- git에 넣지 않은 심볼릭 링크
+- 작업 폴더 밖에 둔 파일
+
+남길 파일은 `out/`처럼 git이 무시하지 않는 곳에 둔다. 빠진 파일의 이름은 스레드, 콘솔, 에이전트의 다음 입력에 알린다.
 
 ## 닫힌 세션의 workspace에서 파일 꺼내기
 
-작업 규칙이 복구 결정 없이 닫은 세션은 다시 열리지 않지만 volume이 `workspace_retained_until`(`14`일)까지 남는다. 그 전에 필요한 파일을 읽기 전용으로 꺼낸다.
+작업 규칙이 복구 결정 없이 닫은 세션은 다시 열리지 않는다. **작업 공간은 `14`일 뒤에 회수되므로 그 전에 파일을 꺼낸다.** 꺼내는 컨테이너나 Pod를 떼면 바로 회수될 수 있다. 일시 정지 중에 회수가 실패한 적이 있는 세션은 더 일찍 회수될 수 있으니 서두른다.
 
 Compose:
 
@@ -281,5 +262,3 @@ kubectl -n werft wait --for=condition=Ready pod/ws-copy
 kubectl -n werft cp ws-copy:/workspace "./workspace-$SESSION_ID"
 kubectl -n werft delete pod ws-copy
 ```
-
-닫힌 세션에는 worker가 없어 `ReadWriteOnce` PVC도 바로 마운트된다. 복사하는 컨테이너나 Pod가 붙어 있는 동안은 회수가 미뤄지고, 떼면 바로 회수된다. 일시 정지 중에 실패한 회수 claim이 남아 있으면, 자동 닫기와 겹칠 때 보관 없이 회수될 수 있다.
