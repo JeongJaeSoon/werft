@@ -10,7 +10,7 @@ description: "에이전트가 접속할 외부 주소를 열고 막으며, 막�
 ## 허용 주소 추가하고 삭제하기 [#add-and-remove-allowed-addresses]
 
 <Callout type="warn" title="내부망 주소를 열면 에이전트가 검사 없이 접근한다">
-  자격 증명도 요청 검사도 붙지 않는다. 허용해도 안전한 주소인지 먼저 확인한다. 80 같은 평문 포트는 암호화되지 않은 채 열린다.
+  자격 증명도 요청 검사도 붙지 않는다. 허용해도 안전한 주소인지 먼저 확인한다. 80 같은 평문 포트는 암호화되지 않은 채 열린다. egress proxy가 모든 worker의 네트워크에 붙어 있으므로 worker의 주소는 넣지 않는다.
 </Callout>
 
 1. **주소 추가**를 누르고 호스트, 포트(기본 `443`), 적용 범위(워크스페이스 전체나 에이전트 하나)를 정한다. 내부망 주소는 이름이 아니라 IP 주소로 적는다.
@@ -132,7 +132,9 @@ API(`GET /v1/agents/{id}/egress-log`, 오너는 `GET /v1/workspace/egress-log`)�
 
 ## HTTPS 풀기 (설치 CA) [#https-inspection]
 
-좁힌 주소의 HTTPS를 풀 때는 이 설치의 인증 기관(CA)이 만든 인증서를 쓴다. 처음 필요할 때 저절로 만들어지고, 새 세션은 이 CA를 믿는다. 좁히지 않은 주소는 풀지 않는다.
+좁힌 주소의 HTTPS를 풀 때는 이 설치의 인증 기관(CA)이 만든 인증서를 쓴다. 처음 필요할 때 저절로 만들어지고, 새 세션은 이 CA를 믿는다.
+
+좁히지 않은 주소는 풀지 않고 서버 이름만 확인한다. 그래서 허용한 이름으로 연결한 뒤 같은 CDN의 다른 사이트를 부르는 요청(domain fronting)은 막지 못한다. 여러 사이트가 함께 쓰는 CDN의 IP 주소는 넣지 않는다.
 
 | 도구 | 풀어 보는 주소에서 |
 | --- | --- |
@@ -152,4 +154,5 @@ API(`GET /v1/agents/{id}/egress-log`, 오너는 `GET /v1/workspace/egress-log`)�
 
 - [웹 읽기와 검색](/agents/web-reading): 공개 웹 읽기, 공개 패키지 받기, 웹 검색
 - [비밀 값과 API 연결](/agents/secrets): 키가 필요한 외부 API
+- [실행 기반과 격리](/run-server/self-hosting/explanation/isolation#network): worker가 접속할 수 있는 곳과 worker에 없는 키
 - [도구 권한과 승인](/agents/permissions): 도구 권한 모드와 사람 승인

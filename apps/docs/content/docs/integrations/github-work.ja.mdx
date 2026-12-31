@@ -78,6 +78,8 @@ PR のマージ、このセッションが開いていない PR のクローズ�
 
 issue を読むには App に `issues: read` が、CI の結果を読むには**workflow ファイルの編集と CI 結果の閲覧**が必要です。会話に貼り付けた token は `api.github.com` に送りません。月間予算が `0` か使い切ったエージェントには token を付けません。
 
+[許可アドレス](/agents/network-access)に `api.github.com:443` の行があれば、その行のメソッドとパスの範囲でだけ開き、遮断の行があれば閉じます。リクエストの記録を書けなければ token を付けません。
+
 ### セッション内の `git push` [#git-push]
 
 サーバーが先に push を受け取って検査し、通った commit だけを GitHub に送ります。拒否した理由は `git push` の出力に出ます。既定ブランチへの push、強制 push、ブランチの削除もできるため、止めるには [GitHub のルール](/integrations/github#default-branch-protection)をオンにします。

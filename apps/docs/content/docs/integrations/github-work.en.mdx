@@ -78,6 +78,8 @@ Whichever way is used, GitHub sees the App's name, and the real token never ente
 
 Reading issues needs `issues: read` on the App, and reading CI results needs **Edit workflow files and view CI results**. A token pasted into the conversation is not sent to `api.github.com`. No token is attached for an agent whose monthly budget is `0` or spent.
 
+If the [allowed addresses](/agents/network-access) have a row for `api.github.com:443`, only that row's methods and paths are open, and a block row closes it. If the record of a request cannot be written, no token is attached.
+
 ### `git push` inside a session [#git-push]
 
 The server takes the push first, checks it and sends only the commits that pass to GitHub. The output of `git push` shows why one was refused. Pushing to the default branch, force-pushing and deleting branches all work, so turn on [GitHub's rules](/integrations/github#default-branch-protection) to stop them.

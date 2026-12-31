@@ -12,9 +12,12 @@ en and ja pages, and no comment may hold a star-slash.*/}
 
 `curl` だけでセッションを作り、回答を読み、権限リクエストを人に許可してもらい、セッションを閉じます。一つのターミナルで順番に実行します。
 
+<a id="prerequisites" />
+
 ## 準備するもの
 
-`curl`、`jq`、`uuidgen` と Werft サーバーが必要です。サーバーがなければ、1 節でローカル試験サーバーを立ち上げます。その場合は `git`、Docker Engine 28 以上、Docker Compose 2.24.6 以上も必要で、`127.0.0.1` のポート 3000、5432、4566、3001 が空いている必要があります。試験サーバーはこのコンピューターにだけポートを開きます。
+- `curl`、`jq`、`uuidgen` と Werft サーバー。サーバーがなければ、1 節でローカル試験サーバーを立ち上げます。
+- ローカル試験サーバーを立ち上げるときは、`git`、Docker Engine 28 以上、Docker Compose 2.24.6 以上と、`127.0.0.1` の空いているポート 3000、5432、4566、3001。試験サーバーはこのコンピューターにだけポートを開きます。
 
 ## 1. サーバーとキーを用意する [#server-and-key]
 
@@ -240,6 +243,8 @@ scripts/local.sh down
 <Callout type="warn" title="実際のモデルで立ち上げると費用がかかります">
   `--fake-model` なしの `up` は実際の Claude を呼び出します。費用はセッションごとに 3 ドルで止まります。モデルのキーは、コンソールの**設定 > システム設定 > AI モデル**で、`anthropic` 接続の**API キーを設定**から入れます。シェルに `ANTHROPIC_API_KEY` があると、`up` がそのキーを保存して使います。
 </Callout>
+
+<a id="troubleshooting" />
 
 ## うまくいかないとき
 

@@ -87,7 +87,7 @@ App ID と鍵で接続した App は、GitHub の Webhook 設定に URL（`<保�
 
 ## Dependabot アラート [#dependabot-alerts]
 
-作成用 App に読み取り権限を加えると、Dependabot が見つけた脆弱性が[パッケージセキュリティ](/run-server/self-hosting/explanation/isolation#vulnerable-packages)の画面に一緒に表示されます。新しく作った App にはすでに入っています。Werft はアラートを閉じたり変更したりしません。
+作成用 App に読み取り権限を加えると、Dependabot が見つけた脆弱性が[パッケージセキュリティ](/agents/web-reading#vulnerable-packages)の画面に一緒に表示されます。新しく作った App にはすでに入っています。Werft はアラートを閉じたり変更したりしません。
 
 1. 作成用 App の GitHub 設定で **Permissions & events → Repository permissions → Dependabot alerts** を `Read-only` に変えて保存します。
 2. App をインストールした組織やアカウントのオーナーが、GitHub で新しい権限を承認します。

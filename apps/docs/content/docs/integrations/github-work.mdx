@@ -78,6 +78,8 @@ PR 병합, 이 세션이 열지 않은 PR 닫기, 리뷰 승인, workflow 실행
 
 issue를 읽으려면 App에 `issues: read`가, CI 결과를 읽으려면 **workflow 파일 수정과 CI 결과 보기**가 필요하다. 대화에 붙여 넣은 token은 `api.github.com`으로 보내지 않는다. 월 예산이 `0`이거나 다 쓴 에이전트에는 token을 붙이지 않는다.
 
+[허용 주소](/agents/network-access)에 `api.github.com:443` 줄이 있으면 그 줄의 메서드와 경로 안에서만 열리고, 차단 줄이 있으면 닫힌다. 요청의 기록을 쓰지 못하면 token을 붙이지 않는다.
+
 ### 세션 안의 `git push` [#git-push]
 
 서버가 push를 먼저 받아 검사하고, 통과한 commit만 GitHub로 보낸다. 거절한 까닭은 `git push`의 출력에 나온다. 기본 브랜치에 올리기, 강제 push, 브랜치 지우기도 되므로 막으려면 [GitHub의 규칙](/integrations/github#default-branch-protection)을 켠다.

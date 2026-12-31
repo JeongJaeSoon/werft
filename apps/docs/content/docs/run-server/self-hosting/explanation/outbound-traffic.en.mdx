@@ -27,7 +27,7 @@ The app does not single out services by name and refuse them. A known LLM servic
 - The trace ingest address (`trace_collector_host`) and the package download addresses in the session rules (`packages_redirect_host`)
 - Addresses where Werft attaches a key or that it opens through a dedicated path: the address of a registered model connection, the Git host of a repository, the object store, a workspace MCP server and the package registries. These are reached only through the dedicated path. Adding one to the allowed addresses is not refused: it only shows an "already open" notice, and requests still take the dedicated path. A model connection address is the one [exception](/agents/network-access#credential-addresses).
 
-Requests a worker sends to Werft itself (the worker gateway and, when set, the trace ingest address) are open without registration. Worker Pods on Kubernetes have no DNS. Only when NetworkPolicy (`networkPolicy.enabled`, default `true`) is on and the cluster's CNI enforces it does a worker reach only ports `3128` and `3129` of the egress proxy. On a single server install, a worker sits on a dedicated network with no way out and meets only the egress proxy. The complete boundaries are in [execution backends and isolation](/run-server/self-hosting/explanation/isolation).
+Requests a worker sends to Werft itself (the worker gateway and, when set, the trace ingest address) are open without registration. Worker Pods on Kubernetes have no DNS. Only when NetworkPolicy (`networkPolicy.enabled`, default `true`) is on and the cluster's CNI enforces it does a worker reach only ports `3128` and `3129` of the egress proxy. On a single server install, a worker sits on a dedicated network with no way out and meets only the egress proxy. The table of what a worker can connect to is in [Execution backends and isolation](/run-server/self-hosting/explanation/isolation#network).
 
 | Category | Summary |
 | --- | --- |
@@ -103,7 +103,7 @@ If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch
 | On or off by default | Set for each agent. [A workspace switch](/agents/web-reading#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
 | How an agent manager or an owner turns it off | Turn off "Package downloads" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
 
-New versions from public registries are served after `7` days by default. [Some versions do not wait, and some are always refused](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A public registry's address does not open directly even as an allowed address. The period does not apply to downloads from anywhere else, such as GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
+New versions from public registries are served after `7` days by default. [Some versions do not wait, and some are always refused](/agents/web-reading#package-wait). A public registry's address does not open directly even as an allowed address. The period does not apply to downloads from anywhere else, such as GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
 
 **Installations that use an internal mirror**
 
@@ -251,6 +251,6 @@ A single-server (Compose) install has no setting that decides where each service
 ## Where to read next [#next]
 
 - [Allowed addresses](/agents/network-access): registering addresses, blocked addresses and access records
-- [Execution backends and isolation](/run-server/self-hosting/explanation/isolation): egress proxy decisions and credential boundaries
+- [Execution backends and isolation](/run-server/self-hosting/explanation/isolation#network): what a worker can connect to, and the keys it does not have
 - [Security incident response](/run-server/self-hosting/incident-response): collecting traffic records of a suspicious session
 - [What stays where](/run-server/self-hosting/data-locations): where retained data is stored and who can read it

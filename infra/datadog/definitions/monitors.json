@@ -18,7 +18,7 @@
       "name": "[Werft] queue oldest age",
       "type": "metric alert",
       "query": "max(last_5m):max:werft.queue.oldest_age_seconds{*} > 30",
-      "message": "Input queue is not draining. Inspect scheduler health and capacity in https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/explanation/isolation/#개요.",
+      "message": "Input queue is not draining. Inspect scheduler health and capacity in https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#scheduler-status.",
       "tags": ["service:werft-scheduler", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 30 },
@@ -139,7 +139,7 @@
       "name": "[Werft] stale execution lease",
       "type": "metric alert",
       "query": "max(last_5m):max:werft.lease.stale_count{*} > 0",
-      "message": "At least one live attempt is past lease expiry. Inspect reconciler health in https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/explanation/isolation/#개요.",
+      "message": "At least one live attempt is past lease expiry. Inspect reconciler health in https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#1-멈춘-세션-복구.",
       "tags": ["service:werft-reconciler", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 0 },
@@ -172,7 +172,7 @@
       "name": "[Werft] scheduler pass failed",
       "type": "metric alert",
       "query": "sum(last_5m):sum:werft.scheduler.pass_failed{*}.as_count() > 0",
-      "message": "A scheduler pass failed. Inspect its structured log and status file using https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/explanation/isolation/#개요.",
+      "message": "A scheduler pass failed. Inspect its structured log and status file using https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/recover/#scheduler-status.",
       "tags": ["service:werft-scheduler", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 0 },

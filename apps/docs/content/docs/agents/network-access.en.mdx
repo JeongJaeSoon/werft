@@ -10,7 +10,7 @@ Some addresses open without being in this table: [public package downloads](/age
 ## Add and remove allowed addresses [#add-and-remove-allowed-addresses]
 
 <Callout type="warn" title="An internal address is open to the agent with no checks">
-  There are no credentials and no request checks. Make sure the address is safe to open first. A plain-text port such as 80 opens unencrypted.
+  There are no credentials and no request checks. Make sure the address is safe to open first. A plain-text port such as 80 opens unencrypted. Do not add a worker's address, because the egress proxy is attached to every worker's network.
 </Callout>
 
 1. Click **Add address** and set the host, the port (`443` by default) and the scope (the whole workspace or one agent). Write an internal address as an IP address, not a name.
@@ -132,7 +132,9 @@ When you read the log with the API (`GET /v1/agents/{id}/egress-log`, or `GET /v
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 
-To open the HTTPS of a narrowed address, Werft uses a certificate from this installation's own certificate authority (CA). The CA is made when first needed, and new sessions trust it. Addresses that are not narrowed are not opened.
+To open the HTTPS of a narrowed address, Werft uses a certificate from this installation's own certificate authority (CA). The CA is made when first needed, and new sessions trust it.
+
+An address that is not narrowed is not opened, and only its server name is checked. A request that connects under an allowed name and then calls another site on the same CDN (domain fronting) is therefore not stopped. Do not add the IP address of a CDN that many sites share.
 
 | Tool | At a narrowed address |
 | --- | --- |
@@ -152,4 +154,5 @@ The private key is shown nowhere, on the page or in the API. For a tool that nee
 
 - [Web reading and search](/agents/web-reading): public web reading, public package downloads, and web search
 - [Secrets and API connections](/agents/secrets): external APIs that need a key
+- [Execution backends and isolation](/run-server/self-hosting/explanation/isolation#network): what a worker can connect to, and the keys it does not have
 - [Tool permissions and approval](/agents/permissions): tool permission modes and human approval
