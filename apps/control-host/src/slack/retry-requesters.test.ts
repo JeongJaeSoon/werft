@@ -220,6 +220,7 @@ async function asked(
         workspaceId,
         agentId,
         conversationId: conversation.id,
+        conversationKind: "dm",
         topicId: taken.receipt.topicId,
         inputId: taken.receipt.inputId,
         requesterUserId: userId,

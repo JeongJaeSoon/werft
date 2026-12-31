@@ -7,6 +7,7 @@ import {
   type ConversationId,
   type ConversationInputId,
   type ConversationJudgmentId,
+  type ConversationKind,
   type ConversationTopicId,
   type ConversationTurnId,
   type ConversationTurnPriorityClass,
@@ -41,6 +42,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { budgetZeroReader } from "../access-control/index.ts";
 import {
+  conversationKindOf,
   countedTries,
   createPostgresConversationRuntimeTokenStore,
   forgetUnansweredInputs,
@@ -799,6 +801,7 @@ export function createPostgresMentionTurnRetries(
         conversation_id: ConversationId;
         topic_id: ConversationTopicId;
         requester_id: UserId;
+        conversation_kind: ConversationKind;
         input_id: ConversationInputId;
         attempt: number;
         written: number;
@@ -807,6 +810,7 @@ export function createPostgresMentionTurnRetries(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.requester_id, q.input_id, q.attempt,
+            ${conversationKindOf(sql`t.conversation_id`)} AS conversation_kind,
             a.conversation_rollout AS rollout,
             (SELECT count(*)::int FROM conversation_turns n
               WHERE n.topic_id = t.topic_id AND n.origin = 'm2'
@@ -831,6 +835,7 @@ export function createPostgresMentionTurnRetries(
         workspaceId: turn.workspace_id,
         agentId: turn.agent_id,
         conversationId: turn.conversation_id,
+        conversationKind: turn.conversation_kind,
         topicId: turn.topic_id,
         inputId: turn.input_id,
         requesterUserId: turn.requester_id,
@@ -850,6 +855,7 @@ export function createPostgresMentionTurnRetries(
         conversation_id: ConversationId;
         topic_id: ConversationTopicId;
         requester_id: UserId;
+        conversation_kind: ConversationKind;
         input_id: ConversationInputId | null;
         attempt: number;
         rollout: string;
@@ -857,6 +863,7 @@ export function createPostgresMentionTurnRetries(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
             t.requester_id, a.conversation_rollout AS rollout,
+            ${conversationKindOf(sql`t.conversation_id`)} AS conversation_kind,
             t.sources -> 'direct' -> 0 ->> 'input_id' AS input_id,
             (SELECT count(*)::int FROM conversation_turns n
               WHERE n.topic_id = t.topic_id AND n.origin = 'm2'
@@ -880,6 +887,7 @@ export function createPostgresMentionTurnRetries(
         workspaceId: turn.workspace_id,
         agentId: turn.agent_id,
         conversationId: turn.conversation_id,
+        conversationKind: turn.conversation_kind,
         topicId: turn.topic_id,
         inputId,
         requesterUserId: turn.requester_id,

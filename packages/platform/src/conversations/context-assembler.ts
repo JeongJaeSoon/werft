@@ -559,11 +559,11 @@ export type TopicTurnContext =
       /** A DM, or a channel known to be shared with no other organization. */
       internal: boolean;
       /**
-       * Of a DM, whether the text holds the agent's notes of it, or a thread
-       * that stays its person's, what its answers were given from, and the
-       * sessions whose work it tells of; else null.
+       * Of a DM or a team's talk, whether the text holds the agent's notes of
+       * it, or a thread that stays its person's, what its answers were given
+       * from, and the sessions whose work it tells of; else null.
        */
-      dm: { notes: boolean; said: AnswerHeld[]; work: SessionId[] } | null;
+      talk: { notes: boolean; said: AnswerHeld[]; work: SessionId[] } | null;
     }
   | { outcome: "unknown_conversation" }
   | Extract<FittedContext, { outcome: "too_large" }>;
@@ -784,7 +784,7 @@ export function topicTurnContexts(
           ...text,
           instructionsLeftOut: instructions !== input.instructions,
           internal,
-          dm: conversation.kind === "dm" ? held : null,
+          talk: conversation.kind === "channel" ? null : held,
         };
       };
       const whole = textWith(input.instructions, input.room);
@@ -794,7 +794,7 @@ export function topicTurnContexts(
         : textWith("");
     },
 
-    /** What a DM's talk held before the message `turnId` answers. */
+    /** What a talk held before the message `turnId` answers. */
     async talkBefore(topic: TopicRef, turnId: ConversationTurnId) {
       const conversation = await source.conversationOf(topic);
       if (conversation === null) return null;
@@ -808,6 +808,7 @@ export function topicTurnContexts(
         (await withPosts(topic, fragments)).flatMap((fragment) =>
           fragment.kind === "talk_message" ? [fragment.message] : [],
         ),
+        conversation.kind,
       );
     },
 

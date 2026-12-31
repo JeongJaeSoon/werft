@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationInputSlackMirror,
+  type ConversationKind,
   type ConversationTopicId,
   SLACK_FEATURES,
   type UserLocale,
@@ -417,7 +418,10 @@ export function createPostgresConversationInputStore(
           ? { outcome: "replayed", receipt: receiptOf(earlier) }
           : { outcome: "topic_mismatch" };
       }
-      const [conversation] = rowsOf<{ kind: string; team_id: string | null }>(
+      const [conversation] = rowsOf<{
+        kind: ConversationKind;
+        team_id: string | null;
+      }>(
         await tx.execute(sql`
           SELECT kind, team_id FROM conversations
           WHERE id = ${request.conversationId}::uuid
@@ -447,10 +451,13 @@ export function createPostgresConversationInputStore(
       }
       // Slack can mirror it only through the agent's app, installed in a
       // team the person is linked in (a channel's own team for a channel).
+      // A team's talk is in no Slack.
       const teams =
-        conversation.kind === "channel" && conversation.team_id !== null
-          ? [conversation.team_id]
-          : links.map((link) => link.external_tenant);
+        conversation.kind === "team"
+          ? []
+          : conversation.kind === "channel" && conversation.team_id !== null
+            ? [conversation.team_id]
+            : links.map((link) => link.external_tenant);
       const installed =
         teams.length > 0 &&
         rowsOf<{ installed: boolean }>(
@@ -475,9 +482,9 @@ export function createPostgresConversationInputStore(
       let topicId: string;
       const named =
         request.topicId ??
-        (conversation.kind === "dm"
-          ? await floorTopicOf(tx, request.conversationId)
-          : null);
+        (conversation.kind === "channel"
+          ? null
+          : await floorTopicOf(tx, request.conversationId));
       if (named === null) {
         topicId = randomUUID();
         await tx.execute(sql`
