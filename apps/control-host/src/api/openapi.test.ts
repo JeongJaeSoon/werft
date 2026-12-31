@@ -575,6 +575,8 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/carry",
         "/v1/sessions/{id}/checkpoints",
         "/v1/sessions/{id}/close",
+        "/v1/sessions/{id}/continue",
+        "/v1/sessions/{id}/conversation",
         "/v1/sessions/{id}/egress-accesses",
         "/v1/sessions/{id}/egress-denials",
         "/v1/sessions/{id}/events",
@@ -804,6 +806,10 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/dm/threads",
         "/v1/agents/{id}/dm/topics",
         "/v1/agents/{id}/dm/topics/{topic_id}",
+        "/v1/agents/{id}/team-talk",
+        "/v1/agents/{id}/team-talk/messages",
+        "/v1/agents/{id}/team-talk/task-drafts/{turn_id}/start",
+        "/v1/agents/{id}/team-talk/threads",
         "/v1/agents/{id}/usage",
         "/v1/agents/{id}/web-search",
         "/v1/agents/{id}/channel-search",
@@ -1151,6 +1157,7 @@ describe("OpenAPI document", () => {
     expect(withMessage.sort()).toEqual([
       "post /v1/sessions",
       "post /v1/sessions/{id}/carry",
+      "post /v1/sessions/{id}/continue",
       "post /v1/sessions/{id}/messages",
     ]);
   });

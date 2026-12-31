@@ -17,6 +17,7 @@ import {
   conversationVisibleTo,
   sessionStarter,
   sessionVisibleTo,
+  teamTalkOpenTo,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { servedTitle, topicHidden } from "../conversations/index.ts";
@@ -549,9 +550,11 @@ async function topicsOfPlace(
   return rowsOf<Topic>(
     await db.execute(sql`
       SELECT tp.id::text AS id, tp.agent_id::text AS agent_id,
-        ${conversationVisibleTo(viewer, sql`tp.conversation_id`)} AS visible,
+        (${conversationVisibleTo(viewer, sql`tp.conversation_id`)}
+          OR ${teamTalkOpenTo(db, viewer.apiKeyId === null ? viewer.userId : null, sql`c`)}) AS visible,
         tp.id NOT IN (${topicsAt(place)}) AS moved,
         CASE WHEN c.kind = 'dm' THEN 'dm'
+          WHEN c.kind = 'team' THEN 'web'
           WHEN ${channelKindOf(sql`c`)} = 'public_channel' THEN 'channel'
           ELSE 'private_channel' END AS kind,
         CASE WHEN c.kind = 'dm' THEN c.person_user_id::text ELSE (

@@ -1,7 +1,6 @@
 import {
   type ConversationInputId,
   type ConversationTurnId,
-  type DmNotStartedReason,
   type MoveDmMessageRequest,
   type MoveDmMessageResponse,
   type PostDmMessageRequest,
@@ -11,7 +10,6 @@ import {
   type StartDmTaskDraftRequest,
   type StartDmTaskDraftResponse,
   scopesForRole,
-  textWithFileNames,
   type WebSessionId,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -31,7 +29,6 @@ import {
 import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
 import {
   agentBudgetZeroError,
-  fileUnavailable,
   type MessageFileStore,
 } from "../sessions/index.ts";
 import type { DmMoves } from "./dm-moves.ts";
@@ -41,55 +38,18 @@ import type { DirectMessageReadStore } from "./ports/direct-message-read-store.t
 import {
   type ConversationPostGrant,
   createWebInputService,
-  invalidWebInputField,
   type RequesterRefusal,
   requesterRefusalOf,
   type WebInputTurnRequest,
-  type WebInputTurnStart,
   type WebInputTurns,
 } from "./web-inputs.ts";
+import {
+  dmOff,
+  draftAnswer,
+  webMessageAnswer,
+  webMessageText,
+} from "./web-message-posts.ts";
 import type { WebTaskDraftStart } from "./web-task-drafts.ts";
-
-// An existing code with its reason, not a new one: a new error code value
-// reaches the worker protocol's compatibility list.
-const dmOff = () =>
-  new SessionServiceError(
-    "AGENT_NOT_RUNNABLE",
-    "This agent is not taking one-to-one conversations",
-    undefined,
-    { reason_code: "dm_off" },
-  );
-
-function notStarted(
-  turn: WebInputTurnStart,
-  record: AgentRecord,
-): { reason: Exclude<DmNotStartedReason, "can_start"> } | null {
-  const reason = ((): Exclude<DmNotStartedReason, "can_start"> | null => {
-    switch (turn.outcome) {
-      case "queued":
-      case "duplicate":
-        return null;
-      case "unknown_agent":
-        return "agent_deleted";
-      case "agent_inactive":
-        return record.agent.status === "archived"
-          ? "agent_archived"
-          : "agent_paused";
-      case "rollout_off":
-        return "rollout_not_on";
-      case "no_active_release":
-        return "no_active_settings";
-      case "dm_off":
-      case "connection_unavailable":
-      case "too_long":
-        return turn.outcome;
-      case "unknown_conversation":
-      case "unknown_input":
-        throw new Error(`a taken input's turn start found ${turn.outcome}`);
-    }
-  })();
-  return reason === null ? null : { reason };
-}
 
 type DmAgentReads = {
   agents: Pick<AgentStore, "get">;
@@ -295,24 +255,11 @@ export function createDirectMessageWriteService(deps: {
       const principal = await person(caller);
       const request = await body();
       const workspaceId = caller.ownerId;
-      const fileIds = request.file_ids ?? [];
-      const names =
-        fileIds.length === 0
-          ? []
-          : await deps.files.namesOf(
-              { workspaceId, userId: principal.id },
-              fileIds,
-            );
-      if (names === null) throw fileUnavailable();
-      const text = textWithFileNames(request.body, names);
-      // The receipt's own checks, before a conversation row is made for it.
-      const invalid = invalidWebInputField({
-        clientMessageId: request.client_message_id,
-        body: text,
-      });
-      if (invalid !== null) {
-        throw new SessionServiceError("BAD_REQUEST", `Invalid ${invalid}`);
-      }
+      const text = await webMessageText(
+        deps.files,
+        { workspaceId, userId: principal.id },
+        request,
+      );
       // Before the row: refused, nothing is kept, the conversation included.
       const record = await reached(caller, agentId, principal);
       // A budget lowered to 0 after this read is refused at the turn's call.
@@ -333,60 +280,10 @@ export function createDirectMessageWriteService(deps: {
         topicId: request.topic_id,
         clientMessageId: request.client_message_id,
         body: text,
-        fileIds,
+        fileIds: request.file_ids ?? [],
         ...(timeZone && { timeZone }),
       });
-      switch (received.outcome) {
-        case "taken":
-        case "replayed": {
-          const { receipt } = received;
-          const refused = notStarted(received.turn, record);
-          if (refused !== null) {
-            // The answer stands without it: a read then judges the message
-            // from the agent as it is, as one kept before this was.
-            await deps.inputs
-              .keepNotStarted({
-                workspaceId,
-                inputId: receipt.inputId,
-                reason: refused.reason,
-              })
-              .catch(() => undefined);
-          }
-          return {
-            id: receipt.inputId,
-            topic_id: receipt.topicId,
-            seq: receipt.seq,
-            mirror: receipt.slackMirror,
-            not_started: refused,
-          };
-        }
-        case "conflict":
-          throw new SessionServiceError(
-            "IDEMPOTENCY_CONFLICT",
-            "This client_message_id was sent before with another body, file_ids or topic_id",
-          );
-        case "invalid":
-          throw new SessionServiceError(
-            "BAD_REQUEST",
-            `Invalid ${received.field}`,
-          );
-        case "refused":
-          switch (received.reason) {
-            case "dm_off":
-              throw dmOff();
-            case "topic_not_found":
-              throw NOT_FOUND();
-            case "file_unavailable":
-              throw fileUnavailable();
-            case "not_allowed":
-            case "not_member":
-            case "unlinked":
-              throw new SessionServiceError(
-                "FORBIDDEN",
-                "This message may not be sent",
-              );
-          }
-      }
+      return webMessageAnswer(deps.inputs, workspaceId, record, received);
     },
 
     /**
@@ -486,25 +383,17 @@ export function createDirectMessageWriteService(deps: {
       });
       if (conversationId === null) throw NOT_FOUND();
       await grantOn(caller, conversationId);
-      const outcome = await deps.drafts.start({
-        workspaceId: caller.ownerId,
-        agentId,
-        conversationId,
-        requesterUserId: principal.id,
-        turnId,
-        draft,
-        text,
-      });
-      if (outcome === "not_found") throw NOT_FOUND();
-      if (outcome === "conflict") {
-        throw new SessionServiceError(
-          "REVISION_CONFLICT",
-          "This draft is not the one shown, or can no longer be started",
-          undefined,
-          { reason_code: "task_draft_changed" },
-        );
-      }
-      return { state: "accepted" };
+      return draftAnswer(
+        await deps.drafts.start({
+          workspaceId: caller.ownerId,
+          agentId,
+          conversationId,
+          requesterUserId: principal.id,
+          turnId,
+          draft,
+          text,
+        }),
+      );
     },
   };
 }

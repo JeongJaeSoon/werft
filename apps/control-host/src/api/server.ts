@@ -44,6 +44,7 @@ import {
   createPostgresSessionReader,
   createPostgresSessionShareStore,
   createPostgresSessionStops,
+  createPostgresSessionThreadStore,
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
@@ -663,7 +664,6 @@ const checkpoints = createApiCheckpoints(
 );
 // Kept in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);
-const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
 const slackStores = slackRemovalStores(db, secretKey, deletionRecords);
@@ -746,6 +746,7 @@ const sessions = createSessionService({
   place: sessionPlace,
   tools,
   fleet: createPostgresSessionFleet(db),
+  threads: createPostgresSessionThreadStore(db),
 });
 const sessionOutputs = createSessionOutputService({
   sessions,
@@ -1482,10 +1483,9 @@ const pushes = wirePushes({
 // Each replica reads the state of the pull requests sessions opened; the
 // rate-limit budget is shared through the database.
 const sessionOutcomes = createPostgresSessionOutcomes(db);
-const taskCloses = createPostgresTaskCloses(db);
 const outcomeRefresher = createOutcomeRefresher({
   store: sessionOutcomes,
-  tasks: taskCloses,
+  tasks: createPostgresTaskCloses(db),
   gate: github,
   catalog,
   connections: githubConnections,
@@ -2014,7 +2014,7 @@ const app = createApiApp({
     registerWorkspaceRoutesOn(db, router, {
       authorization,
       retention: createPostgresAuditRetention(db),
-      slackGuests,
+      slackGuests: createPostgresSlackGuestSetting(db),
       webFetchPreflight: createPostgresWebFetchPreflightSetting(db),
     });
     registerAuditLogRoutesOn(db, router, authorization);

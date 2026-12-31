@@ -26,6 +26,7 @@ import {
   conversationMemory,
   creditedRequesterKindOf,
   sessionAlias,
+  threadOfTalk,
   type WebAddressBox,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -203,7 +204,8 @@ async function handedMemoryRead(
       SELECT CASE t.memory_access WHEN 'off' THEN '{}'::uuid[]
         ELSE t.memory_folder_ids END
       FROM sessions ${s} JOIN turns t ON t.session_id = ${s}.id
-      WHERE ${s}.parent_conversation_id = ${conversationId}::uuid
+      WHERE (${s}.parent_conversation_id = ${conversationId}::uuid
+          OR ${threadOfTalk(s, sql`${conversationId}::uuid`)})
         AND t.started_at IS NOT NULL AND ${told}`),
   );
   if (handed.some(({ folder_ids: ids }) => ids === null)) return false;

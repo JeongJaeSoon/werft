@@ -493,7 +493,7 @@ export function createConversationReadTools(deps: {
     if (task === undefined) return false;
     const { place, thread, installationId } = turn;
     if (
-      place.kind === "dm" ||
+      place.kind !== "channel" ||
       !task.closedToGuests ||
       (task.threadTs !== null && task.threadTs === thread?.ts)
     ) {

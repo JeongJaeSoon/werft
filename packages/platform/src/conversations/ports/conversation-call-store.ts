@@ -414,6 +414,8 @@ export type ConversationWebInputTurnIssue =
   | { outcome: "rollout_off" }
   // The agent's one-to-one conversations are off.
   | { outcome: "dm_off" }
+  // The team's talk is not open to that person.
+  | { outcome: "talk_closed" }
   // The agent is paused or archived.
   | { outcome: "agent_inactive" };
 

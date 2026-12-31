@@ -1,18 +1,19 @@
 name: CI image mirror
 
-# Copies every third-party image CI pulls — service containers, the images
+# Copies the third-party images CI pulls — service containers, the images
 # the Docker suites start, the dind daemon of `workspace-quota` — from Docker
-# Hub (and Keycloak from quay.io) to ghcr.io/<owner>/werft-ci/<name>, byte
-# for byte: the copy
+# Hub to ghcr.io/<owner>/werft-ci/<name>, byte for byte: the copy
 # keeps the upstream digest, so ci.yml pins the very digest Docker Hub
 # publishes and the daemon verifies it on every pull. Docker Hub is
 # then out of the CI path: its anonymous rate limit had already failed
-# integration runs with `toomanyrequests`.
+# integration runs with `toomanyrequests`. An image whose publisher serves
+# the same digest from a registry CI can rely on is not copied:
+# tests/ci-images.test.ts lists those.
 #
 # The list below is the only record of what is mirrored.
-# tests/ci-images.test.ts fails when ci.yml pulls an image that is not on it,
-# by another digest, or from anywhere but the mirror; each Docker job of
-# ci.yml also fails when its daemon ends up holding any other image.
+# tests/ci-images.test.ts fails on a reference that is on neither list; each
+# Docker job of ci.yml also fails when its daemon ends up holding a Docker Hub
+# image.
 #
 # Runs from main only, as images.yml publishes only from a tag: the token
 # can write every package this repository can, the release images included,
@@ -64,10 +65,6 @@ jobs:
             source: docker.io/library/postgres
             tag: "16"
             digest: sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
-          - name: seaweedfs
-            source: docker.io/chrislusf/seaweedfs
-            tag: "4.48"
-            digest: sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
           - name: localstack
             source: docker.io/localstack/localstack
             tag: "3"
@@ -139,19 +136,6 @@ jobs:
             source: docker.io/istio/proxyv2
             tag: "1.32.2"
             digest: sha256:70a3c7ecfb675488d3466bcca2e0ed9594aafc46b487ac76e209f37ca3214024
-          # ci.yml's otel-ingest job: the collector the stack exports
-          # spans to, writing them to a file the job reads.
-          - name: otel-collector
-            source: docker.io/otel/opentelemetry-collector-contrib
-            tag: "0.167.0"
-            digest: sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
-          # The login provider the Keycloak sign-in check drives
-          # (infra/compose.keycloak.yml pins the same digest). From quay.io,
-          # not Docker Hub, and mirrored the same way.
-          - name: keycloak
-            source: quay.io/keycloak/keycloak
-            tag: "26.8.1"
-            digest: sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
     steps:
       - name: Copy by digest
         env:

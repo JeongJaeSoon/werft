@@ -5,9 +5,10 @@ import { DEFAULT_MIGRATION_HELPER_IMAGE } from "@werft-ai/execution-local-docker
 import { suiteFiles } from "../.github/scripts/test-files.ts";
 import { LOCAL_LAYERS, layeredServices } from "./compose-layers.ts";
 
-// CI pulls third-party images from its ghcr.io mirror only, by digests the
-// mirror workflow copies there. What ci.yml names must be on that
-// list, and every image a suite pulls on its own must be pointed at it.
+// CI pulls third-party images from its ghcr.io mirror, by digests the mirror
+// workflow copies there, or from the publisher's own registry where that one
+// serves the same digest. What ci.yml names must be on one of those lists, and
+// every image a suite pulls on its own must be pointed at the mirror.
 
 const root = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -30,6 +31,39 @@ const mirrored =
 /** The entry a `<name>@<digest>` mirror reference resolves to, if any. */
 const entryOf = (name: string, digest: string | undefined) =>
   mirrored.find((entry) => entry.name === name && entry.digest === digest);
+/** [where CI pulls it, the name the product uses, tag, digest] */
+const published = [
+  [
+    "ghcr.io/chrislusf/seaweedfs",
+    "docker.io/chrislusf/seaweedfs",
+    "4.48",
+    "sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d",
+  ],
+  [
+    "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-contrib",
+    "docker.io/otel/opentelemetry-collector-contrib",
+    "0.167.0",
+    "sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0",
+  ],
+  [
+    "quay.io/keycloak/keycloak",
+    "quay.io/keycloak/keycloak",
+    "26.8.1",
+    "sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332",
+  ],
+] as const;
+const listed = [
+  ...mirrored.map((entry) => ({ ...entry, ref: `${MIRROR}${entry.name}` })),
+  ...published.map(([ref, source, tag, digest]) => ({
+    ref,
+    source,
+    tag,
+    digest,
+  })),
+];
+/** The listed image a `<registry path>@<digest>` reference names, if any. */
+const resolve = (reference: string | undefined) =>
+  listed.find(({ ref, digest }) => `${ref}@${digest}` === reference);
 const ciText = read(".github/workflows/ci.yml");
 const ci = Bun.YAML.parse(ciText) as Workflow;
 
@@ -53,7 +87,7 @@ const imageVariables = Object.values(ci.jobs).flatMap((job) =>
 );
 
 describe("the mirror list", () => {
-  test("names each digest once, from Docker Hub, quay.io or the one image built here", () => {
+  test("names each digest once, from Docker Hub or the one image built here", () => {
     expect(mirrored.length).toBeGreaterThan(0);
     // A name may carry two digests while a bump is under way.
     const keys = new Set(
@@ -64,7 +98,7 @@ describe("the mirror list", () => {
       expect(name).toMatch(/^[a-z0-9-]+$/);
       // ci-kind-node.yml's image and no other of our own packages.
       if (source !== `${MIRROR}kind-node-crun`)
-        expect(source).toMatch(/^(docker|quay)\.io\/[a-z0-9._/-]+$/);
+        expect(source).toMatch(/^docker\.io\/[a-z0-9._/-]+$/);
       else expect(name).toBe("kind-node-crun");
       expect(typeof tag).toBe("string");
       expect(digest).toMatch(/^sha256:[0-9a-f]{64}$/);
@@ -269,19 +303,23 @@ describe("ci.yml", () => {
     }
   });
 
-  test("pins every mirror reference to the digest the mirror copies", () => {
-    const references = ciText.match(/ghcr\.io\/[^\s'"\\]+/g) ?? [];
-    expect(references.length).toBeGreaterThan(0);
-    for (const reference of references) {
-      const [, name = "", digest] = reference.match(MIRROR_REF) ?? [];
-      expect({
-        reference,
-        mirrored: entryOf(name, digest) !== undefined,
-      }).toEqual({
-        reference,
-        mirrored: true,
-      });
-    }
+  test("every workflow and CI overlay names a listed image", () => {
+    const references = [
+      ".github/workflows/*.yml",
+      "{tests,scripts}/**/compose*.yml",
+      ".github/kind-node-crun/Dockerfile",
+    ]
+      .flatMap((glob) => [
+        ...new Bun.Glob(glob).scanSync({ cwd: root, dot: true }),
+      ])
+      .flatMap(
+        (file) =>
+          read(file).match(
+            /(ghcr\.io|quay\.io)\/[^\s'"\\]+@sha256:[0-9a-f]{64}/g,
+          ) ?? [],
+      );
+    expect(references.length).toBeGreaterThan(published.length);
+    expect(references.filter((reference) => !resolve(reference))).toEqual([]);
   });
 
   test("hands no suite's migrator the Docker Hub helper directly", () => {
@@ -408,13 +446,8 @@ describe("the e2e compose overlay", () => {
       .services;
   const stack = layeredServices<Service>(LOCAL_LAYERS);
   const overlay = services(OVERLAY);
-  /** The mirror entry a reference resolves to, or undefined. */
-  const resolve = (reference: string | undefined) => {
-    const [, name = "", digest] = (reference ?? "").match(MIRROR_REF) ?? [];
-    return entryOf(name, digest);
-  };
 
-  test("pulls every third-party image of the stack from the mirror, by the stack's digest", () => {
+  test("pulls every third-party image of the stack from a listed place, by the stack's digest", () => {
     // Any other image, a variable or not, is pulled and needs the overlay.
     const built = new Set(
       Object.values(stack).flatMap(({ build, image }) =>
@@ -507,28 +540,13 @@ describe("the D2 gate workflow", () => {
 });
 
 describe("the Keycloak login workflow", () => {
-  // keycloak-login.yml starts the product stack with infra/compose.keycloak.yml
-  // and lays the e2e overlays and a Keycloak one of its own over it.
-  const OVERLAY = "tests/e2e/compose.ci-keycloak.yml";
+  // keycloak-login.yml starts the product stack with infra/compose.keycloak.yml,
+  // whose image is already off Docker Hub, and lays the e2e overlays over it.
   const text = read(".github/workflows/keycloak-login.yml");
-  const keycloak = (path: string) =>
-    (
-      Bun.YAML.parse(read(path)) as {
-        services: Record<string, { image?: string }>;
-      }
-    ).services.keycloak?.image;
-
-  test("pulls Keycloak from the mirror, by the overlay's digest", () => {
-    const [, name = "", digest] = keycloak(OVERLAY)?.match(MIRROR_REF) ?? [];
-    const entry = entryOf(name, digest);
-    expect(keycloak("infra/compose.keycloak.yml")).toBe(
-      entry && `${shortName(entry.source)}:${entry.tag}@${entry.digest}`,
-    );
-  });
 
   test("lays the overlays over the stack, and checks nothing came from Docker Hub", () => {
     expect(text).toContain(
-      `tests/e2e/compose.ci-mirror.yml ${CACHE_OVERLAY} ${OVERLAY}`,
+      `tests/e2e/compose.ci-mirror.yml ${CACHE_OVERLAY}) `,
     );
     expect(text).toContain("assert-no-docker-hub-images.sh docker");
   });

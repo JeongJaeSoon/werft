@@ -769,8 +769,8 @@ export async function endMentionTurns(deps: {
     }
     if (started.outcome === "agent_inactive") return tellInactive(turnId);
     // Deleted since (its message or its agent), the channel stopped, its
-    // one-to-one conversations off, or the rollout off: as a first try,
-    // nothing said.
+    // one-to-one conversations off, its team's talk closed, or the rollout
+    // off: as a first try, nothing said.
     // An input gone with a stop that came after this pass read the try's end
     // (and the channel on again) is said nothing too.
     if (
@@ -778,6 +778,7 @@ export async function endMentionTurns(deps: {
       started.outcome === "unknown_agent" ||
       started.outcome === "channel_stopped" ||
       started.outcome === "dm_off" ||
+      started.outcome === "talk_closed" ||
       started.outcome === "rollout_off" ||
       (started.outcome === "input_gone" &&
         (await deps.retries.attemptOf(turnId)) === null)

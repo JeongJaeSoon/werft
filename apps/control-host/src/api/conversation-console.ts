@@ -13,8 +13,10 @@ import {
   createPostgresFollowUpStore,
   createPostgresJudgmentReviewStore,
   createPostgresMessageFiles,
+  createPostgresSessionFleet,
   createPostgresSessionRestartStore,
   createPostgresSpokeFirstStore,
+  createPostgresTeamTalkReadStore,
   createPostgresWaitListStore,
   createPostgresWebTaskDrafts,
   releasedDeletions,
@@ -40,6 +42,7 @@ import {
   createJudgmentReviewService,
   createSessionRestartService,
   createSpokeFirstService,
+  createTeamTalkService,
   createThreadPostTexts,
   createWatchService,
   type DirectMessageReadService,
@@ -60,6 +63,7 @@ import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-messag
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
+import { registerTeamTalkRoutes } from "./routes/surface/team-talk.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 
 /** Chat posts' texts for the usual screens, and for an audit read apart. */
@@ -161,7 +165,7 @@ export function conversationConsoleRoutes(deps: {
     restarts: createPostgresSessionRestartStore(db),
   });
   const dms = createPostgresDirectMessageReadStore(db);
-  const directMessages = createDirectMessageReadService({
+  const talkReads = {
     authorization,
     agents,
     catalog,
@@ -170,7 +174,8 @@ export function conversationConsoleRoutes(deps: {
     store: dms,
     talks: createPostgresDmTalkReadStore(db),
     channelNames: channelNameGate(deps.startChannels),
-  });
+  };
+  const directMessages = createDirectMessageReadService(talkReads);
   // A message's first try starts here; the Slack role's pass ends it and
   // writes its next tries.
   const webTurns = createWebInputConversationTurns({
@@ -185,17 +190,27 @@ export function conversationConsoleRoutes(deps: {
     runtimeKinds: installedRuntimeKinds,
   });
   const { usageOf } = createDatabaseAgentAuthority(db);
-  const directMessageWrites = createDirectMessageWriteService({
-    authorization,
-    agents,
-    usage: { usageOf },
+  const talkWrites = {
     conversations: createPostgresConversationStore(db),
-    dms,
     inputs: createPostgresConversationInputStore(db),
     files: createPostgresMessageFiles(db),
     turns: webTurns,
-    moves: deps.moves,
     drafts: createPostgresWebTaskDrafts(db, deps.secretKey),
+  };
+  const directMessageWrites = createDirectMessageWriteService({
+    ...talkWrites,
+    authorization,
+    agents,
+    usage: { usageOf },
+    dms,
+    moves: deps.moves,
+  });
+  const teamTalk = createTeamTalkService({
+    ...talkReads,
+    ...talkWrites,
+    channels: conversationChannels(deps.startChannels),
+    fleet: createPostgresSessionFleet(db),
+    teamTalks: createPostgresTeamTalkReadStore(db),
   });
   return {
     talks: { directMessages, hiding },
@@ -220,6 +235,7 @@ export function conversationConsoleRoutes(deps: {
       );
       registerDirectMessageRoutes(router, directMessages);
       registerDirectMessageWriteRoutes(router, directMessageWrites);
+      registerTeamTalkRoutes(router, teamTalk);
     },
   };
 }

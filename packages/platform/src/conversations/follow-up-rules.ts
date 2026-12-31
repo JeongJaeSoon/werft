@@ -1,4 +1,5 @@
 import {
+  type ConversationKind,
   type ConversationTurnDecision,
   type ConversationTurnRequesterKind,
   SCHEDULED_TURN_GRACE_MS,
@@ -139,7 +140,7 @@ export function followUpSetting(
   input: {
     requesterKind: ConversationTurnRequesterKind;
     turn: FollowUpTurnKind;
-    place: "channel" | "dm";
+    place: ConversationKind;
     sharing: SlackChannelSharing | null;
     author: SlackUserKind | null;
     agentBudgetTakes: boolean;

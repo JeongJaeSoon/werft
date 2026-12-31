@@ -35,6 +35,7 @@ import {
   sessionAlias,
   sessionCleanedUp,
   shareScopeOf,
+  threadOfTalk,
   toldSession,
   turnToldOfUpdate,
   waitsForPerson,
@@ -168,7 +169,8 @@ const handedOnFrom = (
   { workspaceId, agentId, handsOnFrom: from }: WorkPlace,
 ) => {
   if (from === null) return sql`false`;
-  const own = sql`${s}.parent_conversation_id IS NOT DISTINCT FROM ${from.conversationId}::uuid`;
+  const own = sql`(${s}.parent_conversation_id IS NOT DISTINCT FROM ${from.conversationId}::uuid
+    OR ${threadOfTalk(s, sql`${from.conversationId}::uuid`)})`;
   return from.personUserId === null
     ? own
     : sql`(${own} OR ${standaloneTaskOf(s, {

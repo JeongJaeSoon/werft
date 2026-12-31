@@ -104,6 +104,8 @@ export const SESSION_TABLES_ON_PURGE = {
   session_carried_turns: "purge",
   session_cleanups: "keep",
   session_commit_attributions: "keep",
+  // Which ended thread it goes on from: ids and a time.
+  session_continuations: "keep",
   session_ending_notices: "purge",
   session_endings: "purge",
   session_event_archives: "purge",

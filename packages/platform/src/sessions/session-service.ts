@@ -52,6 +52,7 @@ import {
   sessionServiceKit,
 } from "./session-service-deps.ts";
 import { sessionStart } from "./session-start.ts";
+import { sessionThreads } from "./session-threads.ts";
 
 export { callerLimitedError, idempotencyConflict, selfApproval };
 
@@ -102,7 +103,7 @@ export function createSessionService(deps: SessionServiceDeps) {
   const reads = sessionReads(deps, details);
   const start = sessionStart(deps, kit, refusals);
 
-  return {
+  const service = {
     ...start,
     ...sessionCarry(deps, reads, start),
 
@@ -483,6 +484,10 @@ export function createSessionService(deps: SessionServiceDeps) {
     },
 
     ...reads,
+  };
+  return {
+    ...service,
+    ...sessionThreads(deps, reads, start, service.appendMessage),
   };
 }
 

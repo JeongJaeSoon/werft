@@ -5,6 +5,7 @@ import {
   callerReachesRepository,
   guestTurnClosed,
   heldRequesterKind,
+  talkOpenTo,
   turnSubmitter,
 } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
@@ -50,11 +51,12 @@ type FollowUpAsker = {
 };
 
 /**
- * Whether the guest setting now keeps the turn from the person who asked for
- * it: as Slack said of them when they asked, else as their linked accounts
- * say. A turn a follow-up woke is asked for by whom the follow-up is for,
- * and one a wait or handed work woke by the Werft user it was for. False for
- * any other turn no person asked for.
+ * Whether the turn is kept now from the person who asked for it: by the guest
+ * setting, as Slack said of them when they asked, else as their linked
+ * accounts say, or as a team's talk is no longer open to them. A turn a
+ * follow-up woke is asked for by whom the follow-up is for, and one a wait or
+ * handed work woke by the Werft user it was for. False for any other turn no
+ * person asked for.
  */
 export async function turnClosedToAsker(
   db: Database,
@@ -66,9 +68,12 @@ export async function turnClosedToAsker(
     requester_id: string;
     slack_kind: SlackUserKind | null;
     woken_by: FollowUpAsker | null;
+    team_talk_id: string | null;
   }>(
     await db.execute(sql`
       SELECT t.workspace_id::text AS workspace_id,
+        (SELECT c.id::text FROM conversations c
+          WHERE c.id = t.conversation_id AND c.kind = 'team') AS team_talk_id,
         coalesce(w.asked_by_kind, t.requester_kind) AS requester_kind,
         coalesce(w.asked_by_id, t.requester_id) AS requester_id,
         t.slack_subject #>> '{subject,surface,slack_user_kind}' AS slack_kind,
@@ -80,6 +85,14 @@ export async function turnClosedToAsker(
   );
   if (turn === undefined) return false;
   const { workspace_id: workspaceId, woken_by: followUp } = turn;
+  // An agent's own turn there, that no person asked for, is held to no one.
+  if (
+    turn.team_talk_id !== null &&
+    turn.requester_kind === "user" &&
+    !(await talkOpenTo(db, turn.team_talk_id, turn.requester_id))
+  ) {
+    return true;
+  }
   if (followUp !== null) {
     return followUpClosedToAsker(db, workspaceId, followUp);
   }

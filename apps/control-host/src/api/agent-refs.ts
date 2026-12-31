@@ -28,6 +28,8 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
     releases: ["achievement.agent_settings_id"],
   },
   listSessionRefusedAddresses: { agents: ["items.*.agent_id"] },
+  // One's own DM stays theirs to see when its agent no longer is.
+  readSessionConversation: { agents: ["conversation.agent_id"] },
   listAchievementRules: { agents: ["items.*.agent_ids.*"] },
   listWatches: { agents: ["items.*.agent_id", "items.*.wait.agent_id"] },
   cancelWait: { agents: ["wait.agent_id"] },
