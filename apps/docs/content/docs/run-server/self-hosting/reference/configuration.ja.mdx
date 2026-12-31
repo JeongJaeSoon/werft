@@ -7,13 +7,12 @@ audience: "サーバーの運用者"
 outcome: "入力形式と範囲と反映タイミングを調べる"
 ---
 
-## 契約 [#계약]
+**環境変数と Helm values はインフラと起動にだけ使い、動作はコンソールの[セッションルール](#웹에서-정하는-실행-한도)で決めます。** このページで名前、既定値、範囲、反映される時点を調べます。版を上げる順序は [Compose アップグレード](/run-server/self-hosting/upgrade-compose)と [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)にあります。
 
-サーバーの運用者が Werft の読む環境変数・セッションルール・Helm values の名前・既定値・単位・反映タイミングを調べるリファレンスです。適用順序とロールバック条件は先に[Compose アップグレード](/run-server/self-hosting/upgrade-compose)と[Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)を参照してください。
-
+<a id="계약" />
 ## 設置上限 [#설치-상한]
 
-API と scheduler は同一のパーサーで下の値を検証し、形式誤りがあればログを出して起動しません（`/readyz` の `config` 検査も同一）。未設定ならコード既定値を使い、Compose `x-installation-limits` と chart `config.limits` も同じ値を設定します。
+値の形式が誤っていると、API と scheduler は起動せず、ログにエラーを残します。設定しなければ既定値を使います。Compose は `x-installation-limits`、chart は `config.limits` に書きます。
 
 | 変数 | 既定値 | 単位・範囲 | 超過時の動作 |
 | --- | --- | --- | --- |
@@ -21,7 +20,7 @@ API と scheduler は同一のパーサーで下の値を検証し、形式誤�
 
 ## API 設定 [#api-설정]
 
-未設定変数は既定値を使い、誤った値や空文字は既定値に戻さず `Refusing to start: API settings are invalid` で起動を拒否します（入力値はログに出しません）。
+設定しない変数は既定値を使います。値が誤っているか空文字列だと、API は `Refusing to start: API settings are invalid` を残して起動しません。
 
 | 変数 | 既定値 | 範囲・単位 | 説明 |
 | --- | --- | --- | --- |
@@ -42,23 +41,16 @@ API と scheduler は同一のパーサーで下の値を検証し、形式誤�
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route の upstream |
 | `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/run-server/self-hosting/explanation/isolation#malicious-packages)） |
 
-- **Heartbeat とストリーム**: worker は lease 期限の `10` 秒前に返却し `2` 秒ごとに heartbeat を送ります（`403` で即時終了、`404` は期限まで再試行）。`SSE_MAX_STREAMS`・`SSE_MAX_STREAMS_PER_OWNER` は無視され、ユーザーあたり有効ストリームは `8` 本固定です。
-- **ログインロック**: 全 API replica が PostgreSQL で HMAC 化されたメール・IP 回数を共有します。ロック時はワークスペースごとに `lock_login` receipt を残し、プライベート・loopback の peer アドレスではネットワーク枠を飛ばします（`CLIENT_IP_HEADER` は末尾要素のみ信頼）。
-- **計測と Webコンソール**: 全 `/v1` 応答は `api.request.completed`（`route_template`, `method`, `status`, `duration_ms`, `request_id`）を記録し、terminate は同一 `request_id` の `Terminate control transaction completed` と `control.result` を残します。`WEB_DIST_DIR` 指定時は `/v1`・`/internal` 外の GET/HEAD に SPA fallback を返します（`/assets/` は `immutable`、`index.html` は `no-cache`・`script-src 'self'`）。ローカル開発では `VITE_API_TARGET`（既定 `http://127.0.0.1:3000`）を使います。
-- **worker 起動検査と DB URL**: worker は `WORKER_PROVIDER_MAX_RETRIES` なしでは起動せず、scheduler・reconciler は `DATABASE_URL` が空のとき `QUEUE_DATABASE_URL` を読みます。
-- **worker runtime 宣言（`WORKER_IMAGE_RUNTIME`, `WORKER_IMAGE_PREVIOUS_RUNTIME`）**: API・slack・scheduler が現在・直前 worker イメージのランタイム組（`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`, `restorableRuntimes`）を読みます。`engine` は `claude` のみ対応で、独自ビルドイメージは下のコマンドで確認します。
-
-```bash
-docker run --rm -i --network none --entrypoint bun <worker-image> \
-  run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
-```
-
-- **Web に移した GitHub webhook の入口アドレス**: API は `GITHUB_WEBHOOK_BASE_URL` を読みません。GitHub がインターネットから届くこの API の https アドレスは、オーナーが **設定 > 連携・ツール > アプリ連携 > GitHub** の「GitHub の通知を受け取るアドレス」に保存します。新しい API が初めて起動したときに `github_webhook_settings` テーブルが空で、API コンテナーにこの env が入っていれば、その値を一度だけ移し、値を含まない警告を出します。移したあと env の行を削除します。残っていると、起動のたびに `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` の警告が出ます。https でない値や query のある値は移さず、その旨を警告します。起動は止まりません。
-- **GitHub Packages アドレス**: 既定の `GITHUB_PACKAGES_API_URL` はパブリック IP のみ許可し、独自指定 URL はプライベート・`http` を許可しつつメタデータ・link-local とリダイレクトを拒否します。レジストリの host は API が packages route の grant で開くため、proxy に渡すリストはありません。
+- **前段に proxy があれば `CLIENT_IP_HEADER` を決める**: ソケットの相手がプライベートアドレスか loopback だと、ネットワークごとのログイン制限を飛ばします。ヘッダーに値が複数あれば、末尾の項目だけを信頼します。
+- **GitHub Packages のアドレス**: `GITHUB_PACKAGES_API_URL` を自分で決めると、プライベートアドレスと `http` も使えます。メタデータのアドレス、link-local のアドレス、リダイレクトは拒否します。
+- **GitHub の通知を受け取るアドレス**: オーナーがコンソールの **設定 > 連携・ツール > アプリ連携 > GitHub** で決めます。以前の `GITHUB_WEBHOOK_BASE_URL` は最初の起動時に一度だけ移します。移した後は env から削除します。
+- **DB のアドレス**: scheduler と reconciler は `DATABASE_URL` が空なら `QUEUE_DATABASE_URL` を使います。
+- **object store のアドレス**: `AWS_ENDPOINT_URL` が空なら `AWS_ENDPOINT_URL_S3` を使います。
+- **ローカルの Web 開発**: `VITE_API_TARGET`（既定 `http://127.0.0.1:3000`）が API のアドレスです。
 
 ## Web で決めるセッションルール [#웹에서-정하는-실행-한도]
 
-下の値は env ではなくオーナーが **設定 > システム設定 > セッションルール**で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。値が残っていれば migrate が無視したという警告だけを出します。
+オーナーがコンソールの **設定 > システム設定 > セッションルール**で決めます。設置全体に一つです。**使っていないセッションの削除**の期間は、プライマリーオーナーだけが変えます。保存すると API はすぐに、他の replica とループ役割は `10` 秒以内に、整理の作業は次の実行から従います。カッコ内の大文字の名前は、もう読まない以前の環境変数です。
 
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
@@ -101,19 +93,17 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | タスク提案が開いている時間（`task_proposal_open_sec`、API 専用） | `86400`（`1` 日） | `60`–`2592000` 秒 | 期限切れで `expired` 化し開始ボタン削除 |
 | pass ごとに閉じるタスク提案（`task_proposals_closed_per_pass`、API 専用） | `50` | `1`–`10000` 件 | 残りは次の `10` 秒 pass で終了 |
 | パッケージファイルの追加の取得先（`packages_redirect_hosts`） | 空一覧 | `host:port` `0`–`256` 件 | 一覧外・プライベート redirect と Git LFS は `502` |
-| チャンネルの公開・非公開を再確認する時刻（`slack_channel_kind_check_utc_minute`） | `240`（04:00 UTC） | UTC の 0 時からの分 `0`–`1439`（画面は `HH:MM`） | 下の説明を参照 |
-| チャンネルの公開・非公開を再確認する間隔（`slack_channel_kind_check_interval_hours`） | `1` | `1`–`168` 時間 | 下の説明を参照 |
+| チャンネルの公開・非公開を再確認する時刻（`slack_channel_kind_check_utc_minute`） | `240`（04:00 UTC） | UTC の 0 時からの分 `0`–`1439`（画面は `HH:MM`） | セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションを合わせる。Slack が答えないチャンネルの公開範囲は広げない |
+| チャンネルの公開・非公開を再確認する間隔（`slack_channel_kind_check_interval_hours`） | `1` | `1`–`168` 時間 | 上の確認を繰り返す間隔 |
 
-- **ターンの時間は 60 分で固定**: 60 分を過ぎたターンは次のツールの手前で `interrupted(ran_long)` として止まり、新しい `queued` ターンが続きを行います。これを変える設定はありません。
-- **再試行・休止ワーカーの反映**: `PROVIDER_MAX_RETRIES` は launch に固定されるため、変更すると待機中 worker は即時、実行中 worker は現ターン末で交代します（[実行隔離](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)）。一方 `worker_idle_sec`（`WORKER_IDLE_TIMEOUT_SEC`）は launch 固定ではなく次起動 worker から適用され、稼働中 worker は交代しません。Kubernetes で新規 Pod の空きがない場合は期限前でも最古の待機 worker を落とします。`turn_stall_after_sec` は次ターンから適用されます。
-- **キュー・park・Slack イベント数**: 待機メッセージの件数は数えず（`QUEUED_INPUT_LIMIT_PER_SESSION` は未使用）、`STORAGE_LIMIT_BYTES` だけが量を決めます。`pending_request_park_after_sec`・`parked_request_ttl_sec` と Slack イベント三キーはコンソールのセッションルールでのみ設定します（Slack 件数は API replica 別集計、未登録エージェント署名照会は `1000` 回/分固定）。
-- **単価不明モデル遮断と呼び出し予約**: 課金接続（`billing: none` 以外）では単価不明モデルを `BUDGET_EXCEEDED`（`unknown_price_tokens`）で拒否します。egress proxy は各 `/v1/messages` 送信前にリクエストバイト数と `max_tokens` で保守予約を開いて予算を超えないか確認します（API が `5` 秒以内に返答しないと `503`）。
-- **Slack チャンネル種別の確認**: Slack で公開・非公開を切り替えた通知を取りこぼした場合に備え、slack role は指定の時刻ごとに、セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションをチャンネルに合わせます。時刻は 1970-01-01 の確認時刻から間隔ごとに数えます。チャンネルは一つずつ、`2` 秒以上空けて問い合わせます。Slack が答えないチャンネルはそのままにし（公開範囲は広げません）、ログ `slack.channel_kind_check` の `unconfirmed_channels` に数えます。ただし Slack がそのチャンネルを見つけられないと答えた場合（アプリが外された非公開チャンネルや削除されたチャンネル）は、非公開とみなして公開範囲を狭めます。時刻を変えても、前回の確認から `50` 分が経つまでは次の確認を始めません。一回の確認は `50` 分を超えず、届かなかったチャンネルは `channels_left` に数えます。チャンネルごとに最後に確認した時刻を DB に残すため、次回は、どの replica でも再起動の後でも、最も長く確認していないチャンネル（一度も確認していないものが先）から続けます。チャンネルが多いと、何回かに分けてすべてのチャンネルに届きます。Slack が答えなかったチャンネルも確認済みとして残ります。この確認とは別に、Slack があるチャンネルを非公開だと答えると、Werft は何のために問い合わせたかにかかわらず、そのチャンネルをすぐに非公開に合わせます。公開に広げるのは、切り替えの通知とこの確認だけです。この確認は自動で動き、手で実行するコマンドはありません。
-- **設定が読めないとき（fail-closed）**: 範囲外の移行値や `60` 秒超の DB 障害でキーがブロックされると既定値に戻らず対象機能のみ拒否されます（`503 BACKEND_UNAVAILABLE`、ループ役割は `3` 回連続失敗で再起動）。コンソールで有効値を保存すると解除されます。
+- **1 ターンは 60 分まで**: 過ぎると次のツールの手前で `interrupted(ran_long)` として止まり、新しい `queued` ターンが続けます。この時間は変えられません。
+- **動いている worker に反映される時点**: モデルリクエストの再試行を変えると、待機中の worker はすぐに、実行中の worker は今のターンが終わってから入れ替わります。枠を空ける時間は新しく起動する worker から、反応がないときに打ち切る時間は次のターンから適用されます。
+- **単価が分からないモデルは呼び出せない**: 課金接続（`billing: none` 以外）で `BUDGET_EXCEEDED`（`unknown_price_tokens`）として拒否します。
+- **設定を読めなければ止める**: 値が範囲を外れているか DB の障害が `60` 秒を超えると、既定値には戻らず、その機能を `503 BACKEND_UNAVAILABLE` で拒否します。コンソールで正しい値を保存すると解除されます。
 
 ## scheduler・worker コンテナ・egress 設定 [#schedulerworker-컨테이너egress-설정]
 
-scheduler が worker コンテナ起動時に読む値です。user、HOME・workspace パス、tmpfs サイズ、credential ポート、停止猶予は `werft.isolation` スタンプに含まれ、変更時は実行中 worker が交代します（[実行隔離](/run-server/self-hosting/explanation/isolation)）。`WORKER_MEMORY_MB` と `MAX_TRANSCRIPT_BYTES` の関係は[容量計画](/run-server/self-hosting/capacity)を参照してください。
+scheduler が worker コンテナを作るときに読みます。user、パス、tmpfs のサイズ、credential ポートを変えると、動いている worker が入れ替わります。メモリは[容量計画](/run-server/self-hosting/capacity)を見て決めます。
 
 | 変数 | 既定値 | 単位・説明 |
 | --- | --- | --- |
@@ -134,14 +124,29 @@ scheduler が worker コンテナ起動時に読む値です。user、HOME・wor
 | `PUSH_SCRATCH_DIR` | `/var/tmp` | セッションの `git push` を検査して送る間、置いておくディスクのパス。Compose と chart がボリュームを付けて設定する。すべて合わせて `8`GiB まで使う |
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | 判断バッファ本文の合計がこの MiB を超えると古い投稿から削除（API・reconciler 同一値、最小 `1`） |
 
-- **worker イメージ選択（`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`）**: `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME`（と任意の `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`）、または JSON 配列 `WORKER_IMAGES`（エンジンあたり未撤回最大 `2` 件、`released_at` 降順、単一変数と併用禁止）を使います。脆弱イメージは削除せず `"retracted": true` で撤回すると稼働中 worker が期限付き drain で交代し、復元不可セッションは `RESTORE_FAILED`（`runtime_retired`）または `NO_WORKER_IMAGE` で停止します。実イメージ組が宣言と異なる場合は `LAUNCH_FAILED`（`worker_image_mismatch`）で拒否されます。
-- **Claude エンジンの保護（`WERFT_ENGINE_GUARD`） / `WERFT_DEV_ALLOW_UNGUARDED_ENGINE`**: Linux worker イメージは起動用ライブラリのパス（`/usr/local/lib/werft-engine-guard.so`）を設定します。保護ライブラリを使えない場合はエンジンの起動を拒否します。ローカル開発とテストに限り、`WERFT_DEV_ALLOW_UNGUARDED_ENGINE=1` で保護なしで実行できます。
-- **拒否・固定・DB 変数**: `EXECUTION_DOCKER_NETWORK`・`EXECUTION_DOCKER_NETWORK_ALLOWLIST` は設定すると起動拒否されます。Compose Postgres は `POSTGRES_USER`（`postgres`）、`POSTGRES_PASSWORD`（`dev`）、`POSTGRES_DB`（`sessions`）、アプリロール `werft_app` 用の `POSTGRES_APP_PASSWORD`（`docker compose` で直接起動すると `dev-app`）を使います。`scripts/local.sh` は、シェルと `.env` にこの値や `EGRESS_AUTHORIZER_TOKEN` がないか空のとき、project ごとにランダムな値を作って状態フォルダ（`AGENT_PLATFORM_STATE_DIR`、既定 `~/.local/state/werft`）の `<project>.POSTGRES_APP_PASSWORD`・`<project>.EGRESS_AUTHORIZER_TOKEN` に置き、次の実行でも使います。アプリのパスワードがこの既定値だと api が、`POSTGRES_PASSWORD` が空か既定値だと migrate が起動を拒否します（`INSTALLATION_PROFILE=test` は例外。`scripts/local.sh` は migrate にこの値を渡します）（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。worker 停止猶予（`WORKER_STOP_GRACE_SEC`, `120` 秒）や `WORKER_CLAUDE_CONFIG_DIR`（`$HOME/.claude`）、内部タイムアウト（heartbeat `2` 秒、worker lease `30` 秒（予告して止まる api は `75` 秒）、drain `100` 秒、起動 `3600` 秒）はコード固定で、廃止済み env は `Ignored removed settings` 警告のみ残します。
-- **判断バッファ**: `JUDGMENT_BUFFER_DISK_MB` の半分を超えると API が即座にチャンネル追いつきを行い、全量を超えると reconciler が最古の未判断メッセージから削除します（`octet_length(body)` 合計基準）。
+- **worker イメージ**: `WORKER_IMAGE` と `WORKER_IMAGE_RUNTIME` を対で書き、直前のイメージは `WORKER_IMAGE_PREVIOUS` と `WORKER_IMAGE_PREVIOUS_RUNTIME` に書きます。代わりに JSON 配列 `WORKER_IMAGES` を使えますが、併用はしません。配列には、エンジンごとに撤回していないイメージを `2` 件まで、`released_at` が新しいものから書きます。
+- **脆弱なイメージ**: 一覧から外さず `"retracted": true` を書きます。動いている worker が期限内に入れ替わります。続けられないセッションは `RESTORE_FAILED`（`runtime_retired`）か `NO_WORKER_IMAGE` で止まります。
+- **書いた runtime とイメージが違うと** `LAUNCH_FAILED`（`worker_image_mismatch`）で拒否します。自分でビルドしたイメージの値は下のコマンドで読みます。
 
+```bash
+docker run --rm -i --network none --entrypoint bun <worker-image> \
+  run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
+```
+
+- **エンジンの保護**: worker イメージは、保護ライブラリ（`WERFT_ENGINE_GUARD`）がなければエンジンを起動しません。`WERFT_DEV_ALLOW_UNGUARDED_ENGINE=1` はローカル開発とテストでだけ使います。
+- **Compose Postgres**: `POSTGRES_USER`（`postgres`）、`POSTGRES_PASSWORD`（`dev`）、`POSTGRES_DB`（`sessions`）、アプリロール `werft_app` の `POSTGRES_APP_PASSWORD`（`dev-app`）を使います。どちらかのパスワードが既定値だと起動を拒否します（`INSTALLATION_PROFILE=test` は例外）。[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)を参照してください。
+- **`scripts/local.sh`**: `POSTGRES_APP_PASSWORD` か `EGRESS_AUTHORIZER_TOKEN` が空なら、ランダムな値を作って状態フォルダ（`AGENT_PLATFORM_STATE_DIR`、既定 `~/.local/state/werft`）に置き、次も使います。
+- **設定すると起動を拒否する変数**: `EXECUTION_DOCKER_NETWORK`、`EXECUTION_DOCKER_NETWORK_ALLOWLIST`。
+- **コードに固定された値**: worker の停止猶予（`WORKER_STOP_GRACE_SEC`、`120` 秒）と `WORKER_CLAUDE_CONFIG_DIR`（`$HOME/.claude`）は変えられません。
+
+<a id="감독-루프" />
 ### egress proxy と設置アドレス保護 [#egress-proxy와-설치-주소-보호]
 
-一覧変数は既定値へ追記ではなく**丸ごと置き換え**ます。credential route は API が接続・リポジトリ・object store・MCP サーバーの設定で開くため、proxy に渡すリストはありません。Compose のポート・URL は `infra/compose.core.yml` の `x-egress-ports` で合わせます。
+<Callout type="warn" title="Werft が知らない社内アドレスは自分で遮断する">
+Werft が自分で遮断するのは、自身の構成要素のアドレスだけです。ロードバランサー、前段の VIP、NAT、Docker bridge gateway、他の社内サービスのアドレスは `EGRESS_PRIVATE_DENY_HOSTS` に加えます。API を再起動すると反映されます。
+</Callout>
+
+一覧の変数に値を入れると、既定値に加えるのではなく全体を置き換えます。Compose のポートと URL は `infra/compose.core.yml` の `x-egress-ports` で合わせます。
 
 | 変数 | 既定値 | Helm values | 説明 |
 | --- | --- | --- | --- |
@@ -152,7 +157,7 @@ scheduler が worker コンテナ起動時に読む値です。user、HOME・wor
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | メモリ比計算 | `egressProxy.extraEnv` | object store 送信バッファ（MiB、`512` 未満で警告） |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | メモリ比計算 | `egressProxy.extraEnv` | モデル呼び出しバッファ（MiB、`32` 未満で警告） |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | メモリ比計算 | `egressProxy.extraEnv` | その他 credential route バッファ（MiB、`32` 未満で警告） |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 空一覧（Compose はローカルの偽サーバー） | `config.egress.credentialPrivateAllowlist`（api のみ） | API が起動時に読み、記載された `host:port` の接続・リポジトリ・MCP サーバーのうち network が空の行をプライベートとして残します。何も開かず、proxy は読みません。プライベートアドレスの接続・リポジトリを使う間は残します `EGRESS_CREDENTIAL_ALLOWLIST` にもある項目はプライベートとして残しません。この変数も何も開きません。 |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 空一覧（Compose はローカルの偽サーバー） | `config.egress.credentialPrivateAllowlist`（api のみ） | 記載された `host:port` の接続・リポジトリ・MCP サーバーのうち network が空のものを、API が起動時にプライベートとして残す。プライベートアドレスの接続・リポジトリを使う間は残す。`EGRESS_CREDENTIAL_ALLOWLIST` にもある項目はプライベートとして残さない。どちらの変数もアドレスは開かない |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 空一覧 | `config.egress.privateDenyHosts` | 内部網接続で常に遮断する host・IP（ポート禁止） |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 空一覧 | `config.egress.packagesRedirectAllowlist` | 未使用（削除対象；セッションルール `packages_redirect_hosts` を使用） |
 | `INTERNAL_API_PORT` | `3200` | なし | worker・応答サーバー向け `/internal` ポート |
@@ -164,30 +169,13 @@ scheduler が worker コンテナ起動時に読む値です。user、HOME・wor
 | `INSTALLATION_INSPECTED_SERVICES` | Compose 内部サービス一覧 | なし | scheduler が Docker からアドレス収集する Compose サービス |
 | `INSTALLATION_INSPECTED_PROJECT` | `COMPOSE_PROJECT_NAME` | なし | scheduler が監視する Compose project 名 |
 
-**設置アドレス保護の動作**: API は自身のインターフェース、`DATABASE_URL`・`WORKER_GATEWAY_URL`・`AWS_ENDPOINT_URL`（`AWS_ENDPOINT_URL_S3`）・`EGRESS_AUTHORIZER_HOST`・`KUBERNETES_SERVICE_HOST` の host、配備が渡す `INSTALLATION_COMPONENT_HOSTS`・`INSTALLATION_REPORTING_HOSTS`、各プロセスの `10` 秒周期通知（最終通知から `5` 分間遮断、`45` 秒無応答で失効）、`INSTALLATION_PROXY_ADDRESSES_URL` の即時照会（`2` 秒タイムアウト）、Compose の `INSTALLATION_INSPECTED_SERVICES` 収集を束ねて設置アドレス一覧（最大 `256` host）を作ります。
-
-一覧のアドレスへ解決されるモデル・MCP・許可アドレス要求は `address_not_allowed` で遮断され、一覧を構築できない間は公開宛先が `503 installation_hosts_pending`、内部網宛先が `503 installation_hosts_unavailable` で fail-closed になります。ロードバランサー・VIP・NAT・Docker bridge gateway・他の社内サービスは自動検出できないため必ず `EGRESS_PRIVATE_DENY_HOSTS` へ追加します（API 起動時読込）。Compose DB アドレス収集権限は[DB リファレンス](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)を参照してください。
-
-## 監督ループ [#감독-루프]
-
-scheduler・reconciler・slack ループの周期と期限はコード固定です。
-
-| ループ | pass 間隔 | pass 期限 | 連続失敗 | health 期限 |
-| --- | --- | --- | --- | --- |
-| reconciler | `10` 秒 | `60` 秒 | `3` | `90` 秒 |
-| scheduler | `5` 秒 | `180` 秒 | `3` | `200` 秒 |
-| slack | `2` 秒 | `60` 秒 | `3` | `90` 秒 |
-
-| 変数 | 既定値 | 説明 |
-| --- | --- | --- |
-| `RECONCILER_STATUS_FILE` | `/tmp/reconciler-status.json` | reconciler pass 状態ファイル（`--health` が参照） |
-| `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | scheduler pass 状態ファイル（ディレクトリ書き込み権限必須） |
-
-期限超過 pass は SIGTERM の `10` 秒後に SIGKILL で終了し、連続失敗の回数に達すると exit `1` で再起動します。reconciler・scheduler の sweep は pass あたり `100` 行、slack はメンション・outbox 各 `10` 件（`60` 秒 lease）を処理します。reconciler dry-run はセッションルールまたは `reconciler --once --dry-run`（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)）を使います。
+- **設置のアドレスに解決されるリクエストは拒否する**: モデル、MCP サーバー、許可アドレスが設置自身のアドレスに解決されると、`address_not_allowed` で遮断します。
+- **設置のアドレスがまだ分からない間は拒否する**: 公開アドレスは `503 installation_hosts_pending`、内部網のアドレスは `503 installation_hosts_unavailable` で拒否します。Compose で DB のアドレスを読めないときの準備は [DB リファレンス](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)にあります。
+- **デプロイが入れる値**: Compose と chart は、自身の構成要素の host を `INSTALLATION_COMPONENT_HOSTS` と `INSTALLATION_REPORTING_HOSTS` で渡します。手で変えません。
 
 ## Kubernetes env と values [#kubernetes-env와-values]
 
-`EXECUTION_BACKEND` は `local_docker`（既定）または `kubernetes` です。`kubernetes` モードでは `EXECUTION_DOCKER_*`・`DOCKER_HOST`・`EXECUTION_WORKSPACE_QUOTA` を使わず、`WORKER_IMAGE` は `repository@sha256:<digest>`、`EXECUTION_INSTALLATION_ID` は `32` 文字以下の小文字 DNS label である必要があります。共有 env は `WORKER_IMAGE`、`WORKER_GATEWAY_URL`、`EXECUTION_EGRESS_PROXY_URL`、`EXECUTION_EGRESS_CREDENTIAL_PORT`、`EXECUTION_INSTALLATION_ID`、`EXECUTION_WORKSPACE_QUOTA_MB`、`S3_BUCKET`、`AWS_REGION` です。
+`EXECUTION_BACKEND` は `local_docker`（既定）か `kubernetes` です。`kubernetes` では `EXECUTION_DOCKER_*`、`DOCKER_HOST`、`EXECUTION_WORKSPACE_QUOTA` を使いません。`WORKER_IMAGE` は `repository@sha256:<digest>`、`EXECUTION_INSTALLATION_ID` は `32` 文字以下の小文字の DNS label で書きます。
 
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
@@ -219,7 +207,7 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 
 ## chart が入れる値 [#chart가-넣는-값]
 
-Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が values から自動生成する主な env 対応です。
+[Helm chart](/run-server/self-hosting/kubernetes) が values から作って入れる env です。env を直接書かず、values を変えます。
 
 | env | Helm values | 備考 |
 | --- | --- | --- |
@@ -236,10 +224,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON`・`EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | `worker.priorityClasses.enabled` | 既定 `false`。オンなら chart が作る PriorityClass 二つの名前。両方設定するか両方空にする |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`、Node 読取 ClusterRole 作成 |
-| 読む箇所のない旧 env: `PACKAGES_MIN_RELEASE_AGE_DAYS` | `config.limits`, `api.extraEnv` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
-| 読む箇所のない旧 env: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`・`dryRun` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
-| 読む箇所のない旧 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
 
+<a id="chart-리소스" />
 ## probe [#probe]
 
 | コンポーネント | readiness | liveness | startup |
@@ -250,24 +236,10 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | slack | `bun run apps/control-host/src/main.ts slack --health` | `--health`、失敗したら `--alive` | `10` 秒 × `10` |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | 同一 | なし |
 
-`/healthz` は HTTP 応答のみ確認し `/readyz` は DB・schema・設定を確認するため、DB の一時障害では `api` Pod を再起動せずトラフィックからのみ外します。起動した直後の api は、外部へのリクエストを判定できるようになるまで、長くて 20 秒のあいだ `/readyz` に 503（`config`）を答えます（[詳しい動作](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)）。
-
-`--alive` は `--health` と同じですが、API が[記録された削除を適用し直す](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)のを待っている間も通ります。startup も liveness と同じコマンドを使います。そのため、待っている Pod は `Ready` にならないだけで、再起動しません。
-
-## chart リソース [#chart-리소스]
-
-| リソース | 数 | 役割 |
-| --- | --- | --- |
-| api Deployment + Service（`3000`・`3100`・`3200`） | `2` | `3100`・`3200` は egress-proxy 専用、コンソール `/` は `ingress.console.enabled`（[アクセス経路](/run-server/self-hosting/access)） |
-| scheduler Deployment + Role/RoleBinding | `1`（`Recreate`） | 同一 namespace 内で worker Pod・Secret・PVC を管理 |
-| reconciler Deployment | `1` | lease・receipt・保存整理 |
-| slack Deployment | `1` | Slack inbox・outbox（`slack.enabled: false` で省略；DNS `53`・`443`・DB `5432` のみ許可） |
-| egress-proxy Deployment + Service（`3128`・`3129`） | `2` | worker 唯一の外部経路 |
-| migrate Job / upgrade-check Job | install・upgrade ごと `1` | `pre-install`/`pre-upgrade` hook（[アップグレード前検査](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)） |
-| checkpoint GC / session archive CronJob | 週 `1` 回 | `checkpointGc.schedule`, `sessionArchive.schedule`（`0 5 * * 0`） |
-| NetworkPolicy / Ingress / ExternalSecret | `5` / 任意 | `networkPolicy.enabled`, `ingress.enabled`, `secrets.externalSecret.enabled` |
-| metrics Deployment + Service（`9464`） | 任意 `1`（`Recreate`） | `metrics.enabled`（[指標収集](/run-server/self-hosting/collect-metrics)） |
-| conversation-runtime Deployment | 任意 `1`（`Recreate`） | `conversationRuntime.enabled`（[応答サーバー](#대화-런타임)） |
+- `/healthz` は HTTP の応答だけを、`/readyz` は DB と schema と設定まで確認します。DB が一時的に切れても、`api` Pod は再起動せず、トラフィックから外れるだけです。
+- 起動した直後の api は、長くて 20 秒のあいだ `/readyz` に 503（`config`）を返すことがあります（[詳しい動作](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)）。
+- 他の役割は、[記録された削除を適用し直す](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)のを待つ間、`Ready` ではありませんが再起動はしません。
+- `--health` は役割が書く状態ファイルを読みます。場所は `RECONCILER_STATUS_FILE`（既定 `/tmp/reconciler-status.json`）と `SCHEDULER_STATUS_FILE`（既定 `/tmp/scheduler-status.json`）で変えます。そのフォルダに書き込める必要があります。
 
 ## Secret と AWS values [#secret과-aws-values]
 
@@ -292,9 +264,13 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 
 ## 使用量とコスト計測 [#사용량과-비용-계측]
 
-- **計測と推定**: egress proxy が `2xx` の `/v1/messages` 応答から usage を読んで `POST /usage` へ報告し（失敗時は `1`・`5`・`15` 秒で再試行、最終失敗時は `Provider usage went unreported`）、API が micro-dollar 単位で切り上げて `provider_usage` へ記録します。`count_tokens` とエラー応答は課金しません。usage 欠落や途中切断はリクエストバイト数・`max_tokens`・送信文字数で保守推定し `estimated=true` を付けます。
-- **単価表と倍率**: 内蔵の Claude（[公式単価](https://platform.claude.com/docs/en/about-claude/pricing)）・OpenAI（[公式単価](https://developers.openai.com/api/docs/pricing)）単価表と長さ区間の価格表（`priced_by=table`）を優先し、なければ運用者単価（`priced_by=admin`）を使います。名前は届いたとおりに引き、前の経路を外すのは `anthropic/<Claude モデル>` と `openai/<OpenAI モデル>` の 2 つだけです（[モデル接続](/run-server/self-hosting/model-connections)）。いずれも未掲載かモデルの窓を超える（4.6 以前 Claude `200K`、長文脈非対応 OpenAI `272K`）は `priced_by=unknown`（`cost_usd=0`）とします。fast・ultrafast 倍率、`inference_geo: "us"`（`1.1` 倍）、web search（`$0.01`/回）を適用します。
-- **トークン累計と再認可**: `provider_usage` insert trigger が `input + cache_creation + cache_read + output` を `sessions.provider_tokens`（最大 `Number.MAX_SAFE_INTEGER`）へ加算します。予算に達すると新規呼び出しを `403 BUDGET_EXCEEDED` で拒否し、既存ストリームも `30` 秒周期の再認可で切断します（repository・object store route は除外）。
+費用は、応答の usage に下の単価を掛けて記録します。正確な請求額はモデル会社の請求書で確認します。
+
+1. 内蔵の単価表から探します。Claude（[公式単価](https://platform.claude.com/docs/en/about-claude/pricing)）と OpenAI（[公式単価](https://developers.openai.com/api/docs/pricing)）が入っています。
+2. なければ、運用者が[モデル接続](/run-server/self-hosting/model-connections)に書いた単価を使います。
+3. どちらもなければ単価不明で、費用は `0` として残ります。
+
+usage がない応答や途中で切れた応答は、多めに見積もって `estimated=true` で残します。予算に達すると新しい呼び出しは `403 BUDGET_EXCEEDED` で拒否され、進行中の呼び出しは `30` 秒ごとの確認で切れます。
 
 ## 指標ロール [#지표-역할]
 
@@ -303,8 +279,6 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `METRICS_PORT` | `9464`（API 未設定時は無効） | `/metrics`・`/healthz` listener ポート（`metrics.port` / `api.metrics.port`） |
 | `DATABASE_URL` | なし（必須） | 読み取り専用 DB アドレス |
 | `LOG_LEVEL` | `info` | 指標ロールのログレベル |
-
-指標ロールは `config.limits` のコスト・トークン予算を用いて launch 待機キューを集計します。
 
 ## トレース出力 [#트레이스-내보내기]
 
@@ -319,7 +293,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 
 #### 以前の版のコレクター設定 [#앞선-판의-수집기-설정]
 
-コンソールで一度も接続していない状態で下のキーがあると、API が最初に起動したときに一度だけ**直接入力**の接続へ移し、トレースだけをオンにします。コンソールで接続を変更または解除した後は、もう移しません。新しいインストールでは使いません。移したアドレスを変えず、これらのキーもそのままにしている間は、新しい接続では受け付けないアドレス（公開アドレスの `http://`、認証ヘッダーのない公開アドレス、Werft の DB と同じホスト、loopback）へも以前のとおり送ります。メタデータと link-local のアドレスへは送りません。詳しくは[アップグレード案内](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스)にあります。
+新しいインストールでは使いません。下のキーがあると、API が最初に起動したときに一度だけ**直接入力**の接続へ移し、トレースだけをオンにします。その後はコンソールで変えます（[アップグレード案内](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스)）。
 
 | キー | 既定値 | 説明 |
 | --- | --- | --- |
@@ -331,7 +305,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `TRACE_INSTALL_TENANT` | なし | ワークスペースなし span のテナント値 |
 | `TRACE_TENANT_HEADERS_FILE` | なし | ワークスペース別ヘッダー JSON ファイル（mode `600` 必須、最優先） |
 
-`TRACE_TENANT_*` のヘッダーは、接続のアドレスが `OTEL_EXPORTER_OTLP_*` のアドレスと同じときだけ付きます。トークンや送信項目だけを変えて保存してもそのまま付き、テスト送信にも同じように付きます。コンソールでアドレスを変えた後も使うには、環境変数のアドレスも新しいアドレスに合わせます。
+`TRACE_TENANT_*` のヘッダーは、接続のアドレスが `OTEL_EXPORTER_OTLP_*` のアドレスと同じときだけ付きます。コンソールでアドレスを変えたら、環境変数のアドレスも合わせます。
 
 `TRACE_TENANT_HEADERS_FILE` の形式（秘密値のためリポジトリに置かない）：
 
@@ -339,9 +313,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 { "<workspace_id>": { "<header name>": "<secret value>" } }
 ```
 
-- **ネットワーク経路**: コレクターへ出るのは API だけです。slack、scheduler、reconciler は短命のトークンで、worker は自分の実行のトークンで、API の受信ポート（`TRACE_INGEST_PORT`）へ渡します。egress proxy は `TRACE_INGEST_URL` のホストとポートを API に問い合わせずに開きます。chart の NetworkPolicy は、これらの役割にそのポート一つだけを開きます。接続したコレクターの host を許可アドレスに入れると `400 trace_collector_host` で拒否します。
-- **span 構造とサイズ**: `/v1/**` 要求ごとに `{METHOD} {route_template}` root span、セッション turn ごとに `werft.turn`（`werft.turn.queue_wait_ms` 付き）、会話ターンごとに `werft.conversation_turn_id` の付いた `werft.turn`、Slack 処理ごとに `werft.slack_event`・`werft.slack_delivery` が生成されます。どの span にもプロンプト・回答・ツールの入出力を載せません。モデル呼び出しの span（`werft.llm_request`）にはモデル会社が回答に付けたメッセージ番号（`gen_ai.response.id`）があり、api がその呼び出しの記録を見つけると、`model_calls` の `exchange_id` と同じ `werft.exchange_id` も付けます。
-- **DB クエリ**: 要求、セッション turn、モデル呼び出し、Slack 処理の span に、その中で実行したクエリの数と合計時間（ms）を `werft.db.query_count`・`werft.db.duration_ms` として載せます。クエリは一つずつ送らず、100 ms 以上かかったか失敗したクエリだけが `SELECT`・`INSERT` などの CLIENT span を別に出します（失敗には `error.type`）。`db.query.text` は `$1` プレースホルダー形の SQL だけを載せて値は載せず、256 文字で切ります。SQL 文に書かれた定数は引用符で囲まれたものだけ `?` に置き換え、数値定数は置き換えません。
+- **コレクターへ出るのは API だけ**: 他の役割と worker は API の受信ポート（`TRACE_INGEST_PORT`）へ渡します。接続したコレクターの host を許可アドレスに入れると `400 trace_collector_host` で拒否します。
+- **どの span にもプロンプト、回答、ツールの入出力を載せない**: `db.query.text` も `$1` プレースホルダー形の SQL だけを載せ、値は載せません。
 
 ## セッションタイトル生成 [#세션-제목-생성]
 
@@ -349,11 +322,17 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | --- | --- | --- |
 | `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | egress proxy credential route URL（空で無効化） |
 
-タイトル未指定のセッションは初回メッセージ先頭 `80` 文字を仮タイトルとし、初回 turn 完了後に `max_tokens` `64` 以下（`25` 秒タイムアウト、リダイレクト禁止）で一度だけ短縮タイトルを生成します。ユーザー指定や編集済みタイトルは上書きしません。
+タイトルを決めていないセッションは最初のメッセージの先頭 `80` 文字をタイトルに使い、最初のターンが終わるとモデルが一度だけ付け直します。人が決めたり直したりしたタイトルは上書きしません。
 
 ## 応答サーバー [#대화-런타임]
 
-応答サーバー（`apps/worker/src/conversation/main.ts`）は[呼ばれたら答える](/integrations/slack-use)エージェントに対する Slack メンション・DM を処理する単一プロセスです。Helm の設置は既定で有効で、`conversationRuntime.enabled: false` で無効にします。単一サーバーの環境（`scripts/test-ops.sh`）も既定で有効で、`--no-conversation-runtime` で無効にします。自分で動かす Compose は既定がオフで、`infra/compose.conversation-runtime.yml` で有効にします。
+応答サーバーは、[呼ばれたら答える](/integrations/slack-use)エージェントの Slack メンションと DM に答えます。
+
+| 設置 | 既定 | 変え方 |
+| --- | --- | --- |
+| Kubernetes（Helm） | オン | `conversationRuntime.enabled: false` でオフにする |
+| 単一サーバー（`scripts/test-ops.sh`） | オン | `--no-conversation-runtime` でオフにする |
+| 自分で動かす Compose | オフ | `infra/compose.conversation-runtime.yml` でオンにする |
 
 | 変数 | 参照元 | 既定値 | 説明 |
 | --- | --- | --- | --- |
@@ -361,24 +340,31 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `CONVERSATION_TOPICS_DIR` | 応答サーバー | `/conversation` | トピック別一時ディレクトリ tmpfs パス（必須） |
 | `CONVERSATION_STATUS_FILE` | 応答サーバー | `/tmp/conversation-runtime-status.json` | healthcheck 状態ファイル（`200` 秒超で unhealthy） |
 
-- **登録**: ランタイムは起動時に api へ登録して自分用の bearer を受け取り、プロセスのメモリにだけ置く。Kubernetes では chart が Pod に付けるサービスアカウントトークン（audience `werft-conversation-runtime`、`/var/run/secrets/werft/conversation-runtime/token`）で登録する。Compose では api とランタイムだけが付けるメモリボリューム上の登録ソケット（`/run/werft-conversation-runtime/enroll.sock`、ランタイム側は読み取り専用）で登録する。api が判断して拒否すると（`details.reason_code` が `conversation_runtime_enrollment_refused`）、ランタイムは `30` 秒後に終了し、再起動したプロセスが新しい `runtime_id` で登録し直す。運用者が取り上げた席や、別の `runtime_id` で使われた bearer の席もこうして終わる。それ以外の答え（一時的な障害、登録を知らない古い api の答え、途中の装置の `403`）には、登録されるまで試し続ける。ランタイムが登録できない設置では、api はランタイム用ルートを開かず、ランタイムは登録する場所がないというエラーで終了する。正常停止は実行中のターンをすべて報告してから bearer を返す。
-- **一覧と取り上げ**: おかしなランタイムは、オーナーがコンソールの応答サーバー画面（`/conversation-runtimes`）で取り上げる。同じことをする API（`GET /v1/conversation-runtime-tokens`、`POST /v1/conversation-runtime-tokens/{token_id}/revoke`）はサインインしたオーナーのセッションだけを受け付け、API キーは 403 になる。
-  1. ランタイムの一覧を見る。API の応答の `seat` は Pod 名（Kubernetes）またはコンテナの hostname（Compose）、`held_turns` は処理中のターン数で、`revoked_at` が `null` の行はまだ取り上げていないものである。異常終了したランタイムの行も `null` のまま残るので、`reported_at`（最後に api を呼んだ時刻）も合わせて確認する。
-  2. 取り上げる行で **接続を切る** を押す。その bearer はすぐ拒否され、処理中のターンは中断する。まだ返信もタスク作成もしていないメンションと1対1の会話は、もう一度試す。誰が切ったかは監査記録に残る。
-  3. 取り上げた Pod・hostname は再登録できない。ランタイムをもう一度動かすには作り直す。Kubernetes は `kubectl -n <namespace> delete pod <seat>`、単一サーバーは `docker stop <seat>`、`docker rm -v <seat>` の後に `scripts/test-ops.sh start`。
-- **状態と自動削除**: コンソールの応答サーバー画面は「接続中」、「応答なし」（最後に要求した日時も表示）、「切断済み」（人が切った、または別のプロセスが使ったため取り消した）を表示します。停止時に接続を切ったサーバーと、同じ場所（同じ Pod やコンテナ）が登録し直して前の接続が取り消されたサーバーは、処理中のターンがなければ一覧に出ません。何も伝えずに止まったサーバーは、新しいサーバーが起動しても「応答なし」のまま残り、オーナーがその行で接続を切ります。Kubernetes で登録したランタイムが 1 日のあいだ api を呼ばず、処理中のターンもなければ、reconciler が一覧から削除して登録を終えます。起動し直したランタイムは新しく登録します。運用者が切った行、別のプロセスが使ったため取り消した行、Compose（ソケット）と env の値の行は自動では削除されません。登録と自動削除は監査記録に残ります。
-- **エンジンと登録の資格**: エンジンの子プロセスはランタイムと同じユーザー（`uid 1000`）で動くため、登録トークンのファイルや登録ソケットに届く。防げないが痕跡は残る。同じ席が再登録すると前の bearer は取り上げられてそのターンは終わり、登録した bearer を別の `runtime_id` で使うと api が取り上げる。
-- **ツールと決定**: workspace volume や組み込みツールなしで、読み取りツール三つ（`read_thread`・`read_channel_summary`・`read_turns`、出力最大 `12` KiB）、エージェント自身の作業を探す `find_work`、今の状態を読む `get_status`、Werft のドキュメントを探す `search_docs` と使い方を読む `read_skill`、決定ツール（`reply`・`route_to_task`・`spawn_task`・`no_reply`）のみ許可します（1 ターンにモデル最大 `8` 回・ツール最大 `12` 回）。
-- **メモリ・終了・時計**: トピックセッションは `10` 分アイドルまたは `96` KiB 超で初期化され、既定 `2560Mi` コンテナで `8` セッションを保持します。SIGTERM 時は実行中ターンを最大 `150` 秒 lease まで完了してから終了します（猶予 `165` 秒）。`api`・`slack`・DB ホストの時計は NTP で同期します。
+様子のおかしい応答サーバーは、オーナーがコンソールの応答サーバー画面（`/conversation-runtimes`）で接続を切ります。処理中のターンは中断し、まだ返信していないメンションと DM はもう一度試します。
+
+1. 行の状態が「応答なし」かどうか、最後に要求した日時がいつかを確認します。
+2. その行で **接続を切る** を押します。誰が切ったかは監査記録に残ります。
+3. 切った Pod やコンテナはもう接続できないため、作り直します。Kubernetes は `kubectl -n <namespace> delete pod <seat>`、単一サーバーは `docker stop <seat>`、`docker rm -v <seat>` の後に `scripts/test-ops.sh start` を実行します。
+
+`api`、`slack`、DB ホストの時計は NTP で合わせます。応答サーバーを止めるときは、処理中のターンを終えるまで `165` 秒待ちます。
 
 ## 設定ドキュメントのインポート・エクスポート [#설정-문서-가져오기내보내기]
 
-コンソールの**設定 > システム設定 > 設定の書き出し・取り込み**で、ワークスペースの設定を 1 つのファイルで別の設置へ移します。設置の設定を変更できるオーナーがログインして使います。同名の Web 経路はオーナー Web セッションのみ受け付け、API key・スクリプトは `403` です。
+コンソールの**設定 > システム設定 > 設定の書き出し・取り込み**で、ワークスペースの設定を 1 つのファイルで移します。ログインしたオーナーだけが使え、API key では `403` です。
 
-ファイルには、モデル接続、リポジトリ、MCP サーバー、ワークスペース全体の HTTP API 接続と許可・遮断アドレス、そして単独の設定のうち既定値から変えたものが入ります。登録したキー、トークン、ログイン情報は入らず、モデル接続のキーだけは見分けるための末尾 4 文字を記載します。MCP サーバーのアドレスは `?` の前までが入り、省いた部分には `?` だけが残ります。`?` より後ろにはキーが含まれることがあるためです。アドレスのパスとパスのルールは書かれたまま入るため、その中にキーがあればファイルにも入ります。ファイルを渡す前に、モデル接続、リポジトリ（`api_base` を含む）、MCP サーバーのアドレスのパス、API 接続と許可アドレスの `path_patterns`、API 接続の `fake_prefix` を確認してください。オフにした接続、外したリポジトリ、エージェント、チーム、メンバー、スキル、エージェント 1 つに置いた API 接続とアドレス、この設置のアドレスとアプリ連携（GitHub App、Slack アプリ、ログイン方法）も入りません。
+<Callout type="warn" title="アドレスのパスに書いたキーはファイルに残る">
+登録したキーとトークンはファイルに入りません。ただし、アドレスのパスとパスのルールは書かれたまま入ります。ファイルを渡す前に、モデル接続、リポジトリ（`api_base` を含む）、MCP サーバーのアドレスのパスと、`path_patterns`、`fake_prefix` を確認してください。
+</Callout>
 
-- **取り込み**: 適用する前に、追加するものと除くものを表示します。追加するものには、MCP サーバーで個別に許可したツール、API 接続のメソッドとパス、リポジトリの GitHub API のアドレス（`api_base`）が別にあればそのアドレス、プライベートアドレスかどうかも表示します。既存の設定は上書きしません。この設置のものと違う項目、変更する権限のない設定、プライベートアドレスの許可アドレス、ファイル保存先のない設置での監査ログのコピー、この設置が知らないタイムゾーンは除き、残りを追加します。監査ログの保管期間のようにプライマリーオーナーが決める設定は、プライマリーオーナーが取り込むときだけ入ります。
-- **取り込んだあと**: キーとトークンを入れ直し、MCP サーバーを 1 つずつ接続します。完了するまでエージェントは使えません。アドレスの `?` より後ろを省いたサーバーは、接続するときにその部分を入力します。
-- **リポジトリのアドレス**: 取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback や設置自身のアドレスの場合、または名前が解決されない場合は、何も取り込みません。
-- **空の設置の最初のデプロイ**: `SETTINGS_DOCUMENT` の設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）を一度だけ適用します。その後はコンソールで変更します。
-- **廃止された旧設定**: `PLATFORM_CONFIG_DIR`・`PLATFORM_LEGACY_CONFIG_DIR`・`SESSION_CATALOG_JSON`・`SLACK_API_URL`・`SLACK_EVENTS_PUBLIC_URL` およびバージョン 1 ドキュメントの `mcp_servers`・`profiles` は使用しません（Slack の通知を受け取るアドレスとワークスペース MCP サーバーはコンソールから登録）。`auth_kind: "github_app_explicit"` 行を含む DB は非対応の旧イメージへ戻さないでください。
+| 入るもの | 入らないもの |
+| --- | --- |
+| モデル接続（キーは末尾 4 文字だけ）、リポジトリ、MCP サーバー（アドレスは `?` の前まで） | 登録したキー、トークン、ログイン情報 |
+| ワークスペース全体の HTTP API 接続、許可・遮断アドレス | エージェント 1 つに置いた API 接続とアドレス、オフにした接続、外したリポジトリ |
+| 既定値から変えた設定 | エージェント、チーム、メンバー、スキル |
+| | この設置のアドレスとアプリ連携（GitHub App、Slack アプリ、ログイン方法） |
+
+- **取り込む前**: 追加するものと除くものを先に表示します。既存の設定は上書きしません。プライベートアドレスの許可アドレスと、変更する権限のない設定は除きます。プライマリーオーナーが決める設定は、プライマリーオーナーが取り込むときだけ入ります。
+- **取り込んだ後**: キーとトークンを入れ直し、MCP サーバーを 1 つずつ接続します。完了するまでエージェントは使えません。
+- **何も取り込まない場合**: リポジトリの git host が loopback や設置自身のアドレスに解決されるか、名前が解決されない場合です。
+- **空の設置の最初のデプロイ**: `SETTINGS_DOCUMENT` の設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）を一度だけ適用します。その後はコンソールで変えます。
+- **もう使わない値**: `PLATFORM_CONFIG_DIR`、`PLATFORM_LEGACY_CONFIG_DIR`、`SESSION_CATALOG_JSON`、`SLACK_API_URL`、`SLACK_EVENTS_PUBLIC_URL` は読みません。

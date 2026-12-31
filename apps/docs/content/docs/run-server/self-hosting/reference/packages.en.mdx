@@ -7,29 +7,28 @@ audience: "Installers"
 outcome: "Understand image, chart, and manifest fields"
 ---
 
+**Pin by digest rather than by a moving tag, and use the three images of one release together.** Read the digests and the chart version from the `release-manifest.json` attached to the GitHub Release. The packages need no sign-in.
+
 <a id="계약" />
-## Contract
+<a id="contract" />
+## Packages [#패키지-목록]
 
-Pin deployment inputs by digest rather than moving tags. Published images are indexes containing `linux/amd64` and `linux/arm64`. Use tags to locate commits, then deploy one matching source commit and all three image digests as a set.
+| Package | Location | Release tag |
+| --- | --- | --- |
+| api, scheduler, reconciler, slack | `ghcr.io/jeongjaesoon/werft-control-host` | `v<version>` |
+| worker | `ghcr.io/jeongjaesoon/werft-worker` | `v<version>` |
+| egress proxy | `ghcr.io/jeongjaesoon/werft-egress-proxy` | `v<version>` |
+| Helm chart | `oci://ghcr.io/jeongjaesoon/werft` | `<version>` (without `v`) |
 
-| Package | Location | `main` merge | `v*` tag |
-| --- | --- | --- | --- |
-| Images | `ghcr.io/jeongjaesoon/werft-control-host`, `werft-worker`, `werft-egress-proxy` | Tag `main-<12>` | Tag `v<version>` |
-| Helm chart | `oci://ghcr.io/jeongjaesoon/werft` | Version `<Chart.yaml version>-main-<12>` (only for commits that publish a chart) | Version `<version>` (without `v`) |
-
-Images are indexes containing `linux/amd64` and `linux/arm64`; pin installations by digest. Charts include the three image digests and worker runtime. Packages are downloadable without signing in. `<12>` is the first 12 characters of the commit SHA. Main versions have no meaningful ordering: select the commit of a successful Images workflow run (for a chart, one whose run also published the chart) and specify it exactly.
-
-| Image | Contents | Execution |
-|---|---|---|
-| `werft-control-host` | One `apps/control-host` executable serves api, scheduler, and reconciler roles. `--filter` installs only that app's dependency closure, excluding Agent SDK/Claude Code executable (the build checks that `node_modules/@anthropic-ai` is absent). Default uid 1000; only the scheduler role uses Compose `user: "0:0"` for root Docker socket access | `bun run apps/control-host/src/main.ts <role>` (default CMD: `api`) |
-| `werft-worker` | `--filter ./apps/worker` installs only the worker and its workspace dependency closure (no pg, drizzle, or web console packages). Agent SDK and bundled Claude Code (versions are `sdkVersion` and `cliVersion` in the release manifest's `workerRuntime`), git, non-root uid 1000, and precreated `/workspace` owned by 1000 (LocalDockerBackend volume contract). Build resolves the executable via `resolvePinnedClaudeExecutable()`, links it at `/usr/local/bin/claude`, and runs `claude --version` | `bun run apps/worker/src/main.ts` — claims one session using the scheduler-provided bootstrap identity in env, then runs the WorkerHost loop |
-| (scheduler role) | The only service mounting the Docker socket. Runs as root: socket ownership is equivalent to daemon-host root, and socket gids vary across daemons, making fixed uids less portable | In Compose, the supervisor (`main.ts scheduler`) requests a pass from a child process (`--serve`) every 5 seconds. Failed/killed passes end with their child; the next pass uses a new child ([execution](/run-server/self-hosting/explanation/isolation)). After 3 consecutive failures (excluding degraded exit 76), the loop exits 1 and `restart: unless-stopped` restarts it (visible in `compose ps`). Without a completed successful/degraded pass for 200 seconds, `main.ts scheduler --health` becomes unhealthy. Database stalls make the pass exit 1 itself: scheduler/reconciler use API-equivalent pool timeouts (connect 5 seconds, statement 10 seconds, read 20 seconds). After connection loss, store calls fail immediately. Database wait is bounded at roughly 45 seconds: failed statement (5+20 seconds) plus pass lock release (20 seconds). The 180-second pass timeout is an outer watchdog larger than that 45-second bound and one worker stop (stop timeout 120 seconds + request timeout 30 seconds). It kills other hangs and counts them as failures (Docker does not restart on unhealthy alone). These values are fixed in code |
-| `werft-egress-proxy` | Only `apps/egress-proxy` source (no dependencies, one stage). Code remains root-owned while execution uses uid 1000, preventing the proxy from changing next-start code | `bun run src/main.ts` — Compose `egress-proxy`, the only external path attached to every worker network |
+- The images hold both `linux/amd64` and `linux/arm64`. The containers run as uid 1000.
+- **Only the scheduler of a single server runs as root and holds the Docker socket.** Breaking into that container is the same as handing over root on the host.
+- The chart holds the digests of the three images and the worker runtime. Writing them in your values again, or using `--reuse-values`, overrides the new values of the next chart.
+- A `main-<commit>` tag is not a release. Use it only for testing, and do not pick one with Helm's `--devel`.
 
 <a id="릴리스-manifest-읽기" />
 ## Read a release manifest
 
-Each `v*` tag produces a GitHub Release with `release-manifest.json` attached. Operators need not search runs or artifacts. No checkout is required; `gh` and `jq` suffice. Set `TAG` below to the Release tag to inspect.
+Read it with `gh` and `jq`. No checkout of the repository is needed. Set `TAG` to the release you want.
 
 ```bash
 TAG=$(gh release view -R JeongJaeSoon/werft --json tagName --jq .tagName)   # latest release; or set a tag, e.g. TAG=v0.4.0
@@ -40,29 +39,24 @@ jq -r '"\(.chart.ref) \(.chart.version)"' "$TAG/release-manifest.json"     # cha
 helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(jq -r .chart.version "$TAG/release-manifest.json")"
 ```
 
-Because the repository is public, you can also download without `gh`: `mkdir -p "$TAG" && curl -fsSL -o "$TAG/release-manifest.json" "https://github.com/JeongJaeSoon/werft/releases/download/$TAG/release-manifest.json"`. To compare with the registry, pass a digest to `docker buildx imagetools inspect <image>@<digest>`.
+Because the repository is public, you can also download without `gh`: `mkdir -p "$TAG" && curl -fsSL -o "$TAG/release-manifest.json" "https://github.com/JeongJaeSoon/werft/releases/download/$TAG/release-manifest.json"`.
 
 | Field | Value |
 |---|---|
-| `schema` | Manifest format version, currently `1` |
 | `tag`, `commit` | Release tag and its commit (40-character hex) |
 | `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`; `<app>` is `control-host`, `worker`, or `egress-proxy` |
 | `images.<app>.digest` | Digest of the index containing both architectures. Pin deployment to it |
 | `images.<app>.platforms.amd64`, `.arm64` | Manifest digest for that architecture |
 | `workerRuntime` | Claude runtime in the worker image (`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`) |
-| `workerReleasedAt` | The `images.workers` `releasedAt` of the worker image: the committer time of the image's source commit (UTC, e.g. `2026-11-14T21:16:07Z`). For an older manifest without these fields, take the committer time of `commit` ([Upgrading an image-list installation](/run-server/self-hosting/upgrade-kubernetes#이미지-목록-설치의-upgrade)) |
+| `workerReleasedAt` | The `images.workers` `releasedAt` of the worker image. Installations that write the image list themselves use it ([Upgrading an image-list installation](/run-server/self-hosting/upgrade-kubernetes#이미지-목록-설치의-upgrade)) |
 | `chart.name`, `chart.version`, `chart.appVersion`, `chart.ref` | Chart published by the same run; `chart.ref` is its `oci://` location |
 
-Values come from digests reread and verified from the registry by `promote`, and charts read without signing in by `chart-publish`. Manifest generation also verifies the chart package's `Chart.yaml`/`values.yaml` contain matching digests and versions. An attached manifest is immutable. Rerunning the same tag with different content fails the job.
-
-Installers obtain image lines for [single-server installation](/run-server/self-hosting/single-server) from this manifest.
-
+<a id="main-패키지와-릴리스" />
+<a id="main-packages-and-releases" />
 <a id="이미지-출처-확인" />
 ## Verify where an image came from
 
-Published images carry build provenance (SLSA build provenance) signed by the Images workflow run that built them. Both the index digest and the manifest digest of each architecture are covered. Each per-architecture manifest digest also carries the image's package list (an SPDX SBOM). The signature uses a short-lived Sigstore certificate obtained with the run's GitHub OIDC token, so there is no public key to distribute. Attestations are stored only in GitHub attestations, not in the registry, so image digests and tags are unchanged. A release that release-detect finds only adds tags to digests `main` built, so that release digest's attestations are those of that `main` run. A release made by pushing a `v*` tag directly builds the images again, and the publish job of that run attests that build. Releases and digests published before this feature have no attestations.
-
-Verification is optional; no installation step requires it. It needs `gh`. Put values from `release-manifest.json` in the digests below. `SIGNER` pins the signing certificate's identity to this repository's Images workflow running on `main` or a `v*` tag. A signature made on a pull request branch of the same repository, or any other ref, does not pass. `gh` does not accept this regex together with `--signer-workflow`, so the workflow path is part of `SIGNER`.
+This check is optional. Published images carry a signed attestation that this repository's workflow built them. You need `gh`. Put the values from `release-manifest.json` in the digests.
 
 ```bash
 SIGNER='^https://github\.com/JeongJaeSoon/werft/\.github/workflows/images\.yml@refs/(heads/main|tags/v.+)$'
@@ -76,40 +70,16 @@ gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
   --format json --jq '.[0].verificationResult.statement.predicate.packages | length'   # SBOM package count
 ```
 
-Attestations are looked up by digest, so an image copied to your own registry is verified with the same command, with that address after `oci://`. The command fails for a digest without attestations; treat such a digest as having no evidence that this repository's workflow built it.
-
-<a id="main-패키지와-릴리스" />
-## Main packages and releases
-
-A `main` merge publishes images (a documentation-only push does not), but the chart is installed on kind and published only when that push changes the chart, an image build input or a deployment file, or while a release has no tag yet (or when this cannot be determined). Some `main` commits therefore have no chart.
-
-`main-<12>` is not a release. Confirm its Images run published all three images and the chart, then select the exact version. SHA strings are not chronological versions; do not use Helm `--devel` to choose the latest. An empty `unverifiedSources` array in a main publication confirms all source archives were checked. An absent field means no verification record exists. Official releases require all source archives to be verified before publication.
-
-Published charts include all three image digests and worker runtime. The Claude worker image's `images.workers` entry (repository, digest, runtime, `releasedAt`) is also in the chart's `files/release-images.json`, beside `files/next-workers.jq`, which builds the next values from them. Repeating these in installation values or using `--reuse-values` overrides the next chart's new values. Worker runtime consists of engine/SDK/CLI/profile digest scheme; it is distinct from the image digest.
-
-Published charts also carry test dependency examples under `examples/`. `test-deps.yaml` is PostgreSQL 16 and a LocalStack S3 that meets the `locked` contract, and `values-test.yaml` is the minimal values that install the chart over them. Neither is for production, as their first line says. Charts up to `v0.4.0` do not have them. [Test database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) shows how to use them.
-
-Nonempty `unverifiedSources` can mean the corresponding Debian sources were not actually archived. Do not treat this as the source-archive guarantee of an official release. Old `main-<12>` images from before multi-architecture publication may contain only amd64; check index platforms on ARM servers too. Do not combine three digests into a deployment set if publication is incomplete or a lookup failed.
+- **The command fails when there is no attestation.** Treat that digest as having no evidence that this repository built it.
+- `SIGNER` accepts only signatures of the workflow run on `main` or a `v*` tag. A signature made on a pull request branch does not pass.
+- To check an image you copied to your own registry, put its address after `oci://`.
 
 <a id="checkout-없이-설치하기-릴리스-번들" />
 ## Install without a checkout: release bundles
 
-GitHub Releases for `v*` include `werft-test-ops-<tag>.tar.gz`, containing Compose files, `scripts/test-ops.sh`, and example settings. Images are downloaded separately, pinned to the release's `release-manifest.json` digests. Bundles remove the checkout preparation and host Bun requirements from [single-server installation](/run-server/self-hosting/single-server). Commands from download through `deploy` are in [Get the release bundle in single-server installation](/run-server/self-hosting/single-server#릴리스-번들로-받기).
-
-| | Checkout installation | Bundle installation |
-|---|---|---|
-| Requirements | git, jq, curl, openssl, bun 1.4.5, checkout of deployment commit | docker, jq, curl, openssl, sha256sum, tar (with gzip) |
-| `init-config` `preflight` `deploy` `start` `stop` `status` `setup-link` `reset` `manifest` | Supported | Supported |
-| `upgrade` `backup` `reseed` `repin-moved-calls` `restore-drill` | Supported | Rejected; use a checkout |
+A single server can also be installed from the release bundle `werft-test-ops-<tag>.tar.gz` instead of a repository checkout. The bundle refuses `upgrade`, `backup`, `reseed`, `repin-moved-calls`, and `restore-drill`, so run those from a checkout. How to get it is in [Get the release bundle](/run-server/self-hosting/single-server#릴리스-번들로-받기).
 
 <a id="직접-빌드한-이미지의-runtime" />
 ## Runtime of custom-built images
 
-API and slack roles read current/previous worker runtime combinations from `WORKER_IMAGE_RUNTIME` and `WORKER_IMAGE_PREVIOUS_RUNTIME`. Do not type these manually: copy the `runtime` field from the worker digest JSON produced by images.yml (`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). When a release's runtime also carries `restorableRuntimes`, which the image does not print, keep it ([configuration reference](/run-server/self-hosting/reference/configuration)). The only current `engine` is `claude`; other names fail chart rendering with `images.worker.runtime.engine must be one of: claude`. Custom-built images lack that JSON. Extract it with the same command as images.yml:
-
-```bash
-docker run --rm -i --network none --entrypoint bun <worker-image> \
-  run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
-```
-
-[Custom registry builds](/run-server/self-hosting/build-images) retain your image digests throughout.
+Do not type the value of `WORKER_IMAGE_RUNTIME` by hand. Read it from the image. The command is in the [configuration reference](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정), and how to build images into your own registry is in [Custom registry builds](/run-server/self-hosting/build-images).
