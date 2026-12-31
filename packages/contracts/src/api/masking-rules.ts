@@ -31,10 +31,12 @@ export const maskingRuleNameSchema = z
   .transform((name) => name.normalize("NFC").trim())
   .pipe(z.string().min(1).max(100).refine(isStorableIdentifier, storable));
 
+const patternSchema = z.string().min(1).refine(isStorableIdentifier, storable);
+
 export const maskingRuleInputSchema = z.strictObject({
   /** Stands where a value was masked, for everyone who reads the text. */
   name: maskingRuleNameSchema,
-  regex: z.string().min(1).refine(isStorableIdentifier, storable),
+  regex: patternSchema,
   /**
    * True: the value is a key, so a push, an uploaded file and a skill that
    * holds it are refused. False: it is masked only where people read.
@@ -44,16 +46,22 @@ export const maskingRuleInputSchema = z.strictObject({
 export type MaskingRuleInput = z.infer<typeof maskingRuleInputSchema>;
 
 /** A rule as a settings file carries it. */
-export const maskingRuleFileSchema = maskingRuleInputSchema.omit({
-  name: true,
+export const maskingRuleFileSchema = z.strictObject({
+  regex: patternSchema,
+  blocks_push: z.boolean(),
 });
 export type MaskingRuleFile = z.infer<typeof maskingRuleFileSchema>;
 
-export const maskingRuleSchema = z.strictObject({
-  id: z.uuid(),
+export const maskingRepositoryRuleSchema = z.strictObject({
   name: z.string(),
   regex: z.string(),
   blocks_push: z.boolean(),
+});
+export type MaskingRepositoryRule = z.infer<typeof maskingRepositoryRuleSchema>;
+
+export const maskingRuleSchema = z.strictObject({
+  id: z.uuid(),
+  ...maskingRepositoryRuleSchema.shape,
   /** Moves with every change: the `If-Match` of the next one. */
   revision: revisionSchema,
   /** The company repository has a rule of this name, which is used instead. */
@@ -62,13 +70,6 @@ export const maskingRuleSchema = z.strictObject({
   updated_at: timestampSchema,
 });
 export type MaskingRule = z.infer<typeof maskingRuleSchema>;
-
-export const maskingRepositoryRuleSchema = z.strictObject({
-  name: z.string(),
-  regex: z.string(),
-  blocks_push: z.boolean(),
-});
-export type MaskingRepositoryRule = z.infer<typeof maskingRepositoryRuleSchema>;
 
 export const maskingRuleFileIssueSchema = z.strictObject({
   /** Counted from 1; null for the file as a whole. */
@@ -118,7 +119,7 @@ export const maskingRuleListSchema = z.strictObject({
 export type MaskingRuleList = z.infer<typeof maskingRuleListSchema>;
 
 export const previewMaskingRuleRequestSchema = z.strictObject({
-  regex: maskingRuleInputSchema.shape.regex,
+  regex: patternSchema,
   blocks_push: z.boolean(),
   /** A value the rule is meant to mask. Tried, never stored. */
   example: z.string().min(1).optional(),

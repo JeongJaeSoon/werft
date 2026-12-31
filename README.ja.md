@@ -29,7 +29,7 @@ scripts/local.sh up --fake-model
 
 初回はイメージをビルドするため、10 分ほどかかる場合があります。終わったら <http://127.0.0.1:3000> を開き、[デモアカウント](docs/quickstart.md#웹-콘솔-데모-계정)（韓国語のページ）でログインします。fake モデルは Anthropic の key が不要で、スクリプトどおりにだけ応答します。`scripts/local.sh down` はスタックと**すべてのデータ**を削除します。
 
-実際の Claude を使う方法や API key の発行は、[ローカル試験サーバーの起動](https://jeongjaesoon.github.io/werft/ja/run-server/dev-server/)をご覧ください。
+実際の Claude を使う方法や API key の発行は、[ローカル試験サーバーの起動](https://jeongjaesoon.github.io/werft/ja/getting-started/quickstart/)をご覧ください。
 
 ## ドキュメント
 

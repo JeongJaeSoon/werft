@@ -15,7 +15,7 @@ export const heldFileNameSchema = z
   .optional()
   .meta({
     description:
-      "Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.",
+      "Present when the file cannot be downloaded for its name. `secret`: a masking rule that also blocks pushes found something in it. `path` has a marker there, so two files may have one `path`. `unchecked`: the rules could not check it.",
   });
 
 /**

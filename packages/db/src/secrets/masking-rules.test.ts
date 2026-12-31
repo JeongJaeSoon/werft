@@ -573,7 +573,13 @@ describe("the rules a text is checked by", () => {
         await Bun.sleep(0);
       }
     })();
+    /** Between two changes, so that texts go before, during and after each. */
+    const moreSent = async () => {
+      const before = shown.length;
+      while (shown.length < before + 2) await Bun.sleep(1);
+    };
     try {
+      await moreSent();
       for (const regex of ["HB-\\d{6}", "HB-[0-9]+", "HB-[0-9]{6}"]) {
         const saved = await rules.update(
           callerOf(admin),
@@ -582,6 +588,7 @@ describe("the rules a text is checked by", () => {
           String(rule.revision),
         );
         rule = saved.rule;
+        await moreSent();
       }
       // From the screen to the company file, and back.
       await db.transaction(async (tx) => {
@@ -589,16 +596,15 @@ describe("the rules a text is checked by", () => {
         await tx.delete(maskingRules);
         await moveSet(tx as unknown as Database, ws);
       });
-      const before = shown.length;
-      while (shown.length < before + 3) await Bun.sleep(1);
+      await moreSent();
       await rules.add(callerOf(admin), CUSTOMER);
       await followed({ file: "version = 1" });
       await db.transaction((tx) => moveSet(tx as unknown as Database, ws));
+      await moreSent();
     } finally {
       changing = false;
       await sending;
     }
-    expect(shown.length).toBeGreaterThan(5);
     expect(
       shown.filter((text) => !text.startsWith("고객 [가린 값: 고객 번호],")),
     ).toEqual([]);

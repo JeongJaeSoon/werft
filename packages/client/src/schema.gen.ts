@@ -15091,7 +15091,7 @@ export interface components {
                 /** @description Where the agent made it, from the session's workspace. */
                 path: string;
                 /**
-                 * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.
+                 * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule that also blocks pushes found something in it. `path` has a marker there, so two files may have one `path`. `unchecked`: the rules could not check it.
                  * @enum {string}
                  */
                 held?: "secret" | "unchecked";
@@ -15347,7 +15347,7 @@ export interface components {
                 /** @description Where the agent made it, from the session's workspace. */
                 path: string;
                 /**
-                 * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.
+                 * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule that also blocks pushes found something in it. `path` has a marker there, so two files may have one `path`. `unchecked`: the rules could not check it.
                  * @enum {string}
                  */
                 held?: "secret" | "unchecked";
@@ -16788,7 +16788,7 @@ export interface components {
                         /** @description Where the agent made it, from the session's workspace. */
                         path: string;
                         /**
-                         * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.
+                         * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule that also blocks pushes found something in it. `path` has a marker there, so two files may have one `path`. `unchecked`: the rules could not check it.
                          * @enum {string}
                          */
                         held?: "secret" | "unchecked";
@@ -23228,7 +23228,7 @@ export interface components {
             items: {
                 path: string;
                 /**
-                 * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.
+                 * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule that also blocks pushes found something in it. `path` has a marker there, so two files may have one `path`. `unchecked`: the rules could not check it.
                  * @enum {string}
                  */
                 held?: "secret" | "unchecked";
@@ -30356,7 +30356,7 @@ export interface components {
                     /** @description Where the agent made it, from the session's workspace. */
                     path: string;
                     /**
-                     * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule of the workspace that also blocks pushes found something in it, which `path` has a marker for, so two files may have one `path`. `unchecked`: the rules could not check it, and `path` says so. Absent otherwise.
+                     * @description Present when the file cannot be downloaded for its name. `secret`: a masking rule that also blocks pushes found something in it. `path` has a marker there, so two files may have one `path`. `unchecked`: the rules could not check it.
                      * @enum {string}
                      */
                     held?: "secret" | "unchecked";
