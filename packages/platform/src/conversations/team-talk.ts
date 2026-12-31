@@ -134,7 +134,7 @@ export function createTeamTalkService(
       agentId: string,
       query: ReadTeamTalkQuery,
     ): Promise<ReadTeamTalkResponse> {
-      const { team, conversationId, viewer } = await reached(
+      const { team, conversationId, topicId, viewer } = await reached(
         caller,
         agentId,
         "conversation.view",
@@ -164,6 +164,7 @@ export function createTeamTalkService(
       const said = [...messages];
       return {
         team,
+        topic_id: topicId,
         open,
         rollout_on,
         next_cursor: nextCursor,

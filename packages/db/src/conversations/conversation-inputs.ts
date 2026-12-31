@@ -389,11 +389,17 @@ export function createPostgresConversationInputStore(
       // An input that opened its topic was inserted in the topic's own
       // transaction, whose now() both rows' defaults took.
       const [earlier] = rowsOf<
-        InputRow & { same_body: boolean; opened_topic: boolean; floor: boolean }
+        InputRow & {
+          same_body: boolean;
+          same_conversation: boolean;
+          opened_topic: boolean;
+          floor: boolean;
+        }
       >(
         await tx.execute(sql`
           SELECT i.id, i.topic_id, i.seq, i.requester_id, i.slack_mirror,
             COALESCE(i.body_sha256, sha256(convert_to(i.body, 'UTF8'))) = ${bodyHash} AS same_body,
+            t.conversation_id = ${request.conversationId}::uuid AS same_conversation,
             t.created_at = i.received_at AS opened_topic, t.floor
           FROM conversation_inputs i
           JOIN conversation_topics t ON t.id = i.topic_id
@@ -410,10 +416,11 @@ export function createPostgresConversationInputStore(
           return { outcome: "body_mismatch" };
         }
         const sameTopic =
-          request.topicId === null
+          earlier.same_conversation &&
+          (request.topicId === null
             ? earlier.opened_topic || earlier.floor
             : (!earlier.opened_topic || earlier.floor) &&
-              earlier.topic_id === request.topicId.toLowerCase();
+              earlier.topic_id === request.topicId.toLowerCase());
         return sameTopic
           ? { outcome: "replayed", receipt: receiptOf(earlier) }
           : { outcome: "topic_mismatch" };

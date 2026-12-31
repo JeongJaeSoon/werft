@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  clientMessageIdSchema,
   parseUserId,
   SESSION_SCOPE_VALUES,
   type WorkspaceRole,
@@ -27,6 +28,7 @@ import {
   talkLines as lines,
   teamTalkScene,
 } from "../testing/team-talk.ts";
+import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
 import { turnClosedToAsker } from "./turn-asker.ts";
 
 let client: PGlite;
@@ -157,6 +159,7 @@ describe("an agent's talk with its team", () => {
     const read = await s.readAs(mina);
     expect(read).toMatchObject({
       team: { id: await fixtureTeam(db, s.workspaceId) },
+      topic_id: null,
       items: [],
       open: false,
       next_cursor: null,
@@ -180,7 +183,8 @@ describe("an agent's talk with its team", () => {
   test("is another talk for another team, and the one before again once its team is back", async () => {
     const s = await scene();
     const mina = await s.teammate();
-    await (await s.write(mina)).writeOnWeb("ours alone");
+    const { receipt } = await (await s.write(mina)).writeOnWeb("ours alone");
+    expect((await s.readAs(mina)).topic_id).toBe(receipt.topicId);
     const others = await s.anotherTeam();
     await s.manage(others.teamId);
     expect(await refusedAs(s.readAs(mina))).toBe("NOT_FOUND");
@@ -188,6 +192,7 @@ describe("an agent's talk with its team", () => {
     expect(await refusedAs(s.postAs(mina, "still me"))).toBe("NOT_FOUND");
     expect(await s.readAs(others.lead)).toMatchObject({
       team: { id: others.teamId },
+      topic_id: null,
       items: [],
     });
     await (await s.write(others.lead)).writeOnWeb("a new start");
@@ -383,5 +388,45 @@ describe("a message to an agent in its talk with its team", () => {
     expect(read.items[0]).toMatchObject({
       not_started: { reason: "no_active_settings" },
     });
+  });
+
+  test("is refused under a key its writer used in another conversation with the agent", async () => {
+    const s = await scene();
+    const mina = await s.teammate();
+    const inputs = createPostgresConversationInputStore(db);
+    const dm = await s.person({
+      linked: false,
+      userId: parseUserId(idOf(mina)),
+    });
+    const inDm = (key: string) =>
+      inputs.takeWebInput({
+        workspaceId: s.workspaceId,
+        agentId: s.agentId,
+        requesterUserId: idOf(mina),
+        conversationId: dm.conversationId,
+        topicId: null,
+        clientMessageId: clientMessageIdSchema.parse(key),
+        body: "hello",
+      });
+    const key = randomUUID();
+    const taken = await inDm(key);
+    if (taken.outcome !== "taken") throw new Error(taken.outcome);
+    const refused = await s.postAs(mina, "hello", key).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    const { message, details } = refused as Error & { details?: unknown };
+    const told = JSON.stringify([message, details]);
+    for (const of of [taken.receipt.inputId, taken.receipt.topicId, "hello"]) {
+      expect(told).not.toContain(of);
+    }
+    expect((await s.readAs(mina)).items).toEqual([]);
+    expect(s.started).toEqual([]);
+    // Each conversation answers the key it took, and the DM none of the talk's.
+    expect((await inDm(key)).outcome).toBe("replayed");
+    const ours = randomUUID();
+    await s.postAs(mina, "hello", ours);
+    expect(await inDm(ours)).toEqual({ outcome: "topic_mismatch" });
   });
 });

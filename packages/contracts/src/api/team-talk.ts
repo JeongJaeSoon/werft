@@ -56,6 +56,10 @@ const teamTalkItemSchema = z.discriminatedUnion("kind", [
 export const readTeamTalkResponseSchema = z
   .object({
     team: z.object({ id: z.uuid(), name: z.string() }).strict(),
+    topic_id: conversationTopicIdSchema.nullable().meta({
+      description:
+        "The topic of what is written in the talk itself, its threads apart: what an owner hides the talk by. Null until something is written there, and again once it was hidden.",
+    }),
     items: z.array(teamTalkItemSchema).meta({
       description:
         "What stands in the talk itself, oldest first; `next_cursor` reads the ones before.",

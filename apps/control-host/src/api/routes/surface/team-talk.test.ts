@@ -28,6 +28,7 @@ const draftPath = `${talkPath}/task-drafts/${randomUUID()}/start`;
 
 const TALK = readTeamTalkResponseSchema.parse({
   team: { id: randomUUID(), name: "Platform" },
+  topic_id: randomUUID(),
   items: [],
   next_cursor: null,
   open: false,

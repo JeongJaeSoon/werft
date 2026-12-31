@@ -137,7 +137,7 @@ export async function webMessageAnswer(
     case "conflict":
       throw new SessionServiceError(
         "IDEMPOTENCY_CONFLICT",
-        "This client_message_id was sent before with another body, file_ids or topic_id",
+        "This client_message_id was sent before with another body, file_ids or topic_id, or in another conversation",
       );
     case "invalid":
       throw new SessionServiceError("BAD_REQUEST", `Invalid ${received.field}`);

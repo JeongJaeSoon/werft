@@ -58,6 +58,7 @@ import {
   type HandoffWorld,
   handoffSessions,
   handoffWorld,
+  hidingBy,
   makeReceiverPrivate,
 } from "../../../testing/handoffs.ts";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
@@ -443,6 +444,55 @@ describe("what was said stays behind", () => {
     const third = await wentOn(await goOn(colleague, second.session_id));
     expect(third.not_carried).toBeNull();
     expect(await carriedInto(third.session_id)).toEqual([
+      {
+        asked: "Now the closed ones.",
+        answered: "Let me look.\n\nClosed ones too.",
+      },
+    ]);
+  });
+});
+
+describe("a thread an owner hid", () => {
+  const hide = async (id: string, keep: string[] = []) =>
+    hidingBy(
+      db,
+      world.workspaceId,
+      await person(db, world.workspaceId, "owner"),
+    ).hide(id, keep);
+
+  test("is not named as the one that goes on, and takes no message", async () => {
+    const id = await endedThread(world.asker);
+    const hidden = await wentOn(await goOn(colleague, id));
+    await hide(hidden.session_id);
+    expect(await place(world.asker, id)).toMatchObject({ continued_by: null });
+    const next = await wentOn(await goOn(world.asker, id));
+    expect(next.created).toBe(true);
+    expect(next.session_id).not.toBe(hidden.session_id);
+    expect(await place(world.asker, id)).toMatchObject({
+      continued_by: next.session_id,
+    });
+  });
+
+  test("is not named as the one a kept thread goes on from", async () => {
+    const id = await endedThread(world.asker);
+    const next = await wentOn(await goOn(colleague, id));
+    await hide(id, [next.session_id]);
+    expect(await place(world.asker, next.session_id)).toMatchObject({
+      conversation: { id: room },
+      continues: null,
+    });
+  });
+
+  test("gives no words to a new thread through one that was kept", async () => {
+    const id = await endedThread(world.asker);
+    const kept = await wentOn(await goOn(colleague, id));
+    await endLastTurn(db, kept.session_id as SessionId, "completed", {
+      result: "Closed ones too.",
+    });
+    await end(kept.session_id);
+    await hide(id, [kept.session_id]);
+    const next = await wentOn(await goOn(colleague, kept.session_id));
+    expect(await carriedInto(next.session_id)).toEqual([
       {
         asked: "Now the closed ones.",
         answered: "Let me look.\n\nClosed ones too.",

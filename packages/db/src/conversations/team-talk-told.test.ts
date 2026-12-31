@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import type {
-  Caller,
-  ConversationToolTurn,
-  SessionViewer,
+import {
+  type Caller,
+  type ConversationToolTurn,
+  type SessionViewer,
+  wouldAllow,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -244,6 +245,23 @@ describe("a draft of work in a team's talk", () => {
   });
 });
 
+test("a Slack guest does not open a team's talk before its first message", async () => {
+  const s = await teamTalkScene(db);
+  const guest = await s.teammate();
+  await linkSlackAccount(db, {
+    workspaceId: s.workspaceId,
+    agentId: s.agentId,
+    userId: idOf(guest),
+    kind: "guest",
+  });
+  await withGuestUseOpen(async () => {
+    expect(await refusedAs(s.readAs(await s.teammate()))).toBe("allowed");
+    expect(await refusedAs(s.readAs(guest))).toBe("NOT_FOUND");
+    expect(await refusedAs(s.threadsAs(guest))).toBe("NOT_FOUND");
+    expect(await refusedAs(s.postAs(guest, "me too"))).toBe("NOT_FOUND");
+  });
+});
+
 test("a Slack guest is in no team's talk, though guests may use agents", async () => {
   const s = await talking();
   await s.talk.writeOnWeb("hello");
@@ -261,4 +279,18 @@ test("a Slack guest is in no team's talk, though guests may use agents", async (
     ]);
   expect(await all(s.mina)).toEqual(["allowed", "allowed", "allowed"]);
   expect(await all(s.jun)).toEqual(["NOT_FOUND", "NOT_FOUND", "NOT_FOUND"]);
+  // As a session's conversation and going on from it ask, past the talk's API.
+  const decided = (who: Caller) =>
+    withGuestUseOpen(() =>
+      Promise.all(
+        (["conversation.view", "conversation.post"] as const).map((action) =>
+          wouldAllow(s.authorization, who, action, {
+            kind: "conversation",
+            id: s.talk.conversationId,
+          }),
+        ),
+      ),
+    );
+  expect(await decided(s.mina)).toEqual([true, true]);
+  expect(await decided(s.jun)).toEqual([false, false]);
 });

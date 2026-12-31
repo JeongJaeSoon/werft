@@ -201,11 +201,15 @@ describe("a team's talk an owner hid a part of", () => {
       expect(threadIds(threads)).toEqual([s.second.sessionId]);
       expect(threads.counts).toEqual({ waiting: 0, working: 0, resting: 1 });
     }
-    await s.hide(s.said.topicId);
+    const { topic_id: talkTopic } = await s.readAs(jun);
+    expect(talkTopic).toBe(s.said.topicId);
+    await s.hide(talkTopic ?? "");
+    expect((await s.readAs(jun)).topic_id).toBeNull();
     // What the thread that stays came to is still told in the talk.
     expect(talkLines(await s.readAs(jun))).toEqual(["> Twelve."]);
     expect(threadIds(await s.threadsAs(jun))).toEqual([s.second.sessionId]);
-    await (await s.write(jun)).writeOnWeb("a new day");
+    const { receipt } = await (await s.write(jun)).writeOnWeb("a new day");
+    expect((await s.readAs(s.mina)).topic_id).toBe(receipt.topicId);
     expect(talkLines(await s.readAs(s.mina))).toEqual([
       "> Twelve.",
       "a new day",

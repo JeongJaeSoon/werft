@@ -38,8 +38,10 @@ export type TeamThreadRow = Omit<TeamThread, "place"> & {
  */
 export interface TeamTalkReadStore {
   /**
-   * The team managing the agent now, its talk once one began, and whether the
-   * person is inside the agent; null when no team manages it.
+   * The team managing the agent now, its talk once one began, the topic what
+   * is written in the talk itself goes to (null until something is, and again
+   * once an owner hid it), and whether the person is inside the agent; null
+   * when no team manages it.
    */
   teamTalk(input: {
     workspaceId: string;
@@ -48,6 +50,7 @@ export interface TeamTalkReadStore {
   }): Promise<{
     team: { id: string; name: string };
     conversationId: ConversationId | null;
+    topicId: ConversationTopicId | null;
     inside: boolean;
   } | null>;
   /**

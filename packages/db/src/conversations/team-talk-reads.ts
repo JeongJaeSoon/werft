@@ -104,14 +104,17 @@ export function createPostgresTeamTalkReadStore(
         id: string;
         name: string;
         conversation_id: ConversationId | null;
+        topic_id: ConversationTopicId | null;
         inside: boolean;
       }>(
         await db.execute(sql`
-          SELECT mt.id, mt.name, c.id AS conversation_id,
+          SELECT mt.id, mt.name, c.id AS conversation_id, tp.id AS topic_id,
             ${insideAgent(db, workspaceId, sql`${userId}::uuid`, sql`a.id`)} AS inside
           FROM agents a JOIN member_teams mt ON mt.id = a.managing_team_id
           LEFT JOIN conversations c ON c.agent_id = a.id AND c.kind = 'team'
             AND c.managing_team_id = a.managing_team_id
+          LEFT JOIN conversation_topics tp ON tp.conversation_id = c.id
+            AND tp.floor
           WHERE a.workspace_id = ${workspaceId}::uuid
             AND a.id = ${agentId}::uuid AND a.deleted_at IS NULL
             -- The assistant's team is a name alone: no one is in it.
@@ -122,6 +125,7 @@ export function createPostgresTeamTalkReadStore(
         : {
             team: { id: row.id, name: row.name },
             conversationId: row.conversation_id,
+            topicId: row.topic_id,
             inside: row.inside,
           };
     },
