@@ -1,0 +1,17 @@
+### 쓰지 않는 표와 열을 DB에서 지우는 릴리스
+
+앞선 판에서 없앤 기능이 DB에 남긴 표 10개와 열 16개를 지운다. **지운 값은 되살릴 수 없다.** `vPREVIOUS`로 되돌려도 돌아오지 않는다. 무엇을 지우는지는 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-열을-db에서-지우는-릴리스)에 있다.
+
+올리기 전에 그 절의 `count.sql`로 값이 있는지 본다. 나온 줄이 없으면 할 일은 없다.
+
+```bash
+psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f count.sql
+```
+
+줄이 있고 그 값을 남기고 싶으면 같은 절의 `take-out.sql`로 꺼낸다.
+
+```bash
+psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f take-out.sql > old-values.txt
+```
+
+값이 들어 있어도 업그레이드는 멈추지 않는다. `vPREVIOUS`로 되돌릴 수 있다.

@@ -1,0 +1,13 @@
+#### Release that removes the old addresses of the Slack conversation switch and unused response fields [#slack-대화-스위치의-옛-주소와-쓰지-않는-응답-필드를-지우는-릴리스]
+
+This release removes from the API the addresses that got new names in an earlier release, and response fields that no longer have a value. **If you have a program that calls the Werft API, change it by the table below before you upgrade.** The new addresses answer from `v0.8.0` on, so you can switch early. If you use only the console and Slack, there is nothing to do.
+
+| Where | Removed | Use instead |
+| --- | --- | --- |
+| Addresses of the Slack conversation switch | `/v1/agents/{id}/slack/notice`, `/v1/agents/{id}/slack/notice/rollout` (now `404`) | `/v1/agents/{id}/slack/conversation`, `/v1/agents/{id}/slack/conversation/rollout` |
+| An agent | `audience_limited` (it was always `true`) | Nothing. `audience_limited` in a session's sharing (`GET /v1/sessions/{id}/share`) stays |
+| `target` in `GET /v1/watches` and `GET /v1/sessions/{id}/restarts` | `branch` | `repository`, `pull_request_number`, `commit_sha` |
+
+- `branch` had a value only on an old wait for a push whose pull request was never opened. If one is left, the console shows it under **Watching** by its repository and what it waits for, without the branch name.
+- Reload any console that was open during the upgrade.
+- You can roll back to `vPREVIOUS`.

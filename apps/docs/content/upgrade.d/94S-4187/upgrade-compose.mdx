@@ -1,0 +1,13 @@
+#### Slack 대화 스위치의 옛 주소와 쓰지 않는 응답 필드를 지우는 릴리스
+
+앞선 판에서 새 이름으로 바꾼 주소와, 이제 채울 값이 없는 응답 필드를 API에서 지운다. **Werft API를 직접 부르는 프로그램이 있으면 올리기 전에 아래 표를 보고 고친다.** 새 주소는 `v0.8.0`부터 답하므로 미리 바꿔도 된다. 콘솔과 Slack만 쓰면 할 일이 없다.
+
+| 어디 | 지운 것 | 대신 쓰는 것 |
+| --- | --- | --- |
+| Slack 대화 스위치의 주소 | `/v1/agents/{id}/slack/notice`, `/v1/agents/{id}/slack/notice/rollout`(이제 `404`) | `/v1/agents/{id}/slack/conversation`, `/v1/agents/{id}/slack/conversation/rollout` |
+| 에이전트 | `audience_limited`(늘 `true`였다) | 없음. 세션의 공유 범위(`GET /v1/sessions/{id}/share`)에 있는 `audience_limited`는 그대로다 |
+| `GET /v1/watches`와 `GET /v1/sessions/{id}/restarts`의 `target` | `branch` | `repository`, `pull_request_number`, `commit_sha` |
+
+- `branch`는 PR이 열리지 않은 push를 기다리던 옛 대기에만 값이 있었다. 그런 대기가 남아 있으면 콘솔의 **지켜보는 중**에 브랜치 이름 없이 저장소와 기다리는 일로 보인다.
+- 열어 둔 콘솔은 올린 뒤 새로 고친다.
+- `vPREVIOUS`로 되돌릴 수 있다.

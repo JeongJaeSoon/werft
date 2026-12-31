@@ -1,0 +1,88 @@
+#### 使わないテーブルと列を DB から削除するリリース [#쓰지-않는-표와-열을-db에서-지우는-릴리스]
+
+前の版でなくした機能が DB に残したテーブル 10 個と列 16 個を削除します。**削除した値は元に戻せません。** `vPREVIOUS` に戻しても戻らず、上げる前に取ったバックアップにだけ残ります。値が入っていてもアップグレードは止まりません。会話、エージェントとその設定、監査記録、使用量と費用はそのまま残ります。
+
+人が決めた値や、記録として見る可能性がある値は次の場所にありました。どれも `vPREVIOUS` は読みません。
+
+| 何 | 削除するテーブルや列 |
+| --- | --- |
+| エージェントごとに決めた PR の文章の形式とテンプレート | `agent_pull_request_settings` |
+| ワークスペースの PR の文章の設定 | `github_workspace_settings.pull_request`、`pull_request_revision` |
+| モデル接続に書いたモデルの系列 | `provider_connections.model_families` |
+| 新しいモデルへの自動移行をオフにしたことと、移行できなかった理由 | `agents.auto_model_migration`、`model_migration_failed_revision`、`model_migration_failure`、`model_migration_failed_at` |
+| オペレーター API キーと組織 API キーの最大日数 | `login_settings.operator_key_max_days`、`org_admin_key_max_days` |
+| エージェント設定の版に書いたメモ | `agent_releases.note` |
+| エージェントのメモを人が確認して移した記録 | `memory_candidates`、`memory_candidate_releases`、`memory_promotions`、`memory_derivations`、`memory_tombstones` |
+
+残りはサーバーが自分で書いていた値なので、残すものはありません: `bootstrap_token_uses`、`judgment_buffer_overflows`、`slack_thread_bot_turns`、`workers`、`provider_connections.auto_mode`、`provider_usage.first_header_ms`、`session_event_archives.activity`、`session_event_archives.activity_through`、`session_links.visibility`、`agent_github_settings.push_approval`。
+
+API キーの最大日数は、キーを作るときにだけ使われていました。すでに作ったキーの有効期限は変わりません。
+
+**上げる前に、値があるかを確認してください。** 次を `count.sql` として保存します。
+
+```sql
+SELECT place, count FROM (
+  SELECT 'agent_pull_request_settings' AS place, count(*) AS count FROM agent_pull_request_settings
+  UNION ALL
+  SELECT 'github_workspace_settings.pull_request', count(*) FROM github_workspace_settings WHERE pull_request IS NOT NULL
+  UNION ALL
+  SELECT 'provider_connections.model_families', count(*) FROM provider_connections WHERE model_families IS NOT NULL
+  UNION ALL
+  SELECT 'agents.auto_model_migration', count(*) FROM agents WHERE NOT auto_model_migration OR model_migration_failure IS NOT NULL
+  UNION ALL
+  SELECT 'login_settings', count(*) FROM login_settings WHERE operator_key_max_days IS DISTINCT FROM 365 OR org_admin_key_max_days IS DISTINCT FROM 90
+  UNION ALL
+  SELECT 'agent_releases.note', count(*) FROM agent_releases WHERE note IS NOT NULL
+  UNION ALL
+  SELECT 'memory_candidates', count(*) FROM memory_candidates
+  UNION ALL
+  SELECT 'memory_candidate_releases', count(*) FROM memory_candidate_releases
+  UNION ALL
+  SELECT 'memory_promotions', count(*) FROM memory_promotions
+  UNION ALL
+  SELECT 'memory_derivations', count(*) FROM memory_derivations
+  UNION ALL
+  SELECT 'memory_tombstones', count(*) FROM memory_tombstones
+) AS kept
+WHERE count > 0
+ORDER BY place;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < count.sql
+```
+
+**行が出なければ、この節で行うことはありません。** 行が出て、その値を残したい場合は、次を `take-out.sql` として保存し、上げる前に取り出してください。1 行に 1 つずつ、どこの値かと JSON が出ます。
+
+```sql
+SELECT 'agent_pull_request_settings' AS place, to_jsonb(t) AS value FROM agent_pull_request_settings t
+UNION ALL
+SELECT 'github_workspace_settings.pull_request', jsonb_build_object('workspace_id', workspace_id, 'pull_request', pull_request, 'pull_request_revision', pull_request_revision) FROM github_workspace_settings WHERE pull_request IS NOT NULL
+UNION ALL
+SELECT 'provider_connections.model_families', jsonb_build_object('id', id, 'model_families', model_families) FROM provider_connections WHERE model_families IS NOT NULL
+UNION ALL
+SELECT 'agents.auto_model_migration', jsonb_build_object('id', id, 'name', name, 'auto_model_migration', auto_model_migration, 'model_migration_failed_revision', model_migration_failed_revision, 'model_migration_failure', model_migration_failure, 'model_migration_failed_at', model_migration_failed_at) FROM agents WHERE NOT auto_model_migration OR model_migration_failure IS NOT NULL
+UNION ALL
+SELECT 'login_settings', jsonb_build_object('operator_key_max_days', operator_key_max_days, 'org_admin_key_max_days', org_admin_key_max_days) FROM login_settings WHERE operator_key_max_days IS DISTINCT FROM 365 OR org_admin_key_max_days IS DISTINCT FROM 90
+UNION ALL
+SELECT 'agent_releases.note', jsonb_build_object('id', id, 'agent_id', agent_id, 'note', note) FROM agent_releases WHERE note IS NOT NULL
+UNION ALL
+SELECT 'memory_candidates', to_jsonb(t) FROM memory_candidates t
+UNION ALL
+SELECT 'memory_candidate_releases', to_jsonb(t) FROM memory_candidate_releases t
+UNION ALL
+SELECT 'memory_promotions', to_jsonb(t) FROM memory_promotions t
+UNION ALL
+SELECT 'memory_derivations', to_jsonb(t) FROM memory_derivations t
+UNION ALL
+SELECT 'memory_tombstones', to_jsonb(t) FROM memory_tombstones t;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < take-out.sql > old-values.txt
+```
+
+- `vPREVIOUS` に戻せます。削除したテーブルと列は、戻した版も使いません。
+- 自分で作った view や外部キーがこのテーブルや列を参照していると、migrate が `cannot drop` で止まります。その view やキーを削除して同じコマンドをもう一度実行すると、続きから終わります。

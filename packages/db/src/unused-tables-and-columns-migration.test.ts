@@ -1,0 +1,208 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  apiKeyLifetime,
+  findApiKey,
+} from "./access-control/api-key-records.ts";
+import { migrate } from "./migrate.ts";
+import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
+import type { Database } from "./queries.ts";
+import * as schema from "./schema.ts";
+import { diffCatalogs, readCatalog } from "./schema-drift.ts";
+import {
+  migrationsThrough,
+  migrationsWhere,
+} from "./testing/migrations-through.ts";
+import { type ReleaseData, restoreRows } from "./testing/release-data.ts";
+import {
+  DROPPED_TABLES,
+  fillUnusedValues,
+  KEPT_PLACES,
+  keptValuesSql,
+  UNUSED_GO,
+} from "./testing/unused-values.ts";
+import { UPGRADE_GUIDES } from "./testing/way-back.ts";
+
+/**
+ * An installation of v0.6.21 whose every dropped table and column holds a
+ * value: the guide's SQL finds and takes out what a person set, the upgrade
+ * goes through and ends at an empty database's schema, and the audit, the
+ * cost and the keys stay as they were.
+ */
+
+const release = JSON.parse(
+  readFileSync(
+    join(
+      import.meta.dir,
+      "../../../tests/fixtures/golden/db/release-data.json",
+    ),
+    "utf8",
+  ),
+) as ReleaseData;
+
+type Rows = Record<string, unknown>[];
+
+let old: PGlite;
+let empty: PGlite;
+let atRelease: string;
+let before: string;
+/** What the upgrade may not change, read before it. */
+let kept: Rows[];
+
+const rows = async (client: PGlite, sql: string) =>
+  (await client.query<Record<string, unknown>>(sql)).rows;
+
+const upTo = (migrationsFolder: string) =>
+  migrate(drizzle(old), { migrationsFolder });
+
+const readKept = () =>
+  Promise.all(
+    [
+      "SELECT * FROM authz_decisions ORDER BY id",
+      "SELECT to_jsonb(u) - 'first_header_ms' AS usage FROM provider_usage u",
+      "SELECT id, expires_at, revoked_at, kind FROM api_keys ORDER BY id",
+      "SELECT web_session_max_days, personal_key_max_days, agent_key_max_days FROM login_settings",
+      "SELECT id, holds_unassigned FROM member_teams ORDER BY id",
+    ].map((sql) => rows(old, sql)),
+  );
+
+/** What each guide's two statements answer on the database as it stands. */
+const byGuide = () =>
+  Promise.all(
+    UPGRADE_GUIDES.map(async (guide) => {
+      const { count, takeOut } = keptValuesSql(guide);
+      return { count: await rows(old, count), out: await rows(old, takeOut) };
+    }),
+  );
+
+beforeAll(async () => {
+  atRelease = migrationsWhere(({ tag }) => release.migrations.includes(tag));
+  before = migrationsThrough(UNUSED_GO, { exclusive: true });
+  empty = await migratedPGlite({ agentBudgets: false });
+  old = new PGlite();
+  await upTo(atRelease);
+  await restoreRows(old, release.tables);
+}, 120_000);
+
+afterAll(async () => {
+  await old?.close();
+  await empty?.close();
+  for (const folder of [atRelease, before]) {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("the guide's SQL finds nothing where no one set a value", async () => {
+  for (const { count, out } of await byGuide()) {
+    expect(count).toEqual([]);
+    expect(out).toEqual([]);
+  }
+});
+
+test("the guide's SQL finds every value someone set and takes it out, on v0.6.21 and on the release before this one", async () => {
+  await fillUnusedValues(old);
+  const answers = await byGuide();
+  await upTo(before);
+  answers.push(...(await byGuide()));
+  for (const { count, out } of answers) {
+    expect(count).toEqual(KEPT_PLACES.map((place) => ({ place, count: 1 })));
+    expect(out.map(({ place }) => place).sort()).toEqual(KEPT_PLACES);
+    const values = Object.fromEntries(
+      out.map(({ place, value }) => [place, value]),
+    );
+    expect(values).toMatchObject({
+      agent_pull_request_settings: { template: "our template" },
+      "agent_releases.note": { note: "before the spring launch" },
+      "agents.auto_model_migration": {
+        auto_model_migration: false,
+        model_migration_failure: "no newer model",
+      },
+      "github_workspace_settings.pull_request": {
+        pull_request: { formatting: "on" },
+      },
+      login_settings: { operator_key_max_days: 30, org_admin_key_max_days: 7 },
+      memory_tombstones: { kind: "normal" },
+      "provider_connections.model_families": {
+        model_families: { "model-a": "family-a" },
+      },
+    });
+  }
+}, 120_000);
+
+test("[보안] an upgrade stopped part way by someone's own view says so, takes nothing of theirs along, and finishes once the view is gone", async () => {
+  kept = await readKept();
+  await old.exec(
+    "CREATE VIEW our_notes AS SELECT id, note FROM agent_releases",
+  );
+  const stopped = await upTo(MIGRATIONS_FOLDER).then(
+    () => "",
+    (error: unknown) => String((error as { cause?: unknown }).cause ?? error),
+  );
+  expect(stopped).toContain("cannot drop");
+  expect(await rows(old, "SELECT note FROM our_notes")).toEqual([
+    { note: "before the spring launch" },
+  ]);
+  // The tables went before it: each statement had committed on its own.
+  expect(await rows(old, "SELECT to_regclass('workers') AS workers")).toEqual([
+    { workers: null },
+  ]);
+  await old.exec("DROP VIEW our_notes");
+  await upTo(MIGRATIONS_FOLDER);
+}, 120_000);
+
+test("the schema ends as an empty database's does, with none of the dropped tables", async () => {
+  const [upgraded, fresh] = await Promise.all(
+    [old, empty].map((client) => readCatalog((sql) => rows(client, sql))),
+  );
+  expect(diffCatalogs(upgraded ?? [], fresh ?? [])).toEqual({
+    migrationsOnly: [],
+    schemaOnly: [],
+  });
+  const left = await rows(old, "SELECT tablename FROM pg_tables");
+  const names = left.map(({ tablename }) => tablename);
+  expect(DROPPED_TABLES.filter((table) => names.includes(table))).toEqual([]);
+});
+
+test("[보안] the audit's old columns, the cost of a call and every key and its maximum stay as they were", async () => {
+  expect(await readKept()).toEqual(kept);
+  const [decision] = kept[0] ?? [];
+  expect(decision).toMatchObject({
+    access_axis: "team",
+    rule_mode: "enforce",
+    access_policy_revision: 3,
+    rule_position: 2,
+  });
+});
+
+test("[보안] a key an operator had before signs in until the day it had, whatever the maximum was, and one without a day still has none", async () => {
+  const db = drizzle(old, { schema }) as unknown as Database;
+  for (const [secret, days] of [
+    ["soon", 300],
+    ["never", null],
+  ] as const) {
+    const hash = new Bun.CryptoHasher("sha256").update(secret).digest();
+    expect(await findApiKey(db, hash)).toMatchObject({ kind: "operator" });
+    const [key] = await rows(
+      old,
+      `SELECT round(extract(epoch FROM expires_at - created_at) / 86400)::int AS days
+         FROM api_keys WHERE key_hash = sha256('${secret}'::bytea)`,
+    );
+    expect(key).toEqual({ days });
+  }
+  expect((await apiKeyLifetime(db, "personal")).maxDays).toBe(200);
+  expect((await apiKeyLifetime(db, "agent")).maxDays).toBe(100);
+});
+
+test("an agent's repositories are saved without the one its sessions once started in", async () => {
+  await old.exec("UPDATE agent_github_settings SET repositories = '[]'");
+  expect(
+    await rows(
+      old,
+      "SELECT repositories, start_repository_id FROM agent_github_settings",
+    ),
+  ).toEqual([{ repositories: [], start_repository_id: "acme/api" }]);
+});
