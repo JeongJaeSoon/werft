@@ -369,7 +369,7 @@ function AppState({ item }: { readonly item: MadeApp }) {
         </StatusText>
       )}
       {connected ? (
-        <Text as="span" variant="meta" className="ml-1.5">
+        <Text as="span" variant="meta" className="ml-2">
           @{item.agent?.slug}
         </Text>
       ) : null}

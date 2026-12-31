@@ -52,6 +52,14 @@ const SETTINGS = [
 ];
 // What stands over the first section here is still to go to the title's lines.
 const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
+// The gaps inside these screens' own parts are still to go to the scale.
+const OWN_GAPS = [
+  "/settings/workspace/monitoring",
+  "/settings/workspace/permissions",
+  "/settings/workspace/transfer",
+  TEAM,
+  ...["permissions", "runtime", "secrets"].map((tab) => `${AGENT}?tab=${tab}`),
+];
 const EVERY = [
   ...new Set<string>([
     ...[...WORK_MENU, ...ADMIN_MENU, ACCOUNT_ROW].map(({ to }) => to),
@@ -338,6 +346,44 @@ function offColumn([alone, beside]: readonly [number, number]): string[] {
   return bad;
 }
 
+/** What of a settings page is not in the sizes of type or the gaps, in words. */
+function offScale(): string[] {
+  const bad = new Set<string>();
+  const phone = innerWidth < 768;
+  const said = (part: Element) =>
+    (part.textContent ?? "").trim().slice(0, 20).replace(/\s+/g, " ");
+  const shown = (part: Element) =>
+    part.checkVisibility({ visibilityProperty: true }) &&
+    part.getBoundingClientRect().width > 1;
+  const main = document.querySelector("main") as HTMLElement;
+  const words = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+  for (let node = words.nextNode(); node; node = words.nextNode()) {
+    const part = node.parentElement;
+    if (!node.textContent?.trim() || !part || !shown(part)) continue;
+    // Letters in a face, and a count on an icon's corner.
+    if (
+      part.closest(
+        "[data-slot^=avatar], [data-slot=service-mark], [data-slot=item-count]",
+      )
+    )
+      continue;
+    const size = Number.parseFloat(getComputedStyle(part).fontSize);
+    if (!(phone ? [14, 16, 24, 32] : [12, 14, 16, 24, 32]).includes(size))
+      bad.add(`${size}px words: ${said(part)}`);
+  }
+  for (const part of main.querySelectorAll("*")) {
+    const style = getComputedStyle(part);
+    if (!/flex|grid/.test(style.display) || !shown(part)) continue;
+    // The groove its choices sit in.
+    if (part.matches("[data-slot=segmented-control]")) continue;
+    if ([...part.children].filter(shown).length < 2) continue;
+    for (const gap of [style.rowGap, style.columnGap])
+      if ((Number.parseFloat(gap) || 0) % 4 !== 0)
+        bad.add(`a gap of ${gap}: ${said(part)}`);
+  }
+  return [...bad];
+}
+
 const ALL_SCREENS_MS = 120_000;
 
 describe("one frame on every screen of the menus", () => {
@@ -383,6 +429,9 @@ describe("one frame on every screen of the menus", () => {
             beside,
           ] as const))
             if (!(STARTS_LOWER.includes(path) && what.startsWith("a name at")))
+              found.push(`${path}: ${what}`);
+          for (const what of await page.evaluate(offScale))
+            if (!(OWN_GAPS.includes(path) && what.startsWith("a gap")))
               found.push(`${path}: ${what}`);
         },
         () => newPage(width),

@@ -70,7 +70,7 @@ export function Advanced({
           onClick={() => setOpen(!open)}
           className="flex min-h-(--werft-row-lines-min-height) w-full cursor-pointer items-center gap-3 rounded-card bg-card px-4 py-(--werft-list-row-padding-y) text-left shadow-card hover:bg-accent focus-visible:outline-2 focus-visible:outline-focus-ring"
         >
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span id={titleId} className={PART_TITLE}>
               {t("connection.advanced")}
             </span>{" "}

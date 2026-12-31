@@ -23,7 +23,7 @@ const FOCUS_OUTLINE =
  * `always` the link inside a sentence, which keeps the text's weight.
  * `variant="table"` is a row's name link: no underline until hover, and it
  * underlines on keyboard focus too. `variant="more"` is a section's "view all":
- * 13px with a trailing 14px chevron.
+ * 14px with a trailing 14px chevron.
  */
 export const linkVariants = cva(
   `text-link underline-offset-2 ${FOCUS_OUTLINE}`,

@@ -132,7 +132,7 @@ export function RowMenu({
         role="menu"
         aria-label={label}
         align="end"
-        className="flex min-w-44 flex-col gap-0.5 rounded-menu p-1"
+        className="flex min-w-44 flex-col gap-1 rounded-menu p-1"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           const menu = event.currentTarget;
@@ -198,7 +198,7 @@ export function RowMenuItem({
       aria-describedby={under === undefined ? undefined : underId}
       className={
         under !== undefined
-          ? `h-auto flex-col items-start gap-0.5 py-2 max-lg:h-auto${disabled ? " cursor-not-allowed" : ""}${wraps || !disabled ? " max-w-90 wrap-anywhere" : ""}`
+          ? `h-auto flex-col items-start gap-1 py-2 max-lg:h-auto${disabled ? " cursor-not-allowed" : ""}${wraps || !disabled ? " max-w-90 wrap-anywhere" : ""}`
           : wraps
             ? "h-auto min-h-[var(--werft-control-height)] max-w-90 py-1.5 wrap-anywhere max-lg:h-auto max-lg:min-h-11"
             : undefined
