@@ -560,6 +560,23 @@ describe("[보안] memory is deleted with its conversation", () => {
     expect(await s.handed()).toEqual({ [FILE]: B });
   });
 
+  test("so is what was kept beside a revision it wrote, where no line of that is its own", async () => {
+    const s = await scene();
+    const [a, b] = [await s.session(), await s.session()];
+    const word = randomUUID();
+    await b.writes(`- Rooms open at nine.\n${B}`);
+    await a.writes(B);
+    await client.query(
+      "UPDATE memory_revisions SET unmerged = jsonb_build_array($1::text) WHERE author_session_id = $2",
+      [`- Kim's code is ${word}.`, a.sessionId],
+    );
+    await s.book(await s.hide(a.sessionId), true);
+    expect(await holding(word)).toBe(1);
+    await s.deleted();
+    expect(await holding(word)).toBe(0);
+    expect(await s.handed()).toEqual({ [FILE]: B });
+  });
+
   test("a session that was handed one of the lines does not write it back", async () => {
     const s = await scene();
     const [a, b] = [await s.session(), await s.session()];
