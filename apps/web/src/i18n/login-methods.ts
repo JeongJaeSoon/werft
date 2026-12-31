@@ -4,8 +4,8 @@
  * someone's.
  */
 export const loginMethodsKo = {
-  "loginMethods.title": "로그인 수단",
-  "loginMethods.section": "내 로그인 수단",
+  "loginMethods.title": "로그인 방법",
+  "loginMethods.section": "내 로그인 방법",
   "loginMethods.sectionHint":
     "내 주소는 {email}입니다. 회사 로그인의 주소가 이와 다르면 [연결]로 연결하세요.",
   "loginMethods.password": "비밀번호",
@@ -29,7 +29,7 @@ export const loginMethodsKo = {
   "loginMethods.starting": "이동하는 중…",
   "loginMethods.state.unconfirmed": "확인되지 않음",
   "loginMethods.unconfirmed":
-    "이 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
+    "이 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
   "loginMethods.confirm.password":
     "본인인지 먼저 확인합니다. 비밀번호를 입력하면 {name} 로그인 화면으로 이동하고, 거기서 로그인하면 연결됩니다.",
   "loginMethods.confirm.passwordAction": "확인하고 계속",
@@ -75,9 +75,9 @@ export const loginMethodsKo = {
   "loginMethods.reason.stale":
     "로그인한 지 10분이 지났습니다. 다시 로그인한 뒤 바꾸세요.",
   "loginMethods.reason.last":
-    "쓸 수 있는 로그인 수단이 이것뿐이라 연결을 해제할 수 없습니다.",
+    "쓸 수 있는 로그인 방법이 이것뿐이라 연결을 해제할 수 없습니다.",
   "loginMethods.reason.unconfirmed":
-    "지금 쓰는 로그인 수단은 아직 확인되지 않았습니다. 원래 수단으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
+    "지금 쓰는 로그인 방법은 아직 확인되지 않았습니다. 원래 방법으로 로그인해 연결을 끊고 다시 연결하면 확인됩니다. 다만 원래 로그인 서비스가 방금 로그인했는지 알려 주지 않으면 다시 연결해도 확인되지 않습니다.",
   "loginMethods.reason.emergencyLogin":
     "비밀번호 로그인이 꺼져 있는 동안 비밀번호로 들어올 수 있는 유일한 사람이라 비밀번호를 해제할 수 없습니다.",
   "loginMethods.none.title": "켜진 회사 로그인이 없습니다",
@@ -99,8 +99,8 @@ export const loginMethodsKo = {
   "loginMethods.done.linked":
     "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다.",
   "loginMethods.done.linkedUnconfirmed":
-    "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다. 이 로그인 수단은 아직 확인되지 않았습니다.",
-  "loginMethods.error.gone": "이미 없는 로그인 수단입니다.",
+    "{name} 로그인을 연결했습니다. 이제 이 로그인으로도 같은 계정에 들어옵니다. 이 로그인 방법은 아직 확인되지 않았습니다.",
+  "loginMethods.error.gone": "이미 없는 로그인 방법입니다.",
   "loginMethods.error.providerOff": "이 공급자는 지금 쓸 수 없습니다.",
   "loginMethods.callback.taken":
     "이 공급자 계정은 이미 다른 사용자에게 연결돼 있습니다.",

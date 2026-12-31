@@ -536,6 +536,11 @@ test("every person is answered as recorded, but for what is written here, for ev
   }
   // It was the primary owner's alone.
   change(after, "workspace: conversation.delete", "owner", "role", "ok");
+  // Whoever could ask an owner to hide one hides it: which is theirs is told
+  // of the conversation, not of the role.
+  const asked = "workspace: conversation.hide_request";
+  after["workspace: conversation.hide"] = after[asked] ?? {};
+  delete after[asked];
   const got = cellsOf(await results());
   expect(got).toEqual(after);
 

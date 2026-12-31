@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { SLACK_NOTICE_MESSAGES, type UserLocale } from "@werft-ai/contracts";
+import { CONSOLE_NAMES } from "@werft-ai/contracts/console-menu";
 import {
   executionLimitsEn,
   executionLimitsJa,
@@ -41,8 +42,7 @@ const OWNER: Record<UserLocale, string> = {
 for (const locale of ["ko", "en", "ja"] as const) {
   test(`the settings a notice names are the screen's labels (${locale})`, () => {
     const screen = SCREEN[locale];
-    const title = screen["limits.title"];
-    if (title === undefined) throw new Error("no screen title");
+    const title = CONSOLE_NAMES.limits[locale];
     for (const [message, keys] of Object.entries(NAMED)) {
       const text = SLACK_NOTICE_MESSAGES[locale][message as keyof typeof NAMED];
       expect(text).toContain(locale === "ja" ? quoted.ja(title) : title);
@@ -56,9 +56,7 @@ for (const locale of ["ko", "en", "ja"] as const) {
   });
 
   test(`a notice about a model of unknown price names no limit (${locale})`, () => {
-    const screen = SCREEN[locale];
-    const title = screen["limits.title"];
-    if (title === undefined) throw new Error("no screen title");
+    const title = CONSOLE_NAMES.limits[locale];
     for (const message of NAMES_NO_LIMIT) {
       expect(SLACK_NOTICE_MESSAGES[locale][message]).not.toContain(title);
     }

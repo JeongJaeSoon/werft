@@ -3,7 +3,7 @@ import { AGENT_WHERE, agentMenuOf } from "@werft-ai/contracts/agent-error";
 import { LOCALES } from "../i18n/i18n.tsx";
 import { agentMenu } from "../test-support/agent-menu.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
-import { json, me } from "../test-support/fake-api.ts";
+import { EMPTY_ACCOUNT, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor } = await appHarness();
@@ -70,16 +70,30 @@ describe("the names an agent gives the console's screens are those of its menu",
           ].join(" > "),
         })),
       );
-      for (const where of wheres.filter((each) => !isAgents(each))) {
+      for (const where of wheres.filter(
+        (each) => !isAgents(each) && each !== "own_accounts",
+      )) {
         const { path } = AGENT_WHERE[where];
-        // GitHub is a tab of its menu row, which opens on Slack's.
-        const row = path.replace(/\/github$/, "/slack");
-        const way = rows.find(({ href }) => href === row)?.way ?? "none";
-        expect([where, agentMenuOf(where)[locale]]).toEqual([
-          where,
-          row === path ? way : `${way} > GitHub`,
-        ]);
+        const way = rows.find(({ href }) => href === path)?.way ?? "none";
+        expect([where, agentMenuOf(where)[locale]]).toEqual([where, way]);
       }
+    });
+
+    test(`the reader's own accounts, in ${locale}`, async () => {
+      renderAt(
+        AGENT_WHERE.own_accounts.path,
+        { ...EMPTY_ACCOUNT, "GET /v1/auth/me": () => json(200, me()) },
+        locale,
+      );
+      const title = await screen.findByRole("heading", { level: 1 });
+      const section = await waitFor(() => {
+        const found = document.querySelector("#linked-accounts h2");
+        if (!found) throw new Error("no linked accounts yet");
+        return found;
+      });
+      expect(agentMenuOf("own_accounts")[locale]).toBe(
+        [title.textContent, section.textContent].join(" > "),
+      );
     });
   }
 });

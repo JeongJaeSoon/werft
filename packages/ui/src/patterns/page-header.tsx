@@ -6,8 +6,69 @@ import {
   useContext,
   useId,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { cn } from "../foundations/cn.ts";
+
+const PageIconContext = createContext<ReactNode>(null);
+
+/** Hands every head below it the logo of the service the page connects. */
+export function PageIconProvider({
+  icon,
+  children,
+}: {
+  readonly icon: ReactNode;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <PageIconContext.Provider value={icon}>{children}</PageIconContext.Provider>
+  );
+}
+
+type HeadPlace = "aside" | "description" | "actions";
+export type PageHeadPlaces = Readonly<Record<HeadPlace, HTMLElement | null>>;
+export const PageHeadContext = createContext<PageHeadPlaces | null>(null);
+
+/**
+ * Puts on the page's head what a screen knows only once it has read its data:
+ * a connection's state beside the title, its numbers under it, the page's one
+ * main button at the right end.
+ */
+export function PageHeadPart({
+  at,
+  children,
+}: {
+  readonly at: HeadPlace;
+  readonly children: ReactNode;
+}): ReactNode {
+  const place = useContext(PageHeadContext)?.[at];
+  return place ? createPortal(children, place) : null;
+}
+
+const NO_PLACES: PageHeadPlaces = {
+  aside: null,
+  description: null,
+  actions: null,
+};
+
+/**
+ * Around a page kept mounted out of sight: its `PageHeadPart`s are on the head
+ * only while the page shows.
+ */
+export function PageHeadWhile({
+  shown,
+  children,
+}: {
+  readonly shown: boolean;
+  readonly children: ReactNode;
+}): JSX.Element {
+  const places = useContext(PageHeadContext);
+  return (
+    <PageHeadContext.Provider value={shown ? places : NO_PLACES}>
+      {children}
+    </PageHeadContext.Provider>
+  );
+}
 
 const PageBreadcrumbContext = createContext<ReactNode>(undefined);
 
@@ -50,6 +111,12 @@ export interface PageHeaderProps {
    * tag, so the heading's name stays the page's name.
    */
   readonly titleAside?: ReactNode | undefined;
+  /** Before the title, for what has a face of its own: an agent, a person; 32px. */
+  readonly icon?: ReactNode | undefined;
+  /** Receives where each `PageHeadPart` goes; `Page` fills it. */
+  readonly placeRef?:
+    | ((at: HeadPlace) => (element: HTMLElement | null) => void)
+    | undefined;
   /** One line on what the page is for; screen readers hear it with the title. */
   readonly description?: ReactNode | undefined;
   /**
@@ -86,12 +153,14 @@ const STACK = {
   md: {
     head: "md:flex-row md:items-start md:justify-between md:gap-4",
     title: "",
-    actions: "md:flex-none md:flex-nowrap",
+    actions:
+      "md:mt-4 md:flex-none md:flex-nowrap md:group-has-[[data-slot=page-breadcrumb]]/head:mt-6",
   },
   lg: {
     head: "lg:flex-row lg:items-start lg:justify-between lg:gap-4",
     title: "",
-    actions: "lg:flex-none lg:flex-nowrap",
+    actions:
+      "lg:mt-4 lg:flex-none lg:flex-nowrap lg:group-has-[[data-slot=page-breadcrumb]]/head:mt-6",
   },
   // The title grows from a 20rem basis and never gives that up, so the
   // actions wrap to the next line instead of squeezing it; a row of actions
@@ -108,13 +177,16 @@ const STACK = {
 
 /**
  * The head of a console page: a breadcrumb line when the page has a way up, a
- * 24/32 title, a 13/20 description 4px under it, actions on the right, no
- * divider, 16px between its parts and, from 768px, 24px above the content
- * (16px below that).
+ * 24/32 title, a 13/20 description 4px under it, actions
+ * on the right and no divider. From 768px the title starts at one height and
+ * the content under it at another on every page, with or without a way up and
+ * a description; a second line of description moves the content down.
  */
 export function PageHeader({
   title,
   titleAside,
+  icon,
+  placeRef,
   description,
   actions,
   breadcrumb,
@@ -124,13 +196,14 @@ export function PageHeader({
 }: PageHeaderProps): JSX.Element {
   const descriptionId = useId();
   const inherited = useContext(PageBreadcrumbContext);
+  const logo = useContext(PageIconContext);
   const hasDescription =
     description !== undefined && description !== null && description !== "";
   const heading = (
     <h1
       ref={titleRef}
       tabIndex={titleRef ? -1 : undefined}
-      className="m-0 text-balance font-semibold text-foreground text-title"
+      className="m-0 min-w-0 text-balance wrap-anywhere font-semibold text-foreground text-title"
       aria-describedby={hasDescription ? descriptionId : undefined}
     >
       {title}
@@ -140,39 +213,81 @@ export function PageHeader({
     <header
       data-slot="page-header"
       className={cn(
-        "mb-4 flex flex-col gap-4 md:mb-[var(--werft-space-page-head)]",
+        "group/head mb-4 flex flex-col gap-4 md:mb-[var(--werft-space-page-head)] md:has-[[data-slot=page-breadcrumb]]:-mt-2",
         STACK[stackBelow].head,
         className,
       )}
     >
-      <div className={cn("flex min-w-0 flex-col", STACK[stackBelow].title)}>
-        {breadcrumb === undefined ? inherited : breadcrumb}
-        {titleAside ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            {heading}
-            {titleAside}
-          </div>
-        ) : (
-          heading
+      <div
+        className={cn(
+          "flex min-w-0 flex-col md:min-h-18 md:pt-4 md:has-[[data-slot=page-breadcrumb]]:min-h-20 md:has-[[data-slot=page-breadcrumb]]:pt-0",
+          STACK[stackBelow].title,
         )}
-        {hasDescription ? (
+      >
+        {breadcrumb === undefined ? inherited : breadcrumb}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <div
+            data-slot="page-title"
+            className="flex min-w-0 items-start gap-3"
+          >
+            {icon || logo ? (
+              <span
+                data-slot="page-icon"
+                aria-hidden="true"
+                className={cn(
+                  "grid size-8 flex-none place-items-center max-md:in-data-[phone-titled]:hidden",
+                  !icon &&
+                    "rounded-control bg-(--werft-color-tile) text-(--werft-color-tile-foreground) [&_svg]:size-4.5",
+                )}
+              >
+                {icon || logo}
+              </span>
+            ) : null}
+            {heading}
+          </div>
+          {titleAside ? (
+            <span data-head-has="" className="contents">
+              {titleAside}
+            </span>
+          ) : null}
+          {placeRef ? (
+            <span
+              ref={placeRef("aside")}
+              data-head-part=""
+              className="contents"
+            />
+          ) : null}
+        </div>
+        {hasDescription || placeRef ? (
           <p
             id={descriptionId}
-            className="m-0 mt-1 text-pretty text-description text-muted-foreground"
+            data-head-has={hasDescription ? "" : undefined}
+            className="m-0 mt-1 text-pretty text-description text-muted-foreground not-data-head-has:has-[>span:empty]:hidden"
           >
             {description}
+            {placeRef ? (
+              <span ref={placeRef("description")} data-head-part="" />
+            ) : null}
           </p>
         ) : null}
       </div>
-      {actions ? (
+      {actions || placeRef ? (
         <div
           data-slot="page-actions"
+          data-head-has={actions ? "" : undefined}
           className={cn(
-            "flex flex-wrap items-center gap-2",
+            "flex flex-wrap items-center gap-2 not-data-head-has:has-[>span:empty]:hidden",
             STACK[stackBelow].actions,
           )}
         >
           {actions}
+          {placeRef ? (
+            <span
+              ref={placeRef("actions")}
+              data-head-part=""
+              className="contents"
+            />
+          ) : null}
         </div>
       ) : null}
     </header>

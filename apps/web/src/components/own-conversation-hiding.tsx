@@ -205,7 +205,7 @@ export function HiddenSession({
       breadcrumb={
         <PageBreadcrumb label={t("shell.breadcrumb")}>
           <PageBreadcrumbLink asChild>
-            <Link to="/my-sessions">{t("shell.mySessions")}</Link>
+            <Link to="/my-sessions">{t("menu.mySessions")}</Link>
           </PageBreadcrumbLink>
         </PageBreadcrumb>
       }
@@ -234,7 +234,7 @@ export function HiddenSession({
               {t("hiddenConversations.gone.open")}
             </Link>
           ) : (
-            <Link to="/my-sessions">{t("shell.mySessions")}</Link>
+            <Link to="/my-sessions">{t("menu.mySessions")}</Link>
           )}
         </Button>
       </div>

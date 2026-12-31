@@ -101,11 +101,6 @@ afterAll(async () => {
  * nothing else on the page says it is still to come.
  */
 const COMES_LATE: readonly (readonly [path: RegExp, parts: string[]])[] = [
-  // The teams to filter by.
-  [/^\/agents$/, ['main [data-slot="native-select"] >> nth=1']],
-  // Who may use it, with the teams to choose from.
-  [/\?tab=permissions$/, ['main [data-slot="checkbox"] >> nth=2']],
-  [/^\/my-sessions/, ['main button[aria-label*="끄기 ("] >> nth=1']],
   [
     /^\/my-sessions\?session=/,
     [
@@ -282,6 +277,55 @@ describe("one set of sizes on every screen", () => {
       ),
     ).toEqual(sizes);
   });
+});
+
+test("on a phone the two buttons under a move are one height, of two lines or of one", async () => {
+  const page = await open(`/agents/${AGENT}?tab=memory`, 390);
+  const nobody = {
+    people_count: 0,
+    people: [],
+    gained_count: 0,
+    gained: [],
+    lost_count: 0,
+    lost: [],
+    notices: [],
+  };
+  await page.route("**/memory/files/preview", (route) =>
+    route.fulfill({
+      json: {
+        destinations: [
+          { kind: "everyone", ...nobody },
+          {
+            kind: "team",
+            team_id: "00000000-0000-4000-8000-000300000032",
+            team_name: "아주 긴 이름을 쓰는 고객지원과 환불과 배송 담당 팀",
+            ...nobody,
+          },
+        ],
+        running_sessions: 0,
+      },
+    }),
+  );
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "여러 개 고르기" }).click();
+  // A file of the agent's own channel can go to either.
+  await main.getByRole("checkbox").last().click();
+  await main.getByRole("button", { name: "옮기기", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const heights = () =>
+    dialog
+      .locator("[data-window-foot] button")
+      .evaluateAll((all) =>
+        all.map((button) => Math.round(button.getBoundingClientRect().height)),
+      );
+  await dialog.getByRole("radio").first().click();
+  const [short = 0, beside] = await heights();
+  expect(beside).toBe(short);
+  await dialog.getByRole("radio").last().click();
+  const [tall = 0, cancel] = await heights();
+  expect(tall).toBeGreaterThan(short);
+  expect(cancel).toBe(tall);
+  await page.context().close();
 });
 
 describe("under a finger", () => {
@@ -481,13 +525,13 @@ describe("room", () => {
     ["/sessions", 1023, false],
     ["/sessions", 390, true],
     ["/agents", 768, true],
-    ["/members/teams", 390, true],
+    ["/teams", 390, true],
   ])(
     "%s at %i: rows only where the columns do not fit",
     async (path, width, rows) => {
       const page = await open(path, width);
       const table = page.locator('[data-slot="table"]').first();
-      await table.waitFor();
+      await table.locator("tbody tr").first().waitFor({ state: "attached" });
       expect(await table.evaluate((t) => t.hasAttribute("data-narrow"))).toBe(
         rows,
       );
@@ -513,7 +557,7 @@ describe("room", () => {
     async (locale, rows) => {
       const page = await open(`/agents/${AGENT}`, 390, { locale });
       const table = page.locator('[data-slot="table"]').first();
-      await table.waitFor();
+      await table.locator("tbody tr").first().waitFor({ state: "attached" });
       expect(await table.evaluate((t) => t.hasAttribute("data-narrow"))).toBe(
         rows,
       );

@@ -1,5 +1,4 @@
 export const permissionsKo = {
-  "permissions.title": "역할과 권한",
   "permissions.ownRoles": "만든 역할",
   "permissions.builtIns": "기본 역할",
   "permissions.builtIn": "기본 역할",
@@ -7,9 +6,6 @@ export const permissionsKo = {
     "바꾸거나 삭제할 수 없습니다. 누구에게 줄지는 멤버, 팀, 에이전트 화면에서 정합니다.",
   "permissions.builtInsElsewhere":
     "기본 역할은 멤버, 팀, 에이전트 화면에서 정합니다.",
-  "permissions.teamManager": "팀 관리자",
-  "permissions.teamMember": "팀 멤버",
-  "permissions.agentMember": "에이전트 멤버",
   "permissions.can": "할 수 있는 일",
   "permissions.can.primaryOwner":
     "오너가 할 수 있는 모든 일\n감사 보기\n로그인 방법과 비상 로그인 정하기",
@@ -33,10 +29,6 @@ export const permissionsKo = {
     "팀 화면에서 정합니다. 같은 사람도 팀마다 다를 수 있습니다.",
   "permissions.where.agent":
     "에이전트의 권한에서 정합니다. 같은 사람도 에이전트마다 다를 수 있습니다.",
-  "permissions.place.general": "일반 설정",
-  "permissions.place.people": "멤버",
-  "permissions.place.team": "팀",
-  "permissions.place.agent": "에이전트",
   "permissions.openPlace": "{place} 열기",
   "permissions.holders": "이 역할을 받은 팀과 사람",
   "permissions.holdersShort": "받은 팀과 사람",
@@ -64,7 +56,6 @@ export const permissionsKo = {
   "permissions.hint":
     "'고정' 동작은 역할로 바꿀 수 없습니다. 여기서 허용해도 세션 공유 범위와 에이전트 관리자인지는 할 때마다 확인하고, 게스트는 멤버의 작업을 승인할 수 없습니다.",
   "permissions.action": "동작",
-  "permissions.agentAdmin": "에이전트 관리자",
   "permissions.assignable": "바꿀 수 있음",
   "permissions.locked": "고정",
   "permissions.search": "동작 찾기",
@@ -104,7 +95,6 @@ export const permissionsKo = {
     "만든 역할이 없습니다. 기본 역할로 모자랄 때 만드세요.",
   "permissions.delete": "삭제",
   "permissions.target": "멤버·팀",
-  "permissions.user": "멤버",
   "permissions.team": "팀",
   "permissions.assignments": "역할을 지정한 멤버와 팀",
   "permissions.noAssignments":
@@ -141,7 +131,6 @@ export const permissionsKo = {
   "permissions.direct": "직접 지정",
   "permissions.source": "기본 역할",
   "permissions.notApplied": "적용 안 됨",
-  "permissions.owner": "프라이머리 오너",
   "permissions.owner.title":
     "프라이머리 오너에게는 권한 정책의 거부가 적용되지 않습니다.",
   "permissions.owner.body":
@@ -241,7 +230,6 @@ export const permissionsKo = {
 } as const;
 
 export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
-  "permissions.title": "Roles and permissions",
   "permissions.ownRoles": "Custom roles",
   "permissions.builtIns": "Built-in roles",
   "permissions.builtIn": "Built-in",
@@ -249,9 +237,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "These cannot be changed or deleted. They are given on the member, team and agent screens.",
   "permissions.builtInsElsewhere":
     "Built-in roles are given on the member, team and agent screens.",
-  "permissions.teamManager": "Team manager",
-  "permissions.teamMember": "Team member",
-  "permissions.agentMember": "Agent member",
   "permissions.can": "What it can do",
   "permissions.can.primaryOwner":
     "Everything an owner can do\nAudit view\nSet sign-in methods and emergency login",
@@ -275,10 +260,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "Set on the team's screen. The same person can differ by team.",
   "permissions.where.agent":
     "Set in the agent's permissions. The same person can differ by agent.",
-  "permissions.place.general": "General settings",
-  "permissions.place.people": "Members",
-  "permissions.place.team": "Teams",
-  "permissions.place.agent": "Agents",
   "permissions.openPlace": "Open {place}",
   "permissions.holders": "Teams and people with this role",
   "permissions.holdersShort": "Given to",
@@ -308,7 +289,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.hint":
     "Fixed actions cannot be changed by a role. Even when allowed here, session sharing and whether a person is the agent's manager are checked each time, and a guest can't approve a member's work.",
   "permissions.action": "Action",
-  "permissions.agentAdmin": "Agent manager",
   "permissions.assignable": "Can change",
   "permissions.locked": "Fixed",
   "permissions.search": "Find an action",
@@ -348,7 +328,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
     "No custom roles yet. Make one when the built-in roles are not enough.",
   "permissions.delete": "Delete",
   "permissions.target": "Member or team",
-  "permissions.user": "Member",
   "permissions.team": "Team",
   "permissions.assignments": "Members and teams with roles",
   "permissions.noAssignments":
@@ -386,7 +365,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.direct": "Direct",
   "permissions.source": "Base role",
   "permissions.notApplied": "Not applied",
-  "permissions.owner": "Primary owner",
   "permissions.owner.title":
     "Permission policy denials do not apply to the primary owner.",
   "permissions.owner.body":
@@ -486,7 +464,6 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
 };
 
 export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
-  "permissions.title": "ロールと権限",
   "permissions.ownRoles": "作成したロール",
   "permissions.builtIns": "基本ロール",
   "permissions.builtIn": "基本ロール",
@@ -494,9 +471,6 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
     "変更や削除はできません。だれに割り当てるかは、メンバー、チーム、エージェントの画面で決めます。",
   "permissions.builtInsElsewhere":
     "基本ロールは、メンバー、チーム、エージェントの画面で決めます。",
-  "permissions.teamManager": "チーム管理者",
-  "permissions.teamMember": "チームメンバー",
-  "permissions.agentMember": "エージェントメンバー",
   "permissions.can": "できること",
   "permissions.can.primaryOwner":
     "オーナーにできることすべて\n監査ビュー\nログイン方法と緊急ログインの設定",
@@ -520,10 +494,6 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
     "チーム画面で決めます。同じ人でもチームごとに異なる場合があります。",
   "permissions.where.agent":
     "エージェントの権限で決めます。同じ人でもエージェントごとに異なる場合があります。",
-  "permissions.place.general": "一般設定",
-  "permissions.place.people": "メンバー",
-  "permissions.place.team": "チーム",
-  "permissions.place.agent": "エージェント",
   "permissions.openPlace": "{place}を開く",
   "permissions.holders": "このロールを割り当てたチームと人",
   "permissions.holdersShort": "割り当て先",
@@ -552,7 +522,6 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.hint":
     "「固定」の操作はロールでは変更できません。ここで許可しても、セッションの共有範囲とエージェント管理者かどうかは毎回確認し、ゲストはメンバーの作業を承認できません。",
   "permissions.action": "操作",
-  "permissions.agentAdmin": "エージェント管理者",
   "permissions.assignable": "変更可",
   "permissions.locked": "固定",
   "permissions.search": "操作を検索",
@@ -592,7 +561,6 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
     "作成したロールはありません。基本ロールで足りないときに作成してください。",
   "permissions.delete": "削除",
   "permissions.target": "メンバー・チーム",
-  "permissions.user": "メンバー",
   "permissions.team": "チーム",
   "permissions.assignments": "ロールを割り当てたメンバーとチーム",
   "permissions.noAssignments":
@@ -630,7 +598,6 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.direct": "直接割り当て",
   "permissions.source": "基本ロール",
   "permissions.notApplied": "適用外",
-  "permissions.owner": "プライマリーオーナー",
   "permissions.owner.title":
     "プライマリーオーナーには、権限ポリシーの拒否は適用されません。",
   "permissions.owner.body":

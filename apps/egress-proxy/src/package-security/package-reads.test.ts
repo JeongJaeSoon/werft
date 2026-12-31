@@ -296,7 +296,7 @@ describe("a version known to be malicious, with no wait set", () => {
       const refused = await get(bad);
       expect(refused.status).toBe(403);
       expect(refused.text).toMatch(
-        /@v?1\.1(\.0)?(-java)?: it is known to be malicious \(MAL-.+\)\. Other versions of it are not\. A workspace owner can review it in Werft's Package security\./,
+        /@v?1\.1(\.0)?(-java)?: it is known to be malicious \(MAL-.+\)\. Other versions of it are not\. A workspace owner can review it on this screen of Werft's console: in English Package security, in Korean 패키지 보안, in Japanese パッケージセキュリティ\./,
       );
       expect(seen()).toEqual([]);
       expect(held).toEqual([

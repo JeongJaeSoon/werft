@@ -164,7 +164,7 @@ export function ModelConnections() {
 
   return (
     <Page
-      title={t("settings.connections.title")}
+      title={t("menu.models")}
       description={t("settings.connections.description")}
     >
       <KeyServiceNotice />
@@ -193,6 +193,7 @@ export function ModelConnections() {
           actions={
             <Button
               type="button"
+              variant="outline"
               size="sm"
               onClick={() => {
                 setOutcome(null);

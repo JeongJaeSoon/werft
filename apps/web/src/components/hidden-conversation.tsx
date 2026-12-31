@@ -109,7 +109,7 @@ export function HiddenListCrumb() {
   return (
     <PageBreadcrumbLink asChild>
       <Link to="/sessions/hidden" activeOptions={{ exact: true }}>
-        {t("hiddenConversations.nav")}
+        {t("menu.hiddenConversations")}
       </Link>
     </PageBreadcrumbLink>
   );

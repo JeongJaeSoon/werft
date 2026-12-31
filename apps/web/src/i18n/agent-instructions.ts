@@ -4,7 +4,7 @@ export const agentInstructionsKo = {
     "역할, 말투, 맡는 일을 적습니다. 저장소를 쓰는 에이전트라면 빌드와 코딩 규칙은 저장소의 AGENTS.md에 둡니다.",
   "agent.instructions.empty": "아직 지침이 없습니다.",
   "agent.instructions.source": "지침",
-  "agent.instructions.from": "어디서",
+  "agent.instructions.from": "변경 위치",
   "agent.instructions.changed": "마지막 변경",
   "agent.instructions.console": "콘솔 지침",
   "agent.instructions.here": "이 화면",
@@ -23,7 +23,7 @@ export const agentInstructionsKo = {
     "열린 세션에도 다음 턴부터 반영됩니다. 도구와 모델도 같습니다.",
   "agent.instructions.current": "지금 지침",
   "agent.instructions.draft": "초안",
-  "agent.instructions.history": "변경 이력에서 지난 지침 보기",
+  "agent.instructions.history": "{menu.history}에서 지난 지침 보기",
 };
 
 export const agentInstructionsEn: Record<
@@ -35,7 +35,7 @@ export const agentInstructionsEn: Record<
     "Write its role, its tone and the work it takes on. If the agent works in a repository, keep build and coding rules in that repository's AGENTS.md.",
   "agent.instructions.empty": "No instructions yet.",
   "agent.instructions.source": "Instruction",
-  "agent.instructions.from": "From",
+  "agent.instructions.from": "Changed in",
   "agent.instructions.changed": "Last changed",
   "agent.instructions.console": "Console instructions",
   "agent.instructions.here": "This screen",
@@ -54,7 +54,7 @@ export const agentInstructionsEn: Record<
     "Open sessions use them from their next turn, tools and model included.",
   "agent.instructions.current": "Current",
   "agent.instructions.draft": "Draft",
-  "agent.instructions.history": "See earlier instructions in Change history",
+  "agent.instructions.history": "See earlier instructions in {menu.history}",
 };
 
 export const agentInstructionsJa: Record<
@@ -66,7 +66,7 @@ export const agentInstructionsJa: Record<
     "役割、口調、引き受ける仕事を書きます。リポジトリを使うエージェントなら、ビルドとコーディングのルールはリポジトリの AGENTS.md に置きます。",
   "agent.instructions.empty": "まだ指示がありません。",
   "agent.instructions.source": "指示",
-  "agent.instructions.from": "場所",
+  "agent.instructions.from": "変更場所",
   "agent.instructions.changed": "最終変更",
   "agent.instructions.console": "コンソールの指示",
   "agent.instructions.here": "この画面",
@@ -85,5 +85,5 @@ export const agentInstructionsJa: Record<
     "開いているセッションにも次のターンから反映されます。ツールとモデルも同じです。",
   "agent.instructions.current": "現在の指示",
   "agent.instructions.draft": "下書き",
-  "agent.instructions.history": "変更履歴で以前の指示を見る",
+  "agent.instructions.history": "{menu.history}で以前の指示を見る",
 };

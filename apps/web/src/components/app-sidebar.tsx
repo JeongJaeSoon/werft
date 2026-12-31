@@ -1,10 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  Link,
-  useNavigate,
-  useRouter,
-  useRouterState,
-} from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useWerft } from "@werft-ai/react";
 import {
   AppNav,
@@ -23,62 +18,37 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import {
-  Activity,
   ArrowLeft,
-  ArrowLeftRight,
-  Book,
   BookOpen,
-  Bot,
-  Box,
   Briefcase,
   Check,
   ChevronRight,
   Ellipsis,
   ExternalLink,
-  EyeOff,
-  FileText,
-  Gauge,
   Globe,
-  Inbox,
   KeyRound,
-  LayoutDashboard,
   Link as LinkIcon,
-  Lock,
-  LogIn,
   LogOut,
   type LucideIcon,
-  MessageSquare,
   Monitor,
   Moon,
-  Package,
-  Plug,
-  Server,
-  Shield,
   SlidersHorizontal,
   Sun,
-  Trophy,
-  User,
   Users,
 } from "lucide-react";
-import {
-  type ComponentType,
-  type KeyboardEvent,
-  type SVGProps,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
-import { useHasPermission, useMe, useOwnRoleLabel } from "../auth/guard.tsx";
+import { useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
+import { LOCALE_NAMES, LOCALES, useI18n } from "../i18n/i18n.tsx";
+import { ListIcon, SettingsIcon } from "../menu/icons.tsx";
 import {
-  LOCALE_NAMES,
-  LOCALES,
-  type MessageKey,
-  useI18n,
-} from "../i18n/i18n.tsx";
-import { useOverviewReader } from "../routes/home-overview.ts";
+  isSettingsPath,
+  type NavGroup,
+  type NavItem,
+  navItemFor,
+  useWorkspaceSettingsNavGroups,
+} from "../menu/menus.ts";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
 import { MyAvatar } from "./agent-avatar.tsx";
 import { AgentNavList, useMenuAgent } from "./agent-menu.tsx";
@@ -92,407 +62,9 @@ import {
   attentionOf,
   useSkillAttention,
 } from "./skill-pending-marker.tsx";
-import { SLACK_APPROVALS_PATH, useSlackApprovals } from "./slack-approvals.tsx";
+import { useSlackApprovals } from "./slack-approvals.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
 import { isWorkPath, WorkNavList } from "./work-nav.tsx";
-
-type NavPath =
-  | "/"
-  | "/inbox"
-  | "/sessions"
-  | "/sessions/hidden"
-  | "/agents"
-  | "/agents/ownerless"
-  | typeof SLACK_APPROVALS_PATH
-  | "/dm"
-  | "/teams"
-  | "/operations/usage"
-  | "/achievements"
-  | "/achievements/rules"
-  | "/members"
-  | "/audit-log"
-  | "/package-security"
-  | "/settings/workspace"
-  | "/settings/workspace/integrations/slack"
-  | "/settings/workspace/api-keys"
-  | "/settings/workspace/login"
-  | "/settings/workspace/limits"
-  | "/settings/workspace/monitoring"
-  | "/settings/workspace/runtime/packages"
-  | "/settings/workspace/permissions"
-  | "/settings/workspace/model-connections"
-  | "/settings/workspace/mcp-servers"
-  | "/settings/workspace/secrets"
-  | "/settings/workspace/network-access"
-  | "/settings/workspace/skills"
-  | "/settings/workspace/transfer"
-  | "/account"
-  | "/my-sessions";
-
-type NavIcon = ComponentType<{ readonly "aria-hidden"?: "true" }>;
-
-export interface NavItem {
-  readonly to: NavPath;
-  readonly label: MessageKey;
-  readonly icon: NavIcon;
-  /** Another path prefix the item stands for, besides `to`. */
-  readonly match?: string;
-  /**
-   * The item stands for its own address only, not for what sits under it.
-   * An address with no screen then reads as the wider item (the settings
-   * root), not as this one.
-   */
-  readonly exact?: boolean;
-}
-
-// These four keep their Lucide 0.468 paths, which Lucide has since redrawn and
-// the design still draws. The others still match the package.
-const RAIL_SVG = {
-  xmlns: "http://www.w3.org/2000/svg",
-  width: 24,
-  height: 24,
-  viewBox: "0 0 24 24",
-  fill: "none",
-  stroke: "currentColor",
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-} as const;
-
-function ListIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg aria-hidden="true" {...RAIL_SVG} {...props}>
-      <path d="M3 12h.01" />
-      <path d="M3 18h.01" />
-      <path d="M3 6h.01" />
-      <path d="M8 12h13" />
-      <path d="M8 18h13" />
-      <path d="M8 6h13" />
-    </svg>
-  );
-}
-
-function KeyIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg aria-hidden="true" {...RAIL_SVG} {...props}>
-      <path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" />
-      <path d="m21 2-9.6 9.6" />
-      <circle cx="7.5" cy="15.5" r="5.5" />
-    </svg>
-  );
-}
-
-function SettingsIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg aria-hidden="true" {...RAIL_SVG} {...props}>
-      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
-
-export interface NavGroup {
-  readonly label: MessageKey;
-  readonly items: readonly NavItem[];
-}
-
-const MEMBERS_ITEM: NavItem = {
-  to: "/members",
-  label: "nav.members",
-  icon: Users,
-};
-// Every settings page sits behind one item; on a settings page the sidebar
-// lists them in its place.
-const WORKSPACE_SETTINGS_ITEM: NavItem = {
-  to: "/settings/workspace",
-  match: "/settings/workspace",
-  label: "nav.workspaceSettings",
-  icon: SettingsIcon,
-};
-
-/**
- * The sidebar's two sides, each a list of rows: the work side, then the owner
- * side. The switch shows one of them, the one the address belongs to.
- */
-export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
-  const workspaceManage = useHasPermission("workspace.manage");
-  const memberManage = useHasPermission("member.manage");
-  const auditRead = useHasPermission("audit_log.read");
-  // The overview sends anyone else on to the inbox.
-  const { reader } = useOverviewReader();
-  const admin: NavItem[] =
-    reader === "admin" || reader === "agent_admin"
-      ? [{ to: "/", label: "nav.home", icon: LayoutDashboard }]
-      : [];
-  admin.push(
-    { to: "/agents", label: "nav.agents", icon: Bot },
-    { to: "/sessions", label: "nav.sessions", icon: ListIcon },
-    {
-      to: "/operations/usage",
-      label: "nav.operations",
-      icon: Gauge,
-      match: "/operations",
-    },
-    { to: "/achievements", label: "nav.achievements", icon: Trophy },
-  );
-  // Members, the audit log and settings are the workspace owners'. A
-  // member's own settings open from the account menu; the screens and the
-  // server keep the rights. Reading the log can be given to a member or denied
-  // to a manager, who still has its retention setting on that page.
-  if (memberManage) admin.push(MEMBERS_ITEM);
-  if (auditRead || workspaceManage) {
-    admin.push({ to: "/audit-log", label: "auditLog.nav", icon: FileText });
-  }
-  if (workspaceManage) {
-    admin.push(
-      { to: "/package-security", label: "packageSecurity.nav", icon: Box },
-      WORKSPACE_SETTINGS_ITEM,
-    );
-  }
-  // The work side draws its own rows (work-nav.tsx); the inbox is the one
-  // the switch opens.
-  return [
-    {
-      label: "shell.side.work",
-      items: [{ to: "/inbox", label: "nav.inbox", icon: Inbox }],
-    },
-    { label: "shell.side.admin", items: admin },
-  ];
-}
-
-/** The signed-in person's own settings, the same for every role. */
-export const ACCOUNT_ITEM: NavItem = {
-  to: "/account",
-  label: "nav.account",
-  icon: User,
-};
-
-export const isSettingsPath = (pathname: string): boolean =>
-  /^\/settings\/workspace(\/|$)/.test(pathname);
-
-// The page comes with the runtimes it lists; until its route is registered the
-// row stays out of the menu and the search.
-const RESPONSE_SERVERS_PATH: string =
-  "/settings/workspace/conversation-runtimes";
-
-const allowed = <Item extends NavItem>(...items: (Item | false)[]): Item[] =>
-  items.filter((item) => item !== false);
-
-/**
- * The settings pages the viewer's sidebar lists, in the order they are set up:
- * the organization's own, what agents connect to, then how the system runs. A
- * page left out for the viewer may still open by its address.
- */
-export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
-  const { routesByPath } = useRouter();
-  const workspaceManage = useHasPermission("workspace.manage");
-  const installationManage = useHasPermission("installation.settings.manage");
-  const memberManage = useHasPermission("member.manage");
-  const keyManage = useHasPermission("api_key.manage");
-  const groups: NavGroup[] = [
-    {
-      label: "shell.group.organization",
-      items: allowed<NavItem>(
-        workspaceManage && {
-          to: "/settings/workspace",
-          label: "workspace.general",
-          icon: SettingsIcon,
-          // Its siblings sit under this address; an unknown one is not
-          // "General".
-          exact: true,
-        },
-        installationManage && {
-          to: "/settings/workspace/login",
-          label: "loginProviders.nav",
-          icon: Lock,
-        },
-        memberManage && {
-          to: "/settings/workspace/permissions",
-          label: "permissions.title",
-          icon: Shield,
-        },
-        keyManage && {
-          to: "/settings/workspace/api-keys",
-          label: "apiKeys.orgTitle",
-          icon: KeyIcon,
-        },
-      ),
-    },
-    {
-      label: "shell.group.agentConnections",
-      items: allowed<NavItem>(
-        workspaceManage && {
-          to: "/settings/workspace/integrations/slack",
-          match: "/settings/workspace/integrations",
-          label: "integrations.nav",
-          icon: Plug,
-        },
-        workspaceManage && {
-          to: "/settings/workspace/mcp-servers",
-          label: "settings.mcp.nav",
-          icon: Server,
-        },
-        workspaceManage && {
-          to: "/settings/workspace/secrets",
-          label: "secrets.title",
-          icon: KeyIcon,
-        },
-        workspaceManage && {
-          to: "/settings/workspace/skills",
-          label: "skills.nav",
-          icon: Book,
-        },
-      ),
-    },
-    {
-      label: "shell.group.system",
-      items: allowed<NavItem>(
-        installationManage && {
-          to: "/settings/workspace/model-connections",
-          label: "settings.connections.nav",
-          icon: Bot,
-        },
-        installationManage && {
-          to: "/settings/workspace/limits",
-          // The installed software opens from the session rules.
-          match: "/settings/workspace/runtime/packages",
-          label: "limits.nav",
-          icon: Server,
-        },
-        installationManage && {
-          to: "/settings/workspace/monitoring",
-          label: "monitoring.title",
-          icon: Activity,
-        },
-        installationManage &&
-          RESPONSE_SERVERS_PATH in routesByPath && {
-            to: RESPONSE_SERVERS_PATH as NavPath,
-            label: "nav.responseServers",
-            icon: MessageSquare,
-          },
-        workspaceManage && {
-          to: "/settings/workspace/network-access",
-          label: "networkAccess.nav",
-          icon: Globe,
-        },
-        installationManage && {
-          to: "/settings/workspace/transfer",
-          label: "settingsTransfer.title",
-          icon: ArrowLeftRight,
-        },
-      ),
-    },
-  ];
-  return groups.filter((group) => group.items.length > 0);
-}
-
-interface UnlistedScreen extends NavItem {
-  /** The name of the screen it opens from. */
-  readonly under: MessageKey;
-  /** The section of that screen it is, when not a page of its own. */
-  readonly hash?: string;
-}
-
-/**
- * The screens that open from another screen or its tabs instead of a menu
- * row. The search lists them.
- */
-export function useUnlistedScreens(): readonly UnlistedScreen[] {
-  const ownerless = useHasPermission("agent.without_manager.assign");
-  const packages = useHasPermission("workspace.manage");
-  const slackApprovals = useSlackApprovals().access === "some";
-  return allowed<UnlistedScreen>(
-    ownerless && {
-      to: "/agents/ownerless",
-      label: "agentsWithoutManager.nav",
-      icon: User,
-      under: "nav.agents",
-    },
-    slackApprovals && {
-      to: SLACK_APPROVALS_PATH,
-      label: "slackApprovals.nav",
-      icon: MessageSquare,
-      under: "nav.agents",
-    },
-    {
-      to: "/sessions/hidden",
-      label: "hiddenConversations.nav",
-      icon: EyeOff,
-      under: "nav.sessions",
-    },
-    // Every member reads the rules; only owners change them.
-    {
-      to: "/achievements/rules",
-      label: "achievementRules.nav",
-      icon: Trophy,
-      under: "nav.achievements",
-    },
-    packages && {
-      to: "/settings/workspace/runtime/packages",
-      label: "runtimePackages.title",
-      icon: Package,
-      under: "limits.nav",
-    },
-    {
-      to: "/account",
-      label: "nav.preferences",
-      icon: Globe,
-      under: "nav.account",
-    },
-    {
-      to: "/account",
-      hash: "linked-accounts",
-      label: "nav.linkedAccounts",
-      icon: LinkIcon,
-      under: "nav.account",
-    },
-    {
-      to: "/account",
-      hash: "login-methods",
-      label: "nav.loginMethods",
-      icon: LogIn,
-      under: "nav.account",
-    },
-    {
-      to: "/account",
-      hash: "login-sessions",
-      label: "nav.loginSessions",
-      icon: Monitor,
-      under: "nav.account",
-    },
-    {
-      to: "/account",
-      hash: "api-keys",
-      label: "nav.apiKeys",
-      icon: KeyIcon,
-      under: "nav.account",
-    },
-  );
-}
-
-export function navItemFor(
-  groups: readonly NavGroup[],
-  pathname: string,
-): { group: NavGroup; item: NavItem } | undefined {
-  // The deepest item wins: /settings/workspace/integrations over /settings.
-  let found: { group: NavGroup; item: NavItem; base: string } | undefined;
-  for (const group of groups) {
-    for (const item of group.items) {
-      for (const base of [item.to, item.match ?? item.to]) {
-        const match =
-          base === "/"
-            ? pathname === "/"
-            : pathname === base ||
-              (item.exact
-                ? pathname === `${base}/`
-                : pathname.startsWith(`${base}/`));
-        if (match && base.length > (found?.base.length ?? -1)) {
-          found = { group, item, base };
-        }
-      }
-    }
-  }
-  return found && { group: found.group, item: found.item };
-}
 
 export function AppSidebar({
   id,
@@ -516,8 +88,12 @@ export function AppSidebar({
   });
   const [work, admin] = groups;
   // The address says which side shows: the work side's own addresses, and
-  // the owner side for everything else, the settings included.
-  const side = isWorkPath(pathname) ? work : admin;
+  // the owner side for everything else, the settings included. The teams are
+  // the owner side's for who has their row there.
+  const side =
+    isWorkPath(pathname) && navItemFor([admin], pathname)?.item.id !== "teams"
+      ? work
+      : admin;
   // A settings page lists the settings pages in place of the side's rows, for
   // those who have any: the few a member may open by address leave the rows.
   const settings = useWorkspaceSettingsNavGroups();
@@ -586,11 +162,11 @@ export function AppSidebar({
           <AgentNavList agent={agent} onNavigate={onNavigate} />
         ) : inSettings ? (
           <AppNavList aria-label={t("nav.label")}>
-            <AppNavTitle>{t("nav.workspaceSettings")}</AppNavTitle>
+            <AppNavTitle>{t("menu.workspaceSettings")}</AppNavTitle>
             {settings.map((group) => (
-              <AppNavGroup key={group.label} label={t(group.label)}>
+              <AppNavGroup key={group.label} label={t(group.label)} tight>
                 {group.items.map((item) => (
-                  <MenuRow key={item.to} item={item} onNavigate={onNavigate} />
+                  <MenuRow key={item.id} item={item} onNavigate={onNavigate} />
                 ))}
               </AppNavGroup>
             ))}
@@ -600,7 +176,7 @@ export function AppSidebar({
         ) : (
           <AppNavList aria-label={t("nav.label")}>
             {side.items.map((item) => (
-              <MenuRow key={item.to} item={item} onNavigate={onNavigate} />
+              <MenuRow key={item.id} item={item} onNavigate={onNavigate} />
             ))}
           </AppNavList>
         )}
@@ -725,14 +301,14 @@ function SettingsRow(props: NavRowProps) {
 
 /** A row with its badge, if it counts anything. */
 function MenuRow(props: NavRowProps) {
-  // The settings' own first page shares the address of the row they sit behind.
-  if (props.item === WORKSPACE_SETTINGS_ITEM) return <SettingsRow {...props} />;
-  switch (props.item.to) {
-    case "/agents":
+  switch (props.item.id) {
+    case "workspaceSettings":
+      return <SettingsRow {...props} />;
+    case "agents":
       return <AgentsRow {...props} />;
-    case "/settings/workspace/skills":
+    case "skills":
       return <SkillsRow {...props} />;
-    case "/settings/workspace/network-access":
+    case "network":
       return <NetworkAccessRow {...props} />;
     default:
       return <NavRow {...props} />;
@@ -1085,7 +661,7 @@ function UserMenu({
             >
               {/* Lucide's stroke, like the menu's other icons. */}
               <SettingsIcon strokeWidth={2} className={MENU_ICON} />
-              {t("nav.account")}
+              {t("menu.account")}
             </Link>
           </MenuItem>
           <MenuItem asChild>
@@ -1099,7 +675,7 @@ function UserMenu({
               onClick={followLink}
             >
               <LinkIcon aria-hidden="true" className={MENU_ICON} />
-              {t("nav.linkedAccounts")}
+              {t("menu.linkedAccounts")}
             </Link>
           </MenuItem>
           <hr className={MENU_RULE} />
@@ -1127,7 +703,7 @@ function UserMenu({
               onClick={followLink}
             >
               <KeyRound aria-hidden="true" className={MENU_ICON} />
-              {t("nav.apiKeys")}
+              {t("menu.personalKeys")}
             </Link>
           </MenuItem>
           {/* The public site, not the API reference the API keys page links. */}

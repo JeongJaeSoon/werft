@@ -279,9 +279,11 @@ function MoveForm({
                 })
               : t("agent.memory.files.goOne", { folder: named(goal) })}
         </Button>
+        {/* As high as the button beside it, whose words may take two lines. */}
         <Button
           type="button"
           variant="outline"
+          className="h-auto! min-h-(--werft-control-height)"
           disabled={move.isPending}
           onClick={onClose}
         >

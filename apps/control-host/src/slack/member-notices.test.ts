@@ -80,7 +80,7 @@ test("a way to sign in connected to an account reaches its person alone", async 
   await step(db);
   await step(db);
   expect(w.told(w.to).map((message) => message.text)).toEqual([
-    expect.stringContaining("새 로그인 수단(Keycloak)이 연결되었습니다"),
+    expect.stringContaining("새 로그인 방법(Keycloak)이 연결되었습니다"),
   ]);
   expect(w.told(w.from)).toEqual([]);
 });

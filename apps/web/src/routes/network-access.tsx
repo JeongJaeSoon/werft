@@ -164,12 +164,12 @@ export const networkAccessSearch = ({
     tab === "requests" || tab === "blocked" || tab === "web" ? tab : undefined,
 });
 
-/** Settings > System > Website access: the workspace owners'. */
+/** The workspace's website access: the workspace owners'. */
 export function NetworkAccessScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))
     return (
-      <Page title={t("networkAccess.title")}>
+      <Page title={t("menu.network")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
@@ -210,7 +210,7 @@ function NetworkAccess() {
 
   return (
     <Page
-      title={t("networkAccess.title")}
+      title={t("menu.network")}
       description={t("networkAccess.description")}
       actions={
         <>
@@ -243,12 +243,12 @@ function NetworkAccess() {
       <Tabs
         value={tab}
         onValueChange={openTab}
-        className="gap-[var(--werft-space-section)]"
+        className="gap-(--werft-space-tab-gap)"
       >
         <TabsList
           ref={tabRow}
           variant="line"
-          aria-label={t("networkAccess.title")}
+          aria-label={t("menu.network")}
           className={TAB_ROW}
         >
           <TabsTrigger value="allowed">
@@ -266,7 +266,10 @@ function NetworkAccess() {
         <TabsContent value="blocked">
           <AccessLog />
         </TabsContent>
-        <TabsContent value="web" className="flex flex-col gap-[inherit]">
+        <TabsContent
+          value="web"
+          className="flex flex-col gap-[var(--werft-space-section)]"
+        >
           <WebSearchSetting onOutcome={setOutcome} />
           <SettingsSection
             title={t("networkAccess.web.read")}
@@ -279,7 +282,10 @@ function NetworkAccess() {
             }
           />
         </TabsContent>
-        <TabsContent value="allowed" className="flex flex-col gap-[inherit]">
+        <TabsContent
+          value="allowed"
+          className="flex flex-col gap-[var(--werft-space-section)]"
+        >
           <PendingRows
             rows={pending}
             onRows={setPending}
@@ -327,7 +333,7 @@ function NetworkAccess() {
                 {shown.length === 0 ? (
                   <Text variant="sub">{t("networkAccess.noMatch")}</Text>
                 ) : (
-                  <TableContainer label={t("networkAccess.tab.allowed")} framed>
+                  <TableContainer label={t("networkAccess.tab.allowed")}>
                     <Table
                       aria-label={t("networkAccess.tab.allowed")}
                       stackOnPhone

@@ -22,7 +22,7 @@ const OPENED = crypto.randomUUID();
 const PATH = `/v1/sessions/${SESSION_ID}`;
 const GO = "새 세션에서 이어 하기";
 const TO_TEAM = "팀 세션에서 이어 하기";
-const WRITE = "이어서 부탁할 일";
+const WRITE = "이어서 요청할 내용";
 
 const detail = {
   id: SESSION_ID,

@@ -251,8 +251,8 @@ function Rows({
   const column = useDetailPanelColumn();
   const now = Date.now();
   return (
-    <TableContainer label={t("auditLog.title")}>
-      <Table aria-label={t("auditLog.title")} stackOnPhone>
+    <TableContainer label={t("menu.auditLog")}>
+      <Table aria-label={t("menu.auditLog")} stackOnPhone>
         <TableHeader>
           <TableRow>
             <TableHead scope="col" ratio={1.4}>

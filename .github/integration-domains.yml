@@ -591,7 +591,6 @@ domains:
       - tests/agent-sdk-compat/
       - tests/baseline-ratchet.
       - tests/fake-servers
-      - tests/hiding-words.
       - tests/shell-early-close.
       - tests/ci-concurrency.
       - tests/ci-dispatch-coverage.
@@ -798,6 +797,7 @@ domains:
       - tests/a2-fragments.
       - tests/agent-cost-window.
       - tests/agent-face.
+      - tests/agent-told-names.
       - tests/architecture.
       - tests/bundle-total.
       - tests/code-channel-places.
@@ -806,6 +806,7 @@ domains:
       - tests/company-github-ways.
       - tests/docs-access-by-place.
       - tests/docs-budget-held.
+      - tests/docs-console-paths.
       - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
       - tests/docs-links.

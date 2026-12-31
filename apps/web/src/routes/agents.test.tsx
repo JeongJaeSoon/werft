@@ -334,13 +334,13 @@ describe("agentRefusal", () => {
   test("카드의 금지 목록에 든 MCP 도구는 도구별 차단으로 가라는 문구를 세 언어로 보인다", () => {
     const mcp = FORBIDDEN_ISSUE("card_forbidden_mcp");
     expect(refusal("ko", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
-      "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+      "MCP 도구는 카드에서 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     expect(refusal("en", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
-      "A card cannot block MCP tools. In Settings > MCP servers, open the server and block each tool under Tool access.",
+      "A card cannot block MCP tools. In Workspace settings > Connections > MCP servers, open the server and block each tool under Tool access.",
     );
     expect(refusal("ja", "BAD_REQUEST", "Request body is invalid", mcp)).toBe(
-      "カードでは MCP ツールをブロックできません。設定 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
+      "カードでは MCP ツールをブロックできません。ワークスペース設定 > 接続 > MCP サーバーでサーバーを開き、「ツールの権限」でツールごとにブロックしてください。",
     );
   });
 
@@ -521,9 +521,9 @@ describe("에이전트 목록", () => {
     ).toEqual([
       ["에이전트", "default", "2"],
       // Not the kit's "text" column: its w-full outweighs the fitted widths.
-      ["소개", "default", "3"],
+      ["설명", "default", "3"],
       ["상태", "nowrap", "0.6"],
-      ["지금", "nowrap", undefined],
+      ["진행 상황", "nowrap", undefined],
       ["담당 팀", "default", "0.8"],
       ["모델", "nowrap", "0.8"],
       ["마지막 변경", "nowrap", "0.8"],
@@ -724,7 +724,8 @@ describe("에이전트 목록", () => {
       "GET /v1/usage/agent-costs": costs,
     });
     const search = await screen.findByRole("searchbox");
-    const team = await screen.findByRole("combobox", { name: "팀" });
+    await screen.findByRole("option", { name: TEAM.name });
+    const team = screen.getByRole("combobox", { name: "팀" });
     expect(
       search.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -739,6 +740,28 @@ describe("에이전트 목록", () => {
     expect(
       parts.at(-1)?.contains(screen.getByRole("button", { name: /^전체/ })),
     ).toBe(true);
+  });
+
+  test("the team filter holds its place until the teams are read", async () => {
+    const { agents, costs } = costedAgents();
+    const teams = Promise.withResolvers<void>();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/teams": async () => {
+        await teams.promise;
+        return json(200, { items: [TEAM], next_cursor: null });
+      },
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    const filter = () =>
+      screen.getByRole("combobox", { name: "팀" }) as HTMLSelectElement;
+    await screen.findByRole("searchbox");
+    expect(filter().disabled).toBe(true);
+    expect(filter().textContent).toBe("모든 팀");
+    teams.resolve();
+    await waitFor(() => expect(filter().disabled).toBe(false));
+    expect(filter().textContent).toBe(`모든 팀${TEAM.name}`);
   });
 
   test("에이전트 옆에는 그 에이전트의 캐릭터가 24px로 서고, 멈춰 있다", async () => {
@@ -883,13 +906,13 @@ describe("에이전트 목록", () => {
   test.each([
     [
       "en",
-      ["Agent", "About", "Status", "Now", "Managing team"],
+      ["Agent", "Description", "Status", "Activity", "Managing team"],
       ["On", "In progress 2 · Waiting for an answer 1", "Dec 2"],
       "Total cost",
     ],
     [
       "ja",
-      ["エージェント", "紹介", "状態", "現在", "担当チーム"],
+      ["エージェント", "説明", "状態", "進行状況", "担当チーム"],
       ["オン", "進行中 2 · 回答待ち 1", "12月2日"],
       "費用合計",
     ],
@@ -1210,7 +1233,7 @@ describe("에이전트 목록", () => {
       within(tabs)
         .getAllByRole("button")
         .map((tab) => tab.textContent),
-    ).toEqual(["전체 8", "맡은 에이전트 2"]);
+    ).toEqual(["전체 8", "내 담당 2"]);
     expect(screen.queryByRole("list", { name: "세션 요약" })).toBeNull();
     expect(document.body.textContent).not.toContain("예상 비용");
     // Nothing on this screen reads the sessions' counts any more.
@@ -1277,7 +1300,7 @@ describe("에이전트 목록 탭과 검색", () => {
     const [a, b] = [agentNamed("하나"), agentNamed("둘")];
     renderAt("/agents", twoLists([a], [b]));
     expect(
-      await screen.findByRole("button", { name: "맡은 에이전트 1" }),
+      await screen.findByRole("button", { name: "내 담당 1" }),
     ).toBeDefined();
   });
 
@@ -1286,7 +1309,7 @@ describe("에이전트 목록 탭과 검색", () => {
     const mine = [a];
     renderAt("/agents", twoLists([b, a], mine));
     const user = await setupUser();
-    await showList(user, "맡은 에이전트 1");
+    await showList(user, "내 담당 1");
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "둘" }) === null).toBe(true),
     );
@@ -1322,7 +1345,7 @@ describe("에이전트 목록 탭과 검색", () => {
       ),
     ).toBe("true");
     const user = await setupUser();
-    await showList(user, "맡은 에이전트 1");
+    await showList(user, "내 담당 1");
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "다른 에이전트" })).toBeNull(),
     );
@@ -1384,7 +1407,7 @@ describe("에이전트 목록 탭과 검색", () => {
     ).toEqual([null, "REFUND"]);
 
     const region = results();
-    await showList(user, "맡은 에이전트 1");
+    await showList(user, "내 담당 1");
     expect(
       await screen.findByRole("link", { name: "다른 에이전트" }),
     ).toBeDefined();
@@ -1447,6 +1470,7 @@ describe("에이전트 목록 탭과 검색", () => {
     const picker = (await screen.findByRole("combobox", {
       name: "팀",
     })) as HTMLSelectElement;
+    await waitFor(() => expect(picker.disabled).toBe(false));
     expect([...picker.options].map((option) => option.textContent)).toEqual([
       "모든 팀",
       "재무",
@@ -1467,7 +1491,7 @@ describe("에이전트 목록 탭과 검색", () => {
     // The tab counts stay the server's, which know no team.
     expect(await screen.findByRole("button", { name: "전체 4" })).toBeDefined();
 
-    await showList(user, "맡은 에이전트 2");
+    await showList(user, "내 담당 2");
     await screen.findByRole("link", { name: "지원 담당" });
     expect(screen.queryByRole("link", { name: "결제 담당" })).toBeNull();
   });
@@ -1662,7 +1686,7 @@ describe("에이전트 목록 탭과 검색", () => {
       "claude-haiku-5-5",
       "12월 2일",
     ]);
-    await showList(await setupUser(), "맡은 에이전트 2");
+    await showList(await setupUser(), "내 담당 2");
     await waitFor(async () => expect(await columns()).toEqual(all));
     expect(await columns("두 번째")).toEqual(allSecond);
     // In the administered list's order, whatever order the summaries came in.
@@ -1702,7 +1726,7 @@ describe("에이전트 목록 탭과 검색", () => {
       "GET /v1/assigned-agents": () => assignedAgents([base]),
     });
     const user = await setupUser();
-    await showList(user, "맡은 에이전트 1");
+    await showList(user, "내 담당 1");
     const retry = await screen.findByRole("button", { name: "다시 시도" });
     expect(screen.queryByRole("link", { name: "결제 담당" }) === null).toBe(
       true,
@@ -1738,7 +1762,7 @@ describe("에이전트 목록 탭과 검색", () => {
           },
         }),
     });
-    await showList(await setupUser(), "맡은 에이전트 250");
+    await showList(await setupUser(), "내 담당 250");
     expect(await screen.findByText("처음 200개만 보입니다.")).toBeDefined();
   });
 });
@@ -1904,7 +1928,7 @@ describe("에이전트 목록 페이지", () => {
     await user.click(screen.getByRole("button", { name: "다음" }));
     await screen.findByRole("link", { name: "에이전트 20" });
     expect(history.location.search).toBe("?from=11");
-    await showList(user, "맡은 에이전트 20");
+    await showList(user, "내 담당 20");
     await waitFor(() => expect(history.location.search).toBe(""));
     await waitFor(() => expect(listedNames()).toEqual(range(1, 10)));
   });
@@ -1918,7 +1942,7 @@ describe("에이전트 목록 페이지", () => {
       "GET /v1/assigned-agents": () => assignedAgents(agents.slice(0, 20)),
       ...counted(21, 20),
     });
-    await showList(user, "맡은 에이전트 20");
+    await showList(user, "내 담당 20");
     await waitFor(() => expect(listedNames()).toEqual(range(1, 10)));
     expect(screen.getByText("20개 가운데 1–10")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "다음" }));
@@ -2022,7 +2046,7 @@ describe("Slack 조치 링크", () => {
       ).toBe(`Slack 조치 필요: ${reason}`);
       expect(link?.getAttribute("href")).toBe(
         action === "managing_channel_unset"
-          ? `/members/teams/${agents[n]?.managing_team_id}`
+          ? `/teams/${agents[n]?.managing_team_id}`
           : `/agents/${agents[n]?.id}?tab=slack`,
       );
     });
@@ -2095,7 +2119,7 @@ describe("목록을 볼 수 없는 멤버", () => {
       "GET /v1/assigned-agents": () => assignedAgents([agent]),
     });
     const section = (
-      await screen.findByRole("heading", { name: "내가 맡은 에이전트" })
+      await screen.findByRole("heading", { name: "내 담당 에이전트" })
     ).closest("section") as HTMLElement;
     expect(
       within(section)
@@ -2971,7 +2995,7 @@ describe("새 에이전트", () => {
     await toJobStep(user);
     await fillJob(user);
     expect((await refusalNote()).textContent).toBe(
-      "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+      "MCP 도구는 카드에서 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     expect(currentStep()).toBe("2. 하는 일");
   });
@@ -3771,7 +3795,7 @@ describe("게시 전 에이전트", () => {
     const user = await setupUser();
     await pickLanguage(user, "en");
     expect((await refusalNote()).textContent).toBe(
-      "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
+      "MCP 도구는 카드에서 막을 수 없습니다. 워크스페이스 설정 > 연결 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
     const language = screen.getByLabelText("답변 언어") as HTMLSelectElement;
     expect(language.value).toBe("ko");
@@ -5781,10 +5805,10 @@ describe("새 에이전트: 브라우저 history", () => {
     // Nothing is chosen for the person: the server gives one.
     expect(group.querySelector("[data-slot=character]")).toBeNull();
     await user.click(
-      within(group).getByRole("button", { name: "캐릭터 고르기" }),
+      within(group).getByRole("button", { name: "캐릭터 선택" }),
     );
     const board = within(
-      await screen.findByRole("dialog", { name: "캐릭터 고르기" }),
+      await screen.findByRole("dialog", { name: "캐릭터 선택" }),
     );
     await user.click(board.getByRole("radio", { name: "문어" }));
     await user.click(board.getByRole("radio", { name: "파랑" }));

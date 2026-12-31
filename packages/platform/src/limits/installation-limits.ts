@@ -4,6 +4,7 @@ import {
   PROVIDER_MAX_RETRIES_MAX,
   STORAGE_ACCOUNTED_CONTENT_VALUES,
 } from "@werft-ai/contracts";
+import { workspacePathOf } from "@werft-ai/contracts/console-menu";
 import { integerSetting, settingProblems } from "@werft-ai/contracts/settings";
 
 /**
@@ -67,7 +68,7 @@ export class InstallationConfigUnavailableError extends Error {
     super(
       key === null
         ? "the installation settings could not be read"
-        : `${key} has no value this release accepts; save it in Settings > System > Session rules`,
+        : `${key} has no value this release accepts; save it in ${workspacePathOf("limits").en}`,
     );
   }
 }

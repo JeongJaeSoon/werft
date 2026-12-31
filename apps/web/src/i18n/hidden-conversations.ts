@@ -3,7 +3,6 @@
  * remembers of it.
  */
 export const hiddenConversationsKo = {
-  "hiddenConversations.nav": "숨긴 대화",
   "hiddenConversations.hide": "대화 숨기기",
   "hiddenConversations.restore": "되살리기",
   "hiddenConversations.desc":
@@ -51,8 +50,8 @@ export const hiddenConversationsKo = {
     "스레드는 남습니다. 스레드는 따로 숨기거나 삭제하세요.",
 
   "hiddenConversations.fork": "이어 간 세션",
-  "hiddenConversations.opened": "여기서 연 세션 {count}개",
-  "hiddenConversations.opened.one": "여기서 연 세션 1개",
+  "hiddenConversations.opened": "시작한 세션 {count}개",
+  "hiddenConversations.opened.one": "시작한 세션 1개",
 
   "hiddenConversations.reason": "이유",
   "hiddenConversations.reasonNeeded": "이유를 고르세요.",
@@ -61,7 +60,7 @@ export const hiddenConversationsKo = {
     "이 대화를 하던 사람이 떠나서 사유를 적어야 합니다. 사유는 감사 기록에 남으니 대화의 내용은 옮겨 적지 마세요.",
   "hiddenConversations.writtenNeeded": "사유를 적으세요.",
 
-  "hiddenConversations.stays": "그대로 남는 것",
+  "hiddenConversations.stays": "남는 항목",
   "hiddenConversations.slack": "Slack에 올라간 글",
   "hiddenConversations.slackHint":
     "멤버가 쓴 글과 에이전트의 답이 그대로 남습니다. Slack에서 따로 삭제하세요.",
@@ -112,7 +111,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.seenOne":
     "제목은 대화의 말로 만들어져 여기에 보이지 않습니다. 내용은 되살리면 다시 볼 수 있습니다.",
   "hiddenConversations.unseenOne": "내용도, 누구의 대화인지도 보이지 않습니다.",
-  "hiddenConversations.last": "마지막 글",
+  "hiddenConversations.last": "마지막 메시지",
   "hiddenConversations.sessionId": "세션 ID",
   "hiddenConversations.audit": "감사 보기에서 열람",
   "hiddenConversations.together": "함께 숨긴 것",
@@ -125,7 +124,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.deleteReason.secret": "비밀값이 들어감",
   "hiddenConversations.deleteReason.requested": "당사자나 고객이 삭제를 요청함",
   "hiddenConversations.deleteReason.other": "그 밖",
-  "hiddenConversations.lost": "없어지는 것",
+  "hiddenConversations.lost": "삭제되는 항목",
   "hiddenConversations.lostWords": "대화 원문과 요약",
   "hiddenConversations.lostWordsHint":
     "에이전트가 언제 끼어들지 판단한 기록도 함께 삭제합니다.",
@@ -218,7 +217,6 @@ export const hiddenConversationsEn: Record<
   keyof typeof hiddenConversationsKo,
   string
 > = {
-  "hiddenConversations.nav": "Hidden conversations",
   "hiddenConversations.hide": "Hide conversation",
   "hiddenConversations.restore": "Restore",
   "hiddenConversations.desc":
@@ -266,8 +264,8 @@ export const hiddenConversationsEn: Record<
     "Threads stay. Hide or delete them separately.",
 
   "hiddenConversations.fork": "Continued session",
-  "hiddenConversations.opened": "{count} sessions opened from it",
-  "hiddenConversations.opened.one": "1 session opened from it",
+  "hiddenConversations.opened": "{count} sessions started",
+  "hiddenConversations.opened.one": "1 session started",
 
   "hiddenConversations.reason": "Reason",
   "hiddenConversations.reasonNeeded": "Choose a reason.",
@@ -276,7 +274,7 @@ export const hiddenConversationsEn: Record<
     "The person in this conversation has left, so you must write a reason. It stays in the audit log: do not copy anything from the conversation into it.",
   "hiddenConversations.writtenNeeded": "Write a reason.",
 
-  "hiddenConversations.stays": "What stays",
+  "hiddenConversations.stays": "Kept",
   "hiddenConversations.slack": "Messages in Slack",
   "hiddenConversations.slackHint":
     "What people wrote and the agent's answers stay. Delete them in Slack.",
@@ -344,7 +342,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.deleteReason.requested":
     "The person or a customer asked for it",
   "hiddenConversations.deleteReason.other": "Other",
-  "hiddenConversations.lost": "What is deleted",
+  "hiddenConversations.lost": "Deleted",
   "hiddenConversations.lostWords": "The words and the summary",
   "hiddenConversations.lostWordsHint":
     "The record of when the agent decided to join in goes too.",
@@ -445,7 +443,6 @@ export const hiddenConversationsJa: Record<
   keyof typeof hiddenConversationsKo,
   string
 > = {
-  "hiddenConversations.nav": "非表示の会話",
   "hiddenConversations.hide": "会話を非表示にする",
   "hiddenConversations.restore": "元に戻す",
   "hiddenConversations.desc":
@@ -495,8 +492,8 @@ export const hiddenConversationsJa: Record<
     "スレッドは残ります。スレッドは別に非表示にするか、削除してください。",
 
   "hiddenConversations.fork": "引き継いだセッション",
-  "hiddenConversations.opened": "ここから開いたセッション {count}件",
-  "hiddenConversations.opened.one": "ここから開いたセッション 1件",
+  "hiddenConversations.opened": "開始したセッション {count}件",
+  "hiddenConversations.opened.one": "開始したセッション 1件",
 
   "hiddenConversations.reason": "理由",
   "hiddenConversations.reasonNeeded": "理由を選んでください。",
@@ -505,7 +502,7 @@ export const hiddenConversationsJa: Record<
     "この会話をしていた人が離れたため、理由の入力が必要です。理由は監査ログに残るので、会話の内容は書き写さないでください。",
   "hiddenConversations.writtenNeeded": "理由を入力してください。",
 
-  "hiddenConversations.stays": "そのまま残るもの",
+  "hiddenConversations.stays": "残る項目",
   "hiddenConversations.slack": "Slack に投稿されたメッセージ",
   "hiddenConversations.slackHint":
     "メンバーの書き込みとエージェントの返信はそのまま残ります。Slack で別に削除してください。",
@@ -570,7 +567,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.deleteReason.requested":
     "本人または顧客から削除の依頼があった",
   "hiddenConversations.deleteReason.other": "その他",
-  "hiddenConversations.lost": "削除されるもの",
+  "hiddenConversations.lost": "削除される項目",
   "hiddenConversations.lostWords": "会話の原文と要約",
   "hiddenConversations.lostWordsHint":
     "エージェントがいつ反応するかを判断した記録も一緒に削除します。",

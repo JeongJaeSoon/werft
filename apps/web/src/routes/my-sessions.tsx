@@ -27,6 +27,7 @@ import {
   Page,
   PHONE_QUERY,
   RelativeTime,
+  Skeleton,
   StatusText,
   Table,
   TableBody,
@@ -59,7 +60,11 @@ import {
 import { isPlainClick } from "../components/row-link.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { StoppedWait } from "../components/stopped-wait.tsx";
-import { TAB_ROW, useActiveTabInView } from "../components/tab-row.ts";
+import {
+  TAB_ROW,
+  TABS_ALONE,
+  useActiveTabInView,
+} from "../components/tab-row.ts";
 import { LATE } from "../components/wait-time.ts";
 import { stoppedWhy, type Watch } from "../components/watched-wait.tsx";
 import { allWatchesQuery } from "../components/watches.tsx";
@@ -172,11 +177,11 @@ export function MySessionsScreen() {
   const busy = stale || listed.busy;
   return (
     <Page
-      title={t("shell.mySessions")}
+      title={t("menu.mySessions")}
       description={t("mySessions.intro")}
       actions={
         <Button asChild variant="outline">
-          <Link to="/sessions/hidden">{t("hiddenConversations.nav")}</Link>
+          <Link to="/sessions/hidden">{t("menu.hiddenConversations")}</Link>
         </Button>
       }
     >
@@ -184,8 +189,9 @@ export function MySessionsScreen() {
         open={opened.open && picked?.id === opened.id}
         onOpenChange={opened.setOpen}
       >
-        <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
           <Tabs
+            className={TABS_ALONE}
             value={tab}
             activationMode="manual"
             onValueChange={(next) =>
@@ -274,6 +280,8 @@ export function MySessionsScreen() {
                 watches.data &&
                 watches.data.open_count + watches.data.ended_count > 0) ? (
                 <MyWatches open={watches} />
+              ) : tab === "all" && watches.isPending ? (
+                <Skeleton lines={2} label={t("agent.followUps.loading")} />
               ) : null}
             </div>
             {tab !== "watching" && picked && read ? (
@@ -385,7 +393,7 @@ function MySessionsTable({
   const cost = pageCost(sessions);
   const costSum = t(paged ? "pagination.costSum" : "sessionList.admin.costSum");
   return (
-    <TableContainer label={t("shell.mySessions")}>
+    <TableContainer label={t("menu.mySessions")}>
       <Table stackOnPhone={true}>
         <TableHeader>
           <TableRow>

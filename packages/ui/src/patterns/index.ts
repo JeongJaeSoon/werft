@@ -178,6 +178,9 @@ export {
   type PageBreadcrumbProviderProps,
   PageHeader,
   type PageHeaderProps,
+  PageHeadPart,
+  PageHeadWhile,
+  PageIconProvider,
   usePageBreadcrumb,
 } from "./page-header.tsx";
 export { PageSaysContext } from "./page-says.ts";

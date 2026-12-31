@@ -80,9 +80,7 @@ export function HiddenConversationsScreen() {
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       <Page
-        title={t(
-          cleanups ? "sessionList.adminTitle" : "hiddenConversations.nav",
-        )}
+        title={t(cleanups ? "menu.sessions" : "menu.hiddenConversations")}
         description={t(
           cleanups ? "sessionList.adminIntro" : "hiddenConversations.descOwn",
         )}
@@ -131,7 +129,7 @@ function HiddenConversations() {
     });
   }, [restored, t, notify, navigate]);
   return (
-    <div className="flex min-w-0 flex-col gap-10">
+    <div className="flex min-w-0 flex-col gap-10 [--werft-stack-gap:var(--werft-space-10)]">
       {cleanups ? <Tabs /> : null}
       <JustHidden rows={listed.data ?? []} />
       <Hidden names={names} />
@@ -144,15 +142,13 @@ function Tabs() {
   const navigate = useNavigate();
   const sessions = useSessionTabCounts();
   return (
-    <div className="-mb-4 min-w-0">
-      <SessionTabs
-        value="hidden"
-        counts={sessions.data}
-        onPick={(status) =>
-          void navigate({ to: "/sessions", search: status ? { status } : {} })
-        }
-      />
-    </div>
+    <SessionTabs
+      value="hidden"
+      counts={sessions.data}
+      onPick={(status) =>
+        void navigate({ to: "/sessions", search: status ? { status } : {} })
+      }
+    />
   );
 }
 
@@ -341,7 +337,7 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
     <Section
       title={
         <>
-          {t("hiddenConversations.nav")}
+          {t("menu.hiddenConversations")}
           {all.length > 0 ? (
             <span className="font-normal text-description text-subtle-foreground">
               {" "}
@@ -390,7 +386,7 @@ function Hidden({ names }: { readonly names: ConversationNames }) {
               {t("hiddenConversations.noMatch")}
             </Text>
           ) : (
-            <TableContainer label={t("hiddenConversations.nav")}>
+            <TableContainer label={t("menu.hiddenConversations")}>
               <Table stackOnPhone>
                 <TableHeader>
                   <TableRow>

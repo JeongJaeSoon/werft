@@ -64,7 +64,7 @@ export function WorkspacePermissionsScreen() {
   );
   if (!query.data)
     return (
-      <Page title={t("permissions.title")}>
+      <Page title={t("menu.roles")}>
         {failure || <Skeleton lines={6} label={t("status.loading.title")} />}
       </Page>
     );
@@ -228,7 +228,7 @@ function Editor({
   const props = { data, policy, update };
   return (
     <Page
-      title={t("permissions.title")}
+      title={t("menu.roles")}
       actions={
         preview ? null : (
           <>
@@ -343,7 +343,11 @@ function Editor({
           {preview ? (
             <Review data={data} preview={preview} titleRef={reviewTitle} />
           ) : (
-            <Tabs value={tab} onValueChange={setTab} className="max-md:gap-5">
+            <Tabs
+              value={tab}
+              onValueChange={setTab}
+              className="gap-(--werft-space-tab-gap)"
+            >
               <TabsList ref={tabList} variant="line" className={TAB_ROW}>
                 {tabs.map(([id, label]) => (
                   <TabsTrigger key={id} value={id}>

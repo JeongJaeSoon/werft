@@ -29,7 +29,7 @@ export function Preferences() {
     <SettingsSection
       id={SECTION_ID}
       tabIndex={-1}
-      title={t("nav.preferences")}
+      title={t("menu.preferences")}
       rows={
         <>
           <ChoiceRow
