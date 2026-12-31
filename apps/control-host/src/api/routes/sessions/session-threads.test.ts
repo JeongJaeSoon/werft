@@ -621,8 +621,12 @@ describe("a session one sees, of a conversation one does not", () => {
 
   test("a talk of the team that no longer has the agent", async () => {
     const id = await endedThread(world.asker);
+    // Inside the agent whichever team has it.
+    const owner = await person(db, world.workspaceId, "owner");
+    expect(await place(owner, id)).not.toEqual(NONE as never);
     await moveToAnotherTeam();
     await alike(world.asker, id);
+    await alike(owner, id);
   });
 
   test("a session one may not see is not there", async () => {

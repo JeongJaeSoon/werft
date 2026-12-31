@@ -162,6 +162,32 @@ describe("a turn of a team's talk", () => {
   });
 });
 
+/** The turn read what the work made of it is kept to its person for. */
+const heldNotes = (turnId: ConversationTurnId) =>
+  db.execute(sql`
+    UPDATE conversation_turns SET told = ${JSON.stringify({
+      sources: { direct: [], inherited: [] },
+      notes: true,
+    })}::jsonb WHERE id = ${turnId}::uuid`);
+
+test("work asked for in a team's talk is its team's, and is told its request alone where more would keep it to one person", async () => {
+  const s = await talking();
+  await s.talk.writeOnWeb("the form is broken");
+  const { turnId } = await s.talk.writeOnWeb("sort the tickets");
+  await s.talk.askedForWork(turnId);
+  await heldNotes(turnId);
+  expect(await s.work.effects(s.talk).spawn(turnId)).toBe("opened");
+  const { rows } = await client.query<{ alone: boolean; talk: unknown }>(
+    `SELECT s.stays_private AS alone, t.talk_before AS talk
+     FROM conversation_turn_sessions l JOIN sessions s ON s.id = l.session_id
+     JOIN turns t ON t.session_id = s.id AND t.sequence = 1
+     WHERE l.turn_id = $1`,
+    [turnId],
+  );
+  expect(rows).toEqual([{ alone: false, talk: null }]);
+  expect((await s.threadsAs(s.jun)).items).toHaveLength(1);
+});
+
 describe("a draft of work in a team's talk", () => {
   async function drafted(s: Talking) {
     const { turnId } = await s.talk.writeOnWeb("sort the tickets");
@@ -199,6 +225,15 @@ describe("a draft of work in a team's talk", () => {
     expect(await start(s, s.mina, draft)).toBe("allowed");
     expect(await s.work.effects(s.talk).spawn(draft.turnId)).toBe("opened");
     expect((await s.threadsAs(s.jun)).items).toHaveLength(1);
+  });
+
+  test("starts nothing where it was made of what keeps work to one person", async () => {
+    const s = await talking();
+    const draft = await drafted(s);
+    expect(await start(s, s.mina, draft)).toBe("allowed");
+    await heldNotes(draft.turnId);
+    expect(await s.work.effects(s.talk).spawn(draft.turnId)).not.toBe("opened");
+    expect((await s.threadsAs(s.mina)).items).toEqual([]);
   });
 
   test("is started by no one once the team no longer has the agent", async () => {

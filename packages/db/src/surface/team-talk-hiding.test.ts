@@ -234,17 +234,21 @@ describe("a team's talk an owner hid a part of", () => {
 describe("a talk whose team no longer manages the agent", () => {
   test("is hidden and deleted by its link, a thread by its own, and tells an owner who cannot see it nothing", async () => {
     const s = await talkWithThreads("team");
-    await s.manage((await s.anotherTeam()).teamId);
     const owner = await person(db, s.workspaceId, "owner");
-    const found = await s.hiding.preview({
-      ...s.act(owner),
-      ref: { by: "id", id: s.said.topicId },
+    const found = () =>
+      s.hiding.preview({
+        ...s.act(owner),
+        ref: { by: "id", id: s.said.topicId },
+      });
+    expect(await found()).toMatchObject({
+      outcome: "found",
+      conversation: { requestedByUserId: idOf(s.mina) },
     });
-    expect(JSON.stringify(found)).not.toMatch(
-      /hello all|Hello|sort tickets|count tickets/,
-    );
-    expect(JSON.stringify(found)).not.toContain(s.first.sessionId);
-    expect(JSON.stringify(found)).not.toContain(s.second.sessionId);
+    // An owner sees the team's own work of any time, and so what they see of it.
+    await s.keepToSelf(s.mina, s.beside);
+    expect(await found()).toMatchObject({ conversation: { sessions: [] } });
+    await s.manage((await s.anotherTeam()).teamId);
+    expect(await found()).toEqual({ outcome: "found", conversation: null });
     const before = await s.kept();
     await s.deleted(await s.hide(s.said.topicId, owner), 1);
     expect(await s.kept()).toEqual({ ...before, talk: [null, null] });
