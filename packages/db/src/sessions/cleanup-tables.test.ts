@@ -12,7 +12,6 @@ import { SESSION_TABLES_ON_PURGE } from "./cleanup-tables.ts";
 const OTHER_SESSION_COLUMNS = [
   ["lost_checkpoint_notices", "session_ids"],
   ["worker_image_refusals", "execution_id"],
-  ["workers", "pod_id"],
 ] as const;
 
 /**

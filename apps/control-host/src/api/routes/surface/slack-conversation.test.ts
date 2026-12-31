@@ -51,9 +51,18 @@ const refusing =
     throw new SessionServiceError(code as never, "no", undefined, details);
   };
 
-// The old address answers as the new one does.
-describe.each(["conversation", "notice"])("/slack/%s", (address) => {
-  const PATH = `/v1/agents/${AGENT}/slack/${address}`;
+test("the old address answers as no address", async () => {
+  const old = `/v1/agents/${AGENT}/slack/notice`;
+  const rollouts = { read: async () => VIEW, setRollout: async () => VIEW };
+  const answers = await Promise.all([
+    request(rollouts, "GET", old),
+    request(rollouts, "POST", `${old}/rollout`, { rollout: "off" }),
+  ]);
+  expect(answers.map(({ status }) => status)).toEqual([404, 404]);
+});
+
+describe("/slack/conversation", () => {
+  const PATH = `/v1/agents/${AGENT}/slack/conversation`;
 
   test("GET answers the switch the service reads for the agent", async () => {
     const asked: string[] = [];
@@ -177,7 +186,7 @@ describe.each(["conversation", "notice"])("/slack/%s", (address) => {
           await request(
             { [service]: async () => VIEW },
             method,
-            `/v1/agents/not-an-agent/slack/${address}${suffix}`,
+            `/v1/agents/not-an-agent/slack/conversation${suffix}`,
             body,
           )
         ).status,

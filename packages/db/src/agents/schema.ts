@@ -35,7 +35,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { retireColumns, sqlList } from "../schema-shared.ts";
+import { sqlList } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 export const AGENT_ACTIVATION_EVENT_KINDS = [
@@ -151,8 +151,6 @@ export const agents = pgTable(
     agentAccountPublicChannels: boolean("agent_account_public_channels")
       .notNull()
       .default(false),
-    /** Retired with `model_migration_*` below: no agent changes its model by itself. */
-    autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
      * An owner turned WebSearch off for this agent alone. Read at every claim
@@ -201,11 +199,6 @@ export const agents = pgTable(
     draftVersionId: uuid("draft_version_id"),
     draftConnectionId: text("draft_connection_id"),
     draftFailure: text("draft_failure"),
-    modelMigrationFailedRevision: integer("model_migration_failed_revision"),
-    modelMigrationFailure: text("model_migration_failure"),
-    modelMigrationFailedAt: timestamp("model_migration_failed_at", {
-      withTimezone: true,
-    }),
     createdBy: uuid("created_by").references(() => users.id),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -315,14 +308,6 @@ export const agents = pgTable(
   ],
 );
 
-retireColumns(
-  agents,
-  "autoModelMigration",
-  "modelMigrationFailedRevision",
-  "modelMigrationFailure",
-  "modelMigrationFailedAt",
-);
-
 export const agentVersions = pgTable(
   "agent_versions",
   {
@@ -379,8 +364,6 @@ export const agentReleases = pgTable(
       .defaultNow(),
     approvedBy: uuid("approved_by").references(() => users.id),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
-    // Unused. Kept while an older image names it.
-    note: text(),
     // What a session of the release runs, derived from the columns above
     // and the connection (agents/release-spec.ts): `spec_source` keeps the
     // inputs, `runtime_spec` what they mean, each with its digest.
@@ -403,17 +386,11 @@ export const agentReleases = pgTable(
       sql`(${table.approvedBy} IS NULL) = (${table.approvedAt} IS NULL)`,
     ),
     check(
-      "agent_releases_note_check",
-      sql`${table.note} IS NULL OR char_length(${table.note}) BETWEEN 1 AND 200`,
-    ),
-    check(
       "agent_releases_instructions_length_check",
       sql`${table.instructionsLength} IS NULL OR ${table.instructionsLength} >= 0`,
     ),
   ],
 );
-
-retireColumns(agentReleases, "note");
 
 export const agentActivationEvents = pgTable(
   "agent_activation_events",

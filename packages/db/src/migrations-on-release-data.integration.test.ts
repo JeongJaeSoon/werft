@@ -17,7 +17,17 @@ import {
   restoreRows,
   rowCounts,
 } from "./testing/release-data.ts";
-import { ROLE_MIGRATIONS, wayBackFromRoles } from "./testing/way-back.ts";
+import {
+  DROPPED_TABLES,
+  fillUnusedValues,
+  KEPT_PLACES,
+  keptValuesSql,
+} from "./testing/unused-values.ts";
+import {
+  ROLE_MIGRATIONS,
+  UPGRADE_GUIDES,
+  wayBackFromRoles,
+} from "./testing/way-back.ts";
 
 /**
  * The migrations since the last release, applied to the rows a database of
@@ -46,6 +56,9 @@ const data = JSON.parse(
  */
 const EMPTIED_ON_PURPOSE: Record<string, string> = {
   setup_links: "a link was issued for the owner it would make",
+  ...Object.fromEntries(
+    DROPPED_TABLES.map((table) => [table, "nothing used it any more"]),
+  ),
 };
 
 const quiet = { logger: createLogger({ sinks: [] }) };
@@ -80,10 +93,14 @@ integration(`migrations since ${data.release} on its rows`, () => {
     return { url: database.url, pool };
   }
 
-  /** A database migrated by the release, holding its rows. */
+  /**
+   * A database migrated by the release, holding its rows and a value in every
+   * table and column a migration since drops for good.
+   */
   async function atRelease(): Promise<{ url: string; pool: Pool }> {
     const database = await migrated(release);
     await restoreRows(database.pool, data.tables);
+    await fillUnusedValues(database.pool);
     return database;
   }
 
@@ -129,6 +146,15 @@ integration(`migrations since ${data.release} on its rows`, () => {
     try {
       const before = await rowCounts(pool);
       expect(before.sessions).toBe(data.tables.sessions?.length);
+      expect(DROPPED_TABLES.filter((table) => !before[table])).toEqual([]);
+      for (const guide of UPGRADE_GUIDES) {
+        const { count, takeOut, findOwn } = keptValuesSql(guide);
+        for (const sql of [count, takeOut]) {
+          const { rows } = await pool.query<{ place: string }>(sql);
+          expect(rows.map(({ place }) => place).sort()).toEqual(KEPT_PLACES);
+        }
+        expect((await pool.query(findOwn)).rows).toEqual([]);
+      }
 
       const first = await migrateDatabase(url, quiet);
       const after = await rowCounts(pool);

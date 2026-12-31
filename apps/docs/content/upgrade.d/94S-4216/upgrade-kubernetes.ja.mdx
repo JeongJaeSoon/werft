@@ -1,0 +1,25 @@
+### 使わないテーブルと列を DB から削除するリリース [#쓰지-않는-표와-열을-db에서-지우는-릴리스]
+
+**この版のロールバック下限は `v0.8.0` です。** `v0.7.0` や `v0.6.21` から直接上げると、使っていた版には戻せません。戻る方法は、上げる前に取ったバックアップの復元だけです。
+
+前の版でなくした機能が DB に残したテーブル 10 個と列 16 個を削除します。**削除した値は元に戻せません。** `vPREVIOUS` に戻しても戻りません。何を削除するかは[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#쓰지-않는-표와-열을-db에서-지우는-릴리스)にあります。
+
+上げる前に、その節の `count.sql` で値があるかを確認します。行が出なければ、取り出す値はありません。
+
+```bash
+psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f count.sql
+```
+
+行が出て、その値を残したい場合は、同じ節の `take-out.sql` で取り出します。
+
+```bash
+psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f take-out.sql > old-values.txt
+```
+
+値が入っていてもアップグレードは止まりません。
+
+この DB に自分で作った view、外部キー、trigger、関数があれば、同じ節の `find-own.sql` で、削除するテーブルと列に依存しているものを探し、上げる前に削除するか直します。残っていると migrate Job が `cannot drop` で止まります。自分で作ったものがないか、行が出なければ、行うことはありません。
+
+```bash
+psql "<DATABASE_URL>" -X -q -At -v ON_ERROR_STOP=1 -f find-own.sql
+```

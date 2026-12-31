@@ -6,7 +6,8 @@ import type { Database } from "../queries.ts";
 import { agentAdminTeams, agents, memberTeams } from "../schema.ts";
 import { readReason } from "../schema-shared.ts";
 import { characterOf } from "./agent-character.ts";
-import type { AgentRow } from "./live-columns.ts";
+
+type AgentRow = typeof agents.$inferSelect;
 
 /** The managing team's name beside an agents row; a deleted team keeps its name. */
 export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
@@ -93,7 +94,6 @@ export function storedAgentOf(
           managing_team_id: row.managingTeamId,
           managing_team_name: managingTeamName,
         }),
-    audience_limited: true,
     audience_teams: audienceTeams,
     status: row.status as Agent["status"],
     emergency_stop:
