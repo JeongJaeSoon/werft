@@ -254,6 +254,7 @@ describe("session event archiving", () => {
         "neutral",
         "occurred_at",
         "payload",
+        "sent_hash",
         "source_sequence",
         "turn_id",
         "type",
@@ -451,7 +452,7 @@ describe("session event archiving", () => {
     const planned = await archive(store, { dryRun: true });
     const [{ bytes } = { bytes: "0" }] = await rows<{ bytes: string }>(
       `SELECT sum(octet_length(json_build_object('id', e.id, 'type', e.type, 'payload', e.payload,
-         'neutral', e.neutral, 'turn_id', e.turn_id, 'attempt_id', e.attempt_id,
+         'neutral', e.neutral, 'sent_hash', e.sent_hash, 'turn_id', e.turn_id, 'attempt_id', e.attempt_id,
          'source_sequence', e.source_sequence, 'occurred_at', e.occurred_at,
          'created_at', e.created_at)::text) + 1) AS bytes
        FROM events e WHERE session_id = $1`,
