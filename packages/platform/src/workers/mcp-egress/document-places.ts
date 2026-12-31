@@ -105,6 +105,7 @@ export function createDocumentPlaces(
       const folder =
         used === null ||
         used.owner === "user" ||
+        state.ofAssistant === true ||
         asked === "file" ||
         asked === "folder" ||
         (asked === "not_said" && !everyoneReads)
@@ -121,6 +122,7 @@ export function createDocumentPlaces(
           asked,
           everyoneReads,
           unattended: state.routine !== null,
+          uploads: state.ofAssistant !== true,
           account,
           folder,
         }),

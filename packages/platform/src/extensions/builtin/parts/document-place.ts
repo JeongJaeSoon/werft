@@ -63,6 +63,8 @@ function whyFile(why: DocumentFileReason): string | null {
     case "asked":
     case "nothing_said":
       return null;
+    case "no_uploads":
+      return `${INSTEAD} you cannot upload a file to Google Drive. Make no empty one there to fill in either. A Google file that is there already you can still change.`;
     case "no_account":
       return `${INSTEAD} no Google account can be used in this conversation.`;
     case "off_here":

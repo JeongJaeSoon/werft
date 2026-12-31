@@ -21,6 +21,7 @@ export type DocumentAccount =
 export type DocumentFileReason =
   | "asked"
   | "nothing_said"
+  | "no_uploads"
   | "no_account"
   | "off_here"
   | "tool_off"
@@ -56,6 +57,8 @@ export function documentPlaceOf(facts: {
   everyoneReads: boolean;
   /** Nobody is there to be asked: a routine's run. */
   unattended: boolean;
+  /** Whether a file of the session may go to a server: the assistant's never. */
+  uploads: boolean;
   account: DocumentAccount;
   /** The account's default folder; null for none, as a person's always is. */
   folder: DefaultFolderNow | null;
@@ -69,6 +72,7 @@ export function documentPlaceOf(facts: {
   if (asked === "not_said" && (!facts.everyoneReads || folder === null)) {
     return file("nothing_said");
   }
+  if (!facts.uploads) return file("no_uploads");
   if (account.state === "off_here") return file("off_here");
   if (account.state === "none") return file("no_account");
   if (account.state === "sign_in_again") {

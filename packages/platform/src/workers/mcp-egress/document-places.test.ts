@@ -188,6 +188,31 @@ describe("where a new spreadsheet or slides go", () => {
     expect(read).toEqual([]);
   });
 
+  test("the assistant makes a file whatever is said, as it uploads none", async () => {
+    for (const routine of [null, { routine_id: "r" }]) {
+      const { places, read } = placesIn(
+        inDm({
+          ofAssistant: true,
+          personConnection: person,
+          connection: { state: "none", generation: 0 },
+          routine,
+        } as never),
+      );
+      for (const [asked, why] of [
+        ["google", "no_uploads"],
+        ["folder", "no_uploads"],
+        ["file", "asked"],
+        ["not_said", "nothing_said"],
+      ] as const) {
+        expect((await places.placeOf(CALL, asked))?.place).toEqual({
+          in: "file",
+          why,
+        });
+      }
+      expect(read).toEqual([]);
+    }
+  });
+
   test("an account to be signed in to again is told, and no other is used", async () => {
     for (const [owner, scene] of [
       [
@@ -282,6 +307,7 @@ describe("where a new spreadsheet or slides go", () => {
         asked: "not_said",
         everyoneReads: false,
         unattended: false,
+        uploads: true,
         account: { state: "ready", owner: "workspace", makes: true },
         folder: { folder: FOLDER, outside: false },
       }).in,

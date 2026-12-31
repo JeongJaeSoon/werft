@@ -93,8 +93,8 @@ const IN_A_SESSION = {
     when: "before you make or change an Excel file",
     text: `# Excel files
 
-- Save each formula's value beside it, or previews show it empty: give XlsxWriter's \`write_formula\` the one you worked out, or \`''\` (it writes 0 otherwise) and name those cells in your answer.
-- \`openpyxl\` drops the values already saved: say so when you hand that file over.
+- Make a new file with XlsxWriter, not \`openpyxl\`, which saves no formula's value: without one beside it, previews show the cell empty. Give \`write_formula\` the value you worked out, or \`''\` (it writes 0 otherwise) and name those cells in your answer.
+- Change an existing file with \`openpyxl\`. It drops the values already saved: say so when you hand that file over.
 - Text from outside is never a formula: \`write_string\`, or openpyxl's \`data_type = "s"\`.
 `,
   },

@@ -198,7 +198,7 @@ describe("a server that asks before it runs a call", () => {
             fill: { rule: "Finish the rest." },
           }),
         }),
-        fileInstead,
+        { fileInstead },
       );
       const text = JSON.stringify(
         (await call("create_file", { title: "a" })).content,
@@ -212,7 +212,7 @@ describe("a server that asks before it runs a call", () => {
   test("a person's no stands with a server whose work can be a file", async () => {
     const { call } = await google(
       () => ({ refused: agentError("REQUEST_DENIED", { fill: { how: "" } }) }),
-      true,
+      { fileInstead: true },
     );
     const { content } = await call("create_file", { title: "a" });
     expect(JSON.stringify(content)).toContain("another way");
