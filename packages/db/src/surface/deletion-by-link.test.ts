@@ -221,6 +221,30 @@ describe("what went on from a conversation hidden with it", () => {
     expect(await hidden(original.sessionId, copy)).toEqual([true, true]);
   });
 
+  test("is found as itself, and said to be hidden only to who may act on it", async () => {
+    const { original, copy } = await TOGETHER["a thread an owner hid"]();
+    expect(await preview(copy)).toMatchObject({
+      hiddenWithAnother: true,
+      conversation: {
+        sessionId: copy,
+        place: { threadTs: null },
+        sessions: [{ id: copy }],
+      },
+    });
+    await book(original.sessionId);
+    await shareWith(db, copy, { people: [colleague] });
+    expect(await preview(copy, world.primaryOwner)).toEqual({
+      outcome: "found",
+      rights: {
+        hide: "unseen",
+        delete: "owner_in_share",
+        writtenReason: false,
+      },
+      hiddenWithAnother: false,
+      conversation: null,
+    });
+  });
+
   test("is not deleted twice: a deletion that has begun takes it along", async () => {
     const original = await hidingThread(db, world, thread());
     const copy = await copyOf(db, world, original.sessionId, world.admin);
