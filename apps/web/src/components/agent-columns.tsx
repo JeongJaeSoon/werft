@@ -57,13 +57,17 @@ export function AgentNow({ agent }: { readonly agent: AgentListItem }) {
 /** The model it runs, or the one its draft names before it is published. */
 export function AgentModel({ agent }: { readonly agent: AgentListItem }) {
   const model = agent.summary?.settings_model ?? agent.summary?.draft_model;
-  return model ? (
-    <Badge variant="mono">
+  return model ? <ModelBadge model={model} /> : <Dash />;
+}
+
+export function ModelBadge({ model }: { readonly model: string }) {
+  return (
+    // A flex badge takes its baseline from the mark, which would lift it
+    // above the row's text.
+    <Badge variant="mono" className="align-bottom">
       <ModelMark model={model} />
       {model}
     </Badge>
-  ) : (
-    <Dash />
   );
 }
 

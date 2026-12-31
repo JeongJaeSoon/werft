@@ -68,7 +68,7 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.column.settings": "Last changed",
   "agents.column.cost": "30-day cost",
   "agents.column.state": "Status",
-  "agents.now": "In progress {running} · Waiting for an answer {waiting}",
+  "agents.now": "In progress {running} · To answer {waiting}",
   "agents.costSum": "Total cost",
   "agents.costOf":
     "The 30-day cost adds up the cost of sessions and conversations.",
