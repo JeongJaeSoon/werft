@@ -95,13 +95,13 @@ async function ask(of: NotesWorker, method: string, params?: unknown) {
       objectStoreUrl: null,
       minReleaseAgeDays: async () => 7,
     }).parts,
-    ...saidWorkParts({
+    ...saidWorkParts({ channelIdOf: async () => null }, {
       ...asked,
       handoffs: {
         isHanded: async () => false,
         isThreadAttached: async () => false,
       },
-    } as unknown as Parameters<typeof saidWorkParts>[0]),
+    } as unknown as Parameters<typeof saidWorkParts>[1]),
   );
   const answer = await createWerftMcpServer({ parts, version: "test" })(
     { sessionId: of.sessionId, attemptId: of.worker.scope.attempt_id },
