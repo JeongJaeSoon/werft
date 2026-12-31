@@ -1011,7 +1011,7 @@ async function firstCutOffRecord(
       requesterId: turns.requesterId,
       requesterAuth: turns.requesterAuth,
       prependedTurn: turns.prependedTurn,
-      unstarted: UNSTARTED_TURN,
+      unstarted: unstartedRow(),
     })
     .from(turns)
     .where(
@@ -1021,11 +1021,11 @@ async function firstCutOffRecord(
         // Any other cancelled before it ran is passed over, as is one whose
         // input never reached the engine.
         input.leftBehind === null
-          ? or(HAD_ITS_INPUT, UNSTARTED_TURN)
+          ? or(HAD_ITS_INPUT, unstartedRow())
           : or(
               eq(turns.sequence, input.leftBehind),
               and(gt(turns.sequence, input.leftBehind), HAD_ITS_INPUT),
-              UNSTARTED_TURN,
+              unstartedRow(),
             ),
       ),
     )
@@ -1085,7 +1085,9 @@ async function firstCutOffRecord(
 
 /** Whether an engine was given the input of the statement's turn. */
 const HAD_ITS_INPUT = and(ne(turns.status, "cancelled"), notBeforeInput);
-const UNSTARTED_TURN = sql<boolean>`(${unstartedReason(sql.raw('"turns"'))} IS NOT NULL)`;
+// Built when asked: its module may load after this one.
+const unstartedRow = () =>
+  sql<boolean>`(${unstartedReason(sql.raw('"turns"'))} IS NOT NULL)`;
 
 type CutOffTurn = { sessionId: string; sequence: number };
 
