@@ -127,6 +127,13 @@ describe("what put a session away", () => {
     expect((await causeOf(sessionId))?.stored).toBe("unused");
   });
 
+  test("a session brought back is not hidden as unused before it is told of again", async () => {
+    const sessionId = await session();
+    await seedSessionCleanup(db, { sessionId, workspaceId, state: "restored" });
+    expect(await putAway(db, { cause: "unused", sessionId })).toBeNull();
+    expect((await causeOf(sessionId))?.state).toBe("restored");
+  });
+
   test("an owner's deletion of one hidden as unused too is theirs", async () => {
     const sessionId = await session();
     await seedSessionCleanup(db, { sessionId, workspaceId, state: "deleted" });

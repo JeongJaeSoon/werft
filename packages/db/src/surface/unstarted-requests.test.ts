@@ -392,6 +392,18 @@ test("[보안] one its person may ask for no more is not told", async () => {
   expect((await at.takes())?.message).toBe("go on with it");
 });
 
+test("one its person took back is not told", async () => {
+  const at = await thread();
+  await at.says("make the table");
+  await at.stops["while it waited"]();
+  await db
+    .update(schema.sessionStops)
+    .set({ takenOut: 2 })
+    .where(eq(schema.sessionStops.sessionId, at.id));
+  await at.says("go on with it");
+  expect((await at.takes())?.message).toBe("go on with it");
+});
+
 test("one the platform went on with from an earlier turn is not told: nobody asked in its words", async () => {
   const at = await thread();
   await at.says("make the table", { from: "API" });
