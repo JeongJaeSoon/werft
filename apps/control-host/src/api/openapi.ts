@@ -7830,7 +7830,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "`details.reason_code` says why: `agent_private` (the caller cannot use the agent), `agent_deleted`, `terminated`, `requester_inactive` (the person who asked for the session is disabled), `preview` (a preview session), `private_channel` (a session of a private channel), and for `share_scope` `workspace`, `not_private` (the session is already seen by others), `stays_private` (the session began from its person's one-to-one conversation and is theirs alone), `no_team` (no team manages the agent) or `not_in_team` (the caller is not in that team). A session whose execution an operator revoked is refused with no reason code, and so is one of a private channel the caller cannot see.",
+        "`details.reason_code` says why: `agent_private` (the caller cannot use the agent), `agent_deleted`, `terminated`, `requester_inactive` (the person who asked for the session is disabled), `preview` (a preview session), `private_channel` (a session of a private channel), and for `share_scope` `workspace`, `not_private` (the session is already seen by others), `stays_private` (the session began from its person's one-to-one conversation and is theirs alone), `no_team` (no team manages the agent) or `not_in_team` (the caller is not in that team). A session whose execution an operator revoked is refused with no reason code.",
       SOURCE_DELETED:
         "The Slack message the session began from, or one its words rest on, was deleted.",
       REQUEST_STALE:

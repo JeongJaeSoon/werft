@@ -12403,7 +12403,7 @@
           },
           "slack_permalink": {
             "default": null,
-            "description": "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link.",
+            "description": "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link, and for a session of a private channel the caller cannot see.",
             "anyOf": [
               {
                 "type": "string",
@@ -12416,7 +12416,7 @@
           },
           "slack_channel": {
             "default": null,
-            "description": "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "description": "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, when the channel is not known, or for a session of a private channel the caller cannot see. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "object",
@@ -13457,7 +13457,7 @@
           },
           "slack_permalink": {
             "default": null,
-            "description": "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link.",
+            "description": "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link, and for a session of a private channel the caller cannot see.",
             "anyOf": [
               {
                 "type": "string",
@@ -13470,7 +13470,7 @@
           },
           "slack_channel": {
             "default": null,
-            "description": "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "description": "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, when the channel is not known, or for a session of a private channel the caller cannot see. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "object",
@@ -15547,7 +15547,7 @@
             ]
           },
           "carry_on": {
-            "description": "Why `POST /v1/sessions/{id}/carry` would refuse the caller for the session as it stands: `private_refused` for a private session, `team_refused` for one shared with the team that manages the agent. Null where the session is no reason to refuse; whether the caller may use the agent and whether it runs are judged beside it. Absent from a server older than the field.",
+            "description": "Why `POST /v1/sessions/{id}/carry` would refuse the caller for the session as it stands: `private_refused` for a private session, `team_refused` for one shared with the team that manages the agent. Null where the session is no reason to refuse; whether the caller may use the agent and whether it runs are judged beside it. Absent where the session cannot be carried on and the caller is not told which channel it came from, and from a server older than the field.",
             "type": "object",
             "properties": {
               "private_refused": {
@@ -16431,7 +16431,7 @@
           },
           "slack_permalink": {
             "default": null,
-            "description": "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.",
+            "description": "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link, and in a session of a private channel the caller cannot see.",
             "anyOf": [
               {
                 "type": "string",
@@ -16444,7 +16444,7 @@
           },
           "slack_channel": {
             "default": null,
-            "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, when the channel is not known, or in a session of a private channel the caller cannot see. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "object",
@@ -17353,7 +17353,7 @@
           },
           "slack_permalink": {
             "default": null,
-            "description": "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.",
+            "description": "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link, and in a session of a private channel the caller cannot see.",
             "anyOf": [
               {
                 "type": "string",
@@ -17366,7 +17366,7 @@
           },
           "slack_channel": {
             "default": null,
-            "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.",
+            "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, when the channel is not known, or in a session of a private channel the caller cannot see. Absent from a server older than the field.",
             "anyOf": [
               {
                 "type": "object",
@@ -22167,7 +22167,7 @@
             }
           },
           "audience": {
-            "description": "Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). With `channel_members`, a `people` or `team` scope reaches only those of the named who are in the channel now, and `workspace` cannot be set until the channel is public. Absent for a private channel's session whose `scope` is `private`, and from a server older than the field.",
+            "description": "Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). With `channel_members`, a `people` or `team` scope reaches only those of the named who are in the channel now, and `workspace` cannot be set until the channel is public. Absent for a private channel's session whose `scope` is `private`, for one of a private channel the caller cannot see, and from a server older than the field.",
             "type": "string",
             "enum": [
               "workspace",
@@ -22517,7 +22517,7 @@
                     },
                     "slack_permalink": {
                       "default": null,
-                      "description": "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link.",
+                      "description": "The Slack message the instruction came from, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for an instruction not from Slack, one from before links were kept, or when Slack did not give a link, and in a session of a private channel the caller cannot see.",
                       "anyOf": [
                         {
                           "type": "string",
@@ -22530,7 +22530,7 @@
                     },
                     "slack_channel": {
                       "default": null,
-                      "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, or when the channel is not known. Absent from a server older than the field.",
+                      "description": "The Slack channel the instruction came from. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for an instruction not from Slack, when the channel is not known, or in a session of a private channel the caller cannot see. Absent from a server older than the field.",
                       "anyOf": [
                         {
                           "type": "object",
@@ -23909,6 +23909,7 @@
                       "primary_owner_only",
                       "conversation_unseen",
                       "owner_in_channel",
+                      "owner_in_share",
                       "channel_unknown"
                     ]
                   },
@@ -23926,6 +23927,7 @@
                       "primary_owner_only",
                       "conversation_unseen",
                       "owner_in_channel",
+                      "owner_in_share",
                       "channel_unknown"
                     ]
                   },
@@ -23935,6 +23937,9 @@
                 ]
               },
               "justification_required": {
+                "type": "boolean"
+              },
+              "already_hidden": {
                 "type": "boolean"
               },
               "conversation": {
@@ -145624,7 +145629,7 @@
           "Sessions"
         ],
         "summary": "What hiding or deleting a conversation would take with it",
-        "description": "Signed in. `conversation` names one: the id of a session of it or of its topic, the console address of the session, a link to a Slack message in it, or the first eight characters of a session's id. A talk with an agent is one conversation and each thread of it another. `hide_refusal` and `delete_refusal` are null where the caller may, and otherwise say why not; `justification_required` is true where either takes a `justification`. A conversation the caller may see answers with its place, the sessions of it that they may see, and what stays elsewhere. One they may not see answers `conversation: null` to an owner, for a whole id or link; anyone else, and eight characters, get the `404` of one that is not there. `state: hidden` is a conversation hidden already. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Signed in. `conversation` names one: the id of a session of it or of its topic, the console address of the session, a link to a Slack message in it, or the first eight characters of a session's id. A talk with an agent is one conversation and each thread of it another. `hide_refusal` and `delete_refusal` are null where the caller may, and otherwise say why not; `justification_required` is true where either takes a `justification`. A conversation the caller may see answers with its place, the sessions of it that they may see, and what stays elsewhere. One they may not see answers `conversation: null` to an owner, for a whole id or link; anyone else, and eight characters, get the `404` of one that is not there. `state: hidden` is a conversation hidden already. A session hidden along with the conversation it went on from can still be deleted on its own: `already_hidden` is then true, and it cannot be hidden again. A session opened in a channel's thread names that thread, and what the caller may do is judged by the thread. It changes nothing.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -146442,7 +146447,7 @@
           "Sessions"
         ],
         "summary": "One hidden conversation",
-        "description": "Signed in. As one row of `GET /v1/workspace/hidden-conversations`; `404` for one not in the caller's list, but for one whose booked deletion they may call off.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Signed in. As one row of `GET /v1/workspace/hidden-conversations`, whose `hidden_by_user_id` is null for a conversation the caller cannot see; `404` for one not in the caller's list, but for one whose booked deletion they may call off.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -146996,7 +147001,7 @@
           "Owner"
         ],
         "summary": "Delete a conversation, seven days from now",
-        "description": "Owners, signed in. Takes `conversation`, named as in `GET /v1/workspace/conversation-hiding-preview`, hidden already or not, and one `reason`. An owner deletes any 1:1 they were sent the link of, a team conversation or Slack channel's that they may see, and one of a private channel that no owner is in: `403` with `details.reason_code` `owner_in_channel` while one is, and `channel_unknown` while Slack does not say who is, where the app has to be invited to the channel again. An agent's conversation with a team that no longer manages it is seen by nobody and hidden by nobody: an owner deletes it, or a thread of it they do not see, by its link. What was written in a 1:1 or a team's conversation itself and each of its threads are deleted one at a time. The primary owner alone deletes the 1:1 of a person whose account is deactivated, with a `justification` in place of the `reason`; do not copy what was said into it. The conversation is out of sight at once, as a hidden one is, and until `delete_after` its deletion can be called off with `DELETE /v1/workspace/hidden-conversations/{id}/deletion`; from then on it cannot be undone. The people who spoke in it and the primary owner are told once in Slack. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of its sessions and of every session taken on or forked from them, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, pull requests, what agents remember and what was copied into other conversations. The deletion goes on when the one who booked it is an owner no more. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Writes a `schedule_conversation_deletion` receipt, with ids and no content. `409 REQUEST_STALE` (`wrong_state`) where a deletion is booked or under way.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "Owners, signed in. Takes `conversation`, named as in `GET /v1/workspace/conversation-hiding-preview`, hidden already or not, and one `reason`. An owner deletes any 1:1 they were sent the link of, a team conversation or Slack channel's that they may see, and one of a private channel that no owner is in: `403` with `details.reason_code` `owner_in_channel` while one is, and `channel_unknown` while Slack does not say who is, where the app has to be invited to the channel again. A session shared with chosen people or a team is deleted by an owner among them, and by its link where there is none: `403` with `owner_in_share` while there is one. A session opened in a channel's thread is deleted with the whole thread and every other session opened there, and only by who may delete the thread. Named by a session that was taken on or forked from another conversation, that session and what went on from it are deleted, and not the other conversation. An agent's conversation with a team that no longer manages it is seen by nobody and hidden by nobody: an owner deletes it, or a thread of it they do not see, by its link. What was written in a 1:1 or a team's conversation itself and each of its threads are deleted one at a time. The primary owner alone deletes the 1:1 of a person whose account is deactivated, with a `justification` in place of the `reason`; do not copy what was said into it. The conversation is out of sight at once, as a hidden one is, and until `delete_after` its deletion can be called off with `DELETE /v1/workspace/hidden-conversations/{id}/deletion`; from then on it cannot be undone. The people who spoke in it and the primary owner are told once in Slack. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of its sessions and of every session taken on or forked from them, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, pull requests, what agents remember and what was copied into other conversations. The deletion goes on when the one who booked it is an owner no more. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Writes a `schedule_conversation_deletion` receipt, with ids and no content. `409 REQUEST_STALE` (`wrong_state`) where a deletion is booked or under way.\n\n**Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []

@@ -562,6 +562,7 @@ describe("who finds what", () => {
     const unseen = {
       outcome: "found",
       rights: { hide: "unseen", delete: null, writtenReason: false },
+      hiddenWithAnother: false,
       conversation: null,
     };
     expect(await look(byId(dm.sessionId))).toEqual(unseen as never);

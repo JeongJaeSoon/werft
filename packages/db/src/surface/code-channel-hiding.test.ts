@@ -560,6 +560,7 @@ describe("work a private channel moved to a private code channel", () => {
           delete: "channel_unknown",
           writtenReason: false,
         },
+        hiddenWithAnother: false,
         conversation: null,
       });
       expect(await hiding().sessionsSeen({ ...inCodeChannel, ref })).toEqual(

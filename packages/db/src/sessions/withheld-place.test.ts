@@ -106,6 +106,7 @@ test.each([
           turn?.slackPlace,
         ].map((place) => place?.channelId ?? null),
         parent: detail?.parent_conversation_id,
+        carries: detail?.carry_on !== undefined,
       };
     };
     const link = told ? LINK : null;
@@ -114,6 +115,7 @@ test.each([
       links: [link, told ? LINK : undefined, link, link, link],
       channels: Array(4).fill(told ? HIDING_CHANNEL : null),
       parent: told ? conversationId : null,
+      carries: told,
     });
     const shares = createPostgresSessionShareStore(db);
     const whole = await shares.get(owner, sessionId);
@@ -122,8 +124,9 @@ test.each([
       kind === "private_channel",
     );
     const share = await shares.get(owner, sessionId, viewer);
-    expect(share?.scope).toBe("people");
-    expect(share?.audience).toBe(told ? whole?.audience : undefined);
+    if (share === null) throw new Error("no share");
+    expect(share.scope).toBe("people");
+    expect(share.audience).toBe(told ? whole?.audience : undefined);
     // What a change of it answers is the same.
     const change = await shares.set({
       principal: world.member,
@@ -142,6 +145,7 @@ test.each([
       links: Array(5).fill(LINK),
       channels: Array(4).fill(HIDING_CHANNEL),
       parent: null,
+      carries: true,
     });
     // A read for nobody in particular, as an audit's, keeps them.
     const audited = await reader.listTurns(owner, parseSessionId(sessionId), {

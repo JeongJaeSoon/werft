@@ -539,7 +539,7 @@ describe("a session that is not carried on, whoever asks", () => {
     );
   });
 
-  test("[보안] a private channel's, by one outside it who is shown the session: told nothing of where it came from", async () => {
+  test("[보안] a private channel's, by one outside it whom it is shared with: not there, nor its share", async () => {
     const { id } = await createPostgresConversationStore(
       db,
     ).findOrCreateConversation({
@@ -550,10 +550,14 @@ describe("a session that is not carried on, whoever asks", () => {
       channelId: "C0PRIVATE",
     });
     await set({ parentConversationId: id });
-    expect(await refusal(await carry(outsider))).toEqual([403, "FORBIDDEN"]);
-    const read = await detail(outsider, source);
-    expect(read.carry_on).toBeUndefined();
-    expect(read.parent_conversation_id).toBeNull();
+    expect(await refusal(await carry(outsider))).toEqual([404, "NOT_FOUND"]);
+    for (const path of ["", "/share"]) {
+      expect(
+        await refusal(
+          await send(outsider, "GET", `/v1/sessions/${source}${path}`),
+        ),
+      ).toEqual([404, "NOT_FOUND"]);
+    }
   });
 
   test("handed work", async () => {

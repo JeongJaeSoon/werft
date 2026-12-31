@@ -12,15 +12,12 @@ import {
   agentPrivateError,
   type Caller,
   NOT_FOUND,
-  reasonCodeOf,
-  SessionServiceError,
 } from "../access-control/index.ts";
 import type { CarriedTurn } from "./ports/session-unit-of-work.ts";
 import type { sessionReads } from "./session-reads.ts";
 import { agentDeletedError } from "./session-refusals.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import type { sessionStart } from "./session-start.ts";
-import { viewerFor } from "./session-viewer.ts";
 
 const EVENT_PAGE_BYTES = 4 * 1024 * 1024;
 
@@ -134,37 +131,12 @@ export function carriedReads({
 
 /** Carrying a session on in a new one: its words go along and nothing else. */
 export function sessionCarry(
-  {
-    authorization,
-    reader,
-  }: Pick<SessionServiceDeps, "authorization" | "reader">,
+  { reader }: Pick<SessionServiceDeps, "reader">,
   reads: ReturnType<typeof sessionReads>,
   { createSession }: ReturnType<typeof sessionStart>,
 ) {
   const { listTurns } = reads;
   const { turnsOf, answersIn } = carriedReads(reads);
-
-  /** The refusal, saying no more of where the session came from than a read. */
-  async function refusalTold(
-    actor: Caller,
-    sessionId: string,
-    refusal: unknown,
-  ): Promise<unknown> {
-    if (
-      !(refusal instanceof SessionServiceError) ||
-      reasonCodeOf(refusal.details) !== "private_channel"
-    ) {
-      return refusal;
-    }
-    const { viewer } = await viewerFor(authorization, actor);
-    const read = await reader.getSession(actor.ownerId, sessionId, viewer);
-    return read?.carry_on
-      ? refusal
-      : new SessionServiceError(
-          "FORBIDDEN",
-          "This session is not carried on elsewhere",
-        );
-  }
 
   return {
     async carrySession(
@@ -195,8 +167,6 @@ export function sessionCarry(
           share_scope: input.body.share_scope ?? "private",
           remember_share_scope: false,
         },
-      }).catch(async (refusal: unknown) => {
-        throw await refusalTold(actor, sessionId, refusal);
       });
     },
 

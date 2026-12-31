@@ -181,9 +181,10 @@ const ofPlace = ({ workspaceId, thread, topicId, sessionId }: HidingPlace) =>
 
 /**
  * The hiding of the place, or else the one of another conversation the session
- * it was found by went with (`far`). A deletion carried out is the place's
- * until something is there that it did not take, as where an earlier release,
- * which knows of no hiding, had run since.
+ * it was found by went with (`far`), until that one is deleted and the session
+ * with it. A deletion carried out is the place's until something is there that
+ * it did not take, as where an earlier release, which knows of no hiding, had
+ * run since.
  */
 async function hidingAt(
   db: Database,
@@ -203,7 +204,8 @@ async function hidingAt(
       ORDER BY ended, far, held DESC, hidden_at DESC LIMIT 1`),
   );
   if (row === undefined) return null;
-  return row.ended && (await holdsAnything(db, place)) ? null : row;
+  if (row.ended && (await holdsAnything(db, place))) return null;
+  return { ...row, far: row.far && row.state !== "deleted" };
 }
 
 /** The hidings of the place whose deletion was carried out. */
