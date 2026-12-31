@@ -317,7 +317,7 @@ await refused(
 await refused(
   "npm from an address that is not open",
   `cd js && npm install --fetch-retries=0 ${closed}/a.tgz`,
-  /403 Forbidden - GET https:\/\/example\.com/,
+  /403 Blocked by Werft - GET https:\/\/example\.com/,
 );
 await refused(
   "pip from an address that is not open",
