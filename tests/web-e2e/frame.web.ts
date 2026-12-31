@@ -55,10 +55,9 @@ const STARTS_LOWER = ["/settings/workspace/login", ASSISTANT];
 // The gaps inside these screens' own parts are still to go to the scale.
 const OWN_GAPS = [
   "/settings/workspace/monitoring",
-  "/settings/workspace/permissions",
   "/settings/workspace/transfer",
   TEAM,
-  ...["permissions", "runtime", "secrets"].map((tab) => `${AGENT}?tab=${tab}`),
+  ...["permissions", "secrets"].map((tab) => `${AGENT}?tab=${tab}`),
 ];
 const EVERY = [
   ...new Set<string>([
