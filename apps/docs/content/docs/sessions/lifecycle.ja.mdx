@@ -116,7 +116,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `limit`、`cursor` | ページ件数と `next_cursor` の次ページカーソル |
 | `status` | セッション状態で絞り込み |
 | `relation` | `all`（既定）、`started`（自分が開始）、`shared`（明示共有）、`assigned`（管理対象エージェント） |
-| `q` | タイトル部分一致（大小文字無視）またはセッション ID 前方一致 |
+| `q` | タイトル部分一致（大小文字無視）、セッション ID 前方一致、またはそのセッションが開いた PR の番号（`42`、`#42`）かアドレス |
 | `agent_id` | 特定エージェントのセッションのみ抽出 |
 | `last_turn_cut_off` | `status=idle` と併用し、lease 喪失で中断したセッション（`true`）と通常待機（`false`）を分離 |
 | `finished_since`、`failed_since` | 最後のターンがこの時刻以降に完了した（`finished_since`）、または失敗した（`failed_since`）セッション。[概要](/sessions/start#overview)の数と同じルール |

@@ -136,6 +136,19 @@ export interface WaitArmStore {
     pullRequest: FollowedPullRequest & { id: WaitId; againInMs: number },
   ): Promise<void>;
   /**
+   * Turns going on by itself back on, for a pull request that is the
+   * session's work, as the person whose turn runs asks for. It reads from
+   * where it left off, so what came meanwhile is gone on with too.
+   */
+  followAgain(
+    call: WaitCall,
+    pullRequest: FollowedPullRequest & { id: WaitId },
+  ): Promise<
+    | WaitArmOutcome
+    /** `not_its_work`: another session's, no session's, or over. */
+    | { outcome: "refused"; reason: "not_asked_now" | "not_its_work" }
+  >;
+  /**
    * Ends the session's own open waits of the kind on the commit or the pull
    * request, in the repository named (`owner/name` in lowercase) or in any
    * when none is. How many it ended.

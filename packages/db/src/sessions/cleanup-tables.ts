@@ -55,6 +55,8 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_topics: "keep",
   conversation_turn_sessions: "keep",
   executions: "purge",
+  // Which pull requests were its work: numbers and times, like its links.
+  github_work: "keep",
   github_workflow_dispatches: "keep",
   // No text; it is what the line in Slack loses the session's words by.
   handoff_lines: "keep",

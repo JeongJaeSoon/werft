@@ -47,6 +47,8 @@ export const waitEventSchema = z.object({
   review: z
     .object({ author: z.string().nullable(), state: z.string() })
     .nullable(),
+  /** For a comment on the pull request, which starts no turn by itself. */
+  comment: z.object({ author: z.string().nullable() }).optional(),
   /** For `pr_merged`: false when it was closed unmerged. */
   merged: z.boolean().nullable(),
   /**
@@ -63,6 +65,8 @@ export const waitItemSchema = z.object({
   /** The session that carries on; null where the agent does in its thread. */
   session_id: sessionIdSchema.nullable(),
   state: z.enum(WAIT_STATE_VALUES),
+  /** Its pull request is the session's work: it goes on by itself. */
+  follows: z.literal(true).optional(),
   /** A {@link WaitHeldReason}, or any word a later server adds. */
   held_reason: z.string().nullable(),
   /**

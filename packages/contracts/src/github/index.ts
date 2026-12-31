@@ -6,6 +6,8 @@ export * from "./github-repository.ts";
 export {
   AGENT_GITHUB_ACTIONS_ALLOW_MAX,
   GITHUB_AGENT_REF_PREFIX,
+  GITHUB_FOLLOW_EVENTS,
+  GITHUB_FOLLOW_PERMISSIONS,
   githubPermissionsMissing,
   githubRefMatches,
   githubRefNamesAgentBranch,

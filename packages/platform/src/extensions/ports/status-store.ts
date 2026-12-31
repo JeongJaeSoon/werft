@@ -30,13 +30,14 @@ export type StatusAsk = {
 
 /**
  * Whether one kind of GitHub work is on, and where it is off: `never_here` is
- * the session's own, whatever the settings say.
+ * the session's own, whatever the settings say, and `not_asked` the turn's.
  */
 export type StatusSwitch =
   | "on"
   | "off_for_agent"
   | "off_for_workspace"
-  | "never_here";
+  | "never_here"
+  | "not_asked";
 
 /**
  * What the agent is connected to. No column that holds a secret is read: a

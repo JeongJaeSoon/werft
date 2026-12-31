@@ -26,6 +26,8 @@ export type WaitListed = {
   /** Where it was armed, and goes on. */
   place: { sessionId: SessionId } | { conversationId: ConversationId };
   state: WaitState;
+  /** Armed by the server on a pull request that is the session's work. */
+  followsReviews: boolean;
   heldReason: WaitHeldReason | null;
   /** Of a `same_failure` hold whose turns were refused the model. */
   heldCause: WaitHeldCause | null;

@@ -108,6 +108,7 @@ export const WORDS_AT_DELETION: Readonly<Record<string, string>> = {
   agent_work_reads: "channel_ids",
   attempts:
     "id execution_id state -end_reason model agent_release_id image_packages_digest egress_ca_fingerprints",
+  github_work: "repository_id end_reason",
   inbound_events: "dedupe_key target_kind origin_ref facts payload reason",
   launch_plans:
     "runtime deviation agent_level worker_launch_id image runtime_class_name disk extensions docker_deviation docker_policy repository_configs tools tool_deviation",

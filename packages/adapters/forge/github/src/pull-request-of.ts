@@ -46,7 +46,7 @@ export function pullRequestOf(data: {
   html_url: string;
   state: string;
   head: { ref: string; sha: string };
-  base: { ref: string };
+  base: { ref: string; repo?: { id: number | bigint } };
   merged_at?: string | null;
   closed_at?: string | null;
 }): ForgePullRequest {
@@ -59,5 +59,8 @@ export function pullRequestOf(data: {
     base: data.base.ref,
     mergedAt: data.merged_at ?? null,
     closedAt: data.closed_at ?? null,
+    ...(data.base.repo?.id === undefined
+      ? {}
+      : { githubRepositoryId: Number(data.base.repo.id) }),
   };
 }

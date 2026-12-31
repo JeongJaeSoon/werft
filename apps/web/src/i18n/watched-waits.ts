@@ -133,6 +133,8 @@ export const watchedWaitsKo = {
   "waits.next.push_cancelled":
     "PR을 올리던 턴이 끝까지 돌지 못해 PR이 열리지 않았습니다. 이어 가려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.done": "들어온 소식으로 이어서 일했고, 더 기다릴 것이 없습니다.",
+  "waits.next.checksStopped":
+    "CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않습니다. 고친 뒤 다시 말해 주세요.",
   "waits.next.place_gone": "이어서 일할 세션이 닫혀 끝냈습니다.",
   "waits.next.place_gone.thread":
     "부탁한 글이 삭제됐거나 에이전트가 채널에서 빠져 끝냈습니다.",
@@ -159,6 +161,29 @@ export const watchedWaitsKo = {
   "waits.wentOn.pushFailed": "{pr}: 올리지 못해 이어서 함",
   "waits.wentOn.pushUnknown": "{pr}: push가 됐는지 알 수 없어 이어서 함",
   "waits.wentOn.news": "{pr}에 소식이 와 이어서 함",
+  "waits.on.follows": "이 PR 담당",
+  "waits.event.comment": "댓글이 달림 ({author})",
+  "waits.result.next": "다음 턴에서 함께 봄",
+  "waits.drop.nothing_to_do": "고칠 것이 없음",
+  "waits.drop.not_own_commit": "다른 사람이 올린 commit",
+  "waits.drop.fix_limit": "세 번 고쳐도 실패해 멈춤",
+  "waits.drop.commit_limit": "같은 commit의 실패를 이미 두 번 봄",
+  "waits.next.follows":
+    "의견이 있는 리뷰가 달리거나 이 세션이 올린 commit의 CI가 실패하면 저절로 이어서 고칩니다. {date}까지 소식이 없으면 저절로 이어 가는 것이 끝납니다.",
+  "waits.next.expiredFollows":
+    "{date}까지 이어서 일할 소식이 없어 저절로 이어 가는 것을 끝냈습니다. 다시 이어 가게 하려면 세션에서 에이전트에게 말하세요.",
+  "waits.end.place_gone.pull": "이 세션이 더 맡지 않음",
+  "waits.next.place_gone.pull":
+    "세션이 닫혔거나 다른 세션이 이 PR을 넘겨받아 끝냈습니다.",
+  "waits.off.replies": "자동 응답 끄기",
+  "waits.off.repliesOf": "{pr} 자동 응답 끄기",
+  "waits.off.titleReplies": "이 PR의 자동 응답을 끌까요?",
+  "waits.off.bodyReplies":
+    "리뷰가 달리거나 CI가 실패해도 이 세션이 스스로 이어서 일하지 않습니다. 세션은 멈추지 않고, 세션에서 부탁하면 그때 봅니다.",
+  "waits.off.doneReplies": "자동 응답을 껐습니다.",
+  "waits.off.doneRepliesAtWork":
+    "자동 응답을 껐습니다. 지금 하던 일은 끝까지 합니다.",
+  "waits.events.earlier": "이전 소식 {count}개 더 보기",
 } as const;
 
 export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
@@ -299,6 +324,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "The turn that was pushing did not finish, so no pull request was opened. To go on, tell the agent in the thread.",
   "waits.next.done":
     "The agent went on with what came in, and there is nothing more to wait for.",
+  "waits.next.checksStopped":
+    "It no longer waits to do what was to follow once CI passes, such as merging. Ask again after it is fixed.",
   "waits.next.place_gone": "It ended because its session was closed.",
   "waits.next.place_gone.thread":
     "It ended because the message that asked was deleted or the agent left the channel.",
@@ -327,6 +354,30 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.wentOn.pushUnknown":
     "Went on without knowing whether the push for {pr} went through",
   "waits.wentOn.news": "Went on after news on {pr}",
+  "waits.on.follows": "this session's PR",
+  "waits.event.comment": "Comment ({author})",
+  "waits.result.next": "read with the next turn",
+  "waits.drop.nothing_to_do": "nothing to fix",
+  "waits.drop.not_own_commit": "a commit someone else pushed",
+  "waits.drop.fix_limit": "stopped after three failed fixes",
+  "waits.drop.commit_limit":
+    "this commit's failures were looked at twice already",
+  "waits.next.follows":
+    "When a review has comments, or CI fails on a commit this session pushed, it goes on to fix it by itself. If nothing comes by {date}, that ends.",
+  "waits.next.expiredFollows":
+    "Nothing to go on with came by {date}, so going on by itself ended. To have it go on again, tell the agent in the session.",
+  "waits.end.place_gone.pull": "No longer this session's",
+  "waits.next.place_gone.pull":
+    "It ended because the session was closed or another session took over the pull request.",
+  "waits.off.replies": "Turn off auto-replies",
+  "waits.off.repliesOf": "Turn off auto-replies on {pr}",
+  "waits.off.titleReplies": "Turn off auto-replies on this pull request?",
+  "waits.off.bodyReplies":
+    "The session no longer goes on by itself after a review or a CI failure. It does not stop: ask it in the session and it looks then.",
+  "waits.off.doneReplies": "Turned off auto-replies.",
+  "waits.off.doneRepliesAtWork":
+    "Turned off auto-replies. The agent finishes the work it is on.",
+  "waits.events.earlier": "Show {count} earlier",
 };
 
 export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
@@ -466,6 +517,8 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "PRを出していたターンが最後まで終わらず、PRは作成されませんでした。続けるには、スレッドでエージェントに伝えてください。",
   "waits.next.done":
     "届いた内容をもとに作業を続け、ほかに待つものはありません。",
+  "waits.next.checksStopped":
+    "CI が通ったら行う予定だったこと（マージなど）は、もう待ちません。直したあとに、もう一度伝えてください。",
   "waits.next.place_gone":
     "作業を続けるセッションが閉じられたため終了しました。",
   "waits.next.place_gone.thread":
@@ -495,4 +548,27 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.wentOn.pushUnknown":
     "{pr}のプッシュができたかどうか分からないため続けて作業",
   "waits.wentOn.news": "{pr}に動きがあったため続けて作業",
+  "waits.on.follows": "この PR の担当",
+  "waits.event.comment": "コメントが付いた ({author})",
+  "waits.result.next": "次のターンで一緒に確認",
+  "waits.drop.nothing_to_do": "直すものがない",
+  "waits.drop.not_own_commit": "ほかの人がプッシュしたコミット",
+  "waits.drop.fix_limit": "3 回直しても失敗したため停止",
+  "waits.drop.commit_limit": "同じコミットの失敗はすでに 2 回確認済み",
+  "waits.next.follows":
+    "意見のあるレビューが付くか、このセッションがプッシュしたコミットの CI が失敗すると、自動で続けて直します。{date}までに何も届かなければ、自動で続けるのは終わります。",
+  "waits.next.expiredFollows":
+    "{date}までに続ける作業のもとになるものが届かなかったため、自動で続けるのを終えました。もう一度続けさせるには、セッションでエージェントに伝えてください。",
+  "waits.end.place_gone.pull": "このセッションの担当ではなくなった",
+  "waits.next.place_gone.pull":
+    "セッションが閉じられたか、別のセッションがこの PR を引き継いだため終了しました。",
+  "waits.off.replies": "自動対応をオフにする",
+  "waits.off.repliesOf": "{pr} の自動対応をオフにする",
+  "waits.off.titleReplies": "この PR の自動対応をオフにしますか？",
+  "waits.off.bodyReplies":
+    "レビューが付いたり CI が失敗したりしても、このセッションは自動で続けなくなります。セッションは止まらず、セッションで頼めばそのとき確認します。",
+  "waits.off.doneReplies": "自動対応をオフにしました。",
+  "waits.off.doneRepliesAtWork":
+    "自動対応をオフにしました。進行中の作業は最後まで行います。",
+  "waits.events.earlier": "以前の知らせをあと {count} 件表示",
 };

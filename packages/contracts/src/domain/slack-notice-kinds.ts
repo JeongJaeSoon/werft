@@ -420,6 +420,7 @@ export const SLACK_NOTICE_KINDS = {
   "wait.expired": log("stopped"),
   "wait.ended": log("stopped"),
   "wait.needs_person": turn("your_turn"),
+  "wait.fixes_stopped": turn("stopped"),
   "wait.turned_off": own("done"),
   "wait.already_ended": own("note"),
   "wait.not_turned_off": own("not_done"),

@@ -33,6 +33,8 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 
 **PR のマージ** がオンのエージェントは、人がその会話で頼んだ PR をマージする。ほかの人やほかのセッションが開いた PR も対象である。GitHub の ruleset は回避しない（`bypass_rules: false`）。マージの方式は GitHub のリポジトリ設定に従う。指定がなければ squash、squash がオフなら merge commit、それもオフなら rebase を使う。どの方式でマージしたかは、ツールの答えと receipt に残る。[シークレットの検査](/integrations/github-work#secret-check)の設定ファイルを変える PR はマージしない。
 
+[自動で続けるターン](/autonomy/waiting-and-handoffs#opened-reviews)では、**PR のマージ** がオンでもマージせず、開いている PR の commit をその PR のマージ先のブランチに push することもできない。マージするには、人がその会話に文章で頼む。エージェントの質問にボタンで選んだ答えは、マージの依頼ではない。
+
 **PR のマージ** がオフのエージェントは、開いている PR の commit を、その PR のマージ先のブランチに push することもできない。内容だけを写して新しい commit として push することまで止めるには、そのブランチを [GitHub のルール](#default-branch-protection)で守る。
 
 ### Dependabot アラート [#dependabot-alerts]
@@ -154,7 +156,21 @@ App インストールで読むスキルリポジトリの更新を数秒以内�
 2. 保存すると webhook secret を持つ作成用 App の GitHub Webhook URL が自動更新される。失敗した App は **再試行** で再送する。
 3. 鍵だけで登録した既存 App は、GitHub 設定（General → Webhook）で Active・Webhook URL・Secret と Push イベントを有効にし、同じ secret をオーナーが登録する。この登録画面は準備中で、それまでは例外として、オーナーがログインセッションで `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` を呼ぶ。
 
-`POST /v1/github/webhook` は `X-Hub-Signature-256` 署名を検証して `202` を返す（署名不一致 `401`、64 KiB 超 `413`、App ごとの分あたり上限超過 `429`）。
+`POST /v1/github/webhook` は `X-Hub-Signature-256` 署名を検証して `202` を返す（署名不一致 `401`、1 MiB 超 `413`）。署名が正しい通知は、いくら届いても拒否しない。Werft が知らない App のリクエストが集中すると `429` を返す。
+
+#### エージェントが開いた PR の知らせをすぐに受け取る [#follow-events]
+
+エージェントが開いた PR に[レビューが付くか CI が失敗すると、そのセッションが続けて直す](/autonomy/waiting-and-handoffs#opened-reviews)。この通知がなくても、Werft が約 1 分ごとに GitHub を読んで続ける。通知があれば数秒以内に続ける。
+
+コンソールの **GitHub App を作成** で新しく作った App には最初から入っている。以前に作った App には自動では追加されない。足りないものがあれば、**アプリ連携 > GitHub** の App の行に名前と **GitHub で追加** のリンクが表示される。App の所有者が GitHub で追加する。
+
+1. GitHub の **Settings → Developer settings → GitHub Apps** で App の **Edit** を押し、**Permissions & events** を開く。組織の App なら、組織の **Settings** から始める。
+2. **Repository permissions** で **Issues** と **Checks** を **Read and write** に変える。
+3. **Subscribe to events** で **Pull request**、**Pull request review**、**Pull request review comment**、**Issue comment**、**Issues**、**Check suite** を有効にする。**Push** は有効のままにする。
+4. **Save changes** を押す。
+5. App をインストールした組織のオーナー、またはアカウントの所有者が、GitHub から届いた権限の依頼を承認する。承認する前も、これまでできていたことはそのままできる。
+
+読むのは GitHub Actions のように Checks で結果を出す CI だけである。古い方式の commit status だけを使う外部 CI の失敗では動かない。
 
 #### 通知が届いているか確認する [#webhook-deliveries]
 
@@ -168,7 +184,7 @@ App インストールで読むスキルリポジトリの更新を数秒以内�
 
 署名が一致しないリクエストは、直近24時間の回数と最後の時刻だけを表示する。回数が増え続ける場合は、App の webhook secret が Werft に保存した値と同じかを確認する。
 
-Werft は通知の時刻、イベント名、リポジトリ、結果だけを7日間残す。ワークスペースごとに直近1,000件まで残し、超えると成功した記録から消す。本文、署名、送信元の IP は残さない。64 KiB を超えるリクエストや署名ヘッダーのないリクエストは記録しない。
+Werft は通知の時刻、イベント名、リポジトリ、結果だけを7日間残す。ワークスペースごとに直近1,000件まで残し、超えると成功した記録から消す。本文、署名、送信元の IP は残さない。1 MiB を超えるリクエストや署名ヘッダーのないリクエストは記録しない。
 
 ## 次のステップ
 

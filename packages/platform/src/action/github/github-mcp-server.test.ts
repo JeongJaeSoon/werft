@@ -5,6 +5,7 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_MCP_FIXED_TOOLS,
   GITHUB_MCP_TOOL_CLASSES,
+  GITHUB_MCP_TOOL_SWITCHES,
   type GitHubMcpTool,
   type GitHubRefusal,
   LISTED_REPOSITORY_MEANING,
@@ -51,7 +52,7 @@ import type { PushActor } from "../change-request/push-decision.ts";
 import { createWrittenTextCheck } from "../change-request/written-text.ts";
 import type { GitHubApi } from "../ports/github-api.ts";
 import { PULL_REQUEST_REFUSAL_ERRORS } from "../ports/pull-requests.ts";
-import { REQUESTER_ERRORS } from "../tools/dispatch.ts";
+import { REQUESTER_ERRORS, switchedOff } from "../tools/dispatch.ts";
 import type { GitHubMcpServices } from "../tools/handler.ts";
 import { sessionBoundAuthorization } from "../tools/session-bound.ts";
 import { switchOffError } from "../tools/tool-error.ts";
@@ -208,6 +209,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     listPullRequestFiles: unused,
     getMergeConditions: unused,
     listPullRequestReviews: unused,
+    listPullRequestComments: unused,
+    unchangedReads: () => 0,
     reviewHasComments: unused,
     replyToReviewComment: unused,
     getRepositoryPermission: unused,
@@ -344,6 +347,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         store: workStore,
         redact: (line) => (line.includes("ghp_") ? "[REDACTED]" : line),
         checkText,
+        lineOf: async () => "",
       }),
       attachments: createRepositoryAttachmentService({
         store: attachmentStore,
@@ -955,6 +959,7 @@ describe("tools/call", () => {
       store: h.workStore,
       redact: (line) => line,
       checkText: h.checkText,
+      lineOf: async () => "",
     });
     await viaApi.dispatch(
       {
@@ -1565,6 +1570,48 @@ describe("a session a routine opened", () => {
         true,
       );
     }
+  });
+
+  test("a turn no person asked for merges nothing, whatever the switches say: the tool stays listed, and the rest work", async () => {
+    const features = { ...github().features, merge: true };
+    const state = {
+      github: { ...github(), features },
+      ceiling: { ...GITHUB_CEILING_NONE, merge: true },
+    };
+    const h = harness({ ...state, unasked: true });
+    const list = { jsonrpc: "2.0", id: 1, method: "tools/list" } as const;
+    const listed = toolNames(await h.handle(grant, list, "req-1"));
+    expect(listed).toEqual(
+      toolNames(await harness(state).handle(grant, list, "req-1")),
+    );
+    const merging = Object.entries(GITHUB_MCP_TOOL_SWITCHES).flatMap(
+      ([tool, needs]) => (needs === "merge" ? [tool] : []),
+    );
+    expect(merging).toContain("merge_pull_request");
+    for (const tool of merging) {
+      expect(
+        payload(await h.call(tool, { number: 7 })).body.error,
+      ).toMatchObject({ code: "merge_not_asked", next: "stop" });
+      const call = {
+        sessionId: grant.sessionId,
+        attemptId: grant.attemptId,
+        tool: `mcp__github__${tool}`,
+      };
+      const judged = (unasked: boolean) =>
+        switchedOff(
+          {
+            sessionState: async () =>
+              ({ ...state, neverMerges: false, unasked }) as never,
+          },
+          call,
+          null,
+        );
+      // No person is asked to approve it either.
+      expect((await judged(true))?.code).toBe("merge_not_asked");
+      expect(await judged(false)).toBeNull();
+    }
+    expect(h.asked).toEqual([]);
+    expect(payload(await h.call("open_pull_request", OPEN)).body.ok).toBe(true);
   });
 
   test("a look-around run's turn is refused every tool that writes, and calls each that does not", async () => {

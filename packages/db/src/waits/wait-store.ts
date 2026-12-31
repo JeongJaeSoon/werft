@@ -9,6 +9,7 @@ import type {
   WaitHeldReason,
   WaitId,
   WaitNotice,
+  WaitSeen,
   WaitState,
   WorkspaceId,
 } from "@werft-ai/contracts";
@@ -16,8 +17,13 @@ import {
   UNFINISHED_TURN_STATUSES,
   WAIT_STATE_VALUES,
 } from "@werft-ai/contracts";
-import { type PullRequestWaitKind, waitMoveAllowed } from "@werft-ai/platform";
+import {
+  type InboundEvent,
+  type PullRequestWaitKind,
+  waitMoveAllowed,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { turnRepliesOff, type WorkedPullRequest } from "../github/index.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -29,6 +35,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { didItsWork, lastWokenTurnOf } from "./held-cause.ts";
 import { TIME_WAIT_NAMES } from "./schema.ts";
+import { wokenSessionTurns } from "./woken-session-turns.ts";
 
 type SessionPlace = { sessionId: SessionId; armedTurnSequence: number };
 /** `sourceTs` is the mention in the thread the wait rests on. */
@@ -78,6 +85,8 @@ export type WaitRecord = {
   note: string | null;
   /** Armed by the server on a pull request its session opened. */
   followsReviews: boolean;
+  /** Armed by a turn that no person asked for (`ofNoPerson`). */
+  unasked: boolean;
   state: WaitState;
   askedBy: WaitAsker;
   toldAt: Date | null;
@@ -123,6 +132,14 @@ export const isUnasked = (
   wait: Pick<WaitRecord, "followsReviews" | "note">,
 ): boolean => wait.followsReviews && wait.note === null;
 
+/**
+ * Whether the turn the wait wakes is one no person asked for: Werft merges
+ * nothing in it.
+ */
+export const ofNoPerson = (
+  wait: Pick<WaitRecord, "followsReviews" | "note" | "unasked">,
+): boolean => wait.unasked || isUnasked(wait);
+
 /** The baseline of a wait for a reply: posts after `at` count. */
 export const repliesSince = (at: Date) => ({ since: at.getTime() });
 
@@ -155,6 +172,7 @@ export type WaitRow = {
   baseline: Record<string, number>;
   note: string | null;
   follows_reviews: boolean;
+  unasked: boolean;
   state: WaitState;
   asked_by_kind: WaitAsker["kind"];
   asked_by_id: string;
@@ -229,6 +247,7 @@ export function recordOf(row: WaitRow): WaitRecord {
     baseline: row.baseline,
     note: row.note,
     followsReviews: row.follows_reviews,
+    unasked: row.unasked,
     state: row.state,
     askedBy: { kind: row.asked_by_kind, id: row.asked_by_id },
     toldAt: atOrNull(row.told_at),
@@ -281,6 +300,11 @@ export type WaitArmInput = {
   note: string | null;
   /** What a new row starts with; one armed again keeps its own. */
   followsReviews?: boolean;
+  /**
+   * The arming turn is one no person asked for. What a person waits for stays
+   * theirs, with their note: such a turn only moves it to another commit.
+   */
+  unasked?: boolean;
   askedBy: WaitAsker;
   /** The end date as armed; see `expiresAtOnArm` for what it is. */
   expiresAt: Date;
@@ -298,19 +322,74 @@ export type WaitArmInput = {
   rearmed?: { from: WaitId; askerRoot: PushRoot };
 };
 
+/** What `shape` reads of the last event (`e`) with `fact` a turn was woken with. */
+const lastDelivered = (
+  fact: string,
+  shape: SQL,
+  order: SQL,
+  of: SQL,
+) => sql`coalesce((
+  SELECT ${shape} FROM inbound_events e
+  WHERE e.target_id = agent_waits.id AND e.state = 'delivered' ${of}
+    AND e.facts ->> ${sql.raw(`'${fact}'`)} IS NOT NULL
+  ORDER BY e.settled_at DESC, ${order} DESC NULLS LAST LIMIT 1), '{}'::jsonb)`;
+
 /**
- * The review the row's wait woke a turn for last, as the baseline the next
- * one is told from. By when it came where its event does not say when it was
- * submitted, as the version before this one wrote it.
+ * What the row's wait woke a turn for last, of the events `of` keeps, as the
+ * baseline what comes next is told from: the review, and of a session's own
+ * pull request the comment and the failed checks. A review is told by when it
+ * came where its event does not say when it was submitted, as an earlier
+ * version wrote it.
  */
-export const reviewDealtWith = sql`coalesce((
-  SELECT jsonb_build_object('review_id', (e.facts ->> 'review_id')::float8,
-    'submitted_at', coalesce((e.facts ->> 'submitted_at')::float8,
-      floor(extract(epoch FROM e.received_at) * 1000)))
-  FROM inbound_events e
-  WHERE e.target_id = agent_waits.id AND e.state = 'delivered'
-    AND e.facts ->> 'review_id' IS NOT NULL
-  ORDER BY e.settled_at DESC LIMIT 1), agent_waits.baseline)`;
+const newsDealtWith = (of: SQL) => sql`(agent_waits.baseline
+  || ${lastDelivered(
+    "review_id",
+    sql`jsonb_build_object('review_id', (e.facts ->> 'review_id')::float8,
+      'submitted_at', coalesce((e.facts ->> 'submitted_at')::float8,
+        floor(extract(epoch FROM e.received_at) * 1000)))`,
+    sql`(e.facts ->> 'submitted_at')::float8`,
+    of,
+  )}
+  || ${lastDelivered(
+    "comment_id",
+    sql`jsonb_build_object('comment_id', (e.facts ->> 'comment_id')::float8,
+      'commented_at', (e.facts ->> 'commented_at')::float8)`,
+    sql`(e.facts ->> 'comment_id')::float8`,
+    of,
+  )}
+  || ${lastDelivered(
+    "checks",
+    sql`jsonb_build_object('checks', (e.facts ->> 'checks')::float8)`,
+    sql`e.received_at`,
+    of,
+  )})`;
+
+export const reviewDealtWith = newsDealtWith(sql``);
+
+/**
+ * The same of the turns that did their work alone, for a wait that ended with
+ * one still at it: what a stopped or failed turn was woken for comes again.
+ * Built at each use, as an import cycle can load this file before
+ * `held-cause.ts`.
+ */
+export const reviewWorkedThrough = () =>
+  newsDealtWith(sql`AND EXISTS (
+    SELECT 1 FROM ${wokenSessionTurns()} t
+    WHERE t.session_id = e.turn_session_id AND t.sequence = e.turn_sequence
+      AND (${didItsWork} OR (t.status = 'interrupted' AND t.taken_along)))`);
+
+/**
+ * The row's note once the turn it woke last is over with. What a person asked
+ * of the reviews is done with by a turn that dealt with one; one woken for
+ * comments or failed checks alone leaves it.
+ */
+export const noteAfterTurn = sql`CASE WHEN EXISTS (
+    SELECT 1 FROM inbound_events e
+    WHERE e.target_id = agent_waits.id AND e.state = 'delivered'
+      AND e.facts ->> 'review_id' IS NOT NULL
+      AND e.turn_sequence = (SELECT max(l.turn_sequence) FROM inbound_events l
+        WHERE l.target_id = agent_waits.id AND l.state = 'delivered'))
+  THEN NULL ELSE agent_waits.note END`;
 
 /**
  * A wait that waits again is under no emergency stop's hold, and does not say
@@ -357,7 +436,7 @@ export async function armWait(
     await db.execute(sql`
       INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
         armed_turn_sequence, topic_id, armed_turn_id, source_ts, target_kind, repository_id,
-        pull_request_number, commit_sha, slack_thread_key, baseline, note, follows_reviews, state,
+        pull_request_number, commit_sha, slack_thread_key, baseline, note, follows_reviews, unasked, state,
         asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
         due_at, due_check_at, created_at, rearmed_from, asker_root)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
@@ -365,7 +444,7 @@ export async function armWait(
         ${topic?.topicId ?? null}::uuid, ${topic?.armedTurnId ?? null}::uuid,
         ${topic?.sourceTs ?? null}, ${storedWaitKind(target.kind)}, ${repositoryId},
         ${number}::integer, ${pullRequest?.commitSha ?? null}, ${thread},
-        ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, ${input.followsReviews ?? false}, 'waiting',
+        ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, ${input.followsReviews ?? false}, ${input.unasked ?? false}, 'waiting',
         ${input.askedBy.kind}, ${input.askedBy.id},
         ${textArrayLiteral(input.failureShapes ?? [])}, ${timestamp(input.expiresAt)},
         ${timestampOrNull(dueAt === null ? input.nextCheckAt : input.expiresAt)},
@@ -387,7 +466,11 @@ export async function armWait(
             sql`t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}) OR ${didItsWork}`,
           )} THEN ${reviewDealtWith}
           ELSE agent_waits.baseline END,
-        note = EXCLUDED.note,
+        follows_reviews = agent_waits.follows_reviews OR EXCLUDED.follows_reviews,
+        -- What a person asked for stays as it is, whatever arms it by itself.
+        note = CASE WHEN EXCLUDED.follows_reviews OR (EXCLUDED.unasked AND NOT agent_waits.unasked)
+          THEN coalesce(agent_waits.note, EXCLUDED.note) ELSE EXCLUDED.note END,
+        unasked = EXCLUDED.unasked AND (agent_waits.unasked OR agent_waits.note IS NULL),
         state = 'waiting', ${LEAVES_STOP},
         asked_by_kind = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_kind ELSE EXCLUDED.asked_by_kind END,
         asked_by_id = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_id ELSE EXCLUDED.asked_by_id END,
@@ -447,7 +530,7 @@ export type WaitMove = { failureShapes?: readonly string[] } & (
   | {
       to: "waiting";
       nextCheckAt: Date | null;
-      /** Its woken turn dealt with a review, and it goes on with the next. */
+      /** Its woken turn dealt with what was new, and it goes on with the next. */
       dealtWith?: true;
     }
   | {
@@ -469,9 +552,8 @@ function moveColumns(move: WaitMove): SQL {
       return sql`state = 'waiting', ${LEAVES_STOP},
         ${nextLookColumns(move.nextCheckAt)}
         ${
-          // What a person asked of that review is done with it.
           move.dealtWith
-            ? sql`, note = NULL, baseline = ${reviewDealtWith}`
+            ? sql`, note = ${noteAfterTurn}, baseline = ${reviewDealtWith}`
             : sql``
         }`;
     case "held":
@@ -520,7 +602,7 @@ export async function moveWait(
   return row === undefined ? null : recordOf(row);
 }
 
-/** Drops the event a wait had not carried on from, if it has one. */
+/** Drops what a wait had not carried on from, if anything. */
 export async function dropOpenEvent(
   tx: Database,
   workspaceId: WorkspaceId,
@@ -529,9 +611,14 @@ export async function dropOpenEvent(
   now: Date,
 ): Promise<void> {
   const events = createPostgresInboundEventStore(tx);
-  const { open } = await events.ofWait(workspaceId, id);
-  if (open === null) return;
-  await events.settle(workspaceId, open.id, { state: "dropped", reason, now });
+  const { allOpen } = await events.ofWait(workspaceId, id);
+  for (const event of allOpen) {
+    await events.settle(workspaceId, event.id, {
+      state: "dropped",
+      reason,
+      now,
+    });
+  }
 }
 
 /**
@@ -593,16 +680,43 @@ export async function openSessionWaits(
   return row?.open ?? 0;
 }
 
-/** Takes a wait back: the agent that armed it, or a person, ends it. */
-export const cancelWait = (
+/**
+ * Takes a wait back: the agent that armed it, or a person, ends it. One that
+ * followed a pull request leaves the session's work not gone on with by itself.
+ */
+export async function cancelWait(
   db: Database,
   workspaceId: WorkspaceId,
   id: WaitId,
   by: "person" | "agent",
   now: Date,
-) =>
-  moveWait(db, workspaceId, id, {
+): Promise<WaitRecord | null> {
+  const wait = await moveWait(db, workspaceId, id, {
     to: "ended",
     reason: by === "person" ? "cancelled_by_person" : "cancelled_by_agent",
     now,
   });
+  const followed = wait?.followsReviews ? workOf(wait) : null;
+  if (followed !== null) await turnRepliesOff(db, followed, now);
+  return wait;
+}
+
+/** What came for a wait, as its line says it. */
+export function seenOf({ kind, facts }: InboundEvent): WaitSeen {
+  if ("push_failure" in facts) return "push_failed";
+  if (kind === "time") return "time";
+  if (kind === "pr_checks") return "checks";
+  if (kind === "pr_review") return "review";
+  return facts.merged === true ? "merged" : "closed";
+}
+
+/** The pull request a session's wait is on, as its work is named. */
+export function workOf({
+  place,
+  target,
+}: Pick<WaitRecord, "place" | "target">): WorkedPullRequest | null {
+  const { repositoryId, pullRequestNumber } = pullRequestOf(target) ?? {};
+  return "sessionId" in place && repositoryId && pullRequestNumber
+    ? { sessionId: place.sessionId, repositoryId, pullRequestNumber }
+    : null;
+}

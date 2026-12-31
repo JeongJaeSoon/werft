@@ -249,6 +249,7 @@ domains:
       apps/control-host/src/wiring/bounded-process.test.ts: 17
       apps/control-host/src/api/handoff-confirmation.test.ts: 15
     reads_tree:
+      - apps/control-host/src/api/github-work-assembly.test.ts
       - apps/control-host/src/api/master-key-loader.test.ts
       - apps/control-host/src/api/openapi-parity.test.ts
       - apps/control-host/src/api/openapi-schema-binding.test.ts
@@ -796,6 +797,7 @@ domains:
       - tests/a0-deferred-paths.
       - tests/a2-fragments.
       - tests/agent-cost-window.
+      - tests/agent-face.
       - tests/architecture.
       - tests/bundle-total.
       - tests/code-channel-places.

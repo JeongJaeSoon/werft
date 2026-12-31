@@ -62,6 +62,8 @@ export type PushOutcome =
       settingsChanged?: true;
       /** `merge_off` only: it is the session that never merges, not a switch. */
       neverMerges?: true;
+      /** `merge_off` only: no person asked for the turn. */
+      unasked?: true;
       /** Set once the remote is known, so the receipt can name it. */
       remoteUrl?: string;
       remoteRef?: string;

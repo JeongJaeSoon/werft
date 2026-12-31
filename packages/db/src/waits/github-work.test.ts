@@ -1,0 +1,1739 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionId } from "@werft-ai/contracts";
+import type {
+  FollowedChecks,
+  FollowedNews,
+  FollowedReading,
+  WaitReading,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresPullRequests } from "../action/pull-requests.ts";
+import {
+  createPostgresGitHubGateStore,
+  createPostgresGitHubMcpStore,
+  createPostgresWaitArmStore,
+  createPostgresWaitListStore,
+  createPostgresWaitReadStore,
+  runWaitWakes,
+} from "../index.ts";
+import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  agentWaits,
+  catalogRepositories,
+  githubApps,
+  githubWebhookDeliveries,
+  githubWork,
+  inboundEvents,
+  sessionOutcomes,
+  sessionPushes,
+  sessions,
+  slackOutbox,
+  turns,
+} from "../schema.ts";
+import { closeSessionRow } from "../sessions/recovery-control.ts";
+import {
+  createPostgresCiStopStore,
+  createPostgresWorkTakeOver,
+  settleWork,
+  signalWork,
+} from "../surface/github-work.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
+import { sendInput } from "../testing/sessions.ts";
+import {
+  endTurn,
+  turnsOf,
+  WAIT_SESSION_BUDGET,
+  type WaitWorld,
+  waitSession,
+  waitWorld,
+} from "../testing/waits.ts";
+
+import { holdWaitsOfStop } from "./stop-holds.ts";
+import { endWaitsOfRestart } from "./wait-ends.ts";
+
+/**
+ * Which one session a pull request is the work of, and what new things on it
+ * come to: the turn of that session, and of no other.
+ */
+
+const UPGRADE = readFileSync(
+  join(MIGRATIONS_FOLDER, "20261231072343_github_work.sql"),
+  "utf8",
+);
+const REPOSITORY = "acme/api";
+const GITHUB_REPOSITORY = 77;
+const MINUTE = 60_000;
+
+let client: PGlite;
+let db: Database;
+let world: WaitWorld;
+let first: SessionId;
+let second: SessionId;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  world = await waitWorld(db);
+  first = world.sessionId;
+  second = await waitSession(db, world);
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+const sha = () => randomBytes(20).toString("hex");
+
+async function lastTurn(sessionId: SessionId) {
+  const turn = (await turnsOf(db, sessionId)).at(-1);
+  if (turn === undefined) throw new Error("no turn");
+  return turn;
+}
+/** Has the session's newest turn run. */
+async function running(sessionId: SessionId) {
+  const attemptId = randomUUID();
+  const { sequence } = await lastTurn(sessionId);
+  await db
+    .update(turns)
+    .set({ status: "running", attemptId, startedAt: new Date() })
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+  return { sessionId, attemptId };
+}
+async function says(sessionId: SessionId, text: string) {
+  await sendInput(db, world.asker, sessionId, text);
+  return running(sessionId);
+}
+async function ends(sessionId: SessionId) {
+  const { sequence } = await lastTurn(sessionId);
+  await endTurn(db, sessionId, sequence, "completed");
+  await db
+    .update(turns)
+    .set({ endedAt: sql`clock_timestamp()` })
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+}
+const wokenTurns = async (sessionId: SessionId) =>
+  (await turnsOf(db, sessionId)).filter(
+    ({ requesterKind }) => requesterKind === "agent",
+  );
+
+const save = (
+  sessionId: SessionId,
+  number: number,
+  how: { created?: boolean; follow?: boolean } = {},
+) =>
+  createPostgresPullRequests(db).savePullRequest({
+    ownerId: world.workspaceId,
+    sessionId,
+    actor: world.asker as never,
+    repositoryId: REPOSITORY,
+    number,
+    url: `https://github.com/acme/api/pull/${number}`,
+    title: "Retry failed payments",
+    head: `fix/${number}`,
+    base: "main",
+    created: true,
+    githubRepositoryId: GITHUB_REPOSITORY,
+    follow: true,
+    ...how,
+  });
+
+/** A pull request a turn of the session opened and has it followed, over. */
+async function opened(sessionId: SessionId, number: number) {
+  const call = await says(sessionId, "open a pull request");
+  await save(sessionId, number);
+  await createPostgresWaitArmStore(db).followReviews(call, {
+    id: randomUUID() as never,
+    repositoryId: REPOSITORY,
+    pullRequestNumber: number,
+    againInMs: MINUTE,
+  });
+  await ends(sessionId);
+}
+
+const works = () =>
+  db.select().from(githubWork).orderBy(asc(githubWork.startedAt));
+const workNow = async (number = 7) => {
+  const open = await db
+    .select()
+    .from(githubWork)
+    .where(
+      and(eq(githubWork.pullRequestNumber, number), isNull(githubWork.endedAt)),
+    );
+  return open[0];
+};
+const waitOf = async (sessionId: SessionId) =>
+  (
+    await db
+      .select()
+      .from(agentWaits)
+      .where(eq(agentWaits.sessionId, sessionId))
+      .orderBy(asc(agentWaits.createdAt))
+  ).at(-1);
+const eventsOf = async (sessionId: SessionId) => {
+  const wait = await waitOf(sessionId);
+  if (wait === undefined) throw new Error("no wait");
+  return db
+    .select()
+    .from(inboundEvents)
+    .where(eq(inboundEvents.targetId, wait.id))
+    .orderBy(asc(inboundEvents.receivedAt));
+};
+
+const review = (
+  id: number,
+  becomes: FollowedNews["becomes"] = "turn",
+): FollowedNews => ({
+  seen: { kind: "pr_review", reviewId: String(id) },
+  facts: { pull_request_number: 7, review_id: id, submitted_at: 1_000 + id },
+  becomes,
+});
+const comment = (id: number): FollowedNews => ({
+  seen: { kind: "pr_comment", commentId: String(id) },
+  facts: { pull_request_number: 7, comment_id: id, commented_at: 1_000 + id },
+  becomes: "next_turn",
+});
+const failedOn = (
+  headSha: string,
+  failed: string[] = ["unit"],
+): FollowedChecks => {
+  const failure = randomInt(1, 2 ** 40);
+  return {
+    headSha,
+    failure,
+    facts: {
+      pull_request_number: 7,
+      head_sha: headSha,
+      failed,
+      checks: failure,
+    },
+  };
+};
+const seen = (
+  news: FollowedNews[],
+  checks: FollowedChecks | null = null,
+): FollowedReading => ({
+  kind: "followed",
+  githubRepositoryId: GITHUB_REPOSITORY,
+  headSha: checks?.headSha ?? sha(),
+  news,
+  checks,
+  againInMs: MINUTE,
+  baseline: {},
+});
+
+const reads = () => createPostgresWaitReadStore(db);
+const due = () => reads().claimDue({ limit: 10, leaseMs: 2 * MINUTE });
+/** Has the waits' next read come. */
+const later = () =>
+  db.execute(sql`UPDATE agent_waits SET next_check_at = now() - interval '1 second'
+    WHERE next_check_at IS NOT NULL AND state = 'waiting'`);
+/** One read of every pull request due, each answered as `answer` says. */
+async function read(
+  answer: (number: number) => WaitReading,
+  { ownToo = true } = {},
+) {
+  await later();
+  for (const one of await due()) {
+    if (one.look.at !== "github") throw new Error(one.look.at);
+    const { target } = one.look;
+    if (target.commitSha !== undefined) {
+      if (ownToo) throw new Error("not followed");
+      continue;
+    }
+    await reads().record(one, answer(target.pullRequestNumber));
+  }
+}
+const wake = () =>
+  runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
+    throw error;
+  });
+async function pushes(sessionId: SessionId): Promise<string> {
+  const commit = sha();
+  await db.insert(sessionPushes).values({
+    id: randomUUID(),
+    ownerId: world.workspaceId,
+    sessionId,
+    turnSequence: 1,
+    requestId: randomUUID(),
+    actor: {},
+    repositoryId: REPOSITORY,
+    ref: "refs/heads/fix/7",
+    commit,
+    state: "pushed",
+    endedAt: new Date(),
+  });
+  return commit;
+}
+const ends7 = (state: "merged" | "closed" | "open") =>
+  db
+    .update(sessionOutcomes)
+    // PGlite's clock may not have moved since the row before was written.
+    .set({
+      state,
+      stateChangedAt: sql`clock_timestamp() + interval '1 millisecond'`,
+    })
+    .where(eq(sessionOutcomes.externalId, "7"));
+
+const takeOver = async (
+  sessionId: SessionId,
+  attemptId: string,
+  headSha = sha(),
+) =>
+  createPostgresWorkTakeOver(db).takeOver({
+    sessionId,
+    attemptId,
+    repositoryId: REPOSITORY,
+    githubRepositoryId: GITHUB_REPOSITORY,
+    number: 7,
+    headSha,
+    follow: true,
+  });
+
+type Call = { sessionId: SessionId; attemptId: string };
+/** What the running turn waits for with `wait_for`, and what it notes. */
+const waitsFor = (
+  call: Call,
+  target: { commitSha: string } | { pullRequestNumber: number },
+  note: string,
+) =>
+  createPostgresWaitArmStore(db).arm(call, {
+    id: randomUUID() as never,
+    target: {
+      kind: "commitSha" in target ? "pr_checks" : "pr_review",
+      repositoryId: REPOSITORY,
+      ...target,
+    },
+    reading: { baseline: {}, againInMs: 0 },
+    note,
+    until: null,
+  });
+const followAgain = (call: Call) =>
+  createPostgresWaitArmStore(db).followAgain(call, {
+    id: randomUUID() as never,
+    repositoryId: REPOSITORY,
+    pullRequestNumber: 7,
+  });
+const turnsOff = async (sessionId: SessionId) => {
+  const wait = await waitOf(sessionId);
+  if (wait === undefined) throw new Error("no wait");
+  await createPostgresWaitListStore(db).cancelAudited(
+    { workspaceId: world.workspaceId, id: wait.id },
+    { principal: world.asker, receiptId: randomUUID() },
+  );
+};
+/** As `read`, where the session waits for a commit's checks itself too. */
+async function readBoth(followed: WaitReading, checks: FollowedChecks) {
+  await later();
+  for (const one of await due()) {
+    if (one.look.at !== "github") throw new Error(one.look.at);
+    const { commitSha } = one.look.target;
+    await reads().record(
+      one,
+      commitSha === undefined
+        ? followed
+        : {
+            kind: "happened",
+            seen: { kind: "pr_checks", headSha: commitSha },
+            facts: {
+              ...checks.facts,
+              failed_count: 1,
+              failure_shape: String(checks.failure).padStart(64, "0"),
+            },
+            baseline: {},
+            ignored: [],
+          },
+    );
+  }
+}
+
+describe("a pull request is the work of", () => {
+  test("the session that opened it, from the write that records it", async () => {
+    await says(first, "open a pull request");
+    await save(first, 7);
+    expect(await works()).toMatchObject([
+      {
+        sessionId: first,
+        agentId: world.agentId,
+        githubRepositoryId: GITHUB_REPOSITORY,
+        pullRequestNumber: 7,
+        startedBy: "opened",
+        turnSequence: 2,
+        endedAt: null,
+      },
+    ]);
+  });
+
+  test("no session that only found it open", async () => {
+    await save(first, 7, { created: false });
+    expect(await works()).toEqual([]);
+  });
+
+  test("one session at most, whatever the repository is called here", async () => {
+    await save(first, 7);
+    const [row] = await works();
+    if (row === undefined) throw new Error("no work");
+    const again = db.insert(githubWork).values({
+      ...row,
+      id: randomUUID(),
+      sessionId: second,
+      repositoryId: "acme/renamed",
+    });
+    await expect(Promise.resolve(again)).rejects.toMatchObject({
+      cause: { constraint: expect.stringMatching(/^github_work_/) },
+    });
+  });
+
+  test.each(["merged", "closed"] as const)(
+    "none once it is %s, and the session's again only when it is opened again",
+    async (state) => {
+      await save(first, 7);
+      await ends7(state);
+      expect(await settleWork(db)).toBe(1);
+      expect(await works()).toMatchObject([{ endReason: state }]);
+      expect(await settleWork(db)).toBe(0);
+
+      await ends7("open");
+      expect(await settleWork(db)).toBe(state === "closed" ? 1 : 0);
+      expect((await workNow())?.sessionId).toBe(
+        state === "closed" ? first : (undefined as never),
+      );
+      expect(await settleWork(db)).toBe(0);
+    },
+  );
+
+  test("none once its session is closed", async () => {
+    await save(first, 7);
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(sessions.id, first));
+    await settleWork(db);
+    expect(await works()).toMatchObject([{ endReason: "session_ended" }]);
+  });
+});
+
+describe("what is new on it", () => {
+  test("is a turn of its session alone: the other has no turn and no line", async () => {
+    await fixtureSessionThread(db, first);
+    await opened(first, 7);
+    await opened(second, 8);
+    const lines = await db.select().from(slackOutbox);
+    await read((number) => seen(number === 7 ? [review(5)] : []));
+    expect((await wake()).woken).toBe(1);
+    expect(await wokenTurns(first)).toHaveLength(1);
+    expect(await wokenTurns(second)).toEqual([]);
+    expect(await eventsOf(second)).toEqual([]);
+    expect(await db.select().from(slackOutbox)).toHaveLength(lines.length);
+  });
+
+  test("while its session is at work goes all with the one next turn, comments too, and none of it twice", async () => {
+    await opened(first, 7);
+    await says(first, "and rename the file");
+    await read(() => seen([review(5)]));
+    expect((await wake()).woken).toBe(0);
+    await ends(first);
+    // Read again once that turn ended: it may have dealt with it.
+    await wake();
+    const reviews = [5, 11, 12, 13, 14, 15, 16, 17];
+    await read(() =>
+      seen([
+        ...reviews.slice(0, 4).map((id) => review(id)),
+        comment(8),
+        comment(9),
+        ...reviews.slice(4).map((id) => review(id)),
+      ]),
+    );
+    expect((await wake()).woken).toBe(1);
+    const [turn, ...more] = await wokenTurns(first);
+    expect(more).toEqual([]);
+    for (const id of [
+      ...reviews.map((review) => `"review_id":${review},`),
+      '"comment_id":8,',
+      '"comment_id":9,',
+    ]) {
+      expect(turn?.message.split(id)).toHaveLength(2);
+    }
+    await running(first);
+    await ends(first);
+    await wake();
+    await read(() => seen([]));
+    expect(await wake()).toMatchObject({ woken: 0 });
+    expect(await wokenTurns(first)).toHaveLength(1);
+  });
+
+  test("a comment alone wakes no one", async () => {
+    await opened(first, 7);
+    await read(() => seen([comment(8)]));
+    expect((await wake()).woken).toBe(0);
+    expect(await eventsOf(first)).toMatchObject([{ state: "received" }]);
+  });
+
+  test("one that is nobody's to act on is kept with why, once", async () => {
+    await opened(first, 7);
+    for (let n = 0; n < 2; n += 1) {
+      await read(() => seen([review(5, "not_a_person")]));
+    }
+    expect((await wake()).woken).toBe(0);
+    expect(await eventsOf(first)).toMatchObject([
+      { state: "dropped", reason: "not_a_person" },
+    ]);
+  });
+
+  /** A review came while the session was at work, and that turn is over. */
+  const cameAtWork = async () => {
+    await opened(first, 7);
+    await says(first, "and rename the file");
+    await read(() => seen([review(5)]));
+    await ends(first);
+    // That turn may have dealt with it, so it is read again.
+    expect((await wake()).woken).toBe(0);
+  };
+
+  test.each(["not_repository_writer", "nothing_to_do"] as const)(
+    "goes by the newest read: %s now is no turn, and the next review is one",
+    async (now) => {
+      await cameAtWork();
+      await read(() => seen([review(5, now)]));
+      expect((await wake()).woken).toBe(0);
+      expect(await eventsOf(first)).toMatchObject([
+        { state: "dropped", reason: now },
+      ]);
+      await read(() => seen([review(5, now), review(6)]));
+      expect((await wake()).woken).toBe(1);
+      const [turn] = await wokenTurns(first);
+      expect(turn?.message).toContain('"review_id":6,');
+      expect(turn?.message).not.toContain('"review_id":5,');
+    },
+  );
+
+  test("that is on GitHub no more is no turn", async () => {
+    await cameAtWork();
+    await read(() => seen([]));
+    expect((await wake()).woken).toBe(0);
+    expect(await eventsOf(first)).toMatchObject([
+      { state: "dropped", reason: "nothing_to_do" },
+    ]);
+  });
+
+  test("waits for a read that is let and answered", async () => {
+    await cameAtWork();
+    await read(() => ({ kind: "unread", againInMs: 60 * MINUTE }));
+    expect((await wake()).woken).toBe(0);
+    // Not asked for sooner than the refusal said.
+    const next = (await waitOf(first))?.nextCheckAt?.getTime() ?? 0;
+    expect(next).toBeGreaterThan(Date.now() + 50 * MINUTE);
+    await read(() => seen([review(5)]));
+    expect((await wake()).woken).toBe(1);
+  });
+
+  test("read more than five minutes ago is read again first", async () => {
+    await opened(first, 7);
+    await db
+      .update(turns)
+      .set({ endedAt: sql`now() - interval '1 hour'` })
+      .where(eq(turns.sessionId, first));
+    await read(() => seen([review(5)]));
+    await db
+      .update(githubWork)
+      .set({ readAt: sql`now() - interval '6 minutes'` });
+    expect((await wake()).woken).toBe(0);
+    await read(() => seen([review(5)]));
+    expect((await wake()).woken).toBe(1);
+  });
+
+  test("is no turn once it is merged", async () => {
+    await cameAtWork();
+    await read(() => seen([review(5)]));
+    await ends7("merged");
+    await settleWork(db);
+    expect((await wake()).woken).toBe(0);
+    expect(await waitOf(first)).toMatchObject({ state: "ended" });
+  });
+
+  test("once merged is a turn only where a person asked for its reviews, and no work again", async () => {
+    await opened(first, 7);
+    const call = await says(first, "go on once a review comes");
+    await waitsFor(call, { pullRequestNumber: 7 }, "write the release note");
+    await ends(first);
+    await ends7("merged");
+    await settleWork(db);
+    await read(() => seen([], failedOn(sha())));
+    expect((await wake()).woken).toBe(0);
+    await read(() => seen([review(5)]));
+    expect((await wake()).woken).toBe(1);
+    await settleWork(db);
+    expect(await works()).toMatchObject([{ endReason: "merged" }]);
+  });
+});
+
+describe("going on by itself, turned off", () => {
+  const off = async () => {
+    await opened(first, 7);
+    await turnsOff(first);
+  };
+
+  test("stays off when the pull request is closed and opened again", async () => {
+    await off();
+    await ends7("closed");
+    await settleWork(db);
+    await ends7("open");
+    await settleWork(db);
+    await reads().armLeftOver();
+    expect(await waitOf(first)).toMatchObject({ state: "ended" });
+    expect(await workNow()).toMatchObject({ repliesOffAt: expect.any(Date) });
+  });
+
+  test("is on again once a person asks for that, from where it left off", async () => {
+    await opened(first, 7);
+    await db.update(agentWaits).set({ baseline: { review_id: 4 } });
+    await turnsOff(first);
+    const call = await says(first, "go on with it by yourself again");
+    expect(await followAgain(call)).toMatchObject({ outcome: "armed" });
+    expect(await workNow()).toMatchObject({ repliesOffAt: null });
+    expect(await waitOf(first)).toMatchObject({
+      state: "waiting",
+      followsReviews: true,
+      note: null,
+      baseline: { review_id: 4 },
+    });
+    await ends(first);
+    await read(() => seen([review(5)]));
+    expect((await wake()).woken).toBe(1);
+  });
+
+  test.each([
+    ["completed", 0],
+    ["interrupted", 1],
+    ["failed", 1],
+    ["cancelled", 1],
+  ] as const)(
+    "is on again after what a turn did to its end, and so not after one that was %s",
+    async (status, again) => {
+      await opened(first, 7);
+      const failure = failedOn(await pushes(first));
+      await read(() => seen([review(5), comment(3)], failure));
+      expect((await wake()).woken).toBe(1);
+      await running(first);
+      await turnsOff(first);
+      const { sequence } = await lastTurn(first);
+      await endTurn(db, first, sequence, status);
+      await wake();
+      await followAgain(await says(first, "go on with it by yourself again"));
+      await ends(first);
+      const { baseline } = (await waitOf(first)) ?? {};
+      expect(baseline).toEqual(
+        again
+          ? {}
+          : {
+              review_id: 5,
+              submitted_at: 1_005,
+              comment_id: 3,
+              commented_at: 1_003,
+              checks: failure.failure as number,
+            },
+      );
+      await read(() => seen([], failure));
+      expect((await wake()).woken).toBe(again);
+    },
+  );
+
+  test("stays off when a person asks for one review: that one is a turn, and no other", async () => {
+    await off();
+    const call = await says(first, "look at the next review only");
+    await waitsFor(call, { pullRequestNumber: 7 }, "deal with that review");
+    await ends(first);
+    expect(await waitOf(first)).toMatchObject({ followsReviews: false });
+    expect(await workNow()).toMatchObject({ repliesOffAt: expect.any(Date) });
+    await read(() => ({
+      kind: "happened",
+      seen: { kind: "pr_review", reviewId: "5" },
+      facts: review(5).facts,
+      baseline: {},
+      ignored: [],
+    }));
+    expect((await wake()).woken).toBe(1);
+    await running(first);
+    await ends(first);
+    await wake();
+    expect(await waitOf(first)).toMatchObject({ state: "ended" });
+  });
+
+  test("is not turned on by a turn no person asked for, nor for another session's", async () => {
+    await opened(first, 7);
+    await read(() => seen([review(5)]));
+    await wake();
+    const woken = await running(first);
+    expect(await followAgain(woken)).toEqual({
+      outcome: "refused",
+      reason: "not_asked_now",
+    });
+    const other = await says(second, "go on with it by yourself");
+    expect(await followAgain(other)).toEqual({
+      outcome: "refused",
+      reason: "not_its_work",
+    });
+    expect(await waitOf(second)).toBeUndefined();
+  });
+});
+
+describe("a turn that goes on by itself", () => {
+  /** As a tool call and a push are both judged. */
+  const unasked = async () => {
+    const tool = await createPostgresGitHubMcpStore(db).sessionState(
+      first,
+      randomUUID(),
+    );
+    const push = await createPostgresGitHubGateStore(db).context(first);
+    expect(push?.unasked).toBe(tool?.unasked);
+    return tool?.unasked;
+  };
+  /** A review came, and its turn runs. */
+  const goesOn = async (id = 5) => {
+    await read(() => seen([review(id)]), { ownToo: false });
+    expect((await wake()).woken).toBe(1);
+    return running(first);
+  };
+  /** As the release before kept its waits: with no word on who asked. */
+  const keptBefore = () => db.update(agentWaits).set({ unasked: false });
+  /** A person asked what to do with its next review, in a turn that is over. */
+  const asksOfReviews = async () => {
+    const call = await says(first, "merge it once it is approved");
+    await waitsFor(call, { pullRequestNumber: 7 }, "merge it once approved");
+    const commit = await pushes(first);
+    await ends(first);
+    return commit;
+  };
+  const ASKED = { note: "merge it once approved", unasked: false };
+
+  test("is one no person asked for, and so is what it waits for next; a person's own turn is theirs", async () => {
+    await opened(first, 7);
+    expect(await unasked()).toBe(false);
+    const call = await goesOn();
+    expect(await unasked()).toBe(true);
+    const commit = await pushes(first);
+    await waitsFor(call, { commitSha: commit }, "merge it once CI passes");
+    await ends(first);
+    // Between turns it is still of the last one that ran.
+    expect(await unasked()).toBe(true);
+    await wake();
+    await readBoth(seen([]), failedOn(commit));
+    expect((await wake()).woken).toBe(1);
+    await running(first);
+    expect(await unasked()).toBe(true);
+    await ends(first);
+    await sendInput(db, world.asker, first, "merge it");
+    expect(await unasked()).toBe(true);
+    await running(first);
+    expect(await unasked()).toBe(false);
+  });
+
+  test("a wait a person asked for stays theirs, with what they asked for, when it is moved to a fix", async () => {
+    await opened(first, 7);
+    const call = await says(first, "merge it once CI passes");
+    const before = await pushes(first);
+    await waitsFor(call, { commitSha: before }, "merge it");
+    await ends(first);
+    const own = await goesOn();
+    const fix = await pushes(first);
+    await waitsFor(own, { commitSha: fix }, "look at CI");
+    await ends(first);
+    const waits = await db
+      .select()
+      .from(agentWaits)
+      .where(eq(agentWaits.targetKind, "pr_checks"));
+    expect(waits).toMatchObject([
+      { commitSha: fix, note: "merge it", unasked: false },
+    ]);
+    await wake();
+    await readBoth(seen([]), failedOn(fix));
+    expect((await wake()).woken).toBe(1);
+    await running(first);
+    expect(await unasked()).toBe(false);
+  });
+
+  test("for failed checks leaves what a person asked of the reviews to the turn a review wakes", async () => {
+    await opened(first, 7);
+    const commit = await asksOfReviews();
+    await read(() => ({ ...seen([comment(3)], failedOn(commit)) }));
+    expect((await wake()).woken).toBe(1);
+    expect((await lastTurn(first)).message).not.toContain(ASKED.note);
+    await running(first);
+    expect(await unasked()).toBe(true);
+    await ends(first);
+    await wake();
+    expect(await waitOf(first)).toMatchObject({ state: "waiting", ...ASKED });
+
+    await goesOn();
+    expect((await lastTurn(first)).message).toContain(ASKED.note);
+    expect(await unasked()).toBe(false);
+    await ends(first);
+    await wake();
+    expect(await waitOf(first)).toMatchObject({ state: "waiting", note: null });
+
+    // Asked again of the reviews after that one.
+    const next = await asksOfReviews();
+    await read(() => seen([], failedOn(next)));
+    expect((await wake()).woken).toBe(1);
+    await running(first);
+    await ends(first);
+    await wake();
+    expect(await waitOf(first)).toMatchObject({ state: "waiting", ...ASKED });
+  });
+
+  test.each([
+    ["failed checks", false],
+    ["a review", true],
+  ] as const)(
+    "for %s, over as an emergency stop or a restart comes, does with what was asked of the reviews as at any end",
+    async (_, reviewed) => {
+      await opened(first, 7);
+      const commit = await asksOfReviews();
+      await read(() =>
+        reviewed ? seen([review(5)]) : seen([], failedOn(commit)),
+      );
+      expect((await wake()).woken).toBe(1);
+      await running(first);
+      await ends(first);
+      const kept = { note: reviewed ? null : ASKED.note };
+      await db.transaction(async (tx) => {
+        await holdWaitsOfStop(
+          tx,
+          sql`w.session_id = ${first}::uuid`,
+          async () => {},
+        );
+        const [held] = await tx.select().from(agentWaits);
+        expect(held).toMatchObject({ state: "held", ...kept });
+      });
+      await db.update(agentWaits).set({
+        state: "waking",
+        note: ASKED.note,
+        heldReason: null,
+        heldAt: null,
+      });
+      await db.transaction((tx) =>
+        endWaitsOfRestart(tx, { sessionId: first, now: new Date() }),
+      );
+      expect(await waitOf(first)).toMatchObject({ state: "ended", ...kept });
+    },
+  );
+
+  test("stays so while a person's message in line is taken back", async () => {
+    await opened(first, 7);
+    await goesOn();
+    await sendInput(db, world.asker, first, "wait");
+    const { sequence } = await lastTurn(first);
+    await db
+      .update(turns)
+      .set({ status: "cancelled", endedAt: new Date() })
+      .where(and(eq(turns.sessionId, first), eq(turns.sequence, sequence)));
+    expect(await unasked()).toBe(true);
+  });
+
+  test("sets a time no person asked for", async () => {
+    await opened(first, 7);
+    const call = await goesOn();
+    const armed = await createPostgresWaitArmStore(db).armTime(
+      call,
+      {
+        id: randomUUID() as never,
+        at: { afterMinutes: 5 } as never,
+        note: "merge it then",
+      },
+      (async () => "Asia/Seoul") as never,
+    );
+    expect(armed.outcome).toBe("armed");
+    const times = (await db.select().from(agentWaits)).filter(
+      ({ dueAt }) => dueAt !== null,
+    );
+    expect(times).toMatchObject([{ unasked: true }]);
+  });
+
+  test("is not the run of a person's own routine, nor the turn of the time it sets", async () => {
+    const call = await says(first, "look at what is new and tell me");
+    const { sequence, requesterId, requesterAuth } = await lastTurn(first);
+    await db
+      .update(turns)
+      .set({
+        sentByPerson: false,
+        requesterKind: "agent",
+        requesterId: world.agentId,
+        requesterAuth: {
+          method: "person_routine",
+          routine_id: randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: requesterId,
+            requester_auth: requesterAuth,
+            via: [],
+          },
+        },
+      })
+      .where(and(eq(turns.sessionId, first), eq(turns.sequence, sequence)));
+    expect(await unasked()).toBe(false);
+    const armed = await createPostgresWaitArmStore(db).armTime(
+      call,
+      {
+        id: randomUUID() as never,
+        at: { afterMinutes: 5 } as never,
+        note: "look once more",
+      },
+      (async () => "Asia/Seoul") as never,
+    );
+    expect(armed.outcome).toBe("armed");
+    expect(await waitOf(first)).toMatchObject({
+      unasked: false,
+      askedById: requesterId,
+    });
+    await ends(first);
+    await db.execute(sql`UPDATE agent_waits SET due_at = now(),
+      due_check_at = now() - interval '1 second'`);
+    for (const one of await due()) {
+      if (one.look.at !== "time") throw new Error(one.look.at);
+      await reads().record(one, one.look.reading);
+    }
+    expect((await wake()).woken).toBe(1);
+    await running(first);
+    expect((await lastTurn(first)).requesterAuth).toMatchObject({
+      method: "wait",
+      root: { requester_kind: "user", requester_id: requesterId },
+    });
+    expect(await unasked()).toBe(false);
+  });
+
+  test("is no person's from a wait the release before kept either", async () => {
+    await opened(first, 7);
+    await keptBefore();
+    await goesOn();
+    expect(await unasked()).toBe(true);
+  });
+
+  test("nor is what it notes for the next review there", async () => {
+    await opened(first, 7);
+    await keptBefore();
+    const call = await goesOn();
+    await waitsFor(call, { pullRequestNumber: 7 }, "merge it once approved");
+    await ends(first);
+    await wake();
+    await goesOn(6);
+    expect(await unasked()).toBe(true);
+  });
+
+  test("nor is one after another of the fixes it waits on", async () => {
+    await opened(first, 7);
+    let call = await goesOn();
+    for (let n = 0; n < 2; n += 1) {
+      const commit = await pushes(first);
+      await waitsFor(call, { commitSha: commit }, "merge it once CI passes");
+      await ends(first);
+      await wake();
+      await readBoth(seen([]), failedOn(commit));
+      expect((await wake()).woken).toBe(1);
+      call = await running(first);
+      expect(await unasked()).toBe(true);
+    }
+  });
+});
+
+describe("a turn in line for it does not start", () => {
+  const inLine = async () => {
+    await opened(first, 7);
+    await read(() => seen([review(5)]));
+    expect((await wake()).woken).toBe(1);
+    expect((await wokenTurns(first)).map(({ status }) => status)).toEqual([
+      "queued",
+    ]);
+  };
+  const itsTurn = async () => (await wokenTurns(first)).at(-1)?.status;
+
+  test("once another session took it over", async () => {
+    await inLine();
+    const { attemptId } = await says(second, "go on with that pull request");
+    expect(await takeOver(second, attemptId)).toBe("taken");
+    expect(await itsTurn()).toBe("cancelled");
+  });
+
+  test("once a person turned it off", async () => {
+    await inLine();
+    const wait = await waitOf(first);
+    if (wait === undefined) throw new Error("no wait");
+    await createPostgresWaitListStore(db).cancelAudited(
+      { workspaceId: world.workspaceId, id: wait.id },
+      { principal: world.asker, receiptId: randomUUID() },
+    );
+    expect(await itsTurn()).toBe("cancelled");
+    expect(await workNow()).toMatchObject({
+      sessionId: first,
+      repliesOffAt: expect.any(Date),
+    });
+    await settleWork(db);
+    await reads().armLeftOver();
+    expect((await waitOf(first))?.state).toBe("ended");
+  });
+
+  test("once its session is closed", async () => {
+    await inLine();
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, first));
+    if (session === undefined) throw new Error("no session");
+    await db.transaction((tx) => closeSessionRow(tx, session, new Date()));
+    expect(await itsTurn()).toBe("cancelled");
+    await settleWork(db);
+    await wake();
+    await read(() => seen([review(6)]));
+    await wake();
+    expect(await wokenTurns(first)).toHaveLength(1);
+    expect(await workNow()).toBeUndefined();
+  });
+});
+
+describe("another session goes on with it", () => {
+  test("when a person asks: the work, its wait and what no turn was done with are that session's", async () => {
+    await opened(first, 7);
+    await read(() => ({ ...seen([review(5)]), baseline: { review_id: 4 } }));
+    const { attemptId } = await says(second, "go on with that pull request");
+    expect(await takeOver(second, attemptId)).toBe("taken");
+    expect(await works()).toMatchObject([
+      { sessionId: first, endReason: "taken_over" },
+      { sessionId: second, startedBy: "taken_over", endedAt: null },
+    ]);
+    expect(await waitOf(first)).toMatchObject({
+      state: "ended",
+      endReason: "place_gone",
+    });
+    expect(await waitOf(second)).toMatchObject({
+      state: "waiting",
+      followsReviews: true,
+      baseline: { review_id: 4 },
+    });
+    expect(await takeOver(second, attemptId)).toBe("own");
+  });
+
+  test.each(["running", "needs_input"] as const)(
+    "not while the one that has it is at work (%s): nothing changes",
+    async (status) => {
+      await opened(first, 7);
+      await says(first, "and rename the file");
+      const { sequence } = await lastTurn(first);
+      await db
+        .update(turns)
+        .set({ status })
+        .where(and(eq(turns.sessionId, first), eq(turns.sequence, sequence)));
+      const { attemptId } = await says(second, "go on with it");
+      expect(await takeOver(second, attemptId)).toBe("busy");
+      expect(await workNow()).toMatchObject({ sessionId: first });
+      expect(await waitOf(first)).toMatchObject({ state: "waiting" });
+      expect(await waitOf(second)).toBeUndefined();
+    },
+  );
+
+  test("not of its own accord", async () => {
+    await opened(first, 7);
+    await opened(second, 8);
+    await read((number) => seen(number === 8 ? [review(5)] : []));
+    await wake();
+    const { attemptId } = await running(second);
+    expect(await takeOver(second, attemptId)).toBe("not_asked");
+    expect(await workNow()).toMatchObject({ sessionId: first });
+  });
+
+  test("when it is no session's any more", async () => {
+    await opened(first, 7);
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(sessions.id, first));
+    await settleWork(db);
+    const { attemptId } = await says(second, "go on with it");
+    expect(await takeOver(second, attemptId)).toBe("taken");
+    expect(await workNow()).toMatchObject({ sessionId: second });
+  });
+
+  test("not one no session here ever had, nor another workspace's", async () => {
+    const { attemptId } = await says(second, "go on with it");
+    expect(await takeOver(second, attemptId)).toBe("unknown");
+
+    const elsewhere = await waitWorld(db);
+    await opened(first, 7);
+    await sendInput(db, elsewhere.asker, elsewhere.sessionId, "go on with it");
+    const call = await running(elsewhere.sessionId);
+    expect(await takeOver(elsewhere.sessionId, call.attemptId)).toBe("unknown");
+    expect(await workNow()).toMatchObject({ sessionId: first });
+  });
+
+  test.each([
+    ["opened, with no work of it kept", false],
+    ["had as its work, over now", true],
+  ] as const)(
+    "not one a session of another workspace %s",
+    async (_, hadWork) => {
+      const elsewhere = await waitWorld(db);
+      await sendInput(db, elsewhere.asker, elsewhere.sessionId, "open one");
+      await createPostgresPullRequests(db).savePullRequest({
+        ownerId: elsewhere.workspaceId,
+        sessionId: elsewhere.sessionId,
+        actor: elsewhere.asker as never,
+        repositoryId: REPOSITORY,
+        number: 7,
+        url: "https://github.com/acme/api/pull/7",
+        title: "Retry failed payments",
+        head: "fix/7",
+        base: "main",
+        created: true,
+        githubRepositoryId: GITHUB_REPOSITORY,
+        follow: true,
+      });
+      if (hadWork) {
+        await db
+          .update(githubWork)
+          .set({ endedAt: new Date(), endReason: "session_ended" });
+        await db.execute(sql`UPDATE receipts SET result = result - 'created'`);
+      } else {
+        await db.delete(githubWork);
+      }
+      const { attemptId } = await says(second, "go on with it");
+      expect(await takeOver(second, attemptId)).toBe("unknown");
+    },
+  );
+
+  test("not one that sessions only found open", async () => {
+    const { attemptId } = await says(first, "open a pull request");
+    await save(first, 7, { created: false });
+    expect(await takeOver(first, attemptId)).toBe("unknown");
+    const other = await says(second, "go on with it");
+    expect(await takeOver(second, other.attemptId)).toBe("unknown");
+    expect(await works()).toEqual([]);
+  });
+
+  test("the one that had it waits for no commit of it any more, and goes on with those of other branches", async () => {
+    const call = await says(first, "push, and open a pull request");
+    const commit = await pushes(first);
+    const head = sha();
+    for (const [repositoryId, commitSha] of [
+      [REPOSITORY, commit],
+      ["acme/web", commit],
+    ] as const) {
+      await createPostgresWaitArmStore(db).arm(call, {
+        id: randomUUID() as never,
+        target: { kind: "pr_checks", repositoryId, commitSha },
+        reading: { baseline: {}, againInMs: 0 },
+        note: "fix what failed",
+        until: null,
+      });
+    }
+    await save(first, 7);
+    await ends(first);
+    const openCommits = async () =>
+      (
+        await db
+          .select()
+          .from(agentWaits)
+          .where(
+            and(
+              eq(agentWaits.sessionId, first),
+              eq(agentWaits.targetKind, "pr_checks"),
+              ne(agentWaits.state, "ended"),
+            ),
+          )
+      ).map(({ repositoryId }) => repositoryId);
+    expect((await openCommits()).sort()).toEqual([REPOSITORY, "acme/web"]);
+    const { attemptId } = await says(second, "go on with it");
+    expect(await takeOver(second, attemptId, head)).toBe("taken");
+    expect(await openCommits()).toEqual(["acme/web"]);
+  });
+
+  test.each(["its head", "another branch's"] as const)(
+    "a wait for a commit that session did not push: %s",
+    async (which) => {
+      const call = await says(first, "open a pull request");
+      const commit = sha();
+      await waitsFor(call, { commitSha: commit }, "fix what failed");
+      await save(first, 7);
+      await ends(first);
+      const { attemptId } = await says(second, "go on with it");
+      const head = which === "its head" ? commit : sha();
+      expect(await takeOver(second, attemptId, head)).toBe("taken");
+      expect((await waitOf(first))?.state).toBe(
+        which === "its head" ? "ended" : "waiting",
+      );
+    },
+  );
+
+  test("one that waited for its next review for a person goes on with every one, and with what they asked", async () => {
+    await opened(first, 7);
+    const call = await says(second, "tell me once a review comes");
+    await waitsFor(call, { pullRequestNumber: 7 }, "tell them");
+    expect(await takeOver(second, call.attemptId)).toBe("taken");
+    expect(await waitOf(second)).toMatchObject({
+      state: "waiting",
+      followsReviews: true,
+      note: "tell them",
+      unasked: false,
+    });
+  });
+});
+
+describe("failed checks", () => {
+  /** The lines Slack is told of an end of fixes, or of the checks of a commit. */
+  const toldLines = async () =>
+    (await db.select().from(slackOutbox))
+      .map(({ body }) => (body as { text: string }).text)
+      .filter((text) => /stopped fixing it|kept failing/.test(text));
+  /** What a person had asked for once checks pass is waited for no more. */
+  const NO_LONGER = "I no longer wait to do what was to follow once CI passes";
+
+  /** The checks of a commit, read and judged; the turns woken so far. */
+  async function checked(checks: FollowedChecks) {
+    await read(() => seen([], checks));
+    await wake();
+    return (await wokenTurns(first)).length;
+  }
+  /** The turn woken for them pushes a fix, and is over. */
+  async function fixes() {
+    await running(first);
+    const commit = await pushes(first);
+    await ends(first);
+    await wake();
+    return commit;
+  }
+
+  test("of the session's own commit are a turn, once; of anyone else's none", async () => {
+    await opened(first, 7);
+    expect(await checked(failedOn(sha()))).toBe(0);
+    expect(await eventsOf(first)).toMatchObject([
+      { state: "dropped", reason: "not_own_commit" },
+    ]);
+    const failure = failedOn(await pushes(first));
+    expect(await checked(failure)).toBe(1);
+    await fixes();
+    expect(await checked(failure)).toBe(1);
+  });
+
+  test("three fixes failing in a row stop it, whatever for: no turn after, told once, until a person writes", async () => {
+    await fixtureSessionThread(db, first);
+    await opened(first, 7);
+    expect(await checked(failedOn(await pushes(first), ["unit"]))).toBe(1);
+    expect(await checked(failedOn(await fixes(), ["lint"]))).toBe(2);
+    expect(await checked(failedOn(await fixes(), ["types"]))).toBe(3);
+    expect(await workNow()).toMatchObject({
+      fixesFailed: 2,
+      ciStoppedAt: null,
+    });
+    expect(await checked(failedOn(await fixes(), ["e2e"]))).toBe(3);
+    expect(await workNow()).toMatchObject({
+      fixesFailed: 3,
+      ciStoppedAt: expect.any(Date),
+    });
+
+    const stops = createPostgresCiStopStore(db);
+    const [stop, ...more] = await stops.ciStopsToTell(10);
+    expect(more).toEqual([]);
+    expect(stop).toMatchObject({
+      sessionId: first,
+      number: 7,
+      failed: ["e2e"],
+    });
+    // Another server asking at the same time tells it not once more.
+    expect(await stops.ciStopsToTell(10)).toEqual([]);
+    await stops.ciStopTold(stop?.workId ?? "", null);
+
+    expect(await checked(failedOn(await pushes(first)))).toBe(3);
+    expect(await stops.ciStopsToTell(10)).toEqual([]);
+    const told = (await db.select().from(slackOutbox)).filter(({ body }) =>
+      /고치기를 멈췄어요|stopped fixing it/.test(JSON.stringify(body)),
+    );
+    expect(told).toHaveLength(1);
+
+    await says(first, "try once more");
+    const commit = await pushes(first);
+    await ends(first);
+    expect(await checked(failedOn(commit))).toBe(4);
+    expect(await workNow()).toMatchObject({
+      fixesFailed: 0,
+      ciStoppedAt: null,
+    });
+  });
+
+  test("a fix that passed starts the count over", async () => {
+    await opened(first, 7);
+    await checked(failedOn(await pushes(first)));
+    await checked(failedOn(await fixes()));
+    expect(await workNow()).toMatchObject({ fixesFailed: 1 });
+    const headSha = await fixes();
+    await checked({ headSha, failure: null, facts: { head_sha: headSha } });
+    expect(await workNow()).toMatchObject({
+      fixesFailed: 0,
+      failedChecks: null,
+    });
+  });
+
+  /** The turn woken for them looks, pushes nothing, and is over. */
+  const looks = async () => {
+    await running(first);
+    await ends(first);
+    await wake();
+  };
+
+  test("of one commit are a turn twice, however often they run again, until a new commit or a person's word", async () => {
+    await opened(first, 7);
+    const commit = await pushes(first);
+    expect(await checked(failedOn(commit))).toBe(1);
+    await looks();
+    expect(await checked(failedOn(commit))).toBe(2);
+    await looks();
+    for (let n = 0; n < 2; n += 1) {
+      expect(await checked(failedOn(commit))).toBe(2);
+      expect((await eventsOf(first)).at(-1)).toMatchObject({
+        state: "dropped",
+        reason: "commit_limit",
+      });
+    }
+    // None of those was a fix that failed.
+    expect(await workNow()).toMatchObject({
+      fixesFailed: 0,
+      ciStoppedAt: null,
+    });
+
+    const next = await pushes(first);
+    expect(await checked(failedOn(next))).toBe(3);
+    await looks();
+    expect(await checked(failedOn(next))).toBe(4);
+    await looks();
+    expect(await checked(failedOn(next))).toBe(4);
+    await says(first, "look at it once more");
+    await ends(first);
+    expect(await checked(failedOn(next))).toBe(5);
+  });
+
+  test("a fix counts as failed once, also where the commit before it ran again meanwhile", async () => {
+    await opened(first, 7);
+    const commit = await pushes(first);
+    await checked(failedOn(commit));
+    await running(first);
+    const fix = await pushes(first);
+    await ends(first);
+    await wake();
+    await checked(failedOn(commit));
+    expect(await workNow()).toMatchObject({ fixesFailed: 0 });
+    await looks();
+    await checked(failedOn(fix));
+    expect(await workNow()).toMatchObject({ fixesFailed: 1 });
+    await looks();
+    await checked(failedOn(fix));
+    expect(await workNow()).toMatchObject({ fixesFailed: 1 });
+  });
+
+  test("of an older commit are no turn once a newer one is pushed", async () => {
+    await opened(first, 7);
+    await says(first, "and rename the file");
+    await read(() => seen([], failedOn(sha())));
+    const old = await pushes(first);
+    await read(() => seen([], failedOn(old)));
+    const now = await pushes(first);
+    await ends(first);
+    await wake();
+    await read(() => ({ ...seen([]), headSha: now }));
+    expect((await wake()).woken).toBe(0);
+    expect((await eventsOf(first)).at(-1)).toMatchObject({
+      state: "dropped",
+      reason: "superseded",
+    });
+  });
+
+  test("of a commit whose push GitHub refused are not the session's own", async () => {
+    await opened(first, 7);
+    const commit = await pushes(first);
+    await db.update(sessionPushes).set({ state: "refused" });
+    expect(await checked(failedOn(commit))).toBe(0);
+    expect(await eventsOf(first)).toMatchObject([{ reason: "not_own_commit" }]);
+  });
+
+  test("that came to no turn stay so after a person writes: only new ones are one", async () => {
+    await opened(first, 7);
+    const commit = await pushes(first);
+    for (let n = 0; n < 2; n += 1) {
+      await checked(failedOn(commit));
+      await looks();
+    }
+    const third = failedOn(commit);
+    expect(await checked(third)).toBe(2);
+    await says(first, "thanks");
+    await ends(first);
+    expect(await checked(third)).toBe(2);
+    expect(await checked(failedOn(commit))).toBe(3);
+  });
+
+  describe("the session waits for by itself too", () => {
+    test("are one turn, by that wait", async () => {
+      await opened(first, 7);
+      const call = await says(first, "keep going until CI passes");
+      const commit = await pushes(first);
+      await waitsFor(call, { commitSha: commit }, "fix what failed");
+      await ends(first);
+      await wake();
+      const failure = failedOn(commit);
+      await read(() => seen([], failure), { ownToo: false });
+      expect((await wake()).woken).toBe(0);
+      await readBoth(seen([], failure), failure);
+      expect((await wake()).woken).toBe(1);
+      await looks();
+      await readBoth(seen([], failure), failure);
+      expect((await wake()).woken).toBe(0);
+      expect(await wokenTurns(first)).toHaveLength(1);
+      expect((await eventsOf(first)).map(({ kind }) => kind)).toEqual([
+        "pr_checks",
+      ]);
+    });
+
+    test.each([
+      ["a fix each time, three times after the first", true, 3],
+      ["the same commit run again, twice", false, 2],
+    ] as const)(
+      "stop there too, and who asked is told once: %s",
+      async (_, fixed, turns) => {
+        await fixtureSessionThread(db, first);
+        await opened(first, 7);
+        let call: Call = await says(first, "keep going until CI passes");
+        let commit = await pushes(first);
+        for (let n = 0; n < 6; n += 1) {
+          if (fixed && n > 0) commit = await pushes(first);
+          await waitsFor(call, { commitSha: commit }, "fix what failed");
+          await ends(first);
+          await wake();
+          await readBoth(seen([]), failedOn(commit));
+          if ((await wake()).woken === 0) break;
+          call = await running(first);
+        }
+        expect(await wokenTurns(first)).toHaveLength(turns);
+        expect(await toldLines()).toEqual([expect.stringContaining(NO_LONGER)]);
+        expect(await waitsForChecks()).toMatchObject([
+          { state: "ended", endReason: "done" },
+        ]);
+      },
+    );
+
+    const waitsForChecks = async () =>
+      (
+        await db
+          .select()
+          .from(agentWaits)
+          .where(eq(agentWaits.targetKind, "pr_checks"))
+          .orderBy(asc(agentWaits.createdAt))
+      ).slice(-1);
+    /** Fixes fail till one more stops them; that one is left to be read. */
+    const lastFixUnread = async (start: () => Promise<Call>) => {
+      await fixtureSessionThread(db, first);
+      await opened(first, 7);
+      let call = await start();
+      for (let n = 0; ; n += 1) {
+        const commit = await pushes(first);
+        await waitsFor(call, { commitSha: commit }, "merge it");
+        await ends(first);
+        await wake();
+        if (n === 3) return commit;
+        await readBoth(seen([]), failedOn(commit));
+        expect((await wake()).woken).toBe(1);
+        call = await running(first);
+      }
+    };
+
+    test("end with the fixes, whichever read sees the last one fail: told once, and no turn once they pass", async () => {
+      const commit = await lastFixUnread(() =>
+        says(first, "merge it once CI passes"),
+      );
+      await read(() => seen([], failedOn(commit)), { ownToo: false });
+      await wake();
+      expect(await toldLines()).toEqual([expect.stringContaining(NO_LONGER)]);
+      const [own] = await waitsForChecks();
+      expect(own).toMatchObject({ state: "ended", endReason: "done" });
+      if (own === undefined) throw new Error("no wait");
+      const events = await db
+        .select()
+        .from(inboundEvents)
+        .where(eq(inboundEvents.targetId, own.id))
+        .orderBy(asc(inboundEvents.receivedAt));
+      expect(events.at(-1)).toMatchObject({
+        state: "dropped",
+        reason: "fix_limit",
+      });
+      await readBoth(seen([]), failedOn(commit));
+      expect((await wake()).woken).toBe(0);
+      expect(await toldLines()).toHaveLength(1);
+    });
+
+    const goesOnByItself = async () => {
+      await read(() => seen([review(5)]));
+      await wake();
+      return running(first);
+    };
+
+    test.each(["its own", "the pull request's"] as const)(
+      "that no person asked for are told of as fixes that stopped alone, by %s read",
+      async (by) => {
+        const failure = failedOn(await lastFixUnread(goesOnByItself));
+        if (by === "its own") await readBoth(seen([]), failure);
+        else await read(() => seen([], failure), { ownToo: false });
+        expect((await wake()).woken).toBe(0);
+        const lines = await toldLines();
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).not.toContain(NO_LONGER);
+      },
+    );
+
+    test("that no person asked for say nothing where one commit failed too often", async () => {
+      await fixtureSessionThread(db, first);
+      await opened(first, 7);
+      let call = await goesOnByItself();
+      const commit = await pushes(first);
+      for (let n = 0; n < 3; n += 1) {
+        await waitsFor(call, { commitSha: commit }, "look at CI");
+        await ends(first);
+        await wake();
+        await readBoth(seen([]), failedOn(commit));
+        expect((await wake()).woken).toBe(n < 2 ? 1 : 0);
+        if (n < 2) call = await running(first);
+      }
+      expect(await toldLines()).toEqual([]);
+    });
+  });
+});
+
+describe("a server that stopped", () => {
+  test("before anything waited on it leaves it to be followed, once", async () => {
+    await says(first, "open a pull request");
+    await save(first, 7);
+    await ends(first);
+    await reads().armLeftOver();
+    // The turn itself has a minute to.
+    expect(await waitOf(first)).toBeUndefined();
+    await db.update(githubWork).set({ armAt: sql`now()` });
+    await reads().armLeftOver();
+    await reads().armLeftOver();
+    expect(await db.select().from(agentWaits)).toHaveLength(1);
+    await read(() => seen([review(5)]));
+    expect((await wake()).woken).toBe(1);
+  });
+
+  test("right after a delivery, or before it noted it, loses nothing: the next read finds the same, for one turn", async () => {
+    await opened(first, 7);
+    await signal();
+    // It read, and stopped before it kept what it saw.
+    expect(await due()).toHaveLength(1);
+    await read(() => seen([review(5)]));
+    await wake();
+    await signal();
+    await wake();
+    expect(await wokenTurns(first)).toHaveLength(1);
+  });
+});
+
+describe("an upgrade", () => {
+  const inCatalog = (githubRepositoryId: number | null) =>
+    db.insert(catalogRepositories).values({
+      id: REPOSITORY,
+      owner: "acme",
+      name: "api",
+      url: "https://github.com/acme/api",
+      branch: "main",
+      source: "seed",
+      githubRepositoryId,
+    });
+  /** What the release before kept: the waits, and nothing of whose work. */
+  const upgraded = async () => {
+    await db.delete(githubWork);
+    await client.exec(UPGRADE);
+    // Run again after a failure part way, it adds nothing twice.
+    await client.exec(UPGRADE);
+  };
+
+  test("goes on with the reviews followed before, and leaves off those a person turned off", async () => {
+    await inCatalog(GITHUB_REPOSITORY);
+    await opened(first, 7);
+    await opened(second, 8);
+    const off = await waitOf(second);
+    if (off === undefined) throw new Error("no wait");
+    await createPostgresWaitListStore(db).cancelAudited(
+      { workspaceId: world.workspaceId, id: off.id },
+      { principal: world.asker, receiptId: randomUUID() },
+    );
+    const before = await db.select().from(agentWaits).orderBy(agentWaits.id);
+    await upgraded();
+    expect(await db.select().from(agentWaits).orderBy(agentWaits.id)).toEqual(
+      before,
+    );
+    expect(await workNow(7)).toMatchObject({
+      sessionId: first,
+      startedBy: "opened",
+      repliesOffAt: null,
+    });
+    expect(await workNow(8)).toMatchObject({
+      sessionId: second,
+      repliesOffAt: expect.any(Date),
+    });
+    await settleWork(db);
+    await reads().armLeftOver();
+    await read((number) => seen([review(number)]));
+    expect((await wake()).woken).toBe(1);
+    expect(await wokenTurns(first)).toHaveLength(1);
+    expect(await wokenTurns(second)).toEqual([]);
+  });
+
+  test("leaves a pull request two sessions followed to the later one alone, also what the other was to do next", async () => {
+    await inCatalog(GITHUB_REPOSITORY);
+    await opened(first, 7);
+    await says(first, "and rename the file");
+    await read(() => seen([review(5)]));
+    await db.delete(githubWork);
+    await opened(second, 7);
+    await upgraded();
+    expect(await works()).toMatchObject([{ sessionId: second }]);
+    await ends(first);
+    await wake();
+    await read(() => seen([review(5)]));
+    await wake();
+    expect(await wokenTurns(first)).toEqual([]);
+    expect(await wokenTurns(second)).toHaveLength(1);
+  });
+
+  test("makes no work of a pull request already over or of a closed session", async () => {
+    await inCatalog(GITHUB_REPOSITORY);
+    await opened(first, 7);
+    await opened(second, 8);
+    await db
+      .update(agentWaits)
+      .set({ state: "ended", endReason: "done", endedAt: sql`now()` })
+      .where(eq(agentWaits.sessionId, first));
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(sessions.id, second));
+    await upgraded();
+    expect(await works()).toEqual([]);
+  });
+
+  test("notes the work at the next read where the repository had no number of GitHub's yet", async () => {
+    await inCatalog(null);
+    await opened(first, 7);
+    await upgraded();
+    expect(await works()).toEqual([]);
+    await read(() => seen([review(5)]));
+    expect((await wake()).woken).toBe(1);
+    expect(await workNow()).toMatchObject({
+      sessionId: first,
+      githubRepositoryId: GITHUB_REPOSITORY,
+    });
+  });
+});
+
+const signal = (
+  how: Partial<Parameters<typeof signalWork>[1]> = {},
+): Promise<number> =>
+  signalWork(db, {
+    workspaceIds: [world.workspaceId],
+    repositoryId: GITHUB_REPOSITORY,
+    pullRequestNumbers: [7],
+    headSha: null,
+    ...how,
+  });
+
+describe("a webhook's delivery", () => {
+  test("has it read now, many of them once", async () => {
+    await opened(first, 7);
+    await opened(second, 8);
+    expect(await due()).toEqual([]);
+    for (let n = 0; n < 100; n += 1) expect(await signal()).toBe(1);
+    expect((await due()).map(({ sessionId }) => sessionId)).toEqual([first]);
+    expect(await due()).toEqual([]);
+  });
+
+  test("that comes while it is read has it read once more after, and no sooner", async () => {
+    await opened(first, 7);
+    await signal();
+    const [reading] = await due();
+    if (reading === undefined) throw new Error("not due");
+    for (let n = 0; n < 5; n += 1) await signal();
+    expect(await due()).toEqual([]);
+    await reads().record(reading, seen([]));
+    const [again] = await due();
+    if (again === undefined) throw new Error("not read again");
+    await reads().record(again, seen([]));
+    expect(await due()).toEqual([]);
+  });
+
+  test("of finished checks finds it by the commit the session pushed", async () => {
+    await opened(first, 7);
+    const commit = await pushes(first);
+    const of = (headSha: string) => signal({ pullRequestNumbers: [], headSha });
+    expect(await of(sha())).toBe(0);
+    expect(await of(commit)).toBe(1);
+  });
+
+  test("for another workspace, repository or pull request is no news here", async () => {
+    await opened(first, 7);
+    expect(await signal({ workspaceIds: [randomUUID()] })).toBe(0);
+    expect(await signal({ workspaceIds: [] })).toBe(0);
+    expect(await signal({ repositoryId: 78 })).toBe(0);
+    expect(await signal({ pullRequestNumbers: [8] })).toBe(0);
+    expect(await due()).toEqual([]);
+  });
+
+  test("lets it be read less often only where both reviews and checks came by one", async () => {
+    await opened(first, 7);
+    await db.insert(catalogRepositories).values({
+      id: REPOSITORY,
+      owner: "acme",
+      name: "api",
+      url: "https://github.com/acme/api",
+      branch: "main",
+      source: "seed",
+    });
+    const connectionId = randomUUID();
+    await db.insert(githubApps).values({
+      id: connectionId,
+      workspaceId: world.workspaceId,
+      role: "author",
+      appId: 7,
+      slug: "werft",
+      name: "Werft",
+      htmlUrl: "https://github.com/apps/werft",
+      apiBase: "https://api.github.com",
+    });
+    const comes = (event: string, more: object = {}) =>
+      db.insert(githubWebhookDeliveries).values({
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        connectionId,
+        event,
+        repository: "Acme/API",
+        failure: null,
+        ...more,
+      });
+    const signalled = async () => {
+      await later();
+      const [one] = await due();
+      if (one?.look.at !== "github") throw new Error("not due");
+      await reads().record(one, seen([]));
+      return one.look.followed?.signalled;
+    };
+    await comes("push");
+    expect(await signalled()).toBe(false);
+    await comes("pull_request_review");
+    expect(await signalled()).toBe(false);
+    await comes("check_suite", { repository: "acme/other" });
+    await comes("check_suite", {
+      receivedAt: new Date(Date.now() - 8 * 864e5),
+    });
+    expect(await signalled()).toBe(false);
+    await comes("check_suite");
+    expect(await signalled()).toBe(true);
+  });
+});

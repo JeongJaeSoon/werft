@@ -47,6 +47,7 @@ function world(
   options: {
     read?: Read["answer"] | Error;
     outcome?: WaitArmOutcome;
+    again?: Awaited<ReturnType<WaitArmStore["followAgain"]>>;
     ended?: number;
     outsider?: true;
     time?: WaitTimeOutcome;
@@ -57,6 +58,7 @@ function world(
   const reads: unknown[] = [];
   const armed: Parameters<WaitArmStore["arm"]>[] = [];
   const takenBack: unknown[] = [];
+  const again: unknown[] = [];
   const timeZoneOf = async (asker: WaitAskerOfAgent) =>
     asker === ASKER ? "Asia/Seoul" : null;
   const [tool, timeTool] =
@@ -84,6 +86,16 @@ function world(
         },
         followReviews: async () => {
           throw new Error("not used");
+        },
+        followAgain: async (...asked) => {
+          again.push(asked);
+          return (
+            options.again ?? {
+              outcome: "armed",
+              expiresAt: new Date("2026-12-30T16:00:00Z"),
+              asker: ASKER,
+            }
+          );
         },
         takeBack: async (...asked) => {
           takenBack.push(asked);
@@ -121,7 +133,17 @@ function world(
       text: result.content.map(({ text }) => text).join("\n"),
     };
   };
-  return { tool, ask, reads, armed, takenBack, timeTool, askTime, times };
+  return {
+    tool,
+    ask,
+    reads,
+    armed,
+    again,
+    takenBack,
+    timeTool,
+    askTime,
+    times,
+  };
 }
 
 function errorOf({ isError, text }: { isError: boolean; text: string }) {
@@ -337,6 +359,36 @@ describe("wait_for", () => {
     );
   });
 
+  test("a person's word that it goes on by itself again turns that on, for the pull request in the repository read", async () => {
+    const on = { ...REVIEW, note: undefined, keep_following: true };
+    const { ask, again, armed } = world();
+    expect((await ask(on)).text).toStartWith("On again");
+    expect(again).toEqual([
+      [
+        CALL,
+        {
+          id: expect.any(String),
+          repositoryId: "repo-7",
+          pullRequestNumber: 412,
+        },
+      ],
+    ]);
+    expect(armed).toEqual([]);
+    const refused = (
+      reason: Extract<
+        Awaited<ReturnType<WaitArmStore["followAgain"]>>,
+        { outcome: "refused" }
+      >["reason"],
+    ) => world({ again: { outcome: "refused", reason } }).ask(on);
+    expect((await refused("not_its_work")).text).toStartWith("Not turned on");
+    expect(errorOf(await refused("not_asked_now")).code).toBe(
+      "no_person_asked",
+    );
+    expect(errorOf(await refused("no_budget")).code).toBe(
+      "budget_for_own_work",
+    );
+  });
+
   test("a wait with no note, on a Slack reply, or naming a session is not read as one", async () => {
     for (const args of [
       { note: undefined },
@@ -348,6 +400,9 @@ describe("wait_for", () => {
       { ...REVIEW, for: "pr_checks" },
       { ...REVIEW, commit_sha: COMMIT },
       { ...REVIEW, pull_request_number: undefined },
+      // Going on by itself again is asked for alone.
+      { ...REVIEW, keep_following: true },
+      { keep_following: true, note: undefined },
     ]) {
       const { ask, reads } = world();
       expect(errorOf(await ask(args))).toMatchObject({
