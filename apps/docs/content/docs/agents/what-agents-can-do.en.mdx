@@ -3,7 +3,7 @@ title: "What you can do in conversation"
 description: What you can ask an agent about and have it do in words, and what only a person does in the console.
 ---
 
-You can ask an agent and have it do things in words, in Slack channels, direct messages, web conversations and work sessions. It checks your permissions each time, and does nothing in words that you could not do in the console.
+You can ask an agent and have it do things in words, in Slack channels, direct messages, web conversations and work sessions. It checks your permissions each time, and does nothing in words that you could not do in the console. It stops work or changes a routine only when a person has just asked.
 
 Below, managers are the agent's managers and workspace owners, and the team is everyone in the agent's managing team and the teams added to it.
 
@@ -30,10 +30,11 @@ In a channel, it answers only with what everyone reading can see. Ask in a direc
 | [Hand work to another agent](/autonomy/waiting-and-handoffs#handoffs) | Anyone who can also use the agent that takes it |
 | Create a routine (button) | Managers and the team |
 | Pause a routine | Managers, the team and the person who created it |
-| Turn a routine back on (button) | Managers and the person who created it |
+| [Change](/autonomy/routines#routine-in-words) a routine (button), turn it back on (button), or run it once now | Managers and the person who created it |
+| Stop work started from this conversation or handed over from it | Whoever can stop that work in the console. Another member of a public channel stops only the answer under way |
 | [Ask to allow](/agents/network-access) a blocked address (button) | The member who asked for the work, and managers. Only a workspace owner allows it |
 
-Where it says button, the agent puts up a button and nothing changes until someone with the right presses it.
+Where it says button, the agent puts up a button and nothing changes until someone with the right presses it. In a work session, pausing and running a routine take a button too.
 
 ## What only a person does in the console
 
@@ -42,7 +43,7 @@ An agent cannot lift its own limits, so it does not do these even when asked.
 - Allow an address, or change package settings, permissions or secrets
 - Change a budget, answer an approval, or lift an emergency stop
 - Connect an MCP server, or install a skill
-- Edit or delete a routine
+- Change a routine's channel, or delete a routine
 
 When something is blocked, the agent says who can change it and on which screen.
 

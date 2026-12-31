@@ -40,6 +40,7 @@ import {
   slackProgressActions,
   slackProgressNoteBlocks,
 } from "./slack-progress-message.ts";
+import { slackRoutineCardRowBlocks } from "./slack-routine-card.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
@@ -420,6 +421,7 @@ export function slackOutboxPresentation(
   const card =
     slackStartCardBlocks(claim) ??
     slackRoutineProposalRowBlocks(claim) ??
+    slackRoutineCardRowBlocks(claim) ??
     claim.body.blocks;
   if (card !== undefined) {
     return {

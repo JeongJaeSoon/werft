@@ -1,6 +1,5 @@
 // `bun scripts/changed.ts typecheck|test`: checks only what differs from the
-// merge base with origin/main (commits, staged, unstaged and untracked files),
-// or only the files after --files, which the pre-push hook passes.
+// merge base with origin/main (commits, staged, unstaged and untracked files).
 // Locally it is the shortcut for the whole run; a pull request's
 // `typecheck (shard n/of)` jobs run `typecheck --base HEAD^1` (the merge's
 // first parent), each with its `--shard` of the targets, and a main push still
@@ -89,6 +88,26 @@ export function select(files: string[], packages: Workspace[]): Selection {
         !packages.some(({ dir }) => file.startsWith(`${dir}/`)),
     ),
   };
+}
+
+// What the pre-push hook typechecks: the packages with a changed TypeScript
+// file, and root or tests for a file of its own. The packages that depend on
+// those, and what a root config changes, are left to CI: they take minutes.
+export function pushTargets(
+  files: string[],
+  packages: Workspace[],
+  targets: Target[],
+): Target[] {
+  const names = new Set(
+    files
+      .filter((file) => /\.tsx?$/.test(file))
+      .map(
+        (file) =>
+          packages.find(({ dir }) => file.startsWith(`${dir}/`))?.dir ??
+          (file.startsWith("tests/") ? "tests" : "root"),
+      ),
+  );
+  return targets.filter(({ name }) => names.has(name));
 }
 
 // Committed, staged and unstaged changes since `base` (the merge base with
@@ -238,14 +257,13 @@ export function planFor(mode: "typecheck" | "test", files: string[]): Plan {
 
 async function main(args: string[]) {
   const usage =
-    "usage: bun scripts/changed.ts typecheck|test [--base <commit> | --files <file>...] [--shard <n>/<of> (typecheck)]";
+    "usage: bun scripts/changed.ts typecheck|test [--base <commit>] [--shard <n>/<of> (typecheck)]";
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs({
       args,
       options: {
         base: { type: "string" },
-        files: { type: "boolean" },
         shard: { type: "string" },
       },
       allowPositionals: true,
@@ -255,14 +273,13 @@ async function main(args: string[]) {
     console.error(usage);
     return 2;
   }
-  const [mode, ...named] = parsed.positionals;
+  const [mode, ...extra] = parsed.positionals;
   const base = parsed.values.base;
   const shard = parsed.values.shard as string | undefined;
   if (
     (mode !== "typecheck" && mode !== "test") ||
     (shard !== undefined && (mode !== "typecheck" || !shardOf([], shard))) ||
-    named.length > 0 !== (parsed.values.files === true) ||
-    (named.length > 0 && base !== undefined)
+    extra.length > 0
   ) {
     console.error(usage);
     return 2;
@@ -273,7 +290,7 @@ async function main(args: string[]) {
   }
   let files: string[];
   try {
-    files = named.length > 0 ? named : changedFiles(git, base);
+    files = changedFiles(git, base);
   } catch (error) {
     console.error(
       base

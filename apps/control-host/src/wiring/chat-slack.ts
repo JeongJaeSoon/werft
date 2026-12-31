@@ -98,6 +98,7 @@ export {
   type ProposalPress,
   postSlackSentFiles,
   postWerftEphemeral,
+  type RoutineCardPresser,
   type RoutinePauser,
   type RoutinePress,
   type RoutineProposalViewer,

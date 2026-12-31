@@ -3019,6 +3019,9 @@ jq -r "$4" "${directory}/environment.json"
       ]);
       expect(run.code).toBe(1);
       expect(run.err).toContain("could not create refs/tags/v0.1.2");
+      expect(run.err).toContain(
+        `git push origin ${sha}:refs/heads/release/candidate-${sha.slice(0, 12)}`,
+      );
     });
   });
 });

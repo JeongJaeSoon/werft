@@ -16,6 +16,7 @@ An owner can leave out sessions that carry it on if they can see them, and those
 - **The data stays on the server.** It only stops showing on screens, in search, in the API, in an agent's context and in channel summaries. Only the primary owner reads it, in [Audit view](/audit#audit-view) and with a reason.
 - Running work stops, waiting approvals and questions are cancelled, and work handed to other agents ends. Restoring does not carry it on by itself.
 - Calling the agent in that thread gets one reply that asks to talk in a new thread. For work moved to a [code channel](/integrations/github-work#code-channel), both places are hidden together.
+- A review or a failed CI run on its pull request starts nothing until the conversation is restored. To have the session follow the pull request again after that, ask it to.
 - Slack messages and the agent's memory stay. Delete the messages in Slack yourself, and fix the memory on the [memory page](/agents/memory).
 - To bring it back, press **Restore** under **Hidden conversations**. There is no deadline for what a person hid. What [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) hid has to be restored within 7 days.
 

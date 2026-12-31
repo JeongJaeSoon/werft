@@ -163,7 +163,7 @@ Unfinished turns are `queued`, `running` or `needs_input`. Finished ones are `co
 When the worker goes away or storage does not answer, the turn ends as `failed` and the session goes on from its last checkpoint.
 
 - **When nothing reached outside**, Werft runs the same request again, up to three times counting the first.
-- **When it may have reached outside**, it is not run again by itself (`may_have_reached_outside`). Check what was already done, then go on with **Continue** in the console or Slack, or [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn).
+- **When it may have reached outside**, it is not run again by itself (`may_have_reached_outside`). Check what was already done, then go on with **Continue** in the console or Slack (when that is not possible, the console shows why, and the API says so in `continue_refused`), or [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn).
 - **When the result of a push or tool call is unknown**, Werft checks it on GitHub by reading for up to 15 minutes, and then waits for a person's next message. Meanwhile `status` is `idle` and `admission_state` is `recovery_required`, and the unconfirmed work is in `continues_from_save.unconfirmed_work`. A message from an agent key does not go on, so send a [recovery decision](#recovery-decision).
 - **After 30 minutes with no output** (server setting `turn_stall_after_sec`), the turn ends as `failed` (`terminal_reason: turn_stalled`). It waits while a tool is really working.
 

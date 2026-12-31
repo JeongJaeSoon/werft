@@ -812,6 +812,7 @@ domains:
       - tests/docs-menu.
       - tests/docs-not-found.
       - tests/docs-permission-tables.
+      - tests/docs-picture.
       - tests/docs-reader-contract.
       - tests/docs-self-hosting-commands.
       - tests/docs-self-hosting-facts.

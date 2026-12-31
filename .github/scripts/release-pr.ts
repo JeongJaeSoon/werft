@@ -66,6 +66,12 @@ import {
 } from "./changelog-release.ts";
 
 const BRANCH = "release/next";
+/**
+ * A branch on each commit a release still running may tag. GitHub refuses a
+ * GITHUB_TOKEN a tag on a commit whose workflow files no branch has as they
+ * are there, which is so once main changes one. No tag or other ref will do.
+ */
+const CANDIDATE = "release/candidate-";
 const ACCEPTED_DIR = "scripts/lib/worker-protocol-accepted";
 const UPGRADE_GUIDE =
   "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose/";
@@ -618,17 +624,23 @@ function refresh(root: string, sizesDir: string | undefined): void {
   if (!repo) throw new Error("GH_REPO is not set");
   const api = (...args: string[]) => must("gh", ["api", ...args], root);
   const main = git("rev-parse", "HEAD");
-  const previous = newestRelease(root);
-  if (git("rev-parse", `${previous}^{commit}`) === main) {
-    console.log(`main is ${previous}; nothing to release`);
-    return;
-  }
   // A version CHANGELOG.md lists and nobody can install is one whose release
   // still runs, or stopped. Only then may its entries go into the next one.
   const top = /^## (v\S+)$/m.exec(
     readFileSync(join(root, "CHANGELOG.md"), "utf8"),
   )?.[1];
   const published = newestPublished(root);
+  if (top === published) {
+    const left = git("ls-remote", "origin", `refs/heads/${CANDIDATE}*`);
+    for (const [ref] of left.matchAll(/refs\S+/g)) {
+      git("push", "--quiet", "origin", "--delete", ref);
+    }
+  }
+  const previous = newestRelease(root);
+  if (git("rev-parse", `${previous}^{commit}`) === main) {
+    console.log(`main is ${previous}; nothing to release`);
+    return;
+  }
   if (top !== published) {
     // Asked by commit: a run may wait days for its approval, longer than a
     // list of the newest runs holds it. By each commit, since the last one may
@@ -638,17 +650,21 @@ function refresh(root: string, sizesDir: string | undefined): void {
     const running = [
       ...commits.split("\n").map((commit) => `head_sha=${commit}`),
       "event=workflow_dispatch",
-    ]
-      .map((query) =>
-        api(
-          `repos/${repo}/actions/workflows/images.yml/runs?branch=main&per_page=100&${query}`,
-          "--jq",
-          `[.workflow_runs[] | select(.status != "completed") | .html_url] | first // ""`,
-        ).trim(),
+    ].flatMap((query) =>
+      api(
+        `repos/${repo}/actions/workflows/images.yml/runs?branch=main&per_page=100&${query}`,
+        "--jq",
+        `.workflow_runs[] | select(.status != "completed") | "\\(.head_sha) \\(.html_url)"`,
       )
-      .find((url) => url !== "");
-    if (running !== undefined) {
-      console.log(`the release of ${top} still runs: ${running}`);
+        .split("\n")
+        .filter(Boolean),
+    );
+    if (running.length > 0) {
+      console.log(`the release of ${top} still runs: ${running.join(", ")}`);
+      for (const commit of running.map((run) => run.slice(0, 40))) {
+        const branch = `${CANDIDATE}${commit.slice(0, 12)}`;
+        git("push", "--quiet", "origin", `${commit}:refs/heads/${branch}`);
+      }
       return;
     }
   }

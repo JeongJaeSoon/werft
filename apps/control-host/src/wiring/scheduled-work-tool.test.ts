@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { settledNotices } from "@werft-ai/db/testing/settle-notices";
+import { setWaitBudget } from "@werft-ai/db/testing/waits";
 import { StructuredLogger } from "@werft-ai/observability";
 import { type ConversationToolTurn, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -14,9 +15,11 @@ import {
 } from "../testing/proposal-press.ts";
 import { wireAuthorization } from "./authorization.ts";
 import { consoleCallerOf } from "./chat-slack.ts";
+import { wireConsoleRoutines, wireRoutineCards } from "./console-routines.ts";
 import { consoleScheduledWork } from "./scheduled-work.ts";
 import { wireScheduledWorkTool } from "./scheduled-work-tool.ts";
 import { slackHome } from "./slack-home.ts";
+import { slackRoutineCardPresser } from "./slack-routine-card.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 
 /**
@@ -34,7 +37,14 @@ let client: PGlite;
 let db: Database;
 let stage: ProposalPressStage;
 type Person = Awaited<ReturnType<ProposalPressStage["member"]>>;
-type Who = "maker" | "team" | "admin" | "other" | "unlinked" | "guest";
+type Who =
+  | "maker"
+  | "manager"
+  | "team"
+  | "admin"
+  | "other"
+  | "unlinked"
+  | "guest";
 let people: Record<Who, Person>;
 
 /** Slack's own answer on who a person is, to whichever call asks. */
@@ -99,7 +109,26 @@ function wired(guests: "absent" | "present" | "unknown" = "absent") {
     links: schema.createPostgresLinkedAccountStore(db),
     bindings: schema.createPostgresSurfaceBindingStore(db),
   };
+  const routineCards = wireRoutineCards(
+    db,
+    wireConsoleRoutines({
+      ...slack,
+      threads: { find: async () => "found" },
+      channelSharing: { sharingOf: async () => "internal" },
+      channelGuests: { guestsIn: async () => "absent" } as never,
+      slackBindings: {} as never,
+      appStore: {
+        findForAgent: async () => ({ id: stage.slackAppId }) as never,
+      },
+      catalog: {} as never,
+    }),
+  );
   return {
+    cardPresser: slackRoutineCardPresser({
+      ...slack,
+      routineCards,
+      botTokenOf: async () => randomUUID(),
+    }),
     home: slackHome({
       ...deps,
       // No session is stopped here.
@@ -112,8 +141,10 @@ function wired(guests: "absent" | "present" | "unknown" = "absent") {
       wireScheduledWorkTool({
         ...slack,
         followUps,
+        routineCards,
         store: {
           admit: async () => ({ outcome: "admitted", turn }),
+          askersOf: schema.createPostgresConversationReadToolStore(db).askersOf,
           keepUpdatesTold: async () => true,
           markInternalRead: async () => true,
           markNotesRead: async () => {},
@@ -129,20 +160,25 @@ function wired(guests: "absent" | "present" | "unknown" = "absent") {
   };
 }
 
-/** What the person says to the agent in a thread of the public channel. */
-async function said(
+type Place = "channel" | "dm" | "web";
+
+/** The turn of what the person wrote to the agent there. */
+async function turnOf(
   person: Person,
-  args: { action: "list" } | { action: "stop" | "resume"; id: string },
-  followUps: "on" | "record" = "on",
-  /** Said to it in a direct message instead. */
-  dm = false,
-) {
+  place: Place = "channel",
+): Promise<ConversationToolTurn> {
   await client.query(
     "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
-    [stage.turnId, JSON.stringify({ slackUserId: person.slackUserId })],
+    [
+      stage.turnId,
+      place === "web"
+        ? null
+        : JSON.stringify({ slackUserId: person.slackUserId }),
+    ],
   );
   const linked = person !== people.unlinked && person !== people.guest;
-  const turn: ConversationToolTurn = {
+  const dm = place !== "channel";
+  return {
     turnId: stage.turnId,
     workspaceId: stage.workspaceId,
     agentId: stage.agentId,
@@ -156,7 +192,9 @@ async function said(
       ? {
           kind: "dm",
           personUserId: person.userId,
-          channel: { teamId: TEAM, channelId: DM_CHANNEL },
+          ...(place === "dm" && {
+            channel: { teamId: TEAM, channelId: DM_CHANNEL },
+          }),
         }
       : {
           kind: "channel",
@@ -167,6 +205,17 @@ async function said(
     // A DM's own talk is in no thread.
     thread: dm ? null : { teamId: TEAM, channelId: CHANNEL, ts: THREAD_TS },
   };
+}
+
+/** What the person says to the agent in a thread of the public channel. */
+async function said(
+  person: Person,
+  args: { action: "list" } | { action: "stop" | "resume"; id: string },
+  followUps: "on" | "record" = "on",
+  /** Said to it in a direct message instead. */
+  dm = false,
+) {
+  const turn = await turnOf(person, dm ? "dm" : "channel");
   return wired()
     .toolFor(turn, followUps)
     .call({
@@ -176,6 +225,28 @@ async function said(
       args,
     });
 }
+
+/** The same as a turn that carries the tool whole asks it. */
+async function used(
+  person: Person,
+  args: Record<string, unknown>,
+  place?: Place,
+) {
+  const turn = await turnOf(person, place);
+  const { content, isError } = await wired()
+    .toolFor(turn, "on")
+    .tool.call(args, { turn });
+  const answer = JSON.parse(content[0]?.text ?? "null");
+  return isError ? { refused: (answer.error ?? answer).code } : answer.state;
+}
+
+const cardsOf = async (routineId: string) =>
+  (
+    await client.query<{ act: string; pressed: boolean }>(
+      "SELECT act, decided_at IS NOT NULL AS pressed FROM routine_cards WHERE routine_id = $1",
+      [routineId],
+    )
+  ).rows;
 
 const at = (person: Person) => ({
   workspaceId: stage.workspaceId,
@@ -278,6 +349,7 @@ beforeAll(async () => {
   stage = await proposalPressStage(db);
   people = {
     maker: await stage.member(),
+    manager: await stage.member(),
     team: await stage.member(),
     admin: await stage.member(),
     other: await stage.member(),
@@ -289,9 +361,14 @@ beforeAll(async () => {
     [people.admin.userId],
   );
   // `other` is not on the agent's managing team.
-  await client.query("DELETE FROM member_team_members WHERE user_id <> $1", [
-    people.team.userId,
-  ]);
+  await client.query(
+    "DELETE FROM member_team_members WHERE user_id NOT IN ($1, $2)",
+    [people.team.userId, people.manager.userId],
+  );
+  await client.query(
+    "UPDATE member_team_members SET role = 'manager' WHERE user_id = $1",
+    [people.manager.userId],
+  );
   await client.query(
     "UPDATE slack_installations SET status = 'verified', verified_at = now(), bot_user_id = 'U0BOT' WHERE id = $1",
     [stage.installationId],
@@ -314,6 +391,7 @@ beforeAll(async () => {
     })),
     new Date(),
   );
+  await setWaitBudget(db, stage as never, 50);
 }, 60_000);
 
 afterAll(async () => {
@@ -428,19 +506,111 @@ describe("a button pressed away from the routine's channel", () => {
   }, 30_000);
 });
 
-describe("turning a routine back on in words", () => {
-  test("turns nothing on: the line has the button, judged for whoever presses it", async () => {
-    const { pauser } = wired();
-    await lines();
-    const id = await routine("paused");
-    expect(await said(people.other, { action: "resume", id })).toEqual({
-      outcome: "asked",
-    });
-    expect(await stateOf("routines", id)).toBe("paused");
-    expect(await lines()).toMatchObject([{ body: { resume_routine_id: id } }]);
-    expect(await pauser.resume(press(people.other, id))).toBe("refused");
-    expect(await pauser.resume(press(people.team, id))).toBe("refused");
-    expect(await pauser.resume(press(people.admin, id))).toBe("resumed");
+describe("[보안] what each person may ask of a routine in words", () => {
+  const REFUSED = { refused: "schedule_not_theirs" };
+  const UNLINKED = { refused: "account_not_linked" };
+  const edits = { changes: { name: "Morning notes" } };
+  // One list holds what fits: the rest of the file reads its own.
+  afterAll(async () => {
+    await client.exec(
+      `SET session_replication_role = replica; DELETE FROM routine_cards;
+       DELETE FROM routines; SET session_replication_role = DEFAULT`,
+    );
+  });
+
+  test.each([
+    ["admin", "card_shown", "started"],
+    ["manager", "card_shown", "started"],
+    ["team", REFUSED, REFUSED],
+    ["other", REFUSED, REFUSED],
+    ["unlinked", UNLINKED, UNLINKED],
+    ["guest", REFUSED, REFUSED],
+  ] as const)(
+    "%s: a change and turning back on, %p; one run now, %p",
+    async (who, card, run) => {
+      const person = people[who];
+      const [on, paused] = [await routine(), await routine("paused")];
+      expect(
+        await used(person, { action: "change", id: on, ...edits }),
+      ).toEqual(card);
+      expect(await used(person, { action: "resume", id: paused })).toEqual(
+        card,
+      );
+      expect(await stateOf("routines", paused)).toBe("paused");
+      const up = card === "card_shown";
+      expect(await cardsOf(on)).toEqual(
+        up ? [{ act: "change", pressed: false }] : [],
+      );
+      expect(await cardsOf(paused)).toEqual(
+        up ? [{ act: "resume", pressed: false }] : [],
+      );
+      const ran = await routine();
+      expect(await used(person, { action: "run_now", id: ran })).toEqual(run);
+      const { rows } = await client.query(
+        "SELECT 1 FROM routine_runs WHERE routine_id = $1",
+        [ran],
+      );
+      expect(rows).toHaveLength(run === "started" ? 1 : 0);
+    },
+    30_000,
+  );
+
+  test("a card is pressed as whoever presses it, not as who asked for it: nobody else's press changes the routine, and it stays up", async () => {
+    const id = await routine();
+    await used(people.admin, { action: "change", id, ...edits });
+    const { rows } = await client.query<{ id: string; version: number }>(
+      "SELECT id, version FROM routine_cards WHERE routine_id = $1",
+      [id],
+    );
+    const [card] = rows;
+    if (card === undefined) throw new Error("no card");
+    const pressAs = (who: Who, agentId = stage.agentId) =>
+      wired().cardPresser.press({
+        ...at(people[who]),
+        agentId,
+        cardId: card.id,
+        version: card.version,
+      });
+    // Another agent's app never put it up.
+    expect(await pressAs("manager", randomUUID())).toBe("unavailable");
+    for (const [who, outcome] of [
+      ["team", "no_right"],
+      ["other", "no_right"],
+      ["guest", "unavailable"],
+      ["unlinked", "unlinked"],
+    ] as const) {
+      expect([who, await pressAs(who)]).toEqual([who, outcome]);
+    }
+    expect(await cardsOf(id)).toEqual([{ act: "change", pressed: false }]);
+    expect(await pressAs("manager")).toBe("done");
+    expect(await pressAs("admin")).toBe("over");
+    const saved = await client.query(
+      "SELECT name, instructions_by_user_id FROM routines WHERE id = $1",
+      [id],
+    );
+    expect(saved.rows).toEqual([
+      { name: "Morning notes", instructions_by_user_id: people.manager.userId },
+    ]);
+  }, 30_000);
+
+  test("on the web, where they are signed in, a person is who they are, in their own talk alone", async () => {
+    const id = await routine();
+    expect(
+      await used(people.admin, { action: "change", id, ...edits }, "web"),
+    ).toBe("card_shown");
+    expect(await used(people.other, { action: "stop", id }, "web")).toEqual(
+      REFUSED,
+    );
+    expect(await stateOf("routines", id)).toBe("on");
+    const turn = await turnOf(people.admin, "web");
+    const elsewhere = {
+      ...turn,
+      place: { kind: "dm" as const, personUserId: people.other.userId },
+    };
+    const answer = await wired()
+      .toolFor(elsewhere, "on")
+      .tool.call({ action: "list" }, { turn: elsewhere });
+    expect(answer.isError).toBe(true);
   }, 30_000);
 });
 

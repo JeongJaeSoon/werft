@@ -329,6 +329,62 @@ test("a look-around's card names only the channels seen to be public as it is se
   expect(await looked({})).toEqual(["", "", ""]);
 });
 
+test("[보안] a channel a look-around did not read is named only while it is seen to be public as the line is sent", async () => {
+  const places = ["OPEN", "SECRET", "DOWN"].map((name) => ({
+    kind: "channel" as const,
+    name: `#${name.toLowerCase()}`,
+    channelId: `C0${name}`,
+  }));
+  const news = {
+    unread: places.map((place) => ({
+      ...place,
+      reason: "channel_off" as const,
+    })),
+    readable: [...places, { kind: "channel" as const, name: "#gone" }],
+  };
+  const plain = { ...PLAIN, text: "Some places.", for_members: "Unnamed." };
+  const batch = () => [
+    [
+      row("own", { ...plain, look_around_news: { ...news, routine: "a & b" } }),
+      row("under", {
+        ...PLAIN,
+        text: "Fix it.",
+        foot: { text: "Some places.", for_members: "Unnamed." },
+        look_around_news: news,
+      }),
+    ],
+  ];
+  const channelPlace: Deps["slack"]["channelPlace"] = async (_token, id) => {
+    if (id === "C0DOWN") throw new Error("no answer");
+    const kind = id === "C0OPEN" ? "public_channel" : "private_channel";
+    return { kind, sharing: "internal", organizations: [] };
+  };
+  const sent = async (slack: object, over: Parameters<typeof drain>[1] = {}) =>
+    (
+      await drain(batch(), { slack: slack as Deps["slack"], ...over })
+    ).posted.map((body) => body.foot?.text ?? body.text);
+  const off = "a Slack channel (the agent is turned off there)";
+  const one = "Slack channel #open";
+  const lines = (first: string) =>
+    [
+      `${first} (the agent is turned off there), ${off}, ${off}`,
+      `${first}, a Slack channel, a Slack channel, a Slack channel`,
+    ] as const;
+  const [unread, readable] = lines(one);
+  expect(await sent({ channelPlace })).toEqual([
+    `The 'a & b' look-around could not look at: ${unread} · The 'a & b' look-around can now look at: ${readable}`,
+    `Not looked at this time: ${unread} · It can now look at: ${readable}`,
+  ]);
+  // Slack does not say.
+  const [unseen, unseenReadable] = lines("a Slack channel");
+  expect((await sent({}))[1]).toBe(
+    `Not looked at this time: ${unseen} · It can now look at: ${unseenReadable}`,
+  );
+  expect(
+    await sent({ channelPlace }, { outsidersIn: async () => "present" }),
+  ).toEqual(["Some places.", "Some places."]);
+});
+
 const READERS: [string, Parameters<typeof drain>[1], boolean][] = [
   ["members alone", {}, true],
   ["a guest too", { outsidersIn: async () => "present" }, false],

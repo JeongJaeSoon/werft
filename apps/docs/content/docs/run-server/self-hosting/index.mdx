@@ -13,6 +13,8 @@ outcome: "운영 환경에 맞는 설치 경로를 고른다"
 
 Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, PostgreSQL, S3 호환 object store로 이뤄진다. Git 서버는 들어 있지 않으므로 세션이 쓸 GitHub 저장소는 콘솔이나 설정 문서에서 연결한다. 어느 방식이든 `ghcr.io`에서 로그인 없이 게시 패키지를 받을 수 있어야 한다.
 
+<ServerMap />
+
 **단일 서버**는 Linux 한 대에서 Docker Compose로 돌리고 `scripts/test-ops.sh`로 운영한다. 세션마다 worker 컨테이너가 하나 뜬다. Docker 28+, Compose 2.24.6+, `prjquota`로 mount한 XFS 디스크, 영속 AWS S3가 필요하다. 다른 S3 호환 endpoint와 고가용성(HA)은 지원하지 않는다. [단일 서버 설치](/run-server/self-hosting/single-server)를 따른다.
 
 **Kubernetes**는 게시 Helm chart로 설치하고, 세션마다 worker Pod가 하나 뜬다. 이미 클러스터와 PostgreSQL, object store가 있거나 고가용성, 사용자 정의 S3 endpoint가 필요할 때 고른다. `helm` 3, NetworkPolicy를 강제하는 CNI, PostgreSQL 16, S3 호환 저장소가 필요하다. [Kubernetes 설치](/run-server/self-hosting/kubernetes)를 따른다. 설치에는 저장소 checkout이 필요 없다.

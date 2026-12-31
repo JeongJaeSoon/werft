@@ -6,13 +6,15 @@ name: Release PR
 # It runs for each push to main, when the Images run of a release ended, and
 # when a person opens or edits the release pull request, whose text holds the
 # number they chose. It always reads main, never the branch, which only this
-# workflow writes.
+# workflow writes. It also runs when the Images run of a release starts, to put
+# a branch on its commit before main can change a workflow file: the release
+# could not make its tag without one (CANDIDATE in release-pr.ts).
 on:
   push:
     branches: [main]
   workflow_run:
     workflows: [Images]
-    types: [completed]
+    types: [requested, completed]
     branches: [main]
   pull_request:
     branches: [main]
@@ -45,7 +47,9 @@ jobs:
           ref: main
           persist-credentials: false
       - uses: ./.github/actions/bun-setup
+      # A release that starts needs its branch soon, and no size table.
       - name: Measure main and the release before
+        if: github.event.action != 'requested'
         run: |
           mkdir sizes
           previous=$(bun .github/scripts/release-pr.ts previous)
@@ -58,6 +62,7 @@ jobs:
           measure "$RUNNER_TEMP/previous" previous.txt
           cat sizes/main.txt
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: github.event.action != 'requested'
         with:
           name: bundle-sizes
           path: sizes

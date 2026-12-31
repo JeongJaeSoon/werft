@@ -25,6 +25,7 @@ import {
   channelSharingNow,
   conversationAgentText,
   conversationStatusTool,
+  conversationStopWorkTool,
   conversationWorkTool,
   createConversationReadTools,
   createConversationRepositoryReads,
@@ -39,6 +40,7 @@ import {
   type ThreadPostTexts,
   turnChannelSharingNow,
   turnToolOf,
+  workToldInTurn,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../api/werft-docs.ts";
 import type { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
@@ -114,9 +116,10 @@ export function wireConversationReads(
       | "botApi"
       | "channelMembers"
       | "consoleOrigin"
+      | "routineCards"
       | "startChannels"
     > & {
-      identities: ScheduledWorkDeps["agents"];
+      workStops: Parameters<typeof conversationStopWorkTool>[0]["stops"];
       /** The channel reads, and who is in the turn's channel. */
       channels: NonNullable<ReadToolDeps["channels"]> &
         Pick<ChannelReadAudience, "outsidersIn"> &
@@ -184,10 +187,25 @@ export function wireConversationReads(
     ),
     readSkillTool<Call>(),
   ];
+  const scheduledWork = wireScheduledWorkTool({
+    ...deps,
+    links: createPostgresLinkedAccountStore(deps.db),
+    sharingOf,
+    timeZoneOf,
+    outsidersIn: deps.channels?.outsidersIn,
+  });
+  const stopWork = conversationStopWorkTool({
+    stops: deps.workStops,
+    turns: store,
+    people,
+    told: workToldInTurn({ ...deps.work, turns: store, people }),
+    askerOf: scheduledWork.personOf,
+  });
   const handoffs = wireConversationHandoffs({
     turns: store,
     agents: deps.agents,
-    others: everyTurn,
+    // Only a turn a person's message asked for carries the last two.
+    others: [...everyTurn, scheduledWork.tool, stopWork],
     channelReads: deps.channels,
     sharingOf,
     slack: deps,
@@ -217,14 +235,7 @@ export function wireConversationReads(
       reader: waitReaderOf(deps.db, deps.gate, deps.tools),
       timeZoneOf: waitAskerTimeZoneOf(deps),
     }),
-    scheduledWorkTool: wireScheduledWorkTool({
-      ...deps,
-      agents: deps.identities,
-      links: createPostgresLinkedAccountStore(deps.db),
-      sharingOf,
-      timeZoneOf,
-      outsidersIn: deps.channels?.outsidersIn,
-    }),
+    scheduledWorkTool: scheduledWork,
     topicSessionChecks: createTopicSessionChecks({
       contexts,
       turns: store,

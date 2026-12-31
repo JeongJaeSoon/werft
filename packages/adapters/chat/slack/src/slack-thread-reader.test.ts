@@ -845,6 +845,9 @@ describe("a conversation turn's read_thread over the Slack API", () => {
       store: {
         toolTurn: unused,
         askersOf: unused,
+        beganHere: unused,
+        askedToStop: unused,
+        keepStopAsked: unused,
         threadHoldsTask: unused,
         admit: async () => ({ outcome: "admitted", turn }),
         recordDecision: unused,

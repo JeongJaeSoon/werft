@@ -163,7 +163,7 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 worker가 사라지거나 저장소가 답하지 않으면 턴은 `failed`로 끝나고 세션은 마지막 checkpoint에서 이어 간다.
 
 - **밖에 한 일이 없으면** Werft가 같은 요청을 처음까지 합쳐 세 번까지 다시 돌린다.
-- **밖에 닿았을 수 있으면** 저절로 다시 하지 않는다(`may_have_reached_outside`). 이미 된 일을 확인하고 콘솔이나 Slack의 **이어서 하기** 또는 [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn)로 이어 간다.
+- **밖에 닿았을 수 있으면** 저절로 다시 하지 않는다(`may_have_reached_outside`). 이미 된 일을 확인하고 콘솔이나 Slack의 **이어서 하기**(이어 갈 수 없으면 콘솔에 까닭이 보이고, API에서는 `continue_refused`에 온다) 또는 [`POST …/turns/{turn_id}/continue`](/reference/http-api/messages-and-turns/continueSessionTurn)로 이어 간다.
 - **push나 도구 호출의 결과를 모르면** 최대 15분 동안 GitHub에서 읽어 확인하고, 그래도 모르면 사람의 다음 말을 기다린다. 그동안 `status`는 `idle`, `admission_state`는 `recovery_required`이고, 확인하지 못한 일은 `continues_from_save.unconfirmed_work`에 있다. 에이전트 키의 메시지로는 이어지지 않으므로 [복구 결정](#recovery-decision)을 보낸다.
 - **30분 동안 아무 출력이 없으면**(서버 설정 `turn_stall_after_sec`) 턴을 `failed`(`terminal_reason: turn_stalled`)로 끝낸다. 도구가 실제로 일하고 있으면 기다린다.
 

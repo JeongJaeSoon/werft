@@ -19,7 +19,12 @@ export function useFoundChannels() {
       : channels;
   };
   /** Those a search found posts in, with the day; null for none. */
-  const found = ({ search, found_at }: AnswerChannelsRead) =>
+  const found = ({
+    search,
+    found_at,
+  }: Pick<AnswerChannelsRead, "found_at"> & {
+    readonly search: readonly Parameters<typeof channelText>[1][];
+  }) =>
     found_at === undefined
       ? null
       : {

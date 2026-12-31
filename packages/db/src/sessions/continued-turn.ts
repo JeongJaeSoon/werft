@@ -5,6 +5,7 @@ import {
 import { and, eq, gt, inArray, ne } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
+import { isMemberRoutineTurn } from "./attempt-requesters.ts";
 import { givenUpContext } from "./context-restart.ts";
 import type { SessionRow } from "./fence.ts";
 
@@ -18,18 +19,25 @@ export async function continuedTurn(
   tx: Database,
   session: Pick<
     SessionRow,
-    "id" | "contextRestartRequestedAt" | "contextResetTurnSequence"
+    | "id"
+    | "workspaceId"
+    | "contextRestartRequestedAt"
+    | "contextResetTurnSequence"
   >,
   input: { sequence: number; onWeb: boolean },
 ): Promise<
-  | { message: string; ownMessageLength: number | null }
+  | { message: string; ownMessageLength: number | null; sources: unknown }
   | { outcome: "not_found" | "superseded" | "writer_unnamed" }
 > {
   const [lost] = await tx
     .select({
       message: turns.message,
       ownMessageLength: turns.ownMessageLength,
+      sources: turns.sources,
       actorId: turns.actorId,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
     })
     .from(turns)
     .where(
@@ -60,10 +68,15 @@ export async function continuedTurn(
     return { outcome: "superseded" };
   }
   // The console shows whose words go on; Slack's thread always does.
-  if (input.onWeb && lost.actorId === null) {
+  if (
+    input.onWeb &&
+    lost.actorId === null &&
+    !(await isMemberRoutineTurn(tx, session.workspaceId, lost))
+  ) {
     return { outcome: "writer_unnamed" };
   }
-  return { message: lost.message, ownMessageLength: lost.ownMessageLength };
+  const { message, ownMessageLength, sources } = lost;
+  return { message, ownMessageLength, sources };
 }
 
 /** The turn a continuation queued was cancelled before it ran. */
