@@ -16,12 +16,10 @@ import {
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
-  callerFor,
   hashConversationCallToken,
   tellsMoreThan,
   type WebInputReceipt,
 } from "@werft-ai/platform";
-import { userPrincipal } from "@werft-ai/testkit/callers";
 import { sql } from "drizzle-orm";
 import { createPostgresTopicTurnContexts } from "../conversations/context-fragments.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
@@ -48,6 +46,7 @@ import { mirrorPosted } from "../surface/slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
+import { signedIn } from "./people.ts";
 import { makeFixtureRelease } from "./spec-pins.ts";
 import { fixtureWebAddressKey, testBox } from "./web-address-key.ts";
 
@@ -183,12 +182,7 @@ export async function dmTalkWorld(
       });
       return dmOf({
         userId,
-        /** As they sign in to the console. */
-        caller: callerFor(
-          userPrincipal(userId, workspaceId, "member"),
-          { kind: "web" },
-          "r",
-        ),
+        caller: signedIn(workspaceId, "member", userId),
         channelId,
         conversationId: conversation.id,
         link,

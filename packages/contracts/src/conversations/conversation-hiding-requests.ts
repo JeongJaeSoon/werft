@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { justificationSchema } from "../access-control/session-share-requests.ts";
 import { CONVERSATION_DELETE_REASON_VALUES } from "../domain/hidden-conversations.ts";
+import { conversationNameSchema } from "../shared/conversation-name.ts";
 import {
   opaqueCursorSchema,
   PAGE_LIMIT_DEFAULT,
@@ -10,19 +11,9 @@ import {
 // What hiding and deleting a conversation is asked with. Apart from the
 // answers, which the core package's `./schemas` entry carries.
 
-/**
- * What names a conversation: the id of a session of it or of its topic, the
- * console address of the session, a link to a Slack message in it, or the
- * first eight characters of the session's id for one the caller may see.
- */
-const conversationNameSchema = z.string().trim().min(1).max(2048);
-
 export const previewConversationHidingQuerySchema = z.object({
   conversation: conversationNameSchema,
 });
-
-export const listConversationMemoryQuerySchema =
-  previewConversationHidingQuerySchema;
 
 export const hideConversationRequestSchema = z
   .object({

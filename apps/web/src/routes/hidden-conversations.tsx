@@ -130,7 +130,7 @@ function HiddenConversations() {
   }, [restored, t, notify, navigate]);
   return (
     <div className="flex min-w-0 flex-col gap-10 [--werft-stack-gap:var(--werft-space-10)]">
-      {cleanups ? <Tabs /> : null}
+      {cleanups ? <WithCounts /> : null}
       <JustHidden rows={listed.data ?? []} />
       <Hidden names={names} />
       <SoonHidden names={names} />
@@ -138,7 +138,8 @@ function HiddenConversations() {
   );
 }
 
-function Tabs() {
+/** The tabs of all sessions, whose counts are read for who sees them alone. */
+function WithCounts() {
   const navigate = useNavigate();
   const sessions = useSessionTabCounts();
   return (

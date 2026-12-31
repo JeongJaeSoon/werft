@@ -97,8 +97,6 @@ export function conversationConsoleRoutes(deps: {
   endingNotices: EndingNoticeService;
   accountNotices: AccountNoticeService;
   deletionRecords: Parameters<typeof createPostgresConversationHiding>[1];
-  /** Names a hidden conversation's channel. */
-  channels: SessionStartChannels;
   /** Tells whether an owner is in one, as it is deleted. */
   channelMembers: Parameters<typeof createChannelOwners>[1];
   moves: DmMoves;
@@ -115,9 +113,11 @@ export function conversationConsoleRoutes(deps: {
       since: Date,
     ) => ReturnType<typeof releasedDeletions>;
   };
-  /** Whose one-to-one conversation it is, for what else is shown there. */
-  directMessages: Pick<DirectMessageReadService, "readTopic">;
-  hiding: Pick<ConversationHidingService, "sessionsSeen">;
+  talks: {
+    /** Whose one-to-one conversation it is, for what else is shown there. */
+    directMessages: Pick<DirectMessageReadService, "readTopic">;
+    hiding: Pick<ConversationHidingService, "sessionsSeen">;
+  };
 } {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
@@ -128,7 +128,7 @@ export function conversationConsoleRoutes(deps: {
       deps.deletionRecords,
       createChannelOwners(db, deps.channelMembers),
     ),
-    channels: deps.channels,
+    channels: deps.startChannels,
   });
   const judgments = createJudgmentReviewService({
     authorization,
@@ -198,8 +198,7 @@ export function conversationConsoleRoutes(deps: {
     drafts: createPostgresWebTaskDrafts(db, deps.secretKey),
   });
   return {
-    directMessages,
-    hiding,
+    talks: { directMessages, hiding },
     deletions: {
       bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
       releasedDeletions: (workspaceId, since) =>

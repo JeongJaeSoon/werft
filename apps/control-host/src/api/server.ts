@@ -789,7 +789,6 @@ const conversationConsole = conversationConsoleRoutes({
   ...slackLookups,
   ...inboxNotices,
   deletionRecords,
-  channels: slackLookups.startChannels,
   channelMembers: slackChannelMembers,
   moves: wireDmMoves({
     ...slackReads,
@@ -823,8 +822,7 @@ const agentSettings = agentSettingRoutes({
   routines: consoleRoutines,
   routineCards,
   sessions,
-  directMessages: conversationConsole.directMessages,
-  hiding: conversationConsole.hiding,
+  ...conversationConsole.talks,
   deletionRecords,
 });
 const slackInstructionsHead = createInstructionsHeadService({
