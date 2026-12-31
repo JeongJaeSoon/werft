@@ -64,9 +64,10 @@ export function FlowPicture({ lang, pages }: { lang: Locale; pages: Pages }) {
                 <span>
                   {FLOW[view][lang].split("\n").map((line, index) => (
                     // One line each when wide; run together when narrow, where
-                    // Japanese takes no space between them.
+                    // Japanese may break between them but takes no space.
                     <span key={line}>
-                      {index > 0 && lang !== "ja" ? ` ${line}` : line}
+                      {index > 0 ? (lang === "ja" ? "\u200b" : " ") : ""}
+                      {line}
                     </span>
                   ))}
                 </span>

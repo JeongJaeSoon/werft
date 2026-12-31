@@ -351,9 +351,9 @@ export const VIEWS = {
       ja: "本体と worker",
     },
     lead: {
-      ko: "Kubernetes에 Helm으로 설치한 구성이다. 새로 설치하면 worker를 만드는 권한이 본체의 키와 데이터베이스 접속 정보에 닿지 않도록 네임스페이스를 나눈다. 전부터 설치해 쓰던 곳과 worker 네임스페이스의 이름을 정하지 않은 GitOps 설치는 한 네임스페이스를 쓴다.",
-      en: "This is an installation on Kubernetes with Helm. A new installation separates the namespaces so that the permission to create workers does not reach the control plane's keys and database credentials. Older installations, and GitOps installations that do not name the worker namespace, use a single namespace.",
-      ja: "Kubernetes に Helm で設置した構成です。新しく設置すると、worker を作る権限が本体のキーやデータベースの接続情報に届かないように、名前空間を分けます。以前から設置している環境と、worker の名前空間の名前を決めていない GitOps の設置では、一つの名前空間を使います。",
+      ko: "Kubernetes에 Helm으로 설치한 구성이다. 새로 설치하면 worker를 만드는 권한이 본체의 키와 데이터베이스 접속 정보에 닿지 않도록 네임스페이스를 나눈다. 이렇게 나누기 전의 판으로 설치해 아직 worker를 옮기지 않은 곳과 worker 네임스페이스의 이름을 정하지 않은 GitOps 설치는 한 네임스페이스를 쓴다.",
+      en: "This is an installation on Kubernetes with Helm. A new installation separates the namespaces so that the permission to create workers does not reach the control plane's keys and database credentials. Installations made with a version from before this split that have not moved their workers since, and GitOps installations that do not name the worker namespace, use a single namespace.",
+      ja: "Kubernetes に Helm で設置した構成です。新しく設置すると、worker を作る権限が本体のキーやデータベースの接続情報に届かないように、名前空間を分けます。このように分ける前のバージョンで設置し、まだ worker を移していない環境と、worker の名前空間の名前を決めていない GitOps の設置では、一つの名前空間を使います。",
     },
     tone: "blue",
     main: [5, 6, 8, 11, 12, 9, 10],

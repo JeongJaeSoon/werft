@@ -9,27 +9,27 @@ export const FLOW: Record<
   incoming: {
     ko: "Slack이나 웹에서 보낸 말을\nAPI 서버가 받는다.",
     en: "The API server receives what\npeople send from Slack or the web.",
-    ja: "Slack や Web のメッセージを \nAPI サーバーが受け取ります。",
+    ja: "Slack や Web の\u200bメッセージを \nAPI サーバーが\u200b受け取ります。",
   },
   decision: {
     ko: "바로 답할지, 작업할지,\n답하지 않을지 정한다.",
     en: "Answer now, do the work\nor stay silent.",
-    ja: "すぐに答えるか、作業するか、\n答えないかを決めます。",
+    ja: "すぐに\u200b答えるか、作業するか、\n答えないかを\u200b決めます。",
   },
   reply: {
     ko: "세션을 열지 않고\n같은 대화에 답한다.",
     en: "Answers in the same conversation\nwithout opening a session.",
-    ja: "セッションを開かずに\n同じ会話で答えます。",
+    ja: "セッションを\u200b開かずに\n同じ\u200b会話で\u200b答えます。",
   },
   work: {
     ko: "worker가 자료를 조사하고\n문서를 쓰거나 코드를 고친다.",
     en: "A worker does research, writes\ndocuments or changes code.",
-    ja: "worker が調査し、文書を書き、\nコードを修正します。",
+    ja: "worker が\u200b調査し、文書を\u200b書き、\nコードを\u200b修正します。",
   },
   routine: {
     ko: "정해진 시각에 대화 판단 없이 작업 시작",
     en: "Work starts on schedule, with no decision step",
-    ja: "決まった時刻に、会話の判断なしで作業を開始",
+    ja: "決まった\u200b時刻に、会話の\u200b判断なしで\u200b作業を\u200b開始",
   },
 };
 
@@ -38,17 +38,17 @@ export const CHAPTERS = {
   install: {
     ko: "본체와 worker는 서로 다른 공간에서 돈다. 서버마다 하는 일과 격리 방식을 본다.",
     en: "The control plane and the workers run in separate spaces. See what each server does and how work is isolated.",
-    ja: "本体と worker は別々の場所で動きます。各サーバーの役割と分離のしかたを確認できます。",
+    ja: "本体と worker は\u200b別々の\u200b場所で\u200b動きます。各サーバーの\u200b役割と\u200b分離の\u200bしかたを\u200b確認できます。",
   },
   network: {
     ko: "응답 서버와 worker는 egress proxy를 거쳐 나간다. 필요한 키는 여기서 붙인다.",
     en: "The response server and the workers go out through the egress proxy, which attaches the keys they need.",
-    ja: "応答サーバーと worker は egress proxy を通って外へ出ます。必要なキーはここで付けます。",
+    ja: "応答サーバーと worker は egress proxy を\u200b通って\u200b外へ\u200b出ます。必要な\u200bキーは\u200bここで\u200b付けます。",
   },
   storage: {
     ko: "대화는 데이터베이스에, 작업을 이어 갈 checkpoint는 파일 저장소에 남는다.",
     en: "Conversations stay in the database; the checkpoints that let work carry on stay in file storage.",
-    ja: "会話はデータベースに、作業を続けるための checkpoint はファイルストレージに残ります。",
+    ja: "会話は\u200bデータベースに、作業を\u200b続けるための checkpoint は\u200bファイルストレージに\u200b残ります。",
   },
 } satisfies Partial<Record<ViewId, Text>>;
 
@@ -57,7 +57,7 @@ export const WORDS = {
   routineShort: {
     ko: "정해진 시각에 시작",
     en: "Starts on schedule",
-    ja: "決まった時刻に開始",
+    ja: "決まった\u200b時刻に\u200b開始",
   },
   flowTitle: {
     ko: "대화와 정기 루틴의 처리 과정",
@@ -79,12 +79,12 @@ export const WORDS = {
   installed: {
     ko: "Kubernetes에 Helm으로 설치한 구성이다.",
     en: "This is an installation on Kubernetes with Helm.",
-    ja: "Kubernetes に Helm で設置した構成です。",
+    ja: "Kubernetes に Helm で\u200b設置した\u200b構成です。",
   },
   singleServer: {
     ko: "단일 서버는 Docker Compose로 돌리며, 네임스페이스와 gVisor가 없다.",
     en: "A single server runs on Docker Compose, without namespaces or gVisor.",
-    ja: "単一サーバーは Docker Compose で動かし、名前空間と gVisor はありません。",
+    ja: "単一サーバーは Docker Compose で\u200b動かし、名前空間と gVisor は\u200bありません。",
   },
   close: { ko: "닫기", en: "Close", ja: "閉じる" },
   tabs: {

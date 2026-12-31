@@ -39,7 +39,17 @@
 .pic:lang(ja) {
   word-break: normal;
 }
-.pic:lang(ja) :is(b, em, .pic-tabs button) {
+/* These break only at the \u200b in their words, never inside one. */
+.pic:lang(ja)
+:is(
+  b,
+  em,
+  .pic-tabs button,
+  .pic-node,
+  .pic-routine,
+  .pic-chapters,
+  .pic-installed
+) {
   word-break: keep-all;
 }
 [data-theme="dark"] .pic {
@@ -308,6 +318,7 @@
 .pic-routine .pic-wide {
   padding-left: 0.6rem;
   border-left: 1px solid var(--pic-workers-line);
+  text-wrap: balance;
 }
 .pic-chapters {
   display: grid;
@@ -423,9 +434,6 @@
   }
   .pic-copy > span > span {
     display: inline;
-  }
-  .pic-copy > span:lang(ja) {
-    word-break: auto-phrase;
   }
   .pic-node:is([data-at="incoming"], [data-at="decision"]) {
     display: grid;
