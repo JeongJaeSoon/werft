@@ -41,6 +41,7 @@ import {
   slackSettledQuestion,
 } from "./slack-question-card.ts";
 import {
+  openInput,
   preformattedText,
   readsWhole,
   slackInputCut,
@@ -72,6 +73,8 @@ export type SlackPrompt =
       rememberOffer?: readonly { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call; an allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** Allowed only where all of its input is shown. */
+      readWhole?: true;
       classifierLimit?: ClassifierLimit;
       /** The call's MCP server itself asks: its options are the card's. */
       confirm?: McpConfirmView;
@@ -779,16 +782,25 @@ export function slackPromptMessage(
   {
     const toAgent = writesToAgent(asked.tool);
     const kept = options.guard === undefined ? null : keptBy(options.guard);
+    const shows = kept ?? ((text: string) => text);
+    const whole =
+      asked.readWhole === true ? openInput(asked.input, shows) : null;
     // A post to the thread is allowed on the card that draws it as the thread
     // will (`slackThreadPostCard`), or on the web; never here. An agent's text
     // is allowed where the person can read it whole.
     const post = asked.tool === THREAD_POST_REQUEST_TOOL;
     const allowable =
-      !post && (!toAgent || readsWhole(asked.input, kept ?? ((text) => text)));
+      !post &&
+      (asked.readWhole === true
+        ? whole !== null
+        : !toAgent || readsWhole(asked.input, shows));
     // A call auto mode refused is allowed once, never for the session. What
     // is written to an agent says itself how long its allow lasts.
     const offer =
-      prompt.classifier === undefined && !toAgent && !post
+      prompt.classifier === undefined &&
+      !toAgent &&
+      asked.readWhole !== true &&
+      !post
         ? (prompt.rememberOffer ?? [])
         : [];
     const rules = sessionRulesText(offer, options.locale);
@@ -804,23 +816,26 @@ export function slackPromptMessage(
     line = summaryLine(summary);
     const inWindow = options.inWindow === true;
     const { target } = summary;
-    const input = slackRequestInput(
-      {
-        tool: asked.tool,
-        input:
-          kept === null
-            ? prompt.input
-            : guardedStrings(prompt.input, kept, true),
-      },
-      { target, inWindow, locale: options.locale },
-    );
+    const input =
+      whole === null
+        ? slackRequestInput(
+            {
+              tool: asked.tool,
+              input:
+                kept === null
+                  ? prompt.input
+                  : guardedStrings(prompt.input, kept, true),
+            },
+            { target, inWindow, locale: options.locale },
+          )
+        : { command: false, first: whole, rest: [], cut: false };
     // The whole command lies open below: the line it stands for may cut it.
     blocks.push(
       ...summaryRows(summary, input.command ? summary.verb : line, plain),
       ...input.first,
     );
     // What lies open below needs no first lines of it here.
-    if (summary.excerpt !== null && !inWindow) {
+    if (summary.excerpt !== null && !inWindow && whole === null) {
       blocks.push(preformattedText(summary.excerpt));
     }
     const { confirm } = prompt;

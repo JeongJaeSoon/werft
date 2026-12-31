@@ -17,7 +17,11 @@ import {
 } from "@werft-ai/runtime-core/testing";
 
 import type { ClaudeRuntimeConfig } from "../config.ts";
-import { claudeContractRun, claudeStartConfig } from "../contract.ts";
+import {
+  askedEachCallOf,
+  claudeContractRun,
+  claudeStartConfig,
+} from "../contract.ts";
 import type {
   AgentFrame,
   DriverRun,
@@ -79,6 +83,7 @@ export class FakeAgentRuntime {
     options: {
       toolCallWaitMs?: number;
       toolDecisions?: ToolDecisionObserver;
+      askedEachCall?: readonly string[];
     } = {},
   ): AgentRun {
     return claudeContractRun((hooks) => this.start(config, hooks), options);
@@ -111,6 +116,7 @@ export function scriptedClaudeRuntime(
         ...(start.toolDecisions === undefined
           ? {}
           : { toolDecisions: start.toolDecisions }),
+        askedEachCall: askedEachCallOf(start),
       }),
   };
   return {

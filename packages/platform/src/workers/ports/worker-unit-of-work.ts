@@ -176,6 +176,8 @@ export type WorkerBinding = {
   // True when WebSearch is off for the session's agent (its workspace's
   // switch or the agent's own), read at every claim. Absent or false: on.
   webSearchOff?: boolean;
+  // True for a session of the assistant, whose worker reaches no address.
+  webFetchOff?: boolean;
   // The session row's platform prompt as stored. Null, or absent, for a
   // revision 0 session.
   platformPrompt?: PlatformPrompt | null;
@@ -361,6 +363,8 @@ export type EgressAuthorization =
       // Read with the answer, so a switch turned off holds at the next call.
       // Absent: nothing is asked of the session's web search.
       webSearch?: WebSearchState;
+      // The session is a person's with the assistant.
+      ofAssistant?: true;
     }
   // Unknown, revoked, expired, or presented for another purpose.
   | { outcome: "invalid_token" }
@@ -371,7 +375,9 @@ export type EgressAuthorization =
   | { outcome: "turn_stopped"; sessionId: string; attemptId: string }
   // The attempt still owns its session, but an owner emergency-stopped the
   // session's whole workspace: nothing goes out until it is turned on again.
-  | { outcome: "workspace_stopped"; sessionId: string; attemptId: string };
+  | { outcome: "workspace_stopped"; sessionId: string; attemptId: string }
+  // The session is the assistant's, which has no use of the route.
+  | { outcome: "closed_to_assistant" };
 
 // One Messages call the egress proxy metered. The ids are the ones the
 // proxy's grant carried, so the attempt may have ended since. `priceFor` is

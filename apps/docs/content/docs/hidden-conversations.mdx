@@ -43,6 +43,7 @@ description: "오너가 대화를 숨기고 삭제할 때 달라지는 것과 �
 | 브랜치 이름. 대화의 말로 지은 이름일 수 있다 | `sessions.branch`, `pull_requests.head`, `pull_requests.base`, `agent_pushed_branches.branch`, `agent_waits.push_branch`, `github_workflow_dispatches.ref`, `receipts.result` | GitHub에 올라간 브랜치는 GitHub에서도 삭제한다. 거절된 push의 브랜치 이름은 Werft에만 있고 감사 기록이라 고칠 수 없다 |
 | 에이전트의 기억 파일 | `memory_documents.path`, `memory_revisions.title`, `memory_revisions.body`, `memory_revisions.unmerged` | [기억 화면](/agents/memory)에서 확인하고 고친다 |
 | 대화에서 만든 루틴 | `routines.name`, `routines.instructions` | 루틴의 설정에서 고친다. 삭제하기 전의 화면이 그런 루틴을 알려 준다 |
+| Werft 비서에 만든 개인 루틴 | `person_routines.name`, `person_routines.instructions` | 그 사람만 고치거나 삭제한다. 루틴을 삭제하면 이름과 지시도 비운다 |
 | 세션이 나간 주소와 경로. 물음표 뒤의 값은 가려서 저장한다 | `egress_requests.host`, `egress_requests.path`, `egress_denials.host`, `egress_accesses.host` | 감사 기록이라 고칠 수 없다 |
 | 감사 보기로 읽을 때 적은 사유 | `authz_decisions.justification` | 감사 기록이라 고칠 수 없다. 사유에 내용을 옮겨 적지 않는다 |
 

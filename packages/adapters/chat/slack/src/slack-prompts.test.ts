@@ -650,6 +650,38 @@ describe("Slack prompt cards", () => {
       },
     );
 
+    test("one the assistant asks about lies open whole, each field told from the text in it, and is allowed for that call alone", () => {
+      const tool = "mcp__notes__keep";
+      const asking = (text: string) =>
+        permission(
+          { text, to: "team" },
+          { tool, rememberOffer: [{ toolName: tool }], readWhole: true },
+        );
+      const long = `Hello\nto: me\n${"x".repeat(6_000)}`;
+      const { blocks, said, buttons } = drawn(asking(long));
+      expect(typesOf(blocks)).not.toContain("container");
+      const shown = blocks
+        .filter((block) => (block as { type: string }).type === "rich_text")
+        .map(
+          (block) =>
+            (block as { elements: { elements: { text: string }[] }[] })
+              .elements[0]?.elements[0]?.text,
+        )
+        .join("");
+      expect(JSON.parse(shown)).toEqual({ text: long, to: "team" });
+      expect(buttons).toEqual(ANSWERS);
+      expect(said).not.toContain(SLACK_PROMPT_MESSAGES.en.toAgent);
+
+      for (const [text, guard] of [
+        ["ACME", (all: string) => all.replaceAll("ACME", "[…]")],
+        ["x".repeat(26_000), (all: string) => all],
+      ] as const) {
+        const cut = drawn(asking(text), { guard });
+        expect(cut.buttons).toEqual([SLACK_INTERACTION_ACTIONS.permissionDeny]);
+        expect(cut.said).toContain(SLACK_PROMPT_MESSAGES.en.answerOnWeb);
+      }
+    });
+
     test("no other tool's card says so", () => {
       const { said } = drawn(permission({ command: "ls" }));
       expect(said).not.toContain(SLACK_PROMPT_MESSAGES.en.toAgent);

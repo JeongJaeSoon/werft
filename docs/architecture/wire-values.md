@@ -82,6 +82,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | 대화 판단과 요약 token | `conversationCallToken` | `wec_<43자>` | api → proxy | `x-api-key` | 해시만. 2분, 모델 호출 하나에 묶임 | 가림. 내부 |
 | 세션 제목 token | `titleToken` | `wet_<43자>` | api → proxy | `x-api-key` | 해시만. 2분 | 가림. 내부 |
 | 성과 판정 token | `judgmentToken` | `wej_<43자>` | api → proxy | `Bearer` | 해시만. 판정을 맡은 동안 | 가림. 내부 |
+| 웹 읽기 token | `webReadToken` | `wew_<43자>` | api → proxy | `Bearer` | 해시만. 30초, 주소 하나를 한 번 | 가림. 내부 |
 | 관측 자료 token | `telemetrySenderToken` | `wts_<43자>` | Slack 서버, 실행 배정기, reconciler가 DB에서 직접 만듦 → api | 관측 자료를 받는 포트(4319)의 `Bearer`. 다른 요청에는 쓰지 못함 | 해시만. 한 시간이고 반이 지나면 새로 만듦 | 가림. 내부 |
 | 대화 서버 안의 중계 키 | `conversationRelayKey` | `<64자 16진수>` | 대화 서버 → 같은 컨테이너의 엔진 | 컨테이너 안의 요청 | 메모리에만. 엔진 세션마다 하나 | 가림. 내부 |
 | 엔진 관측 자료의 중계 키 | `telemetryRelayKey` | `<64자 16진수>` | worker, 대화 서버 → 같은 컨테이너의 엔진 | 컨테이너 안의 요청 주소 | 메모리에만. 엔진마다 하나 | 가림. 내부 |
@@ -93,6 +94,7 @@ Werft의 부분들이 서로 주고받는 값의 표입니다. 무엇이라 부�
 | 암호화 마스터 키 `PLATFORM_SECRET_KEY` | 64자 16진수 | 운영자 → api, Slack 서버 | 환경 변수나 파일 | 저장하지 않음. 운영자가 바꿈 | 가림. 운영자 |
 | proxy 확인 키 `EGRESS_AUTHORIZER_TOKEN` | 32자 이상 | 운영자 → api와 proxy | 환경 변수, `Bearer` | 저장하지 않음. 운영자가 바꿈 | 가림. 운영자 |
 | 다른 키에서 계산한 키 | 32바이트 | api 안에서만 | 로그인 쿠키, 계정 연결 쿠키, 로그인 시도 집계, 내장 MCP 허가서의 서명 | 저장하지 않음. 원래 키를 바꾸면 함께 바뀜 | 가림. 없음 |
+| 비서의 웹 주소를 견주는 키 | `<43자>` | api가 만들고 api와 Slack 서버가 씀 | 없음 | 암호화. 비서를 처음 켤 때 설치마다 하나. 마스터 키를 바꾸면 새 키로 다시 싸고, 값은 그대로 둠. 바꾸면 앞서 남긴 값과 견줄 수 없으므로 새로 만들지 않음 | 가림. 없음 |
 | Kubernetes 서비스 계정 token | Kubernetes가 정함 | Kubernetes → 대화 서버, 실행 배정기 | 파일, `Bearer` | 저장하지 않음. Kubernetes가 바꿈 | 가림. 운영자 |
 | 외부 접속 인증기관(CA)의 개인 키 | PKCS#8 | api가 만들고 api가 서명함. proxy로 가지 않음 | 없음 | 암호화. 730일. 바꾼 뒤 24시간은 옛 인증기관의 공개 인증서도 믿음 | 가림. 없음 |
 | 외부 접속 서버 인증서의 개인 키 | PEM | proxy가 만들고 proxy만 씀. api에는 공개 키만 보냄 | 없음 | proxy 메모리에만. 프로세스마다 하나, 인증서는 24시간 | 가림. 없음 |

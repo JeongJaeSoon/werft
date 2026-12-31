@@ -164,6 +164,7 @@ export async function usedMcpConnection(
       tools: state.tools,
       toolBlocks: state.toolBlocks,
       unlisted: state.unlisted,
+      reads: state.reads,
     };
   }
   return null;

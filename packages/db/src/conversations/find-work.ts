@@ -7,6 +7,7 @@ import {
   isUpdateTitle,
   REQUEST_DENIED,
   type StoredWork,
+  soleReaderOf,
   WORK_TEXT_CHARS,
   type WorkPlace,
   type WorkQuery,
@@ -151,7 +152,7 @@ const shownText = (text: SQL, stand: SQL) =>
 
 /** A person alone reads all they see of a work; others less of some. */
 const alone = ({ audiences }: WorkPlace) =>
-  audiences.every(({ kind }) => kind === "person");
+  audiences.every((audience) => soleReaderOf(audience) !== null);
 
 /**
  * Asked of one row after the other. Left to the planner, the rules are turned
@@ -323,7 +324,7 @@ function proposalsOf(db: Database, place: WorkPlace, words: readonly string[]) {
     THEN 'proposed' ELSE 'not_taken_up' END`;
   // One made from what other channels said is told on only where its card is.
   const here = place.audiences.map((audience) => {
-    if (audience.kind === "person") return sql`true`;
+    if (soleReaderOf(audience) !== null) return sql`true`;
     return "channelId" in audience && audience.channelId !== undefined
       ? sql`(c.team_id = ${audience.slackTeamId} AND c.channel_id = ${audience.channelId})`
       : sql`false`;

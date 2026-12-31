@@ -11,6 +11,7 @@ import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { settleSession } from "@werft-ai/db/testing/sessions";
 import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
+import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createInterruptService,
@@ -730,7 +731,10 @@ function pressesOver(services: Services) {
       store: schema.createPostgresTurnInterrupts(db, { logger }),
     }),
   });
-  const inbox = wireInbox(db, authorization).pendingRequests;
+  const inbox = wireInbox(
+    { db, secretKey: testBox },
+    authorization,
+  ).pendingRequests;
   const service = wireSlackInteractions({
     db,
     secrets: () => ({ get: async () => "for tests" }),

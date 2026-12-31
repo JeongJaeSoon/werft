@@ -19,7 +19,6 @@ import {
   slackApps,
   slackInstallations,
   slackInstallStates,
-  workspaces,
 } from "../schema.ts";
 import {
   deleteSecretInTx,
@@ -188,14 +187,6 @@ export function createPostgresSlackSystemAppStore(
           ),
         );
       return rows.map((row) => ({ ...row, readAt: parseDbNow(row.readAt) }));
-    },
-
-    async naming(workspaceId) {
-      const [row] = await db
-        .select({ name: workspaces.name, slug: workspaces.slug })
-        .from(workspaces)
-        .where(eq(workspaces.id, workspaceId));
-      return row ?? null;
     },
 
     async issueState(stateHash, state, now) {

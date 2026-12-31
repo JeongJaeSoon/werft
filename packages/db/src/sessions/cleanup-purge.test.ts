@@ -384,6 +384,11 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       auth_revision, issued_title, expires_at)
     VALUES (${id}, ${attemptId}, ${randomBytes(32)}, 0, ${words}, now())`);
   await db.execute(sql`
+    INSERT INTO web_read_grants (token_hash, session_id, attempt_id, address,
+      network, expires_at)
+    VALUES (${randomBytes(32)}, ${id}, ${attemptId},
+      'https://page.example.invalid/', 'public', now())`);
+  await db.execute(sql`
     INSERT INTO session_repository_attachments (session_id, repository_id,
       attempt_id, branch, status, receipt_id)
     VALUES (${id}, 'other-app', ${attemptId}, 'main', 'pending',
@@ -586,6 +591,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
         user_id)
       VALUES (gen_random_uuid(), ${workspaceId}::uuid, ${id},
         gen_random_uuid())`);
+    await db.execute(sql`
+      INSERT INTO web_addresses (person_id, session_id, kind, digest)
+      VALUES (gen_random_uuid(), ${id}, 'met', ${randomBytes(32)})`);
     // An old web input, which holds a copy of its turn's text.
     await db.execute(sql`
       INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import {
   type BootstrapClaimResponse,
   IMAGE_PACKAGES_FILE,
+  isGoogleMcp,
   mcpPartsOf,
   type RuntimeConfig,
   repositoryInstructionsOn,
@@ -604,6 +605,8 @@ function mcpServersOf(
     tools: runtimeConfig.tools,
     ...(s.platform === true ? { platform: true } : {}),
     ...(s.trusted === undefined ? {} : { trusted: s.trusted }),
+    ...(s.asks === undefined ? {} : { asks: s.asks }),
+    ...(isGoogleMcp(s.endpoint) ? { confirms: true } : {}),
   }));
 }
 

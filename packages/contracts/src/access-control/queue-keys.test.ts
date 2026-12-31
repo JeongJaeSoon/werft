@@ -252,6 +252,20 @@ describe("queue keys", () => {
         `routine:${ROUTINE}`,
       ],
       [
+        "a run of a person's own routine: the agent's, in the routine's line",
+        {
+          kind: "agent",
+          id: AGENT,
+          auth: {
+            method: "person_routine",
+            routine_id: ROUTINE,
+            root: webRoot,
+          },
+        },
+        `agent:${AGENT}`,
+        `routine:${ROUTINE}`,
+      ],
+      [
         "a routine's run, no agent",
         { kind: "routine", id: ROUTINE, auth: null, agent: null },
         `session:${SESSION}`,

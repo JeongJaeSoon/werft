@@ -18,7 +18,7 @@ import {
   type ClassifierNoteMessages,
 } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
-import { readWhole } from "./input-text.ts";
+import { opensWhole } from "./input-text.ts";
 import { FolderLine, InputView, type InputViewNames } from "./input-view.tsx";
 import { RequestNotice } from "./request-notice.tsx";
 import { ToAgentNote } from "./to-agent-note.tsx";
@@ -83,7 +83,7 @@ export function ApprovalCard({
 }: ApprovalCardProps): JSX.Element {
   const titleId = useId();
   const [denying, setDenying] = useState(false);
-  const [inputOpen, setInputOpen] = useState(readWhole(request.tool));
+  const [inputOpen, setInputOpen] = useState(opensWhole(request));
   const inputId = `${titleId}-input`;
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
