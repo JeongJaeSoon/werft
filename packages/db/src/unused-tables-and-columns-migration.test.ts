@@ -197,6 +197,16 @@ test("[보안] a key an operator had before signs in until the day it had, whate
   expect((await apiKeyLifetime(db, "agent")).maxDays).toBe(100);
 });
 
+test.each([
+  "web_session_max_days",
+  "personal_key_max_days",
+  "agent_key_max_days",
+])("[보안] %s still takes no more than a year", async (column) => {
+  await expect(
+    old.query(`UPDATE login_settings SET ${column} = 366`),
+  ).rejects.toThrow(/login_settings_lifetime_days_check/);
+});
+
 test("an agent's repositories are saved without the one its sessions once started in", async () => {
   await old.exec("UPDATE agent_github_settings SET repositories = '[]'");
   expect(
