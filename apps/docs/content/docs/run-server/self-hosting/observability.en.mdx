@@ -1,6 +1,6 @@
 ---
 title: "Logs and monitoring"
-description: "Configure and verify session data flow, structured logs, OTel traces, and Datadog monitoring"
+description: "Connect a monitoring tool in the console and find logs by id"
 pageId: "P40"
 docType: "Task"
 audience: "Monitoring operators"
@@ -9,37 +9,109 @@ outcome: "Configure and verify session data flow, structured logs, OTel traces, 
 
 ## What you will do [#무엇을-하게-되나]
 
-Look at the session data flow and structured logs, and send logs, metrics and traces to a monitoring tool from the console. Test reception with local example collectors (Grafana LGTM and Langfuse), and set up Datadog Agent monitoring on a Compose deployment.
+Send Werft's logs, metrics, and traces to your company's monitoring tool, and find the logs of a session that had a problem. **Usually, [connecting a monitoring tool](#모니터링-연동) in the console is enough.** Until you connect one, nothing is sent outside.
 
-Until you [connect a tool in the console](#모니터링-연동), Werft sends no logs, metrics or traces outside. For the settings that stay in environment variables see [Trace export in the configuration reference](/run-server/self-hosting/reference/configuration#트레이스-내보내기); for Prometheus metrics see [Collect metrics](/run-server/self-hosting/collect-metrics).
+To collect metrics with Prometheus, see [Collect metrics](/run-server/self-hosting/collect-metrics).
 
 ## Before you begin [#준비물]
 
-- Session events and readiness: `$API` URL, credentials with the `sessions:read` scope, `curl`, and `jq`.
-- OTLP example collectors: a repository checkout and Docker Compose.
-- Datadog monitoring: a Docker Compose installation, PostgreSQL admin access, and `DD_API_KEY`, `DD_SITE`, `DD_ENV`, `DD_VERSION`, plus a read-only database role password.
+| Task | What you need |
+| --- | --- |
+| Connect in the console | An owner account, and the address and key of the monitoring tool |
+| Look up session state | An API key with the `sessions:read` scope, `curl`, `jq` |
+| Watch with a Datadog Agent | A production Docker Compose install, PostgreSQL admin access, a Datadog API key |
 
 ## Steps [#단계]
 
-### 1. Inspect session data flow, events, and logs [#1-세션-데이터-흐름과-로그이벤트-확인]
+### 1. Connect a monitoring tool in the console [#모니터링-연동]
 
-Session data that the worker receives from the engine flows through the Worker Gateway (`/append-events`) into PostgreSQL's `events` table, which is the source of truth for all session features.
+1. An owner opens **Settings > System > Monitoring**.
+2. Choose a card. **Werft server** sends the server's data, and **Claude Code** sends [detailed data](#claude-code-연동) from the Claude Code running in sessions and conversations. You connect them separately.
+3. Choose the destination and what to send, then press **Test and connect**. If everything gets through, it is saved and applies at once to every workspace on this server.
 
-```text
-engine (Claude Agent SDK)
-  -> worker
-  -> API Worker Gateway          (events)
-  -> PostgreSQL events table     (source of truth)
-  -> SSE and Last-Event-ID reconnect, public API clients,
-     turn finalization, pending-request notification
-```
-
-| Signal | Where to inspect | Notes |
+| Destination | What you enter | What is sent |
 | --- | --- | --- |
-| Session activity (replies, tools, approvals, state) | `GET /v1/sessions/{id}/events` ([Event streaming](/reference/api-guide#streaming)) | Backed by DB `events` table |
-| Command outcome | `GET /v1/receipts/{id}` ([Receipts](/integrations/github-work#receipts)) | Durable write and approval record |
-| Cost and tokens | `GET /v1/sessions/{id}/usage` ([Session state and control](/sessions/lifecycle)) | Backed by `provider_usage` table |
-| Server readiness and logs | `GET /readyz`, process stdout JSON logs | One JSON object per line |
+| Grafana Cloud | OTLP endpoint, instance ID, API token | Logs, metrics, traces |
+| Datadog | Site, API key | Logs, metrics, traces |
+| Langfuse | Region, project ID, secret key | Traces |
+| Custom | OTLP endpoint, authorization header | Logs, metrics, traces |
+
+- **Custom** works with any collector that accepts OTLP/HTTP (protobuf). Leave endings such as `/v1/logs` off the endpoint, and put the whole value of the `Authorization` header (for example `Bearer <token>`) in the auth header.
+- **A collector inside your company**: a private address may use `http://` and an empty auth header. A public address needs both `https://` and an auth header. Nothing is sent to metadata addresses, loopback, or the Werft server's own addresses.
+- **Keys**: they are stored encrypted and never shown again. If you change the endpoint or the destination, the saved key is not sent to the new address, so enter it again. Disconnecting deletes it.
+
+#### What is sent [#무엇이-나가나]
+
+This is what the **Werft server** card sends. Conversations, code, prompts and tool input and output are never sent, whatever this card is set to.
+
+| Item | Content |
+| --- | --- |
+| Logs | The API, Slack, scheduler, reconciler and egress proxy send [a fixed set of fields](/run-server/self-hosting/data-locations#sent-logs) from each line of their [structured logs](#구조화-로그-형식). These include repository names, the hosts agents asked for, and the ids of Slack channels and people. The text of an error stays in standard output. Lines of workers and response servers carry only the level, event name, ids, and error code and kind |
+| Metrics | [The metrics of `/metrics`](/run-server/self-hosting/reference/metrics#otlp-이름), every 60 seconds. No session or person ids |
+| Traces | Name, time, duration, status, ids and token counts of turns, model calls, tools, API requests and Slack processing |
+
+The only way out to open is the one from the API to the destination.
+
+- **If you already collect container logs or `/metrics`, the same data is stored twice in the tool.** Turn one of them off.
+- **This connection cannot tell you that the Werft server has stopped entirely.** Watch the container logs or `/metrics` for that.
+- Data that could not be sent stays only in memory of a fixed size, and the oldest is dropped when it is full or after three failed tries. What is left is lost on a restart. Sessions and answers never wait for a slow or stopped destination. The number dropped is in the `monitoring.dropped` line of standard output.
+
+#### Claude Code monitoring [#claude-code-연동]
+
+This sends the model requests, tool runs, and token counts as Claude Code sees them. It is not connected by default, and Claude Code then does not produce this data. [Claude Code's monitoring docs](https://code.claude.com/docs/en/monitoring-usage) explain what the data means.
+
+| Item | Content |
+| --- | --- |
+| Logs | Events such as model requests, tool runs and errors, with name, time, duration, model and token counts |
+| Metrics | Token counts, estimated cost, active time, lines changed |
+| Traces (beta) | Spans that connect the model requests and tool runs of one turn. Claude Code may change their names and shape |
+
+- **Search by session and agent.** All data carries `werft.session_id` and `werft.agent_id`, and conversations answered without a session carry `werft.conversation_id`. User emails and account numbers are dropped.
+- **Costs are estimates.** See [Werft's usage](/usage-and-limits) for budgets and costs.
+
+**Include conversations and code** is off. When it is off, only values Werft knows beforehand are sent, such as names, result sizes, and whether something succeeded. When it is on, prompts, answers, and tool input (commands, file paths, edits) are sent, and tool results too if you send traces.
+
+<Callout type="warn" title="Including conversations and code can send out secrets that could not be masked">
+  Session credentials and secrets of a known format are masked. A value whose format is not known is not. Turn this on only for a destination that may receive your company's conversations and code.
+</Callout>
+
+Even when it is on, **only text from sessions every owner can see and from public channels** is sent. The following send numbers only, such as token counts and durations.
+
+- DMs, "Only me" sessions, private channels, and sessions shared with chosen people
+- Sessions and conversations that read or took over text or memories not every owner can see
+- Sessions and conversations where Werft cannot confirm what was read or who can see them now
+
+The current sharing is checked at every send, so if you narrow the sharing or hide a conversation, text still waiting is not sent.
+
+Turning something on applies to Claude Code started afterwards. Disconnecting or turning an item off stops everything within 5 seconds. Werft cannot delete data already sent. Names starting with `OTEL_` belong to Werft, so you cannot register them as environment variable names of an API connection.
+
+#### When the connection fails [#연결이-실패할-때]
+
+The card shows the reason and the last time something was sent. Silence because there is nothing to send is not a failure.
+
+| Reason shown | What to do |
+| --- | --- |
+| Authentication failed (401, 403) | Check the token or key, and the instance ID or site. Datadog answers `403` to a key of another site |
+| Address not found (404, 405) | The endpoint includes `/v1/…`, or it is not an address that takes OTLP |
+| Data too large (413) | Check how much the destination takes at once |
+| Too many requests (429), destination error (5xx) | It is sent again after a moment. If this continues, check the destination's status and plan |
+| Redirected (3xx) | Redirects are not followed. Enter the address it redirects to as the endpoint |
+| Request refused (any other 4xx) | Check that the destination takes OTLP/HTTP (protobuf) |
+| Some data was rejected | The destination refused some of the records in a request. Check its ingestion rules |
+| Cannot connect, timed out | Check the way out from the server to that address (firewall, DNS) |
+| Address not allowed | It is a metadata, link-local, loopback or Werft server address. Enter another |
+| A public address with `http://` or without an authorization header | Enter `https://` and an authorization header, or use a private network address |
+| The stored key cannot be read | The server's master key changed. Enter the key again |
+
+### 2. Find logs and events [#1-세션-데이터-흐름과-로그이벤트-확인]
+
+| What to see | Where |
+| --- | --- |
+| A session's answers, tools, and permission requests | `GET /v1/sessions/{id}/events` ([Receive a stream](/reference/api-guide#streaming)) |
+| The result of a command | `GET /v1/receipts/{id}` ([Receipts](/integrations/github-work#receipts)) |
+| Cost and tokens | `GET /v1/sessions/{id}/usage` ([Session state and control](/sessions/lifecycle)) |
+| Whether the server is ready | `GET /readyz` |
+| Server logs | The containers' standard output, one JSON object per line |
 
 ```bash
 curl -sS -w '\n' "$API/readyz"
@@ -49,36 +121,14 @@ curl -sS -w '\n' "$API/readyz"
 {"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
 ```
 
-#### `events` table and secret masking [#events-표와-비밀값-마스킹]
+<a id="events-표와-비밀값-마스킹" />
+<a id="접근-권한과-보존-기간" />
 
-| Aspect | Contract |
-| --- | --- |
-| Event types | `system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error` |
-| Delivery | Stored in `source_sequence` order per attempt without duplicates (`events_attempt_sequence_uniq`) |
-| Failure impact | Breaks SSE and blocks turn finalization (`sequence_gap`, `events_incomplete`) |
-| Size and store | Not truncated by the worker; persisted in installation PostgreSQL |
-
-The worker keeps events queued until the gateway acknowledges them.
-
-A `question` event and the `needs_input` state commit in the same transaction; answers and close reasons are recorded in `pending_requests` via `settled_outcome` (`answered`, `expired`, `cancelled`), `settled_reason` (`park`, `shutdown`, `interrupt`, `refused`, and `allow_refused` for an allow left unused because the person who gave it can no longer approve), and `settled_answer_result` (`applied`, `stale`, `unknown`). Human denials have `settled_outcome` set to `answered` with `decision` set to `deny`.
-
-Cost and usage come from `provider_usage` reported by the egress proxy, not from `events`.
-
-Engine (Claude Code CLI) telemetry is on only while [Claude Code monitoring](#claude-code-연동) is connected. Otherwise no OTel environment variables are passed to the engine. Events carry assistant text, tool inputs/outputs, and prompt inputs, with three layers of secret masking.
-
-1. **Engine message scrubbing**: before creating events, the Claude adapter replaces only keys and secret values, with `[Hidden key: AWS]` or `[Hidden value]`. A text that could not be checked for secrets is left out, and a sentence saying so takes its place. Of colon-delimited values (`password: â¦`) and those named with `password=`, only the value is hidden.
-2. **Claim secret redaction**: the worker replaces literal secrets supplied to that attempt with `[Hidden value]`. It finds them written in base64 or URL encoding too.
-3. **Process log masking**: stdout logs from API, worker, and egress proxy apply `sanitizeText` line by line as documented in [Log and event redaction](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림).
-
-#### Access control and retention [#접근-권한과-보존-기간]
-
-Session events require the `sessions:read` scope and visibility within the same scope boundary (workspace for users, key owner for API keys). Sessions shared with `workspace` are visible to workspace members, while `people` and `team` restrict access to the creator and named targets; inaccessible sessions return `404`. Agent keys are limited to their own agent's sessions. See [Share scope](/sessions/start#공유-범위), [Audit records and retention](/audit#audit-log), and [Out-of-scope sessions](/audit#outside-share-scope).
-
-Idle sessions have their `events` rows archived to object storage and served transparently through the same API (`410 CURSOR_EXPIRED` in [API guide](/reference/api-guide)). Retention is governed by `session_cleanup_after_days` (default `0`, off): when enabled, inactive sessions are notified `7` days before expiry, hidden on expiry, and purged `7` days later (removing events, snapshots, and archived objects while keeping session IDs, cost, and audit records). See [Per-data retention](/run-server/self-hosting/reference/storage#데이터별-보존).
+Keys and secret values are masked in events and logs, leaving only their kind. A value that cannot be recognized by its format or name is not masked. Only people who can see a session read its events. [Retention by data](/run-server/self-hosting/reference/storage#데이터별-보존) says when they are deleted.
 
 #### Structured log format [#구조화-로그-형식]
 
-Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `conversation_turn_id`, `attempt_id`, `workspace_id`, `runtime_token_id`), `trace_id`, `span_id`, and `error`, with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers every line that names the session. A line that does not know whose connection it is, such as `Egress denied`, has no session ID. An error a program did not catch and a command that failed are written to stderr as one line of the same form. `LOG_FORMAT=text` writes the same content for a person to read.
+Search by the `session_id` of the session that had a problem, and you get every line about it from every program. A line that does not know whose connection it was, such as `Egress denied` for a blocked address, has no session id. Ids are at the top level of the line, and the other values are under `fields`. `trace_id` and `span_id` appear when traces are on.
 
 | Level | Meaning |
 | --- | --- |
@@ -98,158 +148,20 @@ Every stdout log line is a single JSON object containing top-level `timestamp`, 
 
 | ID | What it identifies | Example query |
 | --- | --- | --- |
-| `request_id` | An HTTP request the API received. The same as the response's `X-Request-Id` | `@request_id:<value>` |
-| `session_id`, `attempt_id`, `workspace_id` | The session, its execution attempt, and the workspace. On every line of a worker that has taken a session | `@session_id:<value> service:werft-worker` |
-| `turn_id` | A turn within the session | `@session_id:<value> @turn_id:<value>` |
+| `request_id` | An HTTP request the API received. Same as `X-Request-Id` in the response | `@request_id:<value>` |
+| `session_id`, `attempt_id`, `workspace_id` | The session, its run attempt, and the workspace | `@session_id:<value> service:werft-worker` |
+| `turn_id` | A turn in a session | `@session_id:<value> @turn_id:<value>` |
 | `conversation_turn_id` | A turn of a conversation answered without a session | `@conversation_turn_id:<value>` |
-| `exchange_id` | One model call. On its lines whether it succeeded or ended in `429` or `5xx`, and the same as `exchange_id` in `model_calls` and `provider_usage` and `werft.exchange_id` in traces | `@exchange_id:<value> service:werft-egress-proxy` |
-| `fields.approval_request_id` | An approval request put to a person | `@fields.approval_request_id:<value>` |
-| `fields.mcp_call_id` | A call to the Werft MCP or a GitHub tool | `@fields.mcp_call_id:<value>` |
+| `runtime_token_id` | The token a run attempt uses | `@runtime_token_id:<value>` |
+| `exchange_id` | One model call. Same as `werft.exchange_id` in traces | `@exchange_id:<value> service:werft-egress-proxy` |
+| `fields.approval_request_id` | An approval asked of a person | `@fields.approval_request_id:<value>` |
+| `fields.mcp_call_id` | A call to a Werft MCP or GitHub tool | `@fields.mcp_call_id:<value>` |
 
-`service` identifies the process: `werft-api`, `werft-metrics`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-cli` (operator commands and one-off jobs), and `werft-migrate` (migrations). Changing `OTEL_SERVICE_NAME` affects trace service names only, not log `service`; local builds report `version` as `0.0.0-unknown`. When trace export is enabled, `trace_id` and `span_id` populate inside active spans.
+Narrow down to one program with `service`. The values are `werft-api`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-metrics`, `werft-cli` (operator commands), and `werft-migrate`. With `LOG_FORMAT=text`, logs come out in a form for people to read.
 
-### 2. Connect a monitoring tool in the console [#모니터링-연동]
+### 3. Watch with a Datadog Agent [#3-datadog-agent-감시-구성]
 
-In **Settings > System > Monitoring**, an owner picks where to send and what to send, then presses **Test and connect**. It takes effect at once with no restart, for every workspace on this server. Each chosen item is sent once as a test, and the connection is saved only when all of them go through.
-
-There are two cards, connected separately. **Werft server** sends what the server records about itself. **Claude Code** sends [the detailed data](#claude-code-연동) of the Claude Code that runs in sessions and conversations. The destinations and rules below are the same for both.
-
-| Destination | What you enter | What is sent |
-| --- | --- | --- |
-| Grafana Cloud | OTLP endpoint, instance ID, API token | Logs, metrics, traces |
-| Datadog | Site, API key | Logs, metrics, traces |
-| Langfuse | Region, project ID, secret key | Traces |
-| Custom | OTLP endpoint, authorization header | Logs, metrics, traces |
-
-- **Custom** works with any collector that takes OTLP/HTTP (protobuf). Enter the endpoint without an ending such as `/v1/logs`. The authorization header is the whole value of the `Authorization` header (for example `Bearer <token>`).
-- **A collector inside your company**: with Custom, an endpoint on a private network may use `http://` and may leave the authorization header empty. A public address needs both `https://` and an authorization header. The address a name resolves to is judged again at each sending. Nothing is sent to metadata addresses, link-local, loopback or the Werft server's own addresses, and redirects are not followed.
-- **When you change the endpoint or the destination**, the stored key is not sent to the new address. Enter the key again. On a private network address, an empty authorization header means none is sent.
-- The stored key is encrypted with the master key and never shown again. Disconnecting deletes it.
-
-#### What is sent [#무엇이-나가나]
-
-This is what the **Werft server** card sends. Conversations, code, prompts and tool input and output are never sent, whatever this card is set to.
-
-| Item | Content |
-| --- | --- |
-| Logs | The API, Slack, scheduler, reconciler and egress proxy send [a fixed set of fields](/run-server/self-hosting/data-locations#sent-logs) from each line of their [structured logs](#구조화-로그-형식). These include repository names, the hosts agents asked for, and the ids of Slack channels and people. The text of an error stays in standard output. Lines of workers and response servers carry only the level, event name, ids, and error code and kind |
-| Metrics | [The metrics of `/metrics`](/run-server/self-hosting/reference/metrics#otlp-이름), every 60 seconds. No session or person ids |
-| Traces | Name, time, duration, status, ids and token counts of turns, model calls, tools, API requests and Slack processing |
-
-The API gathers what the other processes and the workers produce and sends it. The only way out to open is the one from the API to the destination.
-
-- **If you already collect container logs or `/metrics`, the same data is stored twice in the tool.** Turn one of them off.
-- **This connection cannot tell you that the Werft server has stopped entirely.** Watch the container logs or `/metrics` for that.
-- Data that could not be sent stays only in memory of a fixed size, and the oldest is dropped when it is full or after three failed tries. What is left is lost on a restart. Sessions and answers never wait for a slow or stopped destination. The number dropped is in the `monitoring.dropped` line of standard output.
-- Counters go to Datadog as what was added since the last sending (delta), and elsewhere as running totals (cumulative). Datadog answers cumulative counters with a success and drops them.
-
-#### Claude Code monitoring [#claude-code-연동]
-
-Once the **Claude Code** card is connected, Claude Code in sessions and conversations sends [its own monitoring data](https://code.claude.com/docs/en/monitoring-usage). You see model requests, tool runs and token counts as Claude Code saw them. It is not connected by default, and without a connection Claude Code does not produce this data.
-
-| Item | Content |
-| --- | --- |
-| Logs | Events such as model requests, tool runs and errors, with name, time, duration, model and token counts |
-| Metrics | Token counts, estimated cost, active time, lines changed |
-| Traces (beta) | Spans that connect the model requests and tool runs of one turn. Claude Code may change their names and shape |
-
-- **Search by session and agent.** Every record carries `werft.session_id` and `werft.agent_id`, which the Werft server has verified. For a conversation answered without a session it carries `werft.conversation_id`. The session id, user email and account ids that Claude Code writes are dropped.
-- **Costs are estimates.** Claude Code works them out itself, so they can differ from what you are billed. For budgets and costs, use [usage in Werft](/usage-and-limits).
-- **Include conversations and code** is off. When it is on, the text in the table below goes to the destination. The worker masks the credentials of its own session, and the API masks secrets of a known format. A session holds only a placeholder for a registered secret value, so the real value is not in what it sends. Any other value whose format is not known cannot be masked.
-- **Even when it is on, text is sent only from sessions every owner can see. DMs, private channels, and sessions shared as "Only me" or with chosen people or teams send numbers only.** Text means prompts, answers, tool input and results, code, conversation titles and channel names. Numbers are values such as token counts, durations, estimated cost and errors. From conversations answered without a session, only text in public channels is sent. A session that took over work from another sends text only if that other session does too.
-
-  Who can see it is checked at every sending, so if a session is narrowed, a channel turns private, the bot leaves the channel, the channel is disconnected, or a session or conversation is hidden, text that was waiting to be sent is not sent either. If Werft cannot tell who can see it, the text is not sent, and a `monitoring.words_left_out` line is written to standard output.
-- **Text is sent only from conversations that read nothing but what every owner can see.** A session or conversation that read or carried on from a session or task not every owner can see, posts in a private channel, or memory kept for one person or one channel sends numbers only. The same goes for later turns of that conversation, sessions it opened, sessions forked from it or carrying it on, and sessions that received the answer to work they handed over.
-
-  A conversation answered without a session sends text only if it read nothing but its own thread, the channel summary and posts in public channels. Posts of other channels, found by a search or not, must be from channels known to be public now because the bot is in them; the same goes for a session that was given those posts.
-
-  A turn that used any other tool sends numbers only: for example, one that read the list of earlier conversations or tasks, the progress of its thread's task, scheduled work or a repository, handed work to another agent, or set a time to look again. Seeing only a task's title counts too. A session that took over work from a conversation also sends numbers only. A session started from a look-around's proposal sends text only if the look-around's session read nothing else, and a session of a routine made in a conversation only if the turn that wrote the routine read nothing else. Conversations that use the channel's memory in a public channel with people from outside the company also send numbers only.
-
-  If what was read cannot be confirmed, the text is not sent. That is so for a session that read memory before it was split into folders, a session whose opening turn is gone, sessions and threads that began before the channel's records or a conversation there were deleted, sessions of a routine in such a channel when it is not known whether a conversation made it, and cases where more than 1,000 sessions and turns would have to be checked.
-- **Turning something on applies to Claude Code started afterwards.** A session that was already running sends from the first turn after its Claude Code starts again. When you disconnect, or turn off an item or **Include conversations and code**, nothing more of that data is sent, from running sessions or from what was waiting to be sent. The api process that handled the change follows it at once, other api processes within 5 seconds. When you change the destination or connect again, text received under the earlier connection is not sent to the new one.
-- Only the API holds the destination's key. Claude Code writes to an address inside the worker, and the worker passes it to the API with the token of its execution. No turn waits when the destination or the API's ingest address is down. Data from that time may be lost.
-- Names that start with `OTEL_` belong to Werft. An API connection cannot register one as an environment variable name.
-
-| Include conversations and code | Text that is sent |
-| --- | --- |
-| Off | None. Only names and values Werft knows beforehand are sent, such as built-in tool names, result sizes, whether a tool succeeded and the names of registered models. Anything not on the list, such as the names of MCP tools and skills, is left out. Werft makes the ids of requests and traces anew |
-| On | From every conversation but those above: prompts and answers, and tool input (commands, file paths, edits). If you send traces, tool results too |
-
-#### When the connection fails [#연결이-실패할-때]
-
-The states are **Connected**, **Some data not sent**, **Sending failed** and **Not connected**. A failure shows its reason and the time of the last sending. Having nothing to send is not a failure. What the destination wrote is copied to neither the screen nor the log.
-
-| Reason shown | What to do |
-| --- | --- |
-| Authentication failed (401, 403) | Check the token or key, and the instance ID or site. Datadog answers `403` to a key of another site |
-| Address not found (404, 405) | The endpoint includes `/v1/…`, or it is not an address that takes OTLP |
-| Data too large (413) | Check how much the destination takes at once |
-| Too many requests (429), destination error (5xx) | It is sent again after a moment. If this continues, check the destination's status and plan |
-| Redirected (3xx) | Redirects are not followed. Enter the address it redirects to as the endpoint |
-| Request refused (any other 4xx) | Check that the destination takes OTLP/HTTP (protobuf) |
-| Some data was rejected | The destination refused some of the records in a request. Check its ingestion rules |
-| Cannot connect, timed out | Check the way out from the server to that address (firewall, DNS) |
-| Address not allowed | It is a metadata, link-local, loopback or Werft server address. Enter another |
-| A public address with `http://` or without an authorization header | Enter `https://` and an authorization header, or use a private network address |
-| The stored key cannot be read | The server's master key changed. Enter the key again |
-
-### 3. Run OTLP example collectors (Grafana LGTM and Langfuse) [#2-otlp-예제-수집기-띄우기]
-
-`infra/observability/` provides two standalone Docker Compose collector examples for single-machine OTLP/HTTP verification. Both bind loopback ports only and are not production setups.
-
-| Example | Directory | OTLP/HTTP endpoint | Web UI | Signals |
-| --- | --- | --- | --- | --- |
-| Grafana LGTM | `infra/observability/lgtm/` | `http://127.0.0.1:26318` | `http://localhost:26000` | traces, logs, metrics |
-| Langfuse | `infra/observability/langfuse/` | `http://127.0.0.1:25318` | `http://localhost:25000` | traces |
-
-#### Start collectors and send a test trace [#수집기-띄우기와-테스트-trace-보내기]
-
-1. Start the chosen example collector from the repository root (Langfuse takes `1`–`2` minutes on first boot for DB migrations).
-
-```bash
-docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml up -d --wait
-docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --wait
-```
-
-2. Send a synthetic trace (`werft.turn`, `werft.llm_request`, `werft.tool`) using `send-test-span.sh`. Pass `--with-log` for LGTM to emit a correlated log line; omit it for Langfuse, whose collector accepts traces only.
-
-```bash
-infra/observability/send-test-span.sh http://127.0.0.1:26318 --with-log | tee span.txt
-TRACE_ID=$(sed -n 's/^trace_id=\([0-9a-f]*\) .*/\1/p' span.txt)
-infra/observability/send-test-span.sh http://127.0.0.1:25318
-```
-
-```text
-trace_id=… session_id=ses_test_…
-```
-
-3. Open Grafana (`http://localhost:26000`, no login), search **Explore → Tempo** by `trace_id` or TraceQL `{ span.werft.session_id = "<session_id>" }`, and check logs in **Explore → Loki** with `{service_name="werft-api"}`.
-
-#### Langfuse project keys and UI mapping [#langfuse-프로젝트-키와-화면-매핑]
-
-On first boot, the Langfuse example creates organization `Werft local`, project `werft-local`, default credentials `admin@example.com` / `local-password`, and example API keys. Before running outside localhost, override `LANGFUSE_POSTGRES_PASSWORD`, `LANGFUSE_CLICKHOUSE_PASSWORD`, `LANGFUSE_REDIS_PASSWORD`, `LANGFUSE_MINIO_PASSWORD`, `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY` (`64` hex chars from `openssl rand -hex 32`), `LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_INIT_USER_EMAIL`, and `LANGFUSE_INIT_USER_PASSWORD` with fresh volumes.
-
-To rotate collector keys, create a pair in `http://localhost:25000` under **Settings > API Keys > Create new API keys** and recreate only the collector via environment variables.
-
-```bash
-LANGFUSE_PUBLIC_KEY='<public key>' LANGFUSE_SECRET_KEY='<secret key>' \
-  docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --no-deps otel-collector
-```
-
-Inspect traces at `http://localhost:25000/project/werft-local/traces/<trace_id>` or by `session_id` under **Sessions**. Verified mapping on Langfuse `4.66.0`:
-
-| Span attribute | Langfuse UI |
-| --- | --- |
-| `gen_ai.input.messages` | Input |
-| `gen_ai.output.messages` | Output |
-| `session.id` | Sessions |
-| `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | Generation (model name and token counts) |
-| `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` | Tool (tool name) |
-| `werft.*` and resource attributes | Metadata |
-
-### 4. Configure Datadog Agent monitoring [#3-datadog-agent-감시-구성]
-
-Werft does not embed the Datadog SDK. Adding the optional [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml) overlay runs pinned image `gcr.io/datadoghq/agent:7.83.3` to collect Docker JSON stdout logs, `/readyz`, read-only PostgreSQL custom queries, and host metrics. Definitions live in [`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions); no repository tool or CI calls the Datadog API.
+To watch the server, database, and host of a Compose install with Datadog, add [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml). The Agent collects container logs, `/readyz`, read-only database queries, and host metrics. Used together with the console's Datadog connection, logs are stored twice.
 
 #### Prepare secrets file and read-only DB role [#비밀-파일과-읽기-전용-db-역할-준비]
 
@@ -289,75 +201,62 @@ docker compose \
   --profile apps up -d
 ```
 
-The Agent mounts the Docker socket and log directory read-only and sets `DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true` to cover dynamic workers. `DD_API_KEY` is read via `env_file` only, while `DD_ENV` and `DD_VERSION` are read via `--env-file` for unified tags (`DD_TAGS` propagates version to dynamic workers). Keep `session_id` and `turn_id` as log attributes only, never as metric tags or facets.
+The Agent mounts the Docker socket read-only and collects the logs of every container on this server.
 
-#### Signals and initial monitors [#신호와-초기-monitor]
+<a id="db-점검-query-계약과-정의-적용" />
 
-All thresholds are initial baselines tagged `threshold_stage:first-week-tuning` to tune during the first `7` days. Log metric names come from [`log-metrics.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-metrics.json) and the PostgreSQL custom queries.
+#### Set up alerts [#신호와-초기-monitor]
 
-| Risk | Primary signal | Initial threshold / window | Runbook |
+[`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions) has the definitions of the alerts (`monitors.json`), the dashboard, and the log metrics. Review them, then apply each file to its `endpoint` yourself. If you have already registered one, edit it instead of creating another. Adjust the thresholds while you watch the first days.
+
+| What the alert is about | Where to look |
+| --- | --- |
+| Slow stop requests, failed or slow saves, workers that keep dying or do not start, too few nodes | [Recover stopped sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| Model cost, calls with an unknown price | [Installation limits](/run-server/self-hosting/reference/configuration#설치-상한) |
+| A sudden rise in blocked addresses, refused tokens, or refused tool calls | [Respond to a security incident](/run-server/self-hosting/incident-response) |
+| Disk or inodes above 80% | [Storage and limits](/run-server/self-hosting/reference/storage) |
+
+**Werft does not stop or isolate a session when an alert fires.** There is no ready-made alert for S3 errors, 429 and 5xx from a model provider, failed backups, or disk use per session, so watch those in the logs.
+
+### 4. Trial collectors [#2-otlp-예제-수집기-띄우기]
+
+If you have nothing to receive the data yet, try [`infra/observability`](https://github.com/JeongJaeSoon/werft/tree/main/infra/observability) in the repository. It is for trials, reachable only from the same server, and not for production. Its default passwords are public, so do not open it to other machines.
+
+| Example | Address to send to | Web page | Receives |
 | --- | --- | --- | --- |
-| Slow or unknown interrupt | `control.result` (`effect_ms`, `outcome`), `worker.turn.interrupt.stage` | p95 `> 5000`ms (`5`m), unknown `> 0` (`5`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| Terminate acceptance latency | `api.request.completed` → `werft.terminate.acceptance.duration_ms` | p95 `> 200`ms (`5`m) | [Configuration reference](/run-server/self-hosting/reference/configuration#계약) |
-| Session creation p95 | `api.request.completed` (`POST /v1/sessions`) → `werft.session.create.duration_ms` | Set after week-one baseline | [Configuration reference](/run-server/self-hosting/reference/configuration#계약) |
-| Checkpoint failure | `worker.checkpoint.failed` → `werft.checkpoint.failed` | count `> 0` (`5`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| Checkpoint pending age | `werft.checkpoint.pending_age_seconds` | max `> 300`s (`5`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| Capture latency and size | `worker.checkpoint.result`, `worker.checkpoint.published`, `worker.checkpoint.late` | p95 `> 20,000`ms (`5`m), late `> 0`, bundle `> 214,748,364`B, manifest `> 6,710,886`B | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| Repeated worker launch/exit | `werft.launch.failed`, `werft.execution.exited` | launch `> 3` (`10`m), exit `> 5` (`10`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| No Kubernetes node room | `werft_sessions_waiting_for_capacity` (`Execution waiting for capacity; no node has room`) | OpenMetrics example: `max > 0` (`5`m), slot returns after `15`m | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| Lost lease | `Expired lease reconciliation completed`, `werft.lease.stale_count` | max `> 0` (`5`m) | [Execution isolation](/run-server/self-hosting/explanation/isolation#개요) |
-| Oldest queue age | `werft.queue.oldest_age_seconds` | max `> 30`s (`5`m) | [Execution isolation](/run-server/self-hosting/explanation/isolation#개요) |
-| `/readyz` availability | HTTP check `werft-readyz` (`http.can_connect`) | Failure in last `3` checks or `5`m no-data | [Configuration reference](/run-server/self-hosting/reference/configuration#계약) |
-| Provider cost and unknown price | `werft.provider.cost_usd_1h`, `werft.provider.fallback_pricing_count_1h`, `werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h, unknown `> 0`/1h | [Installation limits](/run-server/self-hosting/reference/configuration#설치-상한) |
-| Security anomalies (blocked destinations, authorizer refusals, tool refusals) | `werft.egress.denials_top_attempt_10m`, `event:egress.authorizer.refused` → `werft.egress.authorizer_refusals` (`status`), `werft.tool.denials_10m` (`basis`) | one attempt `> 20` (`10`m), each of 401 and 409 `> 5` (`10`m), tool refusals in total `> 20` (`10`m). No automatic isolation | [Metrics contract](/run-server/self-hosting/reference/metrics) |
-| Host disk and inodes | `system.disk.in_use`, `system.fs.inodes.in_use`, manual `xfs_quota` | `> 0.8` (`10`m) | [Storage reference](/run-server/self-hosting/reference/storage#계약) |
+| Grafana LGTM | `http://127.0.0.1:26318` | `http://localhost:26000` | Logs, metrics, traces |
+| Langfuse | `http://127.0.0.1:25318` | `http://localhost:25000` | Traces |
 
-No monitor definitions exist yet for S3 5xx/stalls ([Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429/5xx ([Execution isolation](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), post-outage convergence duration, per-workspace XFS usage, legal hold/orphans ([Storage reference](/run-server/self-hosting/reference/storage#공통-object-store-보호)), or backup failures ([Backup and restore](/run-server/self-hosting/backup-and-restore#1-백업)); rely on logs and manual checks for these.
+<a id="수집기-띄우기와-테스트-trace-보내기" />
 
-#### DB check query contract and applying definitions [#db-점검-query-계약과-정의-적용]
+```bash
+docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml up -d --wait
+docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --wait
+```
 
-All `custom_queries` in [`infra/datadog/conf.d/postgres.d/conf.yaml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/conf.d/postgres.d/conf.yaml) are read-only `SELECT` statements.
+Send a test trace, then look for it on the web page. In Grafana it is under **Explore → Tempo**.
 
-- **Queue oldest age**: difference between the DB clock and the oldest unclaimed visible `queue_messages.created_at`.
-- **Checkpoint pending age**: conservative lower bound using the oldest `updated_at` among sessions where `checkpoint_pending_reason IS NOT NULL`.
-- **`outcome_unknown`**: count of `turns.outcome_unknown = true` rows created in the last `5` minutes.
-- **Stale lease**: count of non-`exited`/`lost` attempts with `lease_expires_at < clock_timestamp()`.
-- **Provider cost**: rolling `1`-hour `cost_usd` sum, count of rows with `priced_by` of `unknown` or legacy `fallback`, and `werft.provider.unmetered_tokens_1h` (token sum for `priced_by = 'unmetered'` to spot misconfigured `billing: none` connections).
-- **Blocked destinations**: `egress_denials` rows recorded in the last `10` minutes, and the most rows one attempt recorded. The query names no session id, so it groups by attempt rather than by session. When an alert fires, find the session in the blocked-destination records.
-- **Tool refusals**: `tool_call_audits` rows with `decision = 'deny'` in the last `10` minutes, by the `basis` tag. A `basis` with no refusal has no series.
+<a id="langfuse-프로젝트-키와-화면-매핑" />
 
-No query returns `session_id`, and `log-metrics.json` groups only by low-cardinality fields (`service`, `env`). Review [`log-facets.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-facets.json), `log-metrics.json`, [`dashboard.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/dashboard.json), and `monitors.json`, then apply each file's `requests` manually to its `endpoint`. Update existing monitors, dashboards, and pipelines in place instead of creating duplicates.
+```bash
+infra/observability/send-test-span.sh http://127.0.0.1:26318 --with-log
+infra/observability/send-test-span.sh http://127.0.0.1:25318
+```
 
 ## Verify [#확인]
 
-1. **Verify LGTM test trace**: query Tempo API and confirm all three spans (`werft.llm_request werft.tool werft.turn`) appear.
-
-```bash
-until curl -sf "http://127.0.0.1:26000/api/datasources/proxy/uid/tempo/api/traces/$TRACE_ID" -o trace.json; do
-  sleep 2
-done
-jq -r '[.batches[].scopeSpans[].spans[].name] | sort | join(" ")' trace.json
-```
-
-```text
-werft.llm_request werft.tool werft.turn
-```
-
-2. **Verify Datadog overlay rendering**: confirm the base stack is unchanged without the overlay, and confirm `docker compose config` with the overlay rejects missing `DD_ENV`/`DD_VERSION`, mounts the Docker socket `ro`, and reads only `/etc/werft/datadog.env`.
-3. **Verify Agent collection**: check `datadog-agent` status for Docker logs, `http_check:werft-readyz`, and PostgreSQL custom queries, then briefly fail `/readyz` to verify alert transition and recovery.
+1. The card in the console shows **Connected**. Press **Send a test** and find the data in your monitoring tool.
+2. If you use the Datadog Agent, check in the Agent's status that Docker logs, `http_check:werft-readyz`, and the PostgreSQL queries succeed.
 
 ## Troubleshooting [#자주-막히는-곳]
 
 - **No traces arrive in the collector**: look at the state and the reason under [Monitoring](#모니터링-연동) in the console and press **Send a test**. If it is connected and only some arrive, look at `OTEL_TRACES_SAMPLER`.
 - **It is connected, but data of Slack or the workers is missing**: that process cannot reach the API's ingest address. In a compose file of your own, give `api`, `slack`, `scheduler`, `reconciler` and `egress-proxy` the same `TRACE_INGEST_URL`.
-- **Part of a tool result shows as `[Hidden value]`**: the event mapper hides the value after a name that stands for a secret, such as `password: â¦`. If a sentence saying the text could not be checked stands for all of it, the text was too long (over 32 MiB) or its check ran out of time.
-- **Langfuse password changes do not take effect**: initial credentials are baked when volumes are created; run `down -v` before restarting.
 - **Datadog compose rendering fails**: missing `DD_ENV` or `DD_VERSION` in `/etc/werft/datadog.env` causes `docker compose config` to reject the render.
-- **Duplicate Datadog monitors appear**: edit existing monitors, dashboards, and log pipelines rather than re-running create requests.
 
 ## Roll back [#되돌리기]
 
-Stop the example collectors and remove their stored test traces:
+Disconnect in the console from the card. Shut down the trial collectors along with the data they received.
 
 ```bash
 docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml down -v
@@ -368,8 +267,5 @@ To remove Datadog Agent, drop `-f infra/compose.datadog.yml` and `--env-file /et
 
 ## Next steps [#다음에-읽을-곳]
 
-- [Collect metrics](/run-server/self-hosting/collect-metrics): Kubernetes `/metrics` scraping and alerting
-- [Metrics](/run-server/self-hosting/reference/metrics): metric names and labels
-- [Trace export configuration](/run-server/self-hosting/reference/configuration#트레이스-내보내기): sampling, service name, and ingest address
-- [Storage and limits](/run-server/self-hosting/reference/storage#데이터별-보존): per-data retention and deletion rules
-- [Event streaming](/reference/api-guide#streaming)
+- [Collect metrics](/run-server/self-hosting/collect-metrics): collect metrics on Kubernetes and set alerts
+- [Respond to a security incident](/run-server/self-hosting/incident-response): gather the records of a suspicious session
