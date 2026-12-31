@@ -197,7 +197,7 @@ beforeAll(async () => {
     acknowledge_private: true,
   });
   await post(`${CONNECTIONS}/${connection.id}/models`, {
-    models: [connection.model],
+    add_models: [connection.model],
   });
   const me = await json<{ user: { id: string }; workspace: { id: string } }>(
     `${apiUrl}/v1/auth/me`,
