@@ -315,7 +315,11 @@ export function ModelBillingDialog({
       error={error}
       submitLabel={t("settings.billing.save")}
       pendingLabel={t("settings.models.saving")}
-      blocked={conflict || (changes.length === 0 && t("common.noChange"))}
+      blocked={
+        conflict
+          ? t("agent.conflict.title")
+          : changes.length === 0 && t("common.noChange")
+      }
       onSubmit={() => {
         if (item === undefined || changes.length === 0) return;
         setError(null);
@@ -442,7 +446,6 @@ function ModelBillingField({
   const locked = unlisted(entry) && !ratesEdited(entry, typed);
   return (
     <div className="flex flex-col gap-3">
-      {savedNow ? <BillingNow entry={entry} /> : null}
       <Field>
         <FieldLabel>
           <Code className="wrap-anywhere">{entry.model}</Code>
@@ -481,6 +484,7 @@ function ModelBillingField({
           </span>
         </FieldDescription>
       </Field>
+      {savedNow ? <BillingNow entry={entry} /> : null}
       {rateable(entry) ? (
         <FieldSet className="gap-3" aria-describedby={hintId}>
           <FieldLegend variant="label">

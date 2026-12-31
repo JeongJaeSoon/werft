@@ -597,7 +597,11 @@ function ChangeSecret({
         attachable ? "secrets.form.save" : "secrets.replace.submit",
       )}
       pendingLabel={t("secrets.form.saving")}
-      blocked={conflict || numbered.length < secret.fields.length}
+      blocked={
+        conflict
+          ? t("agent.conflict.title")
+          : numbered.length < secret.fields.length
+      }
       lead={
         <Button
           type="button"
@@ -694,14 +698,9 @@ function ChangeSecret({
             setConflict(false);
           }}
         />
-      ) : readAgain ? (
-        <SavedNow
-          value={
-            saved === null
-              ? rulesText(t, seen).join(" · ")
-              : t(`networkAccess.rules.${saved}`)
-          }
-        />
+      ) : readAgain && saved !== null ? (
+        // Limits of their own are told above the choice.
+        <SavedNow value={t(`networkAccess.rules.${saved}`)} />
       ) : null}
       <Text variant="meta">{t("secrets.replace.fixed")}</Text>
     </FormDialog>

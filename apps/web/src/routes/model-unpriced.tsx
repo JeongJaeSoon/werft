@@ -267,7 +267,7 @@ function RatesDialog({
       error={refused}
       submitLabel={t("settings.save")}
       pendingLabel={t("settings.saving")}
-      blocked={conflict}
+      blocked={conflict && t("agent.conflict.title")}
       onSubmit={() => {
         if (row === null || conflict) return;
         setRefused(null);

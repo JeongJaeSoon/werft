@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { refusalNote, setupUser, whyNot } from "@werft-ai/ui/test-support/dom";
+import {
+  reasonOf,
+  refusalNote,
+  setupUser,
+  whyNot,
+} from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import {
@@ -399,11 +404,15 @@ describe("[보안] the workspace's secrets", () => {
     await act(() => services.queryClient.refetchQueries());
     const save = within(dialog).getByRole("button", { name: "저장" });
     await user.click(save);
-    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다");
+    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다", {
+      selector: '[role="alert"] *',
+    });
+    expect(reasonOf(save)).toBe("다른 곳에서 지금 설정을 먼저 바꿨습니다");
     await user.click(
       within(dialog).getByRole("button", { name: "최신 상태 불러오기" }),
     );
-    await within(dialog).findByText(/^지금 저장된 값: .*GET.*\^\/api\//);
+    await within(dialog).findByText("지금은 이 메서드에만 붙습니다: GET");
+    expect(dialog.textContent).toContain("지금은 이 경로에만 붙습니다: ^/api/");
     expect(all.getAttribute("aria-checked")).toBe("true");
     await user.click(save);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

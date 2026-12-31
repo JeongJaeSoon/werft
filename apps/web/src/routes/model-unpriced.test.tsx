@@ -3,7 +3,7 @@ import type {
   SettingsConnection,
   SettingsModelBilling,
 } from "@werft-ai/contracts";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { reasonOf, setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, RECEIPT_ID } from "../test-support/fake-api.ts";
 import { workAgent } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -149,7 +149,10 @@ describe("단가 없는 모델", () => {
     await act(() => services.queryClient.refetchQueries());
     const save = within(dialog).getByRole("button", { name: "저장" });
     await user.click(save);
-    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다");
+    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다", {
+      selector: '[role="alert"] *',
+    });
+    expect(reasonOf(save)).toBe("다른 곳에서 지금 설정을 먼저 바꿨습니다");
     await user.click(
       within(dialog).getByRole("button", { name: "최신 상태 불러오기" }),
     );

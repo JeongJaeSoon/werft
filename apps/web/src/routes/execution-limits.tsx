@@ -675,7 +675,7 @@ function LimitDialog({
         }
         submitLabel={t("limits.save")}
         pendingLabel={t("limits.saving")}
-        blocked={conflict}
+        blocked={conflict && t("agent.conflict.title")}
         onSubmit={submit}
       >
         <div className="flex min-w-0 flex-col gap-2">

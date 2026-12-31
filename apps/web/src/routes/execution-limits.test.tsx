@@ -9,7 +9,11 @@ import {
 } from "@werft-ai/contracts";
 import { withQueryScope } from "@werft-ai/core";
 import { formatTimestamp } from "@werft-ai/ui";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  reasonOf,
+  refusalNote,
+  setupUser,
+} from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
   executionLimitsJa,
@@ -802,12 +806,12 @@ describe("the other addresses for package files", () => {
     savedElsewhere(["theirs.example.com:443"]);
     await act(() => services.queryClient.refetchQueries());
     await save(user, dialog);
-    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다");
-    expect(
-      within(dialog)
-        .getByRole("button", { name: "저장" })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
+    await within(dialog).findByText("다른 곳에서 지금 설정을 먼저 바꿨습니다", {
+      selector: '[role="alert"] *',
+    });
+    expect(reasonOf(within(dialog).getByRole("button", { name: "저장" }))).toBe(
+      "다른 곳에서 지금 설정을 먼저 바꿨습니다",
+    );
     await user.click(
       within(dialog).getByRole("button", { name: "최신 상태 불러오기" }),
     );
