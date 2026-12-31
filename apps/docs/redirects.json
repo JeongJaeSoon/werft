@@ -1375,7 +1375,25 @@
       ],
       "/my-account#unlink": ["unlink"],
       "/integrations/github-work#code-channel": ["code-channel"],
-      "/integrations/github-work#pull-request-tab": ["pull-request-tab"]
+      "/integrations/github-work#pull-request-tab": ["pull-request-tab"],
+      "/integrations/slack-use#call-an-agent": [
+        "시작하기-전에",
+        "before-you-begin",
+        "始める前に",
+        "에이전트-부르기",
+        "エージェントを呼ぶ"
+      ],
+      "/integrations/slack-use#app-home": ["starter-questions"],
+      "/integrations/slack#turn-on-off": [
+        "켜고-끄기",
+        "turn-it-on-and-off",
+        "オンとオフ"
+      ],
+      "/integrations/slack#no-response-server": ["no-response-server"],
+      "/integrations/slack#first-posts": [
+        "channel-introduction",
+        "publish-notice"
+      ]
     }
   },
   "/integrations/slack": {
@@ -1395,7 +1413,7 @@
         "thread-commands",
         "スレッドコマンド"
       ],
-      "/autonomy/proposals#task-proposals": ["task-proposals"],
+      "/autonomy/proposals#start": ["task-proposals"],
       "/autonomy/routines#routine-drafts": ["routine-drafts"],
       "/my-account#slack": [
         "slack-계정-연결",
@@ -1406,20 +1424,64 @@
         "알림-언어",
         "notification-language",
         "通知の言語"
+      ],
+      "/integrations/slack#disconnect": [
+        "이벤트-주소-확인-조치-알림-연결-해제",
+        "events-url-checks-action-notices-and-removal",
+        "イベント-url-確認要対応通知削除"
+      ],
+      "/integrations/slack#werft-app": [
+        "이름",
+        "설치하기",
+        "권한",
+        "보내는-알림",
+        "끊기거나-그만-쓸-때",
+        "에이전트-앱과-다른-점",
+        "its-name",
+        "install-it",
+        "permissions",
+        "notices-it-sends",
+        "when-it-is-disconnected-or-no-longer-wanted",
+        "how-it-differs-from-an-agent-app",
+        "名前",
+        "インストールする",
+        "権限",
+        "送信する通知",
+        "切断されたとき使うのをやめるとき",
+        "エージェントアプリとの違い"
+      ],
+      "/integrations/slack#channel-settings": [
+        "채널-설정과-권한-경계",
+        "by-the-way",
+        "판단-기록과-다른-봇의-멘션",
+        "판단-기록",
+        "다른-봇의-멘션",
+        "channel-settings-and-permission-boundaries",
+        "judgment-records-and-mentions-from-other-bots",
+        "judgment-records",
+        "mentions-from-other-bots",
+        "チャンネル設定と権限境界",
+        "判断記録と他ボットのメンション",
+        "判断記録",
+        "他ボットのメンション"
+      ],
+      "/integrations/slack-use": [
+        "원래-slack-메시지-링크",
+        "original-slack-message-link",
+        "元の-slack-メッセージへのリンク"
       ]
     }
   },
   "/sessions/waiting-and-resume": {
     "anchors": {
-      "/autonomy/waiting-and-handoffs#waits": ["waits"],
-      "/autonomy/waiting-and-handoffs#thread-waits": ["thread-waits"],
+      "/autonomy/waiting-and-handoffs#waits": ["waits", "thread-waits"],
       "/autonomy/waiting-and-handoffs#opened-reviews": ["opened-reviews"],
       "/autonomy/waiting-and-handoffs#wait-ends": [
         "멈추거나-끝나는-때",
         "when-a-wait-stops-or-ends",
         "止まるときと終わるとき"
       ],
-      "/autonomy/waiting-and-handoffs#wait-turn-off": [
+      "/autonomy/waiting-and-handoffs#follow-ups": [
         "보고-끄기",
         "see-and-turn-off-waits",
         "待機を確認してオフにする"
@@ -1443,7 +1505,10 @@
       "/sessions/waiting-and-resume#requests": [
         "1-대기-중인-요청-확인하기",
         "1-inspect-pending-requests",
-        "1-待機中リクエストを確認する"
+        "1-待機中リクエストを確認する",
+        "세션-동안-허용-remember-session",
+        "allow-for-session-remember-session",
+        "セッション中の許可remember-session"
       ],
       "/reference/api-guide#answers": [
         "2-권한-요청에-답하기",
@@ -1473,6 +1538,11 @@
         "토큰-대량-사용으로-자동-일시-정지된-세션",
         "sessions-auto-paused-for-heavy-token-use",
         "大量トークン使用で自動一時停止したセッション"
+      ],
+      "/sessions/waiting-and-resume#expiry": [
+        "대기-중-일시-정지와-만료-규칙",
+        "parking-and-expiry-rules",
+        "自動一時停止parkと有効期限の規則"
       ]
     }
   },
@@ -1494,7 +1564,10 @@
       "/agents/web-reading#package-security": ["package-security"],
       "/agents/web-reading#web-search": ["web-search"],
       "/agents/web-reading#web-search-domains": ["web-search-domains"],
-      "/agents/secrets#api-connections": ["api-connections"],
+      "/agents/secrets#api-connections": [
+        "api-connections",
+        "api-connection-addresses"
+      ],
       "/agents/secrets#secrets-screen": ["secrets-screen"],
       "/agents/secrets#secret-methods": ["secret-methods"],
       "/agents/secrets#api-connections-api": ["api-connections-api"],
@@ -1503,11 +1576,45 @@
         "same-environment-variable-name",
         "同じ環境変数名"
       ],
-      "/agents/secrets#api-connection-addresses": ["api-connection-addresses"],
       "/agents/secrets#api-connection-requests": ["api-connection-requests"],
       "/agents/secrets#secret-requests": ["secret-requests"],
-      "/agents/network-access#decide-requests": [
-        "ワークスペースの管理者申請を確認して決定する"
+      "/agents/network-access#review-requests": [
+        "ワークスペースの管理者申請を確認して決定する",
+        "decide-requests",
+        "워크스페이스-admin-요청-검토하고-결정하기",
+        "허용-요청-응답--오류-코드",
+        "workspace-admins-review-and-decide-requests",
+        "allow-request-responses-and-error-codes",
+        "ワークスペースのオーナー申請を確認して決定する",
+        "許可申請の応答エラーコード"
+      ],
+      "/agents/network-access#add-and-remove-allowed-addresses": [
+        "권한",
+        "주소-추가-오류-코드",
+        "permissions",
+        "error-codes-when-adding-an-address",
+        "権限",
+        "アドレス追加時のエラーコード",
+        "허용-주소-추가하고-삭제하기",
+        "許可するアドレスを追加削除する"
+      ],
+      "/agents/network-access#credential-addresses": ["cloud-internal"],
+      "/agents/network-access#ask-under-an-answer": [
+        "refused-under-answers",
+        "refused-in-slack",
+        "에이전트-관리자-허용-요청-보내기",
+        "agent-admins-submit-an-allow-request",
+        "エージェント管理者許可を申請する"
+      ],
+      "/agents/network-access#check-refused-addresses": [
+        "접속한-주소-확인하기",
+        "접속한-주소와-막힌-주소를-함께-읽기",
+        "check-reached-addresses",
+        "read-reached-and-refused-addresses-together",
+        "接続したアドレスを確認する",
+        "接続したアドレスと拒否されたアドレスをまとめて読む",
+        "막힌-주소-확인하기",
+        "拒否されたアドレスを確認する"
       ]
     }
   },
@@ -1533,13 +1640,13 @@
         "agents-with-no-administrator",
         "管理者のいないエージェント"
       ],
-      "/agents/mcp-servers#external-keys": [
+      "/agents/mcp-servers#common-mcp-servers": [
         "외부-서비스의-키",
         "keys-for-external-services",
-        "外部サービスのキー"
+        "外部サービスのキー",
+        "workspace-mcp-servers",
+        "common-mcp-servers"
       ],
-      "/agents/mcp-servers#workspace-mcp-servers": ["workspace-mcp-servers"],
-      "/agents/mcp-servers#common-mcp-servers": ["common-mcp-servers"],
       "/agents/mcp-servers#task-sessions-only": [
         "작업-세션에만-실린다",
         "task-sessions-only",
@@ -1550,12 +1657,17 @@
         "per-tool-allow-and-block",
         "ツールごとの許可ブロック"
       ],
-      "/agents/mcp-servers#session-load-limit": [
+      "/agents/mcp-servers#mcp-refusal-notice": [
         "세션-적재-한도2-mib--20초",
         "session-loading-limit-2-mib--20-seconds",
-        "セッションの積載上限-2-mib20-秒"
+        "セッションの積載上限-2-mib20-秒",
+        "mcp-connection-wait",
+        "mcp-refusal-notice",
+        "내장-werft-mcp-서버",
+        "built-in-werft-mcp-server",
+        "組み込み-werft-mcp-サーバー"
       ],
-      "/agents/mcp-servers#identity-boundary": [
+      "/agents/mcp-servers#accounts": [
         "신원-경계와-외부-slack-차단",
         "identity-boundary-and-external-slack-blocking",
         "id-の境界と外部-slack-の遮断"
@@ -1566,21 +1678,36 @@
       "/agents/mcp-servers#workspace-mcp-personal-account": [
         "workspace-mcp-personal-account"
       ],
-      "/agents/mcp-servers#slack-account-card": ["slack-account-card"],
-      "/agents/mcp-servers#mcp-connection-wait": ["mcp-connection-wait"],
-      "/agents/mcp-servers#mcp-notice-places": ["mcp-notice-places"],
-      "/agents/mcp-servers#mcp-tool-changes": ["mcp-tool-changes"],
-      "/agents/mcp-servers#mcp-refusal-notice": ["mcp-refusal-notice"],
-      "/agents/mcp-servers#workspace-mcp-accepted-auth-kinds": [
-        "workspace-mcp-accepted-auth-kinds"
+      "/agents/mcp-servers#slack-account-card": [
+        "slack-account-card",
+        "mcp-notice-places"
       ],
-      "/agents/mcp-servers#workspace-mcp-connection-layers": [
+      "/agents/mcp-servers#mcp-tool-changes": ["mcp-tool-changes"],
+      "/agents/mcp-servers#workspace-mcp-accepted-auth-kinds": [
+        "workspace-mcp-accepted-auth-kinds",
         "workspace-mcp-connection-layers"
       ],
-      "/agents/mcp-servers#builtin-werft-server": [
-        "내장-werft-mcp-서버",
-        "built-in-werft-mcp-server",
-        "組み込み-werft-mcp-サーバー"
+      "/agents/permissions#auto-blocks": [
+        "도구",
+        "모드가-정해지는-규칙",
+        "default-모드-동작",
+        "auto-모드-동작",
+        "platform-file-denies",
+        "tools",
+        "how-the-mode-is-decided",
+        "default-mode-behavior",
+        "auto-mode-behavior",
+        "ツール",
+        "モードが決まる規則",
+        "default-モードの動作",
+        "auto-モードの動作"
+      ],
+      "/agents/permissions#approval-only-a-person-answers": [
+        "답할-수-없는-때",
+        "when-you-cannot-answer",
+        "答えられないとき",
+        "승인-사람만-답한다",
+        "承認-人だけが答える"
       ]
     }
   },
@@ -1653,7 +1780,7 @@
         "recovery-decision",
         "復旧判断"
       ],
-      "/sessions/start#dormant": [
+      "/sessions/start#console-screen": [
         "오래-쉬는-작업",
         "dormant-tasks",
         "長時間休止中の作業"
@@ -1678,7 +1805,14 @@
         "list-and-inspect-sessions",
         "一覧と詳細の確認"
       ],
-      "/sessions/lifecycle#rename": ["제목", "title", "タイトル"]
+      "/sessions/lifecycle#rename": ["제목", "title", "タイトル"],
+      "/sessions/start#start-on-web": [
+        "웹-콘솔에서-시작하기",
+        "large-repository",
+        "start-in-the-web-console",
+        "webコンソールで開始する"
+      ],
+      "/sessions/start#console-screen": ["dormant", "session-list"]
     }
   },
   "/integrations/github": {
@@ -1702,10 +1836,13 @@
         "when-a-push-is-refused",
         "push-が拒否される場合"
       ],
-      "/integrations/github-work#base-branch": [
+      "/integrations/github-work#push-records": [
         "pr을-여는-브랜치",
         "the-branch-a-pr-opens-into",
-        "pr-のマージ先ブランチ"
+        "pr-のマージ先ブランチ",
+        "로컬-스택에서",
+        "on-the-local-stack",
+        "ローカルスタックで"
       ],
       "/integrations/github-work#attach-repository": [
         "세션-도중-저장소-붙이기",
@@ -1717,16 +1854,74 @@
         "link-your-github-account",
         "自分の-github-アカウントを連携する"
       ],
-      "/integrations/github-work#local-stack": [
-        "로컬-스택에서",
-        "on-the-local-stack",
-        "ローカルスタックで"
+      "/integrations/github#agent-repositories": [
+        "제안-전-준비가-읽는-저장소",
+        "repositories-read-before-a-proposal",
+        "提案前の準備が読むリポジトリ"
+      ],
+      "/integrations/github#follow-events": [
+        "git-스킬-webhook",
+        "git-skill-webhook",
+        "git-スキルの-webhook"
       ]
     }
   },
   "/members": {
     "anchors": {
-      "/my-account#login-sessions": ["login-sessions"]
+      "/my-account#login-sessions": ["login-sessions"],
+      "/members#creating-an-invite-link": [
+        "초대-거두기",
+        "revoking-an-invite",
+        "招待を取り消す",
+        "초대-링크-만들기",
+        "招待リンクを作成する"
+      ],
+      "/members#accepting-an-invite": [
+        "비밀번호로-수락하기",
+        "로그인-공급자로-수락하기",
+        "accepting-with-a-password",
+        "accepting-with-a-sign-in-provider",
+        "パスワードで承諾する",
+        "ログインプロバイダーで承諾する",
+        "초대-수락하기",
+        "招待を承諾する"
+      ],
+      "/members#change-role": [
+        "역할-바꾸기와-비활성화",
+        "역할-바꾸기",
+        "change-roles-and-disable-members",
+        "change-a-role",
+        "ロール変更と無効化",
+        "ロールを変更する"
+      ],
+      "/members#offboarding": [
+        "비활성화와-다시-활성화",
+        "구성원-변경-오류-코드",
+        "disable-and-re-enable",
+        "member-change-error-codes",
+        "無効化と再有効化",
+        "メンバー変更時のエラーコード"
+      ],
+      "/members#revoke-personal-key": [
+        "구성원의-개인-api-키-폐기",
+        "revoke-a-members-personal-api-key",
+        "メンバーの個人-api-キーを失効させる"
+      ],
+      "/roles-and-permissions": [
+        "추가-역할과-권한-할당하기",
+        "assign-roles-and-permissions",
+        "ロールと権限を割り当てる"
+      ],
+      "/members#teams": [
+        "팀과-팀-역할-관리하기",
+        "manage-teams-and-team-roles",
+        "チームとチームのロールを管理する"
+      ],
+      "/my-account#name-and-photo": [
+        "내-이름과-사진",
+        "your-name-and-photo",
+        "自分の名前と写真"
+      ]
     }
   },
   "/approvals/request": {
@@ -1744,9 +1939,11 @@
     "anchors": {
       "/hidden-conversations": ["대화-숨기기와-삭제"],
       "/hidden-conversations#once-hidden": ["숨기면"],
-      "/hidden-conversations#once-deleted": ["삭제하면"],
-      "/hidden-conversations#what-remains": ["삭제해도-남는-것"],
-      "/hidden-conversations#deleted-earlier": ["대화-기록의-관리자-삭제"]
+      "/hidden-conversations#once-deleted": [
+        "삭제하면",
+        "대화-기록의-관리자-삭제"
+      ],
+      "/hidden-conversations#what-remains": ["삭제해도-남는-것"]
     }
   },
   "/agents/dm": {
@@ -1754,8 +1951,28 @@
       "/agents/dm#threads": [
         "작업-세션으로-이어-가기",
         "handing-off-to-a-task-session",
-        "作業セッションに引き継ぐ"
-      ]
+        "作業セッションに引き継ぐ",
+        "에이전트-화면에서-고르기",
+        "대화-시작하고-글-보내기",
+        "오늘과-내일",
+        "pick-an-agent-on-the-agents-screen",
+        "start-a-conversation-and-send-messages",
+        "today-and-tomorrow",
+        "エージェント画面で選ぶ",
+        "会話を始めてメッセージを送る",
+        "今日と明日"
+      ],
+      "/agents/dm#visibility": [
+        "공개-범위와-접근-권한",
+        "visibility-and-access",
+        "公開範囲とアクセス権"
+      ],
+      "/agents/dm#no-answer": [
+        "글이-거절되거나-처리되지-않는-경우",
+        "when-messages-are-refused-or-unhandled",
+        "メッセージが拒否未処理になる場合"
+      ],
+      "/reference/api-guide": ["api"]
     }
   },
   "/integrations/slack-data": {
@@ -1763,6 +1980,13 @@
       "/integrations/slack-data#근거가-된-글이-지워지면": [
         "when-a-message-the-work-rests-on-is-deleted",
         "もとになった投稿が削除されたとき"
+      ],
+      "/integrations/slack-data#messages-it-reads": [
+        "다른-채널에서-읽은-글",
+        "messages-read-in-other-channels",
+        "ほかのチャンネルで読んだ投稿",
+        "읽는-글",
+        "読むメッセージ"
       ]
     }
   },
@@ -1772,7 +1996,15 @@
         "아직-쓰지-않는-동작",
         "actions-not-in-use-yet",
         "まだ使わない操作",
-        "구성원과-팀"
+        "구성원과-팀",
+        "권한이-정해지는-방식",
+        "how-a-permission-is-decided",
+        "権限の決まり方"
+      ],
+      "/roles-and-permissions#custom-roles": [
+        "허용과-거부가-겹칠-때",
+        "when-a-grant-and-a-denial-overlap",
+        "許可と拒否が重なるとき"
       ]
     }
   },
@@ -1781,7 +2013,331 @@
       "/usage-and-limits#model-calls": [
         "번호로-찾기",
         "finding-by-number",
-        "番号で探す"
+        "番号で探す",
+        "호출을-세는-방법",
+        "연결-상태",
+        "붐빈-때와-시간-고르기",
+        "id로-찾기",
+        "model-call-tools",
+        "csv-내려받기",
+        "도구-활동",
+        "에이전트-예산",
+        "how-calls-are-counted",
+        "connection-status",
+        "busy-times-and-picking-a-time",
+        "finding-by-id",
+        "downloading-csv",
+        "tool-activity",
+        "agent-budgets",
+        "呼び出しの数え方",
+        "接続の状態",
+        "混雑した時間と時間の選択",
+        "id-で探す",
+        "csv-のダウンロード",
+        "ツールの利用",
+        "エージェントの予算"
+      ],
+      "/usage-and-limits#set-an-agents-monthly-budget": [
+        "예산-정하기",
+        "set-the-budget",
+        "予算を設定する",
+        "에이전트-월-예산-정하기",
+        "エージェントの月間予算を設定する"
+      ],
+      "/usage-and-limits#configure-session-rules": [
+        "세션-비용과-토큰-한도-동작",
+        "먼저-내주는-기준과-대화-턴",
+        "session-cost-and-token-limit-behavior",
+        "give-way-threshold-and-conversation-turns",
+        "セッションの費用トークン上限の動作",
+        "先に譲る基準と会話のターン",
+        "세션-규칙-바꾸기",
+        "セッションルールを変更する"
+      ],
+      "/usage-and-limits#blocked": [
+        "예산에-막혔을-때-403-budget_exceeded",
+        "when-a-budget-stops-a-call-403-budget_exceeded",
+        "予算で止まったとき403-budget_exceeded"
+      ],
+      "/usage-and-limits#budget-alerts": [
+        "에이전트-예산-알림-80100",
+        "agent-budget-alerts-80-and-100",
+        "エージェントの予算アラート80100"
+      ]
+    }
+  },
+  "/achievements": {
+    "anchors": {
+      "/achievements#rules": [
+        "근거와-성과",
+        "구분-성과-종류-규칙-만들기",
+        "권한",
+        "evidence-and-achievements",
+        "create-categories-types-and-rules",
+        "permissions",
+        "根拠と成果",
+        "区分成果の種類ルールを作成する",
+        "権限"
+      ],
+      "/achievements#openai-data": [
+        "openai-전송-데이터와-비용",
+        "data-sent-to-openai-and-cost",
+        "openai-に送られるデータと費用"
+      ]
+    }
+  },
+  "/agents/access-by-place": {
+    "anchors": {
+      "/agents/access-by-place#places": ["flow"],
+      "/agents/mcp-servers#slack-account-card": ["own-account"]
+    }
+  },
+  "/agents/assistant": {
+    "anchors": {
+      "/agents/assistant#privacy": ["api"]
+    }
+  },
+  "/agents/create": {
+    "anchors": {
+      "/agents/create#save-settings": [
+        "설정-저장하기와-지금-설정으로-쓰기",
+        "목록과-상태-확인",
+        "save-settings-and-use-them-as-the-current-settings",
+        "list-and-check-status",
+        "設定の保存と現在の設定にする",
+        "一覧と状態の確認"
+      ],
+      "/sessions/repository-config": ["docker"],
+      "/agents/create#settings-in-running-sessions": [
+        "세션에-묶기",
+        "bind-to-a-session",
+        "セッションに紐付ける"
+      ],
+      "/agents/create#archive-an-agent": [
+        "에이전트-보관",
+        "エージェントの保管削除"
+      ]
+    }
+  },
+  "/agents/instructions-and-roles": {
+    "anchors": {
+      "/agents/instructions-and-roles#write": [
+        "에이전트-지침부터-적는다",
+        "start-with-the-agent-instructions",
+        "まずエージェントへの指示を書く"
+      ],
+      "/agents/instructions-and-roles#repository-rules": [
+        "저장소를-쓰는-에이전트라면-규칙은-저장소-파일에-적는다",
+        "if-the-agent-uses-a-repository-put-its-rules-in-the-repository-file",
+        "リポジトリを使うエージェントならルールはリポジトリのファイルに書く"
+      ],
+      "/agents/instructions-and-roles#edit-the-card": [
+        "카드-필드",
+        "모델이-읽는-시스템-프롬프트",
+        "card-fields",
+        "what-the-model-reads",
+        "カードのフィールド",
+        "モデルが読むシステムプロンプト"
+      ]
+    }
+  },
+  "/agents/mcp-servers": {
+    "anchors": {
+      "/agents/mcp-servers#common-mcp-servers": [
+        "external-keys",
+        "workspace-mcp-servers"
+      ],
+      "/agents/mcp-servers#mcp-refusal-notice": [
+        "session-load-limit",
+        "mcp-connection-wait",
+        "builtin-werft-server"
+      ],
+      "/agents/mcp-servers#accounts": [
+        "identity-boundary",
+        "신원-경계와-외부-slack-차단"
+      ],
+      "/agents/mcp-servers#slack-account-card": ["mcp-notice-places"],
+      "/agents/mcp-servers#workspace-mcp-accepted-auth-kinds": [
+        "workspace-mcp-connection-layers"
+      ]
+    }
+  },
+  "/agents/memory": {
+    "anchors": {
+      "/agents/memory#access": [
+        "접근-단계와-상한",
+        "턴-판정",
+        "접근-단계-설정하기",
+        "access-levels-and-the-ceiling",
+        "per-turn-judgment",
+        "configure-access-levels",
+        "アクセス段階と上限",
+        "ターンごとの判定",
+        "アクセス段階を設定する"
+      ],
+      "/agents/memory#not-saved": [
+        "거두기와-버리기",
+        "동시-수정과-줄-병합",
+        "받지-않은-기록",
+        "따로-둔-기록",
+        "harvesting-and-discarding",
+        "concurrent-edits-and-line-merging",
+        "refused-records",
+        "held-outside-the-folder",
+        "取り込みと破棄",
+        "同時修正と行の統合",
+        "取り込まなかった記録",
+        "別に保管した記録"
+      ],
+      "/agents/memory#clear-old-revision": [
+        "옛-판-내용-지우기",
+        "erase-an-earlier-revisions-text",
+        "古いリビジョンの内容を消去する"
+      ]
+    }
+  },
+  "/agents/secrets": {
+    "anchors": {
+      "/agents/secrets#api-connections": ["api-connection-addresses"]
+    }
+  },
+  "/agents/skills": {
+    "anchors": {
+      "/agents/skills#attach-skills": [
+        "에이전트에-스킬-지정하기",
+        "새-에이전트-기본-설치-설정하기",
+        "skills-in-a-session",
+        "실행-환경-패키지",
+        "attach-skills-to-an-agent",
+        "configure-default-install-for-new-agents",
+        "runtime-packages",
+        "エージェントにスキルを指定する",
+        "新しいエージェントに既定でインストールする",
+        "実行環境のパッケージ"
+      ],
+      "/agents/mcp-servers#common-mcp-servers": ["attach-mcp-servers"]
+    }
+  },
+  "/agents/what-agents-can-do": {
+    "anchors": {
+      "/agents/what-agents-can-do#ask": [
+        "연결과-접속",
+        "루틴과-기다리기",
+        "작업과-기록",
+        "다른-에이전트와-같이-일하기",
+        "승인과-예산",
+        "github와-도움말",
+        "connections-and-access",
+        "routines-and-waiting",
+        "work-and-records",
+        "handing-work-to-other-agents",
+        "approvals-and-budget",
+        "github-and-help",
+        "接続とアクセス",
+        "ルーティンと待機",
+        "作業と記録",
+        "ほかのエージェントと働く",
+        "承認と予算",
+        "github-とヘルプ"
+      ]
+    }
+  },
+  "/api-keys": {
+    "anchors": {
+      "/api-keys#issue-an-api-key": [
+        "3-http-api로-키-확인하기",
+        "3-verify-a-key-with-the-http-api",
+        "3-http-api-でキーを確認する",
+        "1-api-키-발급하기",
+        "1-issue-an-api-key",
+        "1-api-キーを発行する"
+      ]
+    }
+  },
+  "/autonomy/proposals": {
+    "anchors": {
+      "/autonomy/proposals#start": ["what-it-reads", "task-proposals"]
+    }
+  },
+  "/autonomy/routines": {
+    "anchors": {
+      "/autonomy/routines#api": ["schedule"]
+    }
+  },
+  "/autonomy/waiting-and-handoffs": {
+    "anchors": {
+      "/autonomy/waiting-and-handoffs#look-back": ["look-again"],
+      "/autonomy/waiting-and-handoffs#waits": ["thread-waits"],
+      "/autonomy/waiting-and-handoffs#follow-ups": ["wait-turn-off"]
+    }
+  },
+  "/hidden-conversations": {
+    "anchors": {
+      "/hidden-conversations#once-deleted": ["deleted-earlier"]
+    }
+  },
+  "/integrations/github-work": {
+    "anchors": {
+      "/integrations/github-work#push-records": ["base-branch", "local-stack"]
+    }
+  },
+  "/integrations/google-drive": {
+    "anchors": {
+      "/integrations/google-drive#where-files-go": [
+        "파일-주고받기",
+        "send-and-receive-files",
+        "ファイルの受け渡し"
+      ],
+      "/integrations/google-drive#confirmations": ["fewer-confirmations"]
+    }
+  },
+  "/reference/api-guide": {
+    "anchors": {
+      "/reference/api-guide#preview": [
+        "세션-제목",
+        "session-title",
+        "セッションのタイトル"
+      ],
+      "/reference/api-guide#attachments": [
+        "api로-붙이기",
+        "글의-길이",
+        "attach-with-the-api",
+        "message-length",
+        "api-で付ける",
+        "文章の長さ"
+      ],
+      "/reference/api-guide#control-and-receipts": [
+        "6-interrupt-pauseresume-terminate와-receipt-확인",
+        "6-interrupt-pauseresume-terminate-and-checking-the-receipt",
+        "6-interruptpauseresumeterminate-と-receipt-の確認"
+      ]
+    }
+  },
+  "/sessions/repository-config": {
+    "anchors": {
+      "/sessions/repository-config#configuration-file": [
+        "status",
+        "정해진-것",
+        "설정-파일",
+        "파일과-화면의-나눔",
+        "docker",
+        "환경-전환",
+        "decisions",
+        "the-configuration-file",
+        "what-goes-in-the-file-and-what-goes-in-the-console",
+        "switching-the-environment",
+        "決まったこと",
+        "設定ファイル",
+        "ファイルと画面の分担",
+        "環境の切り替え"
+      ],
+      "/sessions/repository-config#several-repositories": [
+        "저장소-네-경우",
+        "세션-중에-저장소를-붙일-때",
+        "four-repository-cases",
+        "attaching-a-repository-during-a-session",
+        "リポジトリの四つの場合",
+        "セッション中にリポジトリを付けるとき"
       ]
     }
   },
@@ -1840,11 +2396,6 @@
         "뜬-기록",
         "launch-records",
         "起動記録"
-      ],
-      "/agents/create#docker": [
-        "에이전트의-docker-정책",
-        "an-agents-docker-policy",
-        "エージェントの-docker-ポリシー"
       ],
       "/run-server/self-hosting/explanation/isolation#installations": [
         "단일-서버-설치의-한계",
@@ -1925,6 +2476,45 @@
       ],
       "/run-server/self-hosting/kubernetes#4-설치와-rollout": [
         "worker-namespace"
+      ],
+      "/sessions/repository-config": [
+        "에이전트의-docker-정책",
+        "an-agents-docker-policy",
+        "エージェントの-docker-ポリシー"
+      ]
+    }
+  },
+  "/run-server/dev-server": {
+    "to": "/getting-started/quickstart",
+    "anchors": {
+      "/getting-started/quickstart#prerequisites": [
+        "준비물",
+        "prerequisites",
+        "必要なもの"
+      ],
+      "/getting-started/quickstart#server-and-key": [
+        "받기",
+        "띄우기",
+        "api-key-받기",
+        "get-the-code",
+        "start-the-stack",
+        "get-an-api-key",
+        "取得する",
+        "立ち上げる",
+        "api-キーを取得する"
+      ],
+      "/getting-started/quickstart#local-server": [
+        "상태-보기",
+        "내리기",
+        "check-the-status",
+        "stop-the-stack",
+        "状態を確認する",
+        "停止する"
+      ],
+      "/getting-started/quickstart#troubleshooting": [
+        "막혔을-때",
+        "when-you-are-stuck",
+        "うまくいかないとき"
       ]
     }
   }

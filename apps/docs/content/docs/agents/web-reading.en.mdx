@@ -1,71 +1,84 @@
 ---
 title: "Web reading and search"
-description: How an agent reads and searches the web, and how to turn public web reading, public package downloads, and web search on and off.
+description: "Turn on and off the switches that let an agent read web pages, search the web and download public packages."
 ---
 
-Look here when an agent has to research something or read documents and allowing addresses one by one is not practical. This page covers the ways out other than listing an address in [Website access](/agents/network-access): public web reading and web search, plus public package downloads, and who turns each on where.
+When you know the sites, enter them under [Allowed addresses](/agents/network-access). When you cannot name them ahead, turn on public web reading or web search. Public web reading is off by default.
 
-## Three ways out [#outbound-ways]
+## Ways out to the internet [#outbound-ways]
 
-| Way | What it opens | Scope | How it differs |
-| --- | --- | --- | --- |
-| Allowed addresses | The `host:port` in the table, with the methods and paths of the row | The whole workspace or one agent | The only way to open an IP address or a private address. |
-| [Public web reading](#public-web-read) | A public address that is not in the table, reached by name, for GET, HEAD and OPTIONS only | The whole workspace or one agent | You do not list addresses one by one. Write requests do not open. |
-| [Web search](#web-search) | Sends the search terms to the model provider's search | The whole workspace, with an off switch per agent | The agent does not open an address itself. It has nothing to do with the two ways above. |
+| Way | What it opens | Set for |
+| --- | --- | --- |
+| Allowed addresses | The addresses in the table. The only way to open internal and IP addresses | The whole workspace or one agent |
+| [Public web reading](#public-web-read) | Public addresses not in the table, read only | The whole workspace or one agent |
+| [Web search](#web-search) | Sends the query to the model provider's search | The whole workspace, and off for single agents |
+| [Public packages](#package-registries) | Downloads only, from public package registries | One agent |
 
-If an owner puts an LLM service address (`api.anthropic.com`, `api.openai.com` and so on) in the allowed addresses, those calls do not go through the model connection (an in-house LiteLLM, for example), so they are not counted in usage or cost. The app does not block them.
-
-## Reading with WebFetch [#webfetch]
-
-- An address WebFetch reads must be in the allowed addresses. An agent with [public web reading](#public-web-read) reads public addresses without listing them.
-- A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
-- A **Read only** entry is enough.
-- WebFetch and `curl` inside a session use the same allowed address table. There is no way to open an address for only one of them.
-- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Workspace settings > Runtime > Website access**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
+<Callout type="warn" title="Calls to an LLM service you allow are not counted in the costs">
+  With an address such as `api.anthropic.com` or `api.openai.com` among the allowed addresses, calls to it skip the model connection and are left out of usage and budgets. Werft does not block this.
+</Callout>
 
 ## Public web reading [#public-web-read]
 
 When a workspace owner turns it on, a public address that is not in the allowed address table opens read only (GET, HEAD, OPTIONS) if it is reached by name. It is off by default.
 
-| Scope | Where to change it | API |
-| --- | --- | --- |
-| Whole workspace | **Public web reading** under **Workspace settings > Runtime > Website access** | `POST /v1/workspaces/{id}/public-web-read` |
-| One agent | The agent's **Website access** › **Web search & reading** | `GET` and `PUT /v1/agents/{id}/public-web-read` |
+| Scope | Where to change it |
+| --- | --- |
+| The whole workspace | **Public web reading** under **Workspace settings > Runtime > Website access** |
+| One agent | **Website access › Web search & reading** on the agent's page |
 
-It applies to an agent's sessions when either of the two is on. Only workspace owners turn it on or off; agent managers can see it. Each change leaves a receipt (`set_public_web_read`, and `set_agent_public_web_read` for an agent).
+It applies to an agent's sessions when either of the two is on. Only workspace owners turn it on or off; agent managers can see it.
 
-Check these before you turn it on.
+<Callout type="warn" title="Turning it on opens a way to send content to every public address">
+  Even a read-only request can carry content out in its URL, query or headers. It also opens for programs such as `curl` in the session, and for plaintext ports such as 80.
+</Callout>
 
-- Even read only, content can leave in the URL, query and headers of a request. This switch opens that path to every public address.
-- The egress proxy [reads HTTPS](/agents/network-access#https-inspection) on addresses opened this way to judge the method of each request. Tools that do not trust the Werft CA fail, and connection upgrades such as websocket are refused.
-- It opens for programs such as `curl` inside a session, not only for WebFetch.
+These stay closed even when it is on.
 
-These stay closed while it is on.
+- Addresses written as an IP address, private addresses, cloud metadata addresses, and this installation's own addresses
+- Addresses Werft adds a key to, such as model connections, repositories and MCP servers
+- Blocked addresses, and requests beyond what an allowed address's row permits
 
-- Addresses written as an IP, including hexadecimal or single-integer forms. Add them to the allowed addresses if you need them.
-- Private, metadata, link-local and loopback addresses, this installation's own addresses, and names that resolve to any of them. A redirect is a new request and is judged again.
-- The `host:port` pairs that receive credentials (model connections, repository Git hosts, MCP servers and so on; a [model connection address](/agents/network-access#credential-addresses) listed by name is the exception). Other ports and subdomains of the same name do open, and no credential is attached there.
-- Addresses and requests that match a block entry.
+Werft [opens HTTPS](/agents/network-access#https-inspection) to check requests, so a tool that does not trust the Werft CA fails.
 
-An address with an allow row is judged by that row alone, as before. The switch does not widen the row's methods or paths. An older egress proxy that cannot apply rules opens nothing through this switch. The port does not matter, so plaintext ports such as 80 open too.
+## Reading with WebFetch [#webfetch]
 
-A request other than GET, HEAD or OPTIONS is listed under [refused addresses](/agents/network-access#check-refused-addresses) with the reason `method`. A connection opened by this switch is kept in the [reached addresses](/agents/network-access#check-reached-addresses) with `allowed_by` set to `public:web_read`.
+- An address WebFetch reads must be in the allowed addresses.
+- A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
+- A **Read only** row is enough. `curl` in the session uses the same table.
+- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Workspace settings > Runtime > Website access**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
+
+## Web search [#web-search]
+
+A session uses web search only when the workspace has it on and the agent does not have it off. Allowed addresses and public web reading neither block nor open it. To open a page it found, that address has to be allowed.
+
+| Scope | Default | Where | Who changes it |
+| --- | --- | --- | --- |
+| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Workspace settings › Runtime › Website access › Web search (WebSearch)** | Workspace owners |
+| One agent | Follows the workspace | Agent detail **Website access** › **Web search & reading** | Workspace owners (agent managers only read it) |
+
+<Callout type="warn" title="Queries go to the model provider">
+  The domain lists below do not stop this.
+</Callout>
+
+### Search domain list [#web-search-domains]
+
+In the same section a workspace owner can pick an **Allow list** or a **Block list** and enter domains. The list narrows search results.
+
+- Write domains without a scheme, such as `example.com` or `example.com/docs`. Subdomains are included. At most 100.
 
 ## Public package registries [#package-registries]
 
-The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused. The session's package tools are set up to go this way, and a direct connection to a registry's address is refused ([tools that do not work, and what to do](#package-tools)).
+The sessions of an agent with this on fetch packages from the public npm, RubyGems, Go, PyPI, crates.io and Maven Central registries. It is apart from the allowed address table and opens no other address. Packages are only fetched; publishing is refused.
 
 A newly released version is fetched once the set period has passed ([versions that wait](#package-wait)). Files fetched from an address an owner opened directly do not go through these checks.
 
-| Scope | Where to change it | Who | API |
-| --- | --- | --- | --- |
-| One agent | **Package downloads** on the agent's **Website access** › **Allowed addresses** | Agent managers, workspace owners | `packages_enabled` of `PATCH /v1/agents/{id}` |
-| The default for agents made from now on | **New agents fetch from public registries** under **Workspace settings > Runtime > Website access** | Workspace owners | `POST /v1/workspaces/{id}/new-agent-packages` |
+| Scope | Where to change it | Who changes it |
+| --- | --- | --- |
+| One agent | **Package downloads** under **Website access › Allowed addresses** on the agent's page | Agent managers, workspace owners |
+| The default for new agents | **New agents fetch from public registries** under **Workspace settings > Runtime > Website access** | Workspace owners |
 
 - A new installation of Werft starts with the default on. In an installation upgraded from an earlier version it is off until an owner turns it on.
-- Changing the default leaves existing agents as they are. Change them in each agent's settings.
-- Turning an agent's switch off refuses the next request of a session that is already running, too.
-- Each change leaves a receipt (`update_agent` for an agent, `set_new_agent_packages` for the default).
 
 ### Versions that wait and versions that do not [#package-wait]
 
@@ -118,7 +131,7 @@ Two things have not been checked in a real session: that Bundler is refused a ve
 
 ### The package security screen [#package-security]
 
-Workspace owners see the public packages sessions fetched under **Admin > Package security** in the console. Of sessions they cannot see, only how many there are is shown. What is blocked and what is told is in [malicious packages](#malicious-packages) and [vulnerable versions and updates](#vulnerable-packages).
+Workspace owners see the public packages sessions fetched under **Admin > Package security** in the console. What is blocked and what is told is in [malicious packages](#malicious-packages) and [vulnerable versions and updates](#vulnerable-packages).
 
 | Tab | What it shows | What a row lets you do |
 | --- | --- | --- |
@@ -126,28 +139,11 @@ Workspace owners see the public packages sessions fetched under **Admin > Packag
 | **Blocked** | The blocked versions and why | Allow a wrongly blocked version, stop allowing it |
 | **Installed** | The versions fetched and the sessions that fetched them | — |
 
-Automatic updates are a [routine](/autonomy/routines) turned on for each repository, and are off at first. They cover only versions installed by sessions that everyone in the notification channel can open, and the details say how many packages that leaves out. When an installed version is later found to be malicious, a notice appears at the top of the screen. Replace the secrets used in those sessions, then press **Mark as handled**.
+<Callout type="warn" title="When an installed version turns out to be malicious, replace the secrets">
+  A notice appears at the top of the screen. Replace the secrets used in those sessions, then click **Mark as handled**.
+</Callout>
 
-## Web search [#web-search]
+## Read next
 
-Web search (WebSearch) is a path of its own, apart from allowed addresses. Queries pass Werft's egress proxy and go to the model provider's search behind the model connection. Allowed addresses and public web reads neither block nor open web search; only the switches below turn it on or off.
-
-| Scope | Default | Where | Who changes it |
-| --- | --- | --- | --- |
-| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Workspace settings › Runtime › Website access › Web search (WebSearch)** | Workspace owners |
-| One agent | Follows the workspace | Agent detail **Website access** › **Web search & reading** | Workspace owners (agent managers only read it) |
-
-- A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.
-- Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one refused-address line for the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
-- Each change leaves a receipt (`set_web_search`, and `set_agent_web_search` for an agent).
-- Reading a result page needs its address among the allowed addresses.
-
-### Search domain list [#web-search-domains]
-
-In the same section a workspace owner can pick an **Allow list** or a **Block list** and enter domains. The list narrows search results. It does not keep queries from going out, and it is separate from allowed addresses and public web reads.
-
-- Write domains without a scheme, such as `example.com` or `example.com/docs`. Subdomains are included. At most 100.
-- **Allow list**: the egress proxy sets `allowed_domains` on the model call's web search tool. It keeps the domains the model chose that are on the list, and uses the whole list when none is. It drops the model's `blocked_domains` (the API takes only one of the two).
-- **Block list**: adds the list to the model's `blocked_domains` and drops the model's `allowed_domains`.
-- **No list**: the call is not changed; the model chooses.
-- A change leaves the list before and after in the `set_web_search` receipt.
+- [Website access](/agents/network-access): allowing and blocking addresses, and checking refused ones
+- [Secrets and API connections](/agents/secrets): external APIs that need a key
