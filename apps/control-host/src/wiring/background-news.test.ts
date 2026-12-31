@@ -442,6 +442,15 @@ describe("the last words held", () => {
     expect(await passes()).toEqual([]);
   });
 
+  test("posted once are in no later post", async () => {
+    const at = await held();
+    await session(at, "checkpoint_pending_reason = 'publish_failed'");
+    await postedOnce(at);
+    await says(at, { running: true }, said("Shard 2 passed."));
+    expect(await passes()).toEqual(inThread(at, "Shard 2 passed."));
+    expect(await lastReply(at)).toBe(`${CUT}\n\nShard 2 passed.`);
+  });
+
   test("before the whole result was told are in none", async () => {
     const at = await held();
     await says(at, { running: true }, tells, said("All of it passed."));

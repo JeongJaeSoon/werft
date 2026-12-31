@@ -313,6 +313,28 @@ describe("a DM read as one talk", () => {
       ["Building.", "completed"],
       ["Halfway.\n\nNearly.", "interrupted"],
     ]);
+
+    // What it says of work begun since is an answer of its own.
+    await client.query(
+      `UPDATE events SET created_at = now() - interval '1 minute'
+       WHERE session_id = $1`,
+      [asked.sessionId],
+    );
+    await client.query(
+      `UPDATE checkpoints SET committed_at = now() - interval '30 seconds'
+       WHERE session_id = $1`,
+      [asked.sessionId],
+    );
+    await work.saidAfter(asked.sessionId, 1, "Again.", on);
+    await client.query(
+      `INSERT INTO checkpoints (session_id, revision, manifest_ref,
+         manifest_sha256, committed_at)
+       VALUES ($1, 2, 'ref', 'sha', now() + interval '1 second')`,
+      [asked.sessionId],
+    );
+    expect(
+      linesOf(await talkOf(dm)).filter((line) => /Halfway|Again/.test(line)),
+    ).toEqual(["> Halfway.\n\nNearly.", "> Again."]);
   });
 
   test("tells what a thread's work said on its own after its turn, each once, and nothing after a turn of the thread's own", async () => {
