@@ -197,7 +197,7 @@ For an agent that [answers when called](/integrations/slack-use#turn-it-on-and-o
 
 ## By The Way
 
-For an agent that answers when called, messages posted in an open task's channel thread go through conversation judgment (M1) first. Quick questions that only ask about progress (`How far along is this?`) are answered directly without interrupting the running work.
+For an agent that answers when called, messages posted in an open task's channel thread go through conversation judgment (M1) first. Quick questions that only ask about progress (`How far along is this?`) are answered directly without interrupting the running work. So are requests to read a channel's messages and tell you about them there (`Sum up the latest messages in this channel`). The channels it can read are the same as for a reply without a mention in a thread with no task. A request for the task to do something with those messages goes to the task, which cannot read a channel's messages.
 
 If judgment or the answer turn fails or exceeds the "Judgment wait for a reply to work going on" in the [session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default 30 seconds), mentions proceed to the task session as usual. Stop words bypass the wait and stop the task immediately.
 

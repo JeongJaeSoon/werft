@@ -59,6 +59,7 @@ const request = (
 function doubles(
   options: {
     activeRelease?: unknown;
+    managingTeam?: null;
     queued?: "queued" | "duplicate" | "ended" | Error;
     webRequest?: Awaited<ReturnType<WebInputTurnRetryRequests["webRequestOf"]>>;
     webRequeue?: Awaited<ReturnType<WebInputTurnRetryRequests["webRequeueOf"]>>;
@@ -107,7 +108,11 @@ function doubles(
     },
     agents: {
       get: async () => ({
-        agent: { status: "active", dm_enabled: true },
+        agent: {
+          status: "active",
+          dm_enabled: true,
+          managing_team_id: options.managingTeam,
+        },
         active_settings:
           "activeRelease" in options ? options.activeRelease : release,
       }),
@@ -161,6 +166,16 @@ describe("a web input's turn start", () => {
       now: new Date("2026-12-07T00:00:00.000Z"),
     });
     expect(d.ended).toEqual([]);
+  });
+
+  test("the assistant's turn says that its tasks keep a time, and no other agent's does", async () => {
+    for (const [d, keeps] of [
+      [doubles(), undefined],
+      [doubles({ managingTeam: null }), true],
+    ] as const) {
+      await d.turns.start(request());
+      expect(d.queued[0]?.[0].tasks_keep_times).toBe(keeps);
+    }
   });
 
   test("too long, no active release, a connection gone or a runtime this build does not run: nothing is written", async () => {

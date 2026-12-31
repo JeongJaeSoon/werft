@@ -627,6 +627,12 @@ export const conversationRuntimeTurnSchema = z
      */
     reply_calls_asker: z.literal(true).optional(),
     /**
+     * A task of this turn sets reminders and drafts routines for its person:
+     * the assistant's. Only in a turn handed to a runtime that said it takes
+     * the field (`takes`).
+     */
+    tasks_keep_times: z.literal(true).optional(),
+    /**
      * What to tell a session that goes on when its agent's instructions are
      * not the ones it was given: put ahead of `input`, and left out of a new
      * session, whose `fresh_input` holds the instructions. Only in a turn
@@ -689,6 +695,7 @@ export const CONVERSATION_TURN_TAKES = [
   "tasks_read_files",
   "draft_unclear_tasks",
   "reply_calls_asker",
+  "tasks_keep_times",
   "instructions_notice",
   "instructions_bytes",
   "hide_ask",

@@ -1722,8 +1722,9 @@ export type RouteDeclaration = {
   form?: true;
   // The body is one file's bytes, its name in `UPLOAD_NAME_HEADER`.
   upload?: true;
-  // Takes `TIME_ZONE_HEADER`: what it queues counts its days in that zone.
-  timeZone?: true;
+  // Takes `TIME_ZONE_HEADER`: what it queues counts its days in that zone, or
+  // what this says of it.
+  timeZone?: true | string;
   // Parsed with the body schema by openapi.test.ts.
   requestExample?: unknown;
   success:
@@ -10951,6 +10952,8 @@ export const API_ROUTE_DECLARATIONS = [
     summary: "Network access: the requests to allow an address",
     description: `${EGRESS_DESTINATION_MANAGERS} The workspace's open requests (\`state\` \`open\`, the default) or its allowed, returned and cancelled ones (\`closed\`), with every agent's ask and \`last_returned\`, the latest earlier request for the same host:port that was returned. \`open_count\` is how many are open, whatever the page. ${EGRESS_RECORDED_DENIED_TURNS} ${EGRESS_ALLOW_REQUEST_PAGE} Reading changes nothing.`,
     auth: "session",
+    timeZone:
+      "The IANA name of the time zone the reader is in, such as `Asia/Seoul`: `first_denied_on` and `last_denied_on` are the dates there. Without it, or with a name that is not known, they are UTC dates.",
     query: "ListEgressAllowRequestsQuery",
     success: {
       status: 200,
@@ -18899,7 +18902,9 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
       in: "header",
       required: false,
       description:
-        'The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser\'s. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender\'s Slack profile, or in UTC.',
+        typeof route.timeZone === "string"
+          ? route.timeZone
+          : 'The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser\'s. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender\'s Slack profile, or in UTC.',
       schema: { type: "string" },
     });
   }

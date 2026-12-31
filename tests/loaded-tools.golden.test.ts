@@ -13,6 +13,7 @@ import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import {
   givingToolDefinitions,
   handoffPart,
+  talkRecordToolDefinition,
   WERFT_MCP_INSTRUCTIONS,
 } from "@werft-ai/platform";
 import { werftMcpParts } from "../apps/control-host/src/api/routes/extensions/builtin/werft-mcp.ts";
@@ -100,7 +101,10 @@ const called = (place: "channel" | "dm") =>
     ],
     wait_tools: [CONVERSATION_WAIT_TOOL],
     scheduled_work_tools: [SCHEDULED_WORK_TOOL],
-    handoff_tools: givingToolDefinitions(),
+    handoff_tools: [
+      ...givingToolDefinitions(),
+      ...(place === "dm" ? [talkRecordToolDefinition()] : []),
+    ],
     channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],
     tasks_read_files: true,
     ...(place === "channel" ? { reply_calls_asker: true } : {}),
@@ -131,7 +135,7 @@ const PLACES: Record<string, () => Row> = {
       decision_tools: [...WEB_INPUT_TURN_DECISIONS],
       channel_read_tools: ["read_channel"],
       tasks_read_files: true,
-      draft_unclear_tasks: true,
+      handoff_tools: [talkRecordToolDefinition()],
     }),
 };
 

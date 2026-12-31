@@ -44,6 +44,7 @@ import {
   stopKeyedAfter,
   stoppedWork,
   TERMINATE,
+  waitsForPerson,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
@@ -248,6 +249,15 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         ...stopped,
         emergencyStopHolds: await emergencyStopHolds(db, sessionId),
       };
+    },
+
+    async waitsForPerson(sessionId) {
+      const [session] = rowsOf<{ waits: boolean }>(
+        await db.execute(sql`SELECT ${waitsForPerson(db)} AS waits
+          ${fromSessions("sessions")}
+          WHERE sessions.id = ${sessionId}::uuid`),
+      );
+      return session?.waits === true;
     },
 
     async viewsOnly(sessionId, userId) {

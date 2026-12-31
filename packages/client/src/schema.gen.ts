@@ -70927,7 +70927,10 @@ export interface operations {
                 limit?: number;
                 state?: "open" | "closed";
             };
-            header?: never;
+            header?: {
+                /** @description The IANA name of the time zone the reader is in, such as `Asia/Seoul`: `first_denied_on` and `last_denied_on` are the dates there. Without it, or with a name that is not known, they are UTC dates. */
+                "x-time-zone"?: string;
+            };
             path?: never;
             cookie?: never;
         };

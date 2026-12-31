@@ -38,9 +38,16 @@ async function runUntil(
   env: Record<string, string>,
   needle: string,
   times = 1,
+  bunFlags: string[] = [],
 ) {
   const child = Bun.spawn(
-    [process.execPath, "run", `${import.meta.dir}/main.ts`, ...args],
+    [
+      process.execPath,
+      "run",
+      ...bunFlags,
+      `${import.meta.dir}/main.ts`,
+      ...args,
+    ],
     {
       env: { PATH: process.env.PATH ?? "", ...env },
       stdout: "pipe",
@@ -188,6 +195,19 @@ describe("control host executable", () => {
   test("the scheduler loop names a removed turn tool call count once, not once per pass", async () => {
     const dir = await mkdtemp(join(tmpdir(), "control-host-scheduler-"));
     try {
+      // The loop waits 5s between two passes: skip the first such wait. Later
+      // ones stay, so no third pass gets in before the loop is stopped.
+      const skipWait = join(dir, "skip-first-wait.js");
+      await writeFile(
+        skipWait,
+        `const real = globalThis.setTimeout;
+        let skipped = false;
+        globalThis.setTimeout = (run, ms, ...rest) => {
+          if (ms !== 5000 || skipped) return real(run, ms, ...rest);
+          skipped = true;
+          return real(run, 0, ...rest);
+        };`,
+      );
       // Nothing answers on the address: every pass fails. The second pass has
       // said all it says by the time it fails.
       const seen = await runUntil(
@@ -205,6 +225,7 @@ describe("control host executable", () => {
         },
         " pass failed",
         2,
+        ["--preload", skipWait],
       );
       expect(seen.split(" pass failed").length - 1).toBe(2);
       expect(
