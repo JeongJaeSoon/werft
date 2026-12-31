@@ -294,6 +294,8 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       own,
       ...asked.filter((_, index) => !parts[index]?.optionalTools),
     ]);
+    // Only an optional part waits on it; the listing fails by `own` below.
+    needed.catch(() => {});
     const [tools, ...others] = await Promise.all([
       own,
       ...parts.map(({ url, optionalTools }, index) => {
@@ -302,7 +304,9 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
           ? listing
           : listedSoonAfter(needed, listing, (late) => {
               came.set(url, late);
-              relay.sendToolListChanged();
+              // The server's own: `McpServer`'s leaves its promise to no one,
+              // and the engine may be gone by now.
+              relay.server.sendToolListChanged().catch(() => {});
             });
       }),
     ]);

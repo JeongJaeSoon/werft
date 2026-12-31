@@ -254,7 +254,6 @@ export type RuntimeBindings = {
 /** A piece of the platform's own wording to the engine. */
 export type InstructionPart = { text: string };
 
-/** A remote MCP server, reached through the egress proxy with the attempt's token. */
 /** Another server one registered server stands for. */
 export type McpServerPart = {
   /** The egress proxy's route for it. */
@@ -266,6 +265,7 @@ export type McpServerPart = {
   optionalTools?: readonly string[];
 };
 
+/** A remote MCP server, reached through the egress proxy with the attempt's token. */
 export type PlatformMcpServer = {
   name: string;
   /** What the server is for the fingerprint: its release binding. */
