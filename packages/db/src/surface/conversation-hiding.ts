@@ -1181,7 +1181,7 @@ export function createPostgresConversationHiding(
       );
       if (row === null) {
         const may = (refusal: HidingRights["hide"]) =>
-          found.seen && !rights.writtenReason && refusal === null;
+          found.seen && refusal === null;
         return {
           ...none,
           mayHide: may(rights.hide),

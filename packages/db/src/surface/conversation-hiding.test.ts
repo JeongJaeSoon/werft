@@ -210,9 +210,7 @@ describe("what is hidden with a conversation", () => {
           outcome: "done",
         });
         expect(await all()).toEqual([true, true, true, true]);
-        expect(await restore(hider, hiddenId)).toBe("done");
-        expect(await all()).toEqual([false, false, true, false]);
-
+        // Whose the other is need not wait for the conversation's.
         const other = kind === "a 1:1" ? world.admin : world.member;
         const { items } = await store.list({
           ...actIn(world, other),
@@ -221,6 +219,8 @@ describe("what is hidden with a conversation", () => {
         });
         const left = items.find((item) => item.nameId === apart)?.id ?? "";
         expect(await restore(other, left)).toBe("done");
+        expect(await all()).toEqual([true, true, false, true]);
+        expect(await restore(hider, hiddenId)).toBe("done");
         expect(await all()).toEqual([false, false, false, false]);
       }
     },
@@ -712,6 +712,16 @@ describe("what who opens a conversation is told", () => {
     expect([told?.id, told?.restoredBy]).toEqual([null, "owner"]);
     const other = await person(db, world.workspaceId, "owner");
     expect((await toldOf(other, copy)).hidden).toBeNull();
+  });
+
+  test("[보안] an owner who sees a copy alone is offered nothing of the 1:1 it came from", async () => {
+    const dm = await hidingDm(db, world);
+    await copyOf(db, world, dm.sessionId, world.admin);
+    expect(await toldOf(world.admin, dm.sessionId)).toEqual({
+      mayHide: false,
+      mayDelete: false,
+      hidden: null,
+    });
   });
 
   test("whose 1:1 it is may hide it from its menu, and is then told how it stands, in their DM as well", async () => {

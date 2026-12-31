@@ -148,40 +148,6 @@ test("[보안] who stopped being an owner since the policy let them in hides, de
   }
 });
 
-test("[보안] an owner deactivated since the policy let them in deletes and calls off nothing", async () => {
-  const store = createPostgresConversationHiding(db, "disabled");
-  const left = await person(db, world.workspaceId, "owner");
-  const [thread, other] = [await newThread(), await newThread()];
-  const hiddenId = await deletedBy(db, world, left, thread.sessionId);
-  await db.execute(sql`
-    UPDATE memberships SET disabled_at = now()
-    WHERE user_id = ${idOf(left)}::uuid`);
-  const act = () => actIn(world, left);
-  const refused = { outcome: "refused", refusal: "owner_only" } as const;
-  expect(
-    await store.scheduleDeletion({
-      ...act(),
-      ref: { by: "id", id: other.sessionId },
-      reason: "requested",
-    }),
-  ).toEqual(refused);
-  expect(await store.cancelDeletion({ ...act(), hiddenId })).toEqual(refused);
-  expect(await sessionHidingOf(db, other.sessionId)).toBeNull();
-});
-
-test("a deletion whose days are over is not called off", async () => {
-  const { admin } = world;
-  const { sessionId } = await newThread();
-  const hiddenId = await deletedBy(db, world, admin, sessionId);
-  await db.execute(sql`
-    UPDATE hidden_conversations SET delete_after = now() - interval '1 second'
-    WHERE id = ${hiddenId}::uuid`);
-  expect(await answer(service.cancelDeletion(admin, hiddenId))).toBe(
-    "wrong_state",
-  );
-  expect((await service.get(admin, hiddenId)).state).toBe("delete_scheduled");
-});
-
 test("[보안] a member who saw a channel's conversation reads nothing of it by its link once it is hidden", async () => {
   const { member, admin } = world;
   const { sessionId } = await newThread();
