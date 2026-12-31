@@ -152,6 +152,7 @@ import {
   wireGitHubMcp,
   wireGitHubRegistry,
 } from "../wiring/github-api.ts";
+import { startMentions } from "../wiring/github-mentions.ts";
 import { wireGitHubWork } from "../wiring/github-work.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
@@ -1555,6 +1556,16 @@ const interrupts = createInterruptService({
   authorization,
   store: createPostgresTurnInterrupts(db, { logger }),
 });
+const mentions = startMentions({
+  ...judging,
+  gate: github,
+  sessions,
+  authorization,
+  interrupts,
+  checkText,
+  consoleOrigin,
+  egressUrl: judgeEgressUrl,
+});
 const shutdown = createShutdown({ logger });
 shutdown.stopWaiting.addEventListener("abort", () => carryStop.abort(), {
   once: true,
@@ -1996,6 +2007,7 @@ const app = createApiApp({
           });
         },
         pullRequestSignalled: dueReads.signalled,
+        wordsWritten: mentions.wordsWritten,
         log: githubWebhookDeliveries,
         logFailed: (error) =>
           logger.warn("A GitHub webhook delivery was not logged", {
@@ -2272,6 +2284,7 @@ onStopSignals(
         ...packageSecurity.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         ...dueReads.closing,
+        ...mentions.closing,
         ...slackFiles.loops,
         { name: "handoffs", close: () => handoffPass.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },

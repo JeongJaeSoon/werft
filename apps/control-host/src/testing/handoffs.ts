@@ -72,7 +72,11 @@ async function agentIn(db: Database, workspaceId: string) {
 
 export function handoffSessions(
   db: Database,
-  { storageLimitBytes = 1e15, authorization = databasePolicy(db) } = {},
+  {
+    storageLimitBytes = 1e15,
+    authorization = databasePolicy(db),
+    catalog: on = catalog,
+  } = {},
 ): SessionService {
   return createSessionService({
     place: { observe: async () => {} },
@@ -85,8 +89,8 @@ export function handoffSessions(
     inputs: createPostgresSessionUnitOfWork(db),
     controls: createPostgresSessionControl(db),
     reader: createPostgresSessionReader(db),
-    catalog,
-    releases: sessionReleases(db, catalog),
+    catalog: on,
+    releases: sessionReleases(db, on),
   });
 }
 

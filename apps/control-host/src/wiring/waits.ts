@@ -12,12 +12,14 @@ import {
 } from "@werft-ai/db";
 import {
   createPostgresCiStopStore,
+  createPostgresMentionStore,
   signalWork,
 } from "@werft-ai/db/github-work";
 import {
   type AuthorizationPolicy,
   createAccountNoticeService,
   createAgentLineOf,
+  createCallsOfReview,
   createCiStopNotes,
   createEndingNoticeService,
   createPendingRequestService,
@@ -25,6 +27,7 @@ import {
   createStoppedWaitService,
   createWaitGitHubReader,
   createWaitReadPass,
+  type GitHubMentionGate,
   type SecretBox,
   type SessionToolsGate,
   WAITS,
@@ -75,11 +78,13 @@ export const waitReaderOf = (
   db: Database,
   gate: WaitGate,
   tools: SessionToolsGate,
+  callsOfReview?: ReturnType<typeof createCallsOfReview>,
 ) =>
   createWaitGitHubReader({
     gate,
     tools,
     quota: createPostgresSessionOutcomes(db),
+    ...(callsOfReview === undefined ? {} : { callsOfReview }),
   });
 
 /**
@@ -89,7 +94,7 @@ export const waitReaderOf = (
  */
 export function startDueReads(
   db: Database,
-  gate: WaitGate & EndingReadDeps["gate"],
+  gate: WaitGate & EndingReadDeps["gate"] & GitHubMentionGate,
   tools: SessionToolsGate,
   members: ReadPassDeps["members"],
   logger: ReadPassDeps["logger"] & EndingReadDeps["logger"],
@@ -103,7 +108,12 @@ export function startDueReads(
         logger.warn("Wait read failed", { wait_id: id, error: String(error) }),
       () => installationConfigOf(db, logger).sessionBudget(),
     ),
-    reader: waitReaderOf(db, gate, tools),
+    reader: waitReaderOf(
+      db,
+      gate,
+      tools,
+      createCallsOfReview({ store: createPostgresMentionStore(db), gate }),
+    ),
     members,
     logger,
   }).start();

@@ -6,6 +6,7 @@ import {
   createPostgresWorkReadStore,
   type Database,
 } from "@werft-ai/db";
+import { worksForMention } from "@werft-ai/db/github-work";
 import {
   askerCaller,
   createSessionStop,
@@ -103,13 +104,15 @@ export function saidWorkParts(
     }),
   ];
   // The assistant has tools of its own for its person's routines, and hands
-  // no work on that could be stopped.
+  // no work on that could be stopped. A comment on GitHub has neither: both
+  // are asked for in Slack or the console.
   return parts.map(({ tools = [], ...part }) => ({
     ...part,
     tools: tools.map((tool) => ({
       ...tool,
       availableTo: async (call: WerftMcpCall) =>
         !(await assistant.availableTo(call.sessionId)) &&
+        !(await worksForMention(db, call.sessionId)) &&
         (tool.availableTo === undefined || (await tool.availableTo(call))),
     })),
   }));
