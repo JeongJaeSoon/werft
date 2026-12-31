@@ -240,7 +240,13 @@ function progressLine(
     case "source_deleted":
       return { text: line(say("sourceDeleted"), slackClock(nowSeconds)) };
     case "idle":
-      return { text: line(say("done"), updated) };
+      return {
+        text: line(
+          say("done"),
+          ...(detail === "left_on" ? [say("leftOnStopped")] : []),
+          updated,
+        ),
+      };
     case "closed":
       return {
         text:

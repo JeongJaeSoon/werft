@@ -1079,7 +1079,10 @@ async function enqueueAfterTurnReply(
   >,
   reply: SurfaceAfterTurnReply,
 ): Promise<boolean> {
-  const said = finalReplyText(reply.events);
+  const said = reply.said
+    .map(finalReplyText)
+    .filter((words) => words !== "")
+    .join("\n\n");
   if (said === "") return false;
   const link_url = sessionUrl(deps.consoleOrigin, reply.sessionId);
   const locale = reply.locale ?? DEFAULT_USER_LOCALE;
@@ -1090,11 +1093,12 @@ async function enqueueAfterTurnReply(
       : null;
   const lead = [
     ...(asker === null ? [] : [mention(asker)]),
-    ...(reply.telling === "ended"
-      ? [SLACK_OUTBOX_MESSAGES[locale].afterTurn]
-      : reply.telling === "running"
-        ? [slackWerftWord(locale, "background")]
-        : []),
+    ...{
+      ended: [SLACK_OUTBOX_MESSAGES[locale].afterTurn],
+      running: [slackWerftWord(locale, "background")],
+      stopped: [slackWerftWord(locale, "backgroundCut")],
+      last: [],
+    }[reply.telling],
   ].join(" ");
   const result = await deps.outbox.enqueue({
     workspaceId: reply.workspaceId,

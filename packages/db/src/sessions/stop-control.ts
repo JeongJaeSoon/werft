@@ -358,9 +358,13 @@ export function createPostgresSessionStops(
           )
           .orderBy(desc(turns.sequence))
           .limit(1);
-        // With no turn open, what the last one left running is the work.
+        // With no turn open, what the last one left running is the work, for
+        // whoever may stop a turn.
         const behind =
-          running === undefined && holds
+          running === undefined &&
+          askedAs === undefined &&
+          !input.restart &&
+          input.archived === undefined
             ? await backgroundWorkOf(tx, session)
             : null;
         const runningTurnId =

@@ -78,6 +78,7 @@ import {
   enqueueNoApproverNotice,
   sessionNoticeThread,
 } from "./action-notices.ts";
+import { progressSaysLeftOnStopped } from "./held-posts.ts";
 import { enqueueIsolationLoweredDms } from "./isolation-lowered-notices.ts";
 import { redrawParkedCards } from "./parked-card-redraws.ts";
 import { enqueueSignalDms } from "./session-signals-notices.ts";
@@ -327,10 +328,11 @@ export function enqueueCheckpointUnrestoredNotices(
 }
 
 /** The thread hears that background work was stopped to hand the slot on. */
-export function enqueueSeatStopNotices(
+export async function enqueueSeatStopNotices(
   tx: Database,
   input: { sessionId: string; attemptId: string },
 ): Promise<number> {
+  if (await progressSaysLeftOnStopped(tx, input.sessionId)) return 0;
   return enqueueThreadNotice(tx, input.sessionId, {
     tells: "session.seat_stopped",
     text: seatStopNoticeText,

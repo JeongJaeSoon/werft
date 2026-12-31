@@ -382,6 +382,7 @@ describe("a post that throws as it is queued", () => {
         resultSequence,
         resultId: String(resultSequence),
         telling: "ended" as const,
+        said: [turn(link).events],
       }),
     );
     const due: Partial<SurfaceOutboxDue> = {
@@ -557,6 +558,8 @@ describe("a post of every step", () => {
       ...turn("a"),
       resultSequence: 7,
       resultId: "7",
+      telling: "ended",
+      said: [turn("a").events],
     }),
     step("unpromptedRequests", "prompt:a:request-1", {
       ...place("a"),

@@ -55,6 +55,7 @@ const dmTalkItemSchema = z.discriminatedUnion("kind", [
       session_id: sessionIdSchema,
       turn_id: turnIdSchema,
       sent_at: timestampSchema,
+      /** The turn's; of what was said after it, how the work it left ended. */
       status: z.enum(TERMINAL_TURN_STATUS_VALUES),
       /** Null when it said nothing, or Slack deleted what it answers. */
       text: z.string().nullable(),

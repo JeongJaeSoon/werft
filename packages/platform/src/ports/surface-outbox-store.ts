@@ -901,13 +901,13 @@ export type SurfaceAfterTurnReply = SurfaceLinkedTurnTarget & {
   resultSequence: number;
   /** The ending result's event id: where the next page starts. */
   resultId: string;
-  /** No work is left, some is, or it ended and these were the last words. */
-  telling: "ended" | "running" | "last";
+  /** No work is left, some is, it ended with no word, or was stopped first. */
+  telling: "ended" | "running" | "last" | "stopped";
   /**
-   * The top-level assistant and tool_use payloads after the previous such
-   * result of the turn and up to this one, in order.
+   * The top-level assistant and tool_use payloads up to this result, in order;
+   * of work stopped, those up to each earlier one not told yet before them.
    */
-  events: { type: string; payload: unknown }[];
+  said: { type: string; payload: unknown }[][];
 };
 
 /**

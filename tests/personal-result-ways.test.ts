@@ -203,6 +203,8 @@ const READER_WAYS: Record<string, string> = {
   "sessions/turn-timing.ts": FIGURES,
   "sessions/worker-unit-of-work.ts": ITSELF,
   "surface/bot-talk-facts.ts": ITSELF,
+  // Which answers one post tells, and nothing in them.
+  "surface/held-posts.ts": FIGURES,
   // Which event the answer was, and nothing in it.
   "surface/late-answers.ts": FIGURES,
   "usage/session-figures.ts": FIGURES,

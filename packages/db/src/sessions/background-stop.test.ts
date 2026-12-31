@@ -30,6 +30,7 @@ import {
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import { controlIntents, turns } from "../schema.ts";
+import { moveToChannel } from "../testing/channel-session.ts";
 import { finalizeTurn, testWorkerGateway } from "../testing/gateway.ts";
 import { newWorkspaceAdmin, person } from "../testing/people.ts";
 import {
@@ -378,6 +379,27 @@ test("work that goes on is shown as running again, and its end later is no stop"
 });
 
 describe("who may stop it", () => {
+  test("whoever may stop a turn at work stops what it left running, from the thread as from the console", async () => {
+    const from = async (at: Promise<Running>) => {
+      const worker = await at;
+      await moveToChannel(db, worker.sessionId, "public_channel");
+      const member = await person(db, owner.ownerId, "member");
+      const stopped = await createPostgresSessionStops(db).cancelQueued({
+        principal: member,
+        sessionId: worker.sessionId,
+        idempotencyKey: randomUUID(),
+      });
+      return { worker, member, stopped };
+    };
+    const names = { outcome: "cancelled", runningTurnId: "1", turnAlone: true };
+    expect((await from(running())).stopped).toMatchObject(names);
+    const left = await from(leftRunning());
+    expect(left.stopped).toMatchObject(names);
+    expect(await stops(left.worker, left.member)).toMatchObject({
+      receipt_status: "accepted",
+    });
+  });
+
   test.each([
     ["a turn at work", () => running()],
     ["what it left running", () => leftRunning()],

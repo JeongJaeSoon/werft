@@ -275,6 +275,46 @@ describe("a DM read as one talk", () => {
     expect(linesOf(await talkOf(dm))).toEqual([...told, "> Built."]);
   });
 
+  test("tells all that was held of work that was stopped as one answer cut short, though the next turn was cancelled", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "build it");
+    await ended(asked.sessionId, 1, "Building.");
+    await client.query(
+      `UPDATE sessions s SET checkpoint_pending_reason = 'background_writer',
+         checkpoint_pending_attempt_id = (SELECT attempt_id FROM turns t
+           WHERE t.session_id = s.id AND t.sequence = 1)
+       WHERE s.id = $1`,
+      [asked.sessionId],
+    );
+    const on = { running: true, failed: false };
+    await work.saidAfter(asked.sessionId, 1, "Halfway.", on);
+    await work.saidAfter(asked.sessionId, 1, "Nearly.", on);
+    await client.query(
+      `INSERT INTO turns (session_id, sequence, message, status, attempt_id, ended_at)
+       SELECT session_id, 2, 'how is it?', 'cancelled', attempt_id, now()
+       FROM turns WHERE session_id = $1 AND sequence = 1`,
+      [asked.sessionId],
+    );
+    expect(linesOf(await talkOf(dm))).toEqual(["build it", "> Building."]);
+    await client.query(
+      `INSERT INTO checkpoints (session_id, revision, manifest_ref,
+         manifest_sha256, committed_at)
+       VALUES ($1, 1, 'ref', 'sha', now() + interval '1 second')`,
+      [asked.sessionId],
+    );
+    const { items } = await talkOf(dm);
+    expect(
+      items.flatMap((item) =>
+        item.kind === "answer" && item.turn_id === "1"
+          ? [[item.text, item.status]]
+          : [],
+      ),
+    ).toEqual([
+      ["Building.", "completed"],
+      ["Halfway.\n\nNearly.", "interrupted"],
+    ]);
+  });
+
   test("tells what a thread's work said on its own after its turn, each once, and nothing after a turn of the thread's own", async () => {
     const dm = await world.person({ linked: false });
     const asked = await askedFor(dm, "build it");

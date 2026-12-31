@@ -37,7 +37,6 @@ import {
 } from "../routines/index.ts";
 import {
   actionableOfSession,
-  afterTurnEvents,
   afterTurnResultOf,
   afterTurnResults,
   afterTurnTelling,
@@ -47,8 +46,10 @@ import {
   finalAnswers,
   fromSessions,
   handedFilesOf,
+  heldWith,
   LAST_TURN_CUT_OFF,
   previousAfterTurnResult,
+  saidAfterTurn,
   sessionAlias,
   sessionCleanedUp,
   sessionNeedsInput,
@@ -234,7 +235,7 @@ type Answers = Map<
   Pick<
     Extract<DmTalkItem, { kind: "answer" }>,
     "text" | "sent_files" | "files_withheld" | "slack_late"
-  >
+  > & { status?: "interrupted" }
 >;
 
 /** What each turn answered, and the files with it that people are given; no word of either for one whose own source Slack deleted. */
@@ -324,11 +325,14 @@ async function saidAfterTurns(
     turn_id: number;
     attempt_id: string;
     late: boolean;
+    held: { id: number; previous: number | null }[] | null;
   }>(
     await db.execute(sql`
       SELECT e.id, ${previousAfterTurnResult("e")} AS previous_id,
         e.session_id, et.id AS turn_id, e.attempt_id,
-        ${afterTurnAnswerLate()} AS late
+        ${afterTurnAnswerLate()} AS late,
+        CASE WHEN ${afterTurnTelling("e")} = 'stopped'
+          THEN ${heldWith("e")} END AS held
       ${afterTurnResults("e", "et")}
       WHERE e.id = ANY(${`{${results.join(",")}}`}::bigint[])
         AND ${directSourceDeletedAt(sql`et.sources`, sql`${workspaceId}::uuid`)}
@@ -337,26 +341,33 @@ async function saidAfterTurns(
   const together = oneRead(db);
   const said = await Promise.all(
     rows.map((row) =>
-      afterTurnEvents(together, {
+      saidAfterTurn(together, {
         sessionId: row.session_id,
         resultId: row.id,
         previousId: row.previous_id,
         turnRowId: row.turn_id,
         attemptId: row.attempt_id,
+        held: row.held,
       }),
     ),
   );
   const answers: Answers = new Map();
   for (const [index, row] of rows.entries()) {
-    const text = finalReplyText(
-      (said[index] ?? []).reverse().map(({ payload, neutral }) => ({
-        payload: withStoredNeutralFields(payload, neutral),
-      })),
-    );
+    const text = (said[index] ?? [])
+      .map((events) =>
+        finalReplyText(
+          events.map(({ payload, neutral }) => ({
+            payload: withStoredNeutralFields(payload, neutral),
+          })),
+        ),
+      )
+      .filter((words) => words !== "")
+      .join("\n\n");
     if (text === "") continue;
     answers.set(String(row.id), {
       text,
       ...(row.late && { slack_late: true }),
+      ...(row.held !== null && { status: "interrupted" }),
     });
   }
   return answers;

@@ -243,6 +243,11 @@ describe("a thread's progress message", () => {
     ["done and closed", "closed:3", `마침 · ${UPDATED}`],
     ["failed or cut off", "idle:3:cut", `멈춤 · ${UPDATED}`],
     [
+      "done, and what it left on was stopped",
+      "idle:3:left_on",
+      `마침 · 켜 둔 배경 명령은 멈췄습니다. · ${UPDATED}`,
+    ],
+    [
       "stopped",
       `stopped:2:${NOW}~4`,
       `${at(NOW, "05:05")}에 멈췄어요 · 이어서 하려면 에이전트를 멘션하세요`,

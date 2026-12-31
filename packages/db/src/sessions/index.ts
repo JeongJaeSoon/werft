@@ -10,6 +10,7 @@ export {
   type StoredAddressRequest,
   toldInTurns,
 } from "./address-requests.ts";
+export { saidAfterTurn } from "./after-turn-said.ts";
 export type {
   ApprovalWaitNotice,
   ApprovalWaitNotices,
@@ -61,8 +62,9 @@ export {
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export {
   afterTurnTelling,
-  backgroundCutMark,
+  backgroundEndMark,
   backgroundMark,
+  heldWith,
 } from "./background-news.ts";
 export {
   backgroundWork,
@@ -562,7 +564,6 @@ export { turnInterruptPending } from "./turn-interrupts.ts";
 export {
   type AfterTurnResultAlias,
   actorOfTurn,
-  afterTurnEvents,
   afterTurnResultOf,
   afterTurnResultSays,
   afterTurnResults,
@@ -696,6 +697,8 @@ export {
   personStopMark,
   pickedUpMark,
   sessionHoldMark,
+  workEndMark,
+  workUnfinished,
 } from "./work-standing.ts";
 export type { WorkerSources } from "./worker-sources.ts";
 export {

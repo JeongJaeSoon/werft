@@ -31,7 +31,10 @@ import { redrawParkedCards } from "./parked-card-redraws.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import { slackSessionPurgeParticipation } from "./session-purge-participation.ts";
 import { sessionSlackPlace } from "./session-slack-place.ts";
-import { createPostgresSlackFinishTells } from "./slack-finish-tells.ts";
+import {
+  createPostgresSlackFinishTells,
+  forgetEndedFinishTells,
+} from "./slack-finish-tells.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import {
   holdSlackRequestMark,
@@ -924,12 +927,30 @@ describe("the agent's emoji on the message that asked", () => {
     },
   );
 
-  test.each([
-    ["ended", false, "white_check_mark"],
-    ["failed", true, "warning"],
-  ] as const)(
-    "of work that runs on behind its turn, it changes once that %s",
-    async (_how, failed, wanted) => {
+  /** What its engine, or its worker, said last of the work. */
+  type LastSaid = readonly [type: string, payload: Record<string, unknown>];
+  const stopped = (reason?: string): LastSaid => [
+    "system",
+    {
+      type: "system",
+      subtype: "background_tasks_stopped",
+      commands: ["npm test"],
+      ...(reason && { reason }),
+    },
+  ];
+  test.each<[string, LastSaid | null, "white_check_mark" | "warning"]>([
+    [
+      "ended",
+      ["result", { background: { failed: false } }],
+      "white_check_mark",
+    ],
+    ["failed", ["result", { background: { failed: true } }], "warning"],
+    ["was idle too long", stopped(), "warning"],
+    ["gave its seat up", stopped("seat_handover"), "warning"],
+    ["went with its worker", null, "warning"],
+  ])(
+    "of work that runs on behind its turn, it changes once that %s, and so does what the bell tells",
+    async (_how, last, wanted) => {
       await asked(work, { status: "running" });
       const attempt = randomUUID();
       await client.query(
@@ -950,21 +971,50 @@ describe("the agent's emoji on the message that asked", () => {
         [work.session, attempt],
       );
       expect(await due()).toEqual([]);
+      const tells = createPostgresSlackFinishTells(db);
+      const asksToBeTold = () =>
+        tells.tellWhenDone({
+          workspaceId: WORKSPACE,
+          teamId: "T1",
+          channelId: work.channel,
+          agentId: AGENT,
+          ts: work.thread,
+          slackUserId: "U0BELL",
+        });
+      const waiting = async () => {
+        await forgetEndedFinishTells(db, sql`true`);
+        return (await db.select().from(schema.slackFinishTells)).length;
+      };
+      await asksToBeTold();
+      expect(await waiting()).toBe(1);
 
-      await client.query(
-        `INSERT INTO events (session_id, turn_id, attempt_id, source_sequence,
-           type, payload, neutral)
-         SELECT session_id, id, attempt_id, 1, 'result',
-           jsonb_build_object('background', jsonb_build_object('failed', $2::boolean)),
-           '{"after_turn": true}'
-         FROM turns WHERE session_id = $1`,
-        [work.session, failed],
-      );
-      await client.query(
-        "UPDATE sessions SET checkpoint_pending_reason = NULL WHERE id = $1",
-        [work.session],
-      );
+      if (last === null) {
+        await client.query(
+          "UPDATE sessions SET execution_id = NULL WHERE id = $1",
+          [work.session],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO events (session_id, turn_id, attempt_id, source_sequence,
+             type, payload, neutral)
+           SELECT session_id, id, attempt_id, 1, $2, $3::jsonb,
+             '{"after_turn": true}'
+           FROM turns WHERE session_id = $1`,
+          [work.session, last[0], JSON.stringify(last[1])],
+        );
+        await client.query(
+          "UPDATE sessions SET checkpoint_pending_reason = NULL WHERE id = $1",
+          [work.session],
+        );
+      }
       expect((await oneDue()).wanted).toBe(wanted);
+      await client.query(
+        "UPDATE turns SET ended_at = now() - interval '1 hour'",
+      );
+      const done = wanted === "white_check_mark";
+      const [told] = await tells.due(10);
+      if (told !== undefined) expect(told.done).toBe(done);
+      expect(await waiting()).toBe(done ? 0 : 1);
     },
   );
 

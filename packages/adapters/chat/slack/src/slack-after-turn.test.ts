@@ -38,7 +38,7 @@ const reply = (
   resultSequence: 7,
   resultId: String(over.resultSequence ?? 7),
   telling: "ended",
-  events: [said("The build passed.")],
+  said: [[said("The build passed.")]],
   ...over,
 });
 
@@ -118,6 +118,26 @@ test.each(["ko", "en", "ja"] as const)(
   },
 );
 
+test.each(["ko", "en", "ja"] as const)(
+  "%s: of work that was stopped it says so first, then all that was said of it, in order",
+  async (locale) => {
+    const { rows } = await rowsFor([
+      reply({
+        locale,
+        telling: "stopped",
+        said: [
+          [said("Checking."), tool, said("Shard 1 passed.")],
+          [tool],
+          [said("Shard 2 passed.")],
+        ],
+      }),
+    ]);
+    expect(rows.map((row) => row.body.text)).toEqual([
+      `<@U0ASKER> ${SLACK_WERFT_LINE[locale].backgroundCut}\n\nShard 1 passed.\n\nShard 2 passed.`,
+    ]);
+  },
+);
+
 test("each answer is keyed by its own result, so two answers are two posts and the same one again is one", () => {
   expect(slackAfterTurnDedupeKey("link-1", 2, 7)).toBe("after_turn:link-1:2:7");
   expect(slackAfterTurnDedupeKey("link-1", 2, 9)).not.toBe(
@@ -129,9 +149,9 @@ test("each answer is keyed by its own result, so two answers are two posts and t
 
 test("the text is what the engine said after its last tool call; an answer with none posts nothing", async () => {
   const { rows, count } = await rowsFor([
-    reply({ events: [said("Checking."), tool, said("All green.")] }),
-    reply({ resultSequence: 9, events: [said("Looking."), tool] }),
-    reply({ resultSequence: 11, events: [] }),
+    reply({ said: [[said("Checking."), tool, said("All green.")]] }),
+    reply({ resultSequence: 9, said: [[said("Looking."), tool]] }),
+    reply({ resultSequence: 11, said: [[]] }),
   ]);
   expect(count).toBe(1);
   expect(rows.map((row) => row.body.text)).toEqual([
@@ -142,9 +162,9 @@ test("the text is what the engine said after its last tool call; an answer with 
 test("answers found to have nothing to say are paged past, so a later one still goes", async () => {
   const { rows, count } = await rowsFor(
     [
-      reply({ resultSequence: 1, events: [said("Looking."), tool] }),
-      reply({ resultSequence: 2, events: [] }),
-      reply({ resultSequence: 3, events: [said("Done.")] }),
+      reply({ resultSequence: 1, said: [[said("Looking."), tool]] }),
+      reply({ resultSequence: 2, said: [[]] }),
+      reply({ resultSequence: 3, said: [[said("Done.")]] }),
     ],
     2,
   );
@@ -166,7 +186,7 @@ test("a pass reads at most its page limit of answers with nothing to say", async
     outbox: {
       afterTurnReplies: async (_limit, after) => {
         pages += 1;
-        return [reply({ resultSequence: Number(after ?? 0) + 1, events: [] })];
+        return [reply({ resultSequence: Number(after ?? 0) + 1, said: [[]] })];
       },
       enqueue: async () => "enqueued" as const,
     },
