@@ -290,7 +290,9 @@ describe("app Dockerfiles", () => {
       return [...files].sort();
     };
     const system = shippedOf("system");
-    const contracts = shippedOf("contracts");
+    const contracts = Map.groupBy(shippedOf("contracts"), (file) =>
+      dirname(file),
+    );
     const { source } = basePins["egress-proxy"];
     expect(source).toContain(
       "sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./apps/egress-proxy \\\n  && sh /tmp/image-prune.sh --delete /app egress-proxy\n",
@@ -306,7 +308,10 @@ describe("app Dockerfiles", () => {
       "COPY --from=deps /app/node_modules/@94soon/secret-filter ./node_modules/@94soon/secret-filter",
       "COPY apps/egress-proxy/src ./src",
       "COPY packages/contracts/package.json ./node_modules/@werft-ai/contracts/",
-      `COPY ${contracts.join(" ")} ./node_modules/@werft-ai/contracts/src/shared/`,
+      ...[...contracts].map(
+        ([directory, files]) =>
+          `COPY ${files.join(" ")} ./node_modules/@werft-ai/${directory.slice("packages/".length)}/`,
+      ),
       "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
       `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,
     ]);

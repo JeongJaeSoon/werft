@@ -327,7 +327,8 @@ await refused(
 await refused(
   "go from an address that is not open",
   `cd go && GOPROXY=${closed} GONOSUMDB='*' GOFLAGS=-mod=mod go mod download github.com/pkg/errors@v0.9.1`,
-  /403|Forbidden/,
+  // go shows the words of the status line without its number.
+  /Get "https:\/\/example\.com\/[^"\n]+": Blocked by Werft/,
 );
 await refused(
   "no way around the proxy",
