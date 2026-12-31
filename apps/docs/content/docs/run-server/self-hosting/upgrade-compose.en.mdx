@@ -85,7 +85,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 - **Current and previous image support window**: the scheduler selects the image matching a checkpoint pointer's runtime combination (engine, SDK, CLI, profile digest scheme) in current → previous order. If neither matches, the session stops in `recovery_required`. The window spans one release; resume or close older-image sessions before the next worker upgrade.
 - **Rolling update order**: migrations and control-host must lead workers so strict APIs do not reject new worker reports. Features such as `billing: none`, session prompts, transcript reasons, and `outputs` write durable DB state, so disabling a setting is not equivalent to rolling back binaries.
 - **Checkpoints and restoration**: incremental bundle chains and release tool lists belong to the restore contract. Formats unknown to an older build fail even when `/readyz` succeeds, and `start_fresh` discards previous context rather than preserving compatibility.
-- **Schemas and running workers**: migrations run before rollout and follow expand → switch → contract. Replacing a worker image does not kill running containers immediately; workers whose isolation stamp changed drain at turn boundaries. After a version upgrade, a worker whose background build was running stays on the old image for up to about 32 minutes. Isolation contract bumps, egress proxy address/credential port changes, and retracted worker images enforce a drain deadline (turn time + `5` minutes), ending overdue turns as `worker_gone` for human resume ([Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)).
+- **Schemas and running workers**: migrations run before rollout and follow expand → switch → contract. Replacing a worker image does not kill running containers immediately; workers whose isolation stamp changed drain at turn boundaries. After a version upgrade, a worker whose background build was running stays on the old image for up to about 32 minutes. Isolation contract bumps, egress proxy address/credential port changes, and retracted worker images enforce a drain deadline (turn time + `5` minutes), ending overdue turns as `worker_gone` for human resume.
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
@@ -280,7 +280,7 @@ From this release, a new session on a repository that GitHub says is 200 MB or l
 
 #### Release that adds the package security screen [#패키지-보안-화면이-생기는-릴리스]
 
-From this release, workspace owners see the [security updates and blocked versions](/run-server/self-hosting/explanation/isolation#vulnerable-packages) of the packages agents install in the console. Nothing has to be done when you upgrade.
+From this release, workspace owners see the [security updates and blocked versions](/agents/web-reading#vulnerable-packages) of the packages agents install in the console. Nothing has to be done when you upgrade.
 
 - **Upgrade the api and the egress proxy before web.** This applies only when you serve the console separately. While the egress proxy is on the previous version, allowed versions stay blocked.
 - The lockfiles of repositories that are already connected are first read within a few minutes of the upgrade. Until then they are not among the security updates.
@@ -296,7 +296,7 @@ From this release, workspace owners see the [security updates and blocked versio
 Do the ones that apply to you. Everyone takes the backup.
 
 1. **An installation that skips `v0.7.0`**: also do what the [`v0.7.0` section says to do before and after upgrading](#v070으로-올리기-전에-할-일). Follow the order in this section.
-2. **An installation with the `Unassigned agents` team**: [check its members and decide who will run it](#모든-팀이-같은-규칙을-따르는-릴리스). If another team should run an agent of this team, change its managing team.
+2. **An installation with the `Unassigned agents` team**: [check its members and decide who will run it](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스). If another team should run an agent of this team, change its managing team.
 3. **Automation that runs on an API key**: [check whose key it uses](#agent-account-sessions).
 4. **Programs that call the API directly, and scripts that run server commands or read the output of `login-recovery.ts`**: fix them using the breaking changes of `v0.8.0` in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) and the [table of removed names](#쓰지-않는-이름과-설정을-api에서-지우는-릴리스).
 5. **Copied sessions**: [download the files you need](#지운-부탁의-파일을-가리는-릴리스).
@@ -308,7 +308,7 @@ Do the ones that apply to you. Everyone takes the backup.
 
 #### The order to upgrade to `v0.8.0` in [#v080으로-올리는-순서]
 
-**Stop all of `api`, `slack` and `scheduler` before migrate.** Do not make the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서). Finish the preparation of [step 1](#1-대상-입력과-백업) and run [`upgrade`](#3-upgrade와-영향-세션) once with the final release file. It stops the servers and the workers, then migrates.
+**Stop all of `api`, `slack` and `scheduler` before migrate.** Do not make the intermediate releases of [step 2](#2-control-host--egress-proxy--worker-순서). Finish the preparation of [step 1](#1-대상-입력과-백업) and run [`upgrade`](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션) once with the final release file. It stops the servers and the workers, then migrates.
 
 - Meanwhile the web and Slack do not answer, nobody can sign in, and running turns can be cut off. Upgrade when few or no turns are running.
 - If it stops partway, fix the cause and run `upgrade` again with the same release file. Do not roll back while it is stopped partway ([when migrate fails](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)).
@@ -567,7 +567,7 @@ If anyone would no longer manage an agent they manage now, migrate fails with th
 - Every team manager becomes a lead. Who was a lead before the upgrade cannot be restored. In the earlier release a lead and a member can do the same.
 - **If you go back and upgrade again, the people you made team members become team managers again.** The second upgrade moves everyone by the same rule as the first. Make them team members once more in each team.
 - Custom roles and their assignments decide the same in the earlier release. Groups that were merged or turned into roles are not split again.
-- **Sessions of the `Unassigned agents` team's agents that are shared with "Responsible team" become shared with that team by name.** Who still sees them is under going back in [the section on every team following the same rules](#모든-팀이-같은-규칙을-따르는-릴리스).
+- **Sessions of the `Unassigned agents` team's agents that are shared with "Responsible team" become shared with that team by name.** Who still sees them is under going back in [the section on every team following the same rules](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스).
 - The last `DELETE` makes the migration run when you upgrade again. If you leave it out, the roles are not moved.
 
 ```sql
@@ -1144,7 +1144,7 @@ Only an installation that uses connected tools or file uploads in Slack channels
 Only an installation with agents that used public package registries as allowed addresses, or one that narrows outbound addresses, has something to do: see below before the upgrade. Public packages that sessions fetch are checked against a list of packages known to be malicious, and installed versions are recorded. Rust (crates.io) and Java (Maven Central) packages now come through public package downloads too.
 
 - **If you used a public registry such as crates.io, Maven Central, npm or PyPI as one of the [allowed addresses](/agents/network-access), turn on "Package registries" in that agent's settings.** A public registry's address does not open directly even when it is an allowed address. Saved entries are not deleted; you may delete them. The npm, PyPI, Go, crates.io and Maven Central sets are gone from **Import a set**.
-- After the egress proxy is upgraded and until the worker is, sessions on a worker of the previous image are refused when they install with cargo, Maven, Gradle, uv, or yarn 2 or later. It works once the session moves to a worker of the new image. [Execution isolation](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem) lists the settings each tool uses and the tools that do not work.
+- After the egress proxy is upgraded and until the worker is, sessions on a worker of the previous image are refused when they install with cargo, Maven, Gradle, uv, or yarn 2 or later. It works once the session moves to a worker of the new image. [When a package tool fails](/agents/web-reading#package-tools) lists the tools that do not work and what to do.
 - uv works from `0.13.13`. If you use an older uv, upgrade it in the image or the project.
 - If you used yarn 1 with `registry.npmjs.org` or `registry.yarnpkg.com` as an allowed address, switch to `npm install` or `bun install`. Both take the versions `yarn.lock` names.
 - The api fetches the list from `raw.githubusercontent.com` on `443` every 6 hours. If your installation narrows outbound addresses, open this one. If you do not, Werft blocks by the list that came with the release. To use an internal address, set `PACKAGE_ADVISORIES_URL` on the api ([Configuration](/run-server/self-hosting/reference/configuration)).

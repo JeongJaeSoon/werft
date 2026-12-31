@@ -68,7 +68,26 @@ Engine (Claude Code CLI) telemetry is on only while [Claude Code monitoring](#cl
 
 1. **Engine message scrubbing**: before creating events, the Claude adapter replaces only keys and secret values, with `[Hidden key: AWS]` or `[Hidden value]`. A text that could not be checked for secrets is left out, and a sentence saying so takes its place. Of colon-delimited values (`password: â¦`) and those named with `password=`, only the value is hidden.
 2. **Claim secret redaction**: the worker replaces literal secrets supplied to that attempt with `[Hidden value]`. It finds them written in base64 or URL encoding too.
-3. **Process log masking**: stdout logs from API, worker, and egress proxy apply `sanitizeText` line by line as documented in [Log and event redaction](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림).
+3. **Process log masking**: stdout logs from API, worker, and egress proxy apply `sanitizeText` line by line, by the [rules for process logs](#masking).
+
+#### What logs and events hide [#masking]
+
+In text that people read (answers, progress notes, tool calls and results, approval cards) and in stored events, only keys and secret values are hidden.
+
+- The value behind a name that stands for a secret, such as `password`, `access_token` or `api-key`, is hidden. So are values behind names written as `API keys` or `Password (staging)`, and UUIDs behind them. The values of `max_tokens` and `token_count`, and file paths, are shown.
+- A text that could not be checked for secrets does not go out. A Slack message is not sent and is tried again.
+- A value of a form the rules do not know is not found, and stays visible.
+
+Process logs (stdout of the API, worker and egress proxy) hide more, with `[REDACTED]`. Audit log exports and telemetry use these rules too. Stored events do not.
+
+| What is hidden | Examples |
+| --- | --- |
+| Values whose name stands for a secret | `authorization`, `cookie`, `token`, `secret`, `password`, `credential`, `api_key`, `access_key`, `private_key` |
+| Values known by their form | `Bearer …`, `sk-…`, `gh?_…`, `AKIA…`, `ASIA…`, `AIza…`, `npm_…` |
+| A login inside an address | Only the credential part of `https://<user>:<password>@<host>` |
+
+- Several lines are hidden one line at a time. Where nothing says where a value ends, as in `token: …`, everything after it is hidden.
+- A line that could not be checked is written without its text, with only a mark saying so.
 
 #### Access control and retention [#접근-권한과-보존-기간]
 
@@ -305,14 +324,14 @@ All thresholds are initial baselines tagged `threshold_stage:first-week-tuning` 
 | Capture latency and size | `worker.checkpoint.result`, `worker.checkpoint.published`, `worker.checkpoint.late` | p95 `> 20,000`ms (`5`m), late `> 0`, bundle `> 214,748,364`B, manifest `> 6,710,886`B | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
 | Repeated worker launch/exit | `werft.launch.failed`, `werft.execution.exited` | launch `> 3` (`10`m), exit `> 5` (`10`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
 | No Kubernetes node room | `werft_sessions_waiting_for_capacity` (`Execution waiting for capacity; no node has room`) | OpenMetrics example: `max > 0` (`5`m), slot returns after `15`m | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| Lost lease | `Expired lease reconciliation completed`, `werft.lease.stale_count` | max `> 0` (`5`m) | [Execution isolation](/run-server/self-hosting/explanation/isolation#개요) |
-| Oldest queue age | `werft.queue.oldest_age_seconds` | max `> 30`s (`5`m) | [Execution isolation](/run-server/self-hosting/explanation/isolation#개요) |
+| Lost lease | `Expired lease reconciliation completed`, `werft.lease.stale_count` | max `> 0` (`5`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| Oldest queue age | `werft.queue.oldest_age_seconds` | max `> 30`s (`5`m) | [Read the scheduler's state](/run-server/self-hosting/recover#scheduler-status) |
 | `/readyz` availability | HTTP check `werft-readyz` (`http.can_connect`) | Failure in last `3` checks or `5`m no-data | [Configuration reference](/run-server/self-hosting/reference/configuration#계약) |
 | Provider cost and unknown price | `werft.provider.cost_usd_1h`, `werft.provider.fallback_pricing_count_1h`, `werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h, unknown `> 0`/1h | [Installation limits](/run-server/self-hosting/reference/configuration#설치-상한) |
 | Security anomalies (blocked destinations, authorizer refusals, tool refusals) | `werft.egress.denials_top_attempt_10m`, `event:egress.authorizer.refused` → `werft.egress.authorizer_refusals` (`status`), `werft.tool.denials_10m` (`basis`) | one attempt `> 20` (`10`m), each of 401 and 409 `> 5` (`10`m), tool refusals in total `> 20` (`10`m). No automatic isolation | [Metrics contract](/run-server/self-hosting/reference/metrics) |
 | Host disk and inodes | `system.disk.in_use`, `system.fs.inodes.in_use`, manual `xfs_quota` | `> 0.8` (`10`m) | [Storage reference](/run-server/self-hosting/reference/storage#계약) |
 
-No monitor definitions exist yet for S3 5xx/stalls ([Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429/5xx ([Execution isolation](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), post-outage convergence duration, per-workspace XFS usage, legal hold/orphans ([Storage reference](/run-server/self-hosting/reference/storage#공통-object-store-보호)), or backup failures ([Backup and restore](/run-server/self-hosting/backup-and-restore#1-백업)); rely on logs and manual checks for these.
+No monitor definitions exist yet for S3 5xx/stalls ([Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429/5xx, post-outage convergence duration, per-workspace XFS usage, legal hold/orphans ([Storage reference](/run-server/self-hosting/reference/storage#공통-object-store-보호)), or backup failures ([Backup and restore](/run-server/self-hosting/backup-and-restore#1-백업)); rely on logs and manual checks for these.
 
 #### DB check query contract and applying definitions [#db-점검-query-계약과-정의-적용]
 

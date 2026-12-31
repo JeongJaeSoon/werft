@@ -36,6 +36,20 @@ docker exec "$RECONCILER_CONTAINER" \
 
 최근 결과는 `/tmp/reconciler-status.json`과 `Reconciler pass completed`·`Reconciler pass failed` 로그에서 본다. reconciler는 Docker socket 없이 DB에 epoch fence와 `desired_state = terminated`만 기록하며, 실제 컨테이너 제거는 scheduler가 맡는다.
 
+#### scheduler 상태 읽기 [#scheduler-status]
+
+새 세션이 시작하지 않거나 대기열이 줄지 않으면 `scheduler --health`와 `/tmp/scheduler-status.json`, scheduler 로그를 본다. pass의 종료 코드는 아래와 같다.
+
+| 종료 코드 | 뜻 | 할 일 |
+| --- | --- | --- |
+| `0` | 끝남 | 없음 |
+| `75` | 다른 pass가 도는 중이라 건너뜀 | 되풀이되어 health가 실패하면 scheduler가 둘 떠 있는지 본다 |
+| `76` | 끝났지만 시작에 거듭 실패한 세션이 있음 | 아래 표에서 그 세션의 `reason`을 찾는다 |
+| `77` | api가 [지운 내용을 다시 적용](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)하기를 기다림 | api 로그에서 진행을 본다 |
+| `1` | 실패 | 로그의 오류를 고친다 |
+
+scheduler를 멈춰도 도는 worker는 끝나지 않는다.
+
 #### checkpoint 복원 실패·시작 실패·lease 상실
 
 worker가 ready 보고 전이나 입력 요청 전에 끝나면 scheduler는 30초, 60초 backoff 뒤 재시도하고, 3번째 실패에서 세션을 `recovery_required`로 멈춘다(`RESTORE_FAILED` 또는 `STARTUP_FAILED`, 이벤트 `checkpoint_restore_failed`·`startup_failed`).
@@ -283,6 +297,8 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | 공급자를 껐는데 비밀번호 로그인 불가 | 다른 공급자가 켜져 있어 닫힌 상태 유지됨. `enable-password` 실행 |
 | 재설정 링크 `409` 또는 `403`(`reset_link_withdrawn`) | 비밀번호 로그인 닫힘 또는 발급자·수신자의 오너 권한 변경으로 링크 철회됨. `login-recovery.ts reset-password` 사용 |
 | 로그인 거듭 실패 후 `429` | 비밀번호 로그인 실패 속도 제한에 걸림. 잠시 뒤 재시도 |
+| 이전 버전으로 되돌린 뒤 scheduler 로그에 `IsolationContractError` | 새 버전이 띄운 worker가 남아 있음. 다시 새 버전으로 올리거나 그 컨테이너를 직접 지운다 |
+| 설정을 바꾼 뒤 옛 worker가 오래 남음 | 도는 턴이 끝나기를 기다리는 중. 로그의 `session_id`로 세션이 멈췄는지 확인한 뒤 [terminate](/sessions/lifecycle#terminate)한다. 돌던 턴은 `outcome_unknown`이 된다 |
 
 ## 되돌리기
 

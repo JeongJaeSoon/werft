@@ -40,7 +40,7 @@ API と scheduler は同一のパーサーで下の値を検証し、形式誤�
 | `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | GitHub Packages token スコープ確認先（`GET /user`） |
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | `github-npm` route の upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route の upstream |
-| `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/run-server/self-hosting/explanation/isolation#malicious-packages)） |
+| `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/agents/web-reading#malicious-packages)） |
 
 - **Heartbeat とストリーム**: worker は lease 期限の `10` 秒前に返却し `2` 秒ごとに heartbeat を送ります（`403` で即時終了、`404` は期限まで再試行）。`SSE_MAX_STREAMS`・`SSE_MAX_STREAMS_PER_OWNER` は無視され、ユーザーあたり有効ストリームは `8` 本固定です。
 - **ログインロック**: 全 API replica が PostgreSQL で HMAC 化されたメール・IP 回数を共有します。ロック時はワークスペースごとに `lock_login` receipt を残し、プライベート・loopback の peer アドレスではネットワーク枠を飛ばします（`CLIENT_IP_HEADER` は末尾要素のみ信頼）。
@@ -92,7 +92,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | トレース: 1分間の最大受信量（worker ごと、`trace_ingest_bytes_per_minute`） | `33554432`（`32` MiB） | `1`–`1073741824` bytes | ウィンドウ終了まで `429` + `Retry-After` |
 | Web の投稿が Slack に届くのを待つ時間（`slack_input_hold_sec`） | `3600`（`1` 時間） | `1`–`86400` 秒 | 超過時に保留行を `failed(input_unplaced)` で終了 |
 | 作業中の返信の行き先を決める時間（`slack_task_reply_wait_sec`） | `30` | `0`–`3600` 秒 | 超過時に作業セッションへ直接転送 |
-| 新しいパッケージ版を待つ期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | npm、PyPI、RubyGems、Go、crates.io、Maven Central に適用。未満の版を一覧除外し `403` 拒否（[待たない版](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)を除く）。`0` でも、悪意があると知られている版は拒否し、インストールの記録を残す。GitHub など、ほかの場所からの取得には適用されない |
+| 新しいパッケージ版を待つ期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | npm、PyPI、RubyGems、Go、crates.io、Maven Central に適用。未満の版を一覧除外し `403` 拒否（[待たない版](/agents/web-reading#package-wait)を除く）。`0` でも、悪意があると知られている版は拒否し、インストールの記録を残す。GitHub など、ほかの場所からの取得には適用されない |
 | park までの待ち時間（`pending_request_park_after_sec`、API 専用） | `300` | `1`–`604800` 秒 | 未応答ターンを park してスロット返却 |
 | park 後の有効期間（`parked_request_ttl_sec`、API 専用） | `604800`（`7` 日） | `1`–`604800` 秒 | 期限切れで要求終了、セッションは `paused` 維持 |
 | Slack イベント全体（`slack_events_global_per_minute`、API 専用） | `1000` | `1`–`100000`/分 | `429 RATE_LIMITED` + `Retry-After` |
@@ -105,7 +105,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | チャンネルの公開・非公開を再確認する間隔（`slack_channel_kind_check_interval_hours`） | `1` | `1`–`168` 時間 | 下の説明を参照 |
 
 - **ターンの時間は 60 分で固定**: 60 分を過ぎたターンは次のツールの手前で `interrupted(ran_long)` として止まり、新しい `queued` ターンが続きを行います。これを変える設定はありません。
-- **再試行・休止ワーカーの反映**: `PROVIDER_MAX_RETRIES` は launch に固定されるため、変更すると待機中 worker は即時、実行中 worker は現ターン末で交代します（[実行隔離](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)）。一方 `worker_idle_sec`（`WORKER_IDLE_TIMEOUT_SEC`）は launch 固定ではなく次起動 worker から適用され、稼働中 worker は交代しません。Kubernetes で新規 Pod の空きがない場合は期限前でも最古の待機 worker を落とします。`turn_stall_after_sec` は次ターンから適用されます。
+- **再試行・休止ワーカーの反映**: `PROVIDER_MAX_RETRIES` は launch に固定されるため、変更すると待機中 worker は即時、実行中 worker は現ターン末で交代します。一方 `worker_idle_sec`（`WORKER_IDLE_TIMEOUT_SEC`）は launch 固定ではなく次起動 worker から適用され、稼働中 worker は交代しません。Kubernetes で新規 Pod の空きがない場合は期限前でも最古の待機 worker を落とします。`turn_stall_after_sec` は次ターンから適用されます。
 - **キュー・park・Slack イベント数**: 待機メッセージの件数は数えず（`QUEUED_INPUT_LIMIT_PER_SESSION` は未使用）、`STORAGE_LIMIT_BYTES` だけが量を決めます。`pending_request_park_after_sec`・`parked_request_ttl_sec` と Slack イベント三キーはコンソールのセッションルールでのみ設定します（Slack 件数は API replica 別集計、未登録エージェント署名照会は `1000` 回/分固定）。
 - **単価不明モデル遮断と呼び出し予約**: 課金接続（`billing: none` 以外）では単価不明モデルを `BUDGET_EXCEEDED`（`unknown_price_tokens`）で拒否します。egress proxy は各 `/v1/messages` 送信前にリクエストバイト数と `max_tokens` で保守予約を開いて予算を超えないか確認します（API が `5` 秒以内に返答しないと `503`）。
 - **Slack チャンネル種別の確認**: Slack で公開・非公開を切り替えた通知を取りこぼした場合に備え、slack role は指定の時刻ごとに、セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションをチャンネルに合わせます。時刻は 1970-01-01 の確認時刻から間隔ごとに数えます。チャンネルは一つずつ、`2` 秒以上空けて問い合わせます。Slack が答えないチャンネルはそのままにし（公開範囲は広げません）、ログ `slack.channel_kind_check` の `unconfirmed_channels` に数えます。ただし Slack がそのチャンネルを見つけられないと答えた場合（アプリが外された非公開チャンネルや削除されたチャンネル）は、非公開とみなして公開範囲を狭めます。時刻を変えても、前回の確認から `50` 分が経つまでは次の確認を始めません。一回の確認は `50` 分を超えず、届かなかったチャンネルは `channels_left` に数えます。チャンネルごとに最後に確認した時刻を DB に残すため、次回は、どの replica でも再起動の後でも、最も長く確認していないチャンネル（一度も確認していないものが先）から続けます。チャンネルが多いと、何回かに分けてすべてのチャンネルに届きます。Slack が答えなかったチャンネルも確認済みとして残ります。この確認とは別に、Slack があるチャンネルを非公開だと答えると、Werft は何のために問い合わせたかにかかわらず、そのチャンネルをすぐに非公開に合わせます。公開に広げるのは、切り替えの通知とこの確認だけです。この確認は自動で動き、手で実行するコマンドはありません。
@@ -113,7 +113,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 
 ## scheduler・worker コンテナ・egress 設定 [#schedulerworker-컨테이너egress-설정]
 
-scheduler が worker コンテナ起動時に読む値です。user、HOME・workspace パス、tmpfs サイズ、credential ポート、停止猶予は `werft.isolation` スタンプに含まれ、変更時は実行中 worker が交代します（[実行隔離](/run-server/self-hosting/explanation/isolation)）。`WORKER_MEMORY_MB` と `MAX_TRANSCRIPT_BYTES` の関係は[容量計画](/run-server/self-hosting/capacity)を参照してください。
+scheduler が worker コンテナ起動時に読む値です。user、HOME・workspace パス、tmpfs サイズ、credential ポート、停止猶予は `werft.isolation` スタンプに含まれ、変更時は実行中 worker が交代します（[交代の方法](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)）。`WORKER_MEMORY_MB` と `MAX_TRANSCRIPT_BYTES` の関係は[容量計画](/run-server/self-hosting/capacity)を参照してください。
 
 | 変数 | 既定値 | 単位・説明 |
 | --- | --- | --- |
@@ -164,6 +164,8 @@ scheduler が worker コンテナ起動時に読む値です。user、HOME・wor
 | `INSTALLATION_INSPECTED_SERVICES` | Compose 内部サービス一覧 | なし | scheduler が Docker からアドレス収集する Compose サービス |
 | `INSTALLATION_INSPECTED_PROJECT` | `COMPOSE_PROJECT_NAME` | なし | scheduler が監視する Compose project 名 |
 
+- **egress proxy のメモリ**: proxy が `503` とともに `proxy is at its connection limit` や `too many request bytes in flight` を返したら、proxy のメモリを増やします。既定は `5120` MiB で、約 `4050` MiB より少ないと起動時に警告が残ります。前者の文は、ログ `Egress proxy listening` の `connections_from` が `open_files` なら、メモリではなくオープンファイルの上限を増やします。
+
 **設置アドレス保護の動作**: API は自身のインターフェース、`DATABASE_URL`・`WORKER_GATEWAY_URL`・`AWS_ENDPOINT_URL`（`AWS_ENDPOINT_URL_S3`）・`EGRESS_AUTHORIZER_HOST`・`KUBERNETES_SERVICE_HOST` の host、配備が渡す `INSTALLATION_COMPONENT_HOSTS`・`INSTALLATION_REPORTING_HOSTS`、各プロセスの `10` 秒周期通知（最終通知から `5` 分間遮断、`45` 秒無応答で失効）、`INSTALLATION_PROXY_ADDRESSES_URL` の即時照会（`2` 秒タイムアウト）、Compose の `INSTALLATION_INSPECTED_SERVICES` 収集を束ねて設置アドレス一覧（最大 `256` host）を作ります。
 
 一覧のアドレスへ解決されるモデル・MCP・許可アドレス要求は `address_not_allowed` で遮断され、一覧を構築できない間は公開宛先が `503 installation_hosts_pending`、内部網宛先が `503 installation_hosts_unavailable` で fail-closed になります。ロードバランサー・VIP・NAT・Docker bridge gateway・他の社内サービスは自動検出できないため必ず `EGRESS_PRIVATE_DENY_HOSTS` へ追加します（API 起動時読込）。Compose DB アドレス収集権限は[DB リファレンス](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)を参照してください。
@@ -209,7 +211,7 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | クラスタの既定 | docker ディスクの StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 枠の memory requests・limits（MiB） |
 | `EXECUTION_K8S_DOCKER_CPUS` | `1` | docker 枠の CPU requests・limits |
-| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`・`standard`・`highest` のみ許可；api と scheduler が読む（values `worker.lowestIsolation`）。worker を起動する最低レベル。これより低いエージェントはこのレベルで起動し、このレベルの runtime がなければセッションは待つ。これより低いレベルへの変更は `isolation_level_below_lowest` で拒否（[隔離](/run-server/self-hosting/explanation/isolation)） |
+| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`・`standard`・`highest` のみ許可；api と scheduler が読む（values `worker.lowestIsolation`）。worker を起動する最低レベル。これより低いエージェントはこのレベルで起動し、このレベルの runtime がなければセッションは待つ。これより低いレベルへの変更は `isolation_level_below_lowest` で拒否（[レベルを選ぶ](/run-server/self-hosting/explanation/isolation#levels)） |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`・`false` のみ許可；`true` で worker Pod に `hostUsers: false`（values `worker.userNamespace`、[user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)） |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage の requests・limits（MiB） |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`・`false` のみ許可；ストレージ強制の運用者宣言（[ストレージ](/run-server/self-hosting/reference/storage)） |
@@ -225,7 +227,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | なし | 常に `kubernetes`。`api.extraEnv`・`scheduler.extraEnv`・`config.limits` に書くとレンダリングを拒否 |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 空なら未設定 |
-| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 空なら新規設置は `<release namespace>-workers`、この設定より前の設置は release namespace。release namespace の名前をそのまま指定すると分けずに 1 つの namespace に置く（`worker.namespace.create` は使われず、scheduler Role が release namespace の Secret と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになる。リスクの一覧は isolation の該当節を参照）（[worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)） |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 空なら新規設置は `<release namespace>-workers`、この設定より前の設置は release namespace。release namespace の名前をそのまま指定すると分けずに 1 つの namespace に置く（`worker.namespace.create` は使われず、scheduler Role が release namespace の Secret と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになる。ほかのリスクと準備するものは [Kubernetes 設置の手順 4](/run-server/self-hosting/kubernetes#4-설치와-rollout)にある） |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 制御領域 Pod にも適用。同じ名前の Secret が worker namespace にも必要 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR`・`TOLERATIONS` | `worker.nodeSelector`・`worker.tolerations` | JSON シリアライズ |
 | `WORKER_IMAGE`・`WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 必須 |

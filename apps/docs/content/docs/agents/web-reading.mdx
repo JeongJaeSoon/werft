@@ -53,9 +53,9 @@ GET·HEAD·OPTIONS가 아닌 요청은 `method` 까닭으로 [막힌 주소](/ag
 
 ## 공개 패키지 레지스트리 [#package-registries]
 
-켜진 에이전트의 세션은 공개 npm·RubyGems·Go·PyPI·crates.io·Maven Central 레지스트리에서 패키지를 받는다. 허용 주소 표와는 따로이고, 켜도 다른 주소는 열리지 않는다. 받기만 되고 올리기는 거절한다. 세션의 패키지 도구는 이 길로 가게 맞춰져 있고, 레지스트리의 주소로 직접 접속하면 거절한다([도구별 설정과 되지 않는 도구](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)).
+켜진 에이전트의 세션은 공개 npm·RubyGems·Go·PyPI·crates.io·Maven Central 레지스트리에서 패키지를 받는다. 허용 주소 표와는 따로이고, 켜도 다른 주소는 열리지 않는다. 받기만 되고 올리기는 거절한다. 세션의 패키지 도구는 이 길로 가게 맞춰져 있고, 레지스트리의 주소로 직접 접속하면 거절한다([되지 않는 도구와 할 일](#package-tools)).
 
-새로 나온 버전은 [정한 기간](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)이 지나야 받는다. 심각한 취약점을 고친 버전은 기다리지 않고, 팀의 기본 브랜치 잠금 파일에 적힌 버전은 [해시가 맞을 때 기다리지 않는다](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). [악성으로 알려진 버전](/run-server/self-hosting/explanation/isolation#malicious-packages)은 언제나 거절한다. 오너가 직접 연 주소에서 받는 파일은 이 검사를 거치지 않는다.
+새로 나온 버전은 정한 기간이 지나야 받는다([기다리는 버전](#package-wait)). 오너가 직접 연 주소에서 받는 파일은 이 검사를 거치지 않는다.
 
 | 범위 | 바꾸는 곳 | 바꾸는 사람 | API |
 | --- | --- | --- | --- |
@@ -67,9 +67,58 @@ GET·HEAD·OPTIONS가 아닌 요청은 `method` 까닭으로 [막힌 주소](/ag
 - 에이전트의 스위치를 끄면 돌고 있는 세션도 다음 요청부터 거절한다.
 - 바꿀 때마다 receipt가 남는다(에이전트는 `update_agent`, 기본값은 `set_new_agent_packages`).
 
+### 기다리는 버전과 기다리지 않는 버전 [#package-wait]
+
+새 버전은 [세션 규칙](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)의 "새로 나온 패키지 버전을 기다리는 기간"(기본 7일, `0`이면 꺼짐)이 지나야 받는다. 아래 두 버전은 기다리지 않는다.
+
+- GitHub가 검토한 심각도 critical·high 권고가 "고친 버전"으로 적은 바로 그 버전.
+- 세션에 연결한 저장소의 기본 브랜치 lockfile에 든 버전. 적힌 해시가 레지스트리의 파일과 맞을 때만이다. lockfile은 서버가 GitHub에서 직접 읽고, 세션 안의 파일은 보지 않는다. 기다리는 기간 안에 에이전트의 commit이 그 lockfile을 바꿨으면 사람이 직접 병합한 것만 친다. 누가 바꿨는지 확인하지 못하면 기다린다.
+
+해시를 견주는 파일은 `package-lock.json`, `pnpm-lock.yaml`, `bun.lock`, yarn 1의 `yarn.lock`, `CHECKSUMS`가 있는 `Gemfile.lock`, `go.sum`, `Cargo.lock`, `uv.lock`, `--hash`를 적은 `requirements*.txt`다. yarn 2 이상의 `yarn.lock`에 적힌 새 버전은 늘 기다린다.
+
+GitHub Packages와, 레지스트리가 아닌 곳에서 받는 것에는 이 기간이 없다.
+
+### 악성으로 알려진 버전 [#malicious-packages]
+
+이름과 버전이 악성 패키지 목록에 있으면 기다리는 기간이 `0`이어도 받지 못한다. 그 설치만 실패하고 세션은 이어진다.
+
+- 거절의 글에 패키지와 버전, 권고 번호(`MAL-…`), 다음에 할 일이 나온다.
+- 목록은 이미지에 들어 있고 api가 6시간마다 새로 받는다. 받지 못했거나, 쓰는 것보다 오래됐거나, 악성 항목이 절반 아래로 줄었으면 앞의 목록을 쓴다.
+- 사설 레지스트리(GitHub Packages, 허용 주소로 연 미러)의 패키지는 이 목록과 맞춰 보지 않는다.
+- 오너는 잘못 막힌 버전을 7일 동안 허용할 수 있다. 나온 지 얼마 안 된 버전은 저절로 풀리는 때까지다. 그 워크스페이스에만 통하고 취소할 수 있다.
+- 설치한 버전이 나중에 악성으로 확인되면 오너와 그 세션을 시작한 사람에게 Slack DM이 한 번 간다. 허용해서 받은 버전은 알리지 않는다.
+
+### 취약한 버전과 업데이트 [#vulnerable-packages]
+
+취약한 버전의 설치는 막지 않는다. critical·high 권고에 고친 버전이 있으면 에이전트에게는 설치 결과 곁에, 오너에게는 [패키지 보안 화면](#package-security)에 알린다.
+
+- 업데이트는 오너가 맡기거나 자동 업데이트를 켜야 한다. 에이전트는 PR 하나를 열고 병합은 사람이 한다. 자동 업데이트 세션과 거기서 이어진 세션은 PR을 병합하지 못한다.
+- "확인하지 못함"은 lockfile을 다 읽지 못했다는 뜻이다. 업데이트가 없다는 뜻이 아니다.
+- Dependabot이 찾은 것도 보려면 GitHub App에 [알림을 읽는 권한](/integrations/github#dependabot-alerts)을 준다.
+- 자동 업데이트의 알림 채널로 게스트나 다른 조직 사람이 있는 채널은 고를 수 없다. 켠 뒤에 들어오면 모두 나갈 때까지 쉰다. 있는지 확인하지 못할 때도 쉰다.
+- Dependabot이 찾은 것은 그 채널의 모두에게 보인다. 오너가 이 안내를 보고 저장한 자동 업데이트에만 들어간다.
+
+### 패키지 도구가 실패할 때 [#package-tools]
+
+| 보이는 것 | 이유와 할 일 |
+| --- | --- |
+| `packages_off` | 에이전트의 **패키지 받기**가 꺼져 있다. bun은 `bun add --verbose`, Bundler는 `--verbose`를 붙여야 이 글이 보이고, pnpm은 `ERR_PNPM_FETCH_403`과 인증 안내만 보인다. |
+| 맞는 버전이 없다(pip, Bundler, npm) | 아직 기다리는 새 버전이거나 악성으로 알려진 버전일 수 있다. |
+| Bundler의 `the author of … has removed it` | lockfile에 적힌 버전이 아직 기다리는 중이다. |
+| Maven·Gradle에서 `1.+` 같은 범위가 실패 | 범위가 기다리는 버전으로 풀렸다. 버전을 적는다. |
+| yarn 1의 거절 | 이 길을 쓰지 못한다. `npm install`이나 `bun install`을 쓴다. 둘 다 `yarn.lock`에 적힌 버전을 받는다. |
+| `package-lock.json`에 `registry.yarnpkg.com`이 있음 | `npm ci --replace-registry-host=always`로 설치한다. |
+| poetry, pdm의 거절 | 이 길을 쓰지 못한다. pip이나 uv를 쓴다. |
+| `0.13.13`보다 옛 uv의 거절 | 세션에서 `pip install --upgrade uv`를 실행한다. |
+| Gradle wrapper의 거절 | [허용 주소](/agents/network-access)에 `services.gradle.org`, `github.com`, `release-assets.githubusercontent.com`을 넣는다. 체크섬 파일도 받으면 `downloads.gradle.org`를 더한다. |
+
+lockfile은 저절로 지켜지지 않는다. 세션에서는 `npm ci`, `bun install --frozen-lockfile`, `bundle install --deployment`, `go mod download`처럼 lockfile을 바꾸지 않는 명령을 쓴다. Go 모듈은 모두 checksum 데이터베이스(`sum.golang.org`)로 확인한다.
+
+Bundler가 악성으로 알려진 버전을 거절당하는 것과, Gradle이 이 길로 받고 거절당하는 것은 실제 세션에서 확인하지 않았다.
+
 ### 패키지 보안 화면 [#package-security]
 
-워크스페이스 오너는 콘솔의 **관리 > 패키지 보안**에서 세션이 받은 공개 패키지를 본다. 볼 수 없는 세션은 몇 개인지만 보인다. 무엇을 막고 알리는지는 [악성 패키지](/run-server/self-hosting/explanation/isolation#malicious-packages)와 [취약한 버전과 업데이트](/run-server/self-hosting/explanation/isolation#vulnerable-packages)에 있다.
+워크스페이스 오너는 콘솔의 **관리 > 패키지 보안**에서 세션이 받은 공개 패키지를 본다. 볼 수 없는 세션은 몇 개인지만 보인다. 무엇을 막고 알리는지는 [악성 패키지](#malicious-packages)와 [취약한 버전과 업데이트](#vulnerable-packages)에 있다.
 
 | 탭 | 보이는 것 | 줄을 눌러 할 수 있는 일 |
 | --- | --- | --- |
