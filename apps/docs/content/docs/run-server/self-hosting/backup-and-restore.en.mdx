@@ -27,12 +27,11 @@ Back up the database and checkpoints together, and restore them elsewhere to che
 - A new, empty bucket for the restore drill
 
 <a id="단계" />
-
-## Steps
+<a id="steps" />
 
 <a id="1-백업" />
 
-### 1. Back up
+## 1. Back up
 
 Back up every day at a quiet time and right before each upgrade. **Services stop and running turns are cut off during a backup**, so first check that no turn is running.
 
@@ -44,7 +43,7 @@ The backup appears as `backups/backup-<time>` in the state directory, and the se
 
 <a id="2-별도-대상-복원" />
 
-### 2. Restore into a separate destination
+## 2. Restore into a separate destination
 
 Run a restore drill once a month, and with the first backup after each upgrade. Give it a `--port-base` that does not overlap the production installation and a new, empty bucket. On a LocalStack trial, leave out `--bucket`.
 
@@ -57,7 +56,7 @@ It restores the database and objects into a separate project and checks that eve
 
 <a id="백업-뒤에-지운-내용" />
 
-#### Content deleted since the backup
+### Content deleted since the backup
 
 Records of deleted conversations, agent memory, messages deleted in Slack, and removed Slack apps stay in the bucket's `deletions/`. When the API of a restored installation starts, it deletes them again from these records, and the other services wait meanwhile. The records hold only ids and times, not contents.
 
@@ -89,11 +88,11 @@ Start the API if both commands print the same count. If an installation has [mov
 
 <a id="감사-기록의-사본" />
 
-#### Copy of the audit log
+### Copy of the audit log
 
 If you restored only the database on an installation with [audit log copies](/run-server/self-hosting/reference/storage#감사-기록의-사본) on, run migrate once before you start the API and reconciler. Compose runs it by itself; on Kubernetes, run [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계) with the same version. **When you run a restored copy beside production, change its bucket to its own before you start the reconciler.** Otherwise its records mix into the production bucket.
 
-### 3. Checkpoint GC
+## 3. Checkpoint GC
 
 The `maintenance` service cleans up unused checkpoints every week. Before it first runs, check what it will delete.
 

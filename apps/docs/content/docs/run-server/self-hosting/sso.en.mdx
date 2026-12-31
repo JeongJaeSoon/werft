@@ -33,9 +33,9 @@ If your install used Google sign-in through environment variables, read [step 9]
 
 `CONSOLE_ORIGIN` is required to build the redirect URI; without it, no provider can be created (set it in the [env file](/run-server/self-hosting/single-server#2-비밀과-설정-문서) on a single server or `api.extraEnv` in Kubernetes values). Always open the console at `CONSOLE_ORIGIN` because sign-in uses a `__Host-` cookie. Changing or losing `PLATFORM_SECRET_KEY` makes stored client secrets unreadable.
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Create the provider [#1-공급자-만들기]
+## 1. Create the provider [#1-공급자-만들기]
 
 1. Sign in as the primary owner and open **Settings > Organization > Login**.
 2. Choose **Add login service** and enter **Name** (button label, up to 64 characters) and **Issuer** (exact string from the IdP, including or omitting any trailing `/`).
@@ -44,7 +44,7 @@ If your install used Google sign-in through environment variables, read [step 9]
 
 The issuer is part of user identity and cannot be edited after creation, and only one provider is allowed per issuer. Create a new provider if you need a different issuer.
 
-### 2. Register an app at the IdP [#2-idp에-앱-등록하기]
+## 2. Register an app at the IdP [#2-idp에-앱-등록하기]
 
 Check these two values under **Values to register at the provider** on the detail screen.
 
@@ -55,7 +55,7 @@ Check these two values under **Values to register at the provider** on the detai
 
 Create a web application (confidential client, authorization code flow) at the IdP with this Redirect URI. See [Provider-specific values](/run-server/self-hosting/reference/sso-providers#공급자별-값) for per-IdP instructions.
 
-### 3. Enter client credentials [#3-client-값-넣기]
+## 3. Enter client credentials [#3-client-값-넣기]
 
 In the **Client** section of the detail screen, enter the values issued by the IdP.
 
@@ -64,7 +64,7 @@ In the **Client** section of the detail screen, enter the values issued by the I
 
 Once both are saved, the provider moves to **Test required**.
 
-### 4. Run a test sign-in [#4-테스트-로그인]
+## 4. Run a test sign-in [#4-테스트-로그인]
 
 Choose **Test sign-in** under **Test and enable**. After signing in at the IdP, **Test sign-in result** is displayed; testing creates neither an account nor a session.
 
@@ -77,7 +77,7 @@ Choose **Test sign-in** under **Test and enable**. After signing in at the IdP, 
 
 If testing fails, look up the **Reason code** in [Test sign-in reason codes](/run-server/self-hosting/reference/sso-providers#테스트-로그인의-이유-코드). Editing settings while a test is in progress prevents it from being recorded as passed, so test again.
 
-### 5. Turn it on [#5-켜기]
+## 5. Turn it on [#5-켜기]
 
 After a passing test, the state becomes **Ready to enable** and **Enable** unlocks. Enabling adds the provider button (for example **Sign in with Keycloak**) to the sign-in screen.
 
@@ -91,7 +91,7 @@ After a passing test, the state becomes **Ready to enable** and **Enable** unloc
 
 Editing a disabled provider, or disabling a provider whose rules were edited while enabled, returns it to **Test required**.
 
-### 6. Choose who can sign in [#6-누가-들어올-수-있나]
+## 6. Choose who can sign in [#6-누가-들어올-수-있나]
 
 Whether people can join without an invitation is set once for every provider, with the **Invited people only** switch under **Who can come in** in **Settings > Organization > Login**.
 
@@ -120,11 +120,11 @@ Sign-in follows the first row that fits. Accounts outside the allowed domains an
 
 With [automatic deactivation](#auto-deactivation) on, a company account that already belongs to another member does not create a new account. That person signs in the way they do now and links the company account under **My account > Sign-in methods**.
 
-### 7. Join from an invite [#7-초대로-가입]
+## 7. Join from an invite [#7-초대로-가입]
 
 Opening an invitation link sent from the **Members** screen shows the buttons of enabled providers. Joining with one creates an account with the invited email and role. The allowed domains and the **Verified email** rule apply here too. A company account already linked to someone else cannot join, and the invitation stays unused.
 
-### 8. Link and unlink accounts [#8-계정-연결과-끊기]
+## 8. Link and unlink accounts [#8-계정-연결과-끊기]
 
 To link a company account with a different email, or to disconnect a sign-in method, the person opens **My account > Sign-in methods**. If more than 10 minutes have passed since they signed in, they sign in again.
 
@@ -142,7 +142,7 @@ When a sign-in method is linked or disconnected, the console shows a notice for 
   If the person has left the company, an owner disables them on the Members screen.
 </Callout>
 
-### 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
+## 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
 
 Installations that used `GOOGLE_OIDC_*` environment variables do not migrate settings automatically; only password sign-in remains after the switch.
 
@@ -154,7 +154,7 @@ Installations that used `GOOGLE_OIDC_*` environment variables do not migrate set
 
 Enabling a provider with the same issuer (`https://accounts.google.com`) matches existing DB links via Google's unchanged `sub`, returning users to their existing werft accounts. Users with external sign-in methods must sign in once after switching (password-only sessions stay active).
 
-### 10. Close password sign-in and emergency login [#10-비밀번호-로그인-닫기와-비상-관리자]
+## 10. Close password sign-in and emergency login [#10-비밀번호-로그인-닫기와-비상-관리자]
 
 To allow only company sign-in, press **Turn off** in **Password login** under **Settings > Organization > Login**. While it is open, someone with a password can still come in after losing their company account. [Disable](/members) people who leave in Werft too.
 
@@ -178,7 +178,7 @@ To hand over the primary owner role while it is closed, the receiver must have a
 | Password reset link API | Issuing returns `409` (`password_login_closed`) whoever it is for; using a link an owner issued before returns `401`. Reset only with the [server command](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) |
 | Disabling the last enabled provider | `409` (`last_provider`; reopen password sign-in first) |
 
-### 11. Disable people as their company accounts are [#auto-deactivation]
+## 11. Disable people as their company accounts are [#auto-deactivation]
 
 When this is on, an account the company disables is disabled in Werft too, and comes back when the company enables it again. What ends and what stays is the same as when an owner presses [**Disable**](/members#after-disable) on the Members screen. When it is off, an owner must [disable people who leave by hand](#되돌리기).
 
@@ -232,7 +232,7 @@ A new person who takes over an email cannot come in with that address. Even afte
 
 Turning off or deleting automatic deactivation or the provider leaves people who are already disabled as they are. Updates sent while it is off are not received.
 
-#### When a member whose company account was made anew comes back [#come-back]
+### When a member whose company account was made anew comes back [#come-back]
 
 A new company account with the same email but a different ID does not link by itself. The person cannot come in by signing in with it, so do this.
 
@@ -244,7 +244,7 @@ If it does not link, disconnect and link again after the new account is on the c
 
 If the window for deleting a provider shows **no other sign-in method** for someone, have that person sign in and link another method before you delete it.
 
-##### Who cannot connect it [#no-way-in]
+#### Who cannot connect it [#no-way-in]
 
 Once their earlier company account is gone, the people below have no way to log in, even after an owner re-enables them. Owners are told so in the **Re-enable** confirmation, in the explanation of **Company account not linked**, and in the Slack notice.
 
@@ -315,4 +315,6 @@ All reason codes are listed in [SSO provider values](/run-server/self-hosting/re
 
 ## Next steps [#다음에-읽을-곳]
 
-[SSO provider values](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), [Create the first owner](/run-server/self-hosting/users-and-keys).
+- [SSO provider values](/run-server/self-hosting/reference/sso-providers)
+- [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)
+- [Create the first owner](/run-server/self-hosting/users-and-keys)

@@ -42,9 +42,9 @@ checkpoint を置く AWS S3 が必要です。ほかの S3 互換ストレージ
 | リリースのバンドル（既定） | `v*` リリースを設置するとき。ホストに Bun は要りません |
 | リポジトリの checkout | `main-<12>` タグを設置するとき。[アップグレード](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업)、バックアップ、復元訓練にも使います。バンドルで設置していても、そのときはそのリリースの `source_commit` を checkout し、env ファイルと状態ディレクトリはそのまま使います |
 
-## 手順 [#단계]
+<a id="단계" />
 
-### 1. バージョンとソースの固定 [#1-버전과-소스-고정]
+## 1. バージョンとソースの固定 [#1-버전과-소스-고정]
 
 最新リリースのタグを読みます。ほかの `v*` リリースを設置するなら、`TAG` に直接入れます。
 
@@ -53,7 +53,7 @@ TAG="$(curl -fsSL https://api.github.com/repos/JeongJaeSoon/werft/releases/lates
 echo "$TAG"
 ```
 
-#### リリースバンドルを取得する [#릴리스-번들로-받기]
+### リリースバンドルを取得する [#릴리스-번들로-받기]
 
 `TAG` を決めたシェルで、バンドルを取得して展開します。
 
@@ -70,7 +70,7 @@ cd "werft-test-ops-$TAG"
 
 `sha256sum` が `OK` を出力する必要があります。この値は取得中に壊れたかどうかだけを示し、出どころは証明しないため、上のアドレスから取得したファイルだけを使います。以降のコマンドはこのディレクトリで実行します。
 
-#### リポジトリ checkout で取得する [#저장소-checkout으로-받기]
+### リポジトリ checkout で取得する [#저장소-checkout으로-받기]
 
 バンドルの代わりに次の二つのブロックを実行します。タグとそのソース commit は[配布パッケージ契約](/run-server/self-hosting/reference/packages)で確認します。
 
@@ -91,7 +91,7 @@ git checkout "$SOURCE_REF"
 bun install --frozen-lockfile
 ```
 
-### 2. 秘密情報と設定文書 [#2-비밀과-설정-문서]
+## 2. 秘密情報と設定文書 [#2-비밀과-설정-문서]
 
 シークレットの値は `/etc/werft/test-ops.env` だけに置きます。`init-config` がこのファイルを `0600` の権限で作り、ランダムなシークレットを入れます。すでにあるファイルは上書きしません。
 
@@ -179,7 +179,7 @@ sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
 
 すべてのリポジトリに `"auth": { "kind": "github_app" }` が必要です。非公開リポジトリは、設置した後にコンソールで [GitHub App](/integrations/github) を接続します。
 
-### 3. release 入力の作成 [#3-release-입력-생성]
+## 3. release 入力の作成 [#3-release-입력-생성]
 
 バンドルで取得したなら、バンドルのディレクトリで実行します。
 
@@ -205,7 +205,7 @@ jq -n \
     settings_digest: $settings}' > "$DEPLOYMENT_DIR/release.json"
 ```
 
-### 4. S3 を明示して検査・設置 [#4-s3를-명시해-검사설치]
+## 4. S3 を明示して検査・設置 [#4-s3를-명시해-검사설치]
 
 1. `preflight` で bucket の保護設定とディスクの quota を検査し、合格したら設置します。
 
@@ -328,4 +328,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## 次に読む [#다음에-읽을-곳]
 
-[アクセス経路](/run-server/self-hosting/access) → [最初のオーナーの作成](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。運用開始前に [バックアップと復元](/run-server/self-hosting/backup-and-restore)を設定します。
+- [アクセス経路](/run-server/self-hosting/access)
+- [最初のオーナーの作成](/run-server/self-hosting/users-and-keys)
+- [モデル接続](/run-server/self-hosting/model-connections)
+- [バックアップと復元](/run-server/self-hosting/backup-and-restore): 運用を始める前に設定します

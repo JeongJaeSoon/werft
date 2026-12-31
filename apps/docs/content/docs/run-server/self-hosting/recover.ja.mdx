@@ -27,9 +27,9 @@ outcome: "止まったセッション、入れないログイン、漏れたマ�
 | マスターキーの変更 | バックアップしてある今のキー、api と slack を止めるメンテナンス時間、`maintenance` コンテナ（Compose）か reconciler Pod（Kubernetes）でコマンドを実行する権限 |
 | 遅い DB の調査 | PostgreSQL の運用者接続と DB ログを見る権限 |
 
-## 手順 [#단계]
+<a id="단계" />
 
-### 1. 止まったセッションの復旧 [#1-멈춘-세션-복구]
+## 1. 止まったセッションの復旧 [#1-멈춘-세션-복구]
 
 <Callout type="warn" title="復旧の決定は、外ですでに行ったことを元に戻しません">
   ファイルの書き込み、push、外部の呼び出しがどこまで進んだかを先に確認します。`close` で終えたセッションは元に戻せません。
@@ -39,7 +39,7 @@ outcome: "止まったセッション、入れないログイン、漏れたマ�
 2. 止まったターンが外で行ったことを確認します。
 3. 表にある決定を [API で送ります](#recovery-decision)。
 
-#### checkpoint の復元失敗・起動失敗・lease の喪失 [#checkpoint-복원-실패시작-실패lease-상실]
+### checkpoint の復元失敗・起動失敗・lease の喪失 [#checkpoint-복원-실패시작-실패lease-상실]
 
 起動できなかったセッションは 30 秒後と 60 秒後に再試行し、三回目も失敗すると `recovery_required` で止まります。詳しい理由はサーバーのログにだけあります。`session_id` で、scheduler の `Launching execution failed` か api の `Session could not be started` を探します。
 
@@ -52,7 +52,7 @@ outcome: "止まったセッション、入れないログイン、漏れたマ�
 | `STARTUP_FAILED` | リポジトリの URL、branch、資格情報か proxy の設定が違う | 原因を直して `start_fresh` か `close` |
 | `worker_ownership_lost` / `worker_gone` | メモリ不足やノードの消失で worker がなくなった | ほとんどは自動で続きます。セッションが人の次のメッセージを待っていれば、外で行ったことを確認して新しいメッセージを送ります |
 
-#### 復旧の決定を送る [#recovery-decision]
+### 復旧の決定を送る [#recovery-decision]
 
 `expected_revision` にはセッション詳細の `revision` を入れます。`abandon` と `confirm_completed` には `target_turn_id` も入れます。
 
@@ -74,15 +74,15 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 
 `abandon` か `confirm_completed` の後、応答の `result.resumable` が `true` なら再開し、`false` なら `start_fresh` か `close` を送ります。
 
-#### interrupt の後に結果が分からないターン [#interrupt-뒤-결과를-알-수-없는-turn]
+### interrupt の後に結果が分からないターン [#interrupt-뒤-결과를-알-수-없는-turn]
 
 `outcome_unknown` のターンは自動では再実行されません。信頼できる checkpoint があれば、セッションは[そこから続くか、人の次のメッセージを待つ](/sessions/lifecycle#turn-states)ので、決定は要りません。セッションが `recovery_required` で止まったときだけ、`abandon`、`confirm_completed`、`start_fresh`、`close` のどれかを送ります。`409 RECOVERY_REQUIRED` が返ったら、前の worker の片付けが終わっていないので、少し後で送り直します。
 
-#### サーバーの空きを待つセッション [#서버에-빈-곳을-기다리는-세션]
+### サーバーの空きを待つセッション [#서버에-빈-곳을-기다리는-세션]
 
 Kubernetes に worker を起動できるノードがなければ、セッションは失敗せず `wait_reason: waiting_for_capacity` で待ち、空きができると自動で始まります。scheduler のログ `Execution waiting for capacity; no node has room` の `fields.unschedulable_reason` で足りないリソースを見て、[ノードを増やします](/run-server/self-hosting/capacity)。リソースが余っているのに同じセッションが待ち続けるなら、PVC の zone とバインドの状態を確認します。
 
-#### API キーなしでセッションを終える [#api-key-없이-세션-내리기]
+### API キーなしでセッションを終える [#api-key-없이-세션-내리기]
 
 休んでいる worker が場所を取っていてセッションを終える必要があれば、セッション ID を調べ、ワークスペースオーナーがログインして終えます。サーバーでセッションを終えるコマンドはありません。
 
@@ -95,7 +95,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 - **一覧に出ないセッション**: セッション ID で[実行権限を取り消します](/run-server/self-hosting/incident-response#2-실행-권한-회수)。
 - **`recovery_required` のセッション**: 決定 `close` を送ります。
 
-#### reconciler の 1 回だけの診断と実行 [#reconciler-1회-진단과-실행]
+### reconciler の 1 回だけの診断と実行 [#reconciler-1회-진단과-실행]
 
 DB の状態と実際のコンテナが食い違っているようなときに使います。最初のコマンドは直すものを見せるだけです。結果を確かめてから、二つ目のコマンドで直します。コンソールのセッションルールで**状態の修復: 直さず記録だけする**をオンにしていると直しません。
 
@@ -108,7 +108,7 @@ docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 
-#### scheduler の状態を読む [#scheduler-status]
+### scheduler の状態を読む [#scheduler-status]
 
 新しいセッションが始まらない場合や、待ち行列が減らない場合は、`scheduler --health` と `/tmp/scheduler-status.json`、scheduler のログを確認します。pass の終了コードは次のとおりです。
 
@@ -122,7 +122,7 @@ docker exec "$RECONCILER_CONTAINER" \
 
 scheduler を止めても、実行中の worker は終わりません。
 
-### 2. ログイン復旧（SSO 障害） [#2-로그인-복구-sso-장애]
+## 2. ログイン復旧（SSO 障害） [#2-로그인-복구-sso-장애]
 
 [プライマリーオーナー](/members#primary-owner)がパスワードを知っていれば、コンソールの `/login` の**緊急ログイン**で入り、**設定 > 組織設定 > ログイン**で壊れたプロバイダーをオフにするか直します。それができないときだけ、API コンテナで下のコマンドを使います。
 
@@ -172,7 +172,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 5. プライマリーオーナーがログインしてプロバイダーの設定を直し、テストログインに合格したら再びオンにします。パスワードログインを再び閉じるには、[SSO ログイン](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)に従います。
 
-#### プライマリーオーナー がいなくなったとき [#프라이머리-오너가-사라졌을-때]
+### プライマリーオーナー がいなくなったとき [#프라이머리-오너가-사라졌을-때]
 
 プライマリーオーナーが退職したかログインできなければ、有効な別のワークスペースオーナーをプライマリーオーナーに指定します。前の人はワークスペースオーナーのまま残るので、離れた人ならメンバー画面で無効にします。
 
@@ -187,7 +187,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 `set` なら指定され、`unchanged` ならすでにその人です。終了コード `3` なら、そのアドレスの有効なオーナーがいないため何も変わっていません。パスワードのリンクも一緒に出たら、その人が上の 4 番のようにパスワードを作ります。**それまでは、前の人が緊急ログインで入れます。** 指定は監査記録に残ります。
 
-### 3. マスターキーを変える [#3-마스터-키-바꾸기]
+## 3. マスターキーを変える [#3-마스터-키-바꾸기]
 
 古いキーで封じた DB の値（連携のシークレット、設置 CA の秘密鍵、順番を待つ会話）を新しいキーで封じ直してから、設置のキーを変えます。
 
@@ -255,7 +255,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 5. コンソールで、Slack アプリ、GitHub App、モデル接続がそのまま使えることを確認します。api を止めている間に 2 分を超えて待ったメッセージは、実行されずに終わるので送り直します。
 6. 古いキーと新しいキーのファイルを消します。新しいキーは DB のバックアップと分けて保管します。
 
-#### 終了コード 1 で止まったとき [#rewrap-stopped]
+### 終了コード 1 で止まったとき [#rewrap-stopped]
 
 `stopped` に表の名前と行の ID が出ます。それより前の値は新しいキー、後の値は古いキーで封じられています。`stopped.reason` が `does_not_open_with_new_key` なら、たいていは api か slack が動いていたので、止めてからもう一度実行します。それ以外は次の順に直します。
 
@@ -271,7 +271,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | Werft が作った Slack アプリのボットトークン | エージェントの Slack 画面でアプリをもう一度インストールします |
 | Werft が作った Slack アプリの署名シークレットかクライアントシークレット | コンソールでアプリを削除し、作り直してインストールします。ボットトークンも一緒に壊れていれば、そのトークンは Slack アプリの設定（api.slack.com/apps の OAuth & Permissions）で自分で取り消します |
 
-### 4. 遅い DB を調べる [#slow-database]
+## 4. 遅い DB を調べる [#slow-database]
 
 接続がいっぱいか、遅い文があるか、ロックを待っているかを順に見ます。
 
@@ -347,4 +347,6 @@ Compose の DB は、次の設定を最初からオンにして起動します�
 
 ## 次に読む [#다음에-읽을-곳]
 
-[障害対応](/run-server/self-hosting/incident-response)、[バックアップと復元](/run-server/self-hosting/backup-and-restore)、[SSO ログイン](/run-server/self-hosting/sso)
+- [障害対応](/run-server/self-hosting/incident-response)
+- [バックアップと復元](/run-server/self-hosting/backup-and-restore)
+- [SSO ログイン](/run-server/self-hosting/sso)

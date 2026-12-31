@@ -83,9 +83,9 @@ spec:
   sidecar를 살리려고 NetworkPolicy를 더하면 worker의 DNS 길도 함께 열려 격리가 깨진다.
 </Callout>
 
-## 단계
+<a id="단계" />
 
-### 1. 정확한 chart 버전 선택
+## 1. 정확한 chart 버전 선택
 
 게시 chart 메타데이터와 고정 이미지 목록을 확인한다.
 
@@ -97,7 +97,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 
 `images` 아래에 `controlHost`·`egressProxy`의 `digest`와 `workers` 목록(Claude worker 포함)이 나와야 한다. 이 값은 설치별 values에 복사하지 않는다. 단일 worker 이미지만 배포하려면 values에 `images.workers: []`와 해당 chart의 `files/release-images.json`에서 얻은 `images.worker`(repository·digest·runtime)를 적고, 업그레이드는 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)의 단일 이미지 절차를 따른다.
 
-### 2. namespace와 Secret
+## 2. namespace와 Secret
 
 비밀 값이 명령줄과 셸 기록에 남지 않도록, 키 이름을 파일 이름으로 둔 `0700` 디렉터리에서 Secret을 만든다.
 
@@ -118,7 +118,7 @@ kubectl -n werft create secret generic werft --from-file=<secret-dir>
 
 Secret 디렉터리는 `0700`으로, 각 파일은 운영자만 읽을 수 있게 유지한다.
 
-### 3. 설치별 values
+## 3. 설치별 values
 
 설치별 값은 `values-<installation>.yaml` 하나에 적는다. 다른 설치와 겹치지 않는 `installationId`와 checkpoint bucket을 넣고, `images.*` digest는 chart 기본값을 그대로 둔다.
 
@@ -143,7 +143,7 @@ api:
 
 이 값이 없으면 Slack 앱 생성, Slack·GitHub 계정 연결, GitHub App 생성, [SSO 로그인](/run-server/self-hosting/sso), MCP OAuth 연결을 시작할 수 없다. Slack 이벤트를 다른 공개 주소로 받으면 오너가 **설정 > 연결·도구 > 앱 연동 > Slack**의 "Slack 알림을 받는 주소"에 그 https 주소를 저장한다. 설치 뒤에 바꾸려면 같은 `VERSION`으로 4단계 명령을 다시 실행한다.
 
-#### 가용성 설정(선택)
+### 가용성 설정(선택)
 
 api를 자동으로 늘리고, 노드를 비울 때 Pod가 한꺼번에 내려가지 않게 할 수 있다. 기본은 모두 꺼짐이다.
 
@@ -181,7 +181,7 @@ api를 늘리면 DB의 `max_connections`를 `maxReplicas` × 16 + 68 이상으�
 kubectl -n werft get hpa,pdb
 ```
 
-### 4. 설치와 rollout
+## 4. 설치와 rollout
 
 DB·S3·Secret·CNI가 준비됐으면 chart를 설치한다.
 
@@ -233,7 +233,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
 sudo crictl pull '<worker-image>'
 ```
 
-### 5. AWS 밖 클러스터의 콘솔 접속
+## 5. AWS 밖 클러스터의 콘솔 접속
 
 AWS에서는 [접속 경로의 내부망 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb)로 콘솔을 연다. 그 밖의 클러스터(k3s, GKE 등)에서는 클러스터의 Ingress controller로 열거나, Ingress 없이 port-forward와 reverse proxy로 연다.
 
@@ -293,7 +293,7 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 3. 앞단 TLS reverse proxy는 [공개 입구: Slack 경로만 열기](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)의 콘솔 입구 `server` 블록을 upstream `127.0.0.1:3000`으로 쓴다. proxy는 `/internal`을 거절하고, `Host` 헤더를 유지하며, SSE buffering을 끈다. 3단계의 `CONSOLE_ORIGIN`에 이 proxy의 https origin을 넣는다. 이 proxy는 경로에 백슬래시(`\`)나 `%5C`가 든 요청도 `400`으로 막는다.
 
-### 6. 더 강한 격리(gVisor·Kata, 선택) [#6-더-강한-격리gvisor-선택]
+## 6. 더 강한 격리(gVisor·Kata, 선택) [#6-더-강한-격리gvisor-선택]
 
 에이전트가 고르는 [실행 격리 수준](/run-server/self-hosting/explanation/isolation)마다 클러스터에 준비할 것이 다르다. 새 에이전트의 기본은 표준이므로 gVisor를 준비하는 것을 권한다.
 
@@ -346,7 +346,7 @@ EKS에서 gVisor를 쓰려면 노드에 containerd 2.0 이상이 필요하고, F
 - **안 될 수 있는 일**: gVisor는 io_uring, eBPF, 커널 모듈 같은 기능을 모두 지원하지는 않는다. 자체 sandbox를 쓰는 브라우저에는 추가 설정이 필요할 수 있다.
 - **네트워크**: 격리 수준을 높여도 NetworkPolicy를 강제하는 CNI는 여전히 필요하다.
 
-### 7. user namespace(선택)
+## 7. user namespace(선택)
 
 user namespace를 켜면 컨테이너를 빠져나간 프로세스도 노드에서 root 권한을 얻지 못한다. gVisor와 따로 켜며, 기본은 꺼짐이다.
 
@@ -371,7 +371,7 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
 
 켜거나 끄면 떠 있던 worker가 다시 만들어진다. EKS·GKE 같은 실제 클러스터와 gVisor를 함께 켠 경우는 아직 시험하지 않았으므로 시험 클러스터에서 먼저 켠다. 이 값은 네트워크를 막지 않으므로 NetworkPolicy를 강제하는 CNI는 여전히 필요하다. Docker Compose 설치에는 이 값이 없다.
 
-### 8. docker 세션 자리(선택) [#8-docker-세션-자리선택]
+## 8. docker 세션 자리(선택) [#8-docker-세션-자리선택]
 
 **아직 켜지 않는다.** Docker를 쓰는 세션은 이 버전에서 뜨지 않는다. `worker.vm.docker.enabled: true`를 넣어도 세션은 Docker 없이 뜬다.
 
@@ -468,4 +468,7 @@ Job이 240초 안에 끝나지 못하면 설치나 업그레이드가 실패할 
 
 ## 다음에 읽을 곳
 
-[접속 경로](/run-server/self-hosting/access) → [첫 오너 만들기](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 버전 변경은 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
+- [접속 경로](/run-server/self-hosting/access)
+- [첫 오너 만들기](/run-server/self-hosting/users-and-keys)
+- [모델 연결](/run-server/self-hosting/model-connections)
+- [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes): 버전을 바꾼다

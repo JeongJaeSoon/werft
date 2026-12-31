@@ -24,9 +24,9 @@ outcome: "의심 세션을 끊고 기록을 모은 뒤 닫고 새 세션으로 �
 | `sessions:read`, `sessions:control` 스코프의 API 키(선택) | 명령으로 종료하고 닫을 때. 5단계의 복구 결정에는 `sessions:recover`도 필요하다 |
 | egress proxy 로그를 읽을 권한 | 기록 모으기 |
 
-## 단계
+<a id="단계" />
 
-### 1. 의심 세션 종료
+## 1. 의심 세션 종료
 
 세션 화면에서 **세션 종료**를 누른다. 내 세션이 아니면 오너가 세션 목록의 줄 끝에서 **오너 종료**를 누른다. 아래 API도 같은 일을 한다. 종료한 세션은 다시 열 수 없다.
 
@@ -42,7 +42,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 - **목록에 보이지 않는 세션**: 오너의 콘솔 로그인으로 `POST /v1/workspace/sessions/{id}/terminate`(`{"expected_revision": …, "justification": "…"}`)를 부른다. revision은 프라이머리 오너가 `POST /v1/sessions/{id}/audit-read`로 읽는다([공유 범위 밖의 세션](/audit#outside-share-scope)). revision을 읽을 수 없으면 2단계로 간다.
 - **한 에이전트의 세션 여럿이 의심된다**: [에이전트 긴급 정지](/agents/create#emergency-stop)로 한 번에 멈춘다. 새 세션도 막힌다.
 
-### 2. 실행 권한 회수
+## 2. 실행 권한 회수
 
 1단계의 receipt가 `succeeded`면 건너뛴다. `accepted`로 남아 있거나 종료하지 못했으면, 오너가 콘솔에서 [그 세션을 긴급 정지](/sessions/start#session-emergency-stop)한다. 세션 id만 알면 목록에 보이지 않는 세션에도 된다. 아래 API도 같은 일을 하며 API 키로는 부를 수 없다.
 
@@ -57,11 +57,11 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 
 **회수는 종료를 대신하지 않는다.** 되돌리면 다시 이어 갈 수 있는 정지이므로, 5단계에서 세션을 닫는다.
 
-#### 실행 권한 회수와 복원 [#execution-restore]
+### 실행 권한 회수와 복원 [#execution-restore]
 
 조사 결과 문제가 아니었으면 오너가 콘솔의 **풀기**나 `POST /v1/workspace/sessions/{id}/execution-restore`로 되돌린다. `reason`에는 `resolved`(고침), `not_a_problem`(문제가 아니었음), `lift_other`(그 밖) 가운데 하나를 넣는다. 세션 상세의 `execution_revocation.execution_gone`이 참이 된 뒤에만 된다. 되돌려도 세션이 저절로 돌지는 않고, 폐기한 API 키도 되살아나지 않는다.
 
-### 3. 허용 주소, MCP, 키 끊기
+## 3. 허용 주소, MCP, 키 끊기
 
 세션이 쓴 연결과 키를 끊는다. 모두 사람이 로그인해서 한다.
 
@@ -76,7 +76,7 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 
 세션을 시작한 키는 오너의 로그인으로 `GET /v1/workspace/sessions`를 불러 `created_by_api_key_id`에서 찾는다. 만든 사람이 개인 키를 폐기할 수 없으면 [오너가 폐기한다](/members).
 
-### 4. 기록 모으기
+## 4. 기록 모으기
 
 세션을 닫아도 아래 기록은 지워지지 않는다. 다만 proxy 로그는 프로세스의 stdout에만 있으므로 **넘어가기 전에 파일로 받는다.** worker 로그는 [수집기로 보내 둔 것](/run-server/self-hosting/observability)만 남는다.
 
@@ -112,7 +112,7 @@ kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tai
 
 Kubernetes에서는 받은 파일에 위의 두 `grep`을 돌린다. **`egress-no-session.log`에는 모든 세션의 줄이 섞여 있으므로, 시각과 host로 이 세션의 것을 가린다.** `Egress access counts`로 시작하는 줄이 있으면 접속 기록의 횟수가 그만큼 모자랄 수 있다.
 
-### 5. 세션을 닫고 새 세션으로
+## 5. 세션을 닫고 새 세션으로
 
 사고가 난 세션은 이어 가지 않는다. 이어 가면 세션이 작업 폴더에 심은 파일도 돌아올 수 있고, `start_fresh`도 마찬가지다. 1단계에서 종료했으면 이미 닫혀 있다. 긴급 정지나 회수로 멈춘 세션만 아래 명령으로 닫는다. API 키가 없으면 1단계의 종료로 닫는다.
 
@@ -190,4 +190,6 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 
 ## 다음에 읽을 곳
 
-[문제에서 복구하기](/run-server/self-hosting/recover), [감사 기록과 감사 보기](/audit), [격리 설명](/run-server/self-hosting/explanation/isolation)
+- [문제에서 복구하기](/run-server/self-hosting/recover)
+- [감사 기록과 감사 보기](/audit)
+- [격리 설명](/run-server/self-hosting/explanation/isolation)

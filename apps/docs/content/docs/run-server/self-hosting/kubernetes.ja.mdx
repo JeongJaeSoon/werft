@@ -83,9 +83,9 @@ spec:
   sidecar を動かすために NetworkPolicy を追加すると、worker の DNS の経路も開き、隔離が壊れます。
 </Callout>
 
-## 手順 [#단계]
+<a id="단계" />
 
-### 1. 正確な chart バージョンの選択 [#1-정확한-chart-버전-선택]
+## 1. 正確な chart バージョンの選択 [#1-정확한-chart-버전-선택]
 
 公開 chart のメタデータと固定イメージ一覧を確認します。
 
@@ -97,7 +97,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 
 `images` の下に `controlHost`・`egressProxy` の `digest` と `workers` 一覧（Claude worker を含む）が出る必要があります。これらの値は設置ごとの values に転記しません。単一の worker イメージだけを使う場合は、values に `images.workers: []` と、その chart の `files/release-images.json` から取得した `images.worker`（repository・digest・runtime）を書き、アップグレードは [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)の単一イメージ手順に従います。
 
-### 2. namespace と Secret [#2-namespace와-secret]
+## 2. namespace と Secret [#2-namespace와-secret]
 
 秘密値がコマンドラインやシェル履歴に残らないよう、キー名をファイル名にした `0700` ディレクトリから Secret を作成します。
 
@@ -118,7 +118,7 @@ kubectl -n werft create secret generic werft --from-file=<secret-dir>
 
 Secret ディレクトリは `0700`、各ファイルは運用者のみ読み取り可能に保ちます。
 
-### 3. 設置ごとの values [#3-설치별-values]
+## 3. 設置ごとの values [#3-설치별-values]
 
 設置ごとの値は `values-<installation>.yaml` 一つに書きます。ほかの設置と重ならない `installationId` と checkpoint bucket を入れ、`images.*` の digest は chart の既定値のままにします。
 
@@ -143,7 +143,7 @@ api:
 
 この値がないと、Slack アプリの作成、Slack・GitHub アカウントの連携、GitHub App の作成、[SSO ログイン](/run-server/self-hosting/sso)、MCP OAuth 接続を始められません。Slack のイベントを別の公開アドレスで受ける場合は、オーナーが **設定 > 連携・ツール > アプリ連携 > Slack** の「Slack の通知を受け取るアドレス」にその https アドレスを保存します。設置後に変えるには、同じ `VERSION` で手順 4 のコマンドをもう一度実行します。
 
-#### 可用性の設定（任意） [#가용성-설정선택]
+### 可用性の設定（任意） [#가용성-설정선택]
 
 api を自動で増やし、ノードを空けるときに Pod が一度に落ちないようにできます。既定ではすべてオフです。
 
@@ -181,7 +181,7 @@ api を増やす場合は、DB の `max_connections` を `maxReplicas` × 16 + 6
 kubectl -n werft get hpa,pdb
 ```
 
-### 4. 設置と rollout [#4-설치와-rollout]
+## 4. 設置と rollout [#4-설치와-rollout]
 
 DB・S3・Secret・CNI の準備ができたら chart を設置します。
 
@@ -233,7 +233,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
 sudo crictl pull '<worker-image>'
 ```
 
-### 5. AWS 外クラスタでのコンソール接続 [#5-aws-밖-클러스터의-콘솔-접속]
+## 5. AWS 外クラスタでのコンソール接続 [#5-aws-밖-클러스터의-콘솔-접속]
 
 AWS では [アクセス経路の内部 ALB](/run-server/self-hosting/access#kubernetes-내부망-alb) でコンソールを開きます。それ以外のクラスタ（k3s、GKE など）では、クラスタの Ingress controller で開くか、Ingress を使わずに port-forward と reverse proxy で開きます。
 
@@ -293,7 +293,7 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 3. 前面の TLS reverse proxy には [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)のコンソール入口 `server` ブロックを upstream `127.0.0.1:3000` で使います。proxy は `/internal` を拒否し、`Host` ヘッダーを維持し、SSE buffering を無効にします。手順 3 の `CONSOLE_ORIGIN` にこの proxy の https origin を入れます。この proxy は、パスにバックスラッシュ（`\`）や `%5C` を含むリクエストも `400` で遮断します。
 
-### 6. より強い隔離（gVisor・Kata、任意） [#6-더-강한-격리gvisor-선택]
+## 6. より強い隔離（gVisor・Kata、任意） [#6-더-강한-격리gvisor-선택]
 
 エージェントが選ぶ[実行の分離レベル](/run-server/self-hosting/explanation/isolation)ごとに、クラスターで準備するものが違います。新しいエージェントの既定は標準なので、gVisor の準備を勧めます。
 
@@ -346,7 +346,7 @@ EKS で gVisor を使うには、ノードに containerd 2.0 以上が必要で�
 - **動かない可能性がある作業**: gVisor は io_uring、eBPF、カーネルモジュールなどの機能をすべてサポートしてはいません。独自の sandbox を使うブラウザーには追加の設定が必要なことがあります。
 - **ネットワーク**: 分離レベルを上げても、NetworkPolicy を強制する CNI は必要です。
 
-### 7. user namespace（任意） [#7-user-namespace선택]
+## 7. user namespace（任意） [#7-user-namespace선택]
 
 user namespace を有効にすると、コンテナーを抜け出したプロセスもノードで root 権限を得られません。gVisor とは別に有効にし、既定はオフです。
 
@@ -371,7 +371,7 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
 
 オン・オフすると、動いていた worker が作り直されます。EKS・GKE のような実際のクラスターと、gVisor を一緒に有効にした場合はまだ試験していないため、先に試験クラスターで有効にします。この値はネットワークを制限しないため、NetworkPolicy を強制する CNI は必要です。Docker Compose の設置にはこの値がありません。
 
-### 8. docker セッションの場所（任意） [#8-docker-세션-자리선택]
+## 8. docker セッションの場所（任意） [#8-docker-세션-자리선택]
 
 **まだ有効にしません。** Docker を使うセッションは、このバージョンでは起動しません。`worker.vm.docker.enabled: true` を入れても、セッションは Docker なしで起動します。
 
@@ -468,4 +468,7 @@ Job が 240 秒以内に終わらないと、設置やアップグレードが�
 
 ## 次に読む [#다음에-읽을-곳]
 
-[アクセス経路](/run-server/self-hosting/access) → [最初のオーナーの作成](/run-server/self-hosting/users-and-keys) → [モデル接続](/run-server/self-hosting/model-connections)。バージョン更新は [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
+- [アクセス経路](/run-server/self-hosting/access)
+- [最初のオーナーの作成](/run-server/self-hosting/users-and-keys)
+- [モデル接続](/run-server/self-hosting/model-connections)
+- [Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes): バージョンを変えます

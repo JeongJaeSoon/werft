@@ -24,9 +24,9 @@ When an agent session tries to reach an unknown address, calls tools nobody aske
 | An API key with the `sessions:read` and `sessions:control` scopes (optional) | To end and close it with commands. The recovery decision in step 5 also needs `sessions:recover` |
 | Permission to read the egress proxy logs | Collecting records |
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Terminate the suspect session [#1-의심-세션-종료]
+## 1. Terminate the suspect session [#1-의심-세션-종료]
 
 Press **End session** on the session screen. If it is not your session, an owner presses **Owner stop** at the end of its row in the session list. The API below does the same. An ended session cannot be opened again.
 
@@ -42,7 +42,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 - **A session the list does not show**: call `POST /v1/workspace/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) with an owner's console sign-in. The primary owner reads the revision with `POST /v1/sessions/{id}/audit-read` ([sessions outside your share scope](/audit#outside-share-scope)). If you cannot read the revision, go to step 2.
 - **You suspect several sessions of one agent**: stop them all at once with the [agent emergency stop](/agents/create#emergency-stop). It blocks new sessions too.
 
-### 2. Revoke the execution rights [#2-실행-권한-회수]
+## 2. Revoke the execution rights [#2-실행-권한-회수]
 
 Skip this if the receipt from step 1 is `succeeded`. If it stays `accepted` or you could not end the session, an owner uses the [emergency stop for that session](/sessions/start#session-emergency-stop) in the console. With the session id, it works for sessions the list does not show too. The API below does the same, and API keys cannot call it.
 
@@ -57,11 +57,11 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 
 **A revocation does not replace ending the session.** It is a stop that can be undone and continued, so close the session in step 5.
 
-#### Revoking and restoring execution grants [#execution-restore]
+### Revoking and restoring execution grants [#execution-restore]
 
 If it turned out not to be a problem, an owner restores it with **Lift stop** in the console or `POST /v1/workspace/sessions/{id}/execution-restore`. Set `reason` to `resolved` (fixed), `not_a_problem` (it was not a problem), or `lift_other` (anything else). It works only after `execution_revocation.execution_gone` in the session's details is true. The session does not run by itself afterwards, and revoked API keys do not come back.
 
-### 3. Cut allowed addresses, MCP and keys [#3-허용-주소-mcp-키-끊기]
+## 3. Cut allowed addresses, MCP and keys [#3-허용-주소-mcp-키-끊기]
 
 Cut off the connections and keys the session used. A person does all of this signed in.
 
@@ -76,7 +76,7 @@ Cut off the connections and keys the session used. A person does all of this sig
 
 To find the key that started the session, call `GET /v1/workspace/sessions` with an owner's sign-in and look at `created_by_api_key_id`. If the person who made a personal key cannot revoke it, [an owner revokes it](/members).
 
-### 4. Collect the records [#4-기록-모으기]
+## 4. Collect the records [#4-기록-모으기]
 
 Closing the session does not delete the records below. But proxy logs exist only on the process's stdout, so **save them to a file before they roll over.** Of worker logs, only what you [sent to a collector](/run-server/self-hosting/observability) remains.
 
@@ -112,7 +112,7 @@ kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tai
 
 On Kubernetes, run the two `grep` commands above on the file you saved. **`egress-no-session.log` mixes lines from every session, so pick out this one's by time and host.** If there are lines starting with `Egress access counts`, the counts in the access log may be short by that much.
 
-### 5. Close the session and move to a new one [#5-세션을-닫고-새-세션으로]
+## 5. Close the session and move to a new one [#5-세션을-닫고-새-세션으로]
 
 Do not continue a session that had an incident. Continuing can bring back files it planted in its working folder, and so can `start_fresh`. If you ended it in step 1, it is already closed. Close only a session stopped by an emergency stop or a revocation, with the commands below. Without an API key, close it by ending it as in step 1.
 
@@ -190,4 +190,6 @@ For an App connected through the settings document, pushes and clones may keep f
 
 ## Next steps [#다음에-읽을-곳]
 
-[Recover from problems](/run-server/self-hosting/recover), [Audit log and audit view](/audit), [Isolation](/run-server/self-hosting/explanation/isolation)
+- [Recover from problems](/run-server/self-hosting/recover)
+- [Audit log and audit view](/audit)
+- [Isolation](/run-server/self-hosting/explanation/isolation)

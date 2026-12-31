@@ -24,9 +24,9 @@ outcome: "XFS 디스크와 checkpoint bucket을 준비한다"
 sudo apt-get install -y xfsprogs rsync
 ```
 
-## 단계
+<a id="단계" />
 
-### 1. XFS 디스크 준비 (단일 서버)
+## 1. XFS 디스크 준비 (단일 서버)
 
 1. 이미 준비돼 있는지 본다. `xfs`와 `prjquota`가 나오고 volume이 만들어지면 [2단계](#2-checkpoint-bucket-준비)로 간다.
 
@@ -57,7 +57,7 @@ sudo bash scripts/prepare-xfs.sh
 | 3 | 단계 실패 후 모두 되돌림(원래 data-root로 Docker 재실행 중) |
 | 4 | 단계 실패 후 되돌리기 일부 실패(Docker 정지 유지) |
 
-#### XFS project quota를 직접 켜기
+### XFS project quota를 직접 켜기
 
 Docker 전용 XFS 디스크나 파티션이 이미 있으면 mount 옵션만 켠다. 재부팅해야 켜진다. LocalStack 시험 설치는 재부팅하기 전에 [계획 재시작 절차](/run-server/self-hosting/try-locally#자주-막히는-곳)를 따른다.
 
@@ -85,11 +85,11 @@ UUID=<filesystem-uuid> /var/lib/docker xfs defaults,prjquota 0 0
 sudo findmnt --verify && sudo reboot
 ```
 
-#### quota 없이 시험할 때 [#werft가-quota를-검사하는-방식]
+### quota 없이 시험할 때 [#werft가-quota를-검사하는-방식]
 
 quota를 쓸 수 없으면 worker가 뜨지 않는다. 시험 설치에서만 `EXECUTION_WORKSPACE_QUOTA=off`로 끌 수 있다. 디스크를 준비한 뒤 `on`으로 바꾸고 `scripts/test-ops.sh start`로 반영한다. 끈 동안 만든 작업 공간은 [Docker 호스트 정비](/run-server/self-hosting/single-server#docker-host)로 옮긴다.
 
-### 2. checkpoint bucket 준비
+## 2. checkpoint bucket 준비
 
 bucket은 아래를 모두 지켜야 한다.
 
@@ -122,7 +122,7 @@ role을 나누면 reconciler에는 object의 `s3:GetObject`, `s3:GetObjectVersio
 
 3. **worker에는 AWS key를 주지 않는다.** worker의 요청은 API가 서명한다. bucket의 주소도 따로 허용하지 않는다.
 
-#### 보호 모드와 기동 검사
+### 보호 모드와 기동 검사
 
 API는 `S3_BUCKET`과 `AWS_REGION`(AWS가 아니면 `AWS_ENDPOINT_URL`도)이 없으면 뜨지 않는다. 나머지는 필요할 때만 정한다.
 
@@ -133,7 +133,7 @@ API는 `S3_BUCKET`과 `AWS_REGION`(AWS가 아니면 `AWS_ENDPOINT_URL`도)이 �
 | 암호화가 `AES256`이 아니어도 띄운다 | `CHECKPOINT_OBJECT_ENCRYPTION_CHECK=warn` |
 | object store를 쓰지 않는다 | `CHECKPOINT_OBJECT_STORE=disabled`. checkpoint를 저장하지 못한다 |
 
-#### bucket이 비어 있을 때 [#비워진-bucket]
+### bucket이 비어 있을 때 [#비워진-bucket]
 
 **아직 정리하지 않은 checkpoint가 있는 동안 bucket을 바꾸지 않는다.** DB에는 checkpoint가 있는데 bucket이 비어 있으면 API가 뜨지 않는다. LocalStack을 쓰는 시험 설치(`INSTALLATION_PROFILE=test`)에서만 `CHECKPOINT_OBJECTS_LOST=forget`으로 잃은 checkpoint를 포기하고 띄울 수 있다. 끝나지 않은 세션은 `recovery_required`가 된다.
 

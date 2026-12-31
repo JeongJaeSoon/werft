@@ -23,12 +23,11 @@ Build images yourself only when you cannot pull the published ones, or the worke
 - Check vulnerabilities and licenses of images you changed yourself
 
 <a id="단계" />
-
-## Steps
+<a id="steps" />
 
 <a id="1-registry에-빌드" />
 
-### 1. Build into your registry
+## 1. Build into your registry
 
 Run this in the top folder of the checkout. Write down the digests it prints at the end.
 
@@ -51,7 +50,7 @@ unset API_IMAGE WORKER_IMAGE EGRESS_PROXY_IMAGE
 
 <a id="2-배포-입력에-같은-digest-유지" />
 
-### 2. Keep the same digests in deployment input
+## 2. Keep the same digests in deployment input
 
 Use the same `REGISTRY`, `PREFIX`, and `TAG` as in step 1. If you put in digests from the official `ghcr` address, the images you built are not used.
 
@@ -72,7 +71,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 
-### 3. Derived worker image with package runtimes
+## 3. Derived worker image with package runtimes
 
 The worker has Node.js, `npm`, Bun, Python, Go, `make`, `gcc`, `git`, `gh`, `curl`, `jq`, packages for handling documents, and Korean and Japanese fonts. See the versions in the console under **Settings > System > Session rules > Installed software**. It has no `pnpm`, `yarn`, Ruby, or Bundler. If you need them, make a new image from the worker image and set it in `WORKER_IMAGE`.
 
@@ -87,11 +86,11 @@ A vulnerability scan may show advisories for the `tar` inside npm. It is used on
 
 <a id="registry-precedence-for-npm-pnpm-yarn-and-bun" />
 
-#### When a repository sets its own registry [#npmpnpmyarnbun-레지스트리-우선순위]
+### When a repository sets its own registry [#npmpnpmyarnbun-레지스트리-우선순위]
 
 If a repository's `.npmrc` has `registry=https://registry.npmjs.org/`, `npm ci` fails with `403`. In the session, set it yourself, as in `npm ci --registry <route>/packages/npm/`. yarn 1 cannot download even with another registry, so use `npm install` or `bun install`.
 
-#### Downloaded packages and `/tmp` [#package-directories]
+### Downloaded packages and `/tmp` [#package-directories]
 
 <a id="go-툴체인-추가와-tmpfs-noexec-대응" />
 
@@ -101,7 +100,7 @@ Workers on a single server cannot run programs from `/tmp`. `go test` and `pip` 
 
 <a id="사설-패키지-registry-허용" />
 
-#### Allow private package registries
+### Allow private package registries
 
 Do this only when you use private npm or RubyGems from GitHub Packages.
 

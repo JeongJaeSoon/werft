@@ -24,9 +24,9 @@ outcome: "疑わしいセッションを切り、記録を集めて閉じ、新�
 | `sessions:read`、`sessions:control` スコープの API キー（任意） | コマンドで終了して閉じるとき。手順 5 の復旧の決定には `sessions:recover` も必要です |
 | egress proxy のログを読む権限 | 記録の収集 |
 
-## 手順 [#단계]
+<a id="단계" />
 
-### 1. 疑わしいセッションの終了 [#1-의심-세션-종료]
+## 1. 疑わしいセッションの終了 [#1-의심-세션-종료]
 
 セッション画面で**セッションを終了**を押します。自分のセッションでなければ、オーナーがセッション一覧の行の末尾で**オーナーによる終了**を押します。下の API も同じことをします。終了したセッションは再び開けません。
 
@@ -42,7 +42,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
 - **一覧に出ないセッション**: オーナーのコンソールへのログインで `POST /v1/workspace/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）を呼びます。revision はプライマリーオーナーが `POST /v1/sessions/{id}/audit-read` で読みます（[共有範囲外のセッション](/audit#outside-share-scope)）。revision を読めなければ手順 2 に進みます。
 - **一つのエージェントの複数のセッションが疑わしい**: [エージェントの緊急停止](/agents/create#emergency-stop)で一度に止めます。新しいセッションも止まります。
 
-### 2. 実行権限の取り消し [#2-실행-권한-회수]
+## 2. 実行権限の取り消し [#2-실행-권한-회수]
 
 手順 1 の receipt が `succeeded` なら飛ばします。`accepted` のままか、終了できなかったなら、オーナーがコンソールで[そのセッションを緊急停止](/sessions/start#session-emergency-stop)します。セッション ID が分かれば、一覧に出ないセッションにも使えます。下の API も同じことをし、API キーでは呼べません。
 
@@ -57,11 +57,11 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 
 **取り消しは終了の代わりになりません。** 元に戻せば続けられる停止なので、手順 5 でセッションを閉じます。
 
-#### 実行権限の取り消しと復元 [#execution-restore]
+### 実行権限の取り消しと復元 [#execution-restore]
 
 調べた結果問題がなければ、オーナーがコンソールの**解除**か `POST /v1/workspace/sessions/{id}/execution-restore` で元に戻します。`reason` には `resolved`（直した）、`not_a_problem`（問題ではなかった）、`lift_other`（その他）のどれかを入れます。セッション詳細の `execution_revocation.execution_gone` が真になった後だけできます。元に戻してもセッションは自動では動かず、取り消した API キーも戻りません。
 
-### 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
+## 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
 
 セッションが使った接続とキーを切ります。すべて人がログインして行います。
 
@@ -76,7 +76,7 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 
 セッションを始めたキーは、オーナーのログインで `GET /v1/workspace/sessions` を呼び、`created_by_api_key_id` で探します。作った人が個人キーを取り消せなければ、[オーナーが取り消します](/members)。
 
-### 4. 記録を集める [#4-기록-모으기]
+## 4. 記録を集める [#4-기록-모으기]
 
 セッションを閉じても下の記録は消えません。ただし proxy のログはプロセスの stdout にしかないので、**流れてしまう前にファイルに保存します。** worker のログは[収集先に送ってあるもの](/run-server/self-hosting/observability)だけが残ります。
 
@@ -112,7 +112,7 @@ kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tai
 
 Kubernetes では、保存したファイルに上の二つの `grep` を実行します。**`egress-no-session.log` にはすべてのセッションの行が混ざっているので、時刻と host でこのセッションのものを見分けます。** `Egress access counts` で始まる行があれば、アクセス記録の回数がその分足りないことがあります。
 
-### 5. セッションを閉じて新しいセッションへ [#5-세션을-닫고-새-세션으로]
+## 5. セッションを閉じて新しいセッションへ [#5-세션을-닫고-새-세션으로]
 
 事故が起きたセッションは続けません。続けると、セッションが作業フォルダーに仕込んだファイルも戻ることがあり、`start_fresh` でも同じです。手順 1 で終了したなら、すでに閉じています。緊急停止か取り消しで止めたセッションだけを、下のコマンドで閉じます。API キーがなければ、手順 1 の終了で閉じます。
 
@@ -190,4 +190,6 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 
 ## 次に読む [#다음에-읽을-곳]
 
-[問題から復旧する](/run-server/self-hosting/recover)、[監査ログと監査閲覧](/audit)、[分離の説明](/run-server/self-hosting/explanation/isolation)
+- [問題から復旧する](/run-server/self-hosting/recover)
+- [監査ログと監査閲覧](/audit)
+- [分離の説明](/run-server/self-hosting/explanation/isolation)

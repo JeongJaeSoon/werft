@@ -42,9 +42,9 @@ Docker Engine과 Compose를 [Docker 공식 문서](https://docs.docker.com/engin
 | 릴리스 번들(기본) | `v*` 릴리스를 설치할 때. 호스트에 Bun이 필요 없다 |
 | 저장소 checkout | `main-<12>` 태그를 설치할 때. [업그레이드](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업), 백업, 복원 훈련에도 쓴다. 번들로 설치했어도 이때는 그 릴리스의 `source_commit`을 checkout하고, env 파일과 상태 디렉터리는 그대로 쓴다 |
 
-## 단계
+<a id="단계" />
 
-### 1. 버전과 소스 고정
+## 1. 버전과 소스 고정
 
 최신 릴리스의 태그를 읽는다. 다른 `v*` 릴리스를 설치하려면 `TAG`에 직접 넣는다.
 
@@ -53,7 +53,7 @@ TAG="$(curl -fsSL https://api.github.com/repos/JeongJaeSoon/werft/releases/lates
 echo "$TAG"
 ```
 
-#### 릴리스 번들로 받기
+### 릴리스 번들로 받기
 
 `TAG`를 정한 셸에서 번들을 받아 푼다.
 
@@ -70,7 +70,7 @@ cd "werft-test-ops-$TAG"
 
 `sha256sum`이 `OK`를 출력해야 한다. 이 값은 받는 중에 깨졌는지만 알려 주고 출처는 증명하지 않으므로, 위 주소에서 받은 파일만 쓴다. 이후 명령은 이 디렉터리에서 실행한다.
 
-#### 저장소 checkout으로 받기
+### 저장소 checkout으로 받기
 
 번들 대신 아래 두 블록을 실행한다. 태그와 그 소스 commit은 [배포 패키지 계약](/run-server/self-hosting/reference/packages)에서 확인한다.
 
@@ -91,7 +91,7 @@ git checkout "$SOURCE_REF"
 bun install --frozen-lockfile
 ```
 
-### 2. 비밀과 설정 문서
+## 2. 비밀과 설정 문서
 
 비밀 값은 `/etc/werft/test-ops.env`에만 둔다. `init-config`가 이 파일을 `0600` 권한으로 만들고 무작위 비밀 값을 채운다. 이미 있는 파일은 덮어쓰지 않는다.
 
@@ -179,7 +179,7 @@ sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
 
 모든 저장소에 `"auth": { "kind": "github_app" }`가 있어야 한다. 비공개 저장소는 설치한 뒤 콘솔에서 [GitHub App](/integrations/github)을 연결한다.
 
-### 3. release 입력 생성
+## 3. release 입력 생성
 
 번들로 받았으면 번들 디렉터리에서 실행한다.
 
@@ -205,7 +205,7 @@ jq -n \
     settings_digest: $settings}' > "$DEPLOYMENT_DIR/release.json"
 ```
 
-### 4. S3를 명시해 검사·설치
+## 4. S3를 명시해 검사·설치
 
 1. `preflight`로 bucket의 보호 설정과 디스크 quota를 검사하고, 통과하면 설치한다.
 
@@ -328,4 +328,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## 다음에 읽을 곳
 
-[접속 경로](/run-server/self-hosting/access) → [첫 오너 만들기](/run-server/self-hosting/users-and-keys) → [모델 연결](/run-server/self-hosting/model-connections). 운영 시작 전에 [백업과 복원](/run-server/self-hosting/backup-and-restore)을 설정한다.
+- [접속 경로](/run-server/self-hosting/access)
+- [첫 오너 만들기](/run-server/self-hosting/users-and-keys)
+- [모델 연결](/run-server/self-hosting/model-connections)
+- [백업과 복원](/run-server/self-hosting/backup-and-restore): 운영을 시작하기 전에 설정한다

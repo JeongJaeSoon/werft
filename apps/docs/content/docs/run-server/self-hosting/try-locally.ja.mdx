@@ -27,9 +27,9 @@ AWS S3 なしで、自分のコンピューターの kind クラスターか Lin
 
 Linux Compose には [XFS ディスク](/run-server/self-hosting/prepare-storage)か [XFS なしの試験モード](#xfs-없이-시험하기)が必要です。Docker Desktop には対応していません。取得の方法によって[必要なツールが増えます](/run-server/self-hosting/single-server#준비물)。
 
-## 手順 [#단계]
+<a id="단계" />
 
-### 1. kind harness で素早く試用（checkout） [#1-kind-harness로-빠르게-시험-checkout]
+## 1. kind harness で素早く試用（checkout） [#1-kind-harness로-빠르게-시험-checkout]
 
 一番早い方法です。スクリプト一つでクラスター、DB、LocalStack、chart を起動し、応答まで確認します。
 
@@ -40,7 +40,7 @@ CLUSTER_NAME=werft-try REGISTRY_PORT=15001 deploy/kind/up.sh
 export KUBECONFIG=~/.cache/werft/kind/werft-try/kubeconfig
 ```
 
-### 2. 公開 chart を kind で直接試用（checkout なし） [#2-게시-chart로-kind-시험-checkout-없음]
+## 2. 公開 chart を kind で直接試用（checkout なし） [#2-게시-chart로-kind-시험-checkout-없음]
 
 公開された chart を試すなら、まず専用の kind クラスターを作ります。
 
@@ -52,7 +52,7 @@ kubectl config current-context
 
 `kind-werft-try` と出たら、同じシェルで[手順 3](#3-chart-시험용-db와-object-store) に進みます。
 
-### 3. chart 試用用 DB と object store [#3-chart-시험용-db와-object-store]
+## 3. chart 試用用 DB と object store [#3-chart-시험용-db와-object-store]
 
 公開 chart の `examples/` にある試験用の PostgreSQL と LocalStack を先に起動し、chart を設置します。
 
@@ -98,7 +98,7 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
   --namespace werft -f values-test.yaml --timeout 10m
 ```
 
-### 4. Linux で LocalStack を使った Compose 試用 [#4-linux에서-localstack으로-compose-시험]
+## 4. Linux で LocalStack を使った Compose 試用 [#4-linux에서-localstack으로-compose-시험]
 
 運用データのない Linux サーバーで行います。同じサーバーに別の設置があれば、`TEST_OPS_PROJECT` と状態・シークレットのディレクトリを別に決めます。
 
@@ -151,7 +151,7 @@ TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh preflight /var/lib/werft/te
 TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh deploy /var/lib/werft/test-ops/release.json
 ```
 
-#### XFS なしで試用する [#xfs-없이-시험하기]
+### XFS なしで試用する [#xfs-없이-시험하기]
 
 env ファイルで `EXECUTION_WORKSPACE_QUOTA=off` に変えます。LocalStack を使う試験設置だけで使え、運用には使いません。ディスクの quota の代わりに worker が作業領域の大きさを定期的に測り、上限を超えるとそのターンを止めます。コンソールには試験モードというお知らせが出続けます。
 
@@ -245,7 +245,8 @@ kubectl delete namespace werft
 
 ## 次に読む [#다음에-읽을-곳]
 
-[単一サーバーの設置](/run-server/self-hosting/single-server)、[Kubernetes 設置](/run-server/self-hosting/kubernetes)
+- [単一サーバーの設置](/run-server/self-hosting/single-server)
+- [Kubernetes 設置](/run-server/self-hosting/kubernetes)
 
 ## examples のない chart [#examples가-없는-chart]
 

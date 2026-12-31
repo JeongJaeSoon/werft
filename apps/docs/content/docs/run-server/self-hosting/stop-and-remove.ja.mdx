@@ -22,9 +22,9 @@ outcome: "設置を止めるか削除し、何が残るか分かる"
 - **単一サーバー**: 最近成功したバックアップ。進行中のターンがないことを確認し、止めることを知らせます。
 - **Kubernetes**: `kubectl` の context、namespace、Helm release の名前、DB と bucket のバックアップ。**PVC を消すと、checkpoint していない作業が失われます。**
 
-## 手順 [#단계]
+<a id="단계" />
 
-### 1. Compose の停止・再起動・削除 [#1-compose-중지재시작제거]
+## 1. Compose の停止・再起動・削除 [#1-compose-중지재시작제거]
 
 1. `scripts/test-ops.sh status` で状態を見ます。
 2. データを残して落とすには `stop` を、再び上げるか変えた設定を反映するには `start` を実行します。
@@ -42,7 +42,7 @@ scripts/test-ops.sh start
 scripts/test-ops.sh reset --yes
 ```
 
-#### `reset` の後に残るものを削除する [#after-reset]
+### `reset` の後に残るものを削除する [#after-reset]
 
 | 残るもの | 入っているもの | 削除する方法 |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ install -d -m 700 "$REMOVE_DIR"
 printf '%s\n' sessions/ session-archive/ model-call-archive/ workspaces/ uploads/ deletions/ >"$REMOVE_DIR/prefixes"
 ```
 
-### 2. Kubernetes の停止と削除 [#2-kubernetes-중지와-제거]
+## 2. Kubernetes の停止と削除 [#2-kubernetes-중지와-제거]
 
 1. 新しい依頼を止め、進行中のターンが終わるのを待ちます。セッションが終わるか checkpoint され、残った worker Pod がないか見ます。**scheduler を先に落とすと worker が終わりません。**
 2. Helm release を削除します。

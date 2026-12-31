@@ -27,9 +27,9 @@ You must be able to pull images from `ghcr.io` and Docker Hub without signing in
 
 Linux Compose needs an [XFS disk](/run-server/self-hosting/prepare-storage) or the [trial mode without XFS](#xfs-없이-시험하기). Docker Desktop is not supported. Depending on how you get the source, [more tools are needed](/run-server/self-hosting/single-server#준비물).
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Quick trial with the kind harness (checkout) [#1-kind-harness로-빠르게-시험-checkout]
+## 1. Quick trial with the kind harness (checkout) [#1-kind-harness로-빠르게-시험-checkout]
 
 This is the quickest way. One script starts the cluster, database, LocalStack, and chart, and checks that they respond.
 
@@ -40,7 +40,7 @@ CLUSTER_NAME=werft-try REGISTRY_PORT=15001 deploy/kind/up.sh
 export KUBECONFIG=~/.cache/werft/kind/werft-try/kubeconfig
 ```
 
-### 2. Try a published chart on kind (no checkout) [#2-게시-chart로-kind-시험-checkout-없음]
+## 2. Try a published chart on kind (no checkout) [#2-게시-chart로-kind-시험-checkout-없음]
 
 To try the published chart, first create a kind cluster of its own.
 
@@ -52,7 +52,7 @@ kubectl config current-context
 
 When it prints `kind-werft-try`, go to [step 3](#3-chart-시험용-db와-object-store) in the same shell.
 
-### 3. Test DB and object store for the chart [#3-chart-시험용-db와-object-store]
+## 3. Test DB and object store for the chart [#3-chart-시험용-db와-object-store]
 
 First start the trial PostgreSQL and LocalStack from the published chart's `examples/`, then install the chart.
 
@@ -98,7 +98,7 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
   --namespace werft -f values-test.yaml --timeout 10m
 ```
 
-### 4. Try Docker Compose with LocalStack on Linux [#4-linux에서-localstack으로-compose-시험]
+## 4. Try Docker Compose with LocalStack on Linux [#4-linux에서-localstack으로-compose-시험]
 
 Do this on a Linux server that holds no production data. If the server has another installation, set a separate `TEST_OPS_PROJECT` and separate state and secret directories.
 
@@ -151,7 +151,7 @@ TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh preflight /var/lib/werft/te
 TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh deploy /var/lib/werft/test-ops/release.json
 ```
 
-#### Testing without XFS [#xfs-없이-시험하기]
+### Testing without XFS [#xfs-없이-시험하기]
 
 Set `EXECUTION_WORKSPACE_QUOTA=off` in the env file. It works only for a trial install with LocalStack; never use it in production. Instead of a disk quota, the worker measures the workspace from time to time and stops the turn when it goes over the limit. The console keeps showing a notice that this is trial mode.
 
@@ -245,7 +245,8 @@ kubectl delete namespace werft
 
 ## Next steps [#다음에-읽을-곳]
 
-[Install on a single server](/run-server/self-hosting/single-server), [Install on Kubernetes](/run-server/self-hosting/kubernetes)
+- [Install on a single server](/run-server/self-hosting/single-server)
+- [Install on Kubernetes](/run-server/self-hosting/kubernetes)
 
 ## Charts without examples [#examples가-없는-chart]
 

@@ -20,9 +20,9 @@ outcome: "설치를 멈추거나 제거하고 무엇이 남는지 안다"
 - **단일 서버**: 최근에 성공한 백업. 진행 중인 턴이 없는지 확인하고 멈춘다고 알린다.
 - **Kubernetes**: `kubectl` context, namespace, Helm release의 이름, DB와 bucket의 백업. **PVC를 지우면 checkpoint되지 않은 작업이 사라진다.**
 
-## 단계
+<a id="단계" />
 
-### 1. Compose 중지·재시작·제거
+## 1. Compose 중지·재시작·제거
 
 1. `scripts/test-ops.sh status`로 상태를 본다.
 2. 데이터를 남기고 내리려면 `stop`을, 다시 올리거나 바꾼 설정을 반영하려면 `start`를 실행한다.
@@ -40,7 +40,7 @@ scripts/test-ops.sh start
 scripts/test-ops.sh reset --yes
 ```
 
-#### `reset` 뒤에 남는 것 지우기 [#after-reset]
+### `reset` 뒤에 남는 것 지우기 [#after-reset]
 
 | 남는 것 | 들어 있는 것 | 지우는 방법 |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ install -d -m 700 "$REMOVE_DIR"
 printf '%s\n' sessions/ session-archive/ model-call-archive/ workspaces/ uploads/ deletions/ >"$REMOVE_DIR/prefixes"
 ```
 
-### 2. Kubernetes 중지와 제거
+## 2. Kubernetes 중지와 제거
 
 1. 새 부탁을 막고 진행 중인 턴이 끝나기를 기다린다. 세션이 끝나거나 checkpoint됐고 남은 worker Pod가 없는지 본다. **scheduler를 먼저 내리면 worker가 끝나지 않는다.**
 2. Helm release를 제거한다.

@@ -20,8 +20,7 @@ Size your nodes and memory for the number of sessions that run at once. **Usuall
 Check each node's allocatable, the requests of other Pods, and the number of slots (`EXECUTION_SLOT_LIMIT`). Do not lower worker memory from average use alone. Resuming a long conversation uses far more memory.
 
 <a id="단계" />
-
-## Steps
+<a id="steps" />
 
 <a id="1-restoration-cost-and-safety-headroom" />
 <a id="측정-방법" />
@@ -32,7 +31,7 @@ Check each node's allocatable, the requests of other Pods, and the number of slo
 <a id="2-transcript-상한과-메모리-선택" />
 <a id="2-select-transcript-limits-and-memory" />
 
-### 1. Worker memory [#1-복원-비용과-안전-여유]
+## 1. Worker memory [#1-복원-비용과-안전-여유]
 
 The default 4608MiB keeps memory within half the limit even when resuming a transcript that has grown to 512MiB. Lowering it shrinks that room.
 
@@ -47,7 +46,7 @@ The default 4608MiB keeps memory within half the limit even when resuming a tran
 
 <a id="3-concurrent-sessions-per-node" />
 
-### 2. Concurrent sessions per node [#3-노드당-동시-세션-수]
+## 2. Concurrent sessions per node [#3-노드당-동시-세션-수]
 
 ```text
 sessions per node = floor((node allocatable memory - sum of other Pod requests on the node) / worker.memoryMb)
@@ -67,7 +66,7 @@ Count CPU the same way (`worker.cpus`, default 1). Each session also gets its ow
 
 On a single server (Docker Compose), up to `EXECUTION_SLOT_LIMIT` (default 10) workers share the server's memory. The limit is not a reservation, so if slots × 4608MiB goes far beyond the server's memory, workers can be killed for lack of memory.
 
-#### Who goes first when seats run out [#seat-order]
+### Who goes first when seats run out [#seat-order]
 
 When every slot is taken, new work is not refused. It waits in line. The person, agent, or API key using the fewest slots goes first, and short work a person is waiting for goes before long work. When something is waiting, idle workers stop first. If that is not enough, background work left by an idle session is stopped, or long-running work is asked to give up its seat. Work that gives way saves, stops, and carries on by itself when its turn comes.
 
@@ -90,7 +89,7 @@ An owner can change these under **Settings > System > Session rules**.
 
 <a id="데운-자리선택" />
 
-#### Warm seats (optional)
+### Warm seats (optional)
 
 With warm seats at 1 or more, that many worker Pods start ahead so a new session begins at once. The default is 0, and an owner changes it with **Warm seats** (`warm_seats`) under **Settings > System > Session rules**. Only Kubernetes installations use it.
 
@@ -110,7 +109,7 @@ SELECT count(*) FROM worker_launches WHERE warm AND slot_released_at IS NULL;
 
 <a id="설치에-필요한-최소-메모리" />
 
-#### Minimum memory for an installation
+### Minimum memory for an installation
 
 With its defaults the chart requests 5376MiB of memory before any worker. That and the share of the workers you want up at once must be free in your nodes' allocatable memory.
 
@@ -132,7 +131,7 @@ free allocatable memory = 5376 MiB + workers running at once × worker.memoryMb
 
 <a id="작은-노드와-시험-설치" />
 
-#### Small nodes and trial installs
+### Small nodes and trial installs
 
 A worker reserves its whole `worker.memoryMb` even while idle. On a single node with 16GiB allocatable and the defaults, about two workers run at once. See a node's allocatable like this.
 
@@ -149,7 +148,7 @@ worker:
 
 <a id="메모리-request-낮추기와-우선순위선택" />
 
-#### Lowering the memory request, and priority (optional)
+### Lowering the memory request, and priority (optional)
 
 Lowering only the reservation (request) and keeping the memory limit fits more sessions on a node. In exchange, when a node runs short of memory, workers using more than their request are evicted and their work is cut off. The new value applies from the next worker that starts.
 
@@ -171,7 +170,7 @@ config:
 
 <a id="설치-때-노드-크기-경고선택" />
 
-#### Node size warning at startup (optional)
+### Node size warning at startup (optional)
 
 With `scheduler.nodeCapacityCheck.enabled: true`, the scheduler logs a warning at startup for each node that cannot hold two workers. It creates a ClusterRole that reads nodes, so it needs cluster-wide permission and is off by default.
 
@@ -181,7 +180,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 <a id="worker-pod가-pending일-때" />
 
-#### When a worker Pod is Pending
+### When a worker Pod is Pending
 
 If a new session does not start, first see whether it has a worker Pod. The worker namespace is `<release namespace>-workers` on a new installation (`werft-workers` here) and can be the release namespace on an older one.
 
@@ -218,7 +217,7 @@ Input does not fail while it waits. See [Sessions waiting for room on the server
 
 <a id="쉬는-worker-내리기" />
 
-#### Bringing down idle workers
+### Bringing down idle workers
 
 When nodes have no room, the scheduler stops workers starting with the one idle the longest. Those sessions are not closed, and carry on from their last save at the next input. Check the log.
 
@@ -236,7 +235,7 @@ There is no operator command that brings down only the worker at once and keeps 
 
 <a id="쉬는-작업자-시간과-용량" />
 
-#### Idle worker time and capacity
+### Idle worker time and capacity
 
 A worker that has finished stays up in case more input comes, and keeps its slot and memory all that time. An owner changes how long with **Free the seat when idle after** (`worker_idle_sec`, default 120 seconds, 60–7200 seconds) under **Settings > System > Session rules**. It applies from the next worker that starts.
 
@@ -247,7 +246,7 @@ A worker that has finished stays up in case more input comes, and keeps its slot
 
 Lowering this does not raise the most sessions a node can take. When room runs short, idle workers stop before this time is up anyway.
 
-#### Response server Pod [#conversation-runtime-pod]
+### Response server Pod [#conversation-runtime-pod]
 
 On an install with the response server on (`conversationRuntime.enabled: true`), each response server Pod requests 2560Mi. On a single node, the workers' share shrinks by that much.
 
@@ -256,7 +255,7 @@ On an install with the response server on (`conversationRuntime.enabled: true`),
 
 <a id="지원되는-변경-선택" />
 
-#### Supported changes
+### Supported changes
 
 | Method | What you gain | Cost |
 | --- | --- | --- |
@@ -268,7 +267,7 @@ Memory values apply from the next worker that starts. The transcript limit canno
 
 <a id="4-compare-provider-costs-and-limits" />
 
-### 3. Compare model costs [#4-provider-비용과-상한-대조]
+## 3. Compare model costs [#4-provider-비용과-상한-대조]
 
 More sessions mean more model cost. Compare [usage and cost measurement](/run-server/self-hosting/reference/configuration#사용량과-비용-계측) with your model provider's actual bill, and change the [installation limits](/run-server/self-hosting/reference/configuration#설치-상한) if needed.
 
@@ -295,4 +294,6 @@ Restore memory, slot, and node settings for new launches to their previous value
 
 ## Next steps
 
-[Storage and limits](/run-server/self-hosting/reference/storage), [Collect metrics](/run-server/self-hosting/collect-metrics), [Isolation](/run-server/self-hosting/explanation/isolation).
+- [Storage and limits](/run-server/self-hosting/reference/storage)
+- [Collect metrics](/run-server/self-hosting/collect-metrics)
+- [Isolation](/run-server/self-hosting/explanation/isolation)

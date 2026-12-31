@@ -17,9 +17,9 @@ Prometheus 형식의 지표를 켜고 수집기가 가져가게 한다. 수집�
 - 수집기가 도는 namespace
 - CPU와 메모리, Pod 로그는 여기에 없으므로 클러스터의 수집기로 모은다
 
-## 단계
+<a id="단계" />
 
-### 1. 수집기 접근 범위와 values
+## 1. 수집기 접근 범위와 values
 
 ```yaml
 metrics:
@@ -36,7 +36,7 @@ networkPolicy:
 
 Service 이름은 `<fullname>-metrics`다. release 이름에 `werft`가 있으면 fullname은 release 이름이고, 없으면 `<release>-werft`다.
 
-### 2. 수집기 연결
+## 2. 수집기 연결
 
 | 수집기 | 방법 |
 |---|---|
@@ -44,7 +44,7 @@ Service 이름은 `<fullname>-metrics`다. release 이름에 `werft`가 있으�
 | Datadog Agent(Helm) | `metrics.podAnnotations`에 `ad.datadoghq.com/metrics.checks`를 넣고 `openmetrics` 체크를 쓴다 |
 | OpenTelemetry Collector | `prometheus` receiver로 가져가 OTLP로 보낸다 |
 
-### 3. endpoint 확인
+## 3. endpoint 확인
 
 ```bash
 FULLNAME=werft
@@ -63,11 +63,11 @@ test "$SCRAPED" = 1
 
 지표가 나오면 된다. 끝나면 port-forward도 저절로 닫힌다.
 
-### 4. 기존 규칙 갱신
+## 4. 기존 규칙 갱신
 
 업그레이드로 지표 이름이 바뀌면 옛 이름은 남지 않는다. 대시보드와 규칙을 [지표](/run-server/self-hosting/reference/metrics)의 이름으로 바꾼다.
 
-### 5. 경보 규칙 예시
+## 5. 경보 규칙 예시
 
 chart에는 경보 규칙이 없으므로 직접 만든다. 숫자는 시작값이니 설치에 맞춘다.
 

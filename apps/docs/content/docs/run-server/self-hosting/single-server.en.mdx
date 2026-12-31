@@ -42,9 +42,9 @@ There are two ways to get it.
 | Release bundle (default) | To install a `v*` release. The host needs no Bun |
 | Repository checkout | To install a `main-<12>` tag. Also for [upgrades](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업), backups, and restore drills. Even if you installed from a bundle, check out that release's `source_commit` for these and keep using the same env file and state directory |
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Pin the version and source [#1-버전과-소스-고정]
+## 1. Pin the version and source [#1-버전과-소스-고정]
 
 Read the tag of the latest release. To install another `v*` release, put it in `TAG` yourself.
 
@@ -53,7 +53,7 @@ TAG="$(curl -fsSL https://api.github.com/repos/JeongJaeSoon/werft/releases/lates
 echo "$TAG"
 ```
 
-#### Get the release bundle [#릴리스-번들로-받기]
+### Get the release bundle [#릴리스-번들로-받기]
 
 In the shell where you set `TAG`, download and unpack the bundle.
 
@@ -70,7 +70,7 @@ cd "werft-test-ops-$TAG"
 
 `sha256sum` must print `OK`. It only tells you whether the download broke, not where the file came from, so use only files from the address above. Run the later commands in this directory.
 
-#### Get a repository checkout [#저장소-checkout으로-받기]
+### Get a repository checkout [#저장소-checkout으로-받기]
 
 Run the next two blocks instead of the bundle. Find the tag and its source commit in [Deployment package contract](/run-server/self-hosting/reference/packages).
 
@@ -91,7 +91,7 @@ git checkout "$SOURCE_REF"
 bun install --frozen-lockfile
 ```
 
-### 2. Secrets and settings document [#2-비밀과-설정-문서]
+## 2. Secrets and settings document [#2-비밀과-설정-문서]
 
 Keep secret values only in `/etc/werft/test-ops.env`. `init-config` creates this file with mode `0600` and fills in random secrets. It never overwrites an existing file.
 
@@ -179,7 +179,7 @@ Write the repository your agents will work in, as below. Only the first `deploy`
 
 Every repository needs `"auth": { "kind": "github_app" }`. For private repositories, connect a [GitHub App](/integrations/github) in the console after installing.
 
-### 3. Generate the release input [#3-release-입력-생성]
+## 3. Generate the release input [#3-release-입력-생성]
 
 With a bundle, run this in the bundle directory.
 
@@ -205,7 +205,7 @@ jq -n \
     settings_digest: $settings}' > "$DEPLOYMENT_DIR/release.json"
 ```
 
-### 4. Preflight and deploy with S3 [#4-s3를-명시해-검사설치]
+## 4. Preflight and deploy with S3 [#4-s3를-명시해-검사설치]
 
 1. Check the bucket's protection and the disk quota with `preflight`, then install once it passes.
 
@@ -328,4 +328,7 @@ If the first `deploy` failed, bring down only the containers as above. To stop o
 
 ## Next steps [#다음에-읽을-곳]
 
-[Access](/run-server/self-hosting/access) → [Create the first owner](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). Configure [backup and restore](/run-server/self-hosting/backup-and-restore) before starting operations.
+- [Access](/run-server/self-hosting/access)
+- [Create the first owner](/run-server/self-hosting/users-and-keys)
+- [Configure model connections](/run-server/self-hosting/model-connections)
+- [Backup and restore](/run-server/self-hosting/backup-and-restore): set it up before you start operations

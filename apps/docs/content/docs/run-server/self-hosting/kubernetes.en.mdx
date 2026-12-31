@@ -83,9 +83,9 @@ spec:
   Adding a NetworkPolicy to keep a sidecar alive also opens the worker's DNS path and breaks the isolation.
 </Callout>
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Choose the exact chart version [#1-정확한-chart-버전-선택]
+## 1. Choose the exact chart version [#1-정확한-chart-버전-선택]
 
 Inspect the published chart metadata and pinned images.
 
@@ -97,7 +97,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 
 `images` must show the `digest` values of `controlHost` and `egressProxy` and the `workers` list (including the Claude worker). Do not copy these into per-install values; they would override the new list when you move to the next chart. To deploy only a single worker image, set `images.workers: []` and `images.worker` (repository, digest, runtime) from that chart's `files/release-images.json` in values, and upgrade with the single-image procedure in [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
 
-### 2. Namespace and Secret [#2-namespace와-secret]
+## 2. Namespace and Secret [#2-namespace와-secret]
 
 Create the Secret from a `0700` directory with one file per key (named after the key) so secret values stay out of command lines and shell history.
 
@@ -118,7 +118,7 @@ kubectl -n werft create secret generic werft --from-file=<secret-dir>
 
 Keep the Secret directory at mode `0700` and its files readable only by the operator.
 
-### 3. Per-install values [#3-설치별-values]
+## 3. Per-install values [#3-설치별-values]
 
 Put per-install values in a single `values-<installation>.yaml`. Set an `installationId` and a checkpoint bucket that no other installation uses, and leave the `images.*` digests at the chart's defaults.
 
@@ -143,7 +143,7 @@ api:
 
 Without this value you cannot start creating a Slack app, connecting Slack or GitHub accounts, creating a GitHub App, [SSO sign-in](/run-server/self-hosting/sso), or MCP OAuth connections. If Slack events arrive at a different public address, an owner saves that https address in "Address for Slack notifications" under **Settings > Connections & tools > App integrations > Slack**. To change the value after the install, run the step 4 command again with the same `VERSION`.
 
-#### Availability settings (optional) [#가용성-설정선택]
+### Availability settings (optional) [#가용성-설정선택]
 
 You can scale the api automatically and keep Pods from going down all at once when a node is drained. All of these are off by default.
 
@@ -181,7 +181,7 @@ To turn them on or off, run the step 4 command again with the same `VERSION`, th
 kubectl -n werft get hpa,pdb
 ```
 
-### 4. Install and roll out [#4-설치와-rollout]
+## 4. Install and roll out [#4-설치와-rollout]
 
 Once the DB, S3, Secret, and CNI are ready, install the chart.
 
@@ -233,7 +233,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
 sudo crictl pull '<worker-image>'
 ```
 
-### 5. Console access outside AWS [#5-aws-밖-클러스터의-콘솔-접속]
+## 5. Console access outside AWS [#5-aws-밖-클러스터의-콘솔-접속]
 
 On AWS, open the console with [Kubernetes: internal ALB](/run-server/self-hosting/access#kubernetes-내부망-alb). On other clusters (k3s, GKE, etc.), open it through the cluster's Ingress controller, or without an Ingress through a port-forward and a reverse proxy.
 
@@ -293,7 +293,7 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 3. For the front TLS reverse proxy, use the console entrance `server` block in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) with upstream `127.0.0.1:3000`. The proxy refuses `/internal`, keeps the `Host` header, and turns SSE buffering off. Set `CONSOLE_ORIGIN` in step 3 to this proxy's https origin. This proxy also answers requests whose path contains a backslash (`\`) or `%5C` with `400`.
 
-### 6. Stronger isolation (gVisor and Kata, optional) [#6-더-강한-격리gvisor-선택]
+## 6. Stronger isolation (gVisor and Kata, optional) [#6-더-강한-격리gvisor-선택]
 
 Each [isolation level](/run-server/self-hosting/explanation/isolation) an agent can choose needs different preparation on the cluster. New agents default to Standard, so we recommend preparing gVisor.
 
@@ -346,7 +346,7 @@ Before turning either on, run a session with a real repository on a trial cluste
 - **What may not work**: gVisor does not support every feature, for example io_uring, eBPF, and kernel modules. Browsers that use their own sandbox may need extra settings.
 - **Network**: a higher isolation level still needs a CNI that enforces NetworkPolicy.
 
-### 7. User namespace (optional) [#7-user-namespace선택]
+## 7. User namespace (optional) [#7-user-namespace선택]
 
 With user namespaces on, a process that escapes the container does not get root on the node. You turn it on separately from gVisor, and it is off by default.
 
@@ -371,7 +371,7 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
 
 Turning it on or off recreates running workers. We have not yet tested real clusters such as EKS and GKE, or using it together with gVisor, so turn it on in a trial cluster first. This value does not restrict the network, so you still need a CNI that enforces NetworkPolicy. Docker Compose installs do not have this value.
 
-### 8. Where docker sessions run (optional) [#8-docker-세션-자리선택]
+## 8. Where docker sessions run (optional) [#8-docker-세션-자리선택]
 
 **Do not turn this on yet.** Sessions that use Docker do not start in this version. Even with `worker.vm.docker.enabled: true`, sessions start without Docker.
 
@@ -468,4 +468,7 @@ Do not automatically roll back to a previous revision. After a failed first inst
 
 ## Next steps [#다음에-읽을-곳]
 
-[Access](/run-server/self-hosting/access) → [Create the first owner](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). For version updates, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
+- [Access](/run-server/self-hosting/access)
+- [Create the first owner](/run-server/self-hosting/users-and-keys)
+- [Configure model connections](/run-server/self-hosting/model-connections)
+- [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes): change the version

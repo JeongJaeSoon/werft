@@ -20,8 +20,7 @@ outcome: "復元時の余裕を計算し、対応するリソースサイズを�
 ノードの allocatable、他の Pod の requests、slot の数（`EXECUTION_SLOT_LIMIT`）を確認します。平均使用量だけを見て worker のメモリを減らしません。長い会話を再開するときは、ずっと多くのメモリを使います。
 
 <a id="단계" />
-
-## 手順
+<a id="手順" />
 
 <a id="1-復元コストと安全余裕" />
 <a id="측정-방법" />
@@ -32,7 +31,7 @@ outcome: "復元時の余裕を計算し、対応するリソースサイズを�
 <a id="2-transcript-상한과-메모리-선택" />
 <a id="2-transcript-上限とメモリの選択" />
 
-### 1. worker のメモリ [#1-복원-비용과-안전-여유]
+## 1. worker のメモリ [#1-복원-비용과-안전-여유]
 
 既定の 4608MiB は、512MiB まで大きくなった会話記録を再開するときも上限の半分に収まるように決めた値です。メモリを下げると、この余裕が減ります。
 
@@ -47,7 +46,7 @@ outcome: "復元時の余裕を計算し、対応するリソースサイズを�
 
 <a id="3-ノードごとの同時セッション数" />
 
-### 2. ノードあたりの同時セッション数 [#3-노드당-동시-세션-수]
+## 2. ノードあたりの同時セッション数 [#3-노드당-동시-세션-수]
 
 ```text
 sessions per node = floor((node allocatable memory - sum of other Pod requests on the node) / worker.memoryMb)
@@ -67,7 +66,7 @@ CPU も同じように数えます（`worker.cpus`、既定 1）。セッショ�
 
 単一サーバー（Docker Compose）では、`EXECUTION_SLOT_LIMIT`（既定 10）個の worker がサーバーのメモリを分け合います。上限は予約ではないため、slot 数 × 4608MiB がサーバーのメモリを大きく超えると、メモリ不足で worker が落ちることがあります。
 
-#### 枠が足りないときの順番 [#seat-order]
+### 枠が足りないときの順番 [#seat-order]
 
 slot がすべて埋まっても、新しい仕事は断られず列で待ちます。今 slot を使っている数が少ない人・エージェント・API key が先に受け取り、人が待っている短い仕事が長い仕事より先です。待っている仕事があれば、まず休んでいる worker を止めます。それでも足りなければ、休んでいるセッションが残したバックグラウンド作業を止めるか、長く動いている仕事に枠を譲らせます。譲った仕事は保存してから止まり、順番が来ると自分で続きます。
 
@@ -90,7 +89,7 @@ slot がすべて埋まっても、新しい仕事は断られず列で待ちま
 
 <a id="데운-자리선택" />
 
-#### ウォームシート（任意）
+### ウォームシート（任意）
 
 ウォームシートを 1 以上にすると、その数だけ worker Pod を先に起動しておき、新しいセッションがすぐ始まります。既定値は 0 で、オーナーが **設定 > システム設定 > セッションルール** の**ウォームシート**（`warm_seats`）で変えます。Kubernetes の設置でだけ使います。
 
@@ -110,7 +109,7 @@ SELECT count(*) FROM worker_launches WHERE warm AND slot_released_at IS NULL;
 
 <a id="설치에-필요한-최소-메모리" />
 
-#### 設置に必要な最小メモリ
+### 設置に必要な最小メモリ
 
 既定値の chart は、worker を除いてメモリ 5376MiB を要求します。これに同時に起動する worker の分を足した量が、ノードの allocatable で空いている必要があります。
 
@@ -132,7 +131,7 @@ free allocatable memory = 5376 MiB + workers running at once × worker.memoryMb
 
 <a id="작은-노드와-시험-설치" />
 
-#### 小さいノードと試験設置
+### 小さいノードと試験設置
 
 worker は休んでいる間も `worker.memoryMb` 全体を予約します。allocatable が 16GiB の単一ノードに既定値で設置すると、worker は二つほど同時に起動します。ノードの allocatable は次のように見ます。
 
@@ -149,7 +148,7 @@ worker:
 
 <a id="메모리-request-낮추기와-우선순위선택" />
 
-#### メモリ request の引き下げと優先度（任意）
+### メモリ request の引き下げと優先度（任意）
 
 メモリの上限はそのままで予約（request）だけを下げると、ノードにより多くのセッションが入ります。その代わり、ノードのメモリが足りなくなると、request より多く使っている worker が退避させられ、作業が途切れます。変えた値は次に起動する worker から使います。
 
@@ -171,7 +170,7 @@ config:
 
 <a id="설치-때-노드-크기-경고선택" />
 
-#### 起動時のノードサイズ警告（任意）
+### 起動時のノードサイズ警告（任意）
 
 `scheduler.nodeCapacityCheck.enabled: true` にすると、worker が二つ入らないノードを、scheduler が起動時にログへ警告として残します。ノードを読む ClusterRole を作るためクラスター全体の権限が必要で、既定はオフです。
 
@@ -181,7 +180,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 
 <a id="worker-pod가-pending일-때" />
 
-#### worker Pod が Pending のとき
+### worker Pod が Pending のとき
 
 新しいセッションが始まらないときは、まず worker Pod があるかを見ます。worker namespace は新しい設置では `<release namespace>-workers`（ここでは `werft-workers`）で、古い設置では release namespace の場合があります。
 
@@ -218,7 +217,7 @@ kubectl describe node <node>
 
 <a id="쉬는-worker-내리기" />
 
-#### 休んでいる worker を終了させる
+### 休んでいる worker を終了させる
 
 ノードに空きがなければ、scheduler が最も長く休んでいる worker から止めます。止まったセッションは閉じられず、次の入力が来ると保存地点から続きます。ログで確認します。
 
@@ -236,7 +235,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 
 <a id="쉬는-작업자-시간과-용량" />
 
-#### 休んでいる worker の時間と容量
+### 休んでいる worker の時間と容量
 
 仕事を終えた worker は次の入力を待って起動したままで、その間 slot とメモリを確保し続けます。この時間は、オーナーが **設定 > システム設定 > セッションルール** の**することがないときに枠を空ける時間**（`worker_idle_sec`、既定 120 秒、60–7200 秒）で変えます。変えた値は次に起動する worker から使います。
 
@@ -247,7 +246,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 
 この値を減らしても、ノードが受けられるセッションの最大数は増えません。空きが足りなければ、この時間を待たずに休んでいる worker が止まるためです。
 
-#### 応答サーバーの Pod [#conversation-runtime-pod]
+### 応答サーバーの Pod [#conversation-runtime-pod]
 
 応答サーバーを有効にした設置（`conversationRuntime.enabled: true`）では、応答サーバーの Pod 一つが 2560Mi を要求します。単一ノードなら、worker の分がその分減ります。
 
@@ -256,7 +255,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 
 <a id="지원되는-변경-선택" />
 
-#### 変更方法の選択と対応状況
+### 変更方法の選択と対応状況
 
 | 方法 | 得られるもの | 代わりに |
 | --- | --- | --- |
@@ -268,7 +267,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 
 <a id="4-provider-費用と上限の照合" />
 
-### 3. モデル費用の照合 [#4-provider-비용과-상한-대조]
+## 3. モデル費用の照合 [#4-provider-비용과-상한-대조]
 
 セッションを増やすとモデルの費用も増えます。[使用量と費用の計測](/run-server/self-hosting/reference/configuration#사용량과-비용-계측)の値をモデル提供元の実際の請求と比べ、必要なら[設置の上限](/run-server/self-hosting/reference/configuration#설치-상한)を変えます。
 
@@ -295,4 +294,6 @@ kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 
 ## 次に読む
 
-[ストレージと上限](/run-server/self-hosting/reference/storage)、[メトリクス収集](/run-server/self-hosting/collect-metrics)、[隔離の説明](/run-server/self-hosting/explanation/isolation)。
+- [ストレージと上限](/run-server/self-hosting/reference/storage)
+- [メトリクス収集](/run-server/self-hosting/collect-metrics)
+- [隔離の説明](/run-server/self-hosting/explanation/isolation)

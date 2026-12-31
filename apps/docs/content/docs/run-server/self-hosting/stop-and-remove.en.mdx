@@ -22,9 +22,9 @@ Use `stop` and `start` to pause it, and `reset` or `helm uninstall` to remove it
 - **Single server**: a recent backup that succeeded. Check that no turn is running and announce the stop.
 - **Kubernetes**: the `kubectl` context, namespace, and Helm release name, and backups of the database and bucket. **Deleting a PVC loses work that was not checkpointed.**
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Stop, restart, or reset Compose [#1-compose-중지재시작제거]
+## 1. Stop, restart, or reset Compose [#1-compose-중지재시작제거]
 
 1. See the state with `scripts/test-ops.sh status`.
 2. Run `stop` to bring it down and keep the data, and `start` to bring it back up or apply changed settings.
@@ -42,7 +42,7 @@ Do not run `docker compose` with `down` and `up` yourself. Model or MCP servers 
 scripts/test-ops.sh reset --yes
 ```
 
-#### Delete what `reset` leaves behind [#after-reset]
+### Delete what `reset` leaves behind [#after-reset]
 
 | What remains | What it holds | How to delete it |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ install -d -m 700 "$REMOVE_DIR"
 printf '%s\n' sessions/ session-archive/ model-call-archive/ workspaces/ uploads/ deletions/ >"$REMOVE_DIR/prefixes"
 ```
 
-### 2. Stop and remove Kubernetes [#2-kubernetes-중지와-제거]
+## 2. Stop and remove Kubernetes [#2-kubernetes-중지와-제거]
 
 1. Stop new requests and wait for running turns to finish. Check that sessions ended or were checkpointed and no worker Pod is left. **If you bring down the scheduler first, workers do not end.**
 2. Uninstall the Helm release.

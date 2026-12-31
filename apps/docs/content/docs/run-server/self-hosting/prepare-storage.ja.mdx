@@ -24,9 +24,9 @@ outcome: "XFS ディスクと checkpoint bucket を準備する"
 sudo apt-get install -y xfsprogs rsync
 ```
 
-## 手順 [#단계]
+<a id="단계" />
 
-### 1. XFS ディスクの準備（単一サーバー） [#1-xfs-디스크-준비-단일-서버]
+## 1. XFS ディスクの準備（単一サーバー） [#1-xfs-디스크-준비-단일-서버]
 
 1. すでに準備できているか見ます。`xfs` と `prjquota` が出て volume が作られたら、[手順 2](#2-checkpoint-bucket-준비) に進みます。
 
@@ -57,7 +57,7 @@ sudo bash scripts/prepare-xfs.sh
 | 3 | 手順失敗後にすべて巻き戻し済み（元の data-root で Docker 再起動済み） |
 | 4 | 手順失敗後に巻き戻しが一部失敗（Docker 停止のまま） |
 
-#### XFS project quota を手動で有効にする [#xfs-project-quota를-직접-켜기]
+### XFS project quota を手動で有効にする [#xfs-project-quota를-직접-켜기]
 
 Docker 専用の XFS ディスクかパーティションがすでにあれば、mount のオプションだけをオンにします。再起動が必要です。LocalStack の試験設置では、再起動の前に[計画した再起動の手順](/run-server/self-hosting/try-locally#자주-막히는-곳)に従います。
 
@@ -85,11 +85,11 @@ UUID=<filesystem-uuid> /var/lib/docker xfs defaults,prjquota 0 0
 sudo findmnt --verify && sudo reboot
 ```
 
-#### quota なしで試すとき [#werft가-quota를-검사하는-방식]
+### quota なしで試すとき [#werft가-quota를-검사하는-방식]
 
 quota を使えないと worker は起動しません。試験設置でだけ `EXECUTION_WORKSPACE_QUOTA=off` でオフにできます。ディスクを準備した後、`on` に変えて `scripts/test-ops.sh start` で反映します。オフの間に作った作業スペースは [Docker ホストの保守](/run-server/self-hosting/single-server#docker-host)で移します。
 
-### 2. checkpoint bucket の準備 [#2-checkpoint-bucket-준비]
+## 2. checkpoint bucket の準備 [#2-checkpoint-bucket-준비]
 
 bucket は次をすべて満たす必要があります。
 
@@ -122,7 +122,7 @@ role を分けるなら、reconciler には object の `s3:GetObject`、`s3:GetO
 
 3. **worker には AWS key を渡しません。** worker のリクエストは API が署名します。bucket のアドレスを別に許可する必要もありません。
 
-#### 保護モードと起動検査 [#보호-모드와-기동-검사]
+### 保護モードと起動検査 [#보호-모드와-기동-검사]
 
 API は `S3_BUCKET` と `AWS_REGION`（AWS でなければ `AWS_ENDPOINT_URL` も）がないと起動しません。残りは必要なときだけ決めます。
 
@@ -133,7 +133,7 @@ API は `S3_BUCKET` と `AWS_REGION`（AWS でなければ `AWS_ENDPOINT_URL` �
 | 暗号化が `AES256` でなくても起動する | `CHECKPOINT_OBJECT_ENCRYPTION_CHECK=warn` |
 | object store を使わない | `CHECKPOINT_OBJECT_STORE=disabled`。checkpoint を保存できません |
 
-#### bucket が空のとき [#비워진-bucket]
+### bucket が空のとき [#비워진-bucket]
 
 **まだ整理していない checkpoint がある間は bucket を変えません。** DB に checkpoint があるのに bucket が空だと、API は起動しません。LocalStack を使う試験設置（`INSTALLATION_PROFILE=test`）でだけ、`CHECKPOINT_OBJECTS_LOST=forget` で失った checkpoint をあきらめて起動できます。終わっていないセッションは `recovery_required` になります。
 

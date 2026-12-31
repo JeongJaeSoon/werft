@@ -24,9 +24,9 @@ Prepare two things before you install. A single server needs both an XFS disk, w
 sudo apt-get install -y xfsprogs rsync
 ```
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Prepare the XFS disk (single server) [#1-xfs-디스크-준비-단일-서버]
+## 1. Prepare the XFS disk (single server) [#1-xfs-디스크-준비-단일-서버]
 
 1. Check whether it is already prepared. If you see `xfs` and `prjquota` and the volume is created, go to [step 2](#2-checkpoint-bucket-준비).
 
@@ -57,7 +57,7 @@ If it fails, it undoes what it changed. **Your original data stays in `/var/lib/
 | 3 | Step failed and rolled back cleanly (Docker restarted on original data-root) |
 | 4 | Step failed and rollback partially failed (Docker left stopped) |
 
-#### Enable XFS project quota manually [#xfs-project-quota를-직접-켜기]
+### Enable XFS project quota manually [#xfs-project-quota를-직접-켜기]
 
 If you already have an XFS disk or partition just for Docker, only turn on the mount option. It takes a reboot. On a LocalStack trial, follow the [planned restart steps](/run-server/self-hosting/try-locally#자주-막히는-곳) before you reboot.
 
@@ -85,11 +85,11 @@ UUID=<filesystem-uuid> /var/lib/docker xfs defaults,prjquota 0 0
 sudo findmnt --verify && sudo reboot
 ```
 
-#### Trying it without quota [#werft가-quota를-검사하는-방식]
+### Trying it without quota [#werft가-quota를-검사하는-방식]
 
 Workers do not start when quota cannot be used. Only on a trial installation can you turn it off with `EXECUTION_WORKSPACE_QUOTA=off`. Once the disk is prepared, set it to `on` and apply it with `scripts/test-ops.sh start`. Move workspaces made while it was off with [Docker host maintenance](/run-server/self-hosting/single-server#docker-host).
 
-### 2. Prepare a checkpoint bucket [#2-checkpoint-bucket-준비]
+## 2. Prepare a checkpoint bucket [#2-checkpoint-bucket-준비]
 
 The bucket must meet all of these.
 
@@ -122,7 +122,7 @@ If you use separate roles, give the reconciler only `s3:GetObject`, `s3:GetObjec
 
 3. **Do not give workers an AWS key.** The API signs their requests. You do not need to allow the bucket's address either.
 
-#### Protection modes and startup checks [#보호-모드와-기동-검사]
+### Protection modes and startup checks [#보호-모드와-기동-검사]
 
 The API does not start without `S3_BUCKET` and `AWS_REGION` (and `AWS_ENDPOINT_URL` when it is not AWS). Set the rest only when you need it.
 
@@ -133,7 +133,7 @@ The API does not start without `S3_BUCKET` and `AWS_REGION` (and `AWS_ENDPOINT_U
 | Start even when encryption is not `AES256` | `CHECKPOINT_OBJECT_ENCRYPTION_CHECK=warn` |
 | Use no object store | `CHECKPOINT_OBJECT_STORE=disabled`. Checkpoints cannot be saved |
 
-#### When the bucket is empty [#비워진-bucket]
+### When the bucket is empty [#비워진-bucket]
 
 **Do not change buckets while there are checkpoints not yet cleaned up.** The API does not start when the database has checkpoints but the bucket is empty. Only on a trial installation with LocalStack (`INSTALLATION_PROFILE=test`) can you start it by giving up the lost checkpoints with `CHECKPOINT_OBJECTS_LOST=forget`. Unfinished sessions become `recovery_required`.
 

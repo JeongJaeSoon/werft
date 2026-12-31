@@ -21,14 +21,13 @@ Connect the models your agents use in the console, and check with one session th
 - An API key or Bearer token from the model provider. For a model server you run yourself, its address
 
 <a id="단계" />
-
-## Steps
+<a id="steps" />
 
 <a id="1-콘솔-연결과-프로필" />
 
 <a id="1-콘솔-연결과-모델-목록" />
 
-### 1. Console connections and model lists
+## 1. Console connections and model lists
 
 1. In the web console, go to **Settings > System > AI models** and choose **Add connection**.
 2. Choose kind `anthropic`, leave the default address (`https://api.anthropic.com`), paste the Anthropic key, and choose **Create**.
@@ -39,7 +38,7 @@ To change it later, open the ⋯ menu at the end of the connection's row. Change
 
 <a id="연결-등록과-목록-변경-시-동작" />
 
-#### Behavior when adding connections or editing model lists
+### Behavior when adding connections or editing model lists
 
 - **When you remove a model from the list**, sessions using it finish the current turn and stop. They do not move to another model by themselves. Put the model back, or change and save the agent's model, then send the session one more message to continue.
 - **When the provider refuses the key or the model**, calls the agent makes on its own, such as routines, stop, and the **AI models** screen says so. Saving a new key or choosing **Try again** lifts this.
@@ -51,7 +50,7 @@ To change it later, open the ⋯ menu at the end of the connection's row. Change
 
 <a id="2-설정-문서로-연결-더하기" />
 
-### 2. Add connections through the settings document
+## 2. Add connections through the settings document
 
 You can also create connections in the [settings document](/run-server/self-hosting/single-server#2-비밀과-설정-문서) you install with. Write no key, only `"stored": true`.
 
@@ -77,7 +76,7 @@ For a model server on your internal network, put its `host:port` in the API's `E
 
 <a id="3-설정-문서-가져오기내보내기" />
 
-### 3. Import and export settings
+## 3. Import and export settings
 
 To move settings from another installation, use **Settings > System > Export & import** in the console.
 
@@ -91,7 +90,7 @@ Connections that already exist are not overwritten, so edit their model lists in
 
 <a id="4-과금-없는-사설-모델" />
 
-### 4. Set costs and prices
+## 4. Set costs and prices
 
 <a id="과금-없는-profile-billing-none" />
 <a id="과금-없는-연결-billing-none" />
@@ -113,7 +112,7 @@ Models in Werft's price table are charged at that price. See the table under **M
   LiteLLM on your internal network can call paid providers too. When you set no cost, also set a token limit for sessions and check the provider's usage yourself.
 </Callout>
 
-#### Set billing per model [#모델별-과금-설정하기]
+### Set billing per model [#모델별-과금-설정하기]
 
 1. In **AI models**, open the ⋯ menu at the end of the connection's row and choose **Cost per model**.
 2. For a model not in the price table, enter input and output prices in USD per million tokens. These are the models marked "Price unknown · owner enters it".
@@ -122,7 +121,7 @@ Models in Werft's price table are charged at that price. See the table under **M
 
 You cannot delete a price once entered. To block the model, remove it from the connection's model list. In the settings document, write prices in `connections.<id>.model_rates` and billing in `model_billing`.
 
-#### Set a whole connection to $0 [#connection-billing-none]
+### Set a whole connection to $0 [#connection-billing-none]
 
 If nothing on an internal server is charged, write `billing: none` on the connection. You cannot change `billing` on a connection that exists, so create a new one and choose it in the agent. Even at no cost, the session token limit, turn time, and number of parallel runs still apply.
 

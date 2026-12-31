@@ -21,9 +21,9 @@ To collect metrics with Prometheus, see [Collect metrics](/run-server/self-hosti
 | Look up session state | An API key with the `sessions:read` scope, `curl`, `jq` |
 | Watch with a Datadog Agent | A production Docker Compose install, PostgreSQL admin access, a Datadog API key |
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Connect a monitoring tool in the console [#모니터링-연동]
+## 1. Connect a monitoring tool in the console [#모니터링-연동]
 
 1. An owner opens **Settings > System > Monitoring**.
 2. Choose a card. **Werft server** sends the server's data, and **Claude Code** sends [detailed data](#claude-code-연동) from the Claude Code running in sessions and conversations. You connect them separately.
@@ -40,7 +40,7 @@ To collect metrics with Prometheus, see [Collect metrics](/run-server/self-hosti
 - **A collector inside your company**: a private address may use `http://` and an empty auth header. A public address needs both `https://` and an auth header. Nothing is sent to metadata addresses, loopback, or the Werft server's own addresses.
 - **Keys**: they are stored encrypted and never shown again. If you change the endpoint or the destination, the saved key is not sent to the new address, so enter it again. Disconnecting deletes it.
 
-#### What is sent [#무엇이-나가나]
+### What is sent [#무엇이-나가나]
 
 This is what the **Werft server** card sends. Conversations, code, prompts and tool input and output are never sent, whatever this card is set to.
 
@@ -56,7 +56,7 @@ The only way out to open is the one from the API to the destination.
 - **This connection cannot tell you that the Werft server has stopped entirely.** Watch the container logs or `/metrics` for that.
 - Data that could not be sent stays only in memory of a fixed size, and the oldest is dropped when it is full or after three failed tries. What is left is lost on a restart. Sessions and answers never wait for a slow or stopped destination. The number dropped is in the `monitoring.dropped` line of standard output.
 
-#### Claude Code monitoring [#claude-code-연동]
+### Claude Code monitoring [#claude-code-연동]
 
 This sends the model requests, tool runs, and token counts as Claude Code sees them. It is not connected by default, and Claude Code then does not produce this data. [Claude Code's monitoring docs](https://code.claude.com/docs/en/monitoring-usage) explain what the data means.
 
@@ -85,7 +85,7 @@ The current sharing is checked at every send, so if you narrow the sharing or hi
 
 Turning something on applies to Claude Code started afterwards. Disconnecting or turning an item off stops everything within 5 seconds. Werft cannot delete data already sent. Names starting with `OTEL_` belong to Werft, so you cannot register them as environment variable names of an API connection.
 
-#### When the connection fails [#연결이-실패할-때]
+### When the connection fails [#연결이-실패할-때]
 
 The card shows the reason and the last time something was sent. Silence because there is nothing to send is not a failure.
 
@@ -103,7 +103,7 @@ The card shows the reason and the last time something was sent. Silence because 
 | A public address with `http://` or without an authorization header | Enter `https://` and an authorization header, or use a private network address |
 | The stored key cannot be read | The server's master key changed. Enter the key again |
 
-### 2. Find logs and events [#1-세션-데이터-흐름과-로그이벤트-확인]
+## 2. Find logs and events [#1-세션-데이터-흐름과-로그이벤트-확인]
 
 | What to see | Where |
 | --- | --- |
@@ -126,7 +126,7 @@ curl -sS -w '\n' "$API/readyz"
 
 Only people who can see a session read its events. [Retention by data](/run-server/self-hosting/reference/storage#데이터별-보존) says when they are deleted.
 
-#### What logs and events hide [#masking]
+### What logs and events hide [#masking]
 
 In text that people read (answers, progress notes, tool calls and results, approval cards) and in stored events, only keys and secret values are hidden.
 
@@ -145,7 +145,7 @@ Process logs (stdout of the API, worker and egress proxy) hide more, with `[REDA
 - Where nothing says where a value ends, as in `token: …`, everything after it is hidden, the following lines too.
 - A text that could not be checked is left out, with only a mark saying so.
 
-#### Structured log format [#구조화-로그-형식]
+### Structured log format [#구조화-로그-형식]
 
 Search by the `session_id` of the session that had a problem, and you get every line about it from every program. A line that does not know whose connection it was, such as `Egress denied` for a blocked address, has no session id. Ids are at the top level of the line, and the other values are under `fields`. `trace_id` and `span_id` appear when traces are on.
 
@@ -178,11 +178,11 @@ Search by the `session_id` of the session that had a problem, and you get every 
 
 Narrow down to one program with `service`. The values are `werft-api`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-metrics`, `werft-cli` (operator commands), and `werft-migrate`. With `LOG_FORMAT=text`, logs come out in a form for people to read.
 
-### 3. Watch with a Datadog Agent [#3-datadog-agent-감시-구성]
+## 3. Watch with a Datadog Agent [#3-datadog-agent-감시-구성]
 
 To watch the server, database, and host of a Compose install with Datadog, add [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml). The Agent collects container logs, `/readyz`, read-only database queries, and host metrics. Used together with the console's Datadog connection, logs are stored twice.
 
-#### Prepare secrets file and read-only DB role [#비밀-파일과-읽기-전용-db-역할-준비]
+### Prepare secrets file and read-only DB role [#비밀-파일과-읽기-전용-db-역할-준비]
 
 1. Create `/etc/werft/datadog.env` owned by `root:root` with mode `600` (set `DATADOG_ENV_FILE` only if using another absolute path).
 
@@ -224,7 +224,7 @@ The Agent mounts the Docker socket read-only and collects the logs of every cont
 
 <a id="db-점검-query-계약과-정의-적용" />
 
-#### Set up alerts [#신호와-초기-monitor]
+### Set up alerts [#신호와-초기-monitor]
 
 [`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions) has the definitions of the alerts (`monitors.json`), the dashboard, and the log metrics. Review them, then apply each file to its `endpoint` yourself. If you have already registered one, edit it instead of creating another. Adjust the thresholds while you watch the first days.
 
@@ -237,7 +237,7 @@ The Agent mounts the Docker socket read-only and collects the logs of every cont
 
 **Werft does not stop or isolate a session when an alert fires.** There is no ready-made alert for S3 errors, 429 and 5xx from a model provider, failed backups, or disk use per session, so watch those in the logs.
 
-### 4. Trial collectors [#2-otlp-예제-수집기-띄우기]
+## 4. Trial collectors [#2-otlp-예제-수집기-띄우기]
 
 If you have nothing to receive the data yet, try [`infra/observability`](https://github.com/JeongJaeSoon/werft/tree/main/infra/observability) in the repository. It is for trials, reachable only from the same server, and not for production. Its default passwords are public, so do not open it to other machines.
 

@@ -23,12 +23,11 @@ outcome: "自分でビルドしたイメージで設置する"
 - 変えたイメージの脆弱性とライセンスは自分で検証します
 
 <a id="단계" />
-
-## 手順
+<a id="手順" />
 
 <a id="1-registry에-빌드" />
 
-### 1. registry 向けにビルド
+## 1. registry 向けにビルド
 
 checkout の一番上のフォルダーで実行します。最後に出る digest を控えます。
 
@@ -51,7 +50,7 @@ unset API_IMAGE WORKER_IMAGE EGRESS_PROXY_IMAGE
 
 <a id="2-배포-입력에-같은-digest-유지" />
 
-### 2. デプロイ入力に同じ digest を維持
+## 2. デプロイ入力に同じ digest を維持
 
 手順 1 と同じ `REGISTRY`、`PREFIX`、`TAG` で作ります。公式の `ghcr` のアドレスの digest を入れると、自分でビルドしたイメージは使われません。
 
@@ -72,7 +71,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 
-### 3. パッケージ runtime を追加する派生 worker
+## 3. パッケージ runtime を追加する派生 worker
 
 worker には Node.js、`npm`、Bun、Python、Go、`make`、`gcc`、`git`、`gh`、`curl`、`jq` と、文書を扱うパッケージ、韓国語と日本語のフォントが入っています。バージョンはコンソールの**設定 > システム設定 > セッションルール > インストール済みソフト**で見ます。`pnpm`、`yarn`、Ruby、Bundler はないので、必要なら worker イメージを元に新しいイメージを作り、`WORKER_IMAGE` に指定します。
 
@@ -87,11 +86,11 @@ worker には Node.js、`npm`、Bun、Python、Go、`make`、`gcc`、`git`、`gh
 
 <a id="npmpnpmyarnbun-のレジストリ優先順位" />
 
-#### リポジトリがレジストリを決めている場合 [#npmpnpmyarnbun-레지스트리-우선순위]
+### リポジトリがレジストリを決めている場合 [#npmpnpmyarnbun-레지스트리-우선순위]
 
 リポジトリの `.npmrc` に `registry=https://registry.npmjs.org/` があると、`npm ci` が `403` で失敗します。セッションで `npm ci --registry <route>/packages/npm/` のように自分で指定します。yarn 1 はレジストリを変えても受け取れないので、`npm install` か `bun install` を使います。
 
-#### 受け取ったパッケージと `/tmp` [#package-directories]
+### 受け取ったパッケージと `/tmp` [#package-directories]
 
 <a id="go-툴체인-추가와-tmpfs-noexec-대응" />
 
@@ -101,7 +100,7 @@ worker には Node.js、`npm`、Bun、Python、Go、`make`、`gcc`、`git`、`gh
 
 <a id="사설-패키지-registry-허용" />
 
-#### プライベートパッケージ registry の許可
+### プライベートパッケージ registry の許可
 
 GitHub Packages のプライベートな npm か RubyGems を使うときだけ行います。
 

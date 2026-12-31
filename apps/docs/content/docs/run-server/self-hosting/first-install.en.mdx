@@ -29,9 +29,9 @@ First decide who takes each step.
 
 `CONSOLE_ORIGIN` must be an https address to receive Slack events.
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Install the server [#1-서버-설치]
+## 1. Install the server [#1-서버-설치]
 
 [Choose between a single server and Kubernetes](/run-server/self-hosting).
 
@@ -41,7 +41,7 @@ First decide who takes each step.
 
 Continue once `/readyz` returns `200`.
 
-### 2. Console entrance and Slack public entrance [#2-콘솔-입구와-slack-공개-입구]
+## 2. Console entrance and Slack public entrance [#2-콘솔-입구와-slack-공개-입구]
 
 Open the two entrances separately, following [Configure user access paths](/run-server/self-hosting/access).
 
@@ -49,15 +49,15 @@ Open the two entrances separately, following [Configure user access paths](/run-
 2. Open [only the two paths Slack calls](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) on a public https entrance. **Do not publish the whole api port.** It could expose `/internal`, which only workers use.
 3. If the public entrance's DNS name differs from `CONSOLE_ORIGIN`, save the address for Slack notifications as that section describes, after creating the owner in step 3 and before step 5.
 
-### 3. First owner [#3-첫-admin]
+## 3. First owner [#3-첫-admin]
 
 Follow [Create the first owner](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) to make a setup link, and the person who becomes the owner opens it. If you cannot use a browser, create it [without one](/run-server/self-hosting/users-and-keys#브라우저-없이-만들기).
 
-### 4. Model connection [#4-모델-연결]
+## 4. Model connection [#4-모델-연결]
 
 Follow [Console connections and model lists](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록): the owner adds a connection in **Settings > System > AI models**, pastes the key, and saves at least one model for agents to use. At least one model must be saved before you can pick the connection in step 6.
 
-### 5. Slack app creation token [#5-slack-앱-생성-토큰]
+## 5. Slack app creation token [#5-slack-앱-생성-토큰]
 
 The console needs a workspace App Configuration Token to create an agent's Slack app. As an owner, open **Settings > Connections & tools > App integrations > Slack** and choose **Register token** under **Token that makes Slack apps**.
 
@@ -66,7 +66,7 @@ The console needs a workspace App Configuration Token to create an agent's Slack
 
 The server immediately exchanges it with Slack for a new token, so the pasted value cannot be reused. Continue once the token shows **Verified**.
 
-### 6. Create an agent [#6-에이전트-만들기]
+## 6. Create an agent [#6-에이전트-만들기]
 
 Every agent needs a managing team and a fresh installation has none, so create a team first.
 
@@ -76,7 +76,7 @@ Every agent needs a managing team and a fresh installation has none, so create a
 4. In the **Test** step, send a message with **Send** to verify the model responds with the key from step 4.
 5. Choose **Publish**, then **Publish** again in the confirmation dialog. If the managing team has no managing channel, the button stays off until you set **Managing Slack channel** in that dialog. With no Slack app installed yet, paste a channel ID or a channel link. Once the first settings are the current settings and the **Connect channels** step opens, continue to the next step.
 
-### 7. Install the Slack app and pick a home channel [#7-slack-앱-설치와-홈-채널]
+## 7. Install the Slack app and pick a home channel [#7-slack-앱-설치와-홈-채널]
 
 In the **Connect channel** step or the agent detail's **Slack** page, follow steps 1–3 of [Connect Slack in the console](/integrations/slack).
 
@@ -85,7 +85,7 @@ In the **Connect channel** step or the agent detail's **Slack** page, follow ste
 
 Use a public channel for the first check, because the server adds the bot to it automatically. A private channel works only after you invite the bot in Slack with `/invite @<agent slug>` and an agent manager approves the channel; until then it cannot be the home channel. Continue once the **Slack** card badge shows **Connected** and **Events Request URL** shows **Checked by Slack**.
 
-### 8. Link a Slack account [#8-slack-계정-연결]
+## 8. Link a Slack account [#8-slack-계정-연결]
 
 An agent answers mentions only from Slack users linked to a Werft account. Anyone else gets a notice and a link to connect their account instead of a reply.
 
@@ -94,7 +94,7 @@ An agent answers mentions only from Slack users linked to a Werft account. Anyon
 
 Continue once Slack is in the **Linked accounts** list.
 
-### 9. Mention the agent in Slack [#9-slack에서-멘션]
+## 9. Mention the agent in Slack [#9-slack에서-멘션]
 
 Post a message containing `@<agent slug>` in the home channel. The agent replies in that message's thread, and later replies in the thread continue the same session without another mention. To let the agent answer another bot, add that bot to the list as described under "Mentions from another bot" in [Slack](/integrations/slack).
 

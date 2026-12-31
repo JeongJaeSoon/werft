@@ -27,9 +27,9 @@ Pick the one step that matches the symptom. If you do not know the cause, start 
 | Change the master key | The current key you backed up, a maintenance window to stop the api and slack, and permission to run commands in the `maintenance` container (Compose) or the reconciler Pod (Kubernetes) |
 | Find what slows the database | A PostgreSQL operator connection and permission to read the database logs |
 
-## Steps [#단계]
+<a id="단계" />
 
-### 1. Recover stalled sessions [#1-멈춘-세션-복구]
+## 1. Recover stalled sessions [#1-멈춘-세션-복구]
 
 <Callout type="warn" title="A recovery decision does not undo what was already done outside">
   First check how far file writes, pushes, and external calls got. A session ended with `close` cannot be brought back.
@@ -39,7 +39,7 @@ Pick the one step that matches the symptom. If you do not know the cause, start 
 2. Check what the stalled turn did outside.
 3. [Send the decision](#recovery-decision) in the table through the API.
 
-#### Checkpoint restore failures, startup failures, and lost leases [#checkpoint-복원-실패시작-실패lease-상실]
+### Checkpoint restore failures, startup failures, and lost leases [#checkpoint-복원-실패시작-실패lease-상실]
 
 A session that could not start is tried again after 30 seconds and 60 seconds, and stops in `recovery_required` if the third try fails too. The details are only in the server logs. Search by `session_id` for `Launching execution failed` in the scheduler or `Session could not be started` in the api.
 
@@ -52,7 +52,7 @@ A session that could not start is tried again after 30 seconds and 60 seconds, a
 | `STARTUP_FAILED` | The repository URL, branch, credentials, or proxy settings are wrong | Fix the cause, then `start_fresh` or `close` |
 | `worker_ownership_lost` / `worker_gone` | The worker disappeared, for example out of memory or with its node | Most go on by themselves. If the session waits for a person's next message, check what was done outside and send a new message |
 
-#### Send a recovery decision [#recovery-decision]
+### Send a recovery decision [#recovery-decision]
 
 Put the `revision` from the session's details in `expected_revision`. For `abandon` and `confirm_completed`, add `target_turn_id` too.
 
@@ -74,15 +74,15 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
 
 After `abandon` or `confirm_completed`, resume the session if `result.resumable` in the response is `true`. If it is `false`, send `start_fresh` or `close`.
 
-#### Turns with an unknown outcome after interrupt [#interrupt-뒤-결과를-알-수-없는-turn]
+### Turns with an unknown outcome after interrupt [#interrupt-뒤-결과를-알-수-없는-turn]
 
 An `outcome_unknown` turn never runs again by itself. With a checkpoint to trust, the session [goes on from there or waits for a person's next message](/sessions/lifecycle#turn-states), and needs no decision. Only when the session stopped in `recovery_required`, send one of `abandon`, `confirm_completed`, `start_fresh`, and `close`. On `409 RECOVERY_REQUIRED`, the earlier worker is still being cleaned up, so send it again a little later.
 
-#### Sessions waiting for room [#서버에-빈-곳을-기다리는-세션]
+### Sessions waiting for room [#서버에-빈-곳을-기다리는-세션]
 
 When Kubernetes has no node for the worker, the session does not fail. It waits with `wait_reason: waiting_for_capacity` and starts by itself once there is room. See which resource is short in `fields.unschedulable_reason` of the scheduler log `Execution waiting for capacity; no node has room`, then [add nodes](/run-server/self-hosting/capacity). If the same session keeps waiting although resources are free, check the zone and binding state of its PVC.
 
-#### Close a session without an API key [#api-key-없이-세션-내리기]
+### Close a session without an API key [#api-key-없이-세션-내리기]
 
 When a session has to go because its idle worker holds room, find the session id, then have a workspace owner sign in and end it. No command on the server ends a session.
 
@@ -95,7 +95,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 - **A session the list does not show**: [revoke its execution grant](/run-server/self-hosting/incident-response#2-실행-권한-회수) by its session id.
 - **A `recovery_required` session**: send the decision `close`.
 
-#### Run a one-shot reconciler inspection [#reconciler-1회-진단과-실행]
+### Run a one-shot reconciler inspection [#reconciler-1회-진단과-실행]
 
 Use this when the state in the database and the real containers seem to differ. The first command only shows what it would repair. Review the result, then repair with the second. Nothing is repaired while **State repair: log without fixing** is on in the console's session rules.
 
@@ -108,7 +108,7 @@ docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 
-#### Read the scheduler's state [#scheduler-status]
+### Read the scheduler's state [#scheduler-status]
 
 If new sessions do not start or the queue does not shrink, look at `scheduler --health`, `/tmp/scheduler-status.json` and the scheduler log. A pass ends with one of these exit codes.
 
@@ -122,7 +122,7 @@ If new sessions do not start or the queue does not shrink, look at `scheduler --
 
 Stopping the scheduler does not end the workers that are running.
 
-### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
+## 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
 If the [primary owner](/members#primary-owner) knows their password, they sign in with **Emergency login** on the console's `/login` and turn off or fix the broken provider under **Settings > Organization > Login**. Only when that is not possible, use the commands below in the API container.
 
@@ -172,7 +172,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 5. The primary owner signs in, fixes the provider settings, and turns the provider on again once a test sign-in passes. To close password sign-in again, follow [SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
 
-#### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
+### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
 
 If the primary owner has left or cannot sign in, name another active workspace owner as the primary owner. The previous one stays a workspace owner, so disable them on the Members screen if they have left.
 
@@ -187,7 +187,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 `set` means the person was named, and `unchanged` means they already were. Exit code `3` means no active owner has that address and nothing changed. If a password link is printed too, that person creates a password as in step 4. **Until then, the previous person can still come in with the emergency login.** The change is in the audit records.
 
-### 3. Change the master key [#3-마스터-키-바꾸기]
+## 3. Change the master key [#3-마스터-키-바꾸기]
 
 Seal the values in the database again under the new key (integration secrets, the installation CA's private keys, and conversations waiting their turn), then change the installation's key.
 
@@ -255,7 +255,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 5. In the console, check that the Slack app, GitHub App, and model connections still work. Messages that waited more than 2 minutes while the api was stopped end without running, so send them again.
 6. Delete the old and new key files. Keep the new key apart from the database backup.
 
-#### When it stopped with exit code 1 [#rewrap-stopped]
+### When it stopped with exit code 1 [#rewrap-stopped]
 
 `stopped` names the table and row id. Values before it are sealed under the new key and values after it under the old one. If `stopped.reason` is `does_not_open_with_new_key`, the api or slack was usually still running, so stop them and run it again. Otherwise fix it in this order.
 
@@ -271,7 +271,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | Bot token of a Slack app Werft made | Install the app again from the agent's Slack screen |
 | Signing secret or client secret of a Slack app Werft made | Delete the app in the console, create it again, and install it. If the bot token is broken too, revoke that token yourself in the Slack app settings (OAuth & Permissions at api.slack.com/apps) |
 
-### 4. Find what slows the database [#slow-database]
+## 4. Find what slows the database [#slow-database]
 
 Check in order whether connections are full, whether statements are slow, and whether they wait for locks.
 
@@ -347,4 +347,6 @@ The Compose database starts with these settings on. Put them in a database you r
 
 ## Next steps [#다음에-읽을-곳]
 
-[Incident response](/run-server/self-hosting/incident-response), [Backup and restore](/run-server/self-hosting/backup-and-restore), [SSO sign-in](/run-server/self-hosting/sso)
+- [Incident response](/run-server/self-hosting/incident-response)
+- [Backup and restore](/run-server/self-hosting/backup-and-restore)
+- [SSO sign-in](/run-server/self-hosting/sso)
