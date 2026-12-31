@@ -1,26 +1,32 @@
 ---
-title: "Kubernetes メトリクスの収集"
-description: "メトリクスを有効にし、コレクターの scrape 成功を確認します"
+title: "Kubernetes のメトリクスを集める"
+description: "メトリクスをオンにして Prometheus や Datadog で集め、アラートをかけます"
 pageId: "P17"
 docType: "作業"
 audience: "監視運用者"
-outcome: "メトリクスを有効にし、コレクターの scrape 成功を確認します"
+outcome: "コレクターにメトリクスが入り、アラートが届く"
 ---
 
 <a id="무엇을-하게-되나" />
+
 ## 作業内容
 
-Kubernetes の metrics ロールを有効にし、Prometheus 形式のメトリクスがコレクターに届くことを確認します。
+Prometheus 形式のメトリクスをオンにし、コレクターが取りに来るようにします。コレクターがなければ、このページの代わりにコンソールの[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)を使います。同じツールに両方をオンにすると、メトリクスが二重にたまります。
 
 <a id="준비물" />
+
 ## 準備
 
-環境ごとの values、helm・kubectl、コレクターの namespace と scrape 設定が必要です。endpoint は一つで、環境全体の合計を出します。CPU、メモリ、Pod ログはクラスタのコレクターで別途収集します。
+- 設置ごとの values ファイルと `helm`、`kubectl`
+- コレクターが動く namespace
+- CPU とメモリ、Pod のログはここにないので、クラスターのコレクターで集めます
 
 <a id="단계" />
+
 ## 手順
 
 <a id="1-수집기-접근-범위와-values" />
+
 ### 1. コレクターのアクセス範囲と values
 
 ```yaml
@@ -34,22 +40,22 @@ networkPolicy:
     ingressFrom: []        # empty: reachable on 9464 from anywhere; narrow it to the collector namespace
 ```
 
-`ingressFrom: []` は 9464 をすべての source に開きます。実際のコレクターの namespace selector に絞ります。いま設置している chart のバージョンと環境ごとの values で Helm upgrade を適用します。別の chart に更新する場合は [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)に従います。
+**`ingressFrom` を空にすると、9464 ポートがどこからでも開きます。** コレクターの namespace に絞ってから、今使っている chart のバージョンで `helm upgrade` を実行します。
 
-chart のリソースは `<fullname>-metrics` です。release 名に werft が含まれれば fullname は release 名、それ以外は `<release>-werft` です。例えば release が team なら `team-werft-metrics` で、team-metrics ではありません。
+Service の名前は `<fullname>-metrics` です。release 名に `werft` があれば fullname は release 名で、なければ `<release>-werft` です。
 
 <a id="2-수집기-연결" />
+
 ### 2. コレクターの接続
 
 | コレクター | 方法 |
 |---|---|
-| Prometheus | `metrics.podAnnotations` の `prometheus.io/*` annotation、または運用者の ServiceMonitor から Service `<fullname>-metrics` の `metrics` ポートを参照します |
-| Datadog Agent（Helm） | Autodiscovery の `openmetrics` チェックを使います。`metrics.podAnnotations` に `ad.datadoghq.com/metrics.checks` を入れます。Datadog に保存する名前（ドット表記など）はコレクター側の設定です |
-| OpenTelemetry Collector | `prometheus` receiver で同じ endpoint を scrape し、OTLP で送信します |
-
-scrape するコレクターがない場合は、コンソールの[モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)から同じ指標を OTLP で送れます。定義は一つで、[OTLP の名前](/run-server/self-hosting/reference/metrics#otlp-이름)が別にあります。二つの経路を同じツールで一緒に使うと二重にたまります。
+| Prometheus | 上の `prometheus.io/*` annotation を使うか、ServiceMonitor で Service の `metrics` ポートを指します |
+| Datadog Agent（Helm） | `metrics.podAnnotations` に `ad.datadoghq.com/metrics.checks` を入れ、`openmetrics` チェックを使います |
+| OpenTelemetry Collector | `prometheus` receiver で取り、OTLP で送ります |
 
 <a id="3-endpoint-확인" />
+
 ### 3. endpoint の確認
 
 ```bash
@@ -67,17 +73,21 @@ trap - EXIT INT TERM
 test "$SCRAPED" = 1
 ```
 
-port-forward はバックグラウンドで実行し、今回の PID だけを終了します。curl が成功しなければ最後の test が失敗します。
+メトリクスが出れば大丈夫です。終わると port-forward も自動で閉じます。
 
 <a id="4-기존-규칙-갱신" />
+
 ### 4. 既存ルールの更新
 
-メトリクス名が変わったとき、以前の名前が alias として残るとは期待しないでください。Datadog の定義・クエリ・フィルターと Prometheus のルールを[メトリクス契約](/run-server/self-hosting/reference/metrics)の名前に変え、変えたルールが新しい series を読むことを確認します。
+アップグレードでメトリクスの名前が変わると、古い名前は残りません。ダッシュボードとルールを[メトリクス](/run-server/self-hosting/reference/metrics)の名前に変えます。
 
 <a id="5-경보-규칙-예시" />
+
 ### 5. アラートルールの例
 
-chart はアラートルール（PrometheusRule）を含みません。次は worker が入る node が足りないときに知らせる Prometheus ルールの例です。しきい値と期間はインストールに合わせます。メトリクスの意味は[メトリクス契約](/run-server/self-hosting/reference/metrics)にあります。
+chart にはアラートルールがないので、自分で作ります。数字は最初の値なので、設置に合わせます。
+
+**worker を起動する場所が足りないとき。** 入力は失敗せず、空くまで待ちます。15 分を超えて続くなら、node が増えない設定の誤りかもしれません。
 
 ```yaml
 groups:
@@ -91,11 +101,7 @@ groups:
         for: 15m
 ```
 
-待っている入力は失敗せず、空きが出るまで待ちます。15 分を超えて続く待ちは、node が来ない設定の誤りかもしれず、2 つ目のルールがそれを知らせます。15 分 Pod を置けなかった launch は実行枠を返し、列の後ろからもう一度試します。その間に gauge が一瞬 0 になるので、このルールは 5 分の窓の最大値を見ます。
-
-Slack は 60 分間にイベント配信の失敗が 95% を超えると、アプリのイベント購読を止めます。その前に気づけるよう、Slack イベントへの応答のうち 503・500 の割合にアラートを設定します。次の例は 10 分間 5% を超えると知らせます。
-
-このメトリクスは api Pod が出します。`api.metrics.enabled: true` で有効にし、コレクターが api Pod ごとに scrape するよう `api.metrics.podAnnotations` か Service `<fullname>-api-metrics` を指定します。アクセスは `networkPolicy.api.metrics.ingressFrom` でコレクターの namespace に絞ります。
+**Slack のイベントに答えられないとき。** 60 分間に 95% を超えて失敗すると、Slack がアプリのイベントを止めます。このメトリクスは `api.metrics.enabled: true` で別にオンにし、コレクターが `<fullname>-api-metrics` も取るようにします。アクセスは `networkPolicy.api.metrics.ingressFrom` で絞ります。
 
 ```yaml
 groups:
@@ -108,11 +114,7 @@ groups:
         for: 10m
 ```
 
-セキュリティ上の異常は次の三つのルールで知らせます。しきい値は初期値なので、最初の一週間の値を見てインストールに合わせます。
-
-- 一つのセッションのブロック先が 10 分で 20 件を超えたとき
-- ツールの拒否が 10 分で 20 回を超えたとき
-- egress 判定器の 401 と 409 がそれぞれ 10 分で 5 回を超えたとき。このメトリクスは api Pod が出すため、上の Slack メトリクスと同じく `api.metrics.enabled` を有効にします
+**セキュリティの異常。** ブロックしたアドレスが集中したセッション、ツールの拒否、egress 判定器の拒否を知らせます。最後のものは `api.metrics.enabled` が必要です。
 
 ```yaml
 groups:
@@ -126,28 +128,32 @@ groups:
         expr: sum by (code) (increase(werft_egress_authorizer_refusals_total[10m])) > 5
 ```
 
-アラートが出ても、プラットフォームはセッションを切断したり隔離したりしません。ブロック先の記録とツール監査記録からセッションを探し、止めるかどうかは人が決めます。どこで探すかは[メトリクス契約](/run-server/self-hosting/reference/metrics)の「ブロックされた接続と拒否」にあります。
-
-Compose の Datadog overlay には同じ意味の monitor が三つ `infra/datadog/definitions/monitors.json` にあります。そちらのブロック先の monitor は、セッションではなく実行の試行一つの最大値を見ます。
+**アラートが出ても、Werft はセッションを切りません。** ブロックしたアドレスの記録とツールの監査記録からセッションを探し（[メトリクス](/run-server/self-hosting/reference/metrics)の「ブロックされた接続と拒否」）、切るかどうかは人が決めます。
 
 <a id="확인" />
+
 ## 確認
 
-本文に werft_ メトリクスがあり、コレクターの scrape が成功する必要があります。healthz が 200 でも、DB の読み取りに成功したという意味ではありません。DB の読み取りが失敗すると endpoint は 503 を返し、以前の値は返しません。収集時間が間隔の半分を超えたら scrape 間隔を広げ、DB 負荷を下げます。
+コレクターに `werft_` で始まるメトリクスが入ります。DB を読めなければ `503` が出ます。
 
 <a id="자주-막히는-곳" />
+
 ## よくある問題
 
-- リソースが見つからない場合は fullname から確認します。
-- NetworkPolicy がコレクターの namespace を許可しているか確認します。
-- metrics replica は一つに維持します。増やすと環境全体の合計を重複して収集します。
+- **Service が見つからない**: fullname をもう一度見ます。
+- **コレクターが取れない**: `ingressFrom` がコレクターの namespace を許可しているか見ます。
+- **値が二倍になる**: metrics replica を一つにします。
+- **DB の負荷が増えた**: 取る間隔を広げます。
 
 <a id="되돌리기" />
+
 ## 元に戻す
 
-values の metrics.enabled を false に戻して適用し、今回追加した scrape target を削除します。既存の運用監視ルールは、対象が変わったかを確認してから整理します。
+`metrics.enabled` を `false` に変えて適用し、コレクターに加えた対象を消します。
 
 <a id="다음에-읽을-곳" />
+
 ## 次に読む
 
-[メトリクス](/run-server/self-hosting/reference/metrics)、[遅い DB の原因を探す](/run-server/self-hosting/diagnose-database)。
+- [メトリクス](/run-server/self-hosting/reference/metrics)
+- [遅い DB を調べる](/run-server/self-hosting/recover#slow-database)

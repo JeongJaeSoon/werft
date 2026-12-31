@@ -9,11 +9,11 @@ outcome: "新しく設置したサーバーのエージェントが Slack のメ
 
 ## 作業内容 [#무엇을-하게-되나]
 
-サーバーを設置し、最初のオーナー、モデル接続、エージェント、Slack アプリを順に用意して、Slack のメンションに最初の応答を受け取ります。このページには順序と準備物だけを載せ、コマンドと画面操作は各リンク先で進めます。リリースバンドルか公開 chart で設置するため、リポジトリの checkout は不要です。
+サーバーの設置から、Slack のメンションに最初の返答が来るまでの順序です。コマンドと詳しい画面は、手順ごとにつないだページにあります。
 
 ## 準備 [#준비물]
 
-モデル key と Slack トークンは人が発行してコンソールに入力するため、手順ごとの担当者を先に決めます。
+手順ごとに誰が担当するかを先に決めます。
 
 | 準備するもの | 使う手順 | 担当 |
 | --- | --- | --- |
@@ -27,17 +27,17 @@ outcome: "新しく設置したサーバーのエージェントが Slack のメ
 | エージェントが応答する Slack 公開チャンネル | 7, 9 | エージェント管理者 |
 | メンションする人の Werft アカウントと Slack アカウント | 8, 9 | メンションする人 |
 
-Slack のイベントアドレスは `CONSOLE_ORIGIN` から計算するため https アドレスを使います。イベントをコンソールと別のアドレスで受けるには、手順 2 で公開入口を開き、手順 3 のあとにそのアドレスを保存します。
+Slack のイベントを受けるには、`CONSOLE_ORIGIN` が https のアドレスでなければなりません。
 
 ## 手順 [#단계]
 
 ### 1. サーバーの設置 [#1-서버-설치]
 
-[設置方法の選択](/run-server/self-hosting)で運用環境に合う経路を選びます。
+[単一サーバーと Kubernetes から選びます](/run-server/self-hosting)。
 
 1. 単一サーバーは [XFS ディスクの準備](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)と [checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)を終えてから [単一サーバー設置](/run-server/self-hosting/single-server)に進みます。
 2. Kubernetes は [Kubernetes 設置](/run-server/self-hosting/kubernetes)に進みます。運用データのない試験クラスタでは、[chart 試験用の DB と object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) で DB・bucket・chart をまとめて構築できます。
-3. `CONSOLE_ORIGIN` はこの手順で設定します。単一サーバーは [手順 2 の秘密と設定文書](/run-server/self-hosting/single-server#2-비밀과-설정-문서)、Kubernetes は [手順 3 の設置ごとの values](/run-server/self-hosting/kubernetes#3-설치별-values) の `api.extraEnv`（試験設置は `values-test.yaml`）です。なくても設置とログインはできますが、コンソールから Slack アプリを作成できません。
+3. 設置のときに `CONSOLE_ORIGIN` を入れます。単一サーバーは[手順 2](/run-server/self-hosting/single-server#2-비밀과-설정-문서)、Kubernetes は[手順 3](/run-server/self-hosting/kubernetes#3-설치별-values) の `api.extraEnv` です。なければ、コンソールで Slack アプリを作れません。
 
 `/readyz` が `200` を返したら次の手順に進みます。
 
@@ -46,14 +46,12 @@ Slack のイベントアドレスは `CONSOLE_ORIGIN` から計算するため h
 [利用者アクセス経路の設定](/run-server/self-hosting/access)に従い、2 つの入口を別々に開きます。
 
 1. コンソールは SSH tunnel または VPN・IP allowlist の内側の入口だけで開きます。
-2. Slack が呼び出す経路だけを [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)のとおり公開 https 入口に開きます。api ポートをそのまま公開すると、worker 用の `/internal` まで露出する恐れがあります。
+2. [Slack が呼ぶ二つの経路だけ](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)を公開 https 入口に開きます。**api のポートを丸ごと公開しません。** worker だけが使う `/internal` まで見えることがあります。
 3. 公開入口の DNS 名が `CONSOLE_ORIGIN` と異なる場合は、手順 3 でオーナーを作ったあと手順 5 より前に、同じ節のとおり Slack の通知を受け取るアドレスを保存します。
 
 ### 3. 最初のオーナー [#3-첫-admin]
 
-[最初のオーナーを作る](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)に従い、運用者が一回限りの設定リンクをファイルに発行し、オーナーになる人がリンクを開いてオーナーのアカウントと workspace を作成します。コンソールを開くブラウザがないホストでは [ブラウザなしで作る](/run-server/self-hosting/users-and-keys#브라우저-없이-만들기)に従います。
-
-オーナーアカウントでコンソールにログインできたら次の手順に進みます。
+[最初のオーナーを作る](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)に従って設定リンクを作り、オーナーになる人が開きます。ブラウザを使えなければ[ブラウザなしで](/run-server/self-hosting/users-and-keys#브라우저-없이-만들기)作ります。
 
 ### 4. モデル接続 [#4-모델-연결]
 
@@ -66,11 +64,11 @@ Slack のイベントアドレスは `CONSOLE_ORIGIN` から計算するため h
 1. `api.slack.com/apps` を開き、App Configuration Token 一覧でこの Slack ワークスペースの **Generate Token** を選びます。
 2. 生成された値のうち Access Token ではなく `xoxe-1-` で始まる Refresh Token を貼り付けて **登録** を選びます。
 
-サーバーが Slack ですぐに新しいトークンへ交換するため、貼り付けた値は再利用できません。トークンを発行した Slack ユーザーは、コンソールが作るアプリのコラボレーターになります。トークンの状態が **確認済み** になったら次の手順に進みます。
+サーバーが Slack ですぐに新しいトークンへ交換するため、貼り付けた値は再利用できません。トークンの状態が **確認済み** になったら次の手順に進みます。
 
 ### 6. エージェントの作成 [#6-에이전트-만들기]
 
-エージェントには担当チームが必要ですが、新しい設置にはチームがないため、先にチームを作成します。保存した設定と現在の設定の違いは [エージェントの作成](/agents/create)を参照してください。
+エージェントには担当チームが必要ですが、新しい設置にはチームがないため、先にチームを作成します。
 
 1. **メンバー > チーム** の **チームを作成** でチームを作ります（チームがない場合は新規エージェント画面の **チームへ** ボタンからも同じ画面が開きます）。
 2. **エージェント** で **新規エージェント** を選び、名前と担当チームを決めます。
@@ -94,7 +92,7 @@ Slack のイベントアドレスは `CONSOLE_ORIGIN` から計算するため h
 1. メンションする人がコンソールにログインし、ユーザーメニューの **連携アカウント** で **アカウントを接続** を押し、**Slack** を選んで Slack で同意します。
 2. 最初の確認はオーナー本人で行います。ほかのメンバーは先に [メンバー](/members)として招待し、エージェントの担当チームへ追加します。
 
-**連携アカウント** の一覧に Slack が表示されたら次の手順に進みます。条件とエラーの詳細は [自分のアカウントと連携](/my-account#slack) を参照してください。
+**連携アカウント** の一覧に Slack が表示されたら次の手順に進みます。
 
 ### 9. Slack でメンションする [#9-slack에서-멘션]
 
@@ -102,7 +100,7 @@ Slack のイベントアドレスは `CONSOLE_ORIGIN` から計算するため h
 
 ## 確認 [#확인]
 
-メンションした投稿のスレッドにエージェントの応答が返れば初回設置は完了です。`/readyz` の `200` はモデル呼び出しを検査しないため、この応答が、手順 4 の key でモデル呼び出しまで動く確認になります。同じ会話は Webコンソールのセッション画面にも表示され、**Slack で表示** リンクが付きます（[Slack](/integrations/slack) の「元の Slack メッセージへのリンク」）。
+メンションした投稿のスレッドに返答が来れば終わりです。この返答で、モデルの呼び出しまで動くことを確認できます。`/readyz` の `200` だけでは分かりません。
 
 ## よくある問題 [#자주-막히는-곳]
 
@@ -118,4 +116,6 @@ Slack 連携だけを取り消すには、エージェントの **Slack** 画面
 
 ## 次に読む [#다음에-읽을-곳]
 
-[設定の確認表](/run-server/self-hosting/after-install#console-settings)、[利用者ごとの key 発行](/api-keys)、[メンバー](/members)、[Slack](/integrations/slack)、[GitHub](/integrations/github)、[バックアップと復元](/run-server/self-hosting/backup-and-restore)。
+- [設置した後に確認する](/run-server/self-hosting/after-install)
+- [メンバーとチーム](/members)
+- [バックアップと復元](/run-server/self-hosting/backup-and-restore)

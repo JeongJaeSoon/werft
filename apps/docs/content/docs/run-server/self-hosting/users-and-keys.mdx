@@ -1,33 +1,34 @@
 ---
 title: "첫 오너 만들기"
-description: "설치 뒤 첫 오너와 workspace를 만든다"
+description: "설정 링크를 만들어 첫 오너와 워크스페이스를 만든다"
 pageId: "P09"
 docType: "작업"
 audience: "서버 운영자"
-outcome: "설치 뒤 첫 오너와 workspace를 만든다"
+outcome: "첫 오너로 콘솔에 로그인한다"
 ---
 
 ## 무엇을 하게 되나
 
-첫 오너와 workspace를 만든다. 사용자별 key는 [API 키](/api-keys), 멤버 초대와 내보내기는 [멤버와 팀](/members)에서 다룬다.
+서버에서 명령으로 한 번만 쓰는 설정 링크를 만들고, 오너가 될 사람이 그 링크를 열어 비밀번호와 워크스페이스 이름을 정한다. 링크는 24시간 뒤 만료된다.
 
 ## 준비물
 
-[설치](/run-server/self-hosting)와 [접속 경로](/run-server/self-hosting/access)가 준비돼 있어야 한다. 설정 링크는 운영자만 받아 다룬다.
+- [설치](/run-server/self-hosting)를 마친 서버와 [콘솔에 접속할 길](/run-server/self-hosting/access)
+- 오너가 될 사람의 이메일 주소
 
 ## 단계
 
 ### 1. 첫 오너 만들기 [#1-첫-admin-만들기]
 
-운영자가 설치 쪽 명령으로 첫 오너의 일회용 설정 링크를 파일로 받는다. 명령은 api 이미지 안에 있고, 오너가 될 사람의 이메일 주소만 받는다. 비밀번호는 명령 인자나 환경 변수로 주지 않고, 링크를 연 사람이 정한다. 링크는 화면에 나오지 않는다. 화면에는 파일 경로와 만료 시각만 나온다.
+1. 설치에 맞는 명령으로 링크를 파일로 받는다. 링크를 가진 사람은 누구나 오너를 만들 수 있으므로 파일을 다른 사람에게 보이지 않는다.
 
-test-ops 단일 서버에서는 호스트의 새 파일에 바로 받는다. `DEPLOYMENT_DIR`는 [단일 서버 설치](/run-server/self-hosting/single-server)에서 정한 설치별 디렉터리이고, 번들 디렉터리 안은 거절된다.
+**단일 서버**: `DEPLOYMENT_DIR`는 [설치할 때](/run-server/self-hosting/single-server) 정한 폴더다.
 
 ```bash
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-그 밖의 compose 구성에서는 api 컨테이너 안에 파일을 만든 뒤 호스트로 옮기고 컨테이너 쪽 파일을 지운다.
+**그 밖의 Compose**
 
 ```bash
 docker compose --profile apps exec -T api \
@@ -37,7 +38,7 @@ docker compose --profile apps exec -T api \
 docker compose --profile apps exec -T api rm -f /tmp/admin-link.json
 ```
 
-Kubernetes에서는 먼저 [설치의 context·namespace·fullname 확인](/run-server/self-hosting/kubernetes#준비물)을 따른다. 아래 `werft`는 그 예시 설치 이름이다. 세 명령이 같은 Pod에 닿도록 Pod 하나를 먼저 고른다.
+**Kubernetes**: `werft`는 예시 이름이다. [설치의 context·namespace·fullname](/run-server/self-hosting/kubernetes#준비물)에 맞춘다.
 
 ```bash
 POD="$(kubectl -n werft get pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=api -o name | head -n 1)"
@@ -48,36 +49,30 @@ kubectl -n werft exec "$POD" -c api -- \
 kubectl -n werft exec "$POD" -c api -- rm -f /tmp/admin-link.json
 ```
 
-파일은 0600으로 새로 만들어지고, 같은 이름의 파일이 있으면 명령은 덮어쓰지 않고 거절한다. 파일에는 [멤버 초대](/members#api-응답)의 응답과 같은 칸이 JSON으로 들어 있다.
+2. 파일의 `accept_url`을 브라우저로 연다. `null`이면 콘솔 주소 뒤에 `accept_path`를 붙인다.
+3. 명령에 준 이메일 주소와 이름, 비밀번호, 워크스페이스 이름을 넣는다. 워크스페이스 이름은 나중에 **설정 > 조직 설정 > 일반**에서 바꿀 수 있다.
+4. `/login`으로 로그인하고 링크 파일을 지운다.
 
-| 칸 | 내용 |
-| --- | --- |
-| `accept_path` | 설정 화면의 경로. `/bootstrap#setup=<setup_token>` 꼴이다 |
-| `accept_url` | `CONSOLE_ORIGIN` 뒤에 `accept_path`를 붙인 링크. `CONSOLE_ORIGIN`이 없으면 `null`이다 |
-| `expires_at` | 만료 시각 |
-
-브라우저가 있으면 `accept_url`(없으면 콘솔 origin 바로 뒤에 `accept_path`)을 열고 오너 정보와 workspace 이름을 넣는다. 이메일 주소는 명령에 준 주소여야 한다. 다른 주소는 `403`으로 거절되고 링크는 그대로 남는다. 그다음 `/login`으로 로그인하고, 링크 파일은 지운다. workspace 이름은 나중에 오너가 **설정 > 조직 설정 > 일반**에서 바꿀 수 있다(`rename_workspace` receipt). workspace ID와 이미 만든 Slack 앱의 이름은 그대로다. 브라우저가 없으면 아래 [브라우저 없이 만들기](#브라우저-없이-만들기)를 따른다.
-
-링크는 한 번 쓰면 바로 무효이고 24시간 뒤 만료된다. 다시 실행하면 앞 링크는 무효가 되고 새 링크가 나온다. 살아 있는 오너가 있으면 명령은 링크도 파일도 만들지 않고 종료 코드 1로 끝난다. 명령을 실행할 때마다 api 컨테이너 로그(`docker compose logs api`, `kubectl logs`)에 `setup_link_issued` 한 줄이 남는다. 그 줄에는 링크 id, 이메일 주소, 만료 시각만 있고 토큰과 링크는 없다. 링크로 첫 workspace가 만들어지면 그 workspace의 첫 receipt(`bootstrap_owner`)가 쓴 링크의 id와 만든 시각을 남긴다.
+명령을 다시 실행하면 앞 링크는 쓸 수 없다. 같은 이름의 파일이 있거나 이미 오너가 있으면 링크를 만들지 않는다. api 로그에는 링크를 만든 기록만 남고 링크와 토큰은 남지 않는다.
 
 #### 브라우저 없이 만들기
 
-콘솔을 열 브라우저가 없는 호스트(설치를 에이전트에게 맡긴 경우 등)에서는 링크 파일의 값으로 `POST /v1/auth/bootstrap`을 직접 부른다. 설정 화면이 부르는 것과 같은 API다. `curl`과 `jq`가 필요하다. 아래 명령은 api에 닿는 호스트의, `admin-link.json`이 있는 디렉터리에서 실행한다. `API`는 콘솔에 닿는 주소다. test-ops 단일 서버에서는 그 서버 안의 `http://127.0.0.1:<TEST_OPS_API_PORT>`(기본 `3000`), AWS 밖 Kubernetes에서는 [콘솔 접속](/run-server/self-hosting/kubernetes#5-aws-밖-클러스터의-콘솔-접속)의 port-forward 주소 `http://127.0.0.1:3000`이다.
+브라우저를 쓸 수 없을 때만 한다. 앞의 1에서 받은 `admin-link.json`이 있는 폴더에서 실행하고, `curl`과 `jq`가 필요하다. **비밀번호와 토큰은 명령이나 환경 변수에 적지 않고 파일로만 다룬다.**
 
-먼저 오너의 비밀번호(12자 이상, 1024바이트 이하)를 0600 파일 `admin-password`에 한 줄로 둔다. 비밀번호는 명령 인자, 환경 변수, 화면에 두지 않는다. 아래 예시는 `openssl`로 무작위 값을 만든다. 직접 정한 값을 쓰려면 편집기로 같은 파일을 만든다.
+1. 콘솔 주소를 정하고 비밀번호를 만든다. Kubernetes는 [port-forward](/run-server/self-hosting/kubernetes#5-aws-밖-클러스터의-콘솔-접속)한 주소를 쓴다. 직접 정하려면 같은 파일에 12자 이상으로 적는다.
 
 ```bash
 API=http://127.0.0.1:3000
 (umask 077 && set -C && openssl rand -base64 24 >admin-password)
 ```
 
-링크 파일의 `accept_path`에서 `#setup=` 뒤의 값(`setup_token`)을 0600 파일로 꺼낸다.
+2. 링크에서 토큰을 꺼낸다.
 
 ```bash
 (umask 077 && set -C && jq -j '.accept_path | sub("^/bootstrap#setup="; "")' admin-link.json >admin-setup-token)
 ```
 
-요청 본문을 0600 파일로 만든다. `<admin-email>`은 링크 명령에 준 주소, `<admin-name>`은 화면에 보일 이름(64자까지), `<workspace-name>`은 workspace 이름, `<workspace-slug>`는 workspace 식별자(영문 소문자·숫자·`-`, `-`로 시작하지 않고 64자까지)다.
+3. 보낼 내용을 만든다. `<admin-email>`은 명령에 준 주소다. `<workspace-slug>`는 영문 소문자, 숫자, `-`로 64자까지다.
 
 ```bash
 (umask 077 && set -C && jq -n \
@@ -92,9 +87,9 @@ API=http://127.0.0.1:3000
     workspace_name: $workspace, workspace_slug: $slug}' >admin-bootstrap.json)
 ```
 
-`set -C` 때문에 같은 이름의 파일이 있으면 만들지 않는다. 명령이 실패해 빈 파일이 남았으면 그 파일을 지우고 다시 실행한다.
+같은 이름의 파일이 있으면 만들지 않는다. 명령이 실패해 빈 파일이 남았으면 지우고 다시 한다.
 
-본문을 보낸다.
+4. 보낸다. 마지막 줄이 `201`이면 됐다.
 
 ```bash
 curl --max-time 10 -sS -w '\n%{http_code}\n' "$API/v1/auth/bootstrap" \
@@ -102,17 +97,17 @@ curl --max-time 10 -sS -w '\n%{http_code}\n' "$API/v1/auth/bootstrap" \
   --data-binary @admin-bootstrap.json
 ```
 
-마지막 줄이 `201`이고 본문의 `role`이 `owner`이며 `workspace`에 만든 workspace가 있으면 워크스페이스 오너가 만들어진 것이다. 응답에는 비밀번호도 토큰도 없다. 다른 상태는 다음과 같다.
+다른 수가 나오면 이렇게 한다.
 
 | 상태 | 뜻과 할 일 |
 | --- | --- |
-| `400` | 본문의 칸이 틀렸다(비밀번호 길이, slug 꼴 등). 링크는 남으므로 `admin-bootstrap.json`을 지우고 본문 만들기부터 다시 한다 |
-| `401` | 링크를 이미 썼거나, 24시간이 지났거나, 명령을 다시 실행해 바뀌었다. 살아 있는 오너가 없으면 `admin-link.json`, `admin-setup-token`, `admin-bootstrap.json`을 지우고 링크 명령부터 다시 한다 |
-| `403` | 이메일 주소가 링크 명령에 준 주소와 다르다. 링크는 남는다 |
-| `409` | 같은 링크로 먼저 온 요청이 오너를 만들었다 |
-| `429` | 요청이 너무 잦다. 잠시 뒤 다시 보낸다 |
+| `400` | 넣은 값이 틀렸다. `admin-bootstrap.json`을 지우고 3부터 다시 한다 |
+| `401` | 링크를 이미 썼거나 24시간이 지났거나 새 링크로 바뀌었다. `admin-link.json`, `admin-setup-token`, `admin-bootstrap.json`을 지우고 링크부터 다시 만든다 |
+| `403` | 이메일 주소가 명령에 준 주소와 다르다 |
+| `409` | 같은 링크로 이미 오너를 만들었다 |
+| `429` | 요청이 잦다. 잠시 뒤 다시 보낸다 |
 
-끝으로 그 이메일 주소와 비밀번호로 로그인되는지 확인하고, 링크·토큰·본문 파일을 지운다.
+5. 로그인되는지 보고 링크, 토큰, 본문 파일을 지운다. `200`이면 됐다.
 
 ```bash
 (umask 077 && set -C && jq '{email, password}' admin-bootstrap.json >admin-login.json)
@@ -122,22 +117,23 @@ curl --max-time 10 -sS -o /dev/null -w '%{http_code}\n' "$API/v1/auth/login" \
 rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 ```
 
-`200`이 나오면 된 것이다. 이 확인은 응답이 준 로그인 세션을 버린다. `admin-password`는 비밀번호 관리자처럼 안전한 곳에 옮긴 뒤 지운다. 멤버·팀·초대 같은 관리는 콘솔 화면에서 한다.
+6. `admin-password`를 비밀번호 관리자에 옮기고 지운다.
 
 ## 확인
 
-콘솔 `/login`에서 만든 오너의 이메일 주소와 비밀번호로 로그인되는지 확인한다.
+콘솔의 `/login`에서 오너의 이메일 주소와 비밀번호로 로그인된다.
 
 ## 자주 막히는 곳
 
-링크가 "이 설정 링크는 쓸 수 없습니다"로 열리면 이미 썼거나, 24시간이 지났거나, 명령을 다시 실행해 바뀐 것이다. 살아 있는 오너가 없으면 명령을 다시 실행해 새 링크를 받는다.
-
-`admin bootstrap-owner`가 `usage: bun run src/main.ts <api|metrics> | …(got admin)`으로 끝나거나 `scripts/test-ops.sh setup-link --email …`이 사용법만 출력하면, 이 명령이 없는 옛 이미지다. 지금 release의 이미지로 설치한다.
+- **"이 설정 링크는 쓸 수 없습니다"가 나온다**: 이미 썼거나 24시간이 지났거나 새 링크로 바뀌었다. 오너가 아직 없으면 명령을 다시 실행한다.
+- **명령이 사용법만 출력한다**: 이 명령이 없는 옛 이미지다. 지금 릴리스의 이미지로 설치한다.
 
 ## 되돌리기
 
-이미 만든 첫 오너를 지우기 위해 설치를 reset하지 않는다.
+만든 오너를 없애려고 설치를 `reset`하지 않는다. 데이터가 모두 사라진다.
 
 ## 다음에 읽을 곳
 
-[설치 뒤 점검](/run-server/self-hosting/after-install), [모델 연결](/run-server/self-hosting/model-connections), [API 키](/api-keys), [멤버와 팀](/members), [Slack 연결과 설정](/integrations/slack).
+- [설치한 뒤 확인하기](/run-server/self-hosting/after-install)
+- [모델 연결](/run-server/self-hosting/model-connections)
+- [멤버와 팀](/members)

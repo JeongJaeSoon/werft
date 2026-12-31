@@ -9,11 +9,11 @@ outcome: "An agent on a newly installed server answers a Slack mention"
 
 ## What you will do [#무엇을-하게-되나]
 
-Install the server, set up the first owner, a model connection, an agent, and a Slack app in order, and get the first reply to a Slack mention. This page covers only the order and what to prepare; the commands and screens are on the linked pages. You install from the release bundle or the published chart, so no repository checkout is required.
+This is the order from installing the server to the first reply to a Slack mention. Commands and detailed screens are on the pages linked from each step.
 
 ## Before you begin [#준비물]
 
-People issue the model key and Slack token and enter them in the console by hand, so decide who owns each step first.
+First decide who takes each step.
 
 | What to prepare | Step | Who |
 | --- | --- | --- |
@@ -27,17 +27,17 @@ People issue the model key and Slack token and enter them in the console by hand
 | Public Slack channel where the agent answers | 7, 9 | Agent manager |
 | Werft account and Slack account for the person mentioning the agent | 8, 9 | Person who mentions |
 
-Slack event URLs are derived from `CONSOLE_ORIGIN`, so use an https address. To receive events at a different address than the console, open the public entrance in step 2 and save its address after step 3.
+`CONSOLE_ORIGIN` must be an https address to receive Slack events.
 
 ## Steps [#단계]
 
 ### 1. Install the server [#1-서버-설치]
 
-Choose the path that matches your environment in [Choose an install method](/run-server/self-hosting).
+[Choose between a single server and Kubernetes](/run-server/self-hosting).
 
 1. For a single server, finish [Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버) and [Prepare the checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비), then follow [Single-server install](/run-server/self-hosting/single-server).
 2. For Kubernetes, follow [Kubernetes install](/run-server/self-hosting/kubernetes). On a trial cluster with no production data, [Trial database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) sets up the database, bucket, and chart together.
-3. Set `CONSOLE_ORIGIN` during this step: in [step 2, secrets and settings document](/run-server/self-hosting/single-server#2-비밀과-설정-문서) for a single server, or in `api.extraEnv` under [step 3, per-install values](/run-server/self-hosting/kubernetes#3-설치별-values) for Kubernetes (`values-test.yaml` for a trial install). Installing and signing in work without it, but the console cannot create Slack apps.
+3. Set `CONSOLE_ORIGIN` while you install: in [step 2](/run-server/self-hosting/single-server#2-비밀과-설정-문서) for a single server, or `api.extraEnv` in [step 3](/run-server/self-hosting/kubernetes#3-설치별-values) for Kubernetes. Without it, the console cannot create Slack apps.
 
 Continue once `/readyz` returns `200`.
 
@@ -46,14 +46,12 @@ Continue once `/readyz` returns `200`.
 Open the two entrances separately, following [Configure user access paths](/run-server/self-hosting/access).
 
 1. Expose the console only through an SSH tunnel or an entrance inside a VPN or IP allowlist.
-2. Open only the two paths Slack calls on a public https entrance, as described in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기). Publishing the entire api port risks exposing the worker-only `/internal` paths.
+2. Open [only the two paths Slack calls](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) on a public https entrance. **Do not publish the whole api port.** It could expose `/internal`, which only workers use.
 3. If the public entrance's DNS name differs from `CONSOLE_ORIGIN`, save the address for Slack notifications as that section describes, after creating the owner in step 3 and before step 5.
 
 ### 3. First owner [#3-첫-admin]
 
-Follow [Create the first owner](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기): the operator generates a one-time setup link into a file, and the future owner opens it to create the owner account and workspace. On a host with no browser to reach the console, follow [Create it without a browser](/run-server/self-hosting/users-and-keys#브라우저-없이-만들기).
-
-Continue once you can sign in to the console as the owner.
+Follow [Create the first owner](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) to make a setup link, and the person who becomes the owner opens it. If you cannot use a browser, create it [without one](/run-server/self-hosting/users-and-keys#브라우저-없이-만들기).
 
 ### 4. Model connection [#4-모델-연결]
 
@@ -66,11 +64,11 @@ The console needs a workspace App Configuration Token to create an agent's Slack
 1. Open `api.slack.com/apps` and choose **Generate Token** for this Slack workspace under App Configuration Tokens.
 2. Paste the Refresh Token starting with `xoxe-1-` (not the Access Token) and choose **Register**.
 
-The server immediately exchanges it with Slack for a new token, so the pasted value cannot be reused. The Slack user who issued the token becomes a collaborator on the apps the console creates. Continue once the token shows **Verified**.
+The server immediately exchanges it with Slack for a new token, so the pasted value cannot be reused. Continue once the token shows **Verified**.
 
 ### 6. Create an agent [#6-에이전트-만들기]
 
-Every agent needs a managing team and a fresh installation has none, so create a team first. See [Create an agent](/agents/create) for how saved settings differ from current settings.
+Every agent needs a managing team and a fresh installation has none, so create a team first.
 
 1. Open **Members > Teams** and choose **Create team** (if no team exists yet, the **Go to teams** button on the new agent screen opens the same page).
 2. Open **Agents**, choose **New agent**, and set a name and managing team.
@@ -94,7 +92,7 @@ An agent answers mentions only from Slack users linked to a Werft account. Anyon
 1. Sign in to the console as the person who will mention the agent, open **Linked accounts** from the user menu, click **Connect account**, pick **Slack**, and approve in Slack.
 2. Use the owner account for the first check. For other teammates, invite them under [Members](/members) first and add them to the agent's managing team.
 
-Continue once Slack is in the **Linked accounts** list. See [Your account and connections](/my-account#slack) for conditions and errors.
+Continue once Slack is in the **Linked accounts** list.
 
 ### 9. Mention the agent in Slack [#9-slack에서-멘션]
 
@@ -102,7 +100,7 @@ Post a message containing `@<agent slug>` in the home channel. The agent replies
 
 ## Verify [#확인]
 
-Your first install is done when the agent replies in the mention's thread. `/readyz` returning `200` does not test model calls, so this reply is what confirms that they work with the key from step 4. The same conversation also appears in the web console's session view with a **View in Slack** link ("Link to the original Slack message" in [Slack](/integrations/slack)).
+You are done when a reply comes in the thread of your mention. The reply shows that model calls work too, which a `200` from `/readyz` alone does not tell you.
 
 ## Troubleshooting [#자주-막히는-곳]
 
@@ -118,4 +116,6 @@ To undo only the Slack setup, disconnect or delete the app under **Danger zone**
 
 ## Next steps [#다음에-읽을-곳]
 
-[Setup checklist](/run-server/self-hosting/after-install#console-settings), [Issue per-user keys](/api-keys), [Members](/members), [Slack](/integrations/slack), [GitHub](/integrations/github), [Back up and restore](/run-server/self-hosting/backup-and-restore).
+- [Check after installing](/run-server/self-hosting/after-install)
+- [Members and teams](/members)
+- [Back up and restore](/run-server/self-hosting/backup-and-restore)

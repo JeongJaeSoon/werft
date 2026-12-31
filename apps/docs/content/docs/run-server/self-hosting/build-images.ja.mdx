@@ -1,34 +1,36 @@
 ---
 title: "イメージを自分でビルドする"
-description: "自分の registry の digest でデプロイ入力を作成します"
+description: "イメージを自分のレジストリにビルドし、ツールを加えた worker を作ります"
 pageId: "P21"
 docType: "作業"
 audience: "デプロイイメージ作成者"
-outcome: "自分の registry の digest でデプロイ入力を作成します"
+outcome: "自分でビルドしたイメージで設置する"
 ---
 
 <a id="무엇을-하게-되나" />
+
 ## 作業内容
 
-公開イメージを使えない場合やパッケージランタイムを追加する場合に、自分のレジストリへ control-host・worker・egress-proxy イメージをビルドし、その digest からデプロイ入力を作ります。
+公開されたイメージを受け取れないか、worker に `pnpm` や Ruby のようなツールを加える必要があるときだけ、自分でビルドします。control-host、worker、egress-proxy をビルドして push し、その digest で設置します。
 
 <a id="준비물" />
+
 ## 準備
 
-- デプロイ対象ソースコミットのリポジトリ checkout
-- Docker Buildx と対象レジストリへの書き込み権限
-- デプロイ先ホストと同じ CPU アーキテクチャのビルドマシン（`amd64` と `arm64` のみ対応）
-- コードや依存関係を変えたイメージは、安全性・ライセンス・脆弱性を別途検証する。worker の engine・SDK・CLI の組み合わせは変えない
+- 設置するコミットのリポジトリの checkout
+- Docker Buildx と、レジストリに push する権限
+- 設置するサーバーと CPU が同じビルド用コンピューター（`amd64` か `arm64`）
+- 変えたイメージの脆弱性とライセンスは自分で検証します
 
 <a id="단계" />
+
 ## 手順
 
 <a id="1-registry에-빌드" />
+
 ### 1. registry 向けにビルド
 
-デプロイ先ホストと同じアーキテクチャのマシンで三つのイメージをビルドし、自分のレジストリに push します。
-
-1. レジストリのアドレスとリポジトリ名（`REGISTRY`・`PREFIX`・`TAG`）を決め、設置するコミットの checkout ルートで実行します。
+checkout の一番上のフォルダーで実行します。最後に出る digest を控えます。
 
 ```bash
 REGISTRY=<your-registry>
@@ -45,18 +47,15 @@ done
 unset API_IMAGE WORKER_IMAGE EGRESS_PROXY_IMAGE
 ```
 
-2. build・push・digest 参照のすべてで同じレジストリとリポジトリ名を使います。公式 `ghcr` アドレスから digest を読み直すと、自分でビルドしたイメージはデプロイされません。
-
-control-host は必ずリポジトリルートを context にして `release` target でビルドします。`infra/compose.yml` の `api` ビルドは testkit とデモツールを含む開発用 `local` target なので本番には使いません。`api`・`scheduler`・`reconciler`・`slack` は同じ control-host イメージを使います。`release` イメージにはデモ CLI がないため、`DEMO_ACCOUNTS=local` で起動すると失敗します。
-
-base digest を固定しても Debian のセキュリティ更新はビルド時点で変わるため、実際に push された digest を記録します。`APT_UPGRADE_KEY` は更新レイヤーのキャッシュを日付ごとに分けます。worker の Compose ビルドでも最新のセキュリティ修正を取り込むには `--build-arg APT_UPGRADE_KEY="$(date -u +%F)"` または `--no-cache` を付けます。
+**control-host は `release` target だけを運用に使います。** `infra/compose.yml` の `api` は、デモのツールが入った開発用で、`release` イメージは `DEMO_ACCOUNTS=local` では起動しません。worker にも最新の Debian のセキュリティ修正を入れるには、Compose のビルドに `--build-arg APT_UPGRADE_KEY="$(date -u +%F)"` を加えます。
 
 <a id="2-배포-입력에-같은-digest-유지" />
+
 ### 2. デプロイ入力に同じ digest を維持
 
-手順 1 と同じ `REGISTRY`・`PREFIX`・`TAG` で各イメージの manifest digest を読み、デプロイ入力を作ります。
+手順 1 と同じ `REGISTRY`、`PREFIX`、`TAG` で作ります。公式の `ghcr` のアドレスの digest を入れると、自分でビルドしたイメージは使われません。
 
-1. Compose 設置では `release.json` を作ります。
+1. 単一サーバーは `release.json` を作ります。
 
 ```bash
 CONTROL_IMAGE="$REGISTRY/$PREFIX-control-host@$(docker buildx imagetools inspect "$REGISTRY/$PREFIX-control-host:$TAG" --format '{{.Manifest.Digest}}')"
@@ -69,79 +68,68 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
   > /var/lib/werft/test-ops/release.json
 ```
 
-2. Kubernetes 設置では `images.registry`、各 `images.*.repository` と digest、worker runtime を、自分でビルドしたイメージの値にします。runtime の読み方は[パッケージ契約](/run-server/self-hosting/reference/packages#직접-빌드한-이미지의-runtime)にあります。
+2. Kubernetes は `images.registry`、各 `images.*.repository` と digest、worker runtime を変えます。runtime は[パッケージの契約](/run-server/self-hosting/reference/packages#직접-빌드한-이미지의-runtime)のとおりに読みます。
 
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
+
 ### 3. パッケージ runtime を追加する派生 worker
 
-worker イメージには engine と次のツールが入っています。バージョンはコンソールの **設定 > システム設定 > セッションルール > インストール済みソフト** で確認できます。
+worker には Node.js、`npm`、Bun、Python、Go、`make`、`gcc`、`git`、`gh`、`curl`、`jq` と、文書を扱うパッケージ、韓国語と日本語のフォントが入っています。バージョンはコンソールの**設定 > システム設定 > セッションルール > インストール済みソフト**で見ます。`pnpm`、`yarn`、Ruby、Bundler はないので、必要なら worker イメージを元に新しいイメージを作り、`WORKER_IMAGE` に指定します。
 
-- JavaScript: Node.js、`npm`、`npx`、Bun
-- Python: Python 3、`pip`、`venv` と文書処理パッケージ（`pypdf`・`pdfplumber`・`pypdfium2`・`reportlab`・`openpyxl`・`XlsxWriter`・`python-docx`・`python-pptx`・`lxml`・`defusedxml`・`Pillow`・`pdf2image`）
-- Go、`make`、`gcc`、`g++`、およびネイティブ部品を含む npm・Python パッケージをソースからビルドするときに使う Node.js と Python のヘッダー
-- `git`、`gh`、`curl`、`jq`、`pdftotext`・`pdftoppm`（`poppler-utils`）
-- フォント: 韓国語と日本語用の [Sarasa UI J](https://github.com/be5invis/Sarasa-Gothic) Regular と Bold（`/usr/share/fonts/truetype/sarasa`）と、フォントを探す `fc-list`。matplotlib は、フォントを指定しないグラフをこのフォントで描きます（`MATPLOTLIBRC=/etc/matplotlibrc`）。ライセンスは [SIL Open Font License 1.1](https://github.com/be5invis/Sarasa-Gothic/blob/v1.0.44/LICENSE) で、イメージに入れて配布することも PDF に埋め込むことも認められています。全文はイメージ内の `/usr/local/share/doc/sarasa/LICENSE` にあります。
+新しいイメージは次を守ります。
 
-脆弱性スキャナーで worker イメージを調べると、npm に含まれる `tar`（`/usr/local/lib/node_modules/npm/node_modules/tar`）のアドバイザリが表示されます。Werft は npm を配布されたまま入れており、修正済みの `tar` を含む npm はまだ公開されていません。この `tar` はセッションが `npm` を使うときに worker の中だけで動き、Werft のサーバーは使いません。Werft のイメージ検査は、既知のアドバイザリだけを、この場所に限り、2027-01-31 まで例外とします。新しいアドバイザリや、ほかの場所にある `tar` は検査で止まります。
+- 入っている engine、SDK、CLI のバージョンを変えません。
+- `/workspace` 以外の `VOLUME` を宣言しません。
+- レジストリの設定を入れません。worker がセッションごとに[パッケージツールの設定](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)を書きます。
+- **`/etc/claude-code` を変えたり消したりしません。** Claude Code の mod を止める設定が入っています。
 
-`pnpm`・`yarn`・Ruby・Bundler は入っていません。セッションでこうしたツールから依存関係をインストールするには、この worker イメージから派生イメージを作って `WORKER_IMAGE` に指定し、次の規則を守ります。
+脆弱性の検査で、npm の中の `tar` の勧告が出ることがあります。worker の中だけで使われ、Werft のイメージ検査は、すでに知られている勧告だけを 2027-01-31 まで例外にします。
 
-- `/workspace` 以外の `VOLUME` を宣言せず、engine・SDK・CLI の組み合わせを変更しません。
-- どのイメージでも、レジストリには egress proxy の `packages` route でだけ届きます（[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)）。worker がセッションを受け持つときに `HOME` へ[パッケージツールのユーザー設定](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)を書くため、派生イメージにレジストリ設定を入れないでください。
-- Werft の worker では Claude Code の mod を使えません。イメージの `/etc/claude-code/managed-settings.json` は組織が管理する mod だけを許可し、Werft はそのような mod を置きません。派生イメージで `/etc/claude-code` を変更したり削除したりしないでください。
-- skill ファイルは読み取り専用で配置されます。Python の `shutil` で skill フォルダ外に作ったコピーには所有者の書き込み権限が付きます。シェルの `cp` や Node の `copyFile` で作ったコピーは読み取り専用のままなので、編集前に `chmod u+w` を実行します。
+<a id="npmpnpmyarnbun-のレジストリ優先順位" />
 
-<a id="npmpnpmyarnbun-레지스트리-우선순위" />
-#### npm・pnpm・yarn・Bun のレジストリ優先順位
+#### リポジトリがレジストリを決めている場合 [#npmpnpmyarnbun-레지스트리-우선순위]
 
-worker が書く `.npmrc` はユーザー単位の設定なので、リポジトリの `.npmrc` が `registry=` を固定しているとリポジトリ側が優先されます。forward proxy は公開レジストリホストを遮断するため、そのようなリポジトリでそのまま `npm ci` を実行すると `403 Forbidden - GET https://registry.npmjs.org/...` で失敗します。`pnpm install` は route 専用の token が送られず、`No authorization header was set for the request` で失敗します。固定していないリポジトリの `npm ci` と `bundle install` は `packages` route でインストールできます。
+リポジトリの `.npmrc` に `registry=https://registry.npmjs.org/` があると、`npm ci` が `403` で失敗します。セッションで `npm ci --registry <route>/packages/npm/` のように自分で指定します。yarn 1 はレジストリを変えても受け取れないので、`npm install` か `bun install` を使います。
 
-リポジトリの `.npmrc` に `registry=https://registry.npmjs.org/`、ユーザー設定に route があるときの `config get registry` の結果は次のとおりです。
-
-| ツール | ユーザー設定のみ | `npm_config_registry` 環境変数 | CLI `--registry` | 備考 |
-| --- | --- | --- | --- | --- |
-| npm 10.9.9 | リポジトリ値が優先 | 環境変数が優先 | CLI が優先 | リポジトリ `.npmrc` がなければユーザー設定を使用 |
-| pnpm 9.15.0 | リポジトリ値が優先 | 環境変数が優先 | `config get` は未対応 | npm と同じ順序 |
-| yarn 1.22.22 | 読まない（`registry.yarnpkg.com`） | 読まない | CLI が優先 | `YARN_REGISTRY` が優先（`registry.yarnpkg.com` は拒否） |
-
-リポジトリが registry を固定している場合は、セッションで `npm ci --registry <route>/packages/npm/` のように CLI オプションで上書きします。worker は決まった一覧の環境変数だけを engine に渡すため、`npm_config_registry` は使えません。yarn 1 は registry を変えてもファイルを公開レジストリに直接リクエストして拒否されるため、`npm install` か `bun install` を使います。
-
-`bun install` も `packages` route でインストールします。egress proxy が Bun に返す metadata から `dist.tarball` のアドレスを取り除くため、Bun は設定された registry から取得します。
+#### 受け取ったパッケージと `/tmp` [#package-directories]
 
 <a id="go-툴체인-추가와-tmpfs-noexec-대응" />
-#### 取得したパッケージの置き場所と `/tmp` の `noexec` [#package-directories]
 
-パッケージツールの cache と、`pip install` がユーザーの場所に入れたもの（`~/.npm`、`~/.yarn`、`~/.cache`、`~/.local`、`~/go`、そして `~/.cargo`・`~/.m2`・`~/.gradle` のうち設定を除いたフォルダ）は、worker のメモリではなくワークスペースのボリュームに置かれます。checkpoint には入らないため、別の worker が引き継いだセッションでは取得し直します。リポジトリのフォルダ内の `node_modules` や `.venv` は、そのリポジトリの `.gitignore` に従います。
+受け取ったパッケージは、メモリではなく作業スペースのボリュームに置かれます。checkpoint には入らないので、別の worker が引き継いだセッションは受け取り直します。
 
-`local-docker` 実行基盤は、`/tmp` からプログラムを実行できないようにマウントします（`noexec`）。Kubernetes の worker にこの制限はありません。worker はセッションの `TMPDIR` を `~/.cache/tmp` に設定するため、一時フォルダで作ったプログラムを実行する `go test`、`go run` と、`pip` のソースからのビルド（Cython、CMake、Ninja を使うものを含む）は、どちらの実行基盤でも設定なしで動きます。コマンドが `/tmp` を直接指定すると、この制限を受けます。
+単一サーバーの worker は `/tmp` でプログラムを実行できません。`go test` や `pip` のビルドは `TMPDIR` に従うので動きます。コマンドに `/tmp` を直接書いたときだけ止まります。
 
 <a id="사설-패키지-registry-허용" />
+
 #### プライベートパッケージ registry の許可
 
-GitHub Packages（プライベート npm・RubyGems）を使うには、次の二つを設定します。`npm.pkg.github.com`・`rubygems.pkg.github.com` は API が開くため、別途許可する必要はありません。
+GitHub Packages のプライベートな npm か RubyGems を使うときだけ行います。
 
-1. **設定 > システム設定 > セッションルール** の「パッケージファイルの追加の取得先」に `pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を 1 行に 1 つずつ追加します（旧 env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` はもう読みません）。GitHub は tarball と `.gem` をこれらのホストへ 302 redirect し、proxy は token なしで追跡します。
-2. GitHub Enterprise Server なら `GITHUB_PACKAGES_*_URL` を設定します（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
+1. **設定 > システム設定 > セッションルール**の「パッケージファイルの追加の取得先」に、`pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を一行に一つずつ入れます。
+2. GitHub Enterprise Server なら `GITHUB_PACKAGES_*_URL` も決めます（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
 
 <a id="확인" />
+
 ## 確認
 
-- 対象アーキテクチャで各 digest を pull し、image smoke・依存関係検査・設置準備検査に通ることを確認します。
-- `release.json` や `helm template` の出力にあるイメージが、自分のレジストリの digest と同じか照合します。
-- イメージを pull できてもセッションが動くとは限らないため、実際のセッションも実行します。
+- `release.json` か `helm template` の出力に、自分のレジストリの digest が入っています。
+- 設置した後、実際のセッションを一つ実行し、返答が来ます。
 
 <a id="자주-막히는-곳" />
+
 ## よくある問題
 
-- **リポジトリ `.npmrc` との競合**: npm・pnpm・yarn で registry の優先順位が異なります。上の表を見て `--registry` を使います。
-- **ソースからのビルドの `Permission denied` や `failed to map segment`**: Docker のセッションは `/tmp` からプログラムを実行できません。[取得したパッケージの置き場所と `/tmp` の `noexec`](#package-directories)を見ます。
+- **`npm ci` が `403` で失敗する**: リポジトリが[レジストリを決めています](#npmpnpmyarnbun-레지스트리-우선순위)。
+- **`Permission denied` か `failed to map segment` でビルドが失敗する**: コマンドが [`/tmp`](#package-directories) でプログラムを実行しました。
 
 <a id="되돌리기" />
+
 ## 元に戻す
 
-新しい digest を適用する前なら、デプロイ入力を以前のバージョンに戻します。すでに適用した場合は[アップグレードゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)で runtime・checkpoint のサポート期間を確認してからロールバックします。
+適用する前なら、前の配布入力を使います。すでに適用したなら、[アップグレードのゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)を確認してから戻します。
 
 <a id="다음에-읽을-곳" />
+
 ## 次に読む
 
 - [単一サーバー設置](/run-server/self-hosting/single-server)

@@ -1,37 +1,42 @@
 ---
 title: "最初のオーナーの作成"
-description: "設置後に最初のオーナーと workspace を作成します"
+description: "設定リンクを作り、最初のオーナーとワークスペースを作ります"
 pageId: "P09"
 docType: "作業"
 audience: "サーバーの運用者"
-outcome: "設置後に最初のオーナーと workspace を作成します"
+outcome: "最初のオーナーとしてコンソールにログインする"
 ---
 
 <a id="무엇을-하게-되나" />
+
 ## 作業内容
 
-最初のオーナーと workspace を作成します。利用者ごとの key は [API キー](/api-keys)、メンバーの招待と除外は [メンバーとチーム](/members)で扱います。
+サーバーのコマンドで一回だけ使える設定リンクを作り、オーナーになる人がそのリンクを開いてパスワードとワークスペース名を決めます。リンクは 24 時間で期限が切れます。
 
 <a id="준비물" />
+
 ## 準備
 
-[設置](/run-server/self-hosting)と[アクセス経路](/run-server/self-hosting/access)の準備が必要です。設定リンクは運用者だけが受け取り、扱います。
+- [設置](/run-server/self-hosting)を終えたサーバーと、[コンソールに接続する道](/run-server/self-hosting/access)
+- オーナーになる人のメールアドレス
 
 <a id="단계" />
+
 ## 手順
 
 <a id="1-첫-admin-만들기" />
+
 ### 1. 最初のオーナーの作成 [#1-最初の管理者の作成]
 
-運用者は設置側のコマンドで、最初のオーナーの一回限りの設定リンクをファイルとして受け取ります。コマンドは api イメージの中にあり、オーナーになる人のメールアドレスだけを受け取ります。パスワードはコマンドの引数や環境変数では渡さず、リンクを開いた人が決めます。リンクは画面に出ません。画面にはファイルのパスと期限だけが出ます。
+1. 設置に合うコマンドで、リンクをファイルとして受け取ります。リンクを持つ人は誰でもオーナーを作れるので、ファイルをほかの人に見せません。
 
-test-ops 単一サーバーでは、ホストの新しいファイルに直接受け取ります。`DEPLOYMENT_DIR` は[単一サーバーへのインストール](/run-server/self-hosting/single-server)で決めたインストールごとのディレクトリで、バンドルのディレクトリの中は拒否されます。
+**単一サーバー**: `DEPLOYMENT_DIR` は[設置したとき](/run-server/self-hosting/single-server)に決めたフォルダーです。
 
 ```bash
 scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admin-link.json"
 ```
 
-それ以外の compose 構成では、api コンテナの中にファイルを作り、ホストへ移してから、コンテナ側のファイルを削除します。
+**そのほかの Compose**
 
 ```bash
 docker compose --profile apps exec -T api \
@@ -41,7 +46,7 @@ docker compose --profile apps exec -T api \
 docker compose --profile apps exec -T api rm -f /tmp/admin-link.json
 ```
 
-Kubernetes では、まず[設置の context・namespace・fullname の確認](/run-server/self-hosting/kubernetes#준비물)に従います。下の `werft` はその例の設置名です。三つのコマンドが同じ Pod に届くよう、先に Pod を 1 つ選びます。
+**Kubernetes**: `werft` は例の名前です。[設置の context・namespace・fullname](/run-server/self-hosting/kubernetes#준비물) に合わせます。
 
 ```bash
 POD="$(kubectl -n werft get pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=api -o name | head -n 1)"
@@ -52,37 +57,32 @@ kubectl -n werft exec "$POD" -c api -- \
 kubectl -n werft exec "$POD" -c api -- rm -f /tmp/admin-link.json
 ```
 
-ファイルは 0600 で新しく作られます。同じ名前のファイルがあれば、コマンドは上書きせずに拒否します。ファイルには[メンバー招待](/members#api-응답)の応答と同じ項目が JSON で入っています。
+2. ファイルの `accept_url` をブラウザで開きます。`null` なら、コンソールのアドレスの後ろに `accept_path` を付けます。
+3. コマンドに渡したメールアドレスと、名前、パスワード、ワークスペース名を入れます。ワークスペース名は後で**設定 > 組織設定 > 一般**で変えられます。
+4. `/login` でログインし、リンクのファイルを消します。
 
-| 項目 | 内容 |
-| --- | --- |
-| `accept_path` | 設定画面のパス。`/bootstrap#setup=<setup_token>` の形です |
-| `accept_url` | `CONSOLE_ORIGIN` の後ろに `accept_path` を付けたリンク。`CONSOLE_ORIGIN` がなければ `null` です |
-| `expires_at` | 期限 |
-
-ブラウザがあれば `accept_url`（なければコンソールの origin の直後に `accept_path`）を開き、オーナー情報と workspace 名を入力します。メールアドレスはコマンドに渡したアドレスでなければなりません。別のアドレスは `403` で拒否され、リンクはそのまま残ります。そのあと `/login` でログインし、リンクのファイルを削除します。workspace 名は、あとでオーナーが **設定 > 組織設定 > 一般** で変えられます（`rename_workspace` receipt）。workspace ID と作成済みの Slack アプリの名前は変わりません。ブラウザがなければ、下の[ブラウザなしで作る](#브라우저-없이-만들기)に従います。
-
-リンクは一度使うとすぐ無効になり、24 時間で期限切れになります。再実行すると前のリンクは無効になり、新しいリンクが発行されます。有効なオーナーがいれば、コマンドはリンクもファイルも作らず、終了コード 1 で終わります。実行するたびに、api コンテナのログ（`docker compose logs api`、`kubectl logs`）に `setup_link_issued` の行が 1 行残ります。その行にはリンク id、メールアドレス、期限だけがあり、トークンとリンクはありません。リンクで最初の workspace が作られると、その workspace の最初の receipt（`bootstrap_owner`）が、使ったリンクの id と作成時刻を残します。
+コマンドをもう一度実行すると、前のリンクは使えません。同じ名前のファイルがあるか、すでにオーナーがいれば、リンクを作りません。api のログにはリンクを作った記録だけが残り、リンクとトークンは残りません。
 
 <a id="브라우저-없이-만들기" />
+
 #### ブラウザなしで作る
 
-コンソールを開くブラウザがないホスト（設置をエージェントに任せた場合など）では、リンクのファイルの値で `POST /v1/auth/bootstrap` を直接呼びます。設定画面が呼ぶものと同じ API です。`curl` と `jq` が必要です。下のコマンドは、api に届くホストの、`admin-link.json` があるディレクトリで実行します。`API` はコンソールに届くアドレスです。test-ops 単一サーバーではそのサーバー内の `http://127.0.0.1:<TEST_OPS_API_PORT>`（既定は `3000`）、AWS 外の Kubernetes では[コンソールへの接続](/run-server/self-hosting/kubernetes#5-aws-밖-클러스터의-콘솔-접속)の port-forward のアドレス `http://127.0.0.1:3000` です。
+ブラウザを使えないときだけ行います。上の 1 で受け取った `admin-link.json` があるフォルダーで実行し、`curl` と `jq` が要ります。**パスワードとトークンは、コマンドや環境変数に書かず、ファイルだけで扱います。**
 
-まずオーナーのパスワード（12 文字以上、1024 バイト以下）を 0600 のファイル `admin-password` に 1 行で置きます。パスワードはコマンドの引数、環境変数、画面に置きません。下の例は `openssl` でランダムな値を作ります。自分で決めた値を使うなら、エディタで同じファイルを作ります。
+1. コンソールのアドレスを決め、パスワードを作ります。Kubernetes は [port-forward](/run-server/self-hosting/kubernetes#5-aws-밖-클러스터의-콘솔-접속) したアドレスを使います。自分で決めるなら、同じファイルに 12 文字以上で書きます。
 
 ```bash
 API=http://127.0.0.1:3000
 (umask 077 && set -C && openssl rand -base64 24 >admin-password)
 ```
 
-リンクのファイルの `accept_path` から、`#setup=` の後ろの値（`setup_token`）を 0600 のファイルに取り出します。
+2. リンクからトークンを取り出します。
 
 ```bash
 (umask 077 && set -C && jq -j '.accept_path | sub("^/bootstrap#setup="; "")' admin-link.json >admin-setup-token)
 ```
 
-リクエスト本文を 0600 のファイルとして作ります。`<admin-email>` はリンクのコマンドに渡したアドレス、`<admin-name>` は画面に表示する名前（64 文字まで）、`<workspace-name>` は workspace 名、`<workspace-slug>` は workspace の識別子（英小文字・数字・`-`。`-` で始めず 64 文字まで）です。
+3. 送る内容を作ります。`<admin-email>` はコマンドに渡したアドレスです。`<workspace-slug>` は英小文字、数字、`-` で 64 文字までです。
 
 ```bash
 (umask 077 && set -C && jq -n \
@@ -97,9 +97,9 @@ API=http://127.0.0.1:3000
     workspace_name: $workspace, workspace_slug: $slug}' >admin-bootstrap.json)
 ```
 
-`set -C` のため、同じ名前のファイルがあれば作りません。コマンドが失敗して空のファイルが残ったら、そのファイルを削除して再実行します。
+同じ名前のファイルがあれば作りません。コマンドが失敗して空のファイルが残ったら、消してやり直します。
 
-本文を送ります。
+4. 送ります。最後の行が `201` なら成功です。
 
 ```bash
 curl --max-time 10 -sS -w '\n%{http_code}\n' "$API/v1/auth/bootstrap" \
@@ -107,17 +107,17 @@ curl --max-time 10 -sS -w '\n%{http_code}\n' "$API/v1/auth/bootstrap" \
   --data-binary @admin-bootstrap.json
 ```
 
-最後の行が `201` で、本文の `role` が `owner`、`workspace` に作った workspace があれば、ワークスペースオーナーはできています。応答にはパスワードもトークンもありません。ほかの状態は次のとおりです。
+ほかの数が出たら次のようにします。
 
 | 状態 | 意味と対処 |
 | --- | --- |
-| `400` | 本文の項目が正しくありません（パスワードの長さ、slug の形など）。リンクは残るので、`admin-bootstrap.json` を削除して本文の作成からやり直します |
-| `401` | リンクはすでに使われたか、24 時間が過ぎたか、コマンドの再実行で置き換わっています。有効なオーナーがいなければ、`admin-link.json`、`admin-setup-token`、`admin-bootstrap.json` を削除し、リンクのコマンドからやり直します |
-| `403` | メールアドレスがリンクのコマンドに渡したアドレスと違います。リンクは残ります |
-| `409` | 同じリンクで先に届いたリクエストがオーナーを作りました |
-| `429` | リクエストが多すぎます。少し待って送り直します |
+| `400` | 入れた値が間違っています。`admin-bootstrap.json` を消し、3 からやり直します |
+| `401` | リンクをすでに使ったか、24 時間が過ぎたか、新しいリンクに変わりました。`admin-link.json`、`admin-setup-token`、`admin-bootstrap.json` を消し、リンクから作り直します |
+| `403` | メールアドレスがコマンドに渡したアドレスと違います |
+| `409` | 同じリンクですでにオーナーを作りました |
+| `429` | リクエストが多すぎます。少し後に送り直します |
 
-最後に、そのメールアドレスとパスワードでログインできることを確かめ、リンク・トークン・本文のファイルを削除します。
+5. ログインできるか見て、リンク、トークン、本文のファイルを消します。`200` なら成功です。
 
 ```bash
 (umask 077 && set -C && jq '{email, password}' admin-bootstrap.json >admin-login.json)
@@ -127,26 +127,31 @@ curl --max-time 10 -sS -o /dev/null -w '%{http_code}\n' "$API/v1/auth/login" \
 rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 ```
 
-`200` が出れば完了です。この確認は、応答が渡したログインセッションを捨てます。`admin-password` はパスワードマネージャーなど安全な場所に移してから削除します。メンバー・チーム・招待の管理はコンソール画面で行います。
+6. `admin-password` をパスワードマネージャーに移して消します。
 
 <a id="확인" />
+
 ## 確認
 
-コンソールの `/login` で、作成したオーナーのメールアドレスとパスワードでログインできることを確認します。
+コンソールの `/login` で、オーナーのメールアドレスとパスワードでログインできます。
 
 <a id="자주-막히는-곳" />
+
 ## よくある問題
 
-リンクが「この設定リンクは使えません」で開く場合は、すでに使ったか、24 時間が過ぎたか、コマンドの再実行で置き換わっています。有効なオーナーがいなければ、コマンドを再実行して新しいリンクを受け取ります。
-
-`admin bootstrap-owner` が `usage: bun run src/main.ts <api|metrics> | …(got admin)` で終わるか、`scripts/test-ops.sh setup-link --email …` が使い方だけを出力する場合、そのイメージはこのコマンドがない古いものです。いまの release のイメージでインストールします。
+- **「この設定リンクは使えません」と出る**: すでに使ったか、24 時間が過ぎたか、新しいリンクに変わりました。オーナーがまだいなければ、コマンドをもう一度実行します。
+- **コマンドが使い方だけを出す**: このコマンドがない古いイメージです。今のリリースのイメージで設置します。
 
 <a id="되돌리기" />
+
 ## 元に戻す
 
-作成済みの最初のオーナーを削除する目的で環境を reset しないでください。
+作ったオーナーをなくすために設置を `reset` しません。データがすべて消えます。
 
 <a id="다음에-읽을-곳" />
+
 ## 次に読む
 
-[設置後の点検](/run-server/self-hosting/after-install)、[モデル接続](/run-server/self-hosting/model-connections)、[API キー](/api-keys)、[メンバーとチーム](/members)、[Slack の接続と設定](/integrations/slack)。
+- [設置した後に確認する](/run-server/self-hosting/after-install)
+- [モデル接続](/run-server/self-hosting/model-connections)
+- [メンバーとチーム](/members)
