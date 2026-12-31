@@ -1,9 +1,16 @@
-import type { ComponentProps, JSX, ReactNode, Ref } from "react";
+import {
+  type ComponentProps,
+  type JSX,
+  type ReactNode,
+  type Ref,
+  useContext,
+} from "react";
 
 import { cn } from "../foundations/cn.ts";
 import { Heading } from "../primitives/heading.tsx";
 import { Text } from "../primitives/text.tsx";
 import { IconTile, type TileIcon } from "./icon-tile.tsx";
+import { PageHeadContext, PageHeadPart } from "./page-header.tsx";
 import { usePageSays } from "./page-says.ts";
 
 export type IntegrationHeaderProps = Omit<ComponentProps<"div">, "title"> & {
@@ -52,6 +59,19 @@ export function IntegrationHeader({
   ...props
 }: IntegrationHeaderProps): JSX.Element {
   const said = usePageSays(title);
+  // The page's own head has the service's mark and name, so what this knows
+  // goes there.
+  if (useContext(PageHeadContext)) {
+    return (
+      <>
+        <PageHeadPart at="aside">{status}</PageHeadPart>
+        <PageHeadPart at="description">{summary}</PageHeadPart>
+        <PageHeadPart at="actions">{action}</PageHeadPart>
+        {description == null ? null : <Text variant="sub">{description}</Text>}
+        {children}
+      </>
+    );
+  }
   return (
     <div
       data-slot="integration-header"

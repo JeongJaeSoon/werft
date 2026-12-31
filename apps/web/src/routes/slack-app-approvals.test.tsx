@@ -190,7 +190,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     const tab = screen.getByRole("link", { name: /^Slack 앱 승인/ });
     expect(tab.getAttribute("aria-current")).toBe("page");
     expect(tab.textContent).toBe("Slack 앱 승인 1");
-    expect(count("link", /관리자 지정 필요/)).toBe(1);
+    expect(count("link", /관리자 없는 에이전트/)).toBe(1);
     // The menu row says it too, for someone on another screen.
     await screen.findByRole("link", {
       name: /^에이전트 관리.*Slack에서 승인할 앱이 1개 있습니다$/,
@@ -206,7 +206,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       "내가 관리하는 에이전트의 앱만 보입니다.",
     );
     // Naming an owner for agents without one stays the workspace's.
-    expect(count("link", /관리자 지정 필요/)).toBe(0);
+    expect(count("link", /관리자 없는 에이전트/)).toBe(0);
     document.body.replaceChildren();
 
     const none = renderAt(PAGE, {
@@ -722,12 +722,14 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     test(`with the token ${token} no approval starts: an owner is led to it, an agent's manager is told whom to ask`, async () => {
       const apps = [app("배포 봇")];
       const ASK =
-        "워크스페이스 오너에게 앱 연동에서 토큰을 넣어 달라고 부탁하세요.";
+        "워크스페이스 오너에게 워크스페이스의 Slack 설정에서 토큰을 넣어 달라고 부탁하세요.";
       renderAt(PAGE, server(apps, token));
       await screen.findByText(reason);
       expect(
         screen
-          .getByRole("link", { name: "앱 연동에서 토큰 넣기" })
+          .getByRole("link", {
+            name: "워크스페이스의 Slack 설정에서 토큰 넣기",
+          })
           .getAttribute("href"),
       ).toBe("/settings/workspace/integrations/slack");
       expect(button("Slack에서 승인: 배포 봇").disabled).toBe(true);
@@ -737,7 +739,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       renderAt(PAGE, { ...server(apps, token), ...agentAdmin });
       await screen.findByText(`${reason} ${ASK}`);
       expect(button("Slack에서 승인: 배포 봇").disabled).toBe(true);
-      expect(count("link", "앱 연동에서 토큰 넣기")).toBe(0);
+      expect(count("link", "워크스페이스의 Slack 설정에서 토큰 넣기")).toBe(0);
     });
 
   test("with nothing left it says so, dead token or not", async () => {

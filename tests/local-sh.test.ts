@@ -804,7 +804,7 @@ echo '{"status":"ready"}'
     });
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain(message);
-    expect(result.stderr).toContain("keys on the console (설정 > 연결·도구)");
+    expect(result.stderr).toContain("keys on the console (워크스페이스 설정)");
     const docker = await calls("docker-calls");
     expect(docker).not.toContain(seed(fakeUp));
     expect(docker).not.toContain(storeKeys(fakeUp));
@@ -879,7 +879,7 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
     const result = await run(["up"], { STUB_API: "127.0.0.1:43123" });
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain(
-      "the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 설정 > 시스템 설정 > AI 모델 > anthropic > API 키 설정",
+      "the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 워크스페이스 설정 > 기본 > AI 모델 > anthropic > API 키 설정",
     );
     const started = await calls("docker-calls");
     expect(started).toContain(realUp);

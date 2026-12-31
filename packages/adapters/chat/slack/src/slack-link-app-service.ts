@@ -1,4 +1,5 @@
 import type { SlackApp, SlackWarning } from "@werft-ai/contracts";
+import { workspacePathOf } from "@werft-ai/contracts/console-menu";
 import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
@@ -60,7 +61,7 @@ const FORBIDDEN_WEB_ONLY = () =>
 const NOT_CONFIGURED = (reason: "store_off" | "no_console" | "config_token") =>
   new SessionServiceError(
     "SLACK_LINK_NOT_CONFIGURED",
-    "Slack account linking is not set up for this workspace; ask an owner to set up Slack in App integrations",
+    `Slack account linking is not set up for this workspace; ask an owner to set it up in ${workspacePathOf("slack").en}`,
     undefined,
     { reason_code: reason },
   );

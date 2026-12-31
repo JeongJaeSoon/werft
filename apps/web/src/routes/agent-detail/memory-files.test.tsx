@@ -16,7 +16,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
 const BASE = `/v1/agents/${AGENT_ID}/memory/unplaced`;
 const WRITES = `/v1/agents/${AGENT_ID}/memory/files`;
-const PLACE = "폴더를 정할 기억";
+const PLACE = "미분류 기억";
 
 const file = (path: string, over: object = {}) => ({
   document_id: crypto.randomUUID(),
@@ -212,7 +212,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     const { api } = renderAt(TAB, world([TONE, LOGS]));
     const { user, own, unfold } = await place();
     await unfold();
-    await user.click(own.getByRole("button", { name: "모두 고르기" }));
+    await user.click(own.getByRole("button", { name: "모두 선택" }));
     expect(own.getByText("2개 고름")).toBeTruthy();
     await user.click(own.getByRole("button", { name: "옮기기" }));
     const dialog = await screen.findByRole("dialog", { name: "2개 옮기기" });
@@ -294,7 +294,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     );
     const { user, own, unfold } = await place();
     await unfold();
-    await user.click(own.getByRole("button", { name: "모두 고르기" }));
+    await user.click(own.getByRole("button", { name: "모두 선택" }));
     await user.click(own.getByRole("button", { name: "옮기기" }));
     await user.click(
       await screen.findByRole("button", { name: /폴더로 2개 옮기기$/ }),
@@ -318,7 +318,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     expect(
       within(article).queryByRole("button", { name: "폴더 옮기기" }),
     ).toBeNull();
-    await user.click(own.getByRole("button", { name: "모두 고르기" }));
+    await user.click(own.getByRole("button", { name: "모두 선택" }));
     await user.click(own.getByRole("button", { name: "옮기기" }));
     // Picked with one that can be, it is left out and said to be.
     const dialog = await screen.findByRole("dialog", {
@@ -338,7 +338,7 @@ describe("에이전트 상세의 폴더를 정할 기억", () => {
     expect((sent(api, "move") as Asked[])[0]?.files).toEqual([
       { document_id: TONE.document_id, revision: 3 },
     ]);
-    await user.click(own.getByRole("button", { name: "모두 고르기" }));
+    await user.click(own.getByRole("button", { name: "모두 선택" }));
     expect(own.queryByRole("button", { name: "옮기기" })).toBeNull();
     expect(own.getByRole("button", { name: "삭제" })).toBeTruthy();
   });

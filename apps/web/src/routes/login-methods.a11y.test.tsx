@@ -176,7 +176,7 @@ describe("로그인 수단 접근성", () => {
       "거절",
       () => apiError(404, "NOT_FOUND", "Login method not found"),
       "alert",
-      "이미 없는 로그인 수단입니다.",
+      "이미 없는 로그인 방법입니다.",
     ],
   ] as const)(
     "해제 %s은 알리고 초점을 그 구역에 둔다",

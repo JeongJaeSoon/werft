@@ -16,7 +16,7 @@ owner가 워크스페이스에 GitHub App을 등록하고 에이전트 상한을
 
 ## How to get to it (user POV)
 
-- 웹: 설정 > 연결·도구 > 앱 연동 > GitHub(`/settings/workspace/integrations/github`, App 등록·상한), 에이전트 상세 GitHub 화면. 이 파일은 같은 API를 cookie와 key로 몬다. 화면은 [web-settings.md](./web-settings.md)·[web-members-agents.md](./web-members-agents.md)의 `browser.mjs`로 본다.
+- 웹: 워크스페이스 설정 > 연결 > GitHub(`/settings/workspace/integrations/github`, App 등록·상한), 에이전트 상세 GitHub 화면. 이 파일은 같은 API를 cookie와 key로 몬다. 화면은 [web-settings.md](./web-settings.md)·[web-members-agents.md](./web-members-agents.md)의 `browser.mjs`로 본다.
 - push는 세션의 셸에서, PR·dispatch는 에이전트의 도구나 세션 API로 한다. 콘솔에는 세션 결과물의 push 기록과 PR 목록만 보인다.
 - GitHub 쪽 확인과 정리는 이 머신에 로그인된 `gh`로 한다.
 
@@ -182,7 +182,7 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload-
 ap_compose logs egress-proxy 2>&1 | grep -c "lfs"
 ```
 
-기대: `git-lfs/…` 한 줄, `werft-sandbox LFS object for `로 시작하는 파일 내용 한 줄, `sha256sum`이 위 oid와 같다. oid가 내용의 sha256이므로 내용은 이 일치로 확인한다. LFS batch는 저장소 route(`/repository/sandbox/.git/info/lfs/objects/batch`)로, 객체는 설치 설정 `packages_redirect_hosts`(설정 › 시스템 설정 › 세션 규칙의 "패키지 파일을 받아 올 다른 주소". L0이 넣은 값. egress proxy는 자기 목록이 없어 이 목록만 따른다)의 `github-cloud.githubusercontent.com`으로 받는다. API가 그 목록을 저장소 grant의 `redirect_hosts`로 보낸다. egress proxy 로그에는 `Credential route LFS object` 줄이 남는다. 객체 주소는 batch 응답에서 온다. 그 host를 빼면(관리자 세션으로 `PATCH /v1/installation-config`에 `{"packages_redirect_hosts": []}`를 보낸다. 몇 초 안에 다음 grant부터 빈 목록이 간다) proxy가 그 주소를 처음 검사할 때 거절해 객체 다운로드가 `502`다(`apps/egress-proxy/src/credential.ts`의 `lfsObject`). `git lfs pull`은 `Server error … from HTTP 502`로 exit 2다. 파일은 pointer 그대로였고, proxy 로그에 `Credential route denied`(`purpose: repository`, `host: github-cloud.…`)가 git-lfs의 재시도마다 남았다. 끝나면 세션을 terminate한다.
+기대: `git-lfs/…` 한 줄, `werft-sandbox LFS object for `로 시작하는 파일 내용 한 줄, `sha256sum`이 위 oid와 같다. oid가 내용의 sha256이므로 내용은 이 일치로 확인한다. LFS batch는 저장소 route(`/repository/sandbox/.git/info/lfs/objects/batch`)로, 객체는 설치 설정 `packages_redirect_hosts`(워크스페이스 설정 › 실행 환경 › 세션 규칙의 "패키지 파일을 받아 올 다른 주소". L0이 넣은 값. egress proxy는 자기 목록이 없어 이 목록만 따른다)의 `github-cloud.githubusercontent.com`으로 받는다. API가 그 목록을 저장소 grant의 `redirect_hosts`로 보낸다. egress proxy 로그에는 `Credential route LFS object` 줄이 남는다. 객체 주소는 batch 응답에서 온다. 그 host를 빼면(관리자 세션으로 `PATCH /v1/installation-config`에 `{"packages_redirect_hosts": []}`를 보낸다. 몇 초 안에 다음 grant부터 빈 목록이 간다) proxy가 그 주소를 처음 검사할 때 거절해 객체 다운로드가 `502`다(`apps/egress-proxy/src/credential.ts`의 `lfsObject`). `git lfs pull`은 `Server error … from HTTP 502`로 exit 2다. 파일은 pointer 그대로였고, proxy 로그에 `Credential route denied`(`purpose: repository`, `host: github-cloud.…`)가 git-lfs의 재시도마다 남았다. 끝나면 세션을 terminate한다.
 
 ## npm 의존성 설치 (파생 worker 이미지)
 

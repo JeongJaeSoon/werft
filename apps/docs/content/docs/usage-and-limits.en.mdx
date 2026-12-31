@@ -8,7 +8,7 @@ A new agent runs only after an owner sets its **monthly budget**. To keep one se
 | What to check | Console path | Who can view |
 | --- | --- | --- |
 | Agent monthly budget | **Manage agents** › agent name › **Budget** (`/agents/<agent id>?tab=budget`) | Owners set it; owners and the agent's managers and team members can view it |
-| Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Owners only |
+| Session rules | **Workspace settings** › **Runtime** › **Session rules** (`/settings/workspace/limits`) | Owners only |
 | Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; owners see the whole workspace too |
 | Each call to a model | **Usage** › **Model calls** (`/operations/model-calls`) | Members see their own; an agent's managers and team members also see the agents they are responsible for; owners see the whole workspace too. Nobody is shown the calls of a session or channel they cannot open |
 | What runs and waits now | **Usage** › **Running now** (`/operations`) | Seats and the line are for owners only |
@@ -51,7 +51,7 @@ Werft tells the agent's home channel and lists it under Needs attention on **Ove
 
 They apply to every workspace of the installation, and only owners can open them. Only the primary owner changes **Delete unused sessions**.
 
-1. Open **Settings > System > Session rules** in the sidebar.
+1. Open **Workspace settings > Runtime > Session rules** in the sidebar.
 2. Click **Change** on a row, then enter a value or choose **Use the default**.
 3. Click **Save**. Only that value changes. A switch saves as you flip it.
 

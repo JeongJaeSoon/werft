@@ -86,7 +86,7 @@ async function toastSaid(): Promise<string> {
 
 describe("이름이 '팀'으로 끝나는 팀", () => {
   test("만들었다는 알림에 '팀'이 겹치지 않는다", async () => {
-    renderAt("/members/teams", server());
+    renderAt("/teams", server());
     const user = await setupUser();
     const open = await waitFor(() => {
       const button = screen.getByRole("button", { name: "팀 만들기" });
@@ -102,7 +102,7 @@ describe("이름이 '팀'으로 끝나는 팀", () => {
   });
 
   test("멤버 제외·팀 삭제 확인과 삭제 알림에 '팀'이 겹치지 않는다", async () => {
-    renderAt(`/members/teams/${TEAM_ID}`, server());
+    renderAt(`/teams/${TEAM_ID}`, server());
     const user = await setupUser();
 
     await user.click(await screen.findByRole("button", { name: "Mate 관리" }));

@@ -142,9 +142,9 @@ config:
   # half, every channel is caught up into its summary; past all of it, the
   # oldest unjudged posts are removed.
   judgmentBufferDiskMb: 1024
-  # Where logs, metrics and traces are sent is set in the console (Settings >
-  # Monitoring). The other roles and the workers hand theirs to the api on
-  # this port, which the Service and the NetworkPolicy need too: set
+  # Where logs, metrics and traces are sent is set in the console
+  # (Workspace settings > Connections > Monitoring). The other roles and the
+  # workers hand theirs to the api on this port, which the Service and the NetworkPolicy need too: set
   # TRACE_INGEST_PORT nowhere else. api.extraEnv still takes
   # OTEL_TRACES_SAMPLER, OTEL_TRACES_SAMPLER_ARG and OTEL_SERVICE_NAME. The
   # OTEL_EXPORTER_OTLP_* keys an earlier release read are carried into the
@@ -249,7 +249,7 @@ api:
   # When this Ingress is in-house and Slack's events enter on a separate
   # internet-facing entrance routing just /v1/slack/events and
   # /v1/slack/interactions, an owner saves that entrance's https base in
-  # Settings > Connections & tools > App integrations > Slack; it is not an
+  # Workspace settings > Connections > Slack; it is not an
   # environment variable.
   #   extraEnv:
   #     CONSOLE_ORIGIN: https://werft.example.com
@@ -478,8 +478,8 @@ isolationCheck:
 checkpointGc:
   enabled: true
   schedule: "0 4 * * 0"
-  # Whether a run only counts is the owner's, in Settings > System >
-  # Session rules. Read and carried no more: one still set here goes
+  # Whether a run only counts is the owner's, in Workspace settings >
+  # Runtime > Session rules. Read and carried no more: one still set here goes
   # only to the migrate Job, which names it as ignored. Remove it.
   dryRun: null
   resources:
@@ -490,9 +490,9 @@ checkpointGc:
 
 # Moves events of long-idle sessions into held objects under session-archive/,
 # and model calls of days as old under model-call-archive/. How old, and
-# whether it only counts, are the owner's in Settings > System > Session rules:
-# an afterDays or dryRun set here goes only to the migrate Job, which names it
-# as ignored. Remove it. Runs only with CHECKPOINT_OBJECT_PROTECTION=locked.
+# whether it only counts, are the owner's in Workspace settings > Runtime >
+# Session rules: an afterDays or dryRun set here goes only to the migrate Job,
+# which names it as ignored. Remove it. Runs only with CHECKPOINT_OBJECT_PROTECTION=locked.
 # Must not run while a backup is being taken.
 sessionArchive:
   enabled: true
@@ -644,8 +644,8 @@ worker:
   # namespace permissions alone cannot create them.
   priorityClasses:
     enabled: false
-  # How long a worker with no input stays up is the owner's, in Settings >
-  # System > Session rules. Read and carried no more: one still set
+  # How long a worker with no input stays up is the owner's, in
+  # Workspace settings > Runtime > Session rules. Read and carried no more: one still set
   # here goes only to the migrate Job, which names it as ignored. Remove it.
   idleTimeoutSeconds: null
   # Node disk a worker may use outside its PVC (mostly its log), request
@@ -654,7 +654,7 @@ worker:
   workspace:
     quotaMb: 4096
     # How old an unowned workspace must be before it is reclaimed is the
-    # owner's, in Settings > System > Session rules. Read and carried
+    # owner's, in Workspace settings > Runtime > Session rules. Read and carried
     # no more: one still set here goes only to the migrate Job, which names
     # it as ignored. Remove it.
     gcMinAgeSec: null

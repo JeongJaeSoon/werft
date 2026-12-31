@@ -409,7 +409,7 @@ describe("응답 서버", () => {
       );
       const dialog = await screen.findByRole("dialog");
       await user.click(
-        within(dialog).getByRole("button", { name: "연결 끊기" }),
+        within(dialog).getByRole("button", { name: "연결 해제" }),
       );
       await toastSaid();
       expect(calls(api, "POST", `${LIST}/${quiet.id}/revoke`)).toHaveLength(1);
@@ -452,7 +452,7 @@ describe("응답 서버", () => {
       ),
     ).toBeDefined();
     expect(calls(api, "POST", `${LIST}/${target.id}/revoke`)).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
+    await user.click(within(dialog).getByRole("button", { name: "연결 해제" }));
     expect(await toastSaid()).toBe(
       "runtime-a의 연결을 끊었습니다. 끝낸 턴은 2개입니다.",
     );
@@ -589,7 +589,7 @@ describe("응답 서버", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "이 응답 서버의 연결을 끊을까요?",
     });
-    await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
+    await user.click(within(dialog).getByRole("button", { name: "연결 해제" }));
     // Until the server answers, the dialog stays and the row takes no second ask.
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog") === null).toBe(false);
@@ -599,7 +599,7 @@ describe("응답 서버", () => {
     }) as HTMLButtonElement;
     expect(behind.disabled).toBe(true);
     setTimeout(release, 50);
-    await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
+    await user.click(within(dialog).getByRole("button", { name: "연결 해제" }));
     expect(await toastSaid()).toBe("오너만 할 수 있습니다. 지금 역할: 오너.");
     await user.click(
       screen.getByRole("button", { name: "runtime-a 연결 끊기" }),

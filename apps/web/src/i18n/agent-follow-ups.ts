@@ -1,15 +1,15 @@
 export const agentFollowUpsKo = {
-  "agent.followUps.title": "지켜보는 일",
+  "agent.followUps.title": "추적 중인 작업",
   "agent.followUps.hint":
     "PR의 소식이나 답글을 기다렸다가 이어서 할 일입니다. 비공개 채널에서 건 일은 그 채널에 있는 사람에게만, DM에서 건 일은 본인에게만 보입니다.",
   "agent.followUps.loading": "지켜보는 일을 불러오는 중",
   "agent.followUps.emptyOpen": "지켜보는 일이 없습니다",
   "agent.followUps.emptyOpenHint":
     "에이전트가 PR의 소식이나 스레드의 답글을 기다리거나, Slack 스레드에서 다시 보기로 하면 여기에 보입니다.",
-  "agent.followUps.column.what": "무엇을 지켜보나",
+  "agent.followUps.column.what": "추적 대상",
   "agent.followUps.column.state": "상태",
-  "agent.followUps.column.when": "언제",
-  "agent.followUps.column.asker": "요청한 사람",
+  "agent.followUps.column.when": "시각",
+  "agent.followUps.column.asker": "요청자",
   "agent.followUps.column.thread": "스레드",
   "agent.followUps.column.actions": "동작",
   "agent.followUps.look": "스레드를 다시 보기",
@@ -65,17 +65,17 @@ export const agentFollowUpsKo = {
 } as const;
 
 export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
-  "agent.followUps.title": "Watching",
+  "agent.followUps.title": "Tracked work",
   "agent.followUps.hint":
     "Work it goes on with once a pull request has news or a reply comes. What was set in a private channel shows only to the people in it, and what was set in a DM only to its person.",
   "agent.followUps.loading": "Loading what the agent is watching",
   "agent.followUps.emptyOpen": "Nothing is being watched",
   "agent.followUps.emptyOpenHint":
     "When the agent waits for news on a pull request or a reply in a thread, or says it will look at a Slack thread again, it shows here.",
-  "agent.followUps.column.what": "What it watches",
+  "agent.followUps.column.what": "Tracked item",
   "agent.followUps.column.state": "Status",
-  "agent.followUps.column.when": "When",
-  "agent.followUps.column.asker": "Asked by",
+  "agent.followUps.column.when": "Time",
+  "agent.followUps.column.asker": "Requester",
   "agent.followUps.column.thread": "Thread",
   "agent.followUps.column.actions": "Actions",
   "agent.followUps.look": "Look at the thread again",
@@ -134,17 +134,17 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
 };
 
 export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
-  "agent.followUps.title": "見守っていること",
+  "agent.followUps.title": "追跡中の作業",
   "agent.followUps.hint":
     "PR の動きや返信を待って続ける作業です。非公開チャンネルで設定したものはそのチャンネルにいる人にだけ、DM で設定したものは本人にだけ表示されます。",
   "agent.followUps.loading": "見守っていることを読み込み中",
   "agent.followUps.emptyOpen": "見守っていることはありません",
   "agent.followUps.emptyOpenHint":
     "エージェントがPRの動きやスレッドの返信を待つか、Slack スレッドをもう一度見ると決めると、ここに表示されます。",
-  "agent.followUps.column.what": "見守る内容",
+  "agent.followUps.column.what": "追跡対象",
   "agent.followUps.column.state": "状態",
   "agent.followUps.column.when": "日時",
-  "agent.followUps.column.asker": "依頼した人",
+  "agent.followUps.column.asker": "依頼者",
   "agent.followUps.column.thread": "スレッド",
   "agent.followUps.column.actions": "操作",
   "agent.followUps.look": "スレッドをもう一度見る",

@@ -75,6 +75,8 @@ export function ChatHead({
         </div>
       </div>
       <div
+        // On a phone too, where a head of only a title takes no room.
+        data-head-has=""
         className={cn(
           "flex flex-none items-center gap-2 empty:hidden",
           TOUCH_GAP,

@@ -339,8 +339,8 @@ describe("asking", () => {
   );
 
   test("each refusal the store keeps is one the asker is told, once", async () => {
-    for (const reason of CODE_CHANNEL_REFUSALS) {
-      const { session } = await openWork(`901.0${Math.random()}`.slice(0, 12));
+    for (const [index, reason] of CODE_CHANNEL_REFUSALS.entries()) {
+      const { session } = await openWork(`901.${index}`);
       const id = await asked(session);
       await store().refuse(id, reason);
       const told = await store().toTell(10);

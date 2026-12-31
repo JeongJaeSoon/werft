@@ -225,7 +225,7 @@ export function permissionReason(
 export function useOwnRoleLabel(): string | undefined {
   const { t } = useI18n();
   const role = useRole();
-  if (useMe()?.user?.primary_owner) return t("permissions.owner");
+  if (useMe()?.user?.primary_owner) return t("role.primaryOwner");
   return role === undefined ? undefined : roleLabel(t, role);
 }
 

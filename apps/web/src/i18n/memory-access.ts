@@ -3,10 +3,10 @@ export const memoryAccessKo = {
   "memoryAccess.value.read_only": "읽기 전용",
   "memoryAccess.value.read_write": "읽고 쓰기",
   "memoryAccess.loading": "기억 설정을 불러오는 중",
-  "memoryAccess.ceiling.title": "에이전트 기억",
+  "memoryAccess.ceiling.title": "기억",
   "memoryAccess.ceiling.hint":
     "에이전트의 기억 설정은 이 범위를 넘지 않습니다.",
-  "memoryAccess.ceiling.row": "기억을 어디까지 쓰나",
+  "memoryAccess.ceiling.row": "기억 사용 범위",
   "memoryAccess.ceiling.does.off":
     "끄기: 어느 에이전트도 기억을 읽거나 남기지 않습니다.",
   "memoryAccess.ceiling.does.read_only":
@@ -33,9 +33,9 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.value.read_only": "Read only",
   "memoryAccess.value.read_write": "Read and write",
   "memoryAccess.loading": "Loading the memory setting",
-  "memoryAccess.ceiling.title": "Agent memory",
+  "memoryAccess.ceiling.title": "Memory",
   "memoryAccess.ceiling.hint": "No agent's memory setting goes beyond this.",
-  "memoryAccess.ceiling.row": "How far memory can go",
+  "memoryAccess.ceiling.row": "Memory scope",
   "memoryAccess.ceiling.does.off":
     "Off: no agent reads its memory or saves to it.",
   "memoryAccess.ceiling.does.read_only":
@@ -62,10 +62,10 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.value.read_only": "読み取りのみ",
   "memoryAccess.value.read_write": "読み書き",
   "memoryAccess.loading": "メモリ設定を読み込み中",
-  "memoryAccess.ceiling.title": "エージェントのメモリ",
+  "memoryAccess.ceiling.title": "メモリ",
   "memoryAccess.ceiling.hint":
     "エージェントのメモリ設定は、この範囲を超えません。",
-  "memoryAccess.ceiling.row": "メモリをどこまで使うか",
+  "memoryAccess.ceiling.row": "メモリの使用範囲",
   "memoryAccess.ceiling.does.off":
     "オフ: どのエージェントもメモリを読まず、保存もしません。",
   "memoryAccess.ceiling.does.read_only":

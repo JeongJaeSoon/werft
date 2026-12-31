@@ -49,7 +49,7 @@ export const personalMcpKo = {
     "워크스페이스에서 막은 도구라 켜지 못했습니다. 워크스페이스 오너에게 허용해 달라고 부탁하세요.",
   "personalMcp.error.tool_unknown":
     "그사이 도구 목록이 바뀌어 켜지 못했습니다. 도구를 다시 읽은 뒤 켜 주세요.",
-  "personalMcp.callbackBack": "내 계정으로 돌아가기",
+  "personalMcp.callbackBack": "{menu.account}으로 돌아가기",
 };
 
 export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
@@ -102,7 +102,7 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
     "The workspace blocks this tool, so it was not turned on. Ask a workspace owner to allow it.",
   "personalMcp.error.tool_unknown":
     "The tool list has changed since, so nothing was turned on. Read the tools again first.",
-  "personalMcp.callbackBack": "Back to My account",
+  "personalMcp.callbackBack": "Back to {menu.account}",
 };
 
 export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
@@ -157,5 +157,5 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
     "ワークスペースでブロックしているツールのため、オンにできませんでした。ワークスペースのオーナーに許可を依頼してください。",
   "personalMcp.error.tool_unknown":
     "その間にツール一覧が変わったため、オンにできませんでした。ツールを再読み込みしてからオンにしてください。",
-  "personalMcp.callbackBack": "「アカウント」に戻る",
+  "personalMcp.callbackBack": "「{menu.account}」に戻る",
 };

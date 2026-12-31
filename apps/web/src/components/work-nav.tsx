@@ -378,7 +378,7 @@ export function WorkNavList({
         asChild={true}
       >
         <Link to="/inbox" onClick={onNavigate}>
-          {t("nav.inbox")}
+          {t("menu.inbox")}
         </Link>
       </AppNavItem>
       <AssistantNavItem onNavigate={onNavigate} />

@@ -19,13 +19,13 @@ import { Button } from "../primitives/button.tsx";
 import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
 
 /*
- * A list of the pages or sections inside one screen, on its left: settings
- * pages, or the sections of a long agent setting. Use it when there are four
- * or more siblings and people stay a while; two or three are LinkTabs, panels
- * switched in place are Tabs. From 1024px the list stands beside the page, 200px
- * wide. Below that it folds behind one line above the page that names where
- * you are, and the line opens the list as a bottom sheet. It lays
- * out a page, not a dialog.
+ * A list of the pages or sections inside one screen, on its right, so every
+ * page's own words start on one edge: the sections of a long setting. Use it
+ * when there are four or more siblings and people stay a while; two or three
+ * are LinkTabs, panels switched in place are Tabs. From 1024px the list stands
+ * beside the page, 200px wide. Below that it folds behind one line above the
+ * page that names where you are, and the line opens the list as a bottom
+ * sheet. It lays out a page, not a dialog.
  */
 
 // Tailwind's lg. The markup never depends on the width (CSS lays it out); only
@@ -36,9 +36,7 @@ const WIDE = {
   // The list scrolls, which cuts off a focus ring outside the rows (2px wide,
   // 2px off): 4px of padding on every side holds it. The app's own
   // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.
-  // The list hangs a row's side padding (10px) out, so its words start on the
-  // page title's edge.
-  list: "max-lg:hidden lg:-my-1 lg:-mr-1 lg:-ml-3.5 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1",
+  list: "max-lg:hidden lg:-m-1 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:p-1",
 } as const;
 // Where this part still differs from the prototype: it sticks the line under
 // a 48px phone header (FOLDED_BAR_TOP).
@@ -66,7 +64,7 @@ export function SideNavLayout({
     <div
       data-slot="side-nav-layout"
       className={cn(
-        "flex w-full flex-col gap-4 lg:flex-row lg:gap-8",
+        "flex w-full flex-col gap-4 lg:flex-row-reverse lg:gap-8",
         className,
       )}
       {...props}
@@ -285,22 +283,19 @@ export type SideNavSectionsProps = {
   /** See `SideNav`. */
   readonly closeLabel: string;
   readonly groups: readonly SideNavSectionGroup[];
-  /** Marks the section by its words alone, beside a list that marks the page. */
-  readonly quiet?: boolean | undefined;
   /** The sections, each an element with the item's `id` and `tabIndex={-1}`. */
   readonly children: ReactNode;
 };
 
 /**
  * The sections of one long page beside it: a link scrolls to its section and
- * focuses it, and the section being read stays marked as you scroll. The list
- * shows however short the page is, so every page of a kind keeps one layout.
+ * focuses it, and the section being read stays marked as you scroll. Fewer than
+ * four sections are seen without a list, so they have none.
  */
 export function SideNavSections({
   "aria-label": label,
   closeLabel,
   groups,
-  quiet = false,
   children,
 }: SideNavSectionsProps): JSX.Element {
   const items = groups.flatMap((group) => group.items);
@@ -311,7 +306,8 @@ export function SideNavSections({
       key={item.id}
       href={`#${item.id}`}
       current={current === item.id ? "location" : undefined}
-      className={quiet && current === item.id ? "lg:bg-transparent" : undefined}
+      // By its words alone: the filled row is the sidebar's, for the page.
+      className={current === item.id ? "lg:bg-transparent" : undefined}
       onClick={(event) => {
         // Stay off the URL hash: the router owns the location.
         event.preventDefault();
@@ -335,33 +331,38 @@ export function SideNavSections({
       )}
     </SideNavLink>
   );
+  const listed = items.length >= 4;
   return (
+    // One tree with and without the list: sections that come with a read must
+    // not start the page's own parts again.
     <SideNavLayout
-      className={FOLDED_BAR_CLEARANCE}
+      className={listed ? FOLDED_BAR_CLEARANCE : undefined}
       nav={
-        <SideNav
-          aria-label={label}
-          closeLabel={closeLabel}
-          current={items.find((item) => item.id === current)?.label}
-          // Closing the sheet sends focus to its button; take it back to the
-          // section the link jumped to.
-          onPick={() =>
-            document
-              .getElementById(jumped.current ?? "")
-              ?.focus({ preventScroll: true })
-          }
-        >
-          {groups
-            .filter((group) => group.items.length > 0)
-            .map((group, index) => (
-              <SideNavGroup
-                key={group.label ?? `group-${index}`}
-                label={group.label}
-              >
-                {group.items.map(link)}
-              </SideNavGroup>
-            ))}
-        </SideNav>
+        listed && (
+          <SideNav
+            aria-label={label}
+            closeLabel={closeLabel}
+            current={items.find((item) => item.id === current)?.label}
+            // Closing the sheet sends focus to its button; take it back to the
+            // section the link jumped to.
+            onPick={() =>
+              document
+                .getElementById(jumped.current ?? "")
+                ?.focus({ preventScroll: true })
+            }
+          >
+            {groups
+              .filter((group) => group.items.length > 0)
+              .map((group, index) => (
+                <SideNavGroup
+                  key={group.label ?? `group-${index}`}
+                  label={group.label}
+                >
+                  {group.items.map(link)}
+                </SideNavGroup>
+              ))}
+          </SideNav>
+        )
       }
     >
       {children}

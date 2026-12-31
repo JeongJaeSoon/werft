@@ -9,7 +9,7 @@ not run as-is is ```sh or ```text.
 
 저장소를 clone한 머신에서 `scripts/local.sh`로 스택을 띄우고, curl만으로 세션의 전체 경로를 한 번 돈다: 생성 → 이벤트 관찰 → 권한 요청 응답 → 후속 메시지 → interrupt → pause → resume(복원) → 실행 중 pause·resume → terminate.
 
-로컬 스택의 기본은 실제 Claude다. 옵션 없는 `scripts/local.sh up`은 실제 Messages API를 부르는 스택을 띄운다. key는 DB에 암호화해 저장하는 값뿐이다. 콘솔의 설정 > 시스템 설정 > AI 모델에서 `anthropic` 연결의 **API 키 설정**으로 넣거나, 셸의 `ANTHROPIC_API_KEY`를 주면 `up`이 데모 owner로 API를 불러 저장한다. key 없이 뜬 스택은 fake로 바뀌지 않고 모델 연결에 key가 없는 채로 남는다. 이 문서는 결과가 매번 같아야 하고 CI가 key 없이 돌려야 하므로 `--fake-model`로 띄운다. 그러면 migrate가 `tests/fixtures/settings/fake-model.json`을 가져오고 compose의 `fake-messages` 서비스를 Messages API로 쓴다. 모델 계정은 필요 없다. 각 워커는 [Claude 어댑터의 의존성 선언](../packages/adapters/runtimes/claude/package.json)에 명시한 Agent SDK에 포함된 **진짜 Claude Code**를 실행한다. fake는 프롬프트에 적힌 대본대로 답한다(§ [스크립트된 프롬프트](#스크립트된-프롬프트)). 실제 Claude로 같은 스택을 쓰는 방법은 [5장](#5-실제-claude로-확인하기-선택-유료)에 있다.
+로컬 스택의 기본은 실제 Claude다. 옵션 없는 `scripts/local.sh up`은 실제 Messages API를 부르는 스택을 띄운다. key는 DB에 암호화해 저장하는 값뿐이다. 콘솔의 워크스페이스 설정 > 기본 > AI 모델에서 `anthropic` 연결의 **API 키 설정**으로 넣거나, 셸의 `ANTHROPIC_API_KEY`를 주면 `up`이 데모 owner로 API를 불러 저장한다. key 없이 뜬 스택은 fake로 바뀌지 않고 모델 연결에 key가 없는 채로 남는다. 이 문서는 결과가 매번 같아야 하고 CI가 key 없이 돌려야 하므로 `--fake-model`로 띄운다. 그러면 migrate가 `tests/fixtures/settings/fake-model.json`을 가져오고 compose의 `fake-messages` 서비스를 Messages API로 쓴다. 모델 계정은 필요 없다. 각 워커는 [Claude 어댑터의 의존성 선언](../packages/adapters/runtimes/claude/package.json)에 명시한 Agent SDK에 포함된 **진짜 Claude Code**를 실행한다. fake는 프롬프트에 적힌 대본대로 답한다(§ [스크립트된 프롬프트](#스크립트된-프롬프트)). 실제 Claude로 같은 스택을 쓰는 방법은 [5장](#5-실제-claude로-확인하기-선택-유료)에 있다.
 
 이 문서의 `bash` 블록은 CI(`quickstart` job)가 새 clone에서 순서대로 실행한다. `jq -e`로 시작하는 줄은 `true`를 출력해야 한다. `false`가 나오면 그 단계가 기대와 다르게 끝난 것이고, CI에서는 그 자리에서 실패한다. 같은 시나리오를 `tests/e2e/alpha-path.e2e.ts`가 CI(`e2e` job)에서 자동으로 돈다.
 
@@ -97,7 +97,7 @@ scripts/local.sh status
 코드를 새로 pull했으면 `scripts/local.sh up --fake-model`을 다시 실행한다. 매번 이미지를 이 checkout에서 다시 빌드한다.
 
 **로컬 데이터는 named volume에 남는다.** S3는 SeaweedFS 4.48(서비스 이름은 호환성을 위해 `localstack` 유지), PostgreSQL도 자기 volume에 저장한다. Docker/OrbStack 재시작이나 `scripts/local.sh down --keep-volumes` 뒤 `scripts/local.sh up --fake-model`로 다시 띄워도 checkpoint가 남는다. 옵션 없는 `scripts/local.sh down`과 `reset`은 명시적인 전체 데이터 삭제 명령이므로 보존할 때 쓰지 않는다.
-fake-git(`http://127.0.0.1:3001`)은 로컬 GitHub App 모의 서버다. 샘플 `agent/sample-app`은 App JWT를 확인하고 발급한 설치 토큰으로만 clone한다. App 키는 fake-git이 처음 뜰 때 생성해 자기 volume에 두고, `up`이 데모 owner로 저장소 `sample-app`의 저장값으로 DB에 넣는다. worker에는 전달하지 않는다. 익명 URL 저장소와 basic/bearer 등록은 지원하지 않는다. 실제 저장소는 설정 > 연결·도구 > 앱 연동 > GitHub에서 App 연동으로 등록한다. 기존 URL 저장소 행은 삭제하지 않으며, 지원하지 않는 설정으로 거부·보고한다.
+fake-git(`http://127.0.0.1:3001`)은 로컬 GitHub App 모의 서버다. 샘플 `agent/sample-app`은 App JWT를 확인하고 발급한 설치 토큰으로만 clone한다. App 키는 fake-git이 처음 뜰 때 생성해 자기 volume에 두고, `up`이 데모 owner로 저장소 `sample-app`의 저장값으로 DB에 넣는다. worker에는 전달하지 않는다. 익명 URL 저장소와 basic/bearer 등록은 지원하지 않는다. 실제 저장소는 워크스페이스 설정 > 연결 > GitHub에서 App 연동으로 등록한다. 기존 URL 저장소 행은 삭제하지 않으며, 지원하지 않는 설정으로 거부·보고한다.
 
 ## 2. curl 준비
 
@@ -185,7 +185,7 @@ REQ=$(get "/v1/sessions/$SID/pending-requests" | jq -r '.items[0].request_id')
 { "items": [ { "request_id": "req_…", "turn_id": "1", "kind": "permission", "tool": "Write", "input": { "content": "alpha\n", "file_path": ".kube/hello.txt" }, "expires_at": "…" } ] }
 ```
 
-요청은 30분 안에 답하지 않으면 거절로 끝난다. 이 시간은 owner가 웹 콘솔의 설정 > 시스템 설정 > 세션 규칙("응답 대기 시간", 정수 초)에서 바꾼다. 바꾸면 worker도 그만큼 기다린다. 다만 turn 시간 상한(3600초 고정)을 넘길 수는 없다.
+요청은 30분 안에 답하지 않으면 거절로 끝난다. 이 시간은 owner가 웹 콘솔의 워크스페이스 설정 > 실행 환경 > 세션 규칙("응답 대기 시간", 정수 초)에서 바꾼다. 바꾸면 worker도 그만큼 기다린다. 다만 turn 시간 상한(3600초 고정)을 넘길 수는 없다.
 
 ### ④ 응답
 
@@ -337,7 +337,7 @@ bun install
 
 ## 5. 실제 Claude로 확인하기 (선택, 유료)
 
-옵션 없는 `scripts/local.sh up`이 같은 스택을 실제 Claude에 붙인다. 본인의 Anthropic API key는 콘솔의 설정 > 시스템 설정 > AI 모델에서 넣는다.
+옵션 없는 `scripts/local.sh up`이 같은 스택을 실제 Claude에 붙인다. 본인의 Anthropic API key는 콘솔의 워크스페이스 설정 > 기본 > AI 모델에서 넣는다.
 ## 6. 운영 기능 둘러보기
 
 2장의 함수와 3장의 `SID`를 그대로 쓴다.
@@ -399,7 +399,7 @@ scripts/local.sh up --fake-model           # 실제 Claude 스택이면 옵션 �
 | 증상 | 원인과 조치 |
 |---|---|
 | `local.sh up`이 `Docker Engine … is too old`로 끝나거나, scheduler가 재시작을 반복하고 로그에 `GatewayModeUnsupportedError`가 있다 | Docker Engine이 28 미만이다. 엔진을 올린다 |
-| `local.sh up`이 `no ANTHROPIC_API_KEY … the stack starts with the anthropic connection waiting for its key`를 출력하고 세션이 쓸 수 있는 key가 없다는 오류로 시작되지 않는다 | 옵션 없는 `up`은 실제 Claude를 쓰고 key 없이도 뜬다. 이 문서대로 모델 계정 없이 하려면 `--fake-model`을 붙이고, 실제 Claude로 하려면 설정 > 시스템 설정 > AI 모델에서 `anthropic` 연결의 **API 키 설정**으로 key를 넣는다 |
+| `local.sh up`이 `no ANTHROPIC_API_KEY … the stack starts with the anthropic connection waiting for its key`를 출력하고 세션이 쓸 수 있는 key가 없다는 오류로 시작되지 않는다 | 옵션 없는 `up`은 실제 Claude를 쓰고 key 없이도 뜬다. 이 문서대로 모델 계정 없이 하려면 `--fake-model`을 붙이고, 실제 Claude로 하려면 워크스페이스 설정 > 기본 > AI 모델에서 `anthropic` 연결의 **API 키 설정**으로 key를 넣는다 |
 | `local.sh up`이 `127.0.0.1 port(s) … already in use`로 끝나거나 `bind: address already in use`가 나온다 | 0장의 포트 중 하나를 다른 프로세스나 다른 스택이 쓰고 있다. 0장의 `lsof` 루프로 찾는다 |
 | API가 기동하지 않고 로그에 `Checkpoint bucket … holds no object version, but the database still has checkpoints that restores read`가 있다 | S3 volume이 유실됐거나 빈 새 volume으로 바뀌어 postgres의 checkpoint 참조만 남았다. 계정과 key를 남기려면 `scripts/local.sh forget-lost-checkpoints` 뒤 `up`([7장](#재부팅이나-docker-재시작-뒤), 잃은 checkpoint의 세션은 `recovery_required`), 모두 지우고 새로 띄우려면 `scripts/local.sh reset --fake-model`(실제 Claude 스택이면 옵션 없이, 세션도 지워진다) |
 | zsh에서 `readyz`나 다른 URL이 `NOT_FOUND`이고 `Could not resolve host: echo`가 함께 뜬다 | oh-my-zsh의 `url-quote-magic`이 URL 뒤에 붙여 넣은 `;` 앞에 `\`를 넣었다. 명령을 보면 `readyz\;`로 되어 있고, 요청은 `/readyz;`로 가며 `echo`는 curl의 호스트 이름이 된다. URL을 따옴표로 감싸도 막히지 않는다. 스택 문제가 아니다. 이 문서의 명령처럼 줄바꿈은 `curl -sS -w '\n' http://127.0.0.1:3000/readyz`로 붙인다. 이 동작을 아예 끄려면 `~/.zshrc`에서 `DISABLE_MAGIC_FUNCTIONS="true"`의 주석을 풀고 새 셸을 연다 |

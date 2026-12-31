@@ -46,7 +46,7 @@ const STEP_ACTION = {
   "/members": "home.checklist.toMembers",
   "/agents": "home.checklist.toAgents",
   "/sessions": "home.checklist.toSessions",
-  "/settings/workspace/model-connections": "home.setup.toConnections",
+  "/settings/workspace/model-connections": "menu.models",
   "/settings/workspace/integrations/github": "home.checklist.toGitHub",
 } as const satisfies Record<NonNullable<Step["to"]>, MessageKey>;
 
@@ -59,7 +59,7 @@ export function HomeScreen() {
   const { reader, administered } = useOverviewReader();
   if (reader === "none") return <Navigate to="/inbox" replace />;
   return (
-    <Page title={t("nav.home")}>
+    <Page title={t("menu.home")}>
       {reader !== undefined ? (
         <Overview admin={reader === "admin"} />
       ) : administered.isError ? (
