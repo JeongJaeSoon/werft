@@ -346,15 +346,30 @@ export interface ConversationReadToolStore {
     limit: number;
   }): Promise<ConversationOpenTask[]>;
   /**
-   * Whether the session began in the turn's conversation, ended or not, and
-   * `viewer` sees it as openTasks judges it.
+   * How the session, begun in the turn's conversation, stands to the turn.
+   * Null unless it began there and `viewer` sees it as openTasks judges it,
+   * ended or not.
    */
   beganHere(input: {
     turn: ConversationToolTurn;
     sessionId: string;
     viewer: SessionViewer | null;
     askers?: readonly SessionViewer[];
-  }): Promise<boolean>;
+  }): Promise<{
+    /** The turn's own thread began it, or is where it is worked on. */
+    sameThread: boolean;
+    ended: boolean;
+  } | null>;
+  /**
+   * Whether the turn's message is the next one of the same person in the
+   * thread after they were asked whether to stop that session.
+   */
+  askedToStop(turn: ConversationToolTurn, sessionId: string): Promise<boolean>;
+  /** Keeps that the turn asks it. False, and nothing kept, once it ended. */
+  keepStopAsked(
+    turnId: ConversationTurnId,
+    sessionId: string,
+  ): Promise<boolean>;
   /**
    * The task of the turn's own topic thread, ended or not, that `viewer`
    * sees as openTasks judges it: the session of the thread's link of the

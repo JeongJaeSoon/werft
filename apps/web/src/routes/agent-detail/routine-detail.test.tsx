@@ -1285,6 +1285,28 @@ describe("둘러보기가 보는 채널", () => {
     await screen.findByText(/^비공개 채널 건너뜀:/);
   });
 
+  test.each([true, false])(
+    "[보안] picking says whether it watches a channel the reader is not told of: %p",
+    async (withheld) => {
+      const line = watcher([SUPPORT]);
+      if (withheld) {
+        line.sources?.push({
+          id: crypto.randomUUID(),
+          kind: "channel",
+          channel_id: null,
+        });
+      }
+      renderAt(detailAt(line.id), { ...page(line), ...slack() });
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: "볼 채널" }));
+      const dialog = await screen.findByRole("dialog", { name: "볼 채널" });
+      await within(dialog).findByRole("checkbox", { name: /#support/ });
+      expect(
+        within(dialog).queryByText(/내가 볼 수 없는 곳이 있습니다/) !== null,
+      ).toBe(withheld);
+    },
+  );
+
   test("with no home channel it says so", async () => {
     const line = watcher([SUPPORT]);
     renderAt(detailAt(line.id), {

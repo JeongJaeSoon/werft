@@ -1,5 +1,6 @@
--- The foreign keys would queue writers behind them while they wait on another
--- session's lock, so that wait ends and the migration is run again.
+-- The foreign keys and the new column would queue writers behind them while
+-- they wait on another session's lock, so that wait ends and the migration is
+-- run again.
 SET lock_timeout = '30s';--> statement-breakpoint
 CREATE TABLE "routine_cards" (
 	"id" uuid PRIMARY KEY NOT NULL,
@@ -27,6 +28,7 @@ CREATE TABLE "routine_cards" (
 	CONSTRAINT "routine_cards_value_check" CHECK ("routine_cards"."act" IN ('make','change','stop','run_now','resume') AND ("routine_cards"."act" = 'make') = ("routine_cards"."before" IS NULL) AND ("routine_cards"."act" = 'make') = ("routine_cards"."revision" IS NULL) AND ("routine_cards"."act" = 'make') = ("routine_cards"."target" IS NOT NULL) AND ("routine_cards"."act" = 'make' OR "routine_cards"."routine_id" IS NOT NULL) AND ("routine_cards"."decided_at" IS NULL) = ("routine_cards"."decided_by_user_id" IS NULL) AND "routine_cards"."version" >= 1)
 );
 --> statement-breakpoint
+ALTER TABLE "conversation_turns" ADD COLUMN "stop_asked_session_ids" uuid[];--> statement-breakpoint
 ALTER TABLE "routine_cards" ADD CONSTRAINT "routine_cards_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "routine_cards" ADD CONSTRAINT "routine_cards_agent_fk" FOREIGN KEY ("workspace_id","agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "routine_cards" ADD CONSTRAINT "routine_cards_routine_fk" FOREIGN KEY ("routine_id") REFERENCES "public"."routines"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

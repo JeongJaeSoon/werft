@@ -176,6 +176,8 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       return state.askers;
     },
     beganHere: () => Promise.reject(new Error("not asked here")),
+    askedToStop: () => Promise.reject(new Error("not asked here")),
+    keepStopAsked: () => Promise.reject(new Error("not asked here")),
     async threadHoldsTask() {
       return state.threadTask !== null;
     },
@@ -1767,6 +1769,7 @@ describe("a routine drafted from a person's turn", () => {
       turnOf({ requester: { kind: "operator", id: "ops@host" } }),
       turnOf({ requester: { kind: "slack_bot", id: "B1" } }),
       turnOf({ requester: { kind: "agent", id: "agent-1" } }),
+      turnOf({ requester: { kind: "agent", id: "agent-1" }, woken: true }),
     ]) {
       const s = setup(turn);
       expect(await s.decide(ROUTINE)).toEqual({

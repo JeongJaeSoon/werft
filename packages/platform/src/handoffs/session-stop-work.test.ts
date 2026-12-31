@@ -71,19 +71,14 @@ describe("[보안] stop_work in a session is for the one person who asked", () =
   });
 
   test.each([
-    ["nobody asked", [], undefined],
-    ["more than one person asked", [ada, ben], undefined],
-    ["outsiders read it, who may have asked too", [ada], [OUTSIDERS]],
+    ["nobody asked", [], undefined, true],
+    ["more than one person asked", [ada, ben], undefined, true],
+    ["outsiders read it, who may have asked too", [ada], [OUTSIDERS], true],
     ["no new message started the turn", [ada], undefined, false],
-  ] as const)(
-    "not when %s",
-    async (_when, askers, audiences, spoken = true) => {
-      expect(await called(askers, audiences && [...audiences], spoken)).toEqual(
-        {
-          stoppedAs: [],
-          refused: true,
-        },
-      );
-    },
-  );
+  ] as const)("not when %s", async (_when, askers, audiences, spoken) => {
+    expect(await called(askers, audiences && [...audiences], spoken)).toEqual({
+      stoppedAs: [],
+      refused: true,
+    });
+  });
 });

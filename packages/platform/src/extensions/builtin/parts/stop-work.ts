@@ -9,7 +9,7 @@ export const STOP_WORK_TOOL = "stop_work";
 
 const STOPS = {
   conversation:
-    "Stops work that goes on: a task started from this conversation, by its id in find_work, or work handed to another agent from here, by its id in read_handoffs.",
+    "Stops work that goes on: a task started from this conversation, by its id in find_work, or work handed to another agent from here, by its id in read_handoffs. For a task of another thread, it first has you ask whether that is the one.",
   session:
     "Stops work you handed to another agent from here, by its id in read_handoffs.",
 } as const;

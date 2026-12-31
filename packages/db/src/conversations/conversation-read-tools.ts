@@ -735,9 +735,19 @@ export function createPostgresConversationReadToolStore(
 
     async beganHere({ turn, sessionId, viewer, askers }) {
       const s = sessionAlias("sessions");
-      const rows = rowsOf(
+      const threadSession = await threadSessionOf(db, turn);
+      const [row] = rowsOf<{ same_thread: boolean; ended: boolean }>(
         await db.execute(sql`
-          SELECT 1 ${fromSessions("sessions")}
+          SELECT ${s}.admission_state IN (${sqlLiterals(ENDED_ADMISSION_STATES)}) AS ended,
+            (${s}.id = ${threadSession}::uuid
+              OR EXISTS (SELECT 1 FROM conversation_topics tp
+                WHERE tp.id = ${turn.topicId}::uuid AND tp.session_id = ${s}.id)
+              OR EXISTS (SELECT 1 FROM conversation_turn_sessions ts
+                JOIN conversation_turns ot ON ot.id = ts.turn_id
+                WHERE ts.session_id = ${s}.id
+                  AND ot.topic_id = ${turn.topicId}::uuid)) IS TRUE
+              AS same_thread
+          ${fromSessions("sessions")}
           WHERE ${s}.id = ${sessionId}::uuid
             AND ${s}.workspace_id = ${turn.workspaceId}::uuid
             AND ${s}.parent_conversation_id = ${turn.conversationId}::uuid
@@ -745,7 +755,45 @@ export function createPostgresConversationReadToolStore(
             AND ${seenByAll(db, s, viewer, askers)}
             AND NOT ${sessionCleanedUp(sql`${s}.id`)}`),
       );
+      return row === undefined
+        ? null
+        : { sameThread: row.same_thread, ended: row.ended };
+    },
+
+    async askedToStop({ turnId }, sessionId) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM conversation_turns ct
+          JOIN LATERAL (SELECT before.* FROM conversation_turns before
+            WHERE before.topic_id = ct.topic_id
+              AND before.workspace_id = ct.workspace_id
+              AND before.agent_id = ct.agent_id
+              AND before.origin = 'm2'
+              AND before.requester_kind = ct.requester_kind
+              AND before.requester_id = ct.requester_id
+              AND (before.created_at, before.id) < (ct.created_at, ct.id)
+            ORDER BY before.created_at DESC, before.id DESC LIMIT 1) asked
+            ON true
+          WHERE ct.id = ${turnId}::uuid
+            AND ${sessionId}::uuid = ANY(asked.stop_asked_session_ids)
+            -- What it asked was said, and before the message it is read from.
+            AND asked.decision = 'reply' AND asked.given_up_at IS NULL
+            AND asked.ended_at <= ct.created_at`),
+      );
       return rows.length > 0;
+    },
+
+    async keepStopAsked(turnId, sessionId) {
+      const kept = rowsOf(
+        await db.execute(sql`
+          UPDATE conversation_turns
+          SET stop_asked_session_ids = array_append(
+            array_remove(stop_asked_session_ids, ${sessionId}::uuid),
+            ${sessionId}::uuid)
+          WHERE id = ${turnId}::uuid AND state = 'running'
+          RETURNING id`),
+      );
+      return kept.length > 0;
     },
 
     async threadTask({ turn, viewer, askers }) {

@@ -57,6 +57,12 @@ export const watchedChannels = (routine: Routine): string[] =>
       : [],
   );
 
+/** Whether it watches a channel the reader is not told of. */
+const watchesWithheld = (routine: Routine): boolean =>
+  (routine.sources ?? []).some(
+    (source) => source.kind === "channel" && source.channel_id === null,
+  );
+
 /** The server judges each pick; a row says beforehand what the lists tell. */
 export function PickChannels({
   agentId,
@@ -232,6 +238,9 @@ export function PickChannels({
             </Button>
           ) : null}
         </div>
+        {watchesWithheld(routine) ? (
+          <Text variant="sub">{t("agent.routines.pick.withheld")}</Text>
+        ) : null}
         <Text variant="sub">
           {home === null
             ? t("agent.routines.pick.noHome")

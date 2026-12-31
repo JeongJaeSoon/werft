@@ -435,6 +435,13 @@ describe("what an agent was told of its other work", () => {
         requesterAuth: { ...web, via: [{ agent_id: agentId }] },
       }),
     ).toBe(false);
+    // Started by their taking a message out.
+    expect(
+      await spoken({
+        sentByPerson: true,
+        requesterAuth: { ...web, undoes: 1 },
+      }),
+    ).toBe(false);
     expect(await spoken({ sentByPerson: true, requesterKind: "agent" })).toBe(
       false,
     );

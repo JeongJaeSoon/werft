@@ -40,6 +40,7 @@ import {
   type ThreadPostTexts,
   turnChannelSharingNow,
   turnToolOf,
+  workToldInTurn,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../api/werft-docs.ts";
 import type { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
@@ -197,6 +198,7 @@ export function wireConversationReads(
     stops: deps.workStops,
     turns: store,
     people,
+    told: workToldInTurn({ ...deps.work, turns: store, people }),
     askerOf: scheduledWork.personOf,
   });
   const handoffs = wireConversationHandoffs({

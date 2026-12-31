@@ -381,6 +381,9 @@ export const conversationTurns = pgTable(
     // The memory folders whose files the turn was last handed. Null where that
     // was not kept: before the column, or the folders could not be read.
     memoryFolderIds: uuid("memory_folder_ids").array(),
+    // The sessions whose stop the turn asked its person to confirm by name;
+    // null for none. No foreign key: they are compared, never followed.
+    stopAskedSessionIds: uuid("stop_asked_session_ids").array(),
     // A spawn_task decision's goal, end and repository: the model's reading
     // of the request, never the request; or a propose_task decision's, of
     // the task it proposes. Set with those decisions alone.

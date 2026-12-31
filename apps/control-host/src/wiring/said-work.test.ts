@@ -12,6 +12,10 @@ import {
 import { randomUUID } from "node:crypto";
 import type { ConversationId, SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
+import {
+  FOLLOW_UP_CHANNEL,
+  followUpHeld,
+} from "@werft-ai/db/testing/follow-ups";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import { seedSessionCleanup } from "@werft-ai/db/testing/session-cleanups";
@@ -22,6 +26,7 @@ import {
   conversationStopWorkTool,
   createInterruptService,
   createTurnPeople,
+  workToldInTurn,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
@@ -38,6 +43,7 @@ import {
 } from "../testing/handoffs.ts";
 import { threadHandoffs } from "../testing/thread-handoffs.ts";
 import { type WokenTurnWorld, wokenTurnWorld } from "../testing/woken-turns.ts";
+import { wireWorkFinding } from "./agent-status.ts";
 import { saidWorkParts, wireWorkStops } from "./said-work.ts";
 
 const logger = { info: () => {}, warn: () => {}, error: () => {} };
@@ -302,7 +308,7 @@ describe("stop_work in a session", () => {
         if (turn === undefined) throw new Error("no turn");
         return turn;
       };
-      const ends = (sessionId: string, result: string) =>
+      const ends = (sessionId: SessionId, result: string) =>
         endLastTurn(db, sessionId, "completed", { result });
       const first = await handIn(db, world);
       await pass();
@@ -372,16 +378,13 @@ describe("stop_work in a conversation", () => {
     await w.client.close();
   });
 
-  const stop = async (
-    caller: Caller | null,
-    id: string,
-    over: {
-      turn?: Partial<ConversationToolTurn>;
-      askers?: ConversationTurnAskers;
-      inChannel?: boolean;
-      standing?: "unlinked" | "unconfirmed";
-    } = {},
-  ) => {
+  type Over = {
+    turn?: Partial<ConversationToolTurn>;
+    askers?: ConversationTurnAskers;
+    inChannel?: boolean;
+    standing?: "unlinked" | "unconfirmed";
+  };
+  const called = async (caller: Caller | null, id: string, over: Over = {}) => {
     const at = {
       ...turn,
       ...(caller !== null && {
@@ -392,29 +395,42 @@ describe("stop_work in a conversation", () => {
     const answer = async () =>
       over.inChannel === false ? ("not_member" as const) : ("member" as const);
     const store = {
-      beganHere: turns.beganHere,
+      ...turns,
       askersOf: async () => over.askers ?? ({ kind: "none" } as const),
     };
-    return read(
-      await conversationStopWorkTool({
-        stops: stopsOn(w.db),
+    const people = createTurnPeople({
+      store,
+      door: { membership: answer, slackMembership: answer },
+    });
+    return conversationStopWorkTool({
+      stops: stopsOn(w.db),
+      turns: store,
+      people,
+      told: workToldInTurn({
+        ...wireWorkFinding({
+          db: w.db,
+          events: schema.createPostgresSessionReader(w.db),
+          consoleOrigin: null,
+          readers: { settle: async () => {} },
+          authorization: databasePolicy(w.db),
+        }).deps,
         turns: store,
-        people: createTurnPeople({
-          store,
-          door: { membership: answer, slackMembership: answer },
-        }),
-        askerOf: async () => ({
-          standing: over.standing ?? "confirmed",
-          caller,
-        }),
-      }).call({ id }, { turn: at, requestId: "r1" }),
-    );
+        people,
+      }),
+      askerOf: async () => ({
+        standing: over.standing ?? "confirmed",
+        caller,
+      }),
+    }).call({ id }, { turn: at, requestId: "r1" });
   };
+  const stop = async (...args: Parameters<typeof called>) =>
+    read(await called(...args));
 
-  /** A session `maker` had it start there, at work. */
+  /** A session `maker` had it start there, by that turn, at work. */
   async function began(
     scope: "workspace" | "private_channel" | "private",
     conversationId: string = turn.conversationId,
+    turnId = turn.turnId,
   ) {
     const { session_id: sessionId } = await h.sessions.createSession(maker, {
       idempotencyKey: randomUUID(),
@@ -438,9 +454,222 @@ describe("stop_work in a conversation", () => {
         target: schema.sessionShares.sessionId,
         set: { scope },
       });
+    await w.db
+      .insert(schema.conversationTurnSessions)
+      .values({ turnId, sessionId: sessionId as SessionId });
     await runs(w.db, sessionId);
     return sessionId;
   }
+
+  describe("[보안] a task started in another thread", () => {
+    type At = { conversationId: string; topicId: string };
+    /** Has Slack say just now who reads the channel. */
+    async function readBy(kind: "member" | "guest") {
+      const now = new Date();
+      const { installationId } = w.place;
+      await w.db
+        .insert(schema.slackChannelMemberCache)
+        .values({
+          installationId,
+          channelId: FOLLOW_UP_CHANNEL,
+          memberIds: ["U0READER"],
+          fetchedAt: now,
+        })
+        .onConflictDoNothing();
+      await w.db
+        .insert(schema.slackPeopleReads)
+        .values({ installationId, readAt: now })
+        .onConflictDoNothing();
+      await w.db
+        .insert(schema.slackPeopleKinds)
+        .values({ installationId, slackUserId: "U0READER", kind, seenAt: now })
+        .onConflictDoUpdate({
+          target: [
+            schema.slackPeopleKinds.installationId,
+            schema.slackPeopleKinds.slackUserId,
+          ],
+          set: { kind },
+        });
+    }
+    beforeAll(async () => {
+      await readBy("member");
+      await w.db
+        .update(schema.surfaceBindings)
+        .set({ externalSharedAt: new Date() })
+        .where(eq(schema.surfaceBindings.agentId, w.world.agentId));
+    });
+    /** The person's next message in the thread, and the turn it starts. */
+    async function says(at: At, caller: Caller = maker) {
+      const turnId = randomUUID() as ConversationToolTurn["turnId"];
+      await w.db.insert(schema.conversationTurns).values({
+        id: turnId,
+        workspaceId: w.world.workspaceId,
+        agentId: w.world.agentId,
+        conversationId: at.conversationId,
+        topicId: at.topicId,
+        origin: "m2",
+        state: "running",
+        requesterKind: "user",
+        requesterId: idOf(caller),
+      } as never);
+      await followUpHeld(w.db, turnId);
+      const found = await turns.toolTurn(turnId);
+      if (found === null) throw new Error("no turn");
+      return found;
+    }
+    const ends = (
+      { turnId }: ConversationToolTurn,
+      over: Partial<typeof schema.conversationTurns.$inferInsert> = {},
+    ) =>
+      w.db
+        .update(schema.conversationTurns)
+        .set({
+          state: "decided",
+          decision: "reply",
+          answerText: "Is it the checkout test?",
+          endedAt: new Date(),
+          ...over,
+        })
+        .where(eq(schema.conversationTurns.id, turnId));
+    const thread = async (): Promise<At> => ({
+      conversationId: turn.conversationId,
+      topicId: (await w.newThread()).topicId,
+    });
+    const stopIn = (at: ConversationToolTurn, id: string, caller = maker) =>
+      stop(caller, id, { turn: at });
+
+    test("is asked about by name first, and stopped once the person answers", async () => {
+      const id = await began("workspace");
+      await w.db
+        .update(schema.sessions)
+        .set({ title: "Checkout test", titleSource: "user" })
+        .where(eq(schema.sessions.id, id as SessionId));
+      const at = await thread();
+      const first = await says(at);
+      const asked = await called(maker, id, { turn: first });
+      expect(JSON.parse(asked.content[0]?.text ?? "")).toEqual({
+        state: "ask_first",
+        note: expect.stringContaining("Nothing is stopped yet"),
+        title: "Checkout test",
+        request: "Fix the checkout test.",
+        started_at: expect.any(String),
+      });
+      // Called again before they can have answered.
+      expect(await stopIn(first, id)).toBe("ask_first");
+      expect(await interruptsOf(w.db, id)).toBe(0);
+      await ends(first);
+      expect(await stopIn(await says(at), id)).toBe("stopped");
+      expect(await interruptsOf(w.db, id)).toBe(1);
+    }, 60_000);
+
+    test("is asked about again unless it is that person's next message there, about that task", async () => {
+      const id = await began("workspace");
+      const other = await began("workspace");
+      /** What the next call answers after `between` followed the question. */
+      const after = async (
+        between: (at: At, first: ConversationToolTurn) => Promise<unknown>,
+        next: { caller?: Caller; id?: string; elsewhere?: true } = {},
+      ) => {
+        const at = await thread();
+        const first = await says(at);
+        expect(await stopIn(first, id)).toBe("ask_first");
+        await between(at, first);
+        const there = next.elsewhere ? await thread() : at;
+        const by = next.caller ?? maker;
+        return stopIn(await says(there, by), next.id ?? id, by);
+      };
+      const answered = async (_at: At, first: ConversationToolTurn) =>
+        ends(first);
+      expect(await after(answered, { caller: w.admin })).toBe("ask_first");
+      expect(await after(answered, { id: other })).toBe("ask_first");
+      expect(await after(answered, { elsewhere: true })).toBe("ask_first");
+      // The question was never said.
+      expect(
+        await after((_at, first) =>
+          ends(first, { decision: "no_reply", answerText: null }),
+        ),
+      ).toBe("ask_first");
+      expect(
+        await after((_at, first) => ends(first, { givenUpAt: new Date() })),
+      ).toBe("ask_first");
+      // Written before the question was.
+      expect(
+        await after((_at, first) =>
+          ends(first, { endedAt: new Date(Date.now() + 60_000) }),
+        ),
+      ).toBe("ask_first");
+      // They spoke of something else since.
+      expect(
+        await after(async (at, first) => {
+          await ends(first);
+          await ends(await says(at));
+        }),
+      ).toBe("ask_first");
+      expect(await interruptsOf(w.db, id)).toBe(0);
+      expect(await interruptsOf(w.db, other)).toBe(0);
+    }, 60_000);
+
+    test("is not said to be there to someone who does not see it", async () => {
+      const id = await began("private");
+      const first = await says(await thread(), member);
+      const answer = await called(member, id, { turn: first });
+      expect(read(answer)).toEqual({ refused: "not_found" });
+      expect(JSON.stringify(answer)).not.toContain("checkout");
+    }, 60_000);
+
+    test("is not named where a guest reads, and is stopped from its own thread", async () => {
+      const id = await began("workspace");
+      await readBy("guest");
+      try {
+        const first = await says(await thread());
+        expect(await stopIn(first, id)).toEqual({ refused: "not_found" });
+        expect(await interruptsOf(w.db, id)).toBe(0);
+        expect(await stop(maker, id)).toBe("stopped");
+      } finally {
+        await readBy("member");
+      }
+    }, 60_000);
+
+    test("is asked about in a direct message too", async () => {
+      const { id: conversationId } = await schema
+        .createPostgresConversationStore(w.db)
+        .findOrCreateConversation({
+          kind: "dm",
+          workspaceId: w.world.workspaceId,
+          agentId: w.world.agentId,
+          personUserId: idOf(maker),
+        });
+      const topic = async (): Promise<At> => {
+        const topicId = randomUUID();
+        await w.db.insert(schema.conversationTopics).values({
+          id: topicId,
+          workspaceId: w.world.workspaceId,
+          agentId: w.world.agentId,
+          conversationId,
+          conversationKind: "dm",
+        });
+        return { conversationId, topicId };
+      };
+      const starts = await says(await topic());
+      const id = await began("private", conversationId, starts.turnId);
+      const at = await topic();
+      const first = await says(at);
+      expect(await stopIn(first, id)).toBe("ask_first");
+      await ends(first);
+      expect(await stopIn(await says(at), id)).toBe("stopped");
+      const own = await began("private", conversationId, starts.turnId);
+      expect(await stopIn(starts, own)).toBe("stopped");
+    }, 60_000);
+
+    test("is said to be over when it is, with nothing asked", async () => {
+      const id = await began("workspace");
+      await w.db
+        .update(schema.sessions)
+        .set({ admissionState: "closed" } as never)
+        .where(eq(schema.sessions.id, id as SessionId));
+      expect(await stopIn(await says(await thread()), id)).toBe("over");
+    }, 60_000);
+  });
   const PRIVATE = {
     place: {
       kind: "channel" as const,

@@ -446,6 +446,7 @@ export const sceneStatusPart = (
           : [{ kind: "workspace" }],
         elsewhere: [],
         askers: ["measure-person"],
+        spoken: true,
         handed: false,
       }),
       openTo: async () => true,

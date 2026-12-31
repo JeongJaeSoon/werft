@@ -107,8 +107,8 @@ export function turnPersonFlags(input: {
 
 /**
  * Whether the stored turn was started by a person's own new message, to this
- * session or handed on to it. An event the agent waited for and another
- * agent's answer start turns for the person too, and are not theirs.
+ * session or handed on to it. An event the agent waited for, another agent's
+ * answer and a message taken out start turns for the person too, and are none.
  */
 export const personSpoke = (turn: {
   requesterKind: string | null;
@@ -118,6 +118,7 @@ export const personSpoke = (turn: {
 }): boolean =>
   turn.requesterKind === "user" &&
   !throughAgent(turn.requesterAuth) &&
+  (turn.requesterAuth as { undoes?: unknown } | null)?.undoes === undefined &&
   (turn.sentByPerson || turn.fromPersonMessage);
 
 /**
