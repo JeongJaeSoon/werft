@@ -321,13 +321,13 @@ describe("모델 연결", () => {
     );
   });
 
-  test("a narrow table keeps every row's actions and puts the provider, address and state under the id", async () => {
+  test("a narrow table keeps every row's actions and puts the state, provider and address under the id", async () => {
     renderAt(CONNECTIONS_PAGE, routes());
     const table = await screen.findByRole("table", { name: "연결" });
     expectNarrowActions(table);
     const id = within(rowOf(table, "fresh")).getAllByRole("cell")[0];
     expect(id?.textContent).toBe(
-      "freshAnthropic · api.anthropic.com · 토큰당 비용 집계 · 값 필요",
+      "fresh값 필요 · Anthropic · api.anthropic.com · 토큰당 비용 집계",
     );
   });
 

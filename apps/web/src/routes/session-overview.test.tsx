@@ -462,7 +462,7 @@ describe("the owner sessions table's status", () => {
     expect(classes(extra)).toEqual(["text-subtle-foreground"]);
   });
 
-  test("the phone's line: its parts 6px apart, the dots their own parts and hidden from screen readers", async () => {
+  test("the phone's line: its parts 8px apart, the dots their own parts and hidden from screen readers", async () => {
     const session = summary({
       title: "요청자 있음",
       status: "failed",
@@ -488,8 +488,8 @@ describe("the owner sessions table's status", () => {
       ["확인 필요", null],
       [" 마지막 일이 실패함", null],
       ["·", "true"],
-      // Letters stand for the face of an agent whose character is not known.
-      [`RH${AGENT}`, null],
+      // The agent's face leads the row, not its name.
+      [AGENT, null],
       ["·", "true"],
       ["하나김하나", null],
       ["·", "true"],

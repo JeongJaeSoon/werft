@@ -451,7 +451,7 @@ describe("팀 화면", () => {
     );
     expect(
       rows[0]?.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toBe("팀 관리자 MAMate, 이없이름 없음 · 멤버 3명 · 담당 에이전트 2");
+    ).toBe("멤버 3명 · 담당 에이전트 2 · 팀 관리자 Mate, 이름 없음");
   });
 
   test("에이전트를 못 읽으면 팀 표는 그대로 두고 그 칸만 비운다", async () => {

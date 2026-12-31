@@ -857,7 +857,8 @@ function PageTrail({ screens }: { readonly screens: NavScreens }) {
   const here = rowAt([...screens.work, ...screens.rest], pathname);
   const leaf = useLeafShown(pathname);
   const agent = useTrailAgent(pathname);
-  if (isSettingsPath(pathname)) {
+  // The teams are a settings page only to who manages them.
+  if (isSettingsPath(pathname) && !(here && screens.work.includes(here))) {
     // On every settings page, also on one the viewer's settings list leaves
     // out but lets them read by address. Words, not a link: the settings are
     // no page of their own.

@@ -41,23 +41,27 @@ const links = async () => {
 };
 const refused = () =>
   screen.queryByText(
-    /^(이 화면을 볼 권한이 없습니다|찾을 수 없는 화면입니다)$/,
+    /^(이 화면을 볼 권한이 없습니다|찾을 수 없는 화면입니다|멤버 초대와 관리는 워크스페이스 오너가 합니다\.)$/,
   );
-/** Which of the screens the search finds by their names. */
+/**
+ * Which of the screens the search finds by their names. One found on its own,
+ * in no part of the settings or under no other screen, says so.
+ */
 const foundOf = async (rows: readonly { readonly id: ConsoleScreen }[]) => {
   const user = await setupUser();
   await user.click(screen.getByRole("button", { name: /^검색/ }));
   const search = await screen.findByRole("combobox");
-  const found: ConsoleScreen[] = [];
+  const found: string[] = [];
   for (const { id } of rows) {
     const word = CONSOLE_NAMES[id].ko;
     await user.clear(search);
     await user.type(search, word);
-    const labels = Array.from(
-      document.querySelectorAll('[data-slot="command-search-label"]'),
-      (label) => label.firstChild?.textContent,
-    );
-    if (labels.includes(word)) found.push(id);
+    for (const label of document.querySelectorAll(
+      '[data-slot="command-search-label"]',
+    )) {
+      if (label.firstChild?.textContent !== word) continue;
+      found.push(label.querySelector("span") ? id : `${id}, on its own`);
+    }
   }
   return found;
 };
@@ -106,7 +110,13 @@ describe("the settings menu, role by role", () => {
     await screen.findByRole("heading", { level: 1, name: "감사 기록" });
     expect(await links()).toEqual([["감사 기록", "/audit-log"]]);
 
-    expect(await foundOf(SETTINGS)).toEqual(["auditLog"]);
+    expect(await foundOf(SETTINGS)).toEqual(["teams, on its own", "auditLog"]);
+  });
+
+  test("[보안] a member's search finds no page of the settings; the teams are found as everyone's own screen", async () => {
+    open("/agents", memberMe());
+    await links();
+    expect(await foundOf(SETTINGS)).toEqual(["teams, on its own"]);
   });
 
   test("[보안] a member's search finds the screens under others only where a member may open them", async () => {

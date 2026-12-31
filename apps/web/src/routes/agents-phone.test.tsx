@@ -127,7 +127,7 @@ describe("the agents on a phone", () => {
     const menu = within(await screen.findByRole("menu"));
     expect(
       menu.getAllByRole("menuitem").map((item) => item.textContent),
-    ).toEqual(["Slack 앱 승인2", "관리자 없는 에이전트"]);
+    ).toEqual(["Slack 앱 승인 2", "관리자 없는 에이전트"]);
     await user.click(
       menu.getByRole("menuitem", { name: "관리자 없는 에이전트" }),
     );

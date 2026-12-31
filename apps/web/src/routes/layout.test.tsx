@@ -1141,7 +1141,10 @@ describe("folding the sidebar", () => {
     expect(agents.querySelector('[data-slot="item-count"]')?.textContent).toBe(
       "1",
     );
-    expect(nav.querySelectorAll("[aria-expanded]")).toHaveLength(0);
+    // Nothing folds or unfolds in it; the new conversation opens a window.
+    expect(
+      nav.querySelectorAll("[aria-expanded]:not([aria-haspopup=dialog])"),
+    ).toHaveLength(0);
   });
 });
 

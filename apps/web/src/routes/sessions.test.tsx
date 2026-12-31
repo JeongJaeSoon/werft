@@ -1274,10 +1274,10 @@ describe("sessions list", () => {
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      // The phone's line under the title: status · agent · requester · start,
-      // the dots parts of their own, each name after its face.
+      // The phone's row: the agent's face, the title, and under it status ·
+      // agent · requester · start, the dots parts of their own.
       expect.stringMatching(
-        /^배포 점검진행 중·RHRelease helper·하나김하나·10월 11일 17:14/,
+        /^RH배포 점검진행 중·Release helper·하나김하나·10월 11일 17:14/,
       ),
       "RHRelease helper",
       "상태: 진행 중",
@@ -1376,7 +1376,7 @@ describe("sessions list", () => {
     ).closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells[0]?.textContent).toMatch(
-      /^미리 본 세션미리보기확인 필요 마지막 일이 실패함·RHRelease helper·\d+월 .+/,
+      /^RH미리 본 세션미리보기확인 필요 마지막 일이 실패함·Release helper·\d+월 .+/,
     );
     expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
     expect(cells[2]?.textContent).toBe("상태: 확인 필요 마지막 일이 실패함");
@@ -7157,9 +7157,10 @@ describe("세션 상세 레이아웃", () => {
       const heading = await screen.findByRole("heading", { level: 1 });
       const frame = heading.closest('[data-slot="page-frame"]') as HTMLElement;
       const classes = frame.className.split(" ");
-      // Below md the phone's header line is still above the chat.
+      // Below md the phone's header line is still above the chat, with the tabs
+      // and the bar at the foot where the shell has them.
       const narrow =
-        "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))]";
+        "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h)-var(--werft-shell-tabs-h)-var(--werft-shell-foot))]";
       // From md the frame is the screen under the shell's notice and no
       // more: only the chat scrolls, never the page.
       const wide = "md:h-[calc(100dvh-var(--werft-shell-notice-h))]";

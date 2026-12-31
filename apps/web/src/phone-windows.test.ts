@@ -62,6 +62,7 @@ const SHEETS: Readonly<Record<string, number>> = {
   "apps/web/src/routes/agent-detail/routine-channels.tsx": 1,
   "apps/web/src/routes/agent-detail/routine-form.tsx": 1,
   "apps/web/src/routes/agent-detail/routine-held.tsx": 1,
+  "apps/web/src/routes/agent-detail/skills.tsx": 1,
   "apps/web/src/routes/agent-detail/slack/bots.tsx": 1,
   "apps/web/src/routes/agent-detail/slack/channel-settings.tsx": 1,
   "apps/web/src/routes/agent-detail/slack/channels.tsx": 1,

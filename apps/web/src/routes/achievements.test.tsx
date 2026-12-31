@@ -376,11 +376,10 @@ describe("성과", () => {
         .getAllByRole("link", { name: /acme\/shop#412/ })
         .map((link) => link.getAttribute("href")),
     ).toEqual(Array(2).fill("https://github.com/acme/shop/pull/412"));
+    // A file has no address, in its cell and on the phone's line.
     expect(
-      within(recent)
-        .getAllByText("out/payment-retry.md")
-        .map((text) => text.closest("a")),
-    ).toEqual([null, null]);
+      within(recent).queryAllByRole("link", { name: /payment-retry\.md/ }),
+    ).toHaveLength(0);
     expect(
       screen
         .getAllByRole("link", { name: "결제 실패 시 주문이 두 번 생긴다" })[0]

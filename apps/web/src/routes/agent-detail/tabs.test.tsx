@@ -764,10 +764,15 @@ describe("에이전트 상세 탭", () => {
         `/sessions?status=running&agent_id=${AGENT_ID}`,
         `/sessions?status=needs_input&agent_id=${AGENT_ID}`,
       ]);
-      // Only the shell reads the list, for the characters it draws.
-      expect(
-        api.calls.filter((call) => call.path === "/v1/agents").length,
-      ).toBeLessThanOrEqual(1);
+      // Only the shell reads the list, for its rows and the characters it
+      // draws: one query, asked again by a row that comes after it failed.
+      expect([
+        ...new Set(
+          api.calls
+            .filter((call) => call.path === "/v1/agents")
+            .map((call) => call.search),
+        ),
+      ]).toEqual(["?include=summary&limit=100"]);
     });
   }
 

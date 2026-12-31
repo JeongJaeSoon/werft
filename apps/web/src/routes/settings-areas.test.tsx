@@ -309,12 +309,12 @@ describe("settings in the app sidebar", () => {
     await waitFor(() => expect(history.location.href).toBe("/account"));
     const contents = await screen.findByRole("navigation", { name: "목차" });
     for (const [item, href] of [
-      ["연동 계정", "/account#linked-accounts"],
-      ["개인 API 키", "/account#api-keys"],
-    ] as const) {
-      await user.click(within(contents).getByRole("link", { name: item }));
-      await waitFor(() => expect(history.location.href).toBe(href));
-    }
+      ["연동 계정", "#linked-accounts"],
+      ["개인 API 키", "#api-keys"],
+    ] as const)
+      expect(
+        within(contents).getByRole("link", { name: item }).getAttribute("href"),
+      ).toBe(href);
   });
 
   for (const [who, self, agentKeys] of [

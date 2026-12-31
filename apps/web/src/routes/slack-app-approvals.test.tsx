@@ -281,7 +281,7 @@ describe("에이전트 › Slack 앱 승인", () => {
     await screen.findByRole("link", { name: "끝난 봇" });
     expect(history.location.search).toBe("?state=approved");
     expect((await rowOf("끝난 봇")).textContent).toMatch(
-      /끝난 봇승인됨12월 1일 \S+ Mina/,
+      /끝난 봇승인됨 · 12월 1일 \S+ Mina/,
     );
     screen.getByRole("link", { name: "남은 앱 11개 보기" });
     const states = screen.getByRole("combobox", { name: "상태" });
@@ -687,13 +687,13 @@ describe("에이전트 › Slack 앱 승인", () => {
       (await rowOf(name)).querySelector("[data-slot=table-summary]")
         ?.textContent;
     expect(await lines("배포 봇")).toBe(
-      "승인 필요부탁한 글에 상태 이모지 달기, 앱의 DM으로 글 보내기결제팀",
+      "승인 필요 · 부탁한 글에 상태 이모지 달기, 앱의 DM으로 글 보내기 · 결제팀",
     );
     expect(await lines("리뷰 봇")).toBe(
-      "승인 필요부탁한 글에 상태 이모지 달기결제팀",
+      "승인 필요 · 부탁한 글에 상태 이모지 달기 · 결제팀",
     );
     expect(await lines("분류 봇")).toMatch(
-      /^Slack에서 끝나지 않음.*Joon 님이 시작결제팀$/,
+      /^Slack에서 끝나지 않음 · .*Joon 님이 시작 · 결제팀$/,
     );
   });
 

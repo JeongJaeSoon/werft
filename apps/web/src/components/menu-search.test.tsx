@@ -146,8 +146,6 @@ function liveRoutes({
   sessions?: readonly SessionSummary[];
   failAgents?: boolean;
 } = {}) {
-  const asked: string[] = [];
-  const read = { assigned: 0 };
   const rowsFor = <Row,>(
     request: Request,
     all: readonly Row[],
@@ -155,23 +153,14 @@ function liveRoutes({
   ) => {
     const url = new URL(request.url);
     const q = url.searchParams.get("q");
-    // The dialog's own reads; the sidebar reads these lists too, by other words.
-    if (q || url.searchParams.get("limit") === "4" || url.search === "") {
-      asked.push(url.pathname + url.search);
-    }
     return q
       ? all.filter((row) => has(row, q))
       : all.slice(0, Number(url.searchParams.get("limit") ?? 50));
   };
   return {
-    asked,
-    read,
     routes: {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/assigned-agents": () => {
-        read.assigned += 1;
-        return json(200, { items: [] });
-      },
+      "GET /v1/assigned-agents": () => json(200, { items: [] }),
       "GET /v1/agents": (request: Request) =>
         failAgents
           ? json(500, { error: { code: "INTERNAL", message: "x" } })
@@ -543,20 +532,24 @@ describe("menu search: a server that answers as the real one", () => {
     await waitFor(() => expect(labelsNow()).toContain("리뷰 도우미"));
   });
 
-  test("while the dialog is closed the sessions are not read; opened, they are, and the agents are the sidebar's own read", async () => {
-    const { routes, asked, read } = liveRoutes();
-    // Not the home page, which reads the administered agents itself.
-    renderAt("/inbox", routes);
+  test("while the dialog is closed it reads neither agents nor sessions; opened, it does", async () => {
+    const { api } = renderAt("/inbox", liveRoutes().routes);
+    // By the calls: the fake API reads its own routes to count the agents.
+    const asked = () =>
+      api.calls
+        .map(({ path, search }) => path + search)
+        .filter((call) =>
+          /^\/v1\/(agents|assigned-agents|sessions\?limit=4)$/.test(call),
+        )
+        .sort();
     await ready();
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(asked).toEqual(["/v1/agents"]);
-    expect(read.assigned).toBe(0);
+    expect(asked()).toEqual([]);
     await openByRow();
-    await waitFor(() =>
-      expect([...asked].sort()).toEqual(["/v1/agents", "/v1/sessions?limit=4"]),
-    );
     // An owner manages every agent: there is no list of some to read.
-    expect(read.assigned).toBe(0);
+    await waitFor(() =>
+      expect(asked()).toEqual(["/v1/agents", "/v1/sessions?limit=4"]),
+    );
   });
 
   test("words typed after others were answered list no agent of the older words: a screen's name and Enter open the screen", async () => {

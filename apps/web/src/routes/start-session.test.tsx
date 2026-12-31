@@ -74,7 +74,7 @@ const PLACES: Record<"on a PC" | "on a phone", Record<string, Place>> = {
       press: async (user) =>
         user.click(
           await newChat(
-            document.querySelector('[data-slot="app-sidebar"]') as HTMLElement,
+            await screen.findByRole("navigation", { name: "주요 메뉴" }),
           ),
         ),
       send: "보내기",
