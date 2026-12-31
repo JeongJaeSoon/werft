@@ -18654,8 +18654,6 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return packageAlertParamsSchema;
   if (path.includes("/hidden-conversations/{id}"))
     return hiddenConversationParamsSchema;
-  if (path.includes("/conversation-hide-requests/{id}"))
-    return hiddenConversationParamsSchema;
   if (path.startsWith("/v1/agents/{id}/managers/"))
     return agentManagerParamsSchema;
   if (path.startsWith("/v1/agents/{id}/additional-teams/"))
