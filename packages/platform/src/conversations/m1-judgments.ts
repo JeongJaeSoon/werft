@@ -1228,7 +1228,8 @@ export const M1_POLL_INTERVAL_MS = 5_000;
 /** How long one look may go on judging. */
 export const M1_RUN_BUDGET_MS = 30_000;
 /**
- * Judges what is due on every replica. A pass has as many places as the
+ * Judges what is due on every replica. A pass looks with one place, and each
+ * that takes work opens the next, up to as many as the
  * egress proxy runs provider exchanges at once for one client
  * (`EGRESS_EXCHANGES_AT_ONCE`): a judgment waits in the proxy's line and the
  * provider's, and in no count of conversation turns. Each
@@ -1237,7 +1238,7 @@ export const M1_RUN_BUDGET_MS = 30_000;
  * batch waits, threads take one place fewer, so replies do not starve it
  * either. A channel
  * being judged is not taken again until its judgment ends: its M1 call has
- * one place. A place with nothing to take looks again while another still
+ * one place. One place with nothing to take looks again while another still
  * judges, so a reply that comes meanwhile does not wait for the next pass.
  * Each batch and each reply is taken by one replica alone.
  *
@@ -1304,14 +1305,15 @@ export function createM1JudgmentRunner(deps: {
   // What ended since the last pass did.
   const batches = noBatches();
   const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
-  // The places with nothing to take, each till its next look.
-  const idle = new Set<AbortController>();
-  /** Has one idle place look now. */
+  // The one place with nothing to take, till its next look.
+  let idle: AbortController | undefined;
+  // A notice came while no place was idle: a look under way may have missed
+  // what it tells of.
+  let told = false;
+  /** Has the idle place look now, or the next to be idle look once more. */
   const lookAgain = () => {
-    const [looked] = idle;
-    if (looked === undefined) return;
-    idle.delete(looked);
-    looked.abort();
+    told = true;
+    idle?.abort();
   };
   async function runOnce(stopped: () => boolean = () => false) {
     try {
@@ -1414,28 +1416,39 @@ export function createM1JudgmentRunner(deps: {
         end = judged();
         end.then(free, fail);
       });
+    const open = new Set<Promise<void>>();
+    const failures: unknown[] = [];
     const place = async () => {
       for (;;) {
-        const work = await pick();
-        if (work === null) {
-          if (busy.length === 0 || !going()) return;
-          const looked = new AbortController();
-          idle.add(looked);
-          await delayOrAbort(recheckMs, looked.signal);
-          idle.delete(looked);
+        const work = await pick().catch((error: unknown) => {
+          failures.push(error);
+          return null;
+        });
+        if (work !== null) {
+          // Where one was due another may be, and one notice may stand for
+          // more than one reply.
+          if (idle !== undefined) lookAgain();
+          else if (open.size < places) openPlace();
+          await judging(work).catch((error: unknown) => failures.push(error));
           continue;
         }
-        // One notice may stand for more than one reply.
-        lookAgain();
-        await judging(work);
+        if (busy.length === 0 || !going() || idle !== undefined) return;
+        if (!told) {
+          idle = new AbortController();
+          await delayOrAbort(recheckMs, idle.signal);
+          idle = undefined;
+        }
+        told = false;
       }
     };
-    const ended = await Promise.allSettled(
-      Array.from({ length: places }, place),
-    );
-    for (const each of ended) {
-      if (each.status === "rejected") throw each.reason;
-    }
+    const openPlace = () => {
+      const opened: Promise<void> = place().finally(() => open.delete(opened));
+      open.add(opened);
+    };
+    told = false;
+    openPlace();
+    while (open.size > 0) await Promise.all(open);
+    if (failures.length > 0) throw failures[0];
     const run = { batches: { ...batches }, replies: { ...replies } };
     Object.assign(batches, noBatches());
     Object.assign(replies, { judged: 0, dropped: 0, voided: 0 });

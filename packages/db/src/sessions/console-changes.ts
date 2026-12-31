@@ -9,7 +9,7 @@ import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, pendingRequests, sessions, turns } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
 import { sourceKept } from "./pending-requests.ts";
 import {
   actionableOfSession,
@@ -75,9 +75,11 @@ export function createPostgresConsoleChanges(
       ),
       sql` UNION ALL `,
     );
-    return rowsOf<Row>(
-      await db.execute(
-        sql`SELECT seen.viewer, ${sessions.id} AS id, ${sessions.status} AS status, ${exists(actionableOfSession(db))} AS awaiting, ARRAY(${openRequestIds()}) AS request_ids FROM ${sessions} JOIN (${seen}) seen ON seen.session_id = ${sessions.id}`,
+    return withoutJit(db, async (tx) =>
+      rowsOf<Row>(
+        await tx.execute(
+          sql`SELECT seen.viewer, ${sessions.id} AS id, ${sessions.status} AS status, ${exists(actionableOfSession(db))} AS awaiting, ARRAY(${openRequestIds()}) AS request_ids FROM ${sessions} JOIN (${seen}) seen ON seen.session_id = ${sessions.id}`,
+        ),
       ),
     );
   }

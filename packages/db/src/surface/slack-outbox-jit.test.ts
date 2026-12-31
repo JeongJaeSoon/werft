@@ -1,10 +1,15 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SurfaceOutboxStore } from "@werft-ai/platform";
+import type {
+  ConsoleChangeReader,
+  SurfaceOutboxStore,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentEmergencyStopStore } from "../agents/agent-emergency-stop.ts";
+import { createPostgresConsoleChanges } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { manyThreads } from "../testing/many-threads.ts";
@@ -12,13 +17,15 @@ import { person } from "../testing/people.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // The outbox pass of an agent with many threads: its large statements never
-// wait on JIT, and a stop's news reaches the threads at work first.
+// wait on JIT, nor does the console's news, and a stop's news reaches the
+// threads at work first.
 
 let client: PGlite;
 let at: Awaited<ReturnType<typeof manyThreads>>;
 /** Each statement sent through `outbox`, and the `jit` it ran under. */
 const sent: { text: string; jit: string | undefined }[] = [];
 let outbox: SurfaceOutboxStore;
+let changes: ConsoleChangeReader;
 
 const jitOf = async (on: Pick<PGlite, "query">) =>
   (await on.query<{ jit: string }>("SHOW jit")).rows[0]?.jit;
@@ -47,9 +54,9 @@ beforeAll(async () => {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  outbox = createPostgresSlackOutboxStore(
-    drizzle(watched, { schema }) as unknown as Database,
-  );
+  const db = drizzle(watched, { schema }) as unknown as Database;
+  outbox = createPostgresSlackOutboxStore(db);
+  changes = createPostgresConsoleChanges(db);
   await client.exec("SET jit = on");
 }, 60_000);
 
@@ -63,6 +70,15 @@ test.each<[string, () => Promise<unknown> | undefined]>([
   ["afterTurnReplies", () => outbox.afterTurnReplies(10)],
   ["progressDue", () => outbox.progressDue?.(10, 60_000)],
   ["cards.markDue", () => outbox.cards?.markDue()],
+  [
+    "the console's changesFor",
+    () =>
+      changes.changesFor(
+        randomUUID(),
+        [randomUUID()],
+        [{ userId: randomUUID(), apiKeyId: null, agentIds: [randomUUID()] }],
+      ),
+  ],
   [
     "claim and settle",
     async () => {

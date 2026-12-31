@@ -9,23 +9,23 @@ import { wordsFrom } from "./words-from.ts";
 const UNNAMED = "";
 
 /**
- * The people whose own MCP accounts calls of the session went out with, and
- * of the sessions whose words it holds, each up to when they were taken. A
+ * The people whose own MCP accounts calls of the sessions went out with, and
+ * of the sessions whose words they hold, each up to when they were taken. A
  * call's receipt is committed before the call goes out, so whatever a turn
  * holds of what one brought back, its receipt is here already.
  */
 export async function ownAccountsUsedIn(
   db: Database,
-  sessionId: string,
+  sessionIds: readonly string[],
 ): Promise<string[]> {
-  // receipts has no index on its session; the owner's, over the session's
-  // time, keeps the read to those rows.
+  if (sessionIds.length === 0) return [];
   const rows = rowsOf<{ user_id: string }>(
     await db.execute(sql`
       WITH RECURSIVE ran(id, owner_id, since, until) AS (
         SELECT s.id, s.owner_id, s.created_at, 'infinity'::timestamptz
-        FROM ${sessions} s WHERE s.id = ${sessionId}::uuid
-        UNION ALL
+        FROM ${sessions} s
+        WHERE s.id = ANY(${`{${sessionIds.join(",")}}`}::uuid[])
+        UNION
         SELECT s.id, s.owner_id, s.created_at, ran.since
         FROM ran JOIN ${wordsFrom} w ON w.session_id = ran.id
         JOIN ${sessions} s ON s.id = w.source_id

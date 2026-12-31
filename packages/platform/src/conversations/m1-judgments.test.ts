@@ -1729,6 +1729,65 @@ describe("createM1JudgmentRunner", () => {
     expect([...new Set(disks)]).toEqual([5 * 1024 * 1024]);
   });
 
+  test("a pass with nothing due looks once, and one place looks while others judge", async () => {
+    const threads: ClaimedReplyJudgment[][] = [];
+    const { store, batches, asked } = storesOf(threads, []);
+    const { judge, settle, releaseAll } = heldJudge();
+    const runner = createM1JudgmentRunner({
+      batches,
+      store,
+      judge,
+      logger: quietLogger,
+      clock: () => 0,
+      recheckMs: 500,
+    });
+    await runner.runOnce();
+    expect(asked).toEqual(["reply", "batch"]);
+
+    asked.length = 0;
+    threads.push([replyIn("C1")], [replyIn("C2")], [replyIn("C3")]);
+    const pass = runner.runOnce();
+    await settle();
+    expect(judge.subjects).toHaveLength(3);
+    // The three that were due, and the look that found no fourth.
+    expect(asked).toEqual(["reply", "reply", "reply", "reply", "batch"]);
+    await releaseAll();
+    await pass;
+  });
+
+  test("a place that could not look goes on looking while another judges", async () => {
+    const threads = [[replyIn("C1")]];
+    const { store, batches } = storesOf(threads, []);
+    const { judge, settle, releaseAll } = heldJudge();
+    const { claimReplies } = store;
+    let looks = 0;
+    const runner = createM1JudgmentRunner({
+      batches,
+      store: {
+        ...store,
+        claimReplies: async (options) => {
+          looks += 1;
+          if (looks === 2) throw new Error("connection lost");
+          return claimReplies(options);
+        },
+      },
+      judge,
+      logger: quietLogger,
+      clock: () => 0,
+      recheckMs: 1,
+    });
+    const failed = runner.runOnce().catch((error: unknown) => String(error));
+    await settle();
+    threads.push([replyIn("C2")]);
+    await settle();
+    expect(judge.subjects.map((subject) => subject.channelId)).toEqual([
+      "C1",
+      "C2",
+    ]);
+    await releaseAll();
+    expect(await failed).toContain("connection lost");
+  });
+
   /** Channels C1, C2, … for `count` threads of one reply each. */
   const threadsIn = (count: number) =>
     Array.from({ length: count }, (_, at) => [replyIn(`C${at + 1}`)]);

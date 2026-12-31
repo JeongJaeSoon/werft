@@ -22,6 +22,7 @@ import {
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { sessionStarter } from "../access-control/index.ts";
 import { budgetMonthStartInstant } from "../limits/index.ts";
+import { readEach, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
@@ -1136,27 +1137,44 @@ export const afterTurnResultSays = (result: AfterTurnResultAlias) =>
  * before `result`: its assistant text and tool calls, newest first, the
  * last AFTER_TURN_EVENTS_READ of them.
  */
-export function afterTurnEvents(
-  db: Database,
-  of: {
-    sessionId: string;
-    resultId: number | string;
-    previousId: number | string | null;
-    turnRowId: number;
-    attemptId: string;
-  },
-) {
-  return db.execute(sql`
+export const afterTurnEvents = readEach(
+  (
+    db,
+    calls: [
+      of: {
+        sessionId: string;
+        resultId: number | string;
+        previousId: number | string | null;
+        turnRowId: number;
+        attemptId: string;
+      },
+    ][],
+  ) =>
+    rowsOfEach<{
+      type: string;
+      payload: unknown;
+      neutral: Record<string, unknown> | null;
+    }>(
+      db,
+      {
+        session_id: ["uuid", calls.map(([of]) => of.sessionId)],
+        result_id: ["bigint", calls.map(([of]) => of.resultId)],
+        previous_id: ["bigint", calls.map(([of]) => of.previousId ?? 0)],
+        turn_row_id: ["bigint", calls.map(([of]) => of.turnRowId)],
+        attempt_id: ["text", calls.map(([of]) => of.attemptId)],
+      },
+      sql`
             SELECT e.type, e.payload, e.neutral FROM events e
-            WHERE e.session_id = ${of.sessionId}::uuid
-              AND e.id < ${of.resultId}::bigint
-              AND e.id > ${of.previousId ?? 0}::bigint
-              AND e.turn_id = ${of.turnRowId}
-              AND e.attempt_id = ${of.attemptId}
+            WHERE e.session_id = asked.session_id
+              AND e.id < asked.result_id
+              AND e.id > asked.previous_id
+              AND e.turn_id = asked.turn_row_id
+              AND e.attempt_id = asked.attempt_id
               AND (e.neutral ->> 'after_turn') IS NOT NULL
               AND e.type IN ('assistant', 'tool_use')
               -- Subagent output is the subagent's, not the engine's answer.
               AND e.payload ->> 'parent_tool_use_id' IS NULL
             ORDER BY e.id DESC
-            LIMIT ${AFTER_TURN_EVENTS_READ}`);
-}
+            LIMIT ${AFTER_TURN_EVENTS_READ}`,
+    ),
+);
