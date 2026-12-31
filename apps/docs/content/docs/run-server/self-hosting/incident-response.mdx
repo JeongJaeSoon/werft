@@ -213,7 +213,7 @@ GitHub의 App 설치 설정에서 설치를 **Suspend**하면 Werft가 그 설�
 
 ### 세션 안 프로그램과 token [#readable-tokens]
 
-세션 안의 프로그램은 worker 프로세스와 엔진의 메모리를 읽을 수 없고, 저장소와 패키지용 token은 도구의 환경 변수나 설정 파일에 들어가지 않는다. docker 세션은 예외로, 도구가 그 세션의 자격을 읽을 수 있다([실행 격리](/run-server/self-hosting/explanation/isolation)). 어느 쪽이든 실행이 살아 있는 동안 세션 안의 코드는 그 세션에 허용된 곳을 부를 수 있다. 의심스러우면 읽었는지 따지기 전에 세션을 멈춘다.
+세션 안의 프로그램은 worker 프로세스와 엔진의 메모리를 읽을 수 없고, 저장소와 패키지용 token은 도구의 환경 변수나 설정 파일에 들어가지 않는다. docker 세션은 예외로, 도구가 그 세션의 자격을 읽을 수 있다([Docker를 쓰는 세션](/run-server/self-hosting/explanation/isolation#docker-session)). 어느 쪽이든 실행이 살아 있는 동안 세션 안의 코드는 그 세션에 허용된 곳을 부를 수 있다. 의심스러우면 읽었는지 따지기 전에 세션을 멈춘다.
 
 ### 정지해도 남는 것 [#gaps]
 
@@ -238,6 +238,7 @@ GitHub의 App 설치 설정에서 설치를 **Suspend**하면 Werft가 그 설�
 | `close`가 `409 SESSION_STOPPED` | 실행이 아직 내려가는 중인 `stopping` 세션. 복구 결정 `close`는 `stopping`을 받으므로 그것을 보낸다 |
 | 막힌 연결 API가 `403` | API key로 불렀거나 오너·에이전트 관리자·팀 멤버가 아님. 그 권한의 로그인 세션으로 읽는다 |
 | proxy 로그의 `Egress allowed` 줄에 `session_id`가 없음 | proxy가 그 연결의 주인을 알아내지 못하면 `identity_missing`에 까닭만 남긴다. 시각과 host로 맞춘다 |
+| proxy 로그에 포트 `3200`, `identity_missing: no_token`, `source: unknown`인 `Egress allowed` 줄이 `20`초마다 되풀이됨 | 응답 서버가 다음 턴을 기다리는 요청. 정상이므로 할 일이 없다 |
 
 ## 되돌리기
 

@@ -7,7 +7,7 @@ This page explains how workspace owners and agent managers add and inspect allow
 
 By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential. Public package downloads are the one exception that opens with nothing registered or turned on: an agent made in a new installation of Werft can download from the [public package registries](/agents/web-reading#package-registries). Beyond that, these open without being in this table: the [GitHub API](/integrations/github-work#session-github) that sessions of an agent with GitHub on call, the [address of an API connection](/agents/secrets#api-connection-addresses) a workspace owner registered, public addresses when [public web reading](/agents/web-reading#public-web-read) is on (read only, off by default), and the addresses Werft [opens through a dedicated path](#credential-addresses).
 
-An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses and this installation's own addresses never open. A `host:port` that carries credentials is handled by the credential route even when listed, with a model connection address as the one [exception](#credential-addresses) (other ports and subdomains of the same name are judged on their own and get no credential), and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
+An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses and this installation's own addresses never open. A `host:port` that carries credentials is handled by the credential route even when listed, with a model connection address as the one [exception](#credential-addresses) (other ports and subdomains of the same name are judged on their own and get no credential), and plaintext ports such as 80 open unencrypted. For everything a worker can and cannot connect to, see [Execution backends and isolation](/run-server/self-hosting/explanation/isolation#network).
 
 ## Permissions
 
@@ -32,6 +32,8 @@ Workspace owners manage entries in the console under **Settings > System > Websi
 5. To delete an entry, click **Remove** on its row and confirm. A row with methods or paths shows them along with the note "Werft reads the content sent to this address".
 
 There is no cap on the number of addresses. Adding an address leaves an `allow_egress_destination` receipt and removing one leaves `remove_egress_destination`. Leaving the port empty uses `443`, and picking no agent applies the entry to the whole workspace. Picking methods (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) and path patterns makes an entry that opens only those requests. When `methods` is left out, the API and the console both save the entry as read-only (`GET`, `HEAD`, `OPTIONS`). To open every method, name all seven. The console's **All requests** sends them so. An entry saved without methods before this default keeps every method. Write a private address as its IP address and press **Allow private address** in the confirmation to add it as `private`. That confirmation applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is confirmed, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
+
+Do not add a worker's address as an allowed private address. The egress proxy is attached to every worker's network.
 
 An agent's **Website access** page shows the date the agent last reached each address open to it. The day is counted in UTC, and no time is shown. The date belongs to the address, not to the row. A use is shown on every allow row the address falls under: rows that differ only in methods or paths, a row for the exact name and a `*.` row, the workspace's rows and the agent's. Which row let the agent through is not recorded. Connections that only public web read opened are not counted. A date on a row that allows writes therefore does not mean that anything was written. The date is read from that agent's access records, so an address without a record, or a blocked one, has no date. `last_used_on` in the API is the same value.
 
@@ -308,6 +310,8 @@ There is one CA for the whole installation, and it is created automatically when
 
 Werft opens HTTPS only at addresses with an entry narrowed by method or path ([Narrow by method and path](#methods-and-paths)). An allowed address that is not narrowed tunnels without opening TLS, so it does not use this CA. New sessions start trusting this CA: Werft gives session tools `NODE_EXTRA_CA_CERTS` (the Werft CA only) and `SSL_CERT_FILE`, `GIT_SSL_CAINFO`, `CURL_CA_BUNDLE`, and `REQUESTS_CA_BUNDLE` (the system root certificates combined with the Werft CA). If the agent settings set an environment value with the same name, Werft's value wins.
 
+On an address that is not opened, only the TLS server name is checked, and the `Host` and body inside are not seen. A request that connects under an allowed name and then calls another site on the same CDN (domain fronting) is therefore not stopped. Do not add the IP address of a CDN that many sites share.
+
 | Tool | At an address Werft opens | Variable it reads |
 | --- | --- | --- |
 | curl | Works | `CURL_CA_BUNDLE`, `SSL_CERT_FILE` |
@@ -337,4 +341,4 @@ This box is console-only and is not for API keys or scripts. Opening it only rea
 - [Secrets and API connections](/agents/secrets): external APIs that need a key
 - [Tool permissions and approval](/agents/permissions): tool permission modes and human approval
 - [Session state and control](/sessions/lifecycle): inspecting blocked destinations in session history
-- [Isolation](/run-server/self-hosting/explanation/isolation): egress proxy judging and token binding
+- [Execution backends and isolation](/run-server/self-hosting/explanation/isolation#network): what a worker can connect to, and the keys it does not have

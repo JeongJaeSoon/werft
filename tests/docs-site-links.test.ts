@@ -34,7 +34,6 @@ function repoPath(refAndPath: string): string {
 // site page for it. Drop an entry when its page exists: the stale-entry test
 // below fails on one nothing links to any more.
 const ALLOWED: Record<string, string> = {
-  "LICENSE-FREEE.md": "licence text, kept only at the repository root",
   "CHANGELOG.md":
     "the changelog is one repository file in Korean, holding what a release's generated notes cannot: security fixes and operator actions",
   "docs/quickstart.md":
