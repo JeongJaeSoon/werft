@@ -134,7 +134,6 @@ domains:
       packages/db/src/app-role-audit.test.ts: 15
     reads_tree:
       - packages/db/src/access-control/read-scope.test.ts
-      - packages/db/src/retired-columns.test.ts
     paths:
       - packages/db/
       - packages/testkit/src/postgres.
@@ -851,6 +850,7 @@ domains:
       - tests/personal-result-ways.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
+      - tests/retired-columns.
       - tests/routine-instruction-writes.
       - tests/schema-descriptions.
       - tests/secret-filter-use.
