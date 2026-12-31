@@ -75,7 +75,11 @@ describe("openQuestionTo", () => {
       ...over,
     };
   };
-  const open: OpenQuestion = { text: "Which?", answered: async () => {} };
+  const open: OpenQuestion = {
+    text: "Which?",
+    answered: async () => {},
+    notRead: async () => {},
+  };
   const asked = async (
     reply: ClaimedReplyJudgment,
     openTo: () => Promise<OpenQuestion> = async () => open,

@@ -7,10 +7,11 @@ import {
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import { maskSecrets } from "@werft-ai/platform";
-import { checkedAside } from "@werft-ai/system";
-import { type SQL, sql } from "drizzle-orm";
+import { checkedAside, SecretFilterError } from "@werft-ai/system";
+import { eq, type SQL, sql } from "drizzle-orm";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
+import { agentHandoffs } from "../schema.ts";
 import {
   type BudgetEnd,
   budgetEndOfTurn,
@@ -29,6 +30,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { takeUp } from "./handoff-looks.ts";
 import {
+  ANSWER_TRIES_MAX,
   type HandoffRow,
   lockHandoff,
   moveHandoff,
@@ -101,8 +103,11 @@ type EndedWork = {
 const answerOf = async (tx: Database, turnId: number): Promise<string> =>
   (await finalAnswers(tx, [turnId])).get(turnId) ?? "";
 
-/** What a session answered last, and that with its secrets hidden. */
-export type CheckedAnswer = { answer: string; masked: string };
+/**
+ * What a session answered last, and that with its secrets hidden: null for one
+ * that could not be checked, however often it was tried.
+ */
+export type CheckedAnswer = { answer: string; masked: string | null };
 
 /**
  * The answer the handoff's work would end with now. All of it is masked, since
@@ -123,7 +128,19 @@ export async function checkedAnswer(
   );
   if (last === undefined) return null;
   const answer = await answerOf(db, last.turn_id);
-  return { answer, masked: await checkedAside(() => maskSecrets(answer)) };
+  try {
+    return { answer, masked: await checkedAside(() => maskSecrets(answer)) };
+  } catch (error) {
+    if (!(error instanceof SecretFilterError)) throw error;
+    const [counted] = await db
+      .update(agentHandoffs)
+      .set({ answerTries: sql`${agentHandoffs.answerTries} + 1` })
+      .where(eq(agentHandoffs.id, id))
+      .returning({ tries: agentHandoffs.answerTries });
+    // It may be checked yet: the next look tries again.
+    if ((counted?.tries ?? 0) < ANSWER_TRIES_MAX) throw error;
+    return { answer, masked: null };
+  }
 }
 
 function endOf(work: EndedWork, answer: string): HandoffEndReason {
@@ -330,15 +347,17 @@ async function settleWork(
   if (work === undefined || work.waits_on_person !== cutOff) return false;
   const answer =
     work.status === "completed" ? await answerOf(tx, work.turn_id) : "";
-  const reason = endOf(work, answer);
+  let reason = endOf(work, answer);
   if (reason === "done") {
     if (checked?.answer !== answer) return "unchecked";
-    await writeMessage(tx, id, {
-      kind: "result",
-      writtenKey: `turn:${work.sequence}`,
-      text: checked.masked,
-      read: await readInSession(tx, receiverSessionId, work.sequence),
-    });
+    if (checked.masked === null) reason = "failed";
+    else
+      await writeMessage(tx, id, {
+        kind: "result",
+        writtenKey: `turn:${work.sequence}`,
+        text: checked.masked,
+        read: await readInSession(tx, receiverSessionId, work.sequence),
+      });
   }
   await moveHandoff(tx, handoff, { state: "ended", reason });
   return true;

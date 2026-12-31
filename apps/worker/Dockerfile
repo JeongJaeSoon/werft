@@ -271,6 +271,8 @@ ENV npm_package_config_node_gyp_nodedir=/usr/local
 COPY --from=fonts /tmp/sarasa/SarasaUiJ-Regular.ttf /tmp/sarasa/SarasaUiJ-Bold.ttf /usr/share/fonts/truetype/sarasa/
 COPY --from=fonts /tmp/sarasa/LICENSE /usr/local/share/doc/sarasa/LICENSE
 COPY --chmod=0644 apps/worker/fonts/50-sarasa-korean.conf /etc/fonts/conf.d/50-sarasa-korean.conf
+COPY --chmod=0644 apps/worker/fonts/matplotlibrc /etc/matplotlibrc
+ENV MATPLOTLIBRC=/etc/matplotlibrc
 RUN fc-cache -sf \
   && for lang in ko ja; do \
     fc-match "sans-serif:lang=$lang" | grep -q '^SarasaUiJ-Regular.ttf:' || exit 1; \

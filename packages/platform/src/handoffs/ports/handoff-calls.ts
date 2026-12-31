@@ -12,6 +12,7 @@ import type {
   DeniedCall,
   HandoffAsker,
   HandoffGiver,
+  UncheckedAnswer,
 } from "./handoff-store.ts";
 
 /** The session and attempt a tool call's grant names. */
@@ -53,6 +54,8 @@ export type GivenHandoff = {
   unconfirmed: boolean;
   /** As `HandoffBack.denied`. */
   denied?: DeniedCall | undefined;
+  /** As `HandoffBack.unchecked`. */
+  unchecked?: UncheckedAnswer | undefined;
   /** The posts the title was written from, as a turn's `sources`. */
   titleSources: unknown;
   /** The other channels the work was told of; null for none. */

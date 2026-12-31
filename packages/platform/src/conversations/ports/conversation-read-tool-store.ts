@@ -214,6 +214,11 @@ export interface ConversationReadToolStore {
         | typeof SCHEDULED_WORK_TOOL
         | GivingToolName
         | typeof TALK_RECORD_TOOL;
+      /**
+       * A thread read of part of one post: no thread read is counted for it,
+       * and it leaves the turn CONVERSATION_THREAD_PART_CALLS_LEFT calls.
+       */
+      part?: true;
       now: Date;
     } & ConversationRuntimeTokenCaller,
   ): Promise<ConversationToolAdmission>;

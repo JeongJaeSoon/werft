@@ -24,6 +24,9 @@ const TEAM = "T0EMOJI";
 const CHANNEL = "C0EMOJI";
 const POST = "1761300000.000100";
 const PUT_ON = "1761300050.000200";
+const ANSWER = "1761300020.000100";
+const linkOf = (ts: string) =>
+  `https://acme.slack.com/archives/${CHANNEL}/p${ts.replace(".", "")}`;
 const PERSON = "U0PERSON";
 const WRITER = "U0WRITER";
 const SELF = "019a0000-0000-7000-8000-0000000000a1";
@@ -67,7 +70,12 @@ function worldOf() {
     users: new Map<string, Record<string, unknown>>(),
     writerUnread: false,
     claimed: new Set<string>(),
-    answeredBy: null as "self" | "other" | "sending" | null,
+    answeredBy: null as Awaited<
+      ReturnType<
+        Parameters<typeof createSlackReactionHandler>[0]["asks"]["answeredBy"]
+      >
+    >,
+    linked: true,
     ephemeral: { ok: true } as Record<string, unknown>,
   };
   const passed: SurfaceInboundClaim[] = [];
@@ -126,6 +134,13 @@ function worldOf() {
       postEphemeral: async (_token: string, input: Shown) => {
         shown.push(input);
         return { httpStatus: 200, body: state.ephemeral };
+      },
+      permalink: async (
+        _token: string,
+        at: { channelId: string; ts: string },
+      ) => {
+        if (!state.linked) throw new Error("Slack gave none");
+        return linkOf(at.ts);
       },
       threadReplies: async () => {
         reads += 1;
@@ -219,22 +234,36 @@ describe("an emoji put on a message", () => {
     },
   );
 
-  test.each(["self", "other"] as const)(
-    "on a message answered unasked already (%s), it is asked with that said",
-    async (answeredBy) => {
-      world.state.answeredBy = answeredBy;
-      await world.put();
+  // The menu's item comes as the emoji does, with the agent chosen.
+  test.each([
+    ["self", {}],
+    ["other", {}],
+    ["self", { picked: true }],
+  ] as const)(
+    "on a message answered already (%s, %j), it is asked with that and the answer's link",
+    async (by, over) => {
+      world.state.answeredBy = { by, ts: ANSWER };
+      await world.put(over);
       expect(world.events()).toMatchObject([
-        { reacted: { ts: POST, answered_by: answeredBy } },
+        { reacted: { ts: POST, answered_by: by, answer_url: linkOf(ANSWER) } },
       ]);
     },
   );
 
-  test("an unasked answer on its way to the thread is waited for, then said", async () => {
+  test("an answer Slack gives no link of is still said", async () => {
+    world.state.answeredBy = { by: "self", ts: ANSWER };
+    world.state.linked = false;
+    await world.put();
+    const [event] = world.events() as { reacted: Record<string, unknown> }[];
+    expect(event?.reacted).toMatchObject({ answered_by: "self" });
+    expect(event?.reacted).not.toHaveProperty("answer_url");
+  });
+
+  test("an answer on its way to the thread is waited for, then said", async () => {
     world.state.answeredBy = "sending";
     await expect(world.put()).rejects.toBeInstanceOf(SlackInboundDeferred);
     expect(world.events()).toEqual([]);
-    world.state.answeredBy = "self";
+    world.state.answeredBy = { by: "self", ts: ANSWER };
     await world.put();
     expect(world.events()).toMatchObject([
       { reacted: { answered_by: "self" } },
@@ -526,6 +555,19 @@ describe("what the agent is told", () => {
     expect(other).toContain("do not write it again");
     expect(said().split("\n").at(-1)).toBe("> …");
     expect(said("self").length).toBeLessThanOrEqual(CONVERSATION_TURN_TEXT_MAX);
+  });
+
+  test("the answer's link is given to pass on, whole", () => {
+    for (const locale of USER_LOCALE_VALUES) {
+      const said = slackReactedMessage(SLACK_EMOJI_ASK_WORDS[locale].take, {
+        ...reacted,
+        locale,
+        answered_by: "other",
+        answer_url: linkOf(ANSWER),
+      });
+      expect(said.split(/\s/)).toContain(linkOf(ANSWER));
+      expect(said).not.toMatch(/\{\w+\}/);
+    }
   });
 
   test("all of it but the quote is in the language of who asked", () => {

@@ -186,9 +186,31 @@ function wrap(text: string, pattern: RegExp, marker: string): string {
 const BOLD = /\*\*(?![\s*])([^*\n]*[^\s*])\*\*/g;
 const STRIKE = /~~(?![\s~])([^~\n]*[^\s~])~~/g;
 
+// One `*` on each side is left as written, which Slack formats too.
+const EMPHASIS = /(?<![*\\])\*(?![\s*])([^*\n]*[^\s*])\*(?!\*)/g;
+const CJK = /[\p{scx=Hangul}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Han}]/u;
+
+/**
+ * `*x*` with CJK text right at it, set apart as `wrap` does. Not where the `*`
+ * may be a times sign: one inside a word, or between a word and a bracket.
+ */
+function setEmphasisApart(text: string): string {
+  return text.replace(
+    EMPHASIS,
+    (whole, inner: string, offset: number, all: string) => {
+      const before = all[offset - 1] ?? "";
+      const after = all[offset + whole.length] ?? "";
+      const lead = WORD.test(before);
+      if (lead && (!CJK.test(before) || /^[\p{L}\p{N}([{（［｛]/u.test(inner)))
+        return whole;
+      return `${lead ? ZWSP : ""}${whole}${CJK.test(after) ? ZWSP : ""}`;
+    },
+  );
+}
+
 function marks(text: string, mode: Inline["marks"]): string {
   if (mode === "strip") return text.replace(BOLD, "$1").replace(STRIKE, "$1");
-  return wrap(wrap(text, BOLD, "*"), STRIKE, "~");
+  return wrap(wrap(setEmphasisApart(text), BOLD, "*"), STRIKE, "~");
 }
 
 function inline(text: string, kept: Kept, mode: Inline): string {

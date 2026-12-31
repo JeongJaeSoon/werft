@@ -767,6 +767,12 @@ describe("the claim's runtime config", () => {
     ).toBe(false);
   });
 
+  test("runtimeStart gives the session a TMPDIR where what is built can run", () => {
+    expect(runtimeStart(config, claude, launch()).config.tmpDir).toBe(
+      join(config.runtime.home, ".cache/tmp"),
+    );
+  });
+
   test("runtimeStart passes on how the session's person asks for a hide", () => {
     const hideAsk = { locale: "ko", page: true, mention: true } as const;
     expect(
