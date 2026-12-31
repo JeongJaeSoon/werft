@@ -287,7 +287,7 @@ describe("관리자 탭의 담당 팀", () => {
       [expect.stringContaining("서연"), "영업의 팀 관리자", "", false],
       [expect.stringContaining("운영팀"), "팀 관리자 0명", "빼기", true],
       ["개별 지정", false],
-      [expect.stringContaining("Owner"), "따로 지정", "빼기", true],
+      [expect.stringContaining("Owner"), "개별 지정", "빼기", true],
     ]);
     // Only the team nobody active is in is warned about.
     expect(

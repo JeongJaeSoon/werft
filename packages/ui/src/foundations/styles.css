@@ -1107,6 +1107,22 @@
     }
   }
 
+  /* The sidebar's list ------------------------------------------------------ */
+
+  /* A shade at its foot while there are rows below: the cover over it scrolls
+     with the rows, and lies on it once the last one is in view. */
+  [data-slot="app-nav-list"] {
+    background:
+      linear-gradient(to top, var(--werft-color-sidebar) 50%, transparent)
+      bottom / 100% var(--werft-space-10) no-repeat local,
+      linear-gradient(
+        to top,
+        color-mix(in srgb, var(--werft-color-foreground) 16%, transparent),
+        transparent
+      )
+      bottom / 100% var(--werft-space-5) no-repeat;
+  }
+
   /* Setting rows ----------------------------------------------------------- */
 
   /* Two or more on one row, such as from one hour to another, are as wide as
@@ -1141,7 +1157,7 @@
       grid-area: 3 / 1 / auto / -1;
       flex-wrap: nowrap;
       justify-content: space-between;
-      margin-top: var(--werft-space-2);
+      margin-block: var(--werft-space-2) 0;
 
       > [data-slot="native-select-wrapper"],
       [data-slot="segmented-control"] {

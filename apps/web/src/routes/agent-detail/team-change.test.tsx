@@ -152,7 +152,7 @@ describe("담당 팀을 바꾸는 확인 창", () => {
       "기다리는 승인, 질문, 주소 허용 요청 3개를 취소합니다",
       FINAL,
       "결제 팀 4명과 오너가 관리합니다",
-      "따로 지정한 팀 1개, API 키 1개를 뺍니다",
+      "개별 지정한 팀 1개, API 키 1개를 뺍니다",
       "재무의 사람은 더 쓸 수 없습니다",
       "결제 팀에 새로 공개되는 항목",
       "설정, 지침, 스킬, 변경 이력, 기억 5개",
@@ -181,7 +181,7 @@ describe("담당 팀을 바꾸는 확인 창", () => {
       within(dialog).getByRole("checkbox", { name: /배포 알림/ }),
     );
     expect(
-      within(dialog).getByText("따로 지정한 팀 1개를 뺍니다"),
+      within(dialog).getByText("개별 지정한 팀 1개를 뺍니다"),
     ).toBeDefined();
     // It cuts no key now, so it says nothing of one.
     expect(within(dialog).queryByText(/뺀 API 키는/)).toBeNull();

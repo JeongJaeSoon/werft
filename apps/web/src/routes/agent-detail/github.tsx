@@ -1109,7 +1109,6 @@ export default function GitHubTab({
       <SectionNavLayout
         label={t("integrations.sectionNav")}
         groups={[{ items }]}
-        quiet
       >
         {github.error ? (
           <LoadFailure

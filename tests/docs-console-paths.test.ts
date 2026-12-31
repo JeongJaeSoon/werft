@@ -219,6 +219,7 @@ const RENAMED: Record<Language, readonly string[]> = {
     "청구된 비용",
     "환산한 비용",
     "캐릭터 고르기",
+    "따로 지정",
   ],
   en: [
     "Certificate for inspecting HTTPS",
@@ -238,6 +239,9 @@ const RENAMED: Record<Language, readonly string[]> = {
     "Still to do",
     "Managed by me",
     "Unfinished sessions",
+    "Execution seats",
+    "Shared with",
+    "Named directly",
   ],
   ja: [
     "HTTPS 検査用の証明書",
@@ -262,6 +266,7 @@ const RENAMED: Record<Language, readonly string[]> = {
     "請求された費用",
     "換算した費用",
     "キャラクターを選ぶ",
+    "エージェントの月間予算",
   ],
 };
 // Its pages follow with the screens they are about.

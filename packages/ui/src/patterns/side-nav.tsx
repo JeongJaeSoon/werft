@@ -283,8 +283,6 @@ export type SideNavSectionsProps = {
   /** See `SideNav`. */
   readonly closeLabel: string;
   readonly groups: readonly SideNavSectionGroup[];
-  /** Marks the section by its words alone, beside a list that marks the page. */
-  readonly quiet?: boolean | undefined;
   /** The sections, each an element with the item's `id` and `tabIndex={-1}`. */
   readonly children: ReactNode;
 };
@@ -298,7 +296,6 @@ export function SideNavSections({
   "aria-label": label,
   closeLabel,
   groups,
-  quiet = false,
   children,
 }: SideNavSectionsProps): JSX.Element {
   const items = groups.flatMap((group) => group.items);
@@ -309,7 +306,8 @@ export function SideNavSections({
       key={item.id}
       href={`#${item.id}`}
       current={current === item.id ? "location" : undefined}
-      className={quiet && current === item.id ? "lg:bg-transparent" : undefined}
+      // By its words alone: the filled row is the sidebar's, for the page.
+      className={current === item.id ? "lg:bg-transparent" : undefined}
       onClick={(event) => {
         // Stay off the URL hash: the router owns the location.
         event.preventDefault();

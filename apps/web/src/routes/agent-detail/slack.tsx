@@ -144,7 +144,6 @@ export default function SlackTab({
       <SectionNavLayout
         label={t("integrations.sectionNav")}
         groups={[{ items: keys.map(item) }]}
-        quiet
       >
         <SlackDayResult agentId={agentId} notify={notify} />
         <SlackHeader

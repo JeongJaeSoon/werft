@@ -2568,7 +2568,7 @@ describe("에이전트 관리자", () => {
     ).toBe(true);
   });
 
-  test("관리자 표는 담당 팀, 추가한 팀, 따로 지정한 사람으로 나누고 사람마다 어느 팀 때문인지 적는다", async () => {
+  test("관리자 표는 담당 팀, 추가한 팀, 개별 지정한 사람으로 나누고 사람마다 어느 팀 때문인지 적는다", async () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
@@ -2614,7 +2614,7 @@ describe("에이전트 관리자", () => {
       "서윤정서윤결제팀의 팀 관리자",
       "산팀정산팀팀팀 관리자 0명",
       "# 개별 지정",
-      "MAMatemate@example.com따로 지정 · mate@example.com",
+      "MAMatemate@example.com개별 지정 · mate@example.com",
     ]);
     // Only the team no one active is in is warned about.
     expect(

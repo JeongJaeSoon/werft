@@ -232,7 +232,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.sessions.empty":
     "このエージェントで作られたセッションのうち、表示できるものはありません。",
   "agent.sessions.when": "日時",
-  "agent.sessions.all": "このエージェントのセッションすべて",
+  "agent.sessions.all": "すべてのセッション",
   "agent.delete": "エージェントを削除",
   "agent.deleteHint":
     "Slack の接続と API キーも切れます。過去のセッションは残ります。",

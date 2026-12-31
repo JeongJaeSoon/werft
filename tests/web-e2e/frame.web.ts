@@ -225,6 +225,11 @@ function broken(width: number): string[] {
     if (last && list.children.length > 1 && lineUnder(last) > 0)
       bad.push(`a line under the last row: ${said(last)}`);
   }
+  // The filled row is the sidebar's: a page's own list marks by its words.
+  if (desk)
+    for (const here of all("[data-slot=side-nav-link][aria-current]"))
+      if (getComputedStyle(here).backgroundColor !== "rgba(0, 0, 0, 0)")
+        bad.push(`a filled row in the page's own list: ${said(here)}`);
   for (const part of all("button, a")) {
     const style = getComputedStyle(part);
     if (
@@ -291,6 +296,104 @@ describe("one frame on every screen of the menus", () => {
       ).toEqual([]);
     },
     ALL_SCREENS_MS,
+  );
+});
+
+/** Rows and section titles a phone draws unevenly, in words. */
+function uneven(): string[] {
+  const bad: string[] = [];
+  const said = (part: HTMLElement) =>
+    part.innerText.slice(0, 20).replace(/\s+/g, " ");
+  let below = 0;
+  for (const end of document.querySelectorAll<HTMLElement>(
+    "main [data-slot=setting-row-end][data-stack]",
+  )) {
+    const row = end.closest("li") as HTMLElement;
+    const words = row.querySelector("label, span") as HTMLElement;
+    const [out, first, last] = [row, words, end].map((part) =>
+      part.getBoundingClientRect(),
+    ) as [DOMRect, DOMRect, DOMRect];
+    if (last.height < 2 || last.top < first.bottom) continue;
+    below++;
+    const line = Number.parseFloat(getComputedStyle(row).borderBottomWidth);
+    const over = first.top - out.top;
+    const under = out.bottom - line - last.bottom;
+    if (Math.abs(over - under) > 1)
+      bad.push(`${over} over and ${under} under: ${said(row)}`);
+  }
+  for (const title of document.querySelectorAll<HTMLElement>(
+    "main [data-slot=section] :is(h2, h3)",
+  )) {
+    const lines = new Range();
+    lines.selectNodeContents(title);
+    if (new Set([...lines.getClientRects()].map(({ top }) => top)).size > 1)
+      bad.push(`a title of two lines: ${said(title)}`);
+  }
+  return [...bad, `rows of two parts: ${below > 0 ? "some" : "none"}`];
+}
+
+const LANGUAGES = [["ko-KR"], ["en-US"], ["ja-JP"]] as const;
+
+describe("in every language", () => {
+  test.each(LANGUAGES)(
+    "on a phone in %s a row has as much room under it as over it, and a section's title is one line",
+    async (locale) => {
+      const found: string[] = [];
+      let rowsSeen = 0;
+      await spread(
+        [...WORKSPACE, ...AGENT_PAGES],
+        4,
+        async (page, path) => {
+          await page.goto(`${site.url}${path}`);
+          await settle(page);
+          for (const what of await page.evaluate(uneven))
+            if (what === "rows of two parts: some") rowsSeen++;
+            else if (what !== "rows of two parts: none")
+              found.push(`${path}: ${what}`);
+        },
+        () => newPage(390, locale),
+      );
+      expect(found.sort()).toEqual([]);
+      expect(rowsSeen).toBeGreaterThan(3);
+    },
+    ALL_SCREENS_MS,
+  );
+
+  test.each(LANGUAGES)(
+    "in %s a laptop's window shows every row of an agent's menu, and a lower one says there are more",
+    async (locale) => {
+      const page = await newPage(1440, locale);
+      await page.goto(`${site.url}${AGENT}`);
+      await settle(page);
+      const list = page.locator("[data-slot=app-nav-list]");
+      const links = list.locator("[data-slot=app-nav-item]");
+      expect(await links.count()).toBe(rows(AGENT_MENU).length);
+      const hidden = () =>
+        list.evaluate((part) => part.scrollHeight - part.clientHeight);
+      expect(await hidden()).toBe(0);
+
+      // The list's own edge, left of the rows: only the ground is drawn there.
+      const foot = async () => {
+        const box = await list.boundingBox();
+        if (!box) throw new Error("no menu");
+        const clip = { x: box.x + 1, width: 4, height: 2 };
+        const at = (y: number) =>
+          page.screenshot({ clip: { ...clip, y: Math.floor(y) } });
+        const [end, ground] = [
+          await at(box.y + box.height - 3),
+          await at(box.y + box.height / 2),
+        ];
+        return end.equals(ground) ? "plain" : "shaded";
+      };
+      expect(await foot()).toBe("plain");
+      await page.setViewportSize({ width: 1440, height: 700 });
+      expect(await hidden()).toBeGreaterThan(0);
+      expect(await foot()).toBe("shaded");
+      await list.evaluate((part) => part.scrollTo(0, part.scrollHeight));
+      expect(await foot()).toBe("plain");
+      await page.context().close();
+    },
+    30_000,
   );
 });
 

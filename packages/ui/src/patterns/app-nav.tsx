@@ -541,7 +541,7 @@ export function AppNavGroup({
           // Right under the list's title there is no break to make.
           "[[data-slot=app-nav-title]+*>&]:h-9 [[data-slot=app-nav-title]+*>&]:pt-4",
           tight &&
-            "h-7 pt-2 group-data-[collapsed=true]/app-nav:h-1 group-data-[collapsed=true]/app-nav:p-0",
+            "h-5 pt-1 pb-0 group-data-[collapsed=true]/app-nav:h-1 group-data-[collapsed=true]/app-nav:p-0",
           only && ONLY[only],
           className,
         )}
