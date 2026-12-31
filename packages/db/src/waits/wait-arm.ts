@@ -65,6 +65,7 @@ import {
   isSessionWait,
   listOpenWaitsOfPlace,
   moveWait,
+  reviewWorkedThrough,
   type WaitAsker,
   type WaitNotices,
 } from "./wait-store.ts";
@@ -615,7 +616,9 @@ export function createPostgresWaitArmStore(
           return { outcome: "refused", reason: "not_its_work" };
         }
         const [before] = await tx
-          .select({ baseline: agentWaits.baseline })
+          .select({
+            baseline: sql<Record<string, number>>`${reviewWorkedThrough()}`,
+          })
           .from(agentWaits)
           .where(
             and(

@@ -33,6 +33,8 @@ Werft는 저장소 자격 증명을 worker에 넘기지 않는다. clone은 work
 
 **PR 병합**을 켠 에이전트는 사람이 그 대화에서 부탁한 PR을 병합한다. 다른 사람이나 다른 세션이 연 PR도 된다. GitHub의 ruleset은 우회하지 않는다(`bypass_rules: false`). 병합 방식은 GitHub의 저장소 설정을 따른다. 방식을 말하지 않으면 squash로 하고, squash가 꺼져 있으면 merge commit, 그것도 꺼져 있으면 rebase로 한다. 어느 방식으로 병합했는지는 도구의 답과 receipt에 남는다. [비밀 값 검사](/integrations/github-work#secret-check)의 설정 파일을 바꾸는 PR은 병합하지 않는다.
 
+[스스로 이어 가는 턴](/autonomy/waiting-and-handoffs#opened-reviews)에서는 **PR 병합**이 켜져 있어도 병합하지 않고, 열린 PR의 commit을 그 PR이 병합될 브랜치에 push하지도 못한다. 병합하려면 사람이 그 대화에 글로 부탁한다. 에이전트의 질문에 단추로 고른 답은 병합 부탁이 아니다.
+
 **PR 병합**이 꺼진 에이전트는 열린 PR의 commit을 그 PR이 병합될 브랜치에 push하지도 못한다. 내용만 옮겨 새 commit으로 올리는 것까지 막으려면 그 브랜치를 [GitHub의 규칙](#default-branch-protection)으로 지킨다.
 
 ### Dependabot 알림 [#dependabot-alerts]

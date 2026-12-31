@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { InboundDropReason } from "@werft-ai/contracts";
+import type { InboundDropReason, WaitId } from "@werft-ai/contracts";
 import {
   CI_COMMIT_FAILURES_MAX,
   type FollowedChecks,
@@ -31,8 +31,11 @@ import { turns } from "../schema.ts";
 import { personWaitsOnTurn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  dropOpenEvent,
   isUnasked,
+  moveWait,
   type SessionWait,
+  type WaitAsker,
   type WaitNotices,
   type WaitRecord,
   workOf,
@@ -203,6 +206,73 @@ async function commitUsedUp(
   return (row?.failures ?? 0) >= CI_COMMIT_FAILURES_MAX;
 }
 
+/**
+ * Ends what else of the session waits for the checks of the commit as a
+ * person asked: with fixes stopped, checks that pass later start nothing.
+ * Null where there is none, or who asked for the first of them.
+ */
+async function endAskedChecks(
+  tx: Database,
+  wait: SessionWait,
+  { headSha, facts }: Pick<FollowedChecks, "headSha" | "facts">,
+  now: Date,
+): Promise<WaitAsker | null> {
+  const { workspaceId, agentId } = wait;
+  const asked = rowsOf<{ id: WaitId; kind: WaitAsker["kind"]; by: string }>(
+    await tx.execute(sql`
+      SELECT w.id, w.asked_by_kind AS kind, w.asked_by_id AS by
+      FROM agent_waits w
+      WHERE w.workspace_id = ${workspaceId}::uuid AND w.id <> ${wait.id}::uuid
+        AND w.session_id = ${wait.place.sessionId}::uuid
+        AND w.target_kind = 'pr_checks' AND w.commit_sha = ${headSha}
+        AND w.state IN ('waiting', 'held') AND NOT w.unasked
+      ORDER BY w.created_at, w.id FOR UPDATE`),
+  );
+  const events = createPostgresInboundEventStore(tx);
+  for (const { id } of asked) {
+    // The failure that ended it, for its list to show.
+    const { open, ended } = await events.ofWait(workspaceId, id);
+    if (open === null) {
+      await events.record({
+        id: randomUUID(),
+        workspaceId,
+        agentId,
+        source: "github_read",
+        kind: "pr_checks",
+        dedupeKey: inboundDedupeKey({
+          source: "github_read",
+          armNumber: ended,
+          seen: { kind: "pr_checks", headSha },
+        }),
+        target: { kind: "wait", id },
+        originRef: null,
+        facts,
+        now,
+      });
+    }
+    await dropOpenEvent(tx, workspaceId, id, "fix_limit", now);
+    await moveWait(tx, workspaceId, id, { to: "ended", reason: "done", now });
+  }
+  const [first] = asked;
+  return first === undefined ? null : { kind: first.kind, id: first.by };
+}
+
+/** Tells once that no more fixes are made, and what is not waited for now. */
+async function fixesStopped(
+  tx: Database,
+  wait: SessionWait,
+  checks: Pick<FollowedChecks, "headSha" | "facts">,
+  tell: WaitNotices,
+  now: Date,
+): Promise<void> {
+  const other = await endAskedChecks(tx, wait, checks, now);
+  const own = !isFollowed(wait) && !wait.unasked;
+  const asked = own || other !== null;
+  // Called is who asked for what is over.
+  const to = own || other === null ? wait : { ...wait, askedBy: other };
+  await tell(tx, to, { is: "ci_stopped", ...(asked && { asked }) }, now);
+}
+
 /** What tells one thing on a pull request from another, as its facts say. */
 const sameNews = (a: InboundEvent, b: FollowedNews): boolean =>
   (["review_id", "comment_id", "checks"] as const).some(
@@ -227,7 +297,7 @@ async function checksBecome(
   const personAt = await lastPersonTurnAt(tx, of.sessionId);
   const counted = work ? await countChecks(tx, work, checks, personAt) : null;
   if (failure === null) return "nothing_to_do";
-  if (counted?.stoppedNow) await tell(tx, wait, { is: "ci_stopped" }, now);
+  if (counted?.stoppedNow) await fixesStopped(tx, wait, checks, tell, now);
   if (counted?.stopped) return "fix_limit";
   const other = await otherWaitOn(tx, of.sessionId, headSha, failure);
   if (other === "open") return null;
@@ -443,14 +513,17 @@ async function ownChecksStand(
   const { sessionId } = of;
   const headSha = String(facts.head_sha);
   const personAt = await lastPersonTurnAt(tx, sessionId);
-  const checks = { headSha, failure };
+  const checks = { headSha, failure, facts };
   const counted = await countChecks(tx, work, checks, personAt);
-  if (counted.stoppedNow) await tell(tx, wait, { is: "ci_stopped" }, now);
+  if (counted.stoppedNow) await fixesStopped(tx, wait, checks, tell, now);
   if (failure === null) return "stands";
   if (counted.stopped) return "fix_limit";
-  return (await commitUsedUp(tx, sessionId, headSha, failure, personAt))
-    ? "commit_limit"
-    : "stands";
+  if (!(await commitUsedUp(tx, sessionId, headSha, failure, personAt))) {
+    return "stands";
+  }
+  // The wait ends with this, and nothing else tells who asked for it.
+  if (!wait.unasked) await tell(tx, wait, { is: "checks_over" }, now);
+  return "commit_limit";
 }
 
 /** How long what a read saw may start a turn: past it, it is read again. */

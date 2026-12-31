@@ -66,6 +66,7 @@ function lineOf(wait: PlacedWait, notice: WaitNotice, now: Date) {
     case "channel_shared":
     case "repository_gone":
     case "needs_person":
+    case "checks_over":
       return line(true, true, "ended");
   }
 }

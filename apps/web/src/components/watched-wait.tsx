@@ -316,6 +316,14 @@ const GONE_NEXT = {
   pull: "waits.next.place_gone.pull",
 } as const;
 
+/** Which limit of failed checks ended a wait for them; null for any other end. */
+function checksLimitOf(wait: Wait): "fix_limit" | "commit_limit" | null {
+  if (wait.end_reason !== "done" || wait.target.kind !== "pr_checks")
+    return null;
+  const last = wait.events.at(-1)?.drop_reason;
+  return last === "fix_limit" || last === "commit_limit" ? last : null;
+}
+
 /** When the session looks again; null for a wait that is for no time. */
 const dueOf = (wait: Wait, locale: Locale): string | null =>
   wait.target.due_at
@@ -333,9 +341,12 @@ export function waitWhen(t: Translate, locale: Locale, wait: Wait): string {
     return t("waits.until", { date: dayOf(wait.expires_at, locale) });
   }
   const gone = goneFrom(wait);
+  const limit = checksLimitOf(wait);
   const reason = gone
     ? GONE_END[gone]
-    : wait.end_reason && labelOf(END_LABEL, wait.end_reason);
+    : limit
+      ? DROP_LABEL[limit]
+      : wait.end_reason && labelOf(END_LABEL, wait.end_reason);
   return [dayOf(wait.ended_at, locale), ...(reason ? [t(reason)] : [])].join(
     " · ",
   );
@@ -519,7 +530,9 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
         ? expiredKey(wait)
         : gone
           ? GONE_NEXT[gone]
-          : step && labelOf(NEXT_LABEL, step));
+          : checksLimitOf(wait)
+            ? "waits.next.checksStopped"
+            : step && labelOf(NEXT_LABEL, step));
   return (
     key &&
     t(key, {

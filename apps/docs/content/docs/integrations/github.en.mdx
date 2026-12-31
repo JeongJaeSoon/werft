@@ -33,6 +33,8 @@ A capability works only when it is on in two places. An owner turns it on or off
 
 An agent with **Merge PRs** on merges a pull request a person asked for in the conversation, including one that another person or another session opened. It never bypasses GitHub's rulesets (`bypass_rules: false`). How it merges follows the repository's settings on GitHub: a squash unless told otherwise, a merge commit where squashing is off, and a rebase where that is off too. The tool's answer and the receipt say which was used. A PR that changes the settings files of the [secret check](/integrations/github-work#secret-check) is not merged.
 
+In a [turn that goes on by itself](/autonomy/waiting-and-handoffs#opened-reviews), it merges nothing even with **Merge PRs** on, and cannot push the commits of an open pull request into the branch that pull request merges into. To have it merged, a person asks in a message in that conversation. An answer picked with a button under the agent's question does not ask for a merge.
+
 An agent with **Merge PRs** off cannot push the commits of an open pull request into the branch that pull request merges into either. To also stop the same content from going there as a new commit, protect that branch with [GitHub's rules](#default-branch-protection).
 
 ### Dependabot alerts [#dependabot-alerts]

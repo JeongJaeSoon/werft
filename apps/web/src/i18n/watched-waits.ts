@@ -133,6 +133,8 @@ export const watchedWaitsKo = {
   "waits.next.push_cancelled":
     "PR을 올리던 턴이 끝까지 돌지 못해 PR이 열리지 않았습니다. 이어 가려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.done": "들어온 소식으로 이어서 일했고, 더 기다릴 것이 없습니다.",
+  "waits.next.checksStopped":
+    "CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않습니다. 고친 뒤 다시 말해 주세요.",
   "waits.next.place_gone": "이어서 일할 세션이 닫혀 끝냈습니다.",
   "waits.next.place_gone.thread":
     "부탁한 글이 삭제됐거나 에이전트가 채널에서 빠져 끝냈습니다.",
@@ -322,6 +324,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "The turn that was pushing did not finish, so no pull request was opened. To go on, tell the agent in the thread.",
   "waits.next.done":
     "The agent went on with what came in, and there is nothing more to wait for.",
+  "waits.next.checksStopped":
+    "It no longer waits to do what was to follow once CI passes, such as merging. Ask again after it is fixed.",
   "waits.next.place_gone": "It ended because its session was closed.",
   "waits.next.place_gone.thread":
     "It ended because the message that asked was deleted or the agent left the channel.",
@@ -513,6 +517,8 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "PRを出していたターンが最後まで終わらず、PRは作成されませんでした。続けるには、スレッドでエージェントに伝えてください。",
   "waits.next.done":
     "届いた内容をもとに作業を続け、ほかに待つものはありません。",
+  "waits.next.checksStopped":
+    "CI が通ったら行う予定だったこと（マージなど）は、もう待ちません。直したあとに、もう一度伝えてください。",
   "waits.next.place_gone":
     "作業を続けるセッションが閉じられたため終了しました。",
   "waits.next.place_gone.thread":

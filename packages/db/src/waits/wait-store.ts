@@ -35,6 +35,7 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { didItsWork, lastWokenTurnOf } from "./held-cause.ts";
 import { TIME_WAIT_NAMES } from "./schema.ts";
+import { wokenSessionTurns } from "./woken-session-turns.ts";
 
 type SessionPlace = { sessionId: SessionId; armedTurnSequence: number };
 /** `sourceTs` is the mention in the thread the wait rests on. */
@@ -322,37 +323,73 @@ export type WaitArmInput = {
 };
 
 /** What `shape` reads of the last event (`e`) with `fact` a turn was woken with. */
-const lastDelivered = (fact: string, shape: SQL, order: SQL) => sql`coalesce((
+const lastDelivered = (
+  fact: string,
+  shape: SQL,
+  order: SQL,
+  of: SQL,
+) => sql`coalesce((
   SELECT ${shape} FROM inbound_events e
-  WHERE e.target_id = agent_waits.id AND e.state = 'delivered'
+  WHERE e.target_id = agent_waits.id AND e.state = 'delivered' ${of}
     AND e.facts ->> ${sql.raw(`'${fact}'`)} IS NOT NULL
   ORDER BY e.settled_at DESC, ${order} DESC NULLS LAST LIMIT 1), '{}'::jsonb)`;
 
 /**
- * What the row's wait woke a turn for last, as the baseline what comes next
- * is told from: the review, and of a session's own pull request the comment
- * and the failed checks. A review is told by when it came where its event
- * does not say when it was submitted, as an earlier version wrote it.
+ * What the row's wait woke a turn for last, of the events `of` keeps, as the
+ * baseline what comes next is told from: the review, and of a session's own
+ * pull request the comment and the failed checks. A review is told by when it
+ * came where its event does not say when it was submitted, as an earlier
+ * version wrote it.
  */
-export const reviewDealtWith = sql`(agent_waits.baseline
+const newsDealtWith = (of: SQL) => sql`(agent_waits.baseline
   || ${lastDelivered(
     "review_id",
     sql`jsonb_build_object('review_id', (e.facts ->> 'review_id')::float8,
       'submitted_at', coalesce((e.facts ->> 'submitted_at')::float8,
         floor(extract(epoch FROM e.received_at) * 1000)))`,
     sql`(e.facts ->> 'submitted_at')::float8`,
+    of,
   )}
   || ${lastDelivered(
     "comment_id",
     sql`jsonb_build_object('comment_id', (e.facts ->> 'comment_id')::float8,
       'commented_at', (e.facts ->> 'commented_at')::float8)`,
     sql`(e.facts ->> 'comment_id')::float8`,
+    of,
   )}
   || ${lastDelivered(
     "checks",
     sql`jsonb_build_object('checks', (e.facts ->> 'checks')::float8)`,
     sql`e.received_at`,
+    of,
   )})`;
+
+export const reviewDealtWith = newsDealtWith(sql``);
+
+/**
+ * The same of the turns that did their work alone, for a wait that ended with
+ * one still at it: what a stopped or failed turn was woken for comes again.
+ * Built at each use, as an import cycle can load this file before
+ * `held-cause.ts`.
+ */
+export const reviewWorkedThrough = () =>
+  newsDealtWith(sql`AND EXISTS (
+    SELECT 1 FROM ${wokenSessionTurns()} t
+    WHERE t.session_id = e.turn_session_id AND t.sequence = e.turn_sequence
+      AND (${didItsWork} OR (t.status = 'interrupted' AND t.taken_along)))`);
+
+/**
+ * The row's note once the turn it woke last is over with. What a person asked
+ * of the reviews is done with by a turn that dealt with one; one woken for
+ * comments or failed checks alone leaves it.
+ */
+export const noteAfterTurn = sql`CASE WHEN EXISTS (
+    SELECT 1 FROM inbound_events e
+    WHERE e.target_id = agent_waits.id AND e.state = 'delivered'
+      AND e.facts ->> 'review_id' IS NOT NULL
+      AND e.turn_sequence = (SELECT max(l.turn_sequence) FROM inbound_events l
+        WHERE l.target_id = agent_waits.id AND l.state = 'delivered'))
+  THEN NULL ELSE agent_waits.note END`;
 
 /**
  * A wait that waits again is under no emergency stop's hold, and does not say
@@ -493,7 +530,7 @@ export type WaitMove = { failureShapes?: readonly string[] } & (
   | {
       to: "waiting";
       nextCheckAt: Date | null;
-      /** Its woken turn dealt with a review, and it goes on with the next. */
+      /** Its woken turn dealt with what was new, and it goes on with the next. */
       dealtWith?: true;
     }
   | {
@@ -515,9 +552,8 @@ function moveColumns(move: WaitMove): SQL {
       return sql`state = 'waiting', ${LEAVES_STOP},
         ${nextLookColumns(move.nextCheckAt)}
         ${
-          // What a person asked of that review is done with it.
           move.dealtWith
-            ? sql`, note = NULL, baseline = ${reviewDealtWith}`
+            ? sql`, note = ${noteAfterTurn}, baseline = ${reviewDealtWith}`
             : sql``
         }`;
     case "held":

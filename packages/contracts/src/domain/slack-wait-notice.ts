@@ -36,13 +36,16 @@ export type WaitNoticeSubject = {
  * work or go on in its session; `channel_shared`, another organization may read its thread, so the
  * line names nothing; `repository_gone`, the agent may no longer read its
  * repository; `needs_person`, what it waited for came (`seen`) and the
- * agent goes on only once a person writes; and `ci_stopped`, fixes of failed
- * checks failed too often in a row, so no more is made till a person writes.
+ * agent goes on only once a person writes; `ci_stopped`, fixes of failed
+ * checks failed too often in a row, so no more is made till a person writes,
+ * `asked` where a person had asked for something once checks pass; and
+ * `checks_over`, checks of one commit they had asked so of kept failing.
  * `followed`: it is armed for all that is new on a session's pull request.
  */
 export type WaitNotice =
   | { is: "armed"; followed?: boolean }
-  | { is: "ci_stopped" }
+  | { is: "ci_stopped"; asked?: boolean }
+  | { is: "checks_over" }
   | {
       is: "held";
       reason: WaitHeldReason;
@@ -88,6 +91,9 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       /** Instead of `armed.pr_review`, for a session's own pull request. */
       followed: string;
       ciStopped: string;
+      /** The same where a person had asked for something once checks pass. */
+      ciStoppedAsked: string;
+      checksOver: string;
       held: Readonly<Record<WaitHeldReason, string>>;
       /** Instead of `held.same_failure`. */
       refused: Readonly<Record<WaitHeldCause, string>>;
@@ -129,6 +135,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       "{pr}에 리뷰가 오거나 CI가 실패하면 이어서 할게요. {until}까지 기다려요.",
     ciStopped:
       "고쳐 올려도 {pr}의 CI가 세 번 이어 실패해서 CI 고치기를 멈췄어요. 실패한 체크는 PR에 적어 둘게요. 여기에 글을 쓰면 다시 고쳐 볼게요.",
+    ciStoppedAsked:
+      "고쳐 올려도 {pr}의 CI가 세 번 이어 실패해서 CI 고치기를 멈췄어요. 실패한 체크는 PR에 적어 둘게요. 여기에 글을 쓰면 다시 고쳐 볼게요. CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않아요. 고친 뒤 다시 말해 주세요.",
+    checksOver:
+      "{pr}의 같은 커밋에서 CI가 거듭 실패했어요. CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않아요. 고친 뒤 다시 말해 주세요.",
     held: {
       same_failure:
         "같은 실패가 세 번 이어져 {pr} 일을 멈췄어요. 이 스레드에 글을 쓰면 {until}까지 이어서 해요.",
@@ -224,6 +234,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       "{pr} にレビューが届くか CI が失敗したら続けます。{until} まで待ちます。",
     ciStopped:
       "直してプッシュしても {pr} の CI が3回続けて失敗したため、CI の修正を止めました。失敗したチェックは PR に書いておきます。ここに書き込むと、もう一度直してみます。",
+    ciStoppedAsked:
+      "直してプッシュしても {pr} の CI が3回続けて失敗したため、CI の修正を止めました。失敗したチェックは PR に書いておきます。ここに書き込むと、もう一度直してみます。CI が通ったら行う予定だったこと（マージなど）は、もう待ちません。直したあとに、もう一度知らせてください。",
+    checksOver:
+      "{pr} の同じコミットで CI が繰り返し失敗しました。CI が通ったら行う予定だったこと（マージなど）は、もう待ちません。直したあとに、もう一度知らせてください。",
     held: {
       same_failure:
         "同じ失敗が3回続いたため、{pr} の対応を止めました。このスレッドに書き込むと、{until} まで続けます。",
@@ -324,6 +338,10 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       "I'll carry on when {pr} gets a review or its CI fails. I'll wait until {until}.",
     ciStopped:
       "CI on {pr} failed three times in a row after my fixes, so I've stopped fixing it. I'll note the failed checks on the pull request. Write here and I'll try again.",
+    ciStoppedAsked:
+      "CI on {pr} failed three times in a row after my fixes, so I've stopped fixing it. I'll note the failed checks on the pull request. Write here and I'll try again. I no longer wait to do what was to follow once CI passes, such as merging. Tell me again after it is fixed.",
+    checksOver:
+      "CI kept failing on the same commit of {pr}. I no longer wait to do what was to follow once CI passes, such as merging. Tell me again after it is fixed.",
     held: {
       same_failure:
         "The same failure came three times in a row, so work on {pr} has stopped. Write in this thread and it carries on, until {until}.",
@@ -434,7 +452,9 @@ function messageOf(
     case "armed":
       return notice.followed ? messages.followed : messages.armed[kind];
     case "ci_stopped":
-      return messages.ciStopped;
+      return notice.asked ? messages.ciStoppedAsked : messages.ciStopped;
+    case "checks_over":
+      return messages.checksOver;
     case "held":
       if (notice.cause === "withheld") {
         return SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(false)];
@@ -501,6 +521,7 @@ export function waitNoticeName(notice: WaitNotice): SlackNoticeName {
     case "asker_gone":
     case "channel_shared":
     case "repository_gone":
+    case "checks_over":
       return "wait.ended";
     case "needs_person":
       return "wait.needs_person";

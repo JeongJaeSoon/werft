@@ -19,6 +19,7 @@ import {
   budgetTakesAgentWork,
   type DueWait,
   followedTurnInput,
+  hasReview,
   type InboundEvent,
   inboundDedupeKey,
   nextFailureShapes,
@@ -861,7 +862,10 @@ async function queueWokenTurn(
     method: "wait",
     wait_id: wait.id,
     root,
-    ...(ofNoPerson(wait) ? { unasked: true as const } : {}),
+    // What a person asked of the reviews asks for nothing else.
+    ...(ofNoPerson(wait) || (wait.followsReviews && !hasReview(events))
+      ? { unasked: true as const }
+      : {}),
     carried_from: { turn: String(armedBy.sequence), reason: "wait" },
   };
   // The agent's own turn: no person sent it.

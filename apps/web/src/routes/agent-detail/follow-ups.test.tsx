@@ -263,6 +263,19 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 21일까지 기다렸지만 이어서 일할 소식이 없어 끝냈고",
     ],
     [
+      "checks that failed too often",
+      {
+        state: "ended",
+        end_reason: "done",
+        ended_at: SET_AT,
+        events: [
+          event({ state: "dropped", drop_reason: "fix_limit", checks: FAILED }),
+        ],
+      },
+      "12월 14일 · 세 번 고쳐도 실패해 멈춤",
+      "CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않습니다.",
+    ],
+    [
       "the person who asked losing access",
       { state: "ended", end_reason: "asker_gone", ended_at: SET_AT },
       "12월 14일 · 요청한 사람의 권한이 없어짐",

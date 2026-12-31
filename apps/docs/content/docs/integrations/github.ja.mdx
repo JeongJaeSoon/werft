@@ -33,6 +33,8 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 
 **PR のマージ** がオンのエージェントは、人がその会話で頼んだ PR をマージする。ほかの人やほかのセッションが開いた PR も対象である。GitHub の ruleset は回避しない（`bypass_rules: false`）。マージの方式は GitHub のリポジトリ設定に従う。指定がなければ squash、squash がオフなら merge commit、それもオフなら rebase を使う。どの方式でマージしたかは、ツールの答えと receipt に残る。[シークレットの検査](/integrations/github-work#secret-check)の設定ファイルを変える PR はマージしない。
 
+[自動で続けるターン](/autonomy/waiting-and-handoffs#opened-reviews)では、**PR のマージ** がオンでもマージせず、開いている PR の commit をその PR のマージ先のブランチに push することもできない。マージするには、人がその会話に文章で頼む。エージェントの質問にボタンで選んだ答えは、マージの依頼ではない。
+
 **PR のマージ** がオフのエージェントは、開いている PR の commit を、その PR のマージ先のブランチに push することもできない。内容だけを写して新しい commit として push することまで止めるには、そのブランチを [GitHub のルール](#default-branch-protection)で守る。
 
 ### Dependabot アラート [#dependabot-alerts]

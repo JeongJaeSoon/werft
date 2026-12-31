@@ -414,6 +414,47 @@ describe("what a session watches", () => {
     expect(reminded).toBe("리마인드 · 12월 15일 10:30스레드를 다시 보기");
   });
 
+  test.each([
+    ["fix_limit", "세 번 고쳐도 실패해 멈춤"],
+    ["commit_limit", "같은 commit의 실패를 이미 두 번 봄"],
+  ] as const)(
+    "the log says of checks waited for no more why (%s), and not that the work is done",
+    async (reason, why) => {
+      renderAt(
+        `${PATH}?tab=activity`,
+        routes(
+          watchServer(
+            [],
+            [
+              wait({
+                state: "ended",
+                end_reason: "done",
+                ended_at: "2026-12-16T03:00:00.000Z",
+                note: null,
+                events: [
+                  waitEvent({
+                    state: "dropped",
+                    drop_reason: reason,
+                    checks: { failed_count: 1, failed: ["integration"] },
+                  }),
+                ],
+              }),
+            ],
+          ),
+        ),
+      );
+      const line = await waitFor(async () => {
+        const [ended] = (await logLines()).filter((one) =>
+          one.startsWith("지켜보는 중"),
+        );
+        expect(ended).toBeDefined();
+        return ended;
+      });
+      expect(line).toContain(`12월 16일 · ${why}`);
+      expect(line).not.toContain("할 일을 마침");
+    },
+  );
+
   test("the log says of each line its state, when it was set, when and why it ended, and its own asker", async () => {
     renderAt(
       `${PATH}?tab=activity`,
