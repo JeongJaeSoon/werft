@@ -7,95 +7,39 @@ audience: "Monitoring rule authors"
 outcome: "Check metric names, labels, and aggregation rules"
 ---
 
+**The values are installation-wide totals, read from the database at every scrape.** Counters therefore do not go back to 0 when the Pod restarts. How to connect a collector, and example alert rules, are in [Collect metrics](/run-server/self-hosting/collect-metrics).
+
 <a id="계약" />
-## Contract
-
-These are the installation-wide Prometheus metric names, types, labels, and aggregation rules. To connect a collector, see [Collect metrics](/run-server/self-hosting/collect-metrics).
-
+<a id="contract" />
 <a id="값을-만드는-방식" />
-## How values are produced
+<a id="how-values-are-produced" />
+## Running the `metrics` role [#metrics-역할을-둘-때]
 
-- **Computed from the database at scrape time.** The `metrics` role (`bun run apps/control-host/src/main.ts metrics`) is stateless. Each request reads the database and converts the results into metrics. Counters therefore do not reset to 0 when the Pod restarts.
-- **One target.** Values are installation-wide totals. Two replicas would report the same values twice. The chart fixes replicas at 1 and uses `Recreate`.
-- **Read-only connection.** Database connections start with `default_transaction_read_only=on`, so the database rejects accidental writes. This is a session setting, not a database privilege. The `DATABASE_URL` account has write permissions like other roles, and can write if the setting is reverted in the connection. The setting is sent through the startup parameter `options`; a pooler rejecting `options` (such as PgBouncer without `options` in `ignore_startup_parameters`) prevents only the metrics role from connecting.
-- **Concurrent scrapes share one read.** Requests arriving during a read receive the same result. A failed read returns 503 without stale values (a failed scrape for the collector; Prometheus `up` = 0).
-- **`/healthz`** checks only that the process responds. The probe does not read the database.
-
-Every scrape reads and aggregates database data. Shorter intervals increase database load. Consider increasing the interval if collection takes more than half of it.
+- **Run only one.** Two would count the same values twice. The chart fixes the replicas at 1.
+- **Keep the scrape interval longer than twice the collection time.** The shorter the interval, the higher the database load.
+- **A failed read answers 503.** Older values are never served, so the collector sees a failed scrape.
+- **The database account can also write.** The connection is only opened read-only (`default_transaction_read_only=on`). It is the same account as the other roles, so protect `DATABASE_URL` just as well.
+- **A connection pooler must accept the startup parameter `options`.** On PgBouncer, add `options` to `ignore_startup_parameters`. Without it, only this role fails to connect.
 
 <a id="지표" />
 ## Metrics
 
-The prefix is `werft_`, defined in one place in the code.
+### Sessions and turns [#세션과-턴]
 
 | Name | Type | Labels | Meaning |
 |---|---|---|---|
-| `werft_sessions` | gauge | `state`, `status`, `admission` | Session count. `state` follows the table below. `status` is the API status (including `needs_input`); `admission` is `sessions.admission_state` |
-| `werft_sessions_open` | gauge | `agent`, `holding` | Sessions not closed (`admission` is not `stopping`, `stopped`, `closing` or `closed`), by agent slug and what each holds. A session counts once, under the first value in this order that fits: `seat` (a launch holds a worker slot), `paused` (`admission` is `pausing` or `paused`), `checkpoint` (set aside by a task's time rules; its volume can be reclaimed once a restore point covers it), `volume` (anything else: it holds its workspace volume with no worker). The four values add up to the open sessions. Only agents with an open session are reported. `agent="_none"` is a session with no agent; `agent="_unknown"` is one whose agent is not read back. There is no team label. Each scrape reads every open session once |
-| `werft_sessions_by_worker_image` | gauge | `image` | Sessions not `ended`, by the worker image their newest launch was pinned to. Sessions never launched are not counted. An image with no series has no session left whose newest launch used it |
+| `werft_sessions` | gauge | `state`, `status`, `admission` | Sessions. `state` follows the table below. `status` is the API status, and `admission` is `sessions.admission_state` |
+| `werft_sessions_open` | gauge | `agent`, `holding` | Sessions not closed. `holding` is what the session holds: `seat` (a worker slot), `paused` (paused), `checkpoint` (set aside by a task's time rules), `volume` (only its workspace, no worker). `agent="_none"` is a session with no agent, `agent="_unknown"` one whose agent could not be read |
+| `werft_sessions_by_worker_image` | gauge | `image` | Sessions not `ended`, by the worker image they last used. Sessions never launched are not counted |
 | `werft_turns_total` | counter | `status` | Turns ending as `completed`, `failed`, `interrupted`, or `cancelled` |
-| `werft_turns_failed_total` | counter | `code` | Turns ending as `failed`, by error code. They add up to `werft_turns_total{status="failed"}`. The code is the same as `error.code` in the logs and the turn's `error_code` in the API. A failure on the model's side is `PROVIDER_BUSY` (too busy), `PROVIDER_FAILED` (an error of the model), `PROVIDER_INTERRUPTED` (the answer was cut off partway), `PROVIDER_REFUSED` (refused over a key, permissions, billing, or the like), or `PROVIDER_UNREACHED` (not reached). `code="none"` is a failure without a code; every turn ended by a release before `v0.7.0` counts there |
+| `werft_turns_failed_total` | counter | `code` | Failed turns, by the API's `error_code`. Failures on the model's side are `PROVIDER_BUSY` (too busy), `PROVIDER_FAILED` (an error of the model), `PROVIDER_INTERRUPTED` (the answer was cut off), `PROVIDER_REFUSED` (refused over a key, permissions, or billing), and `PROVIDER_UNREACHED` (not reached). `code="none"` is a failure without a code |
 | `werft_turn_duration_seconds` | histogram | `status`, `le` | Start-to-finish duration for turns above that actually started. Buckets: 1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600 seconds |
-| `werft_turns_outcome_unknown` | gauge | None | Turns with unknown outcomes after execution disappeared, awaiting operator recovery decisions |
-| `werft_tool_calls_total` | counter | `tool` | Tool calls made by the engine |
-| `werft_tool_calls` | gauge | `tool`, `outcome` | Tool calls grouped by current outcome: `ok`, `failed`, `denied`, `unknown` (no result yet) |
-| `werft_provider_tokens_total` | counter | `model`, `priced_by`, `kind` | Tokens measured at provider calls. `kind`: `input`, `output`, `cache_read`, `cache_creation` |
-| `werft_provider_cost_usd_total` | counter | `model`, `priced_by` | Estimated provider cost (USD), excluding Kubernetes infrastructure costs |
-| `werft_provider_throttled` | gauge | `connection`, `model` | 1 while the wait for the provider's last busy 429, 529 or 503 has not run out, else 0. Under `model="other"`, the number of folded models in that state. While it is 1, calls on that connection and model wait their turn in a line. When the limit is near or below average demand, the line does not drain and background work is late or fails: raise your rate limit tier with the model provider |
-| `werft_provider_throttles_total` | counter | `connection`, `model` | Busy 429, 529 and 503 answers the provider gave a call |
-| `werft_provider_line_waiting` | gauge | `connection`, `model`, `grade` | Model calls standing in the line on that connection and model, not yet let out, whose caller still asks, by grade. `grade` is `first` (work a person waits on) or `second` (anything else: background work, judgments of overheard posts, summaries). Both grades are always reported for every connection and model in `werft_provider_throttles_total`, and are 0 when the line is empty |
-| `werft_provider_line_oldest_wait_seconds` | gauge | `connection`, `model`, `grade` | Seconds the longest-waiting of those calls has waited since its first ask. A call sent again is still timed from its first ask. 0 when none waits |
-| `werft_provider_line_agent_waiting` | gauge | `connection`, `model`, `grade`, `agent` | `werft_provider_line_waiting` by agent. Only agents with a call in a line are reported, and a series disappears once its wait is over. `agent="_none"` is a call of a session with no agent; `agent="_unknown"` is a call whose agent is not read back (a conversation's judgment or summary call) |
-| `werft_provider_line_agent_oldest_wait_seconds` | gauge | `connection`, `model`, `grade`, `agent` | `werft_provider_line_oldest_wait_seconds` by agent. Its series are those of the metric above |
-| `werft_provider_line_agent_sent_last_minute` | gauge | `connection`, `model`, `agent` | Of the `second` grade calls the line on that connection and model let out while it stood in the last minute, those that were an agent's own work (routines, overheard posts, judgments, summaries, work started with an agent key, and the like), by agent. Calls of a turn that carries on work a person asked for, and calls of a session with no agent, are not counted. A call the provider turned away and the line let out again is counted again. Only agents with a call let out in the last minute are reported. `agent="_unknown"` is an agent that is no longer read back |
-| `werft_launch_queue_sessions` | gauge | None | Sessions waiting for worker launch |
-| `werft_launch_queue_oldest_wait_seconds` | gauge | None | Longest session wait in the launch queue; 0 when empty |
-| `werft_scheduler_pass_duration_seconds` | histogram | `le` | Length of one scheduler pass. Buckets 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60 and 180 seconds |
-| `werft_scheduler_passes_total` | counter | `outcome` | Scheduler passes: `completed`, `more` (it stopped launching at its time with sessions still in line), or `failed` (a step failed and the pass exited non-zero; it outranks `more`) |
-| `werft_scheduler_pass_launches_total` | counter | None | Workers the passes launched |
-| `werft_scheduler_pass_reconciled_total` | counter | None | Executions the passes checked against the provider, summed |
-| `werft_scheduler_pass_idle_stops_total` | counter | None | Idle workers the passes asked to stop so a waiting session gets their room |
-| `werft_scheduler_pass_workspaces_scanned_total` | counter | None | Workspace volumes the passes listed for reclaim, summed. Every listed volume counts, whatever its age |
-| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | Seconds the passes spent in each phase: `reconcile` (executions, orphaned resources, networks), `make_room` (idle stops, parks brought forward, seat handover requests, yield requests), `fill` (launches), `workspaces` (volume reclaim) |
-| `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | None | When the last pass ended, in Unix seconds on the database's clock |
-| `werft_worker_startups_total` | counter | `start_kind` | Worker startups that reached the engine's first answer, by how the worker found its workspace: `restore` (from a checkpoint), `clone` (a fresh clone), `reuse` (the volume's checkout as it is, a start whose seal matched and restored nothing included), `recreate` (this session's unsound checkout cloned again), `init` (an empty git for a session with no repository), `keep` (such a session's own git) |
-| `werft_worker_startup_duration_seconds` | histogram | `phase`, `start_kind`, `le` | Each phase of those startups: `launch` (slot reserved to the worker's claim, on the database's clock; for a warm seat, from when it was given to the session), `workspace` (preparing the workspace to its restore and attached repositories in place), `engine` (from there to the engine's first answer). Buckets 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300 seconds |
-| `werft_sessions_waiting_for_capacity` | gauge | None | Sessions whose worker Pod is up but has no node with room, so it waits to start. Kubernetes has marked the Pod `Unschedulable`. On Docker, also sessions whose worker cannot be built because the daemon holds `EXECUTION_NETWORK_LIMIT` worker networks |
-| `werft_sessions_unsaved` | gauge | `reason` | Sessions holding an execution slot whose last save failed. `background_writer` clears when the background work ends. While any other value stays above 0, there is work that is lost when that session's worker stops ([a worker that cannot save](/run-server/self-hosting/capacity)) |
-| `werft_warm_seats` | gauge | `state` | [Warm seats](/run-server/self-hosting/capacity#데운-자리선택) started ahead that no session was given yet: `starting` (the Pod is coming up, or waits for a node with room), `ready` (its worker asks for a session), `failed` (it did not start or died; another is started ten minutes later). All three are always present |
-| `werft_seat_handover_requested_total` | counter | None | Idle workers told, with every slot taken, to stop their background work so a waiting turn, a person's or a routine's, gets their slot. Each launch counts once. This value less `werft_seat_handover_duration_seconds_count` is the workers that were told and kept their slot (a checkpoint that failed, or a worker started not to stop) plus those still stopping. Each worker that kept its slot writes one `worker.handover.kept` line to its log (`metric: seat_handover_kept_total`; `reason` is `capture_failed` or `not_stopped`, and why the checkpoint was refused is in `capture_refused`) |
-| `werft_seat_handover_duration_seconds` | histogram | `le` | For the workers above that gave their slot up, the time from the scheduler's request to the slot coming back. Buckets: 5, 15, 30, 60, 120, 300 seconds |
-| `werft_seat_handover_late_total` | counter | None | Of the workers above that gave their slot up, those whose slot came back more than 120 seconds after they were told. Past 120 seconds the scheduler no longer counts that slot as coming back and asks the next worker for the same turn |
-| `werft_held_replies_unanswered` | gauge | None | Slack replies held for their work's judgment that M1 chose to speak to, which neither an unasked turn nor a session turn answers 10 minutes on, counted by post. When it is above 0, look for `Slack reply M1 spoke to is left unanswered` in the slack role's log. A post whose link closed first took the closed thread's path and is in this value only, not in the log |
-| `werft_unasked_answers_resumed` | gauge | `result` | Slack posts an agent chose to answer on its own whose answer did not start, or which Slack did not confirm as sent, by what became of them. Werft goes on with one only within 10 minutes of the post. `judged_again` (the post and its thread were read and judged again), `too_late` (10 minutes had passed), `source_deleted` (the post was deleted), `text_gone` (its text was no longer held, for example because the agent no longer listens to the channel), `sent_again` (the Slack thread did not have the answer, so it was sent again), `unconfirmed` (that could not be told, so it was not sent again), `stopped` (an emergency stop dropped it, or its conversation was hidden). All seven are always present. The value can go down when an agent's records are deleted |
-| `werft_slack_uninstall_purges_overdue` | gauge | None | Booked deletes of what a removed Slack install brought in that are past their 14th business day and not finished. Above 0, the 14-business-day delete promise may be missed, so set an alert on it. Look for `Removed Slack install purge is overdue` in the reconciler's log, and check that the `session-purge` job runs and that the install's sessions are emptying |
-| `werft_slack_outbox_row_errors` | gauge | None | Slack posts still on record that were given up after every try for an hour ended in an error inside Werft. A post Slack refused is not counted. It drops as sessions and conversations are deleted. If it grows, look for `Slack send threw` in the `slack` role's log for the kind of error; the log never holds a post's text |
-| `werft_slack_outbox_oldest_wait_seconds` | gauge | None | Seconds the longest-waiting post to Slack has waited; 0 when none waits. A post that cannot go yet, because its channel awaits approval or an earlier post has to land first, is not counted. If it keeps growing, check that the `slack` role runs and look for `Slack send not delivered` in its log |
-| `werft_input_queue_oldest_age_seconds` | gauge | None | Age of the oldest input not yet taken by a worker; 0 when empty |
-| `werft_egress_denials_last_10m` | gauge | None | Refusals first recorded in the last 10 minutes, all sessions together. A request the egress proxy refused a session's engine is written as one row per turn, host, port, method, and reason; the same refusal again adds no row and only raises that row's count |
-| `werft_egress_denials_top_session_last_10m` | gauge | None | The largest of those counts that one session recorded. The metric does not say which session; find it in the blocked-destination records ("Blocked destinations and refusals" below) |
-| `werft_tool_denials_last_10m` | gauge | `basis` | Tool calls refused in the last 10 minutes, by the basis in the tool-call audit record: `not_permitted` (the agent's tool policy), `hook_deny` (a hook refused, or the `auto` mode classifier blocked the call without asking a person), `approval_denied` (a person refused), `approval_expired` (expired unanswered), `approval_cancelled` (request cancelled). All five values always appear, 0 when none |
-| `werft_conversation_turns_waiting` | gauge | `class` | Conversation turns the response server has not taken yet, by priority class: `called` (a post a person called the agent with: a mention, a DM, a web input), `engaged` (a reply in a thread the agent took part in), `overheard` (a channel post nobody addressed to it), `scheduled` (a routine's run, which the server runs itself and nobody waits on). All four classes are always given |
-| `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | Seconds the longest-waiting of those turns has waited since its try was queued; 0 when none waits |
-| `werft_conversation_turns_running` | gauge | `class` | Conversation turns the response server is running now, by priority class |
-| `werft_conversation_overheard_unlistened_dropped_total` | counter | None | Overheard posts waiting for a judgment that were deleted with no judgment because the agent stopped listening to the channel (channel turned off, listening narrowed, emergency stop, channel left, deleted or archived, answering when called set to `off` through the API, agent deleted, Slack app deleted). The sum over every channel; the console's Slack page shows each channel's count in its judgment table |
-| `werft_conversation_malformed_answers_total` | counter | None | Model calls made to judge whether the agent should answer, or to summarize a channel, whose answer was not in the shape asked for and could not be read. Those asked again and then read count too. The sum over every channel; neither people's messages nor the model's answers are kept. If it keeps growing, check that the agent's judgment model answers in JSON |
-| `werft_conversation_repository_reads_total` | counter | `tool`, `outcome` | Repository reads by agents' own conversation turns before they propose work, per read tool. `outcome` is `read` when it was read, else the refusal reason (such as `private_repository`, `repository_not_allowed`, `blocked_path` or `unavailable`). The sum over every agent ([repositories read before a proposal](/integrations/github)) |
-| `werft_input_storage_used_bytes` | gauge | None | Bytes of input messages the storage limit counts, as the installation's counter holds them |
-| `werft_input_storage_limit_bytes` | gauge | None | The storage limit (`STORAGE_LIMIT_BYTES`); absent while the installation config cannot be read |
-| `werft_input_storage_limit_reached` | gauge | `threshold` | 1 when the used bytes are at or past the `threshold` share (`0.8`, `1`) of the limit, else 0; absent while the limit cannot be read. At 1 for `threshold="1"`, new input held to the limit (sessions API, Slack) is refused with `413 STORAGE_LIMIT_EXCEEDED`; turns the platform writes itself are only counted |
-| `werft_package_advisory_list_age_seconds` | gauge | None | Seconds since the list of malicious packages in use was made. The api fetches a new one every 6 hours. Absent while there is no list. If it only grows for days, the api log line `Newer package advisory list not taken; the one held stays` says why. Installs go on meanwhile, and the list before it still blocks |
-
-To be warned before the storage limit is reached, alert on `werft_input_storage_limit_reached{threshold="0.8"} == 1`. Once a day (03:30 UTC) the api compares the counter with the bytes of the messages `turns` holds. When they differ it sets the counter to the actual bytes and logs the warning `The storage counter differed from the turns and was corrected` with `counter_bytes`, `actual_bytes` and `difference_bytes` from before the correction and `corrected_bytes` after it; when they match, an info line. Messages are still taken and deleted while it corrects, and each is counted once. With several replicas, no two of them read `turns` at the same time. The statement that reads all of `turns` stops after 15 seconds, and the check logs a warning.
-
-`tool_calls` is a gauge because tool outcomes can change later. A late result changes `unknown` to `ok` or `failed`; an earlier result arriving later can replace the existing outcome. A decrease in a counter would look like a reset and distort increments. Use `tool_calls_total` for call count increases and `tool_calls` for outcome ratios.
-
-The same reasoning excludes `outcome_unknown` turns from `turns_total`. Operator recovery changes them to `completed` or `cancelled` and updates the end time. They enter `turns_total` and the histogram at that point.
+| `werft_turns_outcome_unknown` | gauge | None | Turns whose execution disappeared and whose outcome is unknown. They wait for an operator's recovery decision and enter `werft_turns_total` after it |
 
 <a id="세션-상태표" />
 ### Session states
 
-The first matching row determines `state`. Each session matches exactly one row, so the sum by `state` equals the total session count.
+The first matching row determines `state`.
 
 | `state` | Condition | User-visible status |
 |---|---|---|
@@ -106,73 +50,141 @@ The first matching row determines `state`. Each session matches exactly one row,
 | `awaiting_answer` | API status is `needs_input` and the only actionable requests are questions | — |
 | `running`, `queued`, `idle`, `failed` | Same as API status | Running is `running` |
 
-`needs_input` is not stored in the database. A running session or a session with a parked turn reads as `needs_input` when a person can answer a pending request. Metrics use the same rule. `ended` keeps growing because closed sessions are not deleted. Exclude `ended` when assessing current load.
+`ended` keeps growing. Read the current load from the sum without `ended`.
 
 <a id="도구-결과와-거절" />
 ### Tool outcomes and denials
 
-- `ok`, `failed`, and `unknown` come from `tool_calls.outcome` (the tool result block's `is_error`).
-- `denied` means a person answered a permission request with `deny`. `pending_requests` (`kind = 'permission'`, `answer.decision = 'deny'`) joins `tool_calls` on `(session_id, tool_use_id)`. The provider's unique tool_use id also joins a parked request answered by the next attempt to the same call. Any `deny` answer for that tool_use makes it `denied`, even if it was later allowed and executed.
-- Agent tool policy `deny`, expired/cancelled requests, and denials from older workers without `tool_use_id` follow the result block (`failed`, etc.), rather than counting as `denied`.
+| Name | Type | Labels | Meaning |
+|---|---|---|---|
+| `werft_tool_calls_total` | counter | `tool` | Tool calls made by the engine |
+| `werft_tool_calls` | gauge | `tool`, `outcome` | Tool calls grouped by current outcome: `ok`, `failed`, `denied`, `unknown` (no result yet) |
+
+- See growth in `werft_tool_calls_total` and the share of each outcome in `werft_tool_calls`. An outcome can change later, so that one is not a counter.
+- `denied` counts only calls a person refused. Refusals by the agent's tool policy, and requests that expired or were cancelled, count under their own outcome, such as `failed`.
 
 <a id="비용과-토큰" />
 ### Costs and tokens
 
-- Cost sums `provider_usage.cost_usd`, calculated when the call was recorded using platform prices. Metrics neither reprice calls nor maintain separate price settings.
-- `priced_by` records the pricing basis: `table` (listed model), `litellm` (a call that a release up to v0.6.15 priced from the LiteLLM snapshot it carried, for a model the tables do not list; not recorded from v0.6.16), `unknown` (a model nothing prices, or a call outside the entry of one a table names: the call has no amount, so its cost stays 0 and only its tokens count; releases before this value existed charged such calls the highest rates and said `fallback`), or `unmetered` (connection `billing: none`, cost 0). Track usage for zero-cost calls such as self-hosted models through tokens with `priced_by="unmetered"`.
-- **Time windows use the call recording time (`provider_usage.recorded_at`).** Use counter increases such as `increase(werft_provider_cost_usd_total[1h])` for period costs.
-- There are three differences from `GET /v1/usage/summary`. Results match if all sessions were created and charged within the period.
-  - summary selects sessions **created** in the period (`sessions.created_at`) and sums their entire costs. Costs incurred during the period by older sessions appear only in metrics.
-  - summary sums `sessions.cost_usd`, capped by the session cost field (99,999,999.999999 USD). Per-call costs are not capped there.
-  - summary includes session costs from before per-call records existed (before migration 0169, `session_pre_metering_cost`); metrics do not.
-- Tokens sum per-call values from `provider_usage`. `cache_creation` includes all cache writes, including 1-hour cache writes.
+| Name | Type | Labels | Meaning |
+|---|---|---|---|
+| `werft_provider_tokens_total` | counter | `model`, `priced_by`, `kind` | Tokens measured at provider calls. `kind`: `input`, `output`, `cache_read`, `cache_creation` |
+| `werft_provider_cost_usd_total` | counter | `model`, `priced_by` | Estimated provider cost (USD), excluding Kubernetes infrastructure costs |
+
+| `priced_by` | Meaning |
+| --- | --- |
+| `table` | Priced from the built-in price table |
+| `admin` | Priced with the price an operator wrote |
+| `unmetered` | The connection is `billing: none`, so the cost is 0. Read usage from the tokens |
+| `unknown` | The price is unknown, so the cost is 0. Only tokens are counted |
+| `litellm`, `fallback` | Written by earlier releases. They are no longer written |
+
+- See the cost of a period as growth, such as `increase(werft_provider_cost_usd_total[1h])`. It goes by the time the call was recorded.
+- It can differ from `GET /v1/usage/summary`. The summary adds the whole cost of sessions created in the period. What a session created earlier spent in the period is only in the metric.
+- `cache_creation` includes 1-hour cache writes.
 
 <a id="provider-429" />
 ### Provider 429s
 
-- The egress-proxy passes the provider's status and `retry-after`, the error type a 503's body names, and how many busy answers in a row the call has had to the control-host, which keeps one row per connection and model of the call. Session calls and conversation calls are both counted.
-- Only busy answers count: a 429, a 529, and a 503 that gives a `retry-after` or whose body names the error type `overloaded_error` or `rate_limit_error`. Any other 503 or 5xx is a failure and is not counted.
-- The wait is the `retry-after` when it is in whole seconds, and at least 10 seconds from the second in a row on. With no `retry-after`, or one in date form, the first in a row waits 10 seconds and each next one twice as long, up to 5 minutes.
-- While the egress-proxy holds a call, a busy answer whose wait ends within the hold is not handed to the worker: the proxy asks the line again after the `retry-after` seconds, or after 1 second with none, and sends the same request again.
-- While the line stands, a `second` grade call is taken to have come 10 seconds later than its first ask for each `second` grade call of its owner the line let out in the last minute, and goes in that order. The owner is the agent for an agent's own work, and the person for a call that carries on work a person asked for. The background calls of an agent that sent many only stand further back: none is held back or turned away, and since how far back they stand is bounded, they go in the end. The `first` grade always goes first, in the order it first asked. `werft_provider_line_agent_sent_last_minute` shows the count by agent.
-- The wait's end is taken from the database clock. A later 429 whose wait ends earlier does not shorten a later end already kept.
-- When keeping a 429 fails, the call and its answer are unchanged, and the control-host logs `Provider 429 not kept` (warn).
+| Name | Type | Labels | Meaning |
+|---|---|---|---|
+| `werft_provider_throttled` | gauge | `connection`, `model` | 1 while waiting because the model provider said it was busy, else 0. Under `model="other"`, the number of such models. If it stays at 1, background work is late or fails, so raise your rate limit tier with the provider |
+| `werft_provider_throttles_total` | counter | `connection`, `model` | Busy 429, 529 and 503 answers the provider gave a call |
+| `werft_provider_line_waiting` | gauge | `connection`, `model`, `grade` | Model calls waiting their turn. `grade` is `first` (work a person waits on) or `second` (background work, judgments of overheard posts, summaries) |
+| `werft_provider_line_oldest_wait_seconds` | gauge | `connection`, `model`, `grade` | Seconds the longest-waiting of those calls has waited; 0 when none waits |
+| `werft_provider_line_agent_waiting` | gauge | `connection`, `model`, `grade`, `agent` | Waiting calls by agent. Only agents with a waiting call are reported. `agent="_none"` is a session with no agent, `agent="_unknown"` a conversation's judgment or summary call |
+| `werft_provider_line_agent_oldest_wait_seconds` | gauge | `connection`, `model`, `grade`, `agent` | The longest wait in seconds, by agent |
+| `werft_provider_line_agent_sent_last_minute` | gauge | `connection`, `model`, `agent` | While calls wait in line, each agent's own `second` calls sent in the last minute. Calls that carry on work a person asked for are not counted |
+
+- A busy answer is a 429, a 529, or a 503 that has `retry-after` or the error type `overloaded_error` or `rate_limit_error`. Any other 503 or 5xx is a failure and is not counted here.
+- `first` calls always go first. An agent that sent many `second` calls moves back in the line, but its calls are never blocked or refused.
 
 <a id="대기열" />
-### Queues
+<a id="queues" />
+### Queues and workers [#대기열과-worker]
 
-- **Launch queue:** sessions the scheduler can launch in the next pass, counted using the same SQL conditions: launchable admission, no execution reclamation/takeover, within cost/token limits, restore retry time elapsed, and no launch holding a slot. Limits come from the same `config.limits` as the scheduler. Wait time starts at `unassigned_sessions.signaled_at`.
-- **Input queue:** inputs in `queue_messages` not taken by any worker whose visibility time has passed. This matches Compose's `werft.queue.oldest_age_seconds`.
-- **Waiting for room:** measured from the first time the scheduler sees the worker Pod's `PodScheduled` condition as `Unschedulable`. While it waits, the scheduler neither recreates nor replaces that Pod, and it does not fail the waiting input. The wait is not counted as a launch failure, so it does not go to `recovery_required`. After 15 minutes the scheduler takes the Pod down and gives its execution slot back to the line; the session queues again behind the sessions already waiting and tries again with a new Pod, and this launch leaves the gauge. For 15 minutes after it gives the slot back, every other session in line, short or long work, gets a slot first; the session takes the free slots left once every other session has one. The scheduler logs `Execution waiting for capacity; no node has room` (warn) when the wait begins, `Execution still waiting for capacity` (warn) whenever the reason Kubernetes gives changes, and `Execution waited long for a node with room; its slot goes back to the line` (warn) when the slot goes back. Alert on a wait that does not end with the maximum of `werft_sessions_waiting_for_capacity` over a short window. The reason Kubernetes gives (the same text as the Pod's `FailedScheduling` event) is in `fields.unschedulable_reason`.
-- **Scheduler passes:** only a pass that ran under the pass lock adds itself to one database row as it ends. A pass skipped because another held the lock, and one cut off at 180 seconds or run while the database was down, is not written; `time() - werft_scheduler_last_pass_end_timestamp_seconds` then grows. Passes over 10 seconds are `_count` minus `_bucket{le="10"}`, and each logs `Scheduling pass ran long` (warn) in the scheduler's log. Every pass's `Scheduling pass completed` carries `duration_ms` and `phase_ms`. Before any pass wrote the row (an older scheduler included), these metrics have no series rather than a zero.
-- **Worker startups:** once its engine first answers, a worker tells the api about its startup once, and the api adds it to one database row per start kind. A worker whose startup failed (a refused workspace, for one) is not counted. A start kind no startup was reported for has no series (older workers and older api versions included). `workspace` and `engine` are timed by the worker; `launch` is the gap between two times the database stamped, so a startup whose launch row is gone, or whose times run backwards, is left out of `launch` alone. `_count` of `phase="launch"` can therefore be lower than `werft_worker_startups_total`. Whether restores are slow shows in the quantiles of `start_kind="restore"`, `phase="workspace"`.
+| Name | Type | Labels | Meaning |
+|---|---|---|---|
+| `werft_launch_queue_sessions` | gauge | None | Sessions waiting for worker launch |
+| `werft_launch_queue_oldest_wait_seconds` | gauge | None | Longest session wait in the launch queue; 0 when empty |
+| `werft_scheduler_pass_duration_seconds` | histogram | `le` | Length of one scheduler pass. Buckets 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60 and 180 seconds |
+| `werft_scheduler_passes_total` | counter | `outcome` | Scheduler passes: `completed`, `more` (time ran out with sessions still in line), `failed` (a step failed) |
+| `werft_scheduler_pass_launches_total` | counter | None | Workers the passes launched |
+| `werft_scheduler_pass_reconciled_total` | counter | None | Executions the passes checked against the provider, summed |
+| `werft_scheduler_pass_idle_stops_total` | counter | None | Idle workers the passes asked to stop so a waiting session gets their room |
+| `werft_scheduler_pass_workspaces_scanned_total` | counter | None | Workspace volumes the passes listed for reclaim, summed. Every listed volume counts, whatever its age |
+| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | Seconds the passes spent in each phase: `reconcile` (checking executions), `make_room` (stopping idle workers to free slots), `fill` (launches), `workspaces` (volume reclaim) |
+| `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | None | When the last pass ended, in Unix seconds on the database's clock |
+| `werft_worker_startups_total` | counter | `start_kind` | Worker startups that reached the engine's first answer. `start_kind` is how the worker got its workspace: `restore` (from a checkpoint), `clone` (a fresh clone), `reuse` (the folder left behind, as it is), `recreate` (a broken folder cloned again), `init` (an empty git for a session with no repository), `keep` (such a session's own git) |
+| `werft_worker_startup_duration_seconds` | histogram | `phase`, `start_kind`, `le` | Each phase of those startups: `launch` (from the slot to the worker taking the session), `workspace` (preparing the workspace), `engine` (to the engine's first answer). Buckets 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300 seconds |
+| `werft_sessions_waiting_for_capacity` | gauge | None | Sessions waiting to start because no node has room for their worker (`Unschedulable`). On Docker, also sessions waiting because worker networks reached `EXECUTION_NETWORK_LIMIT` |
+| `werft_sessions_unsaved` | gauge | `reason` | Sessions holding an execution slot whose last save failed. `background_writer` clears when the background work ends. While any other value stays above 0, there is work that is lost when that session's worker stops ([a worker that cannot save](/run-server/self-hosting/capacity)) |
+| `werft_warm_seats` | gauge | `state` | [Warm seats](/run-server/self-hosting/capacity#데운-자리선택) started ahead that no session was given yet: `starting` (the Pod is coming up, or waits for a node with room), `ready` (its worker asks for a session), `failed` (it did not start or died; another is started ten minutes later). All three are always present |
+| `werft_seat_handover_requested_total` | counter | None | Idle workers told to stop their background work, with every slot taken, so a waiting turn gets their slot. A worker that kept its slot writes `worker.handover.kept` to its log |
+| `werft_seat_handover_duration_seconds` | histogram | `le` | Time from the request to the slot coming back. Buckets 5, 15, 30, 60, 120, 300 seconds |
+| `werft_seat_handover_late_total` | counter | None | Slots that came back more than 120 seconds after the worker was told |
+| `werft_input_queue_oldest_age_seconds` | gauge | None | Age of the oldest input not yet taken by a worker; 0 when empty |
+
+- **To see whether passes have stopped**, use `time() - werft_scheduler_last_pass_end_timestamp_seconds`. A pass that was cut off or skipped leaves nothing in the other metrics.
+- **To see whether restores are slow**, use quantiles of `start_kind="restore"`, `phase="workspace"`. Failed startups are not counted.
+- **For sessions waiting for a node**, alert on the maximum of `werft_sessions_waiting_for_capacity` over a short window. After 15 minutes the slot goes back and the session joins the end of the line, so the value can drop for a while. The reason is in `fields.unschedulable_reason` of the scheduler log.
+- Pass and startup metrics that nothing has written yet have no series, not 0.
+
+### Slack and conversations [#slack과-대화]
+
+| Name | Type | Labels | Meaning |
+|---|---|---|---|
+| `werft_held_replies_unanswered` | gauge | None | Slack replies the agent chose to answer that have no answer after 10 minutes. Above 0, look for `Slack reply M1 spoke to is left unanswered` in the slack role's log |
+| `werft_unasked_answers_resumed` | gauge | `result` | What became of posts an agent chose to answer on its own but did not finish: `judged_again` (judged again), `too_late` (10 minutes had passed), `source_deleted` (the post was deleted), `text_gone` (its text was no longer held), `sent_again` (sent again), `unconfirmed` (could not be told, so not sent), `stopped` (dropped by an emergency stop or by hiding) |
+| `werft_slack_uninstall_purges_overdue` | gauge | None | Deletions of a removed Slack install's content past their 14th business day and not finished. **Above 0, the 14-business-day delete promise may be missed, so set an alert.** Look for `Removed Slack install purge is overdue` in the reconciler's log, and check that the `session-purge` job runs |
+| `werft_slack_outbox_row_errors` | gauge | None | Slack posts given up because of an error inside Werft. A post Slack refused is not counted. If it grows, look for `Slack send threw` in the slack role's log |
+| `werft_slack_outbox_oldest_wait_seconds` | gauge | None | Seconds the longest-waiting post to Slack has waited. A post waiting for approval or for an earlier post is not counted. If it keeps growing, check that the slack role runs and look for `Slack send not delivered` in its log |
+| `werft_conversation_turns_waiting` | gauge | `class` | Conversation turns the response server has not taken yet. `class` is `called` (a post that called the agent), `engaged` (a reply in a thread the agent took part in), `overheard` (a channel post nobody addressed to it), `scheduled` (a routine's run) |
+| `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | Seconds the longest-waiting of those turns has waited; 0 when none waits |
+| `werft_conversation_turns_running` | gauge | `class` | Conversation turns the response server is running now |
+| `werft_conversation_overheard_unlistened_dropped_total` | counter | None | Channel posts deleted without a judgment because the agent no longer listens to the channel. Counts per channel are on the console's Slack page |
+| `werft_conversation_malformed_answers_total` | counter | None | Answers from the model, when judging whether to reply or summarizing a channel, that were not in the shape asked for and could not be read. If it grows, check that the agent's judgment model answers in JSON |
+| `werft_conversation_repository_reads_total` | counter | `tool`, `outcome` | Repository reads by agents before they propose work. `outcome` is `read` when it was read, else why it was refused ([repositories read before a proposal](/integrations/github)) |
 
 <a id="막힌-연결과-거절" />
 ### Blocked destinations and refusals
 
-- These metrics are gauges over the last 10 minutes, not counters. The window is fixed in code.
-- One blocked-destination row is not one connection. The same host and port refused again in the same turn is written once, and an attempt stops at 50 rows.
-- The session id is not a label. When an alert fires, find the session in the blocked-destination and audit records: a session's blocked destinations, the workspace and agent summaries (the APIs and console tabs in [Network access](/agents/network-access)), the `decision = 'deny'` rows of `tool_call_audits`, and the api log line `Egress denial reported` that records the proxy's report. Only a recorded report's line carries `session_id`.
-- Nothing is cut off or isolated automatically. A person decides whether to stop a session.
+| Name | Type | Labels | Meaning |
+|---|---|---|---|
+| `werft_egress_denials_last_10m` | gauge | None | Requests blocked in the last 10 minutes. The same destination blocked again in the same turn counts once |
+| `werft_egress_denials_top_session_last_10m` | gauge | None | The largest of those counts in one session |
+| `werft_tool_denials_last_10m` | gauge | `basis` | Tool calls refused in the last 10 minutes: `not_permitted` (the agent's tool policy), `hook_deny` (blocked by a hook or the `auto` mode), `approval_denied` (a person refused), `approval_expired` (expired unanswered), `approval_cancelled` (request cancelled) |
 
-The chart ships no alerting rules. Example Prometheus rules are in [Collect metrics](/run-server/self-hosting/collect-metrics#5-경보-규칙-예시).
+- **Werft does not cut off or isolate anything by itself when these grow.** A person decides.
+- **The metrics do not say which session it is.** Find it in the blocked-destination records under [Network access](/agents/network-access), in the audit log, and in the api log `Egress denial reported`.
 
-**Metrics the api process counts.** The metric below is counted in the api process's memory, not by the `metrics` role, so that the 503 and 500 answers sent to Slack while the database is slow or down are counted too. With `api.metrics.enabled` on, each api Pod serves `/metrics` and `/healthz` on `METRICS_PORT` (9464 in the chart). The public port 3000 and the `/internal` port 3200 have no `/metrics`. Each Pod counts on its own and starts again from 0 when it restarts, so scrape every Pod behind the Service `<fullname>-api-metrics` and add them up with `sum(rate(...))`.
+### Storage and the package list [#저장-용량과-패키지-목록]
 
 | Name | Type | Labels | Meaning |
 |---|---|---|---|
-| `werft_slack_event_responses_total` | counter | `code` | Answers sent to Slack's Events API request URL (`/v1/slack/events/{agent_id}`), by HTTP status. The 503 sent when an event is not recorded within 2.5 seconds and the request deadline's 503 are counted too |
-| `werft_egress_authorizer_refusals_total` | counter | `code` | Answers of 401 or 409 from the egress authorizer listener (`EGRESS_AUTHORIZER_PORT`). 401 means the proxy's bearer was wrong, or a worker's egress token was missing, expired, or revoked. 409 means a report came again with values other than the one already taken. Each counted answer writes one api log line with `event: egress.authorizer.refused` (`fields.status`); Datadog counts those lines |
-| `werft_model_call_records_dropped_total` | counter | None | Records of how a model call ended that the egress proxies dropped. While the api cannot take them, each proxy holds up to 10,000 records in memory and drops new ones past that. The count arrives with the next record. The calls and their cost are not affected |
-| `werft_model_call_days_unlike_total` | counter | None | 30-day reads of the model calls in which the totals added up per day did not match the calls. Such a read counts the calls themselves, so what the screen shows is right. A call written late can raise it a few times just after its day is added up, until the reconciler adds that day up again. If it keeps rising, the totals cannot be trusted |
-| `werft_api_db_connection_wait_seconds` | histogram | None | How long the api's requests stood in line for a database connection of the request pool. It is 0 when a connection was free, and one that gave up waiting is counted too. The worker heartbeat pool is not counted. When it grows, requests are waiting for a connection, not for the database. The pool's size is under [Database connections](/run-server/self-hosting/reference/database#api-풀의-크기) |
-| `werft_malicious_packages_blocked_total` | counter | None | Versions of [packages known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages) that sessions asked for and were refused. One attempt of a session counts the same version once. The failed `fetch_package` receipt names the package |
-| `werft_conversation_topic_sessions_moved_total` | counter | None | Next turns of a thread that started a new engine because another response server held the one of the turn before. A response server that restarted counts too. The answer is the same; starting the engine takes extra time |
+| `werft_input_storage_used_bytes` | gauge | None | Bytes of received messages counted against the storage limit |
+| `werft_input_storage_limit_bytes` | gauge | None | The storage limit (`STORAGE_LIMIT_BYTES`); absent while the installation config cannot be read |
+| `werft_input_storage_limit_reached` | gauge | `threshold` | 1 when the used bytes are at or past `threshold` (`0.8`, `1`) of the limit. At 1 for `threshold="1"`, new input is refused with `413 STORAGE_LIMIT_EXCEEDED`. Alert on `0.8` to know in advance |
+| `werft_package_advisory_list_age_seconds` | gauge | None | Seconds since the list of malicious packages was made. A new one is fetched every 6 hours. If it only grows for days, look for `Newer package advisory list not taken; the one held stays` in the api log. Until then the earlier list still blocks |
+
+### Metrics the api process counts [#api-프로세스가-세는-지표]
+
+Each api Pod counts these on its own; the `metrics` role does not. With `api.metrics.enabled` on, they are served on `METRICS_PORT` (9464 in the chart). Scrape every Pod behind the Service `<fullname>-api-metrics` and add them up with `sum(rate(...))`. They start again from 0 when a Pod restarts.
+
+| Name | Type | Labels | Meaning |
+|---|---|---|---|
+| `werft_slack_event_responses_total` | counter | `code` | Answers sent to Slack's event requests (`/v1/slack/events/{agent_id}`), by HTTP status |
+| `werft_egress_authorizer_refusals_total` | counter | `code` | Refusals by the egress authorizer. 401 means the proxy's or a worker's token was wrong or expired; 409 means a report came again with other values. The api log gets `event: egress.authorizer.refused` |
+| `werft_model_call_records_dropped_total` | counter | None | Model call records the egress proxy dropped. While the api cannot take them, it holds up to 10,000 and drops the rest. The calls and their cost are not affected |
+| `werft_model_call_days_unlike_total` | counter | None | Reads that counted the calls themselves because the totals added up per day did not match. What the screen shows is right. If it keeps rising, those totals cannot be trusted |
+| `werft_api_db_connection_wait_seconds` | histogram | None | How long api requests waited for a database connection. If it grows, see [the pool size](/run-server/self-hosting/reference/database#api-풀의-크기) |
+| `werft_malicious_packages_blocked_total` | counter | None | Refused requests for [packages known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages). The failed `fetch_package` receipt names the package |
+| `werft_conversation_topic_sessions_moved_total` | counter | None | Turns that started a new engine because another response server took them than the one before. The answer is the same; starting takes extra time |
 
 <a id="otlp-이름" />
 ## OTLP names
 
-[Monitoring](/run-server/self-hosting/observability#모니터링-연동) in the console sends the metrics of the same definitions under the names below. Labels are attributes of the same name. Units are UCUM. The API works them out every 60 seconds, and with several APIs the installation's figures are still sent once. Metrics each process counts for itself are told apart by `service.instance.id`.
+[Monitoring](/run-server/self-hosting/observability#모니터링-연동) in the console sends the same metrics under the names below every 60 seconds. Labels become attributes of the same name. Metrics each process counts for itself are told apart by `service.instance.id`.
 
 | `/metrics` | OTLP | Unit |
 |---|---|---|
@@ -242,19 +254,17 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 <a id="라벨-규칙" />
 ## Label rules
 
-- Session, turn, user, API key, agent, and attempt ids are never labels. Use `GET /v1/usage/*` for per-agent costs.
-- `state`, `status`, `admission`, `outcome`, `priced_by`, `kind`, `phase`, `le`, `grade`, `basis`, and `start_kind` have fixed value sets.
-- `agent` is the agent's slug, never its id. A slug is unique only within one workspace, so in an installation with several workspaces the same slug in different workspaces shares one series. A new agent that reuses a deleted agent's slug continues its series. `_none` and `_unknown` can never be slugs (a slug starts with a lowercase letter or a digit). Their number follows the agents with a call in a line at the same time.
-- `code` is one of `200`, `400`, `401`, `408`, `413`, `429`, `500`, `503`, and `other`. Any other status is counted as `other`. The `code` of `werft_egress_authorizer_refusals_total` is only `401` or `409`; other statuses are not counted.
-- `image` is a worker image reference from the installation's configuration. Its values are bounded by the images that still have sessions.
-- `connection` is a provider connection name from the installation's configuration. Its values are bounded by the connections configured.
-- `tool` and `model` come from data. MCP tools `mcp__<server>__<tool>` collapse to `mcp__<server>`. The first 100 tool names and 50 model names keep their names in order of appearance; the rest become `other`. Rows are not deleted, so named values usually remain. However, once the cap is full, a late projection row (`tool`) or late-committed row (`model`, where `recorded_at` is transaction start time) with an earlier timestamp can swap a name with `other`. The displaced series stops, the newly named series starts, and `other` may jump or look like a reset.
-- Tests: the cardinality test checks label names, absence of id-shaped values, and caps.
+- The ids of sessions, turns, users, API keys, and agents are never labels. See the cost per agent with `GET /v1/usage/*`.
+- `agent` is the agent's slug. With several workspaces, the same slug shares one series.
+- `code` is one of `200`, `400`, `401`, `408`, `413`, `429`, `500`, `503`, and `other`. For `werft_egress_authorizer_refusals_total` it is only `401` or `409`.
+- Up to 100 `tool` names and 50 `model` names appear, and the rest become `other`. MCP tools count as one `mcp__<server>` per server.
 
+<a id="compose-지표와의-대응" />
+<a id="mapping-to-compose-metrics" />
 <a id="로그로-세는-지표" />
 ## Metrics counted from logs
 
-These values are in the logs, not in Prometheus. A log line carries the name in `metric` and the number in `value`. Filter on `metric` in the tool that collects the worker and control-host logs.
+These values are in the worker and control-host logs, not in Prometheus. In a log line, `metric` is the name and `value` is the number.
 
 | `metric` | Logged by | Value | Fields to split by |
 |---|---|---|---|
@@ -267,7 +277,7 @@ These values are in the logs, not in Prometheus. A log line carries the name in 
 | `session_reattach_seconds` | control-host | Seconds from a worker giving a session back to the next claim | none |
 | `storage_unavailable_total` | control-host | `1`, when an API request answers 503 because of the object store | `route_template` |
 
-The `reason` of `workspace_reuse_declined` is one of these only. A start that takes the folder as it is logs no such line and counts only as `start_kind="reuse"`.
+The `reason` of `workspace_reuse_declined` is one of these.
 
 | `reason` | Meaning |
 |---|---|
@@ -282,17 +292,3 @@ The `reason` of `workspace_reuse_declined` is one of these only. A start that ta
 | `other_checkpoint` | The checkpoint being restored is not the sealed one |
 | `attach_failed` | The folder was taken as it is, an additional repository could not be fetched, and the checkpoint was restored |
 | `error` | Checking or tidying the folder failed (`worker.workspace.reuse_failed` in the worker log) |
-
-<a id="compose-지표와의-대응" />
-## Mapping to Compose metrics
-
-The Compose Datadog overlay produces similar values through PostgreSQL custom queries ([Datadog guidance](/run-server/self-hosting/observability#3-datadog-agent-감시-구성), `infra/datadog/conf.d/postgres.d/conf.yaml`). Kubernetes installations can use the metrics here.
-
-| Compose (DB query) | This contract |
-|---|---|
-| `werft.queue.oldest_age_seconds` | `werft_input_queue_oldest_age_seconds` (same meaning) |
-| `werft.provider.cost_usd_1h` | `increase(werft_provider_cost_usd_total[1h])` |
-| `werft.provider.unmetered_tokens_1h` | Sum of `increase(werft_provider_tokens_total{priced_by="unmetered"}[1h])` |
-| `werft.provider.fallback_pricing_count_1h` | No equivalent (instead of call counts, use tokens with `priced_by="unknown"`, which carry no cost, and costs/tokens with the older `fallback`) |
-| `werft.turn.outcome_unknown_count` | No equivalent. `werft_turns_outcome_unknown` is the current remaining count, not the count created in the last 5 minutes |
-| `werft.checkpoint.pending_age_seconds`, `werft.lease.stale_count` | No equivalents |
