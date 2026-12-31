@@ -61,6 +61,8 @@ export function createMentionRequesterCheck(
           throw error;
         });
       if (user === null) return "requester_unconfirmed";
+      // Of the person, not of the place, which others may still ask in.
+      if (user.deleted === true) return "requester_not_allowed";
       const decided = await authorizeSlackInput(deps, {
         event: { appId, teamId: message.teamId, agentId },
         user,

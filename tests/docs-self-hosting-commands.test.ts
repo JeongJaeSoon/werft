@@ -70,8 +70,8 @@ describe("self-hosting command fixtures", () => {
   test("the published-chart kind trial needs no repository checkout", () => {
     for (const suffix of ["", ".en", ".ja"]) {
       const text = readFileSync(join(root, `try-locally${suffix}.mdx`), "utf8");
-      const start = text.indexOf("### 2.");
-      const end = text.indexOf("### 3.", start);
+      const start = text.indexOf("## 2.");
+      const end = text.indexOf("## 3.", start);
       expect(start).toBeGreaterThan(-1);
       expect(end).toBeGreaterThan(start);
       const section = text.slice(start, end);
@@ -97,7 +97,7 @@ describe("self-hosting command fixtures", () => {
     for (const suffix of ["", ".en", ".ja"]) {
       const path = `try-locally${suffix}`;
       const text = readFileSync(join(root, `${path}.mdx`), "utf8");
-      const step3 = text.slice(text.indexOf("### 3."), text.indexOf("### 4."));
+      const step3 = text.slice(text.indexOf("## 3."), text.indexOf("## 4."));
       expect(step3).toContain(
         'helm pull oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" --untar --untardir werft-chart',
       );
@@ -122,8 +122,8 @@ describe("self-hosting command fixtures", () => {
   // An agent running the install is stopped by any command that names the
   // env file, so step 2 runs init-config, which needs no file name.
   test.each([
-    ["single-server", "### 2.", "### 3."],
-    ["try-locally", "### 4.", "#### "],
+    ["single-server", "## 2.", "## 3."],
+    ["try-locally", "## 4.", "### "],
   ] as const)(
     "%s makes the env file with init-config, naming no env file",
     (page, startMarker, endMarker) => {

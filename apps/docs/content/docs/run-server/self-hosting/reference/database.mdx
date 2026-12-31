@@ -7,7 +7,7 @@ audience: "DB 운영자"
 outcome: "역할별 연결 예산과 timeout을 확인한다"
 ---
 
-**PostgreSQL 16을 쓰고, 앱은 표를 바꿀 수 없는 role `werft_app`으로 붙인다.** superuser 계정은 운영자와 migrate만 쓴다. 연결이 모자라거나 문장이 느리면 [느린 DB 찾기](/run-server/self-hosting/diagnose-database)를 본다.
+**PostgreSQL 16을 쓰고, 앱은 표를 바꿀 수 없는 role `werft_app`으로 붙인다.** superuser 계정은 운영자와 migrate만 쓴다. 연결이 모자라거나 문장이 느리면 [느린 DB 찾기](/run-server/self-hosting/recover#slow-database)를 본다.
 
 <a id="계약" />
 
@@ -79,7 +79,7 @@ log_line_prefix = '%m [%p] %u@%d '
 
 - 읽기까지 남기려면 `pgaudit.log`에 `read`를 더한다. 줄이 크게 는다.
 - 형식이 틀린 값처럼 입력값을 인용하는 `ERROR` 줄은 이 값으로도 남는다. 빼려면 `log_min_messages = 'log'`를 더한다. 그러면 `ERROR` 줄이 모두 사라진다.
-- [DB 지연 진단](/run-server/self-hosting/diagnose-database)의 `log_min_duration_statement`와 `auto_explain` 같은 다른 확장은 SQL을 로그에 실을 수 있다.
+- [DB 지연 진단](/run-server/self-hosting/recover#slow-database)의 `log_min_duration_statement`와 `auto_explain` 같은 다른 확장은 SQL을 로그에 실을 수 있다.
 
 ## 역할별 연결 수
 
@@ -171,5 +171,5 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_cata
 
 ## 다음에 읽을 곳
 
-- [느린 DB 찾기](/run-server/self-hosting/diagnose-database): 느린 문장과 잠금을 찾는다
+- [느린 DB 찾기](/run-server/self-hosting/recover#slow-database): 느린 문장과 잠금을 찾는다
 - [백업과 복원](/run-server/self-hosting/backup-and-restore): DB와 bucket을 함께 백업한다

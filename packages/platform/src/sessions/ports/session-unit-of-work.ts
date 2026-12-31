@@ -23,6 +23,7 @@ import type {
   SESSION_CARRY_REFUSALS,
   SessionDetail,
   SessionExtension,
+  SessionId,
   SessionRefusedLimit,
   SessionSummary,
   SpecSource,
@@ -200,6 +201,10 @@ export type AcceptSessionInput = {
   // tasks are counted per conversation. Left out, none (a standalone
   // session).
   parentConversationId?: ConversationId;
+  // The person's or the team's talk with the agent whose thread the session is
+  // from its start; refused (`talk_closed`) unless it is open to the requester.
+  // A team's is no parent: its sessions are the managing team's to see.
+  talkId?: ConversationId;
   // A preview: the write refuses it unless the requester, a person, still
   // manages the release's agent over the locked rows.
   preview?: true;
@@ -231,7 +236,17 @@ export type AcceptSessionInput = {
    * was shown them just before. Which of them go, and whether the requester
    * still sees that session, is judged again over its locked row.
    */
-  carry?: { sessionId: string; turns: readonly CarriedTurn[] };
+  carry?: {
+    sessionId: string;
+    turns: readonly CarriedTurn[];
+    /**
+     * The new session is the next thread of the same conversation, one that
+     * goes on from this ended one: `askedOf` is the thread the person spoke
+     * in, which this one may come after. Where they already see a thread that
+     * goes on from it, none is made (`continued`).
+     */
+    thread?: { askedOf: string; viewer: SessionViewer };
+  };
   // The session does work another agent handed on: the handoff's id. Who
   // handed it and from where is read from that record, held here.
   handoffId?: string;
@@ -256,6 +271,10 @@ export type CarryRefusal =
 
 export type AcceptSessionResult =
   | { outcome: "carry_refused"; reason: CarryRefusal }
+  /** Of `carry.thread`: `sessionId` goes on from it already. */
+  | { outcome: "continued"; sessionId: SessionId }
+  /** Of `talkId`: the requester may not speak there (any more). */
+  | { outcome: "talk_closed" }
   /** The handoff no longer waits for a session: its giver was stopped. */
   | { outcome: "handoff_ended" }
   /** `status` is where the fork stands; null when the owner has no such fork. */

@@ -21,6 +21,7 @@ import {
   type ProposalPressStage,
   proposalPressStage,
 } from "../testing/proposal-press.ts";
+import { hasAssistantIn } from "./scheduled-work.ts";
 import { slackHome } from "./slack-home.ts";
 
 let client: PGlite;
@@ -137,6 +138,14 @@ test("[보안] the assistant's tab lists and pauses a person's own routines, and
   };
   expect(await shownTo(me)).toMatchObject([row]);
   expect(await shownTo(me, stage.agentId)).toEqual([]);
+  for (const [agentId, ofAssistant] of [
+    [assistantId, true],
+    [stage.agentId, false],
+  ] as const) {
+    expect(await home.work(confirmed(me), at(me, agentId))).toMatchObject({
+      ofAssistant,
+    });
+  }
   for (const person of [other, owner]) {
     expect(await shownTo(person)).toEqual([]);
     expect(
@@ -153,3 +162,17 @@ test("[보안] the assistant's tab lists and pauses a person's own routines, and
   expect(await pause()).toBe("unchanged");
   expect(await shownTo(me)).toMatchObject([{ ...row, paused: true }]);
 }, 30_000);
+
+test("a person is sent to the assistant only while they may use it", async () => {
+  const has = () => hasAssistantIn(db)(stage.workspaceId, me.userId);
+  const openTo = (scope: string) =>
+    client.query(
+      `INSERT INTO agent_usage (agent_id, workspace_id, scope) VALUES ($1, $2, $3)
+       ON CONFLICT (agent_id) DO UPDATE SET scope = excluded.scope`,
+      [assistantId, stage.workspaceId, scope],
+    );
+  await openTo("workspace");
+  expect(await has()).toBe(true);
+  await openTo("private");
+  expect(await has()).toBe(false);
+});

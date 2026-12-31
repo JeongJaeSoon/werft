@@ -117,6 +117,8 @@ import {
   countAuditEventsQuerySchema,
   countAuditEventsResponseSchema,
   countSessionsQuerySchema,
+  continueSessionRequestSchema,
+  continueSessionResponseSchema,
   countSessionsResponseSchema,
   createAchievementCategoryRequestSchema,
   createAchievementTypeRequestSchema,
@@ -446,6 +448,12 @@ import {
   postSessionAnswerResponseSchema,
   postSessionMessageRequestSchema,
   postSessionMessageResponseSchema,
+  postTeamTalkMessageRequestSchema,
+  postTeamTalkMessageResponseSchema,
+  readTeamTalkQuerySchema,
+  readTeamTalkResponseSchema,
+  listTeamThreadsQuerySchema,
+  listTeamThreadsResponseSchema,
   pressRoutineCardRequestSchema,
   pressRoutineCardResponseSchema,
   previewConversationHidingQuerySchema,
@@ -521,6 +529,7 @@ import {
   readDmTalkResponseSchema,
   readDmTopicQuerySchema,
   readDmTopicResponseSchema,
+  readSessionConversationResponseSchema,
   readyResponseSchema,
   receiptAcceptedResponseSchema,
   receiptIdParamsSchema,
@@ -831,6 +840,7 @@ const requestComponents = {
   ReplaceWorkspacePermissionsRequest: replaceWorkspacePermissionsRequestSchema,
   CreateSessionRequest: createSessionRequestSchema,
   CarrySessionRequest: carrySessionRequestSchema,
+  ContinueSessionRequest: continueSessionRequestSchema,
   ListSessionsQuery: listSessionsQuerySchema,
   ListAgentsQuery: listAgentsQuerySchema,
   ListRoutineCardsQuery: listRoutineCardsQuerySchema,
@@ -859,6 +869,8 @@ const requestComponents = {
   ReadDmTopicQuery: readDmTopicQuerySchema,
   ReadDmTalkQuery: readDmTalkQuerySchema,
   ListDmThreadsQuery: listDmThreadsQuerySchema,
+  ReadTeamTalkQuery: readTeamTalkQuerySchema,
+  ListTeamThreadsQuery: listTeamThreadsQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
   ListMemoryHeldRevisionsQuery: listMemoryHeldRevisionsQuerySchema,
   ListMyTeamsQuery: listMyTeamsQuerySchema,
@@ -1067,6 +1079,8 @@ const responseComponents = {
   PostSessionMessageResponse: postSessionMessageResponseSchema,
   ListTurnsResponse: listTurnsResponseSchema,
   ListCarriedTurnsResponse: listCarriedTurnsResponseSchema,
+  ContinueSessionResponse: continueSessionResponseSchema,
+  ReadSessionConversationResponse: readSessionConversationResponseSchema,
   TurnSummary: turnSummarySchema,
   TurnDetail: getTurnResponseSchema,
   SseEvent: sseEventSchema,
@@ -1485,6 +1499,10 @@ const responseComponents = {
   MoveDmMessageResponse: moveDmMessageResponseSchema,
   StartDmTaskDraftRequest: startDmTaskDraftRequestSchema,
   StartDmTaskDraftResponse: startDmTaskDraftResponseSchema,
+  ReadTeamTalkResponse: readTeamTalkResponseSchema,
+  ListTeamThreadsResponse: listTeamThreadsResponseSchema,
+  PostTeamTalkMessageRequest: postTeamTalkMessageRequestSchema,
+  PostTeamTalkMessageResponse: postTeamTalkMessageResponseSchema,
   ListMemoryHarvestRefusalsResponse: listMemoryHarvestRefusalsResponseSchema,
   ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
   MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
@@ -7951,6 +7969,81 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/sessions/{id}/conversation",
+    operationId: "readSessionConversation",
+    tag: "Sessions",
+    summary: "The conversation a session is a thread of",
+    description:
+      "Says which conversation the session is a thread of: a team's talk with an agent, the caller's own DM or a Slack channel, whether the session was asked for there, came of a routine or a proposal, or was handed over by another agent. Also the threads next to it, the ended one it goes on from and the newest that goes on from it, and whether `POST /v1/sessions/{id}/continue` could go on from it. Whoever can read the session reads it. For a conversation the caller may not see now, the answer is that of a session no conversation asked for, and a thread the caller may not see is left out. A signed-in person only; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ReadSessionConversationResponse",
+      description: "Where the session belongs, as the caller sees it now.",
+      example: {
+        conversation: {
+          id: "019a0000-0000-7000-8000-0000000000b1",
+          kind: "team",
+          agent_id: EXAMPLE_AGENT_ID,
+          topic_id: "019a0000-0000-7000-8000-0000000000d2",
+          team: { id: EXAMPLE_TEAM_ID, name: "Support" },
+          channel: null,
+        },
+        continues: null,
+        continued_by: null,
+        going_on: { refused: null, giver_session_id: null, not_carried: null },
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/sessions/{id}/continue",
+    operationId: "continueSession",
+    timeZone: true,
+    tag: "Sessions",
+    summary: "Say more in a thread, whether or not its work ended",
+    description:
+      "Queues `message` in the session while it takes messages. Once its work ended, the message goes to the thread that goes on from it in the same conversation: the newest one the caller sees, which may itself have ended and be gone on from, or a new session started with it. `session_id` names the session that took it. The new session is judged by what the caller may do now: nothing that was allowed in the ended one comes along, nor do its files, tool calls, model or repositories. It takes along what people wrote and the agent answered, unless people who cannot read that would see it there; `not_carried` then says so. Two people who go on from one thread at once write in the same new one. The `Idempotency-Key` covers the whole request, so sent again it answers the session that took the message before. `GET /v1/sessions/{id}/conversation` says beforehand what stands against it. A signed-in person only; API keys are refused before the body is read.",
+    auth: "session",
+    body: "ContinueSessionRequest",
+    requestExample: { message: "Now do the same for the second report." },
+    success: {
+      status: 201,
+      schema: "ContinueSessionResponse",
+      description: "The message is stored as a turn of `session_id`.",
+      example: {
+        session_id: EXAMPLE_SESSION_ID,
+        turn_id: "1",
+        receipt_id: EXAMPLE_RECEIPT_ID,
+        created: true,
+        not_carried: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 422, 503],
+    errorCodes: {
+      400: ["BAD_REQUEST"],
+      403: ["FORBIDDEN", "GITHUB_REFUSED"],
+      409: [
+        "IDEMPOTENCY_CONFLICT",
+        "AGENT_SETTINGS_UNAVAILABLE",
+        "AGENT_NOT_RUNNABLE",
+        "SOURCE_DELETED",
+        "REQUEST_STALE",
+      ],
+      413: ["PAYLOAD_TOO_LARGE", "STORAGE_LIMIT_EXCEEDED"],
+    },
+    errorNotes: {
+      FORBIDDEN:
+        "`details.reason_code` says why: `no_conversation` (the session is no thread of a conversation the caller may write in), `slack_thread` (it is a thread of a Slack channel, where more is said in Slack), `preview` (a preview session), `talk_closed` (the conversation takes no new work from the caller now), `agent_private` (the caller cannot use the agent), `agent_deleted`, `terminated` or `requester_inactive`.",
+      SOURCE_DELETED:
+        "The Slack message the session began from was deleted. Words that rest on another deleted message do not refuse it: they are left out of the new thread.",
+      UNSUPPORTED_CAPABILITY:
+        "Another agent handed the session its work (`handed_work`; `details.giver_session_id` names that agent's session when it was handed over in one), or the agent's settings cannot run a new session, as for `POST /v1/sessions`.",
+    },
+  },
+  {
+    method: "get",
     path: "/v1/sessions/{id}/turns/{turn_id}",
     operationId: "getSessionTurn",
     tag: "Messages & turns",
@@ -12592,7 +12685,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "What agents are watching, newest first",
     description:
-      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something the agent waits for (`target`): on GitHub, the checks of a commit (`target.commit_sha`) or, where that is null, of a pull request's newest commit, a review of a pull request, or its merge; or, with `target.kind` `slack_reply`, a member's reply in the Slack thread it was set in, where `repository`, `pull_request_number`, `commit_sha`, `branch` and `url` are null. When it happens, the server starts the next turn of the session it was set in. One set in a Slack thread by an agent called there has a null `session_id`: the agent goes on in that thread (`slack_thread`), with no session. On GitHub, `target.pull_request_number` is null where the commit has no pull request; on a wait armed before an update it can also be a push whose pull request was never opened, and `target.branch` names its branch then. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session or the thread (`same_failure`), once the agent has monthly budget again (`budget`), once the session limit is raised (`session_limit`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). One an emergency stop of the agent, the channel or the workspace holds (`emergency_stopped`) does not go on when the stop is lifted: it does once a person who may give the agent that work calls it in the thread, or writes in the session or resumes it, and it then reads how things stand once. Its `expires_at` runs on meanwhile; past it the wait ends as `expired`, still with that `held_reason`, and no one is told. For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed or another took over its pull request, or in a thread the post that asked was deleted or the agent left the channel), `channel_shared` (another organization shares the thread's channel now), `repository_gone` (the agent may no longer read the repository for the thread), `asker_gone` (the person who asked may no longer use the agent or the session), `needs_person` or `restarted` (a person started the session over; GET /v1/sessions/{id}/restarts lists it to be armed again). Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's owners, the agent's managers and the people in its managing team and additional teams see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, whoever may read that session sees all of its rows, whoever asked for them and also when they may not see its agent: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait with `follows` true is on a pull request that is its session's work: the session goes on by itself with each review that has comments and with failed checks of a commit it pushed. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session (null where the agent went on in a thread), `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review, or a reply by a guest or someone of another organization), `already_a_turn` (the reply started a turn of its own, and the wait ended with it), `superseded` (the agent set the same wait again before going on from it, or a reply came before a person had it go on after an emergency stop), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), `needs_person` (the person who asked was told instead), or, on a pull request the session follows, `nothing_to_do` (checks that passed, or an approval with no words), `not_own_commit` (checks of a commit someone else pushed), `fix_limit` (three fixes in a row failed) or `commit_limit` (the same commit failed twice before, and it went on from both); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it), `comment` (its author; it starts no turn and goes with the next one) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through, or, as `server_updated`, is not known to have. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
+      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something the agent waits for (`target`): on GitHub, the checks of a commit (`target.commit_sha`) or, where that is null, of a pull request's newest commit, a review of a pull request, or its merge; or, with `target.kind` `slack_reply`, a member's reply in the Slack thread it was set in, where `repository`, `pull_request_number`, `commit_sha` and `url` are null. When it happens, the server starts the next turn of the session it was set in. One set in a Slack thread by an agent called there has a null `session_id`: the agent goes on in that thread (`slack_thread`), with no session. On GitHub, `target.pull_request_number` is null where the commit has no pull request; on a wait armed before an update it can also be a push whose pull request was never opened. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session or the thread (`same_failure`), once the agent has monthly budget again (`budget`), once the session limit is raised (`session_limit`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). One an emergency stop of the agent, the channel or the workspace holds (`emergency_stopped`) does not go on when the stop is lifted: it does once a person who may give the agent that work calls it in the thread, or writes in the session or resumes it, and it then reads how things stand once. Its `expires_at` runs on meanwhile; past it the wait ends as `expired`, still with that `held_reason`, and no one is told. For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed or another took over its pull request, or in a thread the post that asked was deleted or the agent left the channel), `channel_shared` (another organization shares the thread's channel now), `repository_gone` (the agent may no longer read the repository for the thread), `asker_gone` (the person who asked may no longer use the agent or the session), `needs_person` or `restarted` (a person started the session over; GET /v1/sessions/{id}/restarts lists it to be armed again). Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's owners, the agent's managers and the people in its managing team and additional teams see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, whoever may read that session sees all of its rows, whoever asked for them and also when they may not see its agent: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. A wait with `follows` true is on a pull request that is its session's work: the session goes on by itself with each review that has comments and with failed checks of a commit it pushed. A wait's `agent_id` is null for an agent the caller is not told of. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session (null where the agent went on in a thread), `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review, or a reply by a guest or someone of another organization), `already_a_turn` (the reply started a turn of its own, and the wait ended with it), `superseded` (the agent set the same wait again before going on from it, or a reply came before a person had it go on after an emergency stop), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), `needs_person` (the person who asked was told instead), or, on a pull request the session follows, `nothing_to_do` (checks that passed, or an approval with no words), `not_own_commit` (checks of a commit someone else pushed), `fix_limit` (three fixes in a row failed) or `commit_limit` (the same commit failed twice before, and it went on from both); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it), `comment` (its author; it starts no turn and goes with the next one) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through, or, as `server_updated`, is not known to have. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListWatchesQuery",
     success: {
@@ -13100,7 +13193,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Write to the agent in the caller's own DM",
     description:
-      "Writes a message from the signed-in person to the agent in their own DM: with `topic_id` null in the DM itself, one talk that goes on, otherwise in that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body`, `file_ids` and `topic_id` it answers the same message and starts no second turn; with another of any it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing; null and the talk's own topic are the same one. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. `file_ids` are the caller's uploads from POST /v1/files that go with it, up to 20; with one, `body` may be empty. Their names go under `body` on a line of their own and count toward its length. The conversation reads those names alone: a session it starts gets the files. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_settings`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.",
+      "Writes a message from the signed-in person to the agent in their own DM: with `topic_id` null in the DM itself, one talk that goes on, otherwise in that topic of the caller's DM with the agent. The DM is made on the first message. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body`, `file_ids` and `topic_id` it answers the same message and starts no second turn; with another of any, or once sent in another conversation with the agent, it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing; null and the talk's own topic are the same one. While one-to-one conversations are off, a key sent before answers 409 `dm_off` as a new one does, not its message. `body` is 1 to 16,000 characters, as a turn's input takes it, holding no NUL and no lone surrogate (400), which the database would not keep as sent. `file_ids` are the caller's uploads from POST /v1/files that go with it, up to 20; with one, `body` may be empty. Their names go under `body` on a line of their own and count toward its length. The conversation reads those names alone: a session it starts gets the files. A message taken is kept, and becomes a turn of its topic queued for the agent, paid from the agent's monthly budget; read GET /v1/agents/{id}/dm/topics/{topic_id} for its answer. The answer has the message's `id`, its `topic_id` and `seq` (from 1 in the topic), `mirror` (its Slack mirror: `pending`, or `not_target` with no Slack account linked) and `not_started`: null when its turn is queued, or why no turn started, in the words of the topic's read (`agent_paused`, `rollout_not_on`, `no_active_settings`, …); such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. Who may not use the agent is refused before anything is kept: 403 with `details.reason_code` `agent_private` when they may see the agent, 404 as for an agent never there when they may not. While the agent's one-to-one conversations are off it answers 409 `AGENT_NOT_RUNNABLE` with `details.reason_code` `dm_off` and keeps nothing, no DM made either. A signed-in person only; API keys are refused before the body is read.",
     auth: "session",
     body: "PostDmMessageRequest",
     requestExample: {
@@ -13129,7 +13222,7 @@ export const API_ROUTE_DECLARATIONS = [
       AGENT_NOT_RUNNABLE:
         "Here `details.reason_code` is `dm_off` (the agent's one-to-one conversations are off) or `agent_budget_zero` (its monthly budget is 0). Nothing is kept.",
       IDEMPOTENCY_CONFLICT:
-        "Here the key is `client_message_id`, sent before with another `body`, `file_ids` or `topic_id`.",
+        "Here the key is `client_message_id`, sent before with another `body`, `file_ids` or `topic_id`, or in another conversation with the agent.",
       REQUEST_STALE:
         "Here `details.reason_code` is `file_unavailable`: a file of `file_ids` is not the caller's own upload, or another message has it. Nothing is kept.",
       NOT_FOUND:
@@ -13220,6 +13313,179 @@ export const API_ROUTE_DECLARATIONS = [
       REVISION_CONFLICT:
         "Here the draft is not the one shown, or can no longer be started (`details.reason_code: task_draft_changed`): read the topic again.",
       NOT_FOUND: "The caller's DM with the agent has no such draft.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/team-talk",
+    operationId: "readTeamTalk",
+    tag: "Agents",
+    summary: "The agent's talk with the team that manages it",
+    description:
+      "What stands in the one talk the agent has with the team that manages it, the newest `limit` items (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Everyone inside the agent reads and writes in the same talk: those of its team, of a team added to it, its named managers and the workspace's owners. An item's `kind` is `message`, `answer` or `request`. A `message` has its `author`, `body`, `turns` and `not_started` as GET /v1/agents/{id}/dm/topics/{topic_id} gives a web message's, and `threads`: the threads it went to that the caller sees, empty for one answered in the talk. An `answer` is what a thread's work answered a message of the talk with, and a `request` a permission or a question it asked for one, `open` while it can still be answered; the work of a session the caller may not read is left out. `open` is true while the agent is still to answer: read again until it is false. A team has a talk of its own with the agent: once another team manages the agent its talk is the one read here, empty at first, and the one before is read again when its team manages the agent again. With nothing said yet, the page is empty and nothing is created. To anyone outside the agent, and for an agent no team manages, it answers 404. A signed-in person only; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ReadTeamTalkQuery",
+    success: {
+      status: 200,
+      schema: "ReadTeamTalkResponse",
+      description: "A page of the talk, oldest first.",
+      example: {
+        team: {
+          id: "019a0000-0000-7000-8000-000000000011",
+          name: "Platform",
+        },
+        topic_id: "019a0000-0000-7000-8000-0000000000d1",
+        items: [
+          {
+            kind: "message",
+            id: "019a0000-0000-7000-8000-0000000000e1",
+            author: {
+              id: "019a0000-0000-7000-8000-000000000021",
+              name: "Mina",
+            },
+            threads: [
+              {
+                topic_id: "019a0000-0000-7000-8000-0000000000d2",
+                session_id: "019a0000-0000-7000-8000-0000000000f1",
+              },
+            ],
+            sent_at: "2026-12-07T05:02:00.000Z",
+            body: "Compare the staging and production settings.",
+            body_state: null,
+            not_started: null,
+            turns: [],
+          },
+          {
+            kind: "answer",
+            id: "019a0000-0000-4000-8000-0000000000a1",
+            topic_id: "019a0000-0000-7000-8000-0000000000d2",
+            session_id: "019a0000-0000-7000-8000-0000000000f1",
+            turn_id: "1",
+            sent_at: "2026-12-07T05:09:00.000Z",
+            status: "completed",
+            text: "Two settings differ: …",
+          },
+        ],
+        next_cursor: null,
+        open: false,
+        rollout_on: true,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/team-talk/threads",
+    operationId: "listTeamThreads",
+    tag: "Agents",
+    summary: "The threads of the agent's talk with its team",
+    description:
+      "The work asked for in the agent's talk with its team, and in the Slack channels it is in, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for an answer the caller may give), then `working` (it runs, is queued, or waits for someone else), then `resting`, each the latest `last_activity_at` first. With `group`, that group alone. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. `session` is the work with its title and what a session's summary says of its state. `place` says where it was asked for: `talk` with its `topic_id`, or `channel` with the channel's `id` and its `name`, null while it is not known. `counts` says how many there are in each group whatever `group` and the page are; `resting` stops at 1,001, which says there are more than 1,000. A thread the caller may not see, and one an owner hid, is in no item, count or cursor. Work with no conversation, a person's own DM's and an API key's are not listed: GET /v1/sessions has them. To anyone outside the agent, and for an agent no team manages, it answers 404. A signed-in person only; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListTeamThreadsQuery",
+    success: {
+      status: 200,
+      schema: "ListTeamThreadsResponse",
+      description: "A page of the threads the caller sees.",
+      example: {
+        items: [
+          {
+            session: {
+              id: "019a0000-0000-7000-8000-0000000000f1",
+              title: "Staging and production settings",
+              status: "idle",
+              admission_state: "active",
+              pause_reason: null,
+              state: "idle",
+              awaiting: [],
+              last_turn_cut_off: false,
+              closed_unfinished: false,
+              background_work: null,
+            },
+            group: "resting",
+            started_at: "2026-12-07T05:02:00.000Z",
+            last_activity_at: "2026-12-07T05:09:00.000Z",
+            place: {
+              kind: "talk",
+              topic_id: "019a0000-0000-7000-8000-0000000000d2",
+            },
+          },
+        ],
+        next_cursor: null,
+        counts: { waiting: 0, working: 0, resting: 1 },
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/team-talk/messages",
+    operationId: "postTeamTalkMessage",
+    timeZone: true,
+    tag: "Agents",
+    summary: "Write to the agent in its talk with its team",
+    description:
+      "Writes a message from the signed-in person to the agent in its talk with the team that manages it. The talk is made on the first message. Whoever may read the talk may write in it, and whether the agent takes one-to-one conversations is not asked. `client_message_id` keys the message per agent and person, with no expiry: sent again with the same `body` and `file_ids` it answers the same message and starts no second turn; with another of either, or once sent in another conversation with the agent, it answers 409 `IDEMPOTENCY_CONFLICT` and keeps nothing. `body` and `file_ids` are as POST /v1/agents/{id}/dm/messages takes them. A message taken is kept, and becomes a turn queued for the agent, paid from the agent's monthly budget: the agent answers it in the talk, says nothing where nothing is asked of it, or opens a thread, a session that the talk's readers see; read GET /v1/agents/{id}/team-talk for what came of it. `not_started` is null when its turn is queued, or why no turn started; such a message stays, and sending it again under its `client_message_id` once nothing stops it starts it. To anyone outside the agent, and for an agent no team manages, it answers 404 and keeps nothing. A signed-in person only; API keys are refused before the body is read.",
+    auth: "session",
+    body: "PostTeamTalkMessageRequest",
+    requestExample: {
+      client_message_id: "web-6f1c2a",
+      body: "How is the staging deploy configured?",
+    },
+    success: {
+      status: 201,
+      schema: "PostTeamTalkMessageResponse",
+      description:
+        "Taken, or the same message again for a `client_message_id` sent before with the same body and `file_ids`.",
+      example: {
+        id: "019a0000-0000-7000-8000-0000000000e1",
+        not_started: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: {
+      409: ["AGENT_NOT_RUNNABLE", "IDEMPOTENCY_CONFLICT", "REQUEST_STALE"],
+    },
+    errorNotes: {
+      AGENT_NOT_RUNNABLE:
+        "Here `details.reason_code` is `agent_budget_zero` (its monthly budget is 0). Nothing is kept.",
+      IDEMPOTENCY_CONFLICT:
+        "Here the key is `client_message_id`, sent before with another `body` or `file_ids`, or in another conversation with the agent.",
+      REQUEST_STALE:
+        "Here `details.reason_code` is `file_unavailable`: a file of `file_ids` is not the caller's own upload, or another message has it. Nothing is kept.",
+      NOT_FOUND:
+        "The caller is not inside the agent, no team manages it, or it is not there.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/team-talk/task-drafts/{turn_id}/start",
+    operationId: "startTeamTalkTaskDraft",
+    tag: "Agents",
+    summary: "Start the task a message's draft says in the team's talk",
+    description:
+      "Starts the work of the caller's own message in the agent's talk with its team whose turn's `task_draft` is `open`: a thread opens in the talk and is given `text`, letter for letter, as what the person asked. `text`, `draft` and the answer are as POST /v1/agents/{id}/dm/task-drafts/{turn_id}/start has them. Others who read the talk see the draft and may not start it: a turn that has no draft, or whose message is another person's, answers 404 alike. A signed-in person only; API keys are refused.",
+    auth: "session",
+    body: "StartDmTaskDraftRequest",
+    requestExample: {
+      draft:
+        "Update the staging deploy guide.\n\nThe guide names the new host.",
+      text: "Update the staging deploy guide.\n\nThe guide names the new host.",
+    },
+    success: {
+      status: 202,
+      schema: "StartDmTaskDraftResponse",
+      description: "Accepted: its session is about to open.",
+      example: { state: "accepted" },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here the draft is not the one shown, or can no longer be started (`details.reason_code: task_draft_changed`): read the talk again.",
+      NOT_FOUND: "The caller has no such draft in the talk.",
     },
     idempotent: false,
   },
@@ -14862,45 +15128,6 @@ export const API_ROUTE_DECLARATIONS = [
       example: SLACK_CONVERSATION_EXAMPLE,
     },
     errors: [401, 403, 404, 503],
-  },
-  {
-    method: "get",
-    path: "/v1/agents/{id}/slack/notice",
-    operationId: "getSlackNotice",
-    tag: "Agents",
-    summary: "Read the agent's conversation switch (old address)",
-    description:
-      "The old address of `GET /v1/agents/{id}/slack/conversation`, with the same answer. The next minor release removes it.",
-    deprecated: true,
-    auth: "session",
-    success: {
-      status: 200,
-      schema: "GetSlackConversationResponse",
-      description: "The agent's conversation switch.",
-      example: SLACK_CONVERSATION_EXAMPLE,
-    },
-    errors: [401, 403, 404, 503],
-  },
-  {
-    method: "post",
-    path: "/v1/agents/{id}/slack/notice/rollout",
-    operationId: "setConversationRollout",
-    tag: "Agents",
-    summary: "Change the agent's conversation switch (old address)",
-    description:
-      "The old address of `POST /v1/agents/{id}/slack/conversation/rollout`, with the same body, effect and answer. The next minor release removes it.",
-    deprecated: true,
-    auth: "session",
-    body: "SetConversationRolloutRequest",
-    requestExample: { rollout: "on" },
-    success: {
-      status: 200,
-      schema: "GetSlackConversationResponse",
-      description: "The switch after this change.",
-      example: { ...SLACK_CONVERSATION_EXAMPLE, rollout: "on" },
-    },
-    errors: [400, 401, 403, 404, 413, 503],
-    idempotent: false,
   },
   {
     method: "post",
@@ -18742,7 +18969,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.startsWith("/v1/agents/{id}/dm/messages/{message_id}/")) {
     return dmMessageParamsSchema;
   }
-  if (path === "/v1/agents/{id}/dm/task-drafts/{turn_id}/start") {
+  if (
+    path === "/v1/agents/{id}/dm/task-drafts/{turn_id}/start" ||
+    path === "/v1/agents/{id}/team-talk/task-drafts/{turn_id}/start"
+  ) {
     return dmTaskDraftParamsSchema;
   }
   if (path === "/v1/agents/{id}/conversation-turns/{turn_id}") {

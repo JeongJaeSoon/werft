@@ -143,6 +143,7 @@ async function world(released = false): Promise<WebInputTurnRequest> {
     });
   if (taken.outcome !== "taken") throw new Error(taken.outcome);
   return {
+    conversationKind: "dm",
     workspaceId,
     agentId,
     conversationId,

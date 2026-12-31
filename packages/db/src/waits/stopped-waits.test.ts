@@ -300,12 +300,10 @@ test("a time that passed is listed until the session sets another", async () => 
   expect(await ids()).toEqual([]);
 });
 
-test("one whose pull request never opened is listed with no number, until its branch is waited on again", async () => {
+test("one an earlier version armed, whose pull request never opened, is listed with no number and is replaced by no other", async () => {
   const late = await pushWait(db, world);
   await end(late, "expired", 10);
   expect(await listOf()).toMatchObject([{ id: late, pullRequestNumber: null }]);
-  await pushWait(db, world, { branch: `agent/${world.sessionId}-docs` });
+  await waitOn(7);
   expect(await ids()).toEqual([late]);
-  await pushWait(db, world, { pullRequestNumber: 7 });
-  expect(await ids()).toEqual([]);
 });

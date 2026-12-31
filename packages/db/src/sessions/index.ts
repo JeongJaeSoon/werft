@@ -192,7 +192,6 @@ export { launchable, launchRefusal, withinBudget } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
 export { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 export { lineCounts } from "./line-waits.ts";
-export { sessionEventArchiveColumns } from "./live-columns.ts";
 export {
   CHECKPOINT_OBJECTS_LOST_REASON,
   holdForLostCheckpoints,
@@ -238,6 +237,7 @@ export {
   answerableRequest,
   awaitingInputAt,
   awaitingOfSession,
+  publicStatusOfSessionIs,
   sessionNeedsInput,
   sessionStanding,
   takesAnswers,
@@ -245,11 +245,7 @@ export {
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
 export { postAuthorsSince } from "./post-authors-since.ts";
-export {
-  CREATE_SESSION,
-  lockConversationTurnInput,
-  SESSIONS_RESOURCE,
-} from "./postgres-unit-of-work.ts";
+export { CREATE_SESSION, SESSIONS_RESOURCE } from "./postgres-unit-of-work.ts";
 export {
   fillEmptyParents,
   isChosen,
@@ -368,6 +364,7 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
+export { threadLinksOf, wordsStayInside } from "./session-continuations.ts";
 export {
   type AtSaveNotice,
   type EndingNotice,
@@ -414,6 +411,7 @@ export {
   adoptParent,
   holdSessionKey,
   holdSessionNowait,
+  lockConversationTurnInput,
   lockSessionWhere,
   openSessionOfConversation,
   parentIs,
@@ -423,6 +421,7 @@ export {
   setTaskClosingIfNone,
   standaloneSession,
   syncTaskClosing,
+  threadOfTalk,
   turnInputHanded,
   turnInputHandedAs,
   turnSince,

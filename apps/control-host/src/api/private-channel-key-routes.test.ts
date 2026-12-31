@@ -388,6 +388,8 @@ const ROUTES: Record<string, Call> = {
   listSessionTurns: {},
   carrySession: { body: { message: "go on" } },
   previewSessionCarry: {},
+  continueSession: { body: { message: "go on" } },
+  readSessionConversation: {},
   listCarriedTurns: {},
   getSessionTurn: {},
   listSessionTurnToolCalls: {},
@@ -519,6 +521,8 @@ describe("a key on a private channel's session, over HTTP", () => {
 const NOT_FOR_THE_SHARE_TO_REFUSE: Record<string, string> = {
   setSessionShare: "only the session's holder shares it",
   carrySession: "a read of it: the new session is the reader's own",
+  continueSession:
+    "reads first; an open session refuses it (session-threads.test.ts), and the thread after an ended one is the caller's own",
   auditReadSession: "a read, the primary owner's with a reason",
   auditReadSessionToolCalls: "a read, the primary owner's with a reason",
   answerPendingRequest: "the approver table says who answers",

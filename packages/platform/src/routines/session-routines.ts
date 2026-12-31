@@ -14,6 +14,7 @@ import {
 import { aloneThere, outsidersRead } from "../sessions/index.ts";
 import type { SessionPlaceReaders } from "../sessions/ports/session-place-readers.ts";
 import type { WorkReadStore } from "../sessions/ports/work-store.ts";
+import { ownWorkAnswer } from "./own-work-how-to.ts";
 import { proposeRoutineTool } from "./propose-routine-definition.ts";
 import type {
   RoutineCards,
@@ -22,9 +23,11 @@ import type {
 } from "./routine-cards.ts";
 import { scheduledWorkTool } from "./scheduled-work-definition.ts";
 import {
+  CHANNEL_NOT_THERE,
   COVERS_READ_SO,
   cardUp,
   listZone,
+  type NamedChannel,
   ROUTINES_READ_SO,
   type RoutinesCovered,
   routineChangesOf,
@@ -81,6 +84,13 @@ export function sessionRoutinesPart(deps: {
     channelId: string,
   ): Promise<string | null>;
   timeZoneOf(person: Person): Promise<string | null>;
+  /** The channel by the name a person gave, if it may be told as `channelName` has it. */
+  channelNamed(
+    person: Omit<Person, "userId"> & { userId: string | null },
+    name: string,
+  ): Promise<NamedChannel>;
+  /** Whether the person has the assistant to ask instead. */
+  hasAssistant(workspaceId: string, userId: string): Promise<boolean>;
   /** The person as the console judges them. */
   callerOf(workspaceId: string, userId: string, requestId: string): Caller;
   consoleOrigin: string | null;
@@ -244,26 +254,53 @@ export function sessionRoutinesPart(deps: {
         const may = await turnThatMay(call, true);
         if ("refused" in may) return may.refused;
         const { turn } = may;
-        const { workspaceId, agentId, askers } = turn;
-        const thread = await deps.threadOf(call.sessionId);
-        if (thread === null) {
-          return errorResult(agentError("ROUTINE_NO_CHANNEL"));
-        }
+        const { workspaceId, agentId, audiences, askers } = turn;
         const [asker = ""] = askers;
-        const timeZone =
-          args.time_zone ??
-          (await deps.timeZoneOf({ workspaceId, agentId, userId: asker }));
+        const own = await deps.timeZoneOf({
+          workspaceId,
+          agentId,
+          userId: asker,
+        });
+        const thread = await deps.threadOf(call.sessionId);
+        if (args.channel === undefined && thread === null) {
+          const told = ownWorkAnswer(
+            args,
+            {
+              timeZone: own,
+              assistant: await deps.hasAssistant(workspaceId, asker),
+            },
+            now(),
+          );
+          return told === null
+            ? errorResult(agentError("SCHEDULE_UNCLEAR"))
+            : jsonResult(told);
+        }
+        const timeZone = args.time_zone ?? own;
         if (timeZone === null) {
           return errorResult(agentError("SCHEDULE_UNCLEAR"));
         }
+        const target =
+          args.channel === undefined
+            ? thread
+            : await deps.channelNamed(
+                {
+                  workspaceId,
+                  agentId,
+                  userId: aloneThere(audiences, askers),
+                },
+                args.channel,
+              );
+        if (target === null) return errorResult(CHANNEL_NOT_THERE());
+        if (target === "unavailable") return refused("unavailable");
         const { name, instructions, schedule, results_in } = args;
+        const here = target.channelId === thread?.channelId;
         return offerFor(turn, call, {
           act: "make",
           agentId,
           words: { name, instructions, schedule, timeZone },
-          bindingId: thread.bindingId,
-          channelId: thread.channelId,
-          threadTs: results_in === "thread" ? thread.threadTs : null,
+          bindingId: target.bindingId,
+          channelId: target.channelId,
+          threadTs: here && results_in === "thread" ? thread.threadTs : null,
           runTokenMax: null,
         });
       }),

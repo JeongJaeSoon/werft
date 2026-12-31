@@ -240,7 +240,6 @@ integration("installation settings", () => {
         },
         credentialSource: "stored",
         origin: "import",
-        autoMode: "supported",
       },
       {
         id: "borrower",
@@ -266,11 +265,6 @@ integration("installation settings", () => {
     );
     const snapshot = settingsSnapshot(opened);
     expect(Object.keys(snapshot.connections)).toEqual(["console_main"]);
-    // A judgement an older image left in the unused column reaches no one.
-    expect(
-      snapshot.connections.console_main === undefined ||
-        "auto_mode" in snapshot.connections.console_main,
-    ).toBe(false);
 
     expect((await store.read()).stored.size).toBe(0);
     const keyless = await createPostgresInstallationSettingsStore(

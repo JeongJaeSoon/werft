@@ -40,7 +40,8 @@ export type TakeWebInputResult =
   | { outcome: "taken"; receipt: WebInputReceipt }
   // The key was taken before with the same text, files and topic: that receipt
   // again. Null and a topic id differ, even the topic the null one opened; a
-  // DM's own talk is named either way.
+  // DM's own talk is named either way. A topic of another conversation is
+  // never the same.
   | { outcome: "replayed"; receipt: WebInputReceipt }
   | { outcome: "body_mismatch" }
   | { outcome: "topic_mismatch" }

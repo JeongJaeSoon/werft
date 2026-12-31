@@ -251,7 +251,6 @@ async function commenting({
     agentId,
     workspaceId,
     repositories: ["sample-app"],
-    pushApproval: true,
     features: GITHUB_FEATURES_NONE,
     actionsAllow: [],
   });

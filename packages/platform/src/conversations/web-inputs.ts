@@ -6,6 +6,7 @@ import {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
   type ConversationInputId,
+  type ConversationKind,
   type ConversationRollout,
   type ConversationTopicId,
   type ConversationTurnDecision,
@@ -36,17 +37,22 @@ export type ConversationPostGrant = {
 
 export type WebInputPlace =
   | { kind: "dm" }
+  | { kind: "team"; managingTeamId: string }
   | { kind: "channel"; teamId: string; channelId: string };
 
-/** What a web input's turn may decide: what its person's may in Slack. */
+/**
+ * What a web input's turn may decide: what its person's may in Slack, in
+ * their DM and in their team's talk alike.
+ */
 export const WEB_INPUT_TURN_DECISIONS: readonly ConversationTurnDecision[] =
   conversationDecisionTools("user", "dm");
 
-/** A web input taken, to become a turn of its topic in the person's DM. */
+/** A web input taken, to become a turn of its topic. */
 export type WebInputTurnRequest = {
   workspaceId: string;
   agentId: string;
   conversationId: ConversationId;
+  conversationKind: ConversationKind;
   topicId: ConversationTopicId;
   inputId: ConversationInputId;
   /** Who wrote it, signed in: the turn's requester. */
@@ -60,7 +66,9 @@ export type WebInputTurnStart =
   // The input is a turn already: the request came again.
   | { outcome: "duplicate" }
   | { outcome: "unknown_agent" }
-  // Not the agent's DM, or the topic not the conversation's.
+  // The team's talk is not open to who wrote it (any more).
+  | { outcome: "talk_closed" }
+  // Not the agent's DM or team talk, or the topic not the conversation's.
   | { outcome: "unknown_conversation" }
   | { outcome: "unknown_input" }
   // Paused or archived.
@@ -97,6 +105,7 @@ export type WebInputTurnStanding = {
   agent: {
     status: AgentStatus;
     rollout: ConversationRollout;
+    /** Of a team's talk, true: the setting is no word on it. */
     dmEnabled: boolean;
   } | null;
   release: boolean;
@@ -287,22 +296,13 @@ export function createWebInputService(deps: {
       return { outcome: "refused", reason: "not_member" };
     }
     const place = input.place;
-    const conversation = await deps.conversations.findOrCreateConversation(
-      place.kind === "channel"
-        ? {
-            kind: "channel",
-            workspaceId: input.workspaceId,
-            agentId: input.agentId,
-            teamId: place.teamId,
-            channelId: place.channelId,
-          }
-        : {
-            kind: "dm",
-            workspaceId: input.workspaceId,
-            agentId: input.agentId,
-            personUserId: input.requesterUserId,
-          },
-    );
+    const conversation = await deps.conversations.findOrCreateConversation({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      ...(place.kind === "dm"
+        ? { kind: "dm", personUserId: input.requesterUserId }
+        : place),
+    });
     if (
       input.grant.conversationId.toLowerCase() !== conversation.id.toLowerCase()
     ) {
@@ -337,6 +337,7 @@ export function createWebInputService(deps: {
           workspaceId: input.workspaceId,
           agentId: input.agentId,
           conversationId: conversation.id,
+          conversationKind: place.kind,
           topicId: taken.receipt.topicId,
           inputId: taken.receipt.inputId,
           requesterUserId: input.requesterUserId,
