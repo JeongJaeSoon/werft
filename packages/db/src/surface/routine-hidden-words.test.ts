@@ -504,6 +504,23 @@ describe("[보안] a routine's card", () => {
     expect(same.outcome).toBe("shown");
   });
 
+  test("pressed, is on record as changing the words wherever a part was hidden in them", async () => {
+    const said = async (text: string, words: string, unread = false) => {
+      const { id } = await made(text);
+      const card = await shownCard("editor", change(id, words));
+      failing = unread;
+      await press("editor", card);
+      failing = false;
+      return (await receiptsOf(id)).includes('"instructions"');
+    };
+    const value = customer();
+    const text = `고객 ${value} 현황`;
+    expect(await said(text, text)).toBe(true);
+    expect(await said(text, `고객 ${customer()} 현황`)).toBe(true);
+    expect(await said(text, text, true)).toBe(true);
+    expect(await said("현황", "현황")).toBe(false);
+  });
+
   test("of a new routine shows its maker what it showed them", async () => {
     const value = customer();
     const card = await shownCard("editor", {
