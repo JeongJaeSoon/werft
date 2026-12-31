@@ -12,7 +12,7 @@ import {
   PageHeader,
   type PageHeaderProps,
 } from "./page-header.tsx";
-import { FIT } from "./settings-fit.ts";
+import { FIT, FIT_BODY } from "./settings-fit.ts";
 
 export type PageFrameProps = ComponentProps<"div"> & {
   /** `settings`: the page keeps to one reading column at the frame's left. */
@@ -84,7 +84,7 @@ export function Page({ children, ...header }: PageProps): JSX.Element {
           data-slot="page-body"
           className={cn(
             "flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]",
-            FIT,
+            FIT_BODY,
           )}
         >
           {children}

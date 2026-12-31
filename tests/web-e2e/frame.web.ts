@@ -263,17 +263,36 @@ function broken(width: number): string[] {
   return bad;
 }
 
-/** What of a settings page is not on its one column's edges, in words. */
-function offColumn(column: number): string[] {
+/**
+ * What of a settings page is not on its one column's edges, in words. From
+ * 1280px a contents list stands to the left of the column, which is then
+ * `beside` wide.
+ */
+function offColumn([alone, beside]: readonly [number, number]): string[] {
   const bad: string[] = [];
   const at = (part: Element) => part.getBoundingClientRect();
   const head = document.querySelector("main [data-slot=page-header]");
   const body = document.querySelector("main [data-slot=page-body]");
   if (!head || !body) return ["no page"];
-  const { left } = at(body);
+  let column = alone;
+  let { left } = at(body);
+  const list = body.querySelector("[data-slot=side-nav]");
+  if (list && innerWidth >= 1280) {
+    column = beside;
+    if (Math.abs(at(list).left - left) > 1)
+      bad.push(`its contents list at ${at(list).left}`);
+    left = at(list).right + 32;
+    const words = list.nextElementSibling as Element;
+    if (Math.abs(at(words).left - left) > 1)
+      bad.push(`its words at ${at(words).left}`);
+    if (at(list).top > at(words).top + 1) bad.push("its list under its words");
+  }
   // On a phone the header line says the title and the head is not drawn.
-  for (const part of [head, body])
-    if (at(part).width > 2 && Math.abs(at(part).width - column) > 1)
+  for (const [part, wide] of [
+    [head, alone],
+    [body, at(body).left === left ? column : column + 232],
+  ] as const)
+    if (at(part).width > 2 && Math.abs(at(part).width - wide) > 1)
       bad.push(`${(part as HTMLElement).dataset.slot} of ${at(part).width}`);
   const cards = [...body.querySelectorAll("section, .shadow-card")].filter(
     (part) =>
@@ -334,28 +353,34 @@ describe("one frame on every screen of the menus", () => {
     ALL_SCREENS_MS,
   );
 
-  // The contents list stands beside the column, so it leaves the list room.
   test.each([
-    [1440, 896],
-    [1280, 749],
-    [390, 358],
+    [1440, 896, 896],
+    [1280, 896, 749],
+    [390, 358, 358],
   ])(
-    "at %d px every settings page is one column of %d px",
-    async (width, column) => {
+    "at %d px every settings page is one column of %d px, %d px beside its contents list",
+    async (width, alone, beside) => {
       const found: string[] = [];
+      let lists = 0;
       await spread(
         SETTINGS,
         4,
         async (page, path) => {
           await page.goto(`${site.url}${path}`);
           await settle(page);
-          for (const what of await page.evaluate(offColumn, column))
+          const held = await page.locator("[data-slot=side-nav]").count();
+          lists += held;
+          for (const what of await page.evaluate(offColumn, [
+            alone,
+            beside,
+          ] as const))
             if (!(STARTS_LOWER.includes(path) && what.startsWith("a name at")))
               found.push(`${path}: ${what}`);
         },
         () => newPage(width),
       );
       expect(found.sort()).toEqual([]);
+      expect(lists).toBeGreaterThan(5);
     },
     ALL_SCREENS_MS,
   );
