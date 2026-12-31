@@ -20,6 +20,7 @@ import {
   conversationTurnQueueKey,
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
+import { takeWords } from "./work-reads.ts";
 
 // A routine's run in its thread's line: a conversation turn of origin
 // `routine_run` for routine `requester_id`, and its queue row, whose input
@@ -133,6 +134,13 @@ export function createPostgresRoutineRunTurns(
             ${input.topicId}::uuid, 'routine_run', 'running', 'routine',
             ${input.routineId}, ${input.releaseId},
             ${input.installationId}::uuid)`);
+        // It says what the routine does, to its thread's later turns too.
+        const { routineId } = input;
+        await takeWords(
+          tx,
+          { turnId },
+          { sessions: [], routines: [routineId] },
+        );
         // Sealed as the queue seals a turn, under its own row alone.
         const sealed = sealWithKey(
           key,

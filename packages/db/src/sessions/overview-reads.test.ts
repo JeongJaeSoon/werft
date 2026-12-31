@@ -617,6 +617,31 @@ describe("the overview", () => {
     ]);
   });
 
+  test("a guest is told of no routine made of a package update, a member as before", async () => {
+    const owner = readerOf("owner");
+    const guest = { publicIn: [], dms: false };
+    const named = eq(schema.routines.name, "missed");
+    const seenBy = async (viewer: typeof owner.viewer) =>
+      (await store().read({ ...owner, viewer }, since)).stopped_routines.map(
+        ({ name }) => name,
+      );
+    const all = ["channel shared", "ignored", "missed", "team changed"];
+    const told = { work_id: randomUUID(), channel_ids: [], told_words: true };
+    expect(await seenBy({ ...owner.viewer, guest })).toEqual(all);
+    await db
+      .update(schema.routines)
+      .set({ toldUpdates: [told] })
+      .where(named);
+    try {
+      expect(await seenBy(owner.viewer)).toEqual(all);
+      expect(await seenBy({ ...owner.viewer, guest })).toEqual(
+        all.filter((name) => name !== "missed"),
+      );
+    } finally {
+      await db.update(schema.routines).set({ toldUpdates: null }).where(named);
+    }
+  });
+
   test("someone inside an agent without staffing it is told nothing of it", async () => {
     expect(await store().read(readerOf("asker"), since)).toMatchObject({
       day: { finished: 0, failed: 0, replies: 0, running: 0, queued: 0 },

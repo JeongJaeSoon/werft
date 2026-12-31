@@ -51,6 +51,7 @@ const METHODS: Record<
   isAncestor: "read",
   getPullRequest: "read",
   getMergeConditions: "read",
+  getDependabotAlerts: "read",
   itemState: "read",
   lastChangedItem: "read",
   listItemTimeline: "read",

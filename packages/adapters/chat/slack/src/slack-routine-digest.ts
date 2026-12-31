@@ -416,6 +416,7 @@ export function createSlackRoutineDigests(deps: {
           ),
           locale: place.locale,
           continue_run_id: left.runId,
+          ...(left.membersOnly && { members_only: true as const }),
         },
         dedupeKey: deps.continueKey(left.runId),
       });

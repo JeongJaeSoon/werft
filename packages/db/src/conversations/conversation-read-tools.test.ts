@@ -1608,20 +1608,30 @@ describe("the read tools' store on PostgreSQL", () => {
       reason: "asked",
       endedAt: new Date("2026-11-24T01:00:00.000Z"),
     });
-    // Why it decided so stays with a turn that was told of work of elsewhere.
-    for (const [channelIds, reason] of [
-      [["C0LIST"], "asked"],
-      [["C0LIST", "C0OTHER"], null],
-      [null, null],
+    // Why it decided so stays with a turn that was told of work of elsewhere,
+    // or of a package update closed to guests, wherever that is of.
+    for (const [ofUpdate, channelIds, reason] of [
+      [false, ["C0LIST"], "asked"],
+      [false, ["C0LIST", "C0OTHER"], null],
+      [false, null, null],
+      [false, [], "asked"],
+      [null, [], "asked"],
+      [true, [], null],
+      [true, ["C0LIST"], null],
     ] as const) {
       await db.delete(schema.agentWorkReads);
       await db.insert(schema.agentWorkReads).values({
         turnId: kept.turnId,
         workId: randomUUID(),
         channelIds: channelIds === null ? null : [...channelIds],
+        ofUpdate,
       });
       const [record] = await listed(turn.topicId, false);
-      expect([channelIds, record?.reason]).toEqual([channelIds, reason]);
+      expect([ofUpdate, channelIds, record?.reason]).toEqual([
+        ofUpdate,
+        channelIds,
+        reason,
+      ]);
     }
     expect(
       await store().withheldAmong(ws, [

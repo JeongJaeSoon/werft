@@ -84,6 +84,7 @@ import {
   recordTurnRepositoryRead,
   tallyRepositoryRead,
 } from "./turn-repository-reads.ts";
+import { takeWords, writersOf } from "./work-reads.ts";
 
 // What the turn keeps of a spawn_task decision: the model's reading alone.
 const taskDraftOf = (
@@ -486,7 +487,7 @@ export function createPostgresConversationReadToolStore(
       return row?.closed === true;
     },
 
-    addDirectSources(turnId, keys, written, cut = false) {
+    addDirectSources(turnId, keys, written, cut = false, answersOf = []) {
       return db.transaction(async (tx) => {
         const [of] = rowsOf<{ workspace_id: string }>(
           await tx.execute(sql`
@@ -528,6 +529,32 @@ export function createPostgresConversationReadToolStore(
           UPDATE conversation_turns
           SET sources = ${stored === null ? null : JSON.stringify(stored)}::jsonb
           WHERE id = ${turnId}::uuid`);
+        const posted = await writersOf(
+          tx,
+          of.workspace_id,
+          keys.flatMap(({ place }) => place ?? []),
+        );
+        await takeWords(
+          tx,
+          { turnId },
+          { ...posted, turns: [...posted.turns, ...answersOf] },
+        );
+        return true;
+      });
+    },
+
+    keepUpdatesTold(turnId, { posts = [], routineIds = [] }) {
+      return db.transaction(async (tx) => {
+        // Held against the turn's end, as every read of it is.
+        const [turn] = rowsOf<{ workspace_id: string }>(
+          await tx.execute(sql`
+            SELECT workspace_id FROM conversation_turns
+            WHERE id = ${turnId}::uuid AND state = 'running' FOR SHARE`),
+        );
+        if (turn === undefined) return false;
+        const wrote = await writersOf(tx, turn.workspace_id, posts);
+        const routines = [...wrote.routines, ...routineIds];
+        await takeWords(tx, { turnId }, { ...wrote, routines });
         return true;
       });
     },

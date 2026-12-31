@@ -65,12 +65,13 @@ afterEach(async () => {
   await client.close();
 });
 
-async function summaryOf(agentId = world.agentId) {
+async function summaryOf(agentId = world.agentId, guest = false) {
   const viewer = await person(db, world.workspaceId, "owner");
   const summaries = await agentSummaries(db, world.workspaceId, [agentId], {
     userId: viewer.actor?.userId ?? "",
     apiKeyId: null,
     agentIds: [],
+    ...(guest && { guest: { publicIn: [], dms: false } }),
   });
   return summaries.get(agentId);
 }
@@ -180,4 +181,19 @@ test("routines count the agent's own that are not deleted", async () => {
   // A deleted routine stays as the record of its runs.
   await store.remove(gone.id);
   expect((await summaryOf())?.routine_count).toBe(2);
+});
+
+test("[보안] a guest's count leaves out a routine made of a package update", async () => {
+  const store = createPostgresRoutineStore(db);
+  await store.create(routineInput(world));
+  await store.create(
+    routineInput(world, {
+      name: "second",
+      toldUpdates: [
+        { work_id: randomUUID(), channel_ids: [], told_words: true },
+      ],
+    }),
+  );
+  expect((await summaryOf())?.routine_count).toBe(2);
+  expect((await summaryOf(world.agentId, true))?.routine_count).toBe(1);
 });

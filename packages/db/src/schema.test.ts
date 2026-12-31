@@ -294,6 +294,7 @@ describe("database schema", () => {
       "queue_messages",
       "receipts",
       "repository_configs",
+      "repository_dependabot_alerts",
       "repository_docker_notices",
       "repository_lockfiles",
       "repository_vulnerable_packages",

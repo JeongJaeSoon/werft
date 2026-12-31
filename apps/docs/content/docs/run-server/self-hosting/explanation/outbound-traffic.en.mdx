@@ -131,7 +131,7 @@ When you narrow a firewall or security group, fill in the addresses your install
 | Out | scheduler | Kubernetes API or Docker socket | Cluster setting | Always |
 | Out | api | OIDC issuer of SSO (discovery, key, token) | Usually `443` | When SSO is set up |
 | Out | api | `admin.googleapis.com`, `oauth2.googleapis.com` (whether each person's account is deactivated; read only) | `443` | When [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) is connected for a Google login provider. Every hour |
-| Out | server | `github.com`, `api.github.com` (App token issue, account link, package token check, GitHub tools and push) | `443` | When a GitHub App or GitHub token is registered |
+| Out | server | `github.com`, `api.github.com` (App token issue, account link, package token check, reading lockfiles and Dependabot alerts, GitHub tools and push) | `443` | When a GitHub App or GitHub token is registered |
 | Out | api | `raw.githubusercontent.com` (the list of packages known to be malicious; it is only fetched, and nothing about the installation is sent. [`PACKAGE_ADVISORIES_URL`](/run-server/self-hosting/reference/configuration) changes the address) | `443` | Every 6 hours; 30 minutes after a failure |
 | Out | api, slack | `slack.com` | `443` | When the Slack app is installed |
 | Out | api | `files.slack.com` | `443` | When a task reads a file attached in Slack or posts one it made |

@@ -40,6 +40,11 @@ export type StoredWork = FoundWork & {
    * come from the agent's notes of their talk, or from memory not known.
    */
   staysPrivate: boolean;
+  /**
+   * No words of the work are told, only that there is one and how it stands: a
+   * title counts as words, unless it is Werft's own of a package update.
+   */
+  statusOnly?: true;
 };
 
 /** One work as it is read in detail. */
@@ -76,7 +81,7 @@ export interface WorkStore {
 /** A work as it is kept that someone was told of it. */
 type ToldWork = Pick<
   StoredWork,
-  "id" | "channels" | "sources" | "staysPrivate"
+  "id" | "channels" | "sources" | "staysPrivate" | "statusOnly"
 >;
 
 /** Who reads where work is asked for, and what they were told of it. */
@@ -118,4 +123,12 @@ export interface WorkReadStore {
     call: { sessionId: string; attemptId: string },
     works: readonly ToldWork[],
   ): Promise<boolean>;
+  /**
+   * What the turn the attempt runs would save is not, for what its session
+   * holds of a package update alone.
+   */
+  updateNotSaved(call: {
+    sessionId: string;
+    attemptId: string;
+  }): Promise<boolean>;
 }

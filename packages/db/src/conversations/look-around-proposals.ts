@@ -49,15 +49,19 @@ import {
   turns,
 } from "../schema.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
-import { closedTaskReasonOf, latestTurnSources } from "../sessions/index.ts";
+import {
+  closedTaskReasonOf,
+  latestTurnSources,
+  updateWorkClosedToGuests,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { postInHidden, proposalOfHidden } from "./hidden-conversations.ts";
 import {
   homeOf,
+  keptFromGuests,
   liveHome,
   lookAroundChannel,
   lookedAtChannels,
-  watchedOtherChannels,
 } from "./look-around-channels.ts";
 import { itemProposedIn } from "./open-proposals-here.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
@@ -403,7 +407,7 @@ export function createPostgresLookAroundProposals(
         const item = targetItemOf(target, [source]);
         const [place] = rowsOf<{ channel_id: string }>(
           await tx.execute(sql`
-            SELECT CASE WHEN ${watchedOtherChannels}
+            SELECT CASE WHEN ${keptFromGuests()}
               THEN ${homeOf()} ELSE r.channel_id END AS channel_id
             FROM routine_runs rr JOIN routines r ON r.id = rr.routine_id
             WHERE rr.id = ${run.runId}::uuid`),
@@ -472,7 +476,7 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
           ${OUTSIDERS_PRESENT_CODE}) THEN 'home_outsiders'
         WHEN o.error_code IN (${LOOK_AROUND_SHARING_UNCONFIRMED_CODE},
           ${OUTSIDERS_UNCONFIRMED_CODE}) THEN 'home_unconfirmed'
-        WHEN o.error_code = 'is_archived' AND ${watchedOtherChannels}
+        WHEN o.error_code = 'is_archived' AND ${keptFromGuests()}
           THEN 'home_archived'
         ELSE 'unposted' END
     FROM slack_outbox o, routine_runs rr, routines r
@@ -482,7 +486,7 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
         'look_around_post:' || p.routine_run_id::text)
       AND o.status IN ('failed', 'voided_by_delete')
       AND coalesce(o.error_code, '') <> 'missing_ts'
-      AND (${watchedOtherChannels} OR coalesce(o.error_code, '') NOT IN (
+      AND (${keptFromGuests()} OR coalesce(o.error_code, '') NOT IN (
         ${LOOK_AROUND_CHANNEL_SHARED_CODE},
         ${LOOK_AROUND_SHARING_UNCONFIRMED_CODE}))`);
   await db.execute(sql`
@@ -494,7 +498,7 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
       AND p.expires_at > now()
       AND rr.id = p.routine_run_id AND rr.state <> 'open'
       AND r.id = rr.routine_id
-      AND ${watchedOtherChannels} AND ${liveHome} IS NULL
+      AND ${keptFromGuests()} AND ${liveHome} IS NULL
       AND NOT EXISTS (SELECT 1 FROM slack_outbox o
         WHERE o.dedupe_key IN ('look_around_proposal:' || p.id::text,
           'look_around_post:' || p.routine_run_id::text))`);
@@ -512,7 +516,7 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
       AND (post.id IS NULL OR post.status = 'sent')
       AND NOT EXISTS (SELECT 1 FROM slack_outbox card
         WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text)
-      AND ${lookAroundKeptFrom(sql`CASE WHEN ${watchedOtherChannels}
+      AND ${lookAroundKeptFrom(sql`CASE WHEN ${keptFromGuests()}
         THEN coalesce(post.channel_id, ${liveHome}) ELSE r.channel_id END`)}`);
 }
 
@@ -530,7 +534,7 @@ export const lookAroundProposalsIn = (
   JOIN slack_installations i ON i.id = r.installation_id
   WHERE p.source_kind = 'look_around' AND p.agent_id = ${place.agentId}::uuid
     AND i.team_id = ${place.teamId}
-    AND ${place.channelId}::text = ${lookAroundChannel}
+    AND ${place.channelId}::text = ${lookAroundChannel()}
     ${madeBy("p.opened_at", upTo)})`;
 
 /** Deletes the look-around proposals among `ids`, a subquery, alone. */
@@ -558,7 +562,7 @@ export async function withdrawStoppedLookArounds(
   const goesUpThere =
     channelId === undefined
       ? sql``
-      : sql`AND ${channelId} = CASE WHEN ${watchedOtherChannels}
+      : sql`AND ${channelId} = CASE WHEN ${keptFromGuests()}
           THEN coalesce((SELECT post.channel_id FROM slack_outbox post
             WHERE post.dedupe_key =
               'look_around_post:' || p.routine_run_id::text), ${liveHome})
@@ -588,7 +592,7 @@ export const lookAroundPlace = () => sql`(
   SELECT r.id AS routine_id, r.name AS routine_name, r.state AS routine_state,
     i.id AS installation_id, i.team_id, c.channel_id, card.slack_ts AS card_ts,
     card.thread_ts AS card_thread_ts, c.id AS conversation_id,
-    ${watchedOtherChannels} AS closed_to_guests,
+    ${keptFromGuests()} AS closed_to_guests,
     ${lookedAtChannels} AS looked_at
   FROM routine_runs rr
   JOIN routines r ON r.id = rr.routine_id
@@ -700,6 +704,7 @@ export async function lookAroundStartable(
     closed_to_guests: boolean;
     run_purged: boolean;
     looked_at: { id: string }[];
+    told_in: string[] | null;
     binding_id: string | null;
     surface_kind: SurfaceChannelKind | null;
   }>(
@@ -712,6 +717,10 @@ export async function lookAroundStartable(
           JOIN session_cleanups k ON k.session_id = rr.session_id
           WHERE rr.id = p.routine_run_id
             AND k.state IN ('purging', 'purged')) AS run_purged,
+        (SELECT CASE WHEN ${updateWorkClosedToGuests(sql`rr.session_id`)}
+            THEN ran.told_channel_ids ELSE '{}' END
+          FROM routine_runs rr LEFT JOIN sessions ran ON ran.id = rr.session_id
+          WHERE rr.id = p.routine_run_id) AS told_in,
         b.id AS binding_id,
         b.surface_kind
       FROM task_proposals p
@@ -743,7 +752,15 @@ export async function lookAroundStartable(
       withdrawnReason: row.withdrawn_reason,
       closedToGuests: row.closed_to_guests,
       runPurged: row.run_purged,
-      channels: row.looked_at.map(({ id }) => id),
+      channels:
+        row.told_in === null
+          ? null
+          : [
+              ...new Set([
+                ...row.looked_at.map(({ id }) => id),
+                ...row.told_in,
+              ]),
+            ],
       read: await lookAroundRead(db, row.routine_run_id),
     },
     draft: row.draft,

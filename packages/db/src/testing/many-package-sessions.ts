@@ -1,11 +1,13 @@
 // Test fixture only: a workspace with thousands of sessions that took packages.
 import { createHash, randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createPostgresPackageFindingsStore } from "../index.ts";
 import { recordPackageHold } from "../package-security/package-holds.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import {
+  agentGitHubSettings,
+  agents,
   channelContexts,
   conversations,
   slackInstallations,
@@ -86,6 +88,20 @@ export async function manyPackageSessions(
     channelId,
   });
   const prefix = `many-${randomUUID().slice(0, 8)}`;
+  await db
+    .update(agents)
+    .set({ githubEnabled: true })
+    .where(eq(agents.id, agentId));
+  await db.insert(agentGitHubSettings).values({
+    agentId,
+    workspaceId,
+    repositories: Array.from(
+      { length: REPOSITORIES },
+      (_, n) => `${prefix}-${n}`,
+    ),
+    features: {} as never,
+    actionsAllow: [],
+  });
   for (let n = 0; n < REPOSITORIES; n += 1) {
     const updatesRepositoryId = await packagesRepository(db, `${prefix}-${n}`);
     await createPostgresRoutineStore(db).create(

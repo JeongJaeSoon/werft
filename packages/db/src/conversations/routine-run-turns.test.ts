@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { ConversationTurnId } from "@werft-ai/contracts";
 import { type RoutineRunQueueing, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -13,6 +14,7 @@ import { clockOfConversationTurn } from "../surface/turn-clock.ts";
 import { routineInput, routineWorld } from "../testing/routines.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresRoutineRunTurns } from "./routine-run-turns.ts";
+import { updatesToldTo } from "./work-reads.ts";
 
 let client: PGlite;
 let db: Database;
@@ -26,8 +28,13 @@ afterEach(() => client.close());
 
 test("a run is queued only with the routine's instructions there are, and once", async () => {
   const world = await routineWorld(db);
+  const update = {
+    work_id: randomUUID(),
+    channel_ids: ["C0TOLD"],
+    told_words: true,
+  };
   const routine = await createPostgresRoutineStore(db).create(
-    routineInput(world),
+    routineInput(world, { toldUpdates: [update] }),
   );
   const conversations = createPostgresConversationStore(db);
   const place = { teamId: "T0RUNS", channelId: "C0RUNS" };
@@ -80,6 +87,10 @@ test("a run is queued only with the routine's instructions there are, and once",
   expect(await clockOfConversationTurn(db, queued?.turnId ?? "")).toEqual({
     timeZone: routine.timeZone,
   });
+  // It holds the update the routine was made of, whoever wrote what it says now.
+  expect(
+    await updatesToldTo(db, (queued?.turnId ?? "") as ConversationTurnId),
+  ).toEqual({ channels: update.channel_ids });
   await turns.queue(run(next));
   expect((await turns.latest(runId))?.turnId).toBe(queued?.turnId ?? "");
 });

@@ -10,6 +10,7 @@ import {
   Button,
   DialogFooter,
   Field,
+  FieldDescription,
   FieldLabel,
   NativeSelect,
   NativeSelectOption,
@@ -55,6 +56,7 @@ import {
   PackageName,
   SeverityBadge,
   UpdateState,
+  versionChange,
   WorstBadge,
 } from "./package-security-words.tsx";
 
@@ -174,6 +176,9 @@ function RepositoryFacts({
           {t("packageSecurity.leftOut", { count: automatic.left_out })}
         </Text>
       ) : null}
+      {on && automatic.leaves_out_dependabot ? (
+        <Text variant="sub">{t("packageSecurity.dependabot.leftOut")}</Text>
+      ) : null}
       {row.packages.length === 0 ? null : (
         <Lines
           title={t("packageSecurity.packages", { count: row.packages.length })}
@@ -182,12 +187,14 @@ function RepositoryFacts({
             what: (
               <>
                 <span>
-                  <PackageName
-                    name={one.name}
-                    version={`${one.version} → ${one.fixed}`}
-                  />
+                  <PackageName name={one.name} version={versionChange(one)} />
                 </span>
                 <SeverityBadge severity={one.severity} />
+                {one.pull_request ? (
+                  <OutsideLink href={one.pull_request.url}>
+                    Dependabot PR #{one.pull_request.number}
+                  </OutsideLink>
+                ) : null}
               </>
             ),
             more: <Advisories of={one} />,
@@ -300,6 +307,7 @@ function HandOver({
           />
         </Field>
         <Text variant="sub">{t("packageSecurity.what")}</Text>
+        <Text variant="sub">{t("packageSecurity.whoSees")}</Text>
         {start.error ? (
           <RefusalNote>{agentRefusal(t, start.error, role)}</RefusalNote>
         ) : null}
@@ -449,6 +457,8 @@ function AutomaticUpdates({
           before?.instructions ?? t("packageSecurity.auto.instructions"),
         schedule,
         time_zone: before?.time_zone ?? browserZone(),
+        // Who saves has read what the channel then sees.
+        includes_dependabot_alerts: true,
       };
       if (
         before &&
@@ -571,6 +581,9 @@ function AutomaticUpdates({
                         channelId,
                     ])}
                   />
+                  <FieldDescription>
+                    {t("packageSecurity.auto.channelSees")}
+                  </FieldDescription>
                 </Field>
               )
             }

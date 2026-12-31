@@ -18,16 +18,28 @@ const count = async (db: Database, from: ReturnType<typeof onOf>) =>
     )[0]?.n ?? 0,
   );
 
+// Those a guest is not to know of are not counted for one.
+const seenBy = (guest: boolean) =>
+  guest ? sql`AND told_updates IS NULL` : sql``;
+
 /** How many routines of the agent a change of managing team would stop. */
-export const countRoutinesOn = (db: Database, agentId: string) =>
-  count(db, onOf(agentId));
+export const countRoutinesOn = (
+  db: Database,
+  agentId: string,
+  guest: boolean,
+) => count(db, sql`${onOf(agentId)} ${seenBy(guest)}`);
 
 /** Those a change stopped that no one turned on again, or deleted. */
-export const countRoutinesStoppedByTeam = (db: Database, agentId: string) =>
+export const countRoutinesStoppedByTeam = (
+  db: Database,
+  agentId: string,
+  guest: boolean,
+) =>
   count(
     db,
     sql`FROM routines WHERE agent_id = ${agentId}::uuid
-      AND state = 'paused' AND paused_reason = 'managing_team_changed'`,
+      AND state = 'paused' AND paused_reason = 'managing_team_changed'
+      ${seenBy(guest)}`,
   );
 
 /**
