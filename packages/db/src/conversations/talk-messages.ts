@@ -2,6 +2,7 @@ import type {
   ConversationInputId,
   ConversationTopicId,
   ConversationTurnId,
+  SessionId,
 } from "@werft-ai/contracts";
 import {
   type AnswerHeld,
@@ -31,7 +32,7 @@ import {
   answersForLaterTurns,
   inputTexts,
   POSTS_OF_TURN,
-  TOLD_WORK_ELSEWHERE,
+  toldWorkElsewhere,
 } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
 
@@ -180,7 +181,7 @@ export async function talkMessages(
       JOIN conversation_topics pt ON pt.id = p.topic_id
       LEFT JOIN LATERAL (
         SELECT ct.id, ct.sources, ct.told,
-          ${TOLD_WORK_ELSEWHERE} AS told_work_elsewhere, (
+          ${toldWorkElsewhere()} AS told_work_elsewhere, (
           SELECT jsonb_agg(jsonb_build_object('team_id', oi.team_id,
             'channel_id', o.channel_id, 'ts', o.slack_ts))
           FROM slack_outbox o
@@ -226,6 +227,7 @@ export async function talkMessages(
         answer === undefined
           ? null
           : {
+              ...(row.turn_id !== null && { turnId: row.turn_id }),
               text: answer.text,
               sources,
               elsewhere:
@@ -272,6 +274,7 @@ export async function talkThreads(
   };
   const rows = rowsOf<{
     topic_id: ConversationTopicId;
+    session_id: SessionId;
     title: string | null;
     title_sources: unknown;
     status: string;
@@ -281,7 +284,8 @@ export async function talkThreads(
     stays_private: boolean;
   }>(
     await tx.execute(sql`
-      SELECT work.topic_id, ${taskTitle(tx, s, viewer)} AS title,
+      SELECT work.topic_id, ${s}.id AS session_id,
+        ${taskTitle(tx, s, viewer)} AS title,
         CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
           ${firstTurnSources("sessions")}) END AS title_sources,
         ${s}.status, ${s}.updated_at, ${s}.stays_private,
@@ -321,6 +325,7 @@ export async function talkThreads(
     ];
     return {
       topicId: row.topic_id,
+      sessionId: row.session_id,
       title,
       status: row.status,
       result,

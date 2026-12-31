@@ -409,7 +409,7 @@ export const sessionsKo = {
   "session.recovery.startFresh.hint": "이전 대화 문맥이 빠집니다.",
   "session.recovery.retryRestore": RECOVERY_LABELS.ko.retryRestore,
   "session.recovery.retryRestore.hint":
-    "마지막으로 저장한 곳에서 이어 갑니다. 원인을 고친 뒤에 누르세요.",
+    "열 수 있는 가장 최근 저장에서 이어 갑니다. 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
     "{model} 모델을 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 오너에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
@@ -863,7 +863,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The earlier conversation context is left out.",
   "session.recovery.retryRestore": RECOVERY_LABELS.en.retryRestore,
   "session.recovery.retryRestore.hint":
-    "Goes on from the last save. Press it once the cause is fixed.",
+    "Goes on from the latest save that opens. Press it once the cause is fixed.",
   "session.event.error.modelConnectionRemoved":
     "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an owner to restore it, or start a new session on settings that use another connection.",
   "session.event.modelMigrated":
@@ -1309,7 +1309,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "これまでの会話の文脈は引き継がれません。",
   "session.recovery.retryRestore": RECOVERY_LABELS.ja.retryRestore,
   "session.recovery.retryRestore.hint":
-    "最後に保存したところから続けます。原因を直してから押してください。",
+    "開ける最新の保存から続けます。原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":
     "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。オーナーに復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":

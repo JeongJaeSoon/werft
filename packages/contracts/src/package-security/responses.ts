@@ -88,12 +88,22 @@ export const repositoryUpdateSchema = z.object({
   repository_id: z.string(),
   name: z.string(),
   state: z.enum(REPOSITORY_UPDATE_STATE_VALUES),
+  /**
+   * When Dependabot's alerts of it were last read, where the latest read
+   * failed: what is listed of them is from then. Null where they are the
+   * latest, and where none was ever read.
+   */
+  last_checked_at: timestampSchema.nullable(),
+  /** Whether a lockfile of it could not be read: it may have more `packages`. */
+  lockfiles_unread: z.boolean(),
   packages: z.array(
     z.object({
       ...versionShape,
       severity: z.enum(["critical", "high"]),
       fixed: z.string(),
       advisories: z.array(z.object({ id: z.string(), summary: z.string() })),
+      /** Dependabot's open one for it. No session is asked to update it too. */
+      pull_request: pullRequestSchema,
     }),
   ),
   session: z.object(sessionShape).nullable(),
@@ -107,6 +117,11 @@ export const repositoryUpdateSchema = z.object({
       channel_id: z.string(),
       on: z.boolean(),
       left_out: countSchema,
+      /**
+       * Whether it does not include what Dependabot found: it does once an
+       * owner saves the routine with `includes_dependabot_alerts`.
+       */
+      leaves_out_dependabot: z.boolean(),
     })
     .nullable(),
 });
@@ -116,6 +131,17 @@ export const listRepositoryUpdatesResponseSchema = pageSchema(
   /** The repositories with updates to make, on any page. */
   pending_count: countSchema,
   hidden_session_count: countSchema,
+  /** How reading the repositories' Dependabot alerts went. */
+  dependabot: z.object({
+    /** Repositories whose GitHub App was not granted reading them. */
+    not_permitted_count: countSchema,
+    /** Repositories whose alerts GitHub did not give the last time. */
+    failed_count: countSchema,
+    /** Repositories whose alerts were not read even once yet. */
+    unread_count: countSchema,
+    /** Whether some are being read now: read this list again soon. */
+    reading: z.boolean(),
+  }),
 });
 export const repositoryUpdateResponseSchema = repositoryUpdateSchema.extend({
   agents: z.array(z.object({ id: agentIdSchema, name: z.string() })),

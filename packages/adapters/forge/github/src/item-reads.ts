@@ -5,6 +5,7 @@ import {
   type GitHubTextEdits,
   type GitHubTimelineEntry,
 } from "@werft-ai/platform";
+import { dependabotAlertsOf } from "./dependabot-alerts.ts";
 import { statusOf } from "./once-failure.ts";
 import { graphqlBaseOf, unexpected } from "./skill-blobs.ts";
 
@@ -120,7 +121,7 @@ function lastPageOf(link: string | undefined, page: number): number {
   return last === undefined ? page : Number(last);
 }
 
-/** How a repository's issues and pull requests stand, as one grant reads it. */
+/** How a repository's issues, pull requests and alerts stand, as one grant reads it. */
 export function itemReadsOf(deps: {
   /** One request each, never retried or held back. */
   once: Octokit;
@@ -130,10 +131,15 @@ export function itemReadsOf(deps: {
   headers: { authorization: string };
 }): Pick<
   GitHubApi,
-  "itemState" | "lastChangedItem" | "listItemTimeline" | "listItemEdits"
+  | "itemState"
+  | "lastChangedItem"
+  | "listItemTimeline"
+  | "listItemEdits"
+  | "getDependabotAlerts"
 > {
   const { once, failed, target, headers } = deps;
   return {
+    ...dependabotAlertsOf(deps),
     async itemState(number) {
       try {
         const { status, data } = await once.request(

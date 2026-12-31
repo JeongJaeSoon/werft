@@ -3,11 +3,15 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { pausedReasonOf, type StoredPause } from "./shared-channel-routines.ts";
 
-/** The routines of `agentIds` that stopped without a person pausing them. */
+/**
+ * The routines of `agentIds` that stopped without a person pausing them, those
+ * alone a guest may see where `guest`.
+ */
 export async function stoppedRoutines(
   db: Database,
   workspaceId: string,
   agentIds: readonly string[],
+  guest: boolean,
 ) {
   if (agentIds.length === 0) return [];
   const ids: SQL = sql.join(
@@ -21,6 +25,7 @@ export async function stoppedRoutines(
       FROM routines
       WHERE workspace_id = ${workspaceId}::uuid AND state = 'paused'
         AND agent_id IN (${ids})
+        ${guest ? sql`AND told_updates IS NULL` : sql``}
       ORDER BY name, id`),
   ).flatMap((row) => {
     const pausedReason = pausedReasonOf(row);

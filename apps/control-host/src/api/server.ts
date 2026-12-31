@@ -31,8 +31,6 @@ import {
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresLoginMethodStore,
-  createPostgresLoginProviderAdminStore,
-  createPostgresLoginProviderStore,
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
@@ -166,6 +164,7 @@ import {
 } from "../wiring/github-api.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
+import { wireLoginProviders } from "../wiring/login-providers.ts";
 import { startLookAroundMarks } from "../wiring/look-around-watch.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { registerFileRoutes } from "../wiring/message-files.ts";
@@ -340,8 +339,6 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
-import { createProviderAdmin } from "./provider-admin.ts";
-import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
@@ -357,7 +354,6 @@ import {
   registerPublicInviteRoutes,
 } from "./routes/access-control/invites.ts";
 import { registerLinkedAccountRoutes } from "./routes/access-control/linked-accounts.ts";
-import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
@@ -1544,6 +1540,7 @@ const proposalStarts = {
   consoleOrigin,
   lookAroundTargets: wireLookAroundTargetReader(db, github),
   channelReads,
+  sharing: slackChannelKinds,
 };
 const conversationRuntime = runtimeCanEnroll();
 const conversationTurnNotifier = conversationRuntime
@@ -1676,7 +1673,6 @@ const conversationReads = wireConversationReads(counters.topicSessionsMoved, {
   work: work.deps,
   status: agentStatus.deps,
   gate: github,
-  sharing: slackChannelKinds,
   catalog,
   channels: channelReads,
   agents,
@@ -1948,23 +1944,11 @@ const { passwords, flowKey, linkKey } = await wireSignIn(
   settings.signIn,
   logger,
 );
-// Providers are settings rows; nothing about them is read from the
-// environment. The redirect URIs are built on CONSOLE_ORIGIN itself.
-const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
-  db,
-  secretKey,
-);
-const providerLogin = createProviderLogin({
-  providers: createPostgresLoginProviderStore(db, secretKey),
-  admin: loginProviderAdminStore,
-  flowKey,
-  ...outbound.oidc,
-});
-const providerAdmin = createProviderAdmin({
+const loginProviders = wireLoginProviders(db, secretKey, {
   authorization,
-  store: loginProviderAdminStore,
-  login: providerLogin,
-  ...outbound.oidc,
+  flowKey,
+  outbound: outbound.oidc,
+  logger,
 });
 const loginSettingsStore = createPostgresLoginSettingsStore(db);
 const loginSettingsAdmin = createLoginSettingsAdmin({
@@ -1979,7 +1963,8 @@ const auth = {
   ...conversationConsole.deletions,
   authorization,
   ...access.signedIn,
-  providers: providerLogin,
+  providers: loginProviders.login,
+  directories: loginProviders.directories,
   loginMethods: createPostgresLoginMethodStore(db),
   loginSettings: loginSettingsStore,
   passwords,
@@ -1988,7 +1973,7 @@ const auth = {
 const slackPresses = wireSlackPresses({
   ...slackReads,
   ...proposalStarts,
-  sharing: slackChannelKinds,
+  guestsIn: access.channelGuests.guestsIn,
   githubOAuth,
   startChannels: slackLookups.startChannels,
   signingSecrets: slackSigningSecrets,
@@ -2055,6 +2040,7 @@ const app = createApiApp({
       logger,
     });
     registerPublicInviteRoutes(router, { ...auth, invites: inviteStore });
+    loginProviders.registerPublicRoutes(router);
   },
   registerRoutes: (router) => {
     refuseUnseenAgents(router, authorization, (workspaceId, agentId) =>
@@ -2107,7 +2093,7 @@ const app = createApiApp({
     });
     registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
-    registerLoginProviderRoutes(router, providerAdmin);
+    loginProviders.registerRoutes(router);
     registerLoginSettingsRoutes(router, loginSettingsAdmin);
     registerSlackSettingsRoutes(router, slackSettingsAdmin);
     registerGitHubWebhookSettingsRoutes(router, githubWebhookSettingsAdmin);

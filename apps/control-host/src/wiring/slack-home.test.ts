@@ -776,6 +776,7 @@ function pressesOver(services: Services) {
     startChannels: { named: async () => null, botName: async () => null },
     githubOAuth: { client: async () => null },
     sharing: { sharingOf: async () => "internal" },
+    guestsIn: async () => "absent",
     pending: inbox,
     sessions: services.sessions,
     catalog: { repositories: {} },

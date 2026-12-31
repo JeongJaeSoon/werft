@@ -4864,7 +4864,7 @@ describe("a session waiting on a recovery decision", () => {
   const offered = (button: { name: string }) =>
     screen.queryByRole("button", button) !== null;
   const RETRY_HINT =
-    "마지막으로 저장한 곳에서 이어 갑니다. 원인을 고친 뒤에 누르세요.";
+    "열 수 있는 가장 최근 저장에서 이어 갑니다. 원인을 고친 뒤에 누르세요.";
 
   test("a restore given up on offers its retry and a fresh start, and the retry is one decision", async () => {
     const user = await setupUser();

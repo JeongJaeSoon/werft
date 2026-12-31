@@ -8,13 +8,15 @@ import type {
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { memberships, users } from "../schema.ts";
+import { loginProviders, memberships, users } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { companyAccountOff } from "./company-accounts.ts";
 import { emergencyLoginOf, liftBlockAsSystem } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
 import { DEPARTED_AT, revokePasswordLinks } from "./member-blocks.ts";
 import {
   type AccessCutParts,
+  type AccessEnder,
   cutOff,
   cutResult,
   endSignIns,
@@ -22,6 +24,7 @@ import {
   offVia,
 } from "./members.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
+import type { UnlinkedReceipt } from "./unlinked-members.ts";
 
 type Person = { workspaceId: string; userId: string };
 type Held = Awaited<ReturnType<typeof holdForAccess>>;
@@ -30,13 +33,17 @@ export type AccessEndsParts = AccessCutParts & {
   /** Writes the receipt of what nobody asked for. */
   writeReceipt(
     tx: Database,
-    receipt: ReturnType<typeof receiptOf>,
+    receipt: ReturnType<typeof receiptOf> | UnlinkedReceipt,
   ): Promise<unknown>;
-  /** Tells the workspace's owners, in the transaction that did it. */
+  /**
+   * Tells the workspace's owners, in the transaction that did it.
+   * `providerId`: whose word it was, null for Slack's.
+   */
   tellOwners(
     tx: Database,
     person: Person,
     notice: MemberAccessNotice,
+    providerId: string | null,
   ): Promise<void>;
   /** Keeps when Slack spoke of the accounts; of which it said a new thing. */
   hearAccounts(
@@ -55,7 +62,7 @@ export type AccessEndsParts = AccessCutParts & {
   hasLeftovers: ReturnType<typeof sql>;
 };
 
-const hold = (tx: Database, { workspaceId, userId }: Person) =>
+export const holdToEnd = (tx: Database, { workspaceId, userId }: Person) =>
   holdForAccess(tx, {
     userId,
     actorUserId: null,
@@ -64,11 +71,13 @@ const hold = (tx: Database, { workspaceId, userId }: Person) =>
     ends: true,
   });
 
-const receiptOf = (
+export const receiptOf = (
   { workspaceId, userId }: Person,
   operation:
     | "disable_member"
+    | "enable_member"
     | "block_member"
+    | "unblock_member"
     | "finish_disable_member"
     | "note_slack_deactivation",
   result: Record<string, unknown>,
@@ -95,17 +104,39 @@ async function needed(tx: Database, person: Person, held: Held) {
   );
 }
 
+/** Whose word it was, as a receipt keeps it: a provider may be deleted since. */
+export async function enderOf(tx: Database, { via, providerId }: AccessEnder) {
+  if (providerId === null) return { via };
+  const [provider] = await tx
+    .select({ name: loginProviders.displayName })
+    .from(loginProviders)
+    .where(eq(loginProviders.id, providerId));
+  return { via, provider_id: providerId, provider_name: provider?.name };
+}
+
+/** Ends the person's access, or their sign-ins alone where they are needed. */
+export const endAccess = async (
+  tx: Database,
+  person: Person,
+  held: Held,
+  by: AccessEnder,
+  parts: AccessEndsParts,
+): Promise<void> =>
+  (await needed(tx, person, held))
+    ? block(tx, person, by, parts)
+    : disable(tx, person, by, parts);
+
 /** Disables the person as a manager's button does, with nobody acting. */
 async function disable(
   tx: Database,
   person: Person,
-  via: AccessEndedBy,
+  by: AccessEnder,
   parts: AccessEndsParts,
 ): Promise<void> {
   const { workspaceId, userId } = person;
   await tx
     .update(memberships)
-    .set(offVia(via))
+    .set(offVia(by))
     .where(
       and(
         eq(memberships.workspaceId, workspaceId),
@@ -117,15 +148,20 @@ async function disable(
   await parts.writeReceipt(
     tx,
     receiptOf(person, "disable_member", {
-      via,
+      ...(await enderOf(tx, by)),
       ...cutResult({ ...ended, agentsLeftWithoutAdmin: agents }),
     }),
   );
-  await parts.tellOwners(tx, person, {
-    how: "disabled",
-    invites: ended.revokedInviteIds.length,
-    agents: agents.map(({ name }) => name),
-  });
+  await parts.tellOwners(
+    tx,
+    person,
+    {
+      how: "disabled",
+      invites: ended.revokedInviteIds.length,
+      agents: agents.map(({ name }) => name),
+    },
+    by.providerId,
+  );
 }
 
 /**
@@ -135,12 +171,16 @@ async function disable(
 async function block(
   tx: Database,
   person: Person,
-  via: AccessEndedBy,
+  by: AccessEnder,
   parts: AccessEndsParts,
 ): Promise<void> {
   await tx
     .update(memberships)
-    .set({ blockedAt: DB_NOW, blockedVia: via })
+    .set({
+      blockedAt: DB_NOW,
+      blockedVia: by.via,
+      endedByProviderId: by.providerId,
+    })
     .where(
       and(
         eq(memberships.workspaceId, person.workspaceId),
@@ -154,12 +194,37 @@ async function block(
   await parts.writeReceipt(
     tx,
     receiptOf(person, "block_member", {
-      via,
+      ...(await enderOf(tx, by)),
       revoked_web_sessions: ended.revokedWebSessions,
       revoked_personal_keys: ended.revokedPersonalKeys,
     }),
   );
-  await parts.tellOwners(tx, person, { how: "blocked" });
+  await parts.tellOwners(tx, person, { how: "blocked" }, by.providerId);
+}
+
+/**
+ * Makes a provider the one whose word keeps the person out, where what did is
+ * over: only that provider's word lets them in again.
+ */
+export async function handEndTo(
+  tx: Database,
+  person: Person,
+  providerId: string,
+): Promise<void> {
+  const via = "login_provider" satisfies AccessEndedBy;
+  await tx
+    .update(memberships)
+    .set({
+      disabledVia: sql`CASE WHEN ${memberships.disabledAt} IS NOT NULL THEN ${via} END`,
+      blockedVia: sql`CASE WHEN ${memberships.blockedAt} IS NOT NULL THEN ${via} END`,
+      endedByProviderId: providerId,
+    })
+    .where(
+      and(
+        eq(memberships.workspaceId, person.workspaceId),
+        eq(memberships.userId, person.userId),
+      ),
+    );
 }
 
 /** Whether a Slack account linked to them is one Slack has not turned off. */
@@ -178,7 +243,7 @@ async function hasOtherSlack(tx: Database, { workspaceId, userId }: Person) {
 }
 
 /** Runs each in turn, the rest too after one fails, and then throws. */
-async function eachOf<T>(
+export async function eachOf<T>(
   items: readonly T[],
   run: (item: T) => Promise<unknown>,
 ) {
@@ -212,7 +277,7 @@ export function createPostgresAccessEnds(
             return parts.recordAccountStates(tx, input, null, theirs);
           }
           const person = { workspaceId, userId };
-          const held = await hold(tx, person);
+          const held = await holdToEnd(tx, person);
           // An account that went to somebody else meanwhile is not among them.
           const changed = await parts.recordAccountStates(
             tx,
@@ -220,10 +285,15 @@ export function createPostgresAccessEnds(
             userId,
             theirs,
           );
-          if (changed.some((account) => !account.deactivated)) {
-            await liftBlockAsSystem(tx, person, "slack");
-          }
           const { target } = held;
+          if (changed.some((account) => !account.deactivated)) {
+            const company = await companyAccountOff(tx, { userId });
+            if (company === null) {
+              await liftBlockAsSystem(tx, person, "slack");
+            } else if (target?.blockedVia === "slack") {
+              await handEndTo(tx, person, company.id);
+            }
+          }
           if (
             !changed.some((account) => account.deactivated) ||
             target === undefined ||
@@ -237,11 +307,15 @@ export function createPostgresAccessEnds(
               tx,
               receiptOf(person, "note_slack_deactivation", { via: "slack" }),
             );
-            return parts.tellOwners(tx, person, { how: "still_in" });
+            return parts.tellOwners(tx, person, { how: "still_in" }, null);
           }
-          return (await needed(tx, person, held))
-            ? block(tx, person, "slack", parts)
-            : disable(tx, person, "slack", parts);
+          return endAccess(
+            tx,
+            person,
+            held,
+            { via: "slack", providerId: null },
+            parts,
+          );
         }),
       );
     },
@@ -265,11 +339,23 @@ export function createPostgresAccessEnds(
       let disabled = 0;
       await eachOf(blocked, (person) =>
         db.transaction(async (tx) => {
-          const held = await hold(tx, person);
+          const held = await holdToEnd(tx, person);
           const { target } = held;
           if (!target?.blockedVia || !held.live(target)) return;
           if (await needed(tx, person, held)) return;
-          await disable(tx, person, target.blockedVia, parts);
+          await disable(
+            tx,
+            person,
+            {
+              via: target.blockedVia,
+              // The provider's id may outlast its word.
+              providerId:
+                target.blockedVia === "login_provider"
+                  ? target.endedByProviderId
+                  : null,
+            },
+            parts,
+          );
           disabled += 1;
         }),
       );
@@ -291,7 +377,7 @@ export function createPostgresAccessEnds(
       let ended = 0;
       await eachOf(people, (person) =>
         db.transaction(async (tx) => {
-          const { target, live } = await hold(tx, person);
+          const { target, live } = await holdToEnd(tx, person);
           if (!target || live(target)) return;
           const { workspaceId, userId } = person;
           const effects = await cutOff(tx, userId, workspaceId, null, parts);

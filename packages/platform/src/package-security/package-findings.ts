@@ -5,11 +5,14 @@ import {
   type JudgedRegistry,
 } from "@werft-ai/system/package-advisories";
 import type { GitHubCommitCi } from "../action/ports/github-api.ts";
-import type {
-  GitHubLockfileReadGate,
-  GitHubPullRequestChecksReadGate,
+import {
+  type GitHubDependabotAlertsReadGate,
+  type GitHubLockfileReadGate,
+  GitHubPermissionError,
+  type GitHubPullRequestChecksReadGate,
 } from "../github/ports/github-gate.ts";
 import { lockedVersionsNow } from "./default-branch-versions.ts";
+import { dependabotPackages } from "./dependabot-packages.ts";
 import type {
   LockfileReadDue,
   LockfileRepositoryKey,
@@ -69,12 +72,16 @@ export type AdvisoriesInUse = { sha256: string; list: AdvisoryList };
  */
 export function createPackageFindings(deps: {
   store: PackageFindingsStore;
-  gate: GitHubLockfileReadGate & GitHubPullRequestChecksReadGate;
+  gate: GitHubLockfileReadGate &
+    GitHubPullRequestChecksReadGate &
+    GitHubDependabotAlertsReadGate;
   /** The advisory list in use; null while there is none. */
   advisories(): Promise<AdvisoriesInUse | null>;
+  /** Aborted as the server stops: no answer of GitHub's is waited for then. */
+  stopping: AbortSignal;
   logger: { warn(message: string, fields: Record<string, unknown>): void };
 }) {
-  const { store, gate, logger } = deps;
+  const { store, gate, logger, stopping } = deps;
   let tracked = false;
 
   /** Does one part of the work; false, and the rest goes on, where it failed. */
@@ -92,14 +99,29 @@ export function createPackageFindings(deps: {
     }
   }
 
+  /** What `ask` answers; throws as the server stops, leaving it to itself. */
+  async function untilStopping<T>(ask: () => Promise<T>): Promise<T> {
+    stopping.throwIfAborted();
+    const stop = Promise.withResolvers<never>();
+    const cut = () => stop.reject(stopping.reason);
+    stopping.addEventListener("abort", cut, { once: true });
+    try {
+      return await Promise.race([ask(), stop.promise]);
+    } finally {
+      stopping.removeEventListener("abort", cut);
+    }
+  }
+
   const readLockfiles = (due: readonly LockfileReadDue[]) =>
     Promise.all(
       due.map(async ({ commitSha, ...key }) => {
         try {
-          const repository = await gate.lockfileRead(key);
-          const read =
-            repository &&
-            (await lockedVersionsNow({ logger }, repository, commitSha));
+          const read = await untilStopping(async () => {
+            const repository = await gate.lockfileRead(key);
+            return (
+              repository && lockedVersionsNow({ logger }, repository, commitSha)
+            );
+          });
           if (read === null) return;
           await store.saveLockfiles(key, {
             commitSha: read.commitSha,
@@ -113,6 +135,7 @@ export function createPackageFindings(deps: {
             whole: read.whole,
           });
         } catch (error) {
+          if (stopping.aborted) return;
           logger.warn("Lockfiles of a repository not read", {
             repository_id: key.repositoryId,
             error,
@@ -126,15 +149,16 @@ export function createPackageFindings(deps: {
       (await store.claimChecksReads(REPOSITORIES_AT_ONCE)).map(
         async ({ sessionId, pullRequest, ...key }) => {
           try {
-            const api = await gate.pullRequestChecksRead(key);
-            if (api === null) return;
-            const { headSha } = (await api.getPullRequest(pullRequest))
-              .pullRequest;
-            await store.saveChecks(
-              sessionId,
-              checksOf(await api.getCommitCi(headSha, GITHUB_CI_RUNS_MAX)),
-            );
+            const ci = await untilStopping(async () => {
+              const api = await gate.pullRequestChecksRead(key);
+              if (api === null) return null;
+              const { headSha } = (await api.getPullRequest(pullRequest))
+                .pullRequest;
+              return api.getCommitCi(headSha, GITHUB_CI_RUNS_MAX);
+            });
+            if (ci !== null) await store.saveChecks(sessionId, checksOf(ci));
           } catch (error) {
+            if (stopping.aborted) return;
             logger.warn("Checks of a package update not read", {
               repository_id: key.repositoryId,
               error,
@@ -143,6 +167,41 @@ export function createPackageFindings(deps: {
         },
       ),
     );
+
+  /** Reads and saves one repository's alerts; false where GitHub gave none. */
+  async function readAlertsOf(key: LockfileRepositoryKey): Promise<boolean> {
+    try {
+      const alerts = await untilStopping(async () => {
+        const api = await gate.dependabotAlertsRead(key);
+        return api === null ? null : api.getDependabotAlerts();
+      });
+      await (alerts === null
+        ? store.saveDependabotAlerts(key, "off")
+        : store.saveDependabotAlerts(
+            key,
+            "read",
+            dependabotPackages(alerts).filter(mayBeTaken),
+          ));
+    } catch (error) {
+      if (stopping.aborted) {
+        await store.releaseDependabotRead(key);
+        return false;
+      }
+      const refused = error instanceof GitHubPermissionError;
+      if (!refused) {
+        logger.warn("Dependabot alerts of a repository not read", {
+          repository_id: key.repositoryId,
+          error,
+        });
+      }
+      await store.saveDependabotAlerts(
+        key,
+        refused ? "not_permitted" : "failed",
+      );
+      return refused;
+    }
+    return true;
+  }
 
   const maliciousAmong = (
     list: AdvisoryList,
@@ -172,10 +231,10 @@ export function createPackageFindings(deps: {
     return all;
   }
 
-  async function checkInstalls(
-    { sha256, list }: AdvisoriesInUse,
-    stopped: () => boolean,
-  ): Promise<void> {
+  async function checkInstalls({
+    sha256,
+    list,
+  }: AdvisoriesInUse): Promise<void> {
     if (await store.installsChecked(sha256)) return;
     let after: PackageVersion | null = null;
     let all = true;
@@ -186,7 +245,7 @@ export function createPackageFindings(deps: {
       );
       const told = await alertOf(list, versions);
       all &&= told;
-      if (stopped()) return;
+      if (stopping.aborted) return;
       after = versions.at(-1) ?? null;
       if (versions.length < VERSIONS_AT_ONCE) break;
     }
@@ -195,12 +254,12 @@ export function createPackageFindings(deps: {
   }
 
   /** Works out which packages of each repository are vulnerable. */
-  async function checkRepositories(
-    { sha256, list }: AdvisoriesInUse,
-    stopped: () => boolean,
-  ): Promise<void> {
+  async function checkRepositories({
+    sha256,
+    list,
+  }: AdvisoriesInUse): Promise<void> {
     let after: LockfileRepositoryKey | null = null;
-    while (!stopped()) {
+    while (!stopping.aborted) {
       const due: Awaited<
         ReturnType<PackageFindingsStore["uncheckedRepositories"]>
       > = await store.uncheckedRepositories(
@@ -234,7 +293,7 @@ export function createPackageFindings(deps: {
      * Each part goes on where another failed: no repository, whatever its
      * lockfiles hold, keeps a malicious package from being told of.
      */
-    async pass(stopped: () => boolean = () => false): Promise<void> {
+    async pass(): Promise<void> {
       if (!tracked) {
         tracked = await tried("Repositories with packages not found", () =>
           store.trackRepositories(),
@@ -247,9 +306,22 @@ export function createPackageFindings(deps: {
       const advisories = await deps.advisories();
       if (advisories === null) return;
       await tried("Vulnerable packages not worked out", () =>
-        checkRepositories(advisories, stopped),
+        checkRepositories(advisories),
       );
-      await checkInstalls(advisories, stopped);
+      await checkInstalls(advisories);
+    },
+
+    /**
+     * Reads the Dependabot alerts that are due, all of them unless GitHub
+     * fails: what is left then waits for the next pass.
+     */
+    async readDependabotAlerts(): Promise<void> {
+      let going = true;
+      while (going && !stopping.aborted) {
+        const due = await store.claimDependabotReads(REPOSITORIES_AT_ONCE);
+        const read = await Promise.all(due.map(readAlertsOf));
+        going = due.length === REPOSITORIES_AT_ONCE && !read.includes(false);
+      }
     },
 
     /** What follows from a session having just taken these versions. */

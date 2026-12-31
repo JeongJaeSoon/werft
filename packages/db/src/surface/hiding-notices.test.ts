@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -781,18 +781,54 @@ test.each([
         UPDATE linked_accounts SET external_user_id = 'U0MOVED'
         WHERE user_id = ${idOf(world.primaryOwner)}::uuid`),
   ],
+  ["disabled", () => disable(idOf(world.primaryOwner))],
+  ["kept from signing in", () => block(idOf(world.primaryOwner))],
 ])(
-  "[보안] who is %s is not told what became of a booked deletion",
+  "[보안] who is %s has their message on a booked deletion left as it was",
   async (_, change) => {
     const { cancel } = await deletionBooked();
     await sendAsk();
     await change();
     expect(await cancel()).toEqual({ outcome: "done" });
-    expect(await overs()).toMatchObject([
-      { kind: "conversation_deletion_scheduled", settled: null },
-    ]);
+    expect(await overs()).toEqual([]);
+    expect(await standing()).toBe(0);
   },
 );
+
+/** How many messages of this workspace still wait for an edit. */
+const standing = async () =>
+  rowsOf<{ count: number }>(
+    await db.execute(sql`
+      SELECT count(*)::int AS count FROM slack_member_notices
+      WHERE workspace_id = ${world.workspaceId}::uuid
+        AND standing_channel_id IS NOT NULL`),
+  )[0]?.count;
+// A trigger lets nobody leave a workspace without its primary owner.
+const evenAsPrimary = (change: SQL) =>
+  db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+    await tx.execute(change);
+  });
+const disable = (id: string) =>
+  evenAsPrimary(
+    sql`UPDATE memberships SET disabled_at = now() WHERE user_id = ${id}::uuid`,
+  );
+const block = (id: string) =>
+  evenAsPrimary(sql`
+    UPDATE memberships SET blocked_at = now(), blocked_via = 'slack'
+    WHERE user_id = ${id}::uuid`);
+
+test("[보안] a message on a booked deletion that names none says it is settled alone", async () => {
+  const { cancel } = await deletionBooked();
+  await sendAsk();
+  expect(await cancel()).toEqual({ outcome: "done" });
+  await db.execute(sql`
+    UPDATE receipts SET result = result - 'name_id'
+    WHERE operation = 'schedule_conversation_deletion'`);
+  expect(await overs()).toMatchObject([
+    { kind: "conversation_deletion_scheduled", settled: null },
+  ]);
+});
 
 test("an edit whose pass died, or that has to wait, is taken again once it is due", async () => {
   await settleAs.refused(await askSent());
@@ -835,16 +871,14 @@ test("a request settled before its message goes out is not sent to the owners", 
   );
 });
 
-test("[보안] who may not settle a request any more is not told what became of it", async () => {
+test("[보안] who may not settle a request any more has the message left as it was, and whoever may is told", async () => {
   const change = {
     "no longer an owner": (id: string) =>
       db.execute(
         sql`UPDATE memberships SET role = 'member' WHERE user_id = ${id}::uuid`,
       ),
-    "out of the workspace": (id: string) =>
-      db.execute(
-        sql`UPDATE memberships SET disabled_at = now() WHERE user_id = ${id}::uuid`,
-      ),
+    "out of the workspace": disable,
+    "kept from signing in": block,
     "at another account": (id: string) =>
       db.execute(
         sql`UPDATE linked_accounts SET external_user_id = 'U0OTHER' WHERE user_id = ${id}::uuid`,
@@ -860,7 +894,8 @@ test("[보안] who may not settle a request any more is not told what became of 
     await make(idOf(left[at] as Caller));
   }
   await settleAs.refused(requestId);
-  const told = await overs();
-  expect(told).toHaveLength(5);
-  expect(told.filter((over) => over.settled === null)).toHaveLength(3);
+  expect(await overs()).toMatchObject(
+    Array(2).fill({ settled: { state: "refused", requester_name: "Asker" } }),
+  );
+  expect(await standing()).toBe(2);
 });

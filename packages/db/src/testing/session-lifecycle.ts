@@ -71,6 +71,8 @@ export type LifecycleSession = {
   sessionId: string;
   /** The newest worker that claimed it, gone or not. */
   worker?: TestWorker;
+  /** Its last resume failed, and nothing took it on since. */
+  resumeFailed?: boolean;
 };
 
 /** What an event did, in the words the table uses; null where it cannot happen. */
@@ -109,6 +111,8 @@ export type LifecycleStep =
   | "turn_unknown_saved"
   /** The running turn sends a push whose end nobody has learned. */
   | "push_sent"
+  /** The same of a call to an MCP server. */
+  | "call_sent"
   /** A terminate as an api of an older image leaves it. */
   | "older_terminate"
   /** A session that went on from its save, as an older image leaves it: stopped. */
@@ -506,6 +510,21 @@ export async function sessionLifecycle(client: PGlite) {
       });
       return {};
     },
+    call_sent: async (tx, { sessionId }) => {
+      const turn = await runningTurn(tx, sessionId);
+      if (!turn) return null;
+      await tx.insert(receipts).values({
+        id: crypto.randomUUID(),
+        ownerId: workspaceId,
+        operation: "call_mcp",
+        targetRef: { session_id: sessionId, turn_id: String(turn.sequence) },
+        status: "accepted",
+        result: { server_id: "tracker", tool: "create_issue" },
+        // Not the transaction's time, which is before the turn's.
+        createdAt: sql`clock_timestamp()`,
+      });
+      return {};
+    },
     older_terminate: async (tx, session) => {
       const before = await rowOf(tx, session.sessionId);
       const taken = answered(
@@ -556,7 +575,7 @@ export async function sessionLifecycle(client: PGlite) {
   /** What the table asks of a session before an event. */
   const factsOf = async (
     tx: Database,
-    { sessionId, worker }: LifecycleSession,
+    { sessionId, worker, resumeFailed }: LifecycleSession,
   ): Promise<AdmissionFacts> => {
     const row = await rowOf(tx, sessionId);
     const all = await turnsOf(tx, sessionId);
@@ -637,7 +656,8 @@ export async function sessionLifecycle(client: PGlite) {
           "completed",
       restore_failed:
         hasRestorePoint(row) &&
-        row.restoreFailureCount >= RESTORE_FAILURE_LIMIT,
+        (row.restoreFailureCount >= RESTORE_FAILURE_LIMIT ||
+          resumeFailed === true),
       last_try:
         row.admissionState === "resuming"
           ? (await resumeLaunchesSpent(tx, sessionId)) >= RESUME_LAUNCH_LIMIT
@@ -671,6 +691,7 @@ export async function sessionLifecycle(client: PGlite) {
     const { sessionId } = session;
     const isOpen = (status: string) => ["queued", "running"].includes(status);
     const before = await receiptsOf(tx, sessionId);
+    const { admissionState: from } = await rowOf(tx, sessionId);
     const turnsBefore = await turnsOf(tx, sessionId);
     told = [];
     let moved: Moved;
@@ -684,9 +705,10 @@ export async function sessionLifecycle(client: PGlite) {
     if (moved === null) return { observed: null, session };
     const after = await receiptsOf(tx, sessionId);
     const turnsAfter = await turnsOf(tx, sessionId);
+    const to = (await rowOf(tx, sessionId)).admissionState as AdmissionState;
     return {
       observed: {
-        to: (await rowOf(tx, sessionId)).admissionState as AdmissionState,
+        to,
         refused: moved.refused ?? null,
         receipts: [
           ...new Set(
@@ -715,7 +737,13 @@ export async function sessionLifecycle(client: PGlite) {
           !turnsAfter.some(({ status }) => status === "running"),
         standing: await standingOf(tx, sessionId),
       },
-      session: moved.session ?? session,
+      session: {
+        ...(moved.session ?? session),
+        // By how it stopped, not by what the product reads off the row.
+        resumeFailed:
+          to === "recovery_required" &&
+          (from === "resuming" || session.resumeFailed === true),
+      },
     };
   };
 

@@ -310,8 +310,10 @@ function world(named = namedByKind) {
       nextCursor: null,
       people: [],
     }),
-    turn: async ({ turnId }) =>
-      [...rows.values()].find((row) => row.item.id === turnId) ?? null,
+    turn: async ({ turnId }) => {
+      const row = [...rows.values()].find(({ item }) => item.id === turnId);
+      return row === undefined ? null : { ...row, toldOfUpdate: false };
+    },
     texts: async (input) => {
       textReads.push(input);
       return { inputs: webTexts, answer: "SECRET ANSWER" };
@@ -841,7 +843,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
       store: {
         page: async () => ({ items: [], nextCursor: null, people: [] }),
         conversationPage: async () => null,
-        turn: async () => row,
+        turn: async () => ({ ...row, toldOfUpdate: false }),
         texts: async () => ({
           inputs: texts.inputs ?? new Map(),
           answer: texts.answer ?? null,
@@ -933,7 +935,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
         store: {
           page: async () => ({ items: [], nextCursor: null, people: [] }),
           conversationPage: async () => null,
-          turn: async () => row,
+          turn: async () => ({ ...row, toldOfUpdate: false }),
           texts: async () => ({ inputs: new Map(), answer: "답" }),
           repositoryReads: async () => [],
           channelReads: async () => NO_CHANNEL_READS,

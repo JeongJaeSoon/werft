@@ -1382,6 +1382,7 @@ describe("while password sign-in is closed", () => {
     }
   });
 });
+
 describe("deleting a hidden conversation after signing in again", () => {
   const hidden = async () => {
     const id = randomUUID();

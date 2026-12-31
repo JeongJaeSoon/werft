@@ -488,11 +488,31 @@ export const workspaceSchema = z
   .strict();
 
 /**
- * What ended or blocked someone's access: a manager of the workspace, or Slack
- * saying their account there is deactivated.
+ * What ended or blocked someone's access: a manager of the workspace, Slack
+ * saying their account there is deactivated, or a sign-in provider saying the
+ * same of the account it signs them in by.
  */
-export const ACCESS_ENDED_BY_VALUES = ["manager", "slack"] as const;
+export const ACCESS_ENDED_BY_VALUES = [
+  "manager",
+  "slack",
+  "login_provider",
+] as const;
 export type AccessEndedBy = (typeof ACCESS_ENDED_BY_VALUES)[number];
+
+/**
+ * `details.reason_code` where Werft does not let someone in: a sign-in provider
+ * that is followed says their account with it is off.
+ */
+export const COMPANY_ACCOUNT_OFF = "company_account_off";
+
+/**
+ * What a member can do about a company account that is not known to be theirs,
+ * once they are on: sign in some other way and `connect` it, sign in by what
+ * they have at most and connect nothing (`earlier`), or `none`: nothing they
+ * have lets them in.
+ */
+export const WAY_BACK_IN_VALUES = ["connect", "earlier", "none"] as const;
+export type WayBackIn = (typeof WAY_BACK_IN_VALUES)[number];
 
 export const memberViewSchema = z
   .object({
@@ -508,11 +528,11 @@ export const memberViewSchema = z
 
 /**
  * Why the caller may not do something to a member: the lower-cased error code
- * the write answers with, `primary_owner` (the write's `REVISION_CONFLICT`
- * reason), or `unchanged` when it would answer 200 and change nothing. A list
- * never says `last_owner`: only two owners demoting or disabling each other at
- * once reach it, or a caller whose own sign-in is blocked, and the write's row
- * locks decide.
+ * the write answers with, `primary_owner` or `company_account_off` (reasons of
+ * the write's `REVISION_CONFLICT`), or `unchanged` when it would answer 200 and
+ * change nothing. A list never says `last_owner`: only two owners demoting or
+ * disabling each other at once reach it, or a caller whose own sign-in is
+ * blocked, and the write's row locks decide.
  */
 export const MEMBER_REFUSAL_VALUES = [
   "self_protected",
@@ -520,6 +540,7 @@ export const MEMBER_REFUSAL_VALUES = [
   "last_owner",
   "member_disabled",
   "account_disabled",
+  COMPANY_ACCOUNT_OFF,
   "unchanged",
 ] as const;
 export const memberRefusalSchema = z.enum(MEMBER_REFUSAL_VALUES);
@@ -588,8 +609,41 @@ export const memberRowSchema = memberViewSchema
     actions: memberActionsSchema,
     blocked_at: timestampSchema.nullable().exactOptional().meta({
       description:
-        "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
+        "Since when the member cannot sign in or make a personal API key, though they keep their role: their Slack account or their account with a sign-in provider was deactivated and the workspace cannot do without them. Null when they can. Absent from a server older than the field.",
     }),
+    company_account: z
+      .object({
+        ended_by: z.string().nullable().meta({
+          description:
+            "The sign-in provider, by name, whose word disabled or blocked the member. Null when something else did.",
+        }),
+        off_at: z.string().nullable().meta({
+          description:
+            "The sign-in provider, by name, that says their account with it is off now: until it turns them on, they cannot be enabled here. Null when none does.",
+        }),
+        new_account: z.boolean().meta({
+          description:
+            "Whether a sign-in provider's list has an account with the disabled member's address that is not known to be theirs. Enabling them does not link it: they sign in as before and connect it themselves.",
+        }),
+        unlinked_from: z.string().nullable().meta({
+          description:
+            "The sign-in provider, by name, whose list has no account that is known to be theirs, though it had one or has one with their address that was not linked as they were enabled: turning their account off there does not disable them here until they connect it themselves. Null when none, also for a member who never had one.",
+        }),
+        to_connect: z.boolean().meta({
+          description:
+            "Whether the member is enabled and no sign-in provider that is on lets them in until they connect an account themselves: none is taken for theirs by its email, whichever provider it is at.",
+        }),
+        way_in: z.enum(WAY_BACK_IN_VALUES).nullable().meta({
+          description:
+            "What the member can do about an account that is not taken for theirs by its email, once they are enabled: `connect` it after signing in another way, sign in at most by what they have and connect nothing (`earlier`), or `none`: they have no way to sign in. Null when they have none to connect, unless they are disabled and have no way to sign in.",
+        }),
+      })
+      .strict()
+      .exactOptional()
+      .meta({
+        description:
+          "What the sign-in providers the workspace follows have to do with the member's access. Absent from a server older than the field.",
+      }),
     token_revocations: z
       .array(memberTokenRevocationSchema)
       .exactOptional()
@@ -678,6 +732,14 @@ export const createInviteRequestSchema = z
  * answers when the address belongs to a member whose membership is on.
  */
 export const INVITE_ALREADY_MEMBER = "already_member";
+
+/**
+ * `details.reason_code` of the 409 REVISION_CONFLICT that POST /v1/invites
+ * answers when the address stays with an account of the workspace, and a
+ * sign-in provider that is followed gives it to another account now.
+ * `details.member_name` is whose account it is.
+ */
+export const INVITE_ADDRESS_STAYS = "address_stays";
 
 /**
  * The only place an invite token ever appears. It is returned once, to the

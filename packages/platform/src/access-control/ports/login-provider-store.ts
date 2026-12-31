@@ -236,6 +236,7 @@ export interface LoginProviderAdminStore {
   previewEntry(input: {
     issuer: string;
     subject: string;
+    accountId?: string | null;
     email: string | null;
   }): Promise<LoginProviderEntryPreview>;
 }

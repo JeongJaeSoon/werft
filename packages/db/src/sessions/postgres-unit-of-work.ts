@@ -145,6 +145,7 @@ import {
   agentsWords,
   type HandedSessionParticipation,
   passedThrough,
+  takeWordsSaid,
   withoutHandedWork,
   wokeTheTurn,
 } from "./handed-participation.ts";
@@ -550,9 +551,7 @@ export function createPostgresSessionUnitOfWork(
             requester,
             agentId: limitedAgentId,
           })),
-          ...(passedOn && {
-            requesterAuth: passedThrough(passedOn),
-          }),
+          ...(passedOn && { requesterAuth: passedThrough(passedOn) }),
           ...callerRecord(callerLimit, input.callerSubject),
           given: withAuthors(
             await participation.startSources(tx, taken),
@@ -562,6 +561,8 @@ export function createPostgresSessionUnitOfWork(
           ),
           handedOn: input.task !== undefined,
         });
+        const by = { principal: input.principal };
+        await takeWordsSaid(tx, participation, sessionId, by, passedOn);
         await sent.attach({ sessionId, turnSequence: 1 });
         if (input.handoffId !== undefined) {
           await handedWork.opened(tx, {
@@ -949,9 +950,7 @@ export function createPostgresSessionUnitOfWork(
           given: withAuthors(carried.given, passedOn?.textAuthors),
           ownMessageLength: lost.ownMessageLength,
           handedOn: conversationTurnId !== undefined,
-          ...(input.continueTurn === undefined
-            ? {}
-            : { continues: input.continueTurn }),
+          ...(input.continueTurn && { continues: input.continueTurn }),
           toldFor: answer?.toldFor ?? null,
           ...askedBy,
           channel: input.channel ?? null,
@@ -959,6 +958,7 @@ export function createPostgresSessionUnitOfWork(
           ...(passedOn && { requesterAuth: passedThrough(passedOn) }),
           ...callerRecord(senderLimit, input.callerSubject),
         });
+        await takeWordsSaid(tx, participation, sessionId, input, passedOn);
         await sent.attach({ sessionId, turnSequence: sequence });
         await answer?.taken();
         const releaseId = session.agentReleaseId;

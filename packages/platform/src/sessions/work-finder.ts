@@ -176,8 +176,10 @@ export function createWorkFinder(deps: {
           if (turnId !== null) told.add(turnId);
         }
       }
+      const { statusOnly, ...shown } = await checkedAside(() => linked(work));
       return {
-        ...(await checkedAside(() => linked(work))),
+        ...shown,
+        ...(statusOnly && steps.length === 0 && { statusOnly }),
         sources: [
           ...work.sources,
           ...[...told].map((turnId) => sourcesOf.get(turnId)),

@@ -128,8 +128,12 @@ import {
   createApiKeyResponseSchema,
   createEgressAllowRequestResponseSchema,
   createEgressAllowRequestSchema,
+  confirmDirectoryRequestSchema,
+  createDirectoryTokenResponseSchema,
   createEgressDestinationRequestSchema,
   createInviteRequestSchema,
+  finishDirectoryConnectRequestSchema,
+  SCIM_BASE_PATH,
   createInviteResponseSchema,
   createLoginProviderRequestSchema,
   createRoutineRequestSchema,
@@ -356,6 +360,7 @@ import {
   listUsableAgentsResponseSchema,
   listWorkspaceEgressLogQuerySchema,
   listWorkspaceSlackAppsResponseSchema,
+  loginDirectoryResponseSchema,
   loginMethodsResponseSchema,
   loginProviderParamsSchema,
   loginProviderResponseSchema,
@@ -540,6 +545,7 @@ import {
   retrySlackEventsUpdatesRequestSchema,
   retrySlackEventsUpdatesResponseSchema,
   returnOpenEgressAllowRequestsResponseSchema,
+  resumeRoutineResponseSchema,
   returnOpenEgressAllowRequestsSchema,
   revertSkillResponseSchema,
   reviewAchievementRequestSchema,
@@ -912,6 +918,8 @@ const requestComponents = {
   CreateLoginProviderRequest: createLoginProviderRequestSchema,
   SetLoginJoinRequest: setLoginJoinRequestSchema,
   UpdateLoginProviderRequest: updateLoginProviderRequestSchema,
+  FinishDirectoryConnectRequest: finishDirectoryConnectRequestSchema,
+  ConfirmDirectoryRequest: confirmDirectoryRequestSchema,
   UpdateLoginSettingsRequest: updateLoginSettingsRequestSchema,
   UpdateCredentialLifetimesRequest: updateCredentialLifetimesRequestSchema,
   UpdateSlackSettingsRequest: updateSlackSettingsRequestSchema,
@@ -1123,6 +1131,8 @@ const responseComponents = {
   ProviderLoginCallbackResponse: providerLoginCallbackResponseSchema,
   ListLoginProvidersResponse: listLoginProvidersResponseSchema,
   LoginProviderResponse: loginProviderResponseSchema,
+  LoginDirectoryResponse: loginDirectoryResponseSchema,
+  CreateDirectoryTokenResponse: createDirectoryTokenResponseSchema,
   DiscoverLoginProviderResponse: discoverLoginProviderResponseSchema,
   DisableLoginProviderResponse: disableLoginProviderResponseSchema,
   LoginSettingsResponse: loginSettingsResponseSchema,
@@ -1471,6 +1481,7 @@ const responseComponents = {
   CreateRoutineRequest: createRoutineRequestSchema,
   RoutineReceiptResponse: routineReceiptResponseSchema,
   PauseRoutineResponse: pauseRoutineResponseSchema,
+  ResumeRoutineResponse: resumeRoutineResponseSchema,
   SetRoutineChannelsRequest: setRoutineChannelsRequestSchema,
   SetRoutineChannelsResponse: setRoutineChannelsResponseSchema,
   SaveRoutineInstructionsRequest: saveRoutineInstructionsRequestSchema,
@@ -2703,6 +2714,30 @@ const LOGIN_PROVIDER_EXAMPLE = {
   created_at: "2026-10-18T09:00:00Z",
   updated_at: "2026-10-18T09:12:00Z",
 } as const;
+const LOGIN_DIRECTORY_EXAMPLE = {
+  kind: "scim",
+  scim_url: `https://console.example.com${SCIM_BASE_PATH}/${LOGIN_PROVIDER_EXAMPLE.id}`,
+  directory: {
+    state: "on",
+    connected_at: "2026-10-18T09:20:00Z",
+    account_email: null,
+    heard_at: "2026-10-18T10:02:00Z",
+    broken: null,
+    to_confirm: [],
+  },
+  to_connect: [],
+};
+const GOOGLE_DIRECTORY_EXAMPLE = {
+  kind: "google",
+  scim_url: null,
+  directory: {
+    ...LOGIN_DIRECTORY_EXAMPLE.directory,
+    state: "confirm",
+    account_email: "admin@example.com",
+    to_confirm: [{ user_id: EXAMPLE_USER_ID, display_name: "Dana" }],
+  },
+  to_connect: [],
+};
 const SETTINGS_LIST =
   "The database's rows, disabled ones included, by id. A credential is shown as `stored` with its `last4`; never a value. `state`: `needs_value` (stored, no value yet), `unresolved` (the credential did not resolve on the replica that answered), `disabled`, else `active`. Changes nothing.";
 const SETTINGS_CREATE =
@@ -5281,6 +5316,150 @@ export const API_ROUTE_DECLARATIONS = [
       REVISION_CONFLICT:
         "The provider is on (`details.reason_code: provider_enabled`).",
     },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/login-providers/{id}/directory",
+    operationId: "getLoginDirectory",
+    tag: "Auth",
+    summary: "Whether people turned off at a sign-in provider are turned off here",
+    description: `${LOGIN_PROVIDER_MANAGERS} \`kind\` says how the provider is followed: \`scim\`, it calls \`scim_url\` with its token; \`google\`, this server reads the company's accounts every hour with an administrator's consent. \`directory\` is null until one is set up, and nobody is turned off by the provider then.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "LoginDirectoryResponse",
+      description: "How the provider is followed, and what was last heard.",
+      example: LOGIN_DIRECTORY_EXAMPLE,
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/login-providers/{id}/directory/scim-token",
+    operationId: "createLoginDirectoryToken",
+    tag: "Auth",
+    summary: "Follow a sign-in provider over SCIM, or give it a new token",
+    description: `${LOGIN_PROVIDER_MANAGERS} Give the provider \`scim_url\` as the base URL and \`token\` as the bearer token. The token does not expire and is in this response only; a token made before stops working at once. The provider keeps its own list of accounts there: an account it turns off or deletes turns the member off here, and one it turns on again brings back a member turned off this way.`,
+    auth: "session",
+    success: {
+      status: 201,
+      schema: "CreateDirectoryTokenResponse",
+      description: "The token, this once, and how the provider is followed.",
+      example: { ...LOGIN_DIRECTORY_EXAMPLE, token: "wdt_…" },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      BAD_REQUEST: "Also for a Google provider, which is not followed so.",
+      REVISION_CONFLICT:
+        "The provider is off (`details.reason_code: provider_off`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/login-providers/{id}/directory/google/start",
+    operationId: "startLoginDirectoryConnect",
+    tag: "Auth",
+    summary: "Ask a Google administrator's consent to read account states",
+    description: `${LOGIN_PROVIDER_MANAGERS} Sets a flow cookie and answers Google's URL to open. It asks for \`admin.directory.user.readonly\` beside who the administrator is; signing in asks for nothing more than before. The browser comes back to the provider's redirect URI, and what it brings goes to \`POST …/directory/google/finish\`.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "StartProviderLoginResponse",
+      description:
+        "Send the browser to `authorization_url`; the response sets the flow cookie.",
+      example: {
+        authorization_url:
+          "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=example&state=example",
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      BAD_REQUEST: "Also for a provider that is not Google.",
+      REVISION_CONFLICT:
+        "The provider is off (`details.reason_code: provider_off`).",
+      BACKEND_UNAVAILABLE:
+        "Also when `CONSOLE_ORIGIN` is not set or the client secret does not open.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/login-providers/{id}/directory/google/finish",
+    operationId: "finishLoginDirectoryConnect",
+    tag: "Auth",
+    summary: "Follow Google with the consent it came back with",
+    description: `${LOGIN_PROVIDER_MANAGERS} Only from the session that started it. The first check runs at once: \`state\` is \`checking\` until it has read every account. Members it finds off already are listed under \`confirm\`, and nobody is turned off until \`POST …/directory/confirm\`. Connecting again keeps what was agreed before.`,
+    auth: "session",
+    body: "FinishDirectoryConnectRequest",
+    requestExample: { state: "example", code: "example" },
+    success: {
+      status: 200,
+      schema: "LoginDirectoryResponse",
+      description: "Google is followed.",
+      example: {
+        ...GOOGLE_DIRECTORY_EXAMPLE,
+        directory: {
+          ...GOOGLE_DIRECTORY_EXAMPLE.directory,
+          state: "checking",
+          heard_at: null,
+          to_confirm: [],
+        },
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Nothing was connected. `details.reason_code`: `provider_off`; `consent_not_proven`, this session did not start it, it ran out or Google refused the code; `permission_missing`, the consent left the permission out; `consent_not_lasting`, Google gave no lasting consent; `not_an_administrator`, the account may not read the company's accounts; `admin_api_off`, the Admin SDK API is off in the client's Google Cloud project.",
+      BACKEND_UNAVAILABLE: "Also when Google did not answer.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/login-providers/{id}/directory/confirm",
+    operationId: "confirmLoginDirectory",
+    tag: "Auth",
+    summary: "Turn off the members a first check found off already",
+    description: `${LOGIN_PROVIDER_MANAGERS} Send everyone listed in \`to_confirm\`. They are turned off, and from then on whoever Google turns off is turned off without asking.`,
+    auth: "session",
+    body: "ConfirmDirectoryRequest",
+    requestExample: { user_ids: [EXAMPLE_USER_ID] },
+    success: {
+      status: 200,
+      schema: "LoginDirectoryResponse",
+      description: "The provider is followed from now on.",
+      example: {
+        ...GOOGLE_DIRECTORY_EXAMPLE,
+        directory: {
+          ...GOOGLE_DIRECTORY_EXAMPLE.directory,
+          state: "on",
+          to_confirm: [],
+        },
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Nobody was turned off. Somebody else is off by now or the first check has not ended (`details.reason_code: directory_people_changed`): read them again. Or the provider is off (`provider_off`).",
+    },
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/login-providers/{id}/directory",
+    operationId: "disconnectLoginDirectory",
+    tag: "Auth",
+    summary: "Stop following a sign-in provider's accounts",
+    description: `${LOGIN_PROVIDER_MANAGERS} Its token or Google's consent is deleted here. Nobody's access changes: who is off stays off, and an owner can turn them on again.`,
+    auth: "session",
+    success: { status: 204, description: "The provider is not followed." },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -9035,7 +9214,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "Operator decision for an unknown outcome or a context no checkpoint covers",
     description:
-      "Records an operator's decision where the platform will not guess: a turn whose outcome is unknown, or context no checkpoint covers. Nothing the execution did outside is reverted.\n\n- `abandon`: the `outcome_unknown` turn `target_turn_id` becomes `cancelled` and its input receipt fails; the session is `stopped`.\n- `confirm_completed`: with `evidence_ref`, the turn becomes `completed` and its input receipt succeeds; it needs a committed checkpoint that reaches the turn. The session is `stopped`.\n- `close`: ends the session for good.\n- `start_fresh`: continues on a new engine session that does not remember the turns before; the checkpoints so far are retired and queued input runs. On a session with no committed checkpoint (a worker that died during the first turn, say), a turn whose outcome is unknown does not have to be settled first: it ends `cancelled` with `terminal_reason` `operator_start_fresh`, its input receipt fails with `CONTROL_SUPERSEDED`, and it is not run again: send the request as a new message. `target_turn_id`, when sent, must name that turn. `start_fresh_available` on `GET /v1/sessions/{id}` says whether this decision would be taken now.\n- `retry_restore`: restores the same checkpoint again after what made the restores fail is fixed; queued input runs.\n\nThe decision takes effect in the request: the receipt is `succeeded` in the response, with result `{resulting_admission_state, checkpoint_revision, resumable}`. After `abandon` or `confirm_completed`, resume the session; `resumable: false` means a resume would answer `CHECKPOINT_UNAVAILABLE`. The decision is also recorded as a `system` event on the stream.\n\n`abandon` and `start_fresh` are also open to whoever may control the session: `sessions:write` on a session whose detail says `controllable`, which writing to it does not take. A private channel's session is controlled only while the credential's person is a member of the channel. `confirm_completed`, `close` and `retry_restore` need `sessions:recover`.",
+      "Records an operator's decision where the platform will not guess: a turn whose outcome is unknown, or context no checkpoint covers. Nothing the execution did outside is reverted.\n\n- `abandon`: the `outcome_unknown` turn `target_turn_id` becomes `cancelled` and its input receipt fails; the session is `stopped`.\n- `confirm_completed`: with `evidence_ref`, the turn becomes `completed` and its input receipt succeeds; it needs a committed checkpoint that reaches the turn. The session is `stopped`.\n- `close`: ends the session for good.\n- `start_fresh`: continues on a new engine session that does not remember the turns before; the checkpoints so far are retired and queued input runs. On a session with no committed checkpoint (a worker that died during the first turn, say), a turn whose outcome is unknown does not have to be settled first: it ends `cancelled` with `terminal_reason` `operator_start_fresh`, its input receipt fails with `CONTROL_SUPERSEDED`, and it is not run again: send the request as a new message. `target_turn_id`, when sent, must name that turn. `start_fresh_available` on `GET /v1/sessions/{id}` says whether this decision would be taken now.\n- `retry_restore`: restores the same checkpoint again, on a session that failed restores or a failed resume stopped, after what made them fail is fixed; queued input runs.\n\nThe decision takes effect in the request: the receipt is `succeeded` in the response, with result `{resulting_admission_state, checkpoint_revision, resumable}`. After `abandon` or `confirm_completed`, resume the session; `resumable: false` means a resume would answer `CHECKPOINT_UNAVAILABLE`. The decision is also recorded as a `system` event on the stream.\n\n`abandon` and `start_fresh` are also open to whoever may control the session: `sessions:write` on a session whose detail says `controllable`, which writing to it does not take. A private channel's session is controlled only while the credential's person is a member of the channel. `confirm_completed`, `close` and `retry_restore` need `sessions:recover`.",
     scope: "recover",
     // abandon and start_fresh also take sessions:write, which only the body
     // says: the policy judges the scope there.
@@ -9062,7 +9241,7 @@ export const API_ROUTE_DECLARATIONS = [
         "The credential holds neither `sessions:recover` nor, for `abandon` and `start_fresh`, `sessions:write`. Also when an operator revoked the session's execution authority, and `start_fresh` on a session an owner terminated (`details.reason_code` `terminated`).",
       NOT_FOUND: "Also when `target_turn_id` names no turn of the session.",
       REQUEST_STALE:
-        "The decision does not apply to the session now: `close` or `start_fresh` on a session not awaiting recovery, `confirm_completed`, `abandon` or `start_fresh` with a `target_turn_id` naming a turn whose outcome is not unknown, or `retry_restore` on a session a failed restore did not stop.",
+        "The decision does not apply to the session now: `close` or `start_fresh` on a session not awaiting recovery, `confirm_completed`, `abandon` or `start_fresh` with a `target_turn_id` naming a turn whose outcome is not unknown, or `retry_restore` on a session neither failed restores nor a failed resume stopped.",
       RECOVERY_REQUIRED:
         "The execution is not yet confirmed gone, or `start_fresh` while a turn's outcome is still unknown on a session with a committed checkpoint.",
       CHECKPOINT_UNAVAILABLE:
@@ -9104,11 +9283,13 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 409, 413, 503],
     errorCodes: {
       403: ["FORBIDDEN"],
-      409: ["ALREADY_EXISTS"],
+      409: ["ALREADY_EXISTS", "REVISION_CONFLICT"],
     },
     errorNotes: {
       ALREADY_EXISTS:
         'The address belongs to a member of the workspace; `details` is `{ field: "email", reason_code: "already_member" }`.',
+      REVISION_CONFLICT:
+        "A sign-in provider that is followed keeps whoever has the address out: `details.reason_code` is `company_account_off` when their account there is off, or `address_stays` when the address stays with an account here and the provider gives it to another account now, with whose it is in `details.member_name`.",
     },
     idempotent: false,
   },
@@ -9276,14 +9457,14 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Enable a disabled member again",
     description:
-      "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
+      "Revoked web sessions, personal keys, linked accounts and MCP connections stay revoked: the person signs in and connects them again. Frozen sessions no manager took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written), a followed sign-in provider that says their account is off (409 REVISION_CONFLICT, `details.reason_code: company_account_off`). A company account with their address that is not known to be theirs is not linked: they connect it themselves, where they can sign in another way (`company_account.way_in` of the member list). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
       403: ["FORBIDDEN", "SELF_PROTECTED"],
-      409: ["ACCOUNT_DISABLED"],
+      409: ["ACCOUNT_DISABLED", "REVISION_CONFLICT"],
     },
     idempotent: false,
   },
@@ -9384,12 +9565,12 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Lift an account suspension",
     description:
-      "The same rules as suspending. Revoked web sessions and personal keys stay revoked. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).",
+      "The same rules as suspending. Revoked web sessions and personal keys stay revoked. What a followed sign-in provider says of their account refuses it, and has them come back as a member, as it does with a disabled member. Writes an `enable_user` receipt unless the account was not suspended (`receipt_id` null).",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
-    errors: [400, 401, 403, 404, 413, 503],
-    errorCodes: { 403: ["FORBIDDEN"] },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 403: ["FORBIDDEN"], 409: ["REVISION_CONFLICT"] },
     idempotent: false,
   },
   {
@@ -11823,7 +12004,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "One conversation turn, with what was said",
     description:
-      "One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, one of a conversation the caller may not view, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why: `withheld` (the turn is in a private channel the caller is not in, or in one Slack could not say anything of), `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). A Slack message whose record Werft has let go since is not in `messages`: `slack_only` says the turn answered one, its text Slack's alone, with its `slack` place and `url` (null when the turn kept none); it is null for any other turn, and an older server leaves it out. `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. `repository_reads` are the places in repositories the agent's own turn read, first read first, as the server saw them and never what was read: each with its `kind` (`tree`, `file`, `pull_request`, `ci_status` or `ci_log`, or a kind a later release added), the `repository` catalog id, and its `path`, `number` (a pull request's or a CI run's) and `commit` where the kind has one, and `read_at`; none for a turn that read no repository, and an older server leaves it out. `channel_reads` are the turn's reads of the chat's other channels, first read first and never what a post said: each of `items` with its `channel` (`id` and `name`; null when the read was refused without saying of which channel), `method` (`history` or `search`, or one a later release added), the period read (`since`, `until`; null for a search), how many `posts`, `refused` (why it was not read or not used; null for one that was) and `read_at`. A read of a channel the caller may not see is only counted, in `hidden`; an older server leaves it out. Of a turn whose message is `withheld` the answer is too, `turn.withheld` is true, `turn.decision_reason`, `proposal` and `repository_reads` are null, and `channel_reads` is left out. The turn is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded. Owners, the agent's managers and the people in its managing team and additional teams; API keys are refused. It changes nothing.",
+      "One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, one of a conversation the caller may not view, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why: `withheld` (the turn is in a private channel the caller is not in, or in one Slack could not say anything of), `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). A Slack message whose record Werft has let go since is not in `messages`: `slack_only` says the turn answered one, its text Slack's alone, with its `slack` place and `url` (null when the turn kept none); it is null for any other turn, and an older server leaves it out. `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. `repository_reads` are the places in repositories the agent's own turn read, first read first, as the server saw them and never what was read: each with its `kind` (`tree`, `file`, `pull_request`, `ci_status` or `ci_log`, or a kind a later release added), the `repository` catalog id, and its `path`, `number` (a pull request's or a CI run's) and `commit` where the kind has one, and `read_at`; none for a turn that read no repository, and an older server leaves it out. `channel_reads` are the turn's reads of the chat's other channels, first read first and never what a post said: each of `items` with its `channel` (`id` and `name`; null when the read was refused without saying of which channel), `method` (`history` or `search`, or one a later release added), the period read (`since`, `until`; null for a search), how many `posts`, `refused` (why it was not read or not used; null for one that was) and `read_at`. A read of a channel the caller may not see is only counted, in `hidden`; an older server leaves it out. Of a turn whose message is `withheld` the answer is too, `turn.withheld` is true, `turn.decision_reason`, `proposal` and `repository_reads` are null, and `channel_reads` is left out. Of a turn told of a package update's session, a guest gets no `decision_reason` or `proposal`, and an `answer` only where it is a reply; one that proposed a routine is not listed to them and answers 404. The turn is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded. Owners, the agent's managers and the people in its managing team and additional teams; API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -13622,7 +13803,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Make a routine: the agent's task on a schedule in a channel",
     description:
-      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. For the workspace's owners, the agent's managers and the people in its managing team and additional teams, judged as a start through the binding (`session.submit` on it); anyone else who may use the agent is 403 `role`. The binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `updates_repository_id` makes a `task` one that keeps that repository's packages updated, for the workspace's owners alone: each run is told which packages to update and opens one pull request, no session it works in has a tool that merges, and a time with nothing to update or with an update under way is skipped as `unchanged`. It takes the place of the workspace's present one for the repository, which is deleted. It is made in a channel, not a thread, and is no look-around (400 `updates_not_task`), for a repository the agent's GitHub settings turn on (400 `repository_not_on`), and in a channel only the workspace's own people are in (400 `channel_guests`, also when Slack could not say so): while a guest or someone of another organization is in it later, its runs are skipped as `channel_guests`, which does not count toward the skips in a row that pause a routine. A run is told the most serious packages first, as many as one message holds, and how many more there are. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`; 503 `sharing_unconfirmed` when Slack could not say), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). When the agent's managing team changes while it is being made, nothing is made: 409 `REVISION_CONFLICT`, ask again. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
+      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. For the workspace's owners, the agent's managers and the people in its managing team and additional teams, judged as a start through the binding (`session.submit` on it); anyone else who may use the agent is 403 `role`. The binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `updates_repository_id` makes a `task` one that keeps that repository's packages updated, for the workspace's owners alone: each run is told which packages to update and opens one pull request, no session it works in has a tool that merges, and a time with nothing to update or with an update under way is skipped as `unchanged`. It takes the place of the workspace's present one for the repository, which is deleted. It is made in a channel, not a thread, and is no look-around (400 `updates_not_task`), for a repository the agent's GitHub settings turn on (400 `repository_not_on`), and in a channel only the workspace's own people are in (400 `channel_guests`, also when Slack could not say so): while a guest or someone of another organization is in it later, its runs are skipped as `channel_guests`, which does not count toward the skips in a row that pause a routine. A run is told the most serious packages first, as many as one message holds, and how many more there are. With `includes_dependabot_alerts` true, runs also update what the repository's Dependabot alerts name, so everyone in the channel sees those alerts; without it they are left out. Either way a package that Dependabot has a pull request open for is skipped. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`; 503 `sharing_unconfirmed` when Slack could not say), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). When the agent's managing team changes while it is being made, nothing is made: 409 `REVISION_CONFLICT`, ask again. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
     auth: "session",
     body: "CreateRoutineRequest",
     requestExample: {
@@ -13712,11 +13893,11 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn a routine on again",
     description:
-      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel, connected to the agent still or not, only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Deleting an agent ends its routines for good: whoever holds `routine.resume` is 403 `agent_deleted`, anyone else 404. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
+      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still make one in its channel (`session.submit` on the agent's live binding there, inside the agent), but not one they made before the agent's managing team last changed. In a private channel, connected to the agent still or not, only a person in it now does: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Deleting an agent ends its routines for good: whoever holds `routine.resume` is 403 `agent_deleted`, anyone else 404. When the managing team changes meanwhile it stays off: 409 `REVISION_CONFLICT`, ask again. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. `unposted` is true for a routine proposed from what a package update's session said, when a guest or someone of another organization is in its channel or that could not be told: its runs post nothing there. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
-      schema: "RoutineReceiptResponse",
+      schema: "ResumeRoutineResponse",
       description: "On; the receipt, or null when it already was.",
       example: { routine: EXAMPLE_ROUTINE, receipt_id: EXAMPLE_RECEIPT_ID },
     },
@@ -13791,7 +13972,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Edit a routine",
     description:
-      "Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.",
+      "Saves the routine's `name`, `instructions`, `schedule` and `time_zone`, all four whether changed or not. Its channel, kind, watched places and `run_token_max` stay as they are. `includes_dependabot_alerts` changes whether a routine that updates a repository's packages also updates what its Dependabot alerts name. Only the workspace's owners may send it (403 `role`), and only for such a routine (400 `updates_not_task`); left out, it stays as it is. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and `agent_deleted` and its 503 included. `revision` is the one the caller read: when another save was made since, nothing is saved and the answer is 409 `routine_changed`. The instructions count as the word of whoever saves them, as with `PUT /v1/routines/{id}/instructions`. A run already open goes on with the instructions it was asked; the next one is asked the new ones. A schedule that changed moves the next run time, and one that cannot run is refused as when a routine is made. When the managing team changes meanwhile nothing is saved: 409 `REVISION_CONFLICT` with no reason, ask again. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes an `edit_routine` receipt naming what changed, without its text. Signed in; API keys are refused.",
     auth: "session",
     body: "EditRoutineRequest",
     requestExample: {
