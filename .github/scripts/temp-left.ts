@@ -12,7 +12,12 @@ if ((when !== "before" && when !== "after") || !note) {
   process.exit(2);
 }
 
-const entries = () => readdirSync(tmpdir());
+// Made in /tmp by the JVM and by `bun run` whatever TMPDIR says, one of each
+// for a user, and shared with that user's other processes.
+const SHARED = /^(hsperfdata_|bun-node-\d+-)/;
+
+const entries = () =>
+  readdirSync(tmpdir()).filter((name) => !SHARED.test(name));
 
 if (when === "before") {
   const names = entries();

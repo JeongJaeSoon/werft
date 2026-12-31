@@ -51,3 +51,19 @@ const remover = Bun.spawn(
 remover.unref();
 
 process.env.TMPDIR = temporary;
+// The engine keeps files of its own in /tmp, unless told where.
+process.env.CLAUDE_CODE_TMPDIR = temporary;
+
+// Given no environment, these two hand a child the one this process began
+// with, not what process.env says since.
+type Spawn = (first: object, second?: object) => unknown;
+const inherit =
+  (spawn: Spawn): Spawn =>
+  (first, second) =>
+    Array.isArray(first)
+      ? spawn(first, { env: process.env, ...second })
+      : spawn({ env: process.env, ...first });
+Object.assign(Bun, {
+  spawn: inherit(Bun.spawn as Spawn),
+  spawnSync: inherit(Bun.spawnSync as Spawn),
+});

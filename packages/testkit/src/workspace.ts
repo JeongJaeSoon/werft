@@ -93,6 +93,7 @@ export function isolatedSdkEnv(
     ANTHROPIC_API_KEY: options.apiKey ?? "placeholder-local",
     ANTHROPIC_BASE_URL: options.baseUrl,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    CLAUDE_CODE_TMPDIR: tmpdir(),
     CLAUDE_CONFIG_DIR: workspace.home,
     HOME: workspace.home,
     LANG: process.env.LANG ?? "en_US.UTF-8",

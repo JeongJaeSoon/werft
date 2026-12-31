@@ -52,6 +52,7 @@ test("leaves a folder", async () => {
   const left = mkdtempSync(join(tmpdir(), "left-"));
   writeFileSync(join(left, "file"), early);
   writeFileSync(${JSON.stringify(join(dir, `${name}.at`))}, left);
+  Bun.spawnSync(["sh", "-c", 'mkdir "$TMPDIR/child-$$"']);
   ${rest}
 }, 60_000);
 `,
