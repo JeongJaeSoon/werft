@@ -17,6 +17,7 @@ import {
   conversationVisibleTo,
   sessionStarter,
   sessionVisibleTo,
+  teamTalkOpen,
   teamTalkOpenTo,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
@@ -534,9 +535,20 @@ type Topic = {
   moved: boolean;
   agent_id: string;
   asker: string | null;
-  kind: "channel" | "private_channel" | "dm";
+  kind: "channel" | "private_channel" | "dm" | "web";
+  /** Of an agent's talk with a team: what was written in it, or a thread. */
+  team_talk: "talk" | "thread" | null;
+  /** That team no longer manages the agent. */
+  closed: boolean;
   last_at: Date | string;
 };
+
+/**
+ * The topic `tp` is a talk itself and no thread. A hiding ends a talk, and a
+ * team's is told from its threads afterwards by having no session of its own.
+ */
+const talkItself = sql`(tp.floor
+  OR (tp.conversation_kind = 'team' AND tp.session_id IS NULL))`;
 
 /**
  * The conversation's topics: those of where it began before those of its code
@@ -557,6 +569,9 @@ async function topicsOfPlace(
           WHEN c.kind = 'team' THEN 'web'
           WHEN ${channelKindOf(sql`c`)} = 'public_channel' THEN 'channel'
           ELSE 'private_channel' END AS kind,
+        CASE WHEN c.kind = 'team' THEN
+          CASE WHEN ${talkItself} THEN 'talk' ELSE 'thread' END END AS team_talk,
+        c.kind = 'team' AND NOT ${teamTalkOpen(sql`c`)} AS closed,
         CASE WHEN c.kind = 'dm' THEN c.person_user_id::text ELSE (
           SELECT ct.requester_id FROM conversation_turns ct
           WHERE ct.topic_id = tp.id AND ct.requester_kind = 'user'
@@ -674,7 +689,7 @@ async function leftElsewhere(
 
 /** `ConversationParties`, but for what Slack alone knows. */
 export type Between =
-  | Extract<ConversationParties, { kind: "personal" }>
+  | Extract<ConversationParties, { kind: "personal" | "closed_talk" }>
   | {
       kind: "team";
       /** The private Slack channel it is in. */
@@ -687,8 +702,14 @@ async function betweenOf(
   place: HidingPlace,
   topic: Topic | undefined,
   own: readonly SessionOfPlace[],
+  seen: boolean,
 ): Promise<Between> {
   const { workspaceId, thread } = place;
+  if (topic?.team_talk) {
+    return topic.closed && !seen
+      ? { kind: "closed_talk" }
+      : { kind: "team", channel: null };
+  }
   const kind = topic?.kind ?? (await threadKind(db, place));
   if (kind === "channel" || kind === "private_channel") {
     return {
@@ -724,7 +745,9 @@ async function threadsStayBeside(
       SELECT 1 FROM conversation_topics talk
       JOIN conversation_topics tp ON tp.conversation_id = talk.conversation_id
         AND tp.id <> talk.id
-      WHERE talk.id = ${topicId}::uuid AND talk.floor
+      WHERE talk.id = ${topicId}::uuid AND talk.id IN (
+          SELECT tp.id FROM conversation_topics tp
+          WHERE tp.id = ${topicId}::uuid AND ${talkItself})
         AND NOT ${topicHidden("tp")} LIMIT 1`),
   );
   return found.length > 0;
@@ -735,9 +758,12 @@ export type SeenPlace = {
   /**
    * The reader may see a part of it where it began: a session opened there,
    * or a topic. One who sees its code channel alone is told nothing of where
-   * its work came from.
+   * its work came from. Nobody sees what was written in a team's talk that is
+   * closed, whatever they see of the sessions opened there.
    */
   seen: boolean;
+  /** It is an agent's talk with a team, or a thread of one. */
+  inTeamTalk: boolean;
   /** The session, else the topic, that names it to this reader. */
   nameId: string;
   /** The session it is kept by, whoever reads. */
@@ -774,13 +800,15 @@ export async function readPlace(
   const topics = await topicsOfPlace(db, place, viewer);
   const held = await seenBy(db, among ?? (await heldAt(db, place)), viewer);
   const own = held.filter((session) => session.relation === "own");
+  const began = topics.find((t) => !t.moved);
   const seen =
-    topics.some((t) => t.visible && !t.moved) ||
-    (await anyWhereItBegan(
-      db,
-      place,
-      own.filter((session) => session.visible).map((session) => session.id),
-    ));
+    !(began?.team_talk === "talk" && began.closed) &&
+    (topics.some((t) => t.visible && !t.moved) ||
+      (await anyWhereItBegan(
+        db,
+        place,
+        own.filter((session) => session.visible).map((session) => session.id),
+      )));
   // Work handed on names the conversation only once nothing else of it is left.
   const spoken =
     topics.length > 0 || own.some((session) => !session.handed)
@@ -810,13 +838,9 @@ export async function readPlace(
     time === undefined ? [] : [new Date(time).getTime()],
   );
   return {
-    between: await betweenOf(
-      db,
-      place,
-      topics.find((one) => !one.moved),
-      spoken,
-    ),
+    between: await betweenOf(db, place, began, spoken, seen),
     seen,
+    inTeamTalk: began !== undefined && began.team_talk !== null,
     nameId,
     sessionId: named?.id ?? null,
     conversation: {

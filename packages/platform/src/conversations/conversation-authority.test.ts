@@ -26,6 +26,7 @@ const own: ConversationParties = {
   departed: false,
 };
 const left: ConversationParties = { ...own, departed: true };
+const closed: ConversationParties = { kind: "closed_talk" };
 const team = (channelOwners: ChannelOwners | null): ConversationParties => ({
   kind: "team",
   channelOwners,
@@ -96,6 +97,17 @@ describe("who hides and who deletes", () => {
     }
   });
 
+  test("a team's closed talk: an owner deletes it, and nobody hides it", () => {
+    const refusals = (owners: string) => ({
+      person: "not_found",
+      member: "not_found",
+      owner: owners,
+      primary: owners,
+    });
+    expect(answers("hide", closed, nobody)).toEqual(refusals("unseen"));
+    expect(answers("delete", closed, nobody)).toEqual(refusals("yes"));
+  });
+
   test.each([
     ["none", "yes"],
     ["some", "owner_in_channel"],
@@ -149,12 +161,15 @@ describe("a hidden conversation", () => {
     expect(lists(team(null), all)).toEqual(["owner", "primary"]);
     expect(lists(team("none"), nobody)).toEqual([]);
     expect(lists(team("none"), nobody, "another")).toEqual(["primary"]);
+    expect(lists(closed, nobody)).toEqual([]);
+    expect(lists(closed, nobody, "owner")).toEqual(["owner", "primary"]);
   });
 
   test("keeps its deletion booked but for an owner who has it listed or may delete it", () => {
     const off = (parties: ConversationParties, bookedBy: string) =>
       having((actor) => mayCallOff(parties, actor, { bookedBy }), nobody);
     expect(off(own, "another")).toEqual(["owner", "primary"]);
+    expect(off(closed, "another")).toEqual(["owner", "primary"]);
     expect(off(left, "another")).toEqual(["primary"]);
     expect(off(team("some"), "another")).toEqual(["primary"]);
     expect(off(team("some"), "owner")).toEqual(["owner", "primary"]);

@@ -797,6 +797,29 @@ describe("숨긴 한 대화", () => {
     expect(sent(app)).toEqual([asked, asked]);
   });
 
+  test("취소하면 예약하기 전으로 돌아가는 대화는 그렇다고 말하고, 취소한 뒤 목록으로 간다", async () => {
+    const returning = { ...booked, returns_when_cancelled: true };
+    const app = renderAt(one, {
+      ...oneServer(PRIMARY, () => returning),
+      [`DELETE ${DELETION}`]: () => new Response(null, { status: 204 }),
+    });
+    const user = await setupUser();
+    await screen.findByText(/취소하면 예약하기 전으로 돌아갑니다\.$/);
+    await user.click(await button("삭제 취소"));
+    await screen.findByText(
+      "삭제를 취소했습니다. 대화는 예약하기 전으로 돌아갔습니다.",
+    );
+    expect(app.history.location.pathname).toBe(PAGE);
+    cleanup();
+    renderAt(
+      one,
+      oneServer(MEMBER, () => ({ ...returning, deletion_cancellable: false })),
+    );
+    await screen.findByText(
+      "그 전에는 오너가 취소할 수 있습니다. 취소하면 예약하기 전으로 돌아갑니다.",
+    );
+  });
+
   test("[삭제 취소]가 거절되고 다시 읽으니 예약이 없어도 이유는 화면에 남는다", async () => {
     let now = booked;
     renderAt(one, {

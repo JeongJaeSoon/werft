@@ -130,7 +130,7 @@ export const HIDING_WORDS: Readonly<
       case "conversation_deletion_cancelled":
         return {
           title: "예약한 대화 삭제가 취소됐습니다",
-          body: `세션 ID ${notice.facts.short_id}의 삭제를 오너가 취소했습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다.`,
+          body: `세션 ID ${notice.facts.short_id}의 삭제를 오너가 취소했습니다. 대화는 삭제되지 않았고 ${notice.facts.returned ? "예약하기 전으로 돌아갔습니다" : "숨긴 채로 있습니다"}.`,
           ...(notice.facts.hidden_id === null
             ? home
             : hidden(notice.facts.hidden_id)),
@@ -183,7 +183,7 @@ export const HIDING_WORDS: Readonly<
       case "conversation_deletion_cancelled":
         return {
           title: "Scheduled deletion cancelled",
-          body: `An owner cancelled the deletion of session ID ${notice.facts.short_id}. The conversation was not deleted and stays hidden.`,
+          body: `An owner cancelled the deletion of session ID ${notice.facts.short_id}. The conversation was not deleted and ${notice.facts.returned ? "is back to how it was before" : "stays hidden"}.`,
           ...(notice.facts.hidden_id === null
             ? home
             : hidden(notice.facts.hidden_id)),
@@ -244,7 +244,7 @@ export const HIDING_WORDS: Readonly<
       case "conversation_deletion_cancelled":
         return {
           title: "予約した会話の削除が取り消されました",
-          body: `セッション ID ${notice.facts.short_id} の削除をオーナーが取り消しました。会話は削除されず、非表示のままです。`,
+          body: `セッション ID ${notice.facts.short_id} の削除をオーナーが取り消しました。会話は削除されず、${notice.facts.returned ? "予約する前の状態に戻りました" : "非表示のままです"}。`,
           ...(notice.facts.hidden_id === null
             ? home
             : hidden(notice.facts.hidden_id)),

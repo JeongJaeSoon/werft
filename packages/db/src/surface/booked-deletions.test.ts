@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
@@ -26,6 +27,7 @@ import {
   actIn,
   deletedBy,
   type HidingWorld,
+  hidingTeamTalk,
   hidingThread,
   hidingWorld,
 } from "../testing/hiding.ts";
@@ -149,6 +151,31 @@ describe("a deletion called off after the backup", () => {
     },
     60_000,
   );
+
+  test("leaves a closed team's talk as it was before in the restored database too", async () => {
+    const { store } = deletionBucket();
+    const team = randomUUID();
+    await db.execute(sql`
+      INSERT INTO member_teams (id, workspace_id, name)
+      VALUES (${team}::uuid, ${world.workspaceId}::uuid, 'former team')`);
+    const talk = await hidingTeamTalk(db, world, { teamId: team });
+    const id = await book(talk.topicId, store);
+    const backup = await client.dumpDataDir("none");
+    expect(await storeOf(store).cancelDeletion(act(id))).toEqual({
+      outcome: "done",
+    });
+    expect(await bookingsIn(db)).toEqual({});
+
+    const older = await PGlite.create({ loadDataDir: backup });
+    try {
+      const back = drizzle(older, { schema }) as unknown as Database;
+      expect(await bookingsIn(back)).toEqual({ [id]: "delete_scheduled" });
+      await start(back, store);
+      expect(await bookingsIn(back)).toEqual({});
+    } finally {
+      await older.close();
+    }
+  }, 60_000);
 
   test("is recorded once the object store is back", async () => {
     const bucket = deletionBucket();

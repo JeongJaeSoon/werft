@@ -22,6 +22,7 @@ import {
   type HidingTopic,
   type HidingWorld,
   hidingDm,
+  hidingTeamTalk,
   hidingThread,
   hidingWorld,
 } from "@werft-ai/db/testing/hiding";
@@ -371,6 +372,70 @@ describe("who hides and who deletes", () => {
       );
     }
     expect(await may(headersOf["a member"], make)).toBe(UNSEEN_MEMBER);
+  });
+
+  test.each([false, true])(
+    "an agent's talk with its team (a thread of it: %p)",
+    async (thread) => {
+      expect(await table(() => hidingTeamTalk(db, world, { thread }))).toEqual({
+        ...MEMBERS(SEEING_MEMBER),
+        "the person": UNSEEN_MEMBER,
+        "a member": UNSEEN_MEMBER,
+        ...OWNERS("menu: hide+delete, hide: ok, delete: ok"),
+        ...KEYS,
+      });
+    },
+  );
+
+  test("the talk of a team that no longer manages the agent, whatever they see of the sessions it opened", async () => {
+    const [team] = await db
+      .insert(schema.memberTeams)
+      .values({
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        name: "former team",
+      })
+      .returning();
+    const make = () => hidingTeamTalk(db, world, { teamId: team?.id ?? "" });
+    expect(await table(make)).toEqual({
+      "the person": UNSEEN_MEMBER,
+      ...MEMBERS(UNSEEN_MEMBER),
+      ...OWNERS("menu: none, hide: conversation_unseen, delete: ok"),
+      ...KEYS,
+    });
+    const owner = headersOf["an owner"];
+    const { sessionId } = await make();
+    const seen = await send(
+      owner,
+      "GET",
+      `/v1/conversation-hiding?conversation_id=${sessionId}`,
+    );
+    expect(await seen.json()).toMatchObject({ hidden: null });
+    const link = `/v1/workspace/conversation-hiding-preview?conversation=${sessionId}`;
+    const preview = async () => (await send(owner, "GET", link)).json();
+    const before = await preview();
+    expect(before).toEqual({
+      state: "shown",
+      hide_refusal: "conversation_unseen",
+      delete_refusal: null,
+      justification_required: false,
+      conversation: null,
+    });
+    const booked = hiddenConversationSchema.parse(
+      await (await erase(owner, sessionId)).json(),
+    );
+    expect(booked).toMatchObject({
+      conversation: null,
+      deletion_cancellable: true,
+      returns_when_cancelled: true,
+    });
+    const other = headersOf["another owner"];
+    const path = `${HIDDEN}/${booked.id}`;
+    expect(
+      await answerOf(await send(other, "DELETE", `${path}/deletion`)),
+    ).toBe("ok");
+    expect(await answerOf(await send(owner, "GET", path))).toBe("NOT_FOUND");
+    expect(await preview()).toEqual(before);
   });
 });
 

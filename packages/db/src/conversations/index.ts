@@ -103,7 +103,11 @@ export {
   postEngaged,
   turnAskedTs,
 } from "./engagements.ts";
-export { endFloorsOf, floorTopicOf } from "./floor-topics.ts";
+export {
+  endFloorsOf,
+  floorTopicOf,
+  resumeClosedTalk,
+} from "./floor-topics.ts";
 export { askedByPerson } from "./follow-up-asker.ts";
 export { personPostedAt } from "./follow-up-chain.ts";
 export { followUpWorkStopped } from "./follow-up-rest.ts";

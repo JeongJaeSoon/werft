@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresConversationHiding } from "../surface/conversation-hiding.ts";
+import { fixtureTeam } from "./fixture-team.ts";
 import { idOf, person } from "./people.ts";
 import { queuedSession } from "./sessions.ts";
 import { makeFixtureRelease, releaseAgent } from "./spec-pins.ts";
@@ -190,6 +191,39 @@ export async function hidingDm(
     VALUES (${topicId}::uuid, ${world.workspaceId}::uuid,
       ${world.agentId}::uuid, ${conversation.id}::uuid, 'dm')`);
   return asked(db, world, by, conversation.id, topicId);
+}
+
+/**
+ * What the member wrote in the agent's talk with its team, with the session it
+ * opened, or with `thread` a thread of that talk. With `teamId`, in the talk
+ * of another team, which does not manage the agent: a closed one.
+ */
+export async function hidingTeamTalk(
+  db: Database,
+  world: HidingWorld,
+  { thread = false, teamId }: { thread?: boolean; teamId?: string } = {},
+): Promise<HidingTopic> {
+  const conversation = await createPostgresConversationStore(
+    db,
+  ).findOrCreateConversation({
+    kind: "team",
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    managingTeamId: teamId ?? (await fixtureTeam(db, world.workspaceId)),
+  });
+  const topicId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO conversation_topics (id, workspace_id, agent_id,
+      conversation_id, conversation_kind)
+    VALUES (${topicId}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${conversation.id}::uuid, 'team')`);
+  const topic = await asked(db, world, world.member, conversation.id, topicId);
+  if (thread) {
+    await db.execute(sql`
+      UPDATE conversation_topics SET session_id = ${topic.sessionId}::uuid
+      WHERE id = ${topicId}::uuid`);
+  }
+  return topic;
 }
 
 /** A session `by` forked from another's checkpoint, theirs alone if `closed`. */

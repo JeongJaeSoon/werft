@@ -15,7 +15,9 @@ export type ConversationParties =
        * `unknown` where Slack does not say who is. Null for one anywhere else.
        */
       channelOwners: ChannelOwners | null;
-    };
+    }
+  /** The talk of a team that no longer manages the agent: nobody reads it. */
+  | { kind: "closed_talk" };
 
 export type ChannelOwners = "some" | "none" | "unknown";
 
@@ -64,6 +66,10 @@ export function conversationRefusal(
     }
     if (actor.owner) return null;
     return own || actor.sees ? "owner_only" : "not_found";
+  }
+  if (parties.kind === "closed_talk") {
+    if (!actor.owner) return "not_found";
+    return act === "delete" ? null : "unseen";
   }
   if (!actor.owner) return actor.sees ? "owner_only" : "not_found";
   if (actor.sees) return null;

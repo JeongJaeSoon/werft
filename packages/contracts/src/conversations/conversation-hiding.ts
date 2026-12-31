@@ -137,6 +137,11 @@ export const hiddenConversationSchema = z
      * older server.
      */
     deletion_cancellable: z.boolean().optional(),
+    /**
+     * Calling that deletion off shows it again as before it was booked, and
+     * does not leave it hidden; absent from an older server.
+     */
+    returns_when_cancelled: z.boolean().optional(),
     /** Null for one the caller may not see. */
     conversation: hidingConversationSchema.nullable(),
   })
@@ -163,6 +168,8 @@ export const conversationHidingResponseSchema = z
         restored_by: z.enum(["you", "person", "owner", "primary_owner"]),
         /** When its content is deleted, while that can be called off. */
         delete_after: timestampSchema.nullable(),
+        /** As in the list of hidden ones; absent from an older server. */
+        returns_when_cancelled: z.boolean().optional(),
         /** Its content is being deleted, or is; nothing brings it back. */
         deletion: z.enum(CONVERSATION_DELETION_VALUES).nullable(),
         /** Its messages in Slack are still there. */

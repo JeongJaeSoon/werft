@@ -132,6 +132,7 @@ function hiddenView(
     deletable: hidden && rights.delete === null,
     justification_required: rights.writtenReason,
     deletion_cancellable: row.callableOff,
+    returns_when_cancelled: row.returnsWhenCalledOff,
     conversation,
   };
 }
@@ -421,6 +422,7 @@ export function createConversationHidingService(deps: {
           hidden_at: hidden.hiddenAt.toISOString(),
           restored_by: hidden.restoredBy,
           delete_after: hidden.deleteAfter?.toISOString() ?? null,
+          returns_when_cancelled: hidden.returnsWhenCalledOff,
           deletion: hidden.deletion,
           in_slack: hidden.inSlack,
         },

@@ -103,6 +103,8 @@ export type HiddenConversationRow = {
   rights: HidingRights;
   /** Its deletion is booked, and the reader may call it off. */
   callableOff: boolean;
+  /** Calling the booked deletion off shows it again as before the booking. */
+  returnsWhenCalledOff: boolean;
   nameId: string;
   /** Null for one the reader does not see. */
   conversation: HidingConversation | null;
@@ -122,6 +124,8 @@ export type HidingTold = {
     restoredBy: "you" | "person" | "owner" | "primary_owner";
     /** When its content is deleted, while that can be called off. */
     deleteAfter: Date | null;
+    /** Calling that off shows it again as before the booking. */
+    returnsWhenCalledOff: boolean;
     /** Its content is being deleted, or is. */
     deletion: ConversationDeletion | null;
     inSlack: boolean;
@@ -172,7 +176,8 @@ export interface ConversationHidingStore {
   ): Promise<HideResult | HidingRefused>;
   /**
    * Calls off a booked deletion whose days are not over; everything it was to
-   * take stays hidden, each to be brought back by whom it is for.
+   * take stays hidden, each to be brought back by whom it is for. A team's
+   * closed talk that the booking put out of sight is as it was before.
    */
   cancelDeletion(
     input: Omit<HidingAct, "reasonWritten"> & { hiddenId: string },

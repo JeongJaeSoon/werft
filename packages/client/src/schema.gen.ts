@@ -2845,7 +2845,7 @@ export interface paths {
         put?: never;
         /**
          * Delete a conversation, seven days from now
-         * @description Owners, signed in. Takes `conversation`, named as in `GET /v1/workspace/conversation-hiding-preview`, hidden already or not, and one `reason`. An owner deletes any 1:1 they were sent the link of, a team conversation or Slack channel's that they may see, and one of a private channel that no owner is in: `403` with `details.reason_code` `owner_in_channel` while one is, and `channel_unknown` while Slack does not say who is, where the app has to be invited to the channel again. The primary owner alone deletes the 1:1 of a person whose account is deactivated, with a `justification` in place of the `reason`; do not copy what was said into it. The conversation is out of sight at once, as a hidden one is, and until `delete_after` its deletion can be called off with `DELETE /v1/workspace/hidden-conversations/{id}/deletion`; from then on it cannot be undone. The people who spoke in it and the primary owner are told once in Slack. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of its sessions and of every session taken on or forked from them, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, pull requests, what agents remember and what was copied into other conversations. The deletion goes on when the one who booked it is an owner no more. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Writes a `schedule_conversation_deletion` receipt, with ids and no content. `409 REQUEST_STALE` (`wrong_state`) where a deletion is booked or under way.
+         * @description Owners, signed in. Takes `conversation`, named as in `GET /v1/workspace/conversation-hiding-preview`, hidden already or not, and one `reason`. An owner deletes any 1:1 they were sent the link of, a team conversation or Slack channel's that they may see, and one of a private channel that no owner is in: `403` with `details.reason_code` `owner_in_channel` while one is, and `channel_unknown` while Slack does not say who is, where the app has to be invited to the channel again. An agent's conversation with a team that no longer manages it is seen by nobody and hidden by nobody: an owner deletes it, or a thread of it they do not see, by its link. What was written in a 1:1 or a team's conversation itself and each of its threads are deleted one at a time. The primary owner alone deletes the 1:1 of a person whose account is deactivated, with a `justification` in place of the `reason`; do not copy what was said into it. The conversation is out of sight at once, as a hidden one is, and until `delete_after` its deletion can be called off with `DELETE /v1/workspace/hidden-conversations/{id}/deletion`; from then on it cannot be undone. The people who spoke in it and the primary owner are told once in Slack. Deleted are what was said in the conversation, its summaries and the records of when the agent joined in, and, within a day after that, the contents and files of its sessions and of every session taken on or forked from them, any you cannot see included. The fact that the sessions ran, what they cost and the audit log stay, and so do messages in Slack, pull requests, what agents remember and what was copied into other conversations. The deletion goes on when the one who booked it is an owner no more. In an installation with an object store it is deleted again when a backup is restored; without one a restored backup may bring it back. A booking can be let go after a restore or a restart of the database server: the conversation stays hidden with `deletion_released_at` set, and the primary owner is told. Writes a `schedule_conversation_deletion` receipt, with ids and no content. `409 REQUEST_STALE` (`wrong_state`) where a deletion is booked or under way.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -2868,7 +2868,7 @@ export interface paths {
         post?: never;
         /**
          * Call off the deletion of a hidden conversation
-         * @description Owners, signed in, until its `delete_after`: the one who booked it, the primary owner, one who may see the conversation and one who may delete it. `404` for any other. Those who were told of the deletion are told once more. The conversation stays hidden, for whoever may bring it back, and nothing of it was deleted. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.
+         * @description Owners, signed in, until its `delete_after`: the one who booked it, the primary owner, one who may see the conversation and one who may delete it. `404` for any other. Those who were told of the deletion are told once more. The conversation stays hidden, for whoever may bring it back, and nothing of it was deleted; one with `returns_when_cancelled`, as an agent's conversation with a former team that was not hidden before, is as it was before the booking. This is recorded in the object store as well, so that it holds in a database restored from a backup. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -2887,7 +2887,7 @@ export interface paths {
         };
         /**
          * What the caller may do to a conversation, and whether it is hidden
-         * @description Every member, signed in. `conversation_id` is the id of a session or of a DM topic. `may_hide` and `may_delete` say what the caller may do to one they see while it is not hidden. `hidden` answers those who could see it: when it was hidden, who brings it back, when its content is deleted (`delete_after`) while that can be called off, whether it is being deleted or was (`deletion`; nothing brings it back then), and whether its messages are in Slack. For any other id, one that does not exist included, all three are false or null.
+         * @description Every member, signed in. `conversation_id` is the id of a session or of a DM topic. `may_hide` and `may_delete` say what the caller may do to one they see while it is not hidden. `hidden` answers those who could see it: when it was hidden, who brings it back, when its content is deleted (`delete_after`) while that can be called off and whether it then shows again (`returns_when_cancelled`), whether it is being deleted or was (`deletion`; nothing brings it back then), and whether its messages are in Slack. For any other id, one that does not exist included, all three are false or null.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -17151,6 +17151,7 @@ export interface components {
             deletable?: boolean;
             justification_required?: boolean;
             deletion_cancellable?: boolean;
+            returns_when_cancelled?: boolean;
             conversation: {
                 session_id: string | null;
                 topic_id: string | null;
@@ -17207,6 +17208,7 @@ export interface components {
                 /** @enum {string} */
                 restored_by: "you" | "person" | "owner" | "primary_owner";
                 delete_after: string | null;
+                returns_when_cancelled?: boolean;
                 deletion: ("deleting" | "deleted") | null;
                 in_slack: boolean;
             } | null;
@@ -52662,6 +52664,7 @@ export interface operations {
                      *           "deletable": true,
                      *           "justification_required": false,
                      *           "deletion_cancellable": false,
+                     *           "returns_when_cancelled": false,
                      *           "conversation": null
                      *         }
                      *       ],
@@ -52779,6 +52782,7 @@ export interface operations {
                      *       "deletable": true,
                      *       "justification_required": false,
                      *       "deletion_cancellable": false,
+                     *       "returns_when_cancelled": false,
                      *       "conversation": null
                      *     }
                      */
@@ -52943,6 +52947,7 @@ export interface operations {
                      *       "deletable": true,
                      *       "justification_required": false,
                      *       "deletion_cancellable": false,
+                     *       "returns_when_cancelled": false,
                      *       "conversation": null
                      *     }
                      */
@@ -53209,6 +53214,7 @@ export interface operations {
                      *       "deletable": false,
                      *       "justification_required": false,
                      *       "deletion_cancellable": true,
+                     *       "returns_when_cancelled": false,
                      *       "conversation": null
                      *     }
                      */

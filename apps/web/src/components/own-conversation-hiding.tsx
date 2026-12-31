@@ -186,7 +186,11 @@ export function HiddenSession({
   const { id, restored_by, deletion, delete_after: booked } = hidden;
   const more = [
     booked
-      ? t("hiddenConversations.bookedOwner")
+      ? t(
+          hidden.returns_when_cancelled
+            ? "hiddenConversations.bookedOwnerReturns"
+            : "hiddenConversations.bookedOwner",
+        )
       : deletion || restored_by === "you"
         ? ""
         : t(RESTORED_BY[restored_by]),

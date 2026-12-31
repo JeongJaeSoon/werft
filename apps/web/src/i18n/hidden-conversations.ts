@@ -185,6 +185,12 @@ export const hiddenConversationsKo = {
   "hiddenConversations.undoOf": "삭제 취소: {id}",
   "hiddenConversations.undone":
     "삭제를 취소했습니다. 대화는 숨긴 채로 있습니다.",
+  "hiddenConversations.bookedHintReturns":
+    "세션의 내용과 파일은 그 뒤 하루 안에 삭제합니다. {at}까지 취소할 수 있고, 취소하면 예약하기 전으로 돌아갑니다.",
+  "hiddenConversations.bookedOwnerReturns":
+    "그 전에는 오너가 취소할 수 있습니다. 취소하면 예약하기 전으로 돌아갑니다.",
+  "hiddenConversations.undoneReturns":
+    "삭제를 취소했습니다. 대화는 예약하기 전으로 돌아갔습니다.",
 
   "hiddenConversations.gone.title": "숨긴 대화입니다",
   "hiddenConversations.gone.body":
@@ -409,6 +415,12 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.undoOf": "Cancel deletion: {id}",
   "hiddenConversations.undone":
     "Deletion cancelled. The conversation stays hidden.",
+  "hiddenConversations.bookedHintReturns":
+    "What the sessions hold, with their files, is deleted within a day after that. You can cancel until {at}; if you do, it goes back to how it was before.",
+  "hiddenConversations.bookedOwnerReturns":
+    "An owner can cancel before then. If they do, it goes back to how it was before.",
+  "hiddenConversations.undoneReturns":
+    "Deletion cancelled. The conversation is back to how it was before.",
 
   "hiddenConversations.gone.title": "This conversation is hidden",
   "hiddenConversations.gone.body":
@@ -630,6 +642,12 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.undoOf": "削除を取り消す: {id}",
   "hiddenConversations.undone":
     "削除を取り消しました。会話は非表示のままです。",
+  "hiddenConversations.bookedHintReturns":
+    "セッションの内容とファイルはその後 1 日以内に削除します。{at} まで取り消せます。取り消すと予約する前の状態に戻ります。",
+  "hiddenConversations.bookedOwnerReturns":
+    "それまではオーナーが取り消せます。取り消すと予約する前の状態に戻ります。",
+  "hiddenConversations.undoneReturns":
+    "削除を取り消しました。会話は予約する前の状態に戻りました。",
 
   "hiddenConversations.gone.title": "非表示の会話です",
   "hiddenConversations.gone.body":

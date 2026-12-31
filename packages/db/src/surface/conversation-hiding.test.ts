@@ -738,6 +738,7 @@ describe("what who opens a conversation is told", () => {
       hiddenAt: row?.hiddenAt ?? new Date(0),
       restoredBy: "you" as const,
       deleteAfter: null,
+      returnsWhenCalledOff: false,
       deletion: null,
       inSlack: false,
     };

@@ -23,8 +23,8 @@ type Held = readonly { id: string; relation: HiddenSessionRelation }[];
 
 const uuids = (ids: readonly string[]) => sql`${`{${ids.join(",")}}`}::uuid[]`;
 
-const placeWord = ({ thread, topicId }: HidingPlace) => {
-  if (thread === null) return topicId === null ? "web" : "dm";
+const placeWord = ({ thread, topicId }: HidingPlace, ofTeam: boolean) => {
+  if (thread === null) return topicId === null || ofTeam ? "web" : "dm";
   return thread.channelId.startsWith("D") ? "dm" : "thread";
 };
 
@@ -46,11 +46,15 @@ async function talksIn(
     agent_id: string;
     agent_name: string;
     copy: boolean;
+    of_team: boolean;
     short_id: string;
   }>(
     await tx.execute(sql`
       SELECT DISTINCT ON (said.user_id) said.user_id,
-        a.id::text AS agent_id, a.name AS agent_name, said.copy, left(coalesce(said.session_id, (
+        a.id::text AS agent_id, a.name AS agent_name, said.copy,
+        EXISTS (SELECT 1 FROM conversation_topics tp
+          WHERE tp.id = ${place.topicId}::uuid
+            AND tp.conversation_kind = 'team') AS of_team, left(coalesce(said.session_id, (
           SELECT s.id FROM sessions s WHERE s.id = ANY(${of("own")})
             AND s.handed_by_agent_id IS NULL
             AND NOT ${privateSession(sessionAlias("s"))}
@@ -84,7 +88,7 @@ async function talksIn(
       {
         agent_id: row.agent_id,
         agent_name: row.agent_name,
-        place: row.copy ? "web" : placeWord(place),
+        place: row.copy ? "web" : placeWord(place, row.of_team),
         short_id: row.short_id,
       },
     ]),
@@ -167,7 +171,7 @@ export async function tellOfBooking(
       kind: "conversation_deletion_scheduled",
       facts: {
         ...facts,
-        place: placeWord(place),
+        place: placeWord(place, found.inTeamTalk),
         short_id: found.nameId.slice(0, 8),
         hidden_id: hiddenId,
         reason: booking.reason,
@@ -198,9 +202,11 @@ export async function tellOfCancelling(
     receiptId: string;
     /** What names it when its booking left no name. */
     nameId: string;
+    /** It is hidden no more. */
+    returns: boolean;
   },
 ): Promise<void> {
-  const { workspaceId, hiddenId } = cancelled;
+  const { workspaceId, hiddenId, returns } = cancelled;
   const [booked] = rowsOf<{ name_id: string | null; delete_after: string }>(
     await tx.execute(sql`
       SELECT r.result ->> 'name_id' AS name_id,
@@ -235,9 +241,10 @@ export async function tellOfCancelling(
       sourceKey: `receipt:${cancelled.receiptId}`,
       kind: "conversation_deletion_cancelled",
       facts: {
-        hidden_id: spoke ? null : hiddenId,
+        hidden_id: spoke || returns ? null : hiddenId,
         short_id:
           talk?.short_id ?? (booked?.name_id ?? cancelled.nameId).slice(0, 8),
+        ...(returns ? { returned: true } : {}),
       },
     });
   }

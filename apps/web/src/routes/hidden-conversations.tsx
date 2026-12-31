@@ -115,19 +115,24 @@ function HiddenConversations() {
       ),
     ],
   );
-  const restored = useLocation({
-    select: ({ state }) => state.hiddenConversations?.restored,
+  const news = useLocation({
+    select: ({ state: { hiddenConversations: one } }) =>
+      one?.restored
+        ? "hiddenConversations.restored"
+        : one?.undone
+          ? "hiddenConversations.undoneReturns"
+          : null,
   });
   useEffect(() => {
-    if (!restored) return;
-    notify(t("hiddenConversations.restored"));
+    if (!news) return;
+    notify(t(news));
     // Said once: Back or a reload does not bring it over newer news.
     void navigate({
       to: ".",
       replace: true,
       state: ({ hiddenConversations: _, ...rest }) => rest,
     });
-  }, [restored, t, notify, navigate]);
+  }, [news, t, notify, navigate]);
   return (
     <div className="flex min-w-0 flex-col gap-10 [--werft-stack-gap:var(--werft-space-10)]">
       {cleanups ? <WithCounts /> : null}

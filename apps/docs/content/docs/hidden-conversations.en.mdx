@@ -16,17 +16,19 @@ Hide or delete a conversation from the menu of the session's screen or of the on
 | A one-to-one conversation with an agent, or a session only one person sees | That person | An owner |
 | A conversation or session the team sees, or a Slack channel's thread | An owner who can see it | An owner who can see it |
 | A thread in a private channel with no owner in it | Nobody | An owner given its link |
+| An agent's conversation with its former managing team, closed when the team changed | Nobody | An owner given its link |
 | The one-to-one conversation of someone who left | The primary owner, with a written reason | The primary owner, with a written reason |
 
 - Agents and API keys can do neither.
 - **If you are not an owner**, hide your own conversation, and send its link to an owner when it has to be deleted.
 - **An owner given a link** enters the Slack message link, session address or session ID in **Find by link** under **Sessions > Hidden conversations** and deletes it. A conversation they cannot see is shown without its content, its title or whose it is.
 - **When an owner is in the private channel**, that owner deletes it. A channel that Slack says was deleted counts as having no owner. When the app has left the channel or its members cannot be checked, the deletion is refused. Invite the app again, then try again.
+- **To hide a conversation in a private channel**, you have to be an owner who is in that channel and has [linked their Slack account](/my-account) to Werft.
 - **Someone who left** is a person who was [deactivated](/members#offboarding), not one who is suspended. Find their conversation by its link or session ID. The written reason is kept where the reasons of [Audit view](/audit#audit-view) are, so do not copy content into it. When the person comes back, hiding and restoring are theirs again.
 
 ## What goes together [#together]
 
-One Slack thread, the messages written directly in a one-to-one conversation, and one thread of that conversation are each a unit. The sessions opened from it are hidden and deleted with it. Hiding or deleting a one-to-one conversation leaves its threads, and the other way round.
+One Slack thread, the messages written directly in a one-to-one conversation, and one thread of that conversation are each a unit. The sessions opened from it are hidden and deleted with it. Hiding or deleting a one-to-one conversation leaves its threads, and the other way round. The same goes for an agent's conversation with its managing team.
 
 Sessions that [carry one on](/sessions/start#carry-on), however many times, go as follows. Sessions [another agent took over](/autonomy/waiting-and-handoffs#handoffs) go with the session that handed over the work.
 
@@ -51,7 +53,7 @@ Press **Restore** under **Hidden conversations**. Owners open it under **Session
 
 1. Press **Delete conversation** in the menu and choose one reason. A conversation does not have to be hidden first.
 2. Press **Delete in 7 days**. It goes out of sight at once, exactly as when hidden, and is scheduled for 7 days later.
-3. Until then, an owner who can delete the conversation can cancel under **Hidden conversations**. Everything, carried-on sessions included, then stays hidden, and the people in [the table above](#who) restore what is theirs.
+3. Until then, an owner who can delete the conversation can cancel under **Hidden conversations**. Everything, carried-on sessions included, then stays hidden, and the people in [the table above](#who) restore what is theirs. A former team's closed conversation that was deleted without being hidden first goes back to how it was before.
 
 <Callout type="warn" title="Once deletion starts, it cannot be undone">
   The messages and judgment records of the conversation, and the content and files of its sessions, are deleted. So is a workspace kept because a result was never confirmed. For a conversation you cannot see, check again that the link you were given is the right one.

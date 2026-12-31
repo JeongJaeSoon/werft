@@ -17,7 +17,7 @@ import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { sessionCommand, sessionMenu } from "../test-support/session-parts.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const HIDING = "GET /v1/conversation-hiding";
 const LIST = "/v1/workspace/hidden-conversations";
@@ -207,6 +207,12 @@ describe("숨긴 세션의 옛 링크", () => {
     await screen.findByRole("heading", { name: "삭제 예정인 대화입니다" });
     screen.getByText(/^1월 2일 .*에 대화의 글을 삭제합니다$/);
     screen.getByText(/^그 전에는 오너가 취소할 수 있습니다\./);
+    cleanup();
+    open({
+      delete_after: "2099-01-02T03:00:00.000Z",
+      returns_when_cancelled: true,
+    });
+    await screen.findByText(/취소하면 예약하기 전으로 돌아갑니다\.$/);
   });
 
   test.each([

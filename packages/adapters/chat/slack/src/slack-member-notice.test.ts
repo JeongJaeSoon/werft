@@ -278,6 +278,29 @@ describe("what a notice says", () => {
       locale,
       text,
     ]),
+    ...(
+      [
+        [
+          "ko",
+          "예약한 대화 삭제가 취소됐습니다\n세션 ID 0a1b2c3d의 삭제를 오너가 취소했습니다. 대화는 삭제되지 않았고 예약하기 전으로 돌아갔습니다.",
+        ],
+        [
+          "en",
+          "Scheduled deletion cancelled\nAn owner cancelled the deletion of session ID 0a1b2c3d. The conversation was not deleted and is back to how it was before.",
+        ],
+        [
+          "ja",
+          "予約した会話の削除が取り消されました\nセッション ID 0a1b2c3d の削除をオーナーが取り消しました。会話は削除されず、予約する前の状態に戻りました。",
+        ],
+      ] as const
+    ).map(([locale, text]) => [
+      {
+        kind: "conversation_deletion_cancelled",
+        facts: { hidden_id: null, short_id: "0a1b2c3d", returned: true },
+      },
+      locale,
+      text,
+    ]),
     [
       { kind: "conversation_deletions_released", facts: { count: 2 } },
       "ko",

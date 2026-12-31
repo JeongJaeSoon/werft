@@ -160,14 +160,34 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
             </AlertTitle>
             <AlertDescription>
               {row.deletion_cancellable
-                ? t("hiddenConversations.bookedHint", {
-                    at: at(row.delete_after),
-                  })
-                : t("hiddenConversations.bookedOwner")}
+                ? t(
+                    row.returns_when_cancelled
+                      ? "hiddenConversations.bookedHintReturns"
+                      : "hiddenConversations.bookedHint",
+                    { at: at(row.delete_after) },
+                  )
+                : t(
+                    row.returns_when_cancelled
+                      ? "hiddenConversations.bookedOwnerReturns"
+                      : "hiddenConversations.bookedOwner",
+                  )}
             </AlertDescription>
             {row.deletion_cancellable ? (
               <AlertActions>
-                <UndoDeletionButton row={row} />
+                <UndoDeletionButton
+                  row={row}
+                  // It is hidden no more, so this screen goes with it.
+                  onReturned={() =>
+                    navigate({
+                      to: "/sessions/hidden",
+                      replace: true,
+                      state: (previous) => ({
+                        ...previous,
+                        hiddenConversations: { undone: true },
+                      }),
+                    })
+                  }
+                />
               </AlertActions>
             ) : null}
           </Alert>

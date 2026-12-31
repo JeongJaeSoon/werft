@@ -61,6 +61,8 @@ export interface HiddenConversationNews {
   /** Its deletion was just booked. */
   readonly booked?: true;
   readonly restored?: true;
+  /** Its deletion was called off, and it is hidden no more. */
+  readonly undone?: true;
 }
 
 declare module "@tanstack/react-router" {
@@ -326,10 +328,13 @@ export function ConversationHead({
   );
 }
 
-/** The step's buttons, in reach whatever is opened above them. */
+/**
+ * The step's buttons, in reach whatever is opened above them. On a phone they
+ * share the row, and one whose words do not fit goes to the next.
+ */
 export function StepActions({ children }: { readonly children: ReactNode }) {
   return (
-    <div className="sticky bottom-(--werft-shell-foot) z-10 flex justify-end gap-2 border-t bg-background pt-3 pb-4 max-md:[&>*]:flex-1">
+    <div className="sticky bottom-(--werft-shell-foot) z-10 flex justify-end gap-2 border-t bg-background pt-3 pb-4 max-md:flex-wrap max-md:[&>*]:min-w-fit max-md:[&>*]:flex-1">
       {children}
     </div>
   );
@@ -561,13 +566,18 @@ export const hiddenByText = (
     ? t("hiddenConversations.byBackup")
     : names.person(row.hidden_by_user_id);
 
-/** Calls a booked deletion off; the conversation stays hidden. */
+/**
+ * Calls a booked deletion off. The conversation stays hidden, but for one the
+ * booking alone had hidden: `onReturned` says so in place of the button.
+ */
 export function UndoDeletionButton({
   row,
   label,
+  onReturned,
 }: {
   readonly row: HiddenConversationView;
   readonly label?: string;
+  readonly onReturned?: () => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -580,7 +590,15 @@ export function UndoDeletionButton({
           params: { path: { id: row.id } },
         }),
       ),
-    onSuccess: () => notify(t("hiddenConversations.undone")),
+    onSuccess: () => {
+      if (!row.returns_when_cancelled) {
+        notify(t("hiddenConversations.undone"));
+      } else if (onReturned) {
+        onReturned();
+      } else {
+        notify(t("hiddenConversations.undoneReturns"));
+      }
+    },
     onError: (error) => {
       if (hasMoved(error))
         notify(t(hiddenRefusalKey(error)), { tone: "error" });

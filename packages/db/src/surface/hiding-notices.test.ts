@@ -25,6 +25,7 @@ import {
   type HidingWorld,
   hiddenBy,
   hidingDm,
+  hidingTeamTalk,
   hidingThread,
   hidingWorld,
   openedSession,
@@ -406,6 +407,33 @@ test("handed work whose conversation is gone is still hidden by its own session"
   const { workspaceId } = world;
   const seeing = { workspaceId, agentId: doer?.agent_id ?? "" };
   expect(await hiddenBy(db, seeing, world.admin, work)).toBeString();
+});
+
+test("a closed team's talk is named as one on the web, and its people are told it is as it was once the deletion is called off", async () => {
+  const [team] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      INSERT INTO member_teams (id, workspace_id, name)
+      VALUES (gen_random_uuid(), ${world.workspaceId}::uuid, 'former team')
+      RETURNING id::text`),
+  );
+  const talk = await hidingTeamTalk(db, world, { teamId: team?.id ?? "" });
+  const hiddenId = await book(talk.topicId);
+  const name = await at(world, "web", talk.sessionId);
+  expect(await told()).toMatchObject({
+    Asker: [["conversation_deletion_scheduled_yours", { ...name }]],
+    Owner: [["conversation_deletion_scheduled", { ...name }]],
+  });
+  await sendAll();
+  await cancel(hiddenId, world.primaryOwner);
+  const calledOff = [
+    "conversation_deletion_cancelled",
+    { hidden_id: null, short_id: name.short_id, returned: true },
+  ];
+  const { Asker, Admin } = await told();
+  expect([(Asker as unknown[]).at(-1), Admin]).toEqual([
+    calledOff,
+    [calledOff],
+  ]);
 });
 
 test("the primary owner alone is told once of the booked deletions let go", async () => {

@@ -106,11 +106,12 @@ export type MemberNotice =
     }
   /**
    * To who was told of a deletion, and the owner who booked it: it was called
-   * off. `hidden_id` for those who have it in their list.
+   * off. `hidden_id` for those who have it in their list; `returned` where it
+   * is hidden no more.
    */
   | {
       kind: "conversation_deletion_cancelled";
-      facts: { hidden_id: string | null; short_id: string };
+      facts: { hidden_id: string | null; short_id: string; returned?: true };
     }
   /** To the primary owner: booked deletions were let go, all told at once. */
   | { kind: "conversation_deletions_released"; facts: { count: number } }
