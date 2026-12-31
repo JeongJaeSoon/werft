@@ -3,7 +3,7 @@ title: "Werft Assistant"
 description: Turn on an assistant that talks with and remembers each person separately, give it routines, and check what it writes before it goes out.
 ---
 
-A workspace has one Werft Assistant, and it works separately for each person who uses it. Only you see your talk with it, what it remembers and your routines. It looks through your mail, calendar and tasks with the accounts you connected. Until it is turned on, nobody sees it.
+A workspace has one Werft Assistant, and it works separately for each person who uses it. Only you see your talk with it, what it remembers and your routines. It looks through your mail, calendar and tasks with the accounts you connected.
 
 Give work that several people share to an [agent](/agents/create). The assistant doesn't join channels, and agents don't hand work to it.
 
@@ -16,7 +16,7 @@ A workspace owner or the primary owner turns it on once.
 3. Enter the **Monthly budget (USD)**. It is one budget for everyone together. Routines stop at 80% of it, and talks too at 100%. At 0 the assistant does nothing.
 4. Choose a model connection and a model, and click **Turn on**.
 
-After that, change the budget, who uses it and the model on the same screen. Its name and face cannot be changed. **This month's spend** shows what each person spent. What owners see and do not see is under [Who can see what](#privacy).
+After that, change the budget, who uses it and the model on the same screen. Its name and face cannot be changed.
 
 To stop it at once, click **Emergency stop** at the top of the screen. To stop using it, delete it in the **Danger zone** at the bottom. Deleting it deletes everyone's memory at once and ends their routines.
 
@@ -26,18 +26,13 @@ The assistant uses an app of its own in Slack. The app only talks one-to-one and
 
 In the assistant's settings, click **Create and install Slack app** under **Slack app**. It needs an App Configuration Token first ([Connect Slack](/integrations/slack)).
 
-- **Name**: it follows the primary owner's display language: `Werft Assistant` in English or when none is chosen, `Werft 비서` in Korean and `Werft アシスタント` in Japanese. When the primary owner changes the language under **My account**, the name follows, also after the app is created.
-- **Icon**: Werft uploads it with the app. If Slack shows the default icon, upload `assets/branding/assistant-512.png` from the repository under **Basic Information › Display Information** in the Slack app's settings.
-
-`Werft Notifications`, which sends account news, is a different app. You don't talk with the assistant there.
+If Slack shows the default icon, upload `assets/branding/assistant-512.png` from the repository under **Basic Information › Display Information** in the Slack app's settings.
 
 ## Talk with the assistant [#talk]
 
-Click **My assistant** in the sidebar. On a phone it is at the top of the **Agents** screen. With a linked Slack account, your DM with the `Werft Assistant` app is the same talk. Sending messages and working in threads are as in [One-to-one conversations](/agents/dm).
+Click **My assistant** in the sidebar. With a linked Slack account, your DM with the `Werft Assistant` app is the same talk. Sending messages and working in threads are as in [One-to-one conversations](/agents/dm).
 
 For work that needs an outside service, such as mail or a calendar, it uses only [the accounts you connected](/agents/mcp-servers#workspace-mcp-personal-account) under **My account › Linked accounts**. It never uses a workspace connection or someone else's account. When it needs an account you have not connected, it tells you where to connect it.
-
-Ask the assistant how it stands, and it names the MCP servers it uses and tells you whether your accounts are connected. It also names the [new tools that are off](/agents/mcp-servers#mcp-tool-changes) on your accounts and who can turn them on. It tells the allowed addresses, the names of secrets and the budget only to workspace owners.
 
 The **Memory** tab has the files the assistant wrote about you. Only you read, edit and delete them.
 
@@ -47,28 +42,17 @@ When the assistant is about to send something other people will see, it shows yo
 
 The request appears in the talk and in your inbox. In the inbox, click the row to open the text, and answer there.
 
-- Some MCP servers, such as Google Drive, ask for a confirmation of their own. You are then asked twice: by the assistant before it sends, and by the server.
-- The assistant does not send the session's files to MCP servers, so it cannot upload a file to Google Drive. Asked for a new Google sheet or slides, it hands over a file and says so. It can still change a Google file that already exists.
+The assistant does not send the session's files to MCP servers, so it cannot upload a file to Google Drive. Asked for a new Google sheet or slides, it hands over a file and says so.
 
 ## Read web pages [#web]
 
-The assistant reads these addresses without asking.
+| What the assistant does | Addresses |
+| --- | --- |
+| Reads without asking | Addresses you wrote in the talk or in a routine or task you started, addresses found with a web search, links on a page it read, addresses an owner allowed |
+| Shows the whole address and asks | Addresses that came up only in a connected tool's answer, addresses that hold the search itself, links on a page an owner allowed or one it asked you about |
+| Does not read | Any other address. Write it in the talk to have it read |
 
-- Addresses you wrote in the talk
-- Addresses in the text of a routine or a task you started. A draft the assistant wrote counts as your own words once you start it
-- Addresses it found with a web search
-- Links on a web page it read
-- Addresses a workspace owner allowed
-
-It shows you the whole address and asks before it reads these. When you allow it, it reads the address it showed you once.
-
-- Addresses that came up only in the answer of a connected tool
-- Search results on a site the search named, or whose address holds the search itself
-- Links on a page at an address an owner allowed, or at one it asked you about
-
-It reads no other address. To have it read one, write the address in the talk. It does not read an address with user information in it or one longer than 4,096 characters, even when you write it. While a [routine](#routines) runs, it does not ask. It leaves an address it would have to ask about unread, and says so in the result.
-
-When you delete the message an address came up in, the assistant no longer reads the address on account of that message. It still reads one that also came up in another message that is there. Its shell does not reach outside; it only works on files and calculates.
+Its shell does not reach outside; it only works on files and calculates.
 
 ## Give it routines [#routines]
 
@@ -80,10 +64,9 @@ Say something like "Every morning at 9, sum up what I have to do", and the assis
 To change a routine, tell the assistant. The changed text is used only after you read it and click **Start** again. **Stop**, **Start again** and **Delete** are on the same tab. In Slack, the Home tab of the `Werft Assistant` app lists your routines, and you can stop them there.
 
 - The results come only to your talk with it.
-- When you delete the message a draft was made from in Slack, or an owner deletes that conversation for good, the draft is deleted too, and a line in your DM with the assistant tells you. A routine you changed and saved, or started, stays.
 - A run asks nothing. It leaves out what would need your allow, and says so in the result.
 - A routine that cannot run several times in a row stops itself, and the tab says why.
-- When someone leaves the workspace or may no longer use the assistant, their routines stop. Once they may use it again, they click **Start again** themselves. If a member is deactivated and activated again before a routine's next run, the routine goes on without stopping.
+- When someone may no longer use the assistant, their routines stop. Once they may use it again, they click **Start again** themselves.
 
 ## Who can see what [#privacy]
 
@@ -92,30 +75,11 @@ To change a routine, tell the assistant. The changed text is used only after you
 | Talks, sessions, memory and routines | The person themselves |
 | What each person spent, and the names of the MCP servers and tools called | Workspace owners and the primary owner |
 
-| Owners see | Owners do not see |
-| --- | --- |
-| What each person spent | Talks, titles and addresses |
-| The names of the servers and tools called | What went into a tool and what came back |
+Even owners do not see the talks, titles, addresses, or what went into a tool and came back.
 
-A personal API key reads only the assistant's sessions of the person who made the key. Someone else's key, or an owner's, does not read them.
-
-The assistant's sessions are always "Only me" and cannot be shared. When an audit needs it, the primary owner can read a talk in [Audit view](/run-server/self-hosting/users-and-keys#audit-view) after giving a reason, and each read is recorded in the audit log.
-
-## API
-
-Call these with a signed-in person's web session. The routines are only the caller's own.
-
-| Task | API |
-| --- | --- |
-| Read the assistant | `GET /v1/assistant` |
-| Turn it on (owner) | `POST /v1/assistant` |
-| Change its model (owner) | `PATCH /v1/assistant` |
-| List my routines | `GET /v1/assistant/routines` |
-| Make a routine | `POST /v1/assistant/routines` |
-| Edit a routine | `PUT /v1/assistant/routines/{id}` |
-| Start a routine | `POST /v1/assistant/routines/{id}/start` |
-| Stop a routine | `POST /v1/assistant/routines/{id}/pause` |
-| Delete a routine | `DELETE /v1/assistant/routines/{id}` |
+<Callout title="The primary owner can read them in Audit view">
+  They give a reason to read a talk in [Audit view](/audit#audit-view), and each read is recorded in the audit log.
+</Callout>
 
 ## Next steps
 
