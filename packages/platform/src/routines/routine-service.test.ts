@@ -148,6 +148,8 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     instructions: "sum up yesterday's failures",
     writtenByUserId: MAKER,
     hiddenFromWriter: false,
+    namedByUserId: MAKER,
+    nameHiddenFromWriter: false,
     foundBySearch: null,
     schedule: daily("10:00"),
     timeZone: "Asia/Seoul" as RoutineTimeZone,
@@ -372,6 +374,7 @@ function world(
         receiptId: audit.receiptId,
       };
     },
+    saveRefused: unused,
     runNowAudited: async (_workspaceId, id, way, audit) => {
       rights.push(audit.rights);
       if (audit.teamChangedAt !== (stored.get(id) ?? null)) {
@@ -1645,6 +1648,8 @@ describe("the channels a look-around routine watches", () => {
         instructions: made.instructions,
         hiddenFromWriter: false,
         overHidden: false,
+        nameHiddenFromWriter: false,
+        nameOverHidden: false,
         revision: made.revision,
       },
     ]);
@@ -2482,6 +2487,8 @@ describe("editing a routine and running it now", () => {
           instructions: made.instructions,
           hiddenFromWriter: false,
           overHidden: false,
+          nameHiddenFromWriter: false,
+          nameOverHidden: false,
           revision: 0,
         },
         expect.objectContaining({

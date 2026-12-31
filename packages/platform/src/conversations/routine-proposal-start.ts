@@ -2,7 +2,7 @@ import type { TaskProposalStartResult } from "@werft-ai/contracts";
 import type { CheckedForWorkspace } from "@werft-ai/system";
 import type { Principal } from "../access-control/index.ts";
 import {
-  hiddenInstructions,
+  hiddenWords,
   keptOffChannel,
   nextRunAt,
   readRoutineSchedule,
@@ -235,6 +235,9 @@ export async function startRoutineProposal(
     return not("expired", "no_run_left");
   }
   const place = await postsAt(deps, proposal);
+  const hides = async (text: string) =>
+    (await hiddenWords(deps.checked).offered(press.workspaceId, text, null))
+      .hides;
   const started = await deps.store.start({
     workspaceId: press.workspaceId,
     proposalId: proposal.id,
@@ -243,13 +246,8 @@ export async function startRoutineProposal(
     schedule: read.schedule,
     timeZone: read.timeZone,
     nextRunAt: first,
-    hiddenFromWriter: (
-      await hiddenInstructions(deps.checked).offered(
-        press.workspaceId,
-        proposal.draft.instructions,
-        null,
-      )
-    ).hiddenFromWriter,
+    nameHiddenFromWriter: await hides(proposal.draft.name),
+    hiddenFromWriter: await hides(proposal.draft.instructions),
     audit: { principal: judged.principal, receiptId: crypto.randomUUID() },
   });
   // The card keeps its [Start]: pressed again, the presser is judged again.

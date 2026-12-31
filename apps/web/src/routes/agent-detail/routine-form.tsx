@@ -156,9 +156,15 @@ function isPast({ date, time, zone }: Values): boolean {
   return `${date} ${time}` <= now;
 }
 
-function problemsOf(values: Values, editing: boolean): ReadonlySet<Problem> {
+function problemsOf(
+  values: Values,
+  editing: boolean,
+  /** Marks may stand in the name, which the server alone measures without. */
+  marked: boolean,
+): ReadonlySet<Problem> {
   const found = new Set<Problem>();
-  if (values.name.trim() === "" || nameTooLong(values.name)) found.add("name");
+  if (values.name.trim() === "" || (!marked && nameTooLong(values.name)))
+    found.add("name");
   if (
     values.instructions.trim() === "" ||
     utf8.encode(values.instructions).length > MESSAGE_MAX_BYTES
@@ -390,7 +396,11 @@ function RoutineForm({
   });
 
   const submit = () => {
-    const problems = problemsOf(values, editing);
+    const problems = problemsOf(
+      values,
+      editing,
+      routine?.hidden_digest !== undefined,
+    );
     setShown(problems);
     if (problems.size > 0 || schedule === null || pending) return;
     const tokenMax = values.tokenMax.trim();

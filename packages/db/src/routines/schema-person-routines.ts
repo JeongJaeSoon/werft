@@ -72,6 +72,10 @@ export const personRoutines = pgTable(
     instructions: text().notNull(),
     /** They hold a part of a draft that was hidden from the person. */
     hiddenFromWriter: boolean("hidden_from_writer").notNull().default(false),
+    /** The same, of the name. */
+    nameHiddenFromWriter: boolean("name_hidden_from_writer")
+      .notNull()
+      .default(false),
     /**
      * The login or Slack account the person last gave these instructions on,
      * by writing them or by starting them as they were shown. A draft, which

@@ -12,12 +12,15 @@ import {
   type RequestConversationHidingResponse,
   slackMessageUrl,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
   requirePermitted,
+  routineNameFor,
   SessionServiceError,
+  signedInUser,
   wouldAllow,
 } from "../access-control/index.ts";
 import type {
@@ -66,7 +69,7 @@ export function hidingRefOf(pasted: string): HidingRef | null {
 const conversationView = (
   { place, ...found }: HidingConversation,
   channelName: string | null,
-  agentsSeen: ReadonlySet<string>,
+  routines: HidingConversationView["routines"],
 ): HidingConversationView => ({
   session_id: found.sessionId as HidingConversationView["session_id"],
   topic_id: found.topicId,
@@ -97,13 +100,7 @@ const conversationView = (
   memory_file_count: found.memoryFiles,
   pull_request_urls: found.pullRequests,
   routine_count: found.routines.length,
-  routines: found.routines
-    .filter((routine) => agentsSeen.has(routine.agentId))
-    .map(({ id, agentId, name }) => ({
-      id,
-      agent_id: agentId,
-      name,
-    })) as HidingConversationView["routines"],
+  routines,
   unsettled_work: found.unsettled,
 });
 
@@ -183,6 +180,8 @@ export function createConversationHidingService(deps: {
   store: ConversationHidingStore;
   /** Names a conversation's channel; absent, it has no name. */
   channels?: SessionStartChannels;
+  /** By the masking rules of the workspace. */
+  checked?: CheckedForWorkspace;
   newId?: () => string;
 }) {
   const { authorization, store } = deps;
@@ -211,9 +210,31 @@ export function createConversationHidingService(deps: {
         agentsSeen.add(id);
       }
     }
-    return found.map(
-      (one, index) =>
-        one && conversationView(one, channels[index]?.name ?? null, agentsSeen),
+    const routinesOf = ({ routines }: HidingConversation) =>
+      Promise.all(
+        routines
+          .filter((routine) => agentsSeen.has(routine.agentId))
+          .map(async (routine) => ({
+            id: routine.id,
+            agent_id: routine.agentId,
+            name: await routineNameFor(
+              deps.checked,
+              caller.ownerId,
+              routine,
+              signedInUser(caller),
+            ),
+          })),
+      ) as Promise<HidingConversationView["routines"]>;
+    return Promise.all(
+      found.map(
+        async (one, index) =>
+          one &&
+          conversationView(
+            one,
+            channels[index]?.name ?? null,
+            await routinesOf(one),
+          ),
+      ),
     );
   }
 

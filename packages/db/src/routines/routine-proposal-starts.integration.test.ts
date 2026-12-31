@@ -114,6 +114,7 @@ integration("a routine draft's [Start] and its expiry on PostgreSQL", () => {
       proposalId,
       createdByUserId: userId,
       hiddenFromWriter: false,
+      nameHiddenFromWriter: false,
       teamChangedAt: null,
       schedule: DRAFT.schedule as RoutineSchedule,
       timeZone: DRAFT.timeZone as RoutineTimeZone,

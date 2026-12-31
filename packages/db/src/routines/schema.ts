@@ -131,9 +131,17 @@ export const routines = pgTable(
     // on a routine from before they were kept, whose maker wrote them.
     instructionsByUserId: uuid("instructions_by_user_id"),
     instructionsByKind: text("instructions_by_kind").$type<PersonKind>(),
-    // They hold a part that was hidden from that person as they saved them,
-    // so it stays hidden from them.
+    // Who last put other instructions in it than it had, whoever saved them as
+    // they were since: they alone read them unmasked, unless they hold a part
+    // that was hidden from that person as they saved them. The same of the
+    // name. Null on a routine from before this was kept: then whoever saved
+    // the instructions last, and its maker for a name never saved again.
+    wordsByUserId: uuid("words_by_user_id"),
     hiddenFromWriter: boolean("hidden_from_writer").notNull().default(false),
+    nameByUserId: uuid("name_by_user_id"),
+    nameHiddenFromWriter: boolean("name_hidden_from_writer")
+      .notNull()
+      .default(false),
     // The channels a search found the posts in that the instructions were
     // written from; null once a person changes them.
     foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),

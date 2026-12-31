@@ -9,7 +9,11 @@ import type {
   SessionState,
   SessionStatus,
 } from "@werft-ai/contracts";
-import type { Caller, Principal } from "../../access-control/index.ts";
+import type {
+  Caller,
+  OwnedName,
+  Principal,
+} from "../../access-control/index.ts";
 import type {
   ReauthProof,
   ReauthRefusal,
@@ -75,7 +79,7 @@ export type HidingConversation = {
   memoryFiles: number;
   pullRequests: string[];
   /** The routines made in it, which run on. */
-  routines: { id: string; agentId: string; name: string }[];
+  routines: (OwnedName & { id: string; agentId: string })[];
   /** Work of its sessions ended with nobody knowing how. */
   unsettled: boolean;
 };

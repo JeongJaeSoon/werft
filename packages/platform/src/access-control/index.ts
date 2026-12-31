@@ -56,6 +56,11 @@ export {
   wouldDecide,
 } from "./require-permitted.ts";
 export {
+  type OwnedName,
+  routineNameFor,
+  signedInUser,
+} from "./routine-names.ts";
+export {
   ACTOR_INACTIVE,
   ADMIN_TERMINATED,
   AuthorizationUndecidedError,

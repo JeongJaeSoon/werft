@@ -52,6 +52,31 @@ export async function writeFailedReceipt(
 }
 
 /**
+ * That a save of a routine was refused, as the words sent would leave a hidden
+ * part of its name or its instructions to be seen: which of the two, and no
+ * word of either.
+ */
+export const writeUncoveredReceipt = (
+  tx: Database,
+  principal: Principal,
+  {
+    uncovered,
+    ...of
+  }: Pick<
+    Parameters<typeof writeFailedReceipt>[2],
+    "id" | "operation" | "resource" | "workspaceId"
+  > & { uncovered: readonly ("name" | "instructions")[] },
+): Promise<void> =>
+  writeFailedReceipt(tx, principal, {
+    ...of,
+    result: { reason_code: "hidden_part_uncovered", uncovered },
+    error: {
+      code: "BAD_REQUEST",
+      message: "A hidden part would no longer be hidden, so nothing was saved",
+    },
+  });
+
+/**
  * The receipt row of a change to a workspace's own settings, for a write that
  * inserts it with its other rows: the workspace is its owner and its target.
  */

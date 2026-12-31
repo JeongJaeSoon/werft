@@ -51,6 +51,8 @@ export type ThreadOpening = {
   title?: string;
   /** What the derived name is cut from, when the message says more than it. */
   titleFrom?: string;
+  /** `title` is a routine's name. */
+  titleOfRoutine?: true;
   /** The repository the session works in; absent for the release's own. */
   repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
@@ -291,6 +293,7 @@ export function createThreadSessionRouter(deps: {
         ...(opening.titleFrom === undefined
           ? {}
           : { titleFrom: opening.titleFrom }),
+        ...(opening.titleOfRoutine && { titleOfRoutine: true }),
         ...(opening.shareScope === undefined
           ? {}
           : { shareScope: opening.shareScope }),

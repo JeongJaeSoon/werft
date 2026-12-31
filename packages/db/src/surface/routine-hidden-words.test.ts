@@ -42,7 +42,7 @@ import {
 } from "./routine-cards.ts";
 
 // A routine's instructions are kept, and asked of its runs, as they were
-// written. Only whoever wrote them last reads them so.
+// written. Only whoever wrote them last reads them so, and its name alike.
 
 const customer = () => `C-${randomInt(100_000, 1_000_000)}`;
 const MARK = "[가린 값: 고객 번호]";
@@ -169,12 +169,16 @@ const as = (who: Who): Caller =>
     crypto.randomUUID(),
   );
 
-const made = async (instructions: string, who: Who = "writer") => {
+const made = async (
+  instructions: string,
+  who: Who = "writer",
+  name = "daily",
+) => {
   const { response } = await serviceOver().create(as(who), world.agentId, {
     idempotencyKey: crypto.randomUUID(),
     body: {
       ...TIMES,
-      name: "daily",
+      name,
       instructions,
       binding_id: binding,
       thread_ts: null,
@@ -212,6 +216,21 @@ const edit = async (
   });
   return routine;
 };
+/** What the record says of the saves of a routine that were refused. */
+const refusalsOf = async (id: string) =>
+  (
+    await client.query<{
+      operation: string;
+      who: string;
+      result: unknown;
+      error: { code: string };
+    }>(
+      `SELECT operation, actor->>'actor_user_id' AS who, result, error FROM receipts
+       WHERE status = 'failed' AND target_ref->'resource'->>'id' = $1
+       ORDER BY created_at, id`,
+      [id],
+    )
+  ).rows;
 const receiptsOf = async (id: string) =>
   JSON.stringify(
     (
@@ -342,7 +361,7 @@ describe("[보안] instructions another person edits", () => {
     expect((await read(as("writer"), id)).instructions).toBe(`고객 ${MARK}`);
   });
 
-  test("saved again as they are for a held routine are kept the same way", async () => {
+  test("saved again as they are for a held routine stay whose they were", async () => {
     const value = customer();
     const { id } = await made(`고객 ${value} 현황`);
     const { instructions, hidden_digest } = await read(as("owner"), id);
@@ -353,9 +372,17 @@ describe("[보안] instructions another person edits", () => {
     expect(routine.instructions).toBe(`고객 ${MARK} 현황`);
     expect(await kept(id)).toMatchObject({
       instructions: `고객 ${value} 현황`,
-      writtenByUserId: people.owner,
-      hiddenFromWriter: true,
+      writtenByUserId: people.writer,
+      hiddenFromWriter: false,
     });
+    expect((await read(as("writer"), id)).instructions).toBe(
+      `고객 ${value} 현황`,
+    );
+    const { rows } = await client.query(
+      "SELECT instructions_by_user_id AS by FROM routines WHERE id = $1",
+      [id],
+    );
+    expect(rows).toEqual([{ by: people.owner }]);
   });
 
   test("are not saved without a hidden part before the person says so", async () => {
@@ -430,6 +457,284 @@ describe("[보안] instructions another person edits", () => {
     }
     expect(answers[0]).toContain("instructions");
     expect(answers[0]).toBe(answers[1] ?? "");
+  });
+});
+
+describe("[보안] a routine's name", () => {
+  const named = (name: string, who?: Who) => made("현황 정리", who, name);
+
+  test("is read as it was written by whoever wrote it, and with what a rule finds hidden by anybody else", async () => {
+    const value = customer();
+    const { id, name } = await named(`${value} 현황`);
+    expect(name).toBe(`${value} 현황`);
+    expect(await read(as("writer"), id)).not.toHaveProperty("hidden_digest");
+    for (const caller of [
+      as("owner"),
+      as("editor"),
+      as("reader"),
+      testCaller(world.workspaceId) as Caller,
+    ]) {
+      const answer = await serviceOver().get(caller, id, { limit: 1 });
+      expect(answer.routine).toMatchObject({
+        name: `${MARK} 현황`,
+        instructions: "현황 정리",
+        hidden_digest: expect.stringMatching(/^[0-9a-f]{64}$/),
+      });
+      const list = await serviceOver().list(caller, world.agentId);
+      expect(list.items.find((item) => item.id === id)?.name).toBe(
+        `${MARK} 현황`,
+      );
+      expect(JSON.stringify([answer, list])).not.toContain(value);
+    }
+    failing = true;
+    expect((await read(as("editor"), id)).name).toBe(
+      "[비밀 값이 있는지 확인하지 못해 보여 주지 않는 글입니다]",
+    );
+  });
+
+  test("stays its writer's where another person saves the instructions alone, and the instructions theirs where the name alone is", async () => {
+    const [inName, inWords] = [customer(), customer()];
+    const name = `${inName} 현황`;
+    const words = `고객 ${inWords} 정리`;
+    const one = await made(words, "writer", name);
+    const saved = await edit("editor", one.id, (shown) => `${shown}, 매일`);
+    expect(saved.name).toBe(`${MARK} 현황`);
+    expect(await read(as("writer"), one.id)).toMatchObject({
+      name,
+      instructions: `고객 ${MARK} 정리, 매일`,
+    });
+    expect(await kept(one.id)).toMatchObject({
+      name,
+      namedByUserId: people.writer,
+      writtenByUserId: people.editor,
+    });
+
+    const two = await made(words, "writer", name);
+    await edit("editor", two.id, (shown) => shown, { name: `${MARK} 요약` });
+    expect(await read(as("writer"), two.id)).toMatchObject({
+      name: `${MARK} 요약`,
+      instructions: words,
+    });
+    expect(await read(as("editor"), two.id)).toMatchObject({
+      name: `${MARK} 요약`,
+      instructions: `고객 ${MARK} 정리`,
+    });
+    expect((await kept(two.id)).name).toBe(`${inName} 요약`);
+  });
+
+  test("saved with the instructions alone is neither read nor lost", async () => {
+    const { id } = await named(`${customer()} 현황`);
+    const before = (await kept(id)).name;
+    // Of what was read, only what is saved must be told.
+    for (const told of [false, true]) {
+      const { hidden_digest } = await read(as("editor"), id);
+      const { routine } = await serviceOver().saveInstructions(
+        as("editor"),
+        id,
+        {
+          instructions: "다시 정리",
+          ...(told && hidden_digest !== undefined && { hidden_digest }),
+        },
+      );
+      expect(routine.name).toBe(`${MARK} 현황`);
+    }
+    expect((await kept(id)).name).toBe(before);
+    const stale = serviceOver().saveInstructions(as("editor"), id, {
+      instructions: "다시 정리",
+      hidden_digest: "0".repeat(64),
+    });
+    expect((await refused(stale)).details).toEqual({
+      reason_code: "routine_changed",
+    });
+  });
+
+  test("is not saved without its hidden part, or with a mark of none, before the person says so", async () => {
+    const value = customer();
+    const { id } = await named(`${value} 현황`);
+    const same = (text: string) => text;
+    expect(
+      (await refused(edit("editor", id, same, { name: "현황" }))).details,
+    ).toEqual({ reason_code: "hidden_part_missing", missing: [MARK] });
+    expect(
+      (
+        await refused(
+          edit("editor", id, same, { name: `${MARK} [가린 값: 손님]` }),
+        )
+      ).details,
+    ).toEqual({ reason_code: "hidden_part_unknown" });
+    const silent = serviceOver().edit(as("editor"), id, {
+      ...TIMES,
+      name: `${MARK} 현황`,
+      instructions: "현황 정리",
+      revision: 0,
+    });
+    expect((await refused(silent)).details).toEqual({
+      reason_code: "routine_changed",
+    });
+    expect((await kept(id)).name).toBe(`${value} 현황`);
+    await edit("editor", id, same, { name: "현황", drop_hidden: true });
+    expect(await read(as("editor"), id)).toMatchObject({ name: "현황" });
+  });
+
+  test("tells nobody whether what they wrote is what was hidden", async () => {
+    const value = customer();
+    const answers = [];
+    for (const guess of [value, customer()]) {
+      const { id } = await named(`${value} 현황`);
+      await edit("editor", id, (text) => text, {
+        name: `${guess} 현황`,
+        drop_hidden: true,
+      });
+      const { rows } = await client.query<{ result: object }>(
+        "SELECT result FROM receipts WHERE operation = 'edit_routine' AND target_ref->'resource'->>'id' = $1",
+        [id],
+      );
+      answers.push(JSON.stringify(rows));
+    }
+    expect(answers).toEqual([
+      '[{"result":{"changed":["name"]}}]',
+      '[{"result":{"changed":["name"]}}]',
+    ]);
+  });
+
+  test("is measured without its marks, and the refusal of a long one says nothing of a hidden part", async () => {
+    // As long as a name may be; its mark is longer than the value.
+    const value = customer();
+    const rest = "가".repeat(80 - value.length - 1);
+    const { id } = await named(`${value} ${rest}`);
+    await edit("editor", id, () => "다시 정리");
+    expect((await kept(id)).name).toBe(`${value} ${rest}`);
+    const longest = "나".repeat(79);
+    await edit("editor", id, (text) => text, { name: `${MARK} ${longest}` });
+    expect((await kept(id)).name).toBe(`${value} ${longest}`);
+    for (const over of [
+      { name: `${MARK} ${longest}나나` },
+      { name: `${longest}나나`, drop_hidden: true },
+    ]) {
+      expect(
+        (await refused(edit("editor", id, (text) => text, over))).details,
+      ).toEqual({ reason_code: "name_too_long" });
+    }
+    await edit("editor", id, (text) => text, { name: MARK });
+    expect((await kept(id)).name).toBe(value);
+  });
+
+  test("is told hidden or not as it will stand, on one line", async () => {
+    rules = companyRules({ name: "내선", regex: /(?<=내선\s\s?)\d{4}/g });
+    const { id } = await named("내선 1234 알림");
+    await edit("editor", id, (text) => text, {
+      name: "  내선  [가린 값: 내선]\n알림  ",
+    });
+    expect((await kept(id)).name).toBe("내선 1234 알림");
+    rules = companyRules({
+      name: "내선",
+      regex: /(?<=내선(\s\s)?\s?)\d{4}|(?<=번호\s\s)\d{4}/g,
+    });
+    const wide = await refused(
+      edit("editor", id, (text) => text, {
+        name: "번호  [가린 값: 내선] 알림",
+      }),
+    );
+    expect(wide.details).toMatchObject({
+      reason_code: "hidden_part_uncovered",
+    });
+  });
+
+  test("of a routine from before its writer was kept is its maker's until anything of it is saved, and then nobody's", async () => {
+    const value = customer();
+    const forget = (id: string) =>
+      client.query(
+        "UPDATE routines SET name_by_user_id = NULL, words_by_user_id = NULL WHERE id = $1",
+        [id],
+      );
+    const { id } = await named(`${value} 현황`);
+    await forget(id);
+    expect((await read(as("writer"), id)).name).toBe(`${value} 현황`);
+    expect((await read(as("editor"), id)).name).toBe(`${MARK} 현황`);
+    // Saved as it was, it is kept as its maker's.
+    await edit("editor", id, () => "다시 정리");
+    expect((await kept(id)).namedByUserId).toBe(people.writer);
+    await forget(id);
+    for (const who of PEOPLE) {
+      expect((await read(as(who), id)).name).toBe(`${MARK} 현황`);
+    }
+    // Nor is it theirs who save it as it is.
+    await edit("editor", id, () => "또 정리");
+    for (const who of PEOPLE) {
+      expect((await read(as(who), id)).name).toBe(`${MARK} 현황`);
+    }
+    expect((await kept(id)).name).toBe(`${value} 현황`);
+  });
+});
+
+describe("[보안] a save that would leave a hidden part to be seen", () => {
+  test("is refused and on record: who, when, which routine and which of its words, and none of them", async () => {
+    const [inName, inWords] = [1, 2].map(() =>
+      String(randomInt(100_000, 1_000_000)),
+    ) as [string, string];
+    const { id } = await made(
+      `내선 ${inWords} 로 알림`,
+      "writer",
+      `내선 ${inName} 알림`,
+    );
+    const mark = "[가린 값: 내선]";
+    const bare = (shown: string) => shown.replace("내선", "번호");
+    const error = {
+      code: "BAD_REQUEST",
+      message: "A hidden part would no longer be hidden, so nothing was saved",
+    };
+    const by = (who: Who, uncovered: string[]) => ({
+      operation: "edit_routine",
+      who: people[who],
+      result: { reason_code: "hidden_part_uncovered", uncovered },
+      error,
+    });
+    const refusedAs = {
+      reason_code: "hidden_part_uncovered",
+      uncovered: [mark],
+    };
+    const name = `번호 ${mark} 알림`;
+    expect((await refused(edit("editor", id, bare))).details).toEqual(
+      refusedAs,
+    );
+    expect(
+      (await refused(edit("owner", id, (text) => text, { name }))).details,
+    ).toEqual(refusedAs);
+    await refused(edit("owner", id, bare, { name }));
+    const { hidden_digest } = await read(as("editor"), id);
+    await refused(
+      serviceOver().saveInstructions(as("editor"), id, {
+        instructions: `번호 ${mark} 로 알림`,
+        ...(hidden_digest !== undefined && { hidden_digest }),
+      }),
+    );
+    expect(await refusalsOf(id)).toEqual([
+      by("editor", ["instructions"]),
+      by("owner", ["name"]),
+      by("owner", ["name", "instructions"]),
+      {
+        ...by("editor", ["instructions"]),
+        operation: "save_routine_instructions",
+      },
+    ]);
+    const all = await receiptsOf(id);
+    for (const word of [inName, inWords, "번호", mark]) {
+      // The receipt of its making alone has its name.
+      expect(all.replace(`내선 ${inName} 알림`, "")).not.toContain(word);
+    }
+    expect(await kept(id)).toMatchObject({
+      name: `내선 ${inName} 알림`,
+      instructions: `내선 ${inWords} 로 알림`,
+      revision: 0,
+    });
+  });
+
+  test("is alone in that: one refused for a mark, a reading or its length is not on record so", async () => {
+    const { id } = await made(`고객 ${customer()} 현황`);
+    await refused(edit("editor", id, () => "고객"));
+    await refused(edit("editor", id, () => "고객 [가린 값: 손님]"));
+    await refused(edit("editor", id, (t) => t, { hidden_digest: "0" }));
+    expect(await refusalsOf(id)).toEqual([]);
   });
 });
 
@@ -521,6 +826,43 @@ describe("[보안] a routine's card", () => {
     expect(await said("현황", "현황")).toBe(false);
   });
 
+  test("renames by the marks, and shows the presser none of what was hidden in the name", async () => {
+    const value = customer();
+    const rename = (id: string, name: string): RoutineRequest => ({
+      act: "change",
+      place: place(),
+      routineId: id,
+      changes: { name },
+    });
+    const { id } = await made("정리", "writer", `${value} 현황`);
+    const card = await shownCard("editor", rename(id, `${MARK} 요약`));
+    expect((await press("editor", card)).outcome).toBe("done");
+    expect((await kept(id)).name).toBe(`${value} 요약`);
+    for (const who of PEOPLE) {
+      expect((await read(as(who), id)).name).toBe(`${MARK} 요약`);
+    }
+    // Neither what is not said again nor what is the same tells of it.
+    const again = await made("정리", "writer", `${value} 현황`);
+    const same = await shownCard("editor", rename(again.id, `${value} 현황`));
+    await press("editor", same);
+    expect((await read(as("editor"), again.id)).name).toBe(`${MARK} 현황`);
+    expect(await receiptsOf(again.id)).toContain('"changed":["name"]');
+    const left = await made("정리", "writer", `${value} 현황`);
+    const request: RoutineRequest = {
+      act: "change",
+      place: place(),
+      routineId: left.id,
+      changes: { instructions: "요약" },
+    };
+    await press("editor", await shownCard("editor", request));
+    expect((await read(as("writer"), left.id)).name).toBe(`${value} 현황`);
+    expect((await read(as("editor"), left.id)).name).toBe(`${MARK} 현황`);
+    expect(await offer("editor", rename(id, "[가린 값: 손님]"))).toEqual({
+      outcome: "refused",
+      reason: "unavailable",
+    });
+  });
+
   test("of a new routine shows its maker what it showed them", async () => {
     const value = customer();
     const card = await shownCard("editor", {
@@ -528,7 +870,7 @@ describe("[보안] a routine's card", () => {
       agentId: world.agentId,
       place: place(),
       words: {
-        name: "from a card",
+        name: `from a card ${value}`,
         instructions: `고객 ${value} 현황`,
         schedule: TIMES.schedule,
         timeZone: TIMES.time_zone,
@@ -545,8 +887,11 @@ describe("[보안] a routine's card", () => {
     expect(rows).toHaveLength(1);
     await press("editor", card);
     const list = await serviceOver().list(as("editor"), world.agentId);
-    const routine = list.items.find(({ name }) => name === "from a card");
+    const routine = list.items.find(({ name }) =>
+      name.startsWith("from a card"),
+    );
     expect(routine?.instructions).toBe(`고객 ${MARK} 현황`);
+    expect(routine?.name).toBe("from a card [Hidden value: 고객 번호]");
     expect((await kept(routine?.id ?? "")).instructions).toBe(
       `고객 ${value} 현황`,
     );

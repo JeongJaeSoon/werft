@@ -574,6 +574,17 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             : { url: `https://slack.com/archives/${floor.slack_channel_id}` },
         hidden_topics: await hiddenTopics(db, input),
         open: await turnOpen(db, input),
+        namesOwn: new Set(
+          page.flatMap(({ key, work }) =>
+            work?.kind === "routine" &&
+            runs.some(
+              ({ sessionId, nameShownTo }) =>
+                sessionId === work.session_id && nameShownTo !== null,
+            )
+              ? [key]
+              : [],
+          ),
+        ),
         places: new Map(topics.map((topic) => [topic.id, placeOf(topic)])),
         items: page.flatMap((row): DmTalkItem[] => {
           if (

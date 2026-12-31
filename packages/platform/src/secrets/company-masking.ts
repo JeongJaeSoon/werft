@@ -1,7 +1,7 @@
 import {
   type CheckedForWorkspace,
   type CompanyRules,
-  checkedWith,
+  checkedByRules,
   companyRuleName,
   type WorkspaceRulesOf,
 } from "@werft-ai/system";
@@ -111,9 +111,6 @@ export function createCompanyMasking(deps: {
 
   return {
     rulesOf,
-    async checked(owner, run, options = {}) {
-      const rules = await rulesOf(owner);
-      return checkedWith(rules && { rules, ...options }, run);
-    },
+    checked: checkedByRules(rulesOf),
   };
 }

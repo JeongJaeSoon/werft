@@ -22,6 +22,7 @@ const BY_WORKSPACE = [
   "packages/adapters/chat/slack/src/slack-card-settle.ts",
   "packages/adapters/chat/slack/src/slack-routine-proposal-window.ts",
   "packages/adapters/chat/slack/src/slack-secret-mask.ts",
+  "packages/platform/src/access-control/routine-names.ts",
   "packages/platform/src/conversations/conversation-call-executor.ts",
   "packages/platform/src/extensions/builtin/parts/address-ask.ts",
   "packages/platform/src/extensions/builtin/parts/progress.ts",
@@ -31,7 +32,7 @@ const BY_WORKSPACE = [
   "packages/platform/src/handoffs/handoff-confirmation.ts",
   "packages/platform/src/handoffs/session-handoffs.ts",
   "packages/platform/src/memory/harvest-checks.ts",
-  "packages/platform/src/routines/hidden-instructions.ts",
+  "packages/platform/src/routines/hidden-words.ts",
   "packages/platform/src/routines/routine-card-views.ts",
   "packages/platform/src/sessions/shown-run-words.ts",
   "packages/platform/src/titles/session-title.ts",
@@ -176,6 +177,41 @@ const WIRED: readonly (readonly [place: string, file: string, text: RegExp])[] =
       "a person's own routines, as the assistant writes them",
       "wiring/werft-mcp.ts",
       /createAssistantRoutines\(\{[^;]*checked: wireCompanyMasking\(db\)\.checked,/,
+    ],
+    [
+      "the routines the overview names",
+      "api/overview-wiring.ts",
+      /createOverviewService\(\{[^;]*checked: wireCompanyMasking\(db\)\.checked,/,
+    ],
+    [
+      "the routines the audit log names",
+      "api/audit-log-wiring.ts",
+      /const \{ checked \} = wireCompanyMasking\(db\);[^;]*routineNameFor\(\s*checked,/,
+    ],
+    [
+      "the routines a conversation to be hidden made",
+      "api/conversation-console.ts",
+      /createConversationHidingService\(\{[^;]*checked: wireCompanyMasking\(db\)\.checked,/,
+    ],
+    [
+      "the routine whose run began a direct message's thread",
+      "api/conversation-console.ts",
+      /createDirectMessageReadService\(\{[^;]*checked: wireCompanyMasking\(db\)\.checked,/,
+    ],
+    [
+      "the routine a task's proposal is of",
+      "wiring/slack-api.ts",
+      /createTaskProposalListService\(\{[^;]*checked: wireCompanyMasking\(deps\.db\)\.checked,/,
+    ],
+    [
+      "the routines an agent is told of",
+      "wiring/told-routines.ts",
+      /const \{ checked \} = wireCompanyMasking\(db\);[\s\S]*routineNameFor\(\s*checked,/,
+    ],
+    [
+      "a person's own routines in the app's Home tab",
+      "wiring/slack-home.ts",
+      /const \{ checked \} = wireCompanyMasking\(db\);[\s\S]*routineNameFor\(\s*checked,/,
     ],
     [
       "why an address is asked for",

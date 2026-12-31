@@ -106,6 +106,7 @@ async function routineOf(who: keyof typeof people) {
       name: who,
       instructions: "The words.",
       hiddenFromWriter: false,
+      nameHiddenFromWriter: false,
       schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
       timeZone: "Asia/Seoul" as RoutineTimeZone,
       nextRunAt: Date.now() - 1_000,

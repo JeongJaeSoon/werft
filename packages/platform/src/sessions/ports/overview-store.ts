@@ -3,6 +3,7 @@ import type {
   NamedPerson,
   OverviewResponse,
 } from "@werft-ai/contracts";
+import type { OwnedName } from "../../access-control/index.ts";
 import type { ConversationViewer } from "../../access-control/ports/conversation-access.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 
@@ -28,7 +29,15 @@ export type StoredConversationReply = {
  */
 export interface OverviewStore {
   /** What was done at or after `since`, and what stands now. */
-  read(reader: OverviewReader, since: string): Promise<OverviewResponse>;
+  read(
+    reader: OverviewReader,
+    since: string,
+  ): Promise<
+    Omit<OverviewResponse, "stopped_routines"> & {
+      stopped_routines: (OverviewResponse["stopped_routines"][number] &
+        OwnedName)[];
+    }
+  >;
   /**
    * The messages answered in a conversation at or after `since`, the last
    * first: as many as `day.replies` counts. A cursor the store did not mint

@@ -33,6 +33,8 @@ export interface DmTalkReadStore {
       nextCursor: string | null;
       /** Where the messages' Slack text is read, by their topic. */
       places: Map<ConversationTopicId, DirectMessageTopicPlace>;
+      /** The runs among the items whose routine's name its person reads as written. */
+      namesOwn: ReadonlySet<string>;
     }
   >;
   /**

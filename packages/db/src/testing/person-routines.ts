@@ -16,6 +16,7 @@ export const ROUTINE_WORDS: PersonRoutineWords = {
   name: "Today's list",
   instructions: "Gather what is due today.",
   hiddenFromWriter: false,
+  nameHiddenFromWriter: false,
   schedule: { kind: "daily", time: "09:00" },
   timeZone: "Asia/Seoul",
 } as PersonRoutineWords;

@@ -15,6 +15,7 @@ import { sessionReads } from "./session-reads.ts";
 const routine = (agentId: string, deleted = false): StartingRoutine => ({
   id: `routine-${agentId}`,
   name: `${agentId} build`,
+  nameShownTo: null,
   agentId,
   scheduleText: "Daily",
   schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },

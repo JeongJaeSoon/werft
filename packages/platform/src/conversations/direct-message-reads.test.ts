@@ -279,6 +279,7 @@ function world(
       return {
         items,
         places,
+        namesOwn: new Set(),
         nextCursor: null,
         topic_id: null,
         in_slack: null,

@@ -36,6 +36,7 @@ import type {
 } from "@werft-ai/contracts";
 import type {
   CallerLimitDimension,
+  OwnedName,
   Principal,
 } from "../../access-control/index.ts";
 import type { SessionForkStatus } from "../../checkpoints/ports/session-fork-store.ts";
@@ -425,9 +426,8 @@ export type AppendMessageResult =
 
 // Storage rows carry the session's spec source; the service turns it into
 // the runtime view. Null for a session with no spec pin.
-export type StartingRoutine = {
+export type StartingRoutine = OwnedName & {
   id: string;
-  name: string;
   agentId: string;
   scheduleText: string;
   schedule: RoutineScheduleInput;
@@ -455,7 +455,7 @@ export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
   agentId?: string | null;
   startingRoutine?: StartingRoutine | null;
   /** The routine of the session's own person that opened it, if one did. */
-  personRoutine?: { routineId: string; name: string; deleted: boolean };
+  personRoutine?: OwnedName & { routineId: string; deleted: boolean };
   slackPlace?: StartPlace | null;
   slackBot?: AskingBot | null;
   askedByUserId?: string | null;

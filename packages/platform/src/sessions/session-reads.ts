@@ -22,14 +22,18 @@ import {
   type SpecSource,
   type TurnDetail,
 } from "@werft-ai/contracts";
+import { checkedByRules } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
   type Caller,
   hiddenFromAudit,
   NOT_FOUND,
+  type OwnedName,
   refusalReasonOf,
   requirePermitted,
   requireSessionRead,
+  routineNameFor,
+  signedInUser,
   wouldAllow,
 } from "../access-control/index.ts";
 import { claimCatalogOf, placementRefusal } from "../catalog/index.ts";
@@ -86,7 +90,7 @@ import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
 import { viewerFor, viewerOf } from "./session-viewer.ts";
 import { withFileNamesShown } from "./shown-files.ts";
-import { withRunWordsShown } from "./shown-run-words.ts";
+import { withRoutineNameShown, withRunWordsShown } from "./shown-run-words.ts";
 import { turnRecordFields } from "./turn-record-fields.ts";
 
 /**
@@ -110,7 +114,7 @@ async function routineShown(
 
 async function sessionRoutine(
   startingRoutine: StartingRoutine | null | undefined,
-  canReadAgent: (id: string) => Promise<boolean>,
+  { canReadAgent, nameOf }: RoutineReader,
 ): Promise<
   Pick<
     SessionSummary,
@@ -119,9 +123,13 @@ async function sessionRoutine(
 > {
   const shown = await routineShown(startingRoutine, canReadAgent);
   if (shown !== null && "id" in shown) {
-    const { id, name, scheduleText, schedule, timeZone } = shown;
+    const { id, scheduleText, schedule, timeZone } = shown;
     return {
-      routine_source: { id, name, schedule_text: scheduleText },
+      routine_source: {
+        id,
+        name: await nameOf(shown),
+        schedule_text: scheduleText,
+      },
       routine_schedule: { schedule, time_zone: timeZone },
     };
   }
@@ -130,14 +138,23 @@ async function sessionRoutine(
   return { routine_source: { withheld: true }, routine_deleted: true };
 }
 
-/** Whether the caller may read each routine's agent, asked once per agent. */
-function routineAgentReader(
-  authorization: SessionServiceDeps["authorization"],
+type RoutineReader = {
+  /** Whether the caller may read a routine's agent, asked once per agent. */
+  canReadAgent: (id: string) => Promise<boolean>;
+  /** A routine's name as the caller reads it. */
+  nameOf: (routine: OwnedName) => Promise<string>;
+};
+
+function routineReader(
+  {
+    authorization,
+    rulesOf,
+  }: Pick<SessionServiceDeps, "authorization" | "rulesOf">,
   actor: Caller,
-) {
+): RoutineReader {
   const oneRead = authorization.forOneRead?.() ?? authorization;
   const asked = new Map<string, Promise<boolean>>();
-  return (id: string) => {
+  const canReadAgent = (id: string) => {
     let readable = asked.get(id);
     if (readable === undefined) {
       readable = wouldAllow(oneRead, actor, "agent.read", {
@@ -148,17 +165,24 @@ function routineAgentReader(
     }
     return readable;
   };
+  const checked = checkedByRules(rulesOf);
+  return {
+    canReadAgent,
+    nameOf: (routine) =>
+      routineNameFor(checked, actor.ownerId, routine, signedInUser(actor)),
+  };
 }
 
 async function withRoutine<T extends TurnRecord>(
   { startingRoutine, personRoutine, ...turn }: T,
-  canReadAgent: (id: string) => Promise<boolean>,
+  { canReadAgent, nameOf }: RoutineReader,
 ) {
   if (personRoutine !== undefined) {
-    const { routineId: id, name, deleted } = personRoutine;
     return {
       ...turn,
-      routine: deleted ? { deleted: true as const } : { id, name },
+      routine: personRoutine.deleted
+        ? { deleted: true as const }
+        : { id: personRoutine.routineId, name: await nameOf(personRoutine) },
     };
   }
   const shown = await routineShown(startingRoutine, canReadAgent);
@@ -166,7 +190,7 @@ async function withRoutine<T extends TurnRecord>(
     ...turn,
     routine:
       shown !== null && "id" in shown
-        ? { id: shown.id, name: shown.name }
+        ? { id: shown.id, name: await nameOf(shown) }
         : shown,
   };
 }
@@ -180,6 +204,7 @@ export function sessionDetails(
     | "catalog"
     | "launchable"
     | "limits"
+    | "rulesOf"
     | "slackChannels"
   >,
 ) {
@@ -312,9 +337,7 @@ export function sessionDetails(
             (action) => action !== "resume",
           ),
         }),
-      ...(await sessionRoutine(startingRoutine, (id) =>
-        wouldAllow(authorization, actor, "agent.read", { kind: "agent", id }),
-      )),
+      ...(await sessionRoutine(startingRoutine, routineReader(deps, actor))),
       // Who stopped the agent and why are the agent's to show (GET
       // /v1/agents/{id}); a reader of the session alone learns when.
       ...(detail.agent_emergency_stop &&
@@ -414,9 +437,9 @@ export function sessionReads(
     actor: Caller,
     page: { items: TurnRecord[]; next_cursor: string | null },
   ) {
-    const canReadAgent = routineAgentReader(authorization, actor);
+    const routines = routineReader(deps, actor);
     const items = await Promise.all(
-      page.items.map((item) => withRoutine(item, canReadAgent)),
+      page.items.map((item) => withRoutine(item, routines)),
     );
     return {
       ...page,
@@ -474,7 +497,7 @@ export function sessionReads(
         actor,
         page.items.map((item) => item.slackPlace),
       );
-      const canReadAgent = routineAgentReader(authorization, actor);
+      const routines = routineReader(deps, actor);
       return {
         items: await Promise.all(
           page.items.map(
@@ -485,7 +508,7 @@ export function sessionReads(
               );
               return {
                 ...item,
-                ...(await sessionRoutine(startingRoutine, canReadAgent)),
+                ...(await sessionRoutine(startingRoutine, routines)),
                 slack_channel: channels[index] ?? null,
                 ...(attached === undefined
                   ? {}
@@ -786,7 +809,7 @@ export function sessionReads(
           deps.rulesOf,
           sessionId,
           await shownTurnsOf(actor, [
-            await withRoutine(turn, routineAgentReader(authorization, actor)),
+            await withRoutine(turn, routineReader(deps, actor)),
           ]),
         ),
       );
@@ -900,7 +923,11 @@ export function sessionReads(
         return notThere();
       }
       const named = await withOwnAccountReason(
-        hidden === null ? receipt : maskAgentRefs(receipt, hidden),
+        await withRoutineNameShown(
+          deps.rulesOf,
+          actor.ownerId,
+          hidden === null ? receipt : maskAgentRefs(receipt, hidden),
+        ),
         actor,
         (sessionId, turnId) => reader.getTurn(actor.ownerId, sessionId, turnId),
       );

@@ -90,6 +90,8 @@ export interface RoutineProposalStartStore {
     nextRunAt: number;
     /** The draft was shown to them with a part of its instructions hidden. */
     hiddenFromWriter: boolean;
+    /** The same, of its name. */
+    nameHiddenFromWriter: boolean;
     audit: { principal: Principal; receiptId: string };
   }): Promise<
     "started" | "already_started" | "expired" | "team_changed" | "refused"

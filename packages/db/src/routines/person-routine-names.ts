@@ -1,18 +1,18 @@
 import type { SessionId } from "@werft-ai/contracts";
-import type { TurnRecord } from "@werft-ai/platform";
+import type { OwnedName, TurnRecord } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { personRoutineNameShownTo } from "./shown-names.ts";
 
 /** Whether topic `topicSession`'s session is a run of a person's routine. */
 export const openedByPersonRoutine = (topicSession: SQL) => sql`EXISTS (
   SELECT 1 FROM person_routine_runs rr WHERE rr.session_id = ${topicSession})`;
 
 /** The routine whose run each of the sessions is; a deleted one has no name. */
-export type NamedPersonRun = {
+export type NamedPersonRun = OwnedName & {
   sessionId: SessionId;
   routineId: string;
-  name: string;
   deleted: boolean;
 };
 
@@ -29,6 +29,7 @@ export async function namedPersonRuns(
   return rowsOf<NamedPersonRun>(
     await db.execute(sql`
       SELECT rr.session_id AS "sessionId", r.id AS "routineId", r.name,
+        ${personRoutineNameShownTo("r")} AS "nameShownTo",
         r.state = 'deleted' AS deleted
       FROM person_routine_runs rr
       JOIN person_routines r ON r.id = rr.routine_id

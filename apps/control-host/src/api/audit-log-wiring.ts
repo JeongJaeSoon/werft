@@ -8,9 +8,11 @@ import {
   type AuditTargetNames,
   type AuthorizationPolicy,
   createAuditLogService,
+  routineNameFor,
   viewerFor,
   wouldAllow,
 } from "@werft-ai/platform";
+import { wireCompanyMasking } from "../wiring/masking-rules.ts";
 import type { ApiRouter } from "./app.ts";
 import { registerAuditLogRoutes } from "./routes/access-control/audit-log.ts";
 
@@ -19,7 +21,24 @@ export const auditTargetNamesOn =
   (db: Database, authorization: AuthorizationPolicy): AuditTargetNames =>
   async (caller, targets) => {
     const { viewer } = await viewerFor(authorization, caller);
-    const names = await auditTargetNames(db, caller.ownerId, viewer, targets);
+    const { checked } = wireCompanyMasking(db);
+    const names = await Promise.all(
+      (await auditTargetNames(db, caller.ownerId, viewer, targets)).map(
+        async (named, at) =>
+          targets[at]?.kind === "routine" && named.name !== null
+            ? {
+                ...named,
+                // The log is one record for whoever reads it.
+                name: await routineNameFor(
+                  checked,
+                  caller.ownerId,
+                  { name: named.name, nameShownTo: null },
+                  null,
+                ),
+              }
+            : named,
+      ),
+    );
     const keyIds = targets.flatMap(({ kind, id }) =>
       kind === "api_key" && id !== null ? [id] : [],
     );

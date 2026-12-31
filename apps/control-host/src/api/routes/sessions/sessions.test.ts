@@ -1998,6 +1998,7 @@ describe("session titles (94S-804)", () => {
       id: crypto.randomUUID(),
       agentId: crypto.randomUUID(),
       name: "Weekly report",
+      nameShownTo: null,
       scheduleText: "Weekly on Wed at 14:00 (Asia/Seoul)",
       schedule: {
         kind: "weekly" as const,

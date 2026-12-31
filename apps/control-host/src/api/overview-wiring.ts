@@ -10,6 +10,7 @@ import {
   createTimelineService,
   type SessionStartChannels,
 } from "@werft-ai/platform";
+import { wireCompanyMasking } from "../wiring/masking-rules.ts";
 import type { ApiRouter } from "./app.ts";
 import { registerOverviewRoutes } from "./routes/sessions/overview.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
@@ -27,6 +28,7 @@ export function registerOverviewRoutesOn(
       authorization,
       store: createPostgresOverviewStore(db),
       channels: conversationChannels(startChannels),
+      checked: wireCompanyMasking(db).checked,
     }),
   );
   registerTimelineRoutes(

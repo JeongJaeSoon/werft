@@ -16,6 +16,7 @@ import { CodedError } from "@werft-ai/runtime-core";
 import type { Principal, RoleAction } from "../../access-control/index.ts";
 import type { ListChange } from "../../list-change.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
+import type { WordsField } from "../hidden-words.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 import type { LookAroundChannel } from "./look-around-channel-store.ts";
 import type { LookAroundPlaceRead } from "./look-around-read-store.ts";
@@ -56,6 +57,10 @@ export type RoutineRecord = {
   writtenByUserId: string | null;
   /** They hold a part that was hidden from that person as they saved them. */
   hiddenFromWriter: boolean;
+  /** As `writtenByUserId`, of the name. */
+  namedByUserId: string | null;
+  /** As `hiddenFromWriter`, of the name. */
+  nameHiddenFromWriter: boolean;
   /**
    * The channels a search found the posts in that the instructions were
    * written from; null for none, and once a person changes them.
@@ -125,6 +130,7 @@ export type RoutineCreateInput = Pick<
       | "updatesRepositoryId"
       | "includesDependabotAlerts"
       | "hiddenFromWriter"
+      | "nameHiddenFromWriter"
     >
   > & {
     /** Those the turn that proposed it was told of; none for a person's own. */
@@ -286,6 +292,9 @@ export type RoutineSave = {
    */
   overHidden?: boolean;
   name?: string;
+  /** As `hiddenFromWriter` and `overHidden`, of the name. */
+  nameHiddenFromWriter?: boolean;
+  nameOverHidden?: boolean;
   /** Another schedule than it had, with that one's next time. */
   times?: Pick<RoutineRecord, "schedule" | "timeZone" | "nextRunAt">;
   includesDependabotAlerts?: boolean;
@@ -589,6 +598,19 @@ export interface RoutineStore {
     | "team_changed"
     | null
   >;
+  /**
+   * Keeps on record that a save was refused, as the words sent would leave a
+   * hidden part of the `uncovered` ones to be seen: who sent it, when and for
+   * which routine, and none of the words.
+   */
+  saveRefused(
+    workspaceId: string,
+    routineId: string,
+    uncovered: readonly WordsField[],
+    audit: RoutineAudit & {
+      operation: "save_routine_instructions" | "edit_routine";
+    },
+  ): Promise<void>;
   /**
    * Opens a run now, its next time as it was, unless one is open or `block`
    * is in the way: that is answered, with a failed receipt and no run. Null

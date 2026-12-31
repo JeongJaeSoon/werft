@@ -107,6 +107,7 @@ test("[보안] the assistant's tab lists and pauses a person's own routines, and
       name: "Quiet list",
       instructions: "The words.",
       hiddenFromWriter: false,
+      nameHiddenFromWriter: false,
       schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
       timeZone: "Asia/Seoul" as RoutineTimeZone,
       nextRunAt: Date.now() + 86_400_000,

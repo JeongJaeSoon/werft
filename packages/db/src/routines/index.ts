@@ -4,6 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { isUuid } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
+import { routineNameShownTo } from "./shown-names.ts";
 
 export {
   endRoutinesOfAgent,
@@ -48,6 +49,7 @@ export {
   pauseRoutinesOfChannel,
   type StoredPause,
 } from "./shared-channel-routines.ts";
+export { personRoutineNameShownTo, routineNameShownTo } from "./shown-names.ts";
 export { updatesRoutine } from "./updates-routine.ts";
 
 export async function readStartingRoutines(
@@ -59,6 +61,9 @@ export async function readStartingRoutines(
     .select({
       id: routines.id,
       name: routines.name,
+      nameShownTo: routineNameShownTo("routines").mapWith(
+        routines.nameByUserId,
+      ),
       agentId: routines.agentId,
       schedule: routines.schedule,
       timeZone: routines.timeZone,

@@ -1,6 +1,6 @@
 // The entrance other platform domains import (A2 in tests/architecture.test.ts):
 // only the names other domains use, not a barrel over the directory.
-export { hiddenInstructions } from "./hidden-instructions.ts";
+export { hiddenWords } from "./hidden-words.ts";
 export { keptOffChannel } from "./kept-off-channel.ts";
 export {
   type LookAroundChangeReader,

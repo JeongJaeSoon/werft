@@ -13,7 +13,7 @@ import {
   reasonCodeOf,
   SessionServiceError,
 } from "../access-control/index.ts";
-import { hiddenInstructions } from "./hidden-instructions.ts";
+import { hiddenWords, type WordsField } from "./hidden-words.ts";
 import {
   type RoutineAsked,
   type RoutineCard,
@@ -117,7 +117,7 @@ export function createRoutineCards(deps: {
   checked?: CheckedForWorkspace;
 }) {
   const { cards } = deps;
-  const hidden = hiddenInstructions(deps.checked);
+  const hidden = hiddenWords(deps.checked);
 
   /** The routine, if the person may do `act` to it; else why not. */
   async function judged(
@@ -208,28 +208,29 @@ export function createRoutineCards(deps: {
       if (request.act !== "change") {
         return await shown({ ...card, act: request.act });
       }
-      const { instructions: written, schedule, timeZone } = request.changes;
-      const repeated =
-        written === undefined
+      const { schedule, timeZone, ...written } = request.changes;
+      const repeated = async (field: WordsField, text: string | undefined) =>
+        text === undefined
           ? undefined
-          : await hidden.repeated(workspaceId, routine.instructions, written);
+          : hidden.repeated(workspaceId, field, routine[field], text);
+      const name = await repeated(
+        "name",
+        written.name && normalizeSessionTitle(written.name),
+      );
+      const instructions = await repeated("instructions", written.instructions);
       // A mark would be saved where the hidden part was.
-      if (repeated === null) return refused("unavailable");
-      const instructions = repeated?.instructions;
-      const name =
-        request.changes.name && normalizeSessionTitle(request.changes.name);
+      if (name === null || instructions === null) return refused("unavailable");
+      // Where a part is hidden, that nothing changed would say what it is.
+      const changed = (field: WordsField, to: typeof name) =>
+        to && (to.text !== routine[field] || to.hides) && { [field]: to.text };
       const read = readRoutineSchedule(
         schedule ?? asWritten(routine.schedule),
         timeZone ?? routine.timeZone,
       );
       if ("problem" in read) return refused("bad_time");
       const changes: Partial<RoutineWords> = {
-        ...(name && name !== routine.name && { name }),
-        // Where a part is hidden, that nothing changed would say what it is.
-        ...(instructions !== undefined &&
-          (instructions !== routine.instructions || repeated?.hides) && {
-            instructions,
-          }),
+        ...changed("name", name),
+        ...changed("instructions", instructions),
         ...(!isDeepStrictEqual(read.schedule, routine.schedule) && {
           schedule: read.schedule,
         }),
@@ -323,7 +324,10 @@ export function createRoutineCards(deps: {
             time_zone: after.timeZone,
             revision,
           },
-          { rewrites: card.changes.instructions !== undefined },
+          {
+            renames: card.changes.name !== undefined,
+            rewrites: card.changes.instructions !== undefined,
+          },
         );
         return;
       case "stop":

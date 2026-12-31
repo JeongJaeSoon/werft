@@ -23,6 +23,7 @@ import {
   type SlackTimeZoneDeps,
   waitAskerTimeZoneOf,
 } from "./slack-time-zone.ts";
+import { toldRoutines } from "./told-routines.ts";
 
 type PartDeps = Parameters<typeof sessionRoutinesPart>[0];
 
@@ -68,7 +69,7 @@ export function saidWorkParts(
       reads,
       readers,
       routinesOf: ({ workspaceId, agentId }) =>
-        stored.routines(workspaceId, agentId),
+        toldRoutines(db, stored, workspaceId, agentId),
       shownTo: ({ workspaceId, agentId, userId }, privateChannels) =>
         console.shown(
           callerOf(workspaceId, userId, crypto.randomUUID()),

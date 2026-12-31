@@ -49,6 +49,7 @@ import {
   type StoppedWaitService,
   type ThreadPostTexts,
 } from "@werft-ai/platform";
+import { wireCompanyMasking } from "../wiring/masking-rules.ts";
 import type { ApiRouter } from "./app.ts";
 import { installedRuntimeKinds } from "./catalog-config.ts";
 import { createWebInputConversationTurns } from "./conversation-runtime.ts";
@@ -123,6 +124,7 @@ export function conversationConsoleRoutes(deps: {
     authorization,
     store: createPostgresConversationHiding(db, deps.deletionRecords),
     channels: deps.channels,
+    checked: wireCompanyMasking(db).checked,
   });
   const judgments = createJudgmentReviewService({
     authorization,
@@ -164,6 +166,7 @@ export function conversationConsoleRoutes(deps: {
     store: dms,
     talks: createPostgresDmTalkReadStore(db),
     channelNames: channelNameGate(deps.startChannels),
+    checked: wireCompanyMasking(db).checked,
   });
   // A message's first try starts here; the Slack role's pass ends it and
   // writes its next tries.

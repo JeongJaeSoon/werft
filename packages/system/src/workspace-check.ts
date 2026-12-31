@@ -21,6 +21,14 @@ export type CheckedForWorkspace = <T>(
   options?: { pushBlockingOnly?: boolean },
 ) => Promise<T>;
 
+/** With the rules `rulesOf` tells, or Werft's alone where nothing tells any. */
+export const checkedByRules =
+  (rulesOf: WorkspaceRulesOf | undefined): CheckedForWorkspace =>
+  async (owner, run, options = {}) => {
+    const rules = (await rulesOf?.(owner)) ?? null;
+    return checkedWith(rules && { rules, ...options }, run);
+  };
+
 /** For a server that keeps no rules of a workspace's own. */
 export const checkedByWerft: CheckedForWorkspace = (_owner, run) =>
   checkedWith(null, run);

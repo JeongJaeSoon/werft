@@ -82,6 +82,7 @@ import { rowsOf } from "../statement-rows.ts";
 import {
   writeFailedReceipt,
   writeSucceededReceipt,
+  writeUncoveredReceipt,
 } from "../succeeded-receipt.ts";
 import { emptyFindings } from "./look-around-channels.ts";
 import { leftNoPlaceToLookAt } from "./look-around-reads.ts";
@@ -122,7 +123,10 @@ type RoutineRow = StoredPause & {
   instructions: string;
   instructions_by_user_id: string | null;
   instructions_by_kind: string | null;
+  words_by_user_id: string | null;
   hidden_from_writer: boolean;
+  name_by_user_id: string | null;
+  name_hidden_from_writer: boolean;
   found_by_search: AnswerChannelsRead | null;
   told_updates: RoutineToldUpdate[] | null;
   schedule: RoutineSchedule;
@@ -176,6 +180,26 @@ const numberOrNull = (value: Big | null) =>
 const instant = (at: number | null) =>
   at === null ? null : new Date(at).toISOString();
 
+/** Whoever saved any of it again before its namer was kept may have named it. */
+export const namedByOf = (
+  row: Pick<RoutineRow, "name_by_user_id" | "revision" | "created_by_user_id">,
+): string | null =>
+  row.name_by_user_id ?? (row.revision === 0 ? row.created_by_user_id : null);
+
+/**
+ * Whose words they are after a save, and whether a part is hidden from that
+ * person. Those saved as they were stay whose they were; where nobody is known
+ * to have written them, they stay hidden from everyone.
+ */
+const writerAfter = (
+  rewritten: boolean,
+  saver: { by: string | null; hidden: boolean },
+  before: { by: string | null; hidden: boolean },
+) =>
+  rewritten
+    ? saver
+    : { by: before.by, hidden: before.hidden || before.by === null };
+
 function routineOf(row: RoutineRow): RoutineRecord {
   return {
     id: row.id,
@@ -184,11 +208,13 @@ function routineOf(row: RoutineRow): RoutineRecord {
     createdByUserId: row.created_by_user_id,
     name: row.name,
     instructions: row.instructions,
-    // Neither is kept of one from before they were, whose maker wrote them.
     writtenByUserId:
+      row.words_by_user_id ??
       row.instructions_by_user_id ??
       (row.instructions_by_kind === null ? row.created_by_user_id : null),
     hiddenFromWriter: row.hidden_from_writer,
+    namedByUserId: namedByOf(row),
+    nameHiddenFromWriter: row.name_hidden_from_writer,
     foundBySearch: row.found_by_search,
     closedToGuests: row.told_updates !== null,
     schedule: row.schedule,
@@ -399,7 +425,9 @@ export async function insertRoutine(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, instructions_by_user_id, instructions_by_kind,
-        hidden_from_writer, found_by_search, told_updates, schedule, time_zone, installation_id,
+        words_by_user_id, hidden_from_writer, name_by_user_id,
+        name_hidden_from_writer, found_by_search, told_updates, schedule,
+        time_zone, installation_id,
         channel_id, thread_ts, run_token_max, kind, sources,
         updates_repository_id, includes_dependabot_alerts, state, next_run_at,
         maker_checked, created_at)
@@ -407,7 +435,10 @@ export async function insertRoutine(
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
         ${kind && input.createdByUserId}::uuid, ${kind},
+        ${kind && input.createdByUserId}::uuid,
         ${input.hiddenFromWriter ?? false},
+        ${kind && input.createdByUserId}::uuid,
+        ${input.nameHiddenFromWriter ?? false},
         ${input.foundBySearch ? JSON.stringify(input.foundBySearch) : null}::jsonb,
         ${input.toldUpdates?.length ? JSON.stringify(input.toldUpdates) : null}::jsonb,
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
@@ -1276,12 +1307,27 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         } = save;
         const rewritten =
           save.overHidden === true || instructions !== before.instructions;
+        const renamed = save.nameOverHidden === true || name !== before.name;
+        const saver = audit.principal.actor?.userId ?? null;
+        const words = writerAfter(
+          rewritten,
+          { by: saver, hidden: save.hiddenFromWriter },
+          { by: before.writtenByUserId, hidden: before.hiddenFromWriter },
+        );
+        const naming = writerAfter(
+          renamed,
+          { by: saver, hidden: save.nameHiddenFromWriter ?? false },
+          { by: before.namedByUserId, hidden: before.nameHiddenFromWriter },
+        );
         const [row] = rowsOf<RoutineRow>(
           await tx.execute(sql`
             UPDATE routines SET name = ${name}, instructions = ${instructions},
-              instructions_by_user_id = ${audit.principal.actor?.userId ?? null}::uuid,
+              instructions_by_user_id = ${saver}::uuid,
               instructions_by_kind = ${kind},
-              hidden_from_writer = ${save.hiddenFromWriter},
+              words_by_user_id = ${words.by}::uuid,
+              hidden_from_writer = ${words.hidden},
+              name_by_user_id = ${naming.by}::uuid,
+              name_hidden_from_writer = ${naming.hidden},
               found_by_search = CASE WHEN NOT ${rewritten}::boolean
                 THEN found_by_search END,
               schedule = ${JSON.stringify(times.schedule)}::jsonb,
@@ -1294,7 +1340,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         );
         if (row === undefined) throw new Error("routine store: held row lost");
         const changed = [
-          ...(name === before.name ? [] : ["name"]),
+          ...(renamed ? ["name"] : []),
           ...(rewritten ? ["instructions"] : []),
           ...(save.times === undefined ? [] : ["schedule"]),
           ...(includesDependabotAlerts === before.includesDependabotAlerts
@@ -1317,6 +1363,16 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         });
         return { routine: routineOf(row), receiptId };
       }),
+
+    async saveRefused(workspaceId, routineId, uncovered, audit) {
+      await writeUncoveredReceipt(db, audit.principal, {
+        id: audit.receiptId,
+        operation: audit.operation,
+        resource: { kind: "routine", id: routineId },
+        workspaceId,
+        uncovered,
+      });
+    },
 
     runNowAudited: (workspaceId, routineId, way, audit) =>
       db.transaction(async (tx) => {

@@ -19,10 +19,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AssistantStore } from "../agents/ports/assistant-store.ts";
-import {
-  hiddenInstructions,
-  type InstructionsShown,
-} from "./hidden-instructions.ts";
+import { hiddenWords, type WordsShown } from "./hidden-words.ts";
 import type {
   PersonRoutineChange,
   PersonRoutineRead,
@@ -43,11 +40,10 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 const viewOf = (
   routine: PersonRoutineRecord,
-  words: InstructionsShown,
+  words: WordsShown,
   lastRun: PersonRoutineRunRecord | null,
 ): PersonRoutine => ({
   id: routine.id,
-  name: routine.name,
   ...words,
   schedule: routine.schedule as PersonRoutine["schedule"],
   time_zone: routine.timeZone,
@@ -107,7 +103,12 @@ export function createPersonRoutineService(deps: {
 }) {
   const { store } = deps;
   const now = deps.now ?? Date.now;
-  const hidden = hiddenInstructions(deps.checked);
+  const hidden = hiddenWords(deps.checked);
+
+  const ownOf = (routine: PersonRoutineRecord) => ({
+    name: !routine.nameHiddenFromWriter,
+    instructions: !routine.hiddenFromWriter,
+  });
 
   const shownTo = async ({
     routine,
@@ -115,11 +116,7 @@ export function createPersonRoutineService(deps: {
   }: PersonRoutineRead): Promise<PersonRoutine> =>
     viewOf(
       routine,
-      await hidden.shown(
-        routine.workspaceId,
-        routine.instructions,
-        !routine.hiddenFromWriter,
-      ),
+      await hidden.shown(routine.workspaceId, routine, ownOf(routine)),
       lastRun,
     );
 
@@ -167,15 +164,11 @@ export function createPersonRoutineService(deps: {
     };
   };
 
-  const wordsOf = (
+  const timesOf = (
     body: Omit<CreatePersonRoutineRequest, "id"> | EditPersonRoutineRequest,
   ) => {
     const times = scheduleOf(body.schedule, body.time_zone);
-    return {
-      ...times,
-      name: normalizeSessionTitle(body.name),
-      nextRunAt: nextRunOf(times, now()),
-    };
+    return { ...times, nextRunAt: nextRunOf(times, now()) };
   };
 
   return {
@@ -196,7 +189,9 @@ export function createPersonRoutineService(deps: {
         await store.create(
           person,
           {
-            ...wordsOf(body),
+            ...timesOf(body),
+            name: normalizeSessionTitle(body.name),
+            nameHiddenFromWriter: false,
             instructions: body.instructions,
             hiddenFromWriter: false,
             id: body.id,
@@ -212,23 +207,33 @@ export function createPersonRoutineService(deps: {
       body: EditPersonRoutineRequest,
     ): Promise<PersonRoutineResponse> {
       const person = await personOf(caller, "use");
-      const words = wordsOf(body);
+      const times = timesOf(body);
       const read = await store.find(person, routineId);
       if (read === null) throw NOT_FOUND();
-      const { instructions, hiddenFromWriter, revision } = read.routine;
+      const { routine } = read;
+      const { revision } = routine;
       if (body.revision !== revision) throw refusalOf("moved");
-      const kept = await hidden.kept(
+      const { name, instructions } = await hidden.kept(
         person.workspaceId,
-        instructions,
-        !hiddenFromWriter,
+        routine,
+        ownOf(routine),
         body,
+        (uncovered) =>
+          store.saveRefused(person, routineId, uncovered, auditOf(caller)),
       );
       return answer(
         person,
         await store.save(
           person,
           routineId,
-          { ...words, ...kept, revision },
+          {
+            ...times,
+            name: name.text,
+            nameHiddenFromWriter: name.hides,
+            instructions: instructions.text,
+            hiddenFromWriter: instructions.hides,
+            revision,
+          },
           auditOf(caller),
         ),
       );

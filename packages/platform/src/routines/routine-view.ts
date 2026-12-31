@@ -4,7 +4,7 @@ import type {
   RoutineDetail,
 } from "@werft-ai/contracts";
 import { NOT_FOUND } from "../access-control/index.ts";
-import type { InstructionsShown } from "./hidden-instructions.ts";
+import type { OwnWords, WordsShown } from "./hidden-words.ts";
 import type { RoutineRecord, RoutineRunRead } from "./ports/routine-store.ts";
 
 // A routine and its runs as the console's API gives them.
@@ -14,14 +14,30 @@ export const iso = (ms: number) => new Date(ms).toISOString();
 /** Whether the caller is told of a channel, by its id or its name. */
 export type ToldChannel = (channelId: string) => boolean;
 
-/** Whether every part of the routine's instructions is this person's own. */
+/** What says whom a routine's name is shown to as it was written. */
+export type NamedBy = Pick<
+  RoutineRecord,
+  "namedByUserId" | "nameHiddenFromWriter"
+>;
+
+/** Whether every part of the routine's name is this person's own. */
+export const named = (
+  userId: string | null,
+  { namedByUserId, nameHiddenFromWriter }: NamedBy,
+) => userId !== null && userId === namedByUserId && !nameHiddenFromWriter;
+
+/** Which of the routine's words are this person's own, every part of them. */
 export const wrote = (
   userId: string | null,
-  {
-    writtenByUserId,
-    hiddenFromWriter,
-  }: Pick<RoutineRecord, "writtenByUserId" | "hiddenFromWriter">,
-) => userId !== null && userId === writtenByUserId && !hiddenFromWriter;
+  routine: NamedBy &
+    Pick<RoutineRecord, "writtenByUserId" | "hiddenFromWriter">,
+): OwnWords => ({
+  name: named(userId, routine),
+  instructions:
+    userId !== null &&
+    userId === routine.writtenByUserId &&
+    !routine.hiddenFromWriter,
+});
 
 const sourceView = (
   source: LookAroundSource,
@@ -67,14 +83,13 @@ export const runChannels = (
   }));
 
 /**
- * `words`: the instructions as the caller reads them, none for a start-only
- * caller. `readable`: the caller may read the agent; a start-only caller gets
- * no places. `guest`: a Slack guest, who is not told of the channels among its
+ * `words`: as the caller reads them. `readable`: the caller may read the agent; a start-only caller gets
+ * no instructions and no places. `guest`: a Slack guest, who is not told of the channels among its
  * places.
  */
 export function routineView(
   routine: RoutineRecord,
-  words: InstructionsShown | undefined,
+  words: WordsShown,
   {
     readable,
     guest,
@@ -94,9 +109,7 @@ export function routineView(
   return {
     id: routine.id,
     agent_id: routine.agentId,
-    name: routine.name,
-    instructions: null,
-    ...words,
+    ...(readable ? words : { name: words.name, instructions: null }),
     found_by_search: found && {
       ...found,
       history: found.history.map(toldOf),

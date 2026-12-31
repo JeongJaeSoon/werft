@@ -23,6 +23,7 @@ import {
   connectPathOf,
   createRequestsWaitingOn,
   type GitHubOAuthStore,
+  routineNameFor,
   type SecretBox,
   type SessionService,
   type SurfaceProgressLink,
@@ -39,6 +40,7 @@ import {
   type SlackHome,
   sessionUrl,
 } from "./chat-slack.ts";
+import { wireCompanyMasking } from "./masking-rules.ts";
 import {
   consoleScheduledWork,
   MOVE_REFUSALS,
@@ -77,6 +79,7 @@ export function slackHome(
   },
 ): SlackHome {
   const { db, authorization } = deps;
+  const { checked } = wireCompanyMasking(db);
   const places = createPostgresSlackHomePlaces(db);
   const outbox = createPostgresSlackOutboxStore(db);
   const waitingOn = createRequestsWaitingOn({
@@ -263,11 +266,28 @@ export function slackHome(
       scheduledWork.listed(caller, at.agentId),
       scheduledWork.own(at.workspaceId, at.agentId, parseUserId(userId)),
     ]);
+    const named = await Promise.all(
+      own.map(
+        async (routine) =>
+          [
+            routine,
+            await routineNameFor(
+              checked,
+              at.workspaceId,
+              {
+                name: routine.name,
+                nameShownTo: routine.nameHiddenFromWriter ? null : userId,
+              },
+              userId,
+            ),
+          ] as const,
+      ),
+    );
     return [
-      ...own.map((routine) => ({
+      ...named.map(([routine, name]) => ({
         kind: "routine" as const,
         id: routine.id,
-        name: routine.name,
+        name,
         channelId: null,
         schedule: routine.schedule,
         timeZone: routine.timeZone,

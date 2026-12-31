@@ -767,6 +767,7 @@ export function createPostgresTaskProposalStore(
           place_id: ConversationId;
           routine_id: string | null;
           routine_name: string;
+          routine_name_shown_to: string | null;
           routine_run_id: string | null;
           looked_at: OpenTaskProposal["lookedAt"] | null;
           withdrawn_reason: LookAroundUnpostedReason | null;
@@ -786,7 +787,8 @@ export function createPostgresTaskProposalStore(
               coalesce(tp.slack_thread_ts, nullif(l.card_thread_ts, ''),
                 l.card_ts) AS thread_ts,
               CASE WHEN l.routine_state <> 'deleted' THEN l.routine_id END
-                AS routine_id, l.routine_name, l.looked_at,
+                AS routine_id, l.routine_name,
+              l.routine_name_shown_to, l.looked_at,
               (SELECT coalesce(json_agg(json_build_object(
                   'kind', r.kind, 'repository', r.repository, 'path', r.path,
                   'number', r.number, 'commit', r.commit_sha,
@@ -823,6 +825,7 @@ export function createPostgresTaskProposalStore(
               : {
                   id: row.routine_id,
                   name: row.routine_name,
+                  nameShownTo: row.routine_name_shown_to,
                   runId: row.routine_run_id,
                 },
           conversationId: row.place_id,

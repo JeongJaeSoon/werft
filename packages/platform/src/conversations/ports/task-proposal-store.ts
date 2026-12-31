@@ -12,6 +12,7 @@ import type {
   UserId,
 } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
+import type { OwnedName } from "../../access-control/index.ts";
 import type { ConversationViewer } from "../../access-control/ports/conversation-access.ts";
 import type { DecisionEntry } from "../../access-control/ports/decision-log.ts";
 import type { ConversationTaskDraft } from "../conversation-tasks.ts";
@@ -197,7 +198,7 @@ export type OpenTaskProposal = {
   agentId: string;
   agentName: string;
   /** Its look-around routine, not deleted, and its run; null for a thread's. */
-  routine: { id: string; name: string; runId: string | null } | null;
+  routine: (OwnedName & { id: string; runId: string | null }) | null;
   /** Its thread's conversation; a look-around's is its channel's. */
   conversationId: ConversationId;
   openedAt: Date;

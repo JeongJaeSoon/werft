@@ -816,6 +816,7 @@ export async function runRoutinePass(
             message,
             title: routine.name,
           },
+          titleOfRoutine: true,
           ...(shareScope === undefined ? {} : { shareScope }),
           parentConversationId,
           ...foundBySearch(routine),
@@ -1192,6 +1193,7 @@ export async function runRoutinePass(
         message: await message(),
         // Named as its routine: every run's message starts the same.
         title: routine.name,
+        titleOfRoutine: true,
         shareScope: shareScopeOf({ dm: false, channelKind: place.channelKind }),
         parent: parent === null ? null : { conversationId: parent.id },
         ...(routine.updatesRepositoryId !== null && {

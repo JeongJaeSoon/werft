@@ -101,6 +101,7 @@ const drafted = (
     name: "Draft",
     instructions: "The draft's words.",
     hiddenFromWriter: false,
+    nameHiddenFromWriter: false,
     schedule: { kind: "daily", time: "10:00" as RoutineLocalTime },
     timeZone: "Asia/Seoul" as RoutineTimeZone,
     replacesId,
@@ -271,6 +272,7 @@ test("[보안] a person reads their own words as they wrote them, and what the a
   const draft = await drafted("member", own.id, {
     instructions: `고객 ${customer} 정리`,
     hiddenFromWriter: true,
+    nameHiddenFromWriter: false,
   });
   const hidden = "고객 [가린 값: 고객 번호] 정리";
   const listed = (await ask("member", "GET")).body.routines as PersonRoutine[];

@@ -183,6 +183,8 @@ export function sessionStart(
         files?: InputFiles;
         /** What a derived title is cut from; absent, `body.message`. */
         titleFrom?: string;
+        /** `body.title` is a routine's name: kept as everyone may read it. */
+        titleOfRoutine?: true;
         /** private_channel needs the channel's conversation as the parent. */
         shareScope?: "private" | "private_channel";
         parentConversationId?: ConversationId;
@@ -440,7 +442,9 @@ export function sessionStart(
         title:
           input.body.title === undefined
             ? await titleIn(input.titleFrom ?? input.body.message)
-            : normalizeSessionTitle(input.body.title),
+            : input.titleOfRoutine
+              ? await titleIn(input.body.title)
+              : normalizeSessionTitle(input.body.title),
         titleSource: input.body.title === undefined ? "derived" : "user",
         repository: !runnable
           ? null

@@ -89,6 +89,8 @@ export const agentRoutinesKo = {
   "agent.routines.runNow.blocked": "회차를 열지 않았습니다: {reason}",
   "agent.routines.refused.routine_changed":
     "그 사이 루틴이 바뀌어 저장하지 않았습니다. 적은 글은 그대로 있습니다. 그래도 바꾸려면 아래의 지금 내용을 보고 다시 저장하세요.",
+  "agent.routines.refused.name_too_long":
+    "가려진 부분을 빼고도 이름이 너무 길어 저장하지 않았습니다. 이름을 줄여 주세요.",
   "agent.routines.refused.hidden_part_missing":
     "가려진 부분의 표시가 저장하려는 글에 없어 저장하지 않았습니다.",
   "agent.routines.refused.hidden_part_unknown":
@@ -302,7 +304,7 @@ export const agentRoutinesKo = {
   "agent.routines.form.instructionsHint":
     "회차마다 에이전트에게 보내는 글입니다.",
   "agent.routines.form.hiddenHint":
-    "다른 사람이 적은 글 가운데 가림 규칙에 걸린 부분은 표시로 보입니다. 표시를 그대로 두면 원래 글도 그대로 남습니다.",
+    "이름과 작업 내용에서 다른 사람이 적은 글 가운데 가림 규칙에 걸린 부분은 표시로 보입니다. 표시를 그대로 두면 원래 글도 그대로 남습니다.",
   "agent.routines.form.hiddenMissing": "가려진 부분이 없어집니다",
   "agent.routines.form.hiddenMissingHint":
     "이대로 저장하면 이 표시에 있던 원래 글은 되돌릴 수 없습니다. 남기려면 표시를 다시 넣고 저장하세요.",
@@ -440,6 +442,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.runNow.blocked": "No run was opened: {reason}",
   "agent.routines.refused.routine_changed":
     "Not saved: the routine changed in the meantime. What you wrote is still here. To change it anyway, look at what it says now below and save again.",
+  "agent.routines.refused.name_too_long":
+    "Not saved: the name is too long even without its hidden parts. Shorten it.",
   "agent.routines.refused.hidden_part_missing":
     "Not saved: the mark of a hidden part is missing from what you wrote.",
   "agent.routines.refused.hidden_part_unknown":
@@ -656,7 +660,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.instructions": "Task",
   "agent.routines.form.instructionsHint": "What the agent is sent at each run.",
   "agent.routines.form.hiddenHint":
-    "Parts someone else wrote that the masking rules hide appear as marks. Leave a mark where it is and the original text stays.",
+    "Parts of the name and the task that someone else wrote and the masking rules hide appear as marks. Leave a mark where it is and the original text stays.",
   "agent.routines.form.hiddenMissing": "Hidden parts will be lost",
   "agent.routines.form.hiddenMissingHint":
     "If you save like this, the original text behind these marks can't be restored. To keep it, put the marks back and save.",
@@ -796,6 +800,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.runNow.blocked": "実行を開きませんでした: {reason}",
   "agent.routines.refused.routine_changed":
     "その間にルーティンが変わったため、保存しませんでした。入力した内容は残っています。それでも変えるには、下の今の内容を見てからもう一度保存してください。",
+  "agent.routines.refused.name_too_long":
+    "伏せた部分を除いても名前が長すぎるため、保存しませんでした。名前を短くしてください。",
   "agent.routines.refused.hidden_part_missing":
     "伏せた部分の印が保存しようとした文にないため、保存しませんでした。",
   "agent.routines.refused.hidden_part_unknown":
@@ -1007,7 +1013,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.instructions": "作業内容",
   "agent.routines.form.instructionsHint": "回ごとにエージェントへ送る文です。",
   "agent.routines.form.hiddenHint":
-    "他の人が書いた文のうち、マスキングルールに当たる部分は印で表示されます。印をそのまま残せば、元の文もそのまま残ります。",
+    "名前と作業内容のうち、他の人が書いてマスキングルールに当たる部分は印で表示されます。印をそのまま残せば、元の文もそのまま残ります。",
   "agent.routines.form.hiddenMissing": "伏せた部分がなくなります",
   "agent.routines.form.hiddenMissingHint":
     "このまま保存すると、この印にあった元の文は元に戻せません。残すには、印を入れ直してから保存してください。",

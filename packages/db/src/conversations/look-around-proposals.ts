@@ -39,7 +39,11 @@ import {
   routineOfTurn,
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import { lookAroundKeptFrom, noteUnreadTarget } from "../routines/index.ts";
+import {
+  lookAroundKeptFrom,
+  noteUnreadTarget,
+  routineNameShownTo,
+} from "../routines/index.ts";
 import {
   agentReleases,
   agents,
@@ -589,7 +593,8 @@ export async function withdrawStoppedLookArounds(
  * channel, with no card, unless it is kept from there (`lookAroundKeptFrom`).
  */
 export const lookAroundPlace = () => sql`(
-  SELECT r.id AS routine_id, r.name AS routine_name, r.state AS routine_state,
+  SELECT r.id AS routine_id, r.name AS routine_name,
+    ${routineNameShownTo("r")} AS routine_name_shown_to, r.state AS routine_state,
     i.id AS installation_id, i.team_id, c.channel_id, card.slack_ts AS card_ts,
     card.thread_ts AS card_thread_ts, c.id AS conversation_id,
     ${keptFromGuests()} AS closed_to_guests,

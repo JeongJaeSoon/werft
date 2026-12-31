@@ -104,6 +104,10 @@ export * from "./access-control/permission-service.ts";
 export * from "./access-control/ports/permission-store.ts";
 export * from "./access-control/policy.ts";
 export * from "./access-control/require-permitted.ts";
+export {
+  type OwnedName,
+  routineNameFor,
+} from "./access-control/routine-names.ts";
 export * from "./access-control/sign-in-admin.ts";
 export * from "./sessions/agent-marks.ts";
 export * from "./sessions/session-cleanup-admin.ts";

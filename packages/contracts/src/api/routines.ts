@@ -16,7 +16,7 @@ import {
 } from "../shared/index.ts";
 import { messageInputSchema } from "../shared/message-text.ts";
 import { LIST_OR_CHANGE, listOrChange } from "../shared/setting-change.ts";
-import { sessionTitleSchema } from "./session.ts";
+import { SESSION_TITLE_MAX_CHARS, sessionTitleSchema } from "./session.ts";
 
 // Routines from the console: an agent's task on a schedule, in a Slack
 // channel of its install. Calendar dates, time zones and schedules that can
@@ -172,23 +172,33 @@ export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
 
 const routineRevisionSchema = z.int().min(0);
 
-/** What a save says of the parts hidden in the instructions it was made from. */
+/** What a save says of the parts hidden in the words it was made from. */
 export const hiddenPartsSentFields = {
   hidden_digest: z.string().optional().meta({
     description:
-      "The `hidden_digest` read with the instructions. The mark of each hidden part is sent back where it stands in them, and the part is kept there.",
+      "The `hidden_digest` read with the routine. The mark of each hidden part is sent back where it stands in the name or the instructions, and the part is kept there.",
   }),
   drop_hidden: z.boolean().optional().meta({
     description:
-      "Saves though the mark of a hidden part is not in the instructions sent, which takes the part out of them. Without it such a save is refused as `hidden_part_missing`.",
+      "Saves though the mark of a hidden part is not in what was sent, which takes the part out. Without it such a save is refused as `hidden_part_missing`.",
   }),
 };
 export const hiddenDigestField = {
   hidden_digest: z.string().optional().meta({
     description:
-      "Present when the workspace's masking rules hide a part of `instructions` from the caller: each such part is a mark, no two of them the same. Sent back with a save.",
+      "Present when the workspace's masking rules hide a part of `name` or `instructions` from the caller: each such part is a mark, no two in one text the same. Sent back with a save.",
   }),
 };
+
+/** A name with marks in it is measured without them, once they are known. */
+export const editedNameSchema = z.string().min(1).max(SESSION_TITLE_MAX_CHARS);
+export const nameFits = (edit: {
+  name: string;
+  hidden_digest?: string | undefined;
+}) =>
+  edit.hidden_digest !== undefined ||
+  sessionTitleSchema.safeParse(edit.name).success;
+export const NAME_UNFIT = { path: ["name"], message: "Empty or too long" };
 
 /** The instructions as the caller read them, changed or not. */
 export const saveRoutineInstructionsRequestSchema = z
@@ -206,7 +216,7 @@ export type SaveRoutineInstructionsRequest = z.infer<
 /** Everything of a routine that can be edited, whole. */
 export const editRoutineRequestSchema = z
   .object({
-    name: sessionTitleSchema,
+    name: editedNameSchema,
     instructions: messageInputSchema,
     schedule: placeFields.schedule,
     time_zone: placeFields.time_zone,
@@ -215,7 +225,8 @@ export const editRoutineRequestSchema = z
     revision: routineRevisionSchema,
     ...hiddenPartsSentFields,
   })
-  .strict();
+  .strict()
+  .refine(nameFits, NAME_UNFIT);
 export type EditRoutineRequest = z.infer<typeof editRoutineRequestSchema>;
 
 /** The agent's routines on, and their runs due within the next 24 hours. */

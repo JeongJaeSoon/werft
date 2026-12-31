@@ -20,6 +20,7 @@ import {
   type ReadDmTopicQuery,
   type ReadDmTopicResponse,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -29,6 +30,7 @@ import {
   permitted,
   requireAllowed,
   requirePermitted,
+  routineNameFor,
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AgentRecord, AgentStore } from "../agents/ports/agent-store.ts";
@@ -91,6 +93,8 @@ type ReadDeps = {
   catalog: Pick<SessionCatalog, "connections">;
   /** The runtime kinds this build installs, as a turn's start checks them. */
   runtimeKinds: readonly string[];
+  /** By the masking rules of the workspace. */
+  checked?: CheckedForWorkspace;
 };
 
 const withoutTurnAmounts = <Message extends DmMessage>(
@@ -370,12 +374,33 @@ export function createDirectMessageReads(deps: ReadDeps) {
       seesAmounts: (agentId: string) => Promise<boolean> = async () => false,
     ) {
       const conversationId = requireGrant(grant);
-      const { items, places, nextCursor, ...standing } = await talks.talk({
+      const read = await talks.talk({
         workspaceId,
         conversationId,
         cursor: query.cursor,
         limit: query.limit,
       });
+      const { places, nextCursor, namesOwn, ...rest } = read;
+      const { items: stored, ...standing } = rest;
+      // Only the person's own read is one by whoever named the routine.
+      const own = grant?.action === "conversation.view";
+      const items = await Promise.all(
+        stored.map(async (item) =>
+          item.kind !== "routine" ||
+          item.name === null ||
+          (own && namesOwn.has(item.id))
+            ? item
+            : {
+                ...item,
+                name: await routineNameFor(
+                  deps.checked,
+                  workspaceId,
+                  { name: item.name, nameShownTo: null },
+                  null,
+                ),
+              },
+        ),
+      );
       const posts = await withTopicTexts(
         grant?.action,
         workspaceId,

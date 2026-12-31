@@ -4,18 +4,18 @@ import {
   type AuthorizationDecision,
   actionAppliesTo,
   type ConversationTurnId,
-  type OverviewResponse,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { createOverviewService } from "./overview-service.ts";
-import type { OverviewReader } from "./ports/overview-store.ts";
+import type { OverviewReader, OverviewStore } from "./ports/overview-store.ts";
 
 const WORKSPACE = randomUUID();
 const PERSON = randomUUID();
 const AGENT = randomUUID();
 const CHANNEL = randomUUID();
 const SINCE = "2026-10-12T00:00:00.000Z";
-const OVERVIEW = { agents: [] } as unknown as OverviewResponse;
+type Overview = Awaited<ReturnType<OverviewStore["read"]>>;
+const OVERVIEW = { agents: [], stopped_routines: [] } as unknown as Overview;
 
 function service(manager: boolean) {
   const readers: OverviewReader[] = [];
@@ -84,7 +84,7 @@ describe("the overview service", () => {
     [false, "anyone else reads those of the agents they administer"],
   ])("everyAgent %p: %s", async (manager) => {
     const { overview, caller, readers } = service(manager);
-    expect(await overview.read(caller, PERSON, { since: SINCE })).toBe(
+    expect(await overview.read(caller, PERSON, { since: SINCE })).toEqual(
       OVERVIEW,
     );
     expect(readers).toEqual([

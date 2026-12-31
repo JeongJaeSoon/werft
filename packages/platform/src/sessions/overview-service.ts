@@ -4,11 +4,14 @@ import type {
   OverviewQuery,
   OverviewResponse,
 } from "@werft-ai/contracts";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import type { ConversationChannels } from "../access-control/index.ts";
 import {
   type AuthorizationPolicy,
   type Caller,
   conversationViewerFor,
+  routineNameFor,
+  signedInUser,
   wouldAllow,
 } from "../access-control/index.ts";
 import type { OverviewReader, OverviewStore } from "./ports/overview-store.ts";
@@ -23,6 +26,8 @@ export function createOverviewService(deps: {
   authorization: AuthorizationPolicy;
   store: OverviewStore;
   channels: ConversationChannels;
+  /** By the masking rules of the workspace. */
+  checked?: CheckedForWorkspace;
 }) {
   const { authorization, store } = deps;
 
@@ -56,7 +61,21 @@ export function createOverviewService(deps: {
       userId: string,
       { since }: OverviewQuery,
     ): Promise<OverviewResponse> {
-      return store.read(await readerOf(caller, userId), since);
+      const read = await store.read(await readerOf(caller, userId), since);
+      return {
+        ...read,
+        stopped_routines: await Promise.all(
+          read.stopped_routines.map(async ({ nameShownTo, ...routine }) => ({
+            ...routine,
+            name: await routineNameFor(
+              deps.checked,
+              caller.ownerId,
+              { name: routine.name, nameShownTo },
+              signedInUser(caller),
+            ),
+          })),
+        ),
+      };
     },
 
     async replies(

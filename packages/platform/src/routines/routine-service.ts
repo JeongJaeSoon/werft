@@ -36,6 +36,7 @@ import {
   type ReadingPolicy,
   requirePermitted,
   SessionServiceError,
+  signedInUser,
   unlessUnseen,
   wouldAllow,
 } from "../access-control/index.ts";
@@ -57,7 +58,12 @@ import type {
   SurfaceBindingReads,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
-import { hiddenInstructions } from "./hidden-instructions.ts";
+import {
+  type HiddenPartsSent,
+  hiddenWords,
+  type WordsField,
+  type WordsKept,
+} from "./hidden-words.ts";
 import { keptOffChannel, onlyMembersIn } from "./kept-off-channel.ts";
 import { watchedChannels, watchesNothing } from "./look-around-channels.ts";
 import { lookAroundRoutineMark } from "./look-around-rules.ts";
@@ -92,19 +98,13 @@ type RoutineReads = {
   channelNames: ChannelNameGate;
 };
 
-/** The person behind a signed-in caller; null for a key or anyone else. */
-const personOf = (caller: Caller): string | null =>
-  caller.subject.principal?.kind === "user"
-    ? (caller.actor?.userId ?? null)
-    : null;
-
 /**
  * Who turns a routine on again: the signed-in person, or on Slack the member
  * the press's linked account named, whom the policy reads again on each
  * decision it makes for the press.
  */
 const resumerOf = (caller: Caller): string | null =>
-  personOf(caller) ??
+  signedInUser(caller) ??
   (caller.subject.surface.kind === "slack" &&
   caller.subject.principal?.kind === "installation" &&
   caller.subject.linked_account !== undefined
@@ -201,7 +201,7 @@ export function createRoutineService(deps: {
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
   const now = deps.now ?? Date.now;
-  const hidden = hiddenInstructions(deps.checked);
+  const hidden = hiddenWords(deps.checked);
 
   const pauses = (caller: Caller, agentId: string) =>
     wouldAllow(authorization, caller, "routine.pause", {
@@ -255,25 +255,26 @@ export function createRoutineService(deps: {
     const named = await deps.channelNames(caller, agentId, [...channels]);
     const told: ToldChannel = (channelId) => named.has(channelId);
     const words = new Map(
-      readable
-        ? await Promise.all(
-            routines.map(
-              async (routine) =>
-                [
-                  routine,
-                  await hidden.shown(
-                    routine.workspaceId,
-                    routine.instructions,
-                    wrote(personOf(caller), routine),
-                  ),
-                ] as const,
-            ),
-          )
-        : [],
+      await Promise.all(
+        routines.map(
+          async (routine) =>
+            [
+              routine,
+              await hidden.shown(
+                routine.workspaceId,
+                routine,
+                wrote(signedInUser(caller), routine),
+              ),
+            ] as const,
+        ),
+      ),
     );
     return Object.assign(
-      (routine: RoutineRecord) =>
-        routineView(routine, words.get(routine), { readable, guest, told }),
+      (routine: RoutineRecord) => {
+        const read = words.get(routine);
+        if (read === undefined) throw new Error("routine: its words not read");
+        return routineView(routine, read, { readable, guest, told });
+      },
       {
         guest,
         told,
@@ -365,7 +366,7 @@ export function createRoutineService(deps: {
       if (kind !== "private_channel") {
         return membersOnly(caller, routine, kind, channelNames);
       }
-      const userId = personOf(caller);
+      const userId = signedInUser(caller);
       return (
         userId === null ||
         (await members.cachedMembership({
@@ -480,7 +481,7 @@ export function createRoutineService(deps: {
   const requireInChannel = async (
     caller: Caller,
     { agentId, channelId }: Pick<RoutineRecord, "agentId" | "channelId">,
-    userId = personOf(caller),
+    userId = signedInUser(caller),
   ) => {
     const answer =
       userId === null
@@ -680,7 +681,7 @@ export function createRoutineService(deps: {
   };
 
   const madeBy = (caller: Caller, routine: RoutineRecord) => {
-    const person = personOf(caller);
+    const person = signedInUser(caller);
     return person !== null && person === routine.createdByUserId;
   };
 
@@ -809,6 +810,63 @@ export function createRoutineService(deps: {
     }
     return { routine, teamChangedAt, right };
   };
+
+  /** What to keep of the words the caller sent; one refused goes on record. */
+  const keptOf = async (
+    caller: Caller,
+    { routine, right }: Awaited<ReturnType<typeof editable>>,
+    sent: { name?: string; instructions: string } & HiddenPartsSent,
+    operation: "save_routine_instructions" | "edit_routine",
+  ) =>
+    hidden.kept(
+      routine.workspaceId,
+      routine,
+      wrote(resumerOf(caller), routine),
+      sent,
+      (uncovered) =>
+        store.saveRefused(caller.ownerId, routine.id, uncovered, {
+          ...audit(caller, right),
+          operation,
+        }),
+    );
+
+  /** What to keep of the words of a card the caller took on. */
+  const takenOn = async (
+    caller: Caller,
+    routine: RoutineRecord,
+    words: { name: string; instructions: string },
+    card: { renames: boolean; rewrites: boolean },
+  ) => {
+    const own = wrote(resumerOf(caller), routine);
+    const of = (field: WordsField, text: string, changes: boolean) =>
+      hidden.offered(
+        routine.workspaceId,
+        text,
+        own[field] ? routine[field] : null,
+        changes && !own[field] ? routine[field] : null,
+      );
+    return {
+      name: await of("name", normalizeSessionTitle(words.name), card.renames),
+      instructions: await of("instructions", words.instructions, card.rewrites),
+    };
+  };
+
+  const saved = ({
+    name,
+    instructions,
+  }: {
+    name?: WordsKept | undefined;
+    instructions: WordsKept;
+  }): RoutineSave => ({
+    instructions: instructions.text,
+    hiddenFromWriter: instructions.hides,
+    overHidden: instructions.over,
+    ...(name && {
+      name: name.text,
+      nameHiddenFromWriter: name.hides,
+      nameOverHidden: name.over,
+    }),
+  });
 
   const save = async (
     caller: Caller,
@@ -995,18 +1053,20 @@ export function createRoutineService(deps: {
         ...place.binding,
         channelId: place.channelId,
       });
+      const name = normalizeSessionTitle(body.name);
+      const hides = async (text: string) =>
+        input.card === true &&
+        (await hidden.offered(caller.ownerId, text, null)).hides;
       const made = await store.createAudited(
         {
           id: crypto.randomUUID(),
           workspaceId: caller.ownerId,
           agentId,
           createdByUserId: caller.actor?.userId ?? null,
-          name: normalizeSessionTitle(body.name),
+          name,
+          nameHiddenFromWriter: await hides(name),
           instructions: body.instructions,
-          hiddenFromWriter:
-            input.card === true &&
-            (await hidden.offered(caller.ownerId, body.instructions, null))
-              .hiddenFromWriter,
+          hiddenFromWriter: await hides(body.instructions),
           schedule,
           timeZone,
           installationId: place.installationId,
@@ -1259,12 +1319,9 @@ export function createRoutineService(deps: {
         caller,
         judged,
         {
-          ...(await hidden.kept(
-            routine.workspaceId,
-            routine.instructions,
-            wrote(resumerOf(caller), routine),
-            body,
-          )),
+          ...saved(
+            await keptOf(caller, judged, body, "save_routine_instructions"),
+          ),
           // The hidden parts are of the instructions read here.
           revision: body.revision ?? routine.revision,
         },
@@ -1276,29 +1333,23 @@ export function createRoutineService(deps: {
      * Its name, instructions and schedule; the instructions are the caller's
      * word from then on, whichever of them changed. Its next time moves only
      * with its schedule, and a paused one stays paused. `card`: the caller took
-     * on what an agent's card says, and whether it says other instructions.
+     * on what an agent's card says, and whether it says another name and other instructions.
      */
     async edit(
       caller: Caller,
       routineId: string,
       body: EditRoutineRequest,
-      card?: { rewrites: boolean },
+      card?: { renames: boolean; rewrites: boolean },
     ): Promise<RoutineReceiptResponse> {
       const judged = await editable(caller, routineId);
       const { routine } = judged;
-      const { workspaceId, instructions } = routine;
       const { schedule, timeZone } = scheduleOf(body.schedule, body.time_zone);
-      const own = wrote(resumerOf(caller), routine);
       const changes: RoutineSave = {
-        name: normalizeSessionTitle(body.name),
-        ...(card === undefined
-          ? await hidden.kept(workspaceId, instructions, own, body)
-          : await hidden.offered(
-              workspaceId,
-              body.instructions,
-              own ? instructions : null,
-              card.rewrites && !own ? instructions : null,
-            )),
+        ...saved(
+          card === undefined
+            ? await keptOf(caller, judged, body, "edit_routine")
+            : await takenOn(caller, routine, body, card),
+        ),
         revision: body.revision,
       };
       if (body.includes_dependabot_alerts !== undefined) {

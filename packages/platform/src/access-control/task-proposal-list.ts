@@ -4,6 +4,7 @@ import type {
   ListTaskProposalsResponse,
   OpenTaskProposalItem,
 } from "@werft-ai/contracts/task-proposals-api";
+import type { CheckedForWorkspace } from "@werft-ai/system";
 import type {
   OpenTaskProposal,
   TaskProposalStore,
@@ -15,11 +16,13 @@ import {
   conversationViewerFor,
 } from "./policy.ts";
 import { wouldAllow } from "./require-permitted.ts";
+import { routineNameFor, signedInUser } from "./routine-names.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
 function itemOf(
   row: OpenTaskProposal,
-  routineShown: boolean,
+  /** Null where the reader is told of no routine. */
+  routineName: string | null,
   toldName: Awaited<ReturnType<typeof channelNamesFor>>,
 ): OpenTaskProposalItem {
   return {
@@ -27,10 +30,10 @@ function itemOf(
     agent_id: row.agentId,
     agent_name: row.agentName,
     routine:
-      routineShown && row.routine !== null
+      routineName !== null && row.routine !== null
         ? {
             id: row.routine.id,
-            name: row.routine.name,
+            name: routineName,
             run_id: row.routine.runId,
           }
         : null,
@@ -71,6 +74,8 @@ export function createTaskProposalListService(deps: {
   authorization: AuthorizationPolicy;
   proposals: Pick<TaskProposalStore, "openAgentIds" | "openPage" | "skip">;
   channelNames: ChannelNameGate;
+  /** By the masking rules of the workspace. */
+  checked?: CheckedForWorkspace;
 }) {
   /** The person and what they may see, among the agents of their list. */
   async function reader(caller: Caller, agentId?: string, unposted = false) {
@@ -122,7 +127,14 @@ export function createTaskProposalListService(deps: {
         page.items.map(async (row) =>
           itemOf(
             row,
-            read.get(row.agentId) === true,
+            row.routine !== null && read.get(row.agentId) === true
+              ? await routineNameFor(
+                  deps.checked,
+                  caller.ownerId,
+                  row.routine,
+                  signedInUser(caller),
+                )
+              : null,
             query.routine_id === undefined
               ? () => ({ name: null })
               : await channelNamesFor(

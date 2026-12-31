@@ -1,11 +1,13 @@
-import type { TurnSummary } from "@werft-ai/contracts";
+import type { ReceiptRead, TurnSummary } from "@werft-ai/contracts";
 import {
+  checkedByRules,
   checkedWith,
   maskForReader,
   SecretFilterError,
   type WorkspaceRulesOf,
   withheldTextFor,
 } from "@werft-ai/system";
+import { routineNameFor } from "../access-control/index.ts";
 
 /**
  * How a run's input begins, for a turn that took one on without being the
@@ -60,4 +62,32 @@ export async function withRunWordsShown<T extends Words>(
     ),
   );
   return turns.map((turn) => shown.get(turn) ?? turn);
+}
+
+/**
+ * A receipt of a routine's making with its name as everyone who may read the
+ * receipt does: with what the masking rules find hidden.
+ */
+export async function withRoutineNameShown(
+  rulesOf: WorkspaceRulesOf | undefined,
+  workspaceId: string,
+  receipt: ReceiptRead,
+): Promise<ReceiptRead> {
+  const { operation, result } = receipt;
+  if (
+    operation !== "create_routine" ||
+    typeof result !== "object" ||
+    result === null ||
+    !("name" in result) ||
+    typeof result.name !== "string"
+  ) {
+    return receipt;
+  }
+  const name = await routineNameFor(
+    checkedByRules(rulesOf),
+    workspaceId,
+    { name: result.name, nameShownTo: null },
+    null,
+  );
+  return { ...receipt, result: { ...result, name } };
 }

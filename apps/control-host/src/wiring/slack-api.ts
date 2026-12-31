@@ -949,6 +949,7 @@ export function wireSlackPresses(
     authorization: deps.authorization,
     proposals: createPostgresTaskProposalStore(deps.db),
     channelNames: channelNameGate(deps.startChannels),
+    checked: wireCompanyMasking(deps.db).checked,
   });
   return {
     interactions: wireSlackInteractions({

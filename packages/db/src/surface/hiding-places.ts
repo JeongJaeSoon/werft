@@ -7,6 +7,7 @@ import {
   type HidingConversation,
   type HidingPlaceView,
   type HidingRef,
+  type OwnedName,
   publicStatus,
   type SessionViewer,
 } from "@werft-ai/platform";
@@ -19,6 +20,7 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { servedTitle } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { routineNameShownTo } from "../routines/index.ts";
 import { sessions } from "../schema.ts";
 import {
   actionableOfSession,
@@ -612,7 +614,7 @@ async function leftElsewhere(
     memory_files: number;
     pull_requests: string[];
     summarized: boolean;
-    routines: { id: string; agentId: string; name: string }[];
+    routines: (OwnedName & { id: string; agentId: string })[];
   }>(
     await db.execute(sql`
       SELECT (SELECT count(DISTINCT r.document_id)::int FROM memory_revisions r
@@ -629,7 +631,8 @@ async function leftElsewhere(
               FROM ${codeChannelsAt(place)})))
           AS summarized,
         (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id,
-            'agentId', r.agent_id, 'name', r.name) ORDER BY r.created_at, r.id),
+            'agentId', r.agent_id, 'name', r.name,
+            'nameShownTo', ${routineNameShownTo("r")}) ORDER BY r.created_at, r.id),
             '[]'::jsonb)
           FROM routine_proposals p JOIN routines r ON r.id = p.routine_id
           WHERE p.topic_id = ANY(${`{${topicIds.join(",")}}`}::uuid[])

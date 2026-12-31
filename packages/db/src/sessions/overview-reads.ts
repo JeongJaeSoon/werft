@@ -40,6 +40,7 @@ export type OverviewParts = {
     {
       id: string;
       name: string;
+      nameShownTo: string | null;
       agentId: string;
       pausedReason: OverviewResponse["stopped_routines"][number]["paused_reason"];
     }[]
@@ -273,6 +274,7 @@ export function createOverviewStoreWith(
             stopped_routines: stopped.map((routine) => ({
               id: routine.id,
               name: routine.name,
+              nameShownTo: routine.nameShownTo,
               agent: {
                 id: routine.agentId,
                 name: names.get(routine.agentId) ?? "",

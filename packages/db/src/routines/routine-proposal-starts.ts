@@ -228,6 +228,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           name: normalizeSessionTitle(draft.name),
           instructions: draft.instructions,
           hiddenFromWriter: input.hiddenFromWriter,
+          nameHiddenFromWriter: input.nameHiddenFromWriter,
           foundBySearch: proposal.found_by_search,
           schedule: input.schedule,
           timeZone: input.timeZone,

@@ -9,6 +9,7 @@ import type {
   TurnStatus,
   UserId,
 } from "@werft-ai/contracts";
+import type { WordsField } from "../hidden-words.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 import type {
   RoutineAudit,
@@ -34,6 +35,8 @@ export type PersonRoutineRecord = RoutinePerson & {
    * wrote.
    */
   hiddenFromWriter: boolean;
+  /** As `hiddenFromWriter`, of the name. */
+  nameHiddenFromWriter: boolean;
   schedule: RoutineSchedule;
   timeZone: RoutineTimeZone;
   state: PersonRoutineState;
@@ -64,7 +67,12 @@ export type PersonRoutineRunRecord = {
 /** What a person writes of a routine. */
 export type PersonRoutineWords = Pick<
   PersonRoutineRecord,
-  "name" | "instructions" | "hiddenFromWriter" | "schedule" | "timeZone"
+  | "name"
+  | "nameHiddenFromWriter"
+  | "instructions"
+  | "hiddenFromWriter"
+  | "schedule"
+  | "timeZone"
 >;
 
 /** A routine as its person reads it, with its latest run. */
@@ -155,6 +163,13 @@ export interface PersonRoutineStore {
     save: PersonRoutineWords & { revision: number; nextRunAt: number | null },
     audit: RoutineAudit,
   ): Promise<PersonRoutineChange>;
+  /** Keeps that a save was refused as `RoutineStore.saveRefused` does. */
+  saveRefused(
+    person: RoutinePerson,
+    routineId: string,
+    uncovered: readonly WordsField[],
+    audit: RoutineAudit,
+  ): Promise<void>;
   /** Changes when it runs and nothing it says. */
   reschedule(
     person: RoutinePerson,

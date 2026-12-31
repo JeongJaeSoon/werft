@@ -248,7 +248,7 @@ describe("open task proposals, as the list shows them", () => {
   test("a look-around proposal's routine and run are named to a reader of its agent alone", async () => {
     const id = crypto.randomUUID();
     const runId = crypto.randomUUID();
-    const kept = { id, name: "advisories", runId };
+    const kept = { id, name: "advisories", nameShownTo: null, runId };
     const routine = { id, name: "advisories", run_id: runId };
     const listed = async (readable?: string) => {
       const { authorization } = policy(readable);

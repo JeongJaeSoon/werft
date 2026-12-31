@@ -24,6 +24,7 @@ import {
   type ScheduledWorkDeps,
 } from "./scheduled-work.ts";
 import type { SecretStoreSource } from "./slack-api.ts";
+import { toldRoutines } from "./told-routines.ts";
 
 type ToolDeps = Parameters<typeof createScheduledWorkTool>[0];
 type SlackPersonDeps = Parameters<typeof confirmSlackPerson>[0];
@@ -193,7 +194,7 @@ export function wireScheduledWorkTool(
       ofAssistant: ({ workspaceId, agentId }) =>
         agentDoorOf(db).assistant(workspaceId, agentId),
       workOf: async ({ workspaceId, agentId }) => [
-        ...(await stored.routines(workspaceId, agentId)),
+        ...(await toldRoutines(db, stored, workspaceId, agentId)),
         ...(console.lookBacksOn
           ? await stored.lookBacks(workspaceId, agentId)
           : []),

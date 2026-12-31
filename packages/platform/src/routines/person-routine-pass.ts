@@ -217,6 +217,7 @@ export async function runPersonRoutinePass(
           ),
           title: routine.name,
         },
+        titleOfRoutine: true,
         shareScope: "private",
         parentConversationId: conversationId,
         wokenBy: {

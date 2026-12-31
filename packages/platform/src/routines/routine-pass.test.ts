@@ -84,6 +84,8 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     instructions: "List the pull requests that wait for review.",
     writtenByUserId: null,
     hiddenFromWriter: false,
+    namedByUserId: null,
+    nameHiddenFromWriter: false,
     foundBySearch: null,
     schedule: { kind: "daily", time },
     timeZone,
@@ -1208,6 +1210,7 @@ describe("runRoutinePass", () => {
     expect(opening).toEqual({
       message: `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}`,
       title: "Monday pull requests",
+      titleOfRoutine: true,
       shareScope: undefined,
       parent: { conversationId: world.conversationId },
     } as ThreadOpening);
@@ -1257,6 +1260,7 @@ describe("runRoutinePass", () => {
       {
         message: `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}`,
         title: "Monday pull requests",
+        titleOfRoutine: true,
         shareScope: "private_channel",
         parent: { conversationId: world.conversationId },
       } as ThreadOpening,
@@ -2622,6 +2626,7 @@ describe("runRoutinePass for a routine made in a thread", () => {
       {
         message: INPUT(world.routine),
         title: "Monday pull requests",
+        titleOfRoutine: true,
         shareScope: undefined,
         parent: { conversationId: world.conversationId },
       } as ThreadOpening,
@@ -3196,6 +3201,7 @@ describe("[보안] runRoutinePass, a run that says nothing in its channel", () =
           message: routineRunInput(world.routine.instructions, [], true),
           title: world.routine.name,
         },
+        titleOfRoutine: true,
         parentConversationId: world.conversationId as never,
       });
       expect(input?.body.message).toStartWith(QUIET_ROUTINE_RUN_FIRST_LINE);

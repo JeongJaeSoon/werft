@@ -23,6 +23,8 @@ function routineOf(): RoutineRecord {
     instructions: "Look around the repository.",
     writtenByUserId: null,
     hiddenFromWriter: false,
+    namedByUserId: null,
+    nameHiddenFromWriter: false,
     foundBySearch: null,
     schedule: { kind: "daily", time },
     timeZone,
