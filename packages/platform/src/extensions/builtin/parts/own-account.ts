@@ -1,6 +1,9 @@
 import { agentError } from "@werft-ai/contracts/agent-error";
 import { z } from "zod";
-import type { AccountNeedStore } from "../../ports/account-need-store.ts";
+import type {
+  AccountNeedStore,
+  Connects,
+} from "../../ports/account-need-store.ts";
 import {
   errorResult,
   type WerftMcpPart,
@@ -16,11 +19,18 @@ const CONNECTION_DESCRIPTION = [
   "Call it without `server` to see which ones, then again with the one you need. Werft then tells the person privately, and says here whether it goes on with this work by itself once the server is connected.",
 ].join("\n\n");
 
-const WAITS =
-  "Noted. Werft tells the person privately how to have it connected, and goes on with this work when it is, within a day. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest waits for a connection. Do not tell them to ask again, and in a channel do not name the server.";
+const CONNECTS: Record<Connects, string> = {
+  asker:
+    "the person who asked has to connect their own account, under My account",
+  manager:
+    "an agent manager has to connect an account for you, on this agent's MCP servers tab; an account of the person who asked does not help",
+};
 
-const ASKED_AGAIN =
-  "Noted. Werft tells the person privately that it is not connected. This work does not go on by itself once it is. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest needs a connection and that they can ask again then. In a channel do not name the server.";
+const waits = (connects: Connects) =>
+  `Noted. Werft tells the person privately how to have it connected, and goes on with this work when it is, within a day. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest waits for a connection and who makes it: ${CONNECTS[connects]}. Do not tell them to ask again, and in a channel do not name the server.`;
+
+const askedAgain = (connects: Connects) =>
+  `Noted. Werft tells the person privately that it is not connected. This work does not go on by itself once it is. Finish the turn: give them what you could do, and say in one short line, in their language, that the rest needs a connection, who makes it (${CONNECTS[connects]}), and that they can ask again then. In a channel do not name the server.`;
 
 const DESCRIPTION = [
   "Use this when what the person asked for needs a service you have no tools for here, such as their calendar, mail, notes or documents. Some MCP servers can be used in this channel only with the account of the person asking. Call it before you say that you cannot reach something of theirs or did not find it, and also when they ask for the same thing again.",
@@ -118,17 +128,21 @@ export function ownAccountPart(deps: {
           }),
           async call({ server }, call) {
             if (server !== undefined) {
-              const waits = await deps.needs.waitFor({ ...call, server });
-              return waits === false
+              const noted = await deps.needs.waitFor({ ...call, server });
+              return noted === false
                 ? errorResult(NOT_ONE_OF_THEM)
-                : said(waits === "goes_on" ? WAITS : ASKED_AGAIN);
+                : said((noted.goesOn ? waits : askedAgain)(noted.connects));
             }
-            const names = await deps.needs.unconnected(call);
-            return names.length === 0
+            const servers = (await deps.needs.unconnected(call)).map(
+              ({ name, connects }) => ({ name, needs: CONNECTS[connects] }),
+            );
+            return servers.length === 0
               ? said("This turn waits for no connection of an MCP server.")
               : {
-                  ...said(`MCP servers not connected: ${names.join(", ")}`),
-                  structuredContent: { servers: names },
+                  ...said(
+                    `MCP servers not connected:\n${servers.map(({ name, needs }) => `- ${name}: ${needs}`).join("\n")}`,
+                  ),
+                  structuredContent: { servers },
                 };
           },
         }),
