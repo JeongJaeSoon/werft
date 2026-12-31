@@ -4,11 +4,11 @@ export const skillRepositoryKo = {
   "skills.repos.removedNotice":
     "제거된 저장소입니다. 스킬은 모두 회수되어 새 세션이 받지 못하고, 이미 시작한 세션도 다음 턴부터 받지 않습니다. 저장소 목록에서 같은 GitHub 저장소를 다시 추가하면 되살아나며, 스위치는 모두 꺼진 채로 시작합니다.",
   "skills.repos.info.title": "저장소 정보",
-  "skills.repos.info.ref": "따라가는 ref",
+  "skills.repos.info.ref": "추적 ref",
   "skills.repos.info.changeRef": "ref 바꾸기",
-  "skills.repos.info.commit": "마지막으로 읽은 커밋",
+  "skills.repos.info.commit": "최신 커밋",
   "skills.repos.info.noCommit": "아직 없음",
-  "skills.repos.info.access": "읽는 방법",
+  "skills.repos.info.access": "접근 방법",
   "skills.repos.access.public": "공개 저장소",
   "skills.repos.access.installation": "App 설치",
   "skills.repos.access.read": "App 설치로 읽기",
@@ -17,7 +17,7 @@ export const skillRepositoryKo = {
     "이제 App 설치로 읽습니다. 새로 읽은 내용은 승인을 기다립니다.",
   "skills.repos.info.license": "저장소 라이선스",
   "skills.repos.info.noLicense": "GitHub가 알려 주는 라이선스가 없습니다.",
-  "skills.repos.info.discovery": "찾는 방법",
+  "skills.repos.info.discovery": "검색 경로",
   "skills.repos.discovery.marketplace": "marketplace.json",
   "skills.repos.discovery.folders": "SKILL.md 폴더",
   "skills.repos.discovery.unknown": "모름",
@@ -66,7 +66,7 @@ export const skillRepositoryKo = {
     "제거하면 이 저장소의 스킬이 모두 회수됩니다. 지금 켜 둔 스킬은 {count}개입니다. 새 세션은 이 저장소의 스킬을 받지 못하고, 에이전트가 필수로 지정했어도 스킬 없이 시작합니다. 이미 시작한 세션도 다음 턴부터 이 저장소의 스킬 없이 돕니다. 버전과 에이전트의 지정은 지워지지 않습니다. 같은 저장소를 다시 추가하면 되살아나고, 스위치는 모두 꺼진 채로 시작합니다.",
   "skills.repos.removed":
     "{repository} 저장소를 제거했습니다. 스킬이 모두 회수됐습니다.",
-  "skills.repos.info.usage": "쓰는 곳",
+  "skills.repos.info.usage": "사용 에이전트",
   "skills.repos.usageValue":
     "지정된 에이전트 {agents}개 · 끝나지 않은 세션 {sessions}개",
   "skills.repos.usage.remove":
@@ -85,11 +85,11 @@ export const skillRepositoryEn = {
   "skills.repos.removedNotice":
     "This repository is removed. Its skills are withdrawn: a new session does not get them, and a session that already started goes on without them from its next turn. Adding the same GitHub repository again from the repository list brings it back, with every switch off.",
   "skills.repos.info.title": "Repository",
-  "skills.repos.info.ref": "Ref followed",
+  "skills.repos.info.ref": "Tracked ref",
   "skills.repos.info.changeRef": "Change ref",
-  "skills.repos.info.commit": "Last commit read",
+  "skills.repos.info.commit": "Latest commit",
   "skills.repos.info.noCommit": "None yet",
-  "skills.repos.info.access": "Read with",
+  "skills.repos.info.access": "Access method",
   "skills.repos.access.public": "Public repository",
   "skills.repos.access.installation": "App installation",
   "skills.repos.access.read": "Read with the App installation",
@@ -98,7 +98,7 @@ export const skillRepositoryEn = {
     "It is read with the App installation now. Content read anew waits for approval.",
   "skills.repos.info.license": "Repository license",
   "skills.repos.info.noLicense": "GitHub names no license.",
-  "skills.repos.info.discovery": "Discovery",
+  "skills.repos.info.discovery": "Search paths",
   "skills.repos.discovery.marketplace": "marketplace.json",
   "skills.repos.discovery.folders": "SKILL.md folders",
   "skills.repos.discovery.unknown": "Unknown",
@@ -145,7 +145,7 @@ export const skillRepositoryEn = {
   "skills.repos.remove.consequence":
     "Removing withdraws every skill of this repository; {count} are switched on now. A new session does not get them, and where an agent requires one the session starts without it. A session that already started goes on without them from its next turn. The versions and the agents' attachments stay. Adding the same repository again brings it back, with every switch off.",
   "skills.repos.removed": "{repository} is removed. Its skills are withdrawn.",
-  "skills.repos.info.usage": "In use",
+  "skills.repos.info.usage": "Used by",
   "skills.repos.usageValue":
     "{agents} agents attached · {sessions} unfinished sessions",
   "skills.repos.usage.remove":
@@ -164,11 +164,11 @@ export const skillRepositoryJa = {
   "skills.repos.removedNotice":
     "登録を解除したリポジトリです。スキルはすべて回収され、新しいセッションには渡されません。すでに始まったセッションにも、次のターンから渡されません。リポジトリ一覧で同じ GitHub リポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
   "skills.repos.info.title": "リポジトリ情報",
-  "skills.repos.info.ref": "追従する ref",
+  "skills.repos.info.ref": "追跡する ref",
   "skills.repos.info.changeRef": "ref を変更",
-  "skills.repos.info.commit": "最後に読んだコミット",
+  "skills.repos.info.commit": "最新のコミット",
   "skills.repos.info.noCommit": "まだありません",
-  "skills.repos.info.access": "読み取り方法",
+  "skills.repos.info.access": "アクセス方法",
   "skills.repos.access.public": "公開リポジトリ",
   "skills.repos.access.installation": "App のインストール",
   "skills.repos.access.read": "App のインストールで読む",
@@ -177,7 +177,7 @@ export const skillRepositoryJa = {
     "App のインストールで読むようになりました。新たに読んだ内容は承認を待ちます。",
   "skills.repos.info.license": "リポジトリのライセンス",
   "skills.repos.info.noLicense": "GitHub が示すライセンスはありません。",
-  "skills.repos.info.discovery": "検出方法",
+  "skills.repos.info.discovery": "検索パス",
   "skills.repos.discovery.marketplace": "marketplace.json",
   "skills.repos.discovery.folders": "SKILL.md フォルダー",
   "skills.repos.discovery.unknown": "不明",
@@ -226,7 +226,7 @@ export const skillRepositoryJa = {
     "登録を解除すると、このリポジトリのスキルがすべて回収されます。現在オンのスキルは {count} 件です。新しいセッションはこのリポジトリのスキルを受け取らず、エージェントが必須に指定していてもスキルなしで始まります。すでに始まったセッションも、次のターンからこのリポジトリのスキルなしで動きます。バージョンとエージェントの指定は消えません。同じリポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
   "skills.repos.removed":
     "{repository} リポジトリの登録を解除しました。スキルはすべて回収されました。",
-  "skills.repos.info.usage": "利用状況",
+  "skills.repos.info.usage": "使用エージェント",
   "skills.repos.usageValue":
     "指定しているエージェント {agents} 件 · 終わっていないセッション {sessions} 件",
   "skills.repos.usage.remove":

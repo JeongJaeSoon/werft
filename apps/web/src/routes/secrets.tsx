@@ -57,12 +57,12 @@ const RuleLink: RuleLinkType = ({ rule, ...props }) => (
   />
 );
 
-/** Settings > Connections and tools > Secrets: the workspace owners'. */
+/** The workspace's secrets: the workspace owners'. */
 export function SecretsScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))
     return (
-      <Page title={t("secrets.title")}>
+      <Page title={t("menu.secrets")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
@@ -109,17 +109,15 @@ function Secrets() {
     />
   );
   // A rule's form has the page to itself, with its own way back to the list.
-  if (rule !== null) return <Page title={t("secrets.title")}>{rules}</Page>;
+  if (rule !== null) return <Page title={t("menu.secrets")}>{rules}</Page>;
   return (
     <Page
-      title={t("secrets.title")}
+      title={t("menu.secrets")}
       description={
         tab === "rules" ? undefined : t("secrets.workspace.description")
       }
       // On both its tabs: under the title on a phone, it holds the tabs' place.
-      actions={
-        listed.isSuccess && tab !== "rules" ? addButton("default") : null
-      }
+      actions={listed.isSuccess && tab !== "rules" ? addButton : null}
     >
       <OutcomeLine outcome={outcome} live />
       <Tabs
@@ -131,14 +129,14 @@ function Secrets() {
             search: secretsSearch({ tab: next }),
           });
         }}
-        className="gap-[var(--werft-space-section)]"
+        className="gap-(--werft-space-tab-gap)"
       >
         <TabsList
           variant="line"
-          aria-label={t("secrets.title")}
+          aria-label={t("menu.secrets")}
           className={TAB_ROW}
         >
-          <TabsTrigger value="list">{t("secrets.title")}</TabsTrigger>
+          <TabsTrigger value="list">{t("menu.secrets")}</TabsTrigger>
           <TabsTrigger value="requests">
             {t("secrets.requests.title")}
           </TabsTrigger>
@@ -181,13 +179,13 @@ function Secrets() {
             {t("secrets.onlyOne")} {before}
             <Link asChild>
               <RouterLink to="/settings/workspace/mcp-servers">
-                {t("settings.mcp.nav")}
+                {t("menu.mcp")}
               </RouterLink>
             </Link>
             {between}
             <Link asChild>
               <RouterLink to="/settings/workspace/integrations/slack">
-                {t("integrations.nav")}
+                {t("menu.slack")}
               </RouterLink>
             </Link>
             {after}

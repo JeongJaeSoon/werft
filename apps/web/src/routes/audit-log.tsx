@@ -275,7 +275,7 @@ export function AuditLogScreen() {
   if (!reads && !manages) return <StatusScreen kind="not-found" />;
   return (
     <Page
-      title={t("auditLog.title")}
+      title={t("menu.auditLog")}
       description={t(reads ? "auditLog.description" : "auditLog.denied")}
     >
       <AuditTabs view={false} />

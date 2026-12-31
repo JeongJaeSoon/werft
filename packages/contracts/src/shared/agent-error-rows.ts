@@ -4,6 +4,11 @@
  * this file and those `agent-error.ts` imports beside it.
  */
 import type { AgentWhere } from "./agent-screens.ts";
+import {
+  CONSOLE_NAMES,
+  CONSOLE_ROLES,
+  type ConsoleNames,
+} from "./console-menu.ts";
 
 export const AGENT_NEXT_VALUES = [
   /** Change the call and make it again. */
@@ -19,14 +24,21 @@ export const AGENT_NEXT_VALUES = [
 ] as const;
 export type AgentNext = (typeof AGENT_NEXT_VALUES)[number];
 
+/** What the console calls something, in its languages. */
+const namesSaid = ({ en, ko, ja }: ConsoleNames) =>
+  `in English ${en}, in Korean ${ko}, in Japanese ${ja}`;
+/** A role in a sentence, with what the console calls it. */
+const roleSaid = (words: string, role: keyof typeof CONSOLE_ROLES) =>
+  `${words} (${namesSaid(CONSOLE_ROLES[role])})`;
+const OWNER = roleSaid("a workspace owner", "owner");
+const MANAGER = roleSaid("a manager of this agent", "agentManager");
+
 /** Who can change it, by what they are to the agent or the installation. */
 export const AGENT_WHO = {
-  workspace_owner: "a workspace owner",
-  address_opener:
-    "Can allow it: a workspace owner (in Korean 오너, in Japanese オーナー), nobody else: a manager of this agent cannot. Can send the owner a request, these two alone: the person who asked for this work (in Korean 이 일을 시킨 사람, in Japanese この作業を頼んだ人), most often the one you are answering, and a manager of this agent (in Korean 에이전트 관리자, in Japanese エージェント管理者). Never say any workspace member can. A guest or someone from another organization who asked cannot, and asks a manager to. Tell the person all of this",
-  agent_manager: "a manager of this agent or a workspace owner",
-  agent_team:
-    "a manager of this agent, someone in a team it is assigned to, or a workspace owner",
+  workspace_owner: OWNER,
+  address_opener: `Can allow it: ${OWNER}, nobody else: a manager of this agent cannot. Can send the owner a request, these two alone: the person who asked for this work (in Korean 이 일을 시킨 사람, in Japanese この作業を頼んだ人), most often the one you are answering, and ${MANAGER}. Never say any workspace member can. A guest or someone from another organization who asked cannot, and asks a manager to. Tell the person all of this`,
+  agent_manager: `${MANAGER} or ${OWNER}`,
+  agent_team: `${MANAGER}, someone in a team it is assigned to, or ${OWNER}`,
   requester: "the person who asked for this",
   approver: "a person who may approve in this session",
   merger: "a person who may merge on GitHub",
@@ -499,8 +511,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     "Werft did not let this session connect to {host} directly: packages of this registry come only through the session's package settings, which the package manager has already. A registry or proxy setting that points past them has to go.{uv}",
   ),
   PACKAGE_MALICIOUS: told("forbidden", {
-    message:
-      "Werft did not download {package}: it is known to be malicious ({advisory}). {other}. A workspace owner can review it in Werft's Package security.",
+    message: `Werft did not download {package}: it is known to be malicious ({advisory}). {other}. A workspace owner can review it on this screen of Werft's console: ${namesSaid(CONSOLE_NAMES.packageSecurity)}.`,
     next: ["fix_call"],
     actor: "werft",
   }),

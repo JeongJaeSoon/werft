@@ -13,7 +13,7 @@ For day-to-day team usage (mentions, DMs, stopping work, and approval cards), se
 
 Use the agent's **Slack** page (or the **Connect channel** step when creating an agent) to install the app and connect channels.
 
-1. **Save the App Configuration Token**: A workspace owner saves a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. If events arrive at a different host than the console, also save the **Address for Slack notifications**.
+1. **Save the App Configuration Token**: A workspace owner saves a Slack App Configuration Token under **Workspace settings > Connections > Slack**. If events arrive at a different host than the console, also save the **Address for Slack notifications**.
 2. **Create and install the app**: Enable the agent, click **Create and install Slack app** on the **Slack** page, and finish consent in Slack. When a new feature needs more permissions, [approve the app again](#approve-app-permissions-again).
 3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, an [introduction](/integrations/slack-use#channel-introduction) is posted there once. If it ends without a post (nothing to say, the day passed, a guest is present, or the agent was not moved to answering when called because there is no response server), the first greeting is posted once instead (when the home channel is also the managing channel of the responsible team, the [publish notice card](/integrations/slack-use#publish-notice) takes the greeting's place). Nothing is posted while the channel has a guest or someone from another organization, or while that cannot be told yet; the first greeting is posted once none is confirmed. Replies to mentions are unchanged. To change it later, click **Set home** under **Channels**. **Remove home** beside **No home channel**, at the top of the list, leaves the agent with no home channel. When the home channel is archived in Slack, its name says "archived" and the page asks you to choose a new one.
 4. **Add channels and defaults**: Under **Channels**, click **Add channel**, search by prefix, and connect. The switch in a channel's row (`mode`) decides whether the agent is used there. The menu (⋯) in the row > **Channel settings** holds **Listens to** (**Every message** or **Mentions only**), **Reports** (`report_mode`) and the agent's own account. Each choice saves as you pick it. A [channel shared with another organization](#shared-channels) has **Use connected tools** and **Upload files** in place of **Listens to** and the agent's own account. A private channel waiting for approval shows above the list, where an agent manager approves or rejects it. One **Propose first** switch decides whether the agent proposes on messages no one addressed to it. When it is on, the agent proposes only in channels set to **Every message**. Turn Slack DMs on or off with **One-to-one conversations** on the agent's **General** page.
@@ -32,7 +32,7 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 
 When a new feature needs more Slack permissions after a Werft upgrade, approve each agent's Slack app once more in Slack. Until then only that feature is off. The agent keeps reading and answering as before.
 
-1. Open **Manage agents > Slack app approvals**. While an app needs approval, **Overview > Needs attention**, the **Inbox**, and the agent's **Slack** page say so too.
+1. Open **Manage agents > Slack app approvals**. While an app needs approval, **Overview > To do**, the **Inbox**, and the agent's **Slack** page say so too.
 2. Click **Approve in Slack** on the app and allow it in Slack. You come back to the same screen.
 3. Click **Next: app name** to go on with the apps left. You can stop at any time. Approved apps stay approved, and anyone else who can approve the rest can continue.
 
@@ -40,14 +40,14 @@ Click a feature's name to see what happens until it is approved and which Slack 
 
 - **Who can approve**: Workspace owners see and approve every app. Agent managers see and approve only the apps of the agents they manage.
 - **A Slack admin's permission**: If your company's Slack requires admin approval to install apps, a Slack admin has to allow it too. If the app still shows **Not finished in Slack** after that, click **Approve again**.
-- **When the button is disabled**: The Slack App Configuration Token is missing or stopped working. A workspace owner enters one under **Settings > Connections & tools > App integrations > Slack**.
+- **When the button is disabled**: The Slack App Configuration Token is missing or stopped working. A workspace owner enters one under **Workspace settings > Connections > Slack**.
 
 ### Events URL checks, action notices, and removal
 
 - **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
-- **Created apps and action notices**: Workspace owners view the agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). An app kept when its agent was deleted shows as **Agent deleted** and is never deleted on its own; an owner deletes it with **Delete app** on its row. The app that links accounts and sends notices is on the same screen under [Werft Notifications app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All**, and owner **Overview > Needs attention** lists them, one row for each kind of action.
-- **An app whose creation was cut short**: When Slack's answer to creating an app is lost, the app needs attention after a minute. A workspace owner deletes the app of the same name at `api.slack.com/apps` if it is there, then selects **Create again**. The agent's own managers can't. The [Werft Notifications app](#werft-app) is created again the same way, under **App integrations > Slack**. The audit log keeps who created it again and how it ended.
-- **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack. From that moment the agent neither receives messages nor answers through this app. When Slack doesn't answer, Werft tries again after 1 minute, 5 minutes, 30 minutes and 2 hours. When Slack refused to delete the app, only an unanswered token revocation is tried again. The bot token stays stored, encrypted, until Slack confirms it is revoked or the cleanup is over. If that isn't enough, or Slack refuses, the app is listed under **App integrations > Slack** as needing attention, which also says so when the bot token may still work. A workspace owner deletes the app at `api.slack.com/apps`, which ends the token too, and selects **Check again**.
+- **Created apps and action notices**: Workspace owners view the agent apps under **Workspace settings > Connections > Slack → Slack apps made here** (`GET /v1/workspaces/{id}/slack/apps`). An app kept when its agent was deleted shows as **Agent deleted** and is never deleted on its own; an owner deletes it with **Delete app** on its row. The app that links accounts and sends notices is on the same screen under [Werft Notifications app](#werft-app). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Manage agents > All**, and owner **Overview > To do** lists them, one row for each kind of action.
+- **An app whose creation was cut short**: When Slack's answer to creating an app is lost, the app needs attention after a minute. A workspace owner deletes the app of the same name at `api.slack.com/apps` if it is there, then selects **Create again**. The agent's own managers can't. The [Werft Notifications app](#werft-app) is created again the same way, under **Workspace settings > Connections > Slack**. The audit log keeps who created it again and how it ended.
+- **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack. From that moment the agent neither receives messages nor answers through this app. When Slack doesn't answer, Werft tries again after 1 minute, 5 minutes, 30 minutes and 2 hours. When Slack refused to delete the app, only an unanswered token revocation is tried again. The bot token stays stored, encrypted, until Slack confirms it is revoked or the cleanup is over. If that isn't enough, or Slack refuses, the app is listed under **Workspace settings > Connections > Slack** as needing attention, which also says so when the bot token may still work. A workspace owner deletes the app at `api.slack.com/apps`, which ends the token too, and selects **Check again**.
 
 ## Werft Notifications app and security notices [#werft-app]
 
@@ -65,11 +65,11 @@ The app's name in Slack follows the primary owner's display language.
 
 - When several Werft workspaces are connected to one Slack workspace, the apps made later have the company's name at the end, like `Werft Notifications · Acme`.
 - When the language or the primary owner changes, Werft updates the app's name within an hour. Nobody has to do anything, and the install and linked accounts stay as they are.
-- When the App Configuration Token cannot be used or Slack refuses, the name is not changed. Notices keep going out under the current name, and the reason shows in **Werft Notifications** under **Settings > Connections & tools > App integrations > Slack**.
+- When the App Configuration Token cannot be used or Slack refuses, the name is not changed. Notices keep going out under the current name, and the reason shows in **Werft Notifications** under **Workspace settings > Connections > Slack**.
 
 ### Install it
 
-1. An owner registers an App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. A token that is already registered is used as it is.
+1. An owner registers an App Configuration Token under **Workspace settings > Connections > Slack**. A token that is already registered is used as it is.
 2. On the same screen, click **Install to Slack** under **Werft Notifications**. Werft creates the app if there is none, and fills in its name, icon and permissions.
 3. Click **Allow** on Slack's approval screen within 10 minutes. Back in the console the state is **Connected**.
 4. Click **Send me a test**. It goes to the owner who clicked it and nobody else. That owner has to [link their own Slack account](/my-account#slack) first.
@@ -103,7 +103,7 @@ This app does not read the channel list, channel messages, DMs, email addresses 
 | An owner scheduled the deletion of a conversation | The primary owner, unless they scheduled it themselves | **Sessions > Hidden conversations** |
 | The primary owner cancelled a scheduled conversation deletion | The owner who scheduled it | **Sessions > Hidden conversations** |
 | A scheduled conversation deletion was called off by the server | The primary owner | The banner at the top of the console (14 days), **Sessions > Hidden conversations** |
-| A new version has Slack apps to approve | People who can approve them (owners, agent managers) | **Agents > Slack app approvals** |
+| A new version has Slack apps to approve | People who can approve them (owners, agent managers) | **Manage agents > Slack app approvals** |
 
 - Members cannot turn these notices off. Revoking your own key sends none.
 - A notice of a hidden conversation has the agent's name, whether it was a thread or a DM, and the first 8 characters of the session ID. It never has the conversation's title or text, or the channel's name. The notice an owner gets of a request has only who asked and the reason they chose. Once the conversation is hidden, an owner decides not to hide it, or the person withdraws the request, the notice already sent changes to say so and loses its link. So does the notice of a scheduled deletion, once it is cancelled or its time has passed. The notice of deletions called off has only how many. Bringing a conversation back or deleting it sends none.
@@ -162,7 +162,7 @@ Three switches decide what an agent may do in these channels.
 | **Use connected tools** | Allow | Turn on channel by channel | Off in both |
 | **Upload files** | Allow | Turn on channel by channel | Off in both |
 
-- **Where to turn them on**: A workspace owner uses **Channels shared with another organization** under **Settings > Connections & tools > App integrations > Slack** (`POST /v1/workspaces/{id}/shared-channels`). An agent manager opens the menu (⋯) in the channel's row > **Channel settings** on the agent's **Slack** page. Tools and files work only when both places have them on.
+- **Where to turn them on**: A workspace owner uses **Channels shared with another organization** under **Workspace settings > Connections > Slack** (`POST /v1/workspaces/{id}/shared-channels`). An agent manager opens the menu (⋯) in the channel's row > **Channel settings** on the agent's **Slack** page. Tools and files work only when both places have them on.
 - **With Call agents off**, no agent answers in these channels, and no routine result, notice, emoji or status is posted there. Whoever mentions an agent is asked, in a message only they see, to use a direct message. Status lines and cards already posted are changed to say that the work stopped or was cancelled.
 - **Connected tools** are MCP servers, API connections and GitHub, cloning and fetching a repository included. They use the workspace's accounts only, and are not used in work a guest or a person of another organization took part in ([refusal reasons](/agents/mcp-servers#workspace-mcp-servers)).
 - **With Upload files off**, the files an agent makes stay in the session, and its answer gets a **Get the files in Werft** button.
@@ -173,7 +173,7 @@ Three switches decide what an agent may do in these channels.
 
 ## Channel reading [#channel-reading]
 
-Called in a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in and answer from them. A workspace owner sets how many days back it first reads (7 by default, 90 at most) and how many messages it reads at a time (50 by default, 100 at most) in **Slack channel reading** under **Settings > Connections & tools > App integrations > Slack**. When it needs more, it goes on to earlier ones.
+Called in a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in and answer from them. A workspace owner sets how many days back it first reads (7 by default, 90 at most) and how many messages it reads at a time (50 by default, 100 at most) in **Slack channel reading** under **Workspace settings > Connections > Slack**. When it needs more, it goes on to earlier ones.
 
 For what is kept of the messages, see [Slack data handling and storage](/integrations/slack-data).
 

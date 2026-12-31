@@ -253,7 +253,7 @@ describe("연동 계정", () => {
       text: "이 설치에서는 Slack 계정 연결을 쓸 수 없습니다 — 운영자에게 문의하세요.",
     },
     {
-      name: "워크스페이스에 앱 연동 › Slack 설정이 없으면 오너에게 요청하라고 한다",
+      name: "워크스페이스에 Slack 설정이 없으면 오너에게 요청하라고 한다",
       provider: "slack",
       button: "Slack",
       error: [
@@ -261,7 +261,7 @@ describe("연동 계정", () => {
         "SLACK_LINK_NOT_CONFIGURED",
         "Slack account linking is not set up for this workspace",
       ],
-      text: "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 앱 연동 > Slack 설정을 요청하세요.",
+      text: "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 워크스페이스 설정 > 연결 > Slack 설정을 요청하세요.",
     },
     {
       name: "설정이 안 됐다는 시작 거절은 서버의 안내 문구 그대로다",
@@ -270,9 +270,9 @@ describe("연동 계정", () => {
       error: [
         409,
         "GITHUB_LINK_NOT_CONFIGURED",
-        "오너가 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+        "오너가 워크스페이스 설정 > 연결 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
       ],
-      text: "오너가 앱 연동 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
+      text: "오너가 워크스페이스 설정 > 연결 > GitHub에서 사용자 연결을 켜야 GitHub 계정을 연결할 수 있습니다",
     },
   ];
 

@@ -34,7 +34,8 @@ export type LinkTabsProps = Omit<ComponentProps<"nav">, "aria-label"> & {
  * the scroll clip: padding given back by margin above, below and on the left,
  * and the list's own padding on the right, so the nav never grows past its
  * parent's right edge. On a phone the line runs to both edges of the page,
- * past its 16px. The tab one is on is brought into view, again once the words
+ * past its 16px. Under the line comes one space on every page, whatever gap its
+ * column has (`--werft-stack-gap`). The tab one is on is brought into view, again once the words
  * or counts of the tabs change their widths.
  */
 export function LinkTabs({
@@ -61,7 +62,8 @@ export function LinkTabs({
       data-orientation="horizontal"
       className={cn(
         "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
-        variant === "line" && "max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
+        variant === "line" &&
+          "mb-[calc(var(--werft-space-tab-gap)-var(--werft-stack-gap,1rem)-0.25rem)] max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
         className,
       )}
       {...props}

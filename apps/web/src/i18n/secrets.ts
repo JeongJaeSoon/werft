@@ -1,5 +1,4 @@
 export const secretsKo = {
-  "secrets.title": "비밀 값",
   "secrets.workspace.description":
     "모든 에이전트가 쓰는 키와 토큰입니다. 세션에는 가짜 값만 있고, 정한 주소로 보낼 때만 진짜 값이 붙습니다.",
   "secrets.agent.description":
@@ -7,20 +6,20 @@ export const secretsKo = {
   "secrets.onlyOne":
     "한 에이전트만 쓰는 값은 그 에이전트의 비밀 값에서 넣습니다.",
   "secrets.elsewhere":
-    "MCP 서버의 키는 {mcp}, Slack과 GitHub 연결은 {integrations}에서 정합니다.",
+    "MCP 서버의 키는 {mcp}에서, Slack의 토큰은 {integrations}에서, GitHub의 키는 GitHub에서 정합니다.",
   "secrets.workspaceValues.go": "워크스페이스 비밀 값",
   "secrets.column.name": "이름",
   "secrets.column.address": "주소",
-  "secrets.requestsFor": "붙는 요청",
+  "secrets.requestsFor": "사용되는 요청",
   "secrets.requestsFor.readOnlyHint":
-    '가져오는 요청(GET, HEAD, OPTIONS)에만 붙습니다. "외부 사이트 접속"에서 이 주소를 더 넓게 허용했다면 그 요청에도 붙습니다.',
+    '가져오는 요청(GET, HEAD, OPTIONS)에만 붙습니다. "{menu.network}"에서 이 주소를 더 넓게 허용했다면 그 요청에도 붙습니다.',
   "secrets.requestsFor.allHint": "보내거나 바꾸는 요청(POST 등)에도 붙습니다.",
   "secrets.requestsFor.paths": "지금은 이 경로에만 붙습니다: {paths}",
   "secrets.requestsFor.methods": "지금은 이 메서드에만 붙습니다: {methods}",
   "secrets.requestsFor.keeps":
     '고르지 않고 저장하면 그대로 둡니다. "읽기만"이나 "모든 요청"을 고르면 이 제한은 없어집니다.',
   "secrets.column.last": "마지막 사용",
-  "secrets.column.changed": "값을 바꾼 때",
+  "secrets.column.changed": "변경일",
   "secrets.never": "없음",
   "secrets.unknownPerson": "알 수 없음",
   "secrets.empty.workspace":
@@ -28,8 +27,8 @@ export const secretsKo = {
   "secrets.empty.agent": "이 에이전트가 쓰는 비밀 값이 없습니다.",
   "secrets.tag.workspace": "워크스페이스",
   "secrets.tag.overrides": "덮어씀",
-  "secrets.tag.unused": "안 씀",
-  "secrets.tag.blocked": "막힘",
+  "secrets.tag.unused": "미사용",
+  "secrets.tag.blocked": "차단됨",
   "secrets.tag.noValue": "값 없음",
   "secrets.nameUnusable":
     "이제 쓸 수 없는 이름이라 세션에 들어가지 않습니다. 삭제하고 다른 이름으로 추가하세요.",
@@ -49,7 +48,7 @@ export const secretsKo = {
     "{address} 주소로 가는 요청에 Werft가 관리하는 자격 증명이 붙어, 이 값을 쓰지 않는 에이전트: {agents}",
   "secrets.agentsMore": "{agents} 외 {count}개",
   "secrets.blocked.workspace":
-    "오너가 차단한 주소라 이 값이 붙지 않습니다. 쓰려면 오너가 외부 사이트 접속에서 차단을 풀어야 합니다.",
+    "오너가 차단한 주소라 이 값이 붙지 않습니다. 쓰려면 오너가 {menu.network}에서 차단을 풀어야 합니다.",
   "secrets.noValue":
     "아직 값이 없어 요청에 붙지 않습니다. [변경]에서 값을 넣으세요.",
   "secrets.noValue.workspace":
@@ -67,9 +66,9 @@ export const secretsKo = {
   "secrets.form.address": "주소",
   "secrets.form.addressHint":
     "https만 됩니다. 443이 아니면 뒤에 포트를 적습니다.",
-  "secrets.form.placement": "붙이는 자리",
+  "secrets.form.placement": "넣는 위치",
   "secrets.form.otherHeader": "다른 요청 머리",
-  "secrets.form.header": "요청 머리 이름",
+  "secrets.form.header": "헤더 이름",
   "secrets.form.overrides":
     "워크스페이스에도 있는 이름입니다. 이 에이전트는 여기 넣은 값과 주소를 씁니다.",
   "secrets.form.opens":
@@ -83,7 +82,7 @@ export const secretsKo = {
     "대문자로 시작하고 대문자, 숫자, 밑줄만 쓰세요. 64자까지 됩니다.",
   "secrets.error.reserved": "Werft가 쓰는 이름입니다. 다른 이름을 쓰세요.",
   "secrets.error.takenAddress":
-    "Werft가 관리하는 자격 증명이 붙는 주소라 이 값을 쓸 수 없습니다. AI 모델의 주소라면 오너가 외부 사이트 접속에서 먼저 허용해야 합니다.",
+    "Werft가 관리하는 자격 증명이 붙는 주소라 이 값을 쓸 수 없습니다. AI 모델의 주소라면 오너가 {menu.network}에서 먼저 허용해야 합니다.",
   "secrets.error.taken":
     "이미 있는 이름입니다. 그 줄의 [변경]에서 새 값을 넣으세요.",
   "secrets.error.value":
@@ -146,35 +145,34 @@ export const secretsKo = {
   "secrets.requests.column.secret": "비밀 값",
   "secrets.requests.column.request": "요청",
   "secrets.requests.column.result": "결과",
-  "secrets.requests.column.requester": "요청한 사람",
+  "secrets.requests.column.requester": "요청자",
   "secrets.requests.column.session": "세션",
   "secrets.requests.session.open": "세션 열기",
   "secrets.requests.session.for": "{time} 요청의 세션 열기",
-  "secrets.requests.secret.label": "비밀 값으로 거르기",
+  "secrets.requests.secret.label": "비밀 값 필터",
   "secrets.requests.secret.all": "모든 비밀 값",
   "secrets.requests.secret.deleted": "삭제한 비밀 값",
-  "secrets.requests.level.label": "붙은 값의 자리로 거르기",
+  "secrets.requests.level.label": "저장 위치 필터",
   "secrets.requests.level.all": "모든 자리",
   "secrets.requests.level.workspace": "워크스페이스",
   "secrets.requests.level.agent": "에이전트",
   "secrets.requests.level.none": "값 없음",
-  "secrets.requests.requester.label": "요청한 사람으로 거르기",
+  "secrets.requests.requester.label": "요청한 사람 필터",
   "secrets.requests.requester.all": "모든 사람",
   "secrets.requests.agent.deleted": "삭제한 에이전트",
-  "secrets.requests.result.unknown": "결과를 모름",
+  "secrets.requests.result.unknown": "결과 미확인",
   "secrets.requests.result.echo_cut": "응답에 값이 있어 끊음",
   "secrets.requests.result.upstream_failed": "상대 서버에서 끊김",
   "secrets.requests.result.client_closed": "세션이 끊음",
-  "secrets.unseen.title": "볼 수 없는 세션의 요청",
+  "secrets.unseen.title": "비공개 세션의 요청",
   "secrets.unseen.description":
     "내가 볼 수 없는 세션에서 나간 요청을 더한 수입니다. 누가, 어느 세션에서 보냈는지는 보이지 않습니다.",
   "secrets.unseen.column.requests": "요청 수",
   "secrets.unseen.column.failed": "실패",
-  "secrets.unseen.column.unknown": "결과를 모름",
+  "secrets.unseen.column.unknown": "결과 미확인",
 } as const;
 
 export const secretsEn: Record<keyof typeof secretsKo, string> = {
-  "secrets.title": "Secrets",
   "secrets.workspace.description":
     "Keys and tokens every agent uses. Sessions hold only a stand-in; the real value is attached only on requests to its address.",
   "secrets.agent.description":
@@ -182,13 +180,13 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.onlyOne":
     "A value only one agent needs goes in that agent's Secrets.",
   "secrets.elsewhere":
-    "Keys of MCP servers are set in {mcp}, and Slack and GitHub in {integrations}.",
+    "Set MCP server keys in {mcp}, Slack tokens in {integrations}, and GitHub keys in GitHub.",
   "secrets.workspaceValues.go": "Workspace secrets",
   "secrets.column.name": "Name",
   "secrets.column.address": "Address",
-  "secrets.requestsFor": "Attached to",
+  "secrets.requestsFor": "Used in",
   "secrets.requestsFor.readOnlyHint":
-    "Attached only to requests that read (GET, HEAD, OPTIONS). If Website access allows more for this address, it is attached to those requests too.",
+    "Attached only to requests that read (GET, HEAD, OPTIONS). If {menu.network} allows more for this address, it is attached to those requests too.",
   "secrets.requestsFor.allHint":
     "Also attached to requests that send or change something (POST and the like).",
   "secrets.requestsFor.paths": "Now attached only on these paths: {paths}",
@@ -197,7 +195,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.requestsFor.keeps":
     'Save without choosing to keep this limit. Choosing "Read only" or "All requests" removes it.',
   "secrets.column.last": "Last used",
-  "secrets.column.changed": "Value changed",
+  "secrets.column.changed": "Updated",
   "secrets.never": "Never",
   "secrets.unknownPerson": "Unknown",
   "secrets.empty.workspace":
@@ -226,7 +224,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "Werft attaches credentials of its own to requests to {address}, so this value is not used by: {agents}",
   "secrets.agentsMore": "{agents} and {count} more",
   "secrets.blocked.workspace":
-    "An owner blocked this address, so this value is not attached. To use it, an owner has to lift the block in Website access.",
+    "An owner blocked this address, so this value is not attached. To use it, an owner has to lift the block in {menu.network}.",
   "secrets.noValue":
     "It has no value yet, so nothing is attached. Enter one from its Change button.",
   "secrets.noValue.workspace":
@@ -243,7 +241,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.form.valueHint": "Nobody can see it again once saved.",
   "secrets.form.address": "Address",
   "secrets.form.addressHint": "https only. Add the port if it is not 443.",
-  "secrets.form.placement": "Attach as",
+  "secrets.form.placement": "Placement",
   "secrets.form.otherHeader": "Another request header",
   "secrets.form.header": "Header name",
   "secrets.form.overrides":
@@ -259,7 +257,7 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
     "Start with a capital and use only capitals, digits and underscores, up to 64.",
   "secrets.error.reserved": "Werft uses this name. Choose another.",
   "secrets.error.takenAddress":
-    "Werft attaches credentials of its own to this address, so this value cannot be used there. If it is an AI model's address, an owner has to allow it in Website access first.",
+    "Werft attaches credentials of its own to this address, so this value cannot be used there. If it is an AI model's address, an owner has to allow it in {menu.network} first.",
   "secrets.error.taken":
     "This name exists. Enter a new value from its Change button.",
   "secrets.error.value":
@@ -322,26 +320,26 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
   "secrets.requests.column.secret": "Secret",
   "secrets.requests.column.request": "Request",
   "secrets.requests.column.result": "Result",
-  "secrets.requests.column.requester": "Asked by",
+  "secrets.requests.column.requester": "Requester",
   "secrets.requests.column.session": "Session",
   "secrets.requests.session.open": "Open session",
   "secrets.requests.session.for": "Open the session of the {time} request",
   "secrets.requests.secret.label": "Filter by secret",
   "secrets.requests.secret.all": "All secrets",
   "secrets.requests.secret.deleted": "Deleted secret",
-  "secrets.requests.level.label": "Filter by whose value was attached",
+  "secrets.requests.level.label": "Filter by storage level",
   "secrets.requests.level.all": "Any value",
   "secrets.requests.level.workspace": "Workspace",
   "secrets.requests.level.agent": "Agent",
   "secrets.requests.level.none": "No value",
-  "secrets.requests.requester.label": "Filter by who asked",
+  "secrets.requests.requester.label": "Filter by requester",
   "secrets.requests.requester.all": "Everyone",
   "secrets.requests.agent.deleted": "Deleted agent",
   "secrets.requests.result.unknown": "Result unknown",
   "secrets.requests.result.echo_cut": "Cut: the answer held the value",
   "secrets.requests.result.upstream_failed": "Cut off by the server",
   "secrets.requests.result.client_closed": "Closed by the session",
-  "secrets.unseen.title": "Requests of sessions you cannot view",
+  "secrets.unseen.title": "Requests from private sessions",
   "secrets.unseen.description":
     "Requests from sessions you cannot view, added up. Who sent them, and in which session, is not shown.",
   "secrets.unseen.column.requests": "Requests",
@@ -350,7 +348,6 @@ export const secretsEn: Record<keyof typeof secretsKo, string> = {
 };
 
 export const secretsJa: Record<keyof typeof secretsKo, string> = {
-  "secrets.title": "シークレット",
   "secrets.workspace.description":
     "すべてのエージェントが使うキーとトークンです。セッションには仮の値だけがあり、決めた接続先へ送るときだけ本物の値が付きます。",
   "secrets.agent.description":
@@ -358,13 +355,13 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.onlyOne":
     "1つのエージェントだけが使う値は、そのエージェントのシークレットで登録します。",
   "secrets.elsewhere":
-    "MCP サーバーのキーは{mcp}、Slack と GitHub の接続は{integrations}で設定します。",
+    "MCP サーバーのキーは{mcp}、Slack のトークンは{integrations}、GitHub のキーは GitHub で設定します。",
   "secrets.workspaceValues.go": "ワークスペースのシークレット",
   "secrets.column.name": "名前",
   "secrets.column.address": "接続先",
-  "secrets.requestsFor": "付けるリクエスト",
+  "secrets.requestsFor": "使用するリクエスト",
   "secrets.requestsFor.readOnlyHint":
-    "読み取りのリクエスト（GET、HEAD、OPTIONS）だけに付きます。「外部サイトへのアクセス」でこの接続先をより広く許可している場合は、そのリクエストにも付きます。",
+    "読み取りのリクエスト（GET、HEAD、OPTIONS）だけに付きます。「{menu.network}」でこの接続先をより広く許可している場合は、そのリクエストにも付きます。",
   "secrets.requestsFor.allHint":
     "送信や変更のリクエスト（POST など）にも付きます。",
   "secrets.requestsFor.paths": "現在はこのパスだけに付きます: {paths}",
@@ -372,7 +369,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.requestsFor.keeps":
     "選ばずに保存すると、この制限はそのままです。「読み取りのみ」か「すべてのリクエスト」を選ぶと、制限はなくなります。",
   "secrets.column.last": "最終使用",
-  "secrets.column.changed": "値の変更",
+  "secrets.column.changed": "更新日",
   "secrets.never": "なし",
   "secrets.unknownPerson": "不明",
   "secrets.empty.workspace":
@@ -381,7 +378,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.tag.workspace": "ワークスペース",
   "secrets.tag.overrides": "上書き",
   "secrets.tag.unused": "未使用",
-  "secrets.tag.blocked": "ブロック中",
+  "secrets.tag.blocked": "ブロック済み",
   "secrets.tag.noValue": "値なし",
   "secrets.nameUnusable":
     "使えなくなった名前のため、セッションには入りません。削除して別の名前で追加してください。",
@@ -401,7 +398,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "{address} へのリクエストに Werft が管理する認証情報が付くため、この値を使わないエージェント: {agents}",
   "secrets.agentsMore": "{agents} ほか{count}件",
   "secrets.blocked.workspace":
-    "オーナーが遮断した接続先のため、この値は付きません。使うには、オーナーが「外部サイトへのアクセス」で遮断を解除する必要があります。",
+    "オーナーが遮断した接続先のため、この値は付きません。使うには、オーナーが「{menu.network}」で遮断を解除する必要があります。",
   "secrets.noValue":
     "まだ値がないため、リクエストに付きません。［変更］から値を入力してください。",
   "secrets.noValue.workspace":
@@ -418,7 +415,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.form.valueHint": "保存後は誰も再表示できません。",
   "secrets.form.address": "接続先",
   "secrets.form.addressHint": "https のみです。443 以外はポートを付けます。",
-  "secrets.form.placement": "付ける場所",
+  "secrets.form.placement": "挿入位置",
   "secrets.form.otherHeader": "別のリクエストヘッダー",
   "secrets.form.header": "ヘッダー名",
   "secrets.form.overrides":
@@ -434,7 +431,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
     "大文字で始め、大文字・数字・アンダースコアだけを64文字以内で使ってください。",
   "secrets.error.reserved": "Werft が使う名前です。別の名前にしてください。",
   "secrets.error.takenAddress":
-    "Werft が管理する認証情報が付く接続先のため、この値は使えません。AI モデルの接続先の場合は、先にオーナーが「外部サイトへのアクセス」で許可する必要があります。",
+    "Werft が管理する認証情報が付く接続先のため、この値は使えません。AI モデルの接続先の場合は、先にオーナーが「{menu.network}」で許可する必要があります。",
   "secrets.error.taken":
     "すでにある名前です。その行の［変更］から新しい値を入力してください。",
   "secrets.error.value":
@@ -498,14 +495,14 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.requests.column.secret": "シークレット",
   "secrets.requests.column.request": "リクエスト",
   "secrets.requests.column.result": "結果",
-  "secrets.requests.column.requester": "依頼した人",
+  "secrets.requests.column.requester": "依頼者",
   "secrets.requests.column.session": "セッション",
   "secrets.requests.session.open": "セッションを開く",
   "secrets.requests.session.for": "{time} のリクエストのセッションを開く",
   "secrets.requests.secret.label": "シークレットで絞り込む",
   "secrets.requests.secret.all": "すべてのシークレット",
   "secrets.requests.secret.deleted": "削除したシークレット",
-  "secrets.requests.level.label": "付いた値の種類で絞り込む",
+  "secrets.requests.level.label": "保存場所で絞り込む",
   "secrets.requests.level.all": "すべての種類",
   "secrets.requests.level.workspace": "ワークスペース",
   "secrets.requests.level.agent": "エージェント",
@@ -517,7 +514,7 @@ export const secretsJa: Record<keyof typeof secretsKo, string> = {
   "secrets.requests.result.echo_cut": "応答に値があり切断",
   "secrets.requests.result.upstream_failed": "相手サーバーで切断",
   "secrets.requests.result.client_closed": "セッションが切断",
-  "secrets.unseen.title": "見られないセッションのリクエスト",
+  "secrets.unseen.title": "非公開セッションのリクエスト",
   "secrets.unseen.description":
     "自分が見られないセッションから送られたリクエストの合計です。誰が、どのセッションから送ったかは表示されません。",
   "secrets.unseen.column.requests": "リクエスト数",

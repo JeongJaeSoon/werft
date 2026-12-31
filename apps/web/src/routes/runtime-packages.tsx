@@ -124,7 +124,7 @@ export function RuntimePackagesScreen() {
   const { t } = useI18n();
   return (
     <Page
-      title={t("runtimePackages.title")}
+      title={t("menu.runtimePackages")}
       description={t("runtimePackages.description")}
     >
       <RuntimePackages />
@@ -293,7 +293,7 @@ function Tasks({ tools }: { readonly tools: readonly Tool[] }) {
               {shown.map(({ task, has }) => (
                 <li key={task.id}>
                   <details className="group">
-                    <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+                    <summary className="flex min-h-(--werft-row-lines-min-height) cursor-pointer list-none items-center gap-3 px-4 py-2.5 [&::-webkit-details-marker]:hidden">
                       <IconTile icon={ICONS[task.id]} size="two-line" />
                       <RowLines>
                         <Text as="span" weight="medium">

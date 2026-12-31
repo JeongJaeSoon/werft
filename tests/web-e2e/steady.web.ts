@@ -226,7 +226,7 @@ describe("a write held, then refused, moves nothing and says why beside its butt
       },
     },
     "a form in a window": {
-      path: "/members/teams",
+      path: "/teams",
       button: async (page) => {
         await page.getByRole("button", { name: "팀 만들기" }).click();
         const window = page.getByRole("dialog");
@@ -329,7 +329,7 @@ describe("a write held, then refused, moves nothing and says why beside its butt
 
 describe("a choice pressed stays where it was, while it is read and after", () => {
   const CEILING = "**/v1/workspaces/*/memory-ceiling";
-  const TEAM = "/members/teams/00000000-0000-4000-8000-000300000001";
+  const TEAM = "/teams/00000000-0000-4000-8000-000300000001";
   for (const [name, path, press] of [
     ["the language", "/account", /^English$/],
     ["memory off", "/settings/workspace", /^끄기$/],
@@ -428,7 +428,7 @@ for (const width of [1440, 390])
 describe("what is wrong with one field is said over that field, and moves nothing", () => {
   for (const width of [1440, 390])
     test(`a team's name already taken, at ${width}`, async () => {
-      const page = await open(linked, "/members/teams", width);
+      const page = await open(linked, "/teams", width);
       try {
         await page.getByRole("button", { name: "팀 만들기" }).click();
         const window = page.getByRole("dialog");
@@ -496,7 +496,7 @@ describe("what is wrong with one field is said over that field, and moves nothin
     }, 30_000);
 
   test("beside the button while the field is scrolled out of sight", async () => {
-    const page = await open(linked, "/members/teams", 390);
+    const page = await open(linked, "/teams", 390);
     try {
       await page.getByRole("button", { name: "팀 만들기" }).click();
       const window = page.getByRole("dialog");
@@ -574,9 +574,11 @@ test("a window opened leaves the page behind where it was, with scrollbars that 
           document.head.append(style);
         });
       });
-      await page.goto(`${site.url}/members/teams`);
+      await page.goto(`${site.url}/teams`);
       const open = page.getByRole("button", { name: "팀 만들기" });
       await open.waitFor();
+      // The panel beside the list is read after it.
+      await page.getByRole("link", { name: "리뷰 도우미" }).waitFor();
       await page.evaluate(() => document.fonts.ready);
       expect(
         await page.evaluate(
@@ -719,6 +721,8 @@ describe("a proposal's [시작] and [넘기기]", () => {
             await button.waitFor();
             await page.evaluate(() => document.fonts.ready);
             await page.waitForTimeout(500);
+            // Else the press itself would scroll the page to the button.
+            await button.scrollIntoViewIfNeeded();
             const write = holdWrite(page);
             const before = await boxes(page);
             await button.click();
@@ -740,7 +744,7 @@ describe("a proposal's [시작] and [넘기기]", () => {
   test("a proposal from before titles is within a phone's width, and all of it is there to read", async () => {
     const page = await open(linked, PLACES["on its routine"], 390);
     try {
-      const list = page.getByRole("region", { name: /^열린 제안/ });
+      const list = page.getByRole("region", { name: /^대기 중인 제안/ });
       const old = list.getByRole("listitem").nth(1);
       await old.waitFor();
       expect(

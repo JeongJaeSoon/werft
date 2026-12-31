@@ -23,6 +23,7 @@ import {
   FieldError,
   Input,
   Meter,
+  PageHeadPart,
   RowList,
   SettingRow,
   SettingsSection,
@@ -30,7 +31,7 @@ import {
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { agentSummariesQuery, queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
 import { AgentBudgetLink } from "../../components/budget-zero.tsx";
@@ -309,6 +310,7 @@ export function AgentBudget({
   } | null>(null);
   const [error, setError] = useState<string>();
   const [toZero, setToZero] = useState(false);
+  const formId = useId();
 
   const save = useMutation<
     PutAgentBudgetLimitResponse,
@@ -368,7 +370,7 @@ export function AgentBudget({
   // The same while it loads, so the section is not drawn anew after.
   const framed = (section: ReactNode, onSubmit?: (event: FormEvent) => void) =>
     sets ? (
-      <form onSubmit={onSubmit} noValidate>
+      <form id={formId} onSubmit={onSubmit} noValidate>
         {section}
       </form>
     ) : (
@@ -422,6 +424,18 @@ export function AgentBudget({
     if (next === 0) setToZero(true);
     else store(next);
   };
+
+  const saveButton = (
+    // aria-disabled, not disabled: Enter on it keeps the focus there.
+    <Button
+      type="submit"
+      form={formId}
+      aria-disabled={save.isPending || !changed || undefined}
+      busy={save.isPending && t("settings.saving")}
+    >
+      {t("settings.save")}
+    </Button>
+  );
 
   return framed(
     <SettingsSection title={title} description={about}>
@@ -486,14 +500,12 @@ export function AgentBudget({
               />
             }
             actions={
-              // aria-disabled, not disabled: Enter on it keeps the focus there.
-              <Button
-                type="submit"
-                aria-disabled={save.isPending || !changed || undefined}
-                busy={save.isPending && t("settings.saving")}
-              >
-                {t("settings.save")}
-              </Button>
+              // On a page of other settings too, it stays by what it saves.
+              about === undefined ? (
+                <PageHeadPart at="actions">{saveButton}</PageHeadPart>
+              ) : (
+                saveButton
+              )
             }
           />
         ) : (

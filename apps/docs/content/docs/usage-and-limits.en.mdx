@@ -10,7 +10,7 @@ Model usage is controlled at two layers: **Session rules** limit the cost and to
 | What to check | Console path | Who can view |
 | --- | --- | --- |
 | Agent monthly budget | **Manage agents** › agent name › **Budget** (`/agents/<agent id>?tab=budget`) | Owners set it; owners and the agent's managers and team members can view it |
-| Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Owners only |
+| Session rules | **Workspace settings** › **Runtime** › **Session rules** (`/settings/workspace/limits`) | Owners only |
 | Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; owners see the whole workspace too |
 | Each call to a model | **Usage** › **Model calls** (`/operations/model-calls`) | Members see their own; an agent's managers and team members also see the agents they are responsible for; owners see the whole workspace too. Nobody is shown the calls of a session or channel they cannot open |
 | What runs and waits now | **Usage** › **Running now** (`/operations`) | Seats and the line are for owners only |
@@ -18,7 +18,7 @@ Model usage is controlled at two layers: **Session rules** limit the cost and to
 | Every agent's budget | **Usage** › **Agent budgets** (`/operations/limits`) | Owners only. Anyone else who opens the address goes to **Cost** |
 | The most one of my sessions may use | **Usage** › **Cost** › the foot of **My usage** | Everyone |
 
-Only owners see the workspace settings. The sidebar lists them in the groups **Organization**, **Connections & tools** and **System**. On a phone the same three groups open under **More** › **Workspace settings** (`/more/settings`), and the **Back to Owner** row at the foot leads back to More. The back button of a settings page returns to that list. From 768 px wide, opening `/more/settings` moves on to the first settings page. Everyone manages their language, linked accounts, signed-in devices and personal API keys under **My account** (`/account`) in the account menu.
+Only owners see the workspace settings. A member who was given the right to read the audit log sees **Audit log** alone. The sidebar lists them in the groups **Basics**, **Connections**, **Runtime** and **Manage**. On a phone the same four groups open under **More** › **Workspace settings** (`/more/settings`), and the **Back to Owner** row at the foot leads back to More. The back button of a settings page returns to that list. From 768 px wide, opening `/more/settings` moves on to the first settings page. Everyone manages their language, linked accounts, signed-in devices and personal API keys under **My account** (`/account`) in the account menu.
 
 ## Set an agent's monthly budget
 
@@ -74,7 +74,7 @@ Owners can read every agent's budget at once with `GET /v1/agent-budgets`, draft
 
 **Session rules** (`/settings/workspace/limits`) apply across every workspace in the installation and are accessible to owners only. Only the primary owner changes **Delete unused sessions**.
 
-1. Open **Settings > System > Session rules** in the sidebar.
+1. Open **Workspace settings > Runtime > Session rules** in the sidebar.
 2. Click **Change** on a row, then enter a value or choose **Use the default**.
 3. Click **Save**. Only that value changes. A switch saves as you flip it.
 
@@ -113,12 +113,12 @@ Changes to session cost and token limits take effect within 10 seconds: lowered 
 
 ### Response servers screen
 
-A response server is the program that writes an agent's answers in Slack channels and one-to-one chats. Open the screen with **Response servers** under **System** in the workspace settings menu; it needs the permission to manage installation settings. Each server shows how it enrolled, when it enrolled, when it last asked for work, its turns at once and its turns in progress. Servers that are not responding and last asked for work more than a day ago are folded into one line, "Servers not responding: n"; click it to open them. Folding does not disconnect them or take them off the list.
+A response server is the program that writes an agent's answers in Slack channels and one-to-one chats. Open the screen at **Workspace settings > Runtime > Response servers**; it needs the permission to manage installation settings. Each server shows how it enrolled, when it enrolled, when it last asked for work, its turns at once and its turns in progress. Servers that are not responding and last asked for work more than a day ago are folded into one line, "Servers not responding: n"; click it to open them. Folding does not disconnect them or take them off the list.
 
 - **Disconnect**: use it when you see a server you do not know, or suspect a server was broken into. The server gets no more turns and its turns in progress end. It stops, and the same Pod or container cannot enroll again. Start a new Pod or container to run it again.
 - **Remove**: removes a disconnected server with no turn in progress from the list. The audit record stays.
 
-When no response server has been there for over two minutes (a server that died without saying so counts as there for 200 seconds after its last request, so about 3 minutes 20 seconds) and an agent answers when called, the **Usage** page and this screen name those agents and count the minutes, and **Overview** names them in a row under **Needs attention**. On an install that never had a server they say so without a count. It takes the permission to manage installation settings (workspace owners).
+When no response server has been there for over two minutes (a server that died without saying so counts as there for 200 seconds after its last request, so about 3 minutes 20 seconds) and an agent answers when called, the **Usage** page and this screen name those agents and count the minutes, and **Overview** names them in a row under **To do**. On an install that never had a server they say so without a count. It takes the permission to manage installation settings (workspace owners).
 
 ## See what runs now and what was used
 
@@ -128,9 +128,9 @@ When no response server has been there for over two minutes (a server that died 
 
 | Card | What it shows |
 | --- | --- |
-| Execution seats | A chart of the seats in use and the sessions in line, recorded every minute, with the longest line and when it was. Pick 1 hour or 24 hours. Hover over the chart or tap it to read the seats in use, the sessions in line and all seats at that time; move with the arrow keys and close with Esc. Minutes when the scheduler did not run are blank |
+| Execution slots | A chart of the seats in use and the sessions in line, recorded every minute, with the longest line and when it was. Pick 1 hour or 24 hours. Hover over the chart or tap it to read the seats in use, the sessions in line and all seats at that time; move with the arrow keys and close with Esc. Minutes when the scheduler did not run are blank |
 | The line | Over the last hour, how long 95% of the work waited and how much work ended, and what the seat count comes from |
-| Sessions holding a seat now | Each session with its agent, who requested it, how long it has held the seat, and its status. Sessions you cannot view are not listed. They still count in **Execution seats** and **Now, by agent**, so there can be fewer rows than those figures |
+| Sessions holding a seat now | Each session with its agent, who requested it, how long it has held the seat, and its status. Sessions you cannot view are not listed. They still count in **Execution slots** and **Now, by agent**, so there can be fewer rows than those figures |
 | Storage | The size of the stored input and outputs |
 | Now, by agent | For each agent, the sessions in progress, waiting for an answer and idle, and the work in line. The line for a seat and the line for model calls are counted apart, each with its longest wait. Work started without an agent is one **No agent** row |
 
@@ -242,7 +242,7 @@ Only owners see **Usage > Agent budgets**. The three tiles at the top count the 
 | --- | --- |
 | Own work stopped | Agents past 80% of their budget, whose self-started work has stopped |
 | Stopped | Agents that do not run because their budget is used up or 0 |
-| Will run out this month | Agents that will use up their budget before the month ends at the pace so far, with the first one and its date |
+| Running out this month | Agents that will use up their budget before the month ends at the pace so far, with the first one and its date |
 
 The graph shows what each agent has spent this month up to each day. Hover over it or tap it to read a day's values and their total; move with the arrow keys and close with Esc. Days follow the time zone that divides the budget month. A cost corrected later can lower a line.
 
@@ -266,10 +266,10 @@ On private-network connections, models without a known price are counted at 0 co
 
 When an agent reaches 80% of its monthly budget, its own work (routines, watched items, stepping into conversations) stops. At 100%, work that people, API keys, and Slack bots ask for stops too. You are alerted both times. You are also alerted when work stops earlier because what is left is too little for one call. That alert says the budget is short, not that it was reached. A call that other work's held amount kept from going out raises no alert.
 
-- **Needs attention on Overview**: shows one line per agent for as long as its work is stopped. Workspace owners see every agent, and agent managers and team members see the agents they are responsible for. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
+- **To do on Overview**: shows one line per agent for as long as its work is stopped. Workspace owners see every agent, and agent managers and team members see the agents they are responsible for. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
 - **Slack**: posts one line at the top of the agent's home channel. The 80% and 100% lines are posted once a month each, even if you raise the budget and lower it again. If the channel was told first that the budget is short, it is told once more when a call is refused after the line is really reached.
 
-The alert shows only under Needs attention and is not posted to Slack in these cases:
+The alert shows only under To do and is not posted to Slack in these cases:
 
 - The agent has no home channel, or the channel is disconnected or under an emergency stop.
 - The home channel is shared with another organization, or Slack could not confirm whether it is.

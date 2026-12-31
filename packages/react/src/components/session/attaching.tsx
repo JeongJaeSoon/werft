@@ -287,13 +287,14 @@ export function AttachTextarea({
     <AttachBox
       attaching={attaching}
       refused={field.readOnly ? {} : undefined}
-      // As a field is drawn (`FIELD_CLASS`), around the files and the text.
-      className="flex min-w-0 items-end gap-1 rounded-control border border-transparent bg-card p-1 shadow-control outline-focus-ring outline-offset-2 has-[textarea:focus-visible]:outline-2 has-[textarea[aria-invalid=true]]:border-destructive"
+      // As a field is drawn (`FIELD_CLASS`), around the files, the text and,
+      // under it, the button: the text starts at the field's own edge.
+      className="flex min-w-0 items-end gap-1 [&>button]:order-1 rounded-control border border-transparent bg-card p-1 shadow-control outline-focus-ring outline-offset-2 has-[textarea:focus-visible]:outline-2 has-[textarea[aria-invalid=true]]:border-destructive"
     >
       <Textarea
         {...field}
         className={cn(
-          "w-0 flex-1 border-0 bg-transparent px-1 py-1.5 shadow-none focus-visible:outline-0",
+          "basis-full border-0 bg-transparent px-2 py-1 shadow-none focus-visible:outline-0",
           field.className,
         )}
       />

@@ -9,7 +9,7 @@ An API key is a Bearer token (`Authorization: Bearer <key>`) for calling the `/v
 
 ## Key types and scopes
 
-There are two key types: **Personal keys** (`personal`) and **Agent keys** (`agent` + `agent_id`). No key spans the whole workspace; sending `kind: "agent"` without `agent_id` returns `400 BAD_REQUEST`.
+There are two key types: **Personal keys** (`personal`) and **Agent API keys** (`agent` + `agent_id`). No key spans the whole workspace; sending `kind: "agent"` without `agent_id` returns `400 BAD_REQUEST`.
 
 | Kind | Issued by | Access scope |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ A personal key acts as its issuer and stops with `401` if that user is deactivat
 
 A request missing a required scope fails with `403 FORBIDDEN` before the body is read. Both personal and agent keys can include `sessions:approve`, yet workspace keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: web_session_required`). Only a signed-in person (web console or Slack) answers them. Pull requests can be opened by a key with `sessions:write` (the session creator) or a separate key with `sessions:read` and `sessions:approve` inside the session's share scope ([Tool permissions and approval](/agents/permissions)). A personal key writes only the pull requests its creator could write in the web console. When the creator is now a guest, or can't be confirmed as a member, a pull request of a session that counts as a member's work is refused with `403 FORBIDDEN` (`reason_code: member_approval_only`).
 
-Optional `name` takes 1–64 trimmed characters (otherwise `null`). A key gets its expiry when it is issued: omit `expires_at` and it expires 90 days from now, and a later date is accepted up to the installation's maximum for that kind of key, 365 days unless an owner changed it. A date past the maximum returns `400 BAD_REQUEST` with `details.reason_code: expires_beyond_max` and the maximum in `details.max_days`. The **New agent key** screen prefills 90 days out, and clearing the date gives the same 90 days. A key issued without `expires_at` stays valid until revoked only where an owner set that kind to no maximum ([Maximum lifetime of sign-ins and API keys](#credential-lifetimes)). A changed maximum applies to keys issued afterwards; a key that exists keeps the expiry it has. A key with no expiry gets one 30 days out only when an owner applies the maximum lifetime to existing keys. **Organization API keys** (for Terraform, CI, SCIM) are not available yet—owners see **You can't create one yet**—and will require an expiry date once available.
+Optional `name` takes 1–64 trimmed characters (otherwise `null`). A key gets its expiry when it is issued: omit `expires_at` and it expires 90 days from now, and a later date is accepted up to the installation's maximum for that kind of key, 365 days unless an owner changed it. A date past the maximum returns `400 BAD_REQUEST` with `details.reason_code: expires_beyond_max` and the maximum in `details.max_days`. The **New agent key** screen prefills 90 days out, and clearing the date gives the same 90 days. A key issued without `expires_at` stays valid until revoked only where an owner set that kind to no maximum ([Maximum lifetime of sign-ins and API keys](#credential-lifetimes)). A changed maximum applies to keys issued afterwards; a key that exists keeps the expiry it has. A key with no expiry gets one 30 days out only when an owner applies the maximum lifetime to existing keys. Organization API keys (for Terraform, CI, SCIM) are not available yet—on the **API keys** screen owners see **You can't create one yet**—and will require an expiry date once available.
 
 <a id="personal-keys" />
 
@@ -87,7 +87,7 @@ Reference: [`GET /v1/auth/me`](/reference/http-api/auth/getAuthMe), [`GET /v1`](
 
 ## Maximum lifetime of sign-ins and API keys [#credential-lifetimes]
 
-The installation has a maximum, in days, for a sign-in and for each kind of API key. An owner reads and changes them only on the console screen; an API key or script cannot (`403`). No environment variable sets them. **How long sign-ins and API keys last** under **Settings > Organization > Login** sets the days for each kind, and **Apply to existing keys** below it moves the keys with no expiry. In an owner's key list, a key with no expiry, or one that expires later than a key issued today could, carries **Past the limit**. A member does not see it.
+The installation has a maximum, in days, for a sign-in and for each kind of API key. An owner reads and changes them only on the console screen; an API key or script cannot (`403`). No environment variable sets them. **How long sign-ins and API keys last** under **Workspace settings > Manage > Sign-in** sets the days for each kind, and **Apply to existing keys** below it moves the keys with no expiry. In an owner's key list, a key with no expiry, or one that expires later than a key issued today could, carries **Past the limit**. A member does not see it.
 
 | Kind | Field | Default | Allowed |
 | --- | --- | --- | --- |

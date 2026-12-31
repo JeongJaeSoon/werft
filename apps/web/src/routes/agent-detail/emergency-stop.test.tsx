@@ -372,7 +372,7 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
       "GET /v1/auth/me": () => json(200, me()),
     });
     const section = (
-      await within(container).findByRole("heading", { name: "켜기까지" })
+      await within(container).findByRole("heading", { name: "켜기 전 단계" })
     ).closest("section") as HTMLElement;
     await within(section).findByText(
       "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 에이전트 관리자나 오너가 풀면 쓰입니다.",
@@ -386,7 +386,7 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
       "GET /v1/auth/me": () => json(200, me()),
     });
     const section = (
-      await within(container).findByRole("heading", { name: "켜기까지" })
+      await within(container).findByRole("heading", { name: "켜기 전 단계" })
     ).closest("section") as HTMLElement;
     await within(section).findByText(
       "에이전트가 보관됨 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",

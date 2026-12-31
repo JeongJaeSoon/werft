@@ -25,6 +25,8 @@ const FOCUS =
 export type PhoneHeaderProps = Omit<ComponentProps<"header">, "title"> & {
   /** A `PhoneHeaderButton` leading back up, before the title. */
   readonly back?: ReactNode;
+  /** A face or a service's logo, 20px, before the title. */
+  readonly icon?: ReactNode;
   /** The page's title. The page's own `h1` should then not repeat it on a phone. */
   readonly title?: ReactNode;
   /** `PhoneHeaderButton`s at the line's end. */
@@ -34,6 +36,7 @@ export type PhoneHeaderProps = Omit<ComponentProps<"header">, "title"> & {
 /** The phone's line on top, 48px, staying at the top while the page scrolls. */
 export function PhoneHeader({
   back,
+  icon,
   title,
   actions,
   className,
@@ -49,6 +52,15 @@ export function PhoneHeader({
       {...props}
     >
       {back ? <span className="-ml-2 flex flex-none">{back}</span> : null}
+      {icon ? (
+        <span
+          data-slot="page-icon"
+          aria-hidden="true"
+          className="grid size-5 flex-none place-items-center text-muted-foreground [&_svg]:size-5"
+        >
+          {icon}
+        </span>
+      ) : null}
       <span
         data-slot="phone-header-title"
         className="min-w-0 flex-1 truncate font-semibold text-part tracking-[-0.015em]"

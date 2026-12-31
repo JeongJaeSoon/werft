@@ -103,7 +103,7 @@ export const PARTS = {
       en: "Settles each session's execution isolation level, starts its worker and removes the worker when it ends. Its permission to create workers holds only in the namespaces where workers run.",
       ja: "セッションごとに実行の分離レベルを決めて worker を起動し、終わった worker を片付けます。worker を作る権限は、worker が動く名前空間でだけ使えます。",
     },
-    to: `${SH}/explanation/isolation#scheduler-루프와-pass-순서`,
+    to: `${SH}/recover#scheduler-status`,
   },
   runtime: {
     art: "decision",
@@ -127,7 +127,7 @@ export const PARTS = {
       en: "The only way out for workers and the response server. It asks the API server before a request leaves, attaches the key it needs only when the request is allowed, and records who connected where. Workers also pass through it to reach the API server.",
       ja: "worker と応答サーバーが外へ出る唯一の道です。外へ出るリクエストは API サーバーに許可を確認し、許可されたものにだけ必要なキーを付けます。誰がどこに接続したかも記録します。worker が API サーバーへ行くときもここを通ります。",
     },
-    to: `${SH}/explanation/isolation#forward-proxy와-허용-목록`,
+    to: `${SH}/explanation/isolation#network`,
   },
   reconciler: {
     art: "reconciler",
@@ -159,7 +159,7 @@ export const PARTS = {
         ja: "worker が動いていたノードが落ち、30秒間信号がありませんでした。reconciler はその worker の権限を取り消し、まだ始めていないメッセージを新しい worker に引き継がせます。",
       },
     },
-    to: `${SH}/explanation/isolation#reconciler와-도구-호출-투영`,
+    to: `${SH}/recover#1-멈춘-세션-복구`,
   },
   cron: {
     art: "cron",
@@ -277,7 +277,7 @@ export const PARTS = {
       en: "Does the work it is given. It runs commands, creates and edits files, and uses MCP tools and skills. It can start without a repository, attach one along the way and open a pull request. It holds no real keys, only a token that works for that run.",
       ja: "任された仕事を実際に行います。コマンドを実行し、ファイルを作成・変更し、MCP ツールとスキルを使います。リポジトリなしで始められ、必要なら途中でリポジトリを追加して PR を出します。本物のキーは持たず、その実行でだけ使えるトークンを使います。",
     },
-    to: `${SH}/explanation/isolation#worker-컨테이너-환경과-프로세스-격리`,
+    to: `${SH}/explanation/isolation#keys`,
   },
   disk: {
     art: "disk",

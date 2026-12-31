@@ -138,6 +138,8 @@ The pushes and pull requests of a private session are listed only for people who
 
 The token attached to REST and GraphQL reads the contents and pull requests of the repositories the session may use. It also reads issues when the App has `issues: read`, and CI results when **Edit workflow files and view CI results** is on. A credential Werft did not hand out, such as a token pasted into the conversation, is not sent to `api.github.com`. That request goes out signed in as no one and reads only what is public. No token is attached, and the request is refused with the reason, for a turn asked for by a guest or someone who could not be confirmed, a turn whose requester can no longer use the session, and an agent whose monthly budget is `0` or spent.
 
+If the [allowed addresses](/agents/network-access) have a row for `api.github.com:443`, only that row's methods and paths are open, and a block row closes it. If the record of a request cannot be written, no token is attached.
+
 ### `git push` inside a session [#git-push]
 
 The server takes the push first, checks it, and sends only the commits that pass to GitHub in the App's name. A push that could not be checked is not sent. The output of `git push` shows the reason for a refusal, one line for each branch and tag.

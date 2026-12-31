@@ -3,13 +3,13 @@ title: "Skills"
 description: Add skills to the library, approve them, and attach them to agents.
 ---
 
-A skill is a set of working instructions for an agent. One folder with a `SKILL.md` in it is one skill. Skills live in the workspace's **Skill library**, and you attach approved versions to each agent.
+A skill is a set of working instructions for an agent. One folder with a `SKILL.md` in it is one skill. Skills live under **Skills** in the workspace settings, and you attach approved versions to each agent.
 
 Skills load only in **task sessions**. The short conversation turns of Slack mentions and DMs, and [one-to-one conversations](/agents/dm) in the web console, carry none. When you need a skill, ask the agent to open a task session, for example "Start this as a new task".
 
 ## Add and approve skills
 
-Workspace owners add and approve skills under **Settings > Connections & tools > Skill library**.
+Workspace owners add and approve skills under **Workspace settings > Basics > Skills**.
 
 1. Bring the skill in, one of two ways.
    - **GitHub repository**: click **Add repository** on the **Repositories** tab. How repositories are read and updated is in [Skill repositories](/integrations/github#skill-repositories).
@@ -43,7 +43,7 @@ Attach only the skills the agent needs. Every attached skill adds its name and d
 
 You do not add MCP servers to each agent. The agents share the servers connected to the workspace, and you turn each one on or off per agent. To attach an MCP server to an agent:
 
-1. A workspace owner registers and connects the server under **Settings > Connections & tools > MCP servers**. [Connect everyday work tools](/agents/mcp-servers#common-mcp-servers) lists the buttons to click, in order.
+1. A workspace owner registers and connects the server under **Workspace settings > Connections > MCP servers**. [Connect everyday work tools](/agents/mcp-servers#common-mcp-servers) lists the buttons to click, in order.
 2. On the agent's **MCP servers** page, check that the server is on. If it is off, a workspace owner or an agent manager turns it on.
 3. Ask the agent to start new work. MCP tools are loaded only in work sessions.
 
@@ -70,7 +70,7 @@ If a new list cannot be settled, for example because attachments on two scopes c
 
 ## Runtime packages
 
-Skill scripts use the Python packages, system packages and commands in the session's worker image. See what the image holds under **Settings > System > Session rules > Installed software**. Every member can read this page, but only owners see it in the sidebar. Through the API, read `GET /v1/workspace/image-packages`.
+Skill scripts use the Python packages, system packages and commands in the session's worker image. See what the image holds under **Workspace settings > Runtime > Session rules > Installed software**. Every member can read this page, but only owners see it in the sidebar. Through the API, read `GET /v1/workspace/image-packages`.
 
 The list comes from workers as they take sessions, so it is empty until a session has run. With several images, the one first reported most recently is at the top, marked **latest**. Images are told apart by the first 12 characters of their list digest.
 

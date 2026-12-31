@@ -59,7 +59,7 @@ export function OwnerlessAgentsScreen() {
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
       <Page
-        title={t("agents.title")}
+        title={t("menu.agents")}
         description={t("agentsWithoutManager.description")}
       >
         <AgentTabs current="/agents/ownerless" />
@@ -94,7 +94,7 @@ function OwnerlessAgents() {
     <div className="flex flex-col gap-4">
       <RowList
         variant="joined"
-        aria-label={t("agentsWithoutManager.title")}
+        aria-label={t("menu.agentsWithoutManager")}
         // The settings layout zeroes the row inset; a framed list needs it.
         className="[--werft-row-padding-x:var(--werft-space-4)]"
       >

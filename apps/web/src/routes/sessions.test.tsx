@@ -467,7 +467,7 @@ describe("sessions screen without the approval inbox", () => {
   });
 
   // Layout the DOM cannot measure, so the classes that make it are named.
-  test("the tabs and the search keep the classes that place them", async () => {
+  test("the tabs keep the classes that place them", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
@@ -490,10 +490,6 @@ describe("sessions screen without the approval inbox", () => {
     expect(classes(within(tabs).getAllByRole("tab")[0])).toContain(
       `${line}h-9.25`,
     );
-    const bar = screen
-      .getByRole("searchbox", { name: "제목, ID, PR로 찾기" })
-      .closest("[data-slot=filter-bar]");
-    expect(classes(bar)).toContain("md:mt-2");
   });
 });
 
@@ -1268,9 +1264,9 @@ describe("sessions list", () => {
       "에이전트",
       "상태",
       "요청자",
-      "시작한 곳",
+      "시작 경로",
       "시작",
-      "걸린 시간",
+      "소요 시간",
       "비용",
       "오너 종료",
     ]);
@@ -1336,7 +1332,7 @@ describe("sessions list", () => {
     expect(running?.textContent).toBe("13분 · 진행 중");
     // A narrow cell drops the state's words, the hover keeps what the sum is.
     expect(running?.querySelector("span[title]")?.getAttribute("title")).toBe(
-      "끝난 턴의 합, 지금 도는 턴은 빠짐",
+      "완료된 턴의 합계",
     );
     expect(
       running?.querySelector("span[title] > span")?.className.split(" "),
@@ -1601,7 +1597,7 @@ describe("sessions list", () => {
           : json(200, { items: [summary(OTHER_ID)], next_cursor: null }),
     });
     await screen.findByRole("link", { name: opener(OTHER_ID) });
-    await pickRelation(user, "맡은 에이전트");
+    await pickRelation(user, "담당 에이전트");
     await waitFor(() => expect(answer).toBeDefined());
     const kept = screen.getByRole("link", { name: opener(OTHER_ID) });
     expect(kept.closest("[aria-busy=true]")).not.toBeNull();
@@ -1735,7 +1731,7 @@ describe("sessions list", () => {
       "볼 수 있는 모든 것",
       "내가 시작한 것",
       "공유받음",
-      "맡은 에이전트",
+      "담당 에이전트",
     ]);
 
     await pickRelation(user, "공유받음");
@@ -2876,7 +2872,7 @@ describe("session detail", () => {
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",
-      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 설정 > 시스템 설정 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
+      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 워크스페이스 설정 > 기본 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
     ],
     [
       "spend",
@@ -6853,7 +6849,7 @@ describe("세션 상세 레이아웃", () => {
         "세션 ID",
         "에이전트",
         "요청자",
-        "시작한 곳",
+        "시작 경로",
         "첫 메시지",
         "실행 격리 수준",
         "토큰",
@@ -6907,7 +6903,7 @@ describe("세션 상세 레이아웃", () => {
       const info = await sessionInfo();
       const from = await waitFor(() => {
         const term = [...info.querySelectorAll("dt")].find(
-          (dt) => dt.textContent === "시작한 곳",
+          (dt) => dt.textContent === "시작 경로",
         );
         if (!term) throw new Error("no source row yet");
         return term.nextElementSibling as HTMLElement;
@@ -7037,7 +7033,7 @@ describe("세션 상세 레이아웃", () => {
           (name) => name.textContent === label,
         )?.nextElementSibling?.textContent;
       expect(said("요청자")).toBe(deleted ? "삭제된 루틴" : "루틴");
-      expect(said("시작한 곳")).toBe(from.replace("에서 시작", ""));
+      expect(said("시작 경로")).toBe(from.replace("에서 시작", ""));
       // Centred, and a long name wraps inside the line.
       expect(line.className).toContain("text-center");
       expect(line.className).toContain("[overflow-wrap:anywhere]");
@@ -7942,7 +7938,7 @@ describe("세션 공유 범위", () => {
       const meta = await sessionMeta();
       const shown = await within(meta).findByText(text, { exact: false });
       // Named for assistive technology; the icon says nothing.
-      expect(shown.textContent).toBe(`공유 범위: ${text}`);
+      expect(shown.textContent).toBe(`공개 범위: ${text}`);
       expect(shown.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
         "true",
       );
@@ -7963,7 +7959,7 @@ describe("세션 공유 범위", () => {
     const meta = await sessionMeta();
     await waitFor(() => expect(shareReads(api)).toBe(1));
     await letPass(50);
-    expect((meta.textContent ?? "").includes("공유 범위")).toBe(false);
+    expect((meta.textContent ?? "").includes("공개 범위")).toBe(false);
     expect(within(meta).queryByRole("alert") === null).toBe(true);
   });
 
@@ -7982,7 +7978,7 @@ describe("세션 공유 범위", () => {
     const meta = await sessionMeta();
     await waitFor(() => expect(shareReads(api)).toBe(1));
     await letPass(50);
-    expect((meta.textContent ?? "").includes("공유 범위")).toBe(false);
+    expect((meta.textContent ?? "").includes("공개 범위")).toBe(false);
     expect((meta.textContent ?? "").includes("워크스페이스")).toBe(false);
     expect(within(meta).queryByRole("alert") === null).toBe(true);
   });
@@ -8009,7 +8005,7 @@ describe("세션 공유 범위", () => {
     const shown = await within(meta).findByText(/만든 사람만 보기/);
     // The pressed retry is gone; focus lands on what it brought.
     expect(document.activeElement === shown).toBe(true);
-    expect(shown.textContent).toBe("공유 범위: 만든 사람만 보기");
+    expect(shown.textContent).toBe("공개 범위: 만든 사람만 보기");
     expect(shown.getAttribute("tabindex")).toBe("-1");
     expect(within(meta).queryByRole("alert") === null).toBe(true);
     expect(
@@ -8135,7 +8131,7 @@ describe("세션 공유 범위", () => {
     });
     await letPass(50);
     const meta = await sessionMeta();
-    expect((meta.textContent ?? "").includes("공유 범위")).toBe(false);
+    expect((meta.textContent ?? "").includes("공개 범위")).toBe(false);
   });
 
   test("받은 값이 있는 채 실패했을 때도 다시 시도를 두 번 누르면 한 번 읽는다", async () => {

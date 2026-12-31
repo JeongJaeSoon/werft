@@ -1,4 +1,5 @@
 import type { MonitoringTarget } from "@werft-ai/contracts";
+import { workspacePathOf } from "@werft-ai/contracts/console-menu";
 import type { MonitoringStore } from "@werft-ai/db";
 import {
   parseCollectorSettings,
@@ -75,7 +76,7 @@ export async function carryOverEnvironmentCollector(deps: {
       });
       if (outcome === "carried") {
         logger.info(
-          "The collector in OTEL_EXPORTER_OTLP_* was carried into Settings > System > Monitoring; traces go on to it",
+          `The collector in OTEL_EXPORTER_OTLP_* was carried into ${workspacePathOf("monitoring").en}; traces go on to it`,
           { event: "monitoring.carried" },
         );
         await deps.carried();

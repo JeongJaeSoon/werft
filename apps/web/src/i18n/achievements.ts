@@ -1,6 +1,4 @@
 export const achievementsKo = {
-  "nav.achievements": "성과",
-  "achievements.title": "성과",
   "achievements.description":
     "성과 규칙으로 센 결과와 그 비용입니다. 세션을 시작한 날로 셉니다.",
   "achievements.filter.period": "기간",
@@ -31,7 +29,7 @@ export const achievementsKo = {
   "achievements.column.agent": "에이전트",
   "achievements.column.sessions": "세션",
   "achievements.column.sessionCost": "세션 비용",
-  "achievements.column.perAchievement": "성과당",
+  "achievements.column.perAchievement": "성과당 비용",
   "achievements.column.at": "시각",
   "achievements.column.session": "세션",
   "achievements.column.evidence": "근거",
@@ -47,8 +45,6 @@ export const achievementsKo = {
 };
 
 export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
-  "nav.achievements": "Achievements",
-  "achievements.title": "Achievements",
   "achievements.description":
     "Results counted by the achievement rules, and their cost. Counted by the day a session started.",
   "achievements.filter.period": "Period",
@@ -79,7 +75,7 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
   "achievements.column.agent": "Agent",
   "achievements.column.sessions": "Sessions",
   "achievements.column.sessionCost": "Session cost",
-  "achievements.column.perAchievement": "Per achievement",
+  "achievements.column.perAchievement": "Cost per achievement",
   "achievements.column.at": "Time",
   "achievements.column.session": "Session",
   "achievements.column.evidence": "Evidence",
@@ -95,8 +91,6 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
 };
 
 export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
-  "nav.achievements": "成果",
-  "achievements.title": "成果",
   "achievements.description":
     "成果ルールで集計した結果とその費用です。セッションの開始日で数えます。",
   "achievements.filter.period": "期間",
@@ -127,7 +121,7 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.column.agent": "エージェント",
   "achievements.column.sessions": "セッション",
   "achievements.column.sessionCost": "セッション費用",
-  "achievements.column.perAchievement": "成果あたり",
+  "achievements.column.perAchievement": "成果あたりのコスト",
   "achievements.column.at": "時刻",
   "achievements.column.session": "セッション",
   "achievements.column.evidence": "根拠",

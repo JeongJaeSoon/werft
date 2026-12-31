@@ -61,15 +61,17 @@ describe("루틴 고치기", () => {
       );
       const says = (label: string) =>
         (form.getByLabelText(label) as HTMLInputElement).value;
-      expect(["이름", "할 일", "반복", "시각", "시간대"].map(says)).toEqual([
-        "어제 실패한 배포",
-        "어제 실패한 배포와 맡은 사람을 정리해 줘.",
-        "weekdays",
-        "09:00",
-        "Asia/Seoul",
-      ]);
+      expect(["이름", "작업 내용", "반복", "시각", "시간대"].map(says)).toEqual(
+        [
+          "어제 실패한 배포",
+          "어제 실패한 배포와 맡은 사람을 정리해 줘.",
+          "weekdays",
+          "09:00",
+          "Asia/Seoul",
+        ],
+      );
       expect(form.queryByLabelText("채널")).toBeNull();
-      expect(form.queryByLabelText("한 회차 최대 토큰")).toBeNull();
+      expect(form.queryByLabelText("회차당 최대 토큰")).toBeNull();
       await user.clear(form.getByLabelText("이름"));
       await user.type(form.getByLabelText("이름"), "새 이름");
       await user.selectOptions(form.getByLabelText("시간대"), "Asia/Tokyo");
@@ -133,7 +135,9 @@ describe("루틴 고치기", () => {
     });
     await user.click(await screen.findByRole("button", { name: "고치기" }));
     const dialog = await screen.findByRole("dialog");
-    const task = within(dialog).getByLabelText("할 일") as HTMLTextAreaElement;
+    const task = within(dialog).getByLabelText(
+      "작업 내용",
+    ) as HTMLTextAreaElement;
     await user.clear(task);
     await user.type(task, "내가 쓴 글");
     state.line = {

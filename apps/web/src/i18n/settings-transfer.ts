@@ -1,11 +1,12 @@
-// Settings > System > Export and import settings.
 export const settingsTransferKo = {
-  "settingsTransfer.title": "설정 내보내기·가져오기",
+  "settingsTransfer.rowHint":
+    "이 워크스페이스의 설정을 파일로 받거나 다른 설치의 파일에서 가져옵니다.",
+  "settingsTransfer.open": "내보내기·가져오기",
   "settingsTransfer.export": "내보내기",
   "settingsTransfer.download": "설정 파일 받기",
   "settingsTransfer.downloading": "설정 파일을 만드는 중…",
   "settingsTransfer.downloaded": "{file} 파일을 받았습니다.",
-  "settingsTransfer.in": "파일에 들어가는 것",
+  "settingsTransfer.in": "포함 항목",
   "settingsTransfer.in.connections": "모델 연결 {count}개",
   "settingsTransfer.in.connections.hint": "주소, 모델 목록, 단가",
   "settingsTransfer.in.repositories": "저장소 {count}개",
@@ -20,27 +21,27 @@ export const settingsTransferKo = {
   "settingsTransfer.in.settings": "그 밖의 설정 {count}개",
   "settingsTransfer.in.settings.hint":
     "웹 검색, 허용 주소, 보관 기간처럼 기본값에서 바꾼 것",
-  "settingsTransfer.in.asWritten": "주소의 경로와 경로 규칙은 적힌 그대로",
+  "settingsTransfer.in.asWritten": "주소 경로와 경로 규칙",
   "settingsTransfer.in.asWritten.hint":
     "그 안에 키가 있으면 파일에도 들어갑니다.",
   "settingsTransfer.in.asWritten.more": "확인할 곳",
   "settingsTransfer.in.asWritten.hint.more":
     "파일을 건네기 전에 모델 연결, 저장소(GitHub API 주소 포함), MCP 서버 주소의 경로, API 연결과 허용 주소의 경로 규칙, API 연결에 정한 가짜 키의 앞부분을 확인하세요.",
-  "settingsTransfer.out": "들어가지 않는 것",
+  "settingsTransfer.out": "제외 항목",
   "settingsTransfer.out.secrets": "등록한 키, 토큰, 로그인 정보",
   "settingsTransfer.out.secrets.hint":
     "가져온 설치에서 다시 넣습니다. 모델 연결의 키는 끝 네 자리가 파일에 적힙니다.",
-  "settingsTransfer.out.query": "MCP 서버 주소의 ? 뒤",
+  "settingsTransfer.out.query": "MCP 서버 주소의 쿼리",
   "settingsTransfer.out.query.hint":
     "가져온 설치에서 서버를 연결할 때 넣습니다.",
-  "settingsTransfer.out.inactive": "꺼 둔 연결과 뺀 저장소",
+  "settingsTransfer.out.inactive": "꺼진 연결과 제외한 저장소",
   "settingsTransfer.out.rest":
     "에이전트, 팀, 멤버, 스킬, 이 설치의 주소와 앱 연결",
   "settingsTransfer.import": "가져오기",
-  "settingsTransfer.pick.title": "다른 설치에서 받은 설정 파일",
+  "settingsTransfer.pick.title": "설정 파일",
   "settingsTransfer.pick.hint":
     "확인하기 전에는 아무것도 바뀌지 않고, 이미 있는 설정은 덮어쓰지 않습니다.",
-  "settingsTransfer.pick": "파일 고르기",
+  "settingsTransfer.pick": "파일 선택",
   "settingsTransfer.pick.other": "다른 파일 고르기",
   "settingsTransfer.checking":
     "파일을 살펴보는 중입니다. 아직 아무것도 바뀌지 않았습니다.",
@@ -54,11 +55,11 @@ export const settingsTransferKo = {
     "더할 것이 없습니다. {left}개를 뺐고, 까닭은 아래에 있습니다.",
   "settingsTransfer.moved":
     "살펴본 뒤에 이 설치의 설정이 바뀌어 아무것도 가져오지 않았습니다. 다시 살펴본 결과입니다.",
-  "settingsTransfer.leave": "빼는 것",
+  "settingsTransfer.leave": "제거되는 항목",
   "settingsTransfer.leave.hint":
     "이미 있는 설정은 덮어쓰지 않습니다. 파일의 것을 쓰려면 이 설치에서 직접 고치세요.",
-  "settingsTransfer.add": "더하는 것",
-  "settingsTransfer.kept": "이미 있어서 그대로 두는 것 {count}개",
+  "settingsTransfer.add": "추가되는 항목",
+  "settingsTransfer.kept": "유지되는 항목 {count}개",
   "settingsTransfer.kept.hint":
     "모델 목록, 단가, 도구 권한이 파일과 달라도 지금 이 설치의 것을 그대로 씁니다.",
   "settingsTransfer.kept.on": "그대로 둠",
@@ -68,7 +69,7 @@ export const settingsTransferKo = {
   "settingsTransfer.column.address": "주소",
   "settingsTransfer.column.addressOrValue": "주소 또는 값",
   "settingsTransfer.column.then": "가져온 뒤",
-  "settingsTransfer.column.why": "까닭",
+  "settingsTransfer.column.why": "이유",
   "settingsTransfer.column.state": "상태",
   "settingsTransfer.column.value": "파일의 값",
   "settingsTransfer.column.now": "지금 이 설치",
@@ -76,7 +77,7 @@ export const settingsTransferKo = {
   "settingsTransfer.kind.repository": "저장소",
   "settingsTransfer.kind.mcp_server": "MCP 서버",
   "settingsTransfer.kind.api_connection": "API 연결",
-  "settingsTransfer.kind.egress": "바깥 접속",
+  "settingsTransfer.kind.egress": "외부 사이트 접속",
   "settingsTransfer.kind.masking_rule": "가림 규칙",
   "settingsTransfer.kind.setting": "그 밖의 설정",
   "settingsTransfer.egress.allow": "허용 주소",
@@ -93,7 +94,7 @@ export const settingsTransferKo = {
   "settingsTransfer.note.private_address": "사설 주소",
   "settingsTransfer.note.all_tools": "도구 모두 허용",
   "settingsTransfer.note.more_tools": "기본보다 도구를 더 허용",
-  "settingsTransfer.note.widens_access": "바깥 접속을 넓힘",
+  "settingsTransfer.note.widens_access": "외부 사이트 접속을 넓힘",
   "settingsTransfer.zero":
     "{connection} 연결의 {models} 사용은 비용이 $0으로 기록됩니다. 파일에 그렇게 정해져 있습니다.",
   "settingsTransfer.why.different": "이 설치의 것과 다름: {fields}",
@@ -152,7 +153,7 @@ export const settingsTransferKo = {
   "settingsTransfer.bad.other": "파일을 살펴보지 못했습니다.",
   "settingsTransfer.done": "{count}개를 가져왔습니다.",
   "settingsTransfer.more": "다른 파일 가져오기",
-  "settingsTransfer.todo": "할 일이 남은 것",
+  "settingsTransfer.todo": "추가 설정 필요",
   "settingsTransfer.todo.hint": "마치기 전에는 에이전트가 쓸 수 없습니다.",
   "settingsTransfer.todo.lastFour": "원래 설치의 키 ••••{last4}",
   "settingsTransfer.todo.goKey": "키 넣으러 가기",
@@ -160,8 +161,8 @@ export const settingsTransferKo = {
   "settingsTransfer.todo.enterKey": "키 넣기",
   "settingsTransfer.todo.enterPrivateKey": "개인 키 넣기",
   "settingsTransfer.todo.for": "{id} {action}",
-  "settingsTransfer.ready": "바로 쓸 수 있는 것",
-  "settingsTransfer.notImported": "가져오지 않은 것",
+  "settingsTransfer.ready": "바로 사용 가능",
+  "settingsTransfer.notImported": "가져오지 않은 항목",
   "settingsTransfer.key.hint": "저장하면 다시 볼 수 없습니다.",
   "settingsTransfer.key.api":
     "이 키로 서명한 요청이 가는 곳을 확인하세요. {api}",
@@ -206,12 +207,14 @@ export const settingsTransferEn: Record<
   keyof typeof settingsTransferKo,
   string
 > = {
-  "settingsTransfer.title": "Export & import",
+  "settingsTransfer.rowHint":
+    "Download this workspace's settings as a file, or import another installation's.",
+  "settingsTransfer.open": "Export or import",
   "settingsTransfer.export": "Export",
   "settingsTransfer.download": "Download settings file",
   "settingsTransfer.downloading": "Preparing the file…",
   "settingsTransfer.downloaded": "Downloaded {file}.",
-  "settingsTransfer.in": "In the file",
+  "settingsTransfer.in": "Included",
   "settingsTransfer.in.connections": "Connections to models: {count}",
   "settingsTransfer.in.connections.hint": "Address, models and prices",
   "settingsTransfer.in.repositories": "Repositories: {count}",
@@ -228,18 +231,17 @@ export const settingsTransferEn: Record<
   "settingsTransfer.in.settings": "Other settings: {count}",
   "settingsTransfer.in.settings.hint":
     "What you changed from the default, such as web search, allowed addresses and retention",
-  "settingsTransfer.in.asWritten":
-    "Paths in addresses and path rules, exactly as written",
+  "settingsTransfer.in.asWritten": "Address paths and path rules",
   "settingsTransfer.in.asWritten.hint":
     "A key written in one goes into the file too.",
   "settingsTransfer.in.asWritten.more": "What to check",
   "settingsTransfer.in.asWritten.hint.more":
     "Before you hand the file over, check the paths in the addresses of model connections, repositories (their GitHub API address too) and MCP servers, the path rules of API connections and allowed addresses, and the fake key prefix set on an API connection.",
-  "settingsTransfer.out": "Not in the file",
+  "settingsTransfer.out": "Not included",
   "settingsTransfer.out.secrets": "Saved keys, tokens and sign-ins",
   "settingsTransfer.out.secrets.hint":
     "Enter them again on the installation that imports the file. The last four characters of a model connection's key are written in the file.",
-  "settingsTransfer.out.query": "What follows the ? in an MCP server's address",
+  "settingsTransfer.out.query": "Query of an MCP server address",
   "settingsTransfer.out.query.hint":
     "Enter it when you connect the server on the installation that imports the file.",
   "settingsTransfer.out.inactive":
@@ -247,7 +249,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.out.rest":
     "Agents, teams, members, skills, and this installation's own addresses and app connections",
   "settingsTransfer.import": "Import",
-  "settingsTransfer.pick.title": "A settings file from another installation",
+  "settingsTransfer.pick.title": "Settings file",
   "settingsTransfer.pick.hint":
     "Nothing changes until you confirm, and existing settings are never overwritten.",
   "settingsTransfer.pick": "Choose file",
@@ -264,11 +266,11 @@ export const settingsTransferEn: Record<
     "Nothing to add. Left out: {left}, for the reasons below.",
   "settingsTransfer.moved":
     "Settings here changed after the check, so nothing was imported. This is the new result.",
-  "settingsTransfer.leave": "Left out",
+  "settingsTransfer.leave": "To remove",
   "settingsTransfer.leave.hint":
     "Existing settings are never overwritten. To use the file's version, change it here yourself.",
   "settingsTransfer.add": "To add",
-  "settingsTransfer.kept": "Already here and left as is: {count}",
+  "settingsTransfer.kept": "Unchanged: {count}",
   "settingsTransfer.kept.hint":
     "If the file has other models, prices or tool permissions for these, this installation keeps its own.",
   "settingsTransfer.kept.on": "Kept",
@@ -278,7 +280,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.column.address": "Address",
   "settingsTransfer.column.addressOrValue": "Address or value",
   "settingsTransfer.column.then": "After import",
-  "settingsTransfer.column.why": "Why",
+  "settingsTransfer.column.why": "Reason",
   "settingsTransfer.column.state": "Status",
   "settingsTransfer.column.value": "In the file",
   "settingsTransfer.column.now": "Here now",
@@ -286,7 +288,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.kind.repository": "Repository",
   "settingsTransfer.kind.mcp_server": "MCP server",
   "settingsTransfer.kind.api_connection": "API connection",
-  "settingsTransfer.kind.egress": "Outside access",
+  "settingsTransfer.kind.egress": "Website access",
   "settingsTransfer.kind.masking_rule": "Masking rule",
   "settingsTransfer.kind.setting": "Other settings",
   "settingsTransfer.egress.allow": "Allowed address",
@@ -303,7 +305,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.note.private_address": "Private address",
   "settingsTransfer.note.all_tools": "All tools allowed",
   "settingsTransfer.note.more_tools": "Allows more tools than the default",
-  "settingsTransfer.note.widens_access": "Widens outside access",
+  "settingsTransfer.note.widens_access": "Widens website access",
   "settingsTransfer.zero":
     "Use of {models} on {connection} is recorded at $0, as the file sets it.",
   "settingsTransfer.why.different": "Differs from the one here: {fields}",
@@ -369,7 +371,7 @@ export const settingsTransferEn: Record<
   "settingsTransfer.bad.other": "The file could not be checked.",
   "settingsTransfer.done": "Imported: {count}.",
   "settingsTransfer.more": "Import another file",
-  "settingsTransfer.todo": "Still to do",
+  "settingsTransfer.todo": "Needs setup",
   "settingsTransfer.todo.hint": "Agents cannot use these until you finish.",
   "settingsTransfer.todo.lastFour":
     "Key on the source installation ••••{last4}",
@@ -425,12 +427,14 @@ export const settingsTransferJa: Record<
   keyof typeof settingsTransferKo,
   string
 > = {
-  "settingsTransfer.title": "設定の書き出し・取り込み",
+  "settingsTransfer.rowHint":
+    "このワークスペースの設定をファイルに書き出すか、別のインストールのファイルから取り込みます。",
+  "settingsTransfer.open": "書き出し・取り込み",
   "settingsTransfer.export": "書き出し",
   "settingsTransfer.download": "設定ファイルをダウンロード",
   "settingsTransfer.downloading": "ファイルを作成しています…",
   "settingsTransfer.downloaded": "{file} をダウンロードしました。",
-  "settingsTransfer.in": "ファイルに入るもの",
+  "settingsTransfer.in": "含まれる項目",
   "settingsTransfer.in.connections": "モデル接続 {count}件",
   "settingsTransfer.in.connections.hint": "アドレス、モデル一覧、単価",
   "settingsTransfer.in.repositories": "リポジトリ {count}件",
@@ -447,25 +451,24 @@ export const settingsTransferJa: Record<
   "settingsTransfer.in.settings": "その他の設定 {count}件",
   "settingsTransfer.in.settings.hint":
     "Web 検索、許可アドレス、保管期間など、既定値から変えたもの",
-  "settingsTransfer.in.asWritten":
-    "アドレスのパスとパスのルールは、書かれたまま",
+  "settingsTransfer.in.asWritten": "アドレスのパスとパスのルール",
   "settingsTransfer.in.asWritten.hint":
     "その中にキーがあれば、ファイルにも入ります。",
   "settingsTransfer.in.asWritten.more": "確認する所",
   "settingsTransfer.in.asWritten.hint.more":
     "ファイルを渡す前に、モデル接続、リポジトリ（GitHub API のアドレスを含む）、MCP サーバーのアドレスのパス、API 接続と許可アドレスのパスのルール、API 接続に決めた偽のキーの先頭部分を確認してください。",
-  "settingsTransfer.out": "ファイルに入らないもの",
+  "settingsTransfer.out": "含まれない項目",
   "settingsTransfer.out.secrets": "登録したキー、トークン、ログイン情報",
   "settingsTransfer.out.secrets.hint":
     "取り込んだインストール環境で入力し直します。モデル接続のキーは、末尾4文字がファイルに記載されます。",
-  "settingsTransfer.out.query": "MCP サーバーのアドレスの ? より後ろ",
+  "settingsTransfer.out.query": "MCP サーバーのアドレスのクエリ",
   "settingsTransfer.out.query.hint":
     "取り込んだインストール環境でサーバーを接続するときに入力します。",
   "settingsTransfer.out.inactive": "オフにした接続と外したリポジトリ",
   "settingsTransfer.out.rest":
     "エージェント、チーム、メンバー、スキル、このインストール環境のアドレスとアプリ連携",
   "settingsTransfer.import": "取り込み",
-  "settingsTransfer.pick.title": "別のインストール環境の設定ファイル",
+  "settingsTransfer.pick.title": "設定ファイル",
   "settingsTransfer.pick.hint":
     "確認するまで何も変わらず、既存の設定は上書きしません。",
   "settingsTransfer.pick": "ファイルを選択",
@@ -482,11 +485,11 @@ export const settingsTransferJa: Record<
     "追加するものはありません。{left}件を除きました。理由は下にあります。",
   "settingsTransfer.moved":
     "確認のあとにこのインストール環境の設定が変わったため、何も取り込みませんでした。確認し直した結果です。",
-  "settingsTransfer.leave": "除くもの",
+  "settingsTransfer.leave": "削除される項目",
   "settingsTransfer.leave.hint":
     "既存の設定は上書きしません。ファイルの内容を使うには、このインストール環境で直接変更してください。",
-  "settingsTransfer.add": "追加するもの",
-  "settingsTransfer.kept": "既にあるためそのままにするもの {count}件",
+  "settingsTransfer.add": "追加される項目",
+  "settingsTransfer.kept": "変更なし {count}件",
   "settingsTransfer.kept.hint":
     "モデル一覧、単価、ツールの権限がファイルと違っても、このインストール環境のものをそのまま使います。",
   "settingsTransfer.kept.on": "そのまま",
@@ -504,7 +507,7 @@ export const settingsTransferJa: Record<
   "settingsTransfer.kind.repository": "リポジトリ",
   "settingsTransfer.kind.mcp_server": "MCP サーバー",
   "settingsTransfer.kind.api_connection": "API 接続",
-  "settingsTransfer.kind.egress": "外部アクセス",
+  "settingsTransfer.kind.egress": "外部サイトへのアクセス",
   "settingsTransfer.kind.masking_rule": "マスキングルール",
   "settingsTransfer.kind.setting": "その他の設定",
   "settingsTransfer.egress.allow": "許可アドレス",
@@ -521,7 +524,7 @@ export const settingsTransferJa: Record<
   "settingsTransfer.note.private_address": "プライベートアドレス",
   "settingsTransfer.note.all_tools": "すべてのツールを許可",
   "settingsTransfer.note.more_tools": "既定より多くのツールを許可",
-  "settingsTransfer.note.widens_access": "外部アクセスが広がる",
+  "settingsTransfer.note.widens_access": "外部サイトへのアクセスが広がる",
   "settingsTransfer.zero":
     "{connection} 接続の {models} の利用は $0 で記録されます。ファイルでそう設定されています。",
   "settingsTransfer.why.different":
@@ -585,7 +588,7 @@ export const settingsTransferJa: Record<
   "settingsTransfer.bad.other": "ファイルを確認できませんでした。",
   "settingsTransfer.done": "{count}件を取り込みました。",
   "settingsTransfer.more": "別のファイルを取り込む",
-  "settingsTransfer.todo": "まだ設定が必要なもの",
+  "settingsTransfer.todo": "追加設定が必要",
   "settingsTransfer.todo.hint": "完了するまでエージェントは使えません。",
   "settingsTransfer.todo.lastFour": "元のインストール環境のキー ••••{last4}",
   "settingsTransfer.todo.goKey": "キーの入力へ",
@@ -594,7 +597,7 @@ export const settingsTransferJa: Record<
   "settingsTransfer.todo.enterPrivateKey": "秘密鍵を入力",
   "settingsTransfer.todo.for": "{id} {action}",
   "settingsTransfer.ready": "すぐに使えるもの",
-  "settingsTransfer.notImported": "取り込まなかったもの",
+  "settingsTransfer.notImported": "取り込まなかった項目",
   "settingsTransfer.key.hint": "保存後は再表示できません。",
   "settingsTransfer.key.api":
     "このキーで署名したリクエストの送信先を確認してください。{api}",

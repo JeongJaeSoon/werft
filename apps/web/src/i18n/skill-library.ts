@@ -1,6 +1,4 @@
 export const skillLibraryKo = {
-  "skills.nav": "스킬 라이브러리",
-  "skills.title": "스킬 라이브러리",
   "skills.description":
     "새 버전은 올린 사람이 아닌 다른 오너가 승인해야 쓸 수 있습니다. 오너가 한 명뿐이면 그 사람이 승인합니다.",
   "skills.readOnly": "보기만 할 수 있습니다. 등록과 승인은 오너가 합니다.",
@@ -10,7 +8,7 @@ export const skillLibraryKo = {
   "skills.source.upload": "웹에서 업로드",
   "skills.source.github": "GitHub에서 가져옴",
   "skills.column.name": "이름",
-  "skills.column.latest": "최근 버전",
+  "skills.column.latest": "최신 버전",
   "skills.column.pending": "승인 대기",
   "skills.column.workspace": "워크스페이스 지정",
   "skills.versionLabel": "v{version} · {digest}",
@@ -48,8 +46,6 @@ export const skillLibraryKo = {
 } as const;
 
 export const skillLibraryEn = {
-  "skills.nav": "Skill library",
-  "skills.title": "Skill library",
   "skills.description":
     "A new version can be used once an owner other than the one who added it approves it. If there is only one owner, that person approves.",
   "skills.readOnly": "You can only view these. Owners register and approve.",
@@ -98,8 +94,6 @@ export const skillLibraryEn = {
 } as const satisfies Record<keyof typeof skillLibraryKo, string>;
 
 export const skillLibraryJa = {
-  "skills.nav": "スキルライブラリ",
-  "skills.title": "スキルライブラリ",
   "skills.description":
     "新しいバージョンは、追加した人とは別のオーナーが承認すると使えます。オーナーが 1 人だけの場合は、その人が承認します。",
   "skills.readOnly": "閲覧のみできます。登録と承認はオーナーが行います。",

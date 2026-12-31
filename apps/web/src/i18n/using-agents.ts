@@ -1,5 +1,5 @@
 export const usingAgentsKo = {
-  "usingAgents.title": "쓰는 에이전트",
+  "usingAgents.title": "사용 에이전트",
   "usingAgents.all": "모든 에이전트",
   "usingAgents.none": "없음",
   "usingAgents.more": "외 {count}개",
@@ -19,7 +19,7 @@ export const usingAgentsEn = {
 } as const satisfies Record<keyof typeof usingAgentsKo, string>;
 
 export const usingAgentsJa = {
-  "usingAgents.title": "使用しているエージェント",
+  "usingAgents.title": "使用エージェント",
   "usingAgents.all": "すべてのエージェント",
   "usingAgents.none": "なし",
   "usingAgents.more": "ほか{count}",

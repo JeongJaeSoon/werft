@@ -38,7 +38,7 @@ import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
 /**
- * The 팀 tab's head button for those who manage teams. The unsearched first
+ * The team page's head button for those who manage teams. The unsearched first
  * page of teams is the permission probe: a refused or failed one leaves no
  * list to add a team to.
  */
@@ -63,7 +63,7 @@ export function TeamCreateButton() {
 }
 
 /**
- * The 팀 tab's head button: a team's name in a dialog, then the new team.
+ * The team page's head button: a team's name in a dialog, then the new team.
  * `onCreated` gets the new team's name.
  */
 export function TeamCreateDialog({

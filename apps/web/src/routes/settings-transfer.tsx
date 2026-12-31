@@ -110,7 +110,6 @@ type Step =
       readonly plan: SettingsPlan;
     };
 
-/** Settings > System > Export & import. */
 export function SettingsTransferScreen() {
   const { t } = useI18n();
   const manages = useHasPermission("installation.settings.manage");
@@ -119,7 +118,7 @@ export function SettingsTransferScreen() {
       <Transfer />
     </ToastProvider>
   ) : (
-    <Page title={t("settingsTransfer.title")}>
+    <Page title={t("menu.settingsTransfer")}>
       <StatusScreen kind="forbidden" />
     </Page>
   );
@@ -167,7 +166,7 @@ function Transfer() {
       />
     );
   return (
-    <Page title={t("settingsTransfer.title")}>
+    <Page title={t("menu.settingsTransfer")}>
       {step.at === "done" ? (
         <Done
           step={step}
@@ -364,6 +363,7 @@ function ExportSection() {
       <div className="flex flex-wrap items-center gap-3 border-t pt-4">
         <Button
           type="button"
+          variant="outline"
           className="max-md:w-full"
           aria-disabled={download.isPending || undefined}
           busy={download.isPending && t("settingsTransfer.downloading")}
@@ -606,11 +606,10 @@ function ImportSection({
 
   const pick = (
     label: "settingsTransfer.pick" | "settingsTransfer.pick.other",
-    variant?: "outline",
   ) => (
     <Button
       type="button"
-      variant={variant}
+      variant="outline"
       disabled={apply.isPending}
       onClick={() => input.current?.click()}
     >
@@ -667,10 +666,10 @@ function ImportSection({
                     {t("settingsTransfer.retry")}
                   </Button>
                 ) : null}
-                {pick("settingsTransfer.pick.other", "outline")}
+                {pick("settingsTransfer.pick.other")}
               </>
             ) : (
-              pick("settingsTransfer.pick.other", "outline")
+              pick("settingsTransfer.pick.other")
             )
           }
         />
@@ -889,7 +888,7 @@ function Done({
   ] as const;
   return (
     <SectionNavLayout
-      label={t("settingsTransfer.title")}
+      label={t("menu.settingsTransfer")}
       groups={[
         {
           items: parts

@@ -19,8 +19,8 @@ export const budgetZeroKo = {
   "budgetZero.filterAll": "모든 예산",
   "budgetZero.filterZero": "예산 0 ({count})",
   "budgetZero.filterEmpty": "예산이 0인 에이전트가 없습니다.",
-  "budgetSpend.billed": "청구된 비용",
-  "budgetSpend.converted": "환산한 비용",
+  "budgetSpend.billed": "청구 비용",
+  "budgetSpend.converted": "환산 비용",
   "budgetSpend.convertedNote":
     "환산한 비용은 청구되지 않는 연결(구독, 사내)에서 쓴 것을 모델 정가로 셈한 값입니다. 실제로 돈이 더 나가지는 않지만 예산에서는 함께 뺍니다.",
   "budgetSpend.unpriced": "단가가 없어 예산에서 빠지지 않습니다",
@@ -89,8 +89,8 @@ export const budgetZeroJa: Record<keyof typeof budgetZeroKo, string> = {
   "budgetZero.filterAll": "すべての予算",
   "budgetZero.filterZero": "予算 0（{count}）",
   "budgetZero.filterEmpty": "予算が0のエージェントはありません。",
-  "budgetSpend.billed": "請求された費用",
-  "budgetSpend.converted": "換算した費用",
+  "budgetSpend.billed": "請求費用",
+  "budgetSpend.converted": "換算費用",
   "budgetSpend.convertedNote":
     "換算した費用は、請求のない接続（サブスクリプション、社内）の利用をモデルの定価で計算した値です。実際に追加の支払いはありませんが、同じ予算から差し引きます。",
   "budgetSpend.unpriced": "単価がないため、予算から差し引かれません",

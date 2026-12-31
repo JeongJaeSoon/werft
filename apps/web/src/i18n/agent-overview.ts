@@ -1,10 +1,5 @@
 export const agentOverviewKo = {
-  "agent.tabs.overview": "개요",
-  "agent.tabs.instructions": "모델과 지침",
-  "agent.tabs.runtime": "격리와 Docker",
-  "agent.tabs.budget": "예산",
-  "agent.tabs.permissions": "사람과 권한",
-  "agent.tabs.toHistory": "변경 이력으로",
+  "agent.tabs.toHistory": "{menu.history}으로",
   "agent.delete": "에이전트 삭제",
   "agent.deleteHint": "Slack 연결과 API 키도 끊깁니다. 지난 세션은 남습니다.",
   "agent.deleteTitle": "다음 에이전트를 삭제할까요? {name}",
@@ -32,7 +27,7 @@ export const agentOverviewKo = {
   "agent.newSession.messageRequired": "메시지를 입력하세요.",
   "agent.newSession.messageTooLong":
     "메시지가 너무 깁니다. {max}KB(UTF-8) 이하로 줄이세요. 한글은 한 글자가 3바이트입니다.",
-  "agent.newSession.share": "누가 보나",
+  "agent.newSession.share": "공개 범위",
   "agent.newSession.share.private": "나만 보기",
   "agent.newSession.share.workspace": "담당 팀이 보기",
   "agent.newSession.share.privateHint":
@@ -68,14 +63,14 @@ export const agentOverviewKo = {
   "agent.connections.off": "꺼짐",
   "agent.connections.channels": "채널 {count}",
   "agent.connections.repositories": "저장소 {count}",
-  "agent.ready.title": "켜기까지",
+  "agent.ready.title": "켜기 전 단계",
   "agent.ready.todo": "할 일 있음",
   "agent.ready.stepDone": "(완료)",
   "agent.ready.stepTodo": "(할 일)",
   "agent.ready.settings": "저장한 설정",
   "agent.ready.settingsDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.settingsTodo":
-    "모델과 지침에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
+    "{menu.instructions}에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "agent.ready.activate": "설정 쓰기",
   "agent.ready.notRunnable":
     "에이전트가 {status} 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",
@@ -89,12 +84,7 @@ export const agentOverviewKo = {
 };
 
 export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
-  "agent.tabs.overview": "Overview",
-  "agent.tabs.instructions": "Model and instructions",
-  "agent.tabs.runtime": "Isolation and Docker",
-  "agent.tabs.budget": "Budget",
-  "agent.tabs.permissions": "People and access",
-  "agent.tabs.toHistory": "Go to Change history",
+  "agent.tabs.toHistory": "Go to {menu.history}",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
     "Its Slack connection and API keys are cut too. Past sessions stay.",
@@ -124,7 +114,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.messageRequired": "Enter a message.",
   "agent.newSession.messageTooLong":
     "The message is too long. Keep it within {max} KB of UTF-8; letters outside ASCII take 2 to 4 bytes each.",
-  "agent.newSession.share": "Who can see it",
+  "agent.newSession.share": "Visibility",
   "agent.newSession.share.private": "Only me",
   "agent.newSession.share.workspace": "Responsible team",
   "agent.newSession.share.privateHint":
@@ -160,14 +150,14 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.connections.off": "Off",
   "agent.connections.channels": "Channels: {count}",
   "agent.connections.repositories": "Repositories: {count}",
-  "agent.ready.title": "Before it runs",
+  "agent.ready.title": "Setup steps",
   "agent.ready.todo": "Steps left",
   "agent.ready.stepDone": "(done)",
   "agent.ready.stepTodo": "(to do)",
   "agent.ready.settings": "Saved settings",
   "agent.ready.settingsDone": "Saved settings: {count}.",
   "agent.ready.settingsTodo":
-    "Under Model and instructions, pick a model connection and model and save to make the first settings.",
+    "Under {menu.instructions}, pick a model connection and model and save to make the first settings.",
   "agent.ready.activate": "Use the settings",
   "agent.ready.notRunnable":
     "The agent is {status}, so new sessions do not use it.",
@@ -180,12 +170,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
 };
 
 export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
-  "agent.tabs.overview": "概要",
-  "agent.tabs.instructions": "モデルと指示",
-  "agent.tabs.runtime": "分離と Docker",
-  "agent.tabs.budget": "予算",
-  "agent.tabs.permissions": "人と権限",
-  "agent.tabs.toHistory": "「変更履歴」へ移動",
+  "agent.tabs.toHistory": "「{menu.history}」へ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
   "agent.newSession": "このエージェントで新しいセッション",
@@ -196,7 +181,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.messageRequired": "メッセージを入力してください。",
   "agent.newSession.messageTooLong":
     "メッセージが長すぎます。UTF-8 で {max}KB 以内にしてください。日本語は 1 文字 3 バイトです。",
-  "agent.newSession.share": "表示できる人",
+  "agent.newSession.share": "公開範囲",
   "agent.newSession.share.private": "自分だけ",
   "agent.newSession.share.workspace": "担当チーム",
   "agent.newSession.share.privateHint":
@@ -232,14 +217,14 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.connections.off": "オフ",
   "agent.connections.channels": "チャンネル {count}",
   "agent.connections.repositories": "リポジトリ {count}",
-  "agent.ready.title": "有効にするまで",
+  "agent.ready.title": "開始前の手順",
   "agent.ready.todo": "残りの手順あり",
   "agent.ready.stepDone": "(完了)",
   "agent.ready.stepTodo": "(未完了)",
   "agent.ready.settings": "保存した設定",
   "agent.ready.settingsDone": "保存した設定が{count}件あります。",
   "agent.ready.settingsTodo":
-    "「モデルと指示」でモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
+    "「{menu.instructions}」でモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "agent.ready.activate": "設定を使う",
   "agent.ready.notRunnable":
     "エージェントが「{status}」のため、新しいセッションはこのエージェントを使いません。",
@@ -247,7 +232,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.sessions.empty":
     "このエージェントで作られたセッションのうち、表示できるものはありません。",
   "agent.sessions.when": "日時",
-  "agent.sessions.all": "このエージェントのセッションすべて",
+  "agent.sessions.all": "すべてのセッション",
   "agent.delete": "エージェントを削除",
   "agent.deleteHint":
     "Slack の接続と API キーも切れます。過去のセッションは残ります。",

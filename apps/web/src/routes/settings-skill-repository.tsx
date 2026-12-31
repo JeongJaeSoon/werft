@@ -631,7 +631,7 @@ function Repository({
     <PageBreadcrumb label={t("shell.breadcrumb")}>
       <PageBreadcrumbLink asChild>
         <Link to={SKILLS} search={{}} activeOptions={{ exact: true }}>
-          {t("skills.title")}
+          {t("menu.skills")}
         </Link>
       </PageBreadcrumbLink>
       <PageBreadcrumbLink asChild>

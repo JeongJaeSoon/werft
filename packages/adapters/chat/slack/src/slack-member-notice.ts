@@ -118,16 +118,16 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
           };
         case "login_method_linked":
           return {
-            title: "로그인 수단이 연결되었습니다",
-            body: `회원님 계정에 새 로그인 수단(${method(notice, "비밀번호")})이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 오너에게 알리세요.`,
-            link: "내 로그인 수단 열기",
+            title: "로그인 방법이 연결되었습니다",
+            body: `회원님 계정에 새 로그인 방법(${method(notice, "비밀번호")})이 연결되었습니다. 직접 한 일이 아니라면 바로 연결을 해제하고 워크스페이스 오너에게 알리세요.`,
+            link: "내 로그인 방법 열기",
             path: LOGIN_METHODS_PATH,
           };
         case "login_method_unlinked":
           return {
-            title: "로그인 수단의 연결이 해제되었습니다",
-            body: `회원님 계정에서 로그인 수단(${method(notice, "비밀번호")})의 연결이 해제되었습니다. 이제 이 수단으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 오너에게 알리세요.`,
-            link: "내 로그인 수단 열기",
+            title: "로그인 방법의 연결이 해제되었습니다",
+            body: `회원님 계정에서 로그인 방법(${method(notice, "비밀번호")})의 연결이 해제되었습니다. 이제 이 방법으로는 로그인할 수 없습니다. 직접 한 일이 아니라면 바로 워크스페이스 오너에게 알리세요.`,
+            link: "내 로그인 방법 열기",
             path: LOGIN_METHODS_PATH,
           };
         case "admin_added":

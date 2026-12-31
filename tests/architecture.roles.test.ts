@@ -43,7 +43,7 @@ const ROLES: Record<string, [count: number, what: string]> = {
     "which column of the matrix a cell is in",
   ],
   "apps/web/src/routes/team-directory.tsx": [
-    3,
+    1,
     "lists a team's managers first, with their badge",
   ],
   "apps/web/src/routes/team-members.tsx": [

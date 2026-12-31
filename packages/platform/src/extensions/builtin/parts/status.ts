@@ -8,6 +8,7 @@ import {
   agentWhereOf,
   agentWhoOf,
 } from "@werft-ai/contracts/agent-error";
+import { CONSOLE_NAMES } from "@werft-ai/contracts/console-menu";
 import { z } from "zod";
 import type { AuthorizationPolicy } from "../../../access-control/index.ts";
 import { agentMcpToolsShown } from "../../ports/agent-workspace-mcp-store.ts";
@@ -61,6 +62,8 @@ function setupOf(agentId: string) {
     menu: agentMenuOf(where),
     path: AGENT_WHERE[where].path.replace("{agent}", agentId),
   });
+  const own = agentMenuOf("own_accounts");
+  const { mcp } = CONSOLE_NAMES;
   return {
     githubApp: {
       ...screen("workspace_github"),
@@ -75,14 +78,14 @@ function setupOf(agentId: string) {
       first: screen("workspace_mcp"),
       ...screen("agent_mcp"),
       docs: docsOf("agents/mcp-servers"),
-      who: "This menu is where an agent manager connects the agent's own account. A person connects their own account of a server at `own_account`, and no manager does it for them.",
-      own_account: { menu: "My account > Linked accounts", path: "/account" },
+      who: `This menu is where ${agentWhoOf("agent_manager")} connects the agent's own account. A person connects their own account of a server at \`own_account\`, and no manager does it for them.`,
+      own_account: screen("own_accounts"),
     },
     ownMcp: {
       menu: {
-        en: "My account > Linked accounts > MCP servers",
-        ko: "내 계정 > 연동 계정 > MCP 서버",
-        ja: "アカウント > 連携アカウント > MCP サーバー",
+        en: `${own.en} > ${mcp.en}`,
+        ko: `${own.ko} > ${mcp.ko}`,
+        ja: `${own.ja} > ${mcp.ja}`,
       },
       path: "/account#linked-accounts",
       docs: docsOf("agents/assistant"),
