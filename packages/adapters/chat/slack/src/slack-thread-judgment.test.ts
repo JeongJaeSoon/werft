@@ -170,6 +170,7 @@ async function receive(options: {
     boundReplies: {
       progressShown: async () => false,
       stoppedWork: async () => options.stopped ?? null,
+      waitsForPerson: async () => false,
       hiddenWork: async () => null,
       hiddenByAdmin: async () => null,
       heldSince: async () => null,

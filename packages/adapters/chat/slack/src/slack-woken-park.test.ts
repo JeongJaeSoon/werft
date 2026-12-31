@@ -171,6 +171,7 @@ async function mention(
       progressShown: async () => false,
       repliedQuestion: () => Promise.resolve(null),
       stoppedWork: async () => parked,
+      waitsForPerson: async () => false,
       hiddenWork: async () => null,
       hiddenByAdmin: async () => null,
       heldSince: async () => null,
@@ -236,6 +237,33 @@ describe("a person's mention in the thread of work parked for an answer", () => 
     expect(sent).toHaveLength(1);
     expect(kept).toEqual([]);
   });
+});
+
+describe("a person's mention in the thread of work whose request is still up", () => {
+  const asked = (waits: boolean) =>
+    mention(
+      {},
+      {
+        boundReplies: {
+          stoppedWork: () => Promise.resolve(null),
+          waitsForPerson: () => Promise.resolve(waits),
+        },
+      },
+    );
+
+  test("is kept as its next turn, and they alone are told at once that it waits", () =>
+    asked(true).then(({ sent, notices }) => {
+      expect(sent).toHaveLength(1);
+      expect(notices).toMatchObject([
+        { notice: { message: "workWaitsInputHeld" }, slackUserId: "U1" },
+      ]);
+    }));
+
+  test("is told nothing where the work waits for nobody", () =>
+    asked(false).then(({ sent, notices }) => {
+      expect(sent).toHaveLength(1);
+      expect(notices).toEqual([]);
+    }));
 });
 
 describe("a person's mention that carries the replies a stop left unheard", () => {

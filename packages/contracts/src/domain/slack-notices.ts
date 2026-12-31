@@ -194,6 +194,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
   workPausedInputHeld:
     "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
+  // The same while it waits and is not paused yet.
+  workWaitsInputHeld:
+    "이 작업은 지금 승인이나 답을 기다리고 있어요. 이 메시지는 받아 뒀고, 그 요청에 답하면 이어서 처리해요.",
   // The channel's one line when an owner emergency-stops the agent there.
   emergencyStop: "에이전트 관리자나 오너가 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
@@ -660,6 +663,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
     workPausedInputHeld:
       "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
+    workWaitsInputHeld:
+      "この作業は今、承認か回答を待っています。このメッセージは受け取りました。そのリクエストに答えると、続けて処理します。",
     emergencyStop:
       "エージェント管理者かオーナーがこのエージェントを停止しました",
     workPausedEmergencyStop:
@@ -1030,6 +1035,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
     workPausedInputHeld:
       "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
+    workWaitsInputHeld:
+      "This task is waiting for someone to approve or answer its request. I've kept this message and take it once they do.",
     emergencyStop: "An agent manager or an owner stopped this agent",
     workPausedEmergencyStop:
       "This task was paused when an agent manager or an owner stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",

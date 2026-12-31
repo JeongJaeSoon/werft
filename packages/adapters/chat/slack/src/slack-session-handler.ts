@@ -2702,6 +2702,21 @@ export function createSlackSessionHandler(
           }),
         });
         await tellKept?.(appended);
+        // Its turn begins only once a person answers: whoever asks how it
+        // goes is told so now.
+        if (
+          tellKept === undefined &&
+          !fromBot &&
+          (await deps.boundReplies.waitsForPerson(joined))
+        ) {
+          await deps.notices.record({
+            ...here,
+            notice: { message: "workWaitsInputHeld" },
+            slackUserId: event.user,
+            reason: "work_waits",
+            onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:work_waits:${event.ts}`,
+          });
+        }
         if (sent.kept > 0) {
           deps.logger.info("Slack turn takes the replies a stop left unheard", {
             ...ids,
