@@ -15813,6 +15813,12 @@ export interface components {
                         kind: string;
                         session_ref: string | null;
                     };
+                    /** @description Present on a `result` that ends an answer the engine gave on its own after its turn, for example once background work ended. `running` is `true` while other background work of the session still runs, so the answer is news on the way and not the result. `failed` is `true` when background work failed since the engine's previous `result`, or the answer itself did. `ended_meanwhile` is `true` when background work ended while the answer was given, so another answer about it may follow. Absent from an older worker. */
+                    background?: {
+                        running: boolean;
+                        failed: boolean;
+                        ended_meanwhile: boolean;
+                    };
                     /**
                      * @description Present (`true`) on an event its attempt published while it had no turn open, for example an answer the engine gave on its own once background work ended. The envelope's `turn_id` then names the turn that attempt ended last, and the event came after that turn's `result`. Absent otherwise.
                      * @constant

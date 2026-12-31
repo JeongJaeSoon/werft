@@ -20,6 +20,7 @@ import {
   slackNoticeSaid,
   slackNoticeShown,
   slackNoticeText,
+  slackWerftWord,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
@@ -1078,7 +1079,10 @@ async function enqueueAfterTurnReply(
   >,
   reply: SurfaceAfterTurnReply,
 ): Promise<boolean> {
-  const said = finalReplyText(reply.events);
+  const said = reply.said
+    .map(finalReplyText)
+    .filter((words) => words !== "")
+    .join("\n\n");
   if (said === "") return false;
   const link_url = sessionUrl(deps.consoleOrigin, reply.sessionId);
   const locale = reply.locale ?? DEFAULT_USER_LOCALE;
@@ -1087,7 +1091,15 @@ async function enqueueAfterTurnReply(
     SLACK_AFTER_TURN_MENTIONS_REQUESTER && reply.requesterSlackUserId !== null
       ? reply.requesterSlackUserId
       : null;
-  const who = asker === null ? "" : mention(asker);
+  const lead = [
+    ...(asker === null ? [] : [mention(asker)]),
+    ...{
+      ended: [SLACK_OUTBOX_MESSAGES[locale].afterTurn],
+      running: [slackWerftWord(locale, "background")],
+      stopped: [slackWerftWord(locale, "backgroundCut")],
+      last: [],
+    }[reply.telling],
+  ].join(" ");
   const result = await deps.outbox.enqueue({
     workspaceId: reply.workspaceId,
     agentId: reply.agentId,
@@ -1100,7 +1112,7 @@ async function enqueueAfterTurnReply(
     sessionId: reply.sessionId,
     sessionLinkId: reply.sessionLinkId,
     body: {
-      text: `${who === "" ? "" : `${who} `}${SLACK_OUTBOX_MESSAGES[locale].afterTurn}\n\n${said}`,
+      text: [lead, said].filter((part) => part !== "").join("\n\n"),
       locale,
       ...(link_url === undefined ? {} : { link_url }),
       ...(asker === null ? {} : { mention_user_ids: [asker] }),

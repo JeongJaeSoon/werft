@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type ProgressNoteText,
   type ProgressStep,
+  SESSION_STATE_WORDS,
   SLACK_CHANNEL_THREAD_TS,
   SLACK_WERFT_LINE,
   type UserLocale,
@@ -242,6 +243,11 @@ describe("a thread's progress message", () => {
     ["done and closed", "closed:3", `마침 · ${UPDATED}`],
     ["failed or cut off", "idle:3:cut", `멈춤 · ${UPDATED}`],
     [
+      "done, and what it left on was stopped",
+      "idle:3:left_on",
+      `마침 · 켜 둔 배경 명령은 멈췄습니다. · ${UPDATED}`,
+    ],
+    [
       "stopped",
       `stopped:2:${NOW}~4`,
       `${at(NOW, "05:05")}에 멈췄어요 · 이어서 하려면 에이전트를 멘션하세요`,
@@ -302,6 +308,24 @@ describe("a thread's progress message", () => {
     expect(blocks?.[0]).toEqual(AT_WORK);
     expect(text).toContain(WORKING.now as string);
   });
+
+  test.each(["ko", "en", "ja"] as const)(
+    "%s: work that runs on behind its turn is at work, and can be stopped",
+    (locale) => {
+      const body = slackProgressBody({
+        row: row({ note: WORKING, state: "background:2:3^1~4" }),
+        locale,
+        nowSeconds: NOW,
+      });
+      expect(body.foot?.text).toStartWith(
+        `${SESSION_STATE_WORDS[locale].running} · ${SLACK_WERFT_LINE[locale].background} · `,
+      );
+      expect(body.progress?.stop).toBeDefined();
+      expect(
+        JSON.stringify(slackOutboxPresentation({ kind: "progress", body })),
+      ).toContain('"in_progress"');
+    },
+  );
 
   test("while it waits, the current step stands grey over the steps done, and nothing moves", async () => {
     for (const state of [
@@ -367,6 +391,9 @@ describe("a thread's progress message", () => {
       // All left: the first is the one it is at.
       expect(titles("running:1", "left", "left")).toEqual([at]);
       expect(titles("needs_input:1:question", "done", "now")).toEqual([past]);
+      expect(titles("background:1:0", "done", "done")).toEqual(
+        locale === "en" ? ["Steps done: 2"] : [past.replace("1", "2")],
+      );
       expect(titles("idle:1", "done", "done")).toEqual([all]);
       expect(titles("idle:1", "done", "now")).toEqual([finished]);
       for (const broken of ["idle:1:cut", `stopped:1:${NOW}`]) {

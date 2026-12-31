@@ -106,6 +106,7 @@ export function slackProgressState(state: string): {
 // The stages a person can stop: something runs, will, or is waited for.
 const STOPPABLE = new Set([
   "running",
+  "background",
   "queued",
   "reconnecting",
   "fresh",
@@ -205,6 +206,8 @@ function progressLine(
         ),
       };
     }
+    case "background":
+      return { text: line(say("running"), say("background"), updated) };
     case "needs_input":
       return detail === "permission"
         ? of("approvalWait", "approvalWaitOf", {}, updated)
@@ -237,7 +240,13 @@ function progressLine(
     case "source_deleted":
       return { text: line(say("sourceDeleted"), slackClock(nowSeconds)) };
     case "idle":
-      return { text: line(say("done"), updated) };
+      return {
+        text: line(
+          say("done"),
+          ...(detail === "left_on" ? [say("leftOnStopped")] : []),
+          updated,
+        ),
+      };
     case "closed":
       return {
         text:
@@ -294,9 +303,11 @@ function stepsShown(
     ? null
     : {
         line:
-          FINISHED.has(stage) && done.length < steps.length
-            ? words.finished
-            : words.done(done.length, steps.length),
+          stage === "background"
+            ? words.past(done.length)
+            : FINISHED.has(stage) && done.length < steps.length
+              ? words.finished
+              : words.done(done.length, steps.length),
         steps,
         done,
       };
@@ -330,6 +341,7 @@ const ENDED = new Set([
 ]);
 const AT_WORK = new Set([
   "running",
+  "background",
   "queued",
   "provider_wait",
   "capacity_wait",
