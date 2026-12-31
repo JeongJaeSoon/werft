@@ -27946,7 +27946,8 @@
                     "merge_off",
                     "review_off",
                     "not_own_pull_request",
-                    "agent_deleted"
+                    "agent_deleted",
+                    "mention_not_permitted"
                   ]
                 },
                 "created_at": {
@@ -31774,6 +31775,7 @@
               "review_pull_request",
               "dispatch_workflow",
               "rerun_workflow",
+              "github_mention",
               "attach_repository",
               "set_github_packages_token",
               "delete_github_packages_token",

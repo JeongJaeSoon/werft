@@ -140,6 +140,9 @@ export const GITHUB_REFUSAL_VALUES = [
   "not_own_pull_request",
   // The session's agent was deleted: nothing of its sessions is written.
   "agent_deleted",
+  // A comment on GitHub asked for the turn, and its writer may not do this:
+  // no write access to the repository, no linked account or no such agent.
+  "mention_not_permitted",
 ] as const;
 export const githubRefusalSchema = z.enum(GITHUB_REFUSAL_VALUES);
 
@@ -157,6 +160,7 @@ const GITHUB_POLICY_REFUSALS: ReadonlySet<GitHubRefusal> = new Set([
   "run_ref_unprovable",
   "not_own_pull_request",
   "agent_deleted",
+  "mention_not_permitted",
 ]);
 
 export function githubRefusalStatus(reason: unknown): 403 | 409 {

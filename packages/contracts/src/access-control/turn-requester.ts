@@ -63,6 +63,12 @@ export const pushRootSchema = z.object({
   requester_id: z.string().nullable(),
   requester_auth: z.unknown().nullable(),
   via: z.array(z.unknown()),
+  /**
+   * The comment on GitHub the work goes on for. The request may be another
+   * person's, so who wrote it is judged apart for a merge or a close; every
+   * turn that carries the root on keeps it.
+   */
+  mention_id: z.uuid().optional(),
 });
 export type PushRoot = z.infer<typeof pushRootSchema>;
 
@@ -162,6 +168,25 @@ export const requesterAuthSchema = z.discriminatedUnion("method", [
     root: pushRootSchema,
     ...carried,
   }),
+  // A person known by the GitHub account they linked: only ever the
+  // credential of a root, as GitHub logs nobody in here.
+  z.object({
+    method: z.literal("github_link"),
+    linked_account_id: z.uuid(),
+    linked_account_revision: revisionSchema,
+    ...carried,
+  }),
+  // Not a credential: a person called the agent in a comment on GitHub.
+  // `root` is whose permission the turn runs on: whoever first asked for the
+  // session's work, or the writer for a session the comment started.
+  z.object({
+    method: z.literal("github_mention"),
+    mention_id: z.uuid(),
+    root: pushRootSchema,
+    /** It asks for a change: rounds of fixing CI are counted anew. */
+    asks_change: z.literal(true).optional(),
+    ...carried,
+  }),
 ]);
 export type RequesterAuth = z.infer<typeof requesterAuthSchema>;
 
@@ -183,5 +208,6 @@ export const WOKEN_REQUESTER_METHODS = [
  */
 export const ROOTED_REQUESTER_METHODS: ReadonlySet<unknown> = new Set([
   "push_decision",
+  "github_mention",
   ...WOKEN_REQUESTER_METHODS,
 ]);

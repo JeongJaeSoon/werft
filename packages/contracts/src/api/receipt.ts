@@ -248,6 +248,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "review_pull_request",
   "dispatch_workflow",
   "rerun_workflow",
+  // A comment on GitHub that called an agent, and what came of it: who wrote
+  // it by GitHub's number, and where; never what it says.
+  "github_mention",
   // A session's agent attaching another repository mid-session.
   "attach_repository",
   // The workspace's GitHub Packages bot token and package allowlist; the
