@@ -218,6 +218,23 @@ describe("what cannot wait is posted while other work runs, and says that it doe
     await says(at, { running: true }, said("still going"));
     expect(await passes()).toEqual([]);
   });
+
+  test("the result, once by the agent's word only a server it left on still runs", async () => {
+    const at = await work();
+    await leavesWork(at);
+    await says(at, { running: true }, said("The build is done."));
+    expect(await passes()).toEqual([]);
+    await says(at, { running: true }, tells, said("24 tests passed."));
+    expect(await passes()).toEqual(inThread(at, "24 tests passed."));
+    // Not that background work ended: the server is on.
+    expect(await lastReply(at)).toBe(`${RUNNING}\n\n24 tests passed.`);
+    expect(await progress(at)).toBe(`${GOING} · ${RUNNING}`);
+
+    // The server went off with its worker's save: nothing is told twice.
+    await saved(at);
+    expect(await passes()).toEqual([]);
+    expect(await progress(at)).toBe(DONE);
+  });
 });
 
 describe("work that ends with no word of its end", () => {

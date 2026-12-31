@@ -190,7 +190,8 @@ Each channel's **Report mode** (`report_mode`) controls how session updates appe
 While background work still runs after a turn ended, the progress message stays at `In progress · Work is running in the background.` and becomes `Done` only once all of it ended. Work that was stopped or failed is not called `Done`. As long as any of it runs, what the agent says is not posted as a new message and only updates the progress message. In all three modes, these are posted as new messages:
 
 - The answer after all of the work ended.
-- While work still runs, a question to a person, a failure, or a result someone waits for. The message also says that other work still runs.
+- While work still runs, a question to a person or a failure. The message also says that work still runs in the background.
+- The result asked for, once it is in and only commands that never end, such as a server left on, still run. The agent judges which commands those are. The message says the same, and the progress message stays at `In progress`.
 - What someone asked to be told each time, such as "tell me every minute".
 - When the work stopped or its worker was gone without an answer about the end, the last thing the agent said before that.
 

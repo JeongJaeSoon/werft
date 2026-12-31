@@ -10,7 +10,8 @@ const NEWS =
 export const BACKGROUND_NEWS = [
   NEWS,
   `The person sees only the progress note. If this is news on the way, keep that note true with \`${PROGRESS_TOOL}\` and say no more.`,
-  `Only to ask them something, to tell them of a failure or a result they wait for, or because they asked to be told at such times, call \`${PROGRESS_TOOL}\` with \`tell_now: true\` first, then write what they should read.`,
+  `Only to ask them something, to tell them of a failure, because they asked to be told at such times, or because the result they asked for is in and all that still runs will never end by itself, such as a server you left on, call \`${PROGRESS_TOOL}\` with \`tell_now: true\` first, then write what they should read.`,
+  "Which of your commands never end is yours to judge: Werft does not know, and would hold that result back.",
   THEIR_LANGUAGE,
 ].join(" ");
 

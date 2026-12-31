@@ -72,7 +72,7 @@ const input = z.strictObject({
     .boolean()
     .optional()
     .describe(
-      "Only once your turn is over and background work still runs. What you write then is not posted while any of it runs; `true` posts the words you write after this call and calls the person who asked. Give it for a question to them, for a result they wait for, or for each time they asked to be told, never for news on the way.",
+      "Only once your turn is over and background work still runs: what you write then is not posted. `true` posts the words you write after this call and calls the person who asked. Give it for a question, a failure, each time they asked to be told, or the result once only what never ends, such as a server, still runs. Never for news on the way.",
     ),
 });
 
