@@ -150,13 +150,13 @@ export function createPostgresSlackSourceMarkStore(
    * `body` is the edited text as the judgment buffer holds one; `original`
    * the text as Slack wrote it, given for an agent the message itself may
    * still come to; `input` the text as that agent's turn would have it, null
-   * for one a turn takes none of.
+   * for one a turn takes none of, and `by` the Slack user who edited it.
    */
   markEdited(
     mark: SlackSourceMark,
     body?: string,
     original?: EditedOriginal,
-    input?: { agentId: string; text: string | null },
+    input?: { agentId: string; by: string | null; text: string | null },
   ): Promise<"recorded" | "deleted">;
   dropFile(file: Parameters<typeof dropSlackFile>[1]): Promise<void>;
 } {

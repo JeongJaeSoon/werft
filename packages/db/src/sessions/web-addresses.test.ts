@@ -1,21 +1,34 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { type Caller, messageOrigin } from "@werft-ai/platform";
 import { webAddressesIn } from "@werft-ai/system/web-addresses";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { deleteTopicContents } from "../conversations/topic-contents.ts";
 import { createPostgresWebTaskDrafts } from "../conversations/web-task-drafts.ts";
-import { createPostgresSessionPurge } from "../index.ts";
+import {
+  createPostgresSessionPurge,
+  createPostgresSessionStops,
+  createPostgresSessionUnitOfWork,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { webAddresses } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
+import { testWorkerGateway } from "../testing/gateway.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
-import { sendInput } from "../testing/sessions.ts";
+import {
+  claimLaunch,
+  sampleAppCatalog,
+  sendInput,
+} from "../testing/sessions.ts";
+import { TEST_MODEL } from "../testing/spec-pins.ts";
 import { testBox } from "../testing/web-address-key.ts";
 import type { WebAddressBox } from "./web-address-key.ts";
 import {
@@ -176,6 +189,156 @@ test("what goes into a session in no one's name, or another's, is not its person
     A,
   ]);
   expect(await came(A)).toBe("met");
+});
+
+/** The person's session, whose first turn is done, gone on with from Slack. */
+async function inSlack() {
+  const { sessionId, topicId, came } = await session();
+  const unit = createPostgresSessionUnitOfWork(db, testBox);
+  const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
+    work: createPostgresWorkerUnitOfWork(db, { secretKey: testBox }),
+  });
+  const { worker } = await claimLaunch(db, gateway, sessionId);
+  const takes = async () =>
+    (await gateway.nextInput(worker.principal, worker.scope)).input ?? null;
+  let saves = 0;
+  const ends = (turn: string) =>
+    gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: turn,
+      finalize_key: `${worker.scope.attempt_id}:${turn}`,
+      final_source_sequence: 0,
+      terminal: {
+        ...{ status: "completed", reason: null },
+        ...{ result: null, usage: null },
+      },
+      checkpoint: {
+        revision: saves++,
+        manifest_ref: `manifests/${sessionId}/${turn}`,
+        manifest_sha256: "c".repeat(64),
+      },
+    });
+  const accountOf = async (userId: string) => {
+    const [account] = await db
+      .select()
+      .from(schema.linkedAccounts)
+      .where(eq(schema.linkedAccounts.userId, userId));
+    if (account === undefined) throw new Error("no linked account");
+    return account;
+  };
+  const account = await accountOf(dm.userId);
+  const { caller } = work.effects(dm);
+  const principal = {
+    ...caller,
+    subject: {
+      ...caller.subject,
+      surface: { kind: "slack", channel_id: dm.channelId },
+    },
+    actor: {
+      ...caller.actor,
+      principal: { kind: "installation", id: world.installationId },
+      linkedAccount: { id: account.id, revision: account.revision },
+    },
+  } as unknown as Caller;
+  const says = async (message: string) => {
+    const ts = world.nextTs();
+    const { outcome } = await unit.appendInputAtomic({
+      principal,
+      callerSubject: principal.subject,
+      sessionId,
+      idempotencyKey: `${world.teamId}:${dm.channelId}:${ts}`,
+      payloadHash: ts,
+      channel: "slack",
+      origin: messageOrigin(
+        {
+          team_id: world.teamId,
+          channel_id: dm.channelId,
+          ts,
+          thread_ts: null,
+          permalink: null,
+        },
+        { topic: { topicId, engagement: "bound" } },
+      ),
+      message,
+      limits: { storageLimitBytes: 1e15 },
+    });
+    expect(outcome).toBe("accepted");
+    return ts;
+  };
+  expect((await takes())?.turn_id).toBe("1");
+  await ends("1");
+  return {
+    ...{ sessionId, account, accountOf, came, takes, ends, says },
+    stops: () =>
+      createPostgresSessionStops(db).cancelQueued({
+        principal,
+        sessionId,
+        idempotencyKey: randomUUID(),
+      }),
+    edits: (ts: string, text: string, by: string) =>
+      createPostgresSlackSourceMarkStore(db).markEdited(
+        {
+          workspaceId: world.workspaceId,
+          teamId: world.teamId,
+          channelId: dm.channelId,
+          ts,
+          at: new Date(Date.now() + 1000),
+        },
+        text,
+        undefined,
+        { agentId: world.agentId, by, text },
+      ),
+  };
+}
+
+test("[보안] an address its person put in by an edit is met once the request is given, and one taken out stays so", async () => {
+  const B = "https://b.example/more";
+  const one = await inSlack();
+  const ts = await one.says(`read ${A}`);
+  await one.stops();
+  await one.edits(ts, `read ${B}`, one.account.externalUserId);
+  expect(await one.came(B)).toBeNull();
+  await one.says("go on with it");
+  expect(await one.came(B)).toBeNull();
+  expect((await one.takes())?.message).toContain(`read ${B}`);
+  expect(await one.came(B)).toBe("met");
+  expect(await one.came(A)).toBe("met");
+});
+
+test("[보안] an edit by another keeps no address, nor one of a request that is not its person's", async () => {
+  const one = await inSlack();
+  const other = await one.accountOf((await world.person()).userId);
+  const ts = await one.says("read it");
+  await one.stops();
+  await one.edits(ts, `read ${A}`, other.externalUserId);
+  await one.says("go on with it");
+  expect((await one.takes())?.message).not.toContain(A);
+  expect(await one.came(A)).toBeNull();
+  await one.ends("3");
+
+  const theirs = await one.says("read this");
+  await one.stops();
+  await db.execute(sql`
+    UPDATE turns SET requester_id = ${other.userId},
+      requester_auth = jsonb_set(requester_auth, '{linked_account_id}',
+        to_jsonb(${other.id}::text))
+    WHERE session_id = ${one.sessionId}::uuid AND sequence = 4`);
+  await one.edits(theirs, `read ${A}`, other.externalUserId);
+  await one.says("go on with that");
+  expect((await one.takes())?.message).toContain(A);
+  expect(await one.came(A)).toBeNull();
+  expect(await kept(other.userId as string)).toEqual([]);
+});
+
+test("[보안] an edit of a request already begun keeps no address", async () => {
+  const one = await inSlack();
+  const ts = await one.says("read it");
+  expect((await one.takes())?.turn_id).toBe("2");
+  await one.edits(ts, `read ${A}`, one.account.externalUserId);
+  await one.ends("2");
+  await one.says("go on with it");
+  expect((await one.takes())?.message).not.toContain(A);
+  expect(await one.came(A)).toBeNull();
 });
 
 const kept = (personId: string) =>

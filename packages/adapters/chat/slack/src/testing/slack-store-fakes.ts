@@ -1446,7 +1446,7 @@ export function createMemorySlackSourceMarkStore() {
     Parameters<SlackSourceMarkStore["markEdited"]>[2]
   >[] = [];
   /** The text each edit handed over for the agent's turn, in order. */
-  const editedInputs: (string | null)[] = [];
+  const editedInputs: { by: string | null; text: string | null }[] = [];
   const droppedFiles: string[] = [];
   const keyOf = (mark: SlackSourceMark) =>
     [mark.workspaceId, mark.teamId, mark.channelId, mark.ts].join("|");
@@ -1461,7 +1461,9 @@ export function createMemorySlackSourceMarkStore() {
     async markEdited(mark, body, original, input) {
       const key = keyOf(mark);
       if (deleted.has(key)) return "deleted";
-      if (input !== undefined) editedInputs.push(input.text);
+      if (input !== undefined) {
+        editedInputs.push({ by: input.by, text: input.text });
+      }
       if (original !== undefined) editedOriginals.push(original);
       if (body !== undefined) editedBodies.push(body);
       const before = edited.get(key);

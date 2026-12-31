@@ -265,7 +265,13 @@ type DeliveredTurn = Pick<
 export type InputSources = Pick<
   SessionSourceParticipation,
   "lockedDeletedSource" | "directSourceEditedSince" | "inputReadable"
->;
+> & {
+  /** Told of each edited message that is given in place of its request's. */
+  gaveEdited?: (given: EditedWords) => void;
+};
+
+/** An edited request, and the person who asked for it and edited it. */
+export type EditedWords = { requesterId: string | null; text: string };
 
 /**
  * A turn's input as the engine is given it, read where the turn keeps it:
@@ -1141,9 +1147,13 @@ export async function cutOffInputEdited(
 async function editedInput(
   tx: Database,
   { sessionId, sequence }: CutOffTurn,
-): Promise<string | null> {
+): Promise<EditedWords | null> {
   const [turn] = await tx
-    .select({ text: turns.editedMessage })
+    .select({
+      text: turns.editedMessage,
+      requesterId: sql<string | null>`CASE WHEN ${turns.requesterKind} = 'user'
+        THEN ${turns.requesterId} END`,
+    })
     .from(turns)
     .where(
       and(
@@ -1152,7 +1162,9 @@ async function editedInput(
         neverGiven(sql.raw('"turns"')),
       ),
     );
-  return turn?.text ?? null;
+  return turn == null || turn.text === null
+    ? null
+    : { text: turn.text, requesterId: turn.requesterId };
 }
 
 /**
@@ -1179,8 +1191,10 @@ export async function readCutOff(
     });
     if (deleted !== null) return { skip: "deleted_source" };
     if (await cutOffInputEdited(tx, { ...cut, workspaceId }, sources)) {
-      const text = await editedInput(tx, cut);
-      return text === null ? { skip: "edited_source" } : { text };
+      const edited = await editedInput(tx, cut);
+      if (edited === null) return { skip: "edited_source" };
+      sources.gaveEdited?.(edited);
+      return { text: edited.text };
     }
   }
   const text = await turnInputText(tx, cut, sources);

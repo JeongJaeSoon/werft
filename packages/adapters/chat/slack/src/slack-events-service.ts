@@ -97,8 +97,11 @@ export interface SlackSourceMarkStore {
       conversationKey: string;
       authorUserId: string;
     },
-    /** The text as the agent's turn would have it; null where one would not. */
-    input?: { agentId: string; text: string | null },
+    /**
+     * The text as the agent's turn would have it; null where one would not.
+     * `by` is the Slack user who edited it, null where Slack did not say.
+     */
+    input?: { agentId: string; by: string | null; text: string | null },
   ): Promise<"recorded" | "deleted">;
   /** A file deleted in Slack: no message has it from here. */
   dropFile(file: {
@@ -447,6 +450,8 @@ type SourceChange = {
   ts: string;
   /** Slack's time of the delete (`event_ts`) or of the edit (`edited.ts`). */
   at: string | undefined;
+  /** The Slack user who made an edit. */
+  by?: string;
   /** An edit's new text, as the judgment buffer holds one. */
   text?: string;
   /** The message as it is after the edit, and its text as Slack wrote it. */
@@ -481,6 +486,7 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
   let kind: SourceChange["kind"];
   let ts: string | undefined;
   let at: string | undefined;
+  let by: string | undefined;
   let text: string | undefined;
   let original: SourceChange["original"];
   if (event.subtype === "message_deleted") {
@@ -492,7 +498,7 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
       | {
           subtype?: string;
           bot_id?: string;
-          edited?: { ts?: unknown } | null;
+          edited?: { ts?: unknown; user?: unknown } | null;
           ts?: unknown;
           text?: unknown;
           files?: unknown;
@@ -505,6 +511,7 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
     } else if (typeof inner?.edited === "object" && inner.edited !== null) {
       kind = "edited";
       at = tsOf(inner.edited.ts);
+      by = shortString(inner.edited.user);
       if (
         at !== undefined &&
         at === tsOf(previous?.edited?.ts) &&
@@ -540,6 +547,7 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
         channelId,
         ts,
         at,
+        ...(by === undefined ? {} : { by }),
         ...(text === undefined ? {} : { text }),
         ...(original === undefined ? {} : { original }),
       };
@@ -861,6 +869,7 @@ export function createSlackEventsService(deps: {
           ? deps.sourceMarks.markDeleted(mark)
           : deps.sourceMarks.markEdited(mark, change.text, waits, {
               agentId,
+              by: change.by ?? null,
               text: editedInputOf(change.text, resolved.botUserId),
             }),
       );

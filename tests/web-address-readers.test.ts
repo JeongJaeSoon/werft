@@ -32,7 +32,7 @@ test("[보안] what an assistant's session met on the web is read in these place
 // Each keeps or reads digests for the assistant, and throws there without the
 // box that opens their key.
 const KEYED =
-  /\bcreatePostgres(?:SessionUnitOfWork|PendingRequests|AssistantWebAddresses|WebReadStore|WebTaskDrafts|AssistantStore)\(\s*[\w.]+,?\s*\)/g;
+  /\bcreatePostgres(?:SessionUnitOfWork|WorkerUnitOfWork|PendingRequests|AssistantWebAddresses|WebReadStore|WebTaskDrafts|AssistantStore)\(\s*[\w.]+,?\s*\)/g;
 const WITHOUT_KEY: Record<string, string> = {
   "wiring/scheduled-work.ts": "finds the assistant",
   "wiring/slack-home.ts": "lists requests, and answers none",

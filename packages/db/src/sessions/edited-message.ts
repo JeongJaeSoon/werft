@@ -5,8 +5,9 @@ import { neverGiven } from "./unstarted-request.ts";
 /**
  * Keeps the edited text of a Slack message on the agent's turns made of that
  * message alone, while no engine was given them: the turn that is told of such
- * a request gives it as it is now. Null takes away an older edit's. Only for
- * the latest edit there is, however late this comes.
+ * a request gives it as it is now. Null takes away an older edit's, as does an
+ * edit by anyone but whoever asked: a request is told in its asker's own words.
+ * Only for the latest edit there is, however late this comes.
  */
 export async function keepEditedMessage(
   db: Database,
@@ -17,11 +18,17 @@ export async function keepEditedMessage(
     channelId: string;
     ts: string;
     at: Date;
+    /** The Slack user who edited it, where Slack said. */
+    by: string | null;
     text: string | null;
   },
 ): Promise<void> {
   await db.execute(sql`
-    UPDATE turns t SET edited_message = ${edit.text}::text
+    UPDATE turns t SET edited_message = CASE WHEN EXISTS (
+        SELECT 1 FROM linked_accounts la
+        WHERE la.id::text = t.requester_auth ->> 'linked_account_id'
+          AND la.external_user_id = ${edit.by}::text)
+      THEN ${edit.text}::text END
     FROM conversation_inputs i
     WHERE i.workspace_id = ${edit.workspaceId}::uuid
       AND i.agent_id = ${edit.agentId}::uuid

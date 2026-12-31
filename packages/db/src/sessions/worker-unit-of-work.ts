@@ -1447,7 +1447,7 @@ export function createPostgresWorkerUnitOfWork(
   options: Parameters<typeof heartbeatLane>[1] & {
     // A lane made outside, so its caller can read how many beats wait.
     beats?: BeatBatcher;
-    /** Makes a claim's API connection stand-ins; none without it. */
+    /** Makes a claim's API connection stand-ins; none without it. Opens the key for web addresses. */
     secretKey?: SecretBox | null;
     /** `LEAVES_UNSAVED` unless a test says otherwise. */
     leavesUnsaved?: boolean;
@@ -2088,13 +2088,9 @@ export function createPostgresWorkerUnitOfWork(
           const leaves = await leavesAtBoundary(tx, sources, boundary);
           if (leaves !== null) return { ...none, ...leaves };
         }
-        const handoff = await prepareTurnHandoff(tx, sources, {
-          session,
-          attempt,
-          turn,
-          redelivery,
-          now,
-        });
+        const box = options.secretKey;
+        const given = { session, attempt, turn, redelivery, now, box };
+        const handoff = await prepareTurnHandoff(tx, sources, given);
         if (handoff === "lease_expired") return { outcome: handoff };
         if (handoff === "revoked") return none;
         // Left queued: this worker goes, and the one started for the turn is

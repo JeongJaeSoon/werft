@@ -18,6 +18,7 @@ import { contextCoverage } from "./context-gap.ts";
 import { cancelQueuedInput } from "./control-unit-of-work.ts";
 import {
   deliveredTurnInput,
+  type EditedWords,
   type InputSources,
   workLeftUnsaved,
 } from "./cut-off-input.ts";
@@ -40,6 +41,8 @@ import { settleStatus } from "./session-events.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 import { nameTakenAlong, takenAlongLine } from "./taken-along.ts";
 import { talkToldFirst } from "./talk-told.ts";
+import type { WebAddressBox } from "./web-address-key.ts";
+import { keepSentAddresses } from "./web-addresses.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
@@ -190,14 +193,17 @@ export function unsavedMemoryLine(
  */
 export async function prepareTurnHandoff(
   tx: Database,
-  sources: HandoffSources,
+  of: HandoffSources,
   {
     session,
     attempt,
     turn: queued,
     redelivery,
     now,
+    box,
   }: {
+    /** For the web addresses in a request edited since, of the assistant's. */
+    box: WebAddressBox;
     session: SessionRow;
     attempt: AttemptRow;
     turn: typeof turns.$inferSelect;
@@ -205,6 +211,11 @@ export async function prepareTurnHandoff(
     now: Date;
   },
 ) {
+  const edited: EditedWords[] = [];
+  const sources: HandoffSources = {
+    ...of,
+    gaveEdited: (given) => edited.push(given),
+  };
   const { turn, judged } = redelivery
     ? { turn: queued, judged: queued }
     : await wokenTurnNow(tx, sources, session.workspaceId, queued);
@@ -300,6 +311,11 @@ export async function prepareTurnHandoff(
   // A source deletion can hold the input read past the end of the lease.
   if (!leaseHeld(attempt, await dbNow(tx))) return "lease_expired";
   if (!revoked) {
+    // Its asker's own words, as when it came, and only now that they are given.
+    for (const { requesterId, text } of edited) {
+      const asked = { sessionId: session.id, requesterId };
+      await keepSentAddresses(tx, box, asked, [text]);
+    }
     // A worker that was handed none reads none, whatever the turn may.
     const handed = held === "none" ? NO_MEMORY : memory;
     return { delivered, memory: handed, preface };

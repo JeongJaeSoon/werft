@@ -283,10 +283,14 @@ async function thread(begun: Place = "Slack") {
   });
   const deletes = (ts: string) => marks.markDeleted(markOf(ts));
   /** Slack tells the agent's app of an edit of the message, `seconds` from now. */
-  const edits = (ts: string, text: string | null, seconds = 0) =>
+  const edits = (
+    ts: string,
+    text: string | null,
+    seconds = 0,
+    by: string | null = `U${stage.linkedAccountId.slice(0, 8)}`,
+  ) =>
     marks.markEdited(markOf(ts, seconds), text ?? undefined, undefined, {
-      agentId: stage.agentId,
-      text,
+      ...{ agentId: stage.agentId, by, text },
     });
 
   expect((await takes())?.turn_id).toBe("1");
@@ -490,6 +494,20 @@ describe("a message in Slack", () => {
       `${EDITED_INPUT_LINE}\n\n${NEW_REQUEST_LINE}\n\ngo on with it`,
     );
   });
+
+  test.each(["U0ANOTHER", null])(
+    "[보안] edited by %p, who did not ask for it, is told to be edited alone",
+    async (by) => {
+      const at = await thread();
+      const ts = await at.says("make the table");
+      await at.stops["while it waited"]();
+      await at.edits(ts, "make the table in CSV", 10, by);
+      await at.says("go on with it");
+      expect((await at.takes())?.message).toBe(
+        `${EDITED_INPUT_LINE}\n\n${NEW_REQUEST_LINE}\n\ngo on with it`,
+      );
+    },
+  );
 
   test("[보안] edited, of a request made of several, does not stand for them all", async () => {
     const at = await thread();
