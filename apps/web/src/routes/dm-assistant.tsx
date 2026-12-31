@@ -14,7 +14,7 @@ import {
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useHasPermission } from "../auth/guard.tsx";
 import { RosterStateText } from "../components/agent-state.tsx";
@@ -28,7 +28,12 @@ import { OwnMemory, useOwnMemory } from "./agent-detail/memory-own.tsx";
 import { fillTalk } from "./dm-composer.tsx";
 import { DmRoutines } from "./dm-routines.tsx";
 import type { TalkAgent } from "./dm-talk-data.ts";
-import { DmTalkScreen, PrivateBar } from "./dm-talk-screen.tsx";
+import {
+  DmTalkScreen,
+  TalkPlace,
+  TalkThreads,
+  UnderPhoneName,
+} from "./dm-talk-screen.tsx";
 
 export type AssistantView = "routines" | "memory";
 
@@ -46,7 +51,6 @@ export function AssistantTalk({
   readonly listOpen: boolean;
 }): ReactNode {
   const { t, locale } = useI18n();
-  const [under, setUnder] = useState(false);
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const phone = useMediaQuery(PHONE_QUERY, false);
   const stop = assistant.emergency_stop;
@@ -62,29 +66,36 @@ export function AssistantTalk({
       face={<AgentFigure agent={assistant} className="size-10" />}
       title={t("assistant.mine")}
       state={held}
-      line={
-        <Text variant="sub" className="wrap-anywhere">
-          {t("assistant.about")}
-        </Text>
+      line={<TalkPlace agentId={assistant.id} about={t("assistant.about")} />}
+      actions={
+        phone ? undefined : (
+          <>
+            {view === null ? <TalkThreads agentId={assistant.id} /> : null}
+            <AssistantGear />
+          </>
+        )
       }
-      actions={phone ? undefined : <AssistantGear />}
-      under={under && !phone}
     />
   );
-  const tabs = <AssistantTabs agentId={assistant.id} view={view} />;
+  // On a phone a thread takes the whole screen.
+  const covered = openThread !== null || listOpen;
   return (
     <PageFrame className={CHAT_FRAME}>
       {phone ? null : head}
-      {phoneHeaderSlot && openThread === null && !listOpen
+      {phoneHeaderSlot && !covered
         ? createPortal(
             <>
-              {held ? <span className="me-1">{held}</span> : null}
+              {view === null ? <TalkThreads agentId={assistant.id} /> : null}
               <AssistantGear phone={true} />
             </>,
             phoneHeaderSlot,
           )
         : null}
-      <div className="flex min-w-0 flex-col gap-2 pb-4 empty:hidden">
+      {covered ? null : <UnderPhoneName>{held}</UnderPhoneName>}
+      {phone && covered ? null : (
+        <AssistantTabs agentId={assistant.id} view={view} />
+      )}
+      <div className="flex min-w-0 flex-col gap-2 py-4 empty:hidden">
         {stop ? (
           <Text
             as="p"
@@ -104,23 +115,18 @@ export function AssistantTalk({
           openThread={openThread}
           listOpen={listOpen}
           head={phone ? head : null}
-          onUnder={setUnder}
-          tabs={tabs}
           first={<First assistant={assistant} />}
         />
       ) : (
-        <>
-          <PrivateBar tabs={tabs} />
-          <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 py-4">
-            <div className="mx-auto flex w-full min-w-0 max-w-240 flex-col gap-4">
-              {view === "routines" ? (
-                <DmRoutines />
-              ) : (
-                <AssistantMemory agent={agent} />
-              )}
-            </div>
+        <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 py-4 max-md:pt-0">
+          <div className="flex w-full min-w-0 max-w-240 flex-col gap-4">
+            {view === "routines" ? (
+              <DmRoutines />
+            ) : (
+              <AssistantMemory agent={agent} />
+            )}
           </div>
-        </>
+        </div>
       )}
     </PageFrame>
   );
@@ -149,8 +155,8 @@ function AssistantTabs({
   return (
     <LinkTabs
       aria-label={t("assistant.tabs")}
-      // The bar draws the line under them.
-      className="my-0 min-w-0 py-0 max-md:mx-0 [&>ul]:border-b-0 max-md:[&>ul]:px-0"
+      // The talk under them brings its own room.
+      className="flex-none md:my-0 md:pb-0"
     >
       {tab(null, t("assistant.tab.talk"))}
       {tab("routines", t("assistant.tab.routines"))}
@@ -206,7 +212,7 @@ function First({ assistant }: { readonly assistant: Assistant }) {
       className="m-auto flex w-full max-w-120 flex-col items-center gap-4 py-8 text-center"
     >
       <AgentFigure agent={assistant} className="size-16" />
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-2">
         <Text as="p" className="m-0">
           {t("assistant.first.hello")}
         </Text>

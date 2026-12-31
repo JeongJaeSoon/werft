@@ -1,6 +1,7 @@
 /** A person's own assistant: the talk with it, its routines and what it remembers. */
 export const assistantKo = {
   "assistant.mine": "내 비서",
+  "assistant.short": "내 비서",
   "assistant.name": "비서",
   "assistant.about": "내 계정으로 내 일을 돕습니다",
   "assistant.tabs": "내 비서의 탭",
@@ -89,6 +90,7 @@ export const assistantKo = {
 
 export const assistantEn: Record<keyof typeof assistantKo, string> = {
   "assistant.mine": "My assistant",
+  "assistant.short": "Assistant",
   "assistant.name": "Assistant",
   "assistant.about": "Helps with your work, using your accounts",
   "assistant.tabs": "My assistant's tabs",
@@ -180,6 +182,7 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
 
 export const assistantJa: Record<keyof typeof assistantKo, string> = {
   "assistant.mine": "マイアシスタント",
+  "assistant.short": "アシスタント",
   "assistant.name": "アシスタント",
   "assistant.about": "自分のアカウントで自分の仕事を手伝います",
   "assistant.tabs": "マイアシスタントのタブ",

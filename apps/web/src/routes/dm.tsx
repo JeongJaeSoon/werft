@@ -16,7 +16,6 @@ import {
   Text,
   useMediaQuery,
 } from "@werft-ai/ui";
-import { useState } from "react";
 import { createPortal } from "react-dom";
 import { assistantQuery } from "../api/assistant.ts";
 import { agentsQuery } from "../api/queries.ts";
@@ -31,7 +30,12 @@ import { aboutOf } from "./agents-phone.tsx";
 import { AssistantTalk, type AssistantView } from "./dm-assistant.tsx";
 import { useDmPanel } from "./dm-panel.tsx";
 import { useTalkStanding } from "./dm-talk-data.ts";
-import { DmTalkScreen } from "./dm-talk-screen.tsx";
+import {
+  DmTalkScreen,
+  TalkPlace,
+  TalkThreads,
+  UnderPhoneName,
+} from "./dm-talk-screen.tsx";
 
 export interface DmSearch {
   /** The thread open beside the talk. */
@@ -129,8 +133,6 @@ function AgentTalk({
   readonly listOpen: boolean;
 }) {
   const { t, locale } = useI18n();
-  // The conversation has gone under the head.
-  const [under, setUnder] = useState(false);
   const phoneHeaderSlot = usePhoneHeaderSlot();
   const phone = useMediaQuery(PHONE_QUERY, false);
   const { opener, phoneOpener, panel } = useDmPanel(agent);
@@ -144,15 +146,16 @@ function AgentTalk({
       face={<AgentFigure agent={agent} className="size-10" />}
       title={agent.name}
       state={standing}
-      line={
-        <Text variant="sub" className="wrap-anywhere">
-          {about.join(" · ")}
-        </Text>
-      }
-      under={under && !phone}
+      line={<TalkPlace agentId={agent.id} about={about.join(" · ")} />}
+      under={!phone}
       actions={
         <>
-          {phoneHeaderSlot ? null : opener}
+          {phoneHeaderSlot ? null : (
+            <>
+              <TalkThreads agentId={agent.id} />
+              {opener}
+            </>
+          )}
           {/* Only who may read the agent's page gets its summary. */}
           {agent.summary ? (
             <Button asChild={true} variant="outline">
@@ -172,13 +175,16 @@ function AgentTalk({
       {phoneHeaderSlot && openThread === null && !listOpen
         ? createPortal(
             <>
-              <span className="me-1 md:hidden">{standing}</span>
+              <TalkThreads agentId={agent.id} />
               {phoneOpener}
             </>,
             phoneHeaderSlot,
           )
         : null}
-      <div className="flex min-w-0 flex-col gap-2 pb-4 empty:hidden">
+      {openThread === null && !listOpen ? (
+        <UnderPhoneName>{standing}</UnderPhoneName>
+      ) : null}
+      <div className="flex min-w-0 flex-col gap-2 py-4 empty:hidden max-md:pt-2">
         {stop ? (
           <Text
             as="p"
@@ -197,7 +203,6 @@ function AgentTalk({
         openThread={openThread}
         listOpen={listOpen}
         head={phone ? head : null}
-        onUnder={setUnder}
       />
       {panel}
     </PageFrame>

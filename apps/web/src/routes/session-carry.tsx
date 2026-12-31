@@ -37,6 +37,7 @@ import {
 import {
   Button,
   ChatHead,
+  cn,
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
@@ -532,7 +533,10 @@ function NewCarried({
         onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard needs a stop to scroll it
         tabIndex={0}
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 md:pt-6"
+        className={cn(
+          "relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto pb-2 max-md:-mt-4 max-md:pt-4 md:pt-6",
+          under && "[mask-image:linear-gradient(transparent,#000_1rem)]",
+        )}
       >
         {phone ? head : null}
         {carried.data === undefined && carried.error ? (

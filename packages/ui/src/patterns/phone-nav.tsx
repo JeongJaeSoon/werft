@@ -29,6 +29,8 @@ export type PhoneHeaderProps = Omit<ComponentProps<"header">, "title"> & {
   readonly icon?: ReactNode;
   /** The page's title. The page's own `h1` should then not repeat it on a phone. */
   readonly title?: ReactNode;
+  /** Receives where a page puts a quiet line under its title. */
+  readonly underRef?: ((element: HTMLElement | null) => void) | undefined;
   /** `PhoneHeaderButton`s at the line's end. */
   readonly actions?: ReactNode;
 };
@@ -38,6 +40,7 @@ export function PhoneHeader({
   back,
   icon,
   title,
+  underRef,
   actions,
   className,
   ...props
@@ -61,11 +64,19 @@ export function PhoneHeader({
           {icon}
         </span>
       ) : null}
-      <span
-        data-slot="phone-header-title"
-        className="min-w-0 flex-1 truncate font-semibold text-part tracking-[-0.015em]"
-      >
-        {title}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span
+          data-slot="phone-header-title"
+          className="truncate font-semibold text-part tracking-[-0.015em] has-[+:not(:empty)]:leading-5"
+        >
+          {title}
+        </span>
+        {underRef ? (
+          <span
+            ref={underRef}
+            className="flex min-w-0 items-center gap-2 truncate text-caption text-muted-foreground leading-4 empty:hidden [&_*]:text-caption [&_*]:leading-4"
+          />
+        ) : null}
       </span>
       {actions ? (
         <span className="flex flex-none items-center gap-2">{actions}</span>
@@ -186,7 +197,7 @@ export function PhoneTab({
     ...child?.props,
     "data-slot": "phone-tab",
     className: cn(
-      "flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-caption text-subtle-foreground [--werft-text-xs:0.75rem] leading-4 no-underline",
+      "flex min-w-0 flex-col items-center justify-center gap-1 text-caption text-subtle-foreground [--werft-text-xs:0.75rem] leading-4 no-underline",
       "hover:no-underline aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text",
       FOCUS,
       className,

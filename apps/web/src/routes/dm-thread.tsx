@@ -112,7 +112,13 @@ export function OpenThread({
           actions:
             details && !phoneHeaderSlot ? (
               <Button asChild variant="outline" size="sm">
-                <RouterLink {...details}>{t("dm.talk.session")}</RouterLink>
+                <RouterLink
+                  {...details}
+                  aria-label={t("dm.talk.session")}
+                  title={t("dm.talk.session")}
+                >
+                  {t("dm.talk.details")}
+                </RouterLink>
               </Button>
             ) : null,
           fromList,
@@ -211,7 +217,7 @@ function ThreadWork({
 function ThreadPlace({ thread }: { readonly thread: DmThread }) {
   const { t } = useI18n();
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+    <span className="inline-flex flex-wrap items-center gap-x-1">
       <Lock aria-hidden="true" strokeWidth={1.5} className="size-3.5" />
       {t("dm.talk.mine")}
       {thread.slack_thread ? (

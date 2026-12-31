@@ -654,7 +654,7 @@ export function SessionDetail({
       }
       title={title}
       state={
-        <span className="flex items-center gap-1.5 text-description">
+        <span className="flex items-center gap-2 text-description">
           {standing}
         </span>
       }
@@ -748,7 +748,14 @@ export function SessionDetail({
           // Scroll anchoring would move a list resized at its end away from
           // it, and the scroll that causes reads as the reader's. What is wide
           // scrolls in a place of its own, never the conversation sideways.
-          className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 [overflow-anchor:none] md:pt-6"
+          // What has gone up fades before the line over it.
+          className={cn(
+            "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 [overflow-anchor:none]",
+            // It begins at a phone's line on top: a thumb needs that room to
+            // press the head's first line.
+            thread ? "pt-3" : "max-md:-mt-4 max-md:pt-4 md:pt-6",
+            under && "[mask-image:linear-gradient(transparent,#000_1rem)]",
+          )}
           onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         >
           {thread ? thread.lead : phone ? head : null}

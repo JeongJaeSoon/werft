@@ -1,12 +1,13 @@
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
 import { useFollowEnd } from "@werft-ai/react/components";
-import { Button } from "@werft-ai/ui";
+import { Button, cn } from "@werft-ai/ui";
 import {
   type ReactNode,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -24,7 +25,6 @@ export function DmScroll({
   read,
   head,
   lead,
-  onUnder,
   sought = null,
   onSought,
   foot,
@@ -39,8 +39,6 @@ export function DmScroll({
   readonly head?: ReactNode;
   /** Above the first message read, under the way to the earlier ones. */
   readonly lead?: ReactNode;
-  /** Whether messages have gone up out of the list. */
-  readonly onUnder?: (under: boolean) => void;
   /** A message to bring into view, earlier pages read until it is there. */
   readonly sought?: string | null;
   readonly onSought?: () => void;
@@ -50,6 +48,7 @@ export function DmScroll({
   const { t } = useI18n();
   const follow = useFollowEnd(scope, latest);
   const list = follow.element;
+  const [scrolled, setScrolled] = useState(false);
   const heightBefore = useRef<number | null>(null);
   const pages = read.data?.pages.length ?? 0;
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a page arrives
@@ -101,13 +100,20 @@ export function DmScroll({
       ) : null}
       <section
         ref={follow.ref}
-        onScroll={(event) => onUnder?.(event.currentTarget.scrollTop > 0)}
+        onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+        data-scrolled={scrolled || undefined}
         aria-label={t("dm.messages.title")}
         // A keyboard needs a stop to scroll it once it overflows.
         tabIndex={follow.scrollable ? 0 : -1}
         // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
         // this scroll: out of it they stretch the page past the window.
-        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2 [overflow-anchor:none]"
+        // What has gone up fades before the line over it.
+        // With a head in it, it begins at the line on top: a thumb needs that
+        // room to press the head's first line.
+        className={cn(
+          "relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-2 [overflow-anchor:none] data-scrolled:[mask-image:linear-gradient(transparent,#000_1rem)] md:pt-4",
+          head && "max-md:-mt-4 max-md:pt-4",
+        )}
       >
         {head}
         {read.hasNextPage ? (

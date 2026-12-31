@@ -210,7 +210,7 @@ export function TopicLead({
   const read = useTopic(agent.id, topicId);
   const messages = inOrder(read).filter(answeredHere);
   return (
-    <div className="flex flex-col gap-4 empty:hidden not-empty:pb-6">
+    <div className="flex flex-col gap-4 empty:hidden has-[>:not(:empty)]:pb-6">
       <HideLine topicId={topicId} />
       {read.isError ? (
         <LoadFailure

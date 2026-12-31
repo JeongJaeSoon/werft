@@ -44,14 +44,15 @@ export function TalkLayout({
     <div
       data-slot="talk-layout"
       data-side-open={sideOpen || undefined}
-      className="group/talk grid min-h-0 flex-1 grid-cols-1 talk-beside:grid-cols-[minmax(0,1fr)_var(--werft-layout-talk-threads-width)]"
+      className="group/talk grid min-h-0 flex-1 grid-cols-1 talk-beside:grid-cols-[calc(var(--werft-line-side)-3rem)_minmax(0,1fr)]"
     >
       <div className="flex min-h-0 min-w-0 flex-col talk-alone:group-data-side-open/talk:hidden">
         {children}
       </div>
       <section
         aria-label={t("talk.threads")}
-        className="mx-auto flex min-h-0 w-full min-w-0 max-w-240 flex-col talk-alone:not-group-data-side-open/talk:hidden talk-beside:mr-0 talk-beside:ml-6 talk-beside:w-auto talk-beside:border-l talk-beside:pl-6"
+        // The rule stands 24px before the line its words start on.
+        className="mx-auto flex min-h-0 w-full min-w-0 max-w-240 flex-col talk-alone:not-group-data-side-open/talk:hidden talk-beside:mr-0 talk-beside:ml-6 talk-beside:w-auto talk-beside:max-w-none talk-beside:border-l talk-beside:pl-[calc(1.5rem-1px)]"
       >
         {side}
       </section>
@@ -81,7 +82,7 @@ export function ThreadLine({
   return renderLink({
     "aria-label": t("talk.thread.open", { title }),
     "aria-current": open ? "true" : undefined,
-    className: `${TOUCH_CLASS} inline-flex min-h-6 min-w-0 max-w-full items-center gap-1.5 rounded-sm font-medium text-caption text-muted-foreground hover:text-foreground aria-[current]:text-link max-md:min-h-8`,
+    className: `${TOUCH_CLASS} inline-flex min-h-6 min-w-0 max-w-full items-center gap-2 rounded-sm font-medium text-caption text-muted-foreground hover:text-foreground aria-[current]:text-link max-md:min-h-8`,
     children: (
       <>
         <MessageSquare aria-hidden="true" className="size-3.5 flex-none" />
@@ -152,7 +153,7 @@ export function FromTalk({
   const passed = talk?.passed.get(turnId);
   if (talk === undefined || passed === undefined) return children;
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
+    <div className="flex min-w-0 flex-col gap-1">
       <div className={own ? "flex justify-end text-end" : CHAT_INDENT}>
         <PassedFromTalk moved={passed.moved} onSee={() => talk.onSee(turnId)} />
       </div>
@@ -219,7 +220,15 @@ export function ThreadList({
       </p>
     );
   return (
-    <div data-slot="talk-threads" className="flex flex-col gap-4 pt-2 pb-4">
+    <div
+      data-slot="talk-threads"
+      data-one-group={
+        !more && threads.every(({ group }) => group === threads[0]?.group)
+          ? ""
+          : undefined
+      }
+      className="group/threads flex flex-col gap-4 pt-1 pb-4"
+    >
       {GROUPS.map((group) => {
         const rows = threads.filter((thread) => thread.group === group);
         if (rows.length === 0) return null;
@@ -228,7 +237,8 @@ export function ThreadList({
             <h3
               id={`${headed}-${group}`}
               data-group={group}
-              className="m-0 mb-0.5 font-medium text-caption text-muted-foreground data-[group=waiting]:text-foreground"
+              // The column's own name says it for the one group there is.
+              className="m-0 mb-1 font-medium text-caption text-muted-foreground data-[group=waiting]:text-foreground md:group-data-one-group/threads:sr-only"
             >
               {t(`talk.group.${group}`)}
               {group === cut ? null : (
@@ -285,9 +295,12 @@ export function ThreadList({
  * there where the list covers the conversation.
  */
 export function ThreadsHead({
+  count,
   thread,
   renderBack,
 }: {
+  /** How many threads there are, where one group holds them all. */
+  readonly count?: number | undefined;
   readonly thread?:
     | {
         /** Absent until it is read, or when there is no such thread. */
@@ -316,7 +329,7 @@ export function ThreadsHead({
     // A phone has the name and the way back on the shell's own line.
     <header
       data-lined={thread?.line ? "" : undefined}
-      className="flex flex-none items-start gap-1 border-b py-2.5 max-md:not-data-lined:sr-only max-md:border-0 max-md:pt-0 max-md:pb-2"
+      className="flex flex-none items-start gap-1 pt-3 max-md:not-data-lined:sr-only max-md:pt-0 max-md:pb-2"
     >
       {thread || !beside ? (
         <Button
@@ -335,6 +348,11 @@ export function ThreadsHead({
           className="m-0 font-semibold text-part wrap-anywhere max-md:sr-only"
         >
           {thread?.title ?? t("talk.threads")}
+          {thread || !count ? null : (
+            <span className="ml-2 font-normal text-description text-muted-foreground tabular-nums">
+              {count}
+            </span>
+          )}
         </h2>
         {thread?.line ? (
           <div className="text-description text-muted-foreground">

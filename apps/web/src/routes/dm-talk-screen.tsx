@@ -6,15 +6,19 @@ import {
   ThreadsHead,
 } from "@werft-ai/react/blocks";
 import {
+  cn,
   EmptyState,
   Link,
   Skeleton,
   SlackMark,
   TALK_BESIDE_QUERY,
+  TOUCH_CLASS,
   useMediaQuery,
+  usePhonePlaces,
 } from "@werft-ai/ui";
 import { Lock } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { TopicHideRequest } from "../components/own-conversation-hiding.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -43,13 +47,9 @@ export function DmTalkScreen({
   openThread,
   listOpen,
   head,
-  onUnder,
-  tabs,
   first,
 }: {
   readonly agent: TalkAgent;
-  /** What else the page holds, on the bar over the talk. */
-  readonly tabs?: ReactNode;
   /** Stands in the talk until something is said in it. */
   readonly first?: ReactNode;
   readonly openThread: string | null;
@@ -57,67 +57,67 @@ export function DmTalkScreen({
   readonly listOpen: boolean;
   /** On a phone: scrolls away with the messages, first above them. */
   readonly head: ReactNode;
-  /** Whether messages have gone up out of the list. */
-  readonly onUnder: (under: boolean) => void;
 }) {
   const agentId = agent.id;
   const navigate = useNavigate();
   const beside = useMediaQuery(TALK_BESIDE_QUERY, true);
   const sideOpen = openThread !== null || listOpen;
   const [sought, setSought] = useState<string | null>(null);
-  const bar = <TalkBar agentId={agentId} tabs={tabs} />;
+  const { rows, whole } = useThreadRows(agentId);
+  const oneGroup = whole && rows.every(({ group }) => group === rows[0]?.group);
   useFocusBetween(openThread, listOpen);
   return (
-    <>
-      {head === null ? bar : null}
-      <TalkLayout
-        sideOpen={sideOpen}
-        side={
-          openThread === null ? (
-            <>
-              <ThreadsHead renderBack={toTalk(agentId)} />
-              {/* Room for what a row paints past its words. `basis-0`, not
-                  `flex-1`: the frame is as tall as this at least, and by a
-                  percentage it would be the whole list. */}
-              <div className="-mx-2 min-h-0 grow basis-0 overflow-y-auto px-2">
-                <DmThreadList agentId={agentId} />
-              </div>
-            </>
-          ) : (
-            <OpenThread
-              key={openThread}
-              agent={agent}
-              topicId={openThread}
-              fromList={listOpen}
-              onSee={(messageId) => {
-                setSought(messageId);
-                // The thread covers the talk: it has to go for it to be seen.
-                if (!beside)
-                  void navigate({ to: "/dm/$agentId", params: { agentId } });
-              }}
+    <TalkLayout
+      sideOpen={sideOpen}
+      side={
+        openThread === null ? (
+          <>
+            <ThreadsHead
+              count={oneGroup ? rows.length : undefined}
+              renderBack={toTalk(agentId)}
             />
-          )
-        }
-      >
-        <Talk
-          agent={agent}
-          openThread={openThread}
-          head={
-            head === null ? null : (
-              <>
-                {head}
-                <div className="sticky top-0 z-10 bg-background">{bar}</div>
-              </>
-            )
-          }
-          onUnder={onUnder}
-          sought={sideOpen && !beside ? null : sought}
-          onSought={() => setSought(null)}
-          first={first}
-        />
-      </TalkLayout>
-    </>
+            {/* Room for what a row paints past its words. `basis-0`, not
+                `flex-1`: the frame is as tall as this at least, and by a
+                percentage it would be the whole list. */}
+            <div className="-mx-2 min-h-0 grow basis-0 overflow-y-auto px-2">
+              <DmThreadList agentId={agentId} />
+            </div>
+          </>
+        ) : (
+          <OpenThread
+            key={openThread}
+            agent={agent}
+            topicId={openThread}
+            fromList={listOpen}
+            onSee={(messageId) => {
+              setSought(messageId);
+              // The thread covers the talk: it has to go for it to be seen.
+              if (!beside)
+                void navigate({ to: "/dm/$agentId", params: { agentId } });
+            }}
+          />
+        )
+      }
+    >
+      <Talk
+        agent={agent}
+        openThread={openThread}
+        head={head}
+        sought={sideOpen && !beside ? null : sought}
+        onSought={() => setSought(null)}
+        first={first}
+      />
+    </TalkLayout>
   );
+}
+
+/** The talk's threads read so far, and whether those are all. */
+function useThreadRows(agentId: string) {
+  const pages = useDmThreads(agentId).data?.pages ?? [];
+  return {
+    rows: pages.flatMap((page) => page.items),
+    whole: pages.at(-1)?.next_cursor === null,
+  };
 }
 
 /**
@@ -163,94 +163,82 @@ const toTalk =
     />
   );
 
-/** Whose talk this is, the way to it in Slack, and to its threads on a phone. */
-function TalkBar({
+/**
+ * The line under the talk's name: what the agent is for, that the reader alone
+ * sees the talk, and the way to it in Slack.
+ */
+export function TalkPlace({
   agentId,
-  tabs,
+  about,
 }: {
   readonly agentId: string;
-  readonly tabs: ReactNode;
+  readonly about: string;
 }) {
+  const { t } = useI18n();
   const slackUrl = useDmTalk(agentId).data?.pages[0]?.in_slack?.url;
-  const waiting = (useDmThreads(agentId).data?.pages ?? [])
-    .flatMap((page) => page.items)
-    .filter(({ group }) => group === "waiting").length;
+  // On a phone the line on top says whose it is, and stays.
+  const mine = usePhonePlaces() === null;
   return (
-    <PrivateBar tabs={tabs}>
-      <TalkBarLinks agentId={agentId} slackUrl={slackUrl} waiting={waiting} />
-    </PrivateBar>
-  );
-}
-
-/** Says that what is under it is the reader's alone; with `tabs`, at its end. */
-export function PrivateBar({
-  tabs,
-  children,
-}: {
-  readonly tabs: ReactNode;
-  readonly children?: ReactNode;
-}) {
-  const { t } = useI18n();
-  const mine = (
-    <span className="inline-flex flex-none items-center gap-1.5 font-medium text-control">
-      <Lock
-        aria-hidden="true"
-        strokeWidth={1.5}
-        className="size-4 text-muted-foreground"
-      />
-      {t("dm.talk.mine")}
-    </span>
-  );
-  return (
-    <div
-      data-slot="talk-bar"
-      // The pixel at the end keeps the button's edge inside the scroller.
-      className="flex min-h-10 flex-none items-center justify-between gap-3 border-b py-1.5 pr-px has-[>nav]:py-0"
-    >
-      {tabs ?? mine}
-      <span className="flex flex-none items-center gap-3">
-        {tabs ? mine : null}
-        {children}
-      </span>
-    </div>
-  );
-}
-
-function TalkBarLinks({
-  agentId,
-  slackUrl,
-  waiting,
-}: {
-  readonly agentId: string;
-  readonly slackUrl: string | undefined;
-  readonly waiting: number;
-}) {
-  const { t } = useI18n();
-  return (
-    <>
+    <span className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 text-description text-muted-foreground">
+      <span className="min-w-0 wrap-anywhere empty:hidden">{about}</span>
+      {mine ? <OnlyMe /> : null}
       {slackUrl === undefined ? null : (
         <Link
           href={slackUrl}
           target="_blank"
           newTabLabel={t("dm.newTab")}
-          className="inline-flex items-center gap-1.5 text-control text-muted-foreground"
+          className={cn(
+            TOUCH_CLASS,
+            "inline-flex items-center gap-2 whitespace-nowrap text-muted-foreground",
+          )}
         >
-          <span className="max-md:sr-only">{t("dm.slackLink")}</span>
           <SlackMark />
+          {t("dm.slackLink")}
         </Link>
       )}
-      <ThreadsButton
-        waiting={waiting}
-        renderLink={(link) => (
-          <RouterLink
-            to="/dm/$agentId"
-            params={{ agentId }}
-            search={{ threads: true }}
-            {...link}
-          />
-        )}
-      />
-    </>
+    </span>
+  );
+}
+
+function OnlyMe() {
+  const { t } = useI18n();
+  return (
+    <span className="inline-flex flex-none items-center gap-1 whitespace-nowrap">
+      <Lock aria-hidden="true" strokeWidth={1.5} className="size-3.5" />
+      {t("dm.talk.mine")}
+    </span>
+  );
+}
+
+/** The same under the name on a phone's line on top, after how the agent stands. */
+export function UnderPhoneName({ children }: { readonly children: ReactNode }) {
+  const place = usePhonePlaces()?.under;
+  return place
+    ? createPortal(
+        <>
+          {children}
+          <OnlyMe />
+        </>,
+        place,
+      )
+    : null;
+}
+
+/** The way to the threads where they have no column. */
+export function TalkThreads({ agentId }: { readonly agentId: string }) {
+  const { rows } = useThreadRows(agentId);
+  return (
+    <ThreadsButton
+      waiting={rows.filter(({ group }) => group === "waiting").length}
+      renderLink={(link) => (
+        <RouterLink
+          to="/dm/$agentId"
+          params={{ agentId }}
+          search={{ threads: true }}
+          {...link}
+        />
+      )}
+    />
   );
 }
 
@@ -258,7 +246,6 @@ function Talk({
   agent,
   openThread,
   head,
-  onUnder,
   sought,
   onSought,
   first,
@@ -267,7 +254,6 @@ function Talk({
   readonly first: ReactNode;
   readonly openThread: string | null;
   readonly head: ReactNode;
-  readonly onUnder: (under: boolean) => void;
   /** A message to bring into view. */
   readonly sought: string | null;
   readonly onSought: () => void;
@@ -308,7 +294,6 @@ function Talk({
       latest={`${last?.id ?? last?.sent_at ?? ""}/${turn?.id ?? ""}/${turn?.state ?? ""}`}
       read={read}
       head={head}
-      onUnder={onUnder}
       sought={sought}
       onSought={onSought}
       lead={

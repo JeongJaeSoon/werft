@@ -302,11 +302,19 @@ function AuthedShell() {
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
   const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null);
   const [titlePlace, setTitlePlace] = useState<HTMLElement | null>(null);
+  const [underPlace, setUnderPlace] = useState<HTMLElement | null>(null);
   const [tabsPlace, setTabsPlace] = useState<HTMLElement | null>(null);
   const places = useMemo(
     () =>
-      phone ? { title: titlePlace, actions: phoneSlot, tabs: tabsPlace } : null,
-    [phone, titlePlace, phoneSlot, tabsPlace],
+      phone
+        ? {
+            title: titlePlace,
+            under: underPlace,
+            actions: phoneSlot,
+            tabs: tabsPlace,
+          }
+        : null,
+    [phone, titlePlace, underPlace, phoneSlot, tabsPlace],
   );
   // Agents are drawn by the characters this list holds, on every screen.
   useQuery(agentsQuery(client));
@@ -334,6 +342,7 @@ function AuthedShell() {
             icon={head.own ? icon : null}
             slotRef={setPhoneSlot}
             titleRef={setTitlePlace}
+            underRef={setUnderPlace}
             // It has no sidebar to hold the button.
             starts={threadHead === null && startsConversations(pathname)}
           />
@@ -626,6 +635,7 @@ function ShellPhoneHeader({
   starts,
   slotRef,
   titleRef,
+  underRef,
 }: {
   readonly head: PhoneHead;
   readonly icon: ReactNode;
@@ -635,10 +645,13 @@ function ShellPhoneHeader({
   readonly slotRef: (element: HTMLElement | null) => void;
   /** Receives where a page under this one's list says its own title. */
   readonly titleRef: (element: HTMLElement | null) => void;
+  /** Receives where a page puts a quiet line under its title. */
+  readonly underRef: (element: HTMLElement | null) => void;
 }) {
   const { t } = useI18n();
   return (
     <PhoneHeader
+      underRef={underRef}
       back={
         head.back ? (
           <PhoneHeaderButton
@@ -721,7 +734,7 @@ type PhoneTabId = "inbox" | "agents" | "assistant" | "sessions" | "more";
 const PHONE_TABS = [
   { id: "inbox", to: "/inbox", label: "menu.inbox", icon: Inbox },
   { id: "agents", to: "/agents", label: "menu.agents", icon: Bot },
-  { id: "assistant", label: "assistant.mine", icon: LifeBuoy },
+  { id: "assistant", label: "assistant.short", icon: LifeBuoy },
   {
     id: "sessions",
     to: "/my-sessions",
