@@ -518,6 +518,23 @@ test("[보안] nobody is told of a conversation they may do nothing with that it
   );
 });
 
+test("[보안] one hidden in a private channel is not said to be hidden to an owner outside it", async () => {
+  const { sessionId } = await newThread(CHANNELS.owned);
+  const hidden = await hide(headersOf["an owner"], sessionId);
+  const { id } = hiddenConversationSchema.parse(await hidden.json());
+  const outside = headersOf["another owner"];
+  const answers = [
+    await send(outside, "GET", `${HIDDEN}/${id}`),
+    await send(outside, "POST", `${HIDDEN}/${id}/restore`, {}),
+    await send(outside, "DELETE", `${HIDDEN}/${id}/deletion`),
+  ];
+  expect(await Promise.all(answers.map(answerOf))).toEqual([
+    "NOT_FOUND",
+    "NOT_FOUND",
+    "owner_in_channel",
+  ]);
+});
+
 describe("an owner who deletes what they do not see", () => {
   const NAMES = { title: "a title nobody else reads", who: "Asker Of It" };
 
