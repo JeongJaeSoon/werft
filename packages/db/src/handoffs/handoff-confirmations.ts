@@ -1,5 +1,4 @@
 import {
-  authorizationSubjectSchema,
   type SessionId,
   WRITES_TO_AGENT,
   writingToAgent,
@@ -13,16 +12,12 @@ import {
   pendingRequests,
   sessions,
 } from "../schema.ts";
-import { ownAccountOf, spendCallApproval } from "../sessions/index.ts";
+import {
+  allowGiverOf,
+  ownAccountOf,
+  spendCallApproval,
+} from "../sessions/index.ts";
 import { ownAccountsHeldIn, ownAccountsReadIn } from "./own-account-reads.ts";
-
-/** The person an allow was given by; null for one that names none. */
-function giverOf(subject: unknown): string | null {
-  const read = authorizationSubjectSchema.safeParse(subject);
-  if (!read.success) return null;
-  const { actor_user_id, principal } = read.data;
-  return actor_user_id ?? (principal?.kind === "user" ? principal.id : null);
-}
 
 /** The agent the session writes to; null for a handoff that is not its own. */
 async function receiverOf(
@@ -87,7 +82,9 @@ async function allowedBy(
       ? shown.agent_id.toLowerCase() === agentId
       : taken.has(shown.handoff_id.toLowerCase());
   };
-  return new Set(rows.filter(named).map(({ subject }) => giverOf(subject)));
+  return new Set(
+    rows.filter(named).map(({ subject }) => allowGiverOf(subject)),
+  );
 }
 
 export function createHandoffConfirmationStore(
@@ -148,7 +145,7 @@ export function createHandoffConfirmationStore(
       });
       // One kept for the session's later calls was not given this one.
       if (approval.kind !== "spent") return null;
-      const userId = giverOf(approval.allow.subject);
+      const userId = allowGiverOf(approval.allow.subject);
       const [request] = await db
         .select({ payload: pendingRequests.payload })
         .from(pendingRequests)

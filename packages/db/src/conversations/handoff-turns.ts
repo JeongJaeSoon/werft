@@ -27,6 +27,7 @@ type HandingRow = {
   sources: StoredSourceSet | null;
   slack_subject: ConversationTurnSurfaceSubject | null;
   installation_id: string | null;
+  assistant: boolean;
   kind: "channel" | "dm";
   team_id: string | null;
   channel_id: string | null;
@@ -116,6 +117,8 @@ export function createPostgresConversationHandingStore(
         await db.execute(sql`
           SELECT t.requester_kind, t.requester_id, t.sources, t.slack_subject,
             t.slack_installation_id AS installation_id,
+            EXISTS (SELECT 1 FROM agents a
+              WHERE a.id = t.agent_id AND a.kind = 'assistant') AS assistant,
             p.kind, p.team_id, p.channel_id,
             ${channelKindOf(sql`c`)} AS channel_kind,
             (SELECT e.ts FROM conversation_engagements e
@@ -148,6 +151,7 @@ export function createPostgresConversationHandingStore(
       const told = await toldToTurn(db, turnId);
       return {
         ...ask,
+        assistant: row.assistant,
         place:
           row.kind === "dm" && row.installation_id === null
             ? "web_conversation"

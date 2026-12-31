@@ -75,7 +75,8 @@ export type HomeScheduled =
       kind: "routine";
       id: string;
       name: string;
-      channelId: string;
+      /** Null for one set with the assistant, which answers in its DM. */
+      channelId: string | null;
       schedule: RoutineSchedule;
       timeZone: string;
       paused: boolean;

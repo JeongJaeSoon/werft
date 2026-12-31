@@ -44,6 +44,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { assistantQuery } from "../api/assistant.ts";
 import { agentQuery, agentsQuery } from "../api/queries.ts";
 import { useCan, useMe, useScopeReason } from "../auth/guard.tsx";
 import { ReasonButton } from "../auth/reason-button.tsx";
@@ -428,6 +429,8 @@ function usePhoneHead(
     enabled: false,
   });
   const agents = useQuery({ ...agentsQuery(client), enabled: false });
+  const assistant = useQuery({ ...assistantQuery(client), enabled: false }).data
+    ?.assistant;
   const managedId = AGENT_PATH.exec(pathname)?.[1];
   const managed = useQuery({
     ...agentQuery(client, managedId === "new" ? "" : (managedId ?? "")),
@@ -452,6 +455,8 @@ function usePhoneHead(
   }
   if (managedId === "new")
     return { title: t("agents.newTitle"), own: true, back: "/agents" };
+  if (managedId === "assistant")
+    return { title: t("assistant.name"), own: true, back: "/agents" };
   const routineName = routine.data?.pages[0]?.routine.name;
   if (routinesOf && routineName && !routine.isError)
     return { title: routineName, own: true, back: { routinesOf } };
@@ -507,7 +512,10 @@ function usePhoneHead(
   if (DM_AGENT_PATH.test(pathname)) {
     // Read from the cache the screen fills, as a session's title is.
     const agentId = DM_AGENT_PATH.exec(pathname)?.[1];
-    const name = agents.data?.items.find((item) => item.id === agentId)?.name;
+    const name =
+      assistant?.id === agentId
+        ? t("assistant.mine")
+        : agents.data?.items.find((item) => item.id === agentId)?.name;
     return { title: name ?? t("dm.title"), own: true, back: "/dm" };
   }
   if (HIDDEN_CONVERSATION_PATH.test(pathname)) {

@@ -29,6 +29,12 @@ import {
 
 // A person's own DM with an agent as one talk, and the threads its work is in.
 
+/** What the talk's screens show of whom the person talks with: an agent, or their assistant. */
+export type TalkAgent = Pick<
+  AgentListItem,
+  "id" | "name" | "character" | "awaiting_budget" | "emergency_stop"
+>;
+
 type ThreadPage = ListDmThreadsResponse;
 
 const inWork = (pages: readonly ThreadPage[]) =>

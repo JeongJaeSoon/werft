@@ -467,4 +467,53 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   WEB_CONVERSATION: final(
     "Nothing was handed on: work is not handed on from a one-to-one conversation on the web.",
   ),
+
+  // The assistant's own tools: the web, and one person's routines.
+  ASSISTANT_HANDS_NOTHING: asksRequester(
+    "Nothing was handed on: you hand no work to other agents. The person can ask that agent themselves, once told which one to ask and what to ask it.",
+  ),
+  PAGE_ADDRESS_NOT_ONE: fixable(
+    "The page was not read: this is not the address of a web page, or it is too long or names a user, which no page is read at. Tell the person so when they need it.",
+  ),
+  PAGE_ANSWERED_NONE: told("outside", {
+    message: "The page was not read: its site answered with status {status}.",
+    next: ["stop"],
+    actor: "service",
+  }),
+  PAGE_ASKS_FIRST: fixable(
+    "The page was not read: {address} came from the answer of a connected tool or was led to from a page, so the person is asked before it is read. Call `read_web_page_confirmed` with exactly this address, and they are shown it. In a scheduled run nobody is asked: say in the result that it was not read.",
+  ),
+  PAGE_LEADS_ON: final(
+    "The page was not read: the address keeps leading to another one.",
+  ),
+  PAGE_NOT_ALLOWED: asksRequester(
+    "The page was not read: this person has not allowed this very address. An allow is for one read of the address they were shown. Tell them why it was not read, and that it is read once they write the address in the conversation.",
+  ),
+  PAGE_NOT_MET: fixable(
+    "The page was not read: this very address has not come up in this conversation. A web search can bring it up. Otherwise tell the person why it was not read, and that it is read once they write the address in the conversation.",
+  ),
+  PAGE_NOT_OPEN: told("forbidden", {
+    message:
+      "The page was not read: the owners of this Werft have not opened this address. No other way reaches it.",
+    next: ["ask_person"],
+    who: "workspace_owner",
+    where: "workspace_network",
+    actor: "werft",
+  }),
+  PAGE_NOT_TEXT: final(
+    "The page was not read: what is at this address is not text.",
+  ),
+  PAGE_UNREAD: told("unavailable", {
+    message:
+      "The page could not be read now. No other way reaches it, and the person can be told so.",
+    next: ["stop"],
+    reason: "unknown",
+  }),
+  ROUTINE_NOT_ASKED: asksRequester(
+    "Nothing changed: routines are changed only while you answer a message this person wrote themselves. Told what would change, they can ask for it.",
+  ),
+  ROUTINE_NOT_THEIRS: fixable(
+    "Nothing changed: this person has no such routine. `list_routines` says which they have.",
+  ),
+  ROUTINE_REFUSED: fixable("Nothing changed: {why}."),
 } as const;

@@ -3508,7 +3508,7 @@ describe("architecture", () => {
   // also picks up prose such as 'from "paused"' in comments; only a name that
   // resolves to an installed package is an import.
   test.each([
-    [runtimeCore, onlyOf("@werft-ai/contracts")],
+    [runtimeCore, onlyOf("@werft-ai/contracts", "@werft-ai/system")],
     [
       claudeAdapter,
       (name: string) =>

@@ -364,6 +364,26 @@ describe("ApprovalCard", () => {
     });
   });
 
+  test("what the assistant writes with a connected tool lies open from the start", () => {
+    const opened = (more: { read_whole?: true }) => {
+      const view = render(
+        <ApprovalCard
+          request={{ ...REQUEST, tool: "mcp__notes__keep", ...more }}
+          messages={MESSAGES}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+      const toggle = view.getByRole("button", { name: MESSAGES.input });
+      const open = toggle.getAttribute("aria-expanded");
+      view.unmount();
+      return open;
+    };
+    expect(opened({ read_whole: true })).toBe("true");
+    expect(opened({})).toBe("false");
+  });
+
   test("a post to the thread lies open from the start as it is written, and folds", async () => {
     const text = `The sales are up.\n${"Every line counts.\n".repeat(400)}End.`;
     const view = render(

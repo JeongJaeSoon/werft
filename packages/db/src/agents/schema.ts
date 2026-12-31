@@ -2,6 +2,7 @@ import {
   AGENT_CHARACTER_COLOR_VALUES,
   AGENT_CHARACTER_KIND_VALUES,
   AGENT_DESCRIPTION_MAX_LENGTH,
+  AGENT_KIND_VALUES,
   AGENT_STATUS_VALUES,
   CONVERSATION_ROLLOUT_VALUES,
   DEFAULT_SECURITY_LEVEL,
@@ -176,7 +177,15 @@ export const agents = pgTable(
      * harvested. On the row like `name`, so a change mints no version.
      */
     memoryAccess: text("memory_access").notNull().default("off"),
-    /** Its managers administer the agent. An agent is never without one. */
+    /**
+     * `assistant` is the workspace's one assistant, which every person has to
+     * themselves. Set at creation and never changed.
+     */
+    kind: text("kind").notNull().default("agent"),
+    /**
+     * Its managers administer the agent. The assistant's is an archived one
+     * with no people, which the insert's trigger gives it: read as no team.
+     */
     managingTeamId: uuid("managing_team_id").notNull(),
     /**
      * When a pass first saw the agent with no one live to administer it;
@@ -230,6 +239,18 @@ export const agents = pgTable(
       "agents_draft_check",
       sql`(${table.draftVersionId} IS NULL) = (${table.draftConnectionId} IS NULL) AND (${table.draftFailure} IS NULL OR ${table.draftVersionId} IS NOT NULL)`,
     ),
+    uniqueIndex("agents_one_assistant_idx")
+      .on(table.workspaceId)
+      .where(sql`${table.kind} = 'assistant' AND ${table.deletedAt} IS NULL`),
+    check(
+      "agents_kind_check",
+      sql`${table.kind} IN (${sql.raw(sqlList(AGENT_KIND_VALUES))})`,
+    ),
+    // It works with its person's own accounts and hands the rest to an agent.
+    check(
+      "agents_assistant_closed_check",
+      sql`${table.kind} <> 'assistant' OR (NOT ${table.githubEnabled} AND NOT ${table.packagesEnabled} AND ${table.dockerPolicy} = 'blocked')`,
+    ),
     foreignKey({
       name: "agents_managing_team_fk",
       columns: [table.workspaceId, table.managingTeamId],
@@ -240,6 +261,12 @@ export const agents = pgTable(
     // What agent_admins and api_keys reference, so neither can name another
     // workspace's agent.
     unique("agents_workspace_id_key").on(table.workspaceId, table.id),
+    // What a table only the assistant has rows in references.
+    unique("agents_workspace_id_kind_key").on(
+      table.workspaceId,
+      table.id,
+      table.kind,
+    ),
     foreignKey({
       name: "agents_active_release_fk",
       columns: [table.id, table.activeReleaseId],

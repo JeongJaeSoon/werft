@@ -20,6 +20,10 @@ export const MCP_RESERVED_SERVER_NAMES = [
  * it. Nothing turns it off, and no other MCP server takes its name.
  */
 export const WERFT_MCP_SERVER = "werft";
+/** Its tool that reads one web page, which the assistant's sessions have. */
+export const WEB_READ_TOOL = "read_web_page";
+/** The same for one address its person is shown and allows first. */
+export const CONFIRMED_WEB_READ_TOOL = "read_web_page_confirmed";
 /** Its tool that writes a session's progress note. */
 export const WERFT_PROGRESS_TOOL = "update_progress";
 /**

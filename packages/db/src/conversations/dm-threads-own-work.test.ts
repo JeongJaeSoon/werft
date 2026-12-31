@@ -129,6 +129,27 @@ test("a turn of the DM is told of each thread's own work, and of none where ther
   );
 });
 
+test("the assistant's DM shows, and is told of, each thread's own work too", async () => {
+  const assistant = await dmTalkWorld(db, { kind: "assistant" });
+  const its = dmWork(db, assistant);
+  const dm = await assistant.person();
+  const linked = await its.linkedThread(dm, "the notes");
+  await its.ended(linked.sessionId, 1, "notes written");
+  const idle = await dm.writeInSlack("hello", assistant.nextTs());
+  const { items } = await talks().threads({ ...own(assistant, dm), ...page });
+  expect(
+    new Map(items.map(({ id, session }) => [id, session?.id ?? null])),
+  ).toEqual(
+    new Map([
+      [linked.topicId, linked.sessionId],
+      [idle.topicId, null],
+    ] as [ConversationTopicId, never][]),
+  );
+  expect(await told(assistant, dm)).toEqual(
+    new Map([[linked.topicId as string, "notes written"]]),
+  );
+});
+
 test("what is written in a thread goes to its own work", async () => {
   const { dm, linked, idle, theirs } = await threads();
   const { items } = await talks().threads({ ...own(world, dm), ...page });

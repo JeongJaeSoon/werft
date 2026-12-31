@@ -127,7 +127,7 @@ describe("a start with no link app", () => {
     });
     const [made] = [...slack.state.apps.values()];
     expect(made?.manifest).toMatchObject({
-      display_information: { name: `${LINK_APP_COPY.namePrefix}Acme` },
+      display_information: { name: LINK_APP_COPY.ko.name },
       oauth_config: {
         redirect_urls: [
           LINK_REDIRECT,

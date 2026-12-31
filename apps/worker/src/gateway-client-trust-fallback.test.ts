@@ -116,6 +116,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       workspace_mcp_wide: true,
       workspace_mcp_ordered: true,
       workspace_mcp_sign_in_again: true,
+      workspace_mcp_asks: true,
       workspace_mcp_agent_account_off: true,
       qualified_extension_names: true,
       renamed_extension_plugins: true,
@@ -169,6 +170,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         workspace_mcp_ordered: true,
         workspace_mcp_sign_in_again: true,
+        workspace_mcp_asks: true,
         workspace_mcp_agent_account_off: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
@@ -210,6 +212,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         workspace_mcp_ordered: true,
         workspace_mcp_sign_in_again: true,
+        workspace_mcp_asks: true,
         workspace_mcp_agent_account_off: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
@@ -275,6 +278,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         workspace_mcp_ordered: true,
         workspace_mcp_sign_in_again: true,
+        workspace_mcp_asks: true,
         workspace_mcp_agent_account_off: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
@@ -316,6 +320,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         workspace_mcp_ordered: true,
         workspace_mcp_sign_in_again: true,
+        workspace_mcp_asks: true,
         workspace_mcp_agent_account_off: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
@@ -357,6 +362,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         workspace_mcp_ordered: true,
         workspace_mcp_sign_in_again: true,
+        workspace_mcp_asks: true,
         workspace_mcp_agent_account_off: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
@@ -509,6 +515,7 @@ describe("claim against a control-host older than a key the worker announces", (
         workspace_mcp_wide: true,
         workspace_mcp_ordered: true,
         workspace_mcp_sign_in_again: true,
+        workspace_mcp_asks: true,
         workspace_mcp_agent_account_off: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
@@ -550,6 +557,7 @@ describe("claim against a control-host older than a key the worker announces", (
         workspace_mcp_wide: true,
         workspace_mcp_ordered: true,
         workspace_mcp_sign_in_again: true,
+        workspace_mcp_asks: true,
         workspace_mcp_agent_account_off: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
@@ -585,6 +593,7 @@ describe("claim against a control-host older than a key the worker announces", (
     "workspace_mcp_wide",
     "workspace_mcp_ordered",
     "workspace_mcp_sign_in_again",
+    "workspace_mcp_asks",
     "qualified_extension_names",
     "renamed_extension_plugins",
     "werft_mcp",
@@ -607,8 +616,8 @@ describe("claim against a control-host older than a key the worker announces", (
     "contents_on_demand",
   ] as const;
 
-  test("the table of keys refused alone has twenty-five rows", () => {
-    expect(REFUSED_ALONE).toHaveLength(25);
+  test("the table of keys refused alone has twenty-six rows", () => {
+    expect(REFUSED_ALONE).toHaveLength(26);
   });
 
   test("a control-host that knows neither agent_memory_folders nor grant_folder is claimed again without both", async () => {

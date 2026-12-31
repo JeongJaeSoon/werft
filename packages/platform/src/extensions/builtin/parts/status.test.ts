@@ -318,6 +318,12 @@ const READERS = {
   "managing team alone": { alone: TEAMMATE },
   "manager alone": { alone: MANAGER },
   "owner alone": { alone: OWNER },
+  "assistant's person": { alone: MEMBER, assistantOf: MEMBER },
+  "assistant's person, in a run nobody asked for": {
+    alone: null,
+    assistantOf: MEMBER,
+  },
+  "assistant's person, an owner": { alone: OWNER, assistantOf: OWNER },
   "someone from outside": { alone: null, outsiders: true, opens: false },
   // Whatever else is said of them, someone from outside reads it too.
   "manager, and someone from outside": { alone: MANAGER, outsiders: true },
@@ -327,11 +333,20 @@ type Reader = keyof typeof READERS;
 const INSIDE = (Object.keys(READERS) as Reader[]).filter(
   (reader) => !reader.includes("outside"),
 );
-const MANAGERS: Reader[] = ["manager alone", "owner alone"];
+const MANAGERS: Reader[] = [
+  "manager alone",
+  "owner alone",
+  "assistant's person, an owner",
+];
 const TEAMS: Reader[] = [
   "added team alone",
   "managing team alone",
   ...MANAGERS,
+];
+/** Those the assistant works for, who are no owners. */
+const ASSISTED: Reader[] = [
+  "assistant's person",
+  "assistant's person, in a run nobody asked for",
 ];
 const OPENS = INSIDE.filter((reader) => !reader.includes("not all"));
 const EVERYONE = Object.keys(READERS) as Reader[];
@@ -353,7 +368,7 @@ const FIELDS: Record<string, readonly Reader[]> = {
   "connections.slack.channels": INSIDE,
   "connections.slack.channels.*": TEAMS,
   "connections.mcp_servers.servers": INSIDE,
-  "connections.mcp_servers.servers.*": TEAMS,
+  "connections.mcp_servers.servers.*": [...TEAMS, ...ASSISTED],
   "connections.mcp_servers.tools_off": INSIDE,
   "connections.skills.skills": INSIDE,
   "connections.skills.skills.*": TEAMS,
@@ -417,9 +432,9 @@ const WORDS: Record<string, readonly Reader[]> = {
   "acme/api": TEAMS,
   general: TEAMS,
   C0PUBLIC: TEAMS,
-  notion: TEAMS,
-  linear: TEAMS,
-  create_issue: TEAMS,
+  notion: [...TEAMS, ...ASSISTED],
+  linear: [...TEAMS, ...ASSISTED],
+  create_issue: [...TEAMS, ...ASSISTED],
   close_issue: MANAGERS,
   mute_alert: MANAGERS,
   "stays off until a person": INSIDE,
@@ -638,6 +653,86 @@ describe("[보안] who is told what of an agent's standing", () => {
     });
   });
 
+  test("the assistant's servers are signed in to on the person's own account page", async () => {
+    const get = asking({ alone: MEMBER, assistantOf: MEMBER }, EVERYTHING);
+    const setup = {
+      menu: {
+        en: "My account > Linked accounts > MCP servers",
+        ko: "내 계정 > 연동 계정 > MCP 서버",
+        ja: "アカウント > 連携アカウント > MCP サーバー",
+      },
+      path: "/account#linked-accounts",
+    };
+    expect(await get({ about: "connections" })).toMatchObject({
+      mcp_servers: { setup },
+    });
+    expect((await get()).attention).toContainEqual({
+      mcp_server: "notion",
+      state: "sign_in_needed",
+      setup: expect.objectContaining(setup),
+    });
+  });
+
+  test("a tool off in the list of the assistant's person is theirs to turn on, and any other an owner's", async () => {
+    const { mcp_servers } = await asking(
+      { alone: MEMBER, assistantOf: MEMBER },
+      {
+        connections: async () => ({
+          ...connections,
+          mcpServers: [
+            {
+              name: "linear",
+              state: "connected",
+              toolsOff: [
+                { name: "mine", agentAccountOnly: false, personTurnsOn: true },
+                {
+                  name: "blocked",
+                  agentAccountOnly: false,
+                  personTurnsOn: false,
+                },
+              ],
+            },
+          ],
+        }),
+      },
+    )({ about: "connections" });
+    expect(mcp_servers).toMatchObject({
+      servers: [
+        {
+          name: "linear",
+          tools_off: { count: 2, names: ["mine", "blocked"] },
+        },
+      ],
+      tools_off: { count: 1, who: "a workspace owner" },
+      own_tools_off: {
+        count: 1,
+        who: "the person who asked for this",
+        setup: { path: "/account#linked-accounts" },
+      },
+    });
+  });
+
+  test("[보안] what the assistant keeps to owners says so, a budget that ran out too", async () => {
+    for (const reader of ASSISTED) {
+      for (const budget of [budgetOf(10), budgetOf(100), budgetOf(0, 0)]) {
+        const get = asking(READERS[reader], { budget: async () => budget });
+        const { allowed } = await get({ about: "network" });
+        for (const told of [
+          allowed,
+          await get({ about: "secrets" }),
+          await get({ about: "budget" }),
+        ]) {
+          const said = JSON.stringify(told);
+          expect(said).toContain('"not_told_here"');
+          expect(said).toContain("Only workspace owners are told this");
+        }
+        const summary = await get();
+        expect(summary.budget).toBe("Not told here.");
+        expect(JSON.stringify(summary.attention)).not.toContain("budget");
+      }
+    }
+  });
+
   test("a session that waits for a person's answer is not told as at work or paused", async () => {
     const stateOf = async (over: Partial<WerftStatusStore>) =>
       (await asking({ alone: MEMBER }, over)({ about: "session" })).state;
@@ -794,12 +889,12 @@ describe("[보안] who is told what of an agent's standing", () => {
     ).rejects.toThrow();
   });
 
-  test("a budget that stopped the work is said to everyone inside, its amounts only to those who manage it", async () => {
+  test("a budget that stopped the work is said to everyone inside an agent's place, its amounts only to those who manage it", async () => {
     for (const [used, code] of [
       [budgetOf(100), "used_up"],
       [budgetOf(0, 0), "none"],
     ] as const) {
-      for (const reader of INSIDE) {
+      for (const reader of INSIDE.filter((each) => !ASSISTED.includes(each))) {
         const get = asking(READERS[reader], { budget: async () => used });
         const told = await get({ about: "budget" });
         expect(told).toMatchObject({
@@ -880,7 +975,7 @@ describe("what the status tool answers", () => {
       const off = (...names: string[]) =>
         names.length === 0 ? {} : { tools_off: { count: names.length, names } };
       expect(servers).toEqual(
-        TEAMS.includes(reader)
+        TEAMS.includes(reader) || ASSISTED.includes(reader)
           ? [
               {
                 name: "linear",

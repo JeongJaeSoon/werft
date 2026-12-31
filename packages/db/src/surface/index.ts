@@ -37,6 +37,7 @@ export {
   syncDmRowModes,
   tellDmTurnedOff,
 } from "./dm-rows.ts";
+export { requestsBehind } from "./file-origins.ts";
 export { handedPostTaken } from "./handed-posts.ts";
 export { recordIntroductionDrafts } from "./introduction-drafts.ts";
 export {
@@ -76,6 +77,8 @@ export {
   touchSlackPostAuthors,
 } from "./slack-post-authors.ts";
 export { openSlackRequestMark } from "./slack-request-marks.ts";
+export { threadOfRoutineRun } from "./talk-threads.ts";
+export { keepWebReadRefusal } from "./web-read-refusals.ts";
 export {
   withoutWithheldFiles,
   withoutWithheldNames,

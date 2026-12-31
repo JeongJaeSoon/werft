@@ -1,6 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
 import type { AgentListItem } from "@werft-ai/contracts";
 import {
   draftKey,
@@ -98,6 +103,23 @@ function updateDraft(key: string, update: (draft: Draft) => Draft) {
   for (const listener of listeners) listener();
 }
 
+const placeOf = (agentId: string, topicId: string | null): string =>
+  `dm:${agentId}:${topicId ?? "talk"}`;
+
+/** Puts one of `examples` in the talk's box, where nothing of the caller's own stands. */
+export function fillTalk(
+  client: ApiClient,
+  agentId: string,
+  example: string,
+  examples: readonly string[],
+) {
+  updateDraft(draftKey(client, placeOf(agentId, null)), (current) =>
+    current.text.trim() === "" || examples.includes(current.text)
+      ? { ...current, text: example }
+      : current,
+  );
+}
+
 /**
  * Writes to the agent in the caller's own DM: into the thread `topicId`, or
  * the talk itself when it is null. While the agent takes no one-to-one conversations (`off`)
@@ -131,7 +153,7 @@ export function DmComposer({
   const { t, locale } = useI18n();
   const agentId = agent.id;
   const { client, messages } = useWerft();
-  const place = `dm:${agentId}:${topicId ?? "talk"}`;
+  const place = placeOf(agentId, topicId);
   const attachments = useAttachments(place);
   const attaching = useAttaching(attachments);
   const queryClient = useQueryClient();

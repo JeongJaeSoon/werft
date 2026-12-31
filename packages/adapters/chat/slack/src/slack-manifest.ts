@@ -1,4 +1,5 @@
 import {
+  ASSISTANT_NAMES,
   DEFAULT_USER_LOCALE,
   SLACK_FEATURES,
   SLACK_SYSTEM_BOT_SCOPES,
@@ -6,10 +7,11 @@ import {
   type SlackAppPermissions,
   slackAppCan,
   slackAppPermissions,
+  slackFeaturesOf,
   slackPermissionsOf,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { StarterQuestion } from "@werft-ai/platform";
+import type { StarterQuestion, SurfaceLinkAppNaming } from "@werft-ai/platform";
 import { z } from "zod";
 import { slackAskMenuItems } from "./slack-ask-menu.ts";
 import { slackNameWithin } from "./slack-sender-name.ts";
@@ -28,7 +30,7 @@ export const SLACK_AUTHORIZE_URL = "https://slack.com/oauth/v2/authorize";
 export type AgentAppManifestInput = {
   /** The agent's name, shown as the app's. */
   name: string;
-  /** The agent's slug: a bot display name allows only a-z, 0-9, `-_.`. */
+  /** The agent's slug; the assistant's app shows its name here too. */
   botName: string;
   /** The active release card's role, else the agent's description; may be empty. */
   description: string;
@@ -202,13 +204,15 @@ export function agentManifestDrift(
   if (scopes?.user?.length) return { state: "scopes" };
   const botScopes = scopes?.bot ?? [];
   const subscribed = subscription.bot_events ?? [];
-  const known = new Set(slackPermissionsOf(() => true).botEvents);
+  const features = slackFeaturesOf(app);
+  const known = new Set(slackPermissionsOf(() => true, features).botEvents);
   // In the manifest and granted: Slack takes the feature's events as they are.
   const held = botScopes.filter(
     (scope) => app.botScopes?.includes(scope) ?? true,
   );
-  const wanted = slackPermissionsOf((feature) =>
-    slackAppCan({ botScopes: held }, feature),
+  const wanted = slackPermissionsOf(
+    (feature) => slackAppCan({ botScopes: held }, feature),
+    features,
   ).botEvents;
   const kept = subscribed.filter((event) => known.has(event));
   const send = { botScopes, botEvents: [...new Set([...wanted, ...kept])] };
@@ -290,30 +294,186 @@ export function slackAuthorizeUrl(input: {
 /** What the link app's consent screen asks for: who the person is, no email. */
 export const SLACK_LINK_USER_SCOPES = ["openid", "profile"] as const;
 
-/** The link app's words in Slack, kept together for copy review. */
+/** The link app's words in Slack by language, kept together for copy review. */
 export const LINK_APP_COPY = {
-  namePrefix: "Werft · ",
-  description: "Werft의 보안 알림을 보내고 Slack 계정을 연결합니다.",
-} as const;
+  ko: {
+    name: "Werft 알림",
+    description: "계정 소식만 보냅니다.",
+    toAssistant: " 부탁은 Werft 비서에게 하세요.",
+  },
+  en: {
+    name: "Werft Notifications",
+    description: "Sends only news about your account.",
+    toAssistant: " Ask the Werft Assistant for anything else.",
+  },
+  ja: {
+    name: "Werft 通知",
+    description: "アカウントに関するお知らせだけを送ります。",
+    toAssistant: "頼みごとは Werft アシスタントへどうぞ。",
+  },
+} as const satisfies Record<
+  UserLocale,
+  {
+    name: string;
+    description: string;
+    /** Said after it while the workspace's assistant is on. */
+    toAssistant: string;
+  }
+>;
+
+/** What the assistant's app says of itself in Slack. */
+export const ASSISTANT_APP_DESCRIPTION = {
+  ko: "부탁한 일을 돕습니다. 대화는 나만 봅니다.",
+  en: "Helps with what you ask. Only you see your conversation.",
+  ja: "頼んだことを手伝います。会話は自分だけに見えます。",
+} as const satisfies Record<UserLocale, string>;
+
+/**
+ * Whether Werft gave the link app this name, and `language` calls for another:
+ * a release before this one named it, or this one did in another language.
+ */
+function outdatedLinkAppName(name: string, language: UserLocale): boolean {
+  if (name.startsWith("Werft · ") || name.endsWith(" 계정 연결")) return true;
+  const given = Object.values(LINK_APP_COPY).find(
+    (copy) => name === copy.name || name.startsWith(`${copy.name} · `),
+  );
+  return given !== undefined && given.name !== LINK_APP_COPY[language].name;
+}
+
+/** The same of its description. One an owner wrote is neither. */
+function outdatedLinkAppDescription(
+  shown: string | undefined,
+  wanted: string,
+): boolean {
+  return (
+    shown !== wanted &&
+    Object.values(LINK_APP_COPY).some(
+      ({ description, toAssistant }) =>
+        shown === description || shown === description + toAssistant,
+    )
+  );
+}
+
+/**
+ * What the link app is called in Slack, with the workspace's name after it
+ * where one Slack has several. That name is cut to fit Slack's limit; the bot
+ * has the workspace's address instead.
+ */
+export function linkAppNames(input: SurfaceLinkAppNaming) {
+  const { name, description, toAssistant } = LINK_APP_COPY[input.language];
+  return appNames(
+    {
+      name,
+      description: input.assistantOn ? description + toAssistant : description,
+    },
+    input,
+  );
+}
+
+/** The same for the assistant's app. */
+export const assistantAppNames = (input: SurfaceLinkAppNaming) =>
+  appNames(
+    {
+      name: ASSISTANT_NAMES[input.language],
+      description: ASSISTANT_APP_DESCRIPTION[input.language],
+    },
+    input,
+  );
+
+function appNames(
+  { name, description }: { name: string; description: string },
+  input: SurfaceLinkAppNaming,
+) {
+  const before = `${name} · `;
+  return {
+    name: input.shared
+      ? `${before}${slackNameWithin(input.workspaceName, APP_NAME_MAX - [...before].length)}`
+      : name,
+    description,
+    botName: input.shared
+      ? clip(`${name} (${input.workspaceSlug})`, BOT_NAME_MAX)
+      : name,
+  };
+}
+
+/** Asked for by releases that never used it. */
+const UNUSED_LINK_APP_SCOPE = "chat:write.customize";
+
+const exportedLinkAppSchema = z.looseObject({
+  display_information: z.looseObject({
+    name: z.string(),
+    description: z.string().optional(),
+  }),
+  features: z
+    .looseObject({ bot_user: z.looseObject({}).optional() })
+    .optional(),
+  oauth_config: z
+    .looseObject({
+      scopes: z.looseObject({ bot: z.array(z.string()).optional() }).optional(),
+    })
+    .optional(),
+});
+
+/**
+ * The link app's manifest as Slack has it, with an outdated name or
+ * description replaced and the scope no release uses left out; everything else
+ * goes back as it is. Null when none is there, so words an owner gave stay. An app made
+ * before it could send has no bot, and is given none.
+ */
+export function renamedLinkAppManifest(
+  exported: unknown,
+  naming: SurfaceLinkAppNaming,
+): object | null {
+  const manifest = exportedLinkAppSchema.parse(exported);
+  const {
+    display_information: shown,
+    features,
+    oauth_config: oauth,
+  } = manifest;
+  const { name, description, botName } = linkAppNames(naming);
+  const outdated = outdatedLinkAppName(shown.name, naming.language);
+  const redescribed = outdatedLinkAppDescription(
+    shown.description,
+    description,
+  );
+  const bot = oauth?.scopes?.bot;
+  const unused = bot?.includes(UNUSED_LINK_APP_SCOPE) === true;
+  if (!outdated && !redescribed && !unused) return null;
+  return {
+    ...manifest,
+    ...(redescribed && { display_information: { ...shown, description } }),
+    ...(outdated && {
+      display_information: { ...shown, name, description },
+      ...(features?.bot_user && {
+        features: {
+          ...features,
+          bot_user: { ...features.bot_user, display_name: botName },
+        },
+      }),
+    }),
+    ...(unused && {
+      oauth_config: {
+        ...oauth,
+        scopes: {
+          ...oauth?.scopes,
+          bot: bot.filter((scope) => scope !== UNUSED_LINK_APP_SCOPE),
+        },
+      },
+    }),
+  };
+}
 
 /**
  * The workspace's own app: people link their accounts through it, and once an
  * owner installs it, it sends them notices. It writes and reads nothing, so
- * it has no events and its message box in Slack is closed. The workspace's
- * name is cut to fit Slack's limit; the bot's name, which takes no other
- * letters, has the workspace's address instead.
+ * it has no events and its message box in Slack is closed.
  */
-export function buildLinkAppManifest(input: {
-  workspaceName: string;
-  workspaceSlug: string;
-  redirectUrl: string;
-}) {
-  const prefix = LINK_APP_COPY.namePrefix;
+export function buildLinkAppManifest(
+  input: SurfaceLinkAppNaming & { redirectUrl: string },
+) {
+  const { name, description, botName } = linkAppNames(input);
   return {
-    display_information: {
-      name: `${prefix}${slackNameWithin(input.workspaceName, APP_NAME_MAX - [...prefix].length)}`,
-      description: LINK_APP_COPY.description,
-    },
+    display_information: { name, description },
     features: {
       app_home: {
         home_tab_enabled: false,
@@ -321,10 +481,7 @@ export function buildLinkAppManifest(input: {
         messages_tab_enabled: true,
         messages_tab_read_only_enabled: true,
       },
-      bot_user: {
-        display_name: clip(`Werft (${input.workspaceSlug})`, BOT_NAME_MAX),
-        always_online: false,
-      },
+      bot_user: { display_name: botName, always_online: false },
     },
     oauth_config: {
       redirect_urls: [

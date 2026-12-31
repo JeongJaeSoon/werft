@@ -26,6 +26,8 @@ export type SessionWorkspaceMcp = {
   url: string;
   /** The snapshot's `mcp__<name>__<tool>` names, less the release's denies. */
   tools: string[];
+  /** Of `tools`, the ones the session's person is asked about before each call. */
+  asks?: string[];
 };
 
 /**
@@ -116,6 +118,8 @@ export type ClaimedMcpServer = {
   tools: string[];
   /** Set on a built-in server of a claim whose worker announced `platform_tool_trust`. */
   trusted?: string[];
+  /** As `SessionWorkspaceMcp.asks`. */
+  asks?: string[];
   /**
    * The platform's own server whatever it trusts: the built-in `werft`,
    * marked for a worker that announced `platform_tool_trust`. The built-in
@@ -177,6 +181,9 @@ export function runtimeConfigWithMcp(
       ...(server.trusted === undefined || server.trusted.length === 0
         ? {}
         : { trusted: server.trusted }),
+      ...(server.asks === undefined || server.asks.length === 0
+        ? {}
+        : { asks: server.asks }),
     })),
   };
 }

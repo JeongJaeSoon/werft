@@ -234,6 +234,12 @@ describe("an agent finds its own work", () => {
     addressReader: { userId: asker, manages: false },
   });
 
+  /** The same person's, in their conversation with the assistant. */
+  const withAssistant = (): WorkPlace => ({
+    ...inDm(),
+    audiences: [{ kind: "assistant", userId: asker }],
+  });
+
   const search = async (
     query: Partial<WorkQuery>,
     place: WorkPlace = inPublic(),
@@ -406,14 +412,16 @@ describe("an agent finds its own work", () => {
       answer: null,
       addressRequests: [],
     });
-    expect(await search({ words: [mark] }, inDm())).toMatchObject([
-      {
-        title: mark,
-        addressRequests: [
-          { address: "told.example.com:443", state: "waiting" },
-        ],
-      },
-    ]);
+    for (const alone of [inDm(), withAssistant()]) {
+      expect(await search({ words: [mark] }, alone)).toMatchObject([
+        {
+          title: mark,
+          addressRequests: [
+            { address: "told.example.com:443", state: "waiting" },
+          ],
+        },
+      ]);
+    }
   });
 
   test("[보안] of the requests for its addresses, none of another agent and none decided before it was refused", async () => {
@@ -1715,7 +1723,9 @@ describe("an agent finds its own work", () => {
       expect(await search({ words: [mine] }, elsewhere)).toHaveLength(1);
       expect(await search({ words: [others] }, elsewhere)).toEqual([]);
       expect(await search({ words: [others] })).toHaveLength(1);
-      expect(await search({ words: [others] }, inDm())).toHaveLength(1);
+      for (const alone of [inDm(), withAssistant()]) {
+        expect(await search({ words: [others] }, alone)).toHaveLength(1);
+      }
     });
 
     test("[보안] so is one of a turn that holds what a package update closed to guests says", async () => {

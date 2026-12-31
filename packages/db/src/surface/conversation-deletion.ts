@@ -32,6 +32,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { forgetNotesOf } from "../waits/index.ts";
+import { dropRoutineDraftsOfHidden } from "./assistant-deletions.ts";
 import { clearIntroductions } from "./channel-introductions.ts";
 import { shutDeletedCodeChannels } from "./code-channels.ts";
 import {
@@ -165,6 +166,13 @@ async function deleteContents(
   );
   // Those a session took go with its purge.
   await forgetFilesOfInputs(tx, inputs);
+  await dropRoutineDraftsOfHidden(
+    tx,
+    workspaceId,
+    hiddenId,
+    topics,
+    sessionIds,
+  );
   await deleteTopicContents(tx, topics, sessionIds);
   await forgetNotesOf(tx, sessionIds);
   await emptyAchievementsOf(tx, sessionIds);

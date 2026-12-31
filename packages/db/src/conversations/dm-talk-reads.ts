@@ -30,6 +30,11 @@ import {
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import {
+  type NamedPersonRun,
+  namedPersonRuns,
+  openedByPersonRoutine,
+} from "../routines/index.ts";
+import {
   actionableOfSession,
   afterTurnEvents,
   afterTurnResultOf,
@@ -164,7 +169,7 @@ function threadSession(row: ThreadWork): DmThread["session"] {
 }
 
 /** What a thread's work told the DM, as the page's query gives it. */
-type Work = { session_id: string; sequence: number; at: string } & (
+type TurnWork = { session_id: string; sequence: number; at: string } & (
   | { kind: "answer"; status: (typeof TERMINAL_TURN_STATUS_VALUES)[number] }
   | { kind: "after_turn"; result: number }
   | {
@@ -174,6 +179,7 @@ type Work = { session_id: string; sequence: number; at: string } & (
       open: boolean;
     }
 );
+type Work = TurnWork | { session_id: string; at: string; kind: "routine" };
 type TalkRow = {
   key: string;
   us: string;
@@ -184,14 +190,24 @@ type TalkRow = {
 const turnName = (turn: { session_id: string; sequence: number }) =>
   `${turn.session_id}:${turn.sequence}`;
 
-function workItem(row: TalkRow, work: Work, answers: Answers): DmTalkItem {
-  const at = {
+function workItem(
+  row: TalkRow,
+  work: Work,
+  answers: Answers,
+  runs: readonly NamedPersonRun[],
+): DmTalkItem {
+  const place = {
     id: row.key,
     topic_id: row.topic_id,
     session_id: work.session_id,
-    turn_id: String(work.sequence),
     sent_at: iso(work.at),
   };
+  if (work.kind === "routine") {
+    const run = runs.find(({ sessionId }) => sessionId === work.session_id);
+    const name = run === undefined || run.deleted ? null : run.name;
+    return { ...place, kind: "routine", name };
+  }
+  const at = { ...place, turn_id: String(work.sequence) };
   return work.kind === "request"
     ? {
         ...at,
@@ -223,7 +239,7 @@ type Answers = Map<
 async function answersOf(
   db: Database,
   workspaceId: string,
-  turns: readonly Work[],
+  turns: readonly TurnWork[],
 ): Promise<Answers> {
   if (turns.length === 0) return new Map();
   const rows = rowsOf<{
@@ -439,6 +455,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             SELECT DISTINCT ON (said.topic_id) said.*
             FROM said JOIN own_topics o ON o.id = said.topic_id
             WHERE NOT o.floor
+              AND NOT ${openedByPersonRoutine(sql`o.session_id`)}
               AND NOT EXISTS (SELECT 1 FROM conversation_message_threads mt
                 WHERE mt.topic_id = o.id)
               AND NOT EXISTS (SELECT 1 FROM in_talk
@@ -449,6 +466,13 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             SELECT topic_id, key, us, NULL::jsonb AS work FROM in_talk
             UNION ALL
             SELECT topic_id, key, us, NULL FROM began
+            UNION ALL
+            SELECT work.topic_id, ${idOf(sql`'routine:' || work.session_id`)},
+              ${microsOf(sql`o.created_at`)}, jsonb_build_object(
+                'kind', 'routine', 'session_id', work.session_id,
+                'at', o.created_at)
+            FROM work JOIN own_topics o ON o.id = work.topic_id
+            WHERE ${openedByPersonRoutine(sql`work.session_id`)}
             UNION ALL
             SELECT work.topic_id, ${idOf(sql`'answer:' || t.id`)},
               ${microsOf(sql`t.ended_at`)}, jsonb_build_object('kind', 'answer',
@@ -527,6 +551,16 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
           ),
         )),
       ]);
+      const runs =
+        person === null
+          ? []
+          : await namedPersonRuns(
+              db,
+              { workspaceId: input.workspaceId, userId: person },
+              page.flatMap(({ work }) =>
+                work?.kind === "routine" ? [work.session_id] : [],
+              ),
+            );
       const [oldest] = page;
       return {
         topic_id: floor?.id ?? null,
@@ -543,7 +577,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             !answers.has(String(row.work.result))
           )
             return [];
-          if (row.work !== null) return [workItem(row, row.work, answers)];
+          if (row.work !== null)
+            return [workItem(row, row.work, answers, runs)];
           const found = messages.find((each) => each.key === row.key);
           if (found === undefined) return [];
           return [

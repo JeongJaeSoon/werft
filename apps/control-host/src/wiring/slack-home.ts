@@ -2,6 +2,7 @@ import {
   isChannelThread,
   type ListSessionsResponse,
   listSessionsQuerySchema,
+  parseUserId,
   type RoutineSchedule,
   sessionStateOf,
   slackMessageUrl,
@@ -258,11 +259,22 @@ export function slackHome(
     at: HomeAt,
     userId: string,
   ): Promise<HomeScheduled[]> {
-    const { routines, lookBacks } = await scheduledWork.listed(
-      caller,
-      at.agentId,
-    );
+    const [{ routines, lookBacks }, own] = await Promise.all([
+      scheduledWork.listed(caller, at.agentId),
+      scheduledWork.own(at.workspaceId, at.agentId, parseUserId(userId)),
+    ]);
     return [
+      ...own.map((routine) => ({
+        kind: "routine" as const,
+        id: routine.id,
+        name: routine.name,
+        channelId: null,
+        schedule: routine.schedule,
+        timeZone: routine.timeZone,
+        paused: routine.state === "paused",
+        // Started again on the web, where all of it is read.
+        may: { pause: true, resume: false },
+      })),
       ...routines
         .filter((routine) => routine.created_by_user_id === userId)
         .map((routine) => ({

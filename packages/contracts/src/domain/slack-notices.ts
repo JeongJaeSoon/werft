@@ -430,6 +430,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "'{name}' 루틴의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
   routineRunTokenMax:
     "이 회차가 한 회차 최대 토큰({tokens})을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
+  routineDraftsDeleted:
+    "메시지가 삭제되어, 그 메시지로 만든 루틴 초안도 삭제했어요.",
   routineServerDown:
     "서버가 쉬는 동안 '{name}' 루틴의 회차 {count}번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
   // A follow-up the agent set in the thread, whose time the server let pass.
@@ -822,6 +824,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ルーティン「{name}」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
     routineRunTokenMax:
       "この実行は1回あたりの最大トークン（{tokens}）を超えたため止まりました。続けるには、このスレッドに一言書いてください。",
+    routineDraftsDeleted:
+      "メッセージが削除されたため、そのメッセージから作ったルーティンの下書きも削除しました。",
     routineServerDown:
       "サーバーが止まっていた間に、ルーティン「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
     followUpServerDown:
@@ -1189,6 +1193,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This run of the routine '{name}' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
     routineRunTokenMax:
       "This run stopped past its per-run token maximum ({tokens}). To carry on, write a line in this thread.",
+    routineDraftsDeleted:
+      "A message was deleted, so the routine drafts made from it were deleted too.",
     routineServerDown:
       "{count} runs of the routine '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
     followUpServerDown:

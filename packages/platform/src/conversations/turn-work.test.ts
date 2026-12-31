@@ -229,6 +229,7 @@ describe("conversationWorkTool", () => {
   test("[보안] the addresses refused are for the one person who asked and alone reads, by whether they manage the agent", async () => {
     const dm = turnOf({ place: { kind: "dm", personUserId: userId } });
     const alone: MemoryAudience[] = [{ kind: "person", userId, teamId: null }];
+    const assistant: MemoryAudience[] = [{ kind: "assistant", userId }];
     const readerOf = async (
       turn: ConversationToolTurn,
       over: Parameters<typeof world>[1],
@@ -238,10 +239,12 @@ describe("conversationWorkTool", () => {
       return w.places[0]?.addressReader;
     };
     for (const manages of [true, false]) {
-      expect(await readerOf(dm, { audiences: alone, manages })).toEqual({
-        userId,
-        manages,
-      });
+      for (const audiences of [alone, assistant]) {
+        expect(await readerOf(dm, { audiences, manages })).toEqual({
+          userId,
+          manages,
+        });
+      }
       // Whoever asks, others read it in a channel too.
       expect(await readerOf(turnOf(), { manages })).toBeNull();
     }
@@ -466,6 +469,10 @@ describe("conversationStatusTool", () => {
     });
     expect((await askedIn(inDm(), { audiences: alone })).ask?.alone).toBe(
       userId,
+    );
+    const assistant: MemoryAudience[] = [{ kind: "assistant", userId }];
+    expect((await askedIn(inDm(), { audiences: assistant })).ask).toMatchObject(
+      { alone: userId, assistantOf: userId },
     );
   });
 

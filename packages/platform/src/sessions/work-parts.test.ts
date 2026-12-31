@@ -3,7 +3,7 @@ import { readAgentError } from "@werft-ai/contracts/agent-error";
 import { type MemoryAudience, UPDATE_NOT_SAVED } from "../memory/index.ts";
 import { aloneThere, findWorkPart } from "./find-work-part.ts";
 import type { WorkPlace } from "./ports/work-store.ts";
-import { sessionStatusPart } from "./status-part.ts";
+import { assistantThere, sessionStatusPart } from "./status-part.ts";
 
 // What the two tools of a session take its running turn for: who asks, and
 // who reads the answer.
@@ -86,8 +86,14 @@ describe("find_work in a session", () => {
   test("[보안] the addresses refused are for the one person who asked and alone reads, and for nobody in work handed on", async () => {
     const readerOf = async (turn: Partial<Turn>) =>
       (await found(turn)).places[0]?.addressReader;
-    expect(await readerOf({})).toEqual({ userId: asker, manages: true });
+    const ofAssistant = (userId: string): Partial<Turn> => ({
+      audiences: [{ kind: "assistant", userId }],
+    });
+    for (const turn of [{}, ofAssistant(asker)]) {
+      expect(await readerOf(turn)).toEqual({ userId: asker, manages: true });
+    }
     for (const turn of [
+      ofAssistant(other),
       { askers: [] },
       { askers: [asker, other] },
       { audiences: [person(asker), { kind: "workspace" } as MemoryAudience] },
@@ -219,20 +225,25 @@ describe("get_status in a session", () => {
     expect(
       await askedWith({ audiences: outside, elsewhere: outside }, true),
     ).toEqual({ opens: undefined, places: [] });
-    const elsewhere: MemoryAudience[] = [{ kind: "workspace" }, person(other)];
-    for (const open of [true, false]) {
-      expect(await askedWith({ elsewhere }, open)).toEqual({
-        opens: open,
-        places: [
-          {
-            audiences: elsewhere,
-            viewers: [
-              expect.objectContaining({ userId: asker }),
-              expect.objectContaining({ userId: other }),
-            ],
-          },
-        ],
-      });
+    for (const alone of [
+      person(other),
+      { kind: "assistant", userId: other } as const,
+    ]) {
+      const elsewhere: MemoryAudience[] = [{ kind: "workspace" }, alone];
+      for (const open of [true, false]) {
+        expect(await askedWith({ elsewhere }, open)).toEqual({
+          opens: open,
+          places: [
+            {
+              audiences: elsewhere,
+              viewers: [
+                expect.objectContaining({ userId: asker }),
+                expect.objectContaining({ userId: other }),
+              ],
+            },
+          ],
+        });
+      }
     }
   });
 
@@ -244,5 +255,15 @@ describe("get_status in a session", () => {
     expect(aloneThere([person(asker)], [asker, other])).toBeNull();
     expect(aloneThere([person(asker)], [])).toBeNull();
     expect(aloneThere([], [asker])).toBeNull();
+  });
+
+  test("[보안] with the assistant, its person alone reads, and no other asker is them", () => {
+    const own: MemoryAudience = { kind: "assistant", userId: asker };
+    expect(aloneThere([own], [asker])).toBe(asker);
+    expect(aloneThere([own], [other])).toBeNull();
+    expect(assistantThere([own])).toEqual({ assistantOf: asker });
+    for (const audiences of [[], [person(asker)], [own, person(asker)]]) {
+      expect(assistantThere(audiences)).toEqual({});
+    }
   });
 });

@@ -18,6 +18,7 @@ import {
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { assistantQuery } from "../api/assistant.ts";
 import { agentsQuery } from "../api/queries.ts";
 import { RosterStateText } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
@@ -26,6 +27,7 @@ import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
+import { AssistantTalk, type AssistantView } from "./dm-assistant.tsx";
 import { useDmPanel } from "./dm-panel.tsx";
 import { useTalkStanding } from "./dm-talk-data.ts";
 import { DmTalkScreen } from "./dm-talk-screen.tsx";
@@ -39,6 +41,8 @@ export interface DmSearch {
    * thread: it was opened from the list, so that is where it goes back to.
    */
   readonly threads?: true;
+  /** What of the person's assistant stands in the talk's place. */
+  readonly view?: AssistantView;
 }
 
 export function dmSearch(search: Record<string, unknown>): DmSearch {
@@ -48,6 +52,9 @@ export function dmSearch(search: Record<string, unknown>): DmSearch {
       : {}),
     ...(search.threads === true || search.threads === "true"
       ? { threads: true }
+      : {}),
+    ...(search.view === "routines" || search.view === "memory"
+      ? { view: search.view }
       : {}),
   };
 }
@@ -60,15 +67,36 @@ export function DmAgentScreen() {
   const search = useSearch({ from: "/authed/dm/$agentId" });
   const agents = useQuery(agentsQuery(client));
   const agent = agents.data?.items.find((item) => item.id === agentId);
+  const others = useQuery({
+    ...assistantQuery(client),
+    enabled: agents.data !== undefined && agent === undefined,
+  });
+  const assistant = others.data?.assistant;
+  if (assistant?.id === agentId && assistant.usable && assistant.ready)
+    return (
+      <ToastProvider key={agentId} dismissLabel={t("common.dismiss")}>
+        <AssistantTalk
+          assistant={assistant}
+          view={search.view ?? null}
+          openThread={search.topic ?? null}
+          listOpen={search.threads === true}
+        />
+      </ToastProvider>
+    );
   if (agent === undefined) {
     return (
       <PageFrame>
-        {agents.isPending ? (
+        {agents.isPending || others.isLoading ? (
           <Skeleton lines={4} label={t("status.loading.title")} />
         ) : agents.data === undefined ? (
           <LoadFailure
             error={agents.error}
             onRetry={() => void agents.refetch()}
+          />
+        ) : others.error ? (
+          <LoadFailure
+            error={others.error}
+            onRetry={() => void others.refetch()}
           />
         ) : (
           // Not among the agents the caller sees: deleted, or never theirs.

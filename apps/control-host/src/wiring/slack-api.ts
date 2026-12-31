@@ -114,6 +114,7 @@ import {
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
   type createSlackStartChannels,
+  createSlackSystemAppApi,
   createSlackThreadFiles,
   createSlackThreadReader,
   createSlackTokenRevoked,
@@ -509,13 +510,25 @@ export interface SlackConfigStageDeps {
 export interface SlackConfigStage {
   api: ReturnType<typeof createSlackConfigApi>;
   tokens: ReturnType<typeof createSlackConfigTokens>;
+  assistantIcon: NonNullable<
+    Param<typeof createSlackAppService>["assistantIcon"]
+  >;
 }
+
+// The image carries this picture beside the sources.
+const ASSISTANT_ICON = new URL(
+  "../../../../assets/branding/assistant-512.png",
+  import.meta.url,
+);
 
 export function wireSlackConfig(deps: SlackConfigStageDeps): SlackConfigStage {
   const api = createSlackConfigApi(slackApiOptions(deps));
+  const { setAppIcon } = createSlackSystemAppApi(slackApiOptions(deps));
   return {
     api,
     tokens: createSlackConfigTokens({ store: deps.tokenStore, api }),
+    assistantIcon: async (configToken, appId) =>
+      setAppIcon(configToken, appId, await Bun.file(ASSISTANT_ICON).bytes()),
   };
 }
 
@@ -741,6 +754,7 @@ export function wireSlackServices(
     eventsPublicUrl: deps.eventsPublicUrl,
     logger: deps.logger,
     onAgentAppChanged: (agentId) => signingSecrets.invalidate(agentId),
+    assistantIcon: config.assistantIcon,
     activeReleaseWarning: deps.activeReleaseWarning,
     bots: { secrets: secrets(), api: deps.botApi },
   });

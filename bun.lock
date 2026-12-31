@@ -243,6 +243,7 @@
       "name": "@werft-ai/contracts",
       "version": "0.0.0",
       "dependencies": {
+        "@werft-ai/system": "workspace:*",
         "zod": "4.6.7",
       },
     },
@@ -336,6 +337,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@werft-ai/contracts": "workspace:*",
+        "@werft-ai/system": "workspace:*",
       },
     },
     "packages/storage": {

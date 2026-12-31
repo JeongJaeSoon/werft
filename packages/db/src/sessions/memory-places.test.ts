@@ -22,7 +22,7 @@ type Readers = MemoryAudience["kind"];
 
 /** A session's share: who sees it on the web. */
 const SHARES: Record<SessionShareScope, readonly Readers[]> = {
-  private: ["person"],
+  private: ["person", "assistant"],
   people: ["members"],
   team: ["members"],
   // Whoever sees the agent's sessions: everyone, its managing team, or that
@@ -33,7 +33,7 @@ const SHARES: Record<SessionShareScope, readonly Readers[]> = {
 
 /** The conversation a turn answers in, or a session was opened under. */
 const CONVERSATIONS: Record<ConversationKind, readonly Readers[]> = {
-  dm: ["person"],
+  dm: ["person", "assistant"],
   channel: ["workspace", "channel", "shared_channel"],
 };
 
@@ -42,7 +42,7 @@ const CHANNELS: Record<
   (typeof SURFACE_CHANNEL_KIND_VALUES)[number],
   readonly Readers[]
 > = {
-  dm: ["person"],
+  dm: ["person", "assistant"],
   public_channel: ["workspace", "shared_channel"],
   private_channel: ["channel", "shared_channel"],
 };

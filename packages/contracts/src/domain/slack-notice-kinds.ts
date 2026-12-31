@@ -376,6 +376,7 @@ export const SLACK_NOTICE_KINDS = {
   "routine.not_done": turn("your_turn"),
   "routine.not_continued": own("not_done"),
   routineServerDown: log("not_done"),
+  routineDraftsDeleted: dm("log", "note"),
   routineBudgetShort: log("not_done"),
   routineBudgetShortOnce: log("not_done"),
   routinePaused: own("done"),

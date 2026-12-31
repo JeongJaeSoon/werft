@@ -23,6 +23,7 @@ const turn: GivingTurn = {
   },
   facts: {
     handed: false,
+    assistant: false,
     begunByPerson: true,
     personLinked: true,
     wokenBy: "person",

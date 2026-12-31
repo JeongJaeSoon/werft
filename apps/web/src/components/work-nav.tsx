@@ -37,6 +37,7 @@ import {
   workingSessions,
 } from "./agent-state.tsx";
 import { useAgentsAllowing } from "./assigned-agents.ts";
+import { AssistantNavItem } from "./assistant.tsx";
 import { useInboxProposals } from "./inbox-proposals.ts";
 import { NewConversation } from "./new-conversation.tsx";
 import { SessionStateDot } from "./session-state.tsx";
@@ -380,6 +381,7 @@ export function WorkNavList({
           {t("nav.inbox")}
         </Link>
       </AppNavItem>
+      <AssistantNavItem onNavigate={onNavigate} />
       <AppNavGroup
         label={t("shell.group.agents")}
         only="open"
