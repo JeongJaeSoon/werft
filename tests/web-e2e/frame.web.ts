@@ -70,9 +70,89 @@ const EVERY = [
   ]),
 ];
 
+/** The demo with the workspace's Slack connected: its record has no such answers. */
+function withSlackConnected() {
+  const fixtures = structuredClone(DEMO_FIXTURES);
+  const slack = "/v1/workspaces/00000000-0000-4000-8000-000000000002/slack";
+  const at = "2026-12-15T00:12:00.000Z";
+  const console = "https://console.example.test";
+  const issuer = { team_id: "T0DEMO", user_id: "U0DEMO" };
+  const secret = {
+    configured: true,
+    last4: null,
+    updated_at: at,
+    updated_by: null,
+  };
+  const app = (key: string, index: number, name: string, slug: string) => ({
+    slack_app: {
+      id: `00000000-0000-4000-8000-00190000000${index}`,
+      kind: "agent",
+      agent_id: `00000000-0000-4000-8000-00020000000${index}`,
+      state: "created",
+      app_id: `A0${key}`,
+      client_id: `2000.${index}`,
+      redirect_url: `${console}/callback`,
+      created_by_token_user: issuer.user_id,
+      created_at: at,
+      updated_at: at,
+      secrets: {
+        slack_signing_secret: secret,
+        slack_client_secret: secret,
+        slack_bot_token: secret,
+      },
+    },
+    agent: {
+      id: `00000000-0000-4000-8000-00020000000${index}`,
+      name,
+      slug,
+      installed: true,
+    },
+  });
+  const answers = {
+    [`${slack}/config-token`]: {
+      ...secret,
+      urls: {
+        redirect_url: `${console}/v1/slack/apps/oauth/callback`,
+        events_url_template: `${console}/v1/slack/events/{agent_id}`,
+      },
+      state: "active",
+      expires_at: null,
+      issuer,
+    },
+    [`${slack}/apps`]: {
+      items: [
+        app("REVIEW", 1, "리뷰 도우미", "review-helper"),
+        app("DEPLOY", 2, "배포 지기", "deploy-keeper"),
+      ],
+    },
+    [`${slack}/system-app`]: {
+      state: "connected",
+      install: {
+        team_id: issuer.team_id,
+        team_name: "hanbit",
+        installed_at: at,
+        installed_by: "정서윤",
+        disconnected_at: null,
+      },
+      recipients: { active: 6, reachable: 5 },
+      last_notice: { at, status: "sent" },
+      reaches_you: true,
+      config_token: "active",
+    },
+    "/v1/slack-settings": {
+      events_public_url: null,
+      computed_events_base: console,
+      events_url_template: `${console}/v1/slack/events/{agent_id}`,
+    },
+  };
+  for (const [path, json] of Object.entries(answers))
+    fixtures.responses[path] = { status: 200, json };
+  return fixtures;
+}
+
 let site: Console;
 beforeAll(async () => {
-  site = await startConsole({ now: () => NOW });
+  site = await startConsole({ fixtures: withSlackConnected(), now: () => NOW });
 });
 afterAll(async () => {
   await site?.close();
