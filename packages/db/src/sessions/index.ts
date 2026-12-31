@@ -318,6 +318,7 @@ export {
 export {
   approvalPlaceOf,
   kindOfRequest,
+  mentionIdOf,
   placeRead,
   privateChannelOf,
   publicChannelOf,
@@ -640,6 +641,7 @@ export {
   confirmTextAuthors,
   unconfirmedAuthors,
 } from "./unconfirmed-authors.ts";
+export { queueUnsentTurn } from "./unsent-turns.ts";
 export {
   goesOnFromUpdate,
   holdsUpdateWords,
