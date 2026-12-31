@@ -76,7 +76,7 @@ export async function answerableOf<Ref extends OpenRequestRef>(
  * of a count; else the oldest alone, one by one, and `more` when there were
  * more.
  */
-async function answerableIn(
+export async function answerableIn(
   authorization: AuthorizationPolicy,
   fleet: SessionFleetReader,
   actor: Caller,

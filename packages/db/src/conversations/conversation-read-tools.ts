@@ -166,7 +166,7 @@ const seenWhereTold = (
   askers?: readonly SessionViewer[],
 ) =>
   place.kind === "team"
-    ? sql`${seenByWholeTalk} AND ${seenByAll(db, s, viewer, askers)}`
+    ? sql`${seenByWholeTalk()} AND ${seenByAll(db, s, viewer, askers)}`
     : seenByAll(db, s, viewer, askers);
 
 /** The session the turn's own thread holds. */

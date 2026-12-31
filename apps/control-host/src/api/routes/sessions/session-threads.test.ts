@@ -13,6 +13,7 @@ import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   continueSessionResponseSchema,
+  parseSessionId,
   parseUserId,
   readSessionConversationResponseSchema,
   type SessionId,
@@ -110,9 +111,6 @@ beforeEach(async () => {
       members: { subject: async () => null as never },
       channelMembers: {
         isMember: async () => false,
-        membership: async () => "not_member",
-        cachedMembership: async () => "not_member",
-        answerMembership: async () => "not_member",
       },
     }),
   });
@@ -303,7 +301,7 @@ describe("a thread of a team's talk", () => {
     const [there] = await db
       .select({ conversationId: conversationTopics.conversationId })
       .from(conversationTopics)
-      .where(eq(conversationTopics.sessionId, next.session_id));
+      .where(eq(conversationTopics.sessionId, parseSessionId(next.session_id)));
     expect(there?.conversationId).toBe(room);
     expect(await place(world.asker, id)).toMatchObject({
       conversation: { id: room, kind: "team" },
@@ -321,13 +319,13 @@ describe("a thread of a team's talk", () => {
   test("is gone on from once by two people who speak at once", async () => {
     const id = await endedThread(world.asker);
     const both = await Promise.all([
-      goOn(world.asker, id, { message: "First of two." }).then(wentOn),
-      goOn(colleague, id, { message: "Second of two." }).then(wentOn),
-    ]);
+      goOn(world.asker, id, { message: "First of two." }),
+      goOn(colleague, id, { message: "Second of two." }),
+    ]).then((answers) => Promise.all(answers.map(wentOn)));
     expect(new Set(both.map(({ session_id }) => session_id)).size).toBe(1);
     expect(both.map(({ created }) => created).sort()).toEqual([false, true]);
     expect(await db.$count(sessionContinuations)).toBeGreaterThan(0);
-    const said = (await saidIn(both[0].session_id)).join();
+    const said = (await saidIn(both[0]?.session_id ?? "")).join();
     expect(said).toContain("First of two.");
     expect(said).toContain("Second of two.");
     expect(await threadsOf(room)).toBe(2);
@@ -596,6 +594,36 @@ describe("a thread nothing goes on from says why", () => {
       { reason_code: "slack_thread" },
     ]);
   });
+});
+
+test("one who only views a thread writes nothing in it, and goes on from it once it ended", async () => {
+  const id = await thread(world.asker);
+  app = appOver(
+    handoffSessions(db, {
+      authorization: databasePolicy(db, {
+        conversations: createPostgresConversationAccess(db, {
+          members: { subject: async () => null as never },
+          channelMembers: { isMember: async () => false },
+        }),
+        sessions: {
+          ...createPostgresSessionShareStore(db),
+          shareAccess: async (_ownerId, sessionId) =>
+            sessionId === id ? "view" : "continue",
+        },
+      }),
+    }),
+  );
+  expect(await refusal(await goOn(colleague, id))).toEqual([
+    403,
+    { reason_code: "share_view_only" },
+  ]);
+  expect(await saidIn(id)).toEqual([ASKED]);
+  expect(await threadsOf(room)).toBe(1);
+  await end(id);
+  expect(await wentOn(await goOn(colleague, id))).toMatchObject({
+    created: true,
+  });
+  expect(await saidIn(id)).toEqual([ASKED]);
 });
 
 test("an API key is refused both", async () => {

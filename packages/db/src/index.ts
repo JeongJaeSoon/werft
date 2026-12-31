@@ -358,6 +358,7 @@ export * from "./conversations/session-parents.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
+export { createPostgresTeamTalkReadStore } from "./conversations/team-talk-reads.ts";
 export { createPostgresTopicSessionLedger } from "./conversations/topic-session-ledger.ts";
 export { createPostgresTalkFoldStore } from "./conversations/topic-summaries.ts";
 export { slackAskerOf } from "./conversations/turn-asker.ts";

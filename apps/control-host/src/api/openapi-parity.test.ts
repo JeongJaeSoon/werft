@@ -94,6 +94,7 @@ import type {
   SurfaceBindingService,
   TaskProposalListService,
   TeamService,
+  TeamTalkService,
   TimelineService,
   UsageService,
   WatchService,
@@ -237,6 +238,7 @@ import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts"
 import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerSpokeFirstRoutes } from "./routes/surface/spoke-first.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
+import { registerTeamTalkRoutes } from "./routes/surface/team-talk.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
@@ -348,6 +350,7 @@ function apiApp() {
       );
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
+      registerTeamTalkRoutes(router, {} as TeamTalkService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryFileRoutes(router, {} as MemoryFileService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);

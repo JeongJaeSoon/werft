@@ -16,7 +16,7 @@ export {
   type PrivateChannelReader,
   personViewer,
 } from "./find-work-part.ts";
-export { withFleet } from "./fleet.ts";
+export { answerableIn, withFleet } from "./fleet.ts";
 export { withFoundBefore } from "./found-by-search.ts";
 export {
   appBotAuthor,

@@ -59,6 +59,8 @@ export * from "./session-threads.ts";
 export * from "./settings-transfer.ts";
 export * from "./skill-repositories.ts";
 export * from "./skills.ts";
+export * from "./team-talk.ts";
+export * from "./team-talk-requests.ts";
 export * from "./time-zone-header.ts";
 export * from "./timeline.ts";
 export * from "./tool-call-lines.ts";

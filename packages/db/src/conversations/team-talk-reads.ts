@@ -1,0 +1,286 @@
+import {
+  type ConversationId,
+  type ConversationInputId,
+  type ConversationTopicId,
+  DM_THREAD_GROUP_VALUES,
+  SESSION_COUNT_EXACT_UP_TO,
+  type SessionId,
+} from "@werft-ai/contracts";
+import {
+  IN_FLIGHT_STATUSES,
+  type SessionViewer,
+  type TeamTalkEntry,
+  type TeamTalkReadStore,
+  type TeamThreadRow,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import {
+  conversationSeenBy,
+  insideAgent,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
+import { decodeRankedCursor, encodeRankedCursor } from "../cursors.ts";
+import type { Database } from "../queries.ts";
+import {
+  fromSessions,
+  publicStatusOfSessionIs,
+  sessionAlias,
+  sessionCleanedUp,
+  upInBackground,
+} from "../sessions/index.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf, withoutJit } from "../statement-rows.ts";
+import { servedTitle } from "./deleted-sources.ts";
+import { iso, microsOf, shownTopic } from "./direct-message-reads.ts";
+import {
+  createPostgresDmTalkReadStore,
+  type ThreadWork,
+  threadSession,
+  workStands,
+} from "./dm-talk-reads.ts";
+
+type ThreadsInput = Parameters<TeamTalkReadStore["threads"]>[0];
+
+const uuids = (ids: readonly string[]) => sql`${`{${ids.join(",")}}`}::uuid[]`;
+
+/** The `sessions` row read is one `viewer` sees, and no owner hid it. */
+const shownTo = (db: Database, viewer: SessionViewer) =>
+  sql`${sessionVisibleTo(db, viewer)}
+    AND NOT ${sessionCleanedUp(sql`${sessionAlias("sessions")}.id`)}`;
+
+/**
+ * The work that may be listed, before anyone's sight of it is asked: ranked
+ * and dated by what each row holds, so that sight, which costs far more, is
+ * asked in the list's order and no further than the page or the count goes.
+ */
+const candidates = (db: Database, input: ThreadsInput) => {
+  const s = sessionAlias("sessions");
+  const { viewer } = input;
+  const seen = conversationSeenBy(
+    {
+      userId: viewer.userId,
+      agentIds: viewer.agentIds,
+      presentIn: viewer.apiKeyId === null ? (viewer.privateChannels ?? []) : [],
+      ...(viewer.guest && { guest: viewer.guest }),
+    },
+    sql`c`,
+  );
+  const ofTalk =
+    input.conversationId === null
+      ? sql``
+      : sql`SELECT tp.session_id, tp.id, NULL::text
+          FROM conversation_topics tp
+          WHERE ${shownTopic({ workspaceId: input.workspaceId, conversationId: input.conversationId })}
+            AND NOT tp.floor AND tp.session_id IS NOT NULL
+          UNION ALL`;
+  return sql`candidates AS MATERIALIZED (
+      SELECT ${s}.id, place.topic_id, place.channel_id,
+        ${microsOf(sql`${s}.updated_at`)} AS us,
+        CASE WHEN ${s}.id = ANY(${uuids(input.waitingOn)}) THEN 0
+          WHEN ${s}.status IN (${sqlLiterals(["queued", ...IN_FLIGHT_STATUSES])})
+            OR ${publicStatusOfSessionIs(db, "needs_input")}
+            OR ${upInBackground(s)} THEN 1 ELSE 2 END AS rank
+      ${fromSessions("sessions")} JOIN (
+        ${ofTalk}
+        SELECT asked.id, NULL::uuid, c.channel_id
+        FROM conversations c
+        JOIN sessions asked ON asked.owner_id = ${input.workspaceId}
+          AND asked.parent_conversation_id = c.id
+        JOIN agent_releases r ON r.id = asked.agent_release_id
+          AND r.agent_id = c.agent_id
+        WHERE c.workspace_id = ${input.workspaceId}::uuid
+          AND c.agent_id = ${input.agentId}::uuid
+          AND c.kind = 'channel' AND ${seen}
+      ) place (session_id, topic_id, channel_id) ON place.session_id = ${s}.id)`;
+};
+
+export function createPostgresTeamTalkReadStore(
+  db: Database,
+): TeamTalkReadStore {
+  const talks = createPostgresDmTalkReadStore(db);
+  return {
+    async teamTalk({ workspaceId, agentId, userId }) {
+      const [row] = rowsOf<{
+        id: string;
+        name: string;
+        conversation_id: ConversationId | null;
+        inside: boolean;
+      }>(
+        await db.execute(sql`
+          SELECT mt.id, mt.name, c.id AS conversation_id,
+            ${insideAgent(db, workspaceId, sql`${userId}::uuid`, sql`a.id`)} AS inside
+          FROM agents a JOIN member_teams mt ON mt.id = a.managing_team_id
+          LEFT JOIN conversations c ON c.agent_id = a.id AND c.kind = 'team'
+            AND c.managing_team_id = a.managing_team_id
+          WHERE a.workspace_id = ${workspaceId}::uuid
+            AND a.id = ${agentId}::uuid AND a.deleted_at IS NULL`),
+      );
+      return row === undefined
+        ? null
+        : {
+            team: { id: row.id, name: row.name },
+            conversationId: row.conversation_id,
+            inside: row.inside,
+          };
+    },
+
+    async talk(input) {
+      const { items, open, nextCursor } = await talks.talk(input);
+      const messages = items.flatMap((item) =>
+        item.kind === "message" ? [item] : [],
+      );
+      const authors = new Map(
+        messages.length === 0
+          ? []
+          : rowsOf<{
+              id: ConversationInputId;
+              user_id: string;
+              name: string | null;
+            }>(
+              await db.execute(sql`
+                SELECT i.id, i.requester_id AS user_id, u.display_name AS name
+                FROM conversation_inputs i
+                LEFT JOIN users u ON u.id::text = i.requester_id
+                WHERE i.requester_kind = 'user' AND i.id = ANY(${uuids(
+                  messages.flatMap(({ id }) => (id === null ? [] : [id])),
+                )})`),
+            ).map((row) => [row.id, { id: row.user_id, name: row.name }]),
+      );
+      const threads = messages.flatMap((message) => message.threads);
+      const sessionOf = new Map(
+        threads.length === 0
+          ? []
+          : rowsOf<{ topic_id: ConversationTopicId; session_id: SessionId }>(
+              await db.execute(sql`
+                SELECT tp.id AS topic_id, sessions.id AS session_id
+                ${fromSessions("sessions")}
+                JOIN conversation_topics tp ON tp.session_id = sessions.id
+                WHERE tp.id = ANY(${uuids(threads.map((thread) => thread.topic_id))})
+                  AND ${shownTo(db, input.viewer)}`),
+            ).map((row) => [row.topic_id, row.session_id]),
+      );
+      return {
+        open,
+        nextCursor,
+        items: items.flatMap((item): TeamTalkEntry[] => {
+          if (item.kind === "routine") return [];
+          if (item.kind !== "message") return [item];
+          const author = item.id === null ? undefined : authors.get(item.id);
+          if (item.id === null || author === undefined) return [];
+          return [
+            {
+              ...item,
+              id: item.id,
+              author,
+              threads: item.threads.flatMap(({ topic_id }) => {
+                const session_id = sessionOf.get(topic_id);
+                return session_id === undefined
+                  ? []
+                  : [{ topic_id, session_id }];
+              }),
+            },
+          ];
+        }),
+      };
+    },
+
+    async threads(input) {
+      const cursor = input.cursor ? decodeRankedCursor(input.cursor) : null;
+      const group =
+        input.group === undefined
+          ? null
+          : DM_THREAD_GROUP_VALUES.indexOf(input.group);
+      // OFFSET 0 keeps sight asked row by row, as the rows come.
+      const seen = sql`CROSS JOIN LATERAL (SELECT 1
+        ${fromSessions("sessions")}
+        WHERE sessions.id = listed.id AND ${shownTo(db, input.viewer)}
+        OFFSET 0) shown`;
+      return withoutJit(db, async (tx) => {
+        const rows = rowsOf<
+          {
+            id: SessionId;
+            topic_id: ConversationTopicId | null;
+            channel_id: string | null;
+            rank: number;
+            us: string;
+            created_at: Date | string;
+            updated_at: Date | string;
+          } & ThreadWork
+        >(
+          await tx.execute(sql`
+            WITH ${candidates(db, input)}, page AS MATERIALIZED (
+              SELECT listed.* FROM (
+                SELECT * FROM candidates
+                WHERE ${group === null ? sql`true` : sql`rank = ${group}::int`}
+                  ${
+                    cursor === null
+                      ? sql``
+                      : sql`AND (rank > ${cursor.rank}::int OR (rank = ${cursor.rank}::int
+                          AND (us, id) < (${cursor.us}::numeric, ${cursor.id}::uuid)))`
+                  }
+                ORDER BY rank, us DESC, id DESC OFFSET 0) listed
+              ${seen}
+              ORDER BY listed.rank, listed.us DESC, listed.id DESC
+              LIMIT ${input.limit + 1}
+            )
+            SELECT page.id, page.topic_id, page.channel_id, page.rank,
+              page.us::text AS us, sessions.id AS session_id,
+              sessions.status, sessions.created_at, sessions.updated_at,
+              ${servedTitle("sessions", { db, viewer: input.viewer })} AS title,
+              ${workStands(db)}
+            ${fromSessions("sessions")} JOIN page ON page.id = sessions.id
+            ORDER BY page.rank, page.us DESC, page.id DESC`),
+        );
+        const [counts] = rowsOf<{
+          waiting: number;
+          working: number;
+          resting: number;
+        }>(
+          await tx.execute(sql`
+            WITH ${candidates(db, input)}, first AS (
+              SELECT listed.rank FROM candidates listed ${seen}
+              WHERE listed.rank < 2
+            )
+            SELECT (SELECT count(*)::int FROM first WHERE rank = 0) AS waiting,
+              (SELECT count(*)::int FROM first WHERE rank = 1) AS working,
+              (SELECT count(*)::int FROM (
+                SELECT 1 FROM candidates listed ${seen}
+                WHERE listed.rank = 2
+                LIMIT ${SESSION_COUNT_EXACT_UP_TO + 1}) rest) AS resting`),
+        );
+        const page = rows.slice(0, input.limit);
+        const last = page[page.length - 1];
+        return {
+          items: page.flatMap((row): TeamThreadRow[] => {
+            const session = threadSession(row);
+            const place: TeamThreadRow["place"] | null =
+              row.topic_id !== null
+                ? { kind: "talk", topic_id: row.topic_id }
+                : row.channel_id !== null
+                  ? { kind: "channel", id: row.channel_id }
+                  : null;
+            if (session === null || place === null) return [];
+            return [
+              {
+                session,
+                group: DM_THREAD_GROUP_VALUES[row.rank] ?? "resting",
+                started_at: iso(row.created_at),
+                last_activity_at: iso(row.updated_at),
+                place,
+              },
+            ];
+          }),
+          counts: counts ?? { waiting: 0, working: 0, resting: 0 },
+          nextCursor:
+            rows.length > input.limit && last !== undefined
+              ? encodeRankedCursor({
+                  rank: last.rank,
+                  us: last.us,
+                  id: last.id,
+                })
+              : null,
+        };
+      });
+    },
+  };
+}

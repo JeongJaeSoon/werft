@@ -34,7 +34,7 @@ export const teamTalkOpenTo = (
  * Everyone who reads the open talk of the agent's team sees the session the
  * enclosing query reads from `sessions`, one of that agent's.
  */
-export const seenByWholeTalk: SQL = sql`(${shareScope} = 'workspace'
+export const seenByWholeTalk = (): SQL => sql`(${shareScope} = 'workspace'
   AND ${openedToPresentTeam}
   AND NOT EXISTS (SELECT 1 FROM code_channels cc
     WHERE cc.session_id = ${sessions}.id))`;

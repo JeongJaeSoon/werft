@@ -108,10 +108,10 @@ const ANSWER_POSTED = sql`EXISTS (
     AND o.body ->> 'text' IN (ct.answer_text,
       concat('<@', o.body #>> '{mention_user_ids,0}', '> ', ct.answer_text)))`;
 
-/** A DM's person reads its answers in the console, whatever Slack took. */
+/** A talk's people read its answers in the console, whatever Slack took. */
 const ANSWER_SHOWN = sql`(${ANSWER_POSTED} OR EXISTS (
-  SELECT 1 FROM conversations dm
-  WHERE dm.id = ct.conversation_id AND dm.kind = 'dm'))`;
+  SELECT 1 FROM conversations talk
+  WHERE talk.id = ct.conversation_id AND talk.kind IN ('dm', 'team')))`;
 
 type TurnAnswers = Map<ConversationTurnId, { text: string; posted: boolean }>;
 

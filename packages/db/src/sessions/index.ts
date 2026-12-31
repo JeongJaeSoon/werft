@@ -230,6 +230,7 @@ export {
   answerableRequest,
   awaitingInputAt,
   awaitingOfSession,
+  publicStatusOfSessionIs,
   sessionNeedsInput,
   sessionStanding,
   takesAnswers,
