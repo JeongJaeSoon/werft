@@ -111,7 +111,7 @@ services:
     # a statement_timeout on a row lock can be traced to its holder. A
     # statement slower than log_min_duration_statement is logged with its
     # text; pg_stat_statements is loaded so an operator can CREATE EXTENSION
-    # it without a restart (apps/docs/content/docs/run-server/self-hosting/diagnose-database.mdx).
+    # it without a restart (apps/docs/content/docs/run-server/self-hosting/recover.mdx).
     command:
       - postgres
       - -c

@@ -206,7 +206,6 @@ export const sections: MenuSection[] = [
           "upgrade-kubernetes",
           "backup-and-restore",
           "capacity",
-          "docker-host-maintenance",
           "stop-and-remove",
         ),
       },
@@ -219,7 +218,6 @@ export const sections: MenuSection[] = [
         pages: selfHosted(
           "observability",
           "collect-metrics",
-          "diagnose-database",
           "recover",
           "incident-response",
         ),

@@ -1786,6 +1786,7 @@
     }
   },
   "/run-server/self-hosting/docker-host-maintenance": {
+    "to": "/run-server/self-hosting/single-server#docker-host",
     "anchors": {
       "/run-server/self-hosting/single-server#1-기존-workspace-이전": [
         "1-기존-workspace-이전"
@@ -1795,55 +1796,10 @@
       ],
       "/run-server/self-hosting/single-server#stop-worker": [
         "worker-컨테이너를-멈출-때"
-      ],
-      "/run-server/self-hosting/single-server#docker-host": [
-        "무엇을-하게-되나",
-        "준비물",
-        "단계",
-        "확인",
-        "자주-막히는-곳",
-        "되돌리기",
-        "다음에-읽을-곳"
       ]
     }
   },
-  "/run-server/self-hosting/diagnose-database": {
-    "anchors": {
-      "/run-server/self-hosting/recover#slow-database": [
-        "무엇을-하게-되나",
-        "준비물",
-        "단계",
-        "1-실제-연결과-timeout",
-        "2-느린-문장과-잠금",
-        "compose",
-        "helm-운영자-db",
-        "확인",
-        "자주-막히는-곳",
-        "되돌리기",
-        "다음에-읽을-곳",
-        "what-you-will-do",
-        "before-you-begin",
-        "steps",
-        "1-check-actual-connections-and-timeouts",
-        "2-inspect-slow-statements-and-locks",
-        "helm-operator-managed-db",
-        "verify",
-        "troubleshooting",
-        "roll-back",
-        "next-steps",
-        "作業内容",
-        "準備",
-        "手順",
-        "1-実際の接続と-timeout",
-        "2-遅い文とロック",
-        "helm運用者-db",
-        "確認",
-        "よくある問題",
-        "元に戻す",
-        "次に読む"
-      ]
-    }
-  },
+  "/run-server/self-hosting/diagnose-database": "/run-server/self-hosting/recover#slow-database",
   "/run-server/self-hosting/explanation/isolation": {
     "anchors": {
       "/run-server/self-hosting/reference/configuration": [
