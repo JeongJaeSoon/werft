@@ -24,7 +24,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { StatusLabel, shortSessionId } from "../components/index.ts";
+import {
+  StatusLabel,
+  sessionStateName,
+  shortSessionId,
+} from "../components/index.ts";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useRenameSession } from "../sessions.ts";
@@ -266,7 +270,10 @@ export function SessionForkGroup({ session }: { readonly session: ForkLinks }) {
                       </span>
                       <StatusLabel
                         axis="session"
-                        state={fork.status}
+                        state={sessionStateName({
+                          admission_state: "active",
+                          ...fork,
+                        })}
                         axisLabel={t("sessions.column.status")}
                         appearance="dot"
                         className="shrink-0 whitespace-nowrap"

@@ -3,7 +3,10 @@ import {
   CUT_OFF_TURN_REASONS,
   LOST_WORKER_TURN_REASONS,
   type ReceiptActor,
+  TURN_EMERGENCY_STOPPED_REASON,
+  TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_TAKEN_ALONG_REASON,
 } from "@werft-ai/contracts";
 import { REQUEST_DENIED } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -464,35 +467,60 @@ export async function callDenied(
   return row?.denied === true;
 }
 
-/** What stopped a turn that a person or a key did not want to go on. */
-export type StoppedBy = "denied" | "stopped" | null;
+/**
+ * What stopped a turn that was not to go on: `stopped` where the platform did,
+ * or nothing says who.
+ */
+export type StoppedBy = "denied" | "person" | "emergency" | "stopped" | null;
+
+// What waits is set aside only where a person stopped the work or a call of it.
+const PERSON_STOPS = sqlLiterals([
+  "stop_requested",
+  "own_input_stopped",
+  TURN_TAKEN_ALONG_REASON,
+]);
+
+/** Whether an interrupt of turn `t` was asked for; with `byPerson`, by one. */
+const interruptOf = (t: SQL, byPerson: boolean) => sql`EXISTS (
+  SELECT 1 FROM control_intents ci JOIN receipts ir ON ir.id = ci.receipt_id
+  WHERE ci.target_turn_id = ${t}.id AND ci.kind = 'interrupt'
+    ${byPerson ? sql`AND ir.actor IS NOT NULL` : sql``})`;
 
 /**
  * Whether a call of the turn was denied, or a stop of it was asked for:
  * settled or not, and however the turn then ended. A run of its input again
- * that was taken out of the line is a stop of it too.
+ * that was stopped before it had it is a stop of it too.
  */
 export async function turnStoppedBy(
   tx: Database,
   turn: { sessionId: string; sequence: number },
 ): Promise<StoppedBy> {
   if (await callDenied(tx, turn)) return "denied";
-  const [row] = rowsOf<{ stopped: boolean }>(
+  const [t, again] = [sql.raw("t"), sql.raw("again")];
+  const [row] = rowsOf<{ by: StoppedBy }>(
     await tx.execute(sql`
-      SELECT EXISTS (
-        SELECT 1 FROM control_intents ci JOIN turns ct ON ct.id = ci.target_turn_id
-        WHERE ct.session_id = ${turn.sessionId}::uuid
-          AND ct.sequence = ${turn.sequence}
-          AND ci.kind = 'interrupt')
-        OR ${stopNames(sql`${turn.sessionId}::uuid`, sql`${turn.sequence}`)}
-        OR EXISTS (
-          SELECT 1 FROM turns again
-          WHERE again.session_id = ${turn.sessionId}::uuid
-            AND again.prepended_turn = ${turn.sequence}
-            AND again.prepend_skip_reason = 'retry'
-            AND again.status = 'cancelled') AS stopped`),
+      SELECT CASE
+        WHEN t.terminal_reason = ${TURN_EMERGENCY_STOPPED_REASON}
+          THEN 'emergency'
+        WHEN ${interruptOf(t, true)}
+          OR ${stopNames(sql`t.session_id`, sql`t.sequence`)} THEN 'person'
+        WHEN ${interruptOf(t, false)} THEN 'stopped'
+        ELSE (
+          SELECT CASE
+            WHEN bool_or(again.terminal_reason IN (${PERSON_STOPS})
+              OR ${interruptOf(again, true)}) THEN 'person'
+            WHEN count(*) > 0 THEN 'stopped' END
+          FROM turns again
+          WHERE again.session_id = t.session_id
+            AND again.prepended_turn = t.sequence
+            AND again.prepend_skip_reason IN ('retry', 'continuation')
+            AND (again.status = 'cancelled' OR again.terminal_reason
+              = ${TURN_INTERRUPTED_BEFORE_INPUT_REASON})) END AS by
+      FROM turns t
+      WHERE t.session_id = ${turn.sessionId}::uuid
+        AND t.sequence = ${turn.sequence}`),
   );
-  return row?.stopped === true ? "stopped" : null;
+  return row?.by ?? null;
 }
 
 /**

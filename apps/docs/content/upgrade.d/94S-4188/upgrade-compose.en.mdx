@@ -1,0 +1,10 @@
+#### Release that adds Google Slides and a default folder [#google-슬라이드와-기본-저장-폴더를-더하는-릴리스]
+
+Agents make and edit tables and slides in Google Sheets and Google Slides. Nothing has to be done when you upgrade, and the Drive, Docs and Sheets tools in use now keep working without slides.
+
+- A company that already connected Google Drive turns on two more APIs in Google Cloud and reads the tools again to use slides. [Turn on slides](/integrations/google-drive#slides) has the steps.
+- If your firewall narrows where the server can go, open `slidesmcp.googleapis.com`.
+- To have tables asked for in public channels made in Google, set a [default folder](/integrations/google-drive#default-folder). Without one they come as files, as before.
+- If you serve the console separately, upgrade the api and the egress proxy before the web.
+
+You can roll back to `vPREVIOUS`. The new column stays, and the slides tools and the default folder are not used while rolled back. If you disconnect or change a Google account in the meantime, check the default folder after you upgrade again.

@@ -46,6 +46,7 @@ import {
   claimLaunch,
   executionRow,
   sampleAppCatalog,
+  sendInput,
   sessionRow,
 } from "../testing/sessions.ts";
 import {
@@ -228,6 +229,7 @@ describe("what is hidden with a conversation", () => {
     ).toEqual({ outcome: "done" });
     expect(await rows()).toEqual(before);
     expect(await hiddenNow(mine.sessionId)).toEqual([false]);
+    await sendInput(db, world.member, mine.sessionId, "go on");
   });
 
   test("a session hidden with another conversation too stays hidden when one is restored", async () => {

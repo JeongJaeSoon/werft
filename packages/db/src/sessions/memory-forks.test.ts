@@ -9,18 +9,22 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { insertHiddenConversation } from "../conversations/hidden-conversation-rows.ts";
+import { conversationTurnMemory } from "../conversations/turn-voices.ts";
 import { createWorkReadStoreWith } from "../conversations/work-reads.ts";
-import { memoryFoldersOf } from "../memory/index.ts";
+import { memoryFoldersOf, type SlackAudience } from "../memory/index.ts";
+import { createMemoryStoreWith } from "../memory/memory-store.ts";
 import { recordUpdateSession } from "../package-security/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentWorkReads,
   attempts,
+  conversationTurns,
   sessionCarriedTurns,
   sessions,
   turns,
 } from "../schema.ts";
+import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import { oldMemoryScene } from "../testing/old-memory.ts";
 import { packagesRepository } from "../testing/package-sessions.ts";
 import { heldByWorker, memorySince, type TurnMemory } from "./memory-turns.ts";
@@ -80,10 +84,52 @@ async function scene() {
     await turn(id);
     return id;
   };
+  /** The maker's own session, carrying on what was said in `source`. */
+  const carriedFrom = async (source: string) => {
+    const id = await s.session({ scope: "private" });
+    await client.query(
+      "INSERT INTO session_carried_turns (session_id, position, from_session_id, asked, answered, said_at) SELECT $1, p, $2, 'hi', 'hello', now() FROM generate_series(0, 1) p",
+      [id, source],
+    );
+    await turn(id);
+    return id;
+  };
   const writes = async (id: string) =>
     (await memorySince(db, id, 1, s.readers)).write?.key.kind ?? null;
-  return { ...s, idsOf, turn, forkOf, writes };
+  return { ...s, idsOf, turn, forkOf, carriedFrom, writes };
 }
+
+describe("the folder a session that carries another on writes", () => {
+  test("is its own as long as the other took in nothing but what its readers may read", async () => {
+    const s = await scene();
+    const me: MemoryFolderKey = { kind: "person", userId: s.maker };
+    const source = await s.session({ scope: "private" });
+    await s.turn(source, [EVERYONE, me], me);
+    const next = await s.carriedFrom(source);
+    expect(await s.writes(next)).toBe("person");
+  });
+
+  test("is none when the other, or one before it, was handed another place's folder", async () => {
+    const s = await scene();
+    const under = await s.channel(AT.channelId, {
+      kind: "shared_channel",
+      ...AT,
+    });
+    await client.query(
+      "UPDATE surface_bindings SET surface_kind = 'public_channel' WHERE external_surface_id = $1",
+      [AT.channelId],
+    );
+    const source = await s.session({ under, scope: "workspace" });
+    await s.turn(source, [SHARED], SHARED);
+    const next = await s.carriedFrom(source);
+    expect(await s.writes(next)).toBeNull();
+    expect(await s.writes(await s.carriedFrom(next))).toBeNull();
+    expect(await s.writes(await s.forkOf(next))).toBeNull();
+    expect(
+      await s.writes(await s.carriedFrom(await s.forkOf(source))),
+    ).toBeNull();
+  });
+});
 
 describe("the folder a forked session writes", () => {
   test("is its own as long as its source took in nothing but what its readers may read", async () => {
@@ -127,6 +173,131 @@ describe("the folder a forked session writes", () => {
     const source = await s.session({ under, scope: "private_channel" });
     await s.turn(source, [EVERYONE], EVERYONE);
     expect(await s.writes(await s.forkOf(source))).toBeNull();
+  });
+});
+
+describe("the folders a conversation's turn reads of the posts it answers", () => {
+  /** The folders of a turn in the channel that answers a post of each writer. */
+  const readsOf = async (
+    writers: readonly {
+      kind: "slack_user" | "bot" | "agent" | "unknown" | "unkept";
+      is?: "member" | "guest" | "external";
+    }[],
+    audience: SlackAudience = { kind: "channel", ...AT },
+    asker: "user" | "agent" = "agent",
+    wokenFor?: "member" | "guest",
+  ) => {
+    const s = await scene();
+    await s.channel(AT.channelId, audience);
+    const { turnId, scope } = await conversationTurnOf(
+      db,
+      { workspaceId: s.workspaceId, agentId: s.agentId, userId: s.maker },
+      { teamId: AT.slackTeamId, channelId: AT.channelId },
+    );
+    const posts = writers.map((_, at) => `170000000${at}.000200`);
+    for (const [at, { kind, is }] of writers.entries()) {
+      if (kind === "unkept") continue;
+      const id = kind === "unknown" ? null : `U0WRITER${at}`;
+      await client.query(
+        "INSERT INTO slack_post_authors (workspace_id, team_id, channel_id, ts, author_kind, author_id) VALUES ($1, $2, $3, $4, $5, $6)",
+        [s.workspaceId, AT.slackTeamId, AT.channelId, posts[at], kind, id],
+      );
+      if (is === undefined) continue;
+      await client.query(
+        "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, $2, $3, now())",
+        [s.installationId, id, is],
+      );
+    }
+    if (wokenFor !== undefined) {
+      await client.query(
+        "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, 'U0WOKE', $2, now())",
+        [s.installationId, wokenFor],
+      );
+      await client.query(
+        "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, '1700000000.000100')",
+        [
+          scope.topic_id,
+          s.workspaceId,
+          s.agentId,
+          scope.conversation_id,
+          AT.slackTeamId,
+          AT.channelId,
+        ],
+      );
+      await client.query(
+        "INSERT INTO conversation_follow_ups (id, workspace_id, agent_id, conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id, source_ts, due_at, state, woken_turn_id, ended_at) VALUES ($1, $2, $3, $4, $5, $6, 'slack_user', 'U0WOKE', '1700000000.000100', now() + interval '1 minute', 'woken', $6, now())",
+        [
+          randomUUID(),
+          s.workspaceId,
+          s.agentId,
+          scope.conversation_id,
+          scope.topic_id,
+          turnId,
+        ],
+      );
+    }
+    await db
+      .update(conversationTurns)
+      .set({
+        inputPosts: posts,
+        ...(asker === "agent"
+          ? { requesterKind: "agent", requesterId: s.agentId }
+          : {}),
+      })
+      .where(eq(conversationTurns.id, turnId));
+    const store = createMemoryStoreWith(
+      db,
+      s.readers,
+      "disabled",
+      conversationTurnMemory,
+    );
+    return (await store.conversationFolders(turnId)).map(({ key }) => key.kind);
+  };
+  const member = { kind: "slack_user", is: "member" } as const;
+
+  test.each([
+    ["a member's request, with the agent's own post", "user", "agent"],
+    ["members' posts and a bot's, which no one asked about", "agent", "bot"],
+  ] as const)("are the channel's: %s", async (_what, asker, kind) => {
+    expect(await readsOf([member, { kind }], undefined, asker)).toEqual([
+      "everyone",
+      "channel",
+    ]);
+  });
+
+  test.each([
+    ["a guest's", "user", { kind: "slack_user", is: "guest" }],
+    ["a guest's", "agent", { kind: "slack_user", is: "guest" }],
+    ["another company's", "agent", { kind: "slack_user", is: "external" }],
+    ["someone's Slack told nothing of", "agent", { kind: "slack_user" }],
+    ["one whose writer is not known", "agent", { kind: "unknown" }],
+    ["one nobody kept the writer of", "agent", { kind: "unkept" }],
+  ] as const)(
+    "are none in a members' channel when one is %s, asked by the %s",
+    async (_what, asker, other) => {
+      expect(await readsOf([member, other], undefined, asker)).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["the channel's", "member", ["everyone", "channel"]],
+    ["none", "guest", []],
+  ] as const)(
+    "are %s when a %s asked for what woke the turn",
+    async (_what, who, folders) => {
+      expect(await readsOf([member], undefined, "agent", who)).toEqual([
+        ...folders,
+      ]);
+    },
+  );
+
+  test("are a shared channel's own whoever wrote them", async () => {
+    expect(
+      await readsOf([member, { kind: "slack_user", is: "external" }], {
+        kind: "shared_channel",
+        ...AT,
+      }),
+    ).toEqual(["shared_channel"]);
   });
 });
 
@@ -368,7 +539,9 @@ describe("[보안] the folder a session that updates a repository's packages wri
       .where(eq(sessions.id, closed));
     const next = await s.session();
     await carriedFrom(next, closed);
-    for (const id of [closed, next]) await s.turn(id);
+    // As a turn that wrote is kept, so nothing else holds back what follows.
+    await s.turn(closed, [EVERYONE, team(s)], team(s));
+    await s.turn(next);
     expect([await s.writes(closed), await s.writes(next)]).toEqual([
       "team",
       "team",

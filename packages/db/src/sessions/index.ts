@@ -10,7 +10,6 @@ export {
   type StoredAddressRequest,
   toldInTurns,
 } from "./address-requests.ts";
-export { hideSessions, unhideSessions } from "./admin-hidden.ts";
 export type {
   ApprovalWaitNotice,
   ApprovalWaitNotices,
@@ -60,6 +59,11 @@ export {
   turnsAskedByEach,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
+export {
+  backgroundWork,
+  upInBackground,
+  worksInBackground,
+} from "./background-stop.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { readCheckpointPointer, restoreRef } from "./checkpoint-pointer.ts";
 export {
@@ -103,6 +107,7 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
+export { keepEditedMessage } from "./edited-message.ts";
 export type {
   CancelledAddressRequest,
   DecidedAddressRequests,
@@ -246,6 +251,7 @@ export {
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";
+export { storedProgressNote } from "./progress-notes.ts";
 export { usageEstimated } from "./provider-usage.ts";
 export {
   closeToPurge,
@@ -255,6 +261,7 @@ export {
   recordSessionPurge,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
+export { bringBack, putAway } from "./put-away.ts";
 export {
   questionAskedAgain,
   repliedQuestion,
@@ -364,7 +371,6 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
-export { LAST_TURN_CUT_OFF } from "./session-fleet.ts";
 export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,
@@ -457,6 +463,12 @@ export {
   waitsForWord,
   wordsAfterStop,
 } from "./session-rest.ts";
+export {
+  LAST_TURN_CUT_OFF,
+  sessionStateIs,
+  sessionStatesOf,
+  sessionStateWord,
+} from "./session-state-sql.ts";
 export { resultTextOf } from "./session-titles.ts";
 export { silentSince, toldSilent } from "./silent-worker.ts";
 export {

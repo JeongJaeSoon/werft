@@ -1,11 +1,10 @@
 /**
  * Status words for the axes `sessions.ts` has no keys for, and the axis
- * names a screen reader hears first. The session and admission words are
- * `sessions.status.*` and `sessions.admission.*`.
+ * names a screen reader hears first. The session's words are
+ * `sessions.status.*`.
  */
 export const statusKo = {
-  "status.axis.session": "작업",
-  "status.axis.admission": "세션",
+  "status.axis.session": "세션",
   "status.axis.turn": "턴",
   "status.axis.receipt": "접수",
   "status.axis.execution": "실행",
@@ -36,8 +35,7 @@ export const statusKo = {
 } as const;
 
 export const statusEn: Record<keyof typeof statusKo, string> = {
-  "status.axis.session": "Work",
-  "status.axis.admission": "Session",
+  "status.axis.session": "Session",
   "status.axis.turn": "Turn",
   "status.axis.receipt": "Receipt",
   "status.axis.execution": "Execution",
@@ -68,8 +66,7 @@ export const statusEn: Record<keyof typeof statusKo, string> = {
 };
 
 export const statusJa: Record<keyof typeof statusKo, string> = {
-  "status.axis.session": "作業",
-  "status.axis.admission": "セッション",
+  "status.axis.session": "セッション",
   "status.axis.turn": "ターン",
   "status.axis.receipt": "受付",
   "status.axis.execution": "実行",

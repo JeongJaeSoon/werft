@@ -17,7 +17,7 @@ import {
 } from "@werft-ai/core";
 import { useSessionEvents, useSessionTurns, useWerft } from "@werft-ai/react";
 import { SessionChat, StreamRestMark } from "@werft-ai/react/blocks";
-import { TalkState } from "@werft-ai/react/components";
+import { sessionStateName, TalkState } from "@werft-ai/react/components";
 import {
   Button,
   ConfirmDialog,
@@ -198,7 +198,8 @@ export function PreviewChat({
     ...sessionQuery(client, sessionId ?? ""),
     enabled: open,
   });
-  const status = session.data?.status;
+  const state = session.data && sessionStateName(session.data);
+  const asks = state === "needs_input" || state === "needs_approval";
   const pending = start.isPending || send.isPending;
   // The send button turns off while sending, and focus falls to <body> or the
   // dialog itself; give it back to the field unless the person moved on.
@@ -269,15 +270,13 @@ export function PreviewChat({
             agentName={agentName}
             viewerUserId={me}
             after={
-              status === "running" ||
-              status === "queued" ||
-              status === "needs_input" ? (
-                <TalkState agent={{ name: agentName }} state={status}>
+              asks || state === "running" || state === "queued" ? (
+                <TalkState agent={{ name: agentName }} state={state}>
                   <output>
                     {t(
-                      status === "needs_input"
+                      asks
                         ? "agents.preview.needsInput"
-                        : (`sessions.status.${status}` as const),
+                        : (`sessions.status.${state}` as const),
                     )}
                   </output>
                 </TalkState>

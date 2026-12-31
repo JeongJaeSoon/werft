@@ -1,4 +1,4 @@
-import type { SessionStatus } from "@werft-ai/contracts";
+import type { SessionState } from "@werft-ai/contracts";
 import type {
   MentionThreadDue,
   SurfaceThreadStatusFacts,
@@ -18,37 +18,31 @@ export type SlackThreadStatus =
   | "active"
   | "closed";
 
-export type SlackSessionLifecycle =
-  | "open"
-  // Nothing runs until a person resumes it.
-  | "paused"
-  // Answers to its pending requests cannot carry the session on
-  // (recovery_required, a turn of unknown outcome, revoked execution).
-  | "recovery"
-  | "closed";
-
-/** One session's state, as `slackSessionStatus` reads it. */
-export type SlackSessionStatusMaterial = {
-  lifecycle: SlackSessionLifecycle;
-  /** As the API and the console read it. */
-  status: SessionStatus;
+/** Which of Slack's own four each state shows as. */
+const SHOWN_AS: Readonly<Record<SessionState, SlackThreadStatus>> = {
+  ended: "closed",
+  ending: "closed",
+  stopping: "processing",
+  resuming: "processing",
+  queued: "processing",
+  running: "processing",
+  needs_approval: "suspended",
+  needs_input: "suspended",
+  stopped: "active",
+  needs_look: "active",
+  cut_off: "active",
+  // The answer is out, so nobody in the thread waits for one.
+  background: "active",
+  idle: "active",
 };
 
-/**
- * The thread status for a session: the first rule that holds (design
- * slack-approval-ui §5). A pending request goes after recovery, because its
- * answer is refused there.
- */
-export function slackSessionStatus(
-  material: SlackSessionStatusMaterial,
-): SlackThreadStatus {
-  if (material.lifecycle === "closed") return "closed";
-  if (material.lifecycle === "recovery") return "active";
-  if (material.status === "needs_input") return "suspended";
-  if (material.lifecycle === "paused") return "active";
-  return material.status === "running" || material.status === "queued"
-    ? "processing"
-    : "active";
+/** The thread status for a session, from the state every screen shows. */
+export function slackSessionStatus({
+  state,
+  undecided,
+}: SurfaceThreadStatusFacts): SlackThreadStatus {
+  const shown = SHOWN_AS[state];
+  return undecided && shown !== "closed" ? "active" : shown;
 }
 
 /** Design slack-approval-ui §4–§5: lease 60s, takeover grace 30s, W 5 min. */
@@ -106,25 +100,6 @@ export async function setMentionThreadStatus(
     }
     throw error;
   }
-}
-
-export function slackStatusMaterial(
-  facts: SurfaceThreadStatusFacts,
-): SlackSessionStatusMaterial {
-  return {
-    lifecycle:
-      facts.admissionState === "closed"
-        ? "closed"
-        : facts.admissionState === "recovery_required" ||
-            facts.unknownTurn ||
-            facts.executionRevoked
-          ? "recovery"
-          : facts.admissionState === "paused" ||
-              facts.admissionState === "stopped"
-            ? "paused"
-            : "open",
-    status: facts.status,
-  };
 }
 
 const processingStale = (
@@ -204,9 +179,7 @@ export async function writeSlackThreadStatuses(deps: {
           if (await deps.store.skip(claim, claim.dirtyRev)) pass.skipped += 1;
           continue;
         }
-        const status = claim.silenced
-          ? "active"
-          : slackSessionStatus(slackStatusMaterial(facts));
+        const status = claim.silenced ? "active" : slackSessionStatus(facts);
         if (
           status === claim.sentStatus &&
           !claim.uncertain &&
@@ -315,7 +288,7 @@ export async function reconcileSlackThreadStatuses(deps: {
   });
   const marks: { sessionLinkId: string; dirty: boolean }[] = [];
   for (const row of rows) {
-    const status = slackSessionStatus(slackStatusMaterial(row.facts));
+    const status = slackSessionStatus(row.facts);
     marks.push({
       sessionLinkId: row.sessionLinkId,
       dirty:

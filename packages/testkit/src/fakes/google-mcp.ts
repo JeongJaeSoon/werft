@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
  * and files travel as base64. What Google keeps to itself (whose files, for
  * how long an answer lasts) is only as deep as the tests need.
  */
-export type FakeGoogleService = "drive" | "docs" | "sheets";
+export type FakeGoogleService = "drive" | "docs" | "sheets" | "slides";
 
 export type FakeGoogleFile = {
   id: string;
@@ -16,7 +16,46 @@ export type FakeGoogleFile = {
   bytes: Uint8Array;
   /** The account it belongs to; a search with another account finds it too. */
   owner?: string;
+  /** The folder it is in, whose permissions it has beside its own. */
+  parentId?: string;
+  sharedDriveId?: string;
+  canAddChildren?: boolean;
+  trashed?: boolean;
+  viewUrl?: string;
+  /** Who may open it; `refused`, the server does not say. */
+  permissions?: Record<string, unknown>[] | "refused";
+  /** A spreadsheet's cells, by row and column. */
+  cells?: unknown[][];
 };
+
+const GOOGLE_TYPES: Record<string, readonly [type: string, path: string]> = {
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
+    "application/vnd.google-apps.spreadsheet",
+    "spreadsheets",
+  ],
+  "text/csv": ["application/vnd.google-apps.spreadsheet", "spreadsheets"],
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": [
+    "application/vnd.google-apps.presentation",
+    "presentation",
+  ],
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
+    "application/vnd.google-apps.document",
+    "document",
+  ],
+};
+
+/** Where a range such as `Sheet1!B2:C4` begins and ends, from zero. */
+function cellsOf(range: string) {
+  const [, column = "A", row = "1", toColumn, toRow] =
+    /(?:.*!)?([A-Z])(\d+)?(?::([A-Z])(\d+)?)?$/.exec(range) ?? [];
+  const at = (letter: string) => letter.charCodeAt(0) - 65;
+  return {
+    row: Number(row) - 1,
+    column: at(column),
+    toRow: toColumn === undefined ? Number(row) : Number(toRow ?? 1000),
+    toColumn: at(toColumn ?? column) + 1,
+  };
+}
 
 export type FakeGoogleCall = {
   service: FakeGoogleService;
@@ -61,11 +100,32 @@ const TOOLS: Record<FakeGoogleService, FakeTool[]> = {
       name: "download_file_content",
       description:
         "Downloads the content of a file as a base64 encoded string.",
+      inputSchema: object(
+        {
+          fileId: FILE_ID,
+          exportMimeType: {
+            type: "string",
+            description:
+              "For a Google file, the type to export it as, such as an Excel workbook's.",
+          },
+        },
+        ["fileId"],
+      ),
+    },
+    {
+      name: "get_file_metadata",
+      description: "Returns what is known of a file or a folder.",
+      inputSchema: object({ fileId: FILE_ID }, ["fileId"]),
+    },
+    {
+      name: "get_file_permissions",
+      description: "Lists who can open a file or a folder.",
       inputSchema: object({ fileId: FILE_ID }, ["fileId"]),
     },
     {
       name: "create_file",
-      description: "Creates a file.",
+      description:
+        "Creates or uploads a file. An Excel, PowerPoint, Word or CSV file becomes a Google one unless disableConversionToGoogleType is true.",
       inputSchema: object(
         {
           title: { type: "string", description: "The title of the file." },
@@ -74,6 +134,11 @@ const TOOLS: Record<FakeGoogleService, FakeTool[]> = {
             description: "The base64 encoded content of the file.",
           },
           contentMimeType: { type: "string" },
+          parentId: {
+            type: "string",
+            description: "The ID of the folder to create it in.",
+          },
+          disableConversionToGoogleType: { type: "boolean" },
         },
         ["title"],
       ),
@@ -115,8 +180,40 @@ const TOOLS: Record<FakeGoogleService, FakeTool[]> = {
       name: "update_values",
       description: "Writes a range of a spreadsheet.",
       inputSchema: object(
-        { spreadsheetId: FILE_ID, range: { type: "string" } },
+        {
+          spreadsheetId: FILE_ID,
+          range: { type: "string" },
+          values: {
+            type: "array",
+            items: { type: "array", items: {} },
+            description: "The rows to write, from the range's first cell.",
+          },
+        },
         ["spreadsheetId", "range"],
+      ),
+      asks: "lasting",
+    },
+  ],
+  slides: [
+    {
+      name: "read_presentation",
+      description: "Reads a presentation's slides.",
+      inputSchema: object({ presentationId: FILE_ID }, ["presentationId"]),
+    },
+    {
+      name: "read_slide_page",
+      description: "Reads one slide.",
+      inputSchema: object(
+        { presentationId: FILE_ID, pageObjectId: { type: "string" } },
+        ["presentationId", "pageObjectId"],
+      ),
+    },
+    {
+      name: "update_presentation",
+      description: "Changes a presentation.",
+      inputSchema: object(
+        { presentationId: FILE_ID, requests: { type: "array", items: {} } },
+        ["presentationId", "requests"],
       ),
       asks: "lasting",
     },
@@ -127,8 +224,12 @@ const READS = new Set([
   "list_recent_files",
   "search_files",
   "download_file_content",
+  "get_file_metadata",
+  "get_file_permissions",
   "read_doc",
   "get_values",
+  "read_presentation",
+  "read_slide_page",
 ]);
 
 const LASTING = ["ALLOW_TOOL_ALWAYS", "ALLOW_RESOURCE_ALWAYS"];
@@ -165,6 +266,9 @@ export function createFakeGoogleMcp(options: {
   const asked = new Map<string, string>();
   const always = new Set<string>();
 
+  /** Services whose API the account's project has not turned on. */
+  const off = new Set<FakeGoogleService>();
+
   const run = (
     tool: string,
     args: Record<string, unknown>,
@@ -174,8 +278,56 @@ export function createFakeGoogleMcp(options: {
       content: [{ type: "text", text: JSON.stringify(value) }],
       structuredContent: value,
     });
-    const file = files.get(String(args.fileId ?? args.documentId ?? ""));
+    const file = files.get(
+      String(args.fileId ?? args.documentId ?? args.spreadsheetId ?? ""),
+    );
+    const failed = (text: string) => ({
+      isError: true,
+      content: [{ type: "text", text }],
+    });
+    const described = ({
+      bytes: _,
+      permissions: __,
+      cells: ___,
+      ...told
+    }: FakeGoogleFile) => told;
     switch (tool) {
+      case "get_file_metadata":
+        return file === undefined
+          ? failed("File not found.")
+          : answer(described(file));
+      case "get_file_permissions": {
+        const of = [
+          file,
+          file?.parentId === undefined ? undefined : files.get(file.parentId),
+        ].flatMap((one) => (one === undefined ? [] : [one.permissions ?? []]));
+        return file === undefined || of.includes("refused")
+          ? failed("The permissions cannot be read.")
+          : answer({ permissions: of.flat() });
+      }
+      case "get_values": {
+        const from = cellsOf(String(args.range));
+        return answer({
+          values: (file?.cells ?? [])
+            .slice(from.row, from.toRow)
+            .map((row) => row.slice(from.column, from.toColumn)),
+        });
+      }
+      case "update_values": {
+        const from = cellsOf(String(args.range));
+        const rows = (args.values ?? []) as unknown[][];
+        if (file !== undefined) {
+          file.cells ??= [];
+          for (const [down, row] of rows.entries()) {
+            file.cells[from.row + down] ??= [];
+            const cells = file.cells[from.row + down] as unknown[];
+            for (const [across, cell] of row.entries()) {
+              cells[from.column + across] = cell;
+            }
+          }
+        }
+        return answer({ done: tool });
+      }
       case "list_recent_files":
         return answer({
           files: [...files.values()].map(({ id, title, mimeType }) => ({
@@ -186,42 +338,63 @@ export function createFakeGoogleMcp(options: {
         });
       case "search_files": {
         const query = String(args.query);
-        const type = /^mimeType = '([^']+)'$/.exec(query)?.[1];
+        const [, type, title] =
+          /^(?:mimeType = '([^']+)')?(?: and )?(?:title contains '((?:[^'\\]|\\.)+)')?$/.exec(
+            query,
+          ) ?? [];
+        const named = title?.replace(/\\(.)/g, "$1").toLowerCase();
         const found = [...files.values()].filter((one) =>
           query === "owner = 'me'"
             ? one.owner !== undefined && one.owner === account
-            : one.mimeType === type,
+            : one.trashed !== true &&
+              (type === undefined || one.mimeType === type) &&
+              (type !== undefined || named !== undefined) &&
+              (named === undefined || one.title.toLowerCase().includes(named)),
         );
         const size = Number(args.pageSize ?? 10);
         return answer({
-          files: found
-            .slice(0, size)
-            .map(({ bytes: _, ...described }) => described),
+          files: found.slice(0, size).map(described),
           ...(found.length > size ? { nextPageToken: "more" } : {}),
         });
       }
       case "download_file_content":
         return file === undefined
-          ? {
-              isError: true,
-              content: [{ type: "text", text: "File not found." }],
-            }
+          ? failed("File not found.")
           : answer({
               id: file.id,
               title: file.title,
-              mimeType: file.mimeType,
+              mimeType: args.exportMimeType ?? file.mimeType,
               content: Buffer.from(file.bytes).toString("base64"),
             });
       case "create_file": {
         const id = randomUUID();
         const bytes = Buffer.from(String(args.base64Content ?? ""), "base64");
-        files.set(id, {
+        const sent = String(args.contentMimeType ?? "application/octet-stream");
+        const google =
+          args.disableConversionToGoogleType === true
+            ? undefined
+            : GOOGLE_TYPES[sent];
+        const [mimeType, path] = google ?? [sent, null];
+        const created: FakeGoogleFile = {
           id,
           title: String(args.title),
-          mimeType: String(args.contentMimeType ?? "application/octet-stream"),
+          mimeType,
           bytes,
-        });
-        return answer({ id, title: args.title, fileSize: bytes.byteLength });
+          ...(account === undefined ? {} : { owner: account }),
+          ...(typeof args.parentId === "string"
+            ? { parentId: args.parentId }
+            : {}),
+          viewUrl:
+            path === null
+              ? `https://drive.google.com/file/d/${id}/view`
+              : `https://docs.google.com/${path}/d/${id}/edit`,
+          permissions:
+            account === undefined
+              ? []
+              : [{ role: "owner", type: "user", emailAddress: account }],
+        };
+        files.set(id, created);
+        return answer({ ...described(created), fileSize: bytes.byteLength });
       }
       case "trash_file":
         files.delete(String(args.fileId));
@@ -250,6 +423,9 @@ export function createFakeGoogleMcp(options: {
       Response.json({ jsonrpc: "2.0", id, result: value });
     const refused = (status: number, error: unknown) =>
       Response.json({ jsonrpc: "2.0", id, error }, { status });
+    if (off.has(service)) {
+      return refused(403, { code: -32001, message: "The API is not enabled." });
+    }
     if (method === "initialize") {
       return result({
         protocolVersion: params.protocolVersion,
@@ -373,6 +549,7 @@ export function createFakeGoogleMcp(options: {
     handle,
     calls: () => [...calls],
     files,
+    off,
     put(file: Omit<FakeGoogleFile, "id">): string {
       const id = randomUUID();
       files.set(id, { id, ...file });

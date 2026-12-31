@@ -186,6 +186,7 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turn.tasks_read_files === true,
     turn.draft_unclear_tasks === true,
     turn.reply_calls_asker === true,
+    turn.tasks_keep_times === true,
     turnHandoffTools(turn),
     // Its folders are laid out as it starts, and its engine keeps their index.
     turn.memory_folders?.key,
@@ -198,7 +199,11 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
  * works or stays quiet, and for one nobody called, which is told its own
  * (`UNCALLED_TURN_INSTRUCTIONS`).
  */
-export function laterInstructions(tools: readonly string[]): string | null {
+export function laterInstructions(
+  tools: readonly string[],
+  /** The turn's `tasks_keep_times`. */
+  tasksKeepTimes = false,
+): string | null {
   const has = (tool: string) =>
     tools.includes(`mcp__${CONVERSATION_TOOL_SERVER}__${tool}`);
   const drafts = has("propose_routine");
@@ -209,11 +214,20 @@ export function laterInstructions(tools: readonly string[]): string | null {
   ) {
     return null;
   }
+  const instead = () => {
+    if (drafts) return "draft it with propose_routine.";
+    if (tasksKeepTimes) {
+      return "start a task for it with spawn_task: the task sets the reminder or drafts the routine. Until it has, never say that it is set.";
+    }
+    const cannot = "say in your reply that you cannot do that here";
+    // Only a one-to-one talk has its record to read.
+    return has(TALK_RECORD_TOOL)
+      ? `${cannot}, and that they can ask for it by mentioning you in a thread of a channel you are in.`
+      : `${cannot}.`;
+  };
   return [
     "You cannot come back here by yourself at a set time, so never promise to: do not say that you will look again tomorrow, or remind someone then.",
-    drafts
-      ? 'When someone asks for something at a set time, even once ("tell me again tomorrow"), draft it with propose_routine.'
-      : 'When someone asks for something at a set time, even once ("tell me again tomorrow"), say in your reply that you cannot do that here.',
+    `When someone asks for something at a set time, even once ("tell me again tomorrow"), ${instead()}`,
     ...(has(CONVERSATION_WAIT_TOOL)
       ? [
           `${CONVERSATION_WAIT_TOOL} is not for a set time and stays open to you: with it you wait for a pull request's checks, review or merge, or for a reply in this thread, and once it waits you may say that you will go on here when that happens.`,
@@ -228,7 +242,10 @@ export function laterInstructions(tools: readonly string[]): string | null {
  */
 export function turnInstructions(turn: ConversationRuntimeTurn) {
   const decisions = turnDecisionTools(turn);
-  const later = laterInstructions(turnTools(turn));
+  const later = laterInstructions(
+    turnTools(turn),
+    turn.tasks_keep_times === true,
+  );
   return [
     {
       text: turn.tasks_read_files

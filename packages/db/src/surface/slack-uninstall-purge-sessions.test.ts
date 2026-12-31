@@ -80,6 +80,13 @@ describe("deleting the sessions a removed install started", () => {
       rows,
       objects: { objects: 0, archiveObjects: 0, objectsLeft: 0 },
     });
+    const [told] = rowsOf<{ result: Record<string, unknown> }>(
+      await db.execute(sql`
+        SELECT result FROM receipts WHERE operation = 'purge_inactive_session'
+          AND target_ref ->> 'session_id' = ${id}`),
+    );
+    expect(told?.result.cause).toBe("slack_removed");
+    expect(told?.result).not.toHaveProperty("by");
     // The session stays, without what was said in it.
     expect(
       rowsOf(
@@ -167,19 +174,27 @@ describe("deleting the sessions a removed install started", () => {
         const post = { team_id: team, channel_id: "D1", ts: `${sequence}.1` };
         await db.execute(sql`
           INSERT INTO turns (session_id, sequence, message, status, channel,
-            talk_before, slack_message)
+            talk_before, edited_message, slack_message)
           VALUES (${id}::uuid, ${sequence}, 'look into it', ${status},
             ${channel}, ${talk(team)}::jsonb,
+            ${channel === "slack" ? "look into it now" : null},
             ${channel === "slack" ? JSON.stringify(post) : null}::jsonb)`);
       }
       await purge();
       expect(
         rowsOf(
           await db.execute(sql`
-            SELECT talk_before ->> 'text' AS told FROM turns
-            WHERE session_id = ${id}::uuid ORDER BY sequence`),
+            SELECT talk_before ->> 'text' AS told, edited_message AS edited
+            FROM turns WHERE session_id = ${id}::uuid ORDER BY sequence`),
         ),
-      ).toEqual([{ told: null }, { told: null }, { told: "said in T2" }]);
+      ).toEqual([
+        { told: null, edited: null },
+        { told: null, edited: null },
+        {
+          told: "said in T2",
+          edited: channel === "slack" ? "look into it now" : null,
+        },
+      ]);
     },
   );
 

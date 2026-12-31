@@ -62,6 +62,7 @@ const work: StoredWork = {
   waitsFor: [],
   unverified: false,
   addressRequests: [],
+  failedCalls: [],
   pullRequests: [],
   link: null,
   sources: [

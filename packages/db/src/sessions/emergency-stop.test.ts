@@ -87,6 +87,7 @@ import { issueTurnPermit } from "../testing/turn-permit.ts";
 import {
   CONTINUED_TRACE_LINE,
   NEW_WORKER_LINE,
+  STOPPED_REQUEST_LINE,
   stoppedUnsavedLine,
 } from "./cut-off-input.ts";
 import { markCutTurnRetrySince } from "./cut-turn-retry-since.ts";
@@ -693,13 +694,19 @@ describe("going on after an emergency stop", () => {
     );
   });
 
-  test("the next message is not given the stopped turn's input, and the skip is recorded", async () => {
+  /** What a new worker is told of the stop, with what was asked before it. */
+  const toldOf = (asked: string) =>
+    `${stoppedUnsavedLine(true)}\n${STOPPED_REQUEST_LINE}\n\n${asked}`;
+
+  test("the next message is told of the stopped turn's request, not to be taken up unasked, and the record says it may have reached outside", async () => {
     const s = await stage();
     const worker = await stoppedAndBack(s);
     const sent = await send(s, { message: "second input" });
     expect(sent.outcome).toBe("accepted");
     const { queued_at: queuedAt, ...first } = await delivered(worker);
-    expect(first.message).toBe(`${stoppedUnsavedLine(true)}\n\nsecond input`);
+    expect(first.message).toBe(
+      `${toldOf("first input")}\n\nThe new request:\n\nsecond input`,
+    );
     // Only the first hand-out says when the turn was queued.
     expect(queuedAt).toBeDefined();
     expect(await delivered(worker)).toEqual(first);
@@ -712,10 +719,10 @@ describe("going on after an emergency stop", () => {
       .where(
         and(eq(turns.sessionId, s.worker.sessionId), eq(turns.sequence, 2)),
       );
-    expect(second).toEqual({ prepended: 1, skipped: "emergency_stopped" });
+    expect(second).toEqual({ prepended: 1, skipped: "left_trace" });
   });
 
-  test("the next message after input the stop cancelled is not given the stopped turn's input either", async () => {
+  test("input nobody known sent, which the stop cancelled, is passed over: the next message is told of the stopped turn's", async () => {
     const s = await stage();
     expect((await send(s, { message: "queued behind" })).outcome).toBe(
       "accepted",
@@ -729,7 +736,7 @@ describe("going on after an emergency stop", () => {
       "accepted",
     );
     expect((await delivered(worker)).message).toBe(
-      `${stoppedUnsavedLine(true)}\n\nthird input`,
+      `${toldOf("first input")}\n\nThe new request:\n\nthird input`,
     );
     const [third] = await db
       .select({
@@ -740,7 +747,7 @@ describe("going on after an emergency stop", () => {
       .where(
         and(eq(turns.sessionId, s.worker.sessionId), eq(turns.sequence, 3)),
       );
-    expect(third).toEqual({ prepended: 1, skipped: "emergency_stopped" });
+    expect(third).toEqual({ prepended: 1, skipped: "left_trace" });
   });
 
   test("a session with no checkpoint yet is not paused, and takes no input until the channel is on", async () => {

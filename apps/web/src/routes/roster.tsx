@@ -46,6 +46,7 @@ import {
   type RosterState,
   RosterStateText,
   rosterState,
+  workingSessions,
 } from "../components/agent-state.tsx";
 import { useAgentsAllowing } from "../components/assigned-agents.ts";
 import { AssistantPhoneRow } from "../components/assistant.tsx";
@@ -58,7 +59,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { dmOn } from "./dm-state.ts";
 
-export type RosterTab = RosterState | "managed";
+export type RosterTab = Exclude<RosterState, "background"> | "managed";
 
 const STATES = [
   "wait",
@@ -66,7 +67,14 @@ const STATES = [
   "idle",
   "budget",
   "stop",
-] as const satisfies RosterState[];
+] as const satisfies RosterTab[];
+
+/** The tab an agent is under: one with work in the background is at work. */
+function tabOf(agent: AgentListItem) {
+  const state = rosterState(agent);
+  return state === "background" ? "run" : state;
+}
+
 const TAB_VALUES: readonly string[] = [...STATES, "managed"];
 
 /** Where the roster lists its recent sessions from: the five newest. */
@@ -90,7 +98,7 @@ export function rosterAgents(agents: readonly AgentListItem[]) {
         agent.activation === "active" ||
         listedAgentState(agent) === "emergencyStopped",
     )
-    .map((agent, at) => ({ agent, at, state: rosterState(agent) }))
+    .map((agent, at) => ({ agent, at, state: tabOf(agent) }))
     .sort(
       (a, b) =>
         STATES.indexOf(a.state) - STATES.indexOf(b.state) || a.at - b.at,
@@ -100,7 +108,7 @@ export function rosterAgents(agents: readonly AgentListItem[]) {
 
 /** The sessions that are open now: those waiting on an answer and those working. */
 const activeSessions = (agent: AgentListItem) =>
-  (agent.summary?.needs_input_count ?? 0) + (agent.summary?.running_count ?? 0);
+  (agent.summary?.needs_input_count ?? 0) + workingSessions(agent);
 
 /** The intro the console already shows: the card's role, else the description. */
 export const aboutOf = (agent: AgentListItem) =>
@@ -127,7 +135,7 @@ export function RosterScreen() {
       ? true
       : which === "managed"
         ? managed.has(agent.id)
-        : rosterState(agent) === which;
+        : tabOf(agent) === which;
   const count = (which: RosterTab | "all") =>
     listed.filter((agent) => inTab(agent, which)).length;
   const rows = listed.filter((agent) => inTab(agent, tab));

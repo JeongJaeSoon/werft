@@ -3,7 +3,9 @@ import {
   type AuthorizationPolicy,
   type CodeChannelAsker,
   codeChannelPart,
+  type DocumentPlaceReader,
   docsPart,
+  documentPlacePart,
   type FileSender,
   guidePart,
   type LookAroundChangeReader,
@@ -48,6 +50,7 @@ export type WerftMcpPartDeps = {
   /** Absent where the install keeps no copies of a session's files. */
   fileSender?: FileSender;
   threadFiles?: ThreadFileLister;
+  documentPlaces: DocumentPlaceReader;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
@@ -101,6 +104,8 @@ export function werftMcpParts(
       ? []
       : [threadFilesPart(deps.threadFiles)]),
     ...(deps.fileSender === undefined ? [] : [sendFilesPart(deps.fileSender)]),
+    // Whether a new spreadsheet or slides are such a file or Google's.
+    documentPlacePart(deps.documentPlaces),
 
     // A look-around run's proposals: seen and called in such a run alone.
     lookAroundPart({

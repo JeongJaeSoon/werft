@@ -208,7 +208,7 @@ describe("whoever counted before counts still", () => {
     const counted = await turnRequestersOf(db, {
       sessionId,
       sequence,
-      prepended,
+      prepended: prepended === null ? [] : [prepended],
     });
     const named = [sequence, prepended ?? sequence];
     const before = await countedBefore(named);
@@ -330,7 +330,7 @@ describe("whoever counted before counts still", () => {
             const { askers } = await turnAskersOf(db, {
               sessionId,
               sequence,
-              prepended: null,
+              prepended: [],
             });
             const of = new Set(askers.map((id) => id.toLowerCase()));
             for (const userId of of) alone.get(userId)?.push(sequence);
@@ -385,7 +385,7 @@ describe("in a session of very many turns", () => {
       const last = await turnRequestersOf(db, {
         sessionId,
         sequence,
-        prepended: null,
+        prepended: [],
       });
       expect(last.map((turn) => turn.sequence)).toEqual([
         EARLIER - 1,
@@ -400,7 +400,7 @@ describe("in a session of very many turns", () => {
         via: [],
       };
       for (const read of [
-        () => turnRequestersOf(db, { sessionId, sequence, prepended: 1 }),
+        () => turnRequestersOf(db, { sessionId, sequence, prepended: [1] }),
         () => turnAskedFromOutside(db, { id, sessionId }),
         () => attemptRequestersOf(db, { sessionId, attemptId }),
         () => carryingOnNeedsPerson(db, { sessionId, root } as never),

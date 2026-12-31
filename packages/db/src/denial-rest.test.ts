@@ -34,7 +34,7 @@ import {
 } from "./schema.ts";
 import { cleanupKeepOf } from "./sessions/cleanup-keep.ts";
 import { closeWithoutSurface } from "./sessions/close-participation.ts";
-import { STOPPED_INPUT_LINE } from "./sessions/cut-off-input.ts";
+import { stoppedInputLines } from "./sessions/cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
 import {
   detachedReclaimable,
@@ -648,7 +648,7 @@ describe("the platform loses the worker at work on the person's words, with an i
     const taken = await takesTurn(await nextWorker(id));
     expectWords(taken.message, "the docs, please", ["look at it again"]);
     expect(taken.message.split("do the docs instead")).toHaveLength(2);
-    expect(taken.message).toContain(STOPPED_INPUT_LINE);
+    expect(taken.message).toContain(stoppedInputLines("person")[0]);
   });
 
   test("an emergency stop is no loss: what comes after it waits for a person's words", async () => {

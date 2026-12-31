@@ -1,4 +1,4 @@
-import type { SessionStatus, UsageSeriesUnit } from "@werft-ai/contracts";
+import type { UsageSeriesUnit } from "@werft-ai/contracts";
 
 import type { Locale } from "../../messages/index.ts";
 import type { UsageToolFindingKind } from "./tools.ts";
@@ -199,7 +199,6 @@ const EN_MONTH = new Intl.DateTimeFormat("en", {
 });
 
 export interface SessionCountsMessages {
-  readonly status: (status: SessionStatus) => string;
   readonly slots: string;
   readonly slotsUsed: (
     used: string,
@@ -396,31 +395,6 @@ function format(
   };
 }
 
-const STATUS_KO: Record<SessionStatus, string> = {
-  queued: "대기 중",
-  running: "진행 중",
-  needs_input: "답변 대기",
-  idle: "쉬는 중",
-  failed: "실패",
-  stopped: "멈춤",
-};
-const STATUS_JA: Record<SessionStatus, string> = {
-  queued: "待機中",
-  running: "進行中",
-  needs_input: "回答待ち",
-  idle: "入力待ち",
-  failed: "失敗",
-  stopped: "停止",
-};
-const STATUS_EN: Record<SessionStatus, string> = {
-  queued: "Queued",
-  running: "In progress",
-  needs_input: "Waiting for an answer",
-  idle: "Idle",
-  failed: "Failed",
-  stopped: "Stopped",
-};
-
 export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
   {
     ko: {
@@ -439,7 +413,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         unknownTokens: (tokens) => `단가 미상 호출의 토큰 ${tokens}`,
       },
       sessionCounts: {
-        status: (status) => STATUS_KO[status],
         slots: "동시 실행 슬롯 · 워크스페이스 전체",
         slotsUsed: (used, limit) => [used, ` / ${limit} 사용`],
         slotsMeter: "동시 실행 슬롯 사용률, 워크스페이스 전체",
@@ -622,7 +595,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         unknownTokens: (tokens) => `単価不明の呼び出しのトークン ${tokens}`,
       },
       sessionCounts: {
-        status: (status) => STATUS_JA[status],
         slots: "同時実行スロット · ワークスペース全体",
         slotsUsed: (used, limit) => [used, ` / ${limit} 使用中`],
         slotsMeter: "同時実行スロット使用率、ワークスペース全体",
@@ -808,7 +780,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Tokens from calls of unknown price: ${tokens}`,
       },
       sessionCounts: {
-        status: (status) => STATUS_EN[status],
         slots: "Concurrent slots · whole workspace",
         slotsUsed: (used, limit) => [used, ` / ${limit} in use`],
         slotsMeter: "Concurrent slot use, whole workspace",

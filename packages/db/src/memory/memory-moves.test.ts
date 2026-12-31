@@ -18,6 +18,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { oldMemoryOfChannel } from "../access-control/index.ts";
+import { conversationTurnMemory } from "../conversations/turn-voices.ts";
 import {
   createPostgresManagingTeamStore,
   createPostgresMemoryFileStore,
@@ -410,7 +411,7 @@ describe("the memory files that no folder could be chosen for", () => {
       db,
       s.readers,
       "disabled",
-      async () => {},
+      conversationTurnMemory,
     ).revertFile({ ...inside, documentId: sorted as never, revision: 1 });
     expect(reverted.outcome).toBe("done");
     expect(await told()).toEqual([theirs, all]);

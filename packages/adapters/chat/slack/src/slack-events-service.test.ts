@@ -2326,6 +2326,33 @@ describe("Slack edits and deletes", () => {
     expect(w.marks.editedBodies).toEqual(["<@U0A> and <\u2060@U0B>"]);
   });
 
+  test("an edit's text for the agent's turn has the agent's own mention taken out, one with no words left has none, and who edited it is told", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const mention = `<@${BOT_USER}>`;
+    const { ts } = EDITED.message.edited;
+    for (const [text, edited] of [
+      [`${mention} ship it to &lt;prod&gt;`, EDITED.message.edited],
+      [mention, { user: "U0Q", ts }],
+      ["ship it", { ts }],
+    ] as const) {
+      await w.service.receive(
+        w.signed(
+          w.event(
+            { ...EDITED, message: { ...EDITED.message, text, edited } },
+            { eventId: `Ev${text.length}` },
+          ),
+        ),
+      );
+    }
+    expect(w.marks.editedInputs).toEqual([
+      { by: "U0P", text: "ship it to <prod>" },
+      { by: "U0Q", text: null },
+      { by: null, text: "ship it" },
+    ]);
+  });
+
   test("an edit without its own time takes the envelope's", async () => {
     const w = world();
     await w.install();

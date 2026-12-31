@@ -215,7 +215,7 @@ describe("createWorkspaceMcpEgress", () => {
       GOOGLE_DRIVE_MCP.url,
       ...Object.values(GOOGLE_DRIVE_MCP.parts),
     ]);
-    expect(credentialCalls).toHaveLength(3);
+    expect(credentialCalls).toHaveLength(4);
     expect(
       await decide(fenced, { ...call("search"), part: "calendar" }),
     ).toMatchObject({ kind: "refused", code: "CREDENTIAL_UNBOUND" });

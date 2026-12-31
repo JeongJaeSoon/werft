@@ -1060,7 +1060,7 @@ describe("a turn told what was asked for in work that was not saved", () => {
     await turn(2, { ...past, ...person("guest"), sentByPerson: true });
     await turn(3, { ...past, ...person("member"), sentByPerson: true });
     await turn(4, { ...queued, ...person("member") });
-    const next = { sessionId: world.sessionId, sequence: 4, prepended: null };
+    const next = { sessionId: world.sessionId, sequence: 4, prepended: [] };
     const asked = async (quoted: { after: number; through: number } | null) =>
       (await turnRequestersOf(db, { ...next, quoted })).map(
         ({ sequence }) => sequence,

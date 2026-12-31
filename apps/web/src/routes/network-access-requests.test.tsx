@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { EgressAllowRequest } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
+import { TIME_ZONE_HEADER } from "../api/client.ts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -131,10 +132,19 @@ describe("허용 요청 탭", () => {
     expect(row.textContent).toContain("이유: Use the mirror");
   });
 
-  test("막힌 턴 수가 없는 요청은 막힌 날만 보인다", async () => {
+  test("막힌 턴 수가 없는 요청은 막힌 날만 보이고, 그 날은 보는 사람의 시간대로 달라고 한다", async () => {
     const { recorded_denied_turns: _, ...uncounted } = ask(AGENT);
-    renderAt(PAGE, routes([request({ agents: [uncounted, ask(OTHER)] })]));
+    const { api } = renderAt(
+      PAGE,
+      routes([request({ agents: [uncounted, ask(OTHER)] })]),
+    );
     await requestsTab();
+    expect(
+      api.calls
+        .filter(({ path }) => path === REQUESTS)
+        .at(-1)
+        ?.headers.get(TIME_ZONE_HEADER),
+    ).toBe("Asia/Seoul");
     const lines = await screen.findAllByText(/요청한 사람 Owner/);
     expect(lines).toHaveLength(2);
     expect(lines[0]?.textContent).toMatch(/ · 막힘 · 처음 \S.* · 마지막 \S/);
@@ -410,6 +420,11 @@ describe("허용 요청 탭", () => {
     const one = await screen.findByRole("dialog", {
       name: "api.example.com:443 요청을 거절할까요?",
     });
+    expect(
+      within(one).getByText(
+        /^이유는 요청한 사람, 요청한 에이전트의 관리자와 팀 멤버, 워크스페이스 오너에게 보입니다\./,
+      ),
+    ).toBeDefined();
     await user.type(within(one).getByLabelText("이유"), "Not this week");
     await user.click(within(one).getByRole("button", { name: "거절" }));
     expect(

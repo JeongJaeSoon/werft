@@ -31,6 +31,7 @@ import {
   conversationSessionSourceParticipation,
   createPostgresConversationStore,
 } from "../conversations/index.ts";
+import { conversationTurnMemory } from "../conversations/turn-voices.ts";
 import {
   createPostgresMemoryStore,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
@@ -151,7 +152,12 @@ function gatewayAt(
     place === undefined
       ? memoryOf()
       : createMemoryService(
-          createMemoryStoreWith(db, readers, "disabled", async () => {}),
+          createMemoryStoreWith(
+            db,
+            readers,
+            "disabled",
+            conversationTurnMemory,
+          ),
         );
   return testWorkerGateway(db, CATALOG, {
     ...(memory ? { memory: served } : {}),

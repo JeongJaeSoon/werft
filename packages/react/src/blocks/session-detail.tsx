@@ -44,12 +44,8 @@ import { createPortal } from "react-dom";
 import {
   AgentFace,
   OPERATIONS_MESSAGES,
-  SessionStatusLabel,
-  StatusLabel,
-  sessionWaitMessage,
   shortSessionId,
   TalkState,
-  withWaitPlace,
 } from "../components/index.ts";
 import {
   CHAT_FRAME,
@@ -58,10 +54,8 @@ import {
   useFollowEnd,
 } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
-import {
-  sessionStateName,
-  stateSaysAdmission,
-} from "../components/status/vocabulary.ts";
+import { sessionStateName } from "../components/status/vocabulary.ts";
+import { useKeptDraft } from "../kept-draft.ts";
 import { useKeptFailure } from "../kept-failure.ts";
 import {
   EVENT_WINDOW,
@@ -131,7 +125,6 @@ import {
   StandingNotices,
 } from "./session-notices.tsx";
 import {
-  blockedReason,
   SessionBlocked,
   SessionProgress,
   SessionStepList,
@@ -139,17 +132,20 @@ import {
 import { SessionRecord } from "./session-record.tsx";
 import { RestartLine } from "./session-restart-line.tsx";
 import { SessionReturnPanel } from "./session-return.tsx";
+import { SessionStanding } from "./session-standing.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import {
   ClosedComposer,
   StoppedBeforeAnswer,
   startsOver,
 } from "./session-stopped.tsx";
+import { unopenedOf } from "./session-unopened.ts";
 import type { SessionWatching } from "./session-watching.ts";
 import { WorkSteps } from "./talk-steps.tsx";
 import type { ThreadTalk } from "./talk-threads.tsx";
 import { useBlockText } from "./text.ts";
 import { instructionOf, SessionBriefs } from "./turn-words.tsx";
+import { workGoing } from "./work-going.ts";
 
 export interface SessionDetailProps extends SessionActionProps {
   readonly id: string;
@@ -342,8 +338,8 @@ export function SessionDetail({
 }: SessionDetailProps) {
   const { t, locale } = useBlockText();
   const session = useSession(id);
-  const [draft, setDraft] = useState("");
-  const [draftFor, setDraftFor] = useState(id);
+  const [draft, setDraft] = useKeptDraft(`session:${id}`);
+  const [foldedFor, setFoldedFor] = useState(id);
   // The session whose unanswered request was put in the composer.
   const [filledFor, setFilledFor] = useState<string | null>(null);
   const [ownTab, setOwnTab] = useState(tab);
@@ -371,9 +367,8 @@ export function SessionDetail({
   // conversation has gone under the head.
   const [stateSeen, setStateSeen] = useState(false);
   const [under, setUnder] = useState(false);
-  if (draftFor !== id) {
-    setDraftFor(id);
-    setDraft("");
+  if (foldedFor !== id) {
+    setFoldedFor(id);
     setReturnFolded(false);
   }
   const changeTab = onTabChange ?? setOwnTab;
@@ -500,9 +495,6 @@ export function SessionDetail({
     fromSave === null &&
     detail.status === "idle" &&
     (lostTurnId !== null || detail.last_turn_cut_off);
-  // While the platform opens the work again the stored status still reads as
-  // rest, so the head says what the line under it says.
-  const reopening = blockedReason(t, detail.attention)?.pending === true;
   // Work another agent handed over: a person sends this session nothing, and
   // does not start it again themselves.
   const first = turns.data?.items[0];
@@ -511,29 +503,12 @@ export function SessionDetail({
   // Whether one of those goes on is its giver's to say: the chat says the cut.
   const saveNoted = handedOver && fromSave?.waits !== true ? null : fromSave;
   const stopped = (!handedOver && detail.stopped_before_answer) || null;
-  // Ended, with its worker not yet seen gone: what its last turn came to is
-  // not known, so the head does not say how it ended.
-  const ending = detail.ending === true;
   // The chat's own notice says why such a session goes no further.
   const said = stopped ? { ...detail, attention: null } : detail;
   // Pressed, and still there to be started over.
   const filled = filledFor === id && startsOver(detail);
-  const ownState =
-    stopped || ending
-      ? "stopped"
-      : sessionStateName({
-          ...detail,
-          // One stopped by an older version still reads as failed.
-          ...(fromSave?.waits ? { status: "idle" as const } : {}),
-          last_turn_cut_off: cutOff && !reopening,
-        });
-  // It goes on by itself once the answer is back. Held work waits on a person.
-  const state =
-    ownState === "idle" && goesOn(given.filter((one) => one.state !== "held"))
-      ? "running"
-      : ownState;
+  const state = sessionStateName(detail);
   const accounts = accountsAsked(turns.data?.items);
-  const connects = state === "idle" && accounts.length > 0;
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -640,62 +615,7 @@ export function SessionDetail({
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;
-  // Paused for an answer that a denial or a stop made needless: it rests as
-  // any other, and the next message goes on with it. One held on a lapsed
-  // request still lists it.
-  const waitGivenUp =
-    detail.status === "idle" &&
-    detail.pause_reason === "awaiting_input" &&
-    pending.data?.items.length === 0;
-  const standing = (
-    <>
-      <SessionStatusLabel
-        status={connects ? "needs_input" : state}
-        label={
-          connects
-            ? t("session.notice.accountState")
-            : reopening
-              ? t("session.status.reopening")
-              : ending
-                ? t("sessions.admission.stopping")
-                : t(`sessions.status.${state}`)
-        }
-        wait={detail}
-        waitLabel={(reason) => {
-          const key = sessionWaitMessage(reason);
-          return (
-            key &&
-            withWaitPlace(t(key), detail.wait_position, {
-              at: (place) => t("sessions.waitPlace", { place }),
-              past: (counted) => t("sessions.waitPlacePast", { counted }),
-            })
-          );
-        }}
-        axisLabel={t("sessions.column.status")}
-        appearance="dot"
-        // The kit's dot and words sit as close as StatusText's.
-        className="min-w-0 gap-1.5 text-description"
-      />
-      {/* A paused session otherwise reads the same as an idle one; a stopped
-          or waiting one has said it already, and why one is closed has a line
-          of its own. */}
-      {detail.admission_state === "active" ||
-      detail.admission_state === "closed" ||
-      stopped !== null ||
-      fromSave?.waits ||
-      waitGivenUp ||
-      stateSaysAdmission(detail) ? null : (
-        <StatusLabel
-          axis="admission"
-          state={detail.admission_state}
-          label={t(`sessions.admission.${detail.admission_state}`)}
-          axisLabel={t("sessions.column.admission")}
-          appearance="dot"
-          className="shrink-0 gap-1.5 text-description"
-        />
-      )}
-    </>
-  );
+  const standing = <SessionStanding session={detail} />;
   const continueTurn = (
     shown: Pick<ComponentProps<typeof ContinueTurn>, "answers" | "label">,
   ) =>
@@ -910,8 +830,10 @@ export function SessionDetail({
                 : cutShown?.turn_id
             }
             budgetZeroSaid={budgetZeroSaid}
+            standing={t(`sessions.status.${state}`)}
             finishedAt={
-              detail.admission_state === "closed" && !ending
+              // What the last turn came to is not known until its worker is gone.
+              detail.admission_state === "closed" && detail.ending !== true
                 ? sessionEndedAt(detail, events.events)
                 : undefined
             }
@@ -945,13 +867,16 @@ export function SessionDetail({
                 ) : null}
                 <TalkState
                   agent={detail.agent}
-                  state={connects ? "needs_input" : state}
+                  state={state}
                   onSeen={setStateSeen}
                 >
                   {standing}
                   <StreamRestMark rest={events.rest} onWake={events.wake} />
                 </TalkState>
-                <SessionBlocked session={said} steps={steps} />
+                {/* `RecoveryDecisions` says it, with what to do about it. */}
+                {unopenedOf(detail) && turns.data !== undefined ? null : (
+                  <SessionBlocked session={said} steps={steps} />
+                )}
               </>
             }
           />
@@ -1074,6 +999,7 @@ export function SessionDetail({
         source_deleted_at ? [turn_id] : [],
       ),
     );
+    const newest = turns.data?.items.at(-1);
     return (
       <>
         <div className="flex min-w-0 flex-none flex-col gap-2 py-2 empty:hidden">
@@ -1084,13 +1010,12 @@ export function SessionDetail({
           steps={events.workSteps.filter(
             ({ turnId }) => turnId === null || !withheld.has(turnId),
           )}
-          going={
-            state === "needs_input"
-              ? "waiting"
-              : state === "running" || state === "queued"
-                ? "working"
-                : "resting"
-          }
+          going={workGoing(
+            state,
+            detail,
+            newest?.status,
+            watched.waits === true,
+          )}
         />
         {chat}
       </>

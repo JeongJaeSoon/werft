@@ -1186,6 +1186,29 @@ describe("reading requests", () => {
     ).toBe("FORBIDDEN");
   });
 
+  test("the days of the refusals are the reader's: one past midnight in their zone is on the next day there, and on UTC's without a zone", async () => {
+    await refused(ws.a, a1Release, [["late.example.com", 443, 1]]);
+    await pool.query(
+      "UPDATE egress_denials SET created_at = $1 WHERE host = 'late.example.com'",
+      [`${DAY}T15:23:00.000Z`],
+    );
+    await ask(agentAdmin(), agentsOf.a1, "late.example.com");
+    const daysIn = async (reader: { timeZone?: string }) =>
+      (
+        await requests.list(admin(), { state: "open", limit: 50 }, reader)
+      ).items[0]?.agents.map((one) => [
+        one.first_denied_on,
+        one.last_denied_on,
+      ]);
+    expect(await daysIn({ timeZone: "Asia/Seoul" })).toEqual([
+      ["2026-12-09", "2026-12-09"],
+    ]);
+    expect(await daysIn({ timeZone: "America/New_York" })).toEqual([
+      [DAY, DAY],
+    ]);
+    expect(await daysIn({})).toEqual([[DAY, DAY]]);
+  });
+
   test("closed ones read with state closed, open_count counts the open ones, and pages walk each once", async () => {
     const first = await ask(agentAdmin(), agentsOf.a1);
     await ask(agentAdmin(), agentsOf.a1, "docs.example.com", 8443);

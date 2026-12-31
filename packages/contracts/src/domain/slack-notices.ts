@@ -9,6 +9,7 @@ import {
   namedAdminsText,
   withNamedAdmins,
 } from "./budget.ts";
+import { SESSION_STATE_WORDS, type SessionState } from "./session-state.ts";
 import { SLACK_ACCOUNT_ASK_NOTICES } from "./slack-account-ask-notices.ts";
 import { SLACK_ADDRESS_ASK_NOTICES } from "./slack-address-ask-notices.ts";
 import { AGENT_BUDGET_NOTICE_MESSAGES } from "./slack-budget-notices.ts";
@@ -195,6 +196,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
   workPausedInputHeld:
     "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
+  // The same while it waits and is not paused yet.
+  workWaitsInputHeld:
+    "이 작업은 지금 승인이나 답을 기다리고 있어요. 이 메시지는 받아 뒀고, 그 요청에 답하면 이어서 처리해요.",
   // The channel's one line when an owner emergency-stops the agent there.
   emergencyStop: "에이전트 관리자나 오너가 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
@@ -390,16 +394,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
   // It is gone from then on, not on the dot, and a person's post keeps it.
   cleanupNoticeTask:
-    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+    "이 작업 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 숨기고, 그 뒤 7일 안에 오너가 되살리지 않으면 작업 공간의 파일과 함께 삭제해요. 계속 두려면 이 스레드에 말을 걸어 주세요.",
   cleanupNoticeSession:
-    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 지워져요(작업 공간의 파일 포함). 계속 두려면 이 스레드에 말을 걸어 주세요.",
+    "이 세션은 {days}일 동안 쓰지 않았어요. {time} 이후에 숨기고, 그 뒤 7일 안에 오너가 되살리지 않으면 작업 공간의 파일과 함께 삭제해요. 계속 두려면 이 스레드에 말을 걸어 주세요.",
   // Once per deletion in the thread of a session the cleanup hides, for the
   // first post there since: {time} the last moment it may be restored. It
   // names nothing of the session, as anyone's post may bring it.
   cleanupHiddenTask:
-    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 오너가 되살릴 수 있어요.",
+    "이 작업 세션은 오래 쓰지 않아 숨겼어요. {time}까지는 오너가 되살릴 수 있어요.",
   cleanupHiddenSession:
-    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 오너가 되살릴 수 있어요.",
+    "이 세션은 오래 쓰지 않아 숨겼어요. {time}까지는 오너가 되살릴 수 있어요.",
   // Once in a thread an owner hid, to whoever writes there next: why is not
   // said, since all in the thread read it.
   writeInNewThread: "새 스레드에서 말해 주세요.",
@@ -662,6 +666,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
     workPausedInputHeld:
       "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
+    workWaitsInputHeld:
+      "この作業は今、承認か回答を待っています。このメッセージは受け取りました。そのリクエストに答えると、続けて処理します。",
     emergencyStop:
       "エージェント管理者かオーナーがこのエージェントを停止しました",
     workPausedEmergencyStop:
@@ -792,13 +798,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     lookAroundStartPost:
       "見回りの提案から作業を始めました。このスレッドで進めます。",
     cleanupNoticeTask:
-      "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+      "この作業セッションは{days}日間使われていません。{time}以降に非表示になり、その後7日以内にオーナーが復元しなければ、作業スペースのファイルとともに削除されます。残すには、このスレッドで話しかけてください。",
     cleanupNoticeSession:
-      "このセッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
+      "このセッションは{days}日間使われていません。{time}以降に非表示になり、その後7日以内にオーナーが復元しなければ、作業スペースのファイルとともに削除されます。残すには、このスレッドで話しかけてください。",
     cleanupHiddenTask:
-      "この作業セッションは長く使われなかったため削除されました。{time}までオーナーが復元できます。",
+      "この作業セッションは長く使われなかったため非表示になりました。{time}までオーナーが復元できます。",
     cleanupHiddenSession:
-      "このセッションは長く使われなかったため削除されました。{time}までオーナーが復元できます。",
+      "このセッションは長く使われなかったため非表示になりました。{time}までオーナーが復元できます。",
     writeInNewThread: "新しいスレッドで話しかけてください。",
     cleanupDeferredTask:
       "この作業セッションには決めることが残っているため、整理を延期しました。",
@@ -1033,6 +1039,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
     workPausedInputHeld:
       "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
+    workWaitsInputHeld:
+      "This task is waiting for someone to approve or answer its request. I've kept this message and take it once they do.",
     emergencyStop: "An agent manager or an owner stopped this agent",
     workPausedEmergencyStop:
       "This task was paused when an agent manager or an owner stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
@@ -1162,13 +1170,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     lookAroundStartPost:
       "Started work from a look-around proposal. It goes on in this thread.",
     cleanupNoticeTask:
-      "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+      "This task session hasn't been used for {days} days. It will be hidden after {time}, and deleted along with the files in its workspace unless an owner restores it within 7 days. To keep it, write in this thread.",
     cleanupNoticeSession:
-      "This session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
+      "This session hasn't been used for {days} days. It will be hidden after {time}, and deleted along with the files in its workspace unless an owner restores it within 7 days. To keep it, write in this thread.",
     cleanupHiddenTask:
-      "This task session was deleted after going unused. An owner can restore it until {time}.",
+      "This task session was hidden after going unused. An owner can restore it until {time}.",
     cleanupHiddenSession:
-      "This session was deleted after going unused. An owner can restore it until {time}.",
+      "This session was hidden after going unused. An owner can restore it until {time}.",
     writeInNewThread: "Please write to me in a new thread.",
     cleanupDeferredTask:
       "This task session still has something to decide, so its cleanup was put off.",
@@ -1348,6 +1356,8 @@ const NOTICE_FOR: Record<
 /** A notice before its reader is known: the words come in their language. */
 export type SlackNotice = {
   message: SlackNoticeMessage;
+  /** What the session is at, said before the message in the console's word. */
+  state?: SessionState;
   /** What a message's `{count}` stands for. */
   count?: number;
   /** What a message's `{time}` stands for, as a Slack date. */
@@ -1397,7 +1407,9 @@ export function slackNoticeText(
     }
     text = text.replaceAll("{time}", slackDateTime(notice.time));
   }
-  return text;
+  return notice.state === undefined
+    ? text
+    : `*${SESSION_STATE_WORDS[locale][notice.state]}* · ${text}`;
 }
 
 /**

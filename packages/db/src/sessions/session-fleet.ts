@@ -2,14 +2,14 @@ import {
   ADMISSION_STATE_VALUES,
   type CountSessionsQuery,
   type CountSessionsResponse,
-  CUT_OFF_TURN_REASONS,
   FLEET_COST_DAYS,
   type ListSessionsQuery,
+  PILED_SESSION_STATES,
   SESSION_COUNT_EXACT_UP_TO,
+  SESSION_STATE_VALUES,
   SESSION_STATUS_VALUES,
+  type SessionState,
   type SessionStatus,
-  TURN_DRAIN_HELD,
-  TURN_WORKER_DRAINED_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentFleetRead,
@@ -29,15 +29,9 @@ import {
 import { agentIdOfRelease } from "../agents/index.ts";
 import { containsPattern } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentReleases,
-  agents,
-  events,
-  sessionOutcomes,
-  sessions,
-  turns,
-} from "../schema.ts";
+import { agentReleases, agents, sessionOutcomes, sessions } from "../schema.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
+import { upInBackground, worksInBackground } from "./background-stop.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { FAILED, FINISHED, restsSince, waitsLong } from "./day-outcomes.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
@@ -47,6 +41,7 @@ import { routineTitleWithheld } from "./routine-titles.ts";
 import { waitsAtSave } from "./saved-point.ts";
 import { sessionAlias } from "./session-fragments.ts";
 import { sessionPart, sessionParts } from "./session-parts.ts";
+import { LAST_TURN_CUT_OFF, sessionStateIs } from "./session-state-sql.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type FleetSources = Pick<
@@ -100,6 +95,7 @@ function filterSessions(
   const q = query.q?.toLowerCase();
   const statuses = query.status?.split(",");
   const admissionStates = query.admission_state?.split(",");
+  const states = query.state?.split(",");
   return and(
     eq(sessions.ownerId, ownerId),
     // IS NOT TRUE: a visibility test on a session no person started compares
@@ -118,6 +114,13 @@ function filterSessions(
           sessions.admissionState,
           ADMISSION_STATE_VALUES.filter((state) =>
             admissionStates.includes(state),
+          ),
+        ),
+    states === undefined
+      ? undefined
+      : or(
+          ...SESSION_STATE_VALUES.filter((state) => states.includes(state)).map(
+            (state) => sessionStateIs(db, state),
           ),
         ),
     hideCleanedUp ? not(sessionCleanedUp(sessions.id)) : undefined,
@@ -180,29 +183,6 @@ export function sessionFilter(
   });
 }
 
-// The session's last turn was cut off: by its worker's lost lease, by an
-// emergency stop of its channel, or by a server shutdown after which nothing
-// carries it on (held for a person). One cancelled before it ran (an
-// emergency stop's) is not the last. Nor is it said of a session that goes on
-// from its last save: nothing of that turn is left to carry on.
-export const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
-  SELECT t.sequence > coalesce(${sessions}.unsaved_turn_sequence, 0)
-    AND NOT (${sessions}.admission_state = 'recovery_required'
-      AND ${waitsAtSave(sessionAlias("sessions"))})
-    AND ((t.status = 'failed' AND t.terminal_reason IN (${sql.join(
-      CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
-      sql`, `,
-    )})) OR (t.status = 'interrupted'
-    AND t.terminal_reason = ${TURN_WORKER_DRAINED_REASON}
-    AND EXISTS (
-      SELECT 1 FROM ${events} e
-      WHERE e.session_id = t.session_id AND e.turn_id = t.id
-        AND e.type = 'system' AND e.payload ->> 'subtype' = ${TURN_DRAIN_HELD})))
-  FROM ${turns} t
-  WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
-  ORDER BY t.sequence DESC LIMIT 1
-), false)`;
-
 /** What `last_turn_cut_off` of a list's query keeps: all when not given. */
 export const lastTurnCutOff = (
   asked: ListSessionsQuery["last_turn_cut_off"],
@@ -213,32 +193,53 @@ export const lastTurnCutOff = (
       ? LAST_TURN_CUT_OFF
       : not(LAST_TURN_CUT_OFF);
 
-/** Those of the sessions `ids` whose last turn was cut off. */
-export async function cutOffSessions(
+/**
+ * Of the sessions `ids`, those cut off, those that rest at their last save,
+ * and those with work running behind their last turn.
+ */
+export async function restingSessions(
   db: Database,
   ids: string[],
-): Promise<Set<string>> {
+): Promise<Record<"cutOff" | "atSave" | "behind", Set<string>>> {
   const rows = await db
-    .select({ id: sessions.id })
+    .select({
+      id: sessions.id,
+      cutOff: LAST_TURN_CUT_OFF,
+      atSave: sql<boolean>`${waitsAtSave(sessionAlias("sessions"))}`,
+      behind: worksInBackground(sessionAlias("sessions")),
+    })
     .from(sessions)
-    .where(and(inArray(sessions.id, ids), LAST_TURN_CUT_OFF));
-  return new Set(rows.map(({ id }) => id));
+    .where(inArray(sessions.id, ids));
+  const those = (is: "cutOff" | "atSave" | "behind") =>
+    new Set(rows.filter((row) => row[is]).map(({ id }) => id));
+  return {
+    cutOff: those("cutOff"),
+    atSave: those("atSave"),
+    behind: those("behind"),
+  };
 }
 
 /**
- * GET /v1/sessions/counts' figures over the sessions `listed` keeps: the live
- * statuses are counted to the end, the ones that pile up (idle, cut off,
- * failed, stopped) to one past SESSION_COUNT_EXACT_UP_TO, each read from the
- * `branches` that together hold them, so a count costs the same over a
- * million sessions. `first` is what the statement begins with, where `listed`
- * reads it.
+ * What a count reads: the sessions `listed` keeps, by the `branches` that
+ * together hold them. `first` is what the statement begins with, where
+ * `listed` reads it.
  */
-export async function statusCounts(
+type Counted = {
+  listed: SQL | undefined;
+  branches: (SQL | undefined)[];
+  first?: SQL;
+};
+
+/**
+ * How many of the counted sessions each of `parts` keeps: to the end, or, of
+ * those that pile up, to one past SESSION_COUNT_EXACT_UP_TO, so a count costs
+ * the same over a million sessions.
+ */
+async function countParts<Part extends string>(
   db: Database,
-  listed: SQL | undefined,
-  branches: (SQL | undefined)[],
-  first: SQL = sql``,
-): Promise<CountSessionsResponse["counts"]> {
+  { listed, branches, first = sql`` }: Counted,
+  parts: Readonly<Record<Part, { where: SQL | undefined; piles: boolean }>>,
+): Promise<Record<Part, number>> {
   const all = (where: SQL | undefined) =>
     sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(listed, where)})`;
   const upTo = (where: SQL | undefined) =>
@@ -253,36 +254,72 @@ export async function statusCounts(
       ),
       sql` UNION `,
     )}) AS counted)`;
-  const piled = (count: number) =>
-    Math.min(count, SESSION_COUNT_EXACT_UP_TO + 1);
-  const is = (status: SessionStatus) => publicStatusOfSessionIs(db, status);
+  const names = Object.keys(parts) as Part[];
   // The per-row visibility and input subqueries push the plan's cost past
   // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
   // the count itself 35 (P-LIST-SCALE), so JIT is off for this read.
   const [row] = await withoutJit(db, async (tx) =>
-    rowsOf<CountSessionsResponse["counts"]>(
-      await tx.execute(sql`${first} SELECT
-        ${all(is("queued"))} AS queued,
-        ${all(is("running"))} AS running,
-        ${all(is("needs_input"))} AS needs_input,
-        ${upTo(and(is("idle"), not(LAST_TURN_CUT_OFF)))} AS idle,
-        ${upTo(and(is("idle"), LAST_TURN_CUT_OFF))} AS cut_off,
-        ${upTo(is("failed"))} AS failed,
-        ${upTo(is("stopped"))} AS stopped`),
+    rowsOf<Record<Part, number>>(
+      await tx.execute(
+        sql`${first} SELECT ${sql.join(
+          names.map((name) => {
+            const { where, piles } = parts[name];
+            return sql`${piles ? upTo(where) : all(where)} AS ${sql.identifier(name)}`;
+          }),
+          sql`, `,
+        )}`,
+      ),
     ),
   );
   if (row === undefined) throw new Error("The session counts read no row");
-  return {
-    queued: row.queued,
-    running: row.running,
-    needs_input: row.needs_input,
-    // Read as two parts, so the idle tab (idle less cut_off) stays above
-    // the figure shown when its own part is.
-    idle: piled(row.idle) + piled(row.cut_off),
-    cut_off: piled(row.cut_off),
-    failed: piled(row.failed),
-    stopped: piled(row.stopped),
-  };
+  return Object.fromEntries(
+    names.map((name) => [
+      name,
+      parts[name].piles
+        ? Math.min(row[name], SESSION_COUNT_EXACT_UP_TO + 1)
+        : row[name],
+    ]),
+  ) as Record<Part, number>;
+}
+
+/** GET /v1/sessions/counts' figures by status. */
+export async function statusCounts(
+  db: Database,
+  counted: Counted,
+): Promise<CountSessionsResponse["counts"]> {
+  const is = (status: SessionStatus) => publicStatusOfSessionIs(db, status);
+  const read = await countParts(db, counted, {
+    queued: { where: is("queued"), piles: false },
+    running: { where: is("running"), piles: false },
+    needs_input: { where: is("needs_input"), piles: false },
+    idle: { where: and(is("idle"), not(LAST_TURN_CUT_OFF)), piles: true },
+    cut_off: { where: and(is("idle"), LAST_TURN_CUT_OFF), piles: true },
+    failed: { where: is("failed"), piles: true },
+    stopped: { where: is("stopped"), piles: true },
+  });
+  // Read as two parts, so the idle tab (idle less cut_off) stays above
+  // the figure shown when its own part is.
+  return { ...read, idle: read.idle + read.cut_off };
+}
+
+/** The same sessions by the one state each is at. */
+export function stateCounts(
+  db: Database,
+  counted: Counted,
+): Promise<Record<SessionState, number>> {
+  return countParts(
+    db,
+    counted,
+    Object.fromEntries(
+      SESSION_STATE_VALUES.map((state) => [
+        state,
+        {
+          where: sessionStateIs(db, state),
+          piles: PILED_SESSION_STATES.includes(state),
+        },
+      ]),
+    ) as Record<SessionState, { where: SQL; piles: boolean }>,
+  );
 }
 
 /**
@@ -359,16 +396,21 @@ export function createPostgresSessionFleet(
     },
 
     // Numbers only, whatever `query` filters on.
-    outOfViewCounts(ownerId, query, viewer) {
-      return statusCounts(
-        db,
-        filterSessions(db, sources, ownerId, query, viewer, true, {
+    async outOfViewCounts(ownerId, query, viewer) {
+      const counted = {
+        listed: filterSessions(db, sources, ownerId, query, viewer, true, {
           unseen: true,
           ofThousands: "givers_first",
         }),
-        [undefined],
-        seenGivers(db, ownerId, viewer),
-      );
+        branches: [undefined],
+        first: seenGivers(db, ownerId, viewer),
+      };
+      return {
+        out_of_view: await statusCounts(db, counted),
+        ...(query.by === "state" && {
+          out_of_view_states: await stateCounts(db, counted),
+        }),
+      };
     },
 
     async agentFleet(ownerId, agentIds, viewer) {
@@ -379,14 +421,17 @@ export function createPostgresSessionFleet(
         sessionFilter(db, sources, ownerId, {}, viewer),
         ofAgents,
       );
-      const [totals, costs, tasks] = await Promise.all([
+      const counted = (which: SQL | undefined) =>
         withoutJit(db, (tx) =>
           tx
             .select({ agentId: agent, count: sql<number>`count(*)::int` })
             .from(sessions)
-            .where(seen)
+            .where(and(seen, which))
             .groupBy(sql`1`),
-        ),
+        );
+      const [totals, behind, costs, tasks] = await Promise.all([
+        counted(undefined),
+        counted(upInBackground(sessionAlias("sessions"))),
         withoutJit(db, (tx) =>
           tx
             .select({ agentId: agent, cost: costSum(db, viewer) })
@@ -433,6 +478,8 @@ export function createPostgresSessionFleet(
                 : null,
               sessionCount:
                 totals.find((row) => row.agentId === id)?.count ?? 0,
+              backgroundCount:
+                behind.find((row) => row.agentId === id)?.count ?? 0,
             },
           ];
         }),

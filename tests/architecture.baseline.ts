@@ -322,7 +322,6 @@ export const baseline: Baseline = {
     "packages/db/src/memory/harvest.ts -> packages/db/src/sessions/memory-turns.ts",
     "packages/db/src/memory/harvest.ts -> packages/platform/src/conversations/source-sets.ts",
     "packages/db/src/memory/memory-store.ts -> packages/db/src/conversations/schema.ts",
-    "packages/db/src/memory/memory-store.ts -> packages/db/src/sessions/attempt-requesters.ts",
     "packages/db/src/memory/memory-store.ts -> packages/db/src/sessions/index.ts",
     "packages/db/src/memory/memory-store.ts -> packages/db/src/sessions/memory-turns.ts",
     "packages/db/src/memory/refusal-list.ts -> packages/contracts/src/api/memory-refusals.ts",
@@ -542,13 +541,7 @@ export const baseline: Baseline = {
     "access-control/policy.ts": 2,
     "access-control/ports/workspace-settings.ts": 1,
   },
-  testRelativeImports: [
-    // The package entry that exports this (`@werft-ai/react/components`)
-    // loads Radix, which decides at import time whether a DOM exists. This
-    // test registers none, so going through it leaves every later DOM test in
-    // the same process without its portals.
-    "apps/web/src/i18n/i18n.test.ts -> ../../../../packages/react/src/components/operations/messages.ts",
-  ],
+  testRelativeImports: [],
   undeclaredImports: [
     // Migration tooling under src that only packages/db/scripts and tests
     // load. drizzle-kit is a devDependency; as a dependency every image that
@@ -648,6 +641,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/waits/watches-api.ts",
   "packages/contracts/src/domain/conversation-waits.ts",
   "packages/contracts/src/domain/follow-ups.ts",
+  "packages/contracts/src/domain/session-state.ts",
   "packages/contracts/src/extensions/mcp/google-drive-mcp.ts",
   "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/package-security/index.ts",

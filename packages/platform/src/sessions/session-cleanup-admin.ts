@@ -22,6 +22,7 @@ function cleanupView(row: SessionCleanupRow) {
   return {
     session_id: row.sessionId,
     state: row.state,
+    cause: row.cause,
     title: row.title,
     agent_id: row.agentId,
     requested_by_user_id: row.requestedByUserId,

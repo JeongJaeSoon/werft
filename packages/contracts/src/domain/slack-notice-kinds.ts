@@ -241,6 +241,7 @@ export const SLACK_NOTICE_KINDS = {
   workPaused: turn("stopped"),
   workPausedAwaitingInput: turn("stopped"),
   workPausedInputHeld: turn("stopped"),
+  workWaitsInputHeld: own("waiting"),
   workPausedEmergencyStop: turn("stopped"),
   workPausedHeavyTokenUse: turn("stopped"),
   workPausedOverBudget: turn("stopped"),

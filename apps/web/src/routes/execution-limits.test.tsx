@@ -343,7 +343,7 @@ describe("the page", () => {
     await changeButton("wait");
     for (const [name, href] of [
       ["지금 도는 것", "/operations"],
-      ["삭제 예정·삭제됨", "/sessions/cleanups"],
+      ["숨긴 대화", "/sessions/hidden"],
       ["목록 보기", "/settings/workspace/runtime/packages"],
     ] as const) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toBe(
@@ -366,7 +366,7 @@ describe("the page", () => {
         }),
     });
     await changeButton("wait");
-    for (const name of ["지금 도는 것", "삭제 예정·삭제됨"]) {
+    for (const name of ["지금 도는 것", "숨긴 대화"]) {
       expect(screen.queryByRole("link", { name }) === null).toBe(true);
     }
     expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
@@ -688,9 +688,7 @@ describe("deleting unused sessions", () => {
     const asked = await screen.findByRole("dialog", {
       name: "안 쓰는 세션 정리를 켤까요?",
     });
-    expect(asked.textContent).toContain(
-      "30일 동안 쓰지 않은 세션을 삭제합니다.",
-    );
+    expect(asked.textContent).toContain("30일 동안 쓰지 않은 세션을 숨깁니다.");
     expect(patches()).toEqual([]);
     await user.click(within(asked).getByRole("button", { name: "켜기" }));
     await waitFor(() =>
@@ -716,10 +714,10 @@ describe("deleting unused sessions", () => {
     const box = input(dialog, "cleanup");
     await type(user, box, "0");
     await within(dialog).findByText(
-      "삭제한 세션 3개는 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+      "이미 숨긴 세션 3개는 되살리지 않으면 정해진 날에 삭제됩니다.",
     );
-    expect(described(box)).toContain("삭제한 세션 3개는");
-    within(dialog).getByRole("link", { name: "삭제한 세션 보기" });
+    expect(described(box)).toContain("숨긴 세션 3개는");
+    within(dialog).getByRole("link", { name: "숨긴 세션 보기" });
     await save(user, dialog);
     await closed();
     expect(patches()).toEqual([{ session_cleanup_after_days: 0 }]);
@@ -729,8 +727,7 @@ describe("deleting unused sessions", () => {
     const { api } = open(running, primary(false));
     const user = await setupUser();
     const dialog = await openDialog(user, "cleanup");
-    const warning =
-      "이미 삭제한 세션은 되살리지 않으면 정해진 날에 완전히 지워집니다.";
+    const warning = "이미 숨긴 세션은 되살리지 않으면 정해진 날에 삭제됩니다.";
     await type(user, input(dialog, "cleanup"), "60");
     expect(within(dialog).queryByText(warning) === null).toBe(true);
     await type(user, input(dialog, "cleanup"), "0");

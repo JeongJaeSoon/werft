@@ -35,6 +35,7 @@ import {
 import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { defaultFolderWrites, folderKept } from "./mcp-default-folder.ts";
 import { serversOnForPerson } from "./person-mcp-servers.ts";
 import { mcpAddressInReceipt } from "./receipt-addresses.ts";
 import { importedToolWords, toolRulesSave } from "./tool-rules.ts";
@@ -838,6 +839,7 @@ export function createPostgresWorkspaceMcpStore(
             grantedScope: tokens.scope,
             account:
               email === null ? null : { email, service: false, generation },
+            defaultFolder: folderKept(connection, email),
           })
           .where(connectionOf(server.id, ref));
         await writeReceipt(
@@ -1271,6 +1273,7 @@ export function createPostgresWorkspaceMcpStore(
       revocationOf,
       deleteSecrets,
     }),
+    ...defaultFolderWrites(db),
     ...iconStore(db),
 
     serversOnForPerson: (workspaceId, userId) =>

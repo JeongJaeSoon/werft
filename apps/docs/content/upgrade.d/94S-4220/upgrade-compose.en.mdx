@@ -1,0 +1,7 @@
+#### Release that says one word for a session's state [#세션의-상태를-낱말-하나로-보이는-릴리스]
+
+There is nothing you must do when you upgrade.
+
+- It adds two nullable columns (`session_cleanups.cause`, `turns.edited_message`). Existing rows are not changed. If a lock is not free within `30` seconds (`5` for `turns`), the migration stops, and running it again carries on.
+- If you upgrade the API and the web separately, upgrade the API first. An earlier API does not know what the new screens ask for.
+- You can roll back to `vPREVIOUS`. The added columns stay.

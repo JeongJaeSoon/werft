@@ -30,7 +30,6 @@ export const executionLimitsKo = {
   "limits.section.trace.description":
     "문제를 살필 때 쓰는 수집기로 보내는 기록입니다.",
   "limits.running": "지금 도는 것",
-  "limits.cleanups": "삭제 예정·삭제됨",
   "limits.packages.title": "세션에서 쓸 수 있는 도구",
   "limits.change": "변경",
   "limits.changeOf": "{name} 변경",
@@ -80,19 +79,19 @@ export const executionLimitsKo = {
   "limits.archive.unavailable.unversioned":
     "파일 저장소가 옛 버전을 지켜 주지 않아(CHECKPOINT_OBJECT_PROTECTION=unversioned) 지금은 기록을 옮기지 않습니다. 값은 저장해 둘 수 있고, 옮길 수 있게 된 뒤의 실행부터 씁니다.",
   "limits.cleanup.offCount":
-    "삭제한 세션 {count}개는 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+    "이미 숨긴 세션 {count}개는 되살리지 않으면 정해진 날에 삭제됩니다.",
   "limits.cleanup.offPlain":
-    "이미 삭제한 세션은 되살리지 않으면 정해진 날에 완전히 지워집니다.",
-  "limits.cleanup.offLink": "삭제한 세션 보기",
+    "이미 숨긴 세션은 되살리지 않으면 정해진 날에 삭제됩니다.",
+  "limits.cleanup.offLink": "숨긴 세션 보기",
   "limits.cleanup.confirmTitle": "안 쓰는 세션 정리를 켤까요?",
   "limits.cleanup.confirmDelete":
-    "{days}일 동안 쓰지 않은 세션을 삭제합니다. 삭제하기 7일 전에 Slack 스레드와 정리 목록으로 알립니다.",
+    "{days}일 동안 쓰지 않은 세션을 숨깁니다. 숨기기 7일 전에 Slack 스레드와 숨긴 대화 목록으로 알립니다.",
   "limits.cleanup.confirmRestore":
-    "삭제한 세션은 7일 동안 워크스페이스 오너가 되살릴 수 있습니다. 그 뒤에는 대화 기록과 저장본을 완전히 지웁니다. 작업 공간의 파일도 지워집니다.",
+    "숨긴 세션은 7일 동안 워크스페이스 오너가 되살릴 수 있습니다. 그 뒤에는 대화 기록, 저장본, 작업 공간의 파일을 완전히 삭제합니다.",
   "limits.cleanup.confirmKeep":
     "비용 기록, 감사 기록, PR 목록과 밖에 남긴 결과(PR·commit·Slack 글)는 남습니다.",
   "limits.cleanup.confirmSpared":
-    "알린 뒤 말을 걸었거나, 답을 기다리거나, 지금 일하는 세션은 삭제하지 않습니다.",
+    "알린 뒤 말을 걸었거나, 답을 기다리거나, 지금 일하는 세션은 숨기지 않습니다.",
   "limits.cleanup.confirm": "켜기",
   ...rows.ko,
   ...checks.ko,
@@ -125,7 +124,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.trace.description":
       "Records sent to the collector used for troubleshooting.",
     "limits.running": "Running now",
-    "limits.cleanups": "Expiring & deleted",
     "limits.packages.title": "Tools sessions can use",
     "limits.change": "Change",
     "limits.changeOf": "Change: {name}",
@@ -176,19 +174,19 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.unavailable.unversioned":
       "File storage does not protect older versions (CHECKPOINT_OBJECT_PROTECTION=unversioned), so no history is moved now. The values can still be saved, and apply from the first run after moving becomes possible.",
     "limits.cleanup.offCount":
-      "The {count} deleted sessions are still purged on their set dates unless restored.",
+      "The {count} sessions already hidden are still deleted on their set dates unless restored.",
     "limits.cleanup.offPlain":
-      "Sessions already deleted are still purged on their set dates unless restored.",
-    "limits.cleanup.offLink": "See deleted sessions",
+      "Sessions already hidden are still deleted on their set dates unless restored.",
+    "limits.cleanup.offLink": "See hidden sessions",
     "limits.cleanup.confirmTitle": "Turn on cleanup of unused sessions?",
     "limits.cleanup.confirmDelete":
-      "Sessions unused for {days} days are deleted. The Slack thread and the cleanup list say so 7 days before.",
+      "Sessions unused for {days} days are hidden. The Slack thread and the list of hidden conversations say so 7 days before.",
     "limits.cleanup.confirmRestore":
-      "A workspace owner can restore a deleted session for 7 days. After that its conversation and saved copies are purged. The files in its workspace are deleted too.",
+      "A workspace owner can restore a hidden session for 7 days. After that its conversation, saved copies and workspace files are deleted for good.",
     "limits.cleanup.confirmKeep":
       "Cost records, the audit log, the pull request list and what it left outside (pull requests, commits, Slack posts) stay.",
     "limits.cleanup.confirmSpared":
-      "Sessions replied to after the notice, waiting for an answer, or working now are not deleted.",
+      "Sessions replied to after the notice, waiting for an answer, or working now are not hidden.",
     "limits.cleanup.confirm": "Turn on",
     ...rows.en,
     ...checks.en,
@@ -221,7 +219,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.section.trace.description":
       "問題の調査に使う収集先へ送る記録です。",
     "limits.running": "現在の稼働",
-    "limits.cleanups": "削除予定・削除済み",
     "limits.packages.title": "セッションで使えるツール",
     "limits.change": "変更",
     "limits.changeOf": "{name}を変更",
@@ -273,20 +270,20 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.unavailable.unversioned":
       "ファイル保存先が古い版を守らない (CHECKPOINT_OBJECT_PROTECTION=unversioned) ため、今は記録を移しません。値は保存しておけ、移せるようになったあとの実行から使います。",
     "limits.cleanup.offCount":
-      "削除したセッション{count}件は、復元しなければ決められた日に完全に削除されます。",
+      "すでに非表示のセッション{count}件は、復元しなければ決められた日に削除されます。",
     "limits.cleanup.offPlain":
-      "削除済みのセッションは、復元しなければ決められた日に完全に削除されます。",
-    "limits.cleanup.offLink": "削除したセッションを見る",
+      "すでに非表示のセッションは、復元しなければ決められた日に削除されます。",
+    "limits.cleanup.offLink": "非表示のセッションを見る",
     "limits.cleanup.confirmTitle":
       "使っていないセッションの整理をオンにしますか？",
     "limits.cleanup.confirmDelete":
-      "{days}日間使われていないセッションを削除します。7日前に Slack スレッドと整理の一覧でお知らせします。",
+      "{days}日間使われていないセッションを非表示にします。7日前に Slack スレッドと非表示の会話の一覧でお知らせします。",
     "limits.cleanup.confirmRestore":
-      "削除したセッションは7日間ワークスペースオーナーが復元できます。その後は会話の記録と保存データを完全に削除します。作業領域のファイルも削除されます。",
+      "非表示のセッションは7日間ワークスペースオーナーが復元できます。その後は会話の記録、保存データ、作業領域のファイルを完全に削除します。",
     "limits.cleanup.confirmKeep":
       "コストの記録、監査記録、PR の一覧、外に残した結果 (PR・コミット・Slack の投稿) は残ります。",
     "limits.cleanup.confirmSpared":
-      "お知らせの後に話しかけられたもの、返答を待つもの、いま作業しているものは削除しません。",
+      "お知らせの後に話しかけられたもの、返答を待つもの、いま作業しているものは非表示にしません。",
     "limits.cleanup.confirm": "オンにする",
     ...rows.ja,
     ...checks.ja,

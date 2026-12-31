@@ -1,4 +1,8 @@
-import { type McpToolsUnread, mcpPartsOf } from "@werft-ai/contracts";
+import {
+  type McpToolsUnread,
+  mcpPartsOf,
+  OPTIONAL_MCP_PARTS,
+} from "@werft-ai/contracts";
 import {
   type McpToolMarks,
   type McpToolsOff,
@@ -126,10 +130,16 @@ export function unreadToolsOf(
   const { seenTools, generation, state, subject } = connection;
   if (state === "none" || seenTools?.generation !== generation) return null;
   const readWithIt = subject === SUBJECT || heldToolListOf(connection) !== null;
+  const held = readWithIt ? wholeListOf(server, connection) : null;
   return unreadMcpTools(
-    readWithIt ? wholeListOf(server, connection) : null,
+    held,
     seenTools,
-    Object.keys(mcpPartsOf(server.url)),
+    // One the account never had keeps no tool of the others from being gone.
+    Object.keys(mcpPartsOf(server.url)).filter(
+      (part) =>
+        Object.hasOwn(seenTools.parts, part) ||
+        (OPTIONAL_MCP_PARTS[part]?.some((name) => held?.has(name)) ?? true),
+    ),
   );
 }
 

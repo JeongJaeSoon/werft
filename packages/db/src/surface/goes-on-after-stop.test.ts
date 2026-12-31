@@ -395,6 +395,16 @@ test("a message a stop took back before its turn leaves the next one a new reque
   expect(await at.gone(3)).toEqual([3]);
 });
 
+test("[보안] a message a stop took back goes with the turn that was told of it", async () => {
+  const at = await atWork();
+  await at.ends(2);
+  await at.says("and this");
+  await at.cancels();
+  await at.says("something else");
+  await at.takes(4);
+  expect(await at.gone(3)).toEqual([3, 4]);
+});
+
 test("a turn that was done all the same leaves the next word a new request", async () => {
   const at = await atWork();
   await at.stops.web(2);

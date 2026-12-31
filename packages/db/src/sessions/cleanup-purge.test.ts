@@ -26,7 +26,6 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
 import { readPlatformMetrics } from "../usage/metrics-reader.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
-import { hideSessions } from "./admin-hidden.ts";
 import {
   createPostgresSessionPurge,
   PURGE_INACTIVE_SESSION,
@@ -35,6 +34,7 @@ import {
 } from "./cleanup-purge.ts";
 import { createPostgresEgressDenialRead } from "./egress-denials.ts";
 import { purgeSessionAgain } from "./purge-again.ts";
+import { putAway } from "./put-away.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { INCOMPATIBLE_CHECKPOINT_REASON } from "./restore-failures.ts";
 import { checkStorageCounter } from "./storage-counter-check.ts";
@@ -837,9 +837,11 @@ describe("claiming a deleted session for its purge", () => {
       new Date(Date.now() + DAY),
     );
     const hidden = await closedSession();
-    await hideSessions(db, randomUUID(), [
-      { sessionId: hidden.sessionId, relation: "own" },
-    ]);
+    await putAway(db, {
+      cause: "person_hid",
+      hiddenId: randomUUID(),
+      sessions: [{ sessionId: hidden.sessionId, relation: "own" }],
+    });
     const kept = [launched, unanswered, hidden];
     for (const s of [undecided, ...kept]) await deleted(s.sessionId);
 
@@ -1468,6 +1470,7 @@ describe("ending a purge", () => {
         status: "succeeded",
         actor: null,
         result: {
+          cause: "unused",
           by: "inactive_cleanup",
           deleted_at: new Date(row?.deleted_at ?? 0).toISOString(),
           purged_at: new Date(row?.purged_at ?? 0).toISOString(),

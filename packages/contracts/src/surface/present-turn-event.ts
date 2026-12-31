@@ -32,6 +32,7 @@ import {
 import type { SessionStatus } from "../api/session.ts";
 import type { BudgetOwnerKind } from "../domain/budget.ts";
 import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
+import type { SessionState } from "../domain/session-state.ts";
 import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
 
 /*
@@ -46,7 +47,7 @@ import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
  */
 
 export type TurnEventMessageKey =
-  | `sessions.status.${SessionStatus}`
+  | `sessions.status.${SessionState}`
   | "session.event.phase.interrupting"
   | "session.event.phase.engine_stopped"
   | "session.event.kind.status"
@@ -370,7 +371,10 @@ const CONTROL_PHASES = new Set<string>([
 function phaseMessage(phase: unknown): TurnEventMessage | null {
   if (typeof phase !== "string") return null;
   if (SESSION_STATUSES.has(phase)) {
-    return { key: `sessions.status.${phase as SessionStatus}` };
+    const status = phase as SessionStatus;
+    return {
+      key: `sessions.status.${status === "failed" ? "needs_look" : status}`,
+    };
   }
   if (CONTROL_PHASES.has(phase)) {
     return {

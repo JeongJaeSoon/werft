@@ -240,9 +240,9 @@ describe("an unasked turn's start", () => {
     expect(dm.enqueued[0]?.[0]).not.toHaveProperty("repository_read_tools");
   });
 
-  test("a reply in a thread the agent is in gets the channel read tools; a post it only overheard gets none", async () => {
+  test("a reply in a thread the agent is in, and a By The Way question in one of work going on, get the channel read tools; a post it only overheard gets none", async () => {
     const given = async (
-      priorityClass: "overheard" | "engaged",
+      priorityClass: "overheard" | "engaged" | "called",
       botScopes: readonly string[] = [],
     ) => {
       const h = harness({ botScopes });
@@ -250,6 +250,7 @@ describe("an unasked turn's start", () => {
       return h.enqueued[0]?.[0].channel_read_tools;
     };
     expect(await given("engaged")).toEqual(["read_channel"]);
+    expect(await given("called")).toEqual(["read_channel"]);
     const searches = ["search:read.public"];
     expect(await given("engaged", searches)).toEqual([
       "read_channel",

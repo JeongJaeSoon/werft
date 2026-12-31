@@ -30,6 +30,7 @@ const WORK: HomeWork = {
       sessionId: randomUUID(),
       title: "Release notes for January",
       place: { kind: "web" },
+      state: "running",
       since: NOW,
       permalink: null,
       webUrl: null,

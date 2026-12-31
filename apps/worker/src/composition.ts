@@ -2,8 +2,10 @@ import { existsSync } from "node:fs";
 import {
   type BootstrapClaimResponse,
   IMAGE_PACKAGES_FILE,
+  isGoogleDriveMcp,
   isGoogleMcp,
   mcpPartsOf,
+  OPTIONAL_MCP_PARTS,
   type RuntimeConfig,
   repositoryInstructionsOn,
 } from "@werft-ai/contracts";
@@ -591,9 +593,13 @@ function mcpServersOf(
     return parts.length === 0
       ? {}
       : {
-          parts: parts.map(
-            (part) => `${egressCredentialUrl}/mcp/${s.name}/${part}`,
-          ),
+          parts: parts.map((part) => {
+            const optionalTools = OPTIONAL_MCP_PARTS[part];
+            return {
+              url: `${egressCredentialUrl}/mcp/${s.name}/${part}`,
+              ...(optionalTools === undefined ? {} : { optionalTools }),
+            };
+          }),
         };
   };
   return (runtimeConfig.mcp_servers ?? []).map((s) => ({
@@ -601,6 +607,7 @@ function mcpServersOf(
     binding: s.binding,
     url: `${egressCredentialUrl}/mcp/${s.name}`,
     ...partsOf(s),
+    ...(isGoogleDriveMcp(s.endpoint) ? { fileInstead: true } : {}),
     token: s.access.token,
     tools: runtimeConfig.tools,
     ...(s.platform === true ? { platform: true } : {}),

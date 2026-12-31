@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { GOOGLE_DRIVE_MCP } from "@werft-ai/contracts";
 import {
   createPostgresHandoffStore,
   createPostgresLookAroundProposals,
@@ -24,6 +25,7 @@ import { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
 import { saidWorkParts } from "./said-work.ts";
 import { wireWebReads } from "./web-read.ts";
 import { wireWerftMcpStores } from "./werft-mcp.ts";
+import { wireDocumentPlaces } from "./workspace-mcp.ts";
 
 let client: PGlite;
 let db: Database;
@@ -67,6 +69,15 @@ async function ask(of: NotesWorker, method: string, params?: unknown) {
       openForMs: async () => 1_000,
     }),
     webPages,
+    documentPlaces: wireDocumentPlaces(
+      db,
+      {
+        channelGuests: { guestsIn: async () => "absent" },
+        guestPauses: { pause: async () => null },
+      } as unknown as Parameters<typeof wireDocumentPlaces>[1],
+      { folderOf: async () => null },
+      async () => ({ refused: null, shared: false }),
+    ),
   } as unknown as Parameters<typeof werftMcpParts>[1]).concat(
     handoffPart({
       store: createPostgresHandoffStore(
@@ -157,6 +168,29 @@ test("an agent's routines and stopping what it handed on are asked of an agent, 
   expect([...reads, ...writes]).toEqual(
     expect.arrayContaining(["scheduled_work", "propose_routine", "stop_work"]),
   );
+});
+
+test("asked for a Google sheet, the assistant hands over a file and says it uploads none", async () => {
+  const places = async (kind: "assistant" | "agent", asked: string) => {
+    const of = await workingOnNotes(
+      db,
+      callGateway(db),
+      kind,
+      GOOGLE_DRIVE_MCP.url,
+    );
+    const { content } = (await ask(of, "tools/call", {
+      name: "document_place",
+      arguments: { asked_for: asked },
+    })) as { content: { text: string }[] };
+    return content[0]?.text;
+  };
+  for (const asked of ["google", "folder"]) {
+    const text = await places("assistant", asked);
+    expect(text).toContain("`send_files`");
+    expect(text).toContain("you cannot upload a file to Google Drive");
+    expect(text).not.toContain("create_file");
+  }
+  expect(await places("agent", "google")).not.toContain("cannot upload");
 });
 
 /** The turn a session's worker runs, as the engine's calls find it. */

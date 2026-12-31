@@ -107,7 +107,6 @@ import {
   createSessionOutputService,
   createSessionPushList,
   createSessionService,
-  createSessionShareService,
   createSessionTitler,
   createSettingsConsoleService,
   createWorkerGateway,
@@ -171,6 +170,7 @@ import {
 } from "../wiring/release-instructions.ts";
 import { saidWorkParts, wireWorkStops } from "../wiring/said-work.ts";
 import { loadSecretKey, openSecretBox } from "../wiring/secret-box.ts";
+import { wireSessionShares } from "../wiring/session-shares.ts";
 import { rereadOf, wireSettingsTransfer } from "../wiring/settings-transfer.ts";
 import { wireSignIn } from "../wiring/sign-in.ts";
 import { wireSkills } from "../wiring/skills.ts";
@@ -1227,10 +1227,7 @@ const apiKeys = createApiKeyService({
     return { secret, hash: hashApiKey(secret) };
   },
 });
-const shares = createSessionShareService({
-  authorization,
-  store: sessionShares,
-});
+const shares = wireSessionShares(db, { authorization, store: sessionShares });
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({
   authorization,
@@ -1601,7 +1598,7 @@ const saidWork = saidWorkParts({
 const werftMcp = wireWerftMcpServer(
   werftVersion,
   [handoffs.tools, work.part, ...agentStatus.parts, ...saidWork],
-  { ...slackDeps, webPages: webReads.reader },
+  { ...slackDeps, webPages: webReads.reader, workspaceMcp },
   installationConfig,
   github,
   tools,

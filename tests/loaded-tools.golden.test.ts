@@ -15,6 +15,7 @@ import {
   personTurnToolDefinitions,
   sessionRoutinesPart,
   sessionStopWorkPart,
+  talkRecordToolDefinition,
   WERFT_MCP_INSTRUCTIONS,
 } from "@werft-ai/platform";
 import { werftMcpParts } from "../apps/control-host/src/api/routes/extensions/builtin/werft-mcp.ts";
@@ -103,7 +104,11 @@ const called = (place: "channel" | "dm") =>
       ),
     ],
     wait_tools: [CONVERSATION_WAIT_TOOL],
-    handoff_tools: [...givingToolDefinitions(), ...personTurnToolDefinitions()],
+    handoff_tools: [
+      ...givingToolDefinitions(),
+      ...personTurnToolDefinitions(),
+      ...(place === "dm" ? [talkRecordToolDefinition()] : []),
+    ],
     channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],
     tasks_read_files: true,
     ...(place === "channel" ? { reply_calls_asker: true } : {}),
@@ -133,9 +138,11 @@ const PLACES: Record<string, () => Row> = {
     conversation({
       decision_tools: [...WEB_INPUT_TURN_DECISIONS],
       channel_read_tools: ["read_channel"],
-      handoff_tools: personTurnToolDefinitions(),
       tasks_read_files: true,
-      draft_unclear_tasks: true,
+      handoff_tools: [
+        talkRecordToolDefinition(),
+        ...personTurnToolDefinitions(),
+      ],
     }),
 };
 

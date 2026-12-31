@@ -28,6 +28,8 @@ const SKIPPED = new Set([
 // Writes to turns with an object the scan cannot read, and why they set no
 // status.
 const OPAQUE: Record<string, string> = {
+  "packages/db/src/sessions/cut-off-input.ts#firstCutOffRecord":
+    "CutOffRecord: the turn an earlier one was to be told of, no status",
   "packages/db/src/sessions/cut-off-input.ts#recordCutOff":
     "CutOffRecord: the cut-off turn put before this one, no status",
 };

@@ -1,8 +1,11 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import type { DmThread } from "@werft-ai/contracts";
+import type {
+  DmThread,
+  SessionDetail as SessionDetailData,
+} from "@werft-ai/contracts";
 import { pendingRequestsQuery } from "@werft-ai/core";
-import { useAnswering, useWerft } from "@werft-ai/react";
+import { useAnswering, useSessionControl, useWerft } from "@werft-ai/react";
 import {
   PendingAnswers,
   type RenderTalkLink,
@@ -12,9 +15,16 @@ import {
   ThreadsHead,
   useRequestView,
 } from "@werft-ai/react/blocks";
-import { Button, Link, PhoneHeaderButton, Skeleton } from "@werft-ai/ui";
+import {
+  Button,
+  Link,
+  PhoneHeaderButton,
+  RefusalNote,
+  Skeleton,
+  Text,
+} from "@werft-ai/ui";
 import { Lock, PanelRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { createPortal } from "react-dom";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
@@ -220,6 +230,121 @@ function ThreadPlace({ thread }: { readonly thread: DmThread }) {
   );
 }
 
+/** A thread's way to it, over the talk's composer. */
+function LineOf({
+  agentId,
+  thread,
+}: {
+  readonly agentId: string;
+  readonly thread: DmThread;
+}) {
+  const { t } = useI18n();
+  return (
+    <ThreadLine
+      title={threadTitle(t, thread)}
+      renderLink={(link) => (
+        <RouterLink
+          to="/dm/$agentId"
+          params={{ agentId }}
+          search={{ topic: thread.id }}
+          {...link}
+        />
+      )}
+    />
+  );
+}
+
+/** Work a thread left running behind its answer, and the way to stop it. */
+function ThreadBackground({
+  agentId,
+  thread,
+  sessionId,
+  work,
+}: {
+  readonly agentId: string;
+  readonly thread: DmThread;
+  readonly sessionId: string;
+  readonly work: NonNullable<SessionDetailData["background_work"]>;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const control = useSessionControl(sessionId);
+  const unavailable = useUnavailable();
+  const lineId = useId();
+  const stopping = work.stopping || control.isPending;
+  return (
+    <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-card bg-secondary px-3 py-2">
+      <div id={lineId} className="flex min-w-0 flex-1 flex-col">
+        <LineOf agentId={agentId} thread={thread} />
+        <Text variant="sub" role="status">
+          {t(
+            stopping
+              ? "session.background.stopping"
+              : "session.background.running",
+          )}
+        </Text>
+      </div>
+      {unavailable?.control ? null : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={stopping}
+          aria-describedby={lineId}
+          onClick={() =>
+            control.mutate(
+              { action: "interrupt", body: { target_turn_id: work.turn_id } },
+              {
+                onSettled: () => void talkChanged(queryClient, client, agentId),
+              },
+            )
+          }
+        >
+          {t("session.control.interrupt")}
+        </Button>
+      )}
+      {control.error ? (
+        <div className="basis-full">
+          <RefusalNote>{sessionRefusal(t, control.error)}</RefusalNote>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** Of every thread but the open one, whose own composer stops its work. */
+export function ThreadsInBackground({
+  agentId,
+  openThread,
+}: {
+  readonly agentId: string;
+  readonly openThread: string | null;
+}): ReactNode {
+  const lines = (useDmThreads(agentId).data?.pages ?? [])
+    .flatMap((page) => page.items)
+    .flatMap((thread) =>
+      thread.session?.state === "background" &&
+      thread.session.background_work &&
+      thread.id !== openThread
+        ? [
+            <ThreadBackground
+              key={thread.id}
+              agentId={agentId}
+              thread={thread}
+              sessionId={thread.session.id}
+              work={thread.session.background_work}
+            />,
+          ]
+        : [],
+    );
+  return lines.length === 0 ? null : (
+    <ul className="mb-2 flex max-h-40 list-none flex-col gap-1 overflow-y-auto p-0">
+      {lines}
+    </ul>
+  );
+}
+
 /**
  * What the threads ask the reader for, each with its thread, in one card to
  * stand on the talk's composer; the open thread asks over its own.
@@ -278,19 +403,7 @@ export function useThreadRequests(
               unavailable={unavailable}
               refusal={(error) => sessionRefusal(t, error)}
               onAnswered={() => void talkChanged(queryClient, client, agentId)}
-              subject={
-                <ThreadLine
-                  title={threadTitle(t, thread)}
-                  renderLink={(link) => (
-                    <RouterLink
-                      to="/dm/$agentId"
-                      params={{ agentId }}
-                      search={{ topic: thread.id }}
-                      {...link}
-                    />
-                  )}
-                />
-              }
+              subject={<LineOf agentId={agentId} thread={thread} />}
             />
           ))}
         </SharedRequests>

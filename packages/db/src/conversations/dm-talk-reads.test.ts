@@ -28,6 +28,7 @@ import { asks, PERMISSION, QUESTION } from "../testing/asking-session.ts";
 import { dmTalkWorld } from "../testing/dm-talk.ts";
 import { dmWork } from "../testing/dm-work.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { leavesWork } from "../testing/left-work.ts";
 import { idOf, person } from "../testing/people.ts";
 import { createPostgresConversationAccess } from "./conversation-access.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
@@ -473,6 +474,28 @@ describe("a DM's threads", () => {
       InvalidCursorError,
     );
   });
+});
+
+test("a DM's thread works for as long as work runs behind its turn, and rests by itself after", async () => {
+  const dm = await world.person({ linked: false });
+  const { sessionId } = await askedFor(dm, "watch the build");
+  await ended(sessionId, 1, "I am watching it.");
+  await leavesWork(db, sessionId);
+  const stands = async () =>
+    (await threadsOf(dm)).items.map(({ group, session }) => [
+      group,
+      session?.state,
+      session?.background_work,
+    ]);
+
+  expect(await stands()).toEqual([
+    ["working", "background", { turn_id: "1", stopping: false }],
+  ]);
+  await client.query(
+    "UPDATE sessions SET checkpoint_pending_reason = NULL, checkpoint_pending_attempt_id = NULL WHERE id = $1",
+    [sessionId],
+  );
+  expect(await stands()).toEqual([["resting", "idle", null]]);
 });
 
 describe("[보안] a DM's talk and threads", () => {

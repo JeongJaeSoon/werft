@@ -840,12 +840,12 @@ describe("a session passes the door of where it was asked for, then its share", 
             const query = { q: child(), by: "agent" } as const;
             const { counts } = await reader.countSessions(ws, query, viewer);
             expect(totalOf(counts)).toBe(one);
-            const unseen = await fleet.outOfViewCounts(
+            const { out_of_view } = await fleet.outOfViewCounts(
               ws,
               { q: child() },
               viewer,
             );
-            expect(totalOf(unseen)).toBe(1 - one);
+            expect(totalOf(out_of_view)).toBe(1 - one);
             counted.add(one);
           };
           for (const viewer of viewers) await same(viewer);
@@ -871,15 +871,10 @@ describe("a session passes the door of where it was asked for, then its share", 
         ).countSessions(ws, { ...query, by: "agent" }, starter);
         expect(totalOf(counts)).toBe(0);
         expect(agents).toEqual([]);
-        expect(
-          totalOf(
-            await createPostgresSessionFleet(tx).outOfViewCounts(
-              ws,
-              query,
-              starter,
-            ),
-          ),
-        ).toBe(1);
+        const { out_of_view } = await createPostgresSessionFleet(
+          tx,
+        ).outOfViewCounts(ws, query, starter);
+        expect(totalOf(out_of_view)).toBe(1);
       });
     });
 

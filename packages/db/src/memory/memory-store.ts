@@ -17,6 +17,7 @@ import {
   type MemoryRefusalListStore,
   type MemoryRevisionErasure,
   type MemoryStore,
+  type MemoryTurnReach,
   memoryFileMove,
   memoryFolderFull,
   mergeMemoryLines,
@@ -34,7 +35,6 @@ import {
 } from "../schema.ts";
 import {
   conversationMemory,
-  creditedRequesterKindOf,
   markMemoryMounted,
   memoryOfNext,
   memorySessionOf,
@@ -174,17 +174,25 @@ export async function purgeDocument(
 }
 
 /**
- * `recordTurnFolders` writes the conversation turn's row, which is not
- * memory's. `merge` is how two sessions' versions of one file become one.
+ * `turns` reads and writes the conversation turns' rows, which are not
+ * memory's: `recordFolders` keeps what a turn read, and `voiceKind` is the
+ * widest kind among those whose words it is given. `merge` is how two
+ * sessions' versions of one file become one.
  */
 export function createMemoryStoreWith(
   db: Database,
   readers: MemoryReaders,
   deletions: DeletionRecords,
-  recordTurnFolders: (
-    db: Database,
-    ...read: Parameters<MemoryStore["recordConversationRead"]>
-  ) => Promise<void>,
+  turns: {
+    recordFolders: (
+      db: Database,
+      ...read: Parameters<MemoryStore["recordConversationRead"]>
+    ) => Promise<void>;
+    voiceKind: (
+      db: Database,
+      turnId: string,
+    ) => Promise<MemoryTurnReach["askerKind"]>;
+  },
   merge = mergeMemoryLines,
 ): MemoryStore {
   async function revisionRow(
@@ -275,23 +283,18 @@ export function createMemoryStoreWith(
         ceiling: MemoryAccess;
       }>(await db.execute(sql`SELECT ${memoryLevelsOf(agentId, workspaceId)}`));
       if (!row || row.agent_access === null) return [];
-      const { requesterKind, requesterId } = turn;
       const reach = {
         agentAccess: row.agent_access,
         ceiling: row.ceiling,
         requesterKind:
-          requesterKindSchema.safeParse(requesterKind).data ?? "unknown",
-        askerKind: await creditedRequesterKindOf(db, workspaceId, {
-          requesterKind,
-          requesterId,
-          requesterAuth: null,
-        }),
+          requesterKindSchema.safeParse(turn.requesterKind).data ?? "unknown",
+        askerKind: await turns.voiceKind(db, turnId),
       } as const;
       return conversationMemory(db, agent, conversationId, reach, readers);
     },
 
     recordConversationRead: (turnId, folderIds) =>
-      recordTurnFolders(db, turnId, folderIds),
+      turns.recordFolders(db, turnId, folderIds),
 
     async recordMount(attemptId: AttemptId, folderIds, files) {
       await db.transaction(async (tx) => {

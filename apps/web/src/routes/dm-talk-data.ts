@@ -19,6 +19,7 @@ import { CONSOLE_COVER_MS, type TalkFrame, useWerft } from "@werft-ai/react";
 import type { MoveTo } from "@werft-ai/react/blocks";
 import { useEffect, useRef } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
+import { type RosterState, rosterState } from "../components/agent-state.tsx";
 import {
   DM_REFETCH_MS,
   mirrorPending,
@@ -263,7 +264,9 @@ export function useTalkInStep(agentId: string) {
   }, [said, client, queryClient, agentId]);
   // The head says how the agent's work stands, by a read of its own.
   const stand = threads?.pages
-    .flatMap(({ items }) => items.map(({ id, group }) => `${id} ${group}`))
+    .flatMap(({ items }) =>
+      items.map(({ id, group, session }) => `${id} ${group} ${session?.state}`),
+    )
     .sort()
     .join();
   const stood = useRef(stand);
@@ -302,6 +305,22 @@ export function useDmThread(
         state.error,
       ),
   });
+}
+
+/**
+ * What the agent is at beside its name. The threads here are read more often
+ * than the agent is, and by someone who is not told of its other sessions.
+ */
+export function useTalkStanding(agent: AgentListItem): RosterState {
+  const threads = useDmThreads(agent.id).data?.pages ?? [];
+  const at = rosterState(agent);
+  if (at !== "idle") return at;
+  const states = new Set(
+    threads.flatMap(({ items }) => items.map(({ session }) => session?.state)),
+  );
+  if (states.has("needs_approval") || states.has("needs_input")) return "wait";
+  if (states.has("running") || states.has("queued")) return "run";
+  return states.has("background") ? "background" : "idle";
 }
 
 /**

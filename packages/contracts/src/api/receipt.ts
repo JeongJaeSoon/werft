@@ -439,6 +439,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // Whose connections a workspace MCP server takes, before and after, and how
   // many connections the change disconnected.
   "set_workspace_mcp_connection_layers",
+  // The folder an account of a workspace MCP server has new files go to, its
+  // id and name before and after; null for none.
+  "set_mcp_default_folder",
   // An allowed address added to or removed from a workspace: the row's id,
   // host:port, scope (the workspace or one agent), its network and whether
   // the person acknowledged an internal-network address.

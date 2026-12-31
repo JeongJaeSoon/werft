@@ -1280,6 +1280,7 @@ describe("a session detail's forks", () => {
           id: shared,
           title: null,
           status: "queued",
+          state: "queued",
           created_at: (await rowOf(shared)).created_at,
           revision: 0,
         },

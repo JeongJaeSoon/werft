@@ -113,6 +113,7 @@ async function run(
     boundReplies: {
       progressShown: async () => false,
       stoppedWork: async () => null,
+      waitsForPerson: async () => false,
       hiddenWork: async () => null,
       hiddenByAdmin: async () => null,
       heldSince: async () => null,

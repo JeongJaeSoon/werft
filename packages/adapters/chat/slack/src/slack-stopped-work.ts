@@ -17,6 +17,10 @@ import type { SlackThreadMessage } from "./slack-config-api.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import { SLACKBOT_USER_ID } from "./slack-events-service.ts";
 import { mentionsBot } from "./slack-mention.ts";
+import type {
+  SlackNoticeRecord,
+  SlackNoticeSink,
+} from "./slack-notice-sink.ts";
 import { type SlackPostFile, withoutFileNames } from "./slack-post-files.ts";
 
 /** At most this many posts are read for the replies a stop left unheard. */
@@ -452,4 +456,45 @@ export function stoppedWorkKeptNotice(
         onceKey: stoppedWorkLineKey(post, stopped.episode, "held"),
       }
     : null;
+}
+
+/**
+ * Tells a person, alone, what became of the call their work took: by what it
+ * is paused for (`stopped`), or, of work not paused, that its turn begins only
+ * once the work's request is answered.
+ */
+export async function tellKept(
+  deps: {
+    boundReplies: Pick<BoundReplyStore, "waitsForPerson">;
+    notices: Pick<SlackNoticeSink, "record">;
+  },
+  here: Omit<
+    SlackNoticeRecord,
+    "notice" | "slackUserId" | "reason" | "onceKey"
+  >,
+  stopped: StoppedWork | null,
+  appended: Parameters<typeof stoppedWorkKeptNotice>[1],
+  post: Parameters<typeof stoppedWorkKeptNotice>[2],
+): Promise<void> {
+  const { slackUserId } = post;
+  if (stopped !== null) {
+    const kept = stoppedWorkKeptNotice(stopped, appended, post);
+    if (kept === null) return;
+    await deps.notices.record({
+      ...here,
+      ...stoppedWorkLocale(stopped),
+      notice: { message: kept.message },
+      slackUserId,
+      reason: "work_stopped",
+      onceKey: kept.onceKey,
+    });
+  } else if (await deps.boundReplies.waitsForPerson(post.sessionId)) {
+    await deps.notices.record({
+      ...here,
+      notice: { message: "workWaitsInputHeld" },
+      slackUserId,
+      reason: "work_waits",
+      onceKey: `${post.installationId}:${post.surfaceRef}:${slackUserId}:work_waits:${post.ts}`,
+    });
+  }
 }

@@ -1,12 +1,13 @@
 import {
-  type AdmissionState,
-  QUIET_ADMISSION_STATES,
-  type SessionStatus,
   type SessionSummary,
   type SessionWakeup,
   type SurfaceKind,
   sessionWakeupSchema,
 } from "@werft-ai/contracts";
+import {
+  SESSION_TAB_STATES,
+  type SessionState,
+} from "@werft-ai/contracts/session-state";
 import {
   Badge,
   type BadgeProps,
@@ -26,17 +27,13 @@ import {
 } from "@werft-ai/ui";
 import { Globe, SquareTerminal } from "lucide-react";
 import type { JSX, ReactNode } from "react";
+import { sessionStateName, statusDot } from "../status/vocabulary.ts";
 import {
-  type SessionStateName,
-  sessionStateName,
-  stateSaysAdmission,
-  statusDot,
-} from "../status/vocabulary.ts";
-import { type SessionRowLink, SessionRowOpener } from "./session-row.tsx";
-import {
-  type SessionWaitLabel,
-  useShownWait,
-} from "./session-status-label.tsx";
+  type SessionRowLink,
+  SessionRowOpener,
+  type SessionStateMessages,
+} from "./session-row.tsx";
+import { useSessionStateReason } from "./session-status-label.tsx";
 
 /**
  * Title, agent, channel, status, started, duration. At 820px of table width
@@ -139,17 +136,7 @@ export function SessionOverviewTable({
   );
 }
 
-export interface SessionOverviewRowMessages {
-  readonly status: (status: SessionStateName) => string;
-  /**
-   * Beside the status of a session whose admission says more than it, e.g.
-   * "복구 필요"; the row has no admission column of its own.
-   */
-  readonly admission: (state: AdmissionState) => string;
-  /** The axis name a screen reader hears before the status. */
-  readonly statusAxis: string;
-  /** Read in place of the status once the session has waited long. */
-  readonly wait?: SessionWaitLabel | undefined;
+export interface SessionOverviewRowMessages extends SessionStateMessages {
   /** Names the channel icon: "Slack", "웹 콘솔", "API". */
   readonly channel: (channel: SurfaceKind) => string;
   /** The duration of a session still at work: "끝나지 않음". */
@@ -209,11 +196,10 @@ const DOT_VARIANT = {
   failed: "red",
 } as const satisfies Record<StatusDotStatus, BadgeProps["variant"]>;
 
-/** Statuses whose session is still at work, so it has no duration yet. */
-const AT_WORK: ReadonlySet<SessionStatus> = new Set([
-  "queued",
-  "running",
-  "needs_input",
+/** States whose session is still at work, so it has no duration yet. */
+const AT_WORK: ReadonlySet<SessionState> = new Set([
+  ...SESSION_TAB_STATES.running,
+  ...SESSION_TAB_STATES.needs_input,
 ]);
 
 const CHANNEL_ICON = { web: Globe, api: SquareTerminal } as const;
@@ -265,15 +251,9 @@ export function SessionOverviewRow({
       ? messages.sourceDeleted
       : undefined;
   const name = session.title ?? withheld ?? session.id;
-  const shownWait = useShownWait(session);
-  const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
   const state = sessionStateName(session);
-  const admission =
-    stateSaysAdmission(session) ||
-    QUIET_ADMISSION_STATES.includes(session.admission_state)
-      ? null
-      : session.admission_state;
-  const atWork = AT_WORK.has(session.status);
+  const reason = useSessionStateReason(session);
+  const atWork = AT_WORK.has(state);
   // A session at work is "not finished"; otherwise its finished turns' run
   // time, so idle, paused and answer-waiting time between turns is not counted.
   const duration = atWork
@@ -350,12 +330,12 @@ export function SessionOverviewRow({
       <GridTableCell className="flex-wrap gap-1">
         <span className="sr-only">{messages.statusAxis}: </span>
         <Badge variant={DOT_VARIANT[statusDot("session", state)]}>
-          {waitWords ?? messages.status(state)}
+          {messages.status(state)}
         </Badge>
-        {admission ? (
-          <Badge variant={admission === "recovery_required" ? "red" : "gray"}>
-            {messages.admission(admission)}
-          </Badge>
+        {reason ? (
+          <span className="text-caption text-muted-foreground">
+            {messages.reason(reason)}
+          </span>
         ) : null}
         {statusDetail ? (
           <span

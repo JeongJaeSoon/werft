@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
+import type { Connects } from "../../ports/account-need-store.ts";
 import { createWerftMcpServer } from "../server.ts";
 import {
   CONNECTION_TOOL,
@@ -14,12 +15,12 @@ const GRANT = { sessionId: "session-1", attemptId: "att_1" };
 let inThread: boolean;
 let inSlack: boolean;
 let usable: string[];
-let unconnected: string[];
-let waits: "goes_on" | "told";
+let unconnected: { name: string; connects: Connects }[];
+let goesOn: boolean;
 let noted: unknown[];
 
 beforeEach(() => {
-  waits = "goes_on";
+  goesOn = true;
   inThread = true;
   inSlack = true;
   usable = ["calendar", "linear"];
@@ -41,9 +42,10 @@ const handle = createWerftMcpServer({
         },
         unconnected: async () => unconnected,
         waitFor: async ({ server, ...call }) => {
-          if (!unconnected.includes(server)) return false;
+          const found = unconnected.find(({ name }) => name === server);
+          if (found === undefined) return false;
           noted.push([server, call.sessionId, call.attemptId]);
-          return waits;
+          return { goesOn, connects: found.connects };
         },
       },
     }),
@@ -129,10 +131,7 @@ test("a session answering in Slack is listed the connection tool before a turn l
 });
 
 test("work that stops for a connection is noted for this call, once it names one of them", async () => {
-  unconnected = ["tracker"];
-  expect((await call({}, CONNECTION_TOOL)).result?.structuredContent).toEqual({
-    servers: ["tracker"],
-  });
+  unconnected = [{ name: "tracker", connects: "asker" }];
   const wrong = await call({ server: "payroll" }, CONNECTION_TOOL);
   expect(wrong.result?.isError).toBe(true);
   expect(noted).toEqual([]);
@@ -141,9 +140,36 @@ test("work that stops for a connection is noted for this call, once it names one
   expect(noted).toEqual([["tracker", "session-1", "att_1"]]);
   expect(result?.content[0]?.text).toContain("Do not tell them to ask again");
   // Only a person's word goes on with it: nothing is promised.
-  waits = "told";
+  goesOn = false;
   const told = await call({ server: "tracker" }, CONNECTION_TOOL);
   expect(told.result?.isError).toBeUndefined();
   expect(told.result?.content[0]?.text).toContain("they can ask again");
   expect(told.result?.content[0]?.text).not.toContain("goes on with this work");
+});
+
+test("whose account is missing is said of each: the asker's under My account, the agent's by a manager", async () => {
+  const theirs = /My account/;
+  const agents = /agent manager/;
+  unconnected = [
+    { name: "tracker", connects: "asker" },
+    { name: "billing", connects: "manager" },
+  ];
+  const { result } = await call({}, CONNECTION_TOOL);
+  expect(result?.structuredContent).toEqual({
+    servers: [
+      { name: "tracker", needs: expect.stringMatching(theirs) },
+      { name: "billing", needs: expect.stringMatching(agents) },
+    ],
+  });
+  for (const goes of [true, false]) {
+    goesOn = goes;
+    for (const [server, says, not] of [
+      ["tracker", theirs, agents],
+      ["billing", agents, theirs],
+    ] as const) {
+      const noted = await call({ server }, CONNECTION_TOOL);
+      expect(noted.result?.content[0]?.text).toMatch(says);
+      expect(noted.result?.content[0]?.text).not.toMatch(not);
+    }
+  }
 });

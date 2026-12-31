@@ -6,6 +6,7 @@ import type {
   HiddenConversationReason,
   HiddenConversationState,
   HiddenSessionRelation,
+  SessionState,
   SessionStatus,
 } from "@werft-ai/contracts";
 import type { Caller, Principal } from "../../access-control/index.ts";
@@ -45,6 +46,7 @@ export type HidingSession = {
   /** Of an id in hand alone: null unless the reader may see the session. */
   title: string | null;
   status: SessionStatus;
+  state: SessionState;
   agentId: string | null;
   requestedByUserId: string | null;
   /** The approvals and questions it waits on. */

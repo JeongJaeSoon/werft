@@ -184,6 +184,63 @@ describe("closed_unfinished", () => {
     },
   );
 
+  test("the workspace is on, then saved, and gone when its keep ends", async () => {
+    const workspaceOf = async (sessionId: string) => {
+      const { ownerId } = await sessionRow(db, sessionId);
+      const session = await createPostgresSessionReader(db).getSession(
+        ownerId,
+        sessionId,
+      );
+      return session?.workspace;
+    };
+    const keep = (sessionId: string, workspaceRetainedUntil: Date | null) =>
+      db
+        .update(sessions)
+        .set({ workspaceRetainedUntil })
+        .where(eq(sessions.id, sessionId));
+    const inAnHour = () => new Date(Date.now() + 3_600_000);
+
+    const untouched = await newPartitionedSession(db, "1");
+    expect(await workspaceOf(untouched.sessionId)).toBeNull();
+
+    const gateway = testWorkerGateway(
+      db,
+      testSessionCatalog({
+        models: [TEST_MODEL],
+        repositories: {
+          "sample-app": {
+            url: "https://example.invalid/app.git",
+            branch: "main",
+            auth: { kind: "github_app", registered: true },
+          },
+        },
+      }),
+    );
+    const { sessionId, ...worker } = await claimedSession(
+      db,
+      gateway,
+      testCaller(randomUUID()),
+    );
+    expect(await workspaceOf(sessionId)).toBe("on");
+    await confirmExecutionGone(db, worker.executionId);
+    expect(await workspaceOf(sessionId)).toBe("saved");
+
+    expect(await close(sessionId, undefined)).toBe("closed");
+    await keep(sessionId, inAnHour());
+    expect(await workspaceOf(sessionId)).toBe("saved");
+    await keep(sessionId, new Date(Date.now() - 1_000));
+    expect(await workspaceOf(sessionId)).toBe("gone");
+    await keep(sessionId, null);
+    expect(await workspaceOf(sessionId)).toBe("gone");
+    // Its removal began while it still had time left.
+    await keep(sessionId, inAnHour());
+    await db
+      .update(sessions)
+      .set({ workspaceReclaimedAt: new Date() })
+      .where(eq(sessions.id, sessionId));
+    expect(await workspaceOf(sessionId)).toBe("gone");
+  });
+
   test("every write that closes a session goes through closedSession", () => {
     const root = join(import.meta.dir, "..");
     const writes = readdirSync(root, { recursive: true, encoding: "utf8" })

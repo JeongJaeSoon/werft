@@ -1,5 +1,9 @@
 import {
+  currentProgressStep,
   PROGRESS_BLOCKED_ON_MAX,
+  PROGRESS_STEP_STATE_VALUES,
+  PROGRESS_STEP_TITLE_MAX,
+  PROGRESS_STEPS_MAX,
   PROGRESS_TEXT_MAX,
   type ProgressNoteText,
   WERFT_PROGRESS_TOOL,
@@ -25,77 +29,103 @@ export interface ProgressNoteStore {
   write(call: ProgressCall, note: ProgressNoteText): Promise<boolean>;
 }
 
-const line = (max: number, what: string) =>
+const words = (max: number) =>
   z
     .string()
     .trim()
     .min(1)
     .refine((text) => [...text].length <= max, {
       message: `At most ${max} characters`,
-    })
-    .optional()
-    .describe(what);
+    });
+const line = (max: number, what: string) =>
+  words(max).optional().describe(what);
 
-const input = z
-  .strictObject({
-    plan: line(
-      PROGRESS_TEXT_MAX,
-      "What you understood and will do, in one or two sentences. Give it alone, in the first call of a job; it is shown until you give `now`.",
+const input = z.strictObject({
+  steps: z
+    .array(
+      z.object({
+        title: words(PROGRESS_STEP_TITLE_MAX),
+        state: z.enum(PROGRESS_STEP_STATE_VALUES),
+      }),
+    )
+    .min(1)
+    .refine((steps) => steps.length <= PROGRESS_STEPS_MAX, {
+      message: `At most ${PROGRESS_STEPS_MAX} steps: join those that belong together`,
+    })
+    .describe(
+      'The job in order, as those waiting would list it. Each title is short plain text for a person without the code open, such as "Find why payments run twice".',
     ),
-    now: line(
-      PROGRESS_TEXT_MAX,
-      "What you are doing right now, or what is left, in one short sentence a person without the code open understands.",
-    ),
-    changed: line(
-      PROGRESS_TEXT_MAX,
-      "What is different because of this work so far, not which files or steps. Give it from your first edit on; leave it out while nothing is different.",
-    ),
-    learned: line(
-      PROGRESS_TEXT_MAX,
-      "What you found out that the people need to know, such as the cause of a problem. Only what you confirmed, never a guess. Leave it out once it no longer matters.",
-    ),
-    blocked_on: line(
-      PROGRESS_BLOCKED_ON_MAX,
-      'Only while something other than a person\'s answer keeps you from going on: the name of that thing in a few words, such as "staging connection". Leave it out once you can go on.',
-    ),
-  })
-  .refine((note) => note.plan !== undefined || note.now !== undefined, {
-    path: ["now"],
-    message: "Give `now`, or `plan` in the first call",
-  });
+  changed: line(
+    PROGRESS_TEXT_MAX,
+    "What is different because of this work so far, not which files or steps. Give it from your first edit on; leave it out while nothing is different.",
+  ),
+  learned: line(
+    PROGRESS_TEXT_MAX,
+    "What you found out that the people need to know, such as the cause of a problem. Only what you confirmed, never a guess. Leave it out once it no longer matters.",
+  ),
+  blocked_on: line(
+    PROGRESS_BLOCKED_ON_MAX,
+    'Only while something other than a person\'s answer keeps you from going on: the name of that thing in a few words, such as "staging connection". Leave it out once you can go on.',
+  ),
+});
+
+/** A title as the plain text of one line: no list shows code or bold as such. */
+const plainTitle = (title: string) =>
+  title
+    .replace(/`|\*\*/g, "")
+    .replace(/\s+/g, " ")
+    .trim() || title;
+
+/**
+ * The arguments with the `now` or `plan` of an earlier release as their one
+ * step: an engine started before an upgrade keeps the tool it was told of then.
+ */
+function withSteps(args: unknown): unknown {
+  const { plan, now = plan, ...rest } = Object(args) as Record<string, unknown>;
+  return now === undefined
+    ? args
+    : { steps: [{ title: now, state: "now" }], ...rest };
+}
 
 const DESCRIPTION = [
   "Writes this session's one progress note: the single post people in the thread read to see where the work stands, also shown on the web. Werft edits that post in place, so nobody is notified.",
-  "Use it for work that takes more than a moment: once when you have understood the job, then whenever what you are doing, changed or learned has moved on. When the thread brings another job, begin the note again from `plan`. Do not use it for a quick answer, and do not post steps as separate messages.",
-  "Each call replaces the whole note: give every part that still holds. Write it in the language of the thread, as plain sentences. Leave out the time, whether you are running, and whose answer you wait for: Werft shows those itself.",
+  "Use it for work of more than one step: write the list once you understand the job, then call it in the same message as the first tool call of every step, to show that step as `now`. Begin the list again for another job. Never use it for a quick answer, or post steps as separate messages.",
+  "Each call replaces the whole note: give every part that still holds, in the language of the thread. Leave out the time, whether you are running, and whose answer you wait for: Werft shows those itself.",
   "It is not your answer. Say the result in your reply when the turn ends.",
 ].join(" ");
 
 export function progressPart(store: ProgressNoteStore): WerftMcpPart {
+  const tool = werftTool({
+    name: WERFT_PROGRESS_TOOL,
+    description: DESCRIPTION,
+    input,
+    async call({ steps: listed, ...said }, call) {
+      const steps = listed.map(({ title, state }) => ({
+        title: plainTitle(title),
+        state,
+      }));
+      const written = await store.write(
+        call,
+        maskAnswer({
+          steps,
+          plan: null,
+          now: (currentProgressStep(steps) ?? steps.at(-1))?.title ?? null,
+          changed: said.changed ?? null,
+          learned: said.learned ?? null,
+          blockedOn: said.blocked_on ?? null,
+        }),
+      );
+      return written
+        ? { content: [{ type: "text", text: "The note is updated." }] }
+        : errorResult(agentError("NO_TURN_YET"));
+    },
+  });
   return {
     tools: [
       {
-        ...werftTool({
-          name: WERFT_PROGRESS_TOOL,
-          description: DESCRIPTION,
-          input,
-          async call(args, call) {
-            const written = await store.write(
-              call,
-              maskAnswer({
-                plan: args.plan ?? null,
-                now: args.now ?? null,
-                changed: args.changed ?? null,
-                learned: args.learned ?? null,
-                blockedOn: args.blocked_on ?? null,
-              }),
-            );
-            return written
-              ? { content: [{ type: "text", text: "The note is updated." }] }
-              : errorResult(agentError("NO_TURN_YET"));
-          },
-        }),
+        ...tool,
         writes: true,
+        call: (args, call) => tool.call(withSteps(args), call),
       },
     ],
   };

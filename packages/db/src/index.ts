@@ -27,10 +27,7 @@ import {
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { createPostgresAgentStore as createAgentStoreWith } from "./agents/agents.ts";
 import { createCheckpointHistorySource as createCheckpointHistoryWith } from "./checkpoints/checkpoint-history.ts";
-import {
-  conversationTurnEnded,
-  recordTurnMemoryFolders,
-} from "./conversations/conversation-turns.ts";
+import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import {
   dropFollowUpsOfRestart,
   forgetFollowUpNotes,
@@ -53,6 +50,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { sessionAddressesTold } from "./conversations/told-addresses.ts";
+import { conversationTurnMemory } from "./conversations/turn-voices.ts";
 import { withTurnWords } from "./conversations/turn-words.ts";
 import { createTalkToldStoreWith } from "./conversations/web-task-drafts.ts";
 import {
@@ -1046,7 +1044,7 @@ export const createPostgresMemoryStore = (
     db,
     slackSessionPlaceParticipation,
     deletions,
-    recordTurnMemoryFolders,
+    conversationTurnMemory,
     merge,
   );
 
@@ -1379,6 +1377,7 @@ export {
 export * from "./sessions/session-events.ts";
 export { createPostgresSessionForks } from "./sessions/session-forks.ts";
 export * from "./sessions/session-outcomes.ts";
+export { sessionStatesOf } from "./sessions/session-state-sql.ts";
 export * from "./sessions/session-titles.ts";
 export {
   achievementJudgeSection,

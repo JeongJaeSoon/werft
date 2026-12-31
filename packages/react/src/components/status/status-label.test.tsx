@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
-  ADMISSION_STATE_VALUES,
   EXECUTION_STATE_VALUES,
   RECEIPT_STATUS_VALUES,
-  SESSION_STATUS_VALUES,
+  SESSION_STATE_VALUES,
   TURN_STATUS_VALUES,
 } from "@werft-ai/contracts";
 
@@ -17,7 +16,7 @@ import {
   STATUS_VOCABULARY,
   sessionState,
   sessionStateName,
-  stateSaysAdmission,
+  sessionStateReason,
   statusDot,
   statusLabel,
 } from "./vocabulary.ts";
@@ -34,21 +33,21 @@ describe("StatusLabel", () => {
   test("축이 다르면 같은 화면에서 서로 다른 라벨로 그려진다", () => {
     const { getByText } = render(
       <>
-        <StatusLabel axis="admission" state="paused" />
+        <StatusLabel axis="session" state="stopped" />
         <StatusLabel axis="turn" state="needs_input" />
       </>,
     );
 
-    const admission = getByText("일시 정지됨").closest(".werft-status");
+    const session = getByText("멈춤").closest(".werft-status");
     const turn = getByText("답변 대기").closest(".werft-status");
 
-    expect(admission?.getAttribute("data-axis")).toBe("admission");
+    expect(session?.getAttribute("data-axis")).toBe("session");
     expect(turn?.getAttribute("data-axis")).toBe("turn");
     // Different axes must not collapse into one badge.
-    expect(admission?.getAttribute("data-tone")).toBe("caution");
+    expect(session?.getAttribute("data-tone")).toBe("neutral");
     expect(turn?.getAttribute("data-tone")).toBe("attention");
-    expect(admission?.querySelector("svg")).not.toBeNull();
-    expect(admission?.querySelector("svg")?.innerHTML).not.toBe(
+    expect(session?.querySelector("svg") === null).toBe(false);
+    expect(session?.querySelector("svg")?.innerHTML).not.toBe(
       turn?.querySelector("svg")?.innerHTML,
     );
   });
@@ -80,19 +79,19 @@ describe("StatusLabel", () => {
   test("label을 주면 문구만 갈아끼우고 축·상태는 유지한다", () => {
     const { getByText } = render(
       <StatusLabel
-        axis="admission"
-        state="paused"
+        axis="session"
+        state="stopped"
         label="관리자가 세웠습니다"
       />,
     );
     const label = getByText("관리자가 세웠습니다").closest(".werft-status");
-    expect(label?.getAttribute("data-state")).toBe("paused");
-    expect(label?.getAttribute("data-tone")).toBe("caution");
+    expect(label?.getAttribute("data-state")).toBe("stopped");
+    expect(label?.getAttribute("data-tone")).toBe("neutral");
   });
 
   test("axisLabel을 주면 스크린리더가 듣는 축 이름을 바꾼다", () => {
     const { getByText, queryByText } = render(
-      <StatusLabel axis="admission" state="paused" axisLabel="State" />,
+      <StatusLabel axis="session" state="stopped" axisLabel="State" />,
     );
     expect(getByText("State:").className).toContain("werft-visually-hidden");
     expect(queryByText("세션:")).toBeNull();
@@ -133,15 +132,15 @@ describe("StatusLabel", () => {
           <StatusLabel appearance="dot" axis="session" state="needs_input" />
           <StatusLabel appearance="dot" axis="session" state="running" />
           <StatusLabel appearance="dot" axis="session" state="idle" />
-          <StatusLabel appearance="dot" axis="session" state="failed" />
+          <StatusLabel appearance="dot" axis="session" state="needs_look" />
           <StatusLabel appearance="dot" axis="turn" state="completed" />
-          <StatusLabel appearance="dot" axis="admission" state="pausing" />
+          <StatusLabel appearance="dot" axis="session" state="stopping" />
         </>,
       );
       const dots = [
         ...container.querySelectorAll("[data-slot=status-dot]"),
       ].map((dot) => dot.getAttribute("data-status"));
-      // A moving state turns whatever its tone; pausing is caution yet turns.
+      // A moving state turns whatever its tone; stopping is neutral yet turns.
       expect(dots).toEqual(["wait", "run", "idle", "failed", "done", "run"]);
     } finally {
       restore();
@@ -154,17 +153,17 @@ describe("StatusLabel", () => {
       const { container } = render(
         <>
           <StatusLabel appearance="dot" axis="session" state="running" />
-          <StatusLabel appearance="dot" axis="admission" state="pausing" />
+          <StatusLabel appearance="dot" axis="session" state="stopping" />
         </>,
       );
-      const [running, pausing] = container.querySelectorAll<HTMLElement>(
+      const [running, stopping] = container.querySelectorAll<HTMLElement>(
         "[data-slot=status-dot]",
       );
       expect(running?.getAttribute("data-status")).toBe("run");
       expect(running?.className).not.toContain("animate-");
       // Standing still, a moving state shows its tone's colour.
-      expect(pausing?.getAttribute("data-status")).toBe("wait");
-      expect(pausing?.className).not.toContain("animate-");
+      expect(stopping?.getAttribute("data-status")).toBe("idle");
+      expect(stopping?.className).not.toContain("animate-");
     } finally {
       restore();
     }
@@ -201,7 +200,7 @@ describe("StatusLabel", () => {
 
 describe("상태 어휘", () => {
   const axes = [
-    ["admission", ADMISSION_STATE_VALUES],
+    ["session", SESSION_STATE_VALUES],
     ["turn", TURN_STATUS_VALUES],
     ["receipt", RECEIPT_STATUS_VALUES],
     ["execution", EXECUTION_STATE_VALUES],
@@ -231,43 +230,52 @@ describe("상태 어휘", () => {
     expect(statusDot("session", "stopped")).toBe("idle");
     expect(statusDot("session", "running")).toBe("run");
     expect(statusDot("session", "needs_input")).toBe("wait");
-    expect(statusDot("session", "failed")).toBe("failed");
+    expect(statusDot("session", "needs_look")).toBe("failed");
     expect(statusDot("turn", "completed")).toBe("done");
     expect(statusDot("turn", "teleported" as never)).toBe("idle");
   });
 
   test("서버가 말하는 모든 세션 상태에 점과 글이 있다", () => {
-    for (const status of SESSION_STATUS_VALUES) {
-      const session = { status, admission_state: "active" } as const;
-      expect(sessionStateName(session)).toBe(status);
-      expect(sessionState(session)).toEqual({
-        dot: statusDot("session", status),
-        label: `sessions.status.${status}`,
+    for (const state of SESSION_STATE_VALUES) {
+      // The server's word holds, whatever the fields beside it would say.
+      expect(
+        sessionState({ state, status: "failed", admission_state: "closed" }),
+      ).toEqual({
+        dot: statusDot("session", state),
+        label: `sessions.status.${state}`,
       });
-      expect(describeStatus("session", status).tone).not.toBe("unknown");
-      expect(statusLabel("session", status)).not.toBe(status);
     }
   });
 
+  test("the few reasons are read beside the state, and an older server's are judged here", () => {
+    const at = (fields: object) =>
+      sessionStateReason({
+        status: "idle",
+        admission_state: "active",
+        ...fields,
+      } as SessionStateFields);
+    expect(at({ state: "ended", state_reason: "pr_merged" })).toBe("pr_merged");
+    expect(
+      at({ state: "ended", state_reason: null, closed_unfinished: true }),
+    ).toBeNull();
+    expect(at({ admission_state: "closed", closed_unfinished: true })).toBe(
+      "unfinished",
+    );
+    expect(at({ status: "failed" })).toBe("turn_failed");
+    expect(at({})).toBeNull();
+  });
+
   test.each([
-    // A closed session is done, unless it closed on a failure.
-    [{ status: "stopped", admission_state: "closed" }, "finished", "done"],
-    [{ status: "failed", admission_state: "closed" }, "failed", "failed"],
-    // Its rules closed it failed, or waiting on a recovery decision.
+    // An older server sends no `state`: what it sends says it.
+    [{ status: "stopped", admission_state: "closed" }, "ended", "idle"],
+    [{ status: "failed", admission_state: "closed" }, "ended", "idle"],
+    [{ status: "failed" }, "needs_look", "failed"],
     [
-      { status: "stopped", admission_state: "closed", closed_unfinished: true },
-      "failed",
+      { status: "stopped", admission_state: "recovery_required" },
+      "needs_look",
       "failed",
     ],
-    [
-      {
-        status: "stopped",
-        admission_state: "closed",
-        closed_unfinished: false,
-      },
-      "finished",
-      "done",
-    ],
+    [{ status: "idle", admission_state: "recovery_required" }, "idle", "idle"],
     // Cut off shows only while the session rests: at work again, it is over.
     [{ status: "idle", last_turn_cut_off: true }, "cut_off", "wait"],
     [{ status: "running", last_turn_cut_off: true }, "running", "run"],
@@ -309,15 +317,14 @@ describe("상태 어휘", () => {
     [
       {
         status: "idle",
-        admission_state: "closed",
+        admission_state: "active",
         termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
       },
       "stopped",
       "idle",
     ],
-    [{ status: "idle", admission_state: "stopped" }, "stopped", "idle"],
-    [{ status: "failed", admission_state: "stopped" }, "failed", "failed"],
-    [{ status: "running", admission_state: "stopping" }, "running", "run"],
+    [{ status: "failed", admission_state: "stopped" }, "stopped", "idle"],
+    [{ status: "running", admission_state: "stopping" }, "stopping", "idle"],
   ] as const)("세션 %j의 상태는 %s이고 점은 %s이다", (fields, name, dot) => {
     const session = {
       admission_state: "active",
@@ -329,62 +336,6 @@ describe("상태 어휘", () => {
       label: `sessions.status.${name}`,
     });
   });
-
-  test.each([
-    [{ status: "stopped", admission_state: "recovery_required" }, false],
-    // At its last save, a person's next message away from going on.
-    [{ status: "idle", admission_state: "recovery_required" }, true],
-    [{ status: "failed", admission_state: "recovery_required" }, false],
-    [{ status: "stopped", admission_state: "paused" }, false],
-    [{ status: "idle", admission_state: "stopped" }, true],
-    [{ status: "failed", admission_state: "stopped" }, false],
-    [
-      {
-        status: "idle",
-        admission_state: "paused",
-        pause_reason: "emergency_stopped",
-      },
-      true,
-    ],
-    [
-      {
-        status: "idle",
-        admission_state: "closing",
-        termination: { at: "2026-12-16T05:00:00.000Z", reason: "a leak" },
-      },
-      true,
-    ],
-    [
-      {
-        status: "needs_input",
-        admission_state: "paused",
-        pause_reason: "awaiting_input",
-      },
-      true,
-    ],
-    [{ status: "needs_input", admission_state: "paused" }, false],
-    [
-      {
-        status: "needs_input",
-        admission_state: "paused",
-        pause_reason: "emergency_stopped",
-      },
-      true,
-    ],
-    [
-      {
-        status: "queued",
-        admission_state: "paused",
-        pause_reason: "awaiting_input",
-      },
-      false,
-    ],
-  ] as const)(
-    "whether the state of %j says its admission already: %p",
-    (session, said) => {
-      expect(stateSaysAdmission(session as SessionStateFields)).toBe(said);
-    },
-  );
 
   test("모르는 세션 상태는 쉬는 점이고 글이 없다", () => {
     for (const status of ["teleported", "__proto__", "constructor"]) {

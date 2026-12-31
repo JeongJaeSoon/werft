@@ -71,7 +71,6 @@ import { routineCardsJa } from "./routine-cards.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
 import { secretsJa } from "./secrets.ts";
 import { sessionCarryJa } from "./session-carry.ts";
-import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionEmergencyStopJa } from "./session-emergency-stop.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
@@ -87,6 +86,7 @@ import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
 import { slackApprovalsJa } from "./slack-approvals.ts";
 import { teamsJa } from "./teams.ts";
+import { unusedSessionsJa } from "./unused-sessions.ts";
 import { usageJa } from "./usage.ts";
 import { usingAgentsJa } from "./using-agents.ts";
 import { watchedWaitsJa } from "./watched-waits.ts";
@@ -553,7 +553,7 @@ export const ja: Record<MessageKey, string> = {
   ...sessionTaskJa,
   ...agentEmergencyStopJa,
   ...sessionEmergencyStopJa,
-  ...sessionCleanupsJa,
+  ...unusedSessionsJa,
   ...hiddenConversationsJa,
   ...runtimePackagesJa,
   ...apiKeysJa,

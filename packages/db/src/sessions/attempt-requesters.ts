@@ -1254,7 +1254,7 @@ async function askedTurns(
 
 /**
  * The turns whose requesters a turn answers to: its own and those it counts
- * with. `prepended` is the cut-off turn whose input it is about to be
+ * with. `prepended` are the turns before it whose input it is about to be
  * delivered with, and `quoted` the work whose requests it is about to be told,
  * neither written on it yet.
  */
@@ -1263,14 +1263,14 @@ export const turnRequestersOf = (
   turn: {
     sessionId: string;
     sequence: number;
-    prepended: number | null;
+    prepended: readonly number[];
     quoted?: QuotedWork | null;
   },
 ) =>
   countedTurns(
     db,
     turn.sessionId,
-    sql`own.sequence IN (${turn.sequence}, ${turn.prepended ?? turn.sequence})`,
+    sql`own.sequence = ANY(${sql.param([turn.sequence, ...turn.prepended])}::int[])`,
     turn.quoted,
   );
 

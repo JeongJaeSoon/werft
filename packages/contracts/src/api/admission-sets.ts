@@ -40,26 +40,3 @@ export const MOVING_ADMISSION_STATES: readonly AdmissionState[] = [
   "resuming",
   "stopping",
 ];
-
-/** Is it under a session list's "ended" tab? */
-export const LISTED_ENDED_ADMISSION_STATES: readonly AdmissionState[] = [
-  "closed",
-  "stopped",
-];
-
-/** Every other state: at rest there, a session waits for the next message. */
-export const LISTED_OPEN_ADMISSION_STATES: readonly AdmissionState[] = [
-  "active",
-  "pausing",
-  "paused",
-  "resuming",
-  "recovery_required",
-  "stopping",
-  "closing",
-];
-
-/** Does it say nothing beyond the session's status? */
-export const QUIET_ADMISSION_STATES: readonly AdmissionState[] = [
-  "active",
-  "closed",
-];

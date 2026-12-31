@@ -3,6 +3,7 @@ import {
   type AccountNeedCall,
   type AccountNeedStore,
   CONNECTION_TOOL,
+  type Connects,
   OWN_ACCOUNT_TOOL,
   outsidersRead,
 } from "@werft-ai/platform";
@@ -221,6 +222,11 @@ async function namedUnconnected(db: Database, turn: NeedTurn) {
     : [];
 }
 
+const connectsIt = (server: {
+  own: boolean;
+  signInAgain: boolean;
+}): Connects => (server.own || server.signInAgain ? "asker" : "manager");
+
 const NAMES_SHOWN = 20;
 const listed = (servers: readonly { name: string }[]) =>
   [
@@ -336,7 +342,10 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
       const turn = await runningTurn(db, call);
       return turn === null
         ? []
-        : (await namedUnconnected(db, turn)).map(({ name }) => name);
+        : (await namedUnconnected(db, turn)).map((server) => ({
+            name: server.name,
+            connects: connectsIt(server),
+          }));
     },
 
     waitFor: ({ server, ...call }) =>
@@ -356,7 +365,7 @@ export function createPostgresAccountNeedStore(db: Database): AccountNeedStore {
             ? { server, reason: "reconnect", account: "own" }
             : { server, reason: found.own ? "not_connected" : "no_account" },
         });
-        return goesOn ? "goes_on" : "told";
+        return { goesOn, connects: connectsIt(found) };
       }),
   };
 }

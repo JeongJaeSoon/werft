@@ -20,7 +20,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { assistantQuery } from "../api/assistant.ts";
 import { agentsQuery } from "../api/queries.ts";
-import { RosterStateText, rosterState } from "../components/agent-state.tsx";
+import { RosterStateText } from "../components/agent-state.tsx";
 import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { usePhoneHeaderSlot } from "../components/phone-header-slot.tsx";
@@ -29,6 +29,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { AssistantTalk, type AssistantView } from "./dm-assistant.tsx";
 import { useDmPanel } from "./dm-panel.tsx";
+import { useTalkStanding } from "./dm-talk-data.ts";
 import { DmTalkScreen } from "./dm-talk-screen.tsx";
 import { aboutOf } from "./roster.tsx";
 
@@ -135,7 +136,7 @@ function AgentTalk({
   const { opener, phoneOpener, panel } = useDmPanel(agent);
   const stop = agent.emergency_stop;
   const about = [aboutOf(agent), agent.managing_team_name].filter(Boolean);
-  const standing = <RosterStateText state={rosterState(agent)} />;
+  const standing = <RosterStateText state={useTalkStanding(agent)} />;
   // On a phone it goes up with the conversation: the header line keeps the
   // name and the state.
   const head = (

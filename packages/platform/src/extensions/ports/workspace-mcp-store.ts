@@ -281,7 +281,12 @@ export type WorkspaceMcpConnectionRecord = {
   toolsUnread: McpToolsUnread | null;
   /** Null where the server was not asked, or did not say. */
   account: WorkspaceMcpAccount | null;
+  /** Where the account's new files go; null for none chosen. */
+  defaultFolder: WorkspaceMcpFolder | null;
 };
+
+/** A folder as it was named when it was chosen. */
+export type WorkspaceMcpFolder = { id: string; name: string };
 
 export type WorkspaceMcpServerRecord = {
   id: string;
@@ -822,6 +827,28 @@ export interface WorkspaceMcpServiceAccountStore {
   >;
 }
 
+export interface WorkspaceMcpDefaultFolderStore {
+  /**
+   * Sets the folder of `subject`'s connection, with a receipt; none for a
+   * folder that is already the one kept. `stale` when the kept one is no
+   * longer `expectedId`, `reconnected` when the connection is no longer the
+   * one the folder was read with.
+   */
+  setDefaultFolder(
+    input: ManagerCheck & {
+      subject: WorkspaceMcpSubject;
+      workspaceId: string;
+      serverId: string;
+      generation: number;
+      folder: WorkspaceMcpFolder | null;
+      expectedId: string | null;
+    },
+  ): Promise<
+    | { outcome: "saved"; receiptId: string | null }
+    | { outcome: "stale" | "reconnected" | "not_found" | "actor_inactive" }
+  >;
+}
+
 export interface WorkspaceMcpIconStore {
   /** Keeps the server's own icon; null when it no longer names a good one. */
   saveIcon(
@@ -871,6 +898,7 @@ export type WorkspaceMcpStore = WorkspaceMcpServerStore &
   WorkspaceMcpOAuthStore &
   WorkspaceMcpCredentialStore &
   WorkspaceMcpServiceAccountStore &
+  WorkspaceMcpDefaultFolderStore &
   WorkspaceMcpIconStore &
   WorkspaceMcpNetworkStore;
 

@@ -5,6 +5,7 @@ import type {
   SessionDetail as SessionDetailData,
 } from "@werft-ai/contracts";
 import {
+  CLOSING_ADMISSION_STATES,
   ENDED_ADMISSION_STATES,
   MOVING_ADMISSION_STATES,
 } from "@werft-ai/contracts/admission-sets";
@@ -12,6 +13,7 @@ import {
   Button,
   ConfirmDialog,
   cn,
+  formatTableDateTime,
   formatTimestamp,
   RequestStack,
   RowMenu,
@@ -56,6 +58,11 @@ import { useSlowPending } from "../slow-pending.ts";
 import { useArrived } from "./arrived-request.ts";
 import { focusLost } from "./focus-lost.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
+import {
+  RECOVERY_TEXT,
+  recoveryChoices,
+  waitsForDecision,
+} from "./recovery-choices.ts";
 import { listTitle, nextRequest } from "./request-focus.ts";
 import {
   type PermissionAllow,
@@ -79,6 +86,7 @@ import {
 } from "./session-commands.ts";
 import type { MenuClose, SessionHostMenu } from "./session-host-menu.ts";
 import { useAnswerRefusal, useRefusal } from "./session-refusal.ts";
+import { unopenedOf, unopenedWords } from "./session-unopened.ts";
 import { SummaryQuestion } from "./summary-question.tsx";
 import { inputNamesOf, useBlockText } from "./text.ts";
 
@@ -154,23 +162,6 @@ function useHeldBack() {
   ) => t(key, { reason: t(CALLER_LIMITED[refused.dimension]) });
 }
 
-type RecoveryKey = "abandon" | "retryRestore" | "startFresh";
-
-const RECOVERY_TEXT = {
-  abandon: {
-    label: "session.recovery.abandon",
-    hint: "session.recovery.abandon.hint",
-  },
-  retryRestore: {
-    label: "session.recovery.retryRestore",
-    hint: "session.recovery.retryRestore.hint",
-  },
-  startFresh: {
-    label: "session.recovery.startFresh",
-    hint: "session.recovery.startFresh.hint",
-  },
-} as const satisfies Record<RecoveryKey, { label: string; hint: string }>;
-
 /**
  * The decisions a session waiting on a person offers whoever may write to it:
  * give up the turn whose outcome is unknown and resume, or, where no
@@ -178,6 +169,8 @@ const RECOVERY_TEXT = {
  * offers its retry to whoever holds sessions:recover, and going on without
  * the checkpoint. The server judges who may press; a start_fresh it would
  * refuse over an unknown turn is not offered.
+ * Over a saved workspace that did not open, the box says why to whoever only
+ * reads the session too.
  * The outcome stays after the session moved on, as when the resume that
  * follows an abandon was refused.
  */
@@ -191,7 +184,7 @@ export function RecoveryDecisions({
   /** The earliest turn whose outcome is unknown, if any. */
   readonly unknownTurnId: string | null;
 }) {
-  const { t } = useBlockText();
+  const { t, locale } = useBlockText();
   const decide = useRecoveryDecision(session.id);
   const mayRecover = useMe().data?.scopes.includes("sessions:recover") === true;
   const refused = useRefusal(refusal);
@@ -205,66 +198,9 @@ export function RecoveryDecisions({
   const [decidedOn, setDecidedOn] = useState<number | null>(null);
   const hintIds = useId();
   const titleId = useId();
-  // A server that lists what the session takes is believed; for an older one
-  // it is read off the session's state.
-  const taken = session.available_actions;
-  const waiting =
-    session.revision !== decidedOn &&
-    // Stopped before its first answer, it goes on from its own notice.
-    session.stopped_before_answer == null &&
-    // Cut off after its last save, it goes on with the next message.
-    session.continues_from_save == null &&
-    (taken !== undefined || session.admission_state === "recovery_required");
-  const restoreGivenUp =
-    taken?.includes("retry_restore") ??
-    (session.attention?.code === "RESTORE_FAILED" &&
-      session.attention.retry_at === null);
-  const freshOffered =
-    taken?.includes("start_fresh") ??
-    ((session.attention?.code === "CONTEXT_GAP" && unknownTurnId === null) ||
-      (restoreGivenUp &&
-        (session.start_fresh_available ?? unknownTurnId === null)));
-  const abandonOffered = taken?.includes("abandon") ?? true;
-  const choices: readonly {
-    readonly key: RecoveryKey;
-    readonly choice: RecoveryChoice;
-  }[] = waiting
-    ? [
-        ...(unknownTurnId === null || !abandonOffered
-          ? []
-          : [
-              {
-                key: "abandon" as const,
-                choice: {
-                  decision: "abandon" as const,
-                  turnId: unknownTurnId,
-                  revision: session.revision,
-                },
-              },
-            ]),
-        ...(restoreGivenUp && mayRecover
-          ? [
-              {
-                key: "retryRestore" as const,
-                choice: {
-                  decision: "retry_restore" as const,
-                  revision: session.revision,
-                },
-              },
-            ]
-          : []),
-        ...(freshOffered
-          ? [
-              {
-                key: "startFresh" as const,
-                choice: {
-                  decision: "start_fresh" as const,
-                  revision: session.revision,
-                },
-              },
-            ]
-          : []),
-      ]
+  const waiting = session.revision !== decidedOn && waitsForDecision(session);
+  const choices = waiting
+    ? recoveryChoices(session, unknownTurnId, mayRecover)
     : [];
   const shown = choices.length;
 
@@ -283,8 +219,20 @@ export function RecoveryDecisions({
     drawn.current = false;
   }, [shown]);
 
+  const reader = (unavailable?.send ?? unavailable?.recover) !== undefined;
+  const unopened = waiting ? unopenedOf(session) : null;
+  const endsAt =
+    session.revision !== decidedOn &&
+    session.admission_state === "recovery_required"
+      ? session.task?.estimated_close_at
+      : null;
+  const deadline = endsAt ? (
+    <Text variant="meta">
+      {t("session.decideBy", { at: formatTableDateTime(endsAt, locale) })}
+    </Text>
+  ) : null;
   // A credential that may not send has nothing to press.
-  if ((unavailable?.send ?? unavailable?.recover) !== undefined) return null;
+  if (reader && !unopened) return deadline;
 
   const press = (choice: RecoveryChoice) => {
     if (pressing.current) return;
@@ -311,23 +259,38 @@ export function RecoveryDecisions({
 
   return (
     <>
-      {shown === 0 ? null : (
+      {shown === 0 && !unopened ? (
+        deadline
+      ) : (
         <div
           data-slot="recovery-decisions"
-          {...(unknownTurnId === null
-            ? undefined
-            : { role: "group", "aria-labelledby": titleId })}
+          {...(unopened || unknownTurnId !== null
+            ? { role: "group", "aria-labelledby": titleId }
+            : undefined)}
           className="flex flex-col gap-3 rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-3"
         >
-          {unknownTurnId === null ? null : (
+          {unopened ? (
             <div className="flex flex-col gap-1">
               <p id={titleId} className="m-0 font-medium text-control">
+                {t("session.unopened.title")}
+              </p>
+              <Text variant="meta">{unopenedWords(t, unopened)}</Text>
+            </div>
+          ) : null}
+          {reader ? (
+            <Text variant="meta">{t("session.unopened.reader")}</Text>
+          ) : unknownTurnId === null ? null : (
+            <div className="flex flex-col gap-1">
+              <p
+                id={unopened ? undefined : titleId}
+                className="m-0 font-medium text-control"
+              >
                 {t("session.recovery.unknown")}
               </p>
               <Text variant="meta">{t("session.recovery.unknown.hint")}</Text>
             </div>
           )}
-          {choices.map(({ key, choice }, index) => {
+          {(reader ? [] : choices).map(({ key, choice }, index) => {
             const hintId = `${hintIds}-${key}`;
             return (
               <div
@@ -351,13 +314,16 @@ export function RecoveryDecisions({
               </div>
             );
           })}
+          {deadline}
         </div>
       )}
-      <OutcomeLine
-        ref={outcomeRef}
-        outcome={outcome}
-        className={outcome === null ? "sr-only" : undefined}
-      />
+      {reader ? null : (
+        <OutcomeLine
+          ref={outcomeRef}
+          outcome={outcome}
+          className={outcome === null ? "sr-only" : undefined}
+        />
+      )}
     </>
   );
 }
@@ -1310,11 +1276,14 @@ export function SessionComposer({
       ? t("session.composer.adminStopped")
       : inactive
         ? t(
-            session.admission_state === "closed"
+            CLOSING_ADMISSION_STATES.includes(session.admission_state)
               ? "session.composer.closed"
-              : ENDED_ADMISSION_STATES.includes(session.admission_state)
+              : ENDED_ADMISSION_STATES.includes(session.admission_state) ||
+                  session.available_actions?.includes("resume")
                 ? "session.composer.inactive"
-                : "session.composer.held",
+                : unopenedOf(session)
+                  ? "session.composer.unopened"
+                  : "session.composer.held",
           )
         : undefined);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1329,6 +1298,12 @@ export function SessionComposer({
   // With no turn open, what the last one left running is what stops.
   const background =
     session.current_turn_id === null ? session.background_work : null;
+  const behind = Boolean(background);
+  // What was last sent is done by then: its word would hide the work's line.
+  useEffect(() => {
+    if (behind)
+      setNotice((current) => (current?.kind === "error" ? current : null));
+  }, [behind]);
   const turnId = session.current_turn_id ?? background?.turn_id ?? null;
   const stop =
     session.admission_state === "active" &&

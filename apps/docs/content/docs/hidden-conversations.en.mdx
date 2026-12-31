@@ -5,13 +5,15 @@ description: "What changes when an owner hides or deletes a conversation, and wh
 
 An owner hides a conversation that holds personal data or a secret in the console, under **Sessions > Hidden conversations**. The unit is one Slack thread, one one-to-one conversation, or one of its threads, with the sessions opened from it, the sessions forked from those or that [carry them on](/sessions/start#carry-on), and the sessions of [work they handed to another agent](/autonomy/waiting-and-handoffs#handoffs). This holds however many times a session was forked or carried on, even when [cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) has deleted one in between. The owner can leave out a forked or carried-on session they can see. One left out stays, with the words it took along, even after the conversation is deleted. [Roles and permissions](/roles-and-permissions) says who may do what.
 
+One table on the **Hidden conversations** tab lists the conversations people hid together with the sessions [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) hid. Each row says who hid it (or that cleanup did) and when, why, and until when it can be restored. **Restore** works the same way for both. A conversation a person hid can be restored at any time, and a session cleanup hid within `7` days. **Hidden soon**, under the table, lists the sessions cleanup gave its 7-day notice for and the day each is hidden.
+
 ## Once hidden [#once-hidden]
 
 - **The data stays on the server.** It only stops showing on screens, in search, in the API, in an agent's context and in channel summaries. Only the primary owner reads it, in [Audit view](/audit#audit-view) and with a reason.
 - Running work stops, and approvals and questions that waited are cancelled. Restoring it does not start the work again; it goes on once someone writes there. Work handed to another agent ends, and restoring the conversation does not carry it on.
 - A new message in the thread is answered once, asking for a new thread. A routine opens a new session at its next run.
 - For work moved to a [code channel](/integrations/github-work#code-channel), the original thread and the code channel are one conversation. Hiding it from either hides both, with the conversations newly started in the code channel. An owner finds it by the link to any message in the code channel, and only the person who started the original thread can ask for it to be hidden. The code channel in Slack is left as it is, not archived. Calling the agent there is answered once, saying that it no longer answers in that channel. Once restored, the work goes on in the code channel, or in the original thread if someone archived the channel meanwhile.
-- Unused session cleanup does not touch a hidden conversation.
+- Unused session cleanup does not touch a conversation a person hid.
 - Messages in Slack and the agent's memory files stay. While a conversation is only hidden, Werft's notices stay as well. Delete the messages in Slack yourself, and check the memory on the [memory screen](/agents/memory).
 - An answer already written in another thread stays as that thread's. Usage and cost totals still count the hidden conversation.
 

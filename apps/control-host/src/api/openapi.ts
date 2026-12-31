@@ -383,6 +383,9 @@ import {
   markViewSeenRequestSchema,
   mcpAccountFoldersSchema,
   mcpConnectionImpactSchema,
+  mcpDefaultFolderSchema,
+  mcpFolderChoicesQuerySchema,
+  mcpFolderListSchema,
   mcpServerIconQuerySchema,
   memberApiKeyParamsSchema,
   memberLimitsResponseSchema,
@@ -489,6 +492,8 @@ import {
   putGitHubSettingsRequestSchema,
   putGitHubUserLinkAppRequestSchema,
   putGitHubUserLinkAppResponseSchema,
+  putMcpDefaultFolderRequestSchema,
+  putMcpDefaultFolderResponseSchema,
   putMcpServiceAccountRequestSchema,
   putSkillAttachmentRequestSchema,
   putSkillDefaultInstallRequestSchema,
@@ -863,6 +868,7 @@ const requestComponents = {
   ListMemberCandidatesResponse: listMemberCandidatesResponseSchema,
   MemberPhotoQuery: memberPhotoQuerySchema,
   McpServerIconQuery: mcpServerIconQuerySchema,
+  McpFolderChoicesQuery: mcpFolderChoicesQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
   PreviewConversationHidingQuery: previewConversationHidingQuerySchema,
   ListHiddenConversationsQuery: listHiddenConversationsQuerySchema,
@@ -1352,6 +1358,10 @@ const responseComponents = {
   WorkspaceMcpServer: workspaceMcpServerSchema,
   PutMcpServiceAccountRequest: putMcpServiceAccountRequestSchema,
   McpAccountFolders: mcpAccountFoldersSchema,
+  McpFolderList: mcpFolderListSchema,
+  McpDefaultFolder: mcpDefaultFolderSchema,
+  PutMcpDefaultFolderRequest: putMcpDefaultFolderRequestSchema,
+  PutMcpDefaultFolderResponse: putMcpDefaultFolderResponseSchema,
   McpConnectionImpact: mcpConnectionImpactSchema,
   WorkspaceMcpServerList: workspaceMcpServerListSchema,
   DiscoverWorkspaceMcpServerRequest: discoverWorkspaceMcpServerRequestSchema,
@@ -1721,8 +1731,9 @@ export type RouteDeclaration = {
   form?: true;
   // The body is one file's bytes, its name in `UPLOAD_NAME_HEADER`.
   upload?: true;
-  // Takes `TIME_ZONE_HEADER`: what it queues counts its days in that zone.
-  timeZone?: true;
+  // Takes `TIME_ZONE_HEADER`: what it queues counts its days in that zone, or
+  // what this says of it.
+  timeZone?: true | string;
   // Parsed with the body schema by openapi.test.ts.
   requestExample?: unknown;
   success:
@@ -2064,6 +2075,24 @@ const MCP_SERVICE_ACCOUNT =
 const MCP_FOLDERS =
   "Asks Google Drive now, with the connected account, for the names of up to 20 folders it sees. None is no failure: a folder shared a moment ago can take a while to appear. Another server answers 400 `folders_unsupported`, one that is not connected 400 `not_connected`.";
 const EXAMPLE_MCP_FOLDERS = { folders: ["Team documents"], more: false };
+const EXAMPLE_MCP_FOLDER = {
+  id: "example-folder",
+  name: "Team documents",
+  shared_drive: true,
+  writable: true,
+  readers: {
+    anyone: false,
+    domains: ["example.com"],
+    groups: [],
+    people: 3,
+  },
+};
+const MCP_FOLDER_CHOICES =
+  "Asks Google Drive now, with the connected account, for up to 20 folders it can make a new file in, with who can open what is in each. `name` keeps those with it in their name. `readers` is null for a folder Google did not say that of. Another server answers 400 `folders_unsupported`, one that is not connected 400 `not_connected`.";
+const MCP_DEFAULT_FOLDER =
+  "The folder new spreadsheets, documents and presentations asked for in a public channel go to, null when none is set, when the server is not connected, and for a server other than Google Drive. Its name and who can open what is in it are read from Google with the connected account at this moment; what Google does not say is null, and the folder keeps the name it was picked by.";
+const PUT_MCP_DEFAULT_FOLDER =
+  "Sets the folder new files of the connected account go to, or none with `folder_id: null`. The folder is read with the account first: one it cannot make a file in answers 400 `folder_unusable`, and one Google says nothing of 400 `folder_unread`. Disconnecting the account clears the folder, and so does connecting again unless it is known to be the same account. Another server answers 400 `folders_unsupported`, one that is not connected 400 `not_connected`. Writes a `set_mcp_default_folder` receipt with the folder before and after; `receipt_id` is null when nothing changed.";
 const EXAMPLE_MCP_IMPACT = { agents: 2, channels: 5, routines: 3 };
 /** What a save that names the values it began from answers, over newer ones. */
 const savedSince = (...fields: string[]) =>
@@ -6682,7 +6711,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "List the owner's sessions, newest first",
     description:
-      "Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes, and finds the sessions of a pull request by its number (`42`, `#42`) or its address; `agent_id` keeps the sessions of one agent, on any of its settings. Every filter only narrows what the caller can read. It changes nothing. `status` and `admission_state` each accept one value or a comma-separated list. A session must match at least one value from each supplied filter.",
+      "Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `state` keeps only sessions at that state, the one word the console shows; `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes, and finds the sessions of a pull request by its number (`42`, `#42`) or its address; `agent_id` keeps the sessions of one agent, on any of its settings. Every filter only narrows what the caller can read. It changes nothing. `state`, `status` and `admission_state` each accept one value or a comma-separated list. A session must match at least one value from each supplied filter.",
     scope: "read",
     query: "ListSessionsQuery",
     success: {
@@ -6703,7 +6732,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Count the sessions a list would return, per status",
     description:
-      "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`. `by=agent` also answers `agents`, the `running`, `needs_input` and `idle` sessions of each agent, which add up to the same counts. An agent that `GET /v1/sessions` does not name to the caller is never named here: its sessions stand in one row for all such agents. A server older than `by` ignores it and sends no `agents`.",
+      "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`. `by=agent` also answers `agents`, the `running`, `needs_input` and `idle` sessions of each agent, which add up to the same counts. `by=state` also answers `states`, the same sessions counted by `state`, each under exactly one, so they add up to `total`. An agent that `GET /v1/sessions` does not name to the caller is never named here: its sessions stand in one row for all such agents. A server older than `by` ignores it and sends no `agents`.",
     scope: "read",
     auth: "session",
     query: "CountSessionsQuery",
@@ -7030,9 +7059,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/session-cleanups",
     operationId: "listSessionCleanups",
     tag: "Owner",
-    summary: "The sessions the unused-session cleanup told, hid or put off",
+    summary: "The sessions soon to be hidden as unused, hidden, or kept",
     description:
-      "Owners. `state=notified` lists the sessions told they go, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those being purged, soonest purge first; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/workspace/session-cleanups/{session_id}/restore` can still bring a session back. `title` and `slack_permalink` are null for a session the caller may not read. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.",
+      "Owners. `state=notified` lists the sessions told they are soon hidden, soonest first (one whose `delete_after` is null, its notice's Slack line not yet seen sent or seen not to go, comes last); `state=deleted` the ones hidden, with those whose content is being deleted, soonest deletion first, each with its `cause`; `state=deferred` the ones put off because a push request or a recovery decision was still open. `restorable` is true while `POST /v1/workspace/session-cleanups/{session_id}/restore` can still bring a session back. `title`, `agent_id`, `requested_by_user_id` and `slack_permalink` are null for a session the caller may not read. `counts` counts the workspace's sessions in each state, whatever the page. No turn's content is in it. It changes nothing.",
     auth: "session",
     query: "ListSessionCleanupsQuery",
     success: {
@@ -7045,6 +7074,7 @@ export const API_ROUTE_DECLARATIONS = [
           {
             session_id: EXAMPLE_SESSION_ID,
             state: "notified",
+            cause: "unused",
             title: "Fix the flaky checkout test",
             agent_id: EXAMPLE_AGENT_ID,
             requested_by_user_id: EXAMPLE_USER_ID,
@@ -7072,7 +7102,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Owner",
     summary: "Bring back a session the unused-session cleanup hid",
     description:
-      "Owners, signed in. Brings back, as it was, a session the cleanup deleted, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not deleted (told only, being purged or purged), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).",
+      "Owners, signed in. Brings back, as it was, a session the cleanup hid, while its `purge_after` has not passed: it reads and lists again, and nothing of the session itself changes. Writes a `restore_inactive_session` receipt. A session already restored answers as it was, with the time it was restored and no new receipt. A session that is not hidden (told only, or its content being deleted or gone), or whose restore time ran out, answers 409 `REQUEST_STALE` with `details.reason_code` `not_restorable` and its cleanup `details.state` (null when the cleanup never named it).",
     auth: "session",
     success: {
       status: 200,
@@ -10957,6 +10987,8 @@ export const API_ROUTE_DECLARATIONS = [
     summary: "Network access: the requests to allow an address",
     description: `${EGRESS_DESTINATION_MANAGERS} The workspace's open requests (\`state\` \`open\`, the default) or its allowed, returned and cancelled ones (\`closed\`), with every agent's ask and \`last_returned\`, the latest earlier request for the same host:port that was returned. \`open_count\` is how many are open, whatever the page. ${EGRESS_RECORDED_DENIED_TURNS} ${EGRESS_ALLOW_REQUEST_PAGE} Reading changes nothing.`,
     auth: "session",
+    timeZone:
+      "The IANA name of the time zone the reader is in, such as `Asia/Seoul`: `first_denied_on` and `last_denied_on` are the dates there. Without it, or with a name that is not known, they are UTC dates.",
     query: "ListEgressAllowRequestsQuery",
     success: {
       status: 200,
@@ -11085,6 +11117,62 @@ export const API_ROUTE_DECLARATIONS = [
       example: EXAMPLE_MCP_FOLDERS,
     },
     errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/mcp-servers/{id}/folder-choices",
+    operationId: "listWorkspaceMcpFolderChoices",
+    tag: "Workspace settings",
+    summary: "The folders a workspace's Google Drive account can make files in",
+    description: `${WORKSPACE_MCP_MANAGERS} ${MCP_FOLDER_CHOICES}`,
+    auth: "session",
+    query: "McpFolderChoicesQuery",
+    success: {
+      status: 200,
+      schema: "McpFolderList",
+      description: "The folders.",
+      example: { folders: [EXAMPLE_MCP_FOLDER], more: false },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/mcp-servers/{id}/default-folder",
+    operationId: "getWorkspaceMcpDefaultFolder",
+    tag: "Workspace settings",
+    summary: "The default folder of a workspace's Google Drive account",
+    description: `${WORKSPACE_MCP_MANAGERS} ${MCP_DEFAULT_FOLDER}`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "McpDefaultFolder",
+      description: "The folder, as Google describes it now.",
+      example: { folder: EXAMPLE_MCP_FOLDER },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/mcp-servers/{id}/default-folder",
+    operationId: "putWorkspaceMcpDefaultFolder",
+    tag: "Workspace settings",
+    summary: "Set the default folder of a workspace's Google Drive account",
+    description: `${WORKSPACE_MCP_MANAGERS} ${PUT_MCP_DEFAULT_FOLDER} ${savedSince("expected_folder_id")}`,
+    auth: "session",
+    body: "PutMcpDefaultFolderRequest",
+    requestExample: {
+      folder_id: EXAMPLE_MCP_FOLDER.id,
+      expected_folder_id: null,
+    },
+    success: {
+      status: 200,
+      schema: "PutMcpDefaultFolderResponse",
+      description: "Saved; the folder as it is now.",
+      example: { folder: EXAMPLE_MCP_FOLDER, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 404, 412, 413, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
+    idempotent: false,
   },
   {
     method: "get",
@@ -12935,6 +13023,7 @@ export const API_ROUTE_DECLARATIONS = [
               status: "idle",
               admission_state: "active",
               pause_reason: null,
+              state: "idle",
               awaiting: [],
               last_turn_cut_off: false,
               closed_unfinished: false,
@@ -15240,6 +15329,62 @@ export const API_ROUTE_DECLARATIONS = [
       example: EXAMPLE_MCP_FOLDERS,
     },
     errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/folder-choices",
+    operationId: "listAgentMcpFolderChoices",
+    tag: "Agents",
+    summary: "The folders the agent's Google Drive account can make files in",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} ${MCP_FOLDER_CHOICES}`,
+    auth: "session",
+    query: "McpFolderChoicesQuery",
+    success: {
+      status: 200,
+      schema: "McpFolderList",
+      description: "The folders.",
+      example: { folders: [EXAMPLE_MCP_FOLDER], more: false },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/default-folder",
+    operationId: "getAgentMcpDefaultFolder",
+    tag: "Agents",
+    summary: "The default folder of the agent's Google Drive account",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} ${MCP_DEFAULT_FOLDER}`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "McpDefaultFolder",
+      description: "The folder, as Google describes it now.",
+      example: { folder: EXAMPLE_MCP_FOLDER },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/default-folder",
+    operationId: "putAgentMcpDefaultFolder",
+    tag: "Agents",
+    summary: "Set the default folder of the agent's Google Drive account",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} ${PUT_MCP_DEFAULT_FOLDER} ${savedSince("expected_folder_id")}`,
+    auth: "session",
+    body: "PutMcpDefaultFolderRequest",
+    requestExample: {
+      folder_id: EXAMPLE_MCP_FOLDER.id,
+      expected_folder_id: null,
+    },
+    success: {
+      status: 200,
+      schema: "PutMcpDefaultFolderResponse",
+      description: "Saved; the folder as it is now.",
+      example: { folder: EXAMPLE_MCP_FOLDER, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 404, 412, 413, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
+    idempotent: false,
   },
   {
     method: "get",
@@ -18844,7 +18989,9 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
       in: "header",
       required: false,
       description:
-        'The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser\'s. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender\'s Slack profile, or in UTC.',
+        typeof route.timeZone === "string"
+          ? route.timeZone
+          : 'The IANA name of the time zone the sender is in, such as `Asia/Seoul`; the console sends the browser\'s. "Today" and "tomorrow" in the message are read in it. Without it, or with a name that is not known, the message is taken all the same and its days are counted in the time zone of the sender\'s Slack profile, or in UTC.',
       schema: { type: "string" },
     });
   }

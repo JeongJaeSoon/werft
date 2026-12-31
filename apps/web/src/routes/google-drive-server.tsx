@@ -23,7 +23,9 @@ import { ChoiceWindow } from "../components/choice-window.tsx";
 import { OutcomeLine } from "../components/outcome.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { DriveConnect, type DriveStep } from "./google-drive-connect.tsx";
+import { DriveFolder, DriveSlidesOff } from "./google-drive-folder.tsx";
 import {
+  ReadToolsAgain,
   RemovalDialogs,
   ServerToolChanges,
   ServerToolRules,
@@ -189,6 +191,19 @@ export function GoogleDriveServer({
       >
         <StoppedNotices server={server} manualClient />
       </SettingsSection>
+      {state === "active" ? (
+        <SettingsSection
+          title={t("drive.newFiles")}
+          rows={
+            <DriveFolder
+              serverId={server.id}
+              subject={{ kind: "workspace" }}
+              connectedAt={connection.connected_at}
+              onOutcome={setOutcome}
+            />
+          }
+        />
+      ) : null}
       <SettingsSection
         title={t("drive.signIn")}
         rows={
@@ -269,6 +284,13 @@ export function GoogleDriveServer({
                 </RowAction>
               }
             />
+            {state === "active" ? (
+              <DriveSlidesOff
+                kind="workspace"
+                tools={server.tools}
+                readAgain={<ReadToolsAgain server={server} actions={actions} />}
+              />
+            ) : null}
             {server.connection_layers ? (
               <SettingRow
                 title={t("workspaceMcp.layers")}

@@ -22,6 +22,7 @@ import { CONVERSATION_WAIT_TOOL } from "@werft-ai/contracts/conversation-waits";
 import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AgentRecord,
   type AgentStore,
   type ConversationCalls,
   type ConversationHandoffTools,
@@ -102,6 +103,10 @@ const tasksReadFiles = (app: SlackAppGrant | null) =>
   slackAppCan(app ?? {}, SLACK_FEATURES.files)
     ? { tasks_read_files: true as const }
     : {};
+
+/** The assistant's tasks set reminders and draft routines: no team manages it. */
+const tasksKeepTimes = ({ agent }: AgentRecord) =>
+  agent.managing_team_id === null ? { tasks_keep_times: true as const } : {};
 
 /** Whether the folder Compose mounts for the enrolment socket is there. */
 export function enrollmentSocketMounted(
@@ -336,6 +341,7 @@ export function createMentionConversationTurns(deps: {
             ...personTurnToolDefinitions(),
             ...(issued.place === "dm" ? [talkRecordToolDefinition()] : []),
           ],
+          ...(issued.place === "dm" ? tasksKeepTimes(agent) : {}),
           channel_read_tools: givenChannelReadTools(app),
           ...tasksReadFiles(app),
         },
@@ -564,6 +570,7 @@ export function createWebInputConversationTurns(deps: {
           talkRecordToolDefinition(),
           ...personTurnToolDefinitions(),
         ],
+        ...(agent === null ? {} : tasksKeepTimes(agent)),
       },
       {
         inputId: request.inputId,
@@ -743,11 +750,12 @@ export function createUnsolicitedConversationTurns(deps: {
           ...(repositoryReadTools.length === 0
             ? {}
             : { repository_read_tools: [...repositoryReadTools] }),
-          // Someone wrote in a thread the agent is in; a post it only
-          // overheard gives it no reason to look elsewhere.
-          ...(request.priorityClass === "engaged"
-            ? { channel_read_tools: givenChannelReadTools(app) }
-            : {}),
+          // Someone wrote in a thread the agent is in, or asked By The Way in
+          // one of work going on; a post it only overheard gives it no reason
+          // to look elsewhere.
+          ...(request.priorityClass === "overheard"
+            ? {}
+            : { channel_read_tools: givenChannelReadTools(app) }),
           ...tasksReadFiles(app),
         },
         {

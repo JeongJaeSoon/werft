@@ -238,8 +238,10 @@ const NOT_A_PERSON_WITH_A_PHOTO = {
     "type.name",
     "type_name",
   ],
-  "a file": [
+  "a file or a folder": [
     "files.name",
+    "folder.name",
+    "folders.name",
     "getMemoryFile.name",
     "getMemoryUnplacedFile.name",
     "unread_files.name",
