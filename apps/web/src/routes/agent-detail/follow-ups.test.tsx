@@ -270,7 +270,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
         ended_at: SET_AT,
         events: [
           event({ state: "dropped", drop_reason: "fix_limit", checks: FAILED }),
-        ],
+        ] as Wait["events"],
       },
       "12월 14일 · 세 번 고쳐도 실패해 멈춤",
       "CI가 통과하면 하기로 한 일(병합 등)은 더 기다리지 않습니다.",

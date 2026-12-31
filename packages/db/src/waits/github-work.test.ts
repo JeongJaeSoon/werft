@@ -1403,10 +1403,11 @@ describe("failed checks", () => {
       expect(await toldLines()).toEqual([expect.stringContaining(NO_LONGER)]);
       const [own] = await waitsForChecks();
       expect(own).toMatchObject({ state: "ended", endReason: "done" });
+      if (own === undefined) throw new Error("no wait");
       const events = await db
         .select()
         .from(inboundEvents)
-        .where(eq(inboundEvents.targetId, own?.id ?? ""))
+        .where(eq(inboundEvents.targetId, own.id))
         .orderBy(asc(inboundEvents.receivedAt));
       expect(events.at(-1)).toMatchObject({
         state: "dropped",
