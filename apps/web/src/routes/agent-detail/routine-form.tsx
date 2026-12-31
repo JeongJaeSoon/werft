@@ -34,7 +34,7 @@ import {
 } from "../../auth/limits.ts";
 import { lookedUpText } from "../../components/channel-text.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
-import { useRoutineSave } from "./routine-save.tsx";
+import { HiddenPartsHint, useRoutineSave } from "./routine-save.tsx";
 import { type Routine, routineRefusal, weekdayName } from "./routines.tsx";
 import { useSlackBindings, useSlackChannelNames } from "./slack/queries.ts";
 
@@ -278,9 +278,9 @@ export function RoutineEditDialog({
   readonly onSaved: () => void;
 }) {
   const { client } = useWerft();
-  const { save, refusal } = useRoutineSave(
+  const { save, pending, refusal, edited } = useRoutineSave(
     routine,
-    (revision, written: Written) => {
+    (read, written: Written) => {
       const { name, instructions, schedule, time_zone } = written;
       return unwrap(
         client.PUT("/v1/routines/{id}", {
@@ -290,7 +290,8 @@ export function RoutineEditDialog({
             instructions,
             schedule,
             time_zone,
-            revision: revision ?? 0,
+            ...read,
+            revision: read.revision ?? 0,
           },
         }),
       );
@@ -301,9 +302,10 @@ export function RoutineEditDialog({
     <RoutineForm
       agentId={routine.agent_id}
       routine={routine}
-      pending={save.isPending}
+      pending={pending}
       refusal={refusal}
-      onWritten={save.mutate}
+      onEdited={edited}
+      onWritten={save}
       onClose={onClose}
     />
   );
@@ -320,6 +322,7 @@ function RoutineForm({
   routine,
   pending,
   refusal,
+  onEdited,
   onWritten,
   onClose,
 }: {
@@ -328,6 +331,7 @@ function RoutineForm({
   readonly routine?: Routine;
   readonly pending: boolean;
   readonly refusal: ReactNode;
+  readonly onEdited?: () => void;
   readonly onWritten: (written: Written) => void;
   readonly onClose: () => void;
 }) {
@@ -341,8 +345,10 @@ function RoutineForm({
     routine ? valuesOf(routine) : blank(),
   );
   const [shown, setShown] = useState<ReadonlySet<Problem>>(new Set());
-  const set = <K extends keyof Values>(key: K, value: Values[K]) =>
+  const set = <K extends keyof Values>(key: K, value: Values[K]) => {
     setValues((was) => ({ ...was, [key]: value }));
+    onEdited?.();
+  };
   const bindings = useSlackBindings(agentId, !editing);
   const channels = (bindings.data?.items ?? []).filter(
     (binding) =>
@@ -468,6 +474,7 @@ function RoutineForm({
             <FieldDescription>
               {t("agent.routines.form.instructionsHint")}
             </FieldDescription>
+            {routine ? <HiddenPartsHint routine={routine} /> : null}
             {problem(
               "instructions",
               tooLong

@@ -19,7 +19,7 @@ import { useId, useState } from "react";
 import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { BudgetStopHelp } from "./budget.tsx";
-import { useRoutineSave } from "./routine-save.tsx";
+import { HiddenPartsHint, useRoutineSave } from "./routine-save.tsx";
 import { heldByBudget, labelOf, type Routine } from "./routines.tsx";
 
 const HELD_REASON = {
@@ -86,17 +86,14 @@ function InstructionsDialog({
   const { client } = useWerft();
   const id = useId();
   const [text, setText] = useState(instructions);
-  const { save, refusal } = useRoutineSave(
+  const { save, pending, refusal, edited } = useRoutineSave(
     routine,
-    (revision, saved: string) =>
+    (read, saved: string) =>
       unwrap(
         client.PUT("/v1/routines/{id}/instructions", {
           params: { path: { id: routine.id } },
           // An older server gives no revision, and refuses a body with one.
-          body: {
-            instructions: saved,
-            ...(revision === undefined ? {} : { revision }),
-          },
+          body: { instructions: saved, ...read },
         }),
       ),
     onClose,
@@ -126,7 +123,7 @@ function InstructionsDialog({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (problem === null && !save.isPending) save.mutate(text);
+            if (problem === null && !pending) save(text);
           }}
         >
           <Field>
@@ -135,8 +132,12 @@ function InstructionsDialog({
               rows={8}
               value={text}
               aria-invalid={problem === null ? undefined : true}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) => {
+                setText(event.target.value);
+                edited();
+              }}
             />
+            <HiddenPartsHint routine={routine} />
             {problem === null ? null : <FieldError>{problem}</FieldError>}
           </Field>
         </form>
@@ -150,7 +151,7 @@ function InstructionsDialog({
           <Button
             type="submit"
             form={`${id}-form`}
-            aria-disabled={save.isPending || undefined}
+            aria-disabled={pending || undefined}
           >
             {t("agent.routines.held.save")}
           </Button>

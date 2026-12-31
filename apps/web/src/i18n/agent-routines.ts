@@ -89,6 +89,12 @@ export const agentRoutinesKo = {
   "agent.routines.runNow.blocked": "회차를 열지 않았습니다: {reason}",
   "agent.routines.refused.routine_changed":
     "그 사이 루틴이 바뀌어 저장하지 않았습니다. 적은 글은 그대로 있습니다. 그래도 바꾸려면 아래의 지금 내용을 보고 다시 저장하세요.",
+  "agent.routines.refused.hidden_part_missing":
+    "가려진 부분의 표시가 저장하려는 글에 없어 저장하지 않았습니다.",
+  "agent.routines.refused.hidden_part_unknown":
+    "이 루틴에 없는 가림 표시가 글에 있어 저장하지 않았습니다. 그 표시를 삭제하고 다시 저장하세요.",
+  "agent.routines.refused.hidden_part_uncovered":
+    "앞뒤 글이 바뀌어 가려진 부분이 드러날 수 있어 저장하지 않았습니다. 표시 앞뒤의 글을 원래대로 두거나 표시를 삭제하세요.",
   "agent.routines.refused.agent_deleted":
     "에이전트가 삭제되어 이 루틴은 끝났습니다. 더는 고치거나 실행할 수 없습니다.",
   "agent.routines.refused.not_channel_member":
@@ -295,6 +301,12 @@ export const agentRoutinesKo = {
   "agent.routines.form.instructions": "작업 내용",
   "agent.routines.form.instructionsHint":
     "회차마다 에이전트에게 보내는 글입니다.",
+  "agent.routines.form.hiddenHint":
+    "다른 사람이 적은 글 가운데 가림 규칙에 걸린 부분은 표시로 보입니다. 표시를 그대로 두면 원래 글도 그대로 남습니다.",
+  "agent.routines.form.hiddenMissing": "가려진 부분이 없어집니다",
+  "agent.routines.form.hiddenMissingHint":
+    "이대로 저장하면 이 표시에 있던 원래 글은 되돌릴 수 없습니다. 남기려면 표시를 다시 넣고 저장하세요.",
+  "agent.routines.form.hiddenDrop": "가려진 부분 없이 저장",
   "agent.routines.form.kind": "반복",
   "agent.routines.form.kind.once": "한 번",
   "agent.routines.form.kind.daily": "매일",
@@ -428,6 +440,12 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.runNow.blocked": "No run was opened: {reason}",
   "agent.routines.refused.routine_changed":
     "Not saved: the routine changed in the meantime. What you wrote is still here. To change it anyway, look at what it says now below and save again.",
+  "agent.routines.refused.hidden_part_missing":
+    "Not saved: the mark of a hidden part is missing from what you wrote.",
+  "agent.routines.refused.hidden_part_unknown":
+    "Not saved: the text has a mark that stands for nothing in this routine. Delete that mark and save again.",
+  "agent.routines.refused.hidden_part_uncovered":
+    "Not saved: with the words around it changed, a hidden part could show. Leave the words next to its mark as they were, or delete the mark.",
   "agent.routines.refused.agent_deleted":
     "This routine ended because its agent was deleted. It can't be changed or run anymore.",
   "agent.routines.refused.not_channel_member":
@@ -637,6 +655,12 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.name": "Name",
   "agent.routines.form.instructions": "Task",
   "agent.routines.form.instructionsHint": "What the agent is sent at each run.",
+  "agent.routines.form.hiddenHint":
+    "Parts someone else wrote that the masking rules hide appear as marks. Leave a mark where it is and the original text stays.",
+  "agent.routines.form.hiddenMissing": "Hidden parts will be lost",
+  "agent.routines.form.hiddenMissingHint":
+    "If you save like this, the original text behind these marks can't be restored. To keep it, put the marks back and save.",
+  "agent.routines.form.hiddenDrop": "Save without the hidden parts",
   "agent.routines.form.kind": "Repeat",
   "agent.routines.form.kind.once": "Once",
   "agent.routines.form.kind.daily": "Every day",
@@ -772,6 +796,12 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.runNow.blocked": "実行を開きませんでした: {reason}",
   "agent.routines.refused.routine_changed":
     "その間にルーティンが変わったため、保存しませんでした。入力した内容は残っています。それでも変えるには、下の今の内容を見てからもう一度保存してください。",
+  "agent.routines.refused.hidden_part_missing":
+    "伏せた部分の印が保存しようとした文にないため、保存しませんでした。",
+  "agent.routines.refused.hidden_part_unknown":
+    "このルーティンにない印が文にあるため、保存しませんでした。その印を削除してからもう一度保存してください。",
+  "agent.routines.refused.hidden_part_uncovered":
+    "前後の文が変わり、伏せた部分が見えるおそれがあるため、保存しませんでした。印の前後の文を元に戻すか、印を削除してください。",
   "agent.routines.refused.agent_deleted":
     "エージェントが削除されたため、このルーティンは終了しました。変更や実行はもうできません。",
   "agent.routines.refused.not_channel_member":
@@ -976,6 +1006,12 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.name": "名前",
   "agent.routines.form.instructions": "作業内容",
   "agent.routines.form.instructionsHint": "回ごとにエージェントへ送る文です。",
+  "agent.routines.form.hiddenHint":
+    "他の人が書いた文のうち、マスキングルールに当たる部分は印で表示されます。印をそのまま残せば、元の文もそのまま残ります。",
+  "agent.routines.form.hiddenMissing": "伏せた部分がなくなります",
+  "agent.routines.form.hiddenMissingHint":
+    "このまま保存すると、この印にあった元の文は元に戻せません。残すには、印を入れ直してから保存してください。",
+  "agent.routines.form.hiddenDrop": "伏せた部分なしで保存",
   "agent.routines.form.kind": "繰り返し",
   "agent.routines.form.kind.once": "1回",
   "agent.routines.form.kind.daily": "毎日",

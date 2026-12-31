@@ -166,6 +166,128 @@ describe("루틴 고치기", () => {
     ]);
   });
 
+  const MARK = "[가린 값: 고객 번호]";
+  const digest = "d".repeat(64);
+  const missing = () =>
+    apiError(400, "BAD_REQUEST", "missing", false, {
+      reason_code: "hidden_part_missing",
+      missing: [MARK],
+    });
+
+  test.each([
+    [
+      "ko",
+      ["고치기", "작업 내용", "저장"],
+      /가림 규칙에 걸린 부분은 표시로/,
+      "가려진 부분이 없어집니다",
+      "가려진 부분 없이 저장",
+    ],
+    [
+      "en",
+      ["Edit", "Task", "Save"],
+      /masking rules hide appear as marks/,
+      "Hidden parts will be lost",
+      "Save without the hidden parts",
+    ],
+    [
+      "ja",
+      ["編集", "作業内容", "保存"],
+      /マスキングルールに当たる部分は印で/,
+      "伏せた部分がなくなります",
+      "伏せた部分なしで保存",
+    ],
+  ] as const)(
+    "%s: words with a hidden part are saved without it only once the person says so",
+    async (locale, [edit, task, save], hint, lost, without) => {
+      const user = await setupUser();
+      const state = {
+        line: routine({
+          instructions: `고객 ${MARK} 현황`,
+          hidden_digest: digest,
+        }),
+      };
+      const { api } = renderAt(
+        detailAt(state.line.id),
+        {
+          ...pageOver(state),
+          [`PUT ${routinePath(state.line.id)}`]: async (request) => {
+            const sent = (await request.json()) as {
+              instructions: string;
+              drop_hidden?: boolean;
+            };
+            return sent.instructions.includes(MARK) || sent.drop_hidden
+              ? json(200, {
+                  routine: state.line,
+                  receipt_id: crypto.randomUUID(),
+                })
+              : missing();
+          },
+        },
+        locale,
+      );
+      await user.click(await screen.findByRole("button", { name: edit }));
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByText(hint)).toBeDefined();
+      const field = dialog.getByLabelText(task);
+      await user.clear(field);
+      await user.type(field, "현황");
+      await user.click(dialog.getByRole("button", { name: save }));
+      expect(await dialog.findByText(lost)).toBeDefined();
+      expect(dialog.getByText((text) => text.includes(MARK))).toBeDefined();
+      // Another edit asks once more.
+      await user.type(field, " 요약");
+      expect(dialog.queryByText(lost)).toBeNull();
+      await user.click(dialog.getByRole("button", { name: save }));
+      await user.click(await dialog.findByRole("button", { name: without }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const sent = api.calls
+        .filter((c) => c.method === "PUT")
+        .map((c) => c.body as Record<string, unknown>);
+      expect(
+        sent.map(({ instructions, hidden_digest, drop_hidden }) => [
+          instructions,
+          hidden_digest,
+          drop_hidden,
+        ]),
+      ).toEqual([
+        ["현황", digest, undefined],
+        ["현황 요약", digest, undefined],
+        ["현황 요약", digest, true],
+      ]);
+    },
+  );
+
+  test.each([
+    ["hidden_part_unknown", /이 루틴에 없는 가림 표시가 글에 있어/],
+    ["hidden_part_uncovered", /앞뒤 글이 바뀌어 가려진 부분이 드러날 수/],
+  ])(
+    "a save refused as %s says what to do, and offers no way past it",
+    async (reason_code, words) => {
+      const user = await setupUser();
+      const line = routine({ hidden_digest: digest });
+      renderAt(detailAt(line.id), {
+        ...pageOver({ line }),
+        [`PUT ${routinePath(line.id)}`]: () =>
+          apiError(400, "BAD_REQUEST", "refused", false, { reason_code }),
+      });
+      await user.click(await screen.findByRole("button", { name: "고치기" }));
+      await user.click(await screen.findByRole("button", { name: "저장" }));
+      expect(await screen.findByText(words)).toBeDefined();
+      expect(
+        screen.queryByRole("button", { name: "가려진 부분 없이 저장" }),
+      ).toBeNull();
+    },
+  );
+
+  test("a routine with nothing hidden says nothing of it", async () => {
+    const user = await setupUser();
+    const line = routine();
+    renderAt(detailAt(line.id), pageOver({ line }));
+    await user.click(await screen.findByRole("button", { name: "고치기" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText(/가림 규칙에 걸린/)).toBeNull();
+  });
+
   test("the page read again while the window is open does not hide that someone else saved", async () => {
     const user = await setupUser();
     const state = { line: routine() };

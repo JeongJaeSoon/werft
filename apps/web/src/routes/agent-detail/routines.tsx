@@ -129,6 +129,9 @@ const REFUSAL_REASON = {
   sharing_unconfirmed: "agent.routines.refused.sharing_unconfirmed",
   channel_guests: "agent.routines.refused.channel_guests",
   routine_changed: "agent.routines.refused.routine_changed",
+  hidden_part_missing: "agent.routines.refused.hidden_part_missing",
+  hidden_part_unknown: "agent.routines.refused.hidden_part_unknown",
+  hidden_part_uncovered: "agent.routines.refused.hidden_part_uncovered",
   agent_deleted: "agent.routines.refused.agent_deleted",
 } as const satisfies Record<string, MessageKey>;
 
