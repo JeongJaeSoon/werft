@@ -435,7 +435,7 @@ function Graph({
                         {all}
                       </span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-caption text-subtle-foreground">
+                    <span className="inline-flex items-center gap-2 text-caption text-subtle-foreground">
                       <ModelMark model={spell.model} />
                       <span>
                         {shortModel(spell.model)} ·{" "}

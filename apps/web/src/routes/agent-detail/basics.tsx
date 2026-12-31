@@ -351,7 +351,7 @@ export function AgentModel({ detail, manages }: SettingsProps) {
               meta={
                 <>
                   {manages ? null : (
-                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <span className="inline-flex min-w-0 items-center gap-2">
                       <ModelMark model={card.model} />
                       <span className="min-w-0">{current?.label}</span>
                     </span>
@@ -390,7 +390,7 @@ export function AgentModel({ detail, manages }: SettingsProps) {
               meta={
                 <>
                   {manages ? null : judging ? (
-                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <span className="inline-flex min-w-0 items-center gap-2">
                       <ModelMark model={judging} />
                       <span className="min-w-0">{judging}</span>
                     </span>
