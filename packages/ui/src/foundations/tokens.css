@@ -366,6 +366,11 @@
     /* Phone: the header line on top and the tab line at the bottom. */
     --werft-layout-mobile-header-height: 3rem;
     --werft-layout-mobile-tabbar-height: 3.5rem;
+    /* A page's tabs right under the header line, over their own rule. */
+    --werft-phone-tabs-height: 2.75rem;
+    /* A phone's row of two lines, and of one. */
+    --werft-phone-row-two: 4.5rem;
+    --werft-phone-row-one: 3.5rem;
     /*
      * Table and list rows: a row is at least 48px and a header row 40px. Lines
      * stacked in one cell sit 2px apart. A GridTable row is denser: with a 28px

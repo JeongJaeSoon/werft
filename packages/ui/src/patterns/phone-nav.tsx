@@ -231,7 +231,10 @@ export function PhoneMenuTile({
   );
 }
 
-/** The rows of a menu page such as the phone's "More": lines between them, no frame. */
+/**
+ * The rows of a menu page such as the phone's "More": lines between them, no
+ * frame. Once one row has a line under its title, all are as tall as it.
+ */
 export function PhoneMenu({
   className,
   ...props
@@ -239,14 +242,17 @@ export function PhoneMenu({
   return (
     <ul
       data-slot="phone-menu"
-      className={cn("m-0 flex list-none flex-col p-0", className)}
+      className={cn(
+        "m-0 flex list-none flex-col p-0 has-[[data-slot=phone-menu-description]]:[&_[data-slot=phone-menu-row]]:min-h-(--werft-phone-row-two)",
+        className,
+      )}
       {...props}
     />
   );
 }
 
 /**
- * One row of a `PhoneMenu`, at least a table row tall: the lead, the title
+ * One row of a `PhoneMenu`, as tall as a table's row: the lead, the title
  * with an optional line under it, then `end` and a chevron. Put it in an `li`.
  */
 export function PhoneMenuRow({
@@ -262,11 +268,16 @@ export function PhoneMenuRow({
 }: PhoneMenuRowProps): JSX.Element {
   const content = (
     <>
-      {lead}
+      <span className="grid size-8 flex-none place-items-center *:size-8">
+        {lead}
+      </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{title}</span>
         {description ? (
-          <span className="text-description text-subtle-foreground leading-5">
+          <span
+            data-slot="phone-menu-description"
+            className="mt-0.5 truncate text-description text-subtle-foreground leading-5"
+          >
             {description}
           </span>
         ) : null}
@@ -288,7 +299,7 @@ export function PhoneMenuRow({
     ...child?.props,
     "data-slot": "phone-menu-row",
     className: cn(
-      "flex min-h-(--werft-row-min-height) w-full min-w-0 items-center gap-3 border-0 border-b bg-transparent py-2.5 text-left font-normal text-control text-foreground no-underline",
+      "flex min-h-(--werft-phone-row-one) w-full min-w-0 items-center gap-3 border-0 border-b bg-transparent py-2 text-left font-normal text-control text-foreground no-underline",
       child && "hover:bg-hover hover:no-underline",
       FOCUS,
       className,

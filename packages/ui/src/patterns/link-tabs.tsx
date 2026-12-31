@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { PageTabs } from "../foundations/phone-places.tsx";
 import { scrollSideways } from "../foundations/scroll-sideways.ts";
 import { ItemCount, type ItemCountTone } from "../primitives/item-count.tsx";
 import { Link } from "../primitives/link.tsx";
@@ -56,30 +57,32 @@ export function LinkTabs({
     scrollSideways(box, current, 16);
   });
   return (
-    <nav
-      ref={nav}
-      data-slot="link-tabs"
-      data-orientation="horizontal"
-      className={cn(
-        "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
-        variant === "line" &&
-          "mb-[calc(var(--werft-space-tab-gap)-var(--werft-stack-gap,1rem)-0.25rem)] max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
-        className,
-      )}
-      {...props}
-    >
-      <ul
-        data-variant={variant}
+    <PageTabs own={variant !== "line"}>
+      <nav
+        ref={nav}
+        data-slot="link-tabs"
+        data-orientation="horizontal"
         className={cn(
-          "group/tabs-list m-0 list-none",
-          variant === "segment"
-            ? segmentTrackClassName
-            : "flex w-max min-w-full gap-5 border-border border-b py-0 pr-1 pl-0 max-md:px-4",
+          "group/tabs -my-1 -ml-1 overflow-x-auto py-1 pl-1 [scrollbar-width:none]",
+          variant === "line" &&
+            "mb-[calc(var(--werft-space-tab-gap)-var(--werft-stack-gap,1rem)-0.25rem)] max-md:-mx-4 max-md:scroll-px-4 max-md:pl-0",
+          className,
         )}
+        {...props}
       >
-        {children}
-      </ul>
-    </nav>
+        <ul
+          data-variant={variant}
+          className={cn(
+            "group/tabs-list m-0 list-none",
+            variant === "segment"
+              ? segmentTrackClassName
+              : "flex w-max min-w-full gap-5 border-border border-b py-0 pr-1 pl-0 max-md:px-4",
+          )}
+        >
+          {children}
+        </ul>
+      </nav>
+    </PageTabs>
   );
 }
 

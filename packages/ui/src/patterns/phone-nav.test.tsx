@@ -156,7 +156,11 @@ describe("PhoneMenu", () => {
         ?.getAttribute("aria-hidden"),
     ).toBe("true");
     expect(link.querySelectorAll("svg")).toHaveLength(2);
-    expect(classes(link)).toContain("min-h-(--werft-row-min-height)");
+    expect(classes(link)).toContain("min-h-(--werft-phone-row-one)");
+    // Every row of a list where one says two lines is as tall as that one.
+    expect(classes(list)).toContain(
+      "has-[[data-slot=phone-menu-description]]:[&_[data-slot=phone-menu-row]]:min-h-(--werft-phone-row-two)",
+    );
     expect(classes(link)).toContain("hover:bg-hover");
   });
 

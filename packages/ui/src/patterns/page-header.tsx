@@ -9,6 +9,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { cn } from "../foundations/cn.ts";
+import { usePhonePlaces } from "../foundations/phone-places.tsx";
 import { usePageSays } from "./page-says.ts";
 
 const PageIconContext = createContext<ReactNode>(null);
@@ -159,6 +160,12 @@ export interface PageHeaderProps {
    */
   readonly actions?: ReactNode | undefined;
   /**
+   * What stands for `actions` at the end of a phone's line on top, where a page
+   * has several: the main one, and a `RowMenu` with the rest. Left out, that
+   * line takes `actions`; `null` leaves it empty.
+   */
+  readonly phoneActions?: ReactNode | undefined;
+  /**
    * A `PageBreadcrumb` on the line above the title: the way up from this
    * page, such as a detail screen's way back to its list. Left out, the head
    * takes the breadcrumb a `PageBreadcrumbProvider` above hands down; `null`
@@ -223,6 +230,7 @@ export function PageHeader({
   placeRef,
   description,
   actions,
+  phoneActions = actions,
   breadcrumb,
   titleRef,
   stackBelow = "md",
@@ -233,6 +241,10 @@ export function PageHeader({
   const logo = useContext(PageIconContext);
   const hasDescription =
     description !== undefined && description !== null && description !== "";
+  const phone = usePhonePlaces();
+  const lateActions = placeRef ? (
+    <span ref={placeRef("actions")} data-head-part="" className="contents" />
+  ) : null;
   const heading = (
     <h1
       ref={titleRef}
@@ -305,7 +317,17 @@ export function PageHeader({
           </p>
         ) : null}
       </div>
-      {actions || placeRef ? (
+      {phone?.title ? createPortal(title, phone.title) : null}
+      {phone?.actions
+        ? createPortal(
+            <>
+              {phoneActions}
+              {lateActions}
+            </>,
+            phone.actions,
+          )
+        : null}
+      {phone === null && (actions || placeRef) ? (
         <div
           data-slot="page-actions"
           data-head-has={actions ? "" : undefined}
@@ -315,13 +337,7 @@ export function PageHeader({
           )}
         >
           {actions}
-          {placeRef ? (
-            <span
-              ref={placeRef("actions")}
-              data-head-part=""
-              className="contents"
-            />
-          ) : null}
+          {lateActions}
         </div>
       ) : null}
     </header>
