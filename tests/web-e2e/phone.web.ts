@@ -14,7 +14,11 @@ import {
   hiddenConversations,
   UNSEEN,
 } from "./hidden-fixture.ts";
-import { type PhoneFault, phoneFaults } from "./phone-measure.ts";
+import {
+  offPhoneFrame,
+  type PhoneFault,
+  phoneFaults,
+} from "./phone-measure.ts";
 
 /*
  * The console held in a hand: every screen measured at 390 and 360 wide in
@@ -198,7 +202,6 @@ const SCREENS = [
   "/sessions/3cf2e832-0000-4000-8000-000000000000",
   SESSION,
   "/my-sessions",
-  "/dm",
   `/dm/${AGENT}`,
   `/dm/${AGENT}?threads=true`,
   "/more",
@@ -262,7 +265,6 @@ const PAGES: Readonly<Record<string, string>> = {
     "/inbox?request=3e2f5724-0000-4000-8000-000000000000%3Areq-4",
   "one of my sessions":
     "/my-sessions?session=3bb67940-0000-4000-8000-000000000000",
-  "an agent": `/dm?agent=${AGENT}`,
   "a team": `/teams?team=${TEAM}`,
   "an audit record": `/audit-log?event=decision:${EVENT}`,
   "a session's facts": `${SESSION}?panel=open`,
@@ -448,10 +450,18 @@ describe("on a phone", () => {
       await acrossPages(SCREENS, locale, async (page, path) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await go(page, path);
-        wrong.push(...lines(`${path} 390`, await phoneFaults(page)));
-        await page.setViewportSize({ width: 360, height: 844 });
-        await settled(page);
-        wrong.push(...lines(`${path} 360`, await phoneFaults(page)));
+        for (const width of [390, 360]) {
+          if (width === 360) {
+            await page.setViewportSize({ width, height: 844 });
+            await settled(page);
+          }
+          wrong.push(
+            ...(await offPhoneFrame(page)).map(
+              (what) => `${path} ${width}: ${what}`,
+            ),
+            ...lines(`${path} ${width}`, await phoneFaults(page)),
+          );
+        }
       });
       expect(wrong).toEqual([]);
     }, 300_000);

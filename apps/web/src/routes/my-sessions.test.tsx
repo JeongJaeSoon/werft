@@ -13,7 +13,11 @@ import {
   waitEvent,
   watchServer,
 } from "../test-support/fake-watches.ts";
-import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
+import {
+  workAgent,
+  workSession,
+  workSessionDetail,
+} from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { mySessionsSearch } from "./my-sessions.tsx";
 
@@ -361,6 +365,42 @@ describe("my sessions (/my-sessions)", () => {
     );
     expect(tabs().some((tab) => tab?.startsWith("답변 대기"))).toBe(false);
     expect(panel().getByRole("link", { name: "세션 열기" })).toBeTruthy();
+  });
+
+  test("picking an agent keeps to my sessions with it, in the list and in the tabs' counts, through a change of tab", async () => {
+    const user = await setupUser();
+    const agent = workAgent("리뷰 도우미");
+    const { api, history } = renderAt("/my-sessions", {
+      ...server(five()).routes,
+      "GET /v1/agents": () => json(200, { items: [agent], next_cursor: null }),
+    });
+    const select = await screen.findByRole("combobox", { name: "에이전트" });
+    await within(select).findByRole("option", { name: "리뷰 도우미" });
+    await user.selectOptions(select, agent.id);
+    await waitFor(() =>
+      expect(history.location.search).toBe(`?agent_id=${agent.id}`),
+    );
+    const last = (path: string) =>
+      new URLSearchParams(
+        api.calls
+          .filter(
+            (call) =>
+              call.path === path &&
+              /limit=50|by=state/.test(call.search) &&
+              call.search.includes("relation=started"),
+          )
+          .at(-1)?.search,
+      );
+    await waitFor(() => {
+      expect(last("/v1/sessions").get("agent_id")).toBe(agent.id);
+      expect(last("/v1/sessions/counts").get("agent_id")).toBe(agent.id);
+    });
+    await user.click(await screen.findByRole("tab", { name: /^종료/ }));
+    await waitFor(() =>
+      expect(history.location.search).toBe(`?tab=ended&agent_id=${agent.id}`),
+    );
+    await user.selectOptions(select, "all");
+    await waitFor(() => expect(history.location.search).toBe("?tab=ended"));
   });
 
   test("a session of an agent out of the viewer's sight says so in place of a name", async () => {

@@ -256,3 +256,117 @@ export async function phoneFaults(
     { within, MIN_FONT, MIN_LEADING, MIN_TARGET, UNEVEN, SMALL_ON_PURPOSE },
   );
 }
+
+/**
+ * What of a screen is off the one frame of a phone's pages, in words: the
+ * title's line, the tabs right under it, the room before the first content, and
+ * how a list's rows stand.
+ */
+export async function offPhoneFrame(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const bad = new Set<string>();
+    window.scrollTo(0, 0);
+    const box = (part: Element) => part.getBoundingClientRect();
+    const drawn = (part: Element) =>
+      part.checkVisibility({ visibilityProperty: true }) &&
+      box(part).width > 1 &&
+      box(part).height > 1;
+    const near = (at: number, wanted: number) => Math.abs(at - wanted) <= 1;
+    const said = (part: Element) =>
+      (part.textContent ?? "").trim().slice(0, 24).replace(/\s+/g, " ");
+    const main = document.querySelector("main") as HTMLElement;
+
+    const line = document.querySelector("[data-slot=phone-header]");
+    if (!line || !near(box(line).top, 0) || !near(box(line).height, 48))
+      bad.add(`the title's line ${line ? box(line).height : "is missing"}`);
+    const tabs = main.querySelector(
+      ":scope > [data-slot=phone-tabs-place]:not(:empty)",
+    );
+    if (tabs && !(near(box(tabs).top, 48) && near(box(tabs).bottom, 93)))
+      bad.add(`the tabs from ${box(tabs).top} to ${box(tabs).bottom}`);
+    const loose = [
+      ...main.querySelectorAll(
+        "[data-slot=tabs-list][data-variant=line], [data-slot=link-tabs] > [data-variant=line]",
+      ),
+    ].filter(
+      (row) =>
+        drawn(row) &&
+        !tabs?.contains(row) &&
+        !row.closest("[role=dialog], [data-slot=detail-panel]"),
+    );
+    for (const row of loose) bad.add(`tabs off their place: ${said(row)}`);
+
+    // A talk fills the screen and frames its own body.
+    if (!main.querySelector(":scope > [data-slot=page-flush]")) {
+      const from = tabs ? box(tabs).bottom : 48;
+      const first = Math.min(
+        ...[...main.querySelectorAll("*")]
+          .filter(
+            (part) =>
+              !tabs?.contains(part) &&
+              part !== tabs &&
+              drawn(part) &&
+              (part.matches("img, svg, input, button, select, tr, li") ||
+                getComputedStyle(part).borderTopWidth !== "0px" ||
+                [...part.childNodes].some(
+                  (node) => node.nodeType === 3 && node.textContent?.trim(),
+                )),
+          )
+          .map((part) => box(part).top),
+      );
+      if (Number.isFinite(first) && !near(first - from, 16))
+        bad.add(`the first content ${first - from}px under the frame`);
+    }
+
+    const lists = [
+      ...main.querySelectorAll(
+        "[data-slot=table][data-narrow] > tbody, [data-slot=inbox-list], [data-slot=phone-menu]",
+      ),
+    ].filter(
+      // In a card the row is the card's. A row whose every cell keeps a line of
+      // its own is as tall as it has cells.
+      (list) =>
+        drawn(list) &&
+        !list.closest("[data-framed]") &&
+        ![...list.children].some(
+          (row) => getComputedStyle(row).flexWrap === "wrap",
+        ),
+    );
+    for (const list of lists) {
+      const rows = [...list.children].filter(drawn);
+      const heights = new Set(rows.map((row) => Math.round(box(row).height)));
+      if (
+        heights.size > 0 &&
+        ![...heights].every((one) => [56, 72].includes(one))
+      )
+        bad.add(`rows of ${[...heights].join(", ")}: ${said(list)}`);
+      if (heights.size > 1)
+        bad.add(`rows of ${heights.size} heights: ${said(list)}`);
+      for (const row of rows) {
+        const [picture] = [
+          ...row.querySelectorAll(
+            "img, svg, [data-slot^=avatar], [class*=size-8]",
+          ),
+        ].filter((part) => drawn(part) && near(box(part).left, 16));
+        const words = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        let text: number | undefined;
+        for (let node = words.nextNode(); node; node = words.nextNode()) {
+          const parent = node.parentElement;
+          if (!node.textContent?.trim() || !parent || !drawn(parent)) continue;
+          if (picture?.contains(parent)) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          text = range.getBoundingClientRect().left;
+          break;
+        }
+        if (picture && !near(box(picture).width, 32))
+          bad.add(`a picture of ${box(picture).width}: ${said(row)}`);
+        // A state's dot stands before its word.
+        const wanted = picture ? 60 : 16;
+        if (text !== undefined && !near(text, wanted))
+          bad.add(`words at ${text}, not ${wanted}: ${said(row)}`);
+      }
+    }
+    return [...bad];
+  });
+}

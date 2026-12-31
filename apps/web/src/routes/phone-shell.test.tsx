@@ -54,7 +54,7 @@ const main = () => document.getElementById("main") as HTMLElement;
 /** Whether the line on top says the page's title, so the h1 is not drawn. */
 const titledByLine = () => main().hasAttribute("data-phone-titled");
 const TABS_ROOM =
-  "max-md:pb-[calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))]";
+  "max-md:pb-[calc(var(--werft-shell-foot)+var(--werft-space-4))]";
 
 // Answerable requests as the inbox list gives them: on sessions not
 // necessarily shared with the reader.
