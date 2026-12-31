@@ -1117,8 +1117,10 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       ]);
       const begun = results.find((result) => result.outcome === "begun");
       expect(begun).toMatchObject({
-        workspaceName: "Acme",
         app: { kind: "link", agentId: null, state: "creating" },
+      });
+      expect(await store().linkAppNaming(workspaceId)).toMatchObject({
+        workspaceName: "Acme",
       });
       expect(await beginLink(randomUUID())).toEqual({
         outcome: "workspace_not_found",

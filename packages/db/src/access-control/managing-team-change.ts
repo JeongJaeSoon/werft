@@ -190,10 +190,12 @@ async function judgeMove(
   if (may === "no") return { outcome: "actor_inactive" as const };
   if (may === "no_agent") return { outcome: "not_found" as const };
   const [before] = await tx
-    .select({ teamId: agents.managingTeamId })
+    .select({ teamId: agents.managingTeamId, kind: agents.kind })
     .from(agents)
     .where(eq(agents.id, agentId));
   if (!before) throw new Error(`agent ${agentId} vanished under its lock`);
+  // The assistant is given no team.
+  if (before.kind === "assistant") return { outcome: "not_found" as const };
   const teamId = wanted.toLowerCase();
   // The destination is locked as the rule's trigger locks it, before
   // managingTeamAllowed share-locks it: taking the stronger lock second

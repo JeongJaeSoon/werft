@@ -359,7 +359,7 @@ integration("the workspace's link app, made on the first Slack link", () => {
     expect(url.searchParams.get("scope")).toBe("openid profile");
     const made = webApi.apps.get(row?.appId ?? "");
     expect(made?.manifest).toMatchObject({
-      display_information: { name: "Werft · Acme" },
+      display_information: { name: "Werft Notifications" },
       oauth_config: {
         redirect_urls: [
           LINK_REDIRECT,

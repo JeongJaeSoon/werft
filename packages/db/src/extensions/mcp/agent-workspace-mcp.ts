@@ -178,6 +178,12 @@ export type SessionMcpTurn = {
   ): Promise<readonly string[]>;
 };
 
+type ServerOn = Awaited<ReturnType<typeof serversOnFor>>[number];
+
+/** The assistant never uses the company's account, only its person's own. */
+const ownOnly = (row: Pick<ServerOn, "agentKind" | "authKind">) =>
+  row.agentKind === "assistant" && row.authKind !== "none";
+
 /**
  * The servers (`rows`) as the account a call to each would use now is listed
  * them (`chooseMcpAccount`), without those no account is there for. Of these,
@@ -187,7 +193,7 @@ export type SessionMcpTurn = {
 async function listedToAccounts(
   db: Database,
   agent: OfAgent,
-  rows: readonly RideRow[],
+  rows: readonly ServerOn[],
   turn: SessionMcpTurn,
 ): Promise<{
   listed: RideRow[];
@@ -251,7 +257,7 @@ async function listedToAccounts(
       connections: {
         user: persons === undefined ? null : holderId,
         agent: agents === undefined ? null : (agent.agentId as AgentId),
-        workspace: connectionOf(SUBJECT) !== undefined,
+        workspace: connectionOf(SUBJECT) !== undefined && !ownOnly(row),
       },
     });
     if (choice.outcome === "refused") {
@@ -286,6 +292,7 @@ async function serversOnFor(
     .select({
       ...rideColumns,
       agentId: agents.id,
+      agentKind: agents.kind,
       workspaceId: agents.workspaceId,
       acceptedAuthKinds: workspaceMcpServers.acceptedAuthKinds,
       authKind: workspaceMcpServers.authKind,
@@ -371,7 +378,8 @@ export async function accountsUsedIn(
       [
         ...(own.includes(row.id) ? (["own"] as const) : []),
         ...shared.filter(
-          (account) => row.connectionLayers?.includes(account) ?? true,
+          (account) =>
+            !ownOnly(row) && (row.connectionLayers?.includes(account) ?? true),
         ),
       ],
     ]),
@@ -453,7 +461,11 @@ export async function captureWorkspaceMcpStart(
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
   const { listed, signInAgain, agentAccountOff } =
     nextTurn === undefined
-      ? { listed: kept, signInAgain: [], agentAccountOff: [] }
+      ? {
+          listed: kept.filter((row) => !ownOnly(row)),
+          signInAgain: [],
+          agentAccountOff: [],
+        }
       : await listedToAccounts(tx, agent, kept, nextTurn);
   if (listed.length + signInAgain.length + agentAccountOff.length === 0) {
     return null;

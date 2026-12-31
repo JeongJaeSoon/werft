@@ -9,6 +9,7 @@ import {
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresWorkerUnitOfWork } from "@werft-ai/db";
+import { testBox } from "@werft-ai/db/testing/web-address-key";
 import { createLogger } from "@werft-ai/observability";
 import {
   type ConnectionDiscovery,
@@ -118,6 +119,7 @@ beforeEach(async () => {
     logger,
     ...wireEgressLedgers((id) => connectionKeyRefused(discovery, id), {
       db,
+      secretKey: testBox,
       logger,
       sessionBudget: async () => ({ costUsd: 25, tokens: null }),
       counters: {

@@ -145,6 +145,30 @@ const PLACES: Readonly<Record<string, Place>> = {
     4,
     "the workspace Slack app's tokens and secrets",
   ),
+  "packages/db/src/sessions/web-address-key.ts": at(
+    3,
+    "the key the assistant's web addresses are compared with, made as the assistant is turned on",
+  ),
+  "packages/db/src/surface/assistant-stores.ts": at(
+    0,
+    "hands the box to the store that turns the assistant on",
+  ),
+  "apps/control-host/src/api/agent-setting-routes.ts": at(
+    0,
+    "hands the box to turning the assistant on",
+  ),
+  "apps/control-host/src/wiring/egress-ledgers.ts": at(
+    0,
+    "keeps the web addresses the proxy tells of",
+  ),
+  "apps/control-host/src/wiring/waits.ts": at(
+    0,
+    "keeps the web addresses in a person's answers",
+  ),
+  "apps/control-host/src/wiring/web-read.ts": at(
+    0,
+    "compares a web address the assistant asks to read",
+  ),
   "packages/db/src/sessions/egress-ca.ts": at(
     3,
     "the egress authority's private key",
@@ -261,6 +285,10 @@ const PLACES: Readonly<Record<string, Place>> = {
   "apps/control-host/src/wiring/private-channel-heard.ts": at(
     1,
     "asks Slack again what a channel heard to be private is",
+  ),
+  "apps/control-host/src/wiring/person-routine-runs.ts": at(
+    1,
+    "a routine's result to its person's direct message",
   ),
   "apps/control-host/src/wiring/sent-files.ts": at(
     0,

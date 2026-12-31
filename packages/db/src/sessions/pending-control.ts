@@ -6,6 +6,7 @@ import {
   mcpServerOf,
   type PendingSettlement,
   postSessionAnswerRequestSchema,
+  type RequesterAuth,
   surfaceKindSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -40,6 +41,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { requestPlace, turnPlace } from "../access-control/index.ts";
+import { isAssistantRelease } from "../agents/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
@@ -166,6 +168,28 @@ function questionEvent(
         : { questions: request.questions },
     expires_at: expiresAt.toISOString(),
   };
+}
+
+/**
+ * What the row keeps of the request. The assistant asks its person about each
+ * call to a server's tool by itself, whatever its worker offers: every surface
+ * then shows all of the input where it takes an allow, and none for longer.
+ */
+async function keptPayloadOf(
+  tx: Database,
+  releaseId: string | null,
+  request: RegisterPendingInput["request"],
+) {
+  if (
+    request.kind !== "permission" ||
+    mcpServerOf(request.tool) === null ||
+    releaseId === null ||
+    !(await isAssistantRelease(tx, releaseId))
+  ) {
+    return request;
+  }
+  const { remember_offer: _, ...kept } = request;
+  return { ...kept, read_whole: true };
 }
 
 // A parked request's answer is not for the attempt that asked, even one
@@ -302,6 +326,7 @@ export function createPostgresWorkerPendingStore(
                 status: turns.status,
                 sequence: turns.sequence,
                 requesterKind: turns.requesterKind,
+                requesterAuth: turns.requesterAuth,
               })
               .from(turns)
               .where(
@@ -360,6 +385,10 @@ export function createPostgresWorkerPendingStore(
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
         if (input.switchedOff === true) return { outcome: "switched_off" };
+        const auth = turn.requesterAuth as RequesterAuth | null;
+        if (auth?.method === "person_routine") {
+          return { outcome: "no_approver", scheduled: true };
+        }
         // A call the auto mode blocked, told to a person or not. Only a
         // registration that is new gets here, so a retry counts none.
         const blocked =
@@ -460,10 +489,14 @@ export function createPostgresWorkerPendingStore(
           turnId: turn.id,
           attemptId: fence.attemptId,
           kind: input.request.kind,
-          payload:
-            input.confirm === undefined
-              ? input.request
-              : { ...input.request, confirm: input.confirm },
+          payload: {
+            ...(await keptPayloadOf(
+              tx,
+              fenced.session.agentReleaseId,
+              input.request,
+            )),
+            ...(input.confirm === undefined ? {} : { confirm: input.confirm }),
+          },
           inputHash: input.inputHash,
           expiresAt,
           parkAt:

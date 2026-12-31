@@ -21,10 +21,11 @@ describe("egress purposes", () => {
     ]);
   });
 
-  test("the egress proxy's purposes are the platform's and the judge's own", () => {
+  test("the egress proxy's purposes are the platform's and the API's own two", () => {
     expect([...EGRESS_PURPOSES]).toEqual([
       ...EGRESS_PURPOSE_VALUES,
       "judgment",
+      "web_read",
     ]);
   });
 

@@ -46,6 +46,8 @@ const WHOLE: Record<string, string> = {
     "writes what one pull request says, once; it is text and no setting",
   saveAgentSettings:
     "makes a settings version and changes none; activating it says what was seen",
+  updateAssistant:
+    "one model: it is its connection's, and the two are picked together",
 };
 
 /** What was seen that is of the values named here and of no other. */
@@ -58,7 +60,6 @@ const ONE_VALUE: Record<string, string> = {
   "updateAgent.character":
     "one picture: its kind and its color are picked together",
 };
-
 /** POSTs that change a setting under another name than the ones below. */
 const SETTING_POSTS = new Set([
   "createAchievementRuleVersion",

@@ -34,6 +34,11 @@ const OWN_COLOR: Record<AgentCharacterKind, AgentCharacterColor> = {
   crane: "navy",
   lifebuoy: "orange",
 };
+/** The assistant's, always; a person may choose it for an agent too. */
+export const ASSISTANT_CHARACTER: AgentCharacter = {
+  kind: "lifebuoy",
+  color: "orange",
+};
 /** Given once a kind's own color is taken; the rest are a person's to choose. */
 const GIVEN_COLORS = AGENT_CHARACTER_COLOR_VALUES.slice(0, 6);
 
@@ -99,10 +104,16 @@ export async function newCharacter(
         })
         .from(agents)
         .where(
-          and(eq(agents.workspaceId, input.workspaceId), notDeleted(agents)),
+          and(
+            eq(agents.workspaceId, input.workspaceId),
+            eq(agents.kind, "agent"),
+            notDeleted(agents),
+          ),
         );
+  // The assistant's counts as worn before a workspace has turned it on.
   const { kind, color } =
-    input.character ?? characterFor(agentId, others.map(characterOf));
+    input.character ??
+    characterFor(agentId, [ASSISTANT_CHARACTER, ...others.map(characterOf)]);
   return { characterKind: kind, characterColor: color };
 }
 

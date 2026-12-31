@@ -1,5 +1,6 @@
 import {
   type AuthorizationPolicy,
+  NOT_FOUND,
   requireAllowedUnrecorded,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
@@ -27,6 +28,58 @@ export const JUDGED_BY_ITSELF: ReadonlySet<ApiOperationId> = new Set([
   "createEgressAllowRequest",
 ]);
 
+/**
+ * The only routes under `/v1/agents/{id}` that know the assistant: a person's
+ * own talk with it and what it remembers of them, and what a workspace owner
+ * sets for everyone, its Slack app included. On every other route its id is no
+ * agent's.
+ */
+export const ASSISTANT_OPERATIONS: ReadonlySet<ApiOperationId> = new Set([
+  "listDmTopics",
+  "readDmTopic",
+  "listDmMessages",
+  "readDmTalk",
+  "listDmThreads",
+  "postDmMessage",
+  "resendDmMirror",
+  "moveDmMessage",
+  "startDmTaskDraft",
+  "listMemoryFiles",
+  "getMemoryFile",
+  "editMemoryFile",
+  "deleteMemoryFileLines",
+  "previewMemoryFiles",
+  "deleteMemoryFiles",
+  "getAgentUsage",
+  "putAgentUsage",
+  "getAgentBudgetLimit",
+  "putAgentBudgetLimit",
+  "previewAgentEmergencyStop",
+  "emergencyStopAgent",
+  "reenableAgent",
+  "deleteAgent",
+  "getSlackApp",
+  "createSlackApp",
+  "startSlackAppApproval",
+  "recheckSlackAppEvents",
+  "startSlackInstall",
+  "listAgentIdentities",
+  "revokeAgentIdentity",
+]);
+
+/**
+ * What the assistant remembers of a person, who may use it without reading it
+ * as an agent: these answer by whose memory it is, whatever the role.
+ */
+const OWN_MEMORY_OPERATIONS: ReadonlySet<ApiOperationId> = new Set([
+  "listMemoryFiles",
+  "getMemoryFile",
+  "editMemoryFile",
+  "deleteMemoryFileLines",
+  "previewMemoryFiles",
+  "deleteMemoryFiles",
+]);
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
@@ -39,15 +92,24 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function refuseUnseenAgents(
   router: ApiRouter,
   authorization: AuthorizationPolicy,
-  deleted: Parameters<typeof refuseDeletedAgents>[1],
+  is: Record<
+    "deleted" | "assistant",
+    (workspaceId: string, agentId: string) => Promise<boolean>
+  >,
 ) {
-  refuseDeletedAgents(router, deleted);
+  refuseDeletedAgents(router, is.deleted);
   router.use("/agents/:id/*", async (context, next) => {
     // `/agents/counts` and its like are no agent.
     const id = context.req.param("id") ?? "";
     const operation = keyRouteOf(context.req.method, context.req.path);
+    const known = operation !== null && ASSISTANT_OPERATIONS.has(operation);
+    const ownMemory = known && OWN_MEMORY_OPERATIONS.has(operation);
+    const assistant =
+      (!known || ownMemory) && (await is.assistant(context.get("ownerId"), id));
+    if (assistant && !known) throw NOT_FOUND();
     if (
       UUID.test(id) &&
+      !assistant &&
       (operation === null || !JUDGED_BY_ITSELF.has(operation))
     ) {
       await requireAllowedUnrecorded(

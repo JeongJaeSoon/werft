@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentCard,
+  type AgentDetail,
   type AgentGitHub,
   type AgentRelease,
   RETIRED_CATALOG_MCP_MESSAGE,
@@ -95,7 +96,7 @@ const SEEN = {
   expected_revisions: { behavior_revision: 0, activation_revision: -1 },
 };
 
-const detail: AgentRecord = {
+const detail: Omit<AgentDetail, "effective_behavior"> = {
   behavior_revision: 0,
   draft: null,
   agent: {

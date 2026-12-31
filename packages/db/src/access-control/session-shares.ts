@@ -810,17 +810,24 @@ async function setShare(
         .where(eq(sessions.id, sessionId))
         .for("share", { of: agents });
     }
-    // Two first changes would otherwise both find no row to lock.
-    await tx
-      .insert(sessionShares)
-      .values({
-        sessionId,
-        ownerId: input.ownerId,
-        workspaceId: input.workspaceId,
-        scope: "workspace",
-        revision: 0,
-      })
-      .onConflictDoNothing();
+    // Two first changes would otherwise both find no row to lock. One that is
+    // there is left: the assistant's takes no other scope, even to be ignored.
+    const [stored] = await tx
+      .select({ sessionId: sessionShares.sessionId })
+      .from(sessionShares)
+      .where(eq(sessionShares.sessionId, sessionId));
+    if (stored === undefined) {
+      await tx
+        .insert(sessionShares)
+        .values({
+          sessionId,
+          ownerId: input.ownerId,
+          workspaceId: input.workspaceId,
+          scope: "workspace",
+          revision: 0,
+        })
+        .onConflictDoNothing();
+    }
     const [locked] = await tx
       .select({ revision: sessionShares.revision })
       .from(sessionShares)

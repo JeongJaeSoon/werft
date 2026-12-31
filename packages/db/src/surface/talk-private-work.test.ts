@@ -95,7 +95,7 @@ async function fromDraft(dm: Dm, goal: string, told?: unknown) {
   );
   const draft = rows[0]?.body as string;
   expect(
-    await createPostgresWebTaskDrafts(db).start({
+    await createPostgresWebTaskDrafts(db, world.secretKey).start({
       turnId,
       workspaceId: world.workspaceId,
       agentId: world.agentId,

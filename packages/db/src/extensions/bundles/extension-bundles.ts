@@ -4,7 +4,6 @@ import type {
   SkillAvailability,
 } from "@werft-ai/contracts";
 import type {
-  AttachedVersion,
   BundleManifest,
   ExtensionBundle,
   ExtensionBundleReview,
@@ -22,21 +21,9 @@ import {
   checkBaseline,
   extensionSourceOf,
   repositoryVersionUsable,
-  requireSeen,
   roleHolds,
 } from "@werft-ai/platform";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  inArray,
-  isNull,
-  lt,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, ne, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { lockedRole } from "../../access-control/index.ts";
 import { lockAgentToChange } from "../../agents/index.ts";
@@ -69,6 +56,7 @@ import {
   SWITCH_OFF,
   skillCheckJson,
 } from "../skills/skill-repositories.ts";
+import { lockAttachment, replaceAttachment } from "./attachments.ts";
 import { recordSkillRefusal } from "./refusal-receipt.ts";
 
 type Row = typeof extensionBundles.$inferSelect;
@@ -1384,50 +1372,26 @@ export function createPostgresExtensionBundleStore(
             return { outcome: "not_approved" };
           }
         }
-        const target = and(
-          eq(extensionAttachments.workspaceId, input.workspaceId),
-          eq(extensionAttachments.scope, scope),
-          agentId === null
-            ? isNull(extensionAttachments.agentId)
-            : eq(extensionAttachments.agentId, agentId),
-          eq(extensionAttachments.name, bundle.name),
-        );
-        // Delete-then-insert alone lets two attaches of one name both pass the
-        // delete and collide on the unique index; serialize per target.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`extension_attachments:${input.workspaceId}:${scope}:${agentId ?? ""}:${bundle.name}`}, 0))`,
-        );
+        const place = {
+          workspaceId: input.workspaceId,
+          scope,
+          agentId,
+          name: bundle.name,
+        };
+        const target = await lockAttachment(tx, place);
         if (input.kind === "attach") {
-          if (input.seen) {
-            const [stored] = await tx
-              .select({
-                bundleId: extensionAttachments.bundleId,
-                follows: extensionAttachments.follows,
-                mode: extensionAttachments.mode,
-              })
-              .from(extensionAttachments)
-              .where(target);
-            if (stored !== undefined || input.seen.read !== undefined)
-              requireSeen<AttachedVersion | null>(
-                stored
-                  ? { ...stored, mode: stored.mode as ExtensionMode }
-                  : null,
-                { bundleId: follow ? null : bundle.id, follows: follow, mode },
-                input.seen,
-              );
-          }
-          await tx.delete(extensionAttachments).where(target);
-          await tx.insert(extensionAttachments).values({
-            id: randomUUID(),
-            workspaceId: input.workspaceId,
-            scope,
-            agentId,
-            bundleId: follow ? null : bundle.id,
-            follows: follow,
-            name: bundle.name,
-            mode,
-            createdBy: userId,
-          });
+          await replaceAttachment(
+            tx,
+            target,
+            {
+              ...place,
+              bundleId: follow ? null : bundle.id,
+              follows: follow,
+              mode,
+              createdBy: userId,
+            },
+            input.seen,
+          );
         } else {
           const removed = await tx
             .delete(extensionAttachments)

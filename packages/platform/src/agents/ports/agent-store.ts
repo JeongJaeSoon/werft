@@ -52,7 +52,18 @@ type Outranked = { outcome: "outranked" };
  * An agent as the store reads it. `effective_behavior` needs the catalog, so
  * the service adds it.
  */
-export type AgentRecord = Omit<AgentDetail, "effective_behavior">;
+export type AgentRecord = Omit<AgentDetail, "effective_behavior" | "agent"> & {
+  agent: StoredAgent;
+};
+
+/** An agent, or the workspace's assistant, which no team manages. */
+export type StoredAgent = Omit<
+  Agent,
+  "managing_team_id" | "managing_team_name"
+> & {
+  managing_team_id: string | null;
+  managing_team_name: string | null;
+};
 
 export type CreateAgentResult =
   | { outcome: "created"; detail: AgentRecord }

@@ -1,5 +1,8 @@
 import type { Agent } from "@werft-ai/contracts";
-import { type SQLWrapper, sql } from "drizzle-orm";
+import type { StoredAgent } from "@werft-ai/platform";
+import { and, eq, type SQLWrapper, sql } from "drizzle-orm";
+import { agentUsable, insideAgent } from "../access-control/index.ts";
+import type { Database } from "../queries.ts";
 import { agentAdminTeams, agents, memberTeams } from "../schema.ts";
 import { readReason } from "../schema-shared.ts";
 import { characterOf } from "./agent-character.ts";
@@ -7,6 +10,22 @@ import type { AgentRow } from "./live-columns.ts";
 
 /** The managing team's name beside an agents row; a deleted team keeps its name. */
 export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
+
+/** Beside an agents row: not the assistant, which no list of agents names. */
+export const notAssistant = eq(agents.kind, "agent");
+
+/**
+ * Only the agents the reader is inside are in their list or counts, and of
+ * those not a private one they may not use: the same predicate the start
+ * decision and /v1/usable-agents read.
+ */
+export function visibleTo(db: Database, workspaceId: string, userId: string) {
+  return and(
+    notAssistant,
+    insideAgent(db, workspaceId, userId, agents.id),
+    agentUsable(db, workspaceId, { userId, keyAgentId: null }, agents.id),
+  );
+}
 
 /**
  * The names of the teams whose people are inside the agent `agentId`: the one
@@ -42,14 +61,25 @@ export const draftOf = (row: AgentRow) =>
         failure: row.draftFailure && readReason(row.draftFailure),
       };
 
-export function agentOf(
+/** `storedAgentOf` where the row cannot be the assistant's. */
+export function agentOf(...row: Parameters<typeof storedAgentOf>): Agent {
+  const { managing_team_id, managing_team_name, ...agent } = storedAgentOf(
+    ...row,
+  );
+  if (managing_team_id === null || managing_team_name === null) {
+    throw new Error(`agent ${agent.id} is the assistant`);
+  }
+  return { ...agent, managing_team_id, managing_team_name };
+}
+
+export function storedAgentOf(
   row: AgentRow,
   managingTeamName: string,
   ownerless: boolean,
   audienceTeams: string[],
   stopperName: string | null,
   awaiting: NonNullable<Agent["awaiting_budget"]> | null,
-): Agent {
+): StoredAgent {
   return {
     id: row.id,
     workspace_id: row.workspaceId,
@@ -57,8 +87,12 @@ export function agentOf(
     name: row.name,
     description: row.description,
     character: characterOf(row),
-    managing_team_id: row.managingTeamId,
-    managing_team_name: managingTeamName,
+    ...(row.kind === "assistant"
+      ? { managing_team_id: null, managing_team_name: null }
+      : {
+          managing_team_id: row.managingTeamId,
+          managing_team_name: managingTeamName,
+        }),
     audience_limited: true,
     audience_teams: audienceTeams,
     status: row.status as Agent["status"],

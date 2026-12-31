@@ -748,8 +748,13 @@ export function createAgentService(deps: {
     const activeCard = active ? cardOf(active.version_id) : undefined;
     const { draft } = record;
     const draftCard = draft ? cardOf(draft.version_id) : undefined;
+    const { managing_team_id, managing_team_name, ...agent } = record.agent;
+    // The assistant is read on its own route, never as an agent.
+    if (managing_team_id === null || managing_team_name === null)
+      throw NOT_FOUND();
     return {
       ...record,
+      agent: { ...agent, managing_team_id, managing_team_name },
       unavailable_security_levels: unavailableLevels(
         deps.installedIsolation?.(),
       ),
@@ -781,7 +786,7 @@ export function createAgentService(deps: {
    * (`seen`) is refused instead, and so is one that says nothing of that
    * (null) unless it asks for what is saved already.
    */
-  async function saveAgent(
+  async function saveSettings(
     caller: Caller,
     userId: string,
     agentId: string,
@@ -798,10 +803,10 @@ export function createAgentService(deps: {
       "character" | "docker_policy" | "agent_account_public_channels"
     >,
     seen?: AgentRevisions | null,
-  ): Promise<SaveAgentResponse> {
+  ): Promise<{ record: AgentRecord; settings_save: SettingsSave }> {
     if (fields.card !== undefined) assertCardWritable(fields.card);
     const done = (record: AgentRecord, settingsSave: SettingsSave) => ({
-      ...withBehavior(record),
+      record,
       settings_save: settingsSave,
     });
     const nothing: SettingsSave = {
@@ -868,28 +873,20 @@ export function createAgentService(deps: {
       const newest = record.versions.at(-1)?.card;
       // A draft is a saved change not activated yet: a save that leaves the
       // card or connection out goes on from it, not from the active release.
-      const base =
-        fields.card ??
-        cardOf(draft?.version_id) ??
-        cardOf(active?.version_id) ??
-        newest;
+      const savedCard =
+        cardOf(draft?.version_id) ?? cardOf(active?.version_id) ?? newest;
+      const base = fields.card ?? savedCard;
       // The card that would be released, sent or not: a save that names only
       // a connection re-releases the stored one.
       if (asked && base !== undefined) assertCardWritable(base);
-      const connectionId =
-        fields.connection_id ??
-        draft?.connection_id ??
-        active?.connection_id ??
-        null;
+      const savedOn = draft?.connection_id ?? active?.connection_id ?? null;
+      const connectionId = fields.connection_id ?? savedOn;
       if (asked && seen === null) {
-        const saved =
-          cardOf(draft?.version_id) ?? cardOf(active?.version_id) ?? newest;
         const same =
-          saved !== undefined &&
+          savedCard !== undefined &&
           base !== undefined &&
-          cardContentSha256(base) === cardContentSha256(saved) &&
-          connectionId ===
-            (draft?.connection_id ?? active?.connection_id ?? null);
+          cardContentSha256(base) === cardContentSha256(savedCard) &&
+          connectionId === savedOn;
         if (!same) throw SETTINGS_CHANGED();
       }
       const read = {
@@ -1046,11 +1043,20 @@ export function createAgentService(deps: {
     }
   }
 
+  async function saveAgent(
+    ...input: Parameters<typeof saveSettings>
+  ): Promise<SaveAgentResponse> {
+    const { record, settings_save } = await saveSettings(...input);
+    return { ...withBehavior(record), settings_save };
+  }
+
   const releaseReaders = agentReleaseReaders(store, catalog);
   const { resolveRelease } = releaseReaders;
 
   return {
     ...releaseReaders,
+    /** For the assistant's own service, which decides who may save. */
+    saveSettings,
 
     async listAgents(
       caller: Caller,

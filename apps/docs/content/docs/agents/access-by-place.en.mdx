@@ -51,6 +51,7 @@ Connections are used in the order written. When one account has no connection to
 - **Guests and people from other organizations** [cannot call an agent](/integrations/slack#guest-use) in Slack. Even when a member asked, work that took in what they wrote or answered uses no MCP connection until the run doing it ends. After that, turns the agent carries on by itself still use none, and once a member with no such limit asks next, connections are used again. The exact conditions are in [where calls are refused](/agents/mcp-servers#identity-boundary).
 - **That channel (outside)** is a separate folder of that channel, used only while someone from outside the company is there. Once they have all left, the folder used before is used again. A private channel or group DM with someone from outside the company also reads and writes only this folder.
 - **A routine that posts to a private channel** follows the private channel's rows.
+- **Talks with the [Werft Assistant](/agents/assistant), and its sessions**, differ from the table. It calls MCP servers with my account only, reads and writes my memory only, and only I see it.
 - **A group DM with members only** reads and writes memory as a private channel with members only does.
 - **A short conversation** only reads memory. When there is something to write, the agent [opens a task that writes it](/agents/memory#folders).
 - **A session shared with the responsible team before that team changed** uses only the workspace's connection until it is shared again.

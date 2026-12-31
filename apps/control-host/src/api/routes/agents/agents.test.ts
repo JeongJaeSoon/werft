@@ -26,7 +26,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AgentAuthority,
-  type AgentRecord,
   type AgentService,
   type AgentStore,
   type AuthorizationPolicy,
@@ -68,7 +67,7 @@ const SEEN = {
   expected_revisions: { behavior_revision: 0, activation_revision: -1 },
 };
 
-const detail: AgentRecord = {
+const detail: Omit<AgentDetail, "effective_behavior"> = {
   behavior_revision: 0,
   draft: null,
   agent: {
@@ -236,6 +235,7 @@ type Routed = Omit<
   | "migrateAgent"
   | "unlockTools"
   | "revertMigration"
+  | "saveSettings"
 >;
 
 function app(

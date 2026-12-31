@@ -24,6 +24,7 @@ async function relayTo(
   handle: (request: Request) => Promise<Response>,
   tools: string[],
   answer?: (ask: McpAsk) => Promise<McpAskAnswer> | McpAskAnswer,
+  { allowed = [], confirms }: { allowed?: string[]; confirms?: boolean } = {},
 ) {
   const sent: Sent[] = [];
   const server = serveFakeMcp(async (request) => {
@@ -41,6 +42,7 @@ async function relayTo(
     url: `${server.url}/mcp`,
     token: randomUUID(),
     tools: tools.map((tool) => `mcp__drive__${tool}`),
+    ...(confirms === undefined ? {} : { confirms }),
   });
   const asks: McpAsk[] = [];
   if (answer !== undefined) {
@@ -48,6 +50,7 @@ async function relayTo(
       { drive: relay },
       {
         language: "ko",
+        takeAllowed: (id) => allowed.includes(id),
         ask: async (ask) => {
           asks.push(ask);
           return answer(ask);
@@ -73,12 +76,14 @@ async function relayTo(
 
 function google(
   answer?: (ask: McpAsk) => Promise<McpAskAnswer> | McpAskAnswer,
+  over?: Parameters<typeof relayTo>[3],
 ) {
   const fake = createFakeGoogleMcp({ accepts: () => true });
   return relayTo(
     (request) => fake.handle("drive", request),
     ["create_file", "trash_file", "list_recent_files"],
     answer,
+    over,
   ).then((relay) => ({ ...relay, fake }));
 }
 
@@ -138,6 +143,31 @@ describe("a server that asks before it runs a call", () => {
     await call("create_file", { title: "a" });
     await call("trash_file", { fileId: "x" }, "toolu_2");
     expect(outcomes(fake)).toEqual(["refused", "asked", "ran", "asked", "ran"]);
+  });
+
+  test("[보안] only a call its person allowed says from the first that they can be asked, and only to a server known to ask", async () => {
+    const answer = () => ({ choice: "ALLOW_ONCE" });
+    const first = async (over: Parameters<typeof relayTo>[3]) => {
+      const { call, fake } = await google(answer, over);
+      await call("create_file", { title: "a" });
+      const seen = outcomes(fake);
+      await stop?.();
+      stop = undefined;
+      return seen;
+    };
+    const before: Awaited<ReturnType<typeof first>> = [
+      "refused",
+      "asked",
+      "ran",
+    ];
+    expect(await first({ confirms: true, allowed: ["toolu_1"] })).toEqual([
+      "asked",
+      "ran",
+    ]);
+    expect(await first({ confirms: true, allowed: ["toolu_2"] })).toEqual(
+      before,
+    );
+    expect(await first({ allowed: ["toolu_1"] })).toEqual(before);
   });
 
   test("a refusal declines, and the model is told whose word it was and to go on without it", async () => {

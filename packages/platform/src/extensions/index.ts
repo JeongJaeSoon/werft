@@ -14,6 +14,7 @@ export {
   LISTED_AT_ONCE,
   listedFrom,
   nextField,
+  pageUnread,
   type StatusToolDeps,
   statusTool,
   THREAD_POST_REQUEST_TOOL,
@@ -70,7 +71,7 @@ export {
   type InstallationHostsCause,
   installationHostsRefusal,
 } from "./ports/installation-hosts.ts";
-export type { AddressReader } from "./ports/status-store.ts";
+export type { AddressReader, StatusAsk } from "./ports/status-store.ts";
 export {
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,

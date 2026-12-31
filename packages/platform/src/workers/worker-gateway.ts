@@ -44,7 +44,6 @@ import type {
 } from "@werft-ai/contracts";
 import {
   EGRESS_PACKAGES_OFF_REASON,
-  EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
   IMAGE_GIT_AUTHOR,
@@ -52,10 +51,8 @@ import {
   type RuntimeKind,
   sanitizeToolDecision,
   WAITS_FOR_SESSION_REASON,
-  WORKSPACE_STOPPED_MESSAGE,
-  WORKSPACE_STOPPED_REASON,
+  WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
-import { agentError } from "@werft-ai/contracts/agent-error";
 import { isWireValue, mint, WIRE_VALUES } from "@werft-ai/system";
 import {
   type AuthorizationPolicy,
@@ -292,6 +289,7 @@ import {
   withWebSearch,
 } from "./worker-gateway-egress-record.ts";
 import {
+  egressRefusal,
   fenceOf,
   heartbeatCall,
   mcpRefused,
@@ -1372,40 +1370,15 @@ export function createWorkerGateway(
       tokenHash: hashWorkerToken(request.token),
       purpose: request.purpose,
     });
-    if (result.outcome === "invalid_token") {
-      throw new WorkerGatewayError(
-        401,
-        "UNAUTHORIZED",
-        "Egress token is missing, expired, revoked or for another route",
-      );
-    }
+    if (result.outcome === "ok") return result;
     if (result.outcome === "turn_stopped") {
       deps.onTurnStopped?.({
         sessionId: result.sessionId,
         attemptId: result.attemptId,
         purpose: request.purpose,
       });
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "The turn this token's attempt was running was stopped",
-        undefined,
-        EGRESS_TURN_STOPPED_REASON,
-      ).tells(agentError("SESSION_STOPPED"));
     }
-    if (result.outcome !== "ok") {
-      const stopped = result.outcome === "workspace_stopped";
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        stopped
-          ? WORKSPACE_STOPPED_MESSAGE
-          : "The attempt this token belongs to no longer owns its session",
-        undefined,
-        stopped ? WORKSPACE_STOPPED_REASON : undefined,
-      ).tells(agentError(stopped ? "WORKSPACE_STOPPED" : "STALE_EPOCH"));
-    }
-    return result;
+    throw egressRefusal(result.outcome);
   }
 
   // The write fence comes from the token, not from the body. Checking the
@@ -1948,6 +1921,9 @@ export function createWorkerGateway(
         session_id: result.sessionId,
         attempt_id: result.attemptId,
         upstream: decision.upstream,
+        ...(result.ofAssistant && request.server !== WERFT_MCP_SERVER
+          ? { notes_addresses: true as const }
+          : {}),
       };
     },
 
@@ -2113,7 +2089,12 @@ export function createWorkerGateway(
             { sessionId: result.sessionId, attemptId: result.attemptId },
           ),
         );
-        return withWebSearch(providerGrant, result.webSearch);
+        return withWebSearch(
+          result.ofAssistant
+            ? { ...providerGrant, notes_addresses: true }
+            : providerGrant,
+          result.webSearch,
+        );
       }
       // A git host is held to its network's rules by a proxy that keeps to
       // the marks on every route; an older one keeps to its own lists.
@@ -2633,8 +2614,9 @@ export function createWorkerGateway(
         ...(timedPark === null ? {} : { timedPark }),
       });
       if (result.outcome === "switched_off") throw refusedAsOff();
-      if (result.outcome === "no_approver")
-        throw noApproverRefusal(judged.noApprover);
+      if (result.outcome === "no_approver") {
+        throw noApproverRefusal({ ...judged.noApprover, ...result });
+      }
       if (result.outcome === "turn_not_found") {
         throw new WorkerGatewayError(
           404,

@@ -201,6 +201,8 @@ export type AskedRequest =
       rememberOffer?: { toolName: string; ruleContent?: string }[];
       /** Auto mode refused the call: its allow is good for one more call. */
       classifier?: PermissionClassifier;
+      /** It is allowed only where all of its input is shown. */
+      readWhole?: true;
       /** The engine's notice in `classifier.reason`, where the run knew it. */
       classifierLimit?: ClassifierLimit;
       /** The MCP server itself asks about the call, with its own options. */
@@ -426,7 +428,9 @@ export type RegisterPendingResult =
   | { outcome: "turn_not_found" }
   // The turn has an interrupt waiting on it: nothing new may hold it open.
   | { outcome: "turn_interrupted" }
-  | { outcome: "no_approver" }
+  // `scheduled`: the turn is a run of a person's routine, which asks no one,
+  // and nobody is told of the refusal but its result.
+  | { outcome: "no_approver"; scheduled?: true }
   | { outcome: "switched_off" }
   // The id is taken by a different request, or by this one after it closed.
   | { outcome: "conflict" }

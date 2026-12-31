@@ -86,6 +86,8 @@ export const SESSION_TABLES_ON_PURGE = {
   // count its call as denied by it.
   pending_requests: "purge",
   permission_grants: "purge",
+  // As a routine's runs below.
+  person_routine_runs: "keep",
   provider_exchanges: "keep",
   pull_requests: "keep",
   push_follow_ups: "purge",
@@ -137,6 +139,9 @@ export const SESSION_TABLES_ON_PURGE = {
   tool_descriptions: "keep",
   turn_continuations: "purge",
   unassigned_sessions: "purge",
+  // Digests of web addresses, and the few reads under way.
+  web_addresses: "purge",
+  web_read_grants: "purge",
   // Tokens of an attempt, nothing a reader sees; no aggregate trigger.
   worker_credentials: "purge",
   // Operator record of an image; its execution_id names no session row.

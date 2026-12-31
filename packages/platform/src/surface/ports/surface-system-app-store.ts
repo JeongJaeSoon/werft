@@ -42,8 +42,6 @@ export interface SurfaceSystemAppStore {
   ): Promise<Omit<SlackSystemApp, "config_token">>;
   /** The live install; every workspace's without `workspaceId`. */
   installs(workspaceId?: string): Promise<SurfaceSystemInstall[]>;
-  /** The workspace's name and address, which name the app; null when gone. */
-  naming(workspaceId: string): Promise<{ name: string; slug: string } | null>;
   issueState(
     stateHash: Uint8Array,
     state: SurfaceSystemInstallState,

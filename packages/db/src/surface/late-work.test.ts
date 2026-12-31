@@ -336,7 +336,7 @@ describe("work its person was shown a draft of", () => {
       [turnId],
     );
     const draft = rows[0]?.body as string;
-    return createPostgresWebTaskDrafts(db).start({
+    return createPostgresWebTaskDrafts(db, world.secretKey).start({
       turnId,
       workspaceId: world.workspaceId,
       agentId: world.agentId,
