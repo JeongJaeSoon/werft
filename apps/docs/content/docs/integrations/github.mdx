@@ -39,7 +39,7 @@ Werft는 저장소 자격 증명을 worker에 넘기지 않는다. clone은 work
 
 ### Dependabot 알림 [#dependabot-alerts]
 
-서버는 Dependabot 알림을 읽어 [패키지 보안의 업데이트 목록](/run-server/self-hosting/explanation/isolation#vulnerable-packages)에 합친다. 콘솔에서 새로 만드는 App에는 이 권한이 들어 있다. 이미 쓰던 App에는 다음과 같이 더한다.
+서버는 Dependabot 알림을 읽어 [패키지 보안의 업데이트 목록](/agents/web-reading#vulnerable-packages)에 합친다. 콘솔에서 새로 만드는 App에는 이 권한이 들어 있다. 이미 쓰던 App에는 다음과 같이 더한다.
 
 1. 작성용 App의 GitHub 설정에서 **Permissions & events → Repository permissions → Dependabot alerts**를 `Read-only`로 바꾸고 저장한다. 패키지 보안 화면의 **GitHub에서 권한 추가**가 이 화면을 연다.
 2. App을 설치한 조직이나 계정의 오너가 GitHub에서 새 권한을 승인한다. 승인하기 전까지 패키지 보안 화면에 "승인 대기"로 보인다.

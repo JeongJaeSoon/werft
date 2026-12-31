@@ -1,0 +1,272 @@
+import {
+  conversationRefusalError,
+  type ScheduledWorkRefusal,
+} from "@werft-ai/contracts";
+import { agentError } from "@werft-ai/contracts/agent-error";
+import type { Caller } from "../access-control/index.ts";
+import {
+  errorResult,
+  jsonResult,
+  type WerftMcpCall,
+  type WerftMcpPart,
+  type WerftMcpToolResult,
+} from "../extensions/index.ts";
+import { aloneThere, outsidersRead } from "../sessions/index.ts";
+import type { SessionPlaceReaders } from "../sessions/ports/session-place-readers.ts";
+import type { WorkReadStore } from "../sessions/ports/work-store.ts";
+import { proposeRoutineTool } from "./propose-routine-definition.ts";
+import type {
+  RoutineCards,
+  RoutineRequest,
+  RoutineRequestRefusal,
+} from "./routine-cards.ts";
+import { scheduledWorkTool } from "./scheduled-work-definition.ts";
+import {
+  COVERS_READ_SO,
+  cardUp,
+  listZone,
+  ROUTINES_READ_SO,
+  type RoutinesCovered,
+  routineChangesOf,
+  routinePages,
+  type ToldRoutine,
+  toldChannelNames,
+  toldRoutine,
+} from "./told-routines.ts";
+
+/** `Omit` of each member of a union, which keeps what tells them apart. */
+type OmitOfEach<Union, Key extends PropertyKey> = Union extends unknown
+  ? Omit<Union, Key>
+  : never;
+
+type Turn = NonNullable<Awaited<ReturnType<WorkReadStore["callingTurn"]>>>;
+type Person = { workspaceId: string; agentId: string; userId: string };
+type Offered = Awaited<ReturnType<RoutineCards["offer"]>>;
+
+const refused = (reason: ScheduledWorkRefusal) =>
+  errorResult(conversationRefusalError("scheduled_work", { reason }));
+
+/**
+ * An agent's routines in a session: told to those who read it, as a
+ * conversation tells them, and made or changed by a card that a person
+ * presses, whoever asked and whatever for. A session doing work it was handed
+ * and a turn no person's own message started put up none.
+ */
+export function sessionRoutinesPart(deps: {
+  cards: Pick<RoutineCards, "offer">;
+  reads: Pick<WorkReadStore, "callingTurn" | "tellOfRoutines">;
+  readers: SessionPlaceReaders;
+  /** The agent's routines that have not ended. */
+  routinesOf(agent: {
+    workspaceId: string;
+    agentId: string;
+  }): Promise<ToldRoutine[]>;
+  /**
+   * What the console lists for the person, by id. `unread`: whether they are
+   * in one of the `privateChannels` could not be told.
+   */
+  shownTo(
+    person: Person,
+    privateChannels: readonly string[],
+  ): Promise<{ ids: ReadonlySet<string>; unread: boolean }>;
+  /** The Slack thread the session answers in; null for none in a channel. */
+  threadOf(sessionId: string): Promise<{
+    bindingId: string;
+    channelId: string;
+    threadTs: string;
+  } | null>;
+  /** The channel's name for the person, or for anyone; null when not told. */
+  channelName(
+    person: Omit<Person, "userId"> & { userId: string | null },
+    channelId: string,
+  ): Promise<string | null>;
+  timeZoneOf(person: Person): Promise<string | null>;
+  /** The person as the console judges them. */
+  callerOf(workspaceId: string, userId: string, requestId: string): Caller;
+  consoleOrigin: string | null;
+  now?: () => Date;
+}): WerftMcpPart {
+  const now = deps.now ?? (() => new Date());
+
+  /** What everyone who reads the session's answers may be told. */
+  async function told({
+    workspaceId,
+    agentId,
+    audiences,
+    askers,
+  }: Turn): Promise<{
+    covers: RoutinesCovered;
+    items: ToldRoutine[];
+    unread: boolean;
+  }> {
+    const all = await deps.routinesOf({ workspaceId, agentId });
+    const alone = aloneThere(audiences, askers);
+    if (alone !== null) {
+      const { ids, unread } = await deps.shownTo(
+        { workspaceId, agentId, userId: alone },
+        [
+          ...new Set(
+            all.flatMap(({ public: open, channelId }) =>
+              open || channelId === null ? [] : [channelId],
+            ),
+          ),
+        ],
+      );
+      return {
+        covers: "all_the_asker_may_see",
+        items: all.filter(
+          (routine) =>
+            ids.has(routine.id) || (routine.public && !routine.closedToGuests),
+        ),
+        unread,
+      };
+    }
+    const [first, ...rest] = audiences;
+    // One channel's session, whose own routines everyone in it sees.
+    const here =
+      rest.length === 0 && first?.kind === "channel" ? first.channelId : null;
+    return {
+      covers: "public_channels",
+      // A guest may read there, or be let in later.
+      items: all.filter(
+        (routine) =>
+          !routine.closedToGuests &&
+          (routine.public || (here !== null && routine.channelId === here)),
+      ),
+      unread: false,
+    };
+  }
+
+  async function list(
+    call: WerftMcpCall,
+    turn: Turn,
+    { covers, items, unread }: Awaited<ReturnType<typeof told>>,
+  ): Promise<WerftMcpToolResult> {
+    const { workspaceId, agentId, audiences, askers } = turn;
+    const channels = items.map(({ channelId }) => channelId);
+    const kept = await deps.reads.tellOfRoutines(call, {
+      channels: channels.includes(null)
+        ? null
+        : [...new Set(channels.filter((channel) => channel !== null))],
+      closed: items.flatMap(({ closedToGuests, id }) =>
+        closedToGuests ? [id] : [],
+      ),
+    });
+    if (!kept) return errorResult(agentError("TURN_OVER"));
+    const agent = { workspaceId, agentId };
+    const [asker] = askers;
+    const [own, names] = await Promise.all([
+      asker === undefined ? null : deps.timeZoneOf({ ...agent, userId: asker }),
+      toldChannelNames(items, (channelId) =>
+        deps.channelName(
+          { ...agent, userId: aloneThere(audiences, askers) },
+          channelId,
+        ),
+      ),
+    ]);
+    const zone = listZone(own, items[0]);
+    return jsonResult({
+      note: `${ROUTINES_READ_SO} ${COVERS_READ_SO}`,
+      covers,
+      time_zone: zone,
+      ...routinePages(deps.consoleOrigin, agentId),
+      ...(unread ? { may_be_missing: true } : {}),
+      routines: items.map((routine) =>
+        toldRoutine(routine, {
+          zone,
+          channel: names.get(routine.channelId) ?? null,
+          now: now(),
+        }),
+      ),
+    });
+  }
+
+  /** The card, for whichever of those whose messages are in the turn may do it. */
+  async function offerFor(
+    { workspaceId, askers, sequence }: Turn,
+    call: WerftMcpCall,
+    request: OmitOfEach<RoutineRequest, "place">,
+  ): Promise<WerftMcpToolResult> {
+    let why: RoutineRequestRefusal = "no_right";
+    for (const [at, userId] of askers.entries()) {
+      const offered: Offered = await deps.cards.offer(
+        deps.callerOf(workspaceId, userId, call.requestId),
+        {
+          ...request,
+          place: { sessionId: call.sessionId, turnSequence: sequence },
+        },
+      );
+      if (offered.outcome === "shown") return jsonResult(cardUp(offered));
+      if (at === 0) why = offered.reason;
+    }
+    return refused(why);
+  }
+
+  /** The turn, where its people may have a routine made or changed at all. */
+  async function turnThatMay(
+    call: WerftMcpCall,
+    changes: boolean,
+  ): Promise<{ turn: Turn } | { refused: WerftMcpToolResult }> {
+    await deps.readers.settle({ sessionId: call.sessionId });
+    const turn = await deps.reads.callingTurn(call);
+    if (turn === null) return { refused: errorResult(agentError("TURN_OVER")) };
+    if (outsidersRead(turn.audiences)) {
+      return { refused: refused("shared_channel") };
+    }
+    if (changes && turn.handed) {
+      return { refused: errorResult(agentError("ROUTINE_HANDED")) };
+    }
+    if (changes && (!turn.spoken || turn.askers.length === 0)) {
+      return { refused: errorResult(agentError("NO_PERSON_ASKED")) };
+    }
+    return { turn };
+  }
+
+  return {
+    tools: [
+      scheduledWorkTool<WerftMcpCall>("session", async (args, call) => {
+        const may = await turnThatMay(call, args.action !== "list");
+        if ("refused" in may) return may.refused;
+        const { turn } = may;
+        const shown = await told(turn);
+        if (args.action === "list") return list(call, turn, shown);
+        const id = args.id.toLowerCase();
+        // What is not told is not said to be there either.
+        if (!shown.items.some((routine) => routine.id === id)) {
+          return refused("not_found");
+        }
+        return offerFor(turn, call, {
+          routineId: id,
+          ...routineChangesOf(args),
+        });
+      }),
+      proposeRoutineTool<WerftMcpCall>(async (args, call) => {
+        const may = await turnThatMay(call, true);
+        if ("refused" in may) return may.refused;
+        const { turn } = may;
+        const { workspaceId, agentId, askers } = turn;
+        const thread = await deps.threadOf(call.sessionId);
+        if (thread === null) {
+          return errorResult(agentError("ROUTINE_NO_CHANNEL"));
+        }
+        const [asker = ""] = askers;
+        const timeZone =
+          args.time_zone ??
+          (await deps.timeZoneOf({ workspaceId, agentId, userId: asker }));
+        if (timeZone === null) {
+          return errorResult(agentError("SCHEDULE_UNCLEAR"));
+        }
+        const { name, instructions, schedule, results_in } = args;
+        return offerFor(turn, call, {
+          act: "make",
+          agentId,
+          words: { name, instructions, schedule, timeZone },
+          bindingId: thread.bindingId,
+          channelId: thread.channelId,
+          threadTs: results_in === "thread" ? thread.threadTs : null,
+          runTokenMax: null,
+        });
+      }),
+    ],
+  };
+}

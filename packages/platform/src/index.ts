@@ -284,7 +284,9 @@ export {
   followUpHold,
 } from "./conversations/follow-up-rules.ts";
 export * from "./conversations/follow-up-tool.ts";
+export * from "./conversations/person-turn-tools.ts";
 export * from "./conversations/scheduled-work-tool.ts";
+export * from "./conversations/stop-work-tool.ts";
 export * from "./conversations/starter-questions.ts";
 export * from "./conversations/follow-up-turns.ts";
 export * from "./conversations/task-proposal-console-start.ts";
@@ -311,8 +313,11 @@ export * from "./routines/assistant-routines.ts";
 export * from "./routines/ports/assistant-routine-calls.ts";
 export * from "./routines/ports/person-routine-store.ts";
 export * from "./routines/proposed-items.ts";
+export * from "./routines/ports/routine-card-store.ts";
 export * from "./routines/ports/routine-digest-store.ts";
 export * from "./routines/ports/routine-store.ts";
+export * from "./routines/routine-card-views.ts";
+export * from "./routines/routine-cards.ts";
 export * from "./routines/routine-digest.ts";
 export * from "./routines/routine-digest-settings.ts";
 export * from "./routines/routine-pass.ts";
@@ -322,6 +327,8 @@ export * from "./routines/routine-run-thread.ts";
 export { routineScheduleText } from "./routines/routine-schedule.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
+export * from "./routines/session-routines.ts";
+export type { RoutineLastRun, ToldRoutine } from "./routines/told-routines.ts";
 export {
   clockNote,
   localDateTimeAt,
@@ -336,8 +343,11 @@ export * from "./handoffs/handoff-tool-names.ts";
 export * from "./handoffs/ports/handoff-calls.ts";
 export * from "./handoffs/ports/handoff-confirmations.ts";
 export * from "./handoffs/ports/handoff-reader.ts";
+export * from "./handoffs/ports/handoff-said-stops.ts";
 export * from "./handoffs/ports/handoff-store.ts";
 export * from "./handoffs/session-handoffs.ts";
+export * from "./handoffs/session-stop-work.ts";
+export * from "./handoffs/stop-work.ts";
 export * from "./conversations/handoff-tool.ts";
 export * from "./conversations/ports/conversation-handing-store.ts";
 export * from "./waits/conversation-wait-tool.ts";
@@ -442,6 +452,7 @@ export * from "./surface/ports/surface-outbox-codes.ts";
 export * from "./surface/ports/surface-pending-prompt.ts";
 export * from "./surface/ports/surface-turn-notes.ts";
 export * from "./surface/ports/surface-thread-line.ts";
+export * from "./surface/ports/routine-card.ts";
 export * from "./surface/ports/routine-proposal-card.ts";
 export * from "./surface/ports/thread-files.ts";
 export * from "./surface/ports/handoff-lines.ts";

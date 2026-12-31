@@ -174,77 +174,104 @@ export function conversationStatusTool(
   });
 }
 
-/**
- * `find_work` in a conversation's turn: in a channel, what everyone there and
- * each person the turn answers may see; in a DM, what the console shows its
- * person. Where someone from outside may read, only the thread's own task.
- */
-export function conversationWorkTool(
-  deps: TurnReadersDeps & {
-    turns: Pick<
-      ConversationReadToolStore,
-      "threadTask" | "addDirectSources" | "markInternalRead" | "markNotesRead"
-    >;
-    finder: AgentWorkFinder;
-    reads: Pick<WorkReadStore, "keepForTurn">;
-    authorization: AuthorizationPolicy;
-  },
-) {
-  type Call = { turn: ConversationToolTurn; requestId: string };
+type TurnCall = { turn: ConversationToolTurn; requestId: string };
+type TurnWorkDeps = TurnReadersDeps & {
+  turns: Pick<
+    ConversationReadToolStore,
+    "threadTask" | "addDirectSources" | "markInternalRead" | "markNotesRead"
+  >;
+  finder: AgentWorkFinder;
+  reads: Pick<WorkReadStore, "keepForTurn">;
+  authorization: AuthorizationPolicy;
+};
 
-  return findWorkTool<Call, WorkPlace, StoredWork>({
-    finder: deps.finder,
-    async placeOf({ turn, requestId }) {
-      const { workspaceId, agentId, conversationId, place } = turn;
-      const outsiders = { readers: "outsiders", here: null } as const;
-      const there = await turnReaders(deps, turn);
-      if (there === null) return outsiders;
-      const { reach, audiences } = there;
-      if (outsidersRead(audiences)) {
-        const task = await deps.turns.threadTask({ turn, ...reach });
-        if (task === null) return outsiders;
-        if (
-          !(await keepSources(deps.turns, turn, {
-            keys: task.titleSources,
-            cut: false,
-          }))
-        ) {
-          return null;
-        }
-        const { sessionId: id, title, status, ended } = task;
-        return {
-          readers: "outsiders",
-          here: { id, title, status, open: !ended },
-        };
+/**
+ * What of the agent's work a conversation's turn is told: in a channel, what
+ * everyone there and each person the turn answers may see; in a DM, what the
+ * console shows its person. Where someone from outside may read, only the
+ * thread's own task.
+ */
+const turnWork = (
+  deps: TurnWorkDeps,
+): Parameters<typeof findWorkTool<TurnCall, WorkPlace, StoredWork>>[0] => ({
+  finder: deps.finder,
+  async placeOf({ turn, requestId }) {
+    const { workspaceId, agentId, conversationId, place } = turn;
+    const outsiders = { readers: "outsiders", here: null } as const;
+    const there = await turnReaders(deps, turn);
+    if (there === null) return outsiders;
+    const { reach, audiences } = there;
+    if (outsidersRead(audiences)) {
+      const task = await deps.turns.threadTask({ turn, ...reach });
+      if (task === null) return outsiders;
+      if (
+        !(await keepSources(deps.turns, turn, {
+          keys: task.titleSources,
+          cut: false,
+        }))
+      ) {
+        return null;
       }
-      const person = place.kind === "dm" ? place.personUserId : null;
+      const { sessionId: id, title, status, ended } = task;
       return {
-        readers: "known",
-        place: {
-          workspaceId,
-          agentId,
-          audiences,
-          viewers: await turnViewers(deps.authorization, turn, reach),
-          except: null,
-          handsOnFrom: { conversationId, personUserId: person },
-          addressReader: await addressReaderOf(
-            deps.authorization,
-            { workspaceId, agentId },
-            aloneAsker(audiences, reach),
-            requestId,
-          ),
-        },
+        readers: "outsiders",
+        here: { id, title, status, open: !ended },
       };
-    },
-    async keep({ turn }, _place, works) {
-      if (works.some(({ staysPrivate }) => staysPrivate)) {
-        await deps.turns.markNotesRead(turn.turnId);
-      }
-      return (
-        (await deps.turns.markInternalRead(turn.turnId)) &&
-        (await deps.reads.keepForTurn(turn.turnId, works)) &&
-        (await keepSources(deps.turns, turn, sourcesOfWorks(works)))
-      );
-    },
-  });
+    }
+    const person = place.kind === "dm" ? place.personUserId : null;
+    return {
+      readers: "known",
+      place: {
+        workspaceId,
+        agentId,
+        audiences,
+        viewers: await turnViewers(deps.authorization, turn, reach),
+        except: null,
+        handsOnFrom: { conversationId, personUserId: person },
+        addressReader: await addressReaderOf(
+          deps.authorization,
+          { workspaceId, agentId },
+          aloneAsker(audiences, reach),
+          requestId,
+        ),
+      },
+    };
+  },
+  async keep({ turn }, _place, works) {
+    if (works.some(({ staysPrivate }) => staysPrivate)) {
+      await deps.turns.markNotesRead(turn.turnId);
+    }
+    return (
+      (await deps.turns.markInternalRead(turn.turnId)) &&
+      (await deps.reads.keepForTurn(turn.turnId, works)) &&
+      (await keepSources(deps.turns, turn, sourcesOfWorks(works)))
+    );
+  },
+});
+
+/** `find_work` in a conversation's turn. */
+export const conversationWorkTool = (deps: TurnWorkDeps) =>
+  findWorkTool(turnWork(deps));
+
+/**
+ * One work as `find_work` tells the turn of it, and kept as read by it. Null
+ * for one the turn is not told of.
+ */
+export type WorkToldInTurn = (
+  call: TurnCall,
+  id: string,
+) => Promise<
+  Pick<StoredWork, "title" | "request" | "startedAt"> | "turn_over" | null
+>;
+
+export function workToldInTurn(deps: TurnWorkDeps): WorkToldInTurn {
+  const { finder, placeOf, keep } = turnWork(deps);
+  return async (call, id) => {
+    const at = await placeOf(call);
+    if (at === null) return "turn_over";
+    if (at.readers === "outsiders") return null;
+    const work = await finder.read(at.place, id);
+    if (work === null) return null;
+    return (await keep(call, at.place, [work])) ? work : "turn_over";
+  };
 }

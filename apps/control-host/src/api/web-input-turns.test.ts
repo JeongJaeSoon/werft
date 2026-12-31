@@ -64,6 +64,7 @@ function doubles(
     queued?: "queued" | "duplicate" | "ended" | Error;
     webRequest?: Awaited<ReturnType<WebInputTurnRetryRequests["webRequestOf"]>>;
     webRequeue?: Awaited<ReturnType<WebInputTurnRetryRequests["webRequeueOf"]>>;
+    place?: "dm" | "team";
   } = {},
 ) {
   const issued: unknown[] = [];
@@ -86,7 +87,7 @@ function doubles(
           outcome: "issued",
           token: PERMIT,
           expiresAt: new Date(Date.now() + 180_000),
-          place: "dm",
+          place: options.place ?? "dm",
         };
       },
       async endTurn(turnId) {
@@ -177,6 +178,23 @@ describe("a web input's turn start", () => {
       await d.turns.start(request());
       expect(d.queued[0]?.[0].tasks_keep_times).toBe(keeps);
     }
+  });
+
+  test("[보안] a turn of a team's talk carries none of what one person may read or change", async () => {
+    const given = async (place: "dm" | "team") => {
+      const d = doubles({ place });
+      await d.turns.start(request());
+      const turn = d.queued[0]?.[0];
+      return [
+        turn?.channel_read_tools,
+        turn?.handoff_tools?.map(({ name }) => name),
+      ];
+    };
+    expect(await given("dm")).toEqual([
+      ["read_channel"],
+      ["read_earlier_talk", "scheduled_work", "stop_work"],
+    ]);
+    expect(await given("team")).toEqual([undefined, undefined]);
   });
 
   test("too long, no active release, a connection gone or a runtime this build does not run: nothing is written", async () => {

@@ -69,7 +69,7 @@ import {
   personWaitsOnTurn,
   requesterRootOf,
   requesterStands,
-  sessionCleanedUpAt,
+  sessionOutOfSight,
   takesSetAside,
   timeWaitsForWord,
   turnAwaitsInput,
@@ -1454,8 +1454,8 @@ function judgeWait(
       return afterWokenTurn(tx, wait, session, shapes, parts, now);
     }
     if (workspaceStopped || !(await agentActive(tx, wait.agentId))) return null;
-    // Hidden by the cleanup: what happened stays until it is restored.
-    if (await sessionCleanedUpAt(tx, session.ownerId, session.id)) return null;
+    // Hidden: what happened stays until it is restored.
+    if (await sessionOutOfSight(tx, session.ownerId, session.id)) return null;
     if (wait.state === "held") {
       return resumeHeld(tx, wait, sessionBudget, parts, now);
     }

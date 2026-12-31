@@ -120,6 +120,7 @@ export const GROWING_TABLES: readonly string[] = [
   "receipts",
   "repository_vulnerable_packages",
   "retired_catalog_mcp_notices",
+  "routine_cards",
   "routine_proposals",
   "routine_runs",
   "session_achievements",

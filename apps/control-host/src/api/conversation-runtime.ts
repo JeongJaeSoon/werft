@@ -14,7 +14,6 @@ import {
   conversationInputIdSchema,
   conversationRepositoryReadTools,
   conversationTurnIdSchema,
-  SCHEDULED_WORK_TOOL,
   SLACK_FEATURES,
   type SlackAppGrant,
   slackAppCan,
@@ -47,6 +46,7 @@ import {
   type MentionTurnStatusStore,
   OVERHEARD_FRESH_MS,
   PERSON_TURN_TAKE_MS,
+  personTurnToolDefinitions,
   type RequesterRefusal,
   type ScheduledWorkTool,
   type SessionCatalog,
@@ -336,9 +336,9 @@ export function createMentionConversationTurns(deps: {
           ...(issued.place === "channel" ? { reply_calls_asker: true } : {}),
           // In a DM too, where it is refused with what works instead.
           ...(WAITS === "on" ? { wait_tools: [CONVERSATION_WAIT_TOOL] } : {}),
-          scheduled_work_tools: [SCHEDULED_WORK_TOOL],
           handoff_tools: [
             ...givingToolDefinitions(),
+            ...personTurnToolDefinitions(),
             ...(issued.place === "dm" ? [talkRecordToolDefinition()] : []),
           ],
           ...(issued.place === "dm" ? tasksKeepTimes(agent) : {}),
@@ -565,11 +565,14 @@ export function createWebInputConversationTurns(deps: {
         decision_tools: [...WEB_INPUT_TURN_DECISIONS],
         // What it was sent with goes with the task, Slack or none.
         tasks_read_files: true,
-        // What one person may read of a channel is not the team's to hear.
+        // What one person may read or change is not the team's to hear of.
         ...(issued.place === "dm" && {
           // Slack lets no one search from the web.
           channel_read_tools: ["read_channel"],
-          handoff_tools: [talkRecordToolDefinition()],
+          handoff_tools: [
+            talkRecordToolDefinition(),
+            ...personTurnToolDefinitions(),
+          ],
           ...(agent === null ? {} : tasksKeepTimes(agent)),
         }),
       },

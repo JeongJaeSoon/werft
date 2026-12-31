@@ -88,6 +88,7 @@ export {
 } from "./slack-reply-batch.ts";
 export * from "./slack-request-marks.ts";
 export type { WaitRearmer } from "./slack-restart-notice.ts";
+export type { RoutineCardPresser } from "./slack-routine-card.ts";
 export * from "./slack-routine-digest.ts";
 export type { RoutinePauser, RoutinePress } from "./slack-routine-notice.ts";
 export type { RoutineProposalViewer } from "./slack-routine-proposal-window.ts";

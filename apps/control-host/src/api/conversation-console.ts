@@ -44,6 +44,7 @@ import {
   createTeamTalkService,
   createThreadPostTexts,
   createWatchService,
+  type DirectMessageReadService,
   type DmMoves,
   type EndingNoticeService,
   type SessionCatalog,
@@ -117,6 +118,8 @@ export function conversationConsoleRoutes(deps: {
       since: Date,
     ) => ReturnType<typeof releasedDeletions>;
   };
+  /** Whose one-to-one conversation it is, for what else is shown there. */
+  directMessages: Pick<DirectMessageReadService, "readTopic">;
 } {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
@@ -204,6 +207,7 @@ export function conversationConsoleRoutes(deps: {
     teamTalks: createPostgresTeamTalkReadStore(db),
   });
   return {
+    directMessages,
     deletions: {
       scheduleDeletion: hiding.scheduleDeletion,
       bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),

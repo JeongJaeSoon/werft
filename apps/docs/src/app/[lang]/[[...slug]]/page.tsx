@@ -1,7 +1,6 @@
 import Link from "fumadocs-core/link";
 import { flattenTree, type Root } from "fumadocs-core/page-tree";
 import { Callout } from "fumadocs-ui/components/callout";
-import { Card } from "fumadocs-ui/components/card";
 import {
   DocsBody,
   DocsDescription,
@@ -10,14 +9,18 @@ import {
   MarkdownCopyButton,
 } from "fumadocs-ui/layouts/notebook/page";
 import { createRelativeLink } from "fumadocs-ui/mdx";
+import { UserCheck } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ComponentType } from "react";
 import { AccessPicker } from "@/components/access-picker";
 import { OpenAPIPage } from "@/components/api-page";
+import { ArtCard } from "@/components/art-card";
+import { IsolationLevels } from "@/components/isolation-levels";
 import { LocaleRedirect } from "@/components/locale-redirect";
 import { getMDXComponents } from "@/components/mdx";
 import { AnchorRedirect, MovedRedirect } from "@/components/moved-redirect";
+import { FlowPicture, ServerMap } from "@/components/picture";
 import mascot from "@/images/werft-mascot-480.webp";
 import {
   i18n,
@@ -26,6 +29,7 @@ import {
   localizeHref,
   messages,
 } from "@/lib/i18n";
+import { pageRoles } from "@/lib/page-roles";
 import { checkMoves, moveAt, moves, slugsOf } from "@/lib/redirects";
 import { getPageMarkdownUrl } from "@/lib/shared";
 import { isUntranslated, source } from "@/lib/source";
@@ -76,6 +80,7 @@ export default async function Page(props: Props) {
 
   const MDX = page.data.body;
   const isHome = page.slugs.length === 0;
+  const roles = pageRoles[page.slugs.join("/")];
   return (
     <DocsPage
       toc={toc}
@@ -90,6 +95,17 @@ export default async function Page(props: Props) {
           <DocsDescription className="mb-0" lang={contentLang}>
             {page.data.description}
           </DocsDescription>
+          {roles ? (
+            <p className="page-roles">
+              <UserCheck aria-hidden />
+              <span>
+                {roles[lang]}{" "}
+                <Link href={localizeHref("/roles-and-permissions", lang)}>
+                  {source.getPage(["roles-and-permissions"], lang)?.data.title}
+                </Link>
+              </span>
+            </p>
+          ) : null}
           <div className="flex flex-row items-center gap-2 border-b pb-6">
             <MarkdownCopyButton markdownUrl={getPageMarkdownUrl(page).url} />
           </div>
@@ -114,8 +130,11 @@ export default async function Page(props: Props) {
           <MDX
             components={getMDXComponents({
               a: createRelativeLink(source, page, localized(Link, lang)),
-              Card: localized(Card, lang),
+              Card: localized(ArtCard, lang),
               AccessPicker: inLanguage(AccessPicker, lang),
+              FlowPicture: inLanguage(FlowPicture, lang),
+              IsolationLevels: inLanguage(IsolationLevels, lang),
+              ServerMap: inLanguage(ServerMap, lang),
             })}
           />
         </div>

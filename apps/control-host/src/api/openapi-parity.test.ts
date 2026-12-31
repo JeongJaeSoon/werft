@@ -73,6 +73,7 @@ import type {
   PendingRequestService,
   PersonRoutineService,
   PullRequestService,
+  RoutineCardViews,
   RoutineService,
   SessionAchievementService,
   SessionAttributionService,
@@ -218,6 +219,7 @@ import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rol
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
+import { registerRoutineCardRoutes } from "./routes/surface/routine-cards.ts";
 import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 import { registerSlackAppApprovalRoutes } from "./routes/surface/slack-app-approvals.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
@@ -363,6 +365,7 @@ function apiApp() {
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerShadowDayResultRoutes(router, {} as ShadowDayResultService);
       registerRoutineRoutes(router, {} as RoutineService);
+      registerRoutineCardRoutes(router, {} as RoutineCardViews);
       registerAgentRoutineDigestRoutes(router, {} as AgentRoutineDigestService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
