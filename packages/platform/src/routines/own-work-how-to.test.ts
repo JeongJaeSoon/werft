@@ -118,8 +118,8 @@ describe("how a person makes a task of their own in Slack", () => {
 
   test("a time zone is told only when it is not the person's own", () => {
     const at = { kind: "daily", time: "09:00" } as const;
-    for (const zone of [undefined, "Asia/Seoul"]) {
-      expect(answerOf(at, { zone })).not.toContain("시간대");
+    for (const asked of [{}, { zone: "Asia/Seoul" }]) {
+      expect(answerOf(at, asked)).not.toContain("시간대");
     }
     expect(answerOf(at, { zone: "America/New_York" })).toContain(
       "시간대는 America/New_York 기준으로 고르세요.",
