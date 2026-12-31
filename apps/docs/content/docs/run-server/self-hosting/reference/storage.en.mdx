@@ -151,7 +151,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 
 ## Session event archive [#세션-이벤트-보관]
 
-The session rule **Move history of sessions idle for** (default `180` days) moves the events of long-idle sessions to `session-archive/` in the checkpoint bucket. It runs only in the `locked` protection mode. **At first it only counts.** To really move them, change **What the move does**.
+The session rule **Move history of sessions idle for** (default `180` days) moves the events of long-idle sessions to `session-archive/` in the checkpoint bucket. It runs only in the `locked` protection mode. **At first it only counts.** To really move them, change **What the move job does**.
 
 <Callout type="warn" title="The moved files are the only copy">
 [Back up](/run-server/self-hosting/backup-and-restore#kubernetes-설치) the bucket together with the database.
