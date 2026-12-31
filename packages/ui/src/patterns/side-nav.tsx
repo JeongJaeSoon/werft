@@ -17,7 +17,7 @@ import { useCurrentSection } from "../foundations/use-current-section.ts";
 import { useMediaQuery } from "../foundations/use-media-query.ts";
 import { Button } from "../primitives/button.tsx";
 import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
-import { FIT_WITH_TOC } from "./settings-fit.ts";
+import { FIT_WITH_TOC, TOC_SIDE } from "./settings-fit.ts";
 
 /*
  * A list of the pages or sections inside one screen, on its right, so every
@@ -65,7 +65,9 @@ export function SideNavLayout({
     <div
       data-slot="side-nav-layout"
       className={cn(
-        "flex w-full flex-col gap-4 xl:flex-row-reverse xl:gap-8",
+        "flex w-full flex-col gap-4",
+        TOC_SIDE,
+        "xl:gap-8",
         // In a settings page the list stands beside the column, not in it.
         nav && FIT_WITH_TOC,
         className,
