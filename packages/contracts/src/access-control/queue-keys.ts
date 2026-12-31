@@ -116,7 +116,16 @@ export function queueKeysOf(input: {
       // A turn a wait woke is the agent's own, not its root's: it stands in
       // the agent's line, after the work a person waits on.
       const owner = id === null ? null : ownerKey(`agent:${id}`);
-      return owner === null ? own : { owner, source: CHAT };
+      if (owner === null) return own;
+      // A person's routine is a line of its own there, as a channel's is.
+      return credential?.method === "person_routine"
+        ? {
+            owner,
+            source: queueSourceKeySchema.parse(
+              `routine:${credential.routine_id}`,
+            ),
+          }
+        : { owner, source: CHAT };
     }
     case null:
       return credential?.method === "unauthenticated"

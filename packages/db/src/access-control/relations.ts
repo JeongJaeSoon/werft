@@ -217,10 +217,11 @@ export function someoneHolds(
 
 /**
  * Whether the selected agent has no live manager now. An archived agent runs
- * nothing, so it never lacks one.
+ * nothing, so it never lacks one; nor does the assistant, which the
+ * workspace's owners look after.
  */
 export function withoutManager(db: Database) {
-  return sql<boolean>`(${agents.status} <> 'archived' and not ${someoneHolds(db, agents.workspaceId, agents.id, "manager")})`;
+  return sql<boolean>`(${agents.kind} <> 'assistant' and ${agents.status} <> 'archived' and not ${someoneHolds(db, agents.workspaceId, agents.id, "manager")})`;
 }
 
 /**
@@ -341,7 +342,15 @@ export function agentUsable(
   // An unpublished agent is open to no one by its usage (agent key aside):
   // only those `insideAgent` lets through, who reach it before publish.
   const branches: SQL[] = [
-    and(sql`NOT ${closed}`, agentPublished(db, agentId)) as SQL,
+    and(
+      sql`NOT ${closed}`,
+      agentPublished(db, agentId),
+      // The assistant works for a person and no one else. A row's own
+      // `userId` may be of no one too.
+      typeof who.userId === "string"
+        ? undefined
+        : sql`(${who.userId === null ? sql`false` : sql`${who.userId} IS NOT NULL`} OR NOT EXISTS (SELECT 1 FROM agents own WHERE own.id = ${agentId} AND own.kind = 'assistant'))`,
+    ) as SQL,
   ];
   // A malformed id names nobody; it must not reach a uuid comparison.
   if (who.keyAgentId !== null && UUID.test(who.keyAgentId)) {

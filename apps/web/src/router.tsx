@@ -817,6 +817,15 @@ const newAgent = createRoute({
   component: NewAgentScreen,
 });
 
+const assistantSettings = createRoute({
+  getParentRoute: () => authed,
+  path: "/agents/assistant",
+  component: lazyRouteComponent(
+    () => import("./routes/assistant-settings.tsx"),
+    "AssistantSettingsScreen",
+  ),
+});
+
 const agent = createRoute({
   getParentRoute: () => authed,
   path: "/agents/$id",
@@ -870,6 +879,7 @@ const routeTree = root.addChildren([
     teamDirectory,
     agents,
     newAgent,
+    assistantSettings,
     agent,
     agentRoutine,
     sessions,

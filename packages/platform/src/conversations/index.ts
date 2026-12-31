@@ -17,6 +17,7 @@ export {
   RETRYABLE_SESSION_CODES,
   WOKEN_TASK_LINE,
 } from "./conversation-tasks.ts";
+export type { DmRequester } from "./direct-message-writes.ts";
 export { messageOrigin } from "./message-origin.ts";
 export {
   mergeSources,

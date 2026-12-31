@@ -129,10 +129,9 @@ export function SlackApps() {
   );
 }
 
-/** What Slack lists the app under. */
-const nameInSlack = (item: MadeApp, workspace: string, t: Translate) =>
+const nameOfApp = (item: MadeApp, t: Translate) =>
   item.slack_app.kind === "link"
-    ? `Werft · ${workspace}`
+    ? t("slackSystem.title")
     : (item.agent?.name ?? t("workspace.slackAppsNoAgent"));
 
 /** Apps deleted here that wait for an owner to take them out of Slack. */
@@ -146,9 +145,8 @@ function LeftInSlack({
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
-  const workspace = useMe()?.workspace;
-  const workspaceId = workspace?.id ?? "";
-  const nameOf = (item: MadeApp) => nameInSlack(item, workspace?.name ?? "", t);
+  const workspaceId = useMe()?.workspace?.id ?? "";
+  const nameOf = (item: MadeApp) => nameOfApp(item, t);
   const recheck = useMutation({
     onMutate: () =>
       onOutcome({ kind: "notice", text: t("slack.eventsUrl.checking") }),

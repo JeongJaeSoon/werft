@@ -112,7 +112,11 @@ async function wokenTurnNow(
     const now = { ...turn, requesterAuth };
     return { turn: now, judged: now };
   }
-  if (auth?.method !== "wait" && auth?.method !== "follow_up") {
+  if (
+    auth?.method !== "wait" &&
+    auth?.method !== "follow_up" &&
+    auth?.method !== "person_routine"
+  ) {
     return { turn, judged: turn };
   }
   const now = await askerNow(tx, workspaceId, auth.root, sources);

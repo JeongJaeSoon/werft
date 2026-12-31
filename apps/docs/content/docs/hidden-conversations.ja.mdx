@@ -43,6 +43,7 @@ description: "オーナーが会話を非表示・削除すると変わること
 | ブランチ名。会話の言葉で付けた名前のことがあります | `sessions.branch`、`pull_requests.head`、`pull_requests.base`、`agent_pushed_branches.branch`、`agent_waits.push_branch`、`github_workflow_dispatches.ref`、`receipts.result` | GitHub に上がったブランチは GitHub でも削除します。拒否された push のブランチ名は Werft だけにあり、監査記録のため変更できません |
 | エージェントのメモリファイル | `memory_documents.path`、`memory_revisions.title`、`memory_revisions.body`、`memory_revisions.unmerged` | [メモリ画面](/agents/memory)で確認して直します |
 | 会話から作ったルーティン | `routines.name`、`routines.instructions` | ルーティンの設定で直します。削除する前の画面が、そのようなルーティンを知らせます |
+| Werft アシスタントに作った個人のルーティン | `person_routines.name`、`person_routines.instructions` | 本人だけが直したり削除したりできます。ルーティンを削除すると、名前と指示も消えます |
 | セッションが接続した宛先とパス。疑問符より後の値は伏せて保存します | `egress_requests.host`、`egress_requests.path`、`egress_denials.host`、`egress_accesses.host` | 監査記録のため変更できません |
 | 監査閲覧で読むときに書いた理由 | `authz_decisions.justification` | 監査記録のため変更できません。理由に内容を書き写さないでください |
 

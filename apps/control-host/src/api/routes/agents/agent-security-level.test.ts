@@ -626,6 +626,8 @@ describe("an agent's character, over the real policy and stores", () => {
     expect(kinds).toHaveLength(6);
     expect(kinds).not.toContain(undefined);
     expect(new Set(kinds).size).toBe(6);
+    // The assistant's, though the workspace has not turned it on.
+    expect(kinds).not.toContain("lifebuoy");
     for (const { id, character } of given) {
       expect((await here.service.getAgent(here.admin, id)).agent).toMatchObject(
         { character },

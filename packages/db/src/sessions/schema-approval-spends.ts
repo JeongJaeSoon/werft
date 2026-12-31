@@ -12,4 +12,7 @@ export const approvalSpends = pgTable("approval_spends", {
     .notNull()
     .references(() => sessions.id, { onDelete: "cascade" }),
   spentAt: timestamp("spent_at", { withTimezone: true }).notNull().defaultNow(),
+  // The egress proxy's exchange the allow went out with, when it was spent
+  // on one: asked about again, the same exchange is answered the same.
+  exchangeId: uuid("exchange_id"),
 });

@@ -51,6 +51,7 @@ function toldTo(
   const readBy = (audience: MemoryAudience): SQL => {
     switch (audience.kind) {
       case "person":
+      case "assistant":
         // Seen as one of `viewers`, by all their own doors.
         return viewers.some(
           ({ userId }) =>

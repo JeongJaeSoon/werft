@@ -185,31 +185,11 @@ export function AgentCardFields({
         </FieldError>
       ) : (
         <>
-          <Field>
-            <FieldLabel>{t("agentCard.connection")}</FieldLabel>
-            <NativeSelect
-              value={connectionId}
-              onChange={(event) => onConnectionChange(event.target.value)}
-            >
-              {connectionId === "" ? (
-                <NativeSelectOption value="" disabled>
-                  {t("agentCard.connectionPick")}
-                </NativeSelectOption>
-              ) : null}
-              {connectionId !== "" && connection === undefined ? (
-                <NativeSelectOption value={connectionId} disabled>
-                  {t("agentCard.connectionGone", { id: connectionId })}
-                </NativeSelectOption>
-              ) : null}
-              <ConnectionOptions connections={catalog.data.items} />
-            </NativeSelect>
-            <FieldDescription>{t("agentCard.connectionHint")}</FieldDescription>
-            {catalog.data.items.length === 0 ? (
-              <FieldDescription>
-                {t("agentCard.connectionNone")}
-              </FieldDescription>
-            ) : null}
-          </Field>
+          <ConnectionSelect
+            connections={catalog.data.items}
+            value={connectionId}
+            onChange={onConnectionChange}
+          />
           <ModelSelect
             options={modelOptions(offered, draft.model)}
             value={draft.model}
@@ -244,7 +224,45 @@ export function AgentCardFields({
   );
 }
 
-function ModelSelect({
+/** The connection settings run on; one that is gone stays as what was saved. */
+export function ConnectionSelect({
+  connections,
+  value,
+  onChange,
+}: {
+  readonly connections: readonly ConnectionOption[];
+  readonly value: string;
+  readonly onChange: (connectionId: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Field>
+      <FieldLabel>{t("agentCard.connection")}</FieldLabel>
+      <NativeSelect
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {value === "" ? (
+          <NativeSelectOption value="" disabled>
+            {t("agentCard.connectionPick")}
+          </NativeSelectOption>
+        ) : null}
+        {value !== "" && !connections.some(({ id }) => id === value) ? (
+          <NativeSelectOption value={value} disabled>
+            {t("agentCard.connectionGone", { id: value })}
+          </NativeSelectOption>
+        ) : null}
+        <ConnectionOptions connections={connections} />
+      </NativeSelect>
+      <FieldDescription>{t("agentCard.connectionHint")}</FieldDescription>
+      {connections.length === 0 ? (
+        <FieldDescription>{t("agentCard.connectionNone")}</FieldDescription>
+      ) : null}
+    </Field>
+  );
+}
+
+export function ModelSelect({
   options,
   value,
   error,

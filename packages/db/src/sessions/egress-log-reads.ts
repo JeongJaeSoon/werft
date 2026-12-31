@@ -19,7 +19,7 @@ import {
   sessionShownTo,
   userKindNow,
 } from "../access-control/index.ts";
-import { unarchivedAgents } from "../agents/index.ts";
+import { notOfAssistant, unarchivedAgents } from "../agents/index.ts";
 import { decodeEgressLogCursor, encodeEgressLogCursor } from "../cursors.ts";
 import { agentApiConnectionFieldsOfEach } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -245,6 +245,7 @@ export function createPostgresEgressLogRead(db: Database): EgressLogReadStore {
                 greatest(a.first_allowed_at, ${since}) AS first_at, a.last_at
               FROM ${egressAccesses} a
               WHERE a.workspace_id = ${workspaceId}::uuid
+                AND ${notOfAssistant(sql`a.agent_id`)}
                 AND ${agentId === undefined ? sql`true` : sql`a.agent_id = ${agentId}::uuid`}
                 AND a.last_at >= ${since}
                 AND ${input.result === "denied" ? sql`false` : asked(sql`a`)}

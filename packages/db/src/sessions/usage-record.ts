@@ -1,3 +1,4 @@
+import { TURN_BUDGET_EXCEEDED_REASON } from "@werft-ai/contracts";
 import type {
   StartingRoutine,
   TurnRecord,
@@ -9,7 +10,7 @@ import type { Requester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import type { sessions } from "../schema.ts";
 import { leftUnknown } from "./status-sets.ts";
-import { ownTurn } from "./turn-projections.ts";
+import { budgetRefusedOnTurn, ownTurn } from "./turn-projections.ts";
 
 /**
  * The statuses of the turns a routine asked for in a session, from the turn
@@ -26,6 +27,27 @@ export function routineTurnStatuses(
       AND t."requester_id" = ${routineId}::text
       AND t."sequence" >= ${fromSequence}
     ORDER BY t."sequence")`;
+}
+
+/**
+ * The statuses of the turns a run of a person's routine made in its session,
+ * and of those that carried them on, as an array: not of what the person wrote
+ * there since.
+ */
+export function personRoutineTurnStatuses(sessionId: SQL): SQL {
+  return sql`ARRAY(SELECT t."status" FROM "turns" t
+    WHERE t."session_id" = ${sessionId}
+      AND t."requester_auth" ->> 'method' = 'person_routine'
+    ORDER BY t."sequence")`;
+}
+
+/** Whether a budget refused a call of one of those turns. */
+export function personRoutineBudgetRefused(sessionId: SQL): SQL {
+  return sql`EXISTS (SELECT 1 FROM "turns" t
+    WHERE t."session_id" = ${sessionId}
+      AND t."requester_auth" ->> 'method' = 'person_routine'
+      AND (t."terminal_reason" = ${TURN_BUDGET_EXCEEDED_REASON}
+        OR ${budgetRefusedOnTurn(sql`t."session_id"`, sql`t."id"`)}))`;
 }
 
 /**

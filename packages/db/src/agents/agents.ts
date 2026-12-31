@@ -47,6 +47,7 @@ import {
   agentUsable,
   callerHoldsRight,
   holdsRight,
+  insertAgentUsage,
   insideAgent,
   lockAgentKeyIssue,
   lockedRole,
@@ -86,7 +87,6 @@ import {
   agentGitHubSettings,
   agentReleases,
   agents,
-  agentUsage,
   agentVersions,
   apiKeys,
   extensionAttachments,
@@ -105,6 +105,9 @@ import {
   draftOf,
   emergencyStopperName,
   managingTeamName,
+  notAssistant,
+  storedAgentOf,
+  visibleTo,
 } from "./agent-row.ts";
 import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
 import {
@@ -314,7 +317,7 @@ async function detailOf(
   const read = await readReleases(db, eq(agentReleases.agentId, agent.id));
   const releases = read.filter(readable);
   return {
-    agent: agentOf(
+    agent: storedAgentOf(
       agent,
       row.teamName,
       row.ownerless,
@@ -482,16 +485,6 @@ export async function lockAgentToChange(
   return { agent };
 }
 
-// Only the agents the reader is inside are in their list or counts, and of
-// those not a private one they may not use: the same predicate the start
-// decision and /v1/usable-agents read.
-function visibleTo(db: Database, workspaceId: string, userId: string) {
-  return and(
-    insideAgent(db, workspaceId, userId, agents.id),
-    agentUsable(db, workspaceId, { userId, keyAgentId: null }, agents.id),
-  );
-}
-
 /** `later` is left out only where no agent is deleted. */
 export function createPostgresAgentStore(
   db: Database,
@@ -602,6 +595,7 @@ export function createPostgresAgentStore(
         .where(
           and(
             eq(agents.workspaceId, workspaceId),
+            notAssistant,
             eq(agents.status, "active"),
             isNotNull(agents.activeReleaseId),
             keyAgentId === null ? undefined : eq(agents.id, keyAgentId),
@@ -798,7 +792,7 @@ export function createPostgresAgentStore(
           createdBy: input.createdBy,
         });
         // Every agent starts usable by the whole workspace.
-        await tx.insert(agentUsage).values({
+        await insertAgentUsage(tx, {
           agentId,
           workspaceId: input.workspaceId,
           updatedBy: input.createdBy,

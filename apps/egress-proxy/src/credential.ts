@@ -9,16 +9,13 @@ import type { AccessCounts } from "./access-report.ts";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { metered, tracked } from "./answer-body.ts";
+import { createAuthorizerAsk } from "./authorizer-ask.ts";
 import {
   AUTHORIZER_HOLD_MS,
   createDecided,
   createOutages,
 } from "./authorizer-outage.ts";
-import {
-  type Refused,
-  refusedOf,
-  refusedWords,
-} from "./authorizer-refusals.ts";
+import { type Refused, refusedWords } from "./authorizer-refusals.ts";
 import {
   budgetHeld,
   budgetWaitHeader,
@@ -62,16 +59,13 @@ import {
   AUTHORIZER_ADDRESS_MEMORY_MS,
   type Authorized,
   addressMemory,
-  countedAs,
   deniedNow,
-  EGRESS_FEATURES,
   type EgressGrant,
   type ExchangeSince,
   isModelCall,
   type LedgerCall,
   ledgered,
   MAX_AUTHORIZER_ADDRESSES,
-  parseGrant,
   type Regranted,
   registeredPrivate,
   registeredPublicDeny,
@@ -156,10 +150,8 @@ import {
   callerWaitsReply,
   caughtRounds,
   DEFAULT_UNDECIDED_BACKOFF_MS,
-  grantBody,
   heldGradeOf,
   holdClock,
-  isUndecided,
   LINE_HOLD_MS,
   type LineGrade,
   lineGradeOf,
@@ -167,12 +159,9 @@ import {
   lineWait,
   lineWaited,
   providerBusy,
-  refusalBody,
   requestTooLargeReply,
   tooLargeIfMinuteFree,
-  UNREACHABLE,
   type Undecided,
-  undecidedOf,
   waitingHeaders,
   withErrorType,
 } from "./provider-line-hold.ts";
@@ -191,6 +180,8 @@ import { type TellAgent, telling } from "./told-report.ts";
 import { awaited, later, unawaited } from "./unawaited.ts";
 import { unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
+import { createAddressNotes, toolInputHashOf } from "./web-addresses.ts";
+import { WEB_READ_TIMEOUT_MS, webReadAnswer } from "./web-read.ts";
 
 /**
  * The proxy's credential routes: the one place a worker's request picks up a
@@ -472,6 +463,10 @@ export function startCredentialProxy(
     }),
   );
   const calls = createExchangeLedger(options.authorizer, logger);
+  const noteAddresses = createAddressNotes({
+    authorizer: options.authorizer,
+    logger,
+  });
   const toLedger = awaited(logger, "exchange ledger", sending, calls.tell);
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
@@ -502,92 +497,13 @@ export function startCredentialProxy(
     reportDenial: options.reportDenial,
   });
 
-  async function authorize(
-    token: string,
-    purpose: EgressPurpose,
-    question: Record<string, unknown>,
-    // The exchange asking, which a conversation call's token is bound to.
-    // A header: an authorizer before it ignores one, and refuses a field.
-    exchangeId: string,
-    /** What is left of a hold; the ask is cut there if that comes first. */
-    withinMs = Number.POSITIVE_INFINITY,
-    /**
-     * A Messages call's headers for the line (provider-line-hold.ts), or an
-     * MCP call's session's account (mcp-session-account.ts).
-     */
-    more: Record<string, string> = {},
-  ): Promise<Authorized> {
-    const timeoutMs = askMs;
-    let response: Response;
-    let granted: unknown = null;
-    try {
-      response = await fetch(authorizeUrl, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${options.authorizer.token}`,
-          "content-type": "application/json",
-          // The marks this proxy reads, so the API can tell it from one that
-          // would hold a registered upstream to the operator's list.
-          "x-werft-egress-features": EGRESS_FEATURES,
-          ...(purpose === "provider"
-            ? { "x-werft-exchange-id": exchangeId }
-            : {}),
-          ...more,
-        },
-        body: JSON.stringify({ token, purpose, ...question }),
-        redirect: "manual",
-        signal: AbortSignal.timeout(Math.min(timeoutMs, withinMs)),
-      });
-      if (response.status === 200) granted = await grantBody(response);
-    } catch (error) {
-      logger.warn("Egress authorizer unreachable", {
-        exchange_id: exchangeId,
-        error: error instanceof Error ? error.name : "error",
-      });
-      // Cut by the hold, not by the authorizer's own limit: still undecided.
-      // A timer may fire a moment early, so the clock cannot tell the two apart.
-      if (
-        withinMs < timeoutMs &&
-        error instanceof Error &&
-        error.name === "TimeoutError"
-      ) {
-        return { kind: "undecided" };
-      }
-      return { kind: "undecided", ...UNREACHABLE };
-    }
-    if (response.status !== 200) {
-      // Its reasons stay with it: the worker learns only that it was refused,
-      // and whether the session's budget is spent, which its turn reports.
-      const refusal = await refusalBody(response);
-      if (response.status === 503 && isUndecided(refusal)) {
-        const undecided = undecidedOf(refusal, response.headers);
-        // A call told to wait its turn, or for its budget, is decided; each
-        // ask of it says so.
-        if (lineGradeOf(undecided) !== null || budgetHeld(undecided)) {
-          return undecided;
-        }
-        const { reasonCode } = undecided;
-        logger.warn("Egress authorizer could not decide", {
-          purpose,
-          exchange_id: exchangeId,
-          ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
-        });
-        return undecided;
-      }
-      return refusedOf(response, refusal, logger);
-    }
-    const grant = parseGrant(granted, authorizeUrl);
-    if (grant === null) {
-      logger.error("Egress authorizer answered something unusable", {});
-      return { kind: "refused", status: 503 };
-    }
-    const counted = countedAs(granted);
-    const { access } = options;
-    if (counted !== null && access !== undefined) {
-      grant.count = (at) => access.open({ token, ...counted, ...at });
-    }
-    return { kind: "granted", grant };
-  }
+  const authorize = createAuthorizerAsk({
+    url: authorizeUrl,
+    token: options.authorizer.token,
+    timeoutMs: askMs,
+    logger,
+    access: options.access,
+  });
 
   const { dialable, refusedPrivate, refusedInstallation, refusedOwn } =
     createDialing({
@@ -760,7 +676,8 @@ export function startCredentialProxy(
         : `${trimmed}.git`;
     const target = grant.target ?? `${base}${route.path}${route.search}`;
     const objectStore = route.purpose === "object_store";
-    if (objectStore && grant.target === null) {
+    const webRead = route.purpose === "web_read";
+    if ((objectStore || webRead) && grant.target === null) {
       logger.error("Egress authorizer signed no target", fields);
       return reply(502, "the authorizer signed no request", route.purpose);
     }
@@ -816,13 +733,14 @@ export function startCredentialProxy(
         target,
         // Only what the authorizer signed: the worker's own headers are
         // what it was judged on, not what goes upstream.
-        headers: objectStore
-          ? ([
-              ["host", upstream.host],
-              ["accept-encoding", "identity"],
-              ...grant.headers,
-            ] as Array<[string, string]>)
-          : [...headers],
+        headers:
+          objectStore || webRead
+            ? ([
+                ["host", upstream.host],
+                ["accept-encoding", "identity"],
+                ...grant.headers,
+              ] as Array<[string, string]>)
+            : [...headers],
         body,
         signal,
       };
@@ -935,6 +853,7 @@ export function startCredentialProxy(
       status: response.status,
       ...(providerBusy(response) ? { caught: caught > 0 } : {}),
     });
+    if (webRead) return webReadAnswer(response);
     // A reserved call so answered has ended: reported before its caller
     // hears, so the place and the reservation it held are free for a retry.
     if (!response.ok && grant.reservedCall) {
@@ -1059,16 +978,23 @@ export function startCredentialProxy(
           }),
         ),
       ) ?? null;
+    const type = response.headers.get("content-type");
+    const noted = noteAddresses(
+      guarded,
+      grant,
+      modelCall ? "search" : "tool",
+      type,
+    );
     if (!modelCall) {
       const answer = { grant, response, ended: signal };
-      const body = mcp ? mcp.read(guarded, answer, sent) : guarded;
+      const body = mcp ? mcp.read(noted, answer, sent) : noted;
       return new Response(body, { status: response.status, headers });
     }
-    const meter = usageMeter(response.headers.get("content-type"), {
+    const meter = usageMeter(type, {
       requestModel: route.purpose === "judgment",
     });
     return new Response(
-      metered(guarded, meter, signal, (read) => {
+      metered(noted, meter, signal, (read) => {
         const usage = meter.result(sent);
         record?.answered(meter, read, usage);
         if (usage.estimated) {
@@ -1198,7 +1124,15 @@ export function startCredentialProxy(
         revocation.signal,
         bodyStall.signal,
         // The API ends a push that gets nowhere, and only it can tell.
-        ...(route.push ? [] : [exchangeDeadline(exchangeTimeoutMs)]),
+        ...(route.push
+          ? []
+          : [
+              exchangeDeadline(
+                route.purpose === "web_read"
+                  ? Math.min(exchangeTimeoutMs, WEB_READ_TIMEOUT_MS)
+                  : exchangeTimeoutMs,
+              ),
+            ]),
       ]);
       let regrant: ReturnType<typeof setTimeout> | undefined;
       // A call asked for again after a caught busy answer is a new exchange.
@@ -1284,7 +1218,7 @@ export function startCredentialProxy(
             token,
             route.purpose,
             route.purpose === "mcp" || route.purpose === "packages"
-              ? { ...question, regrant: true }
+              ? { ...question, inputHash: undefined, regrant: true }
               : question,
             exchangeId,
             undefined,
@@ -1319,7 +1253,10 @@ export function startCredentialProxy(
           }
           const { server, part } = route;
           Object.assign(question, { server, part, ...asked });
-          if (body !== undefined) whole = Promise.resolve(body);
+          if (body !== undefined) {
+            whole = Promise.resolve(body);
+            question.inputHash = toolInputHashOf(server ?? "", body);
+          }
         }
         if (route.lfs === "batch") {
           // Before the authorizer, so an upload costs no token.

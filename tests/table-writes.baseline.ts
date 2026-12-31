@@ -38,7 +38,6 @@ export const tableWritesBaseline = {
     "packages/db/src/access-control/agent-ownership.ts -> agents": 1,
     "packages/db/src/access-control/member-teams.ts -> agent_usage_targets": 1,
     "packages/db/src/agents/agents.ts -> agent_admins": 1,
-    "packages/db/src/agents/agents.ts -> agent_usage": 1,
     "packages/db/src/agents/agents.ts -> api_keys": 1,
     "packages/db/src/agents/agents.ts -> extension_attachments": 1,
     "packages/db/src/agents/agents.ts -> surface_bindings": 1,

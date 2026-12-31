@@ -67,6 +67,7 @@ export const WIRE_VALUES = {
   conversationCallToken: { kind: "token", prefix: "wec_", masked: true },
   titleToken: { kind: "token", prefix: "wet_", masked: true },
   judgmentToken: { kind: "token", prefix: "wej_", masked: true },
+  webReadToken: { kind: "token", prefix: "wew_", masked: true },
   /** Of one of the server's processes, to hand its logs and spans to the api. */
   telemetrySenderToken: { kind: "token", prefix: "wts_", masked: true },
   /** Between a conversation runtime and the engine beside it. */

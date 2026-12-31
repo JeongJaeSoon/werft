@@ -51,6 +51,12 @@ export type McpEgressRequest = {
    * begun on; absent for one in no session, or from a proxy before the mark.
    */
   sessionAccount?: string;
+  /** Of a tool call, `approvalInputHash` of it as it goes out. */
+  inputHash?: string | undefined;
+  /** The proxy says it (it sent `tool-input`). */
+  toolInput?: boolean;
+  /** The proxy's id for the exchange asking, the same while it asks again. */
+  exchangeId?: string | undefined;
 };
 
 export type McpEgressDecision =
