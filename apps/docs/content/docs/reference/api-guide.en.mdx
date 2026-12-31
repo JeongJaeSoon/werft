@@ -24,7 +24,8 @@ How to call the Werft `/v1` API with `curl`, one task at a time. For every field
 | Routes whose console screen is in preparation (marked "console screen in preparation" in the reference; until then an exception called from the sign-in session of a person with the owner right it needs, not for external callers) | Same as above |
 
 - **Errors**: Every error returns `{ "error": { "code", "message", "retryable", "request_id", "details" } }`. Retry the exact same request only when `retryable` is `true` or on `429`/`503` (after waiting `Retry-After` seconds).
-- **Idempotency and pagination**: `POST` commands that change a session (create, message, answer, control, recovery, and so on) require a 1–255 character `Idempotency-Key` header (one UUID per intent is recommended); check each operation's header column in the reference to see whether it is needed (for a required one, reusing a key with a different body returns `409 IDEMPOTENCY_CONFLICT`). List endpoints return `next_cursor` to pass as the `cursor` query parameter.
+- **Idempotency**: Add an `Idempotency-Key` header (1–255 characters, a new UUID for each request) to every `POST` that changes a session ([section 9](#9-retry-safely-with-an-idempotency-key)).
+- **Pagination**: Pass `next_cursor` from a list response as the `cursor` query parameter of the next request.
 
 ## Before you start [#before-you-start]
 
@@ -40,15 +41,11 @@ KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
-To answer a permission request or question, use your own login cookie (section 3). For owner tasks that have no console screen yet, use an owner's login cookie (`WERFT_COOKIE`). In a browser signed in to the console, copy the value of the `__Host-werft_session` cookie from the developer tools, set it as `__Host-werft_session=<value>`, and send it with `-H "Cookie: $WERFT_COOKIE"`. The cookie is a secret like an API key: keep it out of repositories, logs, and chat.
+You answer permission requests and questions with a login cookie, not a key (section 3). In the developer tools of a browser signed in to the console, copy the value of the `__Host-werft_session` cookie and set it as `__Host-werft_session=<value>`. The cookie is a secret like an API key: keep it out of repositories, logs and chats.
 
 ```sh
 WERFT_COOKIE=<login-cookie>
 ```
-
-POST requests also carry an `Idempotency-Key` header. The examples make a new one with `$(uuidgen)` ([section 9](#9-retry-safely-with-an-idempotency-key)).
-
-The console and the API use the same input rules.
 
 {/*
 ```bash
@@ -168,11 +165,11 @@ SID=$(echo "$created" | jq -r .session_id)
 | `title` | No | Session title (derived from the first `message` if omitted) |
 | `preview` | No | Set `true` to start a pre-publish preview session (web login only) |
 
-Regular sessions always start on the agent's current settings ([Bind to a session](/agents/create#bind-to-a-session)). `agent.settings_is_active` in the session detail says whether the session runs on the current settings. If the connection the agent uses is disabled or its model left the connection's list, the API returns `409 AGENT_SETTINGS_UNAVAILABLE`.
+A session runs on the agent's current settings. To choose who can see it, set `share_scope` to `private` or `workspace`. Without it, the session is `workspace`.
 
-Send `share_scope` (`private` or `workspace`) when creating a session to open it with that scope; omitted, it is `workspace`. Only a value sent from a web sign-in is remembered as that person's next default (`session_defaults.share_scope` in `GET /v1/auth/me`). A value sent with an API key and a later scope change leave it as it was, and the server never fills a remembered value into a request that omits it.
+`title` takes up to 80 characters, and the session can be [renamed](/sessions/lifecycle#rename) later. Its creator, agent managers, team members and owners can rename it. An API key cannot.
 
-Common errors follow. Resend with the same `Idempotency-Key` and body only when `retryable` is `true` or on `429`/`503` ([Common rules](#common-rules)).
+Common errors:
 
 ```text
 {"error":{"code":"UNSUPPORTED_CAPABILITY","message":"Model claude-opus-9 is not on the model list of connection fake-messages; name a model the connection offers","retryable":false,"request_id":"…","details":null}}
@@ -191,21 +188,9 @@ Common errors follow. Resend with the same `Idempotency-Key` and body only when 
 | 413 | Message exceeds 32,768 bytes (`STORAGE_LIMIT_EXCEEDED` if the storage space is exceeded) |
 | 422 `UNSUPPORTED_CAPABILITY` | Repository not in catalog, model not offered by connection, or runtime missing from worker image |
 
-When no execution slot is free, the request is not refused—the session waits in `queued`.
-
 ### Preview sessions [#preview]
 
-An agent manager can test an agent privately before publishing it by adding `"preview": true` ([Test before you publish](/agents/create#try-it-before-you-publish)). To choose the settings to test, send the ID of the saved settings in `settings_id` instead of `agent_id`.
-
-- **Before publishing only**: A published agent uses saved settings at once, so the request is refused with `400 BAD_REQUEST` (`reason_code: agent_published`). Leave out `preview` and start a regular session.
-- **Pinned to the settings sent**: Starts on settings saved before publishing, and unlike regular sessions, does not follow changes to the current settings across turn boundaries.
-- **Web-logged-in managers only**: Calling with an API key or from Slack returns `400 BAD_REQUEST` (`reason_code: preview_web_only`). Callers outside the agent receive `404`; read-only viewers receive `403 FORBIDDEN` (`reason_code: role`).
-- **Creator-only and re-checked on every action**: Visible only to the creator and cannot widen share scope (`409 REVISION_CONFLICT`, `reason_code: preview_session`). Follow-up messages, resumes, and pending request answers re-verify current manager status.
-- **Real execution, excluded from outcomes**: Runs with real tools and permissions and counts toward usage and cost, but is excluded from outcome and achievement counts. Session responses set `preview: true`.
-
-### Session title
-
-When provided, `title` collapses consecutive whitespace and newlines into single spaces and trims both ends; an empty result or more than 80 characters (counting emoji and combining marks as 1) returns `400`. When omitted, the title is derived from the first `message` using the same rule (truncated to 79 characters plus `…`). To change it later, use **Rename** on the **Details** tab of the session screen, or [`PATCH` with the login cookie](/sessions/lifecycle#rename). Only the creator, agent managers, team members and owners can, and an API key cannot.
+An agent manager can privately test an agent before publishing it. From a web sign-in, send `"preview": true` with the ID of the saved settings in `settings_id`. An API key gets `400` (`preview_web_only`). A preview runs with real tools and permissions, and it costs money. Only its creator sees it, and it cannot be shared more widely. It does not work for a published agent (`agent_published`).
 
 ## 3. Answer approvals and questions in pending-requests
 
@@ -225,19 +210,15 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}"
 
 Pending requests have `kind: "permission"` (`tool`, `input`) or `kind: "question"` (`questions[]` with `question_id`, `prompt`, `options[]`).
 
-The `summary` of a `permission` request lists named values in `details`: `change` is the file the tool writes, `branch` is the branch a push goes to, and `reason` is the first line of what the agent wrote about a command. A value the request does not carry is left out. When there is none, `details` is absent, so read `input`. A tool whose effect depends on the folder it is called in, such as a command or a search, also has `summary.folder`: the working folder at the time of the call, relative to the session's workspace (for example `payments/`), `.` for the top of the workspace and `null` for a place outside it. It is absent when the worker did not say.
+For a `permission` request, read `summary.details`: `change` is the file being written, `branch` is the branch being pushed to, and `reason` is the first line describing the command. `summary.folder` is the folder the tool was called in; `null` means outside the workspace. If `details` is absent, read `input`.
 
 ### Send an answer [#answers]
 
 An API key cannot send the answer (`403 FORBIDDEN`). Answer in the console or Slack, or send it with a signed-in person's cookie.
 
 - With a cookie, add the `X-Requested-With: werft-web` header.
-- Answer a permission request with `action` (`allow` or `deny`).
-- Answer a question with `answers`: `selected_option_ids` or `free_text` for each question.
-
-To answer with free text instead of options, pass `selected_option_ids: []` and `free_text`.
-
-Use `"action": "allow"` to approve. `reason` is optional on `deny` and rejected on `allow` with `400` (`error.details.reason_code: note_not_accepted`; combined answers exceeding one message fail with `answer_too_long`). The `approval` object records `answered_by` and `surface` (`api`, `web`, `slack`).
+- Answer a permission request with `action` (`allow` or `deny`). Only `deny` takes a `reason`.
+- Answer a question with `answers`, giving `selected_option_ids` for each question. To write your own answer, send `selected_option_ids: []` and `free_text`.
 
 ```sh
 WEB=(-H "Cookie: <login-cookie>" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
@@ -303,9 +284,7 @@ wait_for "/v1/sessions/$SID/turns/$TURN_ID" .status completed
 ```
 */}
 
-The server responds with `202` (`turn_id`, `receipt_id`, `receipt_status: "accepted"`). If a previous turn is still running, the new turn enters `queued` and runs in order; new inputs keep queuing unless the installation's input storage is full (`413 STORAGE_LIMIT_EXCEEDED`). `Idempotency-Key` is required so retrying with the same key and body after a lost response creates the turn only once.
-
-Read the turn's status with the `turn_id` from the response.
+The response is `202` with a `turn_id`. If an earlier turn is running, the new one waits its turn as `queued`. Read the turn status with the `turn_id`.
 
 ```bash
 until curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}" \
@@ -318,14 +297,14 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}" | jq '{turn_id, status
 - The turn has ended when `status` is one of `completed`, `failed`, `interrupted`, `cancelled` or `outcome_unknown`.
 - `completed` only means the engine ended normally. Whether the work got done shows in the events of [section 5](#5-watching-progress-over-sse-and-reconnecting-with-last-event-id).
 
-When a message depends on the date, such as "today", put the person's time zone name (for example `Asia/Seoul`) in the `x-time-zone` header. Creating a session and sending a message both take it. Without it, or with an unknown name, the message is still taken and read in the time zone of the Slack profile or in UTC.
+When a message depends on the date, such as "today", put the person's time zone (for example `Asia/Seoul`) in the `x-time-zone` header. Without it, the message is read in the time zone of their Slack profile or in UTC.
 
 A message is rejected as follows.
 
 | Response | Cause and action |
 | --- | --- |
 | `409 SESSION_PAUSED` | Session is paused — resume first ([Pause and resume](/sessions/lifecycle#pause-resume)) |
-| `409 RECOVERY_REQUIRED` | Recovery decision required ([section 7](#7-recovery-decisions-for-outcome_unknown-and-recovery_required)) |
+| `409 RECOVERY_REQUIRED` | Recovery decision required ([section 7](#recovery)) |
 | `409 SESSION_CLOSING` · `SESSION_CLOSED` | Session is closing or already closed |
 | `409 CHECKPOINT_UNAVAILABLE` | Checkpoint error (e.g. transcript cap) — start a new session |
 | `409 SOURCE_DELETED` | Session includes a deleted Slack post — start a new session |
@@ -336,29 +315,14 @@ A message is rejected as follows.
 
 ### Attachments and input limits [#attachments]
 
-In the web console you can attach files in the message box of **New conversation**, an agent's new session, a session, and a [one-to-one conversation](/agents/dm#files). Click **+** (Attach files), drag files in, or paste them. You can send files with no text. You need no repository.
+A message takes up to 20 files of up to 64 MB each. The text, including the names of attached files, can be up to 32,768 bytes. Only people who can see the session can download files attached to it or made in it. For attaching files in the console, see [one-to-one conversations](/agents/dm#files).
 
-- **What it takes**: Files of any kind. Up to 20 files a message and 64 MB a file.
-- **A file that did not upload**: It shows why, with **Try again**. The message does not go until you remove the file or upload it again. Your text and the other files stay.
-- **Files it made**: A file the agent hands over shows right under its answer, and you click to download it. Other files it used on the way do not show.
-- **Who can get them**: Only those who can see the session can download the files attached to it and the files made in it. They always download and never open in the browser.
-
-#### Attach with the API
-
-Only a web session signed in to the console can upload a file. An API key cannot.
+Files can be uploaded only with a login cookie. To give material with an API key, paste it into `message` or commit it to the repository.
 
 1. Send the file's contents as the body of [`POST /v1/files`](/reference/http-api/sessions/uploadFile), with its name percent-encoded in the `x-file-name` header. Keep the `id` in the response.
 2. Put that `id` in `file_ids` when you create a session or send a message. With a file, `message` may be empty.
 
-An upload can be used only by the person who uploaded it, and only in one message. If `file_ids` names someone else's file, a file uploaded in another workspace, or one already used, the request is refused with `409 REQUEST_STALE` (`details.reason_code: file_unavailable`) and nothing is sent. A file not sent within 24 hours is deleted by the next cleanup.
-
-To give material with an API key, paste it into `message`. In a session that uses a repository, you can also commit the file there and name its path.
-
-An API key can download the files of a session. Call [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) with an `id` from the turn's `files` (attached) or `sent_files` (handed over by the agent).
-
-#### Message length
-
-`message` can be up to 32,768 bytes of UTF-8. The names of attached files go under the text on one line, which counts toward the length. Past that the request fails with `413 PAYLOAD_TOO_LARGE`.
+Only the person who uploaded a file can use it, and only in one message. A file not sent within 24 hours is deleted.
 
 ## 5. Watching progress over SSE and reconnecting with Last-Event-ID
 
@@ -381,8 +345,6 @@ grep '^event:' /tmp/api-guide-events.txt | sort | uniq -c
 grep -q '^event: assistant' /tmp/api-guide-events.txt
 ```
 */}
-
-Reference: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
 
 Each SSE frame carries `event:`, `data:` (JSON with `schema_version`, `session_id`, `turn_id`, `attempt_id`, `occurred_at`, and inner `data`), and `id:`.
 
@@ -426,9 +388,9 @@ curl -sSN --max-time 3 "$API/v1/sessions/$SID/events" \
 ```
 */}
 
-No stream is refused for how many are open. A person keeps 8 streams awake, counting the console and keys they made (an agent's key counts on its own). Opening a 9th ends the one that sent its last event longest ago, with a `: rested` comment. Reopen it with `Last-Event-ID` when you want it again; reopening at once rests another of your streams.
+One person can keep 8 streams open. Opening a 9th ends the one that has been quiet the longest, with a `: rested` comment. Reopen it with `Last-Event-ID` when you need it again.
 
-## 6. interrupt, pause/resume, terminate and checking the receipt
+## 6. interrupt, pause/resume, terminate and checking the receipt [#control-and-receipts]
 
 OpenAPI: [`interruptSession`](/reference/http-api/session-control/interruptSession), [`pauseSession`](/reference/http-api/session-control/pauseSession), [`resumeSession`](/reference/http-api/session-control/resumeSession), [`terminateSession`](/reference/http-api/session-control/terminateSession), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
 
@@ -503,15 +465,7 @@ curl -sS "$API/v1/receipts/<receipt_id>" "${H[@]}"
 
 OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`terminateSession`](/reference/http-api/session-control/terminateSession), [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery)
 
-There are three ways to end a session. `close` is the usual one.
-
-| | `close` | `terminate` | `recovery close` |
-| --- | --- | --- | --- |
-| Path | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` (`decision: "close"`) |
-| When | The work is done | A run must stop now | A session cannot be recovered |
-| scope | `sessions:control` | `sessions:control` | `sessions:recover` |
-| Running turn | Runs to its end and is saved | Ends at once (may become `outcome_unknown`) | For a session that has already stopped |
-| Resulting state | `closing` → `closed` | `closed` at once | `closed` |
+Close a session that has finished with `close`. A running turn runs to its end and is saved, and then the session becomes `closed`. Use `terminate` when it has to stop now, and end a session that cannot be recovered with `close` in a [recovery decision](#recovery).
 
 ```sh
 curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -553,6 +507,8 @@ jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 - An open permission request or question holds `close` until it is answered.
 - To push the result, ask the agent before you close the session ([section 10](#10-what-a-session-pushed-and-its-pull-requests)). A push goes out only while a turn runs.
 
+<a id="recovery" />
+
 ## 7. Recovery decisions for outcome_unknown and RECOVERY_REQUIRED
 
 OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
@@ -578,12 +534,6 @@ When the receipt's `result.resumable` is `true`, `resume` the session to run it 
 
 OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary)
 
-See what one session, or a whole period, has cost.
-
-Read the cost trend with `GET /v1/usage/series`. `bucket` is `hour`, `day` (default), `week`, or `auto`. `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that. `hour` works only for periods of 31 days or less; a longer one returns `400 BAD_REQUEST`.
-
-With `by` set to `agent`, `user`, `team`, or `model`, each bucket's cost (`cost_usd` plus `conversation_cost_usd`) is split into the top keys of the whole period (`top`) and the rest (`rest_cost_usd`). The `top` query sets the number of keys (1 to 10, default 4), and `top` without `by` returns `400 BAD_REQUEST`. `by=model` counts from the per-model record of the calls, so the sum may differ from the bucket's cost.
-
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
 curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}"
@@ -604,15 +554,15 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 - Period: read only with the login cookie (`WEB`); an API key gets `403` `web_session_required`. `scope` is `me`, `agent` (with `agent_id`) or `installation`. It returns `cost_usd` and `run_seconds`.
 - A model connection with no billing reports `cost.kind: "unmetered"` ([Connect a model](/run-server/self-hosting/model-connections)).
 
+Read cost over time with [`GET /v1/usage/series`](/reference/http-api/limits-and-receipts/getUsageSeries). `bucket` is `hour`, `day`, `week` or `auto`, and `by` splits the cost by `agent`, `user`, `team` or `model`.
+
 ## 9. Retry safely with an Idempotency-Key
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
 When a response is lost, send the same key with the same body again. The work does not happen twice, and you get the first response back.
 
-Every session POST endpoint requires an `Idempotency-Key` header (missing returns `400`). If a network error or timeout prevents reading the response, retry with the **same key and identical body**: the server executes once and returns the original response (or the current receipt state for control commands). Reusing a key with a different body returns `409 IDEMPOTENCY_CONFLICT`; always generate a fresh key for a new intent.
-
-To continue with the same request after your process restarts, store the key before you send the request.
+To resend even after your process restarts, save the key before you send.
 
 ```sh
 RETRY_KEY=$(uuidgen)
@@ -689,6 +639,6 @@ scripts/local.sh down
 - Compare the file's `sha256` with the list to know you got all of it.
 - If a download breaks off, start it again from the beginning.
 - `409 CHECKPOINT_UNAVAILABLE`: there is no saved state to read.
-- When a request is [deleted in Slack](/integrations/slack-data#근거가-된-글이-지워지면), its files are not in `items` and downloading one answers `404`. `withheld` says why: `session_request` for the message that started the session, `later_request` for a later request, `copied_request` for a request in the session this one was copied from. `source_emptied` means the original session was emptied, so it is not known which request the files belong to. It is `null` when no file is withheld.
+- Files requested in a message that was deleted in Slack are not listed, and downloading one gets `404`. `withheld` says why ([When a message is deleted](/integrations/slack-data#근거가-된-글이-지워지면)).
 
-To get only the files the agent handed over with its answer, read `sent_files` on the [turn](/reference/http-api/messages-and-turns/getSessionTurn). For an item whose `state` is `ready`, call [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile) with its `id`. Files a person attached to the message are in `files` on the same turn, and download the same way. To upload files, see [Attachments](#attachments).
+To get only the files handed over with an answer, take the `id` from `sent_files` in the [turn](/reference/http-api/messages-and-turns/getSessionTurn) and call [`GET /v1/sessions/{id}/files/{file_id}`](/reference/http-api/sessions/downloadSessionFile). Files a person attached are in `files`.

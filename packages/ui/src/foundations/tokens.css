@@ -116,7 +116,7 @@
     --werft-color-person: #e6e6e9;
     --werft-color-person-foreground: #4b4b52;
     /* A small character's tile: this much of its own colour over this. */
-    --werft-character-tint: 18%;
+    --werft-character-tint: 26%;
     --werft-character-ground: #ffffff;
 
     /* What a person wrote in a conversation; an agent's words have no ground. */
@@ -529,7 +529,7 @@
 
       --werft-color-person: #34343a;
       --werft-color-person-foreground: #c3c3ca;
-      --werft-character-tint: 13%;
+      --werft-character-tint: 30%;
       --werft-character-ground: #1c1c20;
 
       --werft-color-bubble: #2b2b2f;
@@ -657,7 +657,7 @@
 
     --werft-color-person: #34343a;
     --werft-color-person-foreground: #c3c3ca;
-    --werft-character-tint: 13%;
+    --werft-character-tint: 30%;
     --werft-character-ground: #1c1c20;
 
     --werft-color-bubble: #2b2b2f;

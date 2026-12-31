@@ -1,50 +1,45 @@
 ---
 title: "Use agents in Slack"
-description: How members mention agents, DM them, answer approval cards, and stop tasks in Slack
+description: "Give an agent work in Slack channels, threads and DMs, read its progress, stop it and approve requests."
 ---
 
-Members can call agents from Slack channels, threads, and DMs, follow progress reports, and answer approval cards. For setup and edge-case rules, see [Connect and configure Slack](/integrations/slack).
+Mention `@agent` in a channel it is in, and it answers in that message's thread. [Link your Slack account](/my-account#slack) first. To install the app and connect channels, see [Connect and configure Slack](/integrations/slack).
 
-## Before you begin
+## Call an agent [#call-an-agent]
 
-1. The agent has a Slack app installed and a channel connected ([Connect and configure Slack](/integrations/slack)).
-2. Your Slack account is linked to your Werft web account ([Link a Slack account](/my-account#slack)).
-3. The response server is enabled ([Response server](/run-server/self-hosting/reference/configuration#대화-런타임)). On an install without one, the agent opens a session to answer a call ([Turn it on and off](#turn-it-on-and-off)).
+- **Channel**: mention `@agent`. Editing a message you already posted to add the mention also gets one answer.
+- **Thread**: what you write in the thread of open work goes to the same session, without a mention.
+- **DM**: write 1:1 in the Slack app's Messages tab. It is the same conversation as your [one-to-one conversation](/agents/dm) on the web. The agent's **One-to-one conversations** must be on.
+- **Emoji and menu**: put an emoji on a message, or pick from its ⋯ menu ([Ask with an emoji or the menu](#emoji)).
 
-## Call an agent
+A short chat cannot use MCP servers or skills. For work that needs tools, such as sorting inquiries, making a report or changing code, ask the agent to start a new task.
 
-- **Channel**: Mention `@<agent-slug>` in a connected channel. If channel **Use** is off, mentions are ignored.
-- **Edited messages**: If you edit a message you already posted to add `@agent`, the agent still answers once. Editing a message that had `@agent` from the start does not make it answer again.
-- **Thread**: Replies post in the mentioned message's thread under the agent's name. Follow-ups in an open task thread go to that session, except messages that mention only other agents or bots, unless they come right after the agent's question. While the task is still opening, a follow-up waits for it; if it has not opened after 10 minutes, one line in the thread says the message was not delivered and asks you to send it again. A line only you see (a refusal, a command's answer) to a new mention in a channel shows in the channel, not under the thread; to a mention inside a thread it shows in that thread.
-- **Asking how a session is going**: When you ask in the thread of an open session, the answer uses only what you can see. Members who linked their Slack account, can use the agent, and can see the session are answered from the thread and from how the session is going. Everyone else in your organization is answered only from what is already posted in the thread. An answer to several people at once uses only what all of them can see.
-- **DM**: Write 1:1 in the Slack app's Messages tab. Requires **One-to-one conversations** enabled and a linked Slack account. Answers post right in the DM. Work you ask for is done in the thread of your message, and its results and questions also show once in the DM. It is the same conversation as your [one-to-one conversation](/agents/dm) on the web.
-- **Emoji**: Where the app's emoji and menu permissions (`reactions:read`, `commands`) are approved, you can ask by putting an emoji on a message in a channel or a DM, or from the message's ⋯ menu ([Ask with an emoji or the menu](#emoji)).
-- **Attachments**: A message with files is handled just as it would be without them. A task reads the files attached to a message that calls the agent, to a DM, and to messages in the thread of open work ([Attachments](#files)).
-- **Start a work session from chat**: Short chat turns do not load MCP servers or skills. For work that needs tools, such as gathering customer inquiries, making a sales report or changing code, ask the agent to start a task. For example: `@agent start a new task: count last week's inquiries by type and make a spreadsheet`
+For example: `@agent start a new task: count last week's inquiries by type and make a spreadsheet`
+
+When the agent asks you something back, answer in the thread without a mention. Mention it if you already answered once, if 7 days have passed, or if someone else is answering.
+
+When you ask in a thread how the work is going, the answer uses only what you can see.
 
 ## Ask about other channels [#other-channels]
 
-In a short chat you can ask an agent about messages in other channels. For example: `@agent sum up last week's login questions in #support`
+In a short chat you can ask about messages in other channels. The answer says below it where they were read.
 
-- **Public channels the agent is in**: It reads past messages over a period. It first reads as far back as the workspace setting says, and goes on to earlier ones when it needs more. It does not read replies inside threads.
-- **Public channels it is not in**: Where the app's permission to search public channels (`search:read.public`) is approved and the workspace's **Public channel search** is on, it searches them by words and answers. It searches only when a person called it in Slack. Otherwise it does not read them; invite the agent to the channel, and it can.
-- **Private channels**: Ask in a DM with the agent. It answers only someone who is in that channel now, and the agent must be in it too. Asked in a channel, it does not tell what is in another private channel.
-- **Channels it does not read**: Channels shared with another organization, channels whose sharing it cannot confirm, and channels where the agent is off. Messages by guests and people from other organizations are left out.
-- **Asked in a channel with guests or people from other organizations**: It does not answer there from other channels, nor when it cannot tell whether such people are in the channel.
+For example: `@agent sum up last week's login questions in #support`
 
-An answer that read other channels has one line under it saying where. For example: `Read: #support (last 7 days)`
+| Channel | How it is read |
+| --- | --- |
+| Public, with the agent in it | Reads past messages over a period, but not replies in threads |
+| Public, without the agent | Searches by words where **Public channel search** is on. Otherwise invite the agent |
+| Private | Ask in a DM with the agent. Both you and the agent must be in the channel |
+| Shared with another organization, or with the agent off | Not read |
 
-A routine made from an answer that searched shows where on its start card and its page, such as `Made from posts found by search: #product (Dec 3)`, and its answers say where the posts were found. So do the answers of reminders and waits set in such an answer. What is made later in the same conversation says `Made in a conversation where search found posts in: #product (Dec 3)` instead. Once a person edits and saves the routine's instructions, the line is gone.
+Messages by guests and people from other organizations are left out. Asked in a channel with such people, the agent does not answer from other channels. Right before posting, it checks again whether the answer may be shown there, and does not post it when that cannot be confirmed.
 
-Right before posting, the channels read are checked again. If it cannot be confirmed that they may be shown there, a line asking you to ask again is posted instead of the answer.
-
-Task sessions do not read other channels. To hand over work based on them, ask in a short chat first, then start the task. An answer that read more than 256 messages cannot start or propose a task. The agent says why, so ask again about fewer channels or a shorter time.
-
-Each time a task started that way posts to Slack, whether what was read may be shown there is checked again. If it may not, or that cannot be confirmed, the message is not posted, and one line in the thread, left once, says the work can be followed on the web. The task goes on, and the messages and questions not posted are in the console. Once the place is fine again, later messages are posted there.
+Task sessions do not read other channels. Ask in a short chat first, then ask it to start a task from the answer.
 
 ## Ask with an emoji or the menu [#emoji]
 
-An emoji on a message is the same as mentioning the agent in that thread. Permissions, budget, the linked Slack account, and the rules for guests and people of other organizations apply as they do to a mention. Whoever puts the emoji on is the one who asks, not the message's writer, and the message is passed on only as something to read.
+It is the same as if the person who put the emoji had mentioned the agent in that message's thread. Permissions and budget are judged the same.
 
 | Emoji | In the message's ⋯ menu | What it does |
 | --- | --- | --- |
@@ -54,194 +49,72 @@ An emoji on a message is the same as mentioning the agent in that thread. Permis
 | 🛑 | | Stops the work. Put it on the progress message or on the message that asked |
 | 🔔 | | Tells whoever put it on, by DM, when the work is done. Put it on the message that asked |
 
-The menu names follow the agent's **Reply language** setting, not the reader's language, and are in English for an agent with no language set. A Slack app has one name for each menu item, so it cannot differ from person to person.
-
-- **Where it answers**: In the message's thread. If work goes on there, it goes to that work.
-- **Once only**: The same emoji on one message is one job, however many people put it on, even if it is taken off and put on again, or asked for once more from the menu. Taking an emoji off does not stop the work.
-- **One answer too**: Only the agent you hand a message to answers it. An answer or a proposal that an agent nobody called was still writing is not posted. When an answer was already posted before you handed the message over, asked for or not, it is not repeated. With nothing new to do, the agent says in a sentence or two that it is answered already and links to that answer; with something changed or left, it does only that. Earlier work that failed or was stopped does not count as an answer: the agent does what you handed over.
-- **More than one agent**: When two or more agents can be called in the channel, only the person who put the emoji on is asked which one should take it. If they do not choose within 5 minutes, or cannot be shown the question in that channel, they are also asked in a direct message. In a thread with open work, that work's agent takes it.
-- **Messages it does not read**: On a message written by a guest or someone of another organization, it reads nothing and tells only the person who put the emoji on.
-- **Told when it is done (🔔)**: When ✅ goes on the message that asked, a link to the result is sent once by DM; for work already done, right away. The DM says nothing of the result itself, and goes only to people who can see the channel as it is sent. 🔔 alone neither starts work nor goes on with it. When fewer people are let see the session on the web and it leaves the thread, no one is told, whenever the 🔔 was put on, and the agent takes its status emoji off the message that asked. Showing it to more people again changes neither.
-- **Never by emoji**: Answers to the agent's questions, and approvals of tools, pushes, deployments and merges, are given only by button or in words.
+Menu names are in the agent's **Reply language**, or in English when none is set. Taking the emoji off does not stop the work. With several agents in the channel, you alone are asked which one. Approvals and answers to questions cannot be given by emoji.
 
 ## Attachments [#files]
 
-Work sessions read the files attached to a message that calls the agent, to a DM, and to messages in the thread of open work, answers to the agent's questions included. Files that merely pass by in a channel are not taken. A short chat does not open files; it starts a task when one has to be read.
+A task reads files attached to the message that calls the agent, to a DM and to messages in its thread: up to 20 files a message and 64 MB a file, of any kind. It opens a file from an earlier message in the thread when you ask it to.
 
-- **What it takes**: Files of any kind, Excel, Word, PowerPoint, CSV and archives included. Up to 20 files a message and 64 MB a file.
-- **Files of earlier messages**: Ask for one, as in "look at the spreadsheet above", and it opens a file attached to an earlier message of the same thread. It opens none it was not asked about. A task's list of attachments has the files of the message that asked for the work, of the messages that followed it, and of the answers to its questions.
-- **When it cannot**: For a file that is too large or could not be fetched, the task is given its name and the reason, and the agent says so in its answer. The session's screen in the web console always shows both; the "Werft" line in Slack shows only how many files it couldn't read, and says nothing when the app has no permission to read files.
-- **Permission**: The app needs its permission to read files (`files:read`) approved. Until then only the files go unread, and the answer says so.
-- **Other organizations and guests**: A file attached to a message from someone of another organization is not opened, and the answer says so. One attached to a guest's message is opened only where that guest's messages are read. A file is not opened either when Slack does not confirm whose message it is attached to.
-
-A file is kept in its session's storage, seen only by those who can see the session. See [Slack data handling and storage](/integrations/slack-data) for where it is kept and when it is deleted.
+A file it could not read is named in the answer with the reason. It does not open files attached by people from other organizations. Only people who can see the session can see its files.
 
 ## Getting files it made [#sent-files]
 
-Ask for a spreadsheet or a document, and the agent picks the files to hand over and posts them in one message right under its answer. Files it did not pick are not posted. A file it made again goes under the new answer, and the earlier one stays as it is.
+Ask for a document, and the file is posted right under the answer: up to 10 files an answer and 64 MB a file.
 
-- **Number and size**: Up to 10 files an answer and 64 MB a file. With more than 10, the agent posts them in one archive, or says in its answer how many it left out and that you can get them in the session.
-- **Forms it can post**: Excel, Word and PowerPoint (`.xlsx`, `.docx`, `.pptx`), PDF, text and CSV, zip, tar and gzip, images, video and sound. The form is told by the contents, not the name. A file that is locked or broken, or that could not be opened to be checked, is not posted.
-- **Secret values**: Before posting, the file's name and contents are searched for the secret values given to the session and for anything that looks like a key or a password, and a file that has one is not posted. Words inside images, video and sound are not searched, and a value of a form the rules do not know is not found.
-- **Where it posts**: Only in the thread its answer goes to, and not when the answer is held back. In a [channel shared with another organization](/integrations/slack#shared-channels) it posts files only while **Upload files** is on. While that is off, or while the sharing cannot be confirmed, the agent says in words what files it made, and its answer is followed by how many there are and a **Get the files in Werft** button.
-- **After an emergency stop, or once the session is hidden**: Files not posted yet are not posted, and the thread is not told. The session's screen in the web console shows the names of files an emergency stop held back, and the reason. Lifting the stop does not post files made before it. Ask again after that, and they go under the new answer.
-- **When it cannot**: Under the answer it leaves only how many files could not be posted, with a link to the session. The session's screen in the web console shows the names and reasons. A file that may or may not have reached Slack is not posted again, and the note says so.
-- **Permission**: The app needs its permission to post files (`files:write`) approved. Until then it posts only the answer, and the files stay in the session.
+It can post Excel, Word and PowerPoint files, PDF, text and CSV, archives, images, video and sound. A file that is locked, or that could not be opened to be checked, is not posted. Get such files in the session, from the link under the answer.
 
-Hiding or deleting a session leaves the files already posted in Slack. Delete them in Slack.
+In a [channel shared with another organization](/integrations/slack#shared-channels), it posts files only while a manager has **Upload files** on.
 
-## App Home tab [#app-home]
-
-Open the agent's app in Slack and its **Home** tab shows the work you gave this agent and your linked accounts on one screen. It is a tab, not a message, so no DM is opened and no model is called.
-
-- **Waiting for you**: Questions and permission requests that need your answer. They come from work you asked for, questions that mention you, and requests whose asker has left the workspace. Click **Answer** to answer in a window. A request that can't be answered in Slack has **Open on the web** instead. [Notices about MCP server accounts](/agents/mcp-servers#mcp-notice-places) are listed here too.
-- **In progress**: Work you started that is not over. Click a title to go to its thread, or to its [code channel](/integrations/github-work#code-channel) if you moved it there. Work you may stop has a **Stop** button. For [work done with your account from a channel thread](/agents/mcp-servers#slack-account-card), the title opens the session on the web, and you stop it there.
-- **Scheduled work**: The [routines](/autonomy/routines) you made, and the [reminders](/autonomy/waiting-and-handoffs#look-back) you asked for. The people who may **Pause** a routine, **Turn back on** a paused one, or **Turn off** a reminder are the same as in the web console. A button you may not use is not shown. A reminder that was turned off cannot be turned back on.
-- **Linked accounts**: Your linked Slack and GitHub accounts. Click **Manage** to link or unlink them. Other accounts, such as MCP servers, are linked and unlinked on the web.
-- **Connected channels**: The public channels connected to this agent and turned on. The first 20 are shown; the rest are counted. Anyone in the workspace can open the tab, so private channels are not shown. Code channels opened for a task are not shown either. **Add to a channel** opens the agent's **Slack** page in the web console.
-
-Each list shows up to three rows, and **Show all** opens the rest. An empty list is left out. Work you gave in a private channel appears once Slack confirms that you are in that channel, and for work moved to a code channel, in both channels. If that can't be confirmed, a line under the lists says that some work is missing. Work you gave another agent is on the Home tab of that agent's app. Work an agent [handed to another agent](/autonomy/waiting-and-handoffs#handoffs-in-slack) is not listed under **In progress**. Its permission requests are on the Home tab of the app of the agent doing it, with **Open on the web**.
-
-Your work and accounts are shown only to you, once you are a workspace member whose Slack account is linked to Werft. Werft checks who you are each time it draws the tab and each time you press a button. A member who has not linked an account sees the agent's introduction, how to call it, and a **Link** button. Guests, people from other organizations, and anyone Werft could not check see the introduction, how to call the agent, and the connected channels. Where the agent can also be called with emoji, how to call it lists them with what each does.
-
-The tab shows in the opener's Werft language. Someone who has not linked a Slack account sees the language set in the agent's settings, or the server's default language.
-
-An existing Slack app shows the Home tab only after the API sends its app manifest again. On start, the API sends the manifest again on its own to every app whose event list changed (the workspace's Slack configuration token must still be active). Until then, the Home tab does not appear.
-
-What unlinking changes is in [Your account and connections](/my-account#unlink).
-
-## Starter questions [#starter-questions]
-
-When you first open a direct message with an agent, Slack shows three starter questions. Click one and it is sent as if you had typed it.
-
-Werft writes them from the agent's role alone, or from the agent's description when there is no role, in the language of that text. It does not use instructions, skills, repositories, or anything from channels. When you change the role or description, Werft writes new questions and sends them to Slack within a few minutes. If neither changed, nothing is written again. There is nothing to set up.
-
-The questions are written once by the model the agent uses to judge short conversations, and the cost comes out of the agent's budget. If the budget is 0 or the model can't be reached, there are no starter questions and Werft tries again an hour later. Direct messages work the same without them.
-
-## Thread commands [#thread-commands]
-
-Mention the agent (or write directly in a DM) with a single `!` command to run it immediately without creating a turn. Leading/trailing whitespace and letter case are ignored; extra words (`!help check deploy`) are treated as a normal message. Disabled channels, bots, and Slack Connect users are not treated as commands.
-
-- **`!help`**: Shows available commands only to you (no linked Slack account required), including stop words for an agent that answers when called. Example: `@agent !help`
-- **`!status`**: Shows only you what is going on in the thread. It creates no turn and does not touch running work. In a task's thread, only someone who can read its session sees the status: the running turn and waiting messages, approvals waited on, a cut-off turn, a stop or pause, a retry in progress, and whether the thread is muted. Someone with a linked account that cannot read the session sees only `You can't see the status of this task.` Someone with no linked account is shown how to link one, and someone from another organization is told the command is for members only. In a thread with no task, it says whether the conversation is writing an answer or waiting its turn. Example: `@agent !status`
-- **`!restart`**: [Starts the thread's work over](/sessions/start#restart). Only someone who can stop the session can use it. Anyone else, and anyone who uses it in a thread with no work, sees a notice only they can see. The line saying the work started over is posted once, in a muted thread too, with **Wait again** beside each wait that ended. Anyone who can write to the session can press it, and the turns that carry the work on then run with that person's permissions. The agent forgets the conversation so far and the saved working files stay as they are. The running turn stops, and waiting messages are not processed. A task that has not started yet is closed instead. Example: `@agent !restart`
-- **`!mute` / `!unmute`**: With `!mute`, the agent stops posting in the thread. It keeps reading and working, tells the thread only if the work fails, is cancelled or needs an answer, and leaves the results on the web. While it has no work going on there, it does not even judge whether to answer a message in a muted thread that does not mention it. The thread is told once when it changes. In a task's thread, only someone who can write to its session can use it. In a channel thread with no task, the conversation's answers, its task proposal cards and its routine draft cards are not posted. `!unmute`, or a person mentioning the agent with a request, makes it answer again. A bot's mention or a mention the decision refused does not. Example: `@agent !mute`
-  - Still posted in a muted thread: a turn or mention that failed for good or ended with an unknown result; whatever needs a person to go on, such as approval and question cards and the line saying a person is needed; the line saying no one may answer a request; the lines saying part of the work is missing from the saved copy, was rolled back to an earlier one, or could not be saved because storage is full; the notice before a task's session is deleted; the line saying a worker shut down without saving the work; and, in a conversation thread, the line saying a follow-up was cancelled. Each is told once. A card is posted once, is not chased, and is edited to its ended state once answered.
-  - A refusal only its requester sees (pressing an approval button without the right to answer, a budget or call limit) still shows in a muted thread.
-  - Not posted: answers and progress lines (waiting its turn, running late, trying again). Progress lines already posted are edited when the thread is muted to "Progress updates are off because this thread is muted. Use !status to see where things stand.", and so is a task thread's progress message. Unmuting before that edit goes out leaves them as they were. See the hidden state with `!status` or on the agent's **Conversations** screen in the console. A stop made by a person in the thread gets no extra line.
-- **Unknown command**: A single unrecognized `!` word (such as `!stauts`) starts no work and shows only to you: ``Unknown command. Run `!help` to see available commands.``
-- **Continue with a bare mention**: In a task's thread whose turn was cut off, mentioning the agent with nothing else is the same as pressing **Continue** on the cut-off notice. The turn's input runs again from the last save point, and the notice says `Carrying on with it` in place of the button. Only one turn is made, whichever of the button, a mention or the web comes first. With no cut-off turn, or in a stopped or paused session, nothing happens, as before. If the cut-off turn's message was changed or deleted, it does not go on, and whoever asked is told. Changes and deletions that Werft has seen are taken into account. A change made while Werft was off may not be. Example: `@agent`
-- **Ask to hide**: Write only "hide this conversation" in the thread to get a confirmation, shown only to you, where you pick a reason. **Ask to hide** sends it to the owners, and **Cancel request** under the answer takes it back. Only the person who started the thread can ask. With other words around it, or said another way, it is read as a normal message. [When a conversation is hidden or deleted](/integrations/slack-data#대화를-숨기거나-삭제하면) says what changes. Example: `@agent hide this conversation`
+<Callout type="warn" title="The secret check cannot find everything, and posted files stay in Slack">
+  Before posting, files are searched for the session's secret values and for anything that looks like a key or a password. Words inside images, video and sound, and values of a form the rules do not know, are not found. Hiding or deleting the session leaves posted files, so delete them in Slack.
+</Callout>
 
 ## Replies and task reports
 
-- **Status emoji**: The message that asked shows where the work stands as one emoji, and the earlier one is taken off when that changes. 👀 working, 🙋 waiting for an answer, ✅ done, ⚠️ not finished. Nothing is left on a message the agent decides not to answer or on work a person stopped. An emergency stop of the channel takes 👀 off, and none is put on while it holds. The same emoji put on by a person is never taken off.
-- **Task proposals**: A task the agent proposes unasked (with a **Start** button) is posted only while **Propose first** is on and the channel's **Listens to** setting is not **Mentions only**. In a **Mentions only** channel the agent answers replies in threads it took part in, or stays quiet, but never posts a proposal ([Proposals from the agent](/autonomy/proposals)).
-- **Replies and wait notices**: Replies carry the footer `AI agent · Werft · Requested by <name>`, and a `See progress` link when there is a progress message. A reply someone asked for is shown in full from the start, however long. Slack may fold a long routine report or something the agent says first. A request answered right in Slack that has to queue posts one wait notice at 10 seconds. Past 2 minutes, or when a failed answer is tried again, that notice changes its words, and it is deleted once the answer is there. When work handed to a session has not started after a minute, the thread says "This is taking a while to start. It begins as soon as it's ready" until it starts; in a thread with a progress message, that message says so instead. When workspace tools were not used because the channel is externally shared, a guest asked, or that could not be confirmed, a line under the answer says they were not used. Only the person who asked sees why, and the session record in the console keeps it. A turn nobody asked for keeps it in the record only.
-- **Answering a question back**: When the agent asks something back about a request, the person who made it can answer in that thread without a mention. In a channel, a question the work cannot go on without mentions that person. Even a bare repository name carries on with the original request. If the answer cannot be taken because of the budget or the model connection, the thread is told why, once. This holds for the first answer while the last message the agent wrote in the thread is the question, even if others wrote in between. If someone else answers, or the question was already answered once, mention the agent and say it again. A question about work the agent handed to another agent is different: even after someone else answered and the agent said it waits for the person who first asked, that person can still answer without a mention. A mention is also needed when the question is more than 7 days old, when the thread got more than 200 messages in the 7 days before the answer, and when the thread is muted.
-- **Connect card**: When a mention cannot start work because a GitHub connection is missing, the thread gets one connect card. It says what is missing and who can connect it, with a **Connect in the console** button. No GitHub App on the repository points to a workspace owner (the workspace GitHub page); no repository chosen for the agent points to an agent manager (the agent's **GitHub** page); a cause that cannot be told points to either (the agent's **GitHub** page). Mention the agent again once it is connected. A start the workspace repository ceiling refuses still tells only the person who asked, in one line.
-- **Progress message**: Each task keeps one message and edits it. Its first line shows the current step, such as `Step 4 of 6 · Run all tests`, and opens into the steps done and the steps left. The agent writes the steps' names, `What changed`, and `What I found`. The Werft line under them shows the status and time, such as `In progress · Updated 2:31 PM`. A long `What changed` or `What I found` is cut to one line ending in `…`. While the work is blocked or waits for an answer, the steps left are not listed. Once it ends or stops, only the steps done stay. The first line is then `All 6 steps done` when every step is done, and one such as `3 of 6 steps done` when the work was stopped partway. When the work finished but the agent did not mark every step done, the line gives no number and says only `Steps done`. Quick work has no steps. A thread opened from the direct conversation on the web shows the same steps. When the agent has worked for more than 3 minutes without writing it anew, Werft reminds the agent to; while one long command runs, the reminder waits until it ends. To read all of it, open the `update_progress` tool call on the session in the web console. Edits notify nobody. The same line says whose answer or approval it waits for, or that it waits on the model provider's limit or a lost connection. Where it is not confirmed that only the company's members read the thread, such as a channel shared with another organization, no person is named.
-- **Notices that are over**: A message that leaves someone something to do, such as one saying the work was cut off or paused, changes to its result and loses its buttons once that is settled, on the web or anywhere else. It adds `Carrying on with it` when the work goes on, which becomes `Carried on and finished` once a turn after it completes, or `Carried on, then stopped partway` if it failed or was stopped. It adds `You no longer need to do this` when nothing is left to do. A message that says the agent is waiting or trying again is deleted once that is over.
-- **Work closed for inactivity**: No new message goes to the thread. Only the progress message's line changes to `Closed`, and the reason is on the session in the web console.
-- **Today and tomorrow**: The agent reads "today" and "tomorrow" in a request in the time zone of the Slack profile of whoever asked. For a request made on the web, that is the linked Slack account's time zone. A routine's runs go by the time zone set on the routine. When the time zone is not known, UTC is used.
-- **Work stopped or ended away from the thread**: Pausing, ending or closing a task, or stopping its current turn, from the console or the API is told once in the task's thread, muted or not. A pause says it goes on only once resumed in the session on the web. A stopped turn says to write here to go on, unless a waiting message starts right away. Nothing is told when no turn was running, or when a task already told as ended is closed without having worked again. The person's name is shown only where the thread is known to be read by company members alone, and left out in a channel shared with another organization, one with guests, or one that cannot be told. Work stopped because a member was disabled is told without a reason or a name. A channel's emergency stop posts only its own line.
-- **Work shown to fewer people**: When a channel thread's task is changed on the web to anything narrower than the team, the thread gets one line that the conversation ended, and the task goes on only on the web. Mentioning the agent there again opens a new session ([details](/sessions/start#공유-범위)).
+The message that asked carries the current state as an emoji: 👀 working, 🙋 waiting for an answer, ✅ done, ⚠️ not finished.
 
-Choose each channel's **Report mode** under **Channels** on the agent's **Slack** page, from the menu (⋯) in its row > **Channel settings**. **Default** uses **One progress message**, as DMs do. On an install with no response server, where the agent opens a session to answer, it is **New message per step**.
+Work has one **progress message** in its thread, edited as its steps change. The first line is the current step; expand it for the steps done and left. It also says whose answer it is waiting for. For more, open the session from the link under the answer.
 
-| Report mode | Posted in the thread |
-| --- | --- |
-| New message per step | Each finished turn's reply and each failed turn's failure notice |
-| One progress message | One status message edited in place, plus completion, needs-input, and failure reports |
-| Notify only | One `Started working` line plus completion, needs-input, and failure reports |
-
-In every mode, when the agent's background work finishes after its turn ended, its answer is posted as a new message. See [Task reports](/integrations/slack#task-reports) for details.
+Stopping or ending work on the web is also told once in the thread. How a channel gets reports is set in [Connect and configure Slack](/integrations/slack#task-reports).
 
 ## Stop a task [#stop]
 
-The **Stop** button on the progress message, the stop button Slack shows, and the [🛑 emoji](#emoji) interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent that answers when called, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
+Press **Stop** on the progress message, put 🛑 on the message that asked, or write only `stop` in the work's thread. The running work stops and queued messages are cancelled.
 
-- **Who can stop**: Anyone who can go on with that session, judged the same as the web's interrupt. Someone who may not is told so alone and the work goes on; their message does not become its input.
-- **What is cancelled**: When someone who can control the session stops it (whoever started it, the responsible team, agent managers, or workspace owners), every queued message is cancelled. When anyone else who can use the agent stops a public channel's session, only the queued messages they sent are cancelled. A cancelled message does not run by itself later; [the agent is told of it](/sessions/waiting-and-resume#stopped) with the next message. If other requests remain and the task goes on, the notice in the thread says so. If none remain, it says that only what was running stopped, and that something else can start the task again.
-- **Session stays open**: Mention the agent and tell it to go on to continue; a message without a mention does not start it. When someone who can control the session stopped it, neither does input no person sent, such as a CI result or an answer that had come back from handed work, which [goes to the agent](/sessions/waiting-and-resume#stopped) with your next message. If someone who can control the session stops it before the first turn started and nothing is left to continue, the task closes immediately.
-- **Stopped or paused threads**: Mentioning the agent in a stopped session thread restarts it if the sender can control the session, attaching up to 50 unmentioned human replies posted while stopped as reference context on the first human turn. Sessions paused by emergency stop must be resumed on the web after the stop is lifted. While a workspace owner has emergency-stopped the whole workspace, no thread of the workspace takes a new request and the channel shows one line saying so; after the stop is lifted, stopped sessions still need a person to resume them on the web console .
+Anyone who can write to the session can stop it. When that is not the person who started it, the responsible team, an agent manager or an owner, only the queued messages they sent are cancelled.
 
-The progress message then says who stopped it and when. When a denied tool permission stopped it, it says that the request was denied instead. In a channel's thread it also says to mention the agent to go on. The agent's `What changed` and `What I found` stay. The first line changes to one such as `3 of 6 steps done`, and the step it was on and the steps left are not shown. When someone who cannot control the session stops it, only what was running stops, and something else can start it again.
-
-If it stopped before its first answer, with nothing saved, your next message mentioning it starts it in a new context. The agent says in one line that the earlier attempt was cut off, reads the thread and answers; the request that stopped never runs again by itself ([Stopped before its first answer](/sessions/lifecycle#turn-states)).
+The session is not closed. To go on, mention the agent and tell it to continue. A session stopped by an emergency stop is resumed on the web after the stop is lifted.
 
 ## Answer approval cards [#approvals]
 
-When work waits on a tool permission or question, a message appears in the thread. Its first line says who is asked and what. Linked users authorized on the session answer it .
+When a tool permission or a question comes up, a card is posted in the thread, and its first line calls whoever should answer. Only people who linked their Slack account and could answer the same request on the web can press it.
 
-The first line calls the person who started the session, or whom the agent chose. A tool permission card also has a web link and expiry time; if the session pauses while it waits and the deadline moves later, the card changes to the new one.
+- **Tool permission**: press **Allow** or **Deny**. If the text is cut, read it all with **See all** first. [A denial stops the work at once](/sessions/waiting-and-resume#denial), and it goes on from what you write next in the thread.
+- **Question**: press a choice, or answer in your own words in the thread.
 
-| Request type | Actions on the card |
+With no answer the session pauses, but it is not closed. Answer on the card later and it goes on. Who is called again, and when, is in [Waiting sessions and carrying on](/sessions/waiting-and-resume#who-is-called).
+
+## Thread commands [#thread-commands]
+
+Mention the agent and write one command only. In a DM, leave the mention out. With other words added, it is read as a normal message.
+
+| What you write | What it does |
 | --- | --- |
-| Tool permission | Shows a one-line summary and collapsible raw input with **Allow**, **Deny**, and (when the engine suggests a rule) **Allow for session** |
-| Question | Choice buttons for up to 5 options, or an **Answer** modal (over 10 questions or 100 choices link to the web console). Answering in words in the thread works too |
+| `!help` | Shows you alone the commands you can use |
+| `!status` | Shows you alone what is going on in this thread |
+| `!mute`, `!unmute` | Stops answers in the thread, and allows them again. The work goes on, and failures or a need for a person are still told |
+| `!restart` | Forgets the conversation and [starts over](/sessions/start#restart). Only people who can stop the session can use it |
+| Only the mention | Carries on cut-off work from the last save point |
+| `hide this conversation` | Lets whoever started the thread [ask an owner to hide it](/hidden-conversations) |
 
-- **Question**: Press a choice or answer in your own words in the thread. The question stays as it was, and who decided what takes the place of the buttons. If you ask for something else instead, that is done first, and one line under the answer points to the open question.
-- **Tool permission**: Press **Allow** or **Deny**. A denial stops the work at once, and it goes on from what you write next in the thread ([A denial stops the work](/sessions/waiting-and-resume#denial)). What decides what the call does and to what, such as a file path or a pull request number, comes before any long text. A card too long to show everything has **See all**: it opens the whole request in a window, where you can answer it. When the window cannot hold it all either, it links to that request on the web.
+## App Home tab [#app-home]
 
-Only linked Slack users who are authorized to answer that session on the web can use card buttons.
+Open the **Home** tab of the agent's app in Slack to see the questions and approvals waiting for you, the work you asked for, your routines and reminders, and your linked accounts on one page. You can answer, stop and turn things off there. For work given to another agent, open that agent's Home tab.
 
-Once resolved (in Slack or on the web), buttons are replaced with the outcome (`Allowed · @name` or `Allowed on the web · @name`). Free-text answers show `Typed answer` in the thread rather than the text itself. Interactions arrive at `/v1/slack/interactions/{agent_id}` and verify the signing secret and 300-second timestamp window.
+Anyone in the workspace can open this tab, so its list of connected channels has public channels only. Work you asked for in a private channel shows only while you are in that channel.
 
-When the person who asked is away, the agent may ask someone else who wrote in the thread. It decides whom from the conversation; who may answer does not change.
+## Read next
 
-After 5 minutes without a reply (or immediately if slots are full and another task is waiting), the task pauses with a notice. After four hours with no answer the same thread calls the agent's managers, and once a day after that both whoever asked and the managers ([Who is called, and where](/sessions/waiting-and-resume#who-is-called)). Even after expiry, the session stays open: answer on the card or mention the agent (treating the pending request as denied) to resume. Mentions sent while waiting are queued and run after the answer ([Approve and answer from the inbox](/sessions/waiting-and-resume)).
-
-## Turn it on and off
-
-How managers control where an agent responds in Slack:
-
-- **Answering when called**: On an install with a [response server](/run-server/self-hosting/reference/configuration#대화-런타임), every agent answers as soon as it is called. There is nothing to choose. On an install with no response server, agents open a session to answer a call. An install that removes a response server it was using has to [lower its agents through the API](#no-response-server) before they open sessions again.
-- **Disable one channel**: Turn off the switch in the channel's row under **Channels** on the agent's **Slack** page. A channel set to `listen: off` shows as off; turning it on again saves `mode: on` and `listen: free`, so it listens to **Every message**.
-- **Remove a deleted channel**: A channel deleted in Slack shows as **Deleted** in the list. **Remove** in its row takes it off the list. What the agent answered there and the channel's sessions stay.
-- **Emergency stop**: Under **Channels** on the agent's **Slack** page, choose **Emergency stop** from the menu (⋯) in the channel's row to stop running work immediately and disable the channel. **Lift the emergency stop** in the same menu lifts it. Current members of a private channel can also lift an emergency stop with a reason.
-- **Workspace emergency stop**: A workspace owner stops the whole workspace with **Emergency-stop every agent** under **Workspace settings > Basics > General**. Once stopped, Slack takes no new requests either. The channel, and a DM from someone who may use the agent, shows one line: "A workspace owner emergency-stopped this workspace. It takes no new requests until the stop is lifted. Contact a workspace owner". Approval and question cards that were waiting close as "Cancelled: the workspace was emergency-stopped" (an agent stop keeps its own "the agent was emergency-stopped" wording), and answering a closed card says "This request was cancelled by the workspace's emergency stop". It holds until a workspace owner clicks **Lift stop** in the same place. Even then, stopped sessions must be resumed by a person on the web console.
-- **Slack posts under an emergency stop**: Whether the channel, the agent or the workspace is stopped, nothing new is posted: no answers, no finish notices or DMs, no lines for handed-on work. None of it is posted by itself after the stop is lifted either. Progress lines, lines for handed-on work, approval and question cards, and waiting notices that are already up are edited in place. The notice that says it is stopped, and the one line that says a request that had not started was cancelled, still go out. When the agent or the workspace is stopped, a one-line answer to what a person just did, such as a notice that their request was not taken, goes out too; when the channel is stopped, it does not. A line that only the person who pressed a button sees is shown under a stop of the channel too. A stop of the channel also holds back the DMs about that channel's work, while DMs about the agent as a whole, to its managers and to whoever published it, still go out. What was not told is in the session in the console. For work moved to a [code channel](/integrations/github-work#code-channel), stopping either the original channel or the code channel applies the same rules in both, and when both are stopped, both stops have to be lifted. Stopping the code channel leaves the original channel's other threads as they are. A code channel not opened yet when the stop comes is not opened. [Work done with your account from a channel thread](/agents/mcp-servers#slack-account-card) stops and is released together with that thread's work. If you had not been asked yet whether to use your account, you are not asked after the stop is lifted, and work you allowed that had not started does not start. When the stop kept a post of that work from the thread, its session in the console says so. After the stop is lifted, ask in that session and the agent posts it anew. Operational notices the Werft Notifications app sends to owners go out as usual.
-- **Disable DMs**: Turn off **One-to-one conversations** on the agent's **General** page (workspace owner or agent manager only). Applies to both web console DMs and Slack DMs.
-
-### An install that removed its response server [#no-response-server]
-
-With the response server gone, an agent that answered when called cannot answer a mention or a DM. To have it open a session instead, remove the response server first. About 3 minutes 20 seconds later, call `POST /v1/agents/{id}/slack/conversation/rollout` (body `{"rollout": "off"}`) for each agent with a workspace owner's web session. An agent lowered while a response server is still there is raised again by itself. Lowering cancels conversation turns that have not started. The console has no such setting. When you add a response server again, the agents answer when called by themselves with Propose first off, so turn it on where you want it.
-
-## When an agent is first invited to a channel [#channel-introduction]
-
-When a person invites an agent to a channel or picks the channel in the console, the agent posts one introduction there, once per channel. A home channel is no different. It does not post when a bot did the inviting, or in a channel with a guest or someone from another organization (Slack Connect). It does not post for an agent not yet moved to answering when called (an install with no response server) either, except for a new agent whose first day is not over. A private channel gets it after an agent manager approves the channel. If it cannot post within a day of the invite (of the approval, for a private channel), it does not post.
-
-- **A channel picked in the console**: When you save a channel's settings for the first time, or newly pick an existing channel as the home channel, the introduction is posted once the app is in the channel and the agent is published. For a private channel, that is after a person invites the app and it is approved. The day counts from when the app is in and the agent is published, so picking a channel and publishing days later does not let it expire. It is not posted for a channel that is off or listens to nothing, for direct messages, for a channel that already got a first greeting, or for a channel connected before this feature.
-- **The home channel's first greeting**: While a home channel's introduction is on its way or posted, the first greeting line is not posted separately. When the introduction ends without a post (nothing to say, the day passed, a guest is present, or the agent was not moved to answering when called), the first greeting is posted. If a guest leaves, it is posted then.
-
-- **One post**: One post goes at the top of the channel. It holds a greeting the agent wrote after reading the channel's name, topic and purpose and the people's messages since 7 days before the invite, or before the channel was chosen in the console (the latest 50 at most, never stored), and one to three tasks it could take on there. Each task has a title, a one-line goal and a **Start** button. If the agent has nothing to say or nothing to offer, nothing is posted.
-- **Language**: It is written in the response language fixed on the agent card. With none fixed, it follows the channel's messages; with no messages, the channel's topic, purpose and name, then the Werft language of whoever invited the agent, and English when none of these is known. Its buttons and lines are in the same language.
-- **Start**: The person who presses it opens that task's work. They need a linked Slack account and the right to start work, under the same rules as a [task proposal](/autonomy/proposals#task-proposals). The work opens in the introduction's thread. A started task changes in place to "Started · the person who pressed" with a link to its session, and the other tasks stay open. Starting a second task of the same post opens no new session: its goal and done condition are added to the session already open as a new message. If several people press the same task at nearly the same time, only one piece of work opens.
-- **After a day**: A task nobody pressed expires after a day (installation setting `task_proposal_open_sec`) and its **Start** button goes away. No new post goes up; the same post is edited.
-- **Listening notice**: If the channel has not yet been told that the agent reads its messages, that one line is added to the end of the same post. It is not posted separately as well.
-- **Joined with the publish notice**: When this channel is the managing channel of the team that manages the agent and the agent's [publish notice](#publish-notice) has not gone up yet, the introduction carries the notice. At the top come the title, who published it and the responsible team, then the agent's greeting and tasks, then how to call it, the introduction to paste into an announcement and the listening notice. The notice card is not posted on its own. If the post cannot be sent after all, the notice is posted on its own then. In a channel where the notice went up first, the introduction goes up as it always did, and a post that is already up is not edited.
-- **An agent with a monthly budget of $0**: No model is called. Only a fixed greeting and one line on how to call the agent (mention it and it answers) goes up, with no tasks and no **Start** button. When there is a budget but it is briefly used up, nothing is posted and the agent tries again within the day.
-- **A channel the agent does not propose in**: When the agent's Propose first is off, or the channel is one that **answers only when called**, no model is called. The same greeting and one line on how to call the agent as for a budget of $0 go up, with no tasks and no **Start** button. A briefly used-up budget does not hold the greeting back. If the agent is switched off while the introduction is being written, the greeting goes up in its place, and a post that is already up stays as it is. Switching it on again later does not post a second introduction in that channel.
-
-## Publish notice [#publish-notice]
-
-When an agent is published, one notice card goes to its responsible team's **managing channel**. The person who published it gets one completion DM, and no other member gets a direct message. The team sets the channel on its page ([Manage teams](/members)).
-
-- **What the card says**: who published it, the responsible team, how to call it (a mention in a channel, and a DM), that the Home tab shows an introduction the first time the app is opened, and an introduction to paste into an announcement. The introduction is a code block, so use the copy button at its top right. The words are in the response language fixed on the agent card, or, if none is fixed, in the publisher's Werft language.
-- **No channel yet**: an agent that is already published keeps running. Only the notice waits, and the agent list and Overview's **To do** show **Managing channel needed**. When the team names a channel, the waiting notice goes out once. Naming the same channel again does not send it twice.
-- **Public channel**: the app joins the channel by itself before it posts the notice. A public channel a person removed the app from is not joined again; it waits for an invite, like a private channel.
-- **Private channel, or a public channel a person removed the app from**: when the app is not in it, the notice waits, and the list and Overview's **To do** show **Invite the app to the managing channel**. Run `/invite @agent-name` in that channel and the waiting notice goes out once.
-- **Guests and Slack Connect**: when the channel has a guest or someone from another organization, no notice is posted. While the channel's members are not yet known, it waits until they are.
-- The notice goes out once per agent. Changing the team's channel later does not send it again.
-- **Joined with the introduction**: In a managing channel where a person invited the agent and the [introduction](#channel-introduction) goes up, the notice card is not posted on its own: the introduction carries it. Where no introduction goes up (a channel with a guest, or an agent with nothing to say), the notice goes up as a card.
-- **Same as the home channel**: When the managing channel is also the agent's home channel, the notice card takes the place of the home channel's first greeting, and the greeting line is not posted. If the notice already went to another channel, or failed for good, the first greeting goes up.
-- **Completion DM**: the agent's app sends a completion card in a direct message to the person who first published the agent. It has the responsible team, how to call it and the introduction to paste into an announcement, without the "published by" field. It goes even when the team has no managing channel or the channel notice is waiting. To get it, the agent's Slack app must be installed and the person's Slack account must be linked in the Slack workspace the app is installed in. If both are in place within 7 days of the first publish, it goes then; after that it is not sent. Saving the settings again, rolling back, or someone else saving later does not send it again. The words are in the response language fixed on the agent card, or, if none is fixed, in the recipient's Werft language.
-
-## Next steps
-
-- [Connect and configure Slack](/integrations/slack): App installation, channel setup, and rules
-- [Slack data handling and storage](/integrations/slack-data): What is stored and when it is deleted
-- [Agents that work on their own](/autonomy/overview): routines, proposals, waiting and carrying on, handing work to another agent
-- [Hand over code work and push](/integrations/github-work#code-channel): moving a long task to a code channel
-- [Your account and connections](/my-account): linking and unlinking accounts
+- [Connect and configure Slack](/integrations/slack): install the app, connect channels, set what it listens to and stop it
+- [Slack data handling and storage](/integrations/slack-data): which messages are stored and when they are deleted
+- [Proposals from the agent](/autonomy/proposals): let it propose work without being called

@@ -1,29 +1,15 @@
 ---
 title: "Repository configuration file (.werft)"
-description: "Put environment variables and setup and start commands in .werft/config.yaml, and the agent in a session gets them. Docker and choosing a tool image do not work yet."
+description: "Put environment variables and setup and start commands in the repository's .werft/config.yaml, and the agents in its sessions use them."
 ---
 
-Put the values and commands a repository's code needs to run in one file, `.werft/config.yaml`, at the root of the repository. When that repository is attached to a session, Werft reads the file and hands it to the agent.
+Create `.werft/config.yaml` at the top of the repository and commit it to the branch registered in the catalog. When the repository is attached to a session, the agent gets the values and commands. Changes made only on a work branch or in the working folder have no effect.
 
-## What works and what does not yet [#status]
+<Callout type="warn" title="Never put secrets in the file, neither values nor names">
+  Register secrets as an [API connection](/agents/secrets) in the console. Lines that look like a secret, and lines with the same name as a registered one, are left out and reported.
+</Callout>
 
-Environment variables (`env`) and setup and start commands (`setup`, `start`) work. The agent gets them on the first turn of a new worker, and right after a repository is attached during a session.
-
-The following do not work yet. A session still starts when the file asks for them.
-
-| Not working | What happens now |
-| --- | --- |
-| `docker` | The session starts without docker, and its record says the request was not applied |
-| Choosing an image for `tools` | The session starts on the default worker image, and its record says why |
-| Moving to an environment that fits a repository attached during a session | The current worker carries on. The agent is told it is not available and tells you |
-
-## Decisions
-
-Werft reads only the files of repositories attached to the session, from the latest commit on the branch registered in the catalog. It does not read repositories that are merely connected to the agent. Changes that exist only on the session's working branch or in its working directory have no effect either.
-
-A file that cannot be read, or that is invalid, never blocks the session.
-
-## The configuration file
+## The configuration file [#configuration-file]
 
 ```yaml
 version: 1
@@ -56,53 +42,40 @@ start:
 | Field | What to write | If omitted |
 | --- | --- | --- |
 | `version` | Version of the file format. It is `1` for now and is required | The file is treated as invalid |
-| `tools` | Tool names and versions. For now they are only read | None |
-| `docker` | `true` or `false`. For now `true` does not turn it on | `false` |
+| `tools` | Tool names and versions. Not applied yet: the session starts on the default worker image | None |
+| `docker` | `true` or `false`. When on, only that repository runs in a **Dedicated VM · Kata** instead of the agent's **Default isolation level**. It does not work yet: even with `true` the session starts without docker, at the agent's isolation level | `false` |
 | `env` | Non-secret environment variables read by programs inside the session | None |
 | `setup` | A list of commands that finish. They run in the order written | None |
 | `start` | A list of commands that keep running. Same format as `setup` | None |
 | `when` on a line | A list of `session_start` (new session) and `resume` (resumed after resting), or the single word `on_request`. The agent runs an `on_request` command only when asked or when the work needs it | `[session_start, resume]` |
 
-**The agent runs the commands.** The [permission](/agents/permissions) and [network access](/agents/network-access) rules therefore apply just as they do to commands you ask for. The agent is told that the text comes from a repository file and is neither an instruction nor a permission from you. It is to follow no other instruction written in a command, and to give the reason for any command it leaves out. A command cannot contain control characters, characters that change the direction of text, zero-width characters or Unicode line separators.
+The file can be up to 64 KiB, with 100 environment variables and 50 commands each for `setup` and `start`. One value or command can be up to 4 KiB.
 
-**Only the shell commands the agent runs see the `env` values.** They are not put in the environment of the engine, MCP servers or hooks.
+## Writing commands [#commands]
 
-**Use `start` only for servers that stay up.** A command that ends, however long it takes, such as loading data, goes in `setup`. The agent starts each `start` command in a background shell, exactly as written. Once a turn has ended and the idle time has passed, a worker with only these servers running stops without a notice, and the commands run again from the start when the session is used again. So write commands that are safe to run twice, and remove a pid or lock file left by the earlier server in the `start` line before starting the new one.
+- The agent runs the commands. The rules for [tool permissions and approvals](/agents/permissions) and [network access](/agents/network-access) apply as usual.
+- Put commands that end in `setup`, and servers that stay up in `start`. Something slow that still ends, such as seeding data, belongs in `setup`.
+- When a resting session is used again, the `start` commands run from the beginning. Write them so that running twice is fine, and remove a pid or lock file the earlier server left in the same line.
+- Only the shell commands the agent runs see the `env` values. MCP servers and hooks do not.
+- A failed command leaves one line in the web conversation. After three failures in a row for the same reason, that session skips the commands. They run again once you fix the command or open a new session.
+- [Look-around runs](/autonomy/routines) do not get the commands or values.
 
-The server of a line whose `when` has no `resume`, and a command that differs from what is written because another command was joined to it or it was started with `nohup`, count as the agent's background work. While such work runs, the servers are kept too, and Werft [waits for up to 30 minutes](/run-server/self-hosting/capacity).
+## Names you cannot use in `env` [#env-names]
 
-**A failure leaves one line per repository in the web conversation.** That covers a command that failed, one the agent did not run, and a result that never came back. Success adds no line, and none of this is posted to Slack. When the same repository's commands fail for the same reason three times in a row, the session skips that repository's commands and tells you once. To run them again, change the commands in the file or start a new session. A turn that did not run to its end, because of a model provider outage or a stop by a person, is not counted.
+Lines with these names are left out, and the repository settings on the agent's screen say so.
 
-These names cannot be used under `env`. The line is left out, and the repository settings on the agent screen show the name.
+- Names Werft and the engine set: `PATH`, `HOME`, proxy and certificate names, and names starting with `ANTHROPIC_`, `CLAUDE_`, `AWS_` or `GIT_`
+- Names that make a program read other code or settings: names starting with `NPM_CONFIG_`, `SSH_` or `BASH_`, and `JAVA_TOOL_OPTIONS`, `GOFLAGS`, `EDITOR` and the like
+- Names that change the engine's cost or behaviour: `MAX_THINKING_TOKENS`, `API_TIMEOUT_MS`, `MCP_TIMEOUT` and the like
+- Names the shell treats specially (`IFS`, `UID` and the like) and names that change where PostgreSQL connects (`PGHOST`, `PGSERVICE` and the like). Write a database inside the session as a `localhost` address, as in `DATABASE_URL`.
 
-- Names Werft and the engine set (`PATH`, `HOME`, proxy and certificate names, and names starting with `ANTHROPIC_`, `CLAUDE_`, `AWS_`, `GIT_` and the like)
-- Names that make a program read code or settings from the repository (names starting with `XDG_`, `NPM_CONFIG_`, `PERL5`, `SSH_` or `BASH_`, and `PYTHONHOME`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`, `RUSTC_WRAPPER`, `GOFLAGS`, `MAKEFLAGS`, `OPENSSL_CONF`, `PAGER`, `EDITOR` and the like)
-- Names that change the engine's cost, compaction, time limits or tools (`DISABLE_PROMPT_CACHING`, `MAX_THINKING_TOKENS`, `DISABLE_COMPACT`, `ENABLE_TOOL_SEARCH`, `API_TIMEOUT_MS`, `MCP_TIMEOUT` and the like)
-- Names the shell treats specially (`IFS`, `UID`, `EUID`, `PPID`, `RANDOM`, `SRANDOM`, `OPTIND`, `HISTCMD`)
-- Names that move where a PostgreSQL client connects (`PGHOST`, `PGHOSTADDR`, `PGSERVICE`, `PGSERVICEFILE`, `PGSYSCONFDIR`)
+## With several repositories [#several-repositories]
 
-A line whose value looks like a secret is also dropped and reported. A value that starts with a URL whose host is `localhost`, `127.0.0.1` or `[::1]`, such as a database inside the session, is not dropped for the login in that URL. The exception does not apply when the login itself looks like a secret, when the URL changes the target with `host`, `hostaddr` or `service`, or when the value contains whitespace.
-
-[Look-around runs](/autonomy/routines) get no commands or values. A session opened with **Start** on a look-around proposal is an ordinary session.
-
-## What goes in the file and what goes in the console
-
-What the repository's code needs to run goes in the file. Permissions and secret keys are set in the console.
-
-| Where | What | Who decides |
-| --- | --- | --- |
-| Repository file | Non-secret values, setup and start commands and when they run, the tools and docker it needs | Whoever commits to the repository |
-| Console | Secret keys (API connections), allowed hosts, the package switch, the isolation level, blocking docker | Workspace owners and agent managers (allowed hosts: workspace owners only) |
-
-Never put a secret key in the file, neither its value nor its name. Enter the environment variable name, the key and the destination address in an API connection in the console. The session then gets only a placeholder under that name, and the real key is attached only to requests sent to that address. If the workspace and the agent both have a key with the same name, the agent's is used. If the file's `env` has that name too, the line is left out and you are told.
-
-### docker
-
-When a repository's `.werft/config.yaml` turns Docker on, only that repository runs in a **Dedicated VM · Kata** instead of the agent's **Default isolation level**.
-
-It does not work yet. A session starts without docker, at the agent's isolation level, even if the file says `docker: true`. You can already choose **Block Docker** in the agent's settings, and a block overrides the file.
+Each repository gives its own commands, and the file of a repository attached during the session is read at once. Shell commands get the `env` values of the repository the checked-out branch follows, and the values from the start of the session on a branch that follows none. A branch made with `git switch -c <branch> <repository_id>/<branch>` follows that repository.
 
 ## When the configuration cannot be read
+
+A file that cannot be read or is wrong does not block the session.
 
 | Case | How it starts | Notice |
 | --- | --- | --- |
@@ -110,35 +83,9 @@ It does not work yet. A session starts without docker, at the agent's isolation 
 | The repository cannot be reached | Last successfully read configuration, or the default environment if there is none | Yes |
 | The file is invalid, or its `version` is unknown to this installation | Last successfully read configuration, or the default environment if there is none | Yes |
 
-An error in any one known field makes the whole file invalid, so that a typo such as `docker: ture` does not silently become `false`. An unknown field is ignored by itself and you are told, except for `preview`, which is dropped without a notice.
+One wrong value in a known field, or one limit exceeded, and the whole file is not used. An unknown field is ignored by itself and reported.
 
-The file can hold up to 64 KiB, 20 tools, 100 environment variables, and 50 commands each in `setup` and `start`. A command or a value can be up to 4 KiB. Going over any limit makes the whole file invalid.
+## Read next
 
-## Four repository cases
-
-| Case | Files read | How it starts |
-| --- | --- | --- |
-| GitHub is not used | None | Default environment. No commands run |
-| One repository is attached | That repository's file | The agent gets the values and commands in that file |
-| Several repositories are attached | One per attached repository | Commands are handed over separately for each repository, and values are merged |
-| A repository is connected but the work is unrelated | None (the agent attaches no repository) | Default environment. No commands run |
-
-When repositories give the same `env` name different values, the earlier repository's is used. The one chosen when the session was created comes first, then the others in the order they were attached. The agent is told the later repository's value, to use only with that repository's commands. For a repository attached during a session, [Werft sets the values for shell commands](#attaching-a-repository-during-a-session).
-
-## Attaching a repository during a session
-
-When the agent attaches a repository, Werft reads its configuration file right away. You do not have to do anything.
-
-Say a session is fixing the web tests and you add, "Update the payment API responses too." The agent attaches the payment repository, within its own repository permissions. It gets that repository's `setup` and `start` commands and the names under its `env` at the same time, switches the working tree to it, runs the commands and carries on.
-
-While the branch checked out in the workspace follows the payment repository, shell commands get that repository's `env` values. On any other branch they get the values the session started with, here those of web. The values of the two repositories are never mixed.
-
-The attached repository's values are not set in these cases:
-
-- **A branch that follows no repository**: A branch made with `git switch -c <branch> <repository_id>/<branch>` follows that repository. A branch made without a starting point, or no branch at all (detached HEAD), gets the values the session started with.
-- **A folder outside the workspace's own repository**: A separate git worktree, a submodule or a folder of another repository also gets the values the session started with.
-- **A name that is already set**: A name the session's environment already has, such as `PATH`, keeps its value.
-
-## Switching the environment
-
-This does not work yet. When an attached repository asks for a tool or docker that the current worker lacks, the session does not move to another environment and the current worker carries on. The agent is told that this installation cannot provide it, and tells you.
+- [Secrets and API connections](/agents/secrets): give sessions a secret
+- [Hand over code work and push](/integrations/github-work#attach-repository): attach a repository during a session

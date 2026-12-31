@@ -13,14 +13,14 @@ Workspace owners add and approve skills under **Workspace settings > Basics > Sk
 
 1. Bring the skill in, one of two ways.
    - **GitHub repository**: click **Add repository** on the **Repositories** tab. How repositories are read and updated is in [Skill repositories](/integrations/github#skill-repositories).
-   - **Upload from the web**: click **Upload** on the library screen. Uploads run the same automatic checks as repository skills, and wait their turn when other checks are running.
+   - **Upload from the web**: click **Upload** on the library screen.
 2. When a new version arrives, look through it and click **Review and approve**. It becomes the current version.
 
-An uploaded version is approved by an owner other than the person who uploaded it. If the workspace has only one owner, that person approves it. The automatic checks run once more at approval.
+An uploaded version is approved by an owner other than the person who uploaded it. If the workspace has only one owner, that person approves it.
 
-Until you approve a new version, the previous one stays current. A version that is not approved cannot be attached to an agent.
+Until you approve a new version, the previous one stays current.
 
-## Attach skills to an agent
+## Attach skills to an agent [#attach-skills]
 
 Workspace owners and the agent's managers attach or block skills for each agent.
 
@@ -28,55 +28,13 @@ Workspace owners and the agent's managers attach or block skills for each agent.
 2. On the agent's **Skills** page, click **Add skill** and pick the skill and its version. An added skill is on right away.
 3. Change the version on the skill's row. A version you pick stays as it is; following the current version (`follow: true`) moves to each newly approved one.
 
-| Switch | Mode in the API | Behavior |
-| --- | --- | --- |
-| On | `required` | Loaded in the agent's sessions |
-| Off | `forbidden` | Left out of the agent's sessions. The row stays, so you can turn it on again |
-
 **Remove** in the row's menu deletes the attachment, and the row goes away. An uploaded skill set as required for the workspace applies to every agent. A skill the workspace set cannot be changed on an agent.
 
-Sessions get the agent's skills the same way whether they start from the web, Slack or the API.
+Attach only the skills the agent needs.
 
-Attach only the skills the agent needs. Every attached skill adds its name and description to each session, and with very many the descriptions of the least used ones are dropped, which makes them harder for the agent to find.
+See the packages and commands a skill's scripts can use under **Workspace settings > Runtime > Session rules > Installed software**. The notice **Modules missing from the runtime** means a Python module the script uses is not there.
 
-## Attach an MCP server to an agent [#attach-mcp-servers]
-
-You do not add MCP servers to each agent. The agents share the servers connected to the workspace, and you turn each one on or off per agent. To attach an MCP server to an agent:
-
-1. A workspace owner registers and connects the server under **Workspace settings > Connections > MCP servers**. [Connect everyday work tools](/agents/mcp-servers#common-mcp-servers) lists the buttons to click, in order.
-2. On the agent's **MCP servers** page, check that the server is on. If it is off, a workspace owner or an agent manager turns it on.
-3. Ask the agent to start new work. MCP tools are loaded only in work sessions.
-
-A newly registered server can only use tools that read. To let it create or send, the owner allows those tools under **Tool access** on the server.
-
-## Configure default install for new agents
-
-With **default install** on, a skill is attached to every agent created afterwards, turned on and following the current version. It is off at first, and existing agents do not change.
-
-Even then, a skill is not attached if it has no current version, if it is a GitHub repository skill that is switched off or whose repository was removed, or if the workspace already requires or forbids its name.
-
-The screen for turning default install on and off is not ready yet. Until then, a workspace owner calls the API from a signed-in session. API keys are refused with `403 web_session_required`.
-
-- **Skills**: send `{"default_install": true}` or `{"default_install": false}` to `PUT /v1/workspace/skills/{name}/default-install`. A name that was never registered returns `404`. The current value is `default_install` in `GET /v1/workspace/skills`.
-- **Workspace MCP servers**: send the same body to `PUT /v1/workspace/mcp-servers/{id}/default-install`. It is on at first; turned off, new agents start with that server off. A server that needs OAuth or static token authentication also starts off, whatever this setting says, unless the workspace connection is `active` ([Workspace MCP servers](/agents/mcp-servers#workspace-mcp-servers)).
-
-You can turn off anything attached by default on each agent: skills on the agent's **Skills** page, MCP servers on its **MCP servers** page. Changing default install later leaves the choices on existing agents as they are.
-
-## Skills in a session [#skills-in-a-session]
-
-When a turn starts, the session picks the skills and versions to load from the current attachments. The list is under `extensions` in the session API response. If you change an attachment or approve a new version during a turn, that turn finishes with the list it started with, and the next turn uses the new one.
-
-If a new list cannot be settled, for example because attachments on two scopes conflict, the session keeps running on its previous list. The session screen and the Slack thread say once that the skills of the new settings cannot be loaded. Fix the attachments, and the next turn takes the new list.
-
-## Runtime packages
-
-Skill scripts use the Python packages, system packages and commands in the session's worker image. See what the image holds under **Workspace settings > Runtime > Session rules > Installed software**. Every member can read this page, but only owners see it in the sidebar. Through the API, read `GET /v1/workspace/image-packages`.
-
-The list comes from workers as they take sessions, so it is empty until a session has run. With several images, the one first reported most recently is at the top, marked **latest**. Images are told apart by the first 12 characters of their list digest.
-
-An agent with [public package downloads](/agents/web-reading#package-registries) on can fetch more packages in a session with `npm`, `pip` and `go`. No checkpoint includes them, so another worker that takes the session over has to fetch them again. System packages cannot be installed from inside a session.
-
-The automatic check of a repository skill looks at whether the modules that Python scripts under `scripts/` import are in the image of the latest session. Those that are not are reported as **Modules missing from the runtime**. If the image has not reported its modules yet, or a script has a string that never closes, the check says it did not judge them. Neither notice blocks approval.
+A change to skills during a turn applies from the next turn. MCP servers are [connected once for the workspace and switched on or off for each agent](/agents/mcp-servers#common-mcp-servers).
 
 ## Read next
 

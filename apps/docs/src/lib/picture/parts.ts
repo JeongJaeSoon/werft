@@ -390,7 +390,7 @@ export const PARTS = {
       en: "Workers call the tools of connected services through the egress proxy, which attaches the registered credentials.",
       ja: "worker が egress proxy を通って、接続したサービスのツールを呼び出します。登録した認証情報は egress proxy が付けます。",
     },
-    to: "/agents/mcp-servers#workspace-mcp-servers",
+    to: "/agents/mcp-servers#common-mcp-servers",
   },
   packages: {
     art: "packages",
