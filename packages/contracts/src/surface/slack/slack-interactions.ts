@@ -118,6 +118,11 @@ export const SLACK_INTERACTION_ACTIONS = {
   mcpAskDecline: "mcp_ask.decline",
   mcpAskConnect: "mcp_ask.connect",
   /**
+   * The one button of a routine's card: the presser asks that what it shows be
+   * done. Its value is a {@link slackRoutineCardValueSchema}.
+   */
+  routineCardPress: "routine_card.press",
+  /**
    * On the answer a personal session shows its person before the thread sees
    * it: post it, or not. Their value is a {@link slackInteractionValueSchema};
    * the third opens the session on the web, and its press does nothing.
@@ -196,6 +201,11 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
+
+/** A routine's card, and which of what it has shown the presser saw. */
+export const slackRoutineCardValueSchema = z
+  .object({ c: z.uuid(), v: z.int().min(1) })
+  .strict();
 
 /** [View the exchange]'s value: the line it stands on. */
 export const slackHandoffValueSchema = z.object({ h: z.uuid() }).strict();
@@ -386,6 +396,7 @@ export const slackInteractionResponseSchema = z.union([
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
+export type SlackRoutineCardValue = z.infer<typeof slackRoutineCardValueSchema>;
 export type SlackHandoffValue = z.infer<typeof slackHandoffValueSchema>;
 export type SlackWaitValue = z.infer<typeof slackWaitValueSchema>;
 export type SlackRearmValue = z.infer<typeof slackRearmValueSchema>;

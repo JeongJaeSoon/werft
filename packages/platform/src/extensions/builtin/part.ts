@@ -145,6 +145,14 @@ export const errorResult = (error: AgentError): WerftMcpToolResult => ({
   content: [{ type: "text", text: agentErrorJson(error) }],
 });
 
+/** The same value as text for the model and as the structured result. */
+export const jsonResult = (
+  value: Record<string, unknown>,
+): WerftMcpToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(value) }],
+  structuredContent: value,
+});
+
 /** The JSON Schema a model is given of a tool's arguments. */
 export function toolInputSchema(input: z.ZodType): Record<string, unknown> {
   const { $schema: _, ...schema } = z.toJSONSchema(input, {

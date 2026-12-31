@@ -626,6 +626,8 @@ function stage(
     keptMarks: [] as (LookAroundRunMark[] | undefined)[],
     /** Sessions a look-around run opened on its own: [caller, input]. */
     created: [] as [Caller, Parameters<SessionService["createSession"]>[1]][],
+    /** Those by the key each was asked with, which the next ask answers to. */
+    createdUnder: new Map<string, { sessionId: string; body: unknown }>(),
     /** What opening one is refused with; null opens it. */
     createRefusal: null as SessionServiceError | null,
     /** The run's session waits for a person's answer. */
@@ -719,6 +721,8 @@ function stage(
         );
       },
       skipsBefore: async () => [],
+      openedSession: async ({ id }) =>
+        world.createdUnder.get(id)?.sessionId ?? null,
       joinedSession: async (sessionId) => {
         const tokens = world.sessionTokens.get(sessionId);
         return tokens === undefined
@@ -813,7 +817,18 @@ function stage(
     sessions: {
       createSession: async (caller, input) => {
         if (world.createRefusal !== null) throw world.createRefusal;
+        const before = world.createdUnder.get(input.idempotencyKey);
+        if (before !== undefined) {
+          if (!Bun.deepEquals(before.body, input.body)) {
+            throw new SessionServiceError("IDEMPOTENCY_CONFLICT", "other body");
+          }
+          return { session_id: before.sessionId } as never;
+        }
         const sessionId = world.open(caller, {} as SessionLinkRecord);
+        world.createdUnder.set(input.idempotencyKey, {
+          sessionId,
+          body: input.body,
+        });
         world.created.push([caller, input]);
         world.sessionTokens.set(sessionId, 0);
         return { session_id: sessionId } as never;
@@ -3188,6 +3203,24 @@ describe("[보안] runRoutinePass, a run that says nothing in its channel", () =
     },
   );
 
+  test("whose pass stopped before the run noted its session has that one alone, whatever was saved since", async () => {
+    const { world, deps, pass } = quiet();
+    const attach = deps.store.attachRunSession;
+    deps.store.attachRunSession = async () => {
+      throw new Error("the pass died here");
+    };
+    await pass();
+    const [made] = [...world.createdUnder.values()];
+    deps.store.attachRunSession = attach;
+    world.routine.instructions = "Look at the failing builds instead.";
+    world.routine.revision += 1;
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.created.length).toBe(1);
+    expect(world.runs).toMatchObject([
+      { state: "open", sessionId: made?.sessionId, turnSequence: 1 },
+    ]);
+  });
+
   test("too late to start is skipped as the server's down time, with no line", async () => {
     const { world, pass } = quiet();
     world.createRefusal = new SessionServiceError("BACKEND_UNAVAILABLE", "x");
@@ -3218,6 +3251,50 @@ describe("[보안] runRoutinePass, a run that says nothing in its channel", () =
 });
 
 describe("runRoutinePass, a look-around routine", () => {
+  test.each([
+    ["nothing changed", () => {}],
+    [
+      "its instructions were saved",
+      ({ routine }) => {
+        routine.instructions = "Look at the failing builds instead.";
+        routine.revision += 1;
+      },
+    ],
+    [
+      "it was paused",
+      ({ routine }) => {
+        routine.state = "paused";
+      },
+    ],
+    [
+      "its place was lost",
+      (world) => {
+        world.block = "place_unreachable";
+      },
+    ],
+  ] as [string, (world: ReturnType<typeof stage>["world"]) => void][])(
+    "a pass that stopped after its session opened, before the run noted it, and then %s: the next notes that session and opens no other",
+    async (_, meanwhile) => {
+      const { world, deps, pass } = lookAround();
+      world.watched = marked("abc");
+      const attach = deps.store.attachRunSession;
+      deps.store.attachRunSession = async () => {
+        throw new Error("the pass died here");
+      };
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+      expect(world.runs[0]?.sessionId).toBeNull();
+      const [made] = [...world.createdUnder.values()];
+
+      deps.store.attachRunSession = attach;
+      meanwhile(world);
+      expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+      expect(world.created.length).toBe(1);
+      expect(world.runs).toMatchObject([
+        { state: "open", sessionId: made?.sessionId, turnSequence: 1 },
+      ]);
+    },
+  );
+
   test("each pass first asks for what look-around runs proposed and the overnight digests to be posted, as many as its limit; one that fails to post leaves the runs to go on", async () => {
     const { world, pass } = lookAround();
     world.watched = marked(null);

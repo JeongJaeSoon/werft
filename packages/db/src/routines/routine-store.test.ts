@@ -22,10 +22,14 @@ import {
   RoutineTransitionRefusedError,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionControl } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { endSourceDeletedSession } from "../sessions/source-deletion.ts";
@@ -38,6 +42,7 @@ import {
   routineWorld,
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 import { createPostgresRoutineStore } from "./routine-store.ts";
 import { ROUTINE_SKIP_REASON_VALUES } from "./schema.ts";
 
@@ -1840,7 +1845,7 @@ describe("routine store", () => {
     });
   });
 
-  test("an edit saves what it names under the next revision, refuses an older one, and its receipt names what changed and none of the words", async () => {
+  test("an edit saves what it names under the next revision, refuses an older one, and its receipt names what changed, when it ran before and runs since, and none of the words", async () => {
     const routine = await created({ nextRunAt: 1_900_000_000_000 });
     const edit = (save: Omit<RoutineSave, "instructions">, words = "new") =>
       store.saveAudited(
@@ -1879,14 +1884,20 @@ describe("routine store", () => {
     expect(await store.find(world.workspaceId, routine.id)).toEqual(
       (last as { routine: RoutineRecord }).routine,
     );
-    expect(
-      (await receiptsOf(routine.id)).map((one) => JSON.stringify(one)).sort(),
-    ).toEqual([
-      '{"operation":"edit_routine","result":{"changed":["includes_dependabot_alerts"]}}',
-      '{"operation":"edit_routine","result":{"changed":["name","instructions"]}}',
-      '{"operation":"edit_routine","result":{"changed":["name"]}}',
-      '{"operation":"edit_routine","result":{"changed":["schedule"]}}',
-    ]);
+    const receipts = await receiptsOf(routine.id);
+    expect(receipts).toHaveLength(4);
+    for (const result of [
+      { changed: ["includes_dependabot_alerts"] },
+      { changed: ["name", "instructions"] },
+      { changed: ["name"] },
+      {
+        changed: ["schedule"],
+        before: { schedule: routine.schedule, time_zone: routine.timeZone },
+        after: { schedule: times.schedule, time_zone: "UTC" },
+      },
+    ]) {
+      expect(receipts).toContainEqual({ operation: "edit_routine", result });
+    }
   });
 
   test("a run a person starts opens beside the next time, on or paused, once: with one open or a block it is refused with a failed receipt and no run", async () => {
@@ -2159,6 +2170,31 @@ describe("routine store", () => {
       { sourceId, mark: "one" },
     ]);
     expect(await store.lastMarks(crypto.randomUUID())).toBeNull();
+  });
+
+  test("openedSession finds the session made under a run's own key in its workspace, and no other's", async () => {
+    const run = { id: crypto.randomUUID() };
+    const opened = (id = run.id, workspaceId = world.workspaceId) =>
+      store.openedSession({ id }, workspaceId);
+    expect(await opened()).toBeNull();
+    const made = await createSessionUnitOfWorkWithoutSurface(
+      db,
+    ).acceptInputAtomic({
+      principal: testCaller(world.workspaceId),
+      idempotencyKey: run.id,
+      payloadHash: crypto.randomUUID(),
+      title: "morning rounds",
+      titleSource: "derived",
+      repository: "none",
+      agentReleaseId: await fixtureRelease(db, world.workspaceId),
+      model: TEST_MODEL,
+      message: "look around",
+      limits: { storageLimitBytes: 1e15 },
+    });
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    expect(await opened()).toBe(made.response.session_id);
+    expect(await opened(crypto.randomUUID())).toBeNull();
+    expect(await opened(run.id, crypto.randomUUID())).toBeNull();
   });
 
   test("joinedSession reads a session's last turn, whether a turn of it waits on a person, and what it has spent; none for a session there is not", async () => {

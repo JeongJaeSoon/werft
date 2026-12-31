@@ -123,6 +123,10 @@ import {
 } from "./slack-request-window.ts";
 import { createRearmPress, type WaitRearmer } from "./slack-restart-notice.ts";
 import {
+  createRoutineCardPress,
+  type RoutineCardPresser,
+} from "./slack-routine-card.ts";
+import {
   ROUTINE_PRESS_NOTICES,
   ROUTINE_PRESSES,
   type RoutinePauser,
@@ -173,6 +177,8 @@ export type SlackInteractionDeps = WorkPressDeps & {
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
   docker?: DockerBlocker;
+  /** Does what a routine's card shows, as whoever pressed it. */
+  routineCards?: RoutineCardPresser;
   /** Asks for an address for whoever pressed [Ask to allow]. */
   addresses?: AddressAsker;
   routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
@@ -346,6 +352,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     [
       SLACK_INTERACTION_ACTIONS.dockerBlock,
       createDockerPress({ ...pressHost, blocker: deps.docker }),
+    ],
+    [
+      SLACK_INTERACTION_ACTIONS.routineCardPress,
+      createRoutineCardPress({ ...pressHost, cards: deps.routineCards }),
     ],
   ]);
   const pressAskMenu = createAskMenuPress(pressHost, { ...deps, now });

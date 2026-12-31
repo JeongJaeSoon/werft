@@ -277,6 +277,9 @@ function scene() {
       );
     },
     head: () => git(main, "ls-remote", "origin", "refs/heads/release/next"),
+    /** The branches that hold the workflow files of a release still running. */
+    candidates: () =>
+      git(main, "ls-remote", "origin", "refs/heads/release/candidate-*"),
     file: (path: string) => run(clone("release/next"), ["cat", path]).out,
     /** CI's steps on the pull request's merge commit. */
     check: (hand?: (merge: string) => void) => {
@@ -788,6 +791,8 @@ describe("the release pull request", () => {
     // Waiting for its approval, however much main ran meanwhile and whatever
     // else of CHANGELOG.md was corrected.
     s.runs("waiting", "push", 150);
+    const candidate = s.git(s.main, "rev-parse", "HEAD");
+    const held = `${candidate}\trefs/heads/release/candidate-${candidate.slice(0, 12)}`;
     s.land({
       "changelog.d/94S-3.md": fragment("그 밖", "셋"),
       "CHANGELOG.md": readFileSync(
@@ -797,10 +802,13 @@ describe("the release pull request", () => {
     });
     expect(refreshed()).toContain("still runs");
     expect(s.pull()).toBeUndefined();
+    expect(s.candidates()).toBe(held);
 
     // Refused, it left no tag: its entries and the fix's are one release.
+    // Failed, it can be run again, so its branch stays until a release is out.
     s.runs("completed");
     refreshed();
+    expect(s.candidates()).toBe(held);
     expect(s.pull()?.title).toBe("chore(release): v1.2.4");
     s.edit(tick);
     expect(s.check()).toEqual(passes("v1.2.4"));
@@ -865,10 +873,14 @@ describe("the release pull request", () => {
     refreshed();
     s.merge();
     const candidate = s.git(s.main, "rev-parse", "HEAD");
+    s.runs("in_progress");
+    refreshed();
+    expect(s.candidates()).toContain(candidate);
     s.land({ "changelog.d/94S-3.md": fragment("그 밖", "셋") });
     s.tag("v1.2.4", candidate);
     s.publish("v1.2.4");
     refreshed();
+    expect(s.candidates()).toBe("");
     expect(s.pull()?.title).toBe("chore(release): v1.2.5");
     expect(s.file("CHANGELOG.md")).toContain(
       "## v1.2.5\n\n### 그 밖\n\n- 셋\n\n## v1.2.4\n\n### 그 밖\n\n- 둘\n",

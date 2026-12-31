@@ -6,6 +6,7 @@ import type {
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
+  LookAroundPlaceNews,
   ProgressNoteText,
   SessionRefusedLimit,
   SlackEmojiAsk,
@@ -494,6 +495,11 @@ export type SurfaceOutboxBody = SurfaceOutboxPresses & {
   starts?: { changes?: boolean | undefined; new_thread: boolean };
   /** On a `look_around_proposal`: the channels its run read, for its last line. */
   looked_at?: string[];
+  /**
+   * On either: what the line for members, which names no channel as stored,
+   * says of the places; the channels public as it is sent are named from it.
+   */
+  look_around_news?: LookAroundPlaceNews & { routine?: string };
   /**
    * On a `look_around_post` or `look_around_proposal` that tells of channels
    * other than its own, and on a `routine_notice` of a routine no guest is to
@@ -1063,6 +1069,8 @@ export type SurfaceCardRendered =
   // A channel introduction's card: each task's state in its order, so the
   // card drawn when the second task started is not the one the first drew.
   | `items:${string}`
+  // A routine's card: which of what it has shown.
+  | `card:${number}:${"open" | "done"}`
   // A reply's line of whom the work waits for, or that it names nobody.
   | `foot:${string}`;
 

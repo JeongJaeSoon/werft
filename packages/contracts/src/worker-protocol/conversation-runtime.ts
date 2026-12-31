@@ -1298,6 +1298,16 @@ export const SCHEDULED_WORK_REFUSAL_VALUES = [
   // It is stopped, or on, already.
   "already_stopped",
   "already_on",
+  // Its one run is past, or a time it was given never comes.
+  "no_run_left",
+  "bad_time",
+  // It is as it was asked to be.
+  "nothing_to_change",
+  // A run of it is open, or what stops a scheduled one stops this one.
+  "running",
+  "not_runnable",
+  // What is to be written may rest on what guests are not to read.
+  "holds_update",
   "unavailable",
   "tool_call_limit",
 ] as const;

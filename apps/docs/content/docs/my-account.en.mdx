@@ -23,7 +23,7 @@ Members must link their Slack account to their Werft web account to request work
 
 ## GitHub account [#github]
 
-Commits are always authored by the GitHub App bot (`<App slug>[bot]`). Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request. Commits of personal sessions (Only me and DMs) work the same way: the App is the author, and you are the co-author.
+When the primary repository is on a GitHub App registered in the console, that App's bot (`<App slug>[bot]`) is the author and committer of commits. Otherwise both the author and the committer are `Werft <noreply@werft.invalid>`. The repository's `user.name` and `user.email` settings do not change this, while a value the session states explicitly in a command is kept. Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request. Commits of personal sessions (Only me and DMs) work the same way: the author stays the same, and you are the co-author.
 
 1. Open **My account > Linked accounts**, click **Connect account**, pick **GitHub**, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
 2. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).

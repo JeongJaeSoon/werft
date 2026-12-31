@@ -202,6 +202,23 @@ const scheduledWork: Record<ScheduledWorkRefusal, Teller> = {
   already_stopped: () =>
     agentError("STATE_ALREADY_SO", { fill: { state: "stopped" } }),
   already_on: () => agentError("STATE_ALREADY_SO", { fill: { state: "on" } }),
+  no_run_left: () =>
+    agentError("TIME_NOT_TAKEN", {
+      next: "stop",
+      fill: { problem: "its one run is past, so it never runs again." },
+    }),
+  bad_time: () =>
+    agentError("TIME_NOT_TAKEN", {
+      fill: {
+        problem:
+          "the time zone is not one there is, or the schedule never runs from now on.",
+      },
+    }),
+  nothing_to_change: () =>
+    agentError("STATE_ALREADY_SO", { fill: { state: "as asked" } }),
+  running: () => agentError("STATE_ALREADY_SO", { fill: { state: "running" } }),
+  not_runnable: () => agentError("ROUTINE_NOT_RUN"),
+  holds_update: () => agentError("ROUTINE_HOLDS_UPDATE"),
   unavailable: () => agentError("SCHEDULE_NOT_CHANGED"),
 };
 

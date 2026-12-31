@@ -107,6 +107,7 @@ export default [
 | `release-approve`가 확인할 것이 남았다고 말할 때 | 태그도 Release도 없다 | 병합된 릴리스 PR의 "태그 전 확인"을 고치고, 그 run의 "Re-run failed jobs"를 누른 뒤 다시 승인한다 |
 | `release-gate`나 `release-approve`가 승인자가 없다고 말할 때 | 태그도 Release도 없다 | `release` 환경에 승인자를 넣고 그 run의 "Re-run failed jobs"를 누른다 |
 | 그 밖에 `release-tag` 전(실패, 취소, 거절) | 태그도 Release도 없다 | 까닭이 바깥에 있었으면 "Re-run failed jobs". 고친 PR을 병합한 main에 조각이 있으면 릴리스 PR이 같은 판을 다시 모으므로 그것을 병합한다. 조각이 하나도 없으면 `gh workflow run images.yml --ref main`으로 새 후보를 만들고, 확인은 이미 병합된 그 판의 릴리스 PR에 새 commit과 새 줄로 바꿔 적는다 |
+| `release-tag`가 `could not create refs/tags/…`와 403으로 멈출 때 | 태그도 Release도 없다 | 후보가 나온 뒤 main의 workflow 파일이 바뀌었고, 후보의 workflow 파일을 그대로 가진 브랜치가 없다. GitHub는 이때 run의 token으로 태그를 만들지 못하게 한다. 실패 글에 적힌 `git push origin <commit>:refs/heads/release/candidate-<commit 앞 12자>`를 자기 계정으로 돌리고 그 run의 "Re-run failed jobs"를 누른다. 보통은 릴리스의 Images run이 시작될 때 `release-pr.yml`이 이 브랜치를 만들고, Release를 공개한 뒤 지우므로 이 일이 생기지 않는다 |
 | `release-tag` 뒤 | 태그가 있고, Release는 공개되지 않았거나 붙은 것이 모자란다 | 그 run의 "Re-run failed jobs". 같은 태그와 같은 이미지로 이어서 끝낸다 |
 | 다시 돌려도 끝나지 않을 때 | 위와 같다 | 그 판을 버리고 다음 번호로 낸다. 태그는 두고, 공개하지 않은 Release만 지운다. 고친 PR을 병합하면 릴리스 PR이 다음 번호로 열린다. 버린 판의 항목이 저절로 새 판의 절에 함께 들어가고 번호에도 세며, 본문이 그 판의 이름을 말한다 |
 | Release를 공개한 바로 뒤, 다시 돌린 run이 "published with a different …"로 멈출 때 | 판은 나갔다. 문서 사이트와 설치 연습만 남았다 | 공개한 파일은 바꾸지 않는다. `gh workflow run pages.yml --ref <태그>`로 문서를 올린다. `--ref main`으로 돌리면 릴리스가 아닌 main의 문서가 나간다. 설치 연습은 `gh workflow run install-rehearsal.yml --ref <태그> -f release_tag=<태그>`로 연다 |

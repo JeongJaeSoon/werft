@@ -81,7 +81,8 @@ test("turning on auto-merge starts every workflow with a required check", () => 
 });
 
 describe("release-pr.yml", () => {
-  const { jobs = {} } = parse("release-pr.yml") as {
+  const workflow = parse("release-pr.yml");
+  const { jobs = {} } = workflow as {
     jobs?: Record<
       string,
       {
@@ -106,6 +107,14 @@ describe("release-pr.yml", () => {
     expect(jobs.refresh?.steps.flatMap((step) => step.run ?? [])).toEqual([
       'bun .github/scripts/release-pr.ts refresh "$RUNNER_TEMP/sizes"',
     ]);
+  });
+
+  test("a release that starts gets its branch, and one that ended its next pull request", () => {
+    expect(triggers(workflow).workflow_run).toEqual({
+      workflows: ["Images"],
+      types: ["requested", "completed"],
+      branches: ["main"],
+    });
   });
 
   test("it runs main's code alone, and for no pull request but this repository's own release/next", () => {

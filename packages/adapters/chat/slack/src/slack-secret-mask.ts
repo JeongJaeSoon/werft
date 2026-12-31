@@ -75,11 +75,13 @@ export function slackMaskedBody(
     not_started,
     blocks,
     routine_proposal,
+    routine_card,
     proposals,
     ...words
   } = body;
   const offered = {
     ...(routine_proposal === undefined ? {} : { routine_proposal }),
+    ...(routine_card === undefined ? {} : { routine_card }),
     ...(proposals === undefined ? {} : { proposals }),
   };
   return inOneLimit(() => ({

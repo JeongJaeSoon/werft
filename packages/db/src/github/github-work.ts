@@ -10,6 +10,7 @@ import {
 import {
   and,
   eq,
+  inArray,
   isNotNull,
   isNull,
   lte,
@@ -243,6 +244,24 @@ export const turnRepliesOff = (
     .update(githubWork)
     .set({ repliesOffAt: now, armAt: null, ciTellAt: null })
     .where(and(openWorkOf(of), isNull(githubWork.repliesOffAt)));
+
+/** As `turnRepliesOff`, for all the open work of the sessions. */
+export const turnSessionRepliesOff = (
+  tx: Database,
+  sessionIds: readonly string[],
+  now: Date,
+) =>
+  tx
+    .update(githubWork)
+    .set({ repliesOffAt: now, armAt: null, ciTellAt: null })
+    .where(
+      and(
+        inArray(githubWork.sessionId, [...sessionIds]),
+        eq(githubWork.role, "holder"),
+        isNull(githubWork.endedAt),
+        isNull(githubWork.repliesOffAt),
+      ),
+    );
 
 export async function endWork(
   tx: Database,

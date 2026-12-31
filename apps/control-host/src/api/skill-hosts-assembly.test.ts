@@ -6,9 +6,9 @@ import ts from "typescript";
 // (the skill service) must read hosts with the same reader, or a version the
 // screen flags could be approved on its own.
 test("both skill services get the one host reader", () => {
-  const path = new URL("./server.ts", import.meta.url);
+  const path = new URL("../wiring/skills.ts", import.meta.url);
   const source = ts.createSourceFile(
-    "server.ts",
+    "skills.ts",
     readFileSync(path, "utf8"),
     ts.ScriptTarget.Latest,
     true,
