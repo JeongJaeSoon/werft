@@ -9,7 +9,7 @@ export const FLOW: Record<
   incoming: {
     ko: "Slack이나 웹에서 보낸 말을\nAPI 서버가 받는다.",
     en: "The API server receives what\npeople send from Slack or the web.",
-    ja: "Slack や Web のメッセージを\nAPI サーバーが受け取ります。",
+    ja: "Slack や Web のメッセージを \nAPI サーバーが受け取ります。",
   },
   decision: {
     ko: "바로 답할지, 작업할지,\n답하지 않을지 정한다.",

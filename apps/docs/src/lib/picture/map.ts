@@ -327,7 +327,7 @@ export const WIRES: Wire[] = [
     to: "files",
     path: "M528 137V109Q528 98 539 98H620Q626 98 626 92V83",
     carries: {
-      ko: "옮긴 세션 기록·지운 기록",
+      ko: "옮긴 세션 기록·삭제 기록",
       en: "Archived events and deletion records",
       ja: "移動したセッションの記録・削除の記録",
     },

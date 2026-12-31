@@ -176,22 +176,22 @@ export const PARTS = {
         ja: "時間のかかる三つの整理を、決めた時刻に一度ずつ行います。",
       },
       when: {
-        ko: "매일 06:00 삭제한 세션의 내용 지우기\n일요일 04:00 쓰지 않는 checkpoint 지우기\n일요일 05:00 오래 쉰 세션의 기록 옮기기\n시각은 설치할 때 바꿀 수 있다. 기록 옮기기는 기본으로 대상을 세기만 한다.",
+        ko: "매일 06:00 삭제한 세션의 내용 삭제\n일요일 04:00 쓰지 않는 checkpoint 삭제\n일요일 05:00 오래 쉰 세션의 기록 옮기기\n시각은 설치할 때 바꿀 수 있다. 기록 옮기기는 기본으로 대상을 세기만 한다.",
         en: "Daily at 06:00: clear the content of deleted sessions\nSundays at 04:00: delete checkpoints no longer used\nSundays at 05:00: move the events of long-idle sessions\nThe times can be changed at installation. By default, the move only counts what it would move.",
-        ja: "毎日 06:00 削除したセッションの内容を消去\n日曜 04:00 使わない checkpoint を削除\n日曜 05:00 長く休んでいるセッションの記録を移動\n時刻は設置時に変えられます。記録の移動は、既定では対象を数えるだけです。",
+        ja: "毎日 06:00 削除したセッションの内容を削除\n日曜 04:00 使わない checkpoint を削除\n日曜 05:00 長く休んでいるセッションの記録を移動\n時刻は設置時に変えられます。記録の移動は、既定では対象を数えるだけです。",
       },
       without: {
         label: { ko: "멈추면", en: "If they stop", ja: "止まると" },
         text: {
-          ko: "지울 것이 남아 저장 공간을 더 쓴다. 세션을 여는 데는 지장이 없다.",
+          ko: "삭제할 것이 남아 저장 공간을 더 쓴다. 세션을 여는 데는 지장이 없다.",
           en: "What should be deleted stays and takes up storage. Opening sessions is not affected.",
-          ja: "消すはずのものが残り、保存容量を使います。セッションを開くことには影響しません。",
+          ja: "削除するはずのものが残り、保存容量を使います。セッションを開くことには影響しません。",
         },
       },
       example: {
-        ko: "오너가 숨긴 대화의 삭제를 예약했다. 7일이 지나면, 하루 한 번 도는 정리 작업이 그 대화에서 연 세션의 내용을 지운다.",
+        ko: "오너가 숨긴 대화의 삭제를 예약했다. 7일이 지나면, 하루 한 번 도는 정리 작업이 그 대화에서 연 세션의 내용을 삭제한다.",
         en: "An owner scheduled a hidden conversation for deletion. After 7 days, the daily job clears the content of the sessions opened from it.",
-        ja: "オーナーが非表示の会話の削除を予約しました。7日が過ぎると、1日1回動くジョブが、その会話から開いたセッションの内容を消去します。",
+        ja: "オーナーが非表示の会話の削除を予約しました。7日が過ぎると、1日1回動くジョブが、その会話から開いたセッションの内容を削除します。",
       },
     },
     to: `${SH}/backup-and-restore#kubernetes-설치`,
@@ -352,7 +352,7 @@ export const PARTS = {
     },
     code: "S3",
     about: {
-      ko: "세션의 파일과 checkpoint, 옮겨 온 세션 기록, 지운 기록을 둔다. 감사 기록의 사본도 둘 수 있다. API 서버가 요청마다 서명하므로 worker에는 파일 저장소의 키가 없다.",
+      ko: "세션의 파일과 checkpoint, 옮겨 온 세션 기록, 삭제 기록을 둔다. 감사 기록의 사본도 둘 수 있다. API 서버가 요청마다 서명하므로 worker에는 파일 저장소의 키가 없다.",
       en: "Keeps session files and checkpoints, archived session events and the records of deletions. It can also hold a copy of the audit log. The API server signs each request, so workers have no key to it.",
       ja: "セッションのファイルと checkpoint、移動したセッションの記録、削除の記録を保存します。監査記録のコピーも置けます。API サーバーがリクエストごとに署名するため、worker にはファイルストレージのキーがありません。",
     },

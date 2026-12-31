@@ -223,7 +223,9 @@
   color: var(--pic-muted);
   font-size: max(0.875rem, 1.28cqw);
   line-height: 1.58;
-  white-space: pre-line;
+}
+.pic-copy > span > span {
+  display: block;
 }
 .pic-plus {
   display: inline-grid;
@@ -418,6 +420,12 @@
     margin-top: 1.15cqw;
     font-size: max(0.8125rem, 3.8cqw);
     line-height: 1.5;
+  }
+  .pic-copy > span > span {
+    display: inline;
+  }
+  .pic-copy > span:lang(ja) {
+    word-break: auto-phrase;
   }
   .pic-node:is([data-at="incoming"], [data-at="decision"]) {
     display: grid;

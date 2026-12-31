@@ -23,7 +23,7 @@ export interface View {
 /** The tabs of the window, in order. */
 export const VIEWS = {
   incoming: {
-    name: { ko: "요청 접수", en: "Request in", ja: "リクエストの受付" },
+    name: { ko: "요청 접수", en: "Request in", ja: "リクエストの\u200b受付" },
     lead: {
       ko: "Slack이나 웹에서 보낸 말을 API 서버가 받는다.",
       en: "The API server receives what people send from Slack or the web.",
@@ -288,7 +288,7 @@ export const VIEWS = {
     ],
   },
   routine: {
-    name: { ko: "정기 루틴", en: "Routine", ja: "定期ルーティン" },
+    name: { ko: "정기 루틴", en: "Routine", ja: "定期\u200bルーティン" },
     lead: {
       ko: "사람이 맡겨 둔 일을 정해진 시각마다 시작한다.",
       en: "Work that people have set up starts each time it is due.",
@@ -351,9 +351,9 @@ export const VIEWS = {
       ja: "本体と worker",
     },
     lead: {
-      ko: "Kubernetes에 Helm으로 설치한 구성이다. worker를 만드는 권한이 본체의 키와 데이터베이스 접속 정보에 닿지 않도록 네임스페이스를 나눈다.",
-      en: "This is an installation on Kubernetes with Helm. Namespaces are separate so that the permission to create workers does not reach the control plane's keys and database credentials.",
-      ja: "Kubernetes に Helm で設置した構成です。worker を作る権限が本体のキーやデータベースの接続情報に届かないように、名前空間を分けています。",
+      ko: "Kubernetes에 Helm으로 설치한 구성이다. 새로 설치하면 worker를 만드는 권한이 본체의 키와 데이터베이스 접속 정보에 닿지 않도록 네임스페이스를 나눈다. 전부터 설치해 쓰던 곳과 worker 네임스페이스의 이름을 정하지 않은 GitOps 설치는 한 네임스페이스를 쓴다.",
+      en: "This is an installation on Kubernetes with Helm. A new installation separates the namespaces so that the permission to create workers does not reach the control plane's keys and database credentials. Older installations, and GitOps installations that do not name the worker namespace, use a single namespace.",
+      ja: "Kubernetes に Helm で設置した構成です。新しく設置すると、worker を作る権限が本体のキーやデータベースの接続情報に届かないように、名前空間を分けます。以前から設置している環境と、worker の名前空間の名前を決めていない GitOps の設置では、一つの名前空間を使います。",
     },
     tone: "blue",
     main: [5, 6, 8, 11, 12, 9, 10],
@@ -441,7 +441,15 @@ export const VIEWS = {
           ja: "Linux 一台の Docker Compose で動かします。名前空間と gVisor はなく、セッションごとに worker コンテナが1つ起動します。",
         },
         wires: [],
-        parts: ["api", "slack", "scheduler", "runtime", "proxy", "worker"],
+        parts: [
+          "api",
+          "slack",
+          "scheduler",
+          "reconciler",
+          "runtime",
+          "proxy",
+          "worker",
+        ],
       },
     ],
   },
@@ -449,7 +457,7 @@ export const VIEWS = {
     name: {
       ko: "외부 연결과 키",
       en: "Connections and keys",
-      ja: "外部接続とキー",
+      ja: "外部接続と\u200bキー",
     },
     lead: {
       ko: "egress proxy가 바깥으로 나가는 요청마다 API 서버에 허가를 묻고 필요한 키를 붙인다.",
@@ -613,9 +621,9 @@ export const VIEWS = {
         wires: [3],
       },
       {
-        title: { ko: "지운 기록", en: "Deletion records", ja: "削除の記録" },
+        title: { ko: "삭제 기록", en: "Deletion records", ja: "削除の記録" },
         text: {
-          ko: "무엇을 언제 지웠는지만 파일 저장소에 남긴다. 지운 내용은 남기지 않는다.",
+          ko: "무엇을 언제 삭제했는지만 파일 저장소에 남긴다. 삭제한 내용은 남기지 않는다.",
           en: "File storage keeps only what was deleted and when, not the deleted content.",
           ja: "何をいつ削除したかだけをファイルストレージに残します。削除した内容は残しません。",
         },
