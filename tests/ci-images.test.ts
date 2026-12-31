@@ -439,6 +439,17 @@ describe("the registry mirror", () => {
     expect(missing).toEqual([]);
   });
 
+  // docker.service takes 3 starts a minute, two of them the runner's boot.
+  test("clears the start limit before every restart of docker", () => {
+    for (const name of ["registry-mirror", "image-cache"]) {
+      const action = read(`.github/actions/${name}/action.yml`);
+      expect(action.match(/systemctl restart docker/g)?.length).toBe(1);
+      expect(action).toMatch(
+        /sudo systemctl reset-failed docker\.service\n\s+sudo systemctl restart docker \|\| \{ systemctl status docker /,
+      );
+    }
+  });
+
   // Whatever a job runs, such as a suite that lays the overlay on by itself.
   test("is set up in every job that runs the Docker Hub check", () => {
     const checked: string[] = [];
