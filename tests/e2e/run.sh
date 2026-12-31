@@ -345,6 +345,13 @@ sdk_version="$(sed -n 's/.*"@anthropic-ai\/claude-agent-sdk": "\([^"]*\)".*/\1/p
 } | tee "$out/record.txt" >&2
 
 export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
+# `up -d` returns once the container started, before the API listens.
+listening=""
+for _ in $(seq 1 60); do
+  curl -s --noproxy '*' --max-time 3 -o /dev/null "$E2E_API_URL/readyz" && { listening=1; break; }
+  sleep 1
+done
+[ -n "$listening" ] || { echo "e2e: the API does not listen" >&2; dc logs --no-color --tail 50 api >&2; exit 1; }
 # Every suite signs in as the first owner to release its agent on the
 # stack's connection (tests/e2e/client.ts e2eStack): a session runs a release.
 # The owner comes from the one setup link this fresh stack issues.
