@@ -13,7 +13,12 @@ import {
 } from "./credential-constants.ts";
 import type { Authorized } from "./credential-grant.ts";
 import type { CredentialRoute } from "./credential-route.ts";
-import { type Said, saidOf, tells } from "./credential-told.ts";
+import {
+  ownToolsUnreached,
+  type Said,
+  saidOf,
+  tells,
+} from "./credential-told.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { packageRefusal } from "./package-security/package-age.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
@@ -60,13 +65,13 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
   }
 
   function undecidedReply(
-    purpose: EgressPurpose,
+    route: CredentialRoute,
     answer: { reasonCode?: string; retryAfterSeconds?: number } = {},
   ): Response {
     // The operator's status names the cause.
     const response = retryLater(
-      purpose,
-      saidOf("unchecked", purpose, undecidedMessage(answer.reasonCode)),
+      route.purpose,
+      saidOf("unchecked", route, undecidedMessage(answer.reasonCode)),
     );
     const after = answer.retryAfterSeconds;
     if (after !== undefined) response.headers.set("retry-after", `${after}`);
@@ -91,7 +96,7 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
   /** A failed upstream call, marked when the upstream gave no answer. */
   function upstreamFailed(
     error: unknown,
-    purpose: EgressPurpose,
+    route: CredentialRoute,
     fields: Record<string, unknown>,
   ): Response {
     logger.warn("Credential route upstream failed", {
@@ -100,8 +105,8 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     });
     const failed = reply(
       502,
-      saidOf("unanswered", purpose, "upstream connection failed"),
-      purpose,
+      saidOf("unanswered", route, "upstream connection failed"),
+      route.purpose,
     );
     return unanswered(error) ? unreached(failed) : failed;
   }
@@ -145,14 +150,8 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
   }
 
   function builtinUnavailable(): Response {
-    const response = reply(
-      503,
-      agentError("ADDRESS_NOT_CONNECTED", {
-        fill: { host: "Werft's own tools" },
-        retryAfter: BUILTIN_RETRY_AFTER_SECONDS,
-      }),
-      "mcp",
-    );
+    const said = ownToolsUnreached(BUILTIN_RETRY_AFTER_SECONDS);
+    const response = reply(503, said, "mcp");
     response.headers.set("retry-after", String(BUILTIN_RETRY_AFTER_SECONDS));
     return response;
   }

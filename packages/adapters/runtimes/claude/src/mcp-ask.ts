@@ -17,7 +17,7 @@ import {
   agentErrorJson,
 } from "@werft-ai/contracts/agent-error";
 import { sha256Hex } from "@werft-ai/system/mcp-confirm";
-import { fetchReadingRefusals } from "./mcp-failures.ts";
+import { fetchReadingRefusals, McpNoAnswer } from "./mcp-failures.ts";
 import type { FileContent } from "./mcp-files.ts";
 
 /** The revision in which a server asks by answering a call with a question. */
@@ -88,7 +88,7 @@ async function exchange(
   let onAbort: (() => void) | undefined;
   try {
     return await new Promise<Result>((resolve, reject) => {
-      onAbort = () => reject(new Error("The call was given up"));
+      onAbort = () => reject(new McpNoAnswer("The call was given up"));
       if (signal.aborted) return onAbort();
       signal.addEventListener("abort", onAbort, { once: true });
       transport.onmessage = (message) => {

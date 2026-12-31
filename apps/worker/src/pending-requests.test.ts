@@ -938,6 +938,13 @@ describe("PendingRequestRegistry", () => {
     expect(await refusedWith(`no: ${secret}`, "BAD_REQUEST")).toBeUndefined();
     expect(said).toStartWith("Werft's server did not take its request");
     expect(said).not.toContain(secret);
+    const withSecret = await refusedWith(
+      `failed: ${agentErrorJson({ ...told, outside_text: `no: ${secret}` })}`,
+      "BAD_REQUEST",
+    );
+    expect(withSecret).toMatchObject({ code: told.code });
+    expect(withSecret?.outside_text).toStartWith("no: ");
+    expect(JSON.stringify(withSecret)).not.toContain(secret);
 
     expect(
       await refusedWith(

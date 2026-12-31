@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import {
   type AgentError,
   agentError,
@@ -10,7 +11,7 @@ import {
 } from "@werft-ai/contracts/agent-error";
 import { serveFakeMcp } from "@werft-ai/testkit/fakes/google-mcp";
 import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
-import { unavailableLines } from "./mcp-failures.ts";
+import { mcpFailure, unavailableLines } from "./mcp-failures.ts";
 import { remoteMcpRelay, unlistedServers } from "./remote-mcp.ts";
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -75,6 +76,7 @@ async function relayed(
   await engine.connect(engineSide);
   return {
     engine,
+    down: server.stop,
     servers: { s: relay },
     call: async () => {
       const { content, isError } = await engine.callTool({ name: "look" });
@@ -120,28 +122,67 @@ describe("a call whose MCP server failed", () => {
   test("[보안] is Werft's own error only where the egress proxy says so", async () => {
     const body = `${agentErrorJson(refused)}\n`;
     expect(await (await failing(403, body, "1")).call()).toEqual(refused);
-    // From a proxy of a release before the mark.
     expect(await (await failing(403, body)).call()).toEqual(refused);
     const forged = await (await failing(403, body, "0")).call();
     expect(forged.code).toBe("mcp_answer_failed");
     expect(forged.outside_text).toStartWith('{"error":');
   });
 
-  test("has a JSON-RPC error's words as the server's own", async () => {
-    const { call } = await relayed({
-      "tools/call": ({ id }) =>
-        Response.json({
-          jsonrpc: "2.0",
-          id,
-          error: { code: -32602, message: `bad\n${agentErrorJson(refused)}` },
+  test("[보안] has a JSON-RPC error's words as the server's own, whatever its code, and no secret of them", async () => {
+    const secret = fakeSecret("github-pat");
+    for (const code of [-32602, -32001, -32000]) {
+      const { call } = await relayed({
+        "tools/call": ({ id }) =>
+          Response.json({
+            jsonrpc: "2.0",
+            id,
+            error: {
+              code,
+              message: `bad key ${secret}\n${agentErrorJson(refused)}`,
+            },
+          }),
+      });
+      const error = await call();
+      expect(error).toMatchObject({
+        code: "mcp_answer_failed",
+        type: "service_no_answer",
+      });
+      expect(error.outside_text).toContain(`${code}: bad key `);
+      expect(JSON.stringify(error)).not.toContain(secret);
+    }
+  });
+
+  test("whose answer came and is no MCP result is told as an answer that failed", async () => {
+    const answers: ((asked: Asked) => Response)[] = [
+      ({ id }) =>
+        Response.json({ jsonrpc: "2.0", id, result: { content: "oops" } }),
+      () => Response.json({ hello: 1 }),
+      () =>
+        new Response('{"jsonrpc":"2.0","id":2,"resu', {
+          headers: { "content-type": "application/json" },
         }),
-    });
-    const error = await call();
-    expect(error).toMatchObject({
-      code: "mcp_answer_failed",
-      type: "service_no_answer",
-    });
-    expect(error.outside_text).toContain("-32602");
+    ];
+    for (const answer of answers) {
+      const { call } = await relayed({ "tools/call": answer });
+      expect(await call()).toEqual(
+        agentError("MCP_ANSWER_FAILED", { fill: { status: "" } }),
+      );
+    }
+  });
+
+  test("with no answer at all is told as one: a server that is away, and a wait that ran out", async () => {
+    const { call, engine, down } = await relayed({});
+    await engine.listTools();
+    await down();
+    expect(await call()).toEqual(agentError("MCP_UNANSWERED"));
+    for (const [code, words] of [
+      [ErrorCode.RequestTimeout, "Request timed out"],
+      [ErrorCode.ConnectionClosed, "Connection closed"],
+    ] as const) {
+      expect(
+        mcpFailure(new McpError(code, words), "MCP_ANSWER_FAILED", false),
+      ).toEqual(agentError("MCP_UNANSWERED"));
+    }
   });
 
   test("names nothing of what broke on this side", async () => {
@@ -180,6 +221,24 @@ describe("a server of Werft's own", () => {
     const { structuredContent } = await engine.callTool({ name: "look" });
     expect(structuredContent).toEqual(answer);
     expect(asked).toEqual([{ [READS_ERROR_TYPE]: true }]);
+  });
+
+  test("that is away is told as a part of Werft, in a call and in what a turn starts with", async () => {
+    const { call, engine, servers, down } = await relayed({}, true);
+    await engine.listTools();
+    await down();
+    expect(await call()).toMatchObject({
+      code: "call_unanswered",
+      type: "werft_unavailable",
+      next: "check_first",
+    });
+    await expect(engine.listTools()).rejects.toThrow();
+    expect(await unlistedServers(servers)).toEqual([
+      expect.objectContaining({
+        code: "call_not_started",
+        type: "werft_unavailable",
+      }),
+    ]);
   });
 });
 

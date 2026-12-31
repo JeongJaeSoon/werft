@@ -247,6 +247,7 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     next: ["ask_person"],
     who: "agent_manager",
     actor: "werft",
+    reason: "unknown",
   }),
   SCHEDULE_NOT_CHANGED: later(
     "werft_unavailable",
@@ -393,10 +394,13 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "invalid_request",
     "Not pushed: the remote branch or tag moved after this push had read it, so nothing was overwritten. It has to be fetched and built on first.",
   ),
-  PUSH_CUT_OFF: later(
-    "cause_unknown",
-    "Not pushed: git's connection closed before this was sent.",
-  ),
+  PUSH_CUT_OFF: told("unavailable", {
+    type: "cause_unknown",
+    message: "Not pushed: git's connection closed before this was sent.",
+    next: ["retry_later"],
+    actor: "werft",
+    reason: "unknown",
+  }),
   PUSH_HOLDS_PULL_REQUEST: told("forbidden", {
     type: "werft_setting",
     message:

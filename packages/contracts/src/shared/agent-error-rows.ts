@@ -946,6 +946,7 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
       "The turn was ended before its answer, because neither a model call nor a tool gave anything for too long. What it had done until then stands.",
     next: ["check_first"],
     actor: "werft",
+    reason: "unknown",
   }),
   TURN_STOPPED: told("forbidden", {
     type: "person_decision",

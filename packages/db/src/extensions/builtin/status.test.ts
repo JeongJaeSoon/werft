@@ -199,6 +199,27 @@ describe("what was stopped, judged again now", () => {
     expect(stopped).toHaveLength(20);
     expect(stopped[0]?.error.message).toContain("h0.example.com");
   });
+
+  test("many addresses not reached leave out nothing that was refused, and all come by when", async () => {
+    const { ask, told } = await asked();
+    const at = Date.now();
+    await told(refused("shut.example.com"), ["shut.example.com"], new Date(at));
+    for (let n = 1; n <= 25; n += 1) {
+      const host = `away${n}.example.com`;
+      await told(
+        agentError("ADDRESS_NOT_CONNECTED", { fill: { host } }),
+        [host],
+        new Date(at + n * 1_000),
+      );
+    }
+    const stopped = await store().stopped(ask);
+    const codes = stopped.map(({ error }) => error.code);
+    expect(codes).toEqual([
+      ...Array.from({ length: 20 }, () => "address_not_connected"),
+      "address_not_allowed",
+    ]);
+    expect(stopped[0]?.error.message).toContain("away25.example.com");
+  });
 });
 
 test("[보안] a secret is told by its name, its variables and where it goes, and never by its value", async () => {

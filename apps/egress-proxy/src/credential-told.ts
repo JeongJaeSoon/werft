@@ -8,6 +8,7 @@ import {
   agentError,
   WERFT_ERROR_HEADER,
 } from "@werft-ai/contracts/agent-error";
+import { BUILTIN_MCP_SERVER_NAMES } from "@werft-ai/contracts/builtin-mcp";
 import type { EgressPurpose } from "./purposes.ts";
 
 export type Said = string | AgentError;
@@ -40,14 +41,45 @@ const SERVER: Partial<Record<EgressPurpose, string>> = {
 
 type Case = "busy" | "too_large" | "unchecked" | "unconnected" | "unanswered";
 
+/** The route asked, or its purpose where no server of it is told apart. */
+export type Asked =
+  | EgressPurpose
+  | { purpose: EgressPurpose; server?: string }
+  | undefined;
+
+const OWN_SERVERS: ReadonlySet<string | undefined> = new Set(
+  BUILTIN_MCP_SERVER_NAMES,
+);
+
+/** Whether the route is of an MCP server that is a part of Werft. */
+export const isOwnServer = (asked: Asked): boolean =>
+  typeof asked === "object" &&
+  asked.purpose === "mcp" &&
+  OWN_SERVERS.has(asked.server);
+
+/** Werft's own tools did nothing: the call did not get to them. */
+export const ownToolsUnreached = (retryAfter?: number): AgentError =>
+  agentError("CALL_NOT_STARTED", {
+    fill: { why: "Its own tools could not be reached" },
+    ...(retryAfter === undefined ? {} : { retryAfter }),
+  });
+
 /** The error for the agent, or `words` on a route no agent reads. */
-export function saidOf(
-  about: Case,
-  purpose: EgressPurpose | undefined,
-  words: string,
-): Said {
+export function saidOf(about: Case, asked: Asked, words: string): Said {
+  const purpose = typeof asked === "object" ? asked.purpose : asked;
   const host = purpose && SERVER[purpose];
   if (host === undefined) return words;
+  if (isOwnServer(asked)) {
+    if (about === "unchecked" || about === "unconnected") {
+      return ownToolsUnreached();
+    }
+    if (about === "unanswered") {
+      return agentError("CALL_UNANSWERED", {
+        next: "check_first",
+        fill: { again: "Part of it may have been." },
+      });
+    }
+  }
   switch (about) {
     case "busy":
       return agentError("WERFT_BUSY");

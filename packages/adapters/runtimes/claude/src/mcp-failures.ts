@@ -43,6 +43,25 @@ export class McpHttpError extends StreamableHTTPError {
   }
 }
 
+/** A call whose HTTP answer never came: not sent, cut, or waited out. */
+export class McpNoAnswer extends Error {}
+
+// The SDK's own errors for the same. A server's error may have these codes
+// too, with words of the server's.
+const OWN_NO_ANSWER = new Map<number, readonly string[]>([
+  [
+    ErrorCode.RequestTimeout,
+    ["Request timed out", "Maximum total timeout exceeded"],
+  ],
+  [ErrorCode.ConnectionClosed, ["Connection closed", "Request was cancelled"]],
+]);
+const isNoAnswer = (error: unknown) =>
+  error instanceof McpNoAnswer ||
+  (error instanceof McpError &&
+    OWN_NO_ANSWER.get(error.code)?.some(
+      (words) => error.message === `MCP error ${error.code}: ${words}`,
+    ) === true);
+
 /**
  * `fetch` for the SDK's transport, which reads a JSON-RPC error only from a
  * 200: one that came as a 400 is handed on as one, so its code is kept. Any
@@ -52,7 +71,9 @@ export async function fetchReadingRefusals(
   url: string | URL,
   init?: RequestInit,
 ): Promise<Response> {
-  const response = await fetch(url, init);
+  const response = await fetch(url, init).catch((error: unknown) => {
+    throw new McpNoAnswer(messageOf(error), { cause: error });
+  });
   // The SDK reads the status of its other requests by itself.
   if (response.ok || init?.method !== "POST") return response;
   const body = await response.text();
@@ -65,7 +86,6 @@ export async function fetchReadingRefusals(
     }
     if (isJSONRPCErrorResponse(refusal)) return Response.json(refusal);
   }
-  // A proxy from before the header marks neither, and its errors are read.
   const theirs = response.headers.get(WERFT_ERROR_HEADER) === "0";
   throw new McpHttpError(
     response.status,
@@ -79,11 +99,12 @@ const masked = (text: string) => maskOrWithhold(text);
 /**
  * Why a call failed, or a list of tools: Werft's own error as it is, and any
  * other words only as `outside_text`. What broke on this side is named to
- * nobody.
+ * nobody. `ours`: the server is a part of Werft, so its silence is Werft's.
  */
 export function mcpFailure(
   error: unknown,
-  failed: "MCP_ANSWER_FAILED" | "MCP_TOOLS_NOT_LISTED" = "MCP_ANSWER_FAILED",
+  failed: "MCP_ANSWER_FAILED" | "MCP_TOOLS_NOT_LISTED",
+  ours: boolean,
 ): AgentError {
   if (error instanceof McpHttpError) {
     return (
@@ -95,24 +116,27 @@ export function mcpFailure(
       )
     );
   }
-  const unanswered =
-    failed === "MCP_ANSWER_FAILED"
-      ? agentError("MCP_UNANSWERED")
-      : agentError(failed, { fill: { status: "" } });
+  const answered = agentError(failed, { fill: { status: "" } });
+  if (isNoAnswer(error)) {
+    if (failed === "MCP_TOOLS_NOT_LISTED") {
+      return ours
+        ? agentError("CALL_NOT_STARTED", {
+            fill: { why: "Its own tools could not be reached" },
+          })
+        : answered;
+    }
+    return ours
+      ? agentError("CALL_UNANSWERED", {
+          next: "check_first",
+          fill: { again: "Part of it may have been." },
+        })
+      : agentError("MCP_UNANSWERED");
+  }
   if (error instanceof McpError) {
-    return error.code === ErrorCode.RequestTimeout ||
-      error.code === ErrorCode.ConnectionClosed
-      ? unanswered
-      : withOutsideText(
-          agentError(failed, { fill: { status: "" } }),
-          error.message,
-          masked,
-        );
+    return withOutsideText(answered, error.message, masked);
   }
   // An answer that is no MCP message: the SDK's words of it are not passed on.
-  return error instanceof StreamableHTTPError || error instanceof SyntaxError
-    ? agentError(failed, { fill: { status: "" } })
-    : (werftErrorOf(messageOf(error)) ?? unanswered);
+  return werftErrorOf(messageOf(error)) ?? answered;
 }
 
 const UNAVAILABLE_LINE = "[Werft] Not available in this turn:";

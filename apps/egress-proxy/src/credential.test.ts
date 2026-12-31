@@ -12,6 +12,7 @@ import { connect, createServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type AgentError,
   agentError,
   agentErrorJson,
   WERFT_ERROR_HEADER,
@@ -8973,6 +8974,23 @@ describe("startCredentialProxy", () => {
           },
           body: TOOLS_LIST,
         });
+      const AWAY = {
+        code: "call_not_started",
+        type: "werft_unavailable",
+        next: "retry_later",
+      };
+      const UNSURE = {
+        code: "call_unanswered",
+        type: "werft_unavailable",
+        next: "check_first",
+      };
+      /** The error of an answer the proxy says is Werft's own. */
+      const toldOf = async (response: Response): Promise<AgentError> => {
+        expect(response.headers.get(WERFT_ERROR_HEADER)).toBe("1");
+        const { error } = JSON.parse(await response.text());
+        expect(error.message).not.toMatch(/site|network|allowed|words/);
+        return error;
+      };
 
       test("a refused connection is dialled again and the call succeeds", async () => {
         const hits: string[] = [];
@@ -8999,9 +9017,42 @@ describe("startCredentialProxy", () => {
         const response = await post(viaProxy(api, () => api.stop(true)).port);
         expect(response.status).toBe(503);
         expect(response.headers.get("retry-after")).not.toBeNull();
-        expect(await response.text()).toContain("address_not_checked");
+        expect(await toldOf(response)).toMatchObject(AWAY);
         expect(Date.now() - started).toBeLessThan(3_500);
         expect(hits).toEqual([]);
+      });
+
+      test("a name that does not come back is told as Werft's own tools being away", async () => {
+        const hits: string[] = [];
+        const api = listen(0, hits, () => {});
+        servers.push(api);
+        const server = proxy(`http://127.0.0.1:${api.port}`, 1, {
+          resolve: async () => [],
+          undecidedHold: { ms: 200, backoffMs: [20] },
+        });
+        const response = await post(server.port);
+        expect(response.status).toBe(503);
+        expect(response.headers.get("retry-after")).not.toBeNull();
+        expect(await toldOf(response)).toMatchObject(AWAY);
+        expect(hits).toEqual([]);
+      });
+
+      test("its own answer that it failed is Werft's, and holds none of its words", async () => {
+        const api = Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch: (request) =>
+            new URL(request.url).pathname === "/authorize"
+              ? grantAnswer()
+              : Response.json(
+                  { error: { code: "BACKEND_UNAVAILABLE", message: "words" } },
+                  { status: 503 },
+                ),
+        });
+        servers.push(api);
+        const response = await post(viaProxy(api).port);
+        expect(response.status).toBe(503);
+        expect(await toldOf(response)).toMatchObject(UNSURE);
       });
 
       test("a retry whose lookup is refused does not fall back to the old address", async () => {
@@ -9067,7 +9118,7 @@ describe("startCredentialProxy", () => {
         const port = (raw.address() as { port: number }).port;
         const response = await post(viaProxy({ port }).port);
         expect(response.status).toBe(502);
-        expect(await response.text()).toContain('"code":"mcp_unanswered"');
+        expect(await toldOf(response)).toMatchObject(UNSURE);
         expect(mcpCalls).toBe(1);
       });
 

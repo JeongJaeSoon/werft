@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceRole } from "@werft-ai/contracts";
 import { agentError, agentWhoOf } from "@werft-ai/contracts/agent-error";
+import { ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { createAuthorizationPolicy } from "../../../access-control/policy.ts";
 import type {
   StatusAsk,
@@ -107,6 +108,20 @@ const refused = (
   still,
   names: { addresses: [`${host}:443`, `${host}:80`], text: host },
 });
+const UNREACHED = [
+  "ADDRESS_NOT_CONNECTED",
+  "ADDRESS_NOT_RESOLVED",
+  "ADDRESS_CERTIFICATE_UNVERIFIED",
+  "ADDRESS_UNREACHED",
+] as const;
+const unreached = (
+  code: (typeof UNREACHED)[number],
+  host: string,
+  id: string,
+): StatusStopped => ({
+  ...refused(host, id, "unknown"),
+  error: { ...agentError(code, { fill: { host } }), id },
+});
 const STOPPED = [
   refused("api.stripe.com", "e_00000001", true),
   refused("opened.example", "e_00000002", false),
@@ -147,7 +162,10 @@ function storeOf(over: Partial<WerftStatusStore> = {}) {
     addressesTold: async (_ask, reader) =>
       new Map(
         reader?.manages
-          ? STOPPED.map(({ names }) => [names?.addresses[0] ?? "", null])
+          ? [
+              ...STOPPED.map(({ names }) => names?.addresses[0] ?? ""),
+              "away.example:443",
+            ].map((address) => [address, null])
           : [],
       ),
     packages: async () => ({ enabled: true, minReleaseAgeDays: 7 }),
@@ -376,6 +394,8 @@ const FIELDS: Record<string, readonly Reader[]> = {
   "connections.tools.tools.*": TEAMS,
   "network.refused_here": OPENS,
   "network.refused_here.*": OPENS,
+  "network.not_reached_here": OPENS,
+  "network.not_reached_here.*": OPENS,
   "network.allowed.public_web_read": TEAMS,
   "network.allowed.addresses": TEAMS,
   "network.allowed.addresses.*": TEAMS,
@@ -442,6 +462,7 @@ const WORDS: Record<string, readonly Reader[]> = {
   AskUserQuestion: TEAMS,
   "api.stripe.com": MANAGERS,
   "opened.example": MANAGERS,
+  "away.example": MANAGERS,
   "left-pad-refused": OPENS,
   e_00000001: OPENS,
   "Bash-waits": OPENS,
@@ -465,6 +486,7 @@ const EVERYTHING: Partial<WerftStatusStore> = {
   }),
   stopped: async () => [
     ...STOPPED,
+    unreached("ADDRESS_NOT_CONNECTED", "away.example", "e_00000004"),
     {
       error: {
         ...agentError("PACKAGES_OFF"),
@@ -782,7 +804,7 @@ describe("[보안] who is told what of an agent's standing", () => {
     }
     const { approvals: _a, waits: _w, session, network, ...rest } = await get();
     expect([network, session]).toEqual([
-      "An address was refused here lately.",
+      "An address was refused here lately. A connection to an address failed here lately.",
       "The session waits for a person.",
     ]);
     expect(rest.attention).toEqual([
@@ -957,6 +979,99 @@ describe("what the status tool answers", () => {
         state: "off",
         who: expect.stringMatching(/^a workspace owner /),
       },
+    });
+  });
+
+  test("a kind of GitHub work off for the whole workspace is said as that, and not as the agent's setting", async () => {
+    const { github } = (await asking(
+      { alone: MEMBER },
+      {
+        connections: async () => ({
+          ...connections,
+          github: {
+            ...connections.github,
+            approveReviews: "off_for_workspace",
+            runWorkflows: "off_for_workspace",
+            mergePullRequests: "off_for_workspace",
+          },
+        }),
+      },
+    )({ about: "connections" })) as { github: Record<string, unknown> };
+    const { message, who, where } = agentError("OVER_WORKSPACE_CEILING", {
+      place: { consoleOrigin: "https://werft.example", agentId: AGENT },
+    });
+    const off = { state: "off", reason: message, who, where };
+    expect(github).toMatchObject({
+      approve_reviews: off,
+      run_workflows: off,
+      merge_pull_requests: off,
+    });
+  });
+
+  test("an address that was only not reached is told apart from one that was refused", async () => {
+    const away = UNREACHED.map((code, n) =>
+      unreached(code, `away${n}.example`, `e_1000000${n}`),
+    );
+    const failed = "4 connections to an address failed here lately.";
+    const only = asking({ alone: MANAGER }, { stopped: async () => away });
+    expect((await only()).network).toBe(
+      `No address was refused here lately. ${failed}`,
+    );
+    expect(await only({ about: "network" })).toMatchObject({
+      state: "nothing_refused",
+      refused_here: [],
+      not_reached_here: UNREACHED.map((code) => ({ code: code.toLowerCase() })),
+    });
+
+    const both = async () => [...away, ...STOPPED];
+    const get = asking({ alone: MANAGER }, { stopped: both });
+    const summary = await get();
+    expect(summary.network).toBe(
+      `2 refusals of an address here lately. ${failed}`,
+    );
+    expect(summary.attention).toMatchObject([
+      { code: "address_not_allowed" },
+      ...UNREACHED.map((code) => ({ code: code.toLowerCase() })),
+      {},
+      {},
+    ]);
+    expect(await get({ about: "network" })).toMatchObject({
+      state: "something_refused",
+      refused_here: STOPPED.map(({ error }) => ({ id: error.id })),
+      not_reached_here: away.map(({ error }) => ({ id: error.id })),
+    });
+
+    const closed = asking({ opens: false }, { stopped: async () => away });
+    expect((await closed()).network).toBe(
+      "No address was refused here lately. A connection to an address failed here lately.",
+    );
+    expect(await closed({ about: "network" })).not.toHaveProperty(
+      "not_reached_here",
+    );
+  });
+
+  test("whatever kept a package from being downloaded is told with the packages", async () => {
+    const codes = Object.entries(ERROR_DEFINITIONS)
+      .filter(
+        ([code, { agent }]) =>
+          agent !== undefined &&
+          /^(PACKAGES?|RELEASE|GITHUB_PACKAGE)_/.test(code),
+      )
+      .map(([code]) => code.toLowerCase());
+    expect(codes).toContain("packages_stopped");
+    const told = await asking(
+      { alone: null },
+      {
+        stopped: async () =>
+          codes.map((code) => ({
+            error: { ...agentError("PACKAGES_OFF"), code },
+            at: AT,
+            still: "unknown",
+          })),
+      },
+    )({ about: "packages" });
+    expect(told).toMatchObject({
+      refused_here: codes.map((code) => ({ code })),
     });
   });
 

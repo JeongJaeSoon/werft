@@ -297,7 +297,7 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
       unlisted.delete(url);
       return tools;
     } catch (error) {
-      unlisted.set(url, mcpFailure(error, "MCP_TOOLS_NOT_LISTED"));
+      unlisted.set(url, mcpFailure(error, "MCP_TOOLS_NOT_LISTED", platform));
       throw error;
     } finally {
       if (url === server.url) answered.resolve();
@@ -483,7 +483,9 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
           ? result
           : await saveResultFiles(result, name, files);
       } catch (error) {
-        return failed(agentErrorJson(mcpFailure(error)));
+        return failed(
+          agentErrorJson(mcpFailure(error, "MCP_ANSWER_FAILED", platform)),
+        );
       }
     },
   );

@@ -150,6 +150,17 @@ describe("what the table tells an agent", () => {
     expect(agentError("FORBIDDEN").type).toBe("cause_withheld");
   });
 
+  test("what has a cause nobody knows says so", () => {
+    expect(
+      tellings
+        .filter(
+          ({ agent }) =>
+            agent.type === "cause_unknown" && agent.reason !== "unknown",
+        )
+        .map(({ code }) => code),
+    ).toEqual([]);
+  });
+
   test("[보안] a channel, session or repository that cannot be seen is of the kind its one answer has", () => {
     const said = (kind: ConversationToolKind, reason: string) => {
       const { code, type } = conversationRefusalError(kind, { reason });
