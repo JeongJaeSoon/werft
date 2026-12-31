@@ -4,6 +4,7 @@ import {
 } from "@werft-ai/contracts";
 import { type ChangedOutput, FORK_REVISION } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { readEach, readOfSession, rowsOfEach } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import {
   directKeysOf,
@@ -160,10 +161,9 @@ type TurnRow = Omit<SessionRequests["turns"][number], "told"> & {
   undoes: number | null;
 };
 
-const turnRowsOf = async (db: Database, sessionId: string) =>
-  rowsOf<TurnRow>(
-    await db.execute(sql`
-      WITH unsaved AS MATERIALIZED (${leftUnsaved(sql`${sessionId}::uuid`)})
+const turnRowsOf = readOfSession<TurnRow>(
+  (id) => sql`
+      WITH unsaved AS MATERIALIZED (${leftUnsaved(id)})
       SELECT t.sequence, t.asked_sequence AS asked,
         CASE WHEN t.prepended_turn < t.sequence THEN t.prepended_turn END
           AS cut, t.prepend_skip_reason AS skipped, ${goesOnFrom} AS parts,
@@ -190,9 +190,9 @@ const turnRowsOf = async (db: Database, sessionId: string) =>
         AND t.delivery_started_at IS NOT NULL
         AND t.sequence > unsaved.through
         AND t.sequence <= COALESCE(unsaved.until, t.sequence)
-      WHERE t.session_id = ${sessionId}::uuid
-      ORDER BY t.sequence`),
-  );
+      WHERE t.session_id = ${id}
+      ORDER BY t.sequence`,
+);
 
 /**
  * The nearest cut-off turn whose request a turn was handed, which was handed
@@ -212,24 +212,23 @@ function handedWith(turn: TurnRow, rows: ReadonlyMap<number, TurnRow>) {
  * handed it on: the last turn stored before it was marked as told, which their
  * one transaction does (`markTold`).
  */
-const toldOfReturns = async (db: Database, sessionId: string) =>
-  rowsOf<{ turn: number; giver: number }>(
-    await db.execute(sql`
+const toldOfReturns = readOfSession<{ turn: number; giver: number }>(
+  (id) => sql`
       SELECT DISTINCT told.turn, told.giver FROM (
         SELECT max(it.turn) OVER (ORDER BY it.at) AS turn, it.giver FROM (
           SELECT t.sequence AS turn, NULL::int AS giver, t.created_at AS at
-          ${fromTurns("t")} WHERE t.session_id = ${sessionId}::uuid
+          ${fromTurns("t")} WHERE t.session_id = ${id}
           UNION ALL
           SELECT NULL, h.giver_turn_sequence, h.end_told_at
-          FROM agent_handoffs h WHERE h.giver_session_id = ${sessionId}::uuid
+          FROM agent_handoffs h WHERE h.giver_session_id = ${id}
           UNION ALL
           SELECT NULL, h.giver_turn_sequence, m.delivered_at
           FROM agent_handoffs h JOIN handoff_messages m ON m.handoff_id = h.id
-          WHERE h.giver_session_id = ${sessionId}::uuid
+          WHERE h.giver_session_id = ${id}
             AND m.kind = 'question') it
         WHERE it.at IS NOT NULL) told
-      WHERE told.giver < told.turn`),
-  );
+      WHERE told.giver < told.turn`,
+);
 
 /**
  * The turns taken with a message that asked for work before, as one is once an
@@ -305,21 +304,19 @@ const cameOfTurn = (turns: readonly TurnLink[], sequence: number) =>
     new Set([sequence]),
   );
 
-const originsOf = async (db: Database, sessionId: string) =>
-  rowsOf<Origin>(
-    await db.execute(sql`
+const originsOf = readOfSession<Origin>(
+  (id) => sql`
       SELECT ${placeOf(sql`o.team_id`, sql`o.channel_id`, sql`o.ts`)} AS place,
         o.scope, o.outputs, o.file_id AS "fileId", o.file_sha256 AS sha256
-      FROM session_file_origins o WHERE o.session_id = ${sessionId}::uuid`),
-  );
+      FROM session_file_origins o WHERE o.session_id = ${id}`,
+);
 
 // An empty file is like any other empty one: it tells nothing of either.
-const uploadsOf = async (db: Database, sessionId: string) =>
-  rowsOf<SessionRequests["uploads"][number]>(
-    await db.execute(sql`
+const uploadsOf = readOfSession<SessionRequests["uploads"][number]>(
+  (id) => sql`
       SELECT m.turn_sequence AS turn, m.sha256 FROM message_files m
-      WHERE m.session_id = ${sessionId}::uuid AND m.bytes > 0`),
-  );
+      WHERE m.session_id = ${id} AND m.bytes > 0`,
+);
 
 // Session `s` with its content purged, or partly so by a purge cut short: its
 // checkpoints go first, and a turn with sources is left with a set that lists
@@ -338,21 +335,17 @@ const emptiedSession = () => sql`(EXISTS (
     OR EXISTS (SELECT 1 ${fromTurns("t")} WHERE t.session_id = s.id
       AND (t.channel IN ('web', 'api') AND t.sources IS NULL) IS NOT TRUE)))`;
 
-export async function requestsOf(
-  db: Database,
-  sessionId: string,
-): Promise<SessionRequests | null> {
-  const [session] = rowsOf<{
-    workspace_id: string | null;
-    source_id: string | null;
-    source_revision: number | null;
-    emptied: boolean;
-    handed: boolean;
-    giver_id: string | null;
-    giver_turn: number | null;
-    giver_place: Place | null;
-  }>(
-    await db.execute(sql`
+const cameFromOf = readOfSession<{
+  workspace_id: string | null;
+  source_id: string | null;
+  source_revision: number | null;
+  emptied: boolean;
+  handed: boolean;
+  giver_id: string | null;
+  giver_turn: number | null;
+  giver_place: Place | null;
+}>(
+  (id) => sql`
       SELECT s.workspace_id, s.forked_from_session_id AS source_id,
         s.forked_from_revision AS source_revision,
         ${emptiedSession()} AS emptied,
@@ -366,8 +359,14 @@ export async function requestsOf(
       ${fromSessions("s")}
       LEFT JOIN agent_handoffs h ON h.receiver_session_id = s.id
       LEFT JOIN conversation_topics tp ON tp.id = h.giver_topic_id
-      WHERE s.id = ${sessionId}::uuid`),
-  );
+      WHERE s.id = ${id}`,
+);
+
+export async function requestsOf(
+  db: Database,
+  sessionId: string,
+): Promise<SessionRequests | null> {
+  const [session] = await cameFromOf(db, sessionId);
   if (session === undefined) return null;
   const { source_id, source_revision, giver_id } = session;
   return {
@@ -406,6 +405,23 @@ function placesIn(session: SessionRequests | null): Place[] {
   ];
 }
 
+const deletedOf = readEach(
+  (db, calls: [workspaceId: string, places: string[][]][]) =>
+    rowsOfEach<{ place: Place }>(
+      db,
+      {
+        workspace_id: ["uuid", calls.map(([workspaceId]) => workspaceId)],
+        places: ["text", calls.map(([, places]) => JSON.stringify(places))],
+      },
+      sql`
+        SELECT ${placeOf(sql`d.team_id`, sql`d.channel_id`, sql`d.ts`)} AS place
+        FROM jsonb_array_elements(asked.places::jsonb) p
+        JOIN deleted_sources d ON d.workspace_id = asked.workspace_id
+          AND d.team_id = p.value->>0 AND d.channel_id = p.value->>1
+          AND d.ts = p.value->>2`,
+    ),
+);
+
 /** Which of them Slack, or an owner, deleted. */
 export async function deletedIn(
   db: Database,
@@ -413,16 +429,8 @@ export async function deletedIn(
 ): Promise<Deleted> {
   const places = placesIn(session).map((place) => place.split("/"));
   if (places.length === 0 || session.workspaceId === null) return () => false;
-  const deleted = new Set(
-    rowsOf<{ place: Place }>(
-      await db.execute(sql`
-        SELECT ${placeOf(sql`d.team_id`, sql`d.channel_id`, sql`d.ts`)} AS place
-        FROM jsonb_array_elements(${JSON.stringify(places)}::jsonb) p
-        JOIN deleted_sources d ON d.workspace_id = ${session.workspaceId}::uuid
-          AND d.team_id = p.value->>0 AND d.channel_id = p.value->>1
-          AND d.ts = p.value->>2`),
-    ).map(({ place }) => place),
-  );
+  const rows = await deletedOf(db, session.workspaceId, places);
+  const deleted = new Set(rows.map(({ place }) => place));
   return (place) => deleted.has(place);
 }
 
@@ -609,6 +617,19 @@ export const revisionsOfTurns = <T extends { turn: number | null }>(
 /** The checkpoints of a session and of those it was copied from, by session. */
 export type Revisions = ReadonlyMap<string, readonly RevisionOfTurn[]>;
 
+const revisionsOfSessions = readEach((db, calls: [sessionIds: string[]][]) =>
+  rowsOfEach<RevisionOfTurn & { session_id: string }>(
+    db,
+    { ids: ["text", calls.map(([ids]) => `{${ids.join(",")}}`)] },
+    sql`
+        SELECT c.session_id::text, c.revision, t.sequence AS turn,
+          c.changed_outputs AS outputs, c.changed_files AS files
+        FROM checkpoints c LEFT JOIN turns t ON t.id = c.turn_id
+        WHERE c.session_id = ANY(asked.ids::uuid[])
+        ORDER BY c.revision`,
+  ),
+);
+
 export async function revisionsOf(
   db: Database,
   session: SessionRequests,
@@ -622,15 +643,9 @@ export async function revisionsOf(
     ids.push(at.id);
   }
   const found = new Map<string, RevisionOfTurn[]>(ids.map((id) => [id, []]));
-  for (const { session_id, ...revision } of rowsOf<
-    RevisionOfTurn & { session_id: string }
-  >(
-    await db.execute(sql`
-      SELECT c.session_id::text, c.revision, t.sequence AS turn,
-        c.changed_outputs AS outputs, c.changed_files AS files
-      FROM checkpoints c LEFT JOIN turns t ON t.id = c.turn_id
-      WHERE c.session_id = ANY(${`{${ids.join(",")}}`}::uuid[])
-      ORDER BY c.revision`),
+  for (const { session_id, ...revision } of await revisionsOfSessions(
+    db,
+    ids,
   )) {
     found.get(session_id)?.push(revision);
   }

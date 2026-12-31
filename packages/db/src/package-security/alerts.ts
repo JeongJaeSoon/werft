@@ -5,7 +5,7 @@ import type { Database } from "../queries.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import {
   type PackageSecurityParts,
-  readPackageSessions,
+  readSessionsOfPackages,
 } from "./package-sessions.ts";
 import { packageAlerts, sessionPackageVersions } from "./schema.ts";
 
@@ -27,20 +27,17 @@ export async function readPackageAlerts(
       ),
     )
     .orderBy(desc(foundAt), id);
-  return Promise.all(
-    open.map(async (alert) => ({
-      ...alert,
-      ...(await readPackageSessions(
-        db,
-        reader,
-        sql`SELECT v.session_id, v.installed_at AS at
-          FROM ${sessionPackageVersions} v
-          WHERE v.registry = ${alert.registry} AND v.name = ${alert.name}
-            AND v.version = ${alert.version}`,
-        parts,
-      )),
-    })),
+  if (open.length === 0) return [];
+  const sessionsOf = await readSessionsOfPackages(
+    db,
+    reader,
+    sql`SELECT a.id::text AS key, v.session_id, v.installed_at AS at
+      FROM ${packageAlerts} a JOIN ${sessionPackageVersions} v
+        ON v.registry = a.registry AND v.name = a.name AND v.version = a.version
+      WHERE a.id = ANY(${`{${open.map((alert) => alert.id).join(",")}}`}::uuid[])`,
+    parts,
   );
+  return open.map((alert) => ({ ...alert, ...sessionsOf(alert.id) }));
 }
 
 export function resolvePackageAlert(

@@ -3,7 +3,6 @@ import {
   bigint,
   boolean,
   check,
-  index,
   integer,
   jsonb,
   pgTable,
@@ -82,11 +81,6 @@ export const skillGitSources = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.name] }),
-    index("skill_git_sources_push_idx").on(
-      table.installationId,
-      table.repositoryId,
-    ),
-    index("skill_git_sources_due_idx").on(table.lastCheckedAt),
     check(
       "skill_git_sources_name_check",
       sql`${table.name} ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'`,

@@ -318,6 +318,31 @@ describe("a deletion carried out", () => {
     expect(await pass()).toEqual({ finished: 0, waiting: 0, failed: 0 });
   });
 
+  test("what was proposed of a reply in the thread goes with it", async () => {
+    const [word, ts, reply] = [randomUUID(), thread(), "1757000000.000100"];
+    const mine = await hidingThread(db, world, ts);
+    await putWords(db, world, mine, word, { threadTs: ts, besideTs: thread() });
+    // Known to be of the thread by the message the agent took in alone.
+    await db.execute(sql`
+      INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+        requester_id, body, buffer_expires_at)
+      SELECT gen_random_uuid(), i.workspace_id, i.agent_id, i.topic_id, 77,
+        i.slack_team_id, i.slack_channel_id, ${reply}, 'slack_user', 'U0A',
+        ${word}, now() + interval '1 day'
+      FROM conversation_inputs i
+      WHERE i.topic_id = ${mine.topicId}::uuid AND i.slack_ts = ${ts}`);
+    await db.execute(sql`
+      UPDATE task_proposal_sources SET ts = ${reply}
+      WHERE workspace_id = ${world.workspaceId}::uuid`);
+    const hiddenId = await hidden(mine.topicId);
+    await bookDue(hiddenId);
+    await pass();
+    await purgeSessions();
+    expect(await pass()).toEqual({ finished: 1, waiting: 0, failed: 0 });
+    expect(await rowsHolding(db, word)).toEqual({});
+  });
+
   test.each([
     ["forked", copyOf],
     ["carried on", carriedOn],
