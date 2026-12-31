@@ -546,6 +546,8 @@ export const githubMentions = pgTable(
     nextTryAt: timestamp("next_try_at", { withTimezone: true }).defaultNow(),
     /** The comment that answered it, or told how the turn before ended. */
     answerId: bigint("answer_id", { mode: "number" }),
+    /** The comments the agent answered with, by the turn each is of. */
+    answers: jsonb().$type<Record<string, number>>().notNull().default({}),
     receivedAt: timestamp("received_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

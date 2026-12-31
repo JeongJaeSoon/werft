@@ -341,6 +341,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         },
       },
       followReviews: async () => {},
+      mentions: {
+        answer: async (actor, { sessionId }, body) =>
+          answer("answer", actor, sessionId, body),
+      },
       githubWork: createGitHubWorkService({
         authorization,
         gate,
@@ -532,6 +536,7 @@ describe("tools/list", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "answer_comment",
       "close_other_pull_request",
       "merge_pull_request",
       "read_merge_status",
@@ -545,6 +550,7 @@ describe("tools/list", () => {
       "open_pull_request",
       "update_pull_request",
       "comment_pull_request",
+      "answer_comment",
       "close_other_pull_request",
       "merge_pull_request",
       "read_merge_status",
@@ -867,6 +873,7 @@ describe("tools/call", () => {
         { number: 7, body: "Done" },
         { tool: "comment", number: 7, body: { body: "Done" } },
       ],
+      ["answer_comment", { body: "Done" }, { tool: "answer", body: "Done" }],
       [
         "merge_pull_request",
         { ...MERGE, method: "rebase" },
@@ -900,6 +907,8 @@ describe("tools/call", () => {
       ["update_pull_request", { number: 7 }],
       ["update_pull_request", { title: "Fix" }],
       ["comment_pull_request", { number: 0, body: "Done" }],
+      ["answer_comment", { body: "Done", number: 7 }],
+      ["answer_comment", { body: " " }],
       // Which commit is merged, and of which pull request, is the caller's to say.
       ["merge_pull_request", { number: 7 }],
       ["merge_pull_request", { ...MERGE, commit_sha: undefined }],

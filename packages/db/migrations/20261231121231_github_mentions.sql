@@ -31,6 +31,7 @@ CREATE TABLE "github_mentions" (
 	"attempts" integer DEFAULT 0 NOT NULL,
 	"next_try_at" timestamp with time zone DEFAULT now(),
 	"answer_id" bigint,
+	"answers" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"received_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"settled_at" timestamp with time zone,
 	CONSTRAINT "github_mentions_source_check" CHECK ("github_mentions"."source" IN ('item', 'comment', 'line')

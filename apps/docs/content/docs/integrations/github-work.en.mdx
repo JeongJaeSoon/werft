@@ -25,7 +25,7 @@ Call the GitHub App by name on a pull request or an issue, and the agent answers
 @harbor-werft stop
 ```
 
-When the agent takes it, 👀 appears on the comment, and the answer comes in the same place once it is done. Everyone who can see the repository can read the answer. A `github_mention` [receipt](#receipts) keeps who asked and how it ended.
+When the agent takes it, 👀 appears on the comment, and the agent posts its answer in the same place once it is done. In auto mode the engine looks at the text before it is posted. When no answer could be left, Werft says so in one line. Everyone who can see the repository can read the answer. A `github_mention` [receipt](#receipts) keeps who asked and how it ended.
 
 ### Who may ask [#who-may-call]
 
@@ -80,6 +80,7 @@ The agent uses GitHub with two shell commands and the built-in `github` tools. A
 | Push | `git push` |
 | Read issues, pull requests, reviews and CI | `gh api` |
 | Open, change (close and reopen included) and comment on a pull request | `open_pull_request`, `update_pull_request`, `comment_pull_request` |
+| Answer the comment that called it | `answer_comment` |
 | Merge a pull request, whoever opened it | `merge_pull_request` |
 | See whether a pull request can be merged now, or what it still needs | `read_merge_status` |
 | Read the log of a failed CI job | `read_ci_log` |

@@ -11,6 +11,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agentWaits,
   type Database,
   githubMentions,
   githubWork,
@@ -22,12 +23,14 @@ import {
   turns,
 } from "@werft-ai/db";
 import { idOf } from "@werft-ai/db/testing/people";
+import { armedWait } from "@werft-ai/db/testing/waits";
 import type { MentionJudged } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   GITHUB_REPOSITORY,
+  HELD_TEXT,
   type MentionWorld,
   mentionWorld,
   type Person,
@@ -42,6 +45,9 @@ import { endLastTurn, hidingBy, joinTeamOf } from "../testing/handoffs.ts";
 const PULL = 42;
 const ISSUE = 57;
 const CALL = `@${SLUG}`;
+/** What a turn says last, which nothing puts on GitHub. */
+const UNPOSTED = "These are the last words of the turn.";
+const NO_ANSWER = "No answer could be left here.";
 
 let client: PGlite;
 let db: Database;
@@ -118,6 +124,19 @@ const receiptsOf = () =>
         eq(receipts.ownerId, world.workspaceId),
       ),
     );
+
+/** The turn the comment asked for answers it, and is over. */
+async function answered(sessionId: string | null | undefined, body: string) {
+  await world.answers(sessionId as string, body);
+  await ended(sessionId);
+}
+/** The session's last turn is over with words of its own, and that is seen. */
+async function ended(sessionId: string | null | undefined) {
+  await endLastTurn(db, sessionId as SessionId, "completed", {
+    result: UNPOSTED,
+  });
+  await world.work();
+}
 
 /** A pull request of a session whose first turn is over. */
 async function held(number = PULL, asker = teammate.caller) {
@@ -511,10 +530,7 @@ describe("which agent", () => {
     });
     await world.look();
     const { sessionId } = (await taken()) ?? {};
-    await endLastTurn(db, sessionId as SessionId, "completed", {
-      result: "Because.",
-    });
-    await world.work();
+    await answered(sessionId, "Because.");
     expect(world.github.posts).toMatchObject([{ replyTo: line.id }]);
     world.judges(routes());
     world.github.comments(PULL, writer, `${CALL} are you sure?`, {
@@ -590,10 +606,7 @@ describe("an agent called to another's pull request", () => {
         }),
       ]),
     );
-    await endLastTurn(db, called?.sessionId as SessionId, "completed", {
-      result: "Because.",
-    });
-    await world.work();
+    await answered(called?.sessionId, "Because.");
     const taken = async () => (await world.mentionsOf()).length;
 
     world.github.comments(PULL, writer, "Anyone else?");
@@ -636,10 +649,7 @@ describe("an issue", () => {
     ]);
     expect(await db.select().from(slackOutbox)).toEqual([]);
 
-    await endLastTurn(db, sessionId as SessionId, "completed", {
-      result: "Fixed in #58.",
-    });
-    await world.work();
+    await answered(sessionId, "Fixed in #58.");
     world.judges(routes());
     world.github.comments(ISSUE, writer, `${CALL} thanks, one more thing`);
     expect(await world.look()).toMatchObject({ sessionId });
@@ -761,16 +771,130 @@ describe("one text, one work", () => {
 });
 
 describe("the answer", () => {
-  test("a turn's last words are posted once, where it was asked", async () => {
+  /** A session a comment started, in its first turn. */
+  async function asked(body = "look") {
     world.judges(spawns());
-    world.github.comments(PULL, await world.writer(), `${CALL} look`);
-    const { sessionId } = (await world.look()) ?? {};
+    world.github.comments(PULL, await world.writer(), `${CALL} ${body}`);
+    return (await world.look())?.sessionId as SessionId;
+  }
+  const answerReceipts = async () =>
+    (
+      await db
+        .select({ status: receipts.status, result: receipts.result })
+        .from(receipts)
+        .where(eq(receipts.operation, "answer_comment"))
+        .orderBy(receipts.createdAt)
+    ).filter(
+      ({ result }) =>
+        (result as { agent_id?: string }).agent_id === world.agentId,
+    );
+  const refusedFor = (reason_code: string) =>
+    expect.objectContaining({
+      code: "GITHUB_REFUSED",
+      details: expect.objectContaining({ reason_code }),
+    });
+  const caught = (call: Promise<unknown>) =>
+    call.then(
+      () => "went on",
+      (error: unknown) => error,
+    );
+  /** A turn after the last, as a wait of the session's wakes it. */
+  async function woken(sessionId: SessionId, followsReviews = false) {
+    const last = await lastTurn(sessionId);
+    const waitId = await armedWait(
+      db,
+      {
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        sessionId,
+        asker: teammate.caller,
+      } as never,
+      { place: { sessionId, armedTurnSequence: last.sequence } },
+    );
+    await db
+      .update(agentWaits)
+      .set({ followsReviews })
+      .where(eq(agentWaits.id, waitId));
+    await endLastTurn(db, sessionId, "completed");
+    await world.work();
+    const {
+      id: _,
+      position: __,
+      ...row
+    } = last as typeof last & {
+      position?: unknown;
+    };
+    await db.insert(turns).values({
+      ...row,
+      sequence: last.sequence + 1,
+      clientMessageId: randomUUID(),
+      status: "queued",
+      attemptId: null,
+      startedAt: null,
+      requesterAuth: {
+        ...(last.requesterAuth as object),
+        method: "wait",
+        wait_id: waitId,
+      },
+    } as typeof turns.$inferInsert);
+    await db
+      .update(agentWaits)
+      .set({
+        state: "ended",
+        endReason: "done",
+        endedAt: new Date(),
+        note: null,
+      })
+      .where(eq(agentWaits.id, waitId));
+  }
+
+  test("is what the agent writes with its tool, once, where it was asked", async () => {
+    const sessionId = await asked();
     await world.work();
     expect(posted()).toEqual([]);
-    await endLastTurn(db, sessionId as SessionId, "completed", {
-      result: "The timeout is ten seconds.",
-    });
-    await world.work();
+    const { comment_id } = await world.answers(
+      sessionId,
+      "The timeout is ten seconds.",
+    );
+    expect(await caught(world.answers(sessionId, "And one more."))).toEqual(
+      refusedFor("comment_answered"),
+    );
+    await ended(sessionId);
+    expect(world.github.posts).toEqual([
+      {
+        number: PULL,
+        replyTo: null,
+        body: expect.stringContaining("The timeout is ten seconds."),
+      },
+    ]);
+    // Its writer started it, so they may open it.
+    expect(posted()[0]).toContain(sessionId);
+    expect(await world.mentionsOf()).toMatchObject([
+      { outcome: "answered", answerId: comment_id },
+    ]);
+    const kept = await answerReceipts();
+    expect(kept).toMatchObject([
+      { status: "succeeded", result: { number: PULL, comment_id } },
+      { status: "failed", result: { reason_code: "comment_answered" } },
+    ]);
+    expect(JSON.stringify(kept)).not.toContain("ten seconds");
+  });
+
+  test("stays one when it was posted and that was never noted", async () => {
+    const sessionId = await asked();
+    await world.answers(sessionId, "Ten seconds.");
+    await db.update(githubMentions).set({ answers: {} });
+    // The call again, and then the pass alone.
+    await world.answers(sessionId, "Ten seconds, I said.");
+    await db.update(githubMentions).set({ answers: {} });
+    await ended(sessionId);
+    expect(posted()).toEqual([expect.stringContaining("Ten seconds.")]);
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "answered" }]);
+  });
+
+  test("a turn that ends with none written says so in one line, once, and none of its words", async () => {
+    const sessionId = await asked();
+    await ended(sessionId);
     // Posted, and the replica gone before it could note so.
     await db.update(githubMentions).set({
       state: "working",
@@ -780,26 +904,88 @@ describe("the answer", () => {
       nextTryAt: new Date(0),
     });
     await world.work();
-    expect(world.github.posts).toEqual([
-      {
-        number: PULL,
-        replyTo: null,
-        body: expect.stringContaining("The timeout is ten seconds."),
-      },
-    ]);
-    // Its writer started it, so they may open it.
-    expect(posted()[0]).toContain(sessionId as string);
+    expect(posted()).toEqual([expect.stringContaining(NO_ANSWER)]);
+    expect(posted()[0]).not.toContain(UNPOSTED);
   });
 
-  test("an answer from a session of someone else's names no session", async () => {
+  test("a text that is held is not posted, and the agent writes it again without what held it", async () => {
+    const sessionId = await asked();
+    const refused = await caught(
+      world.answers(sessionId, `It is ${HELD_TEXT}.`),
+    );
+    expect(refused).toMatchObject({ details: { refusal: "secret_found" } });
+    expect(posted()).toEqual([]);
+    await answered(sessionId, "It is set.");
+    expect(posted()).toEqual([expect.stringContaining("It is set.")]);
+  });
+
+  test("a session whose answer was held to the end leaves the one line", async () => {
+    const sessionId = await asked();
+    await caught(world.answers(sessionId, HELD_TEXT));
+    await ended(sessionId);
+    expect(posted()).toEqual([expect.stringContaining(NO_ANSWER)]);
+  });
+
+  test("of a session of someone else's names no session", async () => {
     const sessionId = await held();
     world.judges(routes());
     world.github.comments(PULL, await world.writer(), `${CALL} why?`);
     await world.look();
-    await endLastTurn(db, sessionId, "completed", { result: "Because." });
-    await world.work();
+    await answered(sessionId, "Because.");
     expect(posted()).toEqual([expect.stringContaining("Because.")]);
     expect(posted()[0]).not.toContain(sessionId);
+  });
+
+  test("a turn no comment asked for has none to write", async () => {
+    const sessionId = await world.opened(teammate.caller, PULL);
+    expect(await caught(world.answers(sessionId, "Hello."))).toEqual(
+      refusedFor("no_comment_to_answer"),
+    );
+    expect(posted()).toEqual([]);
+  });
+
+  test("a comment deleted while the turn ran is answered by nothing", async () => {
+    world.judges(spawns());
+    const comment = world.github.comments(
+      PULL,
+      await world.writer(),
+      `${CALL} look`,
+    );
+    const { sessionId } = (await world.look()) ?? {};
+    world.github.deletes(comment);
+    expect(
+      await caught(world.answers(sessionId as string, "Ten seconds.")),
+    ).toEqual(refusedFor("no_comment_to_answer"));
+    await ended(sessionId);
+    expect(posted()).toEqual([]);
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "gone" }]);
+  });
+
+  test("a turn that goes on after a wait writes one more, and nothing is said for one with nothing to add", async () => {
+    const sessionId = await asked();
+    await world.answers(sessionId, "I am waiting for the checks.");
+    await woken(sessionId);
+    await world.answers(sessionId, "The checks passed.");
+    expect(await caught(world.answers(sessionId, "Truly."))).toEqual(
+      refusedFor("comment_answered"),
+    );
+    await woken(sessionId);
+    await ended(sessionId);
+    expect(posted()).toEqual([
+      expect.stringContaining("I am waiting for the checks."),
+      expect.stringContaining("The checks passed."),
+    ]);
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "answered" }]);
+  });
+
+  test("what follows the pull request on its own answers no comment", async () => {
+    const sessionId = await asked();
+    await world.answers(sessionId, "It is open.");
+    await woken(sessionId, true);
+    expect(await caught(world.answers(sessionId, "A review came."))).toEqual(
+      refusedFor("no_comment_to_answer"),
+    );
+    expect(posted()).toHaveLength(1);
   });
 
   test.each([

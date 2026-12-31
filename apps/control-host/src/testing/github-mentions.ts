@@ -7,6 +7,7 @@ import {
   agents,
   catalogRepositories,
   createPostgresAgentStore,
+  createPostgresGitHubGateStore,
   createPostgresPullRequests,
   createPostgresTurnInterrupts,
   type Database,
@@ -15,6 +16,7 @@ import {
   githubMentions,
   githubWork,
   linkedAccounts,
+  sessions as sessionRows,
   turns,
 } from "@werft-ai/db";
 import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -29,12 +31,13 @@ import {
   type MentionJudged,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
-import { wireMentions } from "../wiring/github-mentions.ts";
+import { wireMentionAnswer, wireMentions } from "../wiring/github-mentions.ts";
 import { testCatalog } from "./catalog.ts";
 import {
   anotherAgent,
   handoffSessions,
   makeReceiverPrivate,
+  runLastTurn,
 } from "./handoffs.ts";
 import { allowRepositories } from "./releases.ts";
 
@@ -43,6 +46,8 @@ export const REPOSITORY = "app";
 export const GITHUB_REPOSITORY = 77;
 /** The App's own account on GitHub. */
 const APP = { id: 1, login: `${SLUG}[bot]`, isBot: true };
+/** What the check for secrets finds in a text here. */
+export const HELD_TEXT = "(held by the check)";
 
 export type Person = { id: number; login: string; isBot: boolean };
 type Permission = Awaited<ReturnType<GitHubMentionApi["permissionOfAccount"]>>;
@@ -229,6 +234,7 @@ export async function mentionWorld(db: Database) {
   const sessions = handoffSessions(db, { catalog });
   const connectionId = randomUUID();
   const working = new Set<string>();
+  const callers = new Map<string, Caller>();
   /** What the judge says next, and what it was asked. */
   const asked: Parameters<Judge>[0][] = [];
   let answers: MentionJudged | ((input: Parameters<Judge>[0]) => unknown) = {
@@ -267,32 +273,40 @@ export async function mentionWorld(db: Database) {
     apiBase: "https://api.github.com",
   });
 
+  const posting: Omit<Parameters<typeof wireMentionAnswer>[0], "receipts"> = {
+    db,
+    gate: {
+      mentionWork: async (_, beforeWrite) => {
+        await beforeWrite();
+        return {
+          api: github.api,
+          repo: { owner: "acme", name: "api" },
+          connectionId,
+        };
+      },
+      conversationRepositories: async ({ agentId: id }) => ({
+        repositories: working.has(id)
+          ? [
+              {
+                id: REPOSITORY,
+                repo: { owner: "acme", name: "api" },
+                branch: "main",
+              },
+            ]
+          : [],
+        ci: true,
+      }),
+    },
+    agents: createPostgresAgentStore(db),
+    checkText: async ({ body }) =>
+      String(body).includes(HELD_TEXT)
+        ? { refusal: "secret_found", places: ["body line 1"] }
+        : null,
+    consoleOrigin: "https://werft.example",
+  };
   const wired = () =>
     wireMentions({
-      db,
-      gate: {
-        mentionWork: async (_, beforeWrite) => {
-          await beforeWrite();
-          return {
-            api: github.api,
-            repo: { owner: "acme", name: "api" },
-            connectionId,
-          };
-        },
-        conversationRepositories: async ({ agentId: id }) => ({
-          repositories: working.has(id)
-            ? [
-                {
-                  id: REPOSITORY,
-                  repo: { owner: "acme", name: "api" },
-                  branch: "main",
-                },
-              ]
-            : [],
-          ci: true,
-        }),
-      },
-      agents: createPostgresAgentStore(db),
+      ...posting,
       sessions,
       authorization,
       interrupts: createInterruptService({
@@ -301,8 +315,6 @@ export async function mentionWorld(db: Database) {
           logger: { info() {}, warn() {}, error() {} } as never,
         }),
       }),
-      checkText: async () => null,
-      consoleOrigin: "https://werft.example",
       logger: {
         info() {},
         warn: (message: string, fields?: object) =>
@@ -326,6 +338,7 @@ export async function mentionWorld(db: Database) {
     const account = { id: accounts, login: `user-${accounts}`, isBot: false };
     github.permissions.set(account.id, may);
     const caller = await person(db, workspaceId, "member");
+    callers.set(idOf(caller), caller);
     await joinFixtureTeam(db, workspaceId, idOf(caller));
     if (linked) {
       await db.insert(linkedAccounts).values({
@@ -419,6 +432,26 @@ export async function mentionWorld(db: Database) {
       const sessionId = session_id as SessionId;
       await savePullRequest(db, { workspaceId, sessionId, asker, number });
       return sessionId;
+    },
+    /** The session's agent answers with its tool, in the turn it is in. */
+    async answers(sessionId: string, body: string) {
+      const attemptId = await runLastTurn(db, sessionId as SessionId);
+      const [session] = await db
+        .select({ by: sessionRows.createdByUserId })
+        .from(sessionRows)
+        .where(eq(sessionRows.id, sessionId));
+      const caller = callers.get(session?.by ?? "");
+      const principal = caller?.subject.principal;
+      if (!caller || !principal) throw new Error("nobody's session here");
+      const { answer } = wireMentionAnswer({
+        ...posting,
+        receipts: createPostgresGitHubGateStore(db),
+      })(authorization);
+      return await answer(
+        { caller, principal, ownerId: workspaceId },
+        { sessionId, attemptId },
+        body,
+      );
     },
     turnsOf: (sessionId: string) =>
       db

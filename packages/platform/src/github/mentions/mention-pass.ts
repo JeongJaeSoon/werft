@@ -1,17 +1,8 @@
 import type { UserLocale } from "@werft-ai/contracts";
-import {
-  cleanBody,
-  type WrittenTextCheck,
-  withAgentLine,
-  withoutAgentLine,
-} from "../../action/index.ts";
+import type { WrittenTextCheck } from "../../action/index.ts";
 import type { BudgetRoot } from "../../limits/index.ts";
 import { type Polling, startPolling } from "../../polling.ts";
-import {
-  GitHubCallError,
-  type GitHubConversationReadGate,
-  type GitHubMentionGate,
-} from "../ports/github-gate.ts";
+import { GitHubCallError } from "../ports/github-gate.ts";
 import type {
   GitHubMentionApi,
   GitHubWords,
@@ -26,18 +17,19 @@ import type {
   MentionRole,
   NamedAgent,
 } from "../ports/github-mention-store.ts";
-import {
-  agentAnswered,
-  answerMarker,
-  isCall,
-  writtenBy,
-} from "./mention-calls.ts";
+import { agentAnswered, isCall, writtenBy } from "./mention-calls.ts";
 import type { judgeMention, MentionDecision } from "./mention-decision.ts";
 import {
   mentionMaterial,
   type WritersThere,
   writersOf,
 } from "./mention-material.ts";
+import {
+  createMentionPosts,
+  type MentionPostDeps,
+  type MentionWork,
+  mentionAnswering,
+} from "./mention-posts.ts";
 import { agentsByRepository } from "./mention-read.ts";
 import { type MentionReply, mentionReply } from "./mention-replies.ts";
 import {
@@ -68,10 +60,8 @@ export type MentionStart =
   | { outcome: "failed" }
   | { outcome: "later" };
 
-export type MentionPassDeps = {
+export type MentionPassDeps = MentionPostDeps & {
   store: GitHubMentionStore;
-  gate: GitHubMentionGate &
-    Pick<GitHubConversationReadGate, "conversationRepositories">;
   judge(
     input: Parameters<typeof judgeMention>[1],
   ): ReturnType<typeof judgeMention>;
@@ -93,14 +83,6 @@ export type MentionPassDeps = {
     sessionId: string;
     writer: LinkedWriter | null;
   }): Promise<"stopped" | "nothing_running" | "not_permitted">;
-  /** The line an agent's text opens with. `sessionId`: one its reader sees. */
-  lineOf(at: {
-    workspaceId: string;
-    agentId: string;
-    repositoryId: string;
-    sessionId: string | null;
-  }): Promise<string>;
-  redact(line: string): string;
   checkText: WrittenTextCheck;
   logger: {
     info(message: string, fields?: Readonly<Record<string, unknown>>): void;
@@ -114,16 +96,8 @@ type Asker =
   | { may: true; writer: LinkedWriter }
   | { may: false; reason: MentionReasonTold; writer: LinkedWriter | null };
 
-/** What one mention is worked on with. */
-type Work = {
-  mention: GitHubMention;
-  api: GitHubMentionApi;
-  repository: string;
-  slug: string;
-};
-
 /** One whose words were read and are the writer's own. */
-type Read = Work & {
+type Read = MentionWork & {
   words: GitHubWords;
   writers: WritersThere;
   locale: UserLocale;
@@ -141,55 +115,13 @@ type Chosen =
  */
 export function createMentionPass(deps: MentionPassDeps) {
   const { store, gate, logger } = deps;
+  const { workOn, standing, post } = createMentionPosts(deps);
   const now = deps.now ?? (() => new Date());
   const soon = (ms: number) => new Date(now().getTime() + ms);
 
-  /** Posts one text; posted before, it is that comment again. */
-  async function post(
-    { mention, api }: Work,
-    text: string,
-    { agentId, seenBy, key = "" }: Answering,
-  ): Promise<number> {
-    const { workspaceId, repositoryId, number, source, commentId } = mention;
-    const line =
-      agentId === null
-        ? ""
-        : await deps.lineOf({
-            workspaceId,
-            repositoryId,
-            agentId,
-            sessionId: seenBy,
-          });
-    const marker = answerMarker(mention.id, key);
-    const body = withAgentLine(
-      line,
-      cleanBody(
-        withoutAgentLine(text),
-        api.maxBodyLength - withAgentLine(line, " ").length - marker.length - 2,
-        deps.redact,
-      ),
-    );
-    if (source !== "line") {
-      return (await api.upsertComment(number, marker, body)).id;
-    }
-    const { words } = await api.listNewestWords("line", number);
-    const posted = words.find(
-      (one) => one.byThisApp && one.body.includes(marker),
-    );
-    if (posted !== undefined) return posted.id;
-    const asked = words.find(({ id }) => id === commentId);
-    return (
-      await api.replyToReviewComment(
-        number,
-        asked?.replyTo ?? commentId,
-        `${body}\n\n${marker}`,
-      )
-    ).id;
-  }
-
   /** Says one of the platform's own sentences, and is done with it. */
   async function tell(
-    read: Pick<Read, keyof Work | "locale">,
+    read: Pick<Read, keyof MentionWork | "locale">,
     reply: MentionReply,
     outcome: GitHubMentionOutcome,
     agentId: string | null = null,
@@ -455,7 +387,7 @@ export function createMentionPass(deps: MentionPassDeps) {
   }
 
   /** One nothing was decided of yet, or that waits for its session. */
-  async function judgeOne(work: Work): Promise<void> {
+  async function judgeOne(work: MentionWork): Promise<void> {
     const { mention, api, slug } = work;
     const { source, number, commentId } = mention;
     const words = await api.readWords(source, { number, id: commentId });
@@ -541,28 +473,12 @@ export function createMentionPass(deps: MentionPassDeps) {
     }
   }
 
-  /** The API and names to work on it with; null where none is to be had. */
-  async function workOn(mention: GitHubMention): Promise<Work | null> {
-    const work = await gate.mentionWork(mention, async () => {
-      const [callable] = await store.callable(mention.workspaceId);
-      if (callable === undefined) {
-        throw new Error("the workspace is stopped, or has no agent left");
-      }
-    });
-    const app = work && (await store.appOf(work.connectionId));
-    if (work === null || app?.workspaceId !== mention.workspaceId) return null;
-    const { api, repo } = work;
-    return {
-      mention,
-      api,
-      repository: `${repo.owner}/${repo.name}`,
-      slug: app.slug,
-    };
-  }
-
-  /** One a turn has: tells how it ended, once it has. */
+  /**
+   * One a turn has: says how it ended, once it has, where the agent itself
+   * wrote no answer. The answer is only ever the agent's own call.
+   */
   async function finish(mention: GitHubMention): Promise<void> {
-    const { id, agentId, sessionId } = mention;
+    const { id } = mention;
     const end = await store.turnEnd(mention);
     switch (end.outcome) {
       case "running":
@@ -570,7 +486,7 @@ export function createMentionPass(deps: MentionPassDeps) {
       case "waits":
         return store.again(id, soon(WAITS_AGAIN_MS));
       case "over":
-        return store.settle(mention, "answered");
+        return store.settle(mention, end.answered ? "answered" : "failed");
     }
     const work = await workOn(mention);
     if (work === null) return store.settle(mention, "repository_off");
@@ -578,39 +494,33 @@ export function createMentionPass(deps: MentionPassDeps) {
     const words = await work.api.readWords(source, { number, id: commentId });
     // Deleted since, there is nobody there to tell.
     if (words === null) return store.settle(mention, "gone");
-    const { outcome, sequence } = end;
-    let text = end.text?.trim() ?? "";
-    if (outcome === "answered" && text !== "") {
-      const refused = await deps.checkText({ body: text });
-      if (refused?.refusal === "secret_check_unfinished") {
-        if (mention.attempts < FAILURES_TOLD) {
-          return store.again(id, soon(FAILED_AGAIN_MS), true);
-        }
-        text = "";
-      } else if (refused !== null) text = "";
+    const { outcome, sequence, key } = end;
+    const at = mentionAnswering(mention, key);
+    let written = end.posted;
+    if (written === null) {
+      // On GitHub, where the agent's call was cut off before it was kept.
+      written = await standing(work, `:${key}`);
+      if (written !== null) await store.posted(id, key, written);
     }
-    const answered = outcome === "answered" && text !== "";
-    const reply: MentionReply =
-      outcome === "stopped"
-        ? "stopped"
-        : outcome === "refused"
-          ? "cannot_work"
-          : "failed";
-    const answerId = await post(
-      work,
-      answered ? text : mentionReply(reply, localeOf(words.body)),
-      {
-        agentId,
-        // The one it was started for sees it; whose another's is may not.
-        seenBy: sequence === 1 ? sessionId : null,
-        key: `:${sequence}`,
-      },
-    );
-    if (outcome === "stopped") {
-      return store.settle(mention, "stopped", { answerId });
+    // What it went on with after its first answer may have nothing to add.
+    if (written === null && outcome === "ended" && mention.answerId !== null) {
+      return store.told(mention, { sequence, answerId: mention.answerId });
     }
-    if (!answered) return store.settle(mention, "failed", { answerId });
-    await store.told(mention, { sequence, answerId });
+    const answerId =
+      written ??
+      (await post(
+        work,
+        mentionReply(ENDED_REPLY[outcome], localeOf(words.body)),
+        at,
+      ));
+    switch (outcome) {
+      case "stopped":
+        return store.settle(mention, "stopped", { answerId });
+      case "ended":
+        return store.told(mention, { sequence, answerId });
+      default:
+        return store.settle(mention, "failed", { answerId });
+    }
   }
 
   async function step(mention: GitHubMention): Promise<void> {
@@ -670,14 +580,13 @@ export function createMentionPass(deps: MentionPassDeps) {
   };
 }
 
-type Answering = {
-  /** Whose line it opens with; null for the platform's own words. */
-  agentId: string | null;
-  /** The session its line links to, for a reader who may open it. */
-  seenBy: string | null;
-  /** Tells a later answer to the same comment from the first. */
-  key?: string;
-};
+/** What is said of a turn that ended with no answer of the agent's. */
+const ENDED_REPLY = {
+  ended: "no_answer",
+  stopped: "stopped",
+  refused: "cannot_work",
+  failed: "failed",
+} as const satisfies Record<string, MentionReply>;
 
 async function itemOf(
   api: Pick<GitHubMentionApi, "readWords">,

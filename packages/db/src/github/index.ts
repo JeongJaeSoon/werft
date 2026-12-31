@@ -3,7 +3,11 @@ export {
   lockCatalogWrites,
   repositoriesOfAgents,
 } from "./catalog-repositories.ts";
-export { createMentionRows, moveMention } from "./github-mentions.ts";
+export {
+  createMentionRows,
+  mentionOf,
+  moveMention,
+} from "./github-mentions.ts";
 export {
   agentGitHubSettingsOf,
   agentGitHubSettingsRowOf,

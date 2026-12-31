@@ -31776,6 +31776,7 @@
               "dispatch_workflow",
               "rerun_workflow",
               "github_mention",
+              "answer_comment",
               "attach_repository",
               "set_github_packages_token",
               "delete_github_packages_token",

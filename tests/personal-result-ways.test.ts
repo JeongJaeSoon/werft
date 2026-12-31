@@ -137,6 +137,7 @@ const GITHUB_WAYS: Record<string, string> = {
   open_pull_request: REPOSITORY,
   update_pull_request: REPOSITORY,
   comment_pull_request: REPOSITORY,
+  answer_comment: REPOSITORY,
   close_other_pull_request: REPOSITORY,
   merge_pull_request: REPOSITORY,
   dispatch_workflow: REPOSITORY,
@@ -205,9 +206,6 @@ const READER_WAYS: Record<string, string> = {
   "surface/late-answers.ts": FIGURES,
   "usage/session-figures.ts": FIGURES,
   "waits/held-cause.ts": FIGURES,
-  // The answer to a comment on GitHub, where the comment is. Such a turn uses
-  // nobody's own account (`attemptAskedOnlyBy`).
-  "waits/mention-turns.ts": REPOSITORY,
   "waits/wait-arm.ts": ITSELF,
 };
 

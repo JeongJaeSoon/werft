@@ -598,7 +598,8 @@ export type GitHubGateReceipt = {
     | "dispatch_workflow"
     | "rerun_workflow"
     | "review_pull_request"
-    | "merge_pull_request";
+    | "merge_pull_request"
+    | "answer_comment";
   status: "succeeded" | "failed";
   result: Record<string, unknown>;
   error: { code: "GITHUB_REFUSED"; message: string } | null;

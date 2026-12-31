@@ -11,12 +11,14 @@ import {
   type AuthorizationPolicy,
   agentLine,
   askerCaller,
+  createMentionAnswer,
   createMentionPass,
   createMentionReads,
   createSessionStop,
   handoffErrorOf,
   judgeMention,
   type M1Release,
+  type MentionAnswerDeps,
   type MentionPassDeps,
   type MentionStart,
   type SessionCatalog,
@@ -171,22 +173,21 @@ function stopOf({
   };
 }
 
-/** The two passes over calls on GitHub, on this database's store. */
-export function wireMentions(
-  deps: Omit<Deps, "catalog" | "egressUrl"> & {
-    judge: MentionPassDeps["judge"];
-  },
-) {
-  const { db, gate, agents, consoleOrigin, logger } = deps;
-  const store = createPostgresMentionStore(db);
-  const pass = createMentionPass({
-    store,
+type PostDeps = Pick<
+  Deps,
+  "db" | "gate" | "agents" | "checkText" | "consoleOrigin"
+>;
+
+/** What both the pass and the agent's own answer post with. */
+function postingWith({ db, gate, agents, checkText, consoleOrigin }: PostDeps) {
+  return {
+    store: createPostgresMentionStore(db),
     gate,
-    judge: deps.judge,
-    rootOf: (sessionId) => budgetRootOfSession(db, sessionId),
-    start: startOf(deps),
-    stop: stopOf(deps),
-    lineOf: async ({ workspaceId, agentId, sessionId }) => {
+    lineOf: async ({
+      workspaceId,
+      agentId,
+      sessionId,
+    }: Parameters<MentionPassDeps["lineOf"]>[0]) => {
       const agent = (await agents.get(workspaceId, agentId))?.agent;
       return agent?.character === undefined
         ? ""
@@ -201,7 +202,35 @@ export function wireMentions(
           });
     },
     redact: sanitizeText,
-    checkText: deps.checkText,
+    checkText,
+  };
+}
+
+/** The agent's own answer to the comment its turn is for. */
+export const wireMentionAnswer =
+  (deps: PostDeps & { receipts: MentionAnswerDeps["receipts"] }) =>
+  (authorization: AuthorizationPolicy) =>
+    createMentionAnswer({
+      ...postingWith(deps),
+      authorization,
+      receipts: deps.receipts,
+    });
+
+/** The two passes over calls on GitHub, on this database's store. */
+export function wireMentions(
+  deps: Omit<Deps, "catalog" | "egressUrl"> & {
+    judge: MentionPassDeps["judge"];
+  },
+) {
+  const { db, gate, logger } = deps;
+  const posting = postingWith(deps);
+  const { store } = posting;
+  const pass = createMentionPass({
+    ...posting,
+    judge: deps.judge,
+    rootOf: (sessionId) => budgetRootOfSession(db, sessionId),
+    start: startOf(deps),
+    stop: stopOf(deps),
     logger,
   });
   const readsWith = (found: () => void) =>

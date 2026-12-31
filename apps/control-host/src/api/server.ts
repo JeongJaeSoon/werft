@@ -1456,6 +1456,10 @@ const repositoryAttachments = wireRepositoryAttachments(repositoryConfigDeps, {
 const githubMcp = wireGitHubMcp({
   db,
   logger,
+  gate: github,
+  agents: agentStore,
+  checkText,
+  receipts: githubGateStore,
   store: githubMcpStore,
   tools,
   authorization,

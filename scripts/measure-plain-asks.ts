@@ -81,6 +81,7 @@ import { modeSettings } from "../packages/adapters/runtimes/claude/src/engine-se
 import { systemPromptAppend } from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
 import { rulesNotes } from "../packages/adapters/runtimes/claude/src/runtime.ts";
 import {
+  ANSWER_COMMENT_TOOL,
   conversationInstructions,
   GITHUB_FEATURES_NONE,
   githubMcpToolNames,
@@ -1745,7 +1746,7 @@ async function work(
           allowedTools: [
             ...trustedGitHubTools(
               githubMcpToolNames(githubTools(scene.log !== undefined)),
-            ),
+            ).filter((name) => name !== ANSWER_COMMENT_TOOL),
             ...werft.trusted.map((name) => `${MCP_TOOL_PREFIX}werft__${name}`),
             `${MCP_TOOL_PREFIX}${data.server}__${data.tool}`,
           ],

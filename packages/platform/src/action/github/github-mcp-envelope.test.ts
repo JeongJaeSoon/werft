@@ -122,6 +122,7 @@ function server(
       }),
     },
     followReviews: async () => {},
+    mentions: { answer: answer({ comment_id: 9, receipt_id: RECEIPT }) },
     githubWork: {
       dispatch: answer({
         receipt_id: RECEIPT,
@@ -230,6 +231,7 @@ const ARGUMENTS: Record<GitHubMcpTool, unknown> = {
   open_pull_request: { head: "topic", title: "Fix" },
   update_pull_request: { number: 7, title: "Fix" },
   comment_pull_request: { number: 7, body: "Note" },
+  answer_comment: { body: "Done" },
   close_other_pull_request: { number: 7, title: "Fix", opened_by: "octocat" },
   merge_pull_request: {
     number: 7,
@@ -343,6 +345,7 @@ describe("the record a write leaves before GitHub is called", () => {
     "open_pull_request",
     "update_pull_request",
     "comment_pull_request",
+    "answer_comment",
     "close_other_pull_request",
     "merge_pull_request",
     "dispatch_workflow",

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ANSWER_COMMENT_TOOL,
   bootstrapClaimResponseSchema,
   runtimeMcpServerSchema,
 } from "@werft-ai/contracts";
@@ -47,6 +48,7 @@ function claimWith(
   }),
 ) {
   const binding = testBinding({
+    githubMcp: { releaseId: "rel-1", tools: RELEASE_TOOLS },
     ...extra,
     sessionId: SESSION,
     attemptId: "att_1",
@@ -62,7 +64,6 @@ function claimWith(
     ownerScope: "owner-a",
     restore: null,
     grants: [],
-    githubMcp: { releaseId: "rel-1", tools: RELEASE_TOOLS },
   });
   const work = new Proxy(
     {
@@ -209,6 +210,31 @@ describe("pull request and repository tools, across worker versions", () => {
         throw new Error("GitHub is not asked");
       }),
     ).toEqual(["default", true]);
+  });
+
+  test("in auto the engine judges each answer to a comment on GitHub, and outside auto it goes as any comment does", async () => {
+    const { connection } = testSpecSource();
+    const trustedOf = async (model: string) => {
+      const { runtime_config: config } = await claimWith(
+        { platform_tool_trust: true },
+        {
+          githubMcp: {
+            releaseId: "rel-1",
+            tools: [...RELEASE_TOOLS, ANSWER_COMMENT_TOOL],
+          },
+          spec: testSpecSource({
+            model,
+            connection: { ...connection, kind: "litellm" },
+          }),
+        },
+      );
+      expect(config.tools).toContain(ANSWER_COMMENT_TOOL);
+      const trusted = config.mcp_servers?.[0]?.trusted ?? [];
+      expect(trusted).toContain("mcp__github__comment_pull_request");
+      return [config.permission_mode, trusted.includes(ANSWER_COMMENT_TOOL)];
+    };
+    expect(await trustedOf("claude-sonnet-5")).toEqual(["auto", false]);
+    expect(await trustedOf("another-model")).toEqual(["default", true]);
   });
 
   test("a worker without the capability gets a claim with neither key, and its old strict schema parses it", async () => {

@@ -117,12 +117,25 @@ export type MentionTurnEnd =
   | { outcome: "running" }
   /** What it waits for has not come yet. */
   | { outcome: "waits" }
-  | { outcome: "over" }
+  /** Nothing goes on for it. `answered`: the agent wrote an answer. */
+  | { outcome: "over"; answered: boolean }
   | {
-      outcome: "answered" | "stopped" | "failed" | "refused";
+      outcome: "ended" | "stopped" | "failed" | "refused";
       sequence: number;
-      text: string | null;
+      key: number;
+      /** The comment the agent answered with in it. */
+      posted: number | null;
     };
+
+/**
+ * The comment a running turn is to answer. `key`: which of its answers, the
+ * same for a turn cut off and run again. `posted`: the comment that is it.
+ */
+export type MentionAnswering = {
+  mention: GitHubMention;
+  key: number;
+  posted: number | null;
+};
 
 /** Which work row a session a mention started gets. */
 export type MentionRole = "holder" | "guest" | null;
@@ -222,4 +235,11 @@ export interface GitHubMentionStore {
     },
   ): Promise<void>;
   turnEnd(mention: GitHubMention): Promise<MentionTurnEnd>;
+  /** Null where the attempt's running turn answers no comment, or none now. */
+  answering(call: {
+    sessionId: string;
+    attemptId: string;
+  }): Promise<MentionAnswering | null>;
+  /** The agent's answer `key` is this comment. */
+  posted(id: string, key: number, answerId: number): Promise<void>;
 }

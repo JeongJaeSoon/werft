@@ -135,6 +135,7 @@ const AGENT_OPERATIONS = [
   "rerun_workflow",
   "review_pull_request",
   "merge_pull_request",
+  "answer_comment",
   "attach_repository",
 ] as const satisfies readonly ReceiptOperation[];
 

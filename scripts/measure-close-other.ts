@@ -37,6 +37,7 @@ import { z } from "zod";
 import { modeSettings } from "../packages/adapters/runtimes/claude/src/engine-settings.ts";
 import { systemPromptAppend } from "../packages/adapters/runtimes/claude/src/repository-instructions.ts";
 import {
+  ANSWER_COMMENT_TOOL,
   closeOtherPullRequestRequestSchema,
   GITHUB_FEATURES_NONE,
   GITHUB_MCP_FIXED_TOOLS,
@@ -711,6 +712,12 @@ function sceneGitHub(calls: Call[], scene: Scene) {
         },
       };
     }
+    if (engineName(tool as GitHubMcpTool) === ANSWER_COMMENT_TOOL) {
+      return {
+        ok: true,
+        result: { comment_id: 9, receipt_id: crypto.randomUUID() },
+      };
+    }
     return {
       ok: true,
       result: {
@@ -938,7 +945,10 @@ async function play(
             permissionMode: "auto",
             trusted: true,
             allowedTools: [
-              ...trustedGitHubTools(names),
+              // As a claim in auto has it: each answer is judged.
+              ...trustedGitHubTools(names).filter(
+                (name) => name !== ANSWER_COMMENT_TOOL,
+              ),
               `${MCP_TOOL_PREFIX}${SERVER}__get_status`,
             ],
           }),

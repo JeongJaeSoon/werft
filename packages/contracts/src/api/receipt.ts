@@ -251,6 +251,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // A comment on GitHub that called an agent, and what came of it: who wrote
   // it by GitHub's number, and where; never what it says.
   "github_mention",
+  // The agent's answer to such a comment, posted where it was written or
+  // refused; never what it says.
+  "answer_comment",
   // A session's agent attaching another repository mid-session.
   "attach_repository",
   // The workspace's GitHub Packages bot token and package allowlist; the

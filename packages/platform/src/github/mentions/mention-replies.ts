@@ -30,7 +30,8 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
     nothing_to_stop: "지금 이곳에서 하고 있는 일이 없습니다.",
     not_stopped:
       "여기서는 이 일을 멈추지 못했습니다. Werft의 세션에서 멈춰 주세요.",
-    no_answer: "답을 만들지 못했습니다. 다시 불러 주세요.",
+    no_answer:
+      "여기에 답을 남기지 못했습니다. 다르게 물어봐 주시거나, Werft에서 이 에이전트에게 물어봐 주세요.",
     cannot_work:
       "지금은 이 에이전트가 일할 수 없어 부탁하신 일을 하지 못했습니다. 에이전트 관리자나 오너가 Werft 콘솔에서 이 에이전트의 예산과 모델 연결을 확인해 주세요.",
     failed:
@@ -50,7 +51,8 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
     nothing_to_stop: "No work is going on here right now.",
     not_stopped:
       "This work could not be stopped from here. Stop it in its session in Werft.",
-    no_answer: "No answer could be made. Please call again.",
+    no_answer:
+      "No answer could be left here. Try asking in another way, or ask this agent in Werft.",
     cannot_work:
       "This agent cannot work right now, so this was not done. One of its managers or a workspace owner can check its budget and model connection in the Werft console.",
     failed:
@@ -70,7 +72,8 @@ const WORDS: Record<UserLocale, Record<MentionReply, string>> = {
     nothing_to_stop: "今ここで進めている作業はありません。",
     not_stopped:
       "ここからはこの作業を止められませんでした。Werft のセッションで止めてください。",
-    no_answer: "答えを作れませんでした。もう一度呼んでください。",
+    no_answer:
+      "ここに答えを残せませんでした。別の聞き方で試すか、Werft でこのエージェントに聞いてください。",
     cannot_work:
       "今はこのエージェントが作業できないため、依頼された作業はできませんでした。エージェントの管理者かワークスペースのオーナーが Werft コンソールでこのエージェントの予算とモデル接続を確認してください。",
     failed:

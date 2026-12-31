@@ -316,6 +316,12 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["check_first", "fix_call"],
     actor: "werft",
   }),
+  COMMENT_ANSWERED: final(
+    "Nothing was posted: the comment on GitHub has this turn's answer already, and it stays as it was written.",
+  ),
+  NO_COMMENT_TO_ANSWER: final(
+    "Nothing was posted: this turn is for no comment on GitHub that still waits for an answer. Answer here, in the session.",
+  ),
   CI_LOG_GONE: told("not_found", {
     message:
       "GitHub has the job but gave no log for it. Whether the job has not ended yet or its log is no longer kept is not known; the run's page on GitHub shows it.",

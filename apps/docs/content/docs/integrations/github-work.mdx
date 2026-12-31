@@ -25,7 +25,7 @@ PR이나 issue에서 GitHub App의 이름을 부르면 에이전트가 그 자�
 @harbor-werft 멈춰
 ```
 
-맡으면 그 글에 👀가 붙고, 끝나면 같은 자리에 답이 달린다. 답은 저장소를 보는 사람 모두가 읽는다. 누가 시켰고 어떻게 끝났는지는 `github_mention` [영수증](#receipts)에 남는다.
+맡으면 그 글에 👀가 붙고, 끝나면 에이전트가 같은 자리에 답을 올린다. auto mode에서는 올리기 전에 엔진이 그 글을 본다. 답을 남기지 못하면 Werft가 그렇다고 한 줄로 알린다. 답은 저장소를 보는 사람 모두가 읽는다. 누가 시켰고 어떻게 끝났는지는 `github_mention` [영수증](#receipts)에 남는다.
 
 ### 누가 시킬 수 있나 [#who-may-call]
 
@@ -80,6 +80,7 @@ PR을 열면 코드 채널에 PR 탭이 생긴다. Werft는 탭에 PR의 주소�
 | 올리기 | `git push` |
 | issue, PR, 리뷰, CI 읽기 | `gh api` |
 | PR 열기, 고치기(닫기와 다시 열기 포함), 코멘트 | `open_pull_request`, `update_pull_request`, `comment_pull_request` |
+| 부른 댓글에 답하기 | `answer_comment` |
 | PR 병합(누가 열었든) | `merge_pull_request` |
 | PR을 지금 병합할 수 있는지, 아니면 무엇이 모자란지 보기 | `read_merge_status` |
 | 실패한 CI 작업의 로그 읽기 | `read_ci_log` |

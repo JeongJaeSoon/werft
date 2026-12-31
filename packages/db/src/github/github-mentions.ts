@@ -52,9 +52,12 @@ export const mentionsOnItem = ({ githubRepositoryId, number }: MentionItem) =>
     eq(githubMentions.number, number),
   );
 
-const mentionOf = (row: typeof githubMentions.$inferSelect): GitHubMention => {
+export const mentionOf = (
+  row: typeof githubMentions.$inferSelect,
+): GitHubMention => {
   const {
     outcome: _outcome,
+    answers: _answers,
     nextTryAt,
     receivedAt,
     settledAt,
@@ -160,7 +163,13 @@ export function createMentionRows(
   db: Database,
 ): Omit<
   GitHubMentionStore,
-  "holder" | "guests" | "hand" | "startedSession" | "started" | "turnEnd"
+  | "holder"
+  | "guests"
+  | "hand"
+  | "startedSession"
+  | "started"
+  | "turnEnd"
+  | "answering"
 > {
   return {
     async callable(workspaceId) {
@@ -401,6 +410,15 @@ export function createMentionRows(
         attempts: 0,
         nextTryAt: DB_NOW,
       });
+    },
+
+    async posted(id, key, answerId) {
+      await db
+        .update(githubMentions)
+        .set({
+          answers: sql`${githubMentions.answers} || jsonb_build_object(${String(key)}::text, ${answerId}::bigint)`,
+        })
+        .where(eq(githubMentions.id, id));
     },
 
     async toldBefore(item, reason) {

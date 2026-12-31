@@ -15,6 +15,7 @@ import { createPullRequestService } from "../packages/platform/src/action/change
 import { createSessionPushPolicy } from "../packages/platform/src/action/change-request/push-policy.ts";
 import { createGitHubWorkService } from "../packages/platform/src/action/github/github-work-service.ts";
 import type { GitHubApi } from "../packages/platform/src/action/ports/github-api.ts";
+import { createMentionAnswer } from "../packages/platform/src/github/mentions/mention-answer.ts";
 
 // Everything a caller writes to GitHub passes one judgement,
 // requireGitHubWrite. A new way to write has to be named here, and is red
@@ -66,6 +67,15 @@ function services(authorization: AuthorizationPolicy) {
         catalog: past,
       }),
     },
+    mentions: createMentionAnswer({
+      authorization,
+      store: past,
+      gate: past,
+      receipts: past,
+      checkText: past,
+      redact: (line) => line,
+      lineOf: past,
+    }),
   };
 }
 type Services = ReturnType<typeof services>;
@@ -153,6 +163,16 @@ const METHODS: {
   pushes: {
     judge: {
       write: ({ pushes }, actor) => pushes.judge(actor, SESSION, "app"),
+    },
+  },
+  mentions: {
+    answer: {
+      write: ({ mentions }, actor) =>
+        mentions.answer(
+          actor,
+          { sessionId: SESSION, attemptId: "attempt-1" },
+          "Done",
+        ),
     },
   },
 };
@@ -497,7 +517,7 @@ describe("what a caller writes to GitHub", () => {
         "submitReview",
       ],
       // The answer to a comment that called an agent, where it was written.
-      "packages/platform/src/github/mentions/mention-pass.ts": [
+      "packages/platform/src/github/mentions/mention-posts.ts": [
         "replyToReviewComment",
         "upsertComment",
       ],

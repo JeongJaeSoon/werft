@@ -427,7 +427,8 @@ export async function receiverSessionOf(
 }
 
 /** Has an attempt run the session's last turn; the attempt's id. */
-async function runLastTurn(
+/** Has a worker take the session's last turn; the attempt that has it. */
+export async function runLastTurn(
   db: Database,
   sessionId: SessionId,
 ): Promise<string> {

@@ -11,7 +11,8 @@ import {
   type MentionItem,
   type MentionTurnEnd,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { turnRowPlace, workspaceStopHolds } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
@@ -21,15 +22,15 @@ import {
   createMentionRows,
   endWorkOf,
   giveMentioned,
+  mentionOf,
   moveMention,
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import { sessions, turns } from "../schema.ts";
+import { githubMentions, sessions, turns } from "../schema.ts";
 import {
   type AskerKindParticipation,
   askerNow,
   type CutTurnRequesterParticipation,
-  lastTextOfTurn,
   lastTurnStatus,
   mentionIdOf,
   queueUnsentTurn,
@@ -151,6 +152,10 @@ export async function worksForMention(
 /** The turn `t` goes on for the mention `id`, or for what such a turn awaited. */
 const turnFor = (id: string) =>
   sql`t.requester_auth -> 'root' ->> 'mention_id' = ${id}`;
+
+/** What a wait that follows the pull request wakes, `t`, answers no comment. */
+const ofNoFollow = sql`NOT EXISTS (SELECT 1 FROM agent_waits w
+  WHERE w.id::text = t.requester_auth ->> 'wait_id' AND w.follows_reviews)`;
 
 export function createMentionStoreWith(
   db: Database,
@@ -319,65 +324,106 @@ export function createMentionStoreWith(
         throw new Error(`mention ${id} is of no turn`);
       }
       const told = answerId !== null;
-      // Of a wait that follows the pull request, what it wakes is no answer.
       const [turn] = rowsOf<{
         sequence: number;
         status: string;
         cause: string | null;
-        text: string | null;
+        answers: Record<string, number>;
       }>(
         await db.execute(sql`
-          SELECT t.sequence, t.status, ${wokenTurnCause} AS cause,
-            ${lastTextOfTurn(sql`t`)} AS text
-          FROM turns t WHERE t.session_id = ${sessionId}::uuid
-            AND ${turnFor(id)}
+          SELECT t.sequence, t.status, ${wokenTurnCause} AS cause, m.answers
+          FROM turns t JOIN github_mentions m ON m.id = ${id}::uuid
+          WHERE t.session_id = ${sessionId}::uuid AND ${turnFor(id)}
             AND ${
               told
                 ? sql`t.sequence > ${turnSequence}`
                 : // One cut off and run again by itself is the later one.
                   sql`t.sequence >= ${turnSequence} AND t.requester_auth ->> 'method' <> 'wait'`
             }
-            AND NOT EXISTS (SELECT 1 FROM agent_waits w
-              WHERE w.id::text = t.requester_auth ->> 'wait_id' AND w.follows_reviews)
+            AND ${ofNoFollow}
           ORDER BY t.sequence ${told ? sql`ASC` : sql`DESC`} LIMIT 1`),
       );
       if (turn === undefined) {
-        const [open] = rowsOf(
+        const [left] = rowsOf<{ waits: boolean; answered: boolean }>(
           await db.execute(sql`
-            SELECT 1 FROM agent_waits w JOIN turns t
-              ON t.session_id = w.session_id AND t.sequence = w.armed_turn_sequence
-            WHERE w.session_id = ${sessionId}::uuid AND w.state <> 'ended'
-              AND NOT w.follows_reviews AND ${turnFor(id)} LIMIT 1`),
+            SELECT m.answers <> '{}'::jsonb AS answered,
+              EXISTS (SELECT 1 FROM agent_waits w JOIN turns t
+                ON t.session_id = w.session_id AND t.sequence = w.armed_turn_sequence
+                WHERE w.session_id = ${sessionId}::uuid AND w.state <> 'ended'
+                  AND NOT w.follows_reviews AND ${turnFor(id)}) AS waits
+            FROM github_mentions m WHERE m.id = ${id}::uuid`),
         );
-        return { outcome: open === undefined ? "over" : "waits" };
+        return left?.waits === true
+          ? { outcome: "waits" }
+          : { outcome: "over", answered: left?.answered === true };
       }
-      return endOf(turn);
+      const { sequence, answers } = turn;
+      const key = told ? sequence : turnSequence;
+      const outcome = outcomeOf(turn);
+      return outcome === "running"
+        ? { outcome }
+        : { outcome, sequence, key, posted: answers[key] ?? null };
+    },
+
+    async answering({ sessionId, attemptId }) {
+      const t = alias(turns, "t");
+      const [turn] = await db
+        .select({
+          sequence: t.sequence,
+          auth: t.requesterAuth,
+          woken: sql<boolean>`${t.requesterAuth} ->> 'method' = 'wait'`,
+        })
+        .from(t)
+        .where(
+          and(
+            eq(t.sessionId, sessionId),
+            eq(t.attemptId, attemptId),
+            eq(t.status, "running"),
+            ofNoFollow,
+          ),
+        );
+      const id = mentionIdOf(turn?.auth);
+      if (turn === undefined || id === null) return null;
+      const [found] = await db
+        .select({
+          row: githubMentions,
+          agentId: sql<
+            string | null
+          >`(SELECT ${agentIdOfRelease(sql`s.agent_release_id`)}
+            FROM sessions s WHERE s.id = ${sessionId}::uuid)`,
+        })
+        .from(githubMentions)
+        .where(
+          and(eq(githubMentions.id, id), isNotNull(githubMentions.nextTryAt)),
+        );
+      if (found === undefined) return null;
+      const { row, agentId } = found;
+      // The session it started may run before the row names it.
+      const mention = { ...mentionOf(row), sessionId, agentId };
+      const key =
+        mention.answerId !== null || turn.woken
+          ? turn.sequence
+          : (mention.turnSequence ?? turn.sequence);
+      return { mention, key, posted: row.answers[key] ?? null };
     },
   };
 }
 
-function endOf(turn: {
-  sequence: number;
+function outcomeOf(turn: {
   status: string;
   cause: string | null;
-  text: string | null;
-}): MentionTurnEnd {
-  const { sequence, cause, text } = turn;
-  switch (turn.status) {
+}): Exclude<MentionTurnEnd["outcome"], "waits" | "over"> {
+  const { status, cause } = turn;
+  switch (status) {
     case "completed":
     case "failed":
-      return {
-        outcome:
-          cause === null ? "answered" : cause === "failed" ? cause : "refused",
-        sequence,
-        text,
-      };
+      return cause === null ? "ended" : cause === "failed" ? cause : "refused";
     case "interrupted":
     case "cancelled":
-      return { outcome: "stopped", sequence, text: null };
+      return "stopped";
     case "outcome_unknown":
-      return { outcome: "failed", sequence, text: null };
+      return "failed";
     default:
-      return { outcome: "running" };
+      return "running";
   }
 }

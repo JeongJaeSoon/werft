@@ -594,6 +594,7 @@ export {
 } from "./action/change-request/session-push.ts";
 export * from "./action/change-request/session-push-list.ts";
 export * from "./action/change-request/written-text.ts";
+export * from "./github/mentions/mention-answer.ts";
 export * from "./github/mentions/mention-decision.ts";
 export * from "./github/mentions/mention-pass.ts";
 export * from "./github/mentions/mention-read.ts";
