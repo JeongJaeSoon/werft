@@ -4,13 +4,12 @@ import {
   type CharacterColor,
   type CharacterKind,
   characterColors,
-  drawSmall,
+  drawClose,
 } from "@werft-ai/ui/character-drawings";
 import { createElement, type ReactElement } from "react";
 
 const SIDE = 48;
-// The share of its tile a character fills, as `CharacterTile` draws it.
-const INSET = SIDE * 0.07;
+const CLIP = "tile";
 
 /** Every face there is, by the file name texts on GitHub ask for. */
 export const AGENT_FACES: ReadonlyMap<
@@ -29,7 +28,7 @@ export function agentFaceSvg(
   { kind, color }: { kind: CharacterKind; color: CharacterColor },
   render: (element: ReactElement) => string,
 ): string {
-  const { viewBox, content } = drawSmall(kind);
+  const { viewBox, content } = drawClose(kind, "face");
   const colors = characterColors(color);
   const tile = { width: SIDE, height: SIDE, rx: SIDE / 4 };
   const markup = render(
@@ -41,23 +40,17 @@ export function agentFaceSvg(
         height: SIDE,
         viewBox: `0 0 ${SIDE} ${SIDE}`,
       },
-      createElement("rect", { ...tile, fill: "#fff" }),
-      createElement("rect", {
-        ...tile,
-        fill: colors["--char-body"],
-        fillOpacity: 0.18,
-      }),
+      createElement("clipPath", { id: CLIP }, createElement("rect", tile)),
       createElement(
-        "svg",
-        {
-          x: INSET,
-          y: INSET,
-          width: SIDE - 2 * INSET,
-          height: SIDE - 2 * INSET,
-          viewBox,
-          overflow: "visible",
-        },
-        content,
+        "g",
+        { clipPath: `url(#${CLIP})` },
+        createElement("rect", { ...tile, fill: "#fff" }),
+        createElement("rect", {
+          ...tile,
+          fill: colors["--char-body"],
+          fillOpacity: 0.26,
+        }),
+        createElement("svg", { width: SIDE, height: SIDE, viewBox }, content),
       ),
     ),
   );

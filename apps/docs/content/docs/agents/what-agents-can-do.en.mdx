@@ -3,67 +3,38 @@ title: "What you can do in conversation"
 description: What you can ask an agent about and have it do in words, and what only a person does in the console.
 ---
 
-These are the things about Werft you can ask an agent, or have it do. They work in Slack channels, direct messages, web conversations and work sessions. The agent checks the asker's rights each time, and does nothing in words that the person could not do in the console. It stops work or puts up a card for a routine only in a turn that a person's new message started, not in one that something it waited for or another agent's answer started.
+You can ask an agent and have it do things in words, in Slack channels, direct messages, web conversations and work sessions. It checks your permissions each time, and does nothing in words that you could not do in the console. It stops work or changes a routine only when a person has just asked.
 
-Where the table says button, the agent puts up a button and nothing changes until someone with the right presses it. Here, managers are the agent's managers and workspace owners, and the team is everyone in the agent's managing team and the teams added to it.
+Below, managers are the agent's managers and workspace owners, and the team is everyone in the agent's managing team and the teams added to it.
 
-## Connections and access
-
-| What | Who |
-| --- | --- |
-| Ask: Whether GitHub and Slack are connected | Anyone |
-| Ask: Whether it can approve reviews, run workflows, merge, and use public packages | Anyone in the company |
-| Ask: Repositories, channels, MCP servers, skills and tools | Names only to managers and the team, in a direct message. Anywhere else, how many there are |
-| Ask: Whether an address or a package was blocked in this work, and why | Where everyone who reads the answer can open the work session |
-| Ask: The name of a blocked address | The person who asked for that work and managers, in a direct message. In the thread where it was blocked, when a notice everyone there sees names it |
-| Ask: All allowed and blocked addresses | Managers and the team, in a direct message |
-| Ask: The names of secrets (never their values) | Managers, in a direct message |
-| Do: [Ask to allow](/agents/network-access) a blocked address (button) | The member who asked for the work, and managers. Only a workspace owner allows it |
-
-## Routines and waiting
+## What you can ask [#ask]
 
 | What | Who |
 | --- | --- |
-| Ask: The [routines](/autonomy/routines), when each runs next, how the last run went and why one did not run | In a channel, routines of that channel and of public channels. In a direct message, those you can see |
-| Ask: What the agent is waiting for now | Where everyone who reads the answer can open the work session |
-| Do: Create a routine (button) | Managers and the team |
-| Do: [Change](/autonomy/routines#routine-in-words) a routine's name, task or time (button), or turn it back on (button) | Managers and the person who created it |
-| Do: Run a routine once now. In a work session, with a button | Managers and the person who created it |
-| Do: Pause a routine. In a work session, with a button | Managers, the team and the person who created it |
-| Do: [Wait for a PR, CI or an answer and carry on](/autonomy/waiting-and-handoffs#waits), or stop waiting | Anyone |
+| How to use Werft, and whether GitHub and Slack are connected | Anyone |
+| Past and current work, and [routines](/autonomy/routines) with their results | Those who can see them |
+| What is blocked, what it is waiting for, and approvals that are waiting | Those who can open the work session |
+| The names of repositories, channels, MCP servers, skills and tools | Managers and the team |
+| Allowed and blocked addresses, and this month's budget and spending | Managers and the team |
+| The names of secrets (never their values) | Managers |
 
-## Work and records
+In a channel, it answers only with what everyone reading can see. Ask in a direct message when you want the names and amounts. In a channel with guests or people from another organization, it says only whether GitHub and Slack are connected.
 
-| What | Who |
-| --- | --- |
-| Ask: This agent's past and current work, and what it proposed on look-arounds | In a direct message, what you can see. In a channel, what everyone in it can see |
-| Do: Start a work session, or have one carry on | Anyone who can use this agent |
-| Do: Stop work started from this conversation, or handed to another agent from here. For work started in another thread, the agent first asks by name whether that is the one, and stops it once the person who asked says yes | Whoever can stop that work in the console. Another member of a public channel stops only the answer under way |
-
-Asked about past work, it tells you the answer to the first request and the last answer. If someone [asked to allow](/agents/network-access) an address that was blocked, it also tells you whether that request is still waiting, was allowed, was turned down or was canceled. It does not say who decided that or why. If the request, or a message before it, was deleted in Slack, it leaves out what came from that message and answers with the rest. An answer you chose not to post in the thread is told to you alone, in a direct message.
-
-## Handing work to other agents
+## What you can have it do [#do]
 
 | What | Who |
 | --- | --- |
-| Ask: Which agents can be handed work, what they do, and how handed-over work is going | Only agents you can use are listed |
-| Do: [Hand work to another agent](/autonomy/waiting-and-handoffs#handoffs) | Anyone who can also use the agent that takes it |
+| Start work, or have it carry on | Anyone who can use this agent |
+| [Push, pull requests and reviews](/integrations/github-work#agent-tools) | Anyone who can use this agent. The agent's GitHub settings and approval rules apply |
+| [Wait for a PR, CI or an answer and carry on](/autonomy/waiting-and-handoffs#waits) | Anyone |
+| [Hand work to another agent](/autonomy/waiting-and-handoffs#handoffs) | Anyone who can also use the agent that takes it |
+| Create a routine (button) | Managers and the team |
+| Pause a routine | Managers, the team and the person who created it |
+| [Change](/autonomy/routines#routine-in-words) a routine (button), turn it back on (button), or run it once now | Managers and the person who created it |
+| Stop work started from this conversation or handed over from it | Whoever can stop that work in the console. Another member of a public channel stops only the answer under way |
+| [Ask to allow](/agents/network-access) a blocked address (button) | The member who asked for the work, and managers. Only a workspace owner allows it |
 
-## Approvals and budget
-
-| What | Who |
-| --- | --- |
-| Ask: Approvals that are waiting, and who can answer them | Where everyone who reads the answer can open the work session |
-| Ask: Whether the budget is fine, over 80% or used up, and this month's amounts | Managers and the team, in a direct message. Others are told only that the budget stopped the work, when it did |
-
-## GitHub and help
-
-| What | Who |
-| --- | --- |
-| Do: [Push, pull requests and reviews](/integrations/github-work#agent-tools) | Anyone who can use this agent. What it can do follows its GitHub settings and approval rules |
-| Ask: How to use Werft | Anyone |
-
-Where someone who reads the answer cannot open the work session, the agent says in one word how blocked requests, waits, approvals and the session stand. Where guests or people from another organization can read, or that could not be checked, it says only whether GitHub and Slack are connected and asks you to use a direct message for the rest.
+Where it says button, the agent puts up a button and nothing changes until someone with the right presses it. In a work session, pausing and running a routine take a button too.
 
 ## What only a person does in the console
 

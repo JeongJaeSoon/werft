@@ -1,213 +1,106 @@
 ---
 title: "Waiting, carrying on and handing work over"
-description: Looking again later, waiting for a pull request, handing work to another agent, and turning these off
+description: "Ask an agent to look again later, wait for a pull request, or hand work to another agent, and turn these off."
 ---
 
-Use this for work that cannot finish now: something to check later, such as whether an answer went out, checks or a review that have to finish first, or a number another agent knows. The agent ends its turn, rests, and carries on in the same place when the time comes.
+For work that cannot be finished now, the agent ends its turn, waits, and goes on in the same place. There is nothing to turn on: just ask. The turns that follow run with the rights of whoever asked first, and are paid from the agent's monthly budget.
 
 ## Look again later [#look-back]
 
-In a channel thread you can ask the agent to look again once, later. This is called a reminder. For example: `@agent check again Friday afternoon whether this customer got an answer` or `@agent check again tomorrow morning whether this PR was merged`
+In a channel thread, say "check again Friday afternoon whether this question was answered", or tell a task session "look again in three hours". When the time comes, the agent looks once at how things stand and answers in the same thread.
 
-- **When the time comes**: The agent reads the thread again and replies if there is something to say. The cost comes out of the agent's budget. See [when it ends without waking the agent](#reminder-ends).
-- **While the thread's work is stopped**: A reminder whose time comes after a person [stopped the work](/sessions/waiting-and-resume#stopped) or [refused a request of it](/sessions/waiting-and-resume#denial) does not wake the agent. The reminder's line in the thread and the **Watching** card change to say that it is stopped and goes with the next message. When a person writes again, it is passed on once with that message, and the agent says what it was to look at and when, or asks whether to do it now. If a person writes before its time, the reminder runs at its time as set. If the session closes with no new message, the reminder ends with it, and the card keeps what it was to look at and when. When someone who can stop only the running turn stopped it, this holds only for the reminder that turn set.
-- **Where**: Only in a channel thread, not in a direct message. When you ask in a direct message, the agent tells you to ask in a thread of a channel it is in. In a [channel shared with another organization](/integrations/slack#shared-channels), **Call agents** must be on. Each thread holds one. One that someone else asked for is not changed, so ask in a new thread.
-- **Time**: Read in the Slack time zone of the person who asked. When it is not known, the reminder is set in UTC and the agent says so. After waking, the agent can set another reminder itself, at least an hour away. To have it look more often, ask for a routine.
-- **Asking**: The agent includes it when you ask what it does at set times. If some are missing because Werft could not check whether you are in a private channel, the agent says so.
-- **Turning off**: It is turned off at once when the person who asked for it says so. When an agent manager or a workspace owner asks, a **Turn off** button is posted, and pressing it turns off the reminder. You can also turn it off from the Home tab or under **Watching** in the web console. A reminder that was turned off cannot be turned back on. Ask again if you need it.
+- Times follow the Slack time zone of whoever asked. If it is not known, the agent says so.
+- Each thread or session holds one. Make repeated work a [routine](/autonomy/routines).
+- It does not work in a 1:1 conversation. Ask in a thread of a channel the agent is in.
+
+### When it ends without looking [#reminder-ends]
+
+One set in a channel thread ends without waking the agent if any of these is true when the time comes. The reason is under **Ended** in **Tracked work**.
+
+- The agent is under an emergency stop, or its budget is 0 or 80% spent.
+- The message that asked was deleted, or the person who asked can no longer use the agent.
+- The agent is not in the channel, or the channel is now shared with another organization.
+- The server was down and missed the time by more than 10 minutes. The thread is told that it was skipped.
 
 ## Wait for a pull request and carry on [#waits]
 
-When you ask for work that depends on something happening on GitHub, such as "fix CI until it passes" or "address the review when it comes", the agent sets a wait and ends its turn. The Werft server watches GitHub and starts a new turn in the same session once it happens. Nobody has to call the agent again.
+Say "keep fixing it until CI passes" or "apply the review when it comes". When that happens on GitHub, the agent goes on. In a channel thread it can also wait for a member's next reply, as in "finish it once Minsu answers".
 
-On GitHub, a session can wait for these three things only. To have it look again at a set time, see [Look again once at a set time](#look-again).
+| What it waits for | When it goes on |
+| --- | --- |
+| CI | Every check of that commit has finished, passed or failed |
+| A review | Someone who can write to the repository leaves a new review. Bots do not count |
+| A merge | The PR is merged or closed |
 
-| Waits for | Carries on when |
-|---|---|
-| CI | Every check on the named commit has finished, passed or failed. After a new commit is pushed, the results of the one before it do not end the wait |
-| Review | A person who can write to the repository leaves a new review. Reviews by bots do not count |
-| Merge | The pull request is merged or closed |
+Waiting needs all of these.
 
-An agent can also wait for a commit it pushed, or a pull request it opened, in the same turn. A wait for CI names the repository and the commit, so it needs no pull request. Right after a push, when the CI does not exist yet, it waits until it does. When the repository has no active workflow, the agent is told that no CI shows for it, and no wait is set.
-
-To set a wait:
-
-- The turn must come from a person or a routine. A turn sent with an agent API key or by a Slack bot cannot set one.
-- The agent needs a [monthly budget](/usage-and-limits) above 0. The turns that carry the work on are paid from it.
-- The repository must be the session's own, or one the agent's GitHub settings allow. Waiting for CI also needs **Edit workflow files and see CI results** turned on in those settings.
-
-A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work and continue this session.
-
-### Look again once at a set time [#look-again]
-
-Ask a task's session, for example, "look at this again in three hours" or "check tomorrow morning". The agent sets the time and answers with its date and hour. When it comes, the Werft server starts a new turn in the same session, and the agent looks at how things stand then and answers in the same thread. The workspace may have shut down in the meantime.
-
-- **The time**: It is set and told in the Slack time zone of the person who asked. When the time zone is not known, only a time counted from now can be set, such as "in three hours". It can be up to a year ahead.
-- **One per session**: Setting another drops the one before, and the agent's answer names the time that was dropped. It looks again once. For work that repeats, make a routine.
-- **Cancel**: Tell the agent it need not look any more, or press **Turn off**.
-- **Who can set one**: The [conditions of a wait](#waits) apply, except the one on the repository. A turn it started can set another, but not after the same answer came three times in a row, or once no person has written for 7 days.
-- **While the session's work is stopped**: When the time comes while a person has [stopped](/sessions/waiting-and-resume#stopped) the work or [denied](/sessions/waiting-and-resume#denial) a call, no turn starts and nothing is posted. The line about the wait and the **Watching** card change to say that it is stopped and goes with the next message. Once a person writes again, it is passed on once, together with that message, and the agent says what it was to look at and when, or asks whether to do it now. If someone writes before the time comes, the agent looks at the set time as usual. If the session closes with no new message, it ends with the session, and the line and the card keep the reason. When only the running turn was stopped, this applies only to what that turn set.
-- **When it is late**: If the agent is paused or the session is busy at that time, it looks as soon as it can within a day. After a day it ends without looking, and the person who asked is told.
-
-### Wait in a Slack conversation [#thread-waits]
-
-Mention the agent in a channel thread and ask, for example, "tell me when CI finishes on this PR". It waits in that thread without opening a session. Once it happens, the agent goes on in the same thread. When something needs fixing, it starts a task or hands the work to one already open.
-
-- **Who can set one**: A member who linked their Werft account and mentions the agent. A turn a Slack bot started, or one from a message that did not mention the agent, cannot set one. A turn that a wait started can wait again.
-- **Where**: Channel threads. In a [channel shared with another organization](/integrations/slack#shared-channels), waiting for a pull request needs **Use connected tools** on, and waiting for a reply needs **Call agents** on. It cannot wait where the sharing could not be confirmed. In a direct message, hand the work over as a task: the task's session waits and carries on.
-- **What it reads**: Of a pull request in a repository connected to the agent, only the names and results of checks, the number, author and verdict of reviews, and whether it was merged. It reads no files and no text. For a repository the agent cannot read, it does not say whether the pull request exists.
-- **Waiting for a reply**: Ask, for example, "finish the report once Minsu answers with this month's sales", and it can also wait for the next reply in that thread. It carries on from the first reply a member of your organization writes, whoever that is. Posts by bots, guests and people of other organizations do not count. If the reply itself calls the agent, only the turn it called runs, and the wait ends. It does not wait for replies in another thread or behind a link: ask the agent in that thread.
-
-Each time it carries on, the server checks again whether this may be done in the channel, whether the person who asked still has access, and whether the agent can read the repository. If any of these fails, the wait ends and the thread is told why, once.
+- The turn was asked for by a member with a connected Werft account, or in a session by a routine. A turn started by an API key or a Slack bot cannot wait.
+- The agent's [monthly budget](/usage-and-limits) is more than 0.
+- The agent's GitHub settings allow the repository. To wait for CI, turn on **Edit workflow files and see CI results** too.
 
 ### Reviews and CI of a PR the agent opened [#opened-reviews]
 
-When a session's agent opens a PR, that PR becomes **this session's PR**. Without being asked, the session goes on to fix it when a review comes in or CI fails. One PR belongs to one session, and its news goes to that session only. One line about it is posted in the thread, with **Turn off** on it. In the web console, the **this session's PR** card at the end of the conversation lists what came in, a line each, and **Turn off auto-replies** turns it off.
+When a session's agent opens a PR, it looks after that PR without being asked. When a review comes or CI fails on its own commit, it fixes the code, pushes to the same PR, and answers each comment on GitHub.
 
-| News | What the session does |
-|---|---|
-| A review with comments or a change request, by someone who can write to the repository | Goes on to fix it. One submitted review is one batch |
-| Failed CI on the last commit this session pushed | Looks at it after every check of that commit has finished. When CI runs again on the same commit and fails again, it looks up to twice |
-| Failed CI on a commit someone else pushed, passed CI, an approval with no comment, anything a bot writes | Nothing |
-| An ordinary comment on the PR | Nothing right away. It reads the comment the next time it goes on |
+<Callout type="warn" title="Every follow-up fix costs money">
+  For a PR where you do not want this, click **Turn off** in the thread or **Turn off auto-replies** in the web session. You can also say "don't wait for reviews" at the start. To turn it back on, tell that session "follow this PR again".
+</Callout>
 
-- **What it does**: It reads the comments, fixes what they ask for, pushes to the same PR, answers each comment on GitHub, and writes in the thread what it changed. A comment it did not act on gets the reason. When CI fails, it reads the log first. It fixes a fault in the code. For a server or network fault it changes nothing and says so in one line on the PR. It does no other work a review or a log asks for.
-- **Merging**: While the session goes on by itself, the Werft server refuses a merge, even with **Merge PRs** on. A person asks for a merge in a message in the conversation. An answer picked with a button under the agent's question is not asking. One asked for ahead, such as "merge it once CI passes" or "merge it once it is approved", still happens. What was asked of a review stays until one comes, even when the session fixes CI or reads comments before that.
-- **News that comes while it works**: It finishes what it is doing, then looks at everything that came in, at once.
-- **Whose permissions**: Those of the person who first asked for the work, and only for that PR.
-- **When three fixes in a row fail**: It stops, even if the reasons differ, and leaves a note on the PR and in the session about where it is stuck. Later CI failures start nothing. When a person asks again in the session, the count starts over.
-- **When the same commit fails more than twice**: From the third time on, it only adds a line to the card and starts nothing. A new commit, or a person writing in the session, starts that count over.
-- **When something was to follow once CI passes**: If it stops for either reason above, it no longer waits to do that, such as merging. It says so once in the thread where it was asked, and in the web console. Ask again after the fix.
-- **Turning it back on**: After it was turned off, a person asks in the session, for example "keep following this PR again". It is on again, starting with what came in meanwhile. "Just look at this review", or any other request, does not turn it on.
-- **When it ends**: When the PR is merged or closed, when the session ends, when another session takes over the PR, when someone turns it off, or on the end date (seven days). On the end date only that line changes, and nothing new is posted. Work it goes on with by itself does not move that date.
-- **Cost**: Each time it goes on, it uses the model, and the cost comes out of the agent's monthly budget. It stops at the budget or the [session limit](/usage-and-limits). Turn it off on a PR where you do not want it.
-- **What it writes on GitHub**: It uses only what is on GitHub: the PR, the code, and the commits. Even in a session started in a private channel or a direct message, it is told not to carry over what was said there.
-- **How soon**: Where Werft receives GitHub's events, it goes on within seconds. Elsewhere Werft reads about once a minute, so it goes on a little later. See [how to receive them right away](/integrations/github#follow-events).
-- **A PR another session opened**: Say "carry on with this PR", and your session takes it over. From then on its news goes to the new session only. If the session that had it is at work, yours does not take it over and says so. The new session does not see the other one's conversation, so it goes on from the PR and the code alone.
-- **When it does not wait**: If you say "don't wait for the review" when you ask, it does not. Once turned off for a PR, it stays off even when the same session pushes again. To start it again, ask for it. In a session that does not meet the [conditions above](#waits), it only opens the PR.
+- It never merges on its own, only when a person asked in writing, as in "merge it once CI passes".
+- After three CI failures in a row it stops and writes where it is stuck on the PR and in the session. Ask again in the session to go on.
+- To take over a PR another session opened, say "carry on with this PR". The earlier session's conversation does not come along.
 
 ### When a wait stops or ends [#wait-ends]
 
-| Reason | To carry on |
-|---|---|
-| The same failure came three times in a row, or three of the turns it started failed | Write in the session or its Slack thread |
-| The agent's budget for this month ran short | It carries on by itself once an owner raises the monthly budget, or the next month starts |
-| The session reached the [session limit](/usage-and-limits) | It carries on by itself once an owner raises the session limit |
-| The session was stopped, or waits for a person's answer | Write a message, resume the session, or answer. A result that came in [while it was stopped](/sessions/waiting-and-resume#stopped) goes to the agent with that message |
-| An emergency stop paused it | Once the stop is lifted, call the agent again in the Slack thread, or resume the session |
-| The provider refuses the model connection's key or model | It carries on by itself once an owner fixes the [model connection](/run-server/self-hosting/model-connections) |
-| The end date passed. It is seven days unless you name another | Ask again |
-| The person who asked can no longer use this agent or session | Someone who can asks again |
-| What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
-| Someone pressed **Turn off** | Ask again |
-| Someone stopped work that waited in a thread with no session | Ask again |
-| The session was started over | Press **Wait again** on the line where it started over |
-| A wait set in a thread: another organization joined the channel, or the switch it needs in a shared channel was turned off | Ask again in a channel only your organization uses, or one with the switch on |
-| A wait set in a thread: the agent can no longer read the repository | Fix the agent's repository settings, then ask again |
-| A wait set in a thread: the message that asked was deleted, or the agent left the channel | Ask again |
+Waiting ends after 7 days unless you say otherwise. Why it stopped is shown in the thread or under **Inbox > Stopped work**.
 
-A turn stopped by the budget or the session limit does not count as a failure. However often that happens, the wait stays until its end date. If nothing was raised by then, it ends and says why.
-
-An emergency stop of the agent, the channel, or the workspace pauses the waits set by then. They do not carry on by themselves once the stop is lifted. After that, when someone who may give the agent work calls it again in the thread or resumes the session, the waits of that place alone read how things stand now, once, and carry on. Replies from before or during the stop do not start a turn. The end date keeps running, and a wait that reaches it while paused ends with no word in the thread. Waits set after the stop is lifted work as usual.
-
-### See and turn off waits [#wait-turn-off]
-
-- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. Once the wait ends or is turned off, that message goes away. While an emergency stop has the wait paused, that message says so, and no new one is posted. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
-- **Web console**: **Watching** on the agent's **Conversation log** page shows the status and end date of each wait. Expand a row to see what has come in. The same waits show under the **Watching** tab of **My sessions** (those you asked for) and as a card at the end of the session's conversation. The person who asked, the agent's managers, the team members of its responsible team and additional teams, and workspace owners can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
-- **What turning off stops**: A turn that was queued because of that wait is canceled with it. A turn already running goes on to its end, and you are told so where you pressed. To stop that work too, stop the task. Turns a person asked for, or another wait started, are not affected.
-- **Inbox**: When work stops in a session with no Slack thread, the person who asked finds the reason under **Inbox** › **Stopped work**. It leaves the list once they press **Open session**.
-
-The console calls [`GET /v1/watches`](/reference/http-api/agents/listWatches) and [`POST /v1/waits/{wait_id}/cancel`](/reference/http-api/agents/cancelWait). Both take a web sign-in only and refuse API keys.
-
-The worker of a session that waits for CI stays up to 30 minutes past its usual idle time, so the work carries on with everything still installed. It leaves at once when another session needs its slot. A worker that waits for a review or a merge leaves as usual.
+| Reason | To go on |
+| --- | --- |
+| The same failure came three times in a row | Write in the session or thread |
+| The budget or the [session limit](/usage-and-limits) was reached | It goes on by itself once an owner raises it |
+| An emergency stop | After it is lifted, call the agent again in the thread or resume the session |
+| The session is stopped or waiting for a person | Write, resume or answer |
+| A guest or an unconfirmed person took part in the session | A member writes in it |
+| The end date passed, or a person turned it off | Ask again |
 
 ## Hand work to another agent [#handoffs]
 
-Ask, for example, "get the third-quarter numbers from the finance agent and write them up", and the agent hands part of the work to another agent in the same workspace and ends its turn. The other agent works in a new session and returns an answer. When the answer is back, the agent that handed the work over starts a new turn in the same session or Slack thread and goes on from there. There is nothing to turn on.
+Say "get the third-quarter numbers from the finance agent and sum them up", and the agent hands part of the work to another agent in the same workspace. When the answer comes back, it goes on in the same place.
 
-- When it handed work to several agents, it carries on once, after all of them are done. One that asked something back and waits for an answer does not hold up the results of the rest.
-- When an agent asks something back or says it cannot do the work, the one that handed it over carries on at once, without waiting for the rest.
-- The other agent gets only the request the first agent wrote. The earlier conversation, files, connections, secret values and memory are not passed on. It does not use its own memory for this work either.
+The other agent gets only the text of the request. The conversation so far, files, connections, secrets and memory do not go over, and it works with its own repositories and MCP servers.
 
 ### When work can be handed over [#handoffs-when]
 
-| Can be handed over | Cannot be handed over |
-|---|---|
-| A turn asked for by a member who linked their Werft account | Work started by a routine, a Slack bot, or an API key, personal keys included |
-| A turn that carries on because handed work came back, when a member asked for the work in the first place | A turn that carries on because a [wait](#waits) ended or a set time came |
-| Sessions, Slack channels only your organization uses, and Slack direct messages with the agent | Channels shared with another organization, channels where that could not be confirmed, and one-to-one web conversations |
-| | Work that another agent handed over |
-
-A turn that read [posts in other channels](/integrations/slack-use#other-channels) can hand work over only when what it read may be told where it answers. When work cannot be handed over, the agent gets the reason and does what it can itself.
+- Only work a member with a connected Werft account asked for. Work started by a routine, a Slack bot or an API key cannot be handed over.
+- It works in sessions, in channels only your organization uses, and in Slack DMs with the agent. It does not work in channels shared with another organization or in 1:1 web conversations.
+- Work cannot go to an agent the person who asked cannot use, and an agent cannot pass on work it was handed.
 
 ### Permissions and cost [#handoffs-permissions]
 
-- **Permissions**: Handed work runs with the permissions of the person who first asked. It cannot go to an agent that person cannot use, and the agent does not see such agents in its list. The server checks again before every turn and ends the work if the person has lost access.
-- **Connections**: The other agent works with the repositories and MCP servers connected to it.
-- **Sessions that used your own account**: Once the agent has called an MCP server with [your own account](/agents/mcp-servers#workspace-mcp-personal-account) in a session only you can see, the person whose account it is confirms the first handover to each agent. The approval card shows the name of that agent and the text it will get. Once allowed, that session does not ask again about the same agent, and another session asks anew. The same goes for answering a question from an agent that has not been confirmed yet. If the request is denied, or nobody answers before it [expires](/sessions/waiting-and-resume#parking-and-expiry-rules), nothing is sent, and the agent gets the reason and does what it can itself.
-- **Approvals**: Only the person who first asked can answer an approval request in handed work. They are told by Slack direct message. If they have no linked Slack account, or the agent has no Slack app, the request is only on the web. What the first agent writes never counts as an approval.
-- **Questions asked back**: Only the person who first asked can answer what the other agent asks back, too. When someone else answers for them, the agent says once for each question that it waits for that person, and does not pass the answer on.
-- **Cost**: It is paid from the [monthly budget](/usage-and-limits) of the agent that does the work. If that budget is 0 or used up, the work does not start and comes straight back. If the budget runs out while the agent works, the work ends there. Either way the agent that handed it over is told why, and the reason shows on its session's screen and in a Slack thread that only company members read, without any amount.
-- **Who can see it**: Only people who can see the session or conversation that handed the work over, and can use the agent that does it. When a session made on the web or through the API hands work over, only the person who asked, workspace owners, and the managers and managing team of the agent that does it are among them. When the first one's audience narrows, this one narrows with it. The sharing of a session with handed work cannot be changed on its own.
+- **Approvals and questions**: only the person who asked first can answer. They get a Slack DM, or see it on the web only when no Slack account is connected.
+- **Cost**: it comes from the budget of the agent that does the work. Without a budget the work comes straight back.
+- **Who sees it**: only people who can see the conversation that handed the work over and can also use the other agent.
+- **A session that used your own account**: what came through [your account](/agents/mcp-servers#workspace-mcp-personal-account) could go over, so you are asked once for each agent. The card shows the text to be sent.
 
 ### When it stops [#handoffs-ends]
 
-| What happens | Result |
-|---|---|
-| The session that handed the work over is stopped, started over or closed, or someone who can stop the work writes "stop" or `!restart` in the Slack thread | Handed work still under way ends too. After a stop, an answer that had come back goes [with the next message](/sessions/waiting-and-resume#stopped), and the agent knows what was not finished |
-| Only the session with the handed work is stopped or closed | The agent that handed it over is told and carries on |
-| The session with the handed work is cut off midway | While the result of a push, or of a tool that changes something outside, is being checked, the work waits (15 minutes at most). If everything is confirmed and the session has an answer in line or something it waits for, it goes on. If something cannot be confirmed, or there is nothing to go on with, the handed work ends. The agent that handed it over is told that it failed, with the names of the tools that could not be confirmed, and carries on. It is also told to check, or ask a person, before it hands the work over again. When the work ends unconfirmed, the answers and waits left in the session end with it |
-| Nothing is heard from the run of the session with the handed work, and for 15 minutes nobody can confirm that the run ended | The handed work keeps waiting. The person who first asked is told once that it is not confirmed yet: in a direct message if their Slack account is linked, in the console's inbox if not. To stop waiting, press **End session** in that session. The agent that handed it over says, when asked, that it is still being checked, and does not hand the work over again until a person asks. Once it is confirmed, the work goes on or ends as in the row above |
-| The session with the handed work waits for an approval or an answer | The handed work waits too. If the approval is denied, the handed work stops, and the agent that handed it over is told who denied what and carries on. If nobody answers before the request [expires](/sessions/waiting-and-resume#parking-and-expiry-rules), the handed work ends, and the agent that handed it over is told why and carries on. An answer after that carries on only the session that had the handed work |
-| The other agent's answer cannot be checked for secret values | It is checked up to five times, and then the handed work ends. The agent that handed it over is told why and which session holds the answer, with nothing of the answer itself, and carries on. People who may see that session read the answer there |
-| The person who first asked does not answer what the other agent asked back | Once the question is as old as an approval request may get before it expires, the handed work ends, and the agent that handed it over is told why and carries on |
-| The agent, the channel or the workspace is under an emergency stop | The handed work ends. Lifting the stop does not carry it on. Ask again in the same place, and the agent reads the answers that had come back and goes on |
-| The two agents say the same thing three times, or ask and answer for 30 minutes with no result, not counting the time the other agent works | The agent that handed the work over says what it needs, and the two write nothing more until the person who first asked does |
-| The Slack message the request came from is deleted | The handed work ends, and what the two wrote is removed |
-| The Slack channel is shared with another organization after the work was handed over | An answer or a question that comes back does not carry the work on. When it cannot be confirmed whether the channel is shared, it waits up to an hour until it can |
+Write `stop` or `!restart` in the thread, or stop the session that handed the work over, and the handed work ends too. If the other side is denied or fails, the first agent is told why and goes on. Work ended by an emergency stop does not go on when the stop is lifted.
 
-The screens of both sessions show who was handed what, how far it is, and what the two wrote. Someone who cannot see the session with the handed work sees only the agents' names and how many messages there were. In the conversation of the session that handed the work over, the text that came back and the contents of the tool calls that hold it are withheld from them too. An agent they cannot see is not named either: the screen says "an agent". The conversations of both sessions leave that name out too, and withhold the contents of the handoff tool calls that hold it. The screens call [`GET /v1/sessions/{id}/handoffs`](/reference/http-api/sessions/listSessionHandoffs), which takes a web sign-in only and refuses API keys. For what a Slack thread shows, see [Have it hand work to another agent](#handoffs-in-slack).
+Deleting the Slack message behind the request ends the handed work and erases what the agents wrote to each other.
+
+If the state of the handed work cannot be confirmed for 15 minutes, the person who asked first is told. To stop waiting, click **End session** in that session.
 
 ### What shows in Slack [#handoffs-in-slack]
 
-In a thread or DM, ask for example "get the numbers from the finance agent and write them up". The agent hands the work to another agent and, when the answer is back, goes on in the same place. The other agent does not write in the thread.
+One message in the thread says who got the work, and it changes as the work goes on. What the agents wrote appears in it only when everyone in the channel can see that session. Otherwise **View the exchange** shows each person what they may see.
 
-The thread gets one message that says which agent the work was handed to. It is posted when the session that does the work opens, or after a minute if that takes longer. It is one message however many agents got work. It goes up without the text, which is filled in as soon as the message is known to be there. After that it changes only when an agent's answer comes back, when an agent asks something back, when the work starts or stops waiting for a person's approval or answer, when nobody could confirm for 15 minutes whether the work ended, and when the work stops or ends undone, in which case it also says why. While a person is waited for, it says so with an **Open on the web** link, and not what is asked. The link opens the session when everyone there can see it, and the inbox otherwise. When only some of several were not done, it says how many. Open it to see what the agents wrote each other and a link to the session that does the work. The agent posts the result as a new message.
+## See and turn off tracked work [#follow-ups]
 
-What they wrote is in the message only when everyone who reads the channel can also see that session. Otherwise, or when that could not be checked, it says only who wrote, how often, and how the work ended. **View the exchange** then opens a window for the person who pressed it alone, with as much as that person may see. When fewer people may see it, for example because a guest joins or the session is deleted, the text is also taken out of messages already posted. If they may see it again later, the button shows it until the message next changes. Changes to who is in the channel, to the share of the session, and deletions take effect at once. A change to who can use an agent takes effect in about 5 minutes for recent messages and within a day for old ones. If Slack refuses to edit the message, text already posted cannot be taken out. A message someone deletes is not posted again.
+Click **Turn off** on the notice in the thread, or open the **Tracked work** tab on the agent's **Routines** page and click **Turn off** on the row. What you asked for is also in the **Watching** tab of **My sessions**.
 
-- **Who can ask**: A member who linked their Slack account to Werft and mentions the agent (no mention needed in a DM). Work never goes to an agent that person cannot use.
-- **Where**: Channels only your organization uses, and DMs with the agent. It does not hand work over in a channel shared with another organization.
-- **Approvals**: When the handed work needs an approval, the agent doing it sends a DM to the person who asked, and nobody else. What is to be approved is not posted in the thread.
-- **Stop it**: When the person who asked writes `stop` or `!restart` in the thread, the handed work ends too.
+In the console, the person who asked, agent managers, team members of the responsible and added teams, and owners can turn it off. It cannot be turned back on: ask again. A turn already running goes to its end, so stop the task to stop that too.
 
-## See and turn off what is being watched [#follow-ups]
+## Read next
 
-The **Watching** tab on the agent's **Routines** page lists two kinds of items. You see only those from conversations you can view.
-
-- **Waits**: A session waits for the CI, a review, or the merge of a pull request, or is to [look again once at a set time](#look-again). The server has the session carry on once it happens or the time comes. See [Wait for a pull request and carry on](#waits) for how to set one and when it stops.
-- **Reminders**: An agent plans to check a Slack thread again later. Each thread has at most one open reminder. When the time comes, the agent wakes once, reads the thread again, and replies if there is something to say. The cost of that turn comes out of the agent's budget. See [below](#reminder-ends) for when a reminder ends without waking it. A reminder the agent set again after being woken becomes **Paused** when no person has posted in the thread for 7 days, or when the same answer came three times in a row. The thread is told why once, and the reminder stays in the list with its note. To pick it up again, mention the agent in the thread; if nothing is left to check, click **Turn off**. A reminder set because a person called the agent is never paused this way.
-
-1. Open the **Watching** tab on the agent's **Routines** page. Each open item shows what is watched, its status, when it is due or ends, who asked, and its thread.
-2. Expand a wait to see its pull request, the agent's note, and what has come in.
-3. Expand **Ended** to see how and when each item ended.
-4. To stop an open item, click **Turn off** on its row. Only that agent's managers, the team members of its responsible team and additional teams, workspace owners (`routine.pause`), and the Werft user who originally asked can turn one off.
-
-The same items show in two more places, where you can also turn them off: what you asked for under the **Watching** tab of **My sessions**, and what a session watches as a card at the end of its conversation.
-
-The paths this screen calls accept only a signed-in web session; API keys are refused. `GET /v1/watches` filters with `agent_id` or `session_id` (neither returns what you asked for; both together get `400`) and `state=open` or `state=ended`, paginates with `cursor` and `next_cursor`, and includes `open_count` and `ended_count`. `POST /v1/waits/{wait_id}/cancel` ends a wait. `GET /v1/agents/{id}/follow-ups` returns reminders only. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` ends the reminder as `cancelled` (`end_reason: "cancelled_by_person"`) and clears its note (an already-ended reminder is returned as is with `receipt_id: null`).
-
-## When a reminder ends without running [#reminder-ends]
-
-If any of these holds when the time comes, the reminder ends and the agent is not woken. **Ended** shows why.
-
-- An emergency stop is on, or the agent has no agent manager.
-- The agent's budget is 0, or 80% of it is used.
-- The channel is archived or the agent is not in it.
-- Another organization joined or was invited to the channel after the reminder was set, or **Call agents** is off in a [channel shared with another organization](/integrations/slack#shared-channels).
-- The message that asked for it was deleted.
-- The person who asked can no longer use the agent, or is not in the private channel. Leaving a public channel does not end it.
-- After the reminder was set, the thread's session was hidden or shared with fewer people.
-- More than 10 minutes have passed since its time. When the server comes back after being down, it does not wake everything it missed. A line in the thread says the reminder was skipped.
-
-If you upgrade from a version that did not run reminders, those whose time had already passed end without a word in the thread. While a thread has a reminder still to come, the [cleanup of unused sessions](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) neither warns about its session nor hides it.
+- [Routines](/autonomy/routines): work repeated at set times
+- [Approve and answer from the inbox](/sessions/waiting-and-resume): answer stopped work and go on

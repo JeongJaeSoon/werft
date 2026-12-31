@@ -7,28 +7,17 @@ audience: "Primary owners"
 outcome: "Find the values to enter per provider and the reason codes on screen"
 ---
 
+**Look up the values each provider needs and the reason codes the screen shows on failure.** The steps to connect one are in [SSO sign-in](/run-server/self-hosting/sso). Only Keycloak was checked against a real server. Google Workspace, OneLogin, Entra ID, and Okta were checked only with a test IdP. Report a mismatch as an [issue](https://github.com/JeongJaeSoon/werft/issues).
+
 <a id="계약" />
-## Contract
-
-This page is where you look up the values of [SSO sign-in](/run-server/self-hosting/sso) per provider. werft-side values (screen names, states, reason codes) are set by the werft code. IdP-side screens and menu names can be changed by each provider, so read the provider's own documentation alongside.
-
+<a id="contract" />
 <a id="확인-상태" />
-### Verification status
-
-| Provider | How it was checked |
-| --- | --- |
-| Keycloak | Checked with a real Keycloak server: adding the provider, test sign-in, turning on, sign-in, first sign-up, invite sign-up, linking and the link requirement, refusal outside the allowed domains and of unverified addresses, turning off and ending sessions, refusal of a wrong PKCE verifier, closing password sign-in, and the recovery command |
-| Google Workspace | Checked only with a test IdP that imitates the shape of the public documentation. Not yet checked with a real Google Workspace |
-| OneLogin | Checked only with a test IdP. Not yet checked with a real OneLogin. In particular, whether OneLogin refuses a wrong PKCE verifier for an app that uses a client secret is unknown |
-| Microsoft Entra ID | Checked only with a test IdP. Not yet checked with a real Entra ID |
-| Okta | Checked only with a test IdP. Not yet checked with a real Okta |
-
-If you find a mismatch with a real provider, report it as an [issue](https://github.com/JeongJaeSoon/werft/issues) together with the test sign-in reason code.
-
+<a id="verification-status" />
+<a id="providers-that-let-people-join-without-an-invite-and-have-no-allowed-domains" />
 <a id="공급자별-값" />
 ## Values per provider
 
-Every provider takes four values in werft: Issuer, Client ID, Client secret, and Client authentication. At the IdP you register one value, the **Redirect URI** shown on screen. werft requests the scope `openid email profile` and always sends PKCE (S256).
+Every provider takes four values in Werft: Issuer, Client ID, Client secret, and Client authentication. At the IdP you register one value, the **Redirect URI** shown on screen. Werft requests the scope `openid email profile` and always sends PKCE (S256).
 
 | Provider | Issuer shape | Email verification | Join without an invite |
 | --- | --- | --- | --- |
@@ -40,115 +29,103 @@ Every provider takes four values in werft: Issuer, Client ID, Client secret, and
 
 People from a provider without "Email verification" come in only through invite links or account linking. Putting allowed domains on such a provider refuses every sign-in (`403`).
 
-On every provider, **Join without an invite** turns on only with at least one allowed domain. A company IdP often holds guest and partner accounts too, so without a domain anyone with an account at that IdP would join as a member.
-
 <a id="허용-도메인-없이-초대-없이-가입이-켜진-공급자" />
-### Providers that let people join without an invite and have no allowed domains
 
-A provider that had **Join without an invite** on with no allowed domains before this rule is left as it is. Sign-in and joining work as before. The **Join without an invite** row on the provider's page shows a warning. On such a provider anyone whose email address the provider vouches for joins as a member without an invite. On a provider that does not vouch for addresses (one without "Email verification" in the table above) nobody joins without an invite.
+<Callout type="warn" title="Join without an invite needs allowed domains">
+Without a domain, anyone at an IdP that proves addresses becomes a member, guest and partner accounts included. A provider turned on before this rule existed is still open that way, so check yours.
+</Callout>
 
-- Other settings, such as the name, client ID and secret, can be changed as before.
-- To save the rules under **Joining rules**, list at least one allowed domain or turn on **Invited people only** on the sign-in settings page. Otherwise the save is refused with `400 jit_requires_domains`.
-- On a provider that vouches for addresses (Okta, Keycloak and so on), list allowed domains. Before that, check the email domains of the members who already joined in the member list. Accounts that already joined stay, but an account outside the allowed domains is refused from its next sign-in (a linked account too).
-- On a provider that does not vouch for addresses (Entra ID, OneLogin by default), do not list domains. Turn on **Invited people only** instead. With a domain list, every account without a proven address is refused, so even accounts already linked could not sign in.
+Such a provider shows a warning in its **Join without an invite** row. How to fix it depends on the provider. If you save **Joining rules** without doing either, it is refused with `400 jit_requires_domains`.
 
-### Signing in again to confirm it is you [#reauth]
-
-A primary owner who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the role](/members#primary-owner). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It holds the gap between `auth_time` and `iat` against the time between the request and the return, so the clocks of the server and the IdP may differ. Both values are whole seconds, so it allows 1 second. Without `auth_time`, or with one from before the request, the role is not transferred. Only this value decides, not the provider's name. Signing in again once counts for one transfer.
-
-A primary owner who has no password and signs in only with a service that does not send `auth_time` (Google, for example) first creates a password and confirms with that. **Create** for a password in the console asks for the same confirmation, so they create it this way:
-
-1. The owner asks the server's operator for a link to create a password.
-2. The operator checks some other way that the person asking is that owner, then makes the link with `reset-password` of [login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) and sends it.
-3. The owner opens the link, creates a password, and signs in again through the company login as before.
-4. They enter that password when they transfer the role.
-
-This also works while password login is off. An owner who is not the primary owner then cannot sign in with the password and uses it only to confirm it is them.
-
-A person without a password is confirmed the same way when they [link a sign-in method](/run-server/self-hosting/sso#8-계정-연결과-끊기), with one difference. Without `auth_time` the method is still linked, but it is **not confirmed** and cannot be used for the confirmation described here. With an `auth_time` from before the request, nothing is linked. A method [linked automatically](/run-server/self-hosting/sso#8-계정-연결과-끊기) because the email matched, and every method linked to an existing account before this feature, are **not confirmed** either. A primary owner who cannot sign in with their original method transfers the role with the [operator command](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
-
-| Provider | `auth_time` |
-| --- | --- |
-| Google Workspace | Google sends `auth_time` only to an app that asks for it with `claims` in the authentication request and has it enabled in its settings. werft does not ask with `claims`, so it does not come. Confirm with a password created in the steps above |
-| Microsoft Entra ID | Comes only after you add `auth_time` to the optional claims (ID token) of the app registration |
-| Other OIDC providers | The standard has a provider that receives `max_age` send `auth_time`. If yours does not, confirm with a password created in the steps above |
+- **On a provider that proves addresses** (Google, Okta, Keycloak), list allowed domains. First look at the email domains in the member list. An account outside the domains is refused from its next sign-in, even a linked one.
+- **On a provider that does not** (Entra ID, OneLogin by default), turn on **Invited people only** on the sign-in settings page. Do not list domains.
 
 ### Google Workspace
 
-What to create at the IdP: in the Google Cloud console, create an OAuth client of type web application and put the **Redirect URI** from the screen into the authorized redirect URIs. Enter the client ID and client secret you get into werft.
+What to create at the IdP: in the Google Cloud console, create an OAuth client of type web application and put the **Redirect URI** from the screen into the authorized redirect URIs. Enter the client ID and client secret you get into Werft.
 
-| werft value | What to enter |
+| Werft value | What to enter |
 | --- | --- |
 | Issuer | `https://accounts.google.com` |
 | Client authentication | The initial value (`client_secret_basic`) |
 | Verified email | **Required**. A Google provider cannot turn it off |
 | Allowed domains | The Workspace domain. Needed to turn on **Join without an invite** |
 
-Rules specific to Google:
-
-- Email verification: `email_verified` is `true` and the address is on `gmail.com` or equals the account's Workspace domain (`hd`). Addresses of other domains attached to a Google account can sign in but are not treated as proven.
-- With allowed domains, only Workspace accounts are accepted. `hd` must equal the address's domain and be on the list. Personal `gmail.com` accounts cannot get in even with `gmail.com` on the list.
-- With exactly one allowed domain, werft passes `hd` to Google so that accounts of that domain are offered first. The decision is made again from the returned token.
-- An id_token `iss` of `accounts.google.com` without the scheme is also accepted.
-- Google announces that it adds `iss` to the authorization response, so a return address without `iss` is refused (`response_issuer_mismatch`).
-- The `sub` of a Google account is the same across OAuth clients. Creating a new client keeps existing links working.
+- Only an address on `gmail.com` or on the account's Workspace domain (`hd`) counts as proven. An address of another domain attached to a Google account does not.
+- With allowed domains, only Workspace accounts are accepted. Personal accounts cannot come in even with `gmail.com` on the list.
+- Existing links keep working after you create a new OAuth client.
 
 ### OneLogin
 
-What to create at the IdP: create an OpenID Connect app in the OneLogin admin screen. Set Application Type to Web and the Token Endpoint authentication method to Basic or POST. werft does not support "None (PKCE)". Put the value from the screen into Redirect URI.
+What to create at the IdP: create an OpenID Connect app in the OneLogin admin screen. Set Application Type to Web and the Token Endpoint authentication method to Basic or POST. Werft does not support "None (PKCE)". Put the value from the screen into Redirect URI.
 
-| werft value | What to enter |
+| Werft value | What to enter |
 | --- | --- |
 | Issuer | `https://<subdomain>.onelogin.com/oidc/2` |
 | Client authentication | The same method you chose in the OneLogin app. A OneLogin app accepts only one method. If they differ, the test fails with `code_refused` |
 | Verified email | **Not required** with the default setup. If required, every sign-in is refused with `email_unverified` |
 | Allowed domains | Leave empty with the default setup |
 
-By default OneLogin does not send `email_verified`, so people from a OneLogin with the default setup have no proven address. They join through invite links, and existing accounts link after signing in. **Join without an invite** cannot be used. If a OneLogin manager creates a custom attribute `email_verified` (value `true`) and adds it to the id_token as an app parameter, addresses are proven, so you can require **Verified email** and use allowed domains and **Join without an invite**. Add this attribute only if users cannot change their own email in OneLogin. Check which case applies from `email_verified` in the test sign-in result.
+By default OneLogin does not send `email_verified`, so addresses are not proven. People join through an invite link, or sign in and link their account. To prove addresses, create a custom attribute `email_verified` (value `true`) and add it to the id_token as an app parameter. **Do this only if users cannot change their own email.** The test sign-in result shows whether it arrived.
 
 ### Microsoft Entra ID
 
 What to create at the IdP: in an app registration in the Entra admin center, put the value from the screen into the redirect URI of the Web platform and create a client secret. To put `email` into the id_token, add `email` to the optional claims.
 
-| werft value | What to enter |
+| Werft value | What to enter |
 | --- | --- |
 | Issuer | `https://login.microsoftonline.com/<tenant-id>/v2.0`. `<tenant-id>` is the directory (tenant) ID |
 | Client authentication | The initial value |
 | Verified email | **Not required**. If required, every sign-in is refused |
 | Allowed domains | Leave empty |
 
-Rules specific to Entra ID:
-
-- The `common` and `organizations` issuers cannot be created (`issuer_mismatch`), because the issuer in their configuration document is a `{tenantid}` template. Use a per-tenant issuer.
-- Entra ID does not send `email_verified`. People join through invite links or link after signing in. **Join without an invite** cannot be used.
-- If the id_token has no `email`, werft asks the UserInfo endpoint once. Even then the address is not proven.
-- Entra ID's `sub` differs per app registration. Changing the client ID to one from another app registration breaks everyone's link.
-- Client secrets expire. Before expiry, enter a new secret while the provider is on and switch with a test sign-in ([Roll back](/run-server/self-hosting/sso#되돌리기)).
-- The configuration document does not announce PKCE support, but werft sends PKCE.
+- The `common` and `organizations` issuers cannot be used (`issuer_mismatch`). Use a per-tenant issuer.
+- Addresses are not proven, so people join through an invite link, or sign in and link their account.
+- **Do not change the client ID to one from another app registration.** Everyone's link breaks.
+- Client secrets expire. Before that, enter a new secret while the provider is on and switch with a test sign-in ([Roll back](/run-server/self-hosting/sso#되돌리기)).
 
 ### Okta
 
 What to create at the IdP: create an OIDC Web Application app in the Okta admin screen and put the value from the screen into the Sign-in redirect URI. Use a client secret for client authentication.
 
-| werft value | What to enter |
+| Werft value | What to enter |
 | --- | --- |
 | Issuer | For the org server `https://<org>.okta.com`; for a custom authorization server `https://<org>.okta.com/oauth2/<server>` (for example `default`). Enter the issuer of the server the app uses |
 | Client authentication | The same method you chose in the Okta app |
 | Verified email | **Required** |
 
-Okta's id_token may lack the address. Then werft reads `email` and `email_verified` from UserInfo. If the UserInfo `sub` differs from the id_token, the sign-in is refused (`userinfo_subject_mismatch`). If UserInfo says the address is not verified, it is refused under any setting.
-
 ### Keycloak
 
-What to create at the IdP: create an OpenID Connect client in the realm. Turn Client authentication on (confidential), use Standard flow, and put the value from the screen into Valid redirect URIs. Enter the client secret from the Credentials tab into werft.
+What to create at the IdP: create an OpenID Connect client in the realm. Turn Client authentication on (confidential), use Standard flow, and put the value from the screen into Valid redirect URIs. Enter the client secret from the Credentials tab into Werft.
 
-| werft value | What to enter |
+| Werft value | What to enter |
 | --- | --- |
 | Issuer | `https://<host>/realms/<realm>` |
 | Client authentication | The initial value, if the Keycloak client's Client Authenticator is "Client Id and Secret" |
 | Verified email | **Required** |
 
-Keycloak sends `email_verified` for each user. A user whose address Keycloak has not verified gets `false` and is refused under any setting (`email_unverified`). Verify the address in Keycloak. Keycloak works with both `RS256` and `ES256` signatures.
+A user whose address Keycloak has not verified is refused under any setting (`email_unverified`). Verify it in Keycloak.
+
+## Signing in again to confirm it is you [#reauth]
+
+A person who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the primary owner role](/members#primary-owner). This does not work if the IdP does not say when they signed in again (`auth_time`). Signing in again counts once.
+
+| Provider | `auth_time` | What to do |
+| --- | --- | --- |
+| Google Workspace | Not sent | Create a password in the steps below |
+| Microsoft Entra ID | Sent once configured | Add `auth_time` to the optional claims (ID token) of the app registration |
+| Other OIDC providers | Sent if they follow the standard | If it is not sent, create a password |
+
+Without `auth_time` they cannot create the password in the console themselves, because that asks for the same confirmation.
+
+1. The owner asks the server's operator for a link to create a password.
+2. The operator checks some other way that the person asking is that owner, then makes the link with `reset-password` of [login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애) and sends it.
+3. The owner opens the link, creates a password, and signs in again through the company login as before.
+4. They enter that password when they transfer the role.
+
+- This also works while password login is off. An owner who is not the primary owner then cannot sign in with the password and uses it only for this confirmation.
+- A [linked sign-in method](/run-server/self-hosting/sso#8-계정-연결과-끊기) is **not confirmed** if `auth_time` did not arrive, or if it was linked automatically because the email matched. It cannot be used to confirm who you are.
+- A primary owner who cannot sign in with their original method transfers the role with the [operator command](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때).
 
 <a id="설정-문서의-문제" />
 ## Configuration document problems
@@ -200,11 +177,11 @@ When a test sign-in fails, the code appears under **Reason code** on the result 
 <a id="이-계정이-로그인하면" />
 ## If this account signs in
 
-When the test passes, the result shows what would happen if that account really signed in.
+When the test passes, **Sign-in result** shows what would happen if that account really signed in.
 
 | Result | Meaning |
 | --- | --- |
-| It signs in as the account it is connected to | This provider account is linked to a werft user |
+| It signs in as the account it is connected to | This provider account is linked to a Werft user |
 | It is connected to the account with this address and signs in as it | There is no link, and an account with the proven address exists. The first sign-in connects it to that account |
 | An account with this address exists but … does not sign in | There is no link, and the account with the proven address already has another account of this provider linked |
 | It joins as a new member | Becomes a member through **Join without an invite** |
@@ -246,24 +223,9 @@ The screen shows the refusals below as sentences. When calling the API directly,
 <a id="감사-기록" />
 ## Audit records
 
-Changes to providers and sign-in settings are recorded in the database's `receipts` table. The `operation` values are as follows.
+Changes to providers and sign-in settings are kept in the audit log and in the database's `receipts`. The values of client secrets, passwords, and tokens are not. A change made by the recovery command has an empty `actor`, and `by` or `issued_by` in `result` is `operator_cli`.
 
-| `operation` | What |
-| --- | --- |
-| `create_login_provider`, `update_login_provider`, `delete_login_provider` | Creating a provider, changing its name, client, or rules, deleting it |
-| `set_login_provider_secret` | Entering a client secret (the value is not recorded) |
-| `refresh_login_provider_discovery` | Reading the configuration document again |
-| `test_login_provider` | A test sign-in that passed |
-| `enable_login_provider`, `disable_login_provider` | Turning on, turning off (with the number of sessions ended) |
-| `connect_login_directory`, `confirm_login_directory`, `disconnect_login_directory` | Turning [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) on (including a new token or a Google administrator's connection), agreeing to who is already deactivated, turning it off. The token's value is not recorded. When connecting another company's Google leaves enabled members apart from their company account, `result` of `connect_login_directory` has how many as `members_unlinked` |
-| `unlink_company_account` | A member came apart from the company account they were matched to. Recorded once until they are linked again. Those who came apart by connecting another company's Google are only in the number above |
-| `set_password_login` | Opening or closing password sign-in |
-| `set_emergency_admin` | Changing the emergency login holder (earlier setting). No longer written; only records of earlier versions have it |
-| `set_credential_lifetimes` | Changing the maximum lifetime of sign-ins and API keys |
-| `apply_credential_lifetimes` | Giving API keys with no expiry one 30 days out |
-| `link_login_method`, `unlink_login_method` | Linking and removing an account. For a link made from the screen, `confirmed_with` in `result` is what confirmed the person (`password`, `provider`), or `null` when nothing did. The password and the proof themselves are not recorded |
-| `rename_self` | Changing one's own display name |
-| `accept_invite` | Accepting an invite (including sign-up through a provider) |
-| `issue_password_reset`, `reset_password` | Issuing and using a reset token |
+## Next steps [#다음에-읽을-곳]
 
-Changes made by the recovery command have an empty `actor`, and `by` or `issued_by` in `result` is `operator_cli`.
+- [SSO sign-in](/run-server/self-hosting/sso): connect a provider and turn it on
+- [Login recovery](/run-server/self-hosting/recover#2-로그인-복구-sso-장애): get back in when nobody can sign in

@@ -1,121 +1,79 @@
 ---
 title: "Backup and restore"
-description: "Compare backup data and pointers in a separate destination"
+description: "Back up the database and checkpoints, and restore them elsewhere to check they work"
 pageId: "P13"
 docType: "Task"
 audience: "Compose data operators"
-outcome: "Compare backup data and pointers in a separate destination"
+outcome: "Make a backup and check it with a restore drill"
 ---
 
 <a id="무엇을-하게-되나" />
+
 ## What you will do
 
-Back up a Compose installation's database and checkpoint objects, then restore them into a separate project and a new empty bucket to verify every pointer version. Check API startup and actual session resumption separately in an isolated environment.
+Back up the database and checkpoints together, and restore them elsewhere to check they work. Steps 1 to 3 are for a single-server install. For Kubernetes, follow [the section below](#kubernetes-설치).
+
+<Callout type="warn" title="A restore brings back API keys you revoked and members you removed after the backup">
+  The same goes for connections you deleted. After a restore, check them and revoke, remove, or delete them again.
+</Callout>
 
 <a id="준비물" />
+
 ## Before you begin
 
-- A healthy Compose installation and a repository checkout at the installed commit (`backup`, `reseed`, and `restore-drill` are rejected in release bundles)
-- Separate copies of the current release file and secret keys
-- Enough backup storage and a maintenance window to stop writer services
-- Because backups contain the entire database and API key hashes, enforce `0700` permissions and encrypt them in transit and at rest; prepare a new empty bucket rather than restoring into the production bucket
+- A repository checkout of the commit you installed. You cannot back up or restore from a release bundle
+- Copies of the release file and `PLATFORM_SECRET_KEY`, kept apart from the backup. Without this key, stored credentials cannot be read even after a restore
+- Space for the backup. **Backup files hold the whole database, API key hashes, and the audit export key, so set mode `0700` and encrypt them**
+- A new, empty bucket for the restore drill
 
 <a id="단계" />
-## Steps
+<a id="steps" />
 
 <a id="1-백업" />
-### 1. Back up
 
-Run backups daily during low-traffic hours and immediately before every upgrade.
+## 1. Back up
 
-1. Check for active session turns before starting. Running turns are interrupted during backup and may later be reclaimed.
-2. Run the backup command from the installed commit's checkout directory.
+Back up every day at a quiet time and right before each upgrade. **Services stop and running turns are cut off during a backup**, so first check that no turn is running.
 
 ```bash
 scripts/test-ops.sh backup
 ```
 
-This command stops `api`, `slack`, `scheduler`, `reconciler`, `maintenance`, and `worker`, bundles the database and objects into `backups/backup-<timestamp>` under the state directory, and then restarts only the services that were running before the backup. A service you had stopped stays stopped. On an installation taken down with `stop`, the backup fails and starts nothing. If the database dump did not reach its end, the backup fails even when the dump command reports success. If the services cannot be restarted, the command fails even when the backup completed. Never treat failed (`.failed`) or incomplete (`.partial`) backups as valid.
-
-The database also holds the installation CA row used for HTTPS inspection (`egress_cas`). The API makes this CA on its own when it is first needed and seals it with the master key. Never leave this table out of a backup or a restore. Without it, the API makes a new CA, and sessions that started trusting the old CA get certificate errors on inspected addresses. The sealed key opens only under the master key in use at backup time, so keep the separate copy of the secret key safe as well.
-
-An example retention policy is 14 days on the host and 90 days in encrypted offsite storage. Alert when no successful backup exists for 26 hours, the command exits non-zero, or service restart fails.
+The backup appears as `backups/backup-<time>` in the state directory, and the services that were running start again. Do not use one whose name ends in `.failed` or `.partial`. Set an alert for when the command fails or no new backup appears for 26 hours.
 
 <a id="2-별도-대상-복원" />
-### 2. Restore into a separate destination
 
-Run a restore drill monthly and after the first backup following each upgrade. Prepare a brand-new empty drill bucket in S3 each time; the production bucket or any bucket with existing object versions or delete markers is rejected.
+## 2. Restore into a separate destination
 
-1. Run the restore drill with a `--port-base` that does not collide with other installations and the new empty drill bucket (omit `--bucket` for LocalStack trials).
+Run a restore drill once a month, and with the first backup after each upgrade. Give it a `--port-base` that does not overlap the production installation and a new, empty bucket. On a LocalStack trial, leave out `--bucket`.
 
 ```bash
 # Restore a backup into a throwaway project and a new, empty bucket, then verify it
 scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timestamp> --bucket <drill-bucket> --port-base 25432
 ```
 
-This command restores PostgreSQL and the object store into a throwaway project and compares every checkpoint pointer by version (it does not start the API).
-
-The migration list recorded in the backup must match the current checkout exactly. An older backup, or one with migrations the checkout does not know, exits with code 3. To restore a pre-upgrade backup, check out the `source_commit` of the release that created it, then restore and verify there. Run migrations afterwards as a separate step. A backup taken after you upgraded and went back to the earlier release is restored with the `source_commit` of the newer release, because going back leaves its migrations in the DB.
+It restores the database and objects into a separate project and checks that every checkpoint can be read. It does not start the API. Exit code 3 means the versions of the backup and the checkout do not match. Check out the `source_commit` of the release that made the backup, restore, then run migrations separately. For a backup made after you upgraded and rolled back, use the `source_commit` of the newer release.
 
 <a id="백업-뒤에-지운-내용" />
-#### Content deleted since the backup
 
-Deleting any of the following leaves a record under `deletions/` in the checkpoint bucket. When the API starts, it reads these records before it takes requests and deletes again whatever a restored database brought back.
+### Content deleted since the backup
 
-- Agent memory (an agent deletes a file, or a person [erases an earlier revision's text](/agents/memory#옛-판-내용-지우기))
-- All the memory of a [deleted agent](/agents/create#에이전트-보관). When the backup is from before the agent was deleted, the agent is there again and its memory is empty
-- Content of sessions that [unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리) purged. After a restore it is hidden at once, and the next purge job removes it
-- Messages deleted in Slack, if Werft held anything of them
-- [Conversations deleted in the console](/hidden-conversations). Hiding one, restoring one and cancelling a scheduled deletion leave a record too, and each is carried out again in a restored database. This record also holds the reason chosen
-- [Conversation records an owner deleted earlier](/hidden-conversations#deleted-earlier). The channel summary goes whole, including lines added after the deletion. A conversation deleted again does not say who deleted it
-- [The removal of a Slack app](/integrations/slack-data) and the content cleaned up for it. The app is disconnected again, and content not yet cleaned up goes on the day it was due. If that day has passed, it goes 7 business days after the restore. A backup taken while the app was removed already holds the cleanup day, so if that day has passed, the content goes at the first cleanup after the restore
+Records of deleted conversations, agent memory, messages deleted in Slack, and removed Slack apps stay in the bucket's `deletions/`. When the API of a restored installation starts, it deletes them again from these records, and the other services wait meanwhile. The records hold only ids and times, not contents.
 
-A record holds ids, revision numbers, the location of a Slack message, and times. It holds no title, path, text, or name of who deleted it. When the API deletes agent memory again, the audit log gets one line per file, or one per agent for the memory of a deleted agent. The time of the first deletion is in its receipt, and who deleted it shows as "Unknown".
+<Callout type="warn" title="Without these records, a restore brings deleted content back">
+  This happens when you lost the original bucket and restored with `--allow-missing-deletions`, or the installation has its object store off (`CHECKPOINT_OBJECT_STORE=disabled`). Do not set expiry or transition rules on `deletions/`.
+</Callout>
 
-When a record cannot be written to the object store, this happens.
+For a restore you will run in production, go in this order.
 
-- **If the object store refuses the record**, nothing is deleted.
-- **If it does not answer within 4 seconds**, Werft cannot tell whether the record was stored. It does not delete right away and says that it could not confirm the deletion. If the record was stored, the API deletes the content when it next starts. To delete it right away, delete it again.
-- **Cleanup jobs** wait for their next run. While the object store is down, content stays past its retention.
-- **A message deleted in Slack, the removal of a Slack app and the deletion of an agent** do not wait: they take effect right away. The reconciler retries records it could not write on every pass.
+1. If the original database is still up, check that `SELECT count(*) FROM pending_deletion_records;` returns `0`. If not, bring the object store back and wait until it does.
+2. Stop the original installation's API, workers, and cleanup jobs. What you delete there after this is not copied.
+3. Restore while the original bucket can be read. The restore copies the deletion records to the new bucket.
+4. Check the API log for records it could not apply. If there is a warning or error naming a record, check in the console whether that conversation shows again, and hide it.
+5. Check scheduled deletions of hidden conversations. **A restore can call them off, and if you put the database and object store back together, a deletion you cancelled can run again.** The primary owner cancels the unwanted ones under **Sessions > Hidden conversations** and schedules the needed ones again.
+6. If you had removed a Slack app and installed it again, install it again right away. Once its cleanup day passes, that app's conversations are deleted. With a backup made while the app was removed, install it before you start `reconciler`.
 
-Until the API has finished deleting again, `slack`, `scheduler`, and `reconciler` do no work. You do not have to start the roles in order after a restore. While they wait:
-
-- Their logs say `waiting for the api to carry out the recorded deletions` once a minute, and each role's `--health` is unhealthy with the same reason. They start on their own within seconds once the API is done.
-- If the wait does not end, read the API log. An API that cannot reach the bucket or the database does not start, and logs why. If it was cut short while deleting, its next start goes on with what is left.
-- When the database server restarts or another one takes its place, the API looks at the records again within 5 seconds, and the three roles wait briefly meanwhile. A restart of the API alone does not make them wait.
-- The [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) job moves nothing meanwhile and leaves it to its next run.
-
-A record that names another workspace than the one its target is in is not applied. For the record of a conversation record deletion or of a Slack app's cleanup, the API logs an error at every start. If you see it, check that you have not attached another installation's database or bucket. For records of agent memory and of Slack messages, nothing is deleted and nothing is logged.
-
-The API starts even when a record cannot be read or applied, and applies the others. At every start it logs the record's name in a warning (not readable) or an error (not applied). If you see one of these two logs, check in the console whether sessions that only that record names are shown again, and hide them if you need to.
-
-- `names a conversation in whose place another one is deleted`: another conversation of the same Slack thread is already deleted, so the record was not applied. The thread stays closed.
-- `names a conversation that was hidden again after it`: the same conversation was hidden again after that record, and it is left as it was hidden last.
-
-**A restore can call scheduled conversation deletions off.** The conversations are not deleted and stay hidden, and the primary owner is told. Schedule them again if you still need to. In an installation with the object store off, a restart of the database server does this too.
-
-**If you put both the database and the object store back to an earlier state**, the primary owner first checks the scheduled deletions under **Sessions > Hidden conversations** in the console and cancels those that should not happen.
-
-Before you restore, check the following.
-
-- **The original bucket must be readable.** The restore copies the records made since the backup from the original bucket named in the backup. If it cannot read them, it stops before it starts anything. For a LocalStack installation, the original `localstack` must be running.
-- **If the original database is still up, make sure no record is waiting to be written.** `SELECT count(*) FROM pending_deletion_records;` must return `0`. If it does not, bring the object store back and wait until the reconciler has written them all.
-- **Then stop the original installation's API, workers, and cleanup jobs.** Whatever the original deletes after the restore has read the records is not copied.
-- **If the original bucket is lost**, pass `--allow-missing-deletions` to restore without the records. Content deleted since the backup may come back.
-- **An installation with the object store off** (`CHECKPOINT_OBJECT_STORE=disabled`) keeps no records. Content deleted since the backup comes back with a restore, and the API logs a warning at every start.
-
-Sessions that had a cleanup notice or were hidden when the backup was taken show again after a restore. If they are still due for cleanup, it starts over from the `7`-day notice.
-
-Content without a record can come back: whatever a release without this feature deleted, and a message that Werft no longer held when it was deleted in Slack but that the backup has. Werft removes such a message again by its own retention.
-
-How a Slack app that was removed and then installed again comes back depends on when the backup was made.
-
-- **A backup made before the removal, or while the app was removed**: the app starts disconnected. Install it again right after the restore. Once its cleanup day passes, the app's conversation records are deleted, and that day can be only hours after the restore.
-- **With a backup made while the app was removed**, keep the `reconciler` stopped, start the API, and install the app again before you start the `reconciler`.
-- **An app removed under a release without these records** comes back connected instead. Delete it in the console again.
-
-**If you restored with an older release's checkout**, copy the original's deletion records to the new store yourself before you start the API. A release whose `scripts/restore.sh --help` does not list `--allow-missing-deletions` does not copy them. After the restore and its verification, run the following from the checkout of the release you are upgrading to. Set `AWS_REGION` and credentials that can read and write both buckets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) in the environment first.
+If you restored with an older release whose `scripts/restore.sh --help` has no `--allow-missing-deletions`, these records are not copied. Before you start the API, copy them yourself from a checkout of the release you will run. First put AWS credentials that can read and write both buckets in the environment.
 
 ```bash
 # On AWS S3, leave AWS_ENDPOINT_URL out of both commands
@@ -126,26 +84,19 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
   bun run scripts/lib/object-store-cli.ts upload "$records"
 ```
 
-The commands print how many records they downloaded and uploaded. When the two numbers match, run the migrations and start the API.
-
-An installation with [moved model calls](/run-server/self-hosting/reference/storage#모델-호출-보관) backs up and restores with the checkout of the release that moved them, or a later one. The `backup.sh` of a release that moves no calls, such as `v0.7.0`, does take every file under `model-call-archive/`. Its `restore.sh`, however, neither writes the new versions of the files it puts back into the database nor holds them, so the restored installation cannot read the moved days.
-
-Revoking an API key, removing a member, and deleting a connection leave no record. If they happened after the backup, a restore returns them to their state at the time of the backup and they can be used again. Check them after the restore, and revoke, remove, or delete them again where needed.
+Start the API if both commands print the same count. If an installation has [moved model calls](/run-server/self-hosting/reference/storage#모델-호출-보관), restore it only with the release that moved them or a later one.
 
 <a id="감사-기록의-사본" />
-#### Copy of the audit log
 
-In an installation with the [copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본) on, restoring the database alone takes the rows' versions back to the time of the backup. The migrate step moves them forward again, so run it once after the restore, before the API and the reconciler start. A database backup also holds the export key the copy is made with, so keep the backup file as you keep a secret.
+### Copy of the audit log
 
-- **Compose**: migrate runs first whenever the services start. There is nothing more to do.
-- **Kubernetes**: restore the database with the API and the reconciler stopped, then run [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계) once with the same version.
-- **A restored copy beside the production installation**: it starts with the copy on as well. If its settings name the production bucket, its rows mix into that bucket. Before its reconciler starts, point it at a bucket of its own, or start the API alone and turn the copy off in the session rules.
+If you restored only the database on an installation with [audit log copies](/run-server/self-hosting/reference/storage#감사-기록의-사본) on, run migrate once before you start the API and reconciler. Compose runs it by itself; on Kubernetes, run [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계) with the same version. **When you run a restored copy beside production, change its bucket to its own before you start the reconciler.** Otherwise its records mix into the production bucket.
 
-### 3. Checkpoint GC
+## 3. Checkpoint GC
 
-On single-server installations, the `maintenance` service runs checkpoint GC followed by session archive once a week (fixed at every 604800 seconds). Review targets with a dry-run before the first automatic run, and every week at a time that does not overlap backups.
+The `maintenance` service cleans up unused checkpoints every week. Before it first runs, check what it will delete.
 
-1. Identify `API_CONTAINER` from this installation's status and project label (avoid picking another installation's default compose project) and run a dry-run.
+1. See what would be deleted.
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -153,39 +104,38 @@ docker exec "$API_CONTAINER" \
   bun run apps/control-host/src/cli/checkpoint-gc.ts --dry-run
 ```
 
-2. Review the objects marked to keep or delete, then re-run the same command without `--dry-run`. With "Saved copy cleanup: count without deleting" on in the session rules, it only counts even without the argument.
+2. If nothing looks wrong, run it without `--dry-run`.
 
-To keep scheduled runs in dry-run mode as well, turn on "Saved copy cleanup: count without deleting" under **Workspace settings > Runtime > Session rules** in the console. It applies from the next run. The `backup` command stops `maintenance` while backing up. On Kubernetes, use the chart's `checkpointGc.schedule`.
+To make the automatic cleanup only count too, turn on "Saved copy cleanup: count without deleting" under **Workspace settings > Runtime > Session rules**.
 
 <a id="확인" />
+
 ## Verify
 
-- Confirm that `backup` exited cleanly and all services returned to healthy status.
-- Keep the drill log showing the actual counts of compared checkpoints, versions, and checksum results. `nothing was compared` is an empty check and does not prove restoration.
-- In a separate isolated environment, attach API and worker to the restored database and object store to verify that sessions actually resume.
+- Check that `backup` ended with exit code 0 and the services are up again.
+- Write down how many checkpoints the drill log says were compared. **`nothing was compared` means nothing was checked.**
+- In an isolated environment, attach an API and workers to the restored copy and see whether a session really continues. The drill alone cannot tell you.
 
 <a id="자주-막히는-곳" />
+
 ## Troubleshooting
 
-- **Drill stops immediately**: The target bucket is the production bucket or is not empty (contains versions or delete markers). Create a new empty bucket.
-- **`the deletion records of the original bucket … could not be read`**: The original bucket could not be read, or it lacks a record the backup has. Check the original's address and credentials. Use `--allow-missing-deletions` only when the original cannot be recovered ([Content deleted since the backup](#백업-뒤에-지운-내용)).
-- **Version deletion fails**: If legal hold or retention blocks deletion, do not remove protections blindly; inspect the target bucket and retention contract first. Drill output is saved under `restore-drills/` and history.
+- **The drill is refused right away**: the bucket is a production one or still has old versions in it. Make a new, empty bucket.
+- **`the deletion records of the original bucket … could not be read`**: fix the original bucket's address and credentials. Use `--allow-missing-deletions` only when you cannot get the original back.
+- **Objects are not deleted**: a legal hold or retention period is on them. Do not lift it on your own; first check what it is and in which bucket.
+- **`slack`, `scheduler`, and `reconciler` stay at `waiting for the api to carry out the recorded deletions`**: look at the API log. It does not finish while the API cannot reach the bucket or database.
 
 <a id="되돌리기" />
+
 ## Roll back
 
-The drill tool cleans up the drill project on exit. If you passed `--keep` for inspection, run compose down only for that project once done and handle its volumes under your retention policy. Never delete production backups for testing.
-
-Confirm the drill bucket is distinct from the production bucket and holds no reusable data, then clean it up in this order. If retention remains, wait for it to expire rather than bypassing it.
-
-1. Remove the legal hold from every object version.
-2. Delete all object versions and delete markers.
-3. Delete the empty drill bucket.
+The drill project is cleaned up by itself at the end. If you used `--keep`, bring down only that project once you are done. For the drill bucket, first check that it is not the production one, then lift the legal holds, delete every version and delete marker, and delete the bucket. If a retention period remains, wait for it to end.
 
 <a id="kubernetes-설치" />
+
 ## Kubernetes installations
 
-Kubernetes installations use AWS managed features and chart CronJobs instead of the Compose backup tool.
+On Kubernetes, use AWS features and the chart's CronJobs instead of the backup script.
 
 | Component | Backup and retention mechanism |
 | --- | --- |
@@ -194,22 +144,25 @@ Kubernetes installations use AWS managed features and chart CronJobs instead of 
 | Checkpoint cleanup | Chart `checkpointGc.schedule` CronJob (default `0 4 * * 0`) |
 | Permanent session purge | Chart `sessionPurge.schedule` CronJob (default `0 6 * * *`) |
 
-- **Checkpoints and bucket authority**: Committed checkpoints are pinned by S3 version and legal hold, so the version stays through overwrites and deletes. A restore does not copy the bucket: it points to versions in the same bucket. Do not swap buckets while unreclaimed checkpoints exist. Events moved to `session-archive/` by [session event archiving](/run-server/self-hosting/reference/storage#세션-이벤트-보관) and calls moved to `model-call-archive/` by [model call archiving](/run-server/self-hosting/reference/storage#모델-호출-보관) exist only as those objects. If you restore the database but lose the bucket, they cannot be read.
-- **Lifecycle rules**: Do not set S3 expiration rules. Lifecycle policies are unaware of database state and can delete objects before a hold is applied or after GC lifts a hold, breaking finalize or GC.
-  - For `session-archive/` and `model-call-archive/`, allow only transitions to storage classes the API can read immediately (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`, or `INTELLIGENT_TIERING` without archive tiers). Moving to `GLACIER` or `DEEP_ARCHIVE` makes those session events and model calls unreadable.
-  - Set no transition on `deletions/` either. If company policy requires an expiration, make it longer than the retention of your oldest backup or snapshot. Content whose record expired sooner comes back when that backup is restored.
-- **Deleted content**: The bucket stays the same, so there are no records to copy. Restore in this order.
-  1. If the original database is still up, make sure [no record is waiting to be written](#백업-뒤에-지운-내용).
-  2. Bring the `api`, `slack`, `scheduler`, and `reconciler` Deployments down with `kubectl scale --replicas=0`. If you replace the database while the API runs, deleted content can show in the console and the API for a few seconds before it is deleted again.
-  3. Restore RDS to the earlier point and point the installation at the restored database.
-  4. Scale the four Deployments back up, in any order. Until the API has deleted again what the records under `deletions/` name, the Pods of the other three are `Running` but not `Ready`, and are not restarted for it. `kubectl logs` and `kubectl describe pod` show why.
-- **Sessions with a cleanup notice**: If the restored point is more than a day old, the reconciler takes back cleanup notices, shows hidden sessions again, and starts over from the `7`-day notice. If it is less than a day old, the notices and restore windows continue as they were at that point.
-- **Snapshots and the GC cadence**: RDS snapshots capture the pointers of the time they were taken, so align snapshot retention with the GC cadence.
-- **Purge schedule**: Keep `sessionPurge.schedule` out of backup and snapshot windows. The CronJob deletes objects before database rows, so an overlapping backup can fail when it reads the objects of a session that has only rows left. Restores skip sessions being purged or past their recovery window and report the count. The next job removes what is left.
+**The bucket is the only copy.** A restore keeps using the same bucket, so if you bring back only the database and lose the bucket, checkpoints, [archived events](/run-server/self-hosting/reference/storage#세션-이벤트-보관), and [model calls](/run-server/self-hosting/reference/storage#모델-호출-보관) cannot be read. Do not change buckets while there are checkpoints not yet collected.
+
+To put the database back, go in this order.
+
+1. If the original database is still up, check that [no record is waiting to be written](#백업-뒤에-지운-내용).
+2. Bring down `api`, `slack`, `scheduler`, and `reconciler` with `kubectl scale --replicas=0`. If you switch while the API is up, deleted content can show for a moment.
+3. Put RDS back and point the installation at that database.
+4. Scale the four Deployments back up. The others do not become `Ready` until the API has deleted that content again.
+
+Set schedules and rules like this.
+
+- Set no S3 expiry rules. They can delete objects the database still uses.
+- Move `session-archive/` and `model-call-archive/` only to storage classes that can be read at once (`STANDARD_IA`, `ONEZONE_IA`, `GLACIER_IR`). In `GLACIER` or `DEEP_ARCHIVE` they cannot be read.
+- If company policy requires an expiry on `deletions/`, make it longer than your oldest backup.
+- Match snapshot retention to how often checkpoints are cleaned up, and set `sessionPurge.schedule` to a time that does not overlap snapshots.
 
 <a id="다음에-읽을-곳" />
+
 ## Next steps
 
 - [Compose upgrade](/run-server/self-hosting/upgrade-compose)
 - [Storage and limits](/run-server/self-hosting/reference/storage)
-- For Kubernetes DB and S3 recovery, follow [Kubernetes installations](#kubernetes-설치) above.

@@ -1,17 +1,18 @@
 ---
 title: "Your account and connections"
-description: "How to link your Slack and GitHub accounts and your own MCP server accounts, and manage notice language and sign-ins on other devices"
+description: "Connect and unlink your Slack, GitHub and MCP server accounts, choose your notification language, and end sign-ins on other devices."
 ---
 
-Read this page to let an agent work under your name and permissions, to unlink an account, or to end a sign-in on another device. In the console this is **My account** in the account menu.
+Everything about your own account is under **My account** in the console's account menu.
 
 ## Slack account [#slack]
 
-Members must link their Slack account to their Werft web account to request work, answer approvals, or use DMs. Linking uses Sign in with Slack (OpenID Connect) and requires `CONSOLE_ORIGIN`, an App Configuration Token, and a verified Slack installation.
+Link your Slack account to request work, answer approvals and use DMs in Slack.
 
-1. Open **My account > Linked accounts**, click **Connect account** and pick **Slack** (`POST /v1/linked-accounts/slack/start`, web cookie session only).
+1. In **My account > Linked accounts**, click **Connect account** and pick **Slack**.
 2. Finish Slack consent in the same browser within 10 minutes.
-3. `GET /v1/linked-accounts` records `external_user_name` and `external_tenant_name`. Werft does not store Slack user tokens.
+
+Werft does not keep the Slack token. If linking fails, look up the code in the response.
 
 | Response | Meaning |
 | --- | --- |
@@ -23,12 +24,12 @@ Members must link their Slack account to their Werft web account to request work
 
 ## GitHub account [#github]
 
-When the primary repository is on a GitHub App registered in the console, that App's bot (`<App slug>[bot]`) is the author and committer of commits. Otherwise both the author and the committer are `Werft <noreply@werft.invalid>`. The repository's `user.name` and `user.email` settings do not change this, while a value the session states explicitly in a command is kept. Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request. Commits of personal sessions (Only me and DMs) work the same way: the author stays the same, and you are the co-author.
+Link your GitHub account and commits from turns you request name you as a co-author. The author stays the same: the bot of the GitHub App registered in the console when the primary repository uses it, and `Werft <noreply@werft.invalid>` otherwise. Commits of Only me sessions and DMs work the same way.
 
-1. Open **My account > Linked accounts**, click **Connect account**, pick **GitHub**, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
-2. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).
+1. In **My account > Linked accounts**, click **Connect account** and pick **GitHub**.
+2. Finish GitHub's consent screen.
 
-Each GitHub account links to one member only. Every commit also includes an `Agent-Session:` trailer (session URL when `CONSOLE_ORIGIN` is set, otherwise session id).
+Each GitHub account links to one member only. Werft stores only the account's id and login, and does not keep the GitHub token.
 
 ## Your own account on an MCP server [#mcp]
 
@@ -41,20 +42,19 @@ Every agent uses the same link. If you unlink an account on one agent's Home tab
 - **Slack account**: Work you started from Slack stops, and requests waiting for an answer are declined. Routines you made keep running. A [reminder](/autonomy/waiting-and-handoffs#look-back) in a private channel is cancelled unless you link the account again before it is due. Link the account again to ask for new work.
 - **GitHub account**: Commits of the work you ask for no longer carry your name. Link the account again and new commits carry it.
 
+## Name and photo [#name-and-photo]
+
+Members of your workspace see your name and photo. Change your name with **Change** under **My account > Account**. The photo is read when you sign in with Google and stored on the Werft server. Unlinking that Google account under **Sign-in methods** also deletes the stored photo.
+
 ## Notification language [#language]
 
-Platform notices and their **Open on the web** (web console) and **View PR on GitHub** (pull request) links follow the language selected in web console **Language & theme** (`PATCH /v1/auth/me`: Korean, Japanese, or English). A notice everyone in a thread sees uses the language fixed on the agent card; when the card follows the user, the language of whoever started the session or turn; with neither, English. A notice only one person sees uses that person's language.
+The notices Werft writes in Slack follow the language you chose under **Language & theme** in the console. A notice everyone in a thread sees uses the agent's own language when one is set.
 
 ## Ending sign-ins on other devices [#login-sessions]
 
 **My account > Signed-in devices** lists your live sign-ins. Press **Log out** on one you do not recognise, or **Log out everywhere else** to keep only the browser you are using. No address or location is stored.
 
-A person sees and ends only their own sign-ins, from a sign-in session of their own. An API key cannot (`403`).
-
-- `GET /v1/auth/me/login-sessions` lists the person's live sign-ins. The one asking has `current: true`.
-- `DELETE /v1/auth/me/login-sessions/{id}` ends that one sign-in, and `POST /v1/auth/me/login-sessions/revoke-others` ends every one but the sign-in asking. Ending the sign-in asking also clears that browser's cookie.
-- An ended sign-in gets `401` from its next request. A session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
-- Some sign-ins end without the person ending them, and the same holds for all of them: those ended by disabling a member or an account, turning SSO off, removing a sign-in method or closing password sign-in, and the oldest sign-in, pushed out when a new one takes a person past 10.
+An ended sign-in is refused from its next request, and a session screen open under it closes at once. An API key cannot list or end sign-ins. Each person has up to 10 sign-ins, and a new one ends the oldest.
 
 ## Next steps
 

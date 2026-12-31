@@ -1,183 +1,92 @@
 ---
 title: "Create an agent and its change history"
-description: Create an agent in the web console, edit its card, use its saved settings, switch or go back to them from the change history, and delete the agent.
+description: "Create an agent in the web console, test and publish it, change or undo its settings, and stop or delete it."
 ---
 
-This guide shows workspace members and owners how to create an agent in the web console, test its saved settings in a preview, use them as the current settings, and delete the agent.
-
-An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). A card saved together with a model connection (`connection_id`) makes up **saved settings**, and the ones the agent uses now are its **current settings**. When you change and save the settings of a published agent, they become the current settings at once, and sessions under way use them from their next turn. Settings used before stay in the console's **Change history**. In the API, `active_settings_id` is the ID of the current settings. What it does and how goes in the agent instructions, and an agent that works in a repository also reads that repository's `AGENTS.md` or `CLAUDE.md` ([Instructions and description](/agents/instructions-and-roles), [Tool permissions and approval](/agents/permissions)).
+Name the agent, choose its work and model, test it, and publish it to turn it on. People an owner [denied agent creation](/roles-and-permissions#assignable) cannot create one.
 
 ## Create in the web console
 
-The local stack web console runs at `http://127.0.0.1:3000/`. Owners and members who belong to a team can create an agent, unless a workspace owner [denied them agent creation](/roles-and-permissions#assignable). The creator and the managing team's team managers become its agent managers.
+1. At the top of the left sidebar click **Admin**, then **Manage agents** → **New agent**.
+2. In **Name**, enter a name and an identifier and choose the **Responsible team**. The team cannot be empty. If you belong to no team, ask an owner to add you to one first. The agent's [memory](/agents/memory) is empty and on. To start with it off, turn off **Start with memory on**. In the API, send `memory_access` as `off`.
+3. In **What it does**, write the work it takes on and what it must not do ([how to write it](/agents/instructions-and-roles)), and choose a model connection, a model and a response language. Owners also enter the **Monthly budget (USD)**.
+4. Click **Save and test**, and try the agent in **Test**.
+5. Click **Publish**. If the responsible team has no [managing channel](/members), you are asked for a Slack channel and cannot publish without one.
+6. In **Connect channels**, add a Slack app or click **Do this later**. The agent stays on either way.
 
-1. If this is the workspace's first setup, open the one-time setup link (`/bootstrap#setup=…`) issued by your operator to create the first owner and sign in ([Create the first owner](/run-server/self-hosting/users-and-keys)).
-2. At the top of the left sidebar click **Admin**, then **Manage agents** → **New agent**.
-3. In **Name**, enter a name, slug, and optional description, choose a **Responsible team**, and click **Next**. The slug is filled in from the name. When the name has no Latin letters or digits, a slug starting with `agent-` is there instead, and you can change it before you save. The responsible team cannot be empty; a member who is not in any team must ask an owner to add them to a team first. **Choose a character** shows all 20 shapes and 15 colors at once. If you choose none, Werft gives the agent one, and you can change it later on the **General** page. A new agent starts with an empty [memory](/agents/memory) that is on. Turn off **Start with memory on** to start without it; over the API, send `memory_access` as `off`.
-4. In **What it does**, write the work it takes on and what it must not do under **Agent instructions (optional)** ([how to write them](/agents/instructions-and-roles)). They go into the first settings and are used from the test on. You can leave them empty and write them later. Then select a model connection, model, and response language. If you are an owner, also enter a **Monthly budget (USD)**. Then click **Save and test**. An agent with a budget of $0 does not run. An agent created by someone who is not an owner starts at $0 and runs once an owner [sets its budget](/usage-and-limits). Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Connect a model](/run-server/self-hosting/model-connections)). If the responsible team has no [managing channel](/members) yet, the publish confirmation asks for a Slack channel, and you cannot publish until one is given. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it; for a private channel, paste its channel ID or channel link (without an installed app, pasting is the only way). The channel is stored on the team, so the next agent of the same team is not asked.
-5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
+<Callout title="An agent with a budget of $0 does not run">
+  An agent created by someone who is not an owner starts at $0. It runs once an owner [sets a budget](/usage-and-limits).
+</Callout>
 
-If you put connecting off, the **Left before publishing** box at the top of the agent's page (the number after its name counts the missing lines) tells the agent's managers and workspace owners what is missing. Without an installed Slack app it reads "Slack isn't connected yet"; when the agent has GitHub turned on but the workspace has no GitHub App installed, it reads "GitHub isn't connected yet". **Connect** opens the agent's **Slack** page for Slack, and **Workspace settings > Connections > GitHub** for GitHub. Only owners can open that page, so anyone else sees "Ask an owner." on the GitHub line instead of **Connect**. An agent with GitHub turned off shows no GitHub line, and the box goes away once everything is connected. The **Getting started** list on Overview also has **Connect the GitHub App** (done once the workspace has any installation; shown to workspace owners only, right after the model steps) and **Connect a Slack app** (done once any agent has its Slack app installed, a hand-made app included; after **Set up an agent**). If you don't use repositories, leave the GitHub step out with **Skip**. The choice is kept in the workspace, so it applies to other owners too. If you install a GitHub App later, the step comes back as done.
+If a connection is missing, **Left before publishing** at the top of the agent's page says so. Click **Connect** to add it. Only owners can connect the GitHub App.
 
-You can change the managing team or add and remove managers later on the agent's **People and access** page. The **Change history** page is where you find what changed, and when, and go back.
-
-- It lists only settings the agent has used as its current settings. Settings that were saved but never used get no row.
-- Each row shows **Saved at**, the author, and what changed from the row just before it (allowed repositories, model, tools and MCP, prompt, and settings). Credentials show only whether they changed, never their values.
-- A row that is not the current settings has one button, **Go back to these settings**. After you confirm, those settings become the current settings. The button shows only to people with the workspace-wide `agent.manage` permission or to that agent's managers (people assigned individually, and the team managers of the managing team and of additional teams).
-
-## Save settings and use them as the current settings
-
-Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and deleting the agent are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active team manager; workspace owners pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Agent managers](/agents/managers)).
-
-| Refused when | Cause |
-| --- | --- |
-| 400 `BAD_REQUEST` | Missing managing team |
-| 403 | Team caller does not belong to (`reason_code: team_not_allowed`) |
-| 404 | Unknown team (owner) |
-| 409 `ALREADY_EXISTS` | Duplicate `slug` in the workspace |
-| 409 `LAST_AGENT_MANAGER` | Team has no active team manager (`reason_code: team_without_manager`) |
-
-### Save settings [#create-a-release]
-
-Saving binds the card to a model connection. If the card's `model` is not offered by that connection, the settings are not saved (`422`). Saved settings pin the matching runtime, all of its built-in tools, and its permission mode (`auto` for Claude models, `default` otherwise). An agent created without a model connection is a draft (`active_settings_id: null`). Updating only the name or description leaves the settings as they are. On a published agent, saving a changed card or connection makes it the current settings immediately. Settings cannot be saved for later use, so a request with `activate: false` is refused with `400 BAD_REQUEST` (`reason_code: agent_published`). Before publishing, saving only saves, and you can [test first](#try-it-before-you-publish).
-
-If someone else changed the current settings after you opened the page, nothing is saved and you are told. What you wrote stays in place; load the latest state, check it, and save again. When you change the card or `connection_id` through the API, send the `behavior_revision` and `agent.activation_revision` you read in `expected_revisions`. If either has changed since, or you left them out and the request differs from what is saved, the answer is `409 REVISION_CONFLICT` (`reason_code: settings_changed`) and nothing is saved.
-
-The ID of saved settings is the hash of the card, connection, and pinned runtime settings; saving the same inputs again reuses the settings already saved. Their human-readable `label` uses Seoul time (`YYYY-MM-DD_HH:MM:SS`, with `-2`, `-3` suffixes when several are saved in the same second). The console shows the date and time of the save instead of this name.
-
-### Use as the current settings [#activate]
-
-Saved settings become the current settings through **Go back to these settings** in the console's **Change history** or **Save** on a settings page. A concurrent update is refused with `409 REVISION_CONFLICT`. Choosing earlier settings goes back to them immediately in the same way.
-
-Using the settings that are already current again returns `200` and leaves `activation_revision` as it is. This holds when the request's `expected_revision` is the current value or the one just before it, and the settings can still run.
-
-Each saved settings entry records `activated_at` (when it last became the current settings) and `deactivated_at` (when other settings replaced it). `deactivated_at` is `null` for the current settings, and both are `null` for settings that have never been used.
-
-### List and check status
-
-`GET /v1/agents` returns agents newest first (default 50, max 100 per page) and supports `cursor`, `q` (name or slug search), `ids` (comma-separated, up to 100), `connection_id`, `without_manager=true`, and `managing_team_id` (only the agents that team manages). Use `GET /v1/agents/counts` for totals and status buckets.
-
-The console's **Manage agents** table shows each agent's about text, status, now (sessions in progress and waiting for an answer), managing team, model, last change and 30-day cost, with the page's total cost on the last line. The team picker beside the search keeps the agents one team manages. The 30-day cost comes from `GET /v1/usage/agent-costs?ids=` (comma-separated, up to 100). It returns the cost of each agent's sessions and conversation calls since `since` (the start of the last 30 UTC days, today included, as the usage screen counts them) as an integer in millionths of a dollar (`cost_micros`). An agent whose usage you cannot read has no item, and the console shows "—". More than 100 ids, or a value that is not an agent id, gives `400`. An API key cannot call it (`403`); only the console login (the cookie session) can.
-
-Check **`activation`**, not `status`, to determine whether people can talk to an agent (a draft still has `status: "active"`).
-
-| `activation` value | Meaning |
-| --- | --- |
-| `active` | Has current settings and accepts sessions |
-| `draft` | No current settings yet (unpublished draft) |
-| `inactive` | Paused |
-
-Treat any unrecognized `activation` value as not switched on.
+The creator and the responsible team's team managers become its [managers](/agents/managers).
 
 ## Test before you publish [#try-it-before-you-publish]
 
-An agent with no current settings is **not published** and visible only to its agent managers, the people of its managing team and additional teams, and workspace owners. Only agent managers and workspace owners start a preview session. To test changes privately before publishing:
+An agent you have not published is **not published**, and only its managers, people in its responsible and added teams, and owners see it. Only managers and owners can test it.
 
-1. In the console, use **Save and test**. Werft saves the settings without making them the current settings and keeps them in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
-2. Start a [preview session](/reference/api-guide#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
-3. Once verified, publish them with [Use as the current settings](#activate). Using the settings held by `draft` clears `draft`; going back to earlier settings leaves `draft` intact.
+Until you publish, saving more changes to the card or the connection does not turn it on. To test through the API, see [Preview sessions](/reference/api-guide#preview).
 
-## Check Docker use [#docker]
+<a id="save-settings" />
 
-Open **Settings → Docker** on the agent to see whether each linked repository requested Docker the last time Werft read `.werft/config.yaml`. Opening the page does not fetch the file from GitHub. If a read failed or the file was invalid, check whether the session uses the previous configuration or the default environment. A repository can only use Docker if the installation provides it. On the current version, no installation provides Docker yet.
+## Save settings [#create-a-release]
 
-The default is **Follow repository settings**. Anyone who can manage the agent can select **Block Docker** and confirm with **Block** to override all linked repositories. Running sessions start without Docker the next time they reopen. To allow requests again, select **Follow repository settings**. You cannot turn Docker on directly from this page.
+<Callout type="warn" title="A published agent changes as soon as you save">
+  You cannot save now and switch later. The model, connection, tools and response language all change.
+</Callout>
 
-## Bind to a session
+If someone changed the settings after you opened the page, nothing is saved and you are told. What you wrote stays. Load the latest settings, check them, and save again.
 
-Send the agent's ID as `agent_id` in `POST /v1/sessions`. Sessions always start on the agent's current settings; only [preview](#try-it-before-you-publish) sessions pin the settings sent. If the connection of those settings is disabled or its model is no longer on the connection's list, the request returns `409 AGENT_SETTINGS_UNAVAILABLE`.
+Creating an agent, changing its settings, stopping it and deleting it work only in the web console, not with an API key.
 
-Use `GET /v1/usable-agents` to list agents that can start a session right now and read their `id` (oldest first, up to 200 per page, paginate with `next_cursor`). Issue an agent API key in the web console ([API keys](/api-keys)). `repository_id` is optional; see [Start without a repository](/sessions/start#without-repository) for what happens when you omit it.
+<a id="settings-in-running-sessions" />
 
-```bash
-# AGENT_KEY holds the agent key issued in the console; WERFT_AGENT_ID the agent's ID.
-curl -sS "$API/v1/sessions" \
-  -H "Authorization: Bearer $AGENT_KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg a "$WERFT_AGENT_ID" --arg m 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}' \
-    '{repository_id: "sample-app", agent_id: $a, message: $m}')" \
-  | jq '{status, turn_id}'
-```
+### Sessions under way follow new current settings from their next turn [#active-release-changes-at-turn-boundaries]
 
-```text
-{
-  "status": "queued",
-  "turn_id": "1"
-}
-```
+New sessions use the new settings at once. A running turn finishes on the settings it started with, and the next turn uses the new ones. A line before that turn says the settings changed. Files that git ignores and background processes do not survive the switch.
 
-Sending another workspace's key returns `404` because the agent is not found. A person signed in to the web console or Slack answers the permission requests and questions of a session created with an agent key. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
+If the new settings cannot be applied, the session goes on with the old ones. Check that the model connection is on and still lists the model. Once fixed, the next turn switches.
 
-## Sessions under way follow new current settings from their next turn [#active-release-changes-at-turn-boundaries]
+### Go back to earlier settings [#activate]
 
-The console changes the current settings in two places:
-
-- **Save** on a settings page of a published agent. The saved settings become the current settings at once. An agent that is not published yet only saves; use **Save and test** to try those settings.
-- **Go back to these settings** in **Change history**.
-
-When the current settings change, new sessions use them at once, and sessions under way **from their next turn**. Any turn already in progress (including one resuming after waiting for human input) finishes on the settings it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
-
-To see which turn switched, look at the session chat. Before the first turn on the new settings it shows "The agent's settings changed. The session runs with the new settings from this turn on." If the model changed too, the line ends with `Model: {old model} → {new model}`.
-
-When a session switches settings between turns, its worker restarts and restores conversation history and workspace files from the latest checkpoint (git-ignored files and background processes are not preserved). If the caller explicitly chose a model and the new connection still offers it, that model is preserved. Preview sessions stay pinned to their starting settings and do not follow updates.
-
-If a session cannot apply the new current settings, it keeps running on its previous settings without stopping, sets `agent.settings_is_active` to `false`, and records the cause in `agent.settings_unapplied_reason` (posting one notice per settings change in Slack threads). Once the blocker is fixed, the session switches to the current settings at the next turn boundary. Common blockers are a different engine, a disabled or missing connection, a model removed from the connection, a runtime version missing from the worker image, or a queued message whose sender's caller limit conflicts with the new settings.
+1. Open **Change history** on the agent's page. It lists the settings that were in use, with what changed, who saved them and when.
+2. On the row you want, click **Go back to these settings** and confirm.
 
 ## Emergency-stop an agent [#emergency-stop]
 
-When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. While it is stopped, those sessions write nothing to GitHub through Werft, whoever asks. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack page ([Session state and control](/sessions/lifecycle#turn-states)).
-
-This agent's managers, the team members of its managing team and additional teams, and workspace owners can press it. Only agent managers and workspace owners lift the stop. An API key can do neither.
+When an agent misbehaves, stop all of its work at once: channels, DMs, the web and API sessions. Its managers, team members of its responsible and added teams, and owners can stop it. Only its managers and owners can lift the stop.
 
 1. On the agent's **Overview** page, press **Emergency stop** at the top.
-2. The dialog says how many sessions are open and how much work is under way. The totals include sessions you cannot see, because the stop reaches them too. You can stop the agent even when the totals cannot be read.
-3. Enter a reason and stop. The reason is kept in the audit log and shown to people who use this agent (up to 500 characters).
+2. Check how many sessions and how much work will stop, enter a reason, and stop. The reason is kept in the audit log and shown to people who use this agent.
 
-When the agent stops:
+<Callout type="warn" title="Work done after the last save is not kept">
+  Running turns stop where they are, and pending approvals and questions are cancelled. Work already done outside, such as a push, is not undone.
+</Callout>
 
-- Running turns stop where they are, and sessions take no new input.
-- A session with a checkpoint is paused. The stop waits for no save, so what was done after the last save is not kept. A session that needs recovery or has stopped already is left as it is.
-- A tool call that was cut off shows as "Stopped" on the session screen.
-- Pending approvals and questions are cancelled. A later answer to one of them is refused with `409 REQUEST_EXPIRED`.
-- Until the stop is lifted, the agent takes no new session or conversation, from Slack channels and routines included.
-- Until the stop is lifted, nothing new such as an answer or a finish notice is posted in Slack, and lines and cards already up are edited in place. For the posts that still go out, such as the notice of the stop, see [Slack posts under an emergency stop](/integrations/slack-use#turn-it-on-and-off).
-- A band under the agent's header shows who stopped it, when, and why.
-- Work already done outside (a push, for example) is not undone.
+Until the stop is lifted, the agent takes no new work, from channels and routines included, writes nothing to GitHub and posts nothing new in Slack. For the posts that still go out, such as the notice of the stop, see [Slack posts under an emergency stop](/integrations/slack#turn-on-off). To stop one channel only, use **Emergency stop** in that channel's menu (⋯) on the **Slack** page.
 
-To lift the stop, press **Lift stop** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; it goes on from its last save once someone who can control the session presses **Resume** on the session screen, and takes no one's messages before that. A session with no checkpoint makes a new start with the next message that comes once the stop is lifted, with no **Resume**; one sent through the API counts too. A session whose checkpoint can no longer be trusted cannot go on: its screen says why and offers only **Start over**. If work was not saved, what was not kept, and why, is shown once on the session screen and under the first answer in the thread, and the agent is told too. Either way, no request that was cut off is run again by itself. What the agent was [waiting for](/autonomy/waiting-and-handoffs#waits) stays paused too, and goes on once someone calls the agent again in that thread or resumes that session.
-
-This action is console-only and is not for API keys or scripts.
-
-- Stopping an agent that is already stopped returns `409 REVISION_CONFLICT`.
-- Lifting the stop of an agent that is not stopped changes nothing.
-- While stopped, a new session gets `409 AGENT_NOT_RUNNABLE`, and input or resume on the agent's sessions gets `403`.
-
-<a id="에이전트-보관" />
+To lift it, click **Lift stop** in the band under the agent's header and enter a reason. The agent takes new work at once, but stopped sessions do not go on by themselves. Click **Resume** on the session's page to go on from its last save. Ask again for any request that was cut off.
 
 ## Delete an agent [#archive-an-agent]
 
-Delete an agent when it is no longer needed to stop new sessions and disconnect integrations.
+On the agent's page, click **Delete agent** and confirm. Its managers and owners can do this. If you may use the agent again, pause it instead.
 
-Open the agent detail page, click **Delete agent**, and confirm. This action is console-only and is not for API keys or scripts.
-
-Deleting cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Running turns stop, and queued inputs, approvals and questions are cancelled. The reason recorded is `agent_deleted`. A Slack or direct message conversation it was answering is refused at its next model call or tool and ends there, and an answer not yet posted does not go to Slack.
-
-**All of the agent's [memory](/agents/memory) is deleted with it.** That covers every folder, and memory the person deleting the agent cannot see, and none of it can be brought back. If you may use the agent again, pause it instead of deleting it. Past sessions, costs and the audit log stay.
+<Callout type="warn" title="Deleting cannot be undone">
+  All of the agent's [memory](/agents/memory) is deleted, including memory the person deleting it cannot see. Its Slack connection and agent API keys are revoked at once, and running turns, pending approvals and questions are cancelled. Past sessions, costs and the audit log stay.
+</Callout>
 
 When the agent has a Slack app Werft made, the dialog offers **Delete its Slack app too**. It is off by default.
 
 - Off: only the connection is cut. The app stays in Slack, and every past session stays readable.
 - On: the app is deleted in Slack too, just as when you [delete a Slack app](/integrations/slack). The records of sessions that came from Slack are [deleted within 14 business days](/integrations/slack-data), which cannot be undone. Past sessions started in the console stay.
 
-An app you made yourself, or one with no record of who made it, gets no such choice, and only its connection is cut. Delete it at `api.slack.com/apps` if you no longer need it.
+An app you made yourself, or one with no record of who made it, gets no such choice, and only its connection is cut.
 
-Past sessions can no longer be given work. Their title and sharing can still change. They remain readable with `agent.archived: true` (shown with an **Archived** badge in the console). A new message, resume, recovery or fork returns `403` with `details.reason_code` set to `agent_deleted`. Writing to GitHub (a push, opening a pull request, a comment, a review, a merge or a workflow run) is refused for the same reason. Work already done outside Werft is not undone. The `slug` becomes available for a new agent.
+You can still read its past sessions, but not give them new work.
 
-## Next steps
+## Read next
 
-- [Instructions and description](/agents/instructions-and-roles): card fields, saving card changes, and repository `AGENTS.md` / `CLAUDE.md`
 - [Tool permissions and approval](/agents/permissions): permission modes and approval rules
 - [Agent managers and agent members](/agents/managers): the responsible team
 - [Connect MCP servers](/agents/mcp-servers): add work tools
-- [Start and follow a session](/sessions/start): start, share and end in the web console
