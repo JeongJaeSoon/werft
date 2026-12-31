@@ -120,8 +120,13 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     };
     return { held, slackApi, calls: () => calls };
   }
-  const until = async (check: () => boolean) => {
-    for (let i = 0; i < 200 && !check(); i += 1) await Bun.sleep(10);
+  // However long the writer takes to get there; only its ending first fails.
+  const until = async (check: () => boolean, writing: Promise<unknown>) => {
+    let ended = false;
+    void writing.finally(() => {
+      ended = true;
+    });
+    while (!check() && !ended) await Bun.sleep(10);
     if (!check()) throw new Error("condition never held");
   };
   const writer = (
@@ -253,7 +258,7 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     const { sessionId } = await idleThread();
     const first = heldSlack();
     const writing = writer({ slack: first.slackApi });
-    await until(() => first.held.length === 1);
+    await until(() => first.held.length === 1, writing);
     expect(first.held[0]?.status).toBe("active");
 
     await waitOnPerson(sessionId);
@@ -286,7 +291,7 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     const { sessionId } = await idleThread();
     const first = heldSlack();
     const writing = writer({ slack: first.slackApi });
-    await until(() => first.held.length === 1);
+    await until(() => first.held.length === 1, writing);
     await waitOnPerson(sessionId);
 
     // The lease ran out, the grace has not.
@@ -510,13 +515,17 @@ describe.each(ENGINES)("the Slack thread status on %s", (engine) => {
     await elapse(24 * 60 * 60_000 + 1_000);
     await outboxPass({ slack: counting });
     expect(calls).toBe(2);
-    await db.execute(
-      sql`UPDATE slack_installations SET verified_at = now() + interval '1 second'`,
-    );
+    const verifyApp = () =>
+      db.execute(sql`UPDATE slack_installations SET verified_at = now()`);
+    await verifyApp();
+    await outboxPass({ slack: counting });
+    expect(calls).toBe(3);
+    // Refused again after that verify: not asked until the next one.
     await outboxPass({ slack: counting });
     expect(calls).toBe(3);
 
     // Any other failure only delays the status; the answers still go.
+    await verifyApp();
     slack.failures.set("agents.sessions.setStatus", "internal_error");
     await endTurn(sessionId, 2, "completed", [[text("ok")]]);
     await db.update(slackThreadStatus).set({ nextAt: null });
@@ -873,14 +882,16 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
   };
 
   test("a card parked before it is posted ends with the new expiry", async () => {
-    slack.rateLimit("chat.postMessage", 1);
+    // Long, so the post stays held however slow the steps before the park are.
+    slack.rateLimit("chat.postMessage", 600);
     await expect(cardThread()).rejects.toThrow("no card posted");
     await park();
     await db.execute(
       sql`UPDATE slack_outbox SET next_attempt_at = now() - interval '1 second'`,
     );
-    slack.failures.clear();
-    await Bun.sleep(1200);
+    await db.execute(
+      sql`UPDATE slack_outbox_rate_blocks SET blocked_until = now() - interval '1 second'`,
+    );
     for (let n = 0; n < 4; n++) await outboxPass();
     expect(updated()).toHaveLength(1);
     expect(JSON.stringify(updated()[0]?.blocks)).toContain(NEW_TIME);
@@ -891,7 +902,9 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     await park();
     let edits = 0;
     await settler({
-      deadline: Date.now() + 3000,
+      // No time passes; a second edit would end the pass, not run on.
+      deadline: 1,
+      now: () => (edits < 2 ? 0 : 1),
       slack: {
         updateMessage: async () => {
           edits += 1;

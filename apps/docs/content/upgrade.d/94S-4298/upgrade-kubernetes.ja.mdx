@@ -1,3 +1,15 @@
 ### 再開に失敗して止まったセッションを続けられるリリース [#재개하다-실패해-멈춘-세션을-이어-가는-릴리스]
 
 再開するときに復元できず、「要復旧」で止まったセッションがある環境だけ作業があります。`v0.9.0` までは、このようなセッションに**復元を再試行**が表示されず、この版から表示されます。上げる前は**最初からやり直す**を押さず、そのままにしてください。上げた後に原因を直し、**復元を再試行**を押してください。`vPREVIOUS` に戻せます。詳しくは[単一サーバーのアップグレードの該当する節](/run-server/self-hosting/upgrade-compose#재개하다-실패해-멈춘-세션을-이어-가는-릴리스)をご覧ください。
+
+戻してからもう一度上げた環境では、手順 `2`（worker の置き換え）まで終え、サーバーと worker の両方が新しい版であることを確認してから**復元を再試行**を押してください。
+
+```bash
+for d in api egress-proxy reconciler scheduler; do
+  kubectl -n werft rollout status deploy/werft-$d --timeout=600s
+done
+kubectl -n werft get deploy -o wide
+kubectl -n werft get deploy werft-scheduler -o jsonpath='{range .spec.template.spec.containers[?(@.name=="scheduler")].env[*]}{.name}={.value}{"\n"}{end}' | grep -E '^WORKER_IMAGES?='
+```
+
+`IMAGES` 列のサーバーイメージが上げた版のもので、`WORKER_IMAGE` または `WORKER_IMAGES` に上げた版の worker イメージが含まれていることを確認します。公開イメージの digest は [release manifest](/run-server/self-hosting/reference/packages#릴리스-manifest-읽기) で確認できます。確認する前に押してしまった場合は、確認した後にそのセッションへメッセージをもう一度送ると続きます。
