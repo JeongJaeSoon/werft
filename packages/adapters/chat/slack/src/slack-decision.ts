@@ -408,6 +408,7 @@ export async function authorizeSlackInput(
         ? { message: "pendingApproval" }
         : slackNoticeFor(decision, input.action, {
             connectUrl: input.connectUrl,
+            dm: input.channel.dm,
           }),
     pending: decision.outcome === "deny" ? pending : null,
   };

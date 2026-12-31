@@ -2011,10 +2011,10 @@ export function createSlackSessionHandler(
         if (!fromBot) await tellAuthorUnconfirmed(event.user);
         throw error;
       });
-    // Slack still lists a deleted or deactivated bot: its mention is not
-    // answered, as the console shows it gone.
-    if (fromBot && (user.is_bot !== true || user.deleted === true)) {
-      deps.logger.info("Slack bot is gone or no bot; mention ignored", ids);
+    // Slack still lists a deactivated account: nothing starts from what it
+    // posts, a task it left among them, and nobody is there to be told.
+    if (user.deleted === true || (fromBot && user.is_bot !== true)) {
+      deps.logger.info("Slack account is gone or no bot; post ignored", ids);
       return;
     }
     const dayLine = (

@@ -649,7 +649,7 @@ describe("the channel's stored binding (94S-177)", () => {
     bind(null, { mode: "off" });
     expect(await judge(dm)).toMatchObject({
       decision: { outcome: "deny", reason_code: "surface_ceiling" },
-      notice: { message: "noRequestRight" },
+      notice: { message: "noUseRight" },
     });
   });
 });
