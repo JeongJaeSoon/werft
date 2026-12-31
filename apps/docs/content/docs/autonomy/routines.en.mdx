@@ -5,6 +5,20 @@ description: How to make, change and pause a routine, and what to check when it 
 
 Use a routine for work that repeats at set times, such as a report every morning, a weekly round-up of customer questions or a monthly piece of research. In a Slack channel the agent is connected to, it opens a new run at each time and works without anyone calling it again. To have it look at something once, later, use [look again later](/autonomy/waiting-and-handoffs#look-back).
 
+## Work for you alone, and work to share [#own-tasks]
+
+Where you make it depends on who sees the results.
+
+| Who sees the results | What to use | Where to make it |
+| --- | --- | --- |
+| You alone | A Slack task | The Tasks tab at the top of your DM with the agent in Slack |
+| The people in a channel | A routine | In [the console](#create) or [in words](#routine-drafts) |
+
+- **Work for you alone**: Ask in a direct message or a web conversation, such as "every morning at 9, sum up the CI runs that failed yesterday", and the agent answers with how to make it in the Tasks tab and the text to paste. It cannot make the task for you. At the time you set, Slack posts that text in the DM as you, and the agent answers it just as if you had typed it. You also change and stop it in the Tasks tab. If you write the text yourself, write only what to do and leave out how often, such as "every day": the agent may read that as a new request.
+- **When you see no Tasks tab**: The tab is a feature of Slack that some people may not have, and Werft cannot tell who sees it. Ask [the assistant](/agents/assistant#routines) if you can use it, or make a routine in a channel.
+- **When a task does not start**: If the agent is emergency-stopped, its budget is used up or you may not use it, it starts no work and answers in the DM with one line that says why. Once you can use it again, it does not catch up on what it missed. No work starts from messages of someone whose Slack or Werft account is deactivated.
+- **Work to share**: In a direct message or a web conversation too, name a channel, such as "post it in #deploys every day", and a routine's draft card is posted in that conversation. Press **Start**, and from then on the results are posted in the channel.
+
 ## Make one in the console [#create]
 
 You can schedule an agent to run instructions in a connected Slack channel (DM bindings are not accepted).
@@ -33,7 +47,7 @@ When you mention the agent in a channel and ask for something to repeat at set t
 - The card turns nothing on. The run never happens until a person presses **Start** on the card.
 - The card shows the name, the schedule and time zone, the next run, where the results will go and the task, and the per-run token maximum if you named one.
 - If you do not say the time zone, the draft uses the one in your Slack profile, and the card shows it. If the profile does not give one, a one-time schedule is already past, or the schedule never runs again, the agent posts no card and asks in the same thread.
-- In a conversation it works in channels only. In a DM, from a web input or on the console's test turn, no draft card is posted. In a [work session](#routine-in-words) a card makes a routine that posts its results to the session's thread or to that channel.
+- In a DM or a web conversation, the card is posted only when you name the channel the results go to. The agent must be in that channel, and you must be in it if it is private. When you name none, the agent answers with [how to make a task in the Tasks tab](#own-tasks). On the console's test turn, no draft card is posted. In a [work session](#routine-in-words) a card makes a routine that posts its results to the session's thread, to that channel or to the channel you name.
 - Like a task proposal, a draft stays open for the installation setting `task_proposal_open_sec`.
 - The person who presses **Start** becomes the owner of that routine, and the card is drawn again as started. A draft starts only once: if two people press at the same moment, only one routine is made.
 - If someone without permission to turn on routines in this channel presses it, nothing is turned on, and only that person is told to ask the managing team. Only those who can create a routine (workspace owners, the agent's managers and people in its managing team) can turn it on. Someone who may only use the agent cannot.
