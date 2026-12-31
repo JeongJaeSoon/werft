@@ -1251,7 +1251,7 @@ describe("둘러보기가 보는 채널", () => {
     const line = watcher([], { channel_id: null });
     renderAt(detailAt(line.id), { ...page(line), ...slack() });
     await waitFor(() =>
-      expect(factOf("보고하는 곳")).toBe(
+      expect(factOf("보고 채널")).toBe(
         "비공개 채널 맨 위, 그 채널 사람의 수신함",
       ),
     );
@@ -1278,9 +1278,11 @@ describe("둘러보기가 보는 채널", () => {
       ]),
       ...slack(),
     });
-    await waitFor(() => expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널"));
     await waitFor(() =>
-      expect(factOf("보고하는 곳")).toStartWith("홈 채널 #deploys"),
+      expect(factOf("확인 대상")).toBe("Slack 채널 비공개 채널"),
+    );
+    await waitFor(() =>
+      expect(factOf("보고 채널")).toStartWith("홈 채널 #deploys"),
     );
     await screen.findByText(/^비공개 채널 건너뜀:/);
   });
@@ -1381,7 +1383,9 @@ describe("둘러보기가 보는 채널", () => {
     ]);
     expect(stored).toEqual([HIDDEN, "C0PRODUCT", "C0SALES"]);
     await waitFor(() =>
-      expect(factOf("볼 곳")).toBe("Slack 채널 비공개 채널, #product, #sales"),
+      expect(factOf("확인 대상")).toBe(
+        "Slack 채널 비공개 채널, #product, #sales",
+      ),
     );
   });
 
