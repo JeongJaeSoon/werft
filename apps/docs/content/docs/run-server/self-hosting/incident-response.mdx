@@ -238,6 +238,7 @@ GitHub의 App 설치 설정에서 설치를 **Suspend**하면 Werft가 그 설�
 | `close`가 `409 SESSION_STOPPED` | 실행이 아직 내려가는 중인 `stopping` 세션. 복구 결정 `close`는 `stopping`을 받으므로 그것을 보낸다 |
 | 막힌 연결 API가 `403` | API key로 불렀거나 오너·에이전트 관리자·팀 멤버가 아님. 그 권한의 로그인 세션으로 읽는다 |
 | proxy 로그의 `Egress allowed` 줄에 `session_id`가 없음 | proxy가 그 연결의 주인을 알아내지 못하면 `identity_missing`에 까닭만 남긴다. 시각과 host로 맞춘다 |
+| proxy 로그에 포트 `3200`, `identity_missing: no_token`, `source: unknown`인 `Egress allowed` 줄이 `20`초마다 되풀이됨 | 응답 서버가 다음 턴을 기다리는 요청. 정상이므로 할 일이 없다 |
 
 ## 되돌리기
 

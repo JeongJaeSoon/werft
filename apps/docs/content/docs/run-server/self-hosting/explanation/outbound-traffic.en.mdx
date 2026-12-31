@@ -103,7 +103,7 @@ If the WebFetch pre-check is on and `api.anthropic.com` is not allowed, WebFetch
 | On or off by default | Set for each agent. [A workspace switch](/agents/web-reading#package-registries) gives new agents their value: on in a new installation, off in one upgraded from an earlier version. | Off. A token and an allowlist must be registered. | On. The installation needs it. Pre-pull is off. |
 | How an agent manager or an owner turns it off | Turn off "Package downloads" in the agent's **Settings**. | Delete the token or the allowlist. | It is not turned off. Switch to an internal mirror. |
 
-New versions from public registries are served after `7` days by default. [Some versions do not wait, and some are always refused](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호). A public registry's address does not open directly even as an allowed address. The period does not apply to downloads from anywhere else, such as GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
+New versions from public registries are served after `7` days by default. [Some versions do not wait, and some are always refused](/agents/web-reading#package-wait). A public registry's address does not open directly even as an allowed address. The period does not apply to downloads from anywhere else, such as GitHub. Registry redirects are followed only to places listed in [package download addresses](/run-server/self-hosting/reference/configuration), and the default list is empty.
 
 **Installations that use an internal mirror**
 

@@ -210,7 +210,12 @@ The migrate Job applies the schema first, then api, egress-proxy, reconciler, sc
 
 A new install puts the workers in `<release namespace>-workers`. To keep them in the release namespace alone, add `--set worker.namespace.name=werft` (the release namespace's name) to the command above. In a values file, nest it as `name: werft` under `namespace:` under `worker:`, not as a dotted key.
 
-The scheduler Role can then read the release namespace's Secrets (the master key among them) and Pod logs, and create and delete its Secrets, Pods and PVCs. It can also start a Pod under another ServiceAccount (IRSA included), delete the control-plane Pods, or create a Pod with their labels to receive the connections their Service routes. The risk list is in [Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace).
+- If you use `imagePullSecrets`, create a Secret of the same name in the worker namespace too. The chart does not copy it.
+- The chart puts the release namespace's Pod Security Admission labels on the worker namespace. To use others, set `worker.namespace.podSecurity`. On a namespace you made yourself (`worker.namespace.create: false`), put the labels on yourself too.
+- A GitOps installation rendered with `helm template` sets `worker.namespace.name` itself. Left empty, it uses the release namespace, and neither checks the pull Secret nor moves the labels.
+- A worker namespace the chart made stays after `helm uninstall`.
+
+The scheduler Role can then read the release namespace's Secrets (the master key among them) and Pod logs, and create and delete its Secrets, Pods and PVCs. It can also start a Pod under another ServiceAccount (IRSA included), delete the control-plane Pods, or create a Pod with their labels to receive the connections their Service routes. It can also change the image of a control-plane Pod, and delete a PVC in that namespace or attach it to another Pod and read it. A Pod in the release namespace that carries worker labels gets the paths to the egress proxy and the api too.
 
 2. Check that the migrate Job and each Deployment rollout finished. With `slack.enabled: false`, take `slack` out of the loop; if your release name does not contain `werft`, use `<release>-werft-…`.
 

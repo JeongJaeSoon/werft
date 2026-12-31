@@ -238,6 +238,7 @@ No means undoes what has already happened outside (pushes, Slack posts, MCP call
 | `close` answers `409 SESSION_STOPPED` | The session is `stopping`; its execution is still going down. The recovery decision `close` accepts `stopping`, so send that |
 | The refused connection API answers `403` | It was called with an API key, or by someone who is not an owner, nor a manager or team member of the agent. Read it with a sign-in session that has that right |
 | An `Egress allowed` line in the proxy log has no `session_id` | When the proxy cannot tell whose connection it is, it records only the reason in `identity_missing`. Match by time and host |
+| The proxy log repeats an `Egress allowed` line with port `3200`, `identity_missing: no_token` and `source: unknown` every `20` seconds | It is the response server waiting for its next turn. This is normal and needs no action |
 
 ## Roll back [#되돌리기]
 

@@ -68,7 +68,7 @@ worker は gateway の応答を受け取るまで送信キューからイベン�
 
 1. **エンジンメッセージ整理**: Claude adapter がキーと秘密の値だけを `[伏せたキー: AWS]` や `[伏せた値]` に置き換えてからイベントを作成します。秘密の値がないか確認できなかった文章は載せず、確認できなかったという文に替えます。コロン形式（`password: â¦`）や `password=` の形で名前の付いた値も、値だけをマスクします。
 2. **claim 秘密値置換**: worker がその attempt に渡された秘密値を検索して `[伏せた値]` に置き換えます。base64 や URL エンコードで書かれた値も見つけます。
-3. **プロセスログマスキング**: API・worker・egress proxy の stdout ログは[ログとイベントのマスク](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)規則（`sanitizeText`）で行単位にマスクします。
+3. **プロセスログマスキング**: API・worker・egress proxy の stdout ログは[ログとイベントのマスク](/run-server/self-hosting/explanation/isolation#keys)規則（`sanitizeText`）で行単位にマスクします。
 
 #### アクセス権限と保存期間 [#접근-권한과-보존-기간]
 
@@ -305,14 +305,14 @@ Agent は Docker socket とログディレクトリを read-only マウントし
 | capture 遅延・サイズ | `worker.checkpoint.result`、`worker.checkpoint.published`、`worker.checkpoint.late` | p95 `> 20,000`ms（`5`m）、late `> 0`、bundle `> 214,748,364`B、manifest `> 6,710,886`B | [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
 | worker launch・exit 反復 | `werft.launch.failed`、`werft.execution.exited` | launch `> 3`（`10`m）、exit `> 5`（`10`m） | [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
 | Kubernetes ノード不足 | `werft_sessions_waiting_for_capacity`（`Execution waiting for capacity; no node has room`） | OpenMetrics 例: `max > 0`（`5`m）、`15` 分超でスロット返却 | [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| lease 喪失 | `Expired lease reconciliation completed`、`werft.lease.stale_count` | max `> 0`（`5`m） | [実行隔離](/run-server/self-hosting/explanation/isolation#개요) |
-| queue 滞留時間 | `werft.queue.oldest_age_seconds` | max `> 30`s（`5`m） | [実行隔離](/run-server/self-hosting/explanation/isolation#개요) |
+| lease 喪失 | `Expired lease reconciliation completed`、`werft.lease.stale_count` | max `> 0`（`5`m） | [セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| queue 滞留時間 | `werft.queue.oldest_age_seconds` | max `> 30`s（`5`m） | [scheduler の状態を読む](/run-server/self-hosting/recover#scheduler-status) |
 | readyz 可用性 | HTTP check `werft-readyz`（`http.can_connect`） | 直近 `3` 回失敗または `5`m no-data | [設定リファレンス](/run-server/self-hosting/reference/configuration#계약) |
 | provider コスト・単価不明 | `werft.provider.cost_usd_1h`、`werft.provider.fallback_pricing_count_1h`、`werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h、unknown `> 0`/1h | [設置上限](/run-server/self-hosting/reference/configuration#설치-상한) |
 | セキュリティ上の異常（ブロック先、判定器の拒否、ツールの拒否） | `werft.egress.denials_top_attempt_10m`、`event:egress.authorizer.refused` → `werft.egress.authorizer_refusals`（`status`）、`werft.tool.denials_10m`（`basis`） | 実行の試行一つ `> 20`（`10`m）、401・409 それぞれ `> 5`（`10`m）、ツール拒否の合計 `> 20`（`10`m）。自動隔離なし | [メトリクス契約](/run-server/self-hosting/reference/metrics) |
 | ホスト disk・inode | `system.disk.in_use`、`system.fs.inodes.in_use`、手動 `xfs_quota` | `> 0.8`（`10`m） | [ストレージリファレンス](/run-server/self-hosting/reference/storage#계약) |
 
-S3 5xx・stall（[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)）、provider 429・5xx（[実行隔離](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)）、ストレージ障害後の全体収束時間、workspace 別 XFS 使用量、legal hold・orphan（[ストレージリファレンス](/run-server/self-hosting/reference/storage#공통-object-store-보호)）、バックアップ失敗（[バックアップと復元](/run-server/self-hosting/backup-and-restore#1-백업)）には個別の monitor 定義がないため、デプロイ後のログと手動点検で補完します。
+S3 5xx・stall（[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)）、provider 429・5xx、ストレージ障害後の全体収束時間、workspace 別 XFS 使用量、legal hold・orphan（[ストレージリファレンス](/run-server/self-hosting/reference/storage#공통-object-store-보호)）、バックアップ失敗（[バックアップと復元](/run-server/self-hosting/backup-and-restore#1-백업)）には個別の monitor 定義がないため、デプロイ後のログと手動点検で補完します。
 
 #### DB 点検 query 契約と定義の適用 [#db-점검-query-계약과-정의-적용]
 

@@ -204,6 +204,9 @@
   }
 }
 
+.glance .art-card {
+  padding: 1.125rem;
+}
 .glance h3 {
   font-size: 1rem;
 }

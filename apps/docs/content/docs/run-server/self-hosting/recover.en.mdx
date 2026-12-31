@@ -36,6 +36,20 @@ docker exec "$RECONCILER_CONTAINER" \
 
 Check recent results in `/tmp/reconciler-status.json` and `Reconciler pass completed` / `Reconciler pass failed` logs. The reconciler has no Docker socket; it writes epoch fences and `desired_state = terminated` in the DB, while the scheduler removes containers.
 
+#### Read the scheduler's state [#scheduler-status]
+
+If new sessions do not start or the queue does not shrink, look at `scheduler --health`, `/tmp/scheduler-status.json` and the scheduler log. A pass ends with one of these exit codes.
+
+| Exit code | Meaning | What to do |
+| --- | --- | --- |
+| `0` | Finished | Nothing |
+| `75` | Skipped, as another pass is running | If it repeats and health fails, check whether two schedulers are up |
+| `76` | Finished, but some sessions keep failing to start | Find that session's `reason` in the table below |
+| `77` | Waiting for the api to [apply the recorded deletions again](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | Follow the progress in the api log |
+| `1` | Failed | Fix the error in the log |
+
+Stopping the scheduler does not end the workers that are running.
+
 #### Checkpoint restore failures, startup failures, and lost leases [#checkpoint-복원-실패시작-실패lease-상실]
 
 If a worker exits before reporting ready or requesting input, the scheduler retries after 30s and 60s, then stops the session in `recovery_required` on the 3rd failure (`RESTORE_FAILED` or `STARTUP_FAILED`, events `checkpoint_restore_failed` / `startup_failed`).
@@ -283,6 +297,8 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | Password sign-in still closed after disabling provider | Another provider is still enabled. Run `enable-password` |
 | Reset link returns `409` or `403` (`reset_link_withdrawn`) | Password sign-in is closed or issuer/recipient owner status changed. Use `login-recovery.ts reset-password` |
 | Repeated failures return `429` | Password sign-in rate-limit window triggered. Wait and retry |
+| `IsolationContractError` in the scheduler log after going back to an earlier version | Workers started by the newer version are left. Go forward to the newer version again, or remove those containers yourself |
+| An old worker stays for long after a setting changed | It is waiting for the running turn to end. Check by the `session_id` in the log that the session is stuck, then [terminate](/sessions/lifecycle#terminate) it. The turn that was running becomes `outcome_unknown` |
 
 ## Roll back [#되돌리기]
 

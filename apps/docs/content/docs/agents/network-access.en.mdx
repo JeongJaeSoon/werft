@@ -33,6 +33,8 @@ Workspace owners manage entries in the console under **Settings > System > Websi
 
 There is no cap on the number of addresses. Adding an address leaves an `allow_egress_destination` receipt and removing one leaves `remove_egress_destination`. Leaving the port empty uses `443`, and picking no agent applies the entry to the whole workspace. Picking methods (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) and path patterns makes an entry that opens only those requests. When `methods` is left out, the API and the console both save the entry as read-only (`GET`, `HEAD`, `OPTIONS`). To open every method, name all seven. The console's **All requests** sends them so. An entry saved without methods before this default keeps every method. Write a private address as its IP address and press **Allow private address** in the confirmation to add it as `private`. That confirmation applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is confirmed, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
 
+Do not add a worker's address as an allowed private address. The egress proxy is attached to every worker's network.
+
 An agent's **Website access** page shows the date the agent last reached each address open to it. The day is counted in UTC, and no time is shown. The date belongs to the address, not to the row. A use is shown on every allow row the address falls under: rows that differ only in methods or paths, a row for the exact name and a `*.` row, the workspace's rows and the agent's. Which row let the agent through is not recorded. Connections that only public web read opened are not counted. A date on a row that allows writes therefore does not mean that anything was written. The date is read from that agent's access records, so an address without a record, or a blocked one, has no date. `last_used_on` in the API is the same value.
 
 ### Block an address [#block]
@@ -307,6 +309,8 @@ This is the installation's certificate authority (CA) used when the egress proxy
 There is one CA for the whole installation, and it is created automatically when first needed. Only public certificates and SHA-256 fingerprints appear in the console and API; the private key is never shown.
 
 Werft opens HTTPS only at addresses with an entry narrowed by method or path ([Narrow by method and path](#methods-and-paths)). An allowed address that is not narrowed tunnels without opening TLS, so it does not use this CA. New sessions start trusting this CA: Werft gives session tools `NODE_EXTRA_CA_CERTS` (the Werft CA only) and `SSL_CERT_FILE`, `GIT_SSL_CAINFO`, `CURL_CA_BUNDLE`, and `REQUESTS_CA_BUNDLE` (the system root certificates combined with the Werft CA). If the agent settings set an environment value with the same name, Werft's value wins.
+
+On an address that is not opened, only the TLS server name is checked, and the `Host` and body inside are not seen. A request that connects under an allowed name and then calls another site on the same CDN (domain fronting) is therefore not stopped. Do not add the IP address of a CDN that many sites share.
 
 | Tool | At an address Werft opens | Variable it reads |
 | --- | --- | --- |

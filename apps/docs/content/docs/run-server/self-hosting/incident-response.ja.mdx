@@ -238,6 +238,7 @@ GitHub の App インストール設定でインストールを **Suspend** す�
 | `close` が `409 SESSION_STOPPED` | 実行がまだ落ちている途中の `stopping` セッション。復旧決定 `close` は `stopping` を受けるので、それを送る |
 | 拒否された接続の API が `403` | API key で呼んだか、ワークスペースオーナー・エージェントの管理者・チームメンバーのいずれでもない。その権限のログインセッションで読む |
 | proxy ログの `Egress allowed` 行に `session_id` がない | proxy がその接続の持ち主を突き止められないと、`identity_missing` に理由だけを残す。時刻と host で合わせる |
+| proxy ログに、ポート `3200`、`identity_missing: no_token`、`source: unknown` の `Egress allowed` 行が `20` 秒ごとに繰り返される | 応答サーバーが次のターンを待つリクエスト。正常なので対応は不要 |
 
 ## 元に戻す [#되돌리기]
 

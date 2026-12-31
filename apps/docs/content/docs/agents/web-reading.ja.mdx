@@ -53,9 +53,9 @@ GET・HEAD・OPTIONS 以外のリクエストは、理由 `method` として[拒
 
 ## 公開パッケージレジストリ [#package-registries]
 
-オンのエージェントのセッションは、公開の npm・RubyGems・Go・PyPI・crates.io・Maven Central レジストリからパッケージを取得します。許可アドレスの表とは別で、オンにしてもほかのアドレスは開きません。取得だけができ、公開（アップロード）は拒否します。セッションのパッケージツールはこの経路を使うように設定されていて、レジストリのアドレスへの直接の接続は拒否します（[ツールごとの設定と使えないツール](/run-server/self-hosting/explanation/isolation#github-packages사설-npmgem)）。
+オンのエージェントのセッションは、公開の npm・RubyGems・Go・PyPI・crates.io・Maven Central レジストリからパッケージを取得します。許可アドレスの表とは別で、オンにしてもほかのアドレスは開きません。取得だけができ、公開（アップロード）は拒否します。セッションのパッケージツールはこの経路を使うように設定されていて、レジストリのアドレスへの直接の接続は拒否します（[使えないツールと対応](#package-tools)）。
 
-公開されたばかりの版は[決めた期間](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)が過ぎてから取得できます。深刻な脆弱性を直した版は待たず、チームの既定ブランチのロックファイルにある版は[ハッシュが一致すれば待ちません](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)。[悪意があると知られている版](/run-server/self-hosting/explanation/isolation#malicious-packages)はいつでも拒否します。オーナーが直接開いたアドレスから取得するファイルは、この検査を通りません。
+公開されたばかりの版は、決めた期間が過ぎてから取得できます（[待つ版](#package-wait)）。オーナーが直接開いたアドレスから取得するファイルは、この検査を通りません。
 
 | 範囲 | 変更する場所 | 変更する人 | API |
 | --- | --- | --- | --- |
@@ -67,9 +67,56 @@ GET・HEAD・OPTIONS 以外のリクエストは、理由 `method` として[拒
 - エージェントのスイッチをオフにすると、実行中のセッションも次のリクエストから拒否します。
 - 変更のたびに receipt が残ります（エージェントは `update_agent`、既定値は `set_new_agent_packages`）。
 
+### 待つ版と待たない版 [#package-wait]
+
+新しい版は、[セッションルール](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)の「新しいパッケージ版を待つ期間」（既定は 7 日、`0` で無効）が過ぎてから取得できます。次の二つの版は待ちません。
+
+- GitHub がレビューした深刻度 critical・high のアドバイザリが「修正版」として挙げた、その版。
+- セッションにつないだリポジトリの、既定ブランチのロックファイルにある版。書かれたハッシュがレジストリのファイルと一致するときだけです。待つ期間のうちにエージェントの commit がそのロックファイルを変えた場合は、人が自分でマージしたものだけを数えます。
+
+ハッシュで比べるファイルは `package-lock.json`、`pnpm-lock.yaml`、`bun.lock`、yarn 1 の `yarn.lock`、`CHECKSUMS` のある `Gemfile.lock`、`go.sum`、`Cargo.lock`、`uv.lock`、`--hash` を書いた `requirements*.txt` です。yarn 2 以降の `yarn.lock` に書かれた新しい版は常に待ちます。
+
+GitHub Packages と、レジストリ以外から取得するものには、この期間がありません。
+
+### 悪意があると知られている版 [#malicious-packages]
+
+名前と版が悪意のあるパッケージの一覧にあれば、待つ期間が `0` でも取得できません。失敗するのはそのインストールだけで、セッションは続きます。
+
+- 拒否の文にパッケージと版、アドバイザリ番号（`MAL-…`）、次にすることが出ます。
+- 一覧はイメージに入っていて、api が 6 時間ごとに新しく取得します。取得できなければ前の一覧を使います。
+- プライベートレジストリ（GitHub Packages、許可アドレスで開いたミラー）のパッケージは、この一覧と照合しません。
+- オーナーは、誤って遮断された版を 7 日間許可できます。公開から間もない版は、遮断が自然に解ける時までです。そのワークスペースにだけ効き、取り消せます。
+- インストールした版が後から悪意のあるものと確認されると、オーナーとそのセッションを始めた人に Slack DM が一度届きます。許可を受けて取得した版は知らせません。
+
+### 脆弱な版と更新 [#vulnerable-packages]
+
+脆弱な版のインストールは遮断しません。critical・high のアドバイザリに修正済みの版があれば、エージェントにはインストール結果のそばで、オーナーには[パッケージセキュリティ画面](#package-security)で知らせます。
+
+- 更新は、オーナーが任せるか、自動更新をオンにする必要があります。エージェントは PR を一つ開き、マージは人が行います。自動更新セッションとそこから続くセッションは、PR をマージできません。
+- 「確認できず」は、ロックファイルをすべて読めなかったという意味です。更新がないという意味ではありません。
+- Dependabot が見つけたものも見るには、GitHub App に[アラートを読む権限](/integrations/github#dependabot-alerts)を与えます。
+- 自動更新の通知チャンネルに、ゲストや他の組織の人がいるチャンネルは選べません。オンにした後に入ってきた場合は、全員が退出するまで休みます。
+- Dependabot が見つけたものは、そのチャンネルの全員に見えます。オーナーがこの案内を見て保存した自動更新にだけ含まれます。
+
+### パッケージツールが失敗するとき [#package-tools]
+
+| 表示されるもの | 理由と対応 |
+| --- | --- |
+| `packages_off` | エージェントの**パッケージの取得**がオフです。bun は `bun add --verbose`、Bundler は `--verbose` を付けたときだけこの文が見え、pnpm は `ERR_PNPM_FETCH_403` と認証の案内だけが見えます。 |
+| 一致する版がない（pip、Bundler、npm） | まだ待っている新しい版か、悪意があると知られている版かもしれません。 |
+| Bundler の `the author of … has removed it` | ロックファイルに書かれた版がまだ待っています。 |
+| Maven・Gradle で `1.+` のような範囲が失敗 | 範囲が、待っている版に解決されました。版を指定します。 |
+| yarn 1 の拒否 | この経路は使えません。`npm install` か `bun install` を使います。どちらも `yarn.lock` に書かれた版を取得します。 |
+| `package-lock.json` に `registry.yarnpkg.com` がある | `npm ci --replace-registry-host=always` でインストールします。 |
+| poetry、pdm の拒否 | この経路は使えません。pip か uv を使います。 |
+| `0.13.13` より古い uv の拒否 | セッションで `pip install --upgrade uv` を実行します。 |
+| Gradle wrapper の拒否 | [許可アドレス](/agents/network-access)に `services.gradle.org`、`github.com`、`release-assets.githubusercontent.com` を追加します。チェックサムファイルも取得する場合は `downloads.gradle.org` を加えます。 |
+
+ロックファイルは自動では守られません。セッションでは `npm ci`、`bun install --frozen-lockfile`、`bundle install --deployment`、`go mod download` のように、ロックファイルを変えないコマンドを使います。
+
 ### パッケージセキュリティ画面 [#package-security]
 
-ワークスペースオーナーは、コンソールの**管理 > パッケージセキュリティ**で、セッションが取得した公開パッケージを確認します。閲覧できないセッションは件数だけが表示されます。何を拒否し、何を知らせるかは、[悪意のあるパッケージ](/run-server/self-hosting/explanation/isolation#malicious-packages)と[脆弱な版と更新](/run-server/self-hosting/explanation/isolation#vulnerable-packages)にあります。
+ワークスペースオーナーは、コンソールの**管理 > パッケージセキュリティ**で、セッションが取得した公開パッケージを確認します。閲覧できないセッションは件数だけが表示されます。何を拒否し、何を知らせるかは、[悪意のあるパッケージ](#malicious-packages)と[脆弱な版と更新](#vulnerable-packages)にあります。
 
 | タブ | 表示するもの | 行を押してできること |
 | --- | --- | --- |

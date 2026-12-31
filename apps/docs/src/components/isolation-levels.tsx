@@ -73,7 +73,7 @@ const words = {
     en: "This shows an installation on Kubernetes. A single-server installation has only Light.",
     ja: "Kubernetes に設置した場合の図です。単一サーバーの設置には軽量だけがあります。",
   },
-  vm: { ko: "가상머신", en: "Virtual machine", ja: "仮想マシン" },
+  vm: { ko: "가상머신", en: "VM", ja: "VM" },
   few: { ko: "꼭 필요한 것만", en: "only essentials", ja: "必要なものだけ" },
 };
 

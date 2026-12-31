@@ -210,7 +210,12 @@ migrate Job が先に schema を適用し、api・egress-proxy・reconciler・sc
 
 新しい設置は worker を `<release namespace>-workers` に分けて置きます。release namespace 1 つに置くには、上のコマンドに `--set worker.namespace.name=werft`（release namespace の名前）を加えます。values ファイルには、ドットでつないだキーではなく、`worker:` の下の `namespace:` の下に `name: werft` として入れ子で書きます。
 
-こうすると、scheduler Role が release namespace の Secret（master key を含む）と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになります。別の ServiceAccount（IRSA を含む）で Pod を起動したり、本体の Pod を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりもできます。リスクの一覧は [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace) にあります。
+- `imagePullSecrets` を使う場合は、同じ名前の Secret を worker namespace にも作ります。chart はコピーしません。
+- chart は release namespace の Pod Security Admission ラベルを worker namespace に移して付けます。別の値にするには `worker.namespace.podSecurity` で決めます。自分で作った namespace（`worker.namespace.create: false`）には、ラベルも自分で付けます。
+- `helm template` で描く GitOps 設置は、`worker.namespace.name` を自分で決めます。空にすると release namespace を使い、pull Secret の確認とラベルの移動も行いません。
+- chart が作った worker namespace は、`helm uninstall` の後も残ります。
+
+こうすると、scheduler Role が release namespace の Secret（master key を含む）と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになります。別の ServiceAccount（IRSA を含む）で Pod を起動したり、本体の Pod を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりもできます。本体の Pod のイメージを変えたり、その namespace の PVC を削除したり、別の Pod に付けて読み取ったりもできます。release namespace で worker ラベルを付けた Pod にも、egress proxy と api への経路が開きます。
 
 2. migrate Job と各 Deployment の rollout 完了を確認します。`slack.enabled: false` ならループから `slack` を除き、release 名に `werft` がなければ `<release>-werft-…` に変えます。
 

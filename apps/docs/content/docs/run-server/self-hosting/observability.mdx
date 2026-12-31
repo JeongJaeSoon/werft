@@ -68,7 +68,7 @@ worker는 gateway 응답을 받기 전까지 전송 큐에서 이벤트를 지�
 
 1. **엔진 메시지 정리**: Claude adapter가 키와 비밀 값만 `[가린 키: AWS]`나 `[가린 값]`으로 바꾼 뒤 이벤트를 생성한다. 비밀 값이 있는지 확인하지 못한 글은 싣지 않고, 확인하지 못했다는 문장으로 바꾼다. 콜론 형태(`password: â¦`)나 `password=` 형태로 이름 붙은 값도 값만 가린다.
 2. **claim 비밀값 치환**: worker가 해당 attempt에서 받은 비밀값을 찾아 `[가린 값]`으로 바꾼다. base64나 URL 인코딩으로 적힌 값도 찾는다.
-3. **프로세스 로그 마스킹**: API·worker·egress proxy의 stdout 로그는 [로그와 이벤트의 가림](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림) 규칙(`sanitizeText`)으로 줄 단위로 가린다.
+3. **프로세스 로그 마스킹**: API·worker·egress proxy의 stdout 로그는 [로그와 이벤트의 가림](/run-server/self-hosting/explanation/isolation#keys) 규칙(`sanitizeText`)으로 줄 단위로 가린다.
 
 #### 접근 권한과 보존 기간
 
@@ -305,14 +305,14 @@ Agent는 Docker socket과 로그 디렉터리를 read-only로 마운트하고 `D
 | capture 지연·크기 | `worker.checkpoint.result`, `worker.checkpoint.published`, `worker.checkpoint.late` | p95 `> 20,000`ms(`5`m), late `> 0`, bundle `> 214,748,364`B, manifest `> 6,710,886`B | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
 | worker launch·exit 반복 | `werft.launch.failed`, `werft.execution.exited` | launch `> 3`(`10`m), exit `> 5`(`10`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
 | Kubernetes 노드 부족 | `werft_sessions_waiting_for_capacity` (`Execution waiting for capacity; no node has room`) | OpenMetrics 예: `max > 0`(`5`m), `15`분 초과 시 슬롯 반납 | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
-| lease 상실 | `Expired lease reconciliation completed`, `werft.lease.stale_count` | max `> 0`(`5`m) | [실행 격리](/run-server/self-hosting/explanation/isolation#개요) |
-| queue 대기 시간 | `werft.queue.oldest_age_seconds` | max `> 30`s(`5`m) | [실행 격리](/run-server/self-hosting/explanation/isolation#개요) |
+| lease 상실 | `Expired lease reconciliation completed`, `werft.lease.stale_count` | max `> 0`(`5`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| queue 대기 시간 | `werft.queue.oldest_age_seconds` | max `> 30`s(`5`m) | [scheduler 상태 읽기](/run-server/self-hosting/recover#scheduler-status) |
 | readyz 가용률 | HTTP check `werft-readyz`(`http.can_connect`) | 최근 `3`회 실패 또는 `5`m no-data | [설정 레퍼런스](/run-server/self-hosting/reference/configuration#계약) |
 | provider 비용·단가 미상 | `werft.provider.cost_usd_1h`, `werft.provider.fallback_pricing_count_1h`, `werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h, unknown `> 0`/1h | [설치 상한](/run-server/self-hosting/reference/configuration#설치-상한) |
 | 보안 이상(막힌 주소, 판정기 거절, 도구 거절) | `werft.egress.denials_top_attempt_10m`, `event:egress.authorizer.refused` → `werft.egress.authorizer_refusals`(`status`), `werft.tool.denials_10m`(`basis`) | 실행 시도 하나 `> 20`(`10`m), 401·409 각각 `> 5`(`10`m), 도구 거절 합 `> 20`(`10`m). 자동 격리 없음 | [지표 계약](/run-server/self-hosting/reference/metrics) |
 | 호스트 disk·inode | `system.disk.in_use`, `system.fs.inodes.in_use`, 수동 `xfs_quota` | `> 0.8`(`10`m) | [저장소 레퍼런스](/run-server/self-hosting/reference/storage#계약) |
 
-S3 5xx·stall([저장 지점 버킷 준비](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429·5xx([실행 격리](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), 저장소 장애 후 전체 수렴 시간, workspace별 XFS 사용량, legal hold·orphan([저장소 레퍼런스](/run-server/self-hosting/reference/storage#공통-object-store-보호)), backup 실패([백업과 복원](/run-server/self-hosting/backup-and-restore#1-백업))에는 별도 monitor 정의가 없으므로 배포 후 로그와 수동 점검으로 보완한다.
+S3 5xx·stall([저장 지점 버킷 준비](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429·5xx, 저장소 장애 후 전체 수렴 시간, workspace별 XFS 사용량, legal hold·orphan([저장소 레퍼런스](/run-server/self-hosting/reference/storage#공통-object-store-보호)), backup 실패([백업과 복원](/run-server/self-hosting/backup-and-restore#1-백업))에는 별도 monitor 정의가 없으므로 배포 후 로그와 수동 점검으로 보완한다.
 
 #### DB 점검 query 계약과 정의 적용
 

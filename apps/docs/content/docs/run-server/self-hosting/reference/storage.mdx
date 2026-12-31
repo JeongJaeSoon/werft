@@ -138,7 +138,7 @@ API key로 부르는 삭제 API는 없다. 내용이 지워지는 길은 둘이�
 | 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler | 없음 |
 
 - **모델 호출에 적는 것**: 시도마다 한 줄이다. 모델 회사가 답에 붙인 모델 회사 요청 ID와 메시지 ID를 적고(오류로 답한 호출은 메시지 ID가 빈다), 세션 호출에는 턴 시도 ID와 턴 번호를, 대화 호출에는 대화 ID를 더한다. 답이 온 호출에는 사용량과 같은 토큰 수(입력, 출력, 캐시 쓰기, 캐시 읽기)도 적는다. 물음·답·오류 글은 남기지 않는다. 시간은 proxy가 요청을 보내기 시작한 때부터 응답 머리가 온 때까지와 응답이 끝난 때까지다.
-- **본문과 마스킹**: 프롬프트, 답변, 도구 입출력은 `turns.message`, 세션 이벤트, transcript, 보관 이벤트에 남는다. 이벤트와 로그는 [가리는 규칙](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)이 있지만 `turns.message`와 transcript는 원문 그대로다.
+- **본문과 마스킹**: 프롬프트, 답변, 도구 입출력은 `turns.message`, 세션 이벤트, transcript, 보관 이벤트에 남는다. 이벤트와 로그는 [가리는 규칙](/run-server/self-hosting/explanation/isolation#keys)이 있지만 `turns.message`와 transcript는 원문 그대로다.
 - **대화 기록과 버퍼**: Slack 글이 삭제되거나 에이전트가 채널 듣기를 끄면 판단 버퍼 행을 바로 지운다(`werft_conversation_overheard_unlistened_dropped_total`). 채널 요약이 `4,608`바이트를 넘으면 `10`분 간격으로 오래된 줄을 접는다.
 - **미정산 사용량 예약**: 세션 비용 예산에 계속 합산되고, lease가 만료되면 reconciler가 경고를 남긴다. 트레이스는 [트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)를 본다.
 
