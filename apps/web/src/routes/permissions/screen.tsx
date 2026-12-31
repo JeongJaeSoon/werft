@@ -15,6 +15,7 @@ import {
   Button,
   ConfirmDialog,
   Page,
+  PHONE_QUERY,
   RefusalNote,
   RowMenu,
   RowMenuItem,
@@ -23,6 +24,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  useMediaQuery,
 } from "@werft-ai/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { meQuery, workspacePermissionsQuery } from "../../api/queries.ts";
@@ -105,6 +107,7 @@ function Editor({
   readonly failure: ReactNode;
 }) {
   const { t } = useI18n();
+  const phone = useMediaQuery(PHONE_QUERY, false);
   const { client } = useWerft();
   const cache = useQueryClient();
   const notify = useNotify();
@@ -237,37 +240,33 @@ function Editor({
     review.mutate({ revision: held, document: policy });
   }
   const props = { data, policy, update };
+  const files = (
+    <RowMenu label={t("permissions.files")}>
+      {(close) => (
+        <>
+          <RowMenuItem
+            onSelect={() => {
+              menuButton.current = close();
+              setExporting(true);
+            }}
+          >
+            {t("permissions.export")}
+          </RowMenuItem>
+          <RowMenuItem
+            reason={draft ? t("permissions.importOff") : undefined}
+            onSelect={() => {
+              menuButton.current = close();
+              setImported({ revision: data.revision, text: "" });
+            }}
+          >
+            {t("permissions.import")}
+          </RowMenuItem>
+        </>
+      )}
+    </RowMenu>
+  );
   return (
-    <Page
-      title={t("menu.roles")}
-      actions={
-        preview ? null : (
-          <RowMenu label={t("permissions.files")}>
-            {(close) => (
-              <>
-                <RowMenuItem
-                  onSelect={() => {
-                    menuButton.current = close();
-                    setExporting(true);
-                  }}
-                >
-                  {t("permissions.export")}
-                </RowMenuItem>
-                <RowMenuItem
-                  reason={draft ? t("permissions.importOff") : undefined}
-                  onSelect={() => {
-                    menuButton.current = close();
-                    setImported({ revision: data.revision, text: "" });
-                  }}
-                >
-                  {t("permissions.import")}
-                </RowMenuItem>
-              </>
-            )}
-          </RowMenu>
-        )
-      }
-    >
+    <Page title={t("menu.roles")} actions={preview || phone ? null : files}>
       <ConfirmDialog
         open={leaving.status === "blocked"}
         onOpenChange={(open) => {
@@ -355,14 +354,23 @@ function Editor({
               onValueChange={go}
               className="gap-(--werft-space-tab-gap)"
             >
-              <TabsList ref={tabList} variant="line" className={TAB_ROW}>
-                {tabs.map(([id, label]) => (
-                  // A tab of one letter would take a finger's room from the next.
-                  <TabsTrigger key={id} value={id} className="max-lg:min-w-6">
-                    {t(label)}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
+              {/* A phone's title is in the bar above, so the menu would stand
+                  alone in a line of its own over the tabs. */}
+              <div className="relative flex flex-col">
+                <TabsList ref={tabList} variant="line" className={TAB_ROW}>
+                  {tabs.map(([id, label]) => (
+                    // A tab of one letter would take a finger's room from the next.
+                    <TabsTrigger key={id} value={id} className="max-lg:min-w-6">
+                      {t(label)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {phone ? (
+                  <div className="absolute inset-y-0 right-0 flex items-center">
+                    {files}
+                  </div>
+                ) : null}
+              </div>
               <TabsContent value="edit">
                 {whole ? (
                   <Back to={t("permissions.edit")} onBack={back}>

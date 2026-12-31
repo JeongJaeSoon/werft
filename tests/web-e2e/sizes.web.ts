@@ -963,6 +963,19 @@ describe("room", () => {
         const page = await open("/settings/workspace/permissions", width, {
           on,
         });
+        if (width === 390) {
+          // The menu stands in the tabs' line, not in one of its own over them.
+          const middle = async (role: "tab" | "button", name: string) => {
+            const at = await page.getByRole(role, { name }).boundingBox();
+            return at ? at.y + at.height / 2 : Number.NaN;
+          };
+          expect(
+            Math.abs(
+              (await middle("tab", "멤버")) -
+                (await middle("button", "내보내기와 가져오기")),
+            ),
+          ).toBeLessThanOrEqual(2);
+        }
         await page.getByRole("button", { name: "권한 전체 보기" }).click();
         const words = page.getByText(code);
         if (width === 390)
