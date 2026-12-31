@@ -1,7 +1,5 @@
 /** Admin > Audit log: the owner's list of decisions and receipts. */
 export const auditLogKo = {
-  "auditLog.nav": "감사 기록",
-  "auditLog.title": "감사 기록",
   "auditLog.description": "이 화면을 열고 내보낸 일도 남습니다.",
   "auditLog.denied": "기록을 볼 권한이 없어 보존 기간만 보입니다.",
   "auditLog.retention":
@@ -159,8 +157,6 @@ export const auditLogKo = {
 } as const;
 
 export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
-  "auditLog.nav": "Audit log",
-  "auditLog.title": "Audit log",
   "auditLog.description": "Opening this page and exports are recorded too.",
   "auditLog.denied":
     "You do not have permission to see the records, so only their retention setting is shown.",
@@ -332,8 +328,6 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
 };
 
 export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
-  "auditLog.nav": "監査ログ",
-  "auditLog.title": "監査ログ",
   "auditLog.description": "この画面の表示とエクスポートも記録されます。",
   "auditLog.denied":
     "記録を見る権限がないため、保存期間の設定だけを表示しています。",

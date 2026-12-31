@@ -25,7 +25,7 @@ Prometheus로 지표를 모으려면 [지표 수집](/run-server/self-hosting/co
 
 ## 1. 콘솔에서 모니터링 도구 연결하기 [#모니터링-연동]
 
-1. 오너가 **설정 > 시스템 설정 > 모니터링 연동**을 연다.
+1. 오너가 **워크스페이스 설정 > 연결 > 모니터링**을 연다.
 2. 카드를 고른다. **Werft 서버**는 서버의 자료를, **Claude Code**는 세션과 대화에서 도는 Claude Code의 [자세한 자료](#claude-code-연동)를 보낸다. 둘은 따로 연결한다.
 3. 전송 대상과 항목을 고르고 **테스트 후 연결**을 누른다. 모두 보내지면 저장되고, 이 서버의 모든 워크스페이스에 바로 적용된다.
 
@@ -269,7 +269,7 @@ infra/observability/send-test-span.sh http://127.0.0.1:25318
 
 ## 자주 막히는 곳
 
-- **트레이스가 수집기에 안 들어온다**: 콘솔의 [모니터링 연동](#모니터링-연동)에서 상태와 까닭을 보고 **테스트 전송**을 누른다. 연결됐는데 일부만 오면 `OTEL_TRACES_SAMPLER`를 본다.
+- **트레이스가 수집기에 안 들어온다**: 콘솔의 [모니터링](#모니터링-연동)에서 상태와 까닭을 보고 **테스트 전송**을 누른다. 연결됐는데 일부만 오면 `OTEL_TRACES_SAMPLER`를 본다.
 - **연결됐는데 Slack이나 worker의 자료만 없다**: 그 프로세스가 API의 수신 주소에 닿지 못한다. 직접 만든 compose 파일이면 `api`, `slack`, `scheduler`, `reconciler`, `egress-proxy`에 같은 `TRACE_INGEST_URL`을 넣는다.
 - **Datadog compose 렌더가 실패한다**: `/etc/werft/datadog.env`에 `DD_ENV`나 `DD_VERSION`이 빠지면 `docker compose config`가 렌더를 거부한다.
 

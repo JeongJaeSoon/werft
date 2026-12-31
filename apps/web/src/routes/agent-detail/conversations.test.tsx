@@ -219,7 +219,7 @@ describe("에이전트 상세의 대화 목록", () => {
       within(list)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["무슨 말", "누가", "시각", "어디서", "어떻게 됐나", "자세히"]);
+    ).toEqual(["메시지", "요청자", "시각", "채널", "결과", "자세히"]);
     const [first, second] = rows as [HTMLElement, HTMLElement];
     expect(first.textContent).toContain("작업 세션으로 넘김");
     expect(first.textContent).toContain("Slack 채널");
@@ -539,7 +539,7 @@ describe("에이전트 상세의 대화 목록", () => {
     });
     const user = await setupUser();
     await table();
-    await user.click(screen.getByRole("button", { name: /누가 시작했든/ }));
+    await user.click(screen.getByRole("button", { name: /^전체/ }));
     await user.click(await screen.findByRole("button", { name: "사람" }));
     await waitFor(() =>
       expect(
@@ -632,7 +632,7 @@ describe("에이전트 상세의 대화 목록", () => {
       await user.click(screen.getByRole("button", { name: "다음" }));
     // Its cell, and the phone's line.
     expect(await screen.findAllByText("답하지 않음")).toHaveLength(2);
-    await user.click(screen.getByRole("button", { name: /누가 시작했든/ }));
+    await user.click(screen.getByRole("button", { name: /^전체/ }));
     await user.click(await screen.findByRole("button", { name: "사람" }));
     expect(await screen.findAllByText("새 작업 세션 시작")).toHaveLength(2);
     const last = new URLSearchParams(reads(api).at(-1)?.search);
@@ -821,9 +821,9 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       );
       const dialog = await screen.findByRole("dialog", { name: "대화 자세히" });
       const reason = (
-        await within(dialog).findByRole("heading", { name: "판단 까닭" })
+        await within(dialog).findByRole("heading", { name: "판단 이유" })
       ).closest("section");
-      expect(reason?.textContent).toBe(`판단 까닭${said}`);
+      expect(reason?.textContent).toBe(`판단 이유${said}`);
     },
   );
 
@@ -1089,7 +1089,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       );
       const dialog = await screen.findByRole("dialog", { name: "대화 자세히" });
       await within(dialog).findByText(why);
-      expect(dialog.textContent).not.toContain("판단 까닭");
+      expect(dialog.textContent).not.toContain("판단 이유");
       expect(dialog.textContent).not.toContain("에이전트 답");
       expect(dialog.textContent).toContain(
         "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
@@ -1121,7 +1121,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     ).closest("section");
     expect(part?.textContent).toBe("작업 제안만료됨");
     const words = within(dialog)
-      .getByRole("heading", { name: "제안 글" })
+      .getByRole("heading", { name: "제안 내용" })
       .closest("section");
     expect(words?.textContent).toContain("이 오류를 고치는 작업을 열까요?");
     expect(dialog.textContent).not.toContain("에이전트 답");
@@ -1144,7 +1144,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     );
     const dialog = await screen.findByRole("dialog", { name: "대화 자세히" });
     const words = (
-      await within(dialog).findByRole("heading", { name: "제안 글" })
+      await within(dialog).findByRole("heading", { name: "제안 내용" })
     ).closest("section");
     expect(words?.textContent).toContain("매일 아침 9시에 올릴게요.");
     expect(dialog.textContent).not.toContain("에이전트 답");

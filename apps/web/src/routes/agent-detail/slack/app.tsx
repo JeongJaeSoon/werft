@@ -115,7 +115,7 @@ export function RecheckResult({
   );
 }
 
-/** App integrations > Slack's "Slack app creation", as this agent sees it. */
+/** The workspace Slack page's "Slack app creation", as this agent sees it. */
 export function SlackTokenSection({ slack }: { readonly slack: SlackApp }) {
   const { t } = useI18n();
   const manageWorkspace = useHasPermission("workspace.manage");

@@ -126,7 +126,7 @@ export function AgentTabs({
   if (!namesAdmins && approvals.access !== "some") return null;
   return (
     <ScreenTabs
-      label="agents.title"
+      label="menu.agents"
       current={current}
       tabs={[
         {
@@ -138,7 +138,7 @@ export function AgentTabs({
           ? [
               {
                 to: "/agents/ownerless",
-                label: "agentsWithoutManager.nav",
+                label: "menu.agentsWithoutManager",
                 count: counts?.without_manager,
               } as const,
             ]
@@ -147,7 +147,7 @@ export function AgentTabs({
           ? [
               {
                 to: SLACK_APPROVALS_PATH,
-                label: "slackApprovals.nav",
+                label: "menu.slackApprovals",
                 count: approvals.left || undefined,
                 waits: true,
               } as const,
@@ -178,7 +178,7 @@ export function AgentsScreen() {
 
   return (
     <Page
-      title={t("agents.title")}
+      title={t("menu.agents")}
       actions={
         failed ? undefined : (
           <ReasonButton
@@ -384,9 +384,11 @@ function AgentList({
             toFirstPage();
           }}
         />
-        {teams.data && teams.data.items.length > 0 ? (
+        {teams.isPending || (teams.data && teams.data.items.length > 0) ? (
           <NativeSelect
             aria-label={t("agents.team.label")}
+            aria-busy={teams.isPending || undefined}
+            disabled={teams.isPending}
             value={teamId}
             onChange={(event) => {
               setTeamId(event.target.value);
@@ -396,7 +398,7 @@ function AgentList({
             <NativeSelectOption value="">
               {t("agents.team.all")}
             </NativeSelectOption>
-            {teams.data.items.map((team) => (
+            {teams.data?.items.map((team) => (
               <NativeSelectOption key={team.id} value={team.id}>
                 {team.name}
               </NativeSelectOption>
@@ -662,7 +664,7 @@ function AgentTable({
   };
   const shown = ids.flatMap((id) => micros.get(id) ?? []);
   const table = (
-    <TableContainer label={t("agents.title")}>
+    <TableContainer label={t("menu.agents")}>
       <Table stackOnPhone={true}>
         <TableHeader>
           <TableRow>

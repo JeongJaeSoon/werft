@@ -58,7 +58,7 @@ kubectl -n werft exec "$POD" -c api -- rm -f /tmp/admin-link.json
 ```
 
 2. Open the file's `accept_url` in a browser. If it is `null`, add `accept_path` to the console's address.
-3. Enter the email address you gave the command, a name, a password, and a workspace name. You can change the workspace name later under **Settings > Organization > General**.
+3. Enter the email address you gave the command, a name, a password, and a workspace name. You can change the workspace name later under **Workspace settings > Basics > General**.
 4. Sign in at `/login` and delete the link file.
 
 Running the command again makes the earlier link unusable. It makes no link if a file of the same name exists or there is already an owner. The api log records only that a link was made, not the link or token.

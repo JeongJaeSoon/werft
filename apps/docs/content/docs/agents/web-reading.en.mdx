@@ -21,7 +21,7 @@ If an owner puts an LLM service address (`api.anthropic.com`, `api.openai.com` a
 - A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
 - A **Read only** entry is enough.
 - WebFetch and `curl` inside a session use the same allowed address table. There is no way to open an address for only one of them.
-- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Settings > System > Website access**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
+- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on on the **Web search & reading** tab of **Workspace settings > Runtime > Website access**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
 
 ## Public web reading [#public-web-read]
 
@@ -29,7 +29,7 @@ When a workspace owner turns it on, a public address that is not in the allowed 
 
 | Scope | Where to change it | API |
 | --- | --- | --- |
-| Whole workspace | **Public web reading** under **Settings > System > Website access** | `POST /v1/workspaces/{id}/public-web-read` |
+| Whole workspace | **Public web reading** under **Workspace settings > Runtime > Website access** | `POST /v1/workspaces/{id}/public-web-read` |
 | One agent | The agent's **Website access** › **Web search & reading** | `GET` and `PUT /v1/agents/{id}/public-web-read` |
 
 It applies to an agent's sessions when either of the two is on. Only workspace owners turn it on or off; agent managers can see it. Each change leaves a receipt (`set_public_web_read`, and `set_agent_public_web_read` for an agent).
@@ -60,7 +60,7 @@ A newly released version is fetched once the set period has passed ([versions th
 | Scope | Where to change it | Who | API |
 | --- | --- | --- | --- |
 | One agent | **Package downloads** on the agent's **Website access** › **Allowed addresses** | Agent managers, workspace owners | `packages_enabled` of `PATCH /v1/agents/{id}` |
-| The default for agents made from now on | **New agents fetch from public registries** under **Settings > System > Website access** | Workspace owners | `POST /v1/workspaces/{id}/new-agent-packages` |
+| The default for agents made from now on | **New agents fetch from public registries** under **Workspace settings > Runtime > Website access** | Workspace owners | `POST /v1/workspaces/{id}/new-agent-packages` |
 
 - A new installation of Werft starts with the default on. In an installation upgraded from an earlier version it is off until an owner turns it on.
 - Changing the default leaves existing agents as they are. Change them in each agent's settings.
@@ -134,7 +134,7 @@ Web search (WebSearch) is a path of its own, apart from allowed addresses. Queri
 
 | Scope | Default | Where | Who changes it |
 | --- | --- | --- | --- |
-| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › System › Website access › Web search (WebSearch)** | Workspace owners |
+| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Workspace settings › Runtime › Website access › Web search (WebSearch)** | Workspace owners |
 | One agent | Follows the workspace | Agent detail **Website access** › **Web search & reading** | Workspace owners (agent managers only read it) |
 
 - A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.

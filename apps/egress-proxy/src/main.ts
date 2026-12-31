@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { workspacePathOf } from "@werft-ai/contracts/console-menu";
 import { type LogRecord, logUncaught } from "@werft-ai/system/log-record";
 
 import { startAccessReports } from "./access-report.ts";
@@ -104,7 +105,7 @@ export async function main(
   const logger = loggerTo(lines?.write);
   if (config.removed.length > 0) {
     logger.warn(
-      `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses, the credential lists gave way to the connection, repository and object store settings, and the packages redirect hosts moved into Settings > System > Session rules; remove them`,
+      `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses, the credential lists gave way to the connection, repository and object store settings, and the packages redirect hosts moved into ${workspacePathOf("limits").en}; remove them`,
       {},
     );
   }

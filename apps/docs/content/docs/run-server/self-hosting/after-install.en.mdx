@@ -25,7 +25,7 @@ Finish the console settings in order, then go through the checklist before you p
 
 After connecting Slack, link your account at `/settings/linked-accounts/slack` and test both thread approval cards and channel emergency stop ([Use agents in Slack](/integrations/slack-use)).
 
-Learn how to stop every agent before something goes wrong. A workspace owner presses **Emergency-stop every agent** under **Settings > Organization > General**, and lifts it with **Lift stop** in the same place. **During an upgrade, an api of the old version can still take work, so check again that the stop holds once it is done.**
+Learn how to stop every agent before something goes wrong. A workspace owner presses **Emergency-stop every agent** under **Workspace settings > Basics > General**, and lifts it with **Lift stop** in the same place. **During an upgrade, an api of the old version can still take work, so check again that the stop holds once it is done.**
 
 ### What to look at right after installing and 1 hour later [#first-day]
 
@@ -46,12 +46,12 @@ This checklist is for an installation that uses only an in-house LiteLLM and kee
 
 | What to check | How to check | Expected |
 | --- | --- | --- |
-| The in-house LiteLLM is the only model connection | Look at `connections` in the file you get with **Download settings file** under **Settings > System > Export & import** | Only one connection is on, with `kind` `litellm` and `endpoint` the in-house LiteLLM. Check `openai_decisions` [separately](#decisions-connection) |
+| The in-house LiteLLM is the only model connection | Look at `connections` in the file you get with **Download settings file** under **Workspace settings > Basics > General > Export & import** | Only one connection is on, with `kind` `litellm` and `endpoint` the in-house LiteLLM. Check `openai_decisions` [separately](#decisions-connection) |
 | Claude sessions get auto mode decisions | [Below](#auto-mode-check) | `Auto mode server` in `/status` is `Enabled` |
-| Allowed addresses have no LLM service and no `api.github.com` | **Settings > System > Website access** and each agent's [allowed addresses](/agents/network-access) | Neither these addresses nor any `*.` row covering them |
+| Allowed addresses have no LLM service and no `api.github.com` | **Workspace settings > Runtime > Website access** and each agent's [allowed addresses](/agents/network-access) | Neither these addresses nor any `*.` row covering them |
 | Public web reading is off | **Web search & reading** on the same screen | Off for the workspace and every agent |
 | The WebFetch domain check is off | **Check the domain with Anthropic before WebFetch** on the same tab | Off |
-| Pushes and PRs go out in the GitHub App's name | In a test repository, have an agent push and open a PR, then look at the author on GitHub and **Commands run** in the **Audit log** | The author is `<App slug>[bot]`, and there are **push** and **Open PR** rows |
+| Pushes and PRs go out in the GitHub App's name | In a test repository, have an agent push and open a PR, then look at the author on GitHub and **Commands run** in the **Audit log** | The author is `<App slug>[bot]`, and there are **push** and **Open a PR** rows |
 | People see results from their personal account first | Ask for work that needs an MCP server on your personal account, and ask to post it in a channel | [Nothing is in the channel](#personal-mcp-accounts) until you press post |
 | Workers are isolated | `kubectl -n werft-workers logs job/werft-isolation-check`. With dedicated VMs, also `job/werft-isolation-check-vm` | The last line is `isolated`, and [`node port` lines](/run-server/self-hosting/kubernetes#node-ports) have no `WARNING` or `UNKNOWN` |
 | Worker nodes are safe | [Worker node check](#node-check) | All five items are right |

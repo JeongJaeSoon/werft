@@ -60,7 +60,7 @@ CPU도 같은 식으로 센다(`worker.cpus`, 기본 1). 세션마다 workspace 
 
 slot이 모두 차도 새 일은 거절되지 않고 줄에서 기다린다. 지금 slot을 적게 쓰는 사람, 에이전트, API key가 먼저 받고, 사람이 기다리는 짧은 일이 긴 일보다 먼저다. 기다리는 일이 있으면 쉬는 worker부터 내린다. 그래도 모자라면 쉬는 세션이 남긴 배경 작업을 멈추거나, 오래 도는 일에 자리를 양보하게 한다. 양보한 일은 저장한 뒤 멈추고, 차례가 오면 스스로 이어 간다.
 
-오너가 **설정 > 시스템 설정 > 세션 규칙**에서 바꿀 수 있다.
+오너가 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에서 바꿀 수 있다.
 
 | 설정 | API 이름 | 정하는 것 |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ slot이 모두 차도 새 일은 거절되지 않고 줄에서 기다린다. 지
 
 ### 데운 자리(선택)
 
-데운 자리를 1 이상으로 두면 그 수만큼 worker Pod를 미리 띄워 두어 새 세션이 바로 시작한다. 기본값은 0이고, 오너가 **설정 > 시스템 설정 > 세션 규칙**의 **데운 자리**(`warm_seats`)에서 바꾼다. Kubernetes 설치에서만 쓴다.
+데운 자리를 1 이상으로 두면 그 수만큼 worker Pod를 미리 띄워 두어 새 세션이 바로 시작한다. 기본값은 0이고, 오너가 **워크스페이스 설정 > 실행 환경 > 세션 규칙**의 **데운 자리**(`warm_seats`)에서 바꾼다. Kubernetes 설치에서만 쓴다.
 
 데운 자리는 slot과 따로 센다. slot 20개에 데운 자리 2개면 worker Pod가 22개까지 뜨고, 노드 자리도 그만큼 더 든다. 노드가 모자라면 데운 Pod부터 내려간다.
 
@@ -211,7 +211,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 
 ### 쉬는 작업자 시간과 용량
 
-일을 끝낸 worker는 다음 입력을 기다리며 떠 있고, 그동안 slot과 메모리를 그대로 잡는다. 이 시간은 오너가 **설정 > 시스템 설정 > 세션 규칙**의 **할 일이 없으면 자리를 비우는 시간**(`worker_idle_sec`, 기본 120초, 60–7200초)에서 바꾼다. 바꾼 값은 새로 뜨는 worker부터 쓴다.
+일을 끝낸 worker는 다음 입력을 기다리며 떠 있고, 그동안 slot과 메모리를 그대로 잡는다. 이 시간은 오너가 **워크스페이스 설정 > 실행 환경 > 세션 규칙**의 **할 일이 없으면 자리를 비우는 시간**(`worker_idle_sec`, 기본 120초, 60–7200초)에서 바꾼다. 바꾼 값은 새로 뜨는 worker부터 쓴다.
 
 | 바꾸는 쪽 | 얻는 것 | 대가 |
 |---|---|---|
@@ -225,7 +225,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 응답 서버를 켠 설치(`conversationRuntime.enabled: true`)에서는 응답 서버 Pod 하나가 2560Mi를 요청한다. 단일 노드라면 worker의 몫이 이만큼 준다.
 
 - **Pod 수**(`conversationRuntime.replicas`, 기본 1): 1개면 업그레이드로 Pod가 바뀌는 동안 답하지 못한다. 끊기지 않게 하려면 2개 이상을 둔다.
-- **동시에 답하는 대화 수**: Pod마다 (메모리 limit − 512MiB) ÷ 250MiB개다. 기본값이면 8, 8Gi면 30이다. 늘리려면 `conversationRuntime.resources`의 request와 limit을 함께 올린다. Compose에서는 `conversation-runtime` 서비스의 `mem_limit`을 올린다. 지금 값은 콘솔의 **설정 > 시스템 설정 > 세션 규칙**에 나온다.
+- **동시에 답하는 대화 수**: Pod마다 (메모리 limit − 512MiB) ÷ 250MiB개다. 기본값이면 8, 8Gi면 30이다. 늘리려면 `conversationRuntime.resources`의 request와 limit을 함께 올린다. Compose에서는 `conversation-runtime` 서비스의 `mem_limit`을 올린다. 지금 값은 콘솔의 **워크스페이스 설정 > 실행 환경 > 세션 규칙**에 나온다.
 
 ### 지원되는 변경 선택
 

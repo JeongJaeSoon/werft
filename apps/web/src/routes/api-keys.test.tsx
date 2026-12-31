@@ -137,7 +137,7 @@ const ownerOk = {
     json(200, { items: [mine, theirs], next_cursor: null }),
 };
 
-const section = (name: "개인 API 키" | "에이전트 키") =>
+const section = (name: "개인 API 키" | "에이전트 API 키") =>
   within(screen.getByRole("region", { name }));
 const rows = (keys: Pick<typeof screen, "getAllByRole"> = screen) =>
   keys.getAllByRole("row").filter((row) => row.dataset.revoked);
@@ -209,7 +209,7 @@ describe("API key", () => {
       ).toEqual([
         "이름",
         "권한",
-        "만든 날",
+        "생성일",
         "마지막 사용",
         "만료",
         "ID",
@@ -303,7 +303,7 @@ describe("API key", () => {
       ]),
     });
     await screen.findByText("Billing · 이름 없음");
-    const agentKeys = section("에이전트 키");
+    const agentKeys = section("에이전트 API 키");
     screen.getByText(/그 에이전트의 세션에만 닿는 키입니다/);
     expect(rows(agentKeys).map((row) => cells(row)[0])).toEqual([
       "Billing · 이름 없음",
@@ -326,10 +326,10 @@ describe("API key", () => {
         apiError(503, "BACKEND_UNAVAILABLE", "down", true),
       ...keysServer(),
     });
-    await screen.findByRole("region", { name: "에이전트 키" });
+    await screen.findByRole("region", { name: "에이전트 API 키" });
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(
-      screen.queryAllByRole("region", { name: "에이전트 키" }).length,
+      screen.queryAllByRole("region", { name: "에이전트 API 키" }).length,
     ).toBe(1);
     expect(
       api.calls.filter((c) => c.path === "/v1/assigned-agents").length,
@@ -345,7 +345,7 @@ describe("API key", () => {
     const user = await setupUser();
     await screen.findByText(KEY_ID);
     await user.click(
-      section("에이전트 키").getByRole("button", { name: /폐기$/ }),
+      section("에이전트 API 키").getByRole("button", { name: /폐기$/ }),
     );
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
@@ -366,11 +366,11 @@ describe("API key", () => {
     const user = await setupUser();
     await user.click(
       within(
-        await within(settings).findByRole("group", { name: "조직 설정" }),
-      ).getByRole("link", { name: "조직 API 키" }),
+        await within(settings).findByRole("group", { name: "관리" }),
+      ).getByRole("link", { name: "API 키" }),
     );
     expect(
-      await screen.findByRole("heading", { level: 1, name: "조직 API 키" }),
+      await screen.findByRole("heading", { level: 1, name: "API 키" }),
     ).toBeDefined();
     expect(history.location.pathname).toBe(ORG);
     expect(screen.getByText(apiKeysKo["apiKeys.orgIntro"])).toBeDefined();
@@ -380,7 +380,7 @@ describe("API key", () => {
     );
     expect(
       within(settings)
-        .getByRole("link", { name: "조직 API 키" })
+        .getByRole("link", { name: "API 키" })
         .getAttribute("aria-current"),
     ).toBe("page");
   });
@@ -391,7 +391,7 @@ describe("API key", () => {
       await screen.findByText("이 화면을 볼 권한이 없습니다"),
     ).toBeDefined();
     expect(
-      screen.getByRole("heading", { level: 1, name: "조직 API 키" }),
+      screen.getByRole("heading", { level: 1, name: "API 키" }),
     ).toBeDefined();
     expect(screen.queryByText("아직 만들 수 없습니다")).toBeNull();
   });
@@ -561,9 +561,9 @@ describe("API key", () => {
     ).toEqual(["취소", "키 만들기"]);
     // A crumb above the title, not a button in the head's actions.
     const trail = screen.getByRole("navigation", { name: "위치" });
-    const back = within(trail).getByRole("link", { name: "에이전트 키" });
+    const back = within(trail).getByRole("link", { name: "에이전트 API 키" });
     // The title names the page; the crumb only leads up from it.
-    expect(trail.textContent).toBe("에이전트 키");
+    expect(trail.textContent).toBe("에이전트 API 키");
     const user = await setupUser();
     await user.click(back);
     expect(
@@ -758,12 +758,10 @@ describe("API key", () => {
       ).toBe("success"),
     );
     await screen.findByText("아직 만든 개인 키가 없습니다.");
-    expect(screen.queryByRole("region", { name: "에이전트 키" }) === null).toBe(
-      true,
-    );
-    expect(screen.queryByRole("link", { name: "조직 API 키" }) === null).toBe(
-      true,
-    );
+    expect(
+      screen.queryByRole("region", { name: "에이전트 API 키" }) === null,
+    ).toBe(true);
+    expect(screen.queryByRole("link", { name: "API 키" }) === null).toBe(true);
     expect(document.body.textContent).not.toContain("api_key.manage");
   });
 
@@ -939,7 +937,7 @@ describe("API key", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: `에이전트 키 · Billing · 이름 없음 (${KEY_ID}) 폐기`,
+        name: `에이전트 API 키 · Billing · 이름 없음 (${KEY_ID}) 폐기`,
       }),
     );
     const dialog = await screen.findByRole("dialog");

@@ -62,7 +62,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 
 ## 3. 패키지 runtime을 추가하는 파생 worker
 
-worker에는 Node.js, `npm`, Bun, Python, Go, `make`, `gcc`, `git`, `gh`, `curl`, `jq`와 문서 처리 패키지, 한국어·일본어 글꼴이 들어 있다. 버전은 콘솔의 **설정 > 시스템 설정 > 세션 규칙 > 설치된 프로그램**에서 본다. `pnpm`, `yarn`, Ruby, Bundler는 없으므로, 필요하면 worker 이미지를 바탕으로 새 이미지를 만들어 `WORKER_IMAGE`에 정한다.
+worker에는 Node.js, `npm`, Bun, Python, Go, `make`, `gcc`, `git`, `gh`, `curl`, `jq`와 문서 처리 패키지, 한국어·일본어 글꼴이 들어 있다. 버전은 콘솔의 **워크스페이스 설정 > 실행 환경 > 세션 규칙 > 설치된 프로그램**에서 본다. `pnpm`, `yarn`, Ruby, Bundler는 없으므로, 필요하면 worker 이미지를 바탕으로 새 이미지를 만들어 `WORKER_IMAGE`에 정한다.
 
 새 이미지는 이것을 지킨다.
 
@@ -89,7 +89,7 @@ worker에는 Node.js, `npm`, Bun, Python, Go, `make`, `gcc`, `git`, `gh`, `curl`
 
 GitHub Packages의 사설 npm이나 RubyGems를 쓸 때만 한다.
 
-1. **설정 > 시스템 설정 > 세션 규칙**의 "패키지 파일을 받아 올 다른 주소"에 `pkg-npm.githubusercontent.com:443`과 `rubygemsregistryv2prod.blob.core.windows.net:443`을 한 줄에 하나씩 넣는다.
+1. **워크스페이스 설정 > 실행 환경 > 세션 규칙**의 "패키지 파일을 받아 올 다른 주소"에 `pkg-npm.githubusercontent.com:443`과 `rubygemsregistryv2prod.blob.core.windows.net:443`을 한 줄에 하나씩 넣는다.
 2. GitHub Enterprise Server면 `GITHUB_PACKAGES_*_URL`도 정한다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)).
 3. 저장소의 `.npmrc`에 `@<owner>:registry`를 `https://npm.pkg.github.com`으로 정한 줄이 있으면 지운다. `Gemfile`의 `source`에는 owner를 소문자로 적는다.
 

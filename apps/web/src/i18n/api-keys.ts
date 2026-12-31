@@ -1,5 +1,5 @@
 export const apiKeysKo = {
-  "apiKeys.guideTitle": "이 키가 하는 일",
+  "apiKeys.guideTitle": "용도",
   "apiKeys.guide.personal.actsAs":
     "발급한 사람으로 동작합니다. 이 키로 시작한 세션은 그 사람의 세션입니다.",
   "apiKeys.guide.personal.issuerLeaves":
@@ -17,10 +17,9 @@ export const apiKeysKo = {
   "apiKeys.docsLink": "API 문서",
   "apiKeys.docsNewTab": "(새 탭에서 열림)",
   "apiKeys.personalIntro": "내 권한으로 API를 부르는 키입니다.",
-  "apiKeys.agentTitle": "에이전트 키",
+  "apiKeys.agentTitle": "에이전트 API 키",
   "apiKeys.agentIntro":
     "에이전트 하나에 속하고 그 에이전트의 세션에만 닿는 키입니다. 발급한 사람이 떠나도 계속 동작합니다.",
-  "apiKeys.orgTitle": "조직 API 키",
   "apiKeys.orgIntro":
     "사람에 묶이지 않는 조직 소유 키입니다. Terraform·CI·SCIM 같은 자동화가 워크스페이스 관리 API를 부를 때 씁니다.",
   "apiKeys.orgIssued": "발급한 키",
@@ -46,7 +45,7 @@ export const apiKeysKo = {
   "apiKeys.agentNeedsScope": "권한을 하나 이상 고르세요.",
   "apiKeys.answersByPeople":
     "API 키로는 승인 요청과 질문에 답할 수 없습니다. 로그인한 사람이 답합니다.",
-  "apiKeys.name": "이름(필수 아님)",
+  "apiKeys.name": "이름(선택)",
   "apiKeys.nameHint": "목록에서 이 키를 알아보는 이름입니다. 예: ci-deploy",
   "apiKeys.scopes": "권한",
   "apiKeys.scope.read": "세션 보기",
@@ -62,7 +61,7 @@ export const apiKeysKo = {
   "apiKeys.scopeHint.control": "세션을 멈추고, 다시 잇고, 중단하고, 끝냅니다.",
   "apiKeys.scopeHint.recover":
     "복구가 필요한 세션을 어떻게 이을지 정합니다: 턴 버리기·완료 확정·닫기·새로 시작·복원 재시도.",
-  "apiKeys.expires": "만료일(필수 아님)",
+  "apiKeys.expires": "만료일(선택)",
   "apiKeys.expiresHint":
     "비워 두면 90일 뒤에 만료됩니다. 가장 길게는 오너가 정한 최대 수명(기본 365일)까지입니다.",
   "apiKeys.agentExpiresHint":
@@ -78,14 +77,14 @@ export const apiKeysKo = {
     "복사하지 못했습니다. 위 칸의 값을 직접 선택해 복사하세요.",
   "apiKeys.toList": "목록으로",
   "apiKeys.column.name": "이름",
-  "apiKeys.column.created": "만든 날",
+  "apiKeys.column.created": "생성일",
   "apiKeys.column.lastUsed": "마지막 사용",
   "apiKeys.column.expires": "만료",
   "apiKeys.column.id": "ID",
   "apiKeys.neverUsed": "사용 기록 없음",
   "apiKeys.unnamed": "이름 없음",
   "apiKeys.kind.personal": "개인 키",
-  "apiKeys.kind.agent": "에이전트 키",
+  "apiKeys.kind.agent": "에이전트 API 키",
   "apiKeys.expiresSoon": "곧 만료 · {at}",
   "apiKeys.expiredAt": "만료됨 · {at}",
   "apiKeys.noExpiry": "만료 없음",
@@ -104,7 +103,7 @@ export const apiKeysKo = {
 };
 
 export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
-  "apiKeys.guideTitle": "What this key does",
+  "apiKeys.guideTitle": "Used for",
   "apiKeys.guide.personal.actsAs":
     "Acts as the person who issued it. Sessions it starts are that person's.",
   "apiKeys.guide.personal.issuerLeaves":
@@ -122,10 +121,9 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.docsLink": "API reference",
   "apiKeys.docsNewTab": "(opens in a new tab)",
   "apiKeys.personalIntro": "Keys that call the API with your permissions.",
-  "apiKeys.agentTitle": "Agent keys",
+  "apiKeys.agentTitle": "Agent API keys",
   "apiKeys.agentIntro":
     "Keys that belong to one agent and reach that agent's sessions only. They keep working after their issuer leaves.",
-  "apiKeys.orgTitle": "Organization API keys",
   "apiKeys.orgIntro":
     "Keys the organization owns, tied to no person, for automation such as Terraform, CI or SCIM that calls the workspace admin API.",
   "apiKeys.orgIssued": "Issued keys",
@@ -151,7 +149,7 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.agentNeedsScope": "Choose at least one permission.",
   "apiKeys.answersByPeople":
     "An API key cannot answer approval requests or questions. A signed-in person does.",
-  "apiKeys.name": "Name (not required)",
+  "apiKeys.name": "Name (optional)",
   "apiKeys.nameHint":
     "Shown in the list so you can tell this key apart, for example ci-deploy.",
   "apiKeys.scopes": "Permissions",
@@ -168,7 +166,7 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.scopeHint.control": "Pause, resume, interrupt or end sessions.",
   "apiKeys.scopeHint.recover":
     "Decide how a session that needs recovery goes on: abandon a turn, confirm it completed, close, start fresh or retry the restore.",
-  "apiKeys.expires": "Expires on (not required)",
+  "apiKeys.expires": "Expires on (optional)",
   "apiKeys.expiresHint":
     "Leave empty and the key expires in 90 days. The longest it can live is the maximum your owner set (365 days by default).",
   "apiKeys.agentExpiresHint":
@@ -191,7 +189,7 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.neverUsed": "No use recorded",
   "apiKeys.unnamed": "Unnamed",
   "apiKeys.kind.personal": "Personal key",
-  "apiKeys.kind.agent": "Agent key",
+  "apiKeys.kind.agent": "Agent API key",
   "apiKeys.expiresSoon": "Expires soon · {at}",
   "apiKeys.expiredAt": "Expired · {at}",
   "apiKeys.noExpiry": "No expiry",
@@ -210,7 +208,7 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
 };
 
 export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
-  "apiKeys.guideTitle": "このキーでできること",
+  "apiKeys.guideTitle": "用途",
   "apiKeys.guide.personal.actsAs":
     "発行した人として動作します。このキーで開始したセッションは、その人のものになります。",
   "apiKeys.guide.personal.issuerLeaves":
@@ -228,10 +226,9 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.docsLink": "API リファレンス",
   "apiKeys.docsNewTab": "(新しいタブで開きます)",
   "apiKeys.personalIntro": "自分の権限で API を呼び出すキーです。",
-  "apiKeys.agentTitle": "エージェントキー",
+  "apiKeys.agentTitle": "エージェント API キー",
   "apiKeys.agentIntro":
     "1つのエージェントに属し、そのエージェントのセッションにのみアクセスできるキーです。発行した人が離れても動作し続けます。",
-  "apiKeys.orgTitle": "組織 API キー",
   "apiKeys.orgIntro":
     "人に紐づかない、組織が所有するキーです。Terraform・CI・SCIM などの自動化がワークスペース管理 API を呼び出すときに使います。",
   "apiKeys.orgIssued": "発行したキー",
@@ -296,7 +293,7 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.neverUsed": "使用記録なし",
   "apiKeys.unnamed": "名前なし",
   "apiKeys.kind.personal": "個人キー",
-  "apiKeys.kind.agent": "エージェントキー",
+  "apiKeys.kind.agent": "エージェント API キー",
   "apiKeys.expiresSoon": "まもなく期限 · {at}",
   "apiKeys.expiredAt": "期限切れ · {at}",
   "apiKeys.noExpiry": "期限なし",

@@ -1095,7 +1095,7 @@ export function SlackChannels({
                         <SettingRow
                           key={row.id}
                           // As tall with one line as with two.
-                          className="min-h-[calc(--spacing(10)+var(--werft-row-line-gap)+2*var(--werft-row-padding-y))]"
+                          className="min-h-[var(--werft-row-lines-min-height)]"
                           title={<ChannelName>{name}</ChannelName>}
                           badge={badgesOf(row, name)}
                           description={whyOf(row, name)}

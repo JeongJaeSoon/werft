@@ -21,7 +21,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 
 ## エージェントの直接通信 [#direct]
 
-エージェントが実行するコマンドとツールは、[許可するアドレス](/agents/network-access)に登録した場所にだけ接続します。既定はオフで、**設定 > システム設定 > 外部サイトへのアクセス**で登録し、外します。Werft はキーを付けません。許可した接続と止めた接続はコンソールの**アクセス記録**に残り、リクエストのパスと本文は残りません。
+エージェントが実行するコマンドとツールは、[許可するアドレス](/agents/network-access)に登録した場所にだけ接続します。既定はオフで、**ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**で登録し、外します。Werft はキーを付けません。許可した接続と止めた接続はコンソールの**アクセス記録**に残り、リクエストのパスと本文は残りません。
 
 <Callout type="warn" title="読み取りだけを開いても、値が外に出ることがあります">
   リクエストのアドレスとヘッダーに値を載せられるためです。書き込み（**すべてのリクエスト**）を開くと、リポジトリの内容も送れます。[公開 Web の閲覧](/agents/web-reading#public-web-read)をオンにすると、この道がすべての公開アドレスに開きます。既定はオフです。
@@ -93,7 +93,7 @@ worker が外に出る道は egress proxy だけです。単一サーバーで�
 | 外向き | api | ワークスペースの MCP サーバー（接続確認とログイン） | サーバー URL のポート | MCP サーバーを登録したとき |
 | 外向き | api、egress proxy | `drivemcp.googleapis.com`、`docsmcp.googleapis.com`、`sheetsmcp.googleapis.com`、`slidesmcp.googleapis.com` | `443` | [Google Drive](/integrations/google-drive) を登録したとき |
 | 外向き | api | `accounts.google.com`、`oauth2.googleapis.com`（ログイン情報の取得、token の発行と取り消し） | `443` | Google Drive にアカウントを接続したとき |
-| 外向き | api | [モニタリング連携](/run-server/self-hosting/observability#모니터링-연동)で接続した送信先（Werft サーバーと Claude Code のログ、メトリクス、トレース） | アドレスのポート | モニタリングツールを接続したとき |
+| 外向き | api | [モニタリング](/run-server/self-hosting/observability#모니터링-연동)で接続した送信先（Werft サーバーと Claude Code のログ、メトリクス、トレース） | アドレスのポート | モニタリングツールを接続したとき |
 | 外向き | egress proxy | 上の四つの区分の接続先と DNS | 接続先のポート | エージェントが使う分 |
 | 内向き | GitHub | api の webhook アドレス | 入口のポート | GitHub App を登録したとき |
 | 内向き | Slack | api の events と interactions のアドレス（Socket Mode は使いません） | 入口のポート | Slack アプリをインストールしたとき |

@@ -131,7 +131,7 @@ export function SlackAppApprovalsScreen() {
   if (access === "none") return <StatusScreen kind="not-found" />;
   return (
     <Page
-      title={t("agents.title")}
+      title={t("menu.agents")}
       description={t(
         everywhere
           ? "slackApprovals.description"

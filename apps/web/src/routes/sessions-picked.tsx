@@ -83,7 +83,7 @@ function Picked({
   const agent = agents.data?.items.find(({ id }) => id === agentId);
   const showAll = () => void navigate({ search: {} });
   return (
-    <Page title={t("sessionList.adminTitle")}>
+    <Page title={t("menu.sessions")}>
       <div className="flex min-w-0 flex-col gap-4">
         <Alert>
           <AlertDescription>

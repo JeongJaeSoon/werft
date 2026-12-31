@@ -23,7 +23,7 @@ When a person has several of these relations, what they can do adds up. Say the 
 
 An agent's manager who is a workspace member can change, save and go back to settings, publish the agent, name managers, and issue agent keys. Only workspace owners add a team; an agent's managers can remove one that was added.
 
-The managers on the **People and access** page are listed in three groups: the responsible team, additional teams, and people named on the agent. Someone who manages it through a team has that team's name beside theirs. To name a manager, search by name. Only active members of this workspace appear. Only workspace owners see emails here and can search by email.
+The managers on the **People and access** page are listed in three groups: the responsible team, additional teams, and people assigned individually. Someone who manages it through a team has that team's name beside theirs. To name a manager, search by name. Only active members of this workspace appear. Only workspace owners see emails here and can search by email.
 
 Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. [Team roles](/members#manage-teams-and-team-roles) are changed on the team screen. The table in [Roles and permissions](/roles-and-permissions#agent-relations) shows what each relation to an agent allows.
 
@@ -53,14 +53,14 @@ Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or delete it
 
 On the agent's **People and access** page, click **Change** next to **Responsible team** and pick a new team. A dialog shows what stops, who can get in, and what the new team starts to see. Nothing changes until you confirm. A workspace owner can pick any team; an agent manager can pick only a team they belong to. The new team needs an active team manager, and has nothing to accept.
 
-The agent's settings go over as they are. Connections, API keys, additional teams and separately named managers do not go over by themselves: only the ones you pick in the dialog do. In the table below, it is the new team's managers who edit, reconnect and turn things on again. Its members look.
+The agent's settings go over as they are. Connections, API keys, additional teams and individually assigned managers do not go over by themselves: only the ones you pick in the dialog do. In the table below, it is the new team's managers who edit, reconnect and turn things on again. Its members look.
 
 | What | On the change | Former team | New team |
 | --- | --- | --- | --- |
 | Settings, instructions, skills, change history | Go over | Cannot see them | Sees and edits them |
 | Secrets attached to this agent alone with their addresses, allowed addresses, repositories, MCP connections | Cut. Only the ones you pick go over | Cannot see them | Sees the names and addresses of what was cut and reconnects it |
 | Connections and models the workspace opened to every agent | Stay | Stay | Stay |
-| Additional teams and separately named agent managers (the creator too) | Removed. Only the ones you pick stay | Only the people kept manage it | Its team managers manage it |
+| Additional teams and individually assigned agent managers (the creator too) | Removed. Only the ones you pick stay | Only the people kept manage it | Its team managers manage it |
 | API keys | Revoked. Only the ones you pick stay | Cannot see them | Sees the keys that are left and revokes them |
 | Routines | Go over, paused | Their creator can pause and delete their own, not turn them on | Checks what each does and where it reports, then turns it on |
 | Waiting approvals, questions and address requests | Cancelled, and whoever asked is told | Is told | Cannot see them |
@@ -80,7 +80,7 @@ The agent's settings go over as they are. Connections, API keys, additional team
 - If what would be cut has changed since the dialog opened, nothing is changed: you are told, and the dialog shows the list as it is now. Everything not picked is cut, and the change and the cutting happen together or not at all.
 - A turn started with a revoked API key, or by someone who can no longer use the agent, stops even while it runs.
 - A secret that goes over takes the addresses it goes to with it, and one that is cut loses them with it.
-- If the new team was an additional team, or one of its team managers was named separately, that entry goes away. They keep managing the agent through the responsible team.
+- If the new team was an additional team, or one of its team managers was assigned individually, that entry goes away. They keep managing the agent through the responsible team.
 - After the change, the top of the **People and access** page lists what the new team should check. It goes away once the cut connections and repositories and the paused routines have all been checked. The value of a cut secret is not kept, so enter it again to reconnect.
 - A cut secret or a revoked API key cannot be brought back: enter the value again or create a new key. The dialog says so too when the change cuts a secret or revokes a key.
 - The cost of a session that goes on across the change is split between the teams by when it was spent. The session's screen shows its whole cost, which can differ from a team's total ([Cost](/usage-and-limits#cost)).
@@ -106,7 +106,7 @@ The API is `PUT /v1/agents/{id}/managing-team`. Name what goes over in `keep`; e
 
 **Agent members**, on the agent's **People and access** page, sets who besides the responsible team, the agent's managers and workspace owners can use the agent. Only workspace owners and the agent's managers see it.
 
-- **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team, the agent's managers and workspace owners can always use the agent.
+- **Everyone in the workspace** (the default) or **Selected teams only** (choose at least one team). The responsible team, the agent's managers and workspace owners can always use the agent.
 - A workspace owner can choose any team. An agent manager who is a `member` can add only teams they are in, and can remove any team.
 - It applies once the agent is published. Before that, only the people who manage it reach it.
 - Whoever can use the agent can call it from Slack channels, DMs and the web, and sees the sessions started in public channels, past ones included. It does not let them manage the agent or see its settings ([members outside the responsible team](#outside-members)).
@@ -145,7 +145,7 @@ An agent is `without_manager: true` when nobody active is left among the people 
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover managers in order:
 
-1. Open **Agents › Needs a manager** (earliest `without_manager_since` first, up to 100 items plus the total, web owner only).
+1. Open **Manage agents › Agents without a manager** (earliest `without_manager_since` first, up to 100 items plus the total, web owner only).
 2. Click **Name manager** and pick an active member or a team with an active team manager (writes an `assign_agent_manager` receipt). Naming a manager, changing the responsible team, or making a member of that team its manager also clears `without_manager`.
 3. Naming a manager does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/audit#outside-share-scope) or close their open pull requests.
 

@@ -129,7 +129,7 @@ config:
     bucket: <bucket>
 ```
 
-`config.aws.region` defaults to `ap-northeast-1`; set it for another region. Set model connections, repositories, MCP servers, and limits in the web console after install, and bring those of another installation over with **Settings > System > Export & import**. The API opens the provider, repository, and bucket hosts from these settings, so there is no address to allow yourself. See `helm show values` for all defaults.
+`config.aws.region` defaults to `ap-northeast-1`; set it for another region. Set model connections, repositories, MCP servers, and limits in the web console after install, and bring those of another installation over with **Workspace settings > Basics > General > Export & import**. The API opens the provider, repository, and bucket hosts from these settings, so there is no address to allow yourself. See `helm show values` for all defaults.
 
 Each worker Pod reserves `worker.memoryMb` (default 4608MiB), so the number of concurrent sessions is roughly node allocatable / `worker.memoryMb`. On a single node with 16GiB allocatable, that is about two.
 
@@ -141,7 +141,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-Without this value you cannot start creating a Slack app, connecting Slack or GitHub accounts, creating a GitHub App, [SSO sign-in](/run-server/self-hosting/sso), or MCP OAuth connections. If Slack events arrive at a different public address, an owner saves that https address in "Address for Slack notifications" under **Settings > Connections & tools > App integrations > Slack**. To change the value after the install, run the step 4 command again with the same `VERSION`.
+Without this value you cannot start creating a Slack app, connecting Slack or GitHub accounts, creating a GitHub App, [SSO sign-in](/run-server/self-hosting/sso), or MCP OAuth connections. If Slack events arrive at a different public address, an owner saves that https address in "Address for Slack notifications" under **Workspace settings > Connections > Slack**. To change the value after the install, run the step 4 command again with the same `VERSION`.
 
 ### Availability settings (optional) [#가용성-설정선택]
 
@@ -381,7 +381,7 @@ Turning it on or off recreates running workers. We have not yet tested real clus
 
 <a id="docker-gate" />
 
-On an install that has it on, the isolation check for docker sessions appears in the console under **Settings > System > Session rules**. No install passes it today. Each check creates and deletes one Kata Pod and a disk of about 8GiB, and can bring up a new node when none is free.
+On an install that has it on, the isolation check for docker sessions appears in the console under **Workspace settings > Runtime > Session rules**. No install passes it today. Each check creates and deletes one Kata Pod and a disk of about 8GiB, and can bring up a new node when none is free.
 
 ## Verify [#확인]
 
@@ -425,7 +425,7 @@ kubectl -n werft logs job/werft-isolation-check
 ```
 
 <Callout type="warn" title="The install succeeds even when the verdict is bad">
-  Read the verdict yourself so that you do not run without isolation. The last result also appears in Isolation checks under **Settings > System > Session rules** in the console. **Could not tell** means a Job did not finish, and **Needs a new check** means the result came from another version.
+  Read the verdict yourself so that you do not run without isolation. The last result also appears in Isolation checks under **Workspace settings > Runtime > Session rules** in the console. **Could not tell** means a Job did not finish, and **Needs a new check** means the result came from another version.
 </Callout>
 
 <a id="isolation-verdict" />

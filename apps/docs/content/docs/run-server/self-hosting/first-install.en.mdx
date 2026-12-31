@@ -55,11 +55,11 @@ Follow [Create the first owner](/run-server/self-hosting/users-and-keys#1-첫-ad
 
 ## 4. Model connection [#4-모델-연결]
 
-Follow [Console connections and model lists](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록): the owner adds a connection in **Settings > System > AI models**, pastes the key, and saves at least one model for agents to use. At least one model must be saved before you can pick the connection in step 6.
+Follow [Console connections and model lists](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록): the owner adds a connection in **Workspace settings > Basics > AI models**, pastes the key, and saves at least one model for agents to use. At least one model must be saved before you can pick the connection in step 6.
 
 ## 5. Slack app creation token [#5-slack-앱-생성-토큰]
 
-The console needs a workspace App Configuration Token to create an agent's Slack app. As an owner, open **Settings > Connections & tools > App integrations > Slack** and choose **Register token** under **Token that makes Slack apps**.
+The console needs a workspace App Configuration Token to create an agent's Slack app. As an owner, open **Workspace settings > Connections > Slack** and choose **Register token** under **Token that makes Slack apps**.
 
 1. Open `api.slack.com/apps` and choose **Generate Token** for this Slack workspace under App Configuration Tokens.
 2. Paste the Refresh Token starting with `xoxe-1-` (not the Access Token) and choose **Register**.
@@ -70,7 +70,7 @@ The server immediately exchanges it with Slack for a new token, so the pasted va
 
 Every agent needs a managing team and a fresh installation has none, so create a team first.
 
-1. Open **Members > Teams** and choose **Create team** (if no team exists yet, the **Go to teams** button on the new agent screen opens the same page).
+1. Open **Teams** and choose **Create team** (if no team exists yet, the **Go to Teams** button on the new agent screen opens the same page).
 2. Open **Agents**, choose **New agent**, and set a name and managing team.
 3. In the **What it does** step, pick the connection and model from step 4, enter what the agent may spend in a month in **Monthly budget (USD)**, and choose **Save and test**. At $0 the agent does not run ([Monthly budget](/usage-and-limits)). This saves the agent and its first settings without enabling them yet.
 4. In the **Test** step, send a message with **Send** to verify the model responds with the key from step 4.
@@ -78,10 +78,10 @@ Every agent needs a managing team and a fresh installation has none, so create a
 
 ## 7. Install the Slack app and pick a home channel [#7-slack-앱-설치와-홈-채널]
 
-In the **Connect channel** step or the agent detail's **Slack** page, follow steps 1–3 of [Connect Slack in the console](/integrations/slack).
+In the **Connect channels** step or the agent detail's **Slack** page, follow steps 1–3 of [Connect Slack in the console](/integrations/slack).
 
 1. Choose **Create and install Slack app** and approve the install on Slack's consent screen.
-2. Back in Werft, pick a public channel under **Choose a home channel**.
+2. Back in Werft, pick a public channel under **Choose home channel**.
 
 Use a public channel for the first check, because the server adds the bot to it automatically. A private channel works only after you invite the bot in Slack with `/invite @<agent slug>` and an agent manager approves the channel; until then it cannot be the home channel. Continue once the **Slack** card badge shows **Connected** and **Events Request URL** shows **Checked by Slack**.
 
@@ -106,7 +106,7 @@ You are done when a reply comes in the thread of your mention. The reply shows t
 
 - **Create and install Slack app is disabled**: Read the reason below the button. Return to step 5 if the token is missing or must be registered again, or set `CONSOLE_ORIGIN` from step 1 if the console address is unknown.
 - **Events Request URL stays at Waiting for Slack or fails registration**: Slack could not reach the public entrance. Fix the entrance from step 2, then choose **Recheck** on the **Slack** page.
-- **No reply after mentioning the agent**: On the **Slack** page's channel table, check the connection state and the **Enabled** switch. For a private channel, also check the bot invitation and the agent manager's approval. The **Slack action needed** link on the agents list collects what is left to do.
+- **No reply after mentioning the agent**: On the **Slack** page's channel table, check the connection state and the **Use** switch. For a private channel, also check the bot invitation and the agent manager's approval. The **Slack needs attention** link on the agents list collects what is left to do.
 - **Reply asks to connect an account instead**: The mentioning user's Slack account is not linked to Werft. Do step 8.
 - **Error saying no usable key exists for the model connection**: Add a usable key to the model connection from step 4.
 

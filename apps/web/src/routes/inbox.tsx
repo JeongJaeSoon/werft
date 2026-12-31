@@ -76,6 +76,7 @@ import {
   StoppedWait,
   useSeen,
 } from "../components/stopped-wait.tsx";
+import { TABS_ALONE } from "../components/tab-row.ts";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useOpened } from "../components/window-steps.tsx";
@@ -700,14 +701,15 @@ function Inbox() {
   }
 
   return (
-    <Page title={t("nav.inbox")}>
+    <Page title={t("menu.inbox")}>
       <DetailPanelRoot
         open={opened.open && picked?.id === opened.id}
         onOpenChange={opened.setOpen}
       >
-        <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
           {read.data === undefined ? null : (
             <Tabs
+              className={TABS_ALONE}
               value={tab}
               onValueChange={(value) => goToTab(value as InboxTab)}
             >
@@ -985,7 +987,7 @@ function setupTarget({
 }) {
   return action === "managing_channel_unset"
     ? ({
-        to: "/members/teams/$teamId",
+        to: "/teams/$teamId",
         params: { teamId: agent.managing_team_id },
       } as const)
     : ({
@@ -1189,7 +1191,7 @@ function SetupDetail({
             { label: t("inbox.setup.agent"), value: agent.name },
             {
               label: t("inbox.setup.role.label"),
-              value: t("inbox.setup.role.value"),
+              value: t("role.agentManager"),
             },
             { label: t("inbox.setup.team"), value: agent.managing_team_name },
             {

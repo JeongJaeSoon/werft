@@ -28,28 +28,28 @@ const rows = (region: HTMLElement) =>
 
 // The owner rows of the prototype, each with what it holds under its name.
 const ADMIN_ROWS = [
-  ["현황볼 일과 오늘 한 일", "/"],
+  ["현황할 일과 오늘 완료한 작업", "/"],
   ["에이전트 관리지침, 연결, 접속, 사람과 권한", "/agents"],
   ["세션 관리볼 수 있는 세션과 전체 수", "/sessions"],
-  ["사용량비용, 지금 도는 것, 도구, 에이전트 예산", "/operations/usage"],
+  ["사용량비용, 실행 현황, 도구, 에이전트 예산", "/operations/usage"],
   ["성과세션이 낸 결과와 그 비용", "/achievements"],
-  ["멤버·팀사람, 팀, 초대", "/members"],
-  ["감사 기록누가 무엇을 바꿨는지", "/audit-log"],
+  ["멤버사람과 초대", "/members"],
+  ["팀팀과 팀 멤버", "/teams"],
   ["패키지 보안보안 업데이트, 차단, 설치 기록", "/package-security"],
-  ["워크스페이스 설정조직, 연결·도구, 시스템", "/more/settings"],
+  ["워크스페이스 설정연결, 실행 환경, 권한, 감사 기록", "/more/settings"],
 ];
 
-const ACCOUNT_NOTE = "언어·테마, 계정 연결, 로그인한 기기, API 키";
+const ACCOUNT_NOTE = "언어·테마, 연동 계정, 로그인한 기기, 개인 API 키";
 
 describe("More", () => {
-  test("an owner sees every owner row, then the account: who (leading to it), their teams, logout", async () => {
+  test("an owner sees every owner row, then the account: who (leading to it), logout", async () => {
     setViewport({ width: 390, height: 844 });
     renderAt("/more", { "GET /v1/auth/me": () => json(200, me()) });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() => expect(rows(section("관리"))).toEqual(ADMIN_ROWS));
+    // The teams are a row above already.
     expect(rows(section("내 계정"))).toEqual([
       [`OWOwnerowner@example.com${ACCOUNT_NOTE}오너`, "/account"],
-      ["내 팀", "/teams"],
       ["로그아웃", null],
     ]);
   });
@@ -68,7 +68,7 @@ describe("More", () => {
   });
 
   // The same rows as the sidebar gives them: the overview is the owners',
-  // members, the audit log and settings the managers'.
+  // members, teams and settings the managers'.
   test("a member sees no admin-only row, and their account in its place", async () => {
     renderAt("/more", { "GET /v1/auth/me": () => json(200, memberMe()) });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
@@ -125,7 +125,7 @@ describe("More", () => {
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
       expect(rows(section("관리"))[0]).toEqual([
-        "현황볼 일과 오늘 한 일 1",
+        "현황할 일과 오늘 완료한 작업 1",
         "/",
       ]),
     );
@@ -140,7 +140,9 @@ describe("More", () => {
     });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
-      expect(rows(section("관리"))[0]?.[0]).toBe("현황볼 일과 오늘 한 일 1+"),
+      expect(rows(section("관리"))[0]?.[0]).toBe(
+        "현황할 일과 오늘 완료한 작업 1+",
+      ),
     );
   });
 
@@ -184,7 +186,7 @@ describe("More", () => {
     });
     const account = await waitFor(() => section("내 계정"));
     const user = await setupUser();
-    await user.click(within(account).getByRole("link", { name: "내 팀" }));
+    await user.click(within(account).getByRole("link", { name: /^팀/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/teams"));
     const line = await waitFor(() => {
       const header = document.querySelector("[data-slot=phone-header]");
@@ -253,7 +255,7 @@ describe("the phone's list of the settings pages", () => {
     });
     const back = await screen.findByRole("link", { name: "관리로 돌아가기" });
     expect(back.getAttribute("href")).toBe("/more");
-    expect(back.compareDocumentPosition(section("시스템 설정"))).toBe(
+    expect(back.compareDocumentPosition(section("관리"))).toBe(
       Node.DOCUMENT_POSITION_PRECEDING,
     );
     const user = await setupUser();
@@ -290,7 +292,7 @@ describe("the phone's list of the settings pages", () => {
     const { history } = renderAt("/more/settings", {
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const group = await waitFor(() => section("연결·도구"));
+    const group = await waitFor(() => section("연결"));
     const user = await setupUser();
     await user.click(within(group).getByRole("link", { name: "MCP 서버" }));
     await waitFor(() =>
@@ -317,13 +319,13 @@ describe("the phone's list of the settings pages", () => {
 });
 
 describe("More's head", () => {
-  test("from md the page shows its own head; below md the header line says it", async () => {
+  test("the page has its own head; the phone's line on top says it instead", async () => {
+    setViewport({ width: 390, height: 844 });
     renderAt("/more", { "GET /v1/auth/me": () => json(200, me()) });
     const title = await screen.findByRole("heading", {
       level: 1,
       name: "더보기",
     });
-    const head = title.closest('[data-slot="page-header"]');
-    expect(head?.getAttribute("class")?.split(" ")).toContain("max-md:sr-only");
+    expect(title.closest("[data-phone-titled]") !== null).toBe(true);
   });
 });

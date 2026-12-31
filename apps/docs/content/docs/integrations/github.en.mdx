@@ -9,7 +9,7 @@ Werft never gives repository credentials to workers. Workers clone through the A
 
 ## Connect a GitHub App and workspace settings
 
-Workspace owners manage Apps, installations, and capability ceilings under **Settings > Connections & tools > App integrations > GitHub**. Only workspace owners can open this page.
+Workspace owners manage Apps, installations, and capability ceilings under **Workspace settings > Connections > GitHub**. Only workspace owners can open this page.
 
 1. **Add an App**: Click **Create GitHub App** to create a new App, or connect an existing App with its App ID and private key (PEM). You can register multiple authoring Apps and review-approval Apps; rotate keys from the row's ⋯ menu (**Register new key**).
 2. **Install on an organization or account**: Click **Add organization** to install the App. For an existing App, set its **Setup URL** in GitHub App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
@@ -29,7 +29,7 @@ Creating an App from the console requires `CONSOLE_ORIGIN` (for example `https:/
 
 **Reading Dependabot alerts** has no switch. It is on when the author App has `vulnerability_alerts: read`, which GitHub's pages call **Dependabot alerts**. Werft uses it only to show what Dependabot found on the [package security](#dependabot-alerts) screen, and everything else works without it.
 
-A capability works only when it is on in two places. An owner turns it on or off for the whole workspace in **App integrations > GitHub**, and an agent manager or a manager for each agent on the agent's **GitHub** page. One that is off for the workspace cannot be turned on on the agent's GitHub page, and the reason and where to turn it on are shown next to the switch. Turning one off applies from the next call, turning one on applies from the next message in the same conversation, and the session goes on either way. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. The agent is told to answer that this agent cannot do it, and where it is turned on.
+A capability works only when it is on in two places. An owner turns it on or off for the whole workspace in **Workspace settings > Connections > GitHub**, and an agent manager or a manager for each agent on the agent's **GitHub** page. One that is off for the workspace cannot be turned on on the agent's GitHub page, and the reason and where to turn it on are shown next to the switch. Turning one off applies from the next call, turning one on applies from the next message in the same conversation, and the session goes on either way. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. The agent is told to answer that this agent cannot do it, and where it is turned on.
 
 An agent with **Merge PRs** on merges a pull request a person asked for in the conversation, including one that another person or another session opened. It never bypasses GitHub's rulesets (`bypass_rules: false`). How it merges follows the repository's settings on GitHub: a squash unless told otherwise, a merge commit where squashing is off, and a rebase where that is off too. The tool's answer and the receipt say which was used. A PR that changes the settings files of the [secret check](/integrations/github-work#secret-check) is not merged.
 
@@ -72,7 +72,7 @@ Allow outbound traffic from both the API container and the egress proxy to `api.
 
 ### GitHub Enterprise Server
 
-Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an owner enters the RSA private key PEM file under **Still to do** in **Settings > System > Export & import**.
+Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)), then an owner enters the RSA private key PEM file under **Needs setup** in **Workspace settings > Basics > General > Export & import**.
 
 ```json
 {
@@ -117,7 +117,7 @@ Before an agent proposes work from channel posts it noticed itself, it reads the
 
 ## Member GitHub account linking [#member-accounts]
 
-A workspace owner selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
+A workspace owner selects the authoring App under **Workspace settings > Connections > GitHub → Member GitHub accounts**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
 
 How members link their account and what a commit records is in [Your account and connections](/my-account#github).
 
@@ -126,9 +126,9 @@ How members link their account and what a commit records is in [Your account and
 
 Workspace owners can import skills from `github.com` repositories, approve versions, and assign them to agents. Public repositories require at least one active authoring App installation on any account or org; private repositories require the authoring App installed on that repository. Skill repository APIs require a web sign-in session (`403` `web_session_required` for API keys).
 
-1. **Add repository**: Open **Settings > Connections & tools > Skill library > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
+1. **Add repository**: Open **Workspace settings > Basics > Skills > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
 2. **Enable and approve**: Toggling a skill on runs automated checks (file types, hidden Unicode, secrets, external hosts, licenses) and queues the version under **Pending approval**. An owner reviews diffs and warnings and approves it to become the current version.
-3. **Assign to agents**: Under an agent's **Settings > Skills**, add skills and turn each one on or off with its switch. Pass `follow: true` via API to track the current approved version. Sessions already started take a changed version from their next turn ([Skills in a session](/agents/skills#skills-in-a-session)).
+3. **Assign to agents**: On an agent's **Skills** page, add skills and turn each one on or off with its switch. Pass `follow: true` via API to track the current approved version. Sessions already started take a changed version from their next turn ([Skills in a session](/agents/skills#skills-in-a-session)).
 4. **Updates**: Repositories following a branch or tag check roughly once a day, or immediately via **Check now**. Rate-limited syncs wait as `github_waiting` and retry after reset.
 5. **Disable or remove**: Toggling a skill off or clicking **Remove repository** excludes it from new sessions, and running sessions drop it from their next turn.
 
@@ -152,7 +152,7 @@ Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspa
 
 Configure a push webhook to detect updates in App-installed skill repositories within seconds.
 
-1. Save the public `https` API origin under **Settings > Connections & tools > App integrations > GitHub → Address that receives GitHub events**. The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
+1. Save the public `https` API origin under **Workspace settings > Connections > GitHub → Address that receives GitHub events**. The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
 2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry**.
 3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then have an owner register the same secret. The screen for this is not ready yet. Until then, as an exception, an owner calls `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` from an owner sign-in session.
 
@@ -162,7 +162,7 @@ Configure a push webhook to detect updates in App-installed skill repositories w
 
 When a review comes in or CI fails on a PR an agent opened, [its session goes on to fix it](/autonomy/waiting-and-handoffs#opened-reviews). Without these events, Werft reads GitHub about once a minute and goes on from there. With them, it goes on within seconds.
 
-An App made with **Create a GitHub App** in the console has them from the start. An App made before does not get them by itself. When something is missing, the App's row under **App integrations > GitHub** names it, with an **Add on GitHub** link. The App's owner adds it on GitHub.
+An App made with **Create a GitHub App** in the console has them from the start. An App made before does not get them by itself. When something is missing, the App's row under **Workspace settings > Connections > GitHub** names it, with an **Add on GitHub** link. The App's owner adds it on GitHub.
 
 1. On GitHub, under **Settings → Developer settings → GitHub Apps**, press **Edit** on the App and open **Permissions & events**. For an organization's App, start from the organization's **Settings**.
 2. Under **Repository permissions**, set **Issues** and **Checks** to **Read and write**.

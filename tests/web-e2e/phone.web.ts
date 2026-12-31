@@ -191,7 +191,6 @@ const SCREENS = [
   "/",
   "/inbox",
   "/members",
-  "/members/teams",
   "/members/invites",
   "/teams",
   "/sessions",
@@ -576,6 +575,8 @@ describe("on a phone", () => {
             .click({ timeout: 1_000 })
             .catch(() => {});
           await page.waitForTimeout(100);
+          // Left over a button of what opened, the pointer would open its note.
+          await page.mouse.move(0, 0);
           await look(`${by} > ${choice + 1}`);
           await start();
         }
@@ -724,7 +725,8 @@ test("on a phone a server's row is two lines, and names no more than one agent",
     expect({ locale, width, heights }).toEqual({
       locale,
       width,
-      heights: Array(5).fill(heights[0]),
+      // The line that parts two rows is not under the last.
+      heights: [...Array(4).fill(heights[0]), (heights[0] ?? 0) - 1],
     });
     if (locale === "ko-KR") expect(rows[0]?.text).toContain("문서 지기 외 3개");
     await page.context().close();

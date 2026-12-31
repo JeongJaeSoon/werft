@@ -1137,6 +1137,56 @@ test.each([
   },
 );
 
+test("every scene file of the console runs in one part of web-e2e, and a red part leaves the job red", () => {
+  const { jobs } = Bun.YAML.parse(
+    readFileSync(join(import.meta.dir, "../.github/workflows/ci.yml"), "utf8"),
+  ) as {
+    jobs: Record<
+      string,
+      {
+        strategy?: {
+          "fail-fast"?: boolean;
+          matrix: { include: { part: string; scenes: string }[] };
+        };
+        "continue-on-error"?: unknown;
+        steps: { name?: string; run?: string; "continue-on-error"?: unknown }[];
+      }
+    >;
+  };
+  const job = jobs["web-e2e"];
+  const parts = job?.strategy?.matrix.include ?? [];
+  expect(parts.map(({ part }) => part)).toEqual(["phone", "steady"]);
+  expect(job?.strategy?.["fail-fast"]).toBe(false);
+  // Either would let `needs.web-e2e.result` be a success with a red part.
+  for (const at of [job, ...(job?.steps ?? [])])
+    expect(at?.["continue-on-error"]).toBeUndefined();
+
+  // The step's own script, with a `bun` that says what it was asked to run.
+  const run = job?.steps.find((s) => s.name === "Scenes in the browser")?.run;
+  const out = mkdtempSync(join(tmpdir(), "web-e2e-parts-"));
+  try {
+    const asked = parts.flatMap(({ scenes }) => {
+      const ran = Bun.spawnSync(
+        ["bash", "-euo", "pipefail", "-c", `bun() { echo "$*"; }\n${run}`],
+        { env: { ...Bun.env, SCENES: scenes, WEB_E2E_OUT: out } },
+      );
+      expect(ran.exitCode).toBe(0);
+      return ran.stdout
+        .toString()
+        .split(/\s+/)
+        .filter((word) => word.endsWith(".web.ts"));
+    });
+    expect(asked.sort()).toEqual(
+      readdirSync(join(import.meta.dir, "web-e2e"))
+        .filter((file) => file.endsWith(".web.ts"))
+        .map((file) => `./tests/web-e2e/${file}`)
+        .sort(),
+    );
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
 /** The integration verdict's list of every domain, as its step sets it. */
 function integrationDomains() {
   const env = workflow.jobs.integration?.steps.find(
@@ -2057,7 +2107,9 @@ esac
     "otel-ingest": [
       passed("otel-ingest", "Trace ingest against the compose stack"),
     ],
-    "web-e2e": [passed("web-e2e", "Scenes in the browser")],
+    "web-e2e": ["phone", "steady"].map((part) =>
+      passed(`web-e2e (${part})`, "Scenes in the browser"),
+    ),
     "web-snapshots": [passed("web-snapshots", "Screens against the baseline")],
     "test-ops": [
       passed(

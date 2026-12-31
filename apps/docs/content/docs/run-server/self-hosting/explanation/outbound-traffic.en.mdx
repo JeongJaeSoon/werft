@@ -21,7 +21,7 @@ The egress proxy is a worker's only way out. On a single server, the worker's ne
 
 ## Direct agent traffic [#direct]
 
-Commands and tools an agent runs reach only the [allowed addresses](/agents/network-access) you register. This is off by default; add and remove them under **Settings > System > Website access**. Werft adds no key. Allowed and blocked connections are in the console's **Access log**; request paths and bodies are not kept.
+Commands and tools an agent runs reach only the [allowed addresses](/agents/network-access) you register. This is off by default; add and remove them under **Workspace settings > Runtime > Website access**. Werft adds no key. Allowed and blocked connections are in the console's **Access log**; request paths and bodies are not kept.
 
 <Callout type="warn" title="Even read-only access can let values out">
   A request can carry values in its address and headers. If you open writes (**All requests**), repository contents can be sent too. Turning on [public web reading](/agents/web-reading#public-web-read) opens this path to every public address. It is off by default.

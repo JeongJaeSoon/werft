@@ -158,7 +158,7 @@ function DmPanel({
                 : undefined
             }
           >
-            {t("agent.tabs.memory")}
+            {t("menu.memory")}
           </TabsTrigger>
         )}
       </TabsList>

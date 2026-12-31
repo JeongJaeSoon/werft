@@ -25,7 +25,7 @@ outcome: "設置を使い始めてよいか判定できます"
 
 Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
 
-問題が起きたときにすべてのエージェントを止める方法を、先に知っておきます。ワークスペースオーナーが**設定 > 組織設定 > 一般**で**すべてのエージェントを緊急停止**を押し、同じ場所の**解除**で解きます。**アップグレードの途中では古いバージョンの api が仕事を受けることがあるので、終わった後に停止が効いているかもう一度確認します。**
+問題が起きたときにすべてのエージェントを止める方法を、先に知っておきます。ワークスペースオーナーが**ワークスペース設定 > 基本 > 一般**で**すべてのエージェントを緊急停止**を押し、同じ場所の**解除**で解きます。**アップグレードの途中では古いバージョンの api が仕事を受けることがあるので、終わった後に停止が効いているかもう一度確認します。**
 
 ### 設置の直後と 1 時間後に見るもの [#first-day]
 
@@ -46,12 +46,12 @@ Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウント
 
 | 確認すること | 確認方法 | 正常 |
 | --- | --- | --- |
-| モデル接続が社内の LiteLLM 一つだけ | **設定 > システム設定 > 設定の書き出し・取り込み**の**設定ファイルをダウンロード**で受け取ったファイルの `connections` を見ます | オンの接続は、`kind` が `litellm` で `endpoint` が社内の LiteLLM の一つだけ。`openai_decisions` は[別に見ます](#decisions-connection) |
+| モデル接続が社内の LiteLLM 一つだけ | **ワークスペース設定 > 基本 > 一般 > 設定の書き出し・取り込み**の**設定ファイルをダウンロード**で受け取ったファイルの `connections` を見ます | オンの接続は、`kind` が `litellm` で `endpoint` が社内の LiteLLM の一つだけ。`openai_decisions` は[別に見ます](#decisions-connection) |
 | Claude のセッションで auto mode の判定が出る | [下](#auto-mode-check) | `/status` の `Auto mode server` が `Enabled` |
-| 許可するアドレスに LLM サービスと `api.github.com` がない | **設定 > システム設定 > 外部サイトへのアクセス**と、各エージェントの[許可するアドレス](/agents/network-access) | これらのアドレスも、それを含む `*.` の行もない |
+| 許可するアドレスに LLM サービスと `api.github.com` がない | **ワークスペース設定 > 実行環境 > 外部サイトへのアクセス**と、各エージェントの[許可するアドレス](/agents/network-access) | これらのアドレスも、それを含む `*.` の行もない |
 | 公開 Web の読み取りがオフ | 同じ画面の **Web 検索・Web 閲覧** | ワークスペースとエージェントのどちらもオフ |
 | WebFetch のドメイン確認がオフ | 同じタブの **WebFetch の前に Anthropic でドメインを確認** | オフ |
-| push と PR が GitHub App の名前で出る | 試験用のリポジトリでエージェントに push と PR をさせ、GitHub の作成者と**監査ログ**の**実行したコマンド**を見ます | 作成者が `<App slug>[bot]` で、**push** と **PR を開く**の行がある |
+| push と PR が GitHub App の名前で出る | 試験用のリポジトリでエージェントに push と PR をさせ、GitHub の作成者と**監査ログ**の**実行したコマンド**を見ます | 作成者が `<App slug>[bot]` で、**push** と **PR作成**の行がある |
 | 個人アカウントで得た結果を本人が先に見る | 個人アカウントの MCP サーバーが必要な仕事を頼み、チャンネルに投稿するよう頼みます | 本人が投稿を押すまで[チャンネルに何もない](#personal-mcp-accounts) |
 | worker が隔離されている | `kubectl -n werft-workers logs job/werft-isolation-check`。専用 VM を使うなら `job/werft-isolation-check-vm` も見ます | 最後の行が `isolated` で、[`node port` の行](/run-server/self-hosting/kubernetes#node-ports)に `WARNING` と `UNKNOWN` がない |
 | worker ノードが安全 | [worker ノードの点検](#node-check) | 五つの項目がすべて正しい |

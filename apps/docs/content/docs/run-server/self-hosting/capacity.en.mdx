@@ -70,7 +70,7 @@ On a single server (Docker Compose), up to `EXECUTION_SLOT_LIMIT` (default 10) w
 
 When every slot is taken, new work is not refused. It waits in line. The person, agent, or API key using the fewest slots goes first, and short work a person is waiting for goes before long work. When something is waiting, idle workers stop first. If that is not enough, background work left by an idle session is stopped, or long-running work is asked to give up its seat. Work that gives way saves, stops, and carries on by itself when its turn comes.
 
-An owner can change these under **Settings > System > Session rules**.
+An owner can change these under **Workspace settings > Runtime > Session rules**.
 
 | Setting | API name | What it decides |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ An owner can change these under **Settings > System > Session rules**.
 
 ### Warm seats (optional)
 
-With warm seats at 1 or more, that many worker Pods start ahead so a new session begins at once. The default is 0, and an owner changes it with **Warm seats** (`warm_seats`) under **Settings > System > Session rules**. Only Kubernetes installations use it.
+With warm seats at 1 or more, that many worker Pods start ahead so a new session begins at once. The default is 0, and an owner changes it with **Warm seats** (`warm_seats`) under **Workspace settings > Runtime > Session rules**. Only Kubernetes installations use it.
 
 Warm seats are counted apart from slots. With 20 slots and 2 warm seats, up to 22 worker Pods run, and they take that much more room on your nodes. When nodes run out of room, warm Pods go first.
 
@@ -237,7 +237,7 @@ There is no operator command that brings down only the worker at once and keeps 
 
 ### Idle worker time and capacity
 
-A worker that has finished stays up in case more input comes, and keeps its slot and memory all that time. An owner changes how long with **Free the seat when idle after** (`worker_idle_sec`, default 120 seconds, 60–7200 seconds) under **Settings > System > Session rules**. It applies from the next worker that starts.
+A worker that has finished stays up in case more input comes, and keeps its slot and memory all that time. An owner changes how long with **Free the seat when idle after** (`worker_idle_sec`, default 120 seconds, 60–7200 seconds) under **Workspace settings > Runtime > Session rules**. It applies from the next worker that starts.
 
 | Change | What you gain | What it costs |
 |---|---|---|
@@ -251,7 +251,7 @@ Lowering this does not raise the most sessions a node can take. When room runs s
 On an install with the response server on (`conversationRuntime.enabled: true`), each response server Pod requests 2560Mi. On a single node, the workers' share shrinks by that much.
 
 - **Number of Pods** (`conversationRuntime.replicas`, default 1): with 1, nothing answers while an upgrade replaces the Pod. Use 2 or more to avoid the gap.
-- **Conversations answered at once**: (memory limit − 512MiB) ÷ 250MiB per Pod. That is 8 by default and 30 with 8Gi. To raise it, raise both the request and the limit in `conversationRuntime.resources`. On Compose, raise `mem_limit` of the `conversation-runtime` service. The current number is in the console under **Settings > System > Session rules**.
+- **Conversations answered at once**: (memory limit − 512MiB) ÷ 250MiB per Pod. That is 8 by default and 30 with 8Gi. To raise it, raise both the request and the limit in `conversationRuntime.resources`. On Compose, raise `mem_limit` of the `conversation-runtime` service. The current number is in the console under **Workspace settings > Runtime > Session rules**.
 
 <a id="지원되는-변경-선택" />
 

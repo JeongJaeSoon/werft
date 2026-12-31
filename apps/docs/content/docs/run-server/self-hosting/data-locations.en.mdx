@@ -59,7 +59,7 @@ Hiding only narrows who can read it; the data stays. When an owner deletes a hid
 
 For a member whose company account was deactivated or came apart, the email at that time, when it came apart, and what owners were told stay too. They are used to tell whether a reactivated account belongs to the same person. Once it is linked again, when it came apart and what owners were told are deleted.
 
-Turning off [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) deletes only the administrator's email, active or not, and deleted accounts matched to no member. The ID kept with a login method, and the mark that a member is not matched by email, stay even after the login provider is deleted.
+Turning off [automatic deactivation](/run-server/self-hosting/sso#auto-deactivation) deletes only the administrator's email, active or not, and deleted accounts matched to no member. The ID kept with a sign-in method, and the mark that a member is not matched by email, stay even after the login provider is deleted.
 
 ### What the logs sent to a monitoring tool contain [#sent-logs]
 
@@ -82,7 +82,7 @@ With [Include conversations and code](/run-server/self-hosting/observability#cla
 
 ## Who can read it [#readers]
 
-Requesters, members, managers, and owners read only sessions within the [share scope](/sessions/start#공유-범위). Being a manager or owner does not let you read text outside it. The same goes for a departed member's [frozen session](/audit#outside-share-scope). Only the [primary owner](/roles-and-permissions#primary-owner) reads D1 outside the scope and other people's DMs (D14), under **Audit log > Audit view**, with a reason.
+Requesters, members, managers, and owners read only sessions within the [share scope](/sessions/start#공유-범위). Being a manager or owner does not let you read text outside it. The same goes for a departed member's [frozen session](/audit#outside-share-scope). Only the [primary owner](/roles-and-permissions#primary-owner) reads D1 outside the scope and other people's DMs (D14), under **Workspace settings > Manage > Audit log > Audit view**, with a reason.
 
 | ID | Requester and members | Agent manager | Workspace owner | API key |
 | --- | --- | --- | --- | --- |

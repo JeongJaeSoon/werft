@@ -270,7 +270,7 @@ describe("멤버 화면", () => {
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
       // The ⋯ column has no visible title, only one a screen reader reads.
-    ).toEqual(["이름", "상태", "이메일", "팀", "콘솔 마지막 접속", "관리"]);
+    ).toEqual(["이름", "상태", "이메일", "팀", "마지막 접속", "관리"]);
     const headers = within(region).getAllByRole("columnheader");
     expect(headers.at(-1)?.querySelector(".sr-only")?.textContent).toBe("관리");
     const mateRow = rowOf("Mate");
@@ -411,11 +411,11 @@ describe("멤버 화면", () => {
     ).toEqual(["Gone 관리"]);
     expect(
       within(goneRow)
-        .getByRole("link", { name: "얼린 세션" })
+        .getByRole("link", { name: "동결된 세션" })
         .getAttribute("href"),
     ).toBe(`/members/${GONE_ID}/frozen`);
     expect(
-      within(rowOf("Mate")).queryByRole("link", { name: "얼린 세션" }),
+      within(rowOf("Mate")).queryByRole("link", { name: "동결된 세션" }),
     ).toBeNull();
     const user = await setupUser();
     await user.click(within(goneRow).getByText("Gone"));
@@ -768,7 +768,7 @@ describe("멤버 화면", () => {
       expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
     });
 
-    const CONNECTS = "내 계정 > 로그인 수단에서";
+    const CONNECTS = "내 계정 > 로그인 방법에서";
     const NO_WAY = "이 사람은 다시 활성화해도 로그인할 방법이 없습니다";
     const STUCK = "계정을 연결할 수 있는 다른 수단이 없습니다";
     test.each([
@@ -922,7 +922,7 @@ describe("멤버 화면", () => {
         expect(
           text.includes("같은 사람의 것인지 알 수 없어 이어지지 않습니다"),
         ).toBe(new_account);
-        expect(text.includes("내 계정 > 로그인 수단에서 연결")).toBe(
+        expect(text.includes("내 계정 > 로그인 방법에서 연결")).toBe(
           new_account,
         );
       },
@@ -2113,12 +2113,10 @@ describe("멤버 · 팀 탭", () => {
     });
     expect(tabsOf().map(([, ...rest]) => rest)).toEqual([
       ["/members", "page"],
-      ["/members/teams", null],
       ["/members/invites", null],
     ]);
     expect(tabsOf().map(([text]) => text)).toEqual([
       "멤버",
-      "팀",
       invites.textContent,
     ]);
     // An invite is a row of its own tab, not of this table.
@@ -2266,9 +2264,10 @@ describe("페이지 머리의 버튼", () => {
     expect(screen.queryAllByRole("heading", { level: 2 })).toHaveLength(0);
   });
 
-  test("팀 탭은 머리 끝에 '팀 만들기'를 두고, 탭 아래에 구역 제목이 없다", async () => {
-    renderAt("/members/teams", {
+  test("팀 화면은 머리 끝에 '팀 만들기'를 두고, 그 아래에 구역 제목이 없다", async () => {
+    renderAt("/teams", {
       "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       "GET /v1/teams": () => json(200, { items: [], next_cursor: null }),
     });
     const create = await screen.findByRole("button", { name: "팀 만들기" });

@@ -21,7 +21,7 @@ worker가 바깥으로 나가는 길은 egress proxy 하나다. 단일 서버에
 
 ## 에이전트가 직접 나가는 통신 [#direct]
 
-에이전트가 실행하는 명령과 도구는 [허용 주소](/agents/network-access)에 등록한 곳으로만 나간다. 기본은 꺼짐이고, **설정 > 시스템 설정 > 외부 사이트 접속**에서 등록하고 뺀다. Werft는 키를 붙이지 않는다. 허용된 접속과 막힌 접속은 콘솔의 **접속 기록**에 남고, 요청의 경로와 본문은 남지 않는다.
+에이전트가 실행하는 명령과 도구는 [허용 주소](/agents/network-access)에 등록한 곳으로만 나간다. 기본은 꺼짐이고, **워크스페이스 설정 > 실행 환경 > 외부 사이트 접속**에서 등록하고 뺀다. Werft는 키를 붙이지 않는다. 허용된 접속과 막힌 접속은 콘솔의 **접속 기록**에 남고, 요청의 경로와 본문은 남지 않는다.
 
 <Callout type="warn" title="읽기만 열어도 값이 밖으로 나갈 수 있다">
   요청의 주소와 헤더에 값을 실을 수 있기 때문이다. 쓰기(**모든 요청**)를 열면 저장소 내용도 보낼 수 있다. [공개 웹 읽기](/agents/web-reading#public-web-read)를 켜면 이 길이 모든 공개 주소로 열린다. 기본은 꺼짐이다.
@@ -93,7 +93,7 @@ worker가 바깥으로 나가는 길은 egress proxy 하나다. 단일 서버에
 | 나감 | api | 워크스페이스 MCP 서버(연결 확인과 로그인) | 서버 URL의 포트 | MCP 서버를 등록했을 때 |
 | 나감 | api, egress proxy | `drivemcp.googleapis.com`, `docsmcp.googleapis.com`, `sheetsmcp.googleapis.com`, `slidesmcp.googleapis.com` | `443` | [Google Drive](/integrations/google-drive)를 등록했을 때 |
 | 나감 | api | `accounts.google.com`, `oauth2.googleapis.com`(로그인 정보 읽기, token 받기와 철회) | `443` | Google Drive에 계정을 연결했을 때 |
-| 나감 | api | [모니터링 연동](/run-server/self-hosting/observability#모니터링-연동)에서 연결한 전송 대상(Werft 서버와 Claude Code의 로그, 메트릭, 트레이스) | 주소의 포트 | 모니터링 도구를 연결했을 때 |
+| 나감 | api | [모니터링](/run-server/self-hosting/observability#모니터링-연동)에서 연결한 전송 대상(Werft 서버와 Claude Code의 로그, 메트릭, 트레이스) | 주소의 포트 | 모니터링 도구를 연결했을 때 |
 | 나감 | egress proxy | 위 네 갈래의 대상과 DNS | 대상의 포트 | 에이전트가 쓰는 만큼 |
 | 들어옴 | GitHub | api의 webhook 주소 | 입구의 포트 | GitHub App을 등록했을 때 |
 | 들어옴 | Slack | api의 events·interactions 주소(Socket Mode를 쓰지 않는다) | 입구의 포트 | Slack 앱을 설치했을 때 |

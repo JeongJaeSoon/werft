@@ -124,7 +124,7 @@ Stopping the scheduler does not end the workers that are running.
 
 ## 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the [primary owner](/members#primary-owner) knows their password, they sign in with **Emergency login** on the console's `/login` and turn off or fix the broken provider under **Settings > Organization > Login**. Only when that is not possible, use the commands below in the API container.
+If the [primary owner](/members#primary-owner) knows their password, they sign in with **Emergency login** on the console's `/login` and turn off or fix the broken provider under **Workspace settings > Manage > Sign-in**. Only when that is not possible, use the commands below in the API container.
 
 1. Look at the current state. `email` in `emergency_login` is the person who can use the emergency login, and `ready` says whether they can come in now.
 
@@ -266,7 +266,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | Broken value | How to fix it |
 | --- | --- |
 | Integration secret | Enter it again in the console, or delete it |
-| Installation CA key | Press **Replace now** under **Certificate for inspecting HTTPS** in [allowed addresses](/agents/network-access). If the broken row is `next`, press it once more |
+| Installation CA key | Press **Replace now** under **TLS inspection certificate** in [allowed addresses](/agents/network-access). If the broken row is `next`, press it once more |
 | Secret of a Slack app you made yourself | Call `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` from an owner's sign-in session |
 | Bot token of a Slack app Werft made | Install the app again from the agent's Slack screen |
 | Signing secret or client secret of a Slack app Werft made | Delete the app in the console, create it again, and install it. If the bot token is broken too, revoke that token yourself in the Slack app settings (OAuth & Permissions at api.slack.com/apps) |
