@@ -140,6 +140,7 @@ export {
   liveMember,
   staffsAgent,
   withoutManager,
+  workspaceAdmin,
 } from "./relations.ts";
 export { requestAuditOf } from "./request-audit.ts";
 export {

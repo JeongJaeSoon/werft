@@ -21,6 +21,7 @@ import {
   sharedWithPerson,
   teamTalkOpen,
   teamTalkOpenTo,
+  workspaceAdmin,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { servedTitle, topicHidden } from "../conversations/index.ts";
@@ -713,7 +714,8 @@ async function ownersInShare(
   const [row] = rowsOf<{ owners: boolean }>(
     await db.execute(sql`
       SELECT EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
-        WHERE m.workspace_id = ${workspaceId}::uuid AND m.role = 'owner'
+        WHERE m.workspace_id = ${workspaceId}::uuid
+          AND ${workspaceAdmin(db, sql`m.workspace_id`, sql`m.user_id`)}
           AND m.disabled_at IS NULL AND u.disabled_at IS NULL
           AND (${sessions.createdByUserId} = m.user_id
             OR ${sql.join(sharedWithPerson(sql`m.user_id`), sql` OR `)}))
