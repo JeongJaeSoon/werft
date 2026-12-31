@@ -1,6 +1,6 @@
 ---
 title: "API で最初のセッションまで"
-description: "curl でセッションを作り、回答を読み、承認し、閉じます。"
+description: "ローカル試験サーバーを立ち上げ、curl でセッションを作り、回答を読み、承認し、閉じます。"
 ---
 
 {/*
@@ -14,11 +14,11 @@ en and ja pages, and no comment may hold a star-slash.*/}
 
 ## 準備するもの
 
-`curl`、`jq`、`uuidgen` と Werft サーバーが必要です。サーバーがない場合は手順 1 でローカル試験サーバーを起動し、そのときは `git` と Docker も必要です（[準備するもの](/run-server/dev-server#必要なもの)）。
+`curl`、`jq`、`uuidgen` と Werft サーバーが必要です。サーバーがなければ、1 節でローカル試験サーバーを立ち上げます。その場合は `git`、Docker Engine 28 以上、Docker Compose 2.24.6 以上も必要で、`127.0.0.1` のポート 3000、5432、4566、3001 が空いている必要があります。試験サーバーはこのコンピューターにだけポートを開きます。
 
 ## 1. サーバーとキーを用意する [#server-and-key]
 
-**サーバーがない場合**は、リポジトリを取得してローカル試験サーバーを起動します。台本どおりに答える fake モデルを使うので、モデルのアカウントは要りません。初回はイメージをビルドするため数分かかります。
+**サーバーがない場合**は、リポジトリを取得してローカル試験サーバーを立ち上げます。台本どおりに答える fake モデルを使うので、モデルのアカウントは不要です。初回はイメージをビルドするため 10 分ほどかかることがあります。
 
 ```sh
 git clone https://github.com/JeongJaeSoon/werft.git
@@ -223,11 +223,23 @@ curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq -e '.admission_state == "closed"
 
 `closed` と出たら完了です。閉じたセッションにはメッセージを送れません（`409 SESSION_CLOSED`）。
 
-ローカル試験サーバーを使い終わったら停止します。そのサーバーの**すべてのデータ**が削除されます。
+ローカル試験サーバーを使い終えたら停止します。そのサーバーの**すべてのデータ**（セッション、保存した状態、API キー）が削除されます。データを残すには [`--keep-volumes`](#local-server) を付けます。
 
 ```bash
 scripts/local.sh down
 ```
+
+## ローカル試験サーバーを扱う [#local-server]
+
+| `scripts/local.sh …` | 内容 |
+| --- | --- |
+| `status` | 状態を表示します。`api`、`scheduler`、`reconciler` が running なら正常です |
+| `down --keep-volumes` | データを残して停止します。もう一度 `up --fake-model` で立ち上げると続きから使えます |
+| `reset --fake-model` | すべてのデータを削除して立ち上げ直します |
+
+<Callout type="warn" title="実際のモデルで立ち上げると費用がかかります">
+  `--fake-model` なしの `up` は実際の Claude を呼び出します。費用はセッションごとに 3 ドルで止まります。モデルのキーは、コンソールの**設定 > システム設定 > AI モデル**で、`anthropic` 接続の**API キーを設定**から入れます。シェルに `ANTHROPIC_API_KEY` があると、`up` がそのキーを保存して使います。
+</Callout>
 
 ## うまくいかないとき
 
@@ -238,9 +250,12 @@ scripts/local.sh down
 | `404 NOT_FOUND`（セッション作成） | エージェントの id が違うか、まだ公開していないエージェントです |
 | `409 AGENT_NOT_RUNNABLE` | エージェントは今仕事ができません。`agent_budget_zero` なら[月間予算](/usage-and-limits)を設定します |
 | `429`・`503` | `Retry-After` の秒数だけ待ち、同じ `Idempotency-Key` と本文で送り直します |
+| `Docker Engine … is too old` | Docker Engine を 28 以上に上げます |
+| `127.0.0.1 port(s) … already in use` | そのポートを使っているプログラムを終了します。`lsof -nP -iTCP:3000 -sTCP:LISTEN` で探せます |
+| Docker を再起動した後、試験サーバーが立ち上がらない | [復旧の手順](https://github.com/JeongJaeSoon/werft/blob/main/docs/quickstart.md#재부팅이나-docker-재시작-뒤)に従います |
 
-## 次のステップ
+## 次に読む
 
 - [API ガイド](/reference/api-guide): 認証と共通ルール、質問への回答、停止、push、成果物の取得
 - [セッションの状態と制御](/sessions/lifecycle): セッションとターンの状態、一時停止、終了
-- [イベントのストリーミング受信](/reference/api-guide#streaming): イベントの種類と再接続
+- [セルフホスティング](/run-server/self-hosting): 複数の人が使うサーバーを運用する

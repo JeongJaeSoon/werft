@@ -3,25 +3,13 @@ title: "내 앱에서 Werft 화면 부품 쓰기"
 description: "Werft 저장소 밖의 React 앱에 @werft-ai/ui tarball을 빌드해 설치하고 스타일·폰트·테마를 적용한다."
 ---
 
-Werft 저장소 밖의 React 앱에서 `@werft-ai/ui`를 쓰려면 tarball로 빌드해 설치한 뒤 스타일, 폰트, 어두운 테마를 적용한다.
+`@werft-ai/ui`는 Werft 웹 콘솔의 화면 부품이다. 레지스트리에 게시하지 않았으므로 Werft 저장소에서 tarball을 빌드해 설치한다. 전달받은 상태를 그리기만 하고, API를 부르거나 권한을 판정하지 않는다.
 
-## 패키지 범위와 라이선스
-
-`@werft-ai/ui`는 Werft 웹 콘솔의 화면 부품이다. 디자인 토큰, Tailwind v4 토큰 연결, `Button`·`Dialog` 같은 기본 컴포넌트, `ConfirmDialog`·`EmptyState` 같은 패턴 컴포넌트가 들어 있다.
-
-전달받은 상태를 그리기만 하고, API를 부르거나 권한을 판정하지 않는다. API 요청과 세션 블록을 맡는 `@werft-ai/react`는 저장소 내부용이라 외부 앱에 설치할 수 없다.
-
-<Callout type="warn">
-`@werft-ai/ui`는 아직 레지스트리에 게시되지 않았다(`private`, 버전 `0.0.0`). 저장소에서 직접 빌드한 tarball로만 설치할 수 있다.
-</Callout>
-
-<Callout type="info">
-이 저장소는 PolyForm Small Business License 1.0.0을 따르는 source-available 저장소이며, 빌드된 패키지에도 `LICENSE`와 `LICENSE-FREEE.md`가 포함된다. 직원·독립 계약자 100명 미만이고 직전 과세연도 총매출이 100만 달러(2019년 기준, 물가 보정) 미만인 회사는 무료로 쓸 수 있다(회사를 지배하거나 회사가 지배하는 조직, 같은 지배를 받는 조직을 합쳐서 센다). 그보다 큰 회사는 상용 라이선스가 필요하다. 예외로 freee K.K.와 freee K.K.가 지배하는 조직은 직원 수·매출과 관계없이 자사 내부 업무용으로 사용·복사·수정할 수 있다(직원과 freee를 대신해 일하는 계약자 포함). 판매하거나 제3자에게 제품·서비스로 제공하는 것은 포함되지 않으며, 다른 회사에는 적용되지 않는다([LICENSE-FREEE.md](https://github.com/JeongJaeSoon/werft/blob/main/LICENSE-FREEE.md)). 문의: jaesoon@94soon.dev
+<Callout type="warn" title="큰 회사는 상용 라이선스가 필요하다">
+  직원과 독립 계약자가 100명 미만이고 직전 과세연도 총매출이 100만 달러(2019년 기준, 물가 보정) 미만인 회사만 무료다. 지배 관계에 있는 조직은 합쳐서 센다. 조건은 [LICENSE](https://github.com/JeongJaeSoon/werft/blob/main/LICENSE), freee K.K.의 예외는 [LICENSE-FREEE.md](https://github.com/JeongJaeSoon/werft/blob/main/LICENSE-FREEE.md)에 있다. 문의: jaesoon@94soon.dev
 </Callout>
 
 ## tarball 빌드하고 설치하기
-
-외부 앱에 Tailwind CSS가 없어도 된다.
 
 1. Werft 저장소 루트에서 패키지를 빌드하고 tarball로 묶는다. 저장소가 고정한 Bun `1.4.5`(루트 `package.json`의 `packageManager`)와 `npm`이 필요하다.
 
@@ -31,7 +19,7 @@ bun run --cwd packages/ui build:package
 npm pack ./packages/ui/dist
 ```
 
-`build:package`는 `packages/ui/dist`에 JavaScript, 타입 선언, CSS, 배포용 `package.json`, `LICENSE`, `LICENSE-FREEE.md`를 만든다. `npm pack`은 현재 디렉터리에 `werft-ai-ui-<버전>.tgz`를 만든다(버전은 `packages/ui/package.json`의 `version`).
+`werft-ai-ui-<버전>.tgz`가 지금 폴더에 생긴다.
 
 2. React 앱에서 peer dependency(`react`, `react-dom` `^19.3.0`)를 맞추고 tarball을 설치한다. 앱이 없다면 `npm create vite@latest my-app -- --template react-ts`로 먼저 만든다.
 
@@ -40,8 +28,6 @@ npm install react@^19.3.0 react-dom@^19.3.0
 npm install /path/to/werft/werft-ai-ui-0.0.0.tgz
 ```
 
-Radix UI, `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`는 함께 설치된다.
-
 3. 앱 진입점에서 `styles.css`를 한 번 가져오고 컴포넌트를 쓴다.
 
 ```tsx title="src/main.tsx"
@@ -49,15 +35,13 @@ import "@werft-ai/ui/styles.css";
 import { Button, Card } from "@werft-ai/ui";
 ```
 
+앱에 Tailwind CSS가 없어도 된다.
+
 ## 스타일과 Tailwind v4
 
-`styles.css`에는 디자인 토큰, 키트 요소 규칙, 키트가 쓰는 유틸리티 클래스가 모두 들어 있다. Tailwind의 전역 리셋(preflight)은 없다. 전역 규칙은 모든 요소의 기본 `border-color`를 `--werft-color-border`로 정하는 것 하나이며, `border-width`와 `border-style`만 주고 색을 생략한 요소에 적용된다.
+`styles.css`에는 Tailwind의 전역 리셋이 없다. 다만 모든 요소의 기본 `border-color`를 정하므로, 색 없이 테두리를 준 요소의 색이 바뀐다.
 
-테두리, margin, 버튼 배경, 링크 밑줄의 리셋은 키트 요소와 그 안쪽에만 specificity 0으로 걸린다. 키트 안에 넣은 앱 마크업에서도 브라우저 기본 margin과 밑줄이 없어진다.
-
-### Tailwind v4 앱에서 유틸리티 이름 쓰기
-
-앱 마크업에서도 `bg-primary`, `text-control`, `rounded-control` 같은 키트 유틸리티 이름을 쓰려면 앱 CSS에서 `styles.css` 뒤에 `theme.css`를 가져온다. `node_modules`를 `@source`로 스캔할 필요는 없다.
+앱 마크업에서도 `bg-primary`, `text-control`, `rounded-control` 같은 키트 유틸리티 이름을 쓰려면 앱 CSS에서 `styles.css` 뒤에 `theme.css`를 가져온다.
 
 ```css title="src/index.css"
 @import "tailwindcss";
@@ -67,9 +51,7 @@ import { Button, Card } from "@werft-ai/ui";
 
 ## 폰트 설정
 
-패키지에는 폰트 파일이 없다. `--werft-font-sans`(Geist, Pretendard Variable 순)와 `--werft-font-mono`(Geist Mono 시작) 변수가 있지만, `styles.css`는 이 변수를 `werft-*` 요소에만 적용한다.
-
-버튼이나 세그먼트 컨트롤은 앱 글꼴을 물려받으므로, `body`에 글꼴을 지정하지 않으면 브라우저 기본 글꼴(대개 serif)로 그려진다. 앱 CSS에 아래 한 줄을 넣으면 폰트를 따로 로드하지 않아도 시스템 폰트로 나온다.
+패키지에는 폰트 파일이 없다. `body`에 글꼴을 정하지 않으면 버튼이 브라우저 기본 글꼴로 나오므로 아래 한 줄을 넣는다.
 
 ```css title="src/app.css"
 body { font-family: var(--werft-font-sans); }
@@ -93,20 +75,11 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 document.documentElement.dataset.theme = "dark";
 ```
 
-Tailwind의 `dark:` variant는 `data-theme` 전환을 감지하지 못하므로 컴포넌트는 쓰지 않는다. 앱 CSS에서도 `var(--werft-color-…)` 토큰을 쓰면 두 방식 모두 따라간다.
-
-`tokens.css`와 `styles.css`의 규칙은 `@layer werft` 안에 있고, 이 레이어는 Tailwind의 `utilities` 뒤에 온다. 그래서 다음과 같이 동작한다.
-
-- `ConfirmDialog`, `DestructiveActionDialog`, `EmptyState`, `ErrorState`, `Skeleton`처럼 `werft-*` 클래스로 그리는 컴포넌트는 `className`으로 넘긴 Tailwind 유틸리티가 같은 속성을 덮어쓰지 못한다.
-- 어떤 cascade layer에도 속하지 않은 앱 CSS는 `@layer werft`를 항상 이긴다. 키트 모양을 바꾸려면 layer 밖 앱 CSS로 덮어쓴다.
+부품의 모양을 바꾸려면 cascade layer 밖의 앱 CSS로 덮어쓴다. `ConfirmDialog`, `DestructiveActionDialog`, `EmptyState`, `ErrorState`, `Skeleton`은 `className`에 넣은 Tailwind 유틸리티로 바뀌지 않는다. 앱 CSS의 색도 `var(--werft-color-…)`로 쓰면 테마를 따라간다.
 
 ## 표의 시각
 
-`TableTime`은 표 칸의 시각을 보는 사람 브라우저의 시간대로 적는다. 오늘이면 `오늘 13:52`, 어제면 `어제 17:31`, 그보다 앞이면 `12월 9일 09:02`다. 영어는 `Today 13:52`, `Yesterday 17:31`, `Dec 9, 09:02`, 일본어는 `今日 13:52`, `昨日 17:31`, `12月9日 9:02`다. 마우스를 올리거나 키보드로 닿거나 누르면 `5시간 전` 같은 상대 시각이 보이고, 어제나 그보다 앞이면 칸과 같은 말투로 적는다. 화면을 연 채 자정을 넘기면 `오늘`이 `어제`로 바뀐다.
-
-`RelativeTime`은 `12분 전`처럼 적고, 같은 방법으로 날짜와 시각을 보인다. 앱을 `<TimeDisplayProvider value="absolute">`로 감싸면 그 안의 `RelativeTime`이 모두 날짜와 시각을 적는다. `TableTime`은 이 값과 상관없이 늘 날짜와 시각이므로, 만료나 감사 기록처럼 정확한 때가 중요한 칸에 쓴다.
-
-같은 꼴의 글은 `formatTableDateTime(iso, locale, { now, timeZone })`으로 만든다. `now`를 넘겨야 오늘과 어제를 말로 적고, 빼면 늘 날짜를 적는다. `timeZone`을 빼면 브라우저의 시간대다. `formatTimestamp`, `formatRelativeTime`, `formatExactTime`도 브라우저의 시간대로 적고, `formatExactTime`은 끝에 그날의 offset(`GMT+9`, `GMT-5`)을 붙인다.
+`TableTime`은 늘 날짜와 시각을, `RelativeTime`은 `12분 전` 같은 상대 시각을 보인다. 만료나 감사 기록처럼 정확한 때가 중요한 칸에는 `TableTime`을 쓴다. 둘 다 보는 사람 브라우저의 시간대를 따른다. 같은 꼴의 글만 필요하면 `formatTableDateTime(iso, locale, { now, timeZone })`을 쓴다.
 
 ## 가져올 수 있는 경로
 

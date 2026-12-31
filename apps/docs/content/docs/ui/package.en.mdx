@@ -3,25 +3,13 @@ title: "Use Werft screen components in your app"
 description: "Build and install the @werft-ai/ui tarball in a React app outside the Werft repository, and configure styles, fonts, and themes."
 ---
 
-To use `@werft-ai/ui` in a React app outside the Werft repository, build and install it as a tarball, then set up its styles, fonts, and dark theme.
+`@werft-ai/ui` holds the UI parts of the Werft web console. It is not published to a registry, so build a tarball in the Werft repository and install that. It only renders the state you pass in; it does not call the API or decide permissions.
 
-## Package scope and license
-
-`@werft-ai/ui` is the set of UI parts behind the Werft web console. It has design tokens, Tailwind v4 token mappings, basic components such as `Button` and `Dialog`, and pattern components such as `ConfirmDialog` and `EmptyState`.
-
-It only renders the state passed into it, and does not call the API or make permission decisions. `@werft-ai/react`, which handles API requests and session blocks, is internal to the repository and cannot be installed in external apps.
-
-<Callout type="warn">
-`@werft-ai/ui` is not published to a registry yet (`private`, version `0.0.0`). You can only install a tarball built in the repository.
-</Callout>
-
-<Callout type="info">
-This repository is source-available under the PolyForm Small Business License 1.0.0, and the built package carries the repository's `LICENSE` and `LICENSE-FREEE.md`. A company with fewer than 100 employees and independent contractors and less than USD 1,000,000 (2019, adjusted for inflation) total revenue in the prior tax year may use it free of charge, counting every organization that controls it, is controlled by it, or is under common control with it; a larger company needs a commercial license. The one exception: freee K.K. and organizations it controls may use, copy and modify it for their own internal business operations, regardless of their number of workers or revenue (including use by their employees and by contractors working on their behalf). This does not cover selling it or offering it to third parties as a product or service, and no other company receives this permission ([LICENSE-FREEE.md](https://github.com/JeongJaeSoon/werft/blob/main/LICENSE-FREEE.md)). Inquiries: jaesoon@94soon.dev
+<Callout type="warn" title="Larger companies need a commercial license">
+  It is free only for companies with fewer than 100 employees and independent contractors and less than USD 1,000,000 (2019, adjusted for inflation) in total revenue in the prior tax year. Organizations under common control count together. The terms are in [LICENSE](https://github.com/JeongJaeSoon/werft/blob/main/LICENSE), and the exception for freee K.K. is in [LICENSE-FREEE.md](https://github.com/JeongJaeSoon/werft/blob/main/LICENSE-FREEE.md). Contact: jaesoon@94soon.dev
 </Callout>
 
 ## Build and install the tarball
-
-Your app does not need Tailwind CSS.
 
 1. Build and pack the package from the Werft repository root. You need Bun `1.4.5` (pinned in the root `package.json` `packageManager`) and `npm`.
 
@@ -31,7 +19,7 @@ bun run --cwd packages/ui build:package
 npm pack ./packages/ui/dist
 ```
 
-`build:package` writes JavaScript, type declarations, CSS, a distribution `package.json`, `LICENSE`, and `LICENSE-FREEE.md` to `packages/ui/dist`. `npm pack` creates `werft-ai-ui-<version>.tgz` in the current directory (`version` is the one in `packages/ui/package.json`).
+This creates `werft-ai-ui-<version>.tgz` in the current folder.
 
 2. In your React app, install the peer dependencies (`react` and `react-dom` `^19.3.0`) and the tarball. If you do not have an app yet, create one with `npm create vite@latest my-app -- --template react-ts`.
 
@@ -40,8 +28,6 @@ npm install react@^19.3.0 react-dom@^19.3.0
 npm install /path/to/werft/werft-ai-ui-0.0.0.tgz
 ```
 
-Radix UI, `class-variance-authority`, `clsx`, `tailwind-merge`, and `lucide-react` are installed along with it.
-
 3. Import `styles.css` once in your app entry point and use the components.
 
 ```tsx title="src/main.tsx"
@@ -49,15 +35,13 @@ import "@werft-ai/ui/styles.css";
 import { Button, Card } from "@werft-ai/ui";
 ```
 
+Your app does not need Tailwind CSS.
+
 ## Styles and Tailwind v4
 
-`styles.css` holds the design tokens, the kit's element rules, and every utility class the kit uses. It leaves out Tailwind's global reset (preflight). Its only global rule sets the default `border-color` of all elements to `--werft-color-border`, which affects elements that set `border-width` and `border-style` without a color.
+`styles.css` leaves out Tailwind's global reset. It does set the default `border-color` of every element, so elements with a border but no color change color.
 
-Resets for borders, margins, button backgrounds, and link underlines apply only to kit elements and what is inside them, at zero specificity. App markup placed inside a kit component also loses the browser's default margins and underlines.
-
-### Using kit utilities in Tailwind v4 apps
-
-To use kit utility names such as `bg-primary`, `text-control`, and `rounded-control` in your own markup, import `theme.css` after `styles.css` in your app stylesheet. You do not need to scan `node_modules` with `@source`.
+To use kit utility names such as `bg-primary`, `text-control`, and `rounded-control` in your own markup, import `theme.css` after `styles.css` in your app stylesheet.
 
 ```css title="src/index.css"
 @import "tailwindcss";
@@ -67,9 +51,7 @@ To use kit utility names such as `bg-primary`, `text-control`, and `rounded-cont
 
 ## Fonts
 
-The package ships no font files. `--werft-font-sans` (Geist, then Pretendard Variable) and `--werft-font-mono` (starting with Geist Mono) are defined, but `styles.css` applies them only to `werft-*` elements.
-
-Buttons and segmented controls inherit the app font, so without a font on `body` they use the browser default (usually a serif). Add this line to your app CSS, and text uses system fonts even if you load no font.
+The package ships no font files. Without a font on `body`, buttons use the browser's default font, so add this line.
 
 ```css title="src/app.css"
 body { font-family: var(--werft-font-sans); }
@@ -93,20 +75,11 @@ The default theme is light, and it turns dark when the OS setting is dark (`pref
 document.documentElement.dataset.theme = "dark";
 ```
 
-Tailwind's `dark:` variant does not notice `data-theme`, so the components do not use it. Use `var(--werft-color-…)` tokens in your app CSS too, and both ways work.
-
-Rules from `tokens.css` and `styles.css` live in `@layer werft`, which comes after Tailwind's `utilities` layer. As a result:
-
-- Components styled with `werft-*` classes (`ConfirmDialog`, `DestructiveActionDialog`, `EmptyState`, `ErrorState`, `Skeleton`) ignore conflicting Tailwind utilities passed through `className`.
-- Unlayered app CSS always wins over `@layer werft`. Override kit styles with unlayered rules in your app stylesheet.
+To change how a part looks, override it with app CSS outside any cascade layer. Tailwind utilities passed in `className` do not change `ConfirmDialog`, `DestructiveActionDialog`, `EmptyState`, `ErrorState` or `Skeleton`. Colors in your own CSS follow the theme when you use `var(--werft-color-…)`.
 
 ## Times in tables
 
-`TableTime` writes the time in a table cell in the reader's browser time zone. Today reads `Today 13:52`, yesterday `Yesterday 17:31`, and anything older `Dec 9, 09:02`. Korean reads `오늘 13:52`, `어제 17:31`, `12월 9일 09:02`, and Japanese `今日 13:52`, `昨日 17:31`, `12月9日 9:02`. Hovering, tapping or reaching the time with the keyboard shows the relative time, such as `5 hr ago`; for yesterday and older times, it uses the same wording as the cell. When a screen stays open past midnight, `Today` turns into `Yesterday`.
-
-`RelativeTime` reads `12 min ago` and shows the date and time the same way. Wrap the app in `<TimeDisplayProvider value="absolute">` to make every `RelativeTime` inside it show the date and time instead. `TableTime` ignores this value and always shows the date and time, so use it where the exact moment matters, such as an expiry or an audit record.
-
-For the same wording elsewhere, use `formatTableDateTime(iso, locale, { now, timeZone })`. Only with `now` does it name today and yesterday; without it, every time gets a date. `timeZone` defaults to the browser's time zone. `formatTimestamp`, `formatRelativeTime` and `formatExactTime` also write times in the browser's time zone, and `formatExactTime` ends with that day's offset (`GMT+9`, `GMT-5`).
+`TableTime` always shows the date and time, and `RelativeTime` shows a relative time such as `12 min ago`. Use `TableTime` where the exact moment matters, such as an expiry or an audit record. Both follow the reader's browser time zone. If you only need the text, use `formatTableDateTime(iso, locale, { now, timeZone })`.
 
 ## Import paths
 

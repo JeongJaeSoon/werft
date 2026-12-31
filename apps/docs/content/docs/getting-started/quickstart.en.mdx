@@ -1,6 +1,6 @@
 ---
 title: "Your first session with the API"
-description: "Create a session, read the answer, approve a request, and close the session with curl."
+description: "Start a local trial server, then use curl to create a session, read the answer, approve a request and close it."
 ---
 
 {/*
@@ -14,11 +14,11 @@ Take one session from start to finish with nothing but `curl`: create it, read t
 
 ## Prerequisites
 
-You need `curl`, `jq`, `uuidgen`, and a Werft server. If you have no server, step 1 starts a local trial server, which also needs `git` and Docker ([requirements](/run-server/dev-server#prerequisites)).
+You need `curl`, `jq`, `uuidgen` and a Werft server. If you have no server, start a local trial server in step 1. That also takes `git`, Docker Engine 28 or later and Docker Compose 2.24.6 or later, with ports 3000, 5432, 4566 and 3001 free on `127.0.0.1`. The trial server opens ports on this computer only.
 
 ## 1. Get a server and a key [#server-and-key]
 
-**If you have no server**, clone the repository and start the local trial server. It uses a fake model that answers from a script, so you need no model account. The first run builds the images and takes a few minutes.
+**If you have no server**, get the repository and start a local trial server. It uses a fake model that answers from a script, so you need no model account. The first run builds images and can take about 10 minutes.
 
 ```sh
 git clone https://github.com/JeongJaeSoon/werft.git
@@ -223,11 +223,23 @@ curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq -e '.admission_state == "closed"
 
 You are done when you see `closed`. A closed session takes no more messages (`409 SESSION_CLOSED`).
 
-When you are finished with the local trial server, take it down. This deletes **all data** on that server.
+When you are done with the local trial server, take it down. This deletes **all data** on it: sessions, saved points and API keys. To keep the data, add [`--keep-volumes`](#local-server).
 
 ```bash
 scripts/local.sh down
 ```
+
+## Run the local trial server [#local-server]
+
+| `scripts/local.sh …` | What it does |
+| --- | --- |
+| `status` | Shows the status. `api`, `scheduler` and `reconciler` should be running |
+| `down --keep-volumes` | Stops it and keeps the data. Start it again with `up --fake-model` to carry on |
+| `reset --fake-model` | Deletes all data and starts fresh |
+
+<Callout type="warn" title="Running with a real model costs money">
+  `up` without `--fake-model` calls the real Claude. Each session stops at 3 US dollars. Enter the model key in the console under **Settings > System > AI models**, with **Set API key** on the `anthropic` connection. If your shell has `ANTHROPIC_API_KEY`, `up` stores and uses that key.
+</Callout>
 
 ## Troubleshooting
 
@@ -238,9 +250,12 @@ scripts/local.sh down
 | `404 NOT_FOUND` (creating a session) | The agent id is wrong, or the agent is not published yet |
 | `409 AGENT_NOT_RUNNABLE` | The agent cannot work right now. If the reason is `agent_budget_zero`, set its [monthly budget](/usage-and-limits) |
 | `429`, `503` | Wait for the seconds in `Retry-After`, then send the same body with the same `Idempotency-Key` |
+| `Docker Engine … is too old` | Upgrade Docker Engine to 28 or later |
+| `127.0.0.1 port(s) … already in use` | Stop the program using that port. Find it with `lsof -nP -iTCP:3000 -sTCP:LISTEN` |
+| The trial server does not start after Docker restarts | Follow the [recovery steps](https://github.com/JeongJaeSoon/werft/blob/main/docs/quickstart.md#재부팅이나-docker-재시작-뒤) |
 
-## Next steps
+## Read next
 
 - [API guide](/reference/api-guide): authentication and common rules, answering questions, stopping work, push, and downloading outputs
 - [Session state and control](/sessions/lifecycle): session and turn states, pausing and ending
-- [Stream events](/reference/api-guide#streaming): event types and reconnecting
+- [Self-hosting](/run-server/self-hosting): run a server for many people
