@@ -182,7 +182,7 @@ SID=$(echo "$created" | jq -r .session_id)
 | 403 | `sessions:write` スコープ不足 |
 | 403 `GITHUB_REFUSED` | `repository_id` がエージェント許可一覧またはワークスペース上限外（`reason_code: repository_not_allowed`） |
 | 404 | エージェントがない、公開前のエージェント、利用できない非公開エージェント、別のワークスペースのエージェント |
-| 409 `AGENT_NOT_RUNNABLE` | エージェントは今は作業できない。`details.reason_code` が `agent_budget_zero` なら月間予算が $0 です。オーナーが[予算を決める](/usage-and-limits#エージェントの月間予算を設定する)とすぐに作れます |
+| 409 `AGENT_NOT_RUNNABLE` | エージェントは今は作業できない。`details.reason_code` が `agent_budget_zero` なら月間予算が $0 です。オーナーが[予算を決める](/usage-and-limits#set-an-agents-monthly-budget)とすぐに作れます |
 | 409 `IDEMPOTENCY_CONFLICT` | 同じ `Idempotency-Key` で異なる本文を送信 |
 | 409 `AGENT_SETTINGS_UNAVAILABLE` | エージェントが使う接続が無効化済み、またはモデルが接続一覧から除外済み |
 | 413 | メッセージが 32,768 バイト超過（保存容量を超えた場合は `STORAGE_LIMIT_EXCEEDED`） |
@@ -304,7 +304,7 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}" | jq '{turn_id, status
 | 応答 | 原因と対処 |
 | --- | --- |
 | `409 SESSION_PAUSED` | セッション一時停止中 — 先に resume（[一時停止と再開](/sessions/lifecycle#pause-resume)） |
-| `409 RECOVERY_REQUIRED` | 復旧判断が必要（[7 節](#7-outcome_unknown-と-recovery_required-の復旧判断)） |
+| `409 RECOVERY_REQUIRED` | 復旧判断が必要（[7 節](#recovery)） |
 | `409 SESSION_CLOSING` · `SESSION_CLOSED` | クローズ中またはクローズ済み |
 | `409 CHECKPOINT_UNAVAILABLE` | checkpoint の問題（会話上限超過など）— 新規セッション開始 |
 | `409 SOURCE_DELETED` | Slack で削除された投稿を含むセッション — 新規セッション開始 |

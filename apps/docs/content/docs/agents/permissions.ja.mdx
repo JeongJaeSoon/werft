@@ -63,7 +63,7 @@ PR の承認とレビューの送信、リポジトリ設定とブランチ保�
 | ラップしたシェル | 新しいシェルを起動して行を渡す形 | 拒否 | 拒否 |
 | 日常のコマンド | 上のまとまりにかからない `git`・`gh`・`sed`・ファイルのコマンド・テスト・ビルド | 許可 | 分類器 |
 
-- **秘密値と見本ファイル**: まとまり 4・6 のうち Read でも止まる名前 (厳密一致の秘密 env ファイル、`.npmrc`・`.yarnrc.yml`・`.pypirc`・`.netrc`、`service-account*.json`) は確認なしで拒否されます。秘密 env ファイルの名前は `.env`、`.env.production`、`.env.prod`、`.env.staging`、`.env.stage`、`.env.development`、`.env.dev`、`.env.test`、`.env.testing`、`.env.live`、`.env.bak`、`.env.backup`、`.env.old`、`.env.local` と、`.env.` で始まり `.local` で終わる名前である (`.env.example.local` も含む)。見本は `.env.` で始まり `example`、`sample`、`template`、`dist` で終わる名前で (`.env.example`、`.env.prod.example`)、`auto` では人に尋ねません。見本と秘密値のファイルを一行に一緒に書くと拒否されます。
+- **秘密値と見本ファイル**: まとまり 4・6 のうち Read でも止まる名前 (厳密一致の秘密 env ファイル、`.npmrc`・`.yarnrc.yml`・`.pypirc`・`.netrc`、`service-account*.json`) は確認なしで拒否されます。秘密 env ファイルの名前は `.env`、`.env.production`、`.env.prod`、`.env.staging`、`.env.stage`、`.env.development`、`.env.dev`、`.env.test`、`.env.testing`、`.env.live`、`.env.bak`、`.env.backup`、`.env.old`、`.env.local` と、`.env.` で始まり `.local` で終わる名前である (`.env.example.local` も含む)。見本は `.env.` で始まり `example`、`sample`、`template`、`dist` で終わる名前で (`.env.example`、`.env.sample`、`.env.template`、`.env.dist`、`.env.prod.example`)、`auto` では人に尋ねません。見本と秘密値のファイルを一行に一緒に書くと拒否されます。
 - 別のフォルダやリポジトリを指すコマンドと、`bash -c` のようにラップしたシェルは避けます。コマンドを直接実行すれば（`make test`）拒否されません。
 
 <details>
@@ -92,7 +92,7 @@ PR の承認とレビューの送信、リポジトリ設定とブランチ保�
 
 </details>
 
-## 承認: 人だけが答える
+## 承認: 人だけが答える [#approval-only-a-person-answers]
 
 | セッションの種類 | 権限リクエスト・質問への回答と PR 承認ができる人 |
 | --- | --- |

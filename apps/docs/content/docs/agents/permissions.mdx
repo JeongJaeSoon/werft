@@ -63,7 +63,7 @@ PR 승인과 리뷰 제출, 저장소 설정과 브랜치 보호 변경, 저장�
 | 감싼 셸 | 셸을 새로 띄워 줄을 넘기는 꼴 | 거절 | 거절 |
 | 일상 명령 | 위 묶음에 걸리지 않는 `git`·`gh`·`sed`·파일 명령·시험·빌드 | 허용 | 분류기 |
 
-- **비밀·견본 파일**: 묶음 4·6 중 Read에서도 막힌 파일(정확한 이름의 비밀 env 파일, `.npmrc`·`.yarnrc.yml`·`.pypirc`·`.netrc`, `service-account*.json`)은 묻지 않고 거절된다. 비밀 env 파일의 이름은 `.env`, `.env.production`, `.env.prod`, `.env.staging`, `.env.stage`, `.env.development`, `.env.dev`, `.env.test`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, `.env.local`, 그리고 `.env.`로 시작해 `.local`로 끝나는 이름이다(`.env.example.local`도 든다). 견본은 `.env.`로 시작해 `example`, `sample`, `template`, `dist`로 끝나는 이름이고(`.env.example`, `.env.prod.example`), `auto`에서 사람에게 묻지 않는다. 다른 모드에서는 둘 다 사람에게 묻는다.
+- **비밀·견본 파일**: 묶음 4·6 중 Read에서도 막힌 파일(정확한 이름의 비밀 env 파일, `.npmrc`·`.yarnrc.yml`·`.pypirc`·`.netrc`, `service-account*.json`)은 묻지 않고 거절된다. 비밀 env 파일의 이름은 `.env`, `.env.production`, `.env.prod`, `.env.staging`, `.env.stage`, `.env.development`, `.env.dev`, `.env.test`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, `.env.local`, 그리고 `.env.`로 시작해 `.local`로 끝나는 이름이다(`.env.example.local`도 든다). 견본은 `.env.`로 시작해 `example`, `sample`, `template`, `dist`로 끝나는 이름이고(`.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.prod.example`), `auto`에서 사람에게 묻지 않는다. 다른 모드에서는 둘 다 사람에게 묻는다.
 - 다른 폴더나 저장소를 가리키는 명령과 `bash -c`처럼 감싼 셸은 피한다. 명령을 직접 실행하면(`make test`) 거절되지 않는다.
 
 <details>
@@ -92,7 +92,7 @@ PR 승인과 리뷰 제출, 저장소 설정과 브랜치 보호 변경, 저장�
 
 </details>
 
-## 승인: 사람만 답한다
+## 승인: 사람만 답한다 [#approval-only-a-person-answers]
 
 | 세션 종류 | 권한 요청·질문에 답하고 PR을 승인할 수 있는 사람 |
 | --- | --- |

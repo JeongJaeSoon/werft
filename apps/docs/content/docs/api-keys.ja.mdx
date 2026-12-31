@@ -32,7 +32,7 @@ API キーは `/v1` セッション API を呼ぶ Bearer トークンです。**
 
 PR は、セッションを作ったキーの `sessions:write` か、共有範囲内にある別のキーの `sessions:read` と `sessions:approve` で開きます。個人キーで書けるのは、作った人が Web で書ける PR だけです。作った人がゲストか、メンバーと確認できない場合、メンバーの作業にあたるセッションの PR は拒否されます（`member_approval_only`）。
 
-## 1. API キーを発行する
+## 1. API キーを発行する [#issue-an-api-key]
 
 1. **アカウント › 個人 API キー**で作ります。エージェントキーは、オーナーかそのエージェントの管理者がコンソールか `POST /v1/api-keys` で作ります。
 2. 作業に必要な scope だけを選びます。セッションを動かすには `sessions:read`、`sessions:write`、`sessions:control` が必要です。

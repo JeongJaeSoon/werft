@@ -5,7 +5,7 @@ description: "Invite members, change their roles, remove them, and run teams."
 
 An owner creates an invite link and passes it on, and whoever opens it becomes a member. Create teams to look after the agents people share. To remove someone, **disable** them. All of this is on the console's **Members** screen and cannot be done with an API key.
 
-## Creating an invite link
+## Creating an invite link [#creating-an-invite-link]
 
 1. On the **Members** screen of the web console, click **Invite**.
 2. Enter the email address and role (`owner` or `member`), then click **Create invite link**.
@@ -29,7 +29,7 @@ The link is shown only once, right after you create it (the response is `Cache-C
 
 When `CONSOLE_ORIGIN` is unset, append `accept_path` directly to the console's origin (`scheme://host[:port]`, for example `https://console.example.com`). Appending it to a subpage URL such as `…/members` will not open the accept screen.
 
-## Accepting an invite
+## Accepting an invite [#accepting-an-invite]
 
 1. Open the link you received.
 2. If you are new, choose **No, I am new here** and enter a password (12 or more characters) and your name. If you have an account, choose **Yes, I have an account** and enter its password.

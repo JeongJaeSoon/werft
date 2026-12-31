@@ -7,7 +7,7 @@ Outside access is blocked by default. It opens when a workspace owner adds the a
 
 Some addresses open without being in this table: [public package downloads](/agents/web-reading#package-registries), [public web read](/agents/web-reading#public-web-read), [addresses registered with a secret](/agents/secrets#api-connections), the addresses of connected models, repositories and MCP servers, and the [GitHub API](/integrations/github-work#session-github).
 
-## Add and remove allowed addresses
+## Add and remove allowed addresses [#add-and-remove-allowed-addresses]
 
 <Callout type="warn" title="An internal address is open to the agent with no checks">
   There are no credentials and no request checks. Make sure the address is safe to open first. A plain-text port such as 80 opens unencrypted.
@@ -94,7 +94,7 @@ Agent managers can also ask under **Website access > Access log** on the agent's
 2. Choose the scope (the agents that asked, or the whole workspace) and click **Allow**. Check the methods under **Advanced**: the refused ones may be chosen already.
 3. To decline, write a reason and click **Decline**. The people who asked, and the agent's managers and team members, see the reason.
 
-## Check refused addresses
+## Check refused addresses [#check-refused-addresses]
 
 Reached and refused addresses are kept in the **Access log**. Owners see all of them under **Settings > System > Website access**. Agent managers and team members see an agent's own on its **Website access** page. API keys cannot read them.
 

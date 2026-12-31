@@ -9,7 +9,7 @@ To remove one message, delete it in Slack. To remove a whole conversation, [hide
 
 Werft does not train any AI model on messages it reads in Slack. Agents call models with your organization's connected model key, and messages sent to the model follow that provider's data policy.
 
-## Messages it reads
+## Messages it reads [#messages-it-reads]
 
 - **Requests to the agent**: Messages mentioning the agent, DMs to an agent with **One-to-one conversations** on, and replies in threads tied to an agent session become work requests (session input).
 - **Channel messages without a mention**: while [**Propose first**](/autonomy/proposals) is on, or a new agent is listening through its first day, messages in channels where **Listens to** is **Every message** are held briefly to judge whether to answer. Even with it off, replies in threads the agent recently spoke in are held.

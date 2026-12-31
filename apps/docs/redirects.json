@@ -1441,7 +1441,13 @@
       "/my-account#unlink": ["unlink"],
       "/integrations/github-work#code-channel": ["code-channel"],
       "/integrations/github-work#pull-request-tab": ["pull-request-tab"],
-      "/integrations/slack-use#에이전트-부르기": ["시작하기-전에"],
+      "/integrations/slack-use#call-an-agent": [
+        "시작하기-전에",
+        "before-you-begin",
+        "始める前に",
+        "에이전트-부르기",
+        "エージェントを呼ぶ"
+      ],
       "/integrations/slack-use#app-home": ["starter-questions"],
       "/integrations/slack#turn-on-off": [
         "켜고-끄기",
@@ -1452,9 +1458,7 @@
       "/integrations/slack#first-posts": [
         "channel-introduction",
         "publish-notice"
-      ],
-      "/integrations/slack-use#call-an-agent": ["before-you-begin"],
-      "/integrations/slack-use#エージェントを呼ぶ": ["始める前に"]
+      ]
     }
   },
   "/integrations/slack": {
@@ -1649,9 +1653,15 @@
         "ワークスペースのオーナー申請を確認して決定する",
         "許可申請の応答エラーコード"
       ],
-      "/agents/network-access#허용-주소-추가하고-삭제하기": [
+      "/agents/network-access#add-and-remove-allowed-addresses": [
         "권한",
-        "주소-추가-오류-코드"
+        "주소-추가-오류-코드",
+        "permissions",
+        "error-codes-when-adding-an-address",
+        "権限",
+        "アドレス追加時のエラーコード",
+        "허용-주소-추가하고-삭제하기",
+        "許可するアドレスを追加削除する"
       ],
       "/agents/network-access#credential-addresses": ["cloud-internal"],
       "/agents/network-access#ask-under-an-answer": [
@@ -1661,25 +1671,15 @@
         "agent-admins-submit-an-allow-request",
         "エージェント管理者許可を申請する"
       ],
-      "/agents/network-access#막힌-주소-확인하기": [
-        "접속한-주소-확인하기",
-        "접속한-주소와-막힌-주소를-함께-읽기"
-      ],
-      "/agents/network-access#add-and-remove-allowed-addresses": [
-        "permissions",
-        "error-codes-when-adding-an-address"
-      ],
       "/agents/network-access#check-refused-addresses": [
+        "접속한-주소-확인하기",
+        "접속한-주소와-막힌-주소를-함께-읽기",
         "check-reached-addresses",
-        "read-reached-and-refused-addresses-together"
-      ],
-      "/agents/network-access#許可するアドレスを追加削除する": [
-        "権限",
-        "アドレス追加時のエラーコード"
-      ],
-      "/agents/network-access#拒否されたアドレスを確認する": [
+        "read-reached-and-refused-addresses-together",
         "接続したアドレスを確認する",
-        "接続したアドレスと拒否されたアドレスをまとめて読む"
+        "接続したアドレスと拒否されたアドレスをまとめて読む",
+        "막힌-주소-확인하기",
+        "拒否されたアドレスを確認する"
       ]
     }
   },
@@ -1767,11 +1767,13 @@
         "default-モードの動作",
         "auto-モードの動作"
       ],
-      "/agents/permissions#승인-사람만-답한다": ["답할-수-없는-때"],
       "/agents/permissions#approval-only-a-person-answers": [
-        "when-you-cannot-answer"
-      ],
-      "/agents/permissions#承認-人だけが答える": ["答えられないとき"]
+        "답할-수-없는-때",
+        "when-you-cannot-answer",
+        "答えられないとき",
+        "승인-사람만-답한다",
+        "承認-人だけが答える"
+      ]
     }
   },
   "/reference": {
@@ -1932,10 +1934,22 @@
   "/members": {
     "anchors": {
       "/my-account#login-sessions": ["login-sessions"],
-      "/members#초대-링크-만들기": ["초대-거두기"],
-      "/members#초대-수락하기": [
+      "/members#creating-an-invite-link": [
+        "초대-거두기",
+        "revoking-an-invite",
+        "招待を取り消す",
+        "초대-링크-만들기",
+        "招待リンクを作成する"
+      ],
+      "/members#accepting-an-invite": [
         "비밀번호로-수락하기",
-        "로그인-공급자로-수락하기"
+        "로그인-공급자로-수락하기",
+        "accepting-with-a-password",
+        "accepting-with-a-sign-in-provider",
+        "パスワードで承諾する",
+        "ログインプロバイダーで承諾する",
+        "초대-수락하기",
+        "招待を承諾する"
       ],
       "/members#change-role": [
         "역할-바꾸기와-비활성화",
@@ -1972,16 +1986,6 @@
         "내-이름과-사진",
         "your-name-and-photo",
         "自分の名前と写真"
-      ],
-      "/members#creating-an-invite-link": ["revoking-an-invite"],
-      "/members#accepting-an-invite": [
-        "accepting-with-a-password",
-        "accepting-with-a-sign-in-provider"
-      ],
-      "/members#招待リンクを作成する": ["招待を取り消す"],
-      "/members#招待を承諾する": [
-        "パスワードで承諾する",
-        "ログインプロバイダーで承諾する"
       ]
     }
   },
@@ -2033,7 +2037,7 @@
         "when-messages-are-refused-or-unhandled",
         "メッセージが拒否未処理になる場合"
       ],
-      "/reference/http-api": ["api"]
+      "/reference/api-guide": ["api"]
     }
   },
   "/integrations/slack-data": {
@@ -2042,12 +2046,12 @@
         "when-a-message-the-work-rests-on-is-deleted",
         "もとになった投稿が削除されたとき"
       ],
-      "/integrations/slack-data#읽는-글": ["다른-채널에서-읽은-글"],
       "/integrations/slack-data#messages-it-reads": [
-        "messages-read-in-other-channels"
-      ],
-      "/integrations/slack-data#読むメッセージ": [
-        "ほかのチャンネルで読んだ投稿"
+        "다른-채널에서-읽은-글",
+        "messages-read-in-other-channels",
+        "ほかのチャンネルで読んだ投稿",
+        "읽는-글",
+        "読むメッセージ"
       ]
     }
   },
@@ -2098,10 +2102,22 @@
         "ツールの利用",
         "エージェントの予算"
       ],
-      "/usage-and-limits#에이전트-월-예산-정하기": ["예산-정하기"],
-      "/usage-and-limits#세션-규칙-바꾸기": [
+      "/usage-and-limits#set-an-agents-monthly-budget": [
+        "예산-정하기",
+        "set-the-budget",
+        "予算を設定する",
+        "에이전트-월-예산-정하기",
+        "エージェントの月間予算を設定する"
+      ],
+      "/usage-and-limits#configure-session-rules": [
         "세션-비용과-토큰-한도-동작",
-        "먼저-내주는-기준과-대화-턴"
+        "먼저-내주는-기준과-대화-턴",
+        "session-cost-and-token-limit-behavior",
+        "give-way-threshold-and-conversation-turns",
+        "セッションの費用トークン上限の動作",
+        "先に譲る基準と会話のターン",
+        "세션-규칙-바꾸기",
+        "セッションルールを変更する"
       ],
       "/usage-and-limits#blocked": [
         "예산에-막혔을-때-403-budget_exceeded",
@@ -2112,16 +2128,6 @@
         "에이전트-예산-알림-80100",
         "agent-budget-alerts-80-and-100",
         "エージェントの予算アラート80100"
-      ],
-      "/usage-and-limits#set-an-agents-monthly-budget": ["set-the-budget"],
-      "/usage-and-limits#configure-session-rules": [
-        "session-cost-and-token-limit-behavior",
-        "give-way-threshold-and-conversation-turns"
-      ],
-      "/usage-and-limits#エージェントの月間予算を設定する": ["予算を設定する"],
-      "/usage-and-limits#セッションルールを変更する": [
-        "セッションの費用トークン上限の動作",
-        "先に譲る基準と会話のターン"
       ]
     }
   },
@@ -2158,25 +2164,23 @@
   },
   "/agents/create": {
     "anchors": {
-      "/agents/create#릴리스-만들기": [
+      "/agents/create#save-settings": [
         "설정-저장하기와-지금-설정으로-쓰기",
-        "목록과-상태-확인"
-      ],
-      "/sessions/repository-config": ["docker"],
-      "/agents/create#활성-release-변경과-턴-경계-전환": ["세션에-묶기"],
-      "/agents/create#create-a-release": [
+        "목록과-상태-확인",
         "save-settings-and-use-them-as-the-current-settings",
-        "list-and-check-status"
-      ],
-      "/agents/create#active-release-changes-at-turn-boundaries": [
-        "bind-to-a-session"
-      ],
-      "/agents/create#リリースの作成": [
+        "list-and-check-status",
         "設定の保存と現在の設定にする",
         "一覧と状態の確認"
       ],
-      "/agents/create#有効なリリースの変更とターン境界での切り替え": [
+      "/sessions/repository-config": ["docker"],
+      "/agents/create#settings-in-running-sessions": [
+        "세션에-묶기",
+        "bind-to-a-session",
         "セッションに紐付ける"
+      ],
+      "/agents/create#archive-an-agent": [
+        "에이전트-보관",
+        "エージェントの保管削除"
       ]
     }
   },
@@ -2192,15 +2196,11 @@
         "if-the-agent-uses-a-repository-put-its-rules-in-the-repository-file",
         "リポジトリを使うエージェントならルールはリポジトリのファイルに書く"
       ],
-      "/agents/instructions-and-roles#카드-수정과-버전-반영": [
+      "/agents/instructions-and-roles#edit-the-card": [
         "카드-필드",
-        "모델이-읽는-시스템-프롬프트"
-      ],
-      "/agents/instructions-and-roles#editing-cards-and-versions": [
+        "모델이-읽는-시스템-프롬프트",
         "card-fields",
-        "what-the-model-reads"
-      ],
-      "/agents/instructions-and-roles#カード修正とバージョン反映": [
+        "what-the-model-reads",
         "カードのフィールド",
         "モデルが読むシステムプロンプト"
       ]
@@ -2309,9 +2309,14 @@
   },
   "/api-keys": {
     "anchors": {
-      "/api-keys#1-api-키-발급하기": ["3-http-api로-키-확인하기"],
-      "/api-keys#1-issue-an-api-key": ["3-verify-a-key-with-the-http-api"],
-      "/api-keys#1-api-キーを発行する": ["3-http-api-でキーを確認する"]
+      "/api-keys#issue-an-api-key": [
+        "3-http-api로-키-확인하기",
+        "3-verify-a-key-with-the-http-api",
+        "3-http-api-でキーを確認する",
+        "1-api-키-발급하기",
+        "1-issue-an-api-key",
+        "1-api-キーを発行する"
+      ]
     }
   },
   "/autonomy/proposals": {
@@ -2408,21 +2413,19 @@
   },
   "/ui/package": {
     "anchors": {
-      "/ui/package#tarball-빌드하고-설치하기": ["패키지-범위와-라이선스"],
-      "/ui/package#스타일과-tailwind-v4": [
-        "tailwind-v4-앱에서-유틸리티-이름-쓰기"
-      ],
       "/ui/package#build-and-install-the-tarball": [
-        "package-scope-and-license"
+        "패키지-범위와-라이선스",
+        "package-scope-and-license",
+        "パッケージの範囲とライセンス",
+        "tarball-빌드하고-설치하기",
+        "tarball-をビルドしてインストールする"
       ],
       "/ui/package#styles-and-tailwind-v4": [
-        "using-kit-utilities-in-tailwind-v4-apps"
-      ],
-      "/ui/package#tarball-をビルドしてインストールする": [
-        "パッケージの範囲とライセンス"
-      ],
-      "/ui/package#スタイルと-tailwind-v4": [
-        "tailwind-v4-アプリでユーティリティ名を使う"
+        "tailwind-v4-앱에서-유틸리티-이름-쓰기",
+        "using-kit-utilities-in-tailwind-v4-apps",
+        "tailwind-v4-アプリでユーティリティ名を使う",
+        "스타일과-tailwind-v4",
+        "スタイルと-tailwind-v4"
       ]
     }
   }

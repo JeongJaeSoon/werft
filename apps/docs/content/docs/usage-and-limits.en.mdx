@@ -16,7 +16,7 @@ A new agent runs only after an owner sets its **monthly budget**. To keep one se
 | Every agent's budget | **Usage** › **Agent budgets** (`/operations/limits`) | Owners only. Anyone else who opens the address goes to **Cost** |
 | The most one of my sessions may use | **Usage** › **Cost** › the foot of **My usage** | Everyone |
 
-## Set an agent's monthly budget
+## Set an agent's monthly budget [#set-an-agents-monthly-budget]
 
 <Callout type="warn" title="An agent with a budget of $0 does not run for anyone">
   The budget is $0 until an owner sets it. Sessions, Slack mentions and DMs, API calls and routines are all held, and run as soon as it is set. The API answers `409 AGENT_NOT_RUNNABLE` (`reason_code: agent_budget_zero`).
@@ -47,7 +47,7 @@ Every model call of the agent counts. Calls on a connection that is not billed, 
 
 Werft tells the agent's home channel and lists it under Needs attention on **Overview**. With no home channel, or one shared with another organization, only Overview shows it. Slack threads never name amounts, and guests and people of other organizations are not told the reason.
 
-## Configure session rules
+## Configure session rules [#configure-session-rules]
 
 They apply to every workspace of the installation, and only owners can open them. Only the primary owner changes **Delete unused sessions**.
 

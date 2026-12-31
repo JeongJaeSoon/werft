@@ -63,7 +63,7 @@ The workspace policy divides non-auto-allowed calls into 19 groups and sets each
 | Wrapped shell | A shape that starts a new shell and hands it a line | refused | refused |
 | Routine commands | `git`, `gh`, `sed`, file commands, tests and builds that no group above catches | allowed | classifier |
 
-- **Secrets and samples**: In groups 4 and 6, files also blocked by Read (exact secret env files, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`) are refused without asking. The secret env names are `.env`, `.env.production`, `.env.prod`, `.env.staging`, `.env.stage`, `.env.development`, `.env.dev`, `.env.test`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, `.env.local`, and any name that starts with `.env.` and ends with `.local` (`.env.example.local` too). A sample is a name that starts with `.env.` and ends with `example`, `sample`, `template`, or `dist` (`.env.example`, `.env.prod.example`), and asks nobody in `auto`: a group 4 write goes through, and a line naming a sample in groups 7, 8, 9, and 17 goes to the classifier. A line that names a sample and a secret file together is refused.
+- **Secrets and samples**: In groups 4 and 6, files also blocked by Read (exact secret env files, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`) are refused without asking. The secret env names are `.env`, `.env.production`, `.env.prod`, `.env.staging`, `.env.stage`, `.env.development`, `.env.dev`, `.env.test`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, `.env.local`, and any name that starts with `.env.` and ends with `.local` (`.env.example.local` too). A sample is a name that starts with `.env.` and ends with `example`, `sample`, `template`, or `dist` (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.prod.example`), and asks nobody in `auto`: a group 4 write goes through, and a line naming a sample in groups 7, 8, 9, and 17 goes to the classifier. A line that names a sample and a secret file together is refused.
 - Avoid commands that point at another folder or repository, and wrapped shells such as `bash -c`. Run the command directly (`make test`) and it is not refused.
 
 <details>
@@ -92,7 +92,7 @@ The workspace policy divides non-auto-allowed calls into 19 groups and sets each
 
 </details>
 
-## Approval: only a person answers
+## Approval: only a person answers [#approval-only-a-person-answers]
 
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |

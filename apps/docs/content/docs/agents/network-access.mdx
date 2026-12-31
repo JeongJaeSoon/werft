@@ -7,7 +7,7 @@ description: "에이전트가 접속할 외부 주소를 열고 막으며, 막�
 
 이 표에 없어도 열리는 것은 [공개 패키지 받기](/agents/web-reading#package-registries), [공개 웹 읽기](/agents/web-reading#public-web-read), [비밀 값에 등록한 주소](/agents/secrets#api-connections), 연결한 모델·저장소·MCP 서버의 주소, [GitHub API](/integrations/github-work#session-github)다.
 
-## 허용 주소 추가하고 삭제하기
+## 허용 주소 추가하고 삭제하기 [#add-and-remove-allowed-addresses]
 
 <Callout type="warn" title="내부망 주소를 열면 에이전트가 검사 없이 접근한다">
   자격 증명도 요청 검사도 붙지 않는다. 허용해도 안전한 주소인지 먼저 확인한다. 80 같은 평문 포트는 암호화되지 않은 채 열린다.
@@ -94,7 +94,7 @@ GitHub에서 파일을 받는 주소(`codeload.github.com`, `*.githubusercontent
 2. 적용 범위(요청한 에이전트나 워크스페이스 전체)를 고르고 **허용하기**를 누른다. **고급**에서 여는 메서드를 확인한다. 막힌 메서드가 미리 골라져 있을 수 있다.
 3. 거절하려면 사유를 적고 **거절**을 누른다. 사유는 요청한 사람과 그 에이전트의 관리자, 팀 멤버에게 보인다.
 
-## 막힌 주소 확인하기
+## 막힌 주소 확인하기 [#check-refused-addresses]
 
 접속한 주소와 막힌 주소는 **접속 기록**에 남는다. 오너는 **설정 > 시스템 설정 > 외부 사이트 접속**에서 전체를, 에이전트 관리자와 팀 멤버는 에이전트의 **외부 사이트 접속** 화면에서 그 에이전트의 것을 본다. API 키로는 읽을 수 없다.
 

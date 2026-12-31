@@ -63,7 +63,7 @@ scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timest
 次のものを消すと、その記録が checkpoint bucket の `deletions/` に残ります。API は起動時、リクエストを受け付ける前にこの記録を読み、復元した DB に戻ってきた内容をもう一度消します。
 
 - エージェントのメモリ（エージェントがファイルを削除する、または人が[古いリビジョンの内容を消去する](/agents/memory#clear-old-revision)）
-- [削除したエージェント](/agents/create#エージェントの保管削除)のメモリ全体。エージェントを削除する前のバックアップなら、エージェントは元どおり存在し、メモリは空になります
+- [削除したエージェント](/agents/create#archive-an-agent)のメモリ全体。エージェントを削除する前のバックアップなら、エージェントは元どおり存在し、メモリは空になります
 - [未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)が完全削除したセッションの内容。復元直後は非表示にし、次の完全削除 job が残りを消します
 - Slack で削除されたメッセージのうち、Werft が保持していたもの
 - [コンソールで削除した会話](/hidden-conversations)。非表示にしたこと、元に戻したこと、予約した削除を取り消したことも記録が残り、復元した DB でもう一度適用します。この記録には選んだ理由も含まれます
