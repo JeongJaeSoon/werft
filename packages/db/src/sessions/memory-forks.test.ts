@@ -185,10 +185,11 @@ describe("the folders a conversation's turn reads of the posts it answers", () =
     }[],
     audience: SlackAudience = { kind: "channel", ...AT },
     asker: "user" | "agent" = "agent",
+    wokenFor?: "member" | "guest",
   ) => {
     const s = await scene();
     await s.channel(AT.channelId, audience);
-    const { turnId } = await conversationTurnOf(
+    const { turnId, scope } = await conversationTurnOf(
       db,
       { workspaceId: s.workspaceId, agentId: s.agentId, userId: s.maker },
       { teamId: AT.slackTeamId, channelId: AT.channelId },
@@ -205,6 +206,34 @@ describe("the folders a conversation's turn reads of the posts it answers", () =
       await client.query(
         "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, $2, $3, now())",
         [s.installationId, id, is],
+      );
+    }
+    if (wokenFor !== undefined) {
+      await client.query(
+        "INSERT INTO slack_people_kinds (installation_id, slack_user_id, kind, seen_at) VALUES ($1, 'U0WOKE', $2, now())",
+        [s.installationId, wokenFor],
+      );
+      await client.query(
+        "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, '1700000000.000100')",
+        [
+          scope.topic_id,
+          s.workspaceId,
+          s.agentId,
+          scope.conversation_id,
+          AT.slackTeamId,
+          AT.channelId,
+        ],
+      );
+      await client.query(
+        "INSERT INTO conversation_follow_ups (id, workspace_id, agent_id, conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id, source_ts, due_at, state, woken_turn_id, ended_at) VALUES ($1, $2, $3, $4, $5, $6, 'slack_user', 'U0WOKE', '1700000000.000100', now() + interval '1 minute', 'woken', $6, now())",
+        [
+          randomUUID(),
+          s.workspaceId,
+          s.agentId,
+          scope.conversation_id,
+          scope.topic_id,
+          turnId,
+        ],
       );
     }
     await db
@@ -247,6 +276,18 @@ describe("the folders a conversation's turn reads of the posts it answers", () =
     "are none in a members' channel when one is %s, asked by the %s",
     async (_what, asker, other) => {
       expect(await readsOf([member, other], undefined, asker)).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["the channel's", "member", ["everyone", "channel"]],
+    ["none", "guest", []],
+  ] as const)(
+    "are %s when a %s asked for what woke the turn",
+    async (_what, who, folders) => {
+      expect(await readsOf([member], undefined, "agent", who)).toEqual([
+        ...folders,
+      ]);
     },
   );
 
