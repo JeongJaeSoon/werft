@@ -114,7 +114,7 @@ When a routine reaches a call that needs approval, or a question, it is refused 
 
 Agent managers and owners can block a tool.
 
-- **MCP tools**: block them under **Tool access** of the [workspace MCP server](/agents/mcp-servers#workspace-mcp-servers). To block one agent only, use that agent's **MCP servers** page.
+- **MCP tools**: block them under **Tool access** of the [workspace MCP server](/agents/mcp-servers#common-mcp-servers). To block one agent only, use that agent's **MCP servers** page.
 - **Other tools**: there is no page for this yet. From a signed-in session, call `PUT /v1/agents/{id}/caller-limits` to add the tool to the caller limits. New input and pending approvals are then refused.
 
 <Callout type="warn" title="Caller limits do not cut off a running turn">

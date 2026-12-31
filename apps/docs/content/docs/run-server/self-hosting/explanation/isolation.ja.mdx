@@ -124,7 +124,7 @@ scheduler は `werft.egress-proxy=<installationId>` label が付いた稼働中�
 <a id="forward-proxy와-허용-목록" />
 ### forward proxy と許可リスト
 
-forward proxy（ポート `3128`）が API に問い合わせずに開く宛先は `WORKER_GATEWAY_URL` のホストとポート（値がないと proxy は起動を拒否します）と、値があるときの `TRACE_INGEST_URL` のホストとポートだけです。それ以外は API に問い合わせて開きます。根拠は、下記のワークスペースの許可するアドレス、ワークスペースオーナーが登録した [API 接続のアドレス](/agents/secrets#api-connection-addresses)、GitHub をオンにしたエージェントの [GitHub API](/integrations/github-work#session-github)、[公開 Web の読み取り](/agents/web-reading#public-web-read)です（既定値は[egress 設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)）。
+forward proxy（ポート `3128`）が API に問い合わせずに開く宛先は `WORKER_GATEWAY_URL` のホストとポート（値がないと proxy は起動を拒否します）と、値があるときの `TRACE_INGEST_URL` のホストとポートだけです。それ以外は API に問い合わせて開きます。根拠は、下記のワークスペースの許可するアドレス、ワークスペースオーナーが登録した [API 接続のアドレス](/agents/secrets#api-connections)、GitHub をオンにしたエージェントの [GitHub API](/integrations/github-work#session-github)、[公開 Web の読み取り](/agents/web-reading#public-web-read)です（既定値は[egress 設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)）。
 
 provider・リポジトリ・object store は credential route でだけ届き、それぞれ接続・リポジトリ・object store 設定に対する API の grant で開きます。コンソールはこれらを許可するアドレスとして受け付けません。proxy は自分のリストを持たず、表示のない grant は拒否します。すべての宛先で link-local（`169.254.0.0/16`・`fe80::/10`）、multicast、reserved、不許可な IPv4-mapped/NAT64 IPv6（`::ffff:a.b.c.d`・`64:ff9b::/96`）、`2000::/3` 外の IPv6（`2002::/16`・`2001::/23`・`fec0::/10`）、先頭 `0` の IPv4（`010.0.0.1`）を拒否し、API が IdP やモデルプロバイダーへ直接送る要求でも同じ判定を使います。リスト外は `403`、`/healthz` 以外の非 absolute-form 要求は `400`、DNS 失敗は `502`、DNS タイムアウトは `504` です。
 

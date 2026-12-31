@@ -289,7 +289,7 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 
 `abandon`과 `confirm_completed`에는 `target_turn_id`가 필수이며 다른 결정에 보내면 `400`이다. `abandon` receipt의 `result.resumable`이 `true`면 `resume`으로 이어 간다.
 
-레퍼런스: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery). 실행하는 예제는 [API 가이드](/reference/api-guide#7-outcome)에 있다.
+레퍼런스: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery). 실행하는 예제는 [API 가이드](/reference/api-guide#recovery)에 있다.
 
 Slack에서 연 세션은 결정 없이 14일이 지나거나 그 작업의 PR이 모두 닫히면 자동으로 닫힌다. 남은 작업 공간은 그 뒤 14일 동안만 보관한다(`workspace_retained_until`).
 

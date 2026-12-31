@@ -289,7 +289,7 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 
 `abandon` と `confirm_completed` には `target_turn_id` が必須で、他の判断に指定すると `400` になります。`abandon` の receipt で `result.resumable` が `true` なら `resume` で再開できます。
 
-リファレンス: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery)。実行できる例は [API ガイド](/reference/api-guide#7-outcome)にあります。
+リファレンス: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery)。実行できる例は [API ガイド](/reference/api-guide#recovery)にあります。
 
 Slack で開いたセッションは、判断がないまま 14 日たつか、その作業の PR がすべて閉じると自動で閉じます。残った作業スペースは、その後 14 日間だけ保管します（`workspace_retained_until`）。
 

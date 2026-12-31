@@ -273,7 +273,7 @@ You can roll back to `v0.8.0`. The new tables and columns stay, and ended connec
 
 #### Release that downloads old file contents of large repositories later [#큰-저장소의-옛-파일-내용을-나중에-받는-릴리스]
 
-From this release, a new session on a repository that GitHub says is 200 MB or larger starts with the commit history and the current files only. The contents of old files are downloaded from the repository when a command reads them ([Start on a large repository](/sessions/start#large-repository)). There is nothing to set and no database migration.
+From this release, a new session on a repository that GitHub says is 200 MB or larger starts with the commit history and the current files only. The contents of old files are downloaded from the repository when a command reads them ([Start on a large repository](/sessions/start#start-on-web)). There is nothing to set and no database migration.
 
 - **While you upgrade**: this happens only when both the control-host and the worker are new. While either one is `v0.8.0`, everything is downloaded first as before.
 - **When you roll back**: you can roll back to `v0.8.0`. This item does not change the format of checkpoints, but because of another change in this release, a saved session of an agent with GitHub on does not go on ([When you roll back to `v0.8.0`](#v080로-되돌릴-때)). `v0.8.0` may be unable to save a session on a large repository that was never saved before. Before you roll back, wait until the turns of such sessions end and are saved, or commit the changes to keep and push them.
@@ -1091,7 +1091,7 @@ Only an installation with a compose file it changed itself has something to do, 
 
 #### The release that deletes the memory of deleted agents [#삭제한-에이전트의-기억을-지우는-릴리스]
 
-Only an installation that has deleted agents before has something to do: see before the upgrade whether there is memory to keep. From this release on, deleting an agent also deletes its memory, at once and for good. The rules are under [Delete an agent](/agents/create#에이전트-보관). The memory of the agents you have now does not change.
+Only an installation that has deleted agents before has something to do: see before the upgrade whether there is memory to keep. From this release on, deleting an agent also deletes its memory, at once and for good. The rules are under [Delete an agent](/agents/create#archive-an-agent). The memory of the agents you have now does not change.
 
 **What is left of the memory of agents deleted earlier is deleted once during the upgrade, and cannot be brought back.** In earlier releases the memory stayed in the database after its agent was deleted, where neither the console nor the API could read it.
 

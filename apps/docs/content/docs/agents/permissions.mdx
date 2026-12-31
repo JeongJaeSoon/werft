@@ -114,7 +114,7 @@ PR 승인과 리뷰 제출, 저장소 설정과 브랜치 보호 변경, 저장�
 
 에이전트 관리자와 오너가 막는다.
 
-- **MCP 도구**: [워크스페이스 MCP 서버](/agents/mcp-servers#workspace-mcp-servers)의 **도구 권한**에서 차단한다. 에이전트 하나만 막으려면 그 에이전트의 **MCP 서버** 화면을 쓴다.
+- **MCP 도구**: [워크스페이스 MCP 서버](/agents/mcp-servers#common-mcp-servers)의 **도구 권한**에서 차단한다. 에이전트 하나만 막으려면 그 에이전트의 **MCP 서버** 화면을 쓴다.
 - **그 밖의 도구**: 화면은 아직 없다. 로그인한 세션으로 `PUT /v1/agents/{id}/caller-limits`를 불러 호출자 제한에 도구를 추가한다. 새 입력과 기다리던 승인이 거절된다.
 
 <Callout type="warn" title="호출자 제한은 이미 도는 턴을 끊지 못한다">

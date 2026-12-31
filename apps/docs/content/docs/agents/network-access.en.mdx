@@ -5,7 +5,7 @@ description: "Open and block the outside addresses an agent can reach, and reque
 
 Outside access is blocked by default. It opens when a workspace owner adds the address under **Settings > System > Website access**. Refused addresses appear under the session's answer, where you can ask to allow them.
 
-Some addresses open without being in this table: [public package downloads](/agents/web-reading#package-registries), [public web read](/agents/web-reading#public-web-read), [addresses registered with a secret](/agents/secrets#api-connection-addresses), the addresses of connected models, repositories and MCP servers, and the [GitHub API](/integrations/github-work#session-github).
+Some addresses open without being in this table: [public package downloads](/agents/web-reading#package-registries), [public web read](/agents/web-reading#public-web-read), [addresses registered with a secret](/agents/secrets#api-connections), the addresses of connected models, repositories and MCP servers, and the [GitHub API](/integrations/github-work#session-github).
 
 ## Add and remove allowed addresses
 
@@ -88,7 +88,7 @@ Refused addresses appear under the answer in the web session, with the reason. O
 
 Agent managers can also ask under **Website access > Access log** on the agent's page. Only an address this agent was refused can be asked for. Open requests are cancelled when the responsible team changes.
 
-### Workspace owners: review and decide requests [#workspace-admins-review-and-decide-requests]
+### Workspace owners: review and decide requests [#review-requests]
 
 1. Open the **Requests** tab on the Website access page.
 2. Choose the scope (the agents that asked, or the whole workspace) and click **Allow**. Check the methods under **Advanced**: the refused ones may be chosen already.

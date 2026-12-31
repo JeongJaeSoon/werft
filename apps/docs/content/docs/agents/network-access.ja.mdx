@@ -5,7 +5,7 @@ description: "エージェントが接続する外部アドレスを許可・遮
 
 外部への接続は初期状態でブロックされています。ワークスペースオーナーが**設定 > システム設定 > 外部サイトへのアクセス**にアドレスを追加すると開きます。拒否されたアドレスはセッションの返答の下に表示され、そこで許可を申請できます。
 
-この表になくても開くのは、[公開パッケージの取得](/agents/web-reading#package-registries)、[公開 Web の読み取り](/agents/web-reading#public-web-read)、[シークレットに登録したアドレス](/agents/secrets#api-connection-addresses)、接続したモデル・リポジトリ・MCP サーバーのアドレス、[GitHub API](/integrations/github-work#session-github) です。
+この表になくても開くのは、[公開パッケージの取得](/agents/web-reading#package-registries)、[公開 Web の読み取り](/agents/web-reading#public-web-read)、[シークレットに登録したアドレス](/agents/secrets#api-connections)、接続したモデル・リポジトリ・MCP サーバーのアドレス、[GitHub API](/integrations/github-work#session-github) です。
 
 ## 許可するアドレスを追加・削除する
 
@@ -88,7 +88,7 @@ GitHub からファイルを取得するアドレス（`codeload.github.com`、`
 
 エージェント管理者は、エージェント詳細の**外部サイトへのアクセス > アクセス記録**からも申請できます。申請できるのは、このエージェントで拒否されたことのあるアドレスだけです。担当チームが変わると、未決の申請は取り消されます。
 
-### ワークスペースオーナー：申請を確認して決定する [#ワークスペースのオーナー申請を確認して決定する]
+### ワークスペースオーナー：申請を確認して決定する [#review-requests]
 
 1. 外部サイトへのアクセス画面の**申請**タブを開きます。
 2. 適用範囲（申請したエージェントかワークスペース全体）を選び、**許可する**を押します。**詳細**で開くメソッドを確認します。拒否されたメソッドが最初から選ばれていることがあります。

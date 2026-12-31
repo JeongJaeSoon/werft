@@ -5,7 +5,7 @@ description: "에이전트가 접속할 외부 주소를 열고 막으며, 막�
 
 외부 접속은 기본으로 막혀 있다. 워크스페이스 오너가 **설정 > 시스템 설정 > 외부 사이트 접속**에 주소를 더해야 열린다. 막힌 주소는 세션의 답 아래에 나오고, 거기서 허용을 요청할 수 있다.
 
-이 표에 없어도 열리는 것은 [공개 패키지 받기](/agents/web-reading#package-registries), [공개 웹 읽기](/agents/web-reading#public-web-read), [비밀 값에 등록한 주소](/agents/secrets#api-connection-addresses), 연결한 모델·저장소·MCP 서버의 주소, [GitHub API](/integrations/github-work#session-github)다.
+이 표에 없어도 열리는 것은 [공개 패키지 받기](/agents/web-reading#package-registries), [공개 웹 읽기](/agents/web-reading#public-web-read), [비밀 값에 등록한 주소](/agents/secrets#api-connections), 연결한 모델·저장소·MCP 서버의 주소, [GitHub API](/integrations/github-work#session-github)다.
 
 ## 허용 주소 추가하고 삭제하기
 
@@ -88,7 +88,7 @@ GitHub에서 파일을 받는 주소(`codeload.github.com`, `*.githubusercontent
 
 에이전트 관리자는 에이전트 상세의 **외부 사이트 접속 > 접속 기록**에서도 요청한다. 이 에이전트에서 막힌 적 있는 주소만 요청할 수 있다. 담당 팀이 바뀌면 열린 요청은 취소된다.
 
-### 워크스페이스 오너: 요청 검토하고 결정하기 [#워크스페이스-admin-요청-검토하고-결정하기]
+### 워크스페이스 오너: 요청 검토하고 결정하기 [#review-requests]
 
 1. 외부 사이트 접속 화면의 **요청** 탭을 연다.
 2. 적용 범위(요청한 에이전트나 워크스페이스 전체)를 고르고 **허용하기**를 누른다. **고급**에서 여는 메서드를 확인한다. 막힌 메서드가 미리 골라져 있을 수 있다.

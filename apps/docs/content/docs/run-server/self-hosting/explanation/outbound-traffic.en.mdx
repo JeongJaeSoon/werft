@@ -16,7 +16,7 @@ Public package downloads are the one exception that opens with nothing registere
 Among the things that are registered or turned on, these open without a row in [allowed addresses](/agents/network-access).
 
 - The GitHub API that sessions of an agent with GitHub on call (`api.github.com`; the registered address for GitHub Enterprise Server). What Werft attaches is a [read-only GitHub App token](/integrations/github-work#session-github).
-- The [address of an API connection](/agents/secrets#api-connection-addresses) a workspace owner registered
+- The [address of an API connection](/agents/secrets#api-connections) a workspace owner registered
 - Public addresses, when [public web reading](/agents/web-reading#public-web-read) is on (read only, off by default)
 - Addresses Werft [opens through a dedicated path](/agents/network-access#credential-addresses), such as model connections, repositories and MCP servers
 
@@ -73,7 +73,7 @@ The container holds only a Werft token that works for that run. The egress proxy
 
 GitHub tools work only within the permissions given to the App and the repositories turned on for the agent. Turning a repository switch on for the first time saves the push policy as `allow` ([GitHub integration](/integrations/github)). The Werft server takes a `git push` made in a session, [checks it](/integrations/github-work#git-push) and sends it in the App's name. A session has no way to push straight to the Git host of a registered repository. If another host is opened as an allowed address and the session holds a key, a push can reach it.
 
-When a workspace owner registers an [API connection](/agents/secrets#api-connections), its address opens. A workspace connection applies to every agent, and an agent connection to that agent only. A connection an agent manager registers [opens no new address](/agents/secrets#api-connection-addresses). The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request.
+When a workspace owner registers an [API connection](/agents/secrets#api-connections), its address opens. A workspace connection applies to every agent, and an agent connection to that agent only. A connection an agent manager registers [opens no new address](/agents/secrets#api-connections). The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request.
 
 ## Model traffic [#model]
 

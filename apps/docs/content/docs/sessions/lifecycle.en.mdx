@@ -289,7 +289,7 @@ A session whose detail has `continues_from_save` set needs no recovery decision:
 
 `abandon` and `confirm_completed` require `target_turn_id`; other decisions reject it (`400`). If an `abandon` receipt returns `result.resumable: true`, call `resume`.
 
-Reference: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery). The [API guide](/reference/api-guide#7-outcome) has an example to run.
+Reference: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery). The [API guide](/reference/api-guide#recovery) has an example to run.
 
 A session opened in Slack closes automatically after 14 days without a decision, or once every pull request of the task is closed. Any workspace left is kept only for 14 days after that (`workspace_retained_until`).
 
