@@ -933,6 +933,70 @@ describe("what the giver's thread is shown of it", () => {
   });
 
   test.each([
+    ["the one that comes back", 1, 0],
+    ["one still going", 0, 0],
+    ["one left for the next message", 40, 39],
+  ])(
+    "[보안] a turn told the title of work that was told of another channel answers for it: %s",
+    async (_, titled, before) => {
+      const title = "What the other channel plans";
+      const thread = await w.newThread();
+      const asked = await w.askedTurn(thread.topicId);
+      const other = await h.receiver();
+      await h.within(asked.turnId, async (held) => {
+        for (let n = 0; n <= before; n += 1) {
+          expect(
+            await h.handOff(held, receiver, { request: `Add up part ${n}.` }),
+          ).toMatchObject({ isError: false });
+          // One turn's calls do not reach what one message holds.
+          await sql(
+            "UPDATE conversation_turn_permits SET tool_calls = 0 WHERE turn_id = $1",
+            asked.turnId,
+          );
+        }
+        await sql(
+          `INSERT INTO conversation_turn_channel_reads
+           (turn_id, team_id, channel_id, method, posts)
+         VALUES ($1, $2, 'C0OTHER', 'history', 2)`,
+          asked.turnId,
+          FOLLOW_UP_TEAM,
+        );
+        h.now.reads = { open: true, elsewhere: true, channels: ["C0OTHER"] };
+        expect(await h.handOff(held, other, { title })).toMatchObject({
+          isError: false,
+        });
+      });
+      await w.answered(asked.turnId);
+      await h.apiPass();
+      const given = await h.given();
+      expect(given.map(({ toldChannels }) => toldChannels)).toEqual([
+        ...Array(before + 1).fill(null),
+        { channels: ["C0OTHER"] },
+      ]);
+      const asks = async (id: HandoffId) => {
+        await h.receiverCalls(id, ASK_GIVER_TOOL, { question: "Which year?" });
+        await h.done(id, "I asked.");
+      };
+      if (before === 0) {
+        const back = given[titled];
+        if (back === undefined) throw new Error("not handed on");
+        await asks(back.id);
+      } else {
+        for (const { id } of given) await h.done(id);
+      }
+      await h.apiPass();
+      expect(await h.wakes()).toMatchObject({ queued: 1 });
+      const { turn, turnId } = await w.runNext(REPLY);
+      expect(turn.input.text).toContain(title);
+      const { rows } = await w.client.query(
+        "SELECT channel_id FROM conversation_turn_channel_reads WHERE turn_id = $1",
+        [turnId],
+      );
+      expect(rows).toEqual([{ channel_id: "C0OTHER" }]);
+    },
+  );
+
+  test.each([
     ["of another channel", ["C0OTHER"]],
     ["of its own channel alone", [FOLLOW_UP_CHANNEL]],
     ["of a place that is not known", null],

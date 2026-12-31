@@ -12,7 +12,16 @@ import {
   REQUEST_DENIED,
   returnsDue,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { uuidIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -405,6 +414,24 @@ export async function untoldReturns(
     back.push(one);
   }
   return back;
+}
+
+/** Whether any of these, its title included, was told of a channel's posts. */
+export async function anyToldOfChannels(
+  tx: Database,
+  ids: readonly HandoffId[],
+): Promise<boolean> {
+  const [one] = await tx
+    .select({ id: agentHandoffs.id })
+    .from(agentHandoffs)
+    .where(
+      and(
+        inArray(agentHandoffs.id, [...ids]),
+        isNotNull(agentHandoffs.toldChannels),
+      ),
+    )
+    .limit(1);
+  return one !== undefined;
 }
 
 export async function markTold(

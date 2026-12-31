@@ -39,7 +39,10 @@ import {
   startCredentialProxy,
 } from "../apps/egress-proxy/src/credential.ts";
 import { createProxyLogger } from "../apps/egress-proxy/src/logger.ts";
-import { DECISION_INPUT_SCHEMAS } from "../apps/worker/src/conversation/conversation-tools.ts";
+import {
+  DECISION_INPUT_SCHEMAS,
+  READ_THREAD_INPUT_SCHEMA,
+} from "../apps/worker/src/conversation/conversation-tools.ts";
 import { PermitRelay } from "../apps/worker/src/conversation/permit-relay.ts";
 import { TopicDirectories } from "../apps/worker/src/conversation/topic-directories.ts";
 import { TopicSessions } from "../apps/worker/src/conversation/topic-sessions.ts";
@@ -410,16 +413,18 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
           .sort((a, b) => a.name.localeCompare(b.name)),
       ).toEqual(
         [
-          ...["read_channel_summary", "read_thread", "read_turns"].map(
-            (tool) => ({
-              name: `mcp__conversation__${tool}`,
-              input_schema: {
-                type: "object",
-                properties: {},
-                additionalProperties: false,
-              },
-            }),
-          ),
+          ...["read_channel_summary", "read_turns"].map((tool) => ({
+            name: `mcp__conversation__${tool}`,
+            input_schema: {
+              type: "object",
+              properties: {},
+              additionalProperties: false,
+            },
+          })),
+          {
+            name: "mcp__conversation__read_thread",
+            input_schema: READ_THREAD_INPUT_SCHEMA,
+          },
           ...ALL.map((tool) => ({
             name: `mcp__conversation__${tool}`,
             input_schema: DECISION_INPUT_SCHEMAS[tool],

@@ -357,6 +357,33 @@ describe("the question open to a reply's writer", () => {
       },
     );
 
+    test.each([
+      ["to the company alone, they are named", true],
+      ["where others read along, they are not", false],
+    ])("with no budget set, the owners who can set one: %s", async (_, own) => {
+      const [member, owner] = [randomUUID(), randomUUID()];
+      await client.query(
+        "INSERT INTO users (id, display_name, email) VALUES ($1, 'Member', $3), ($2, 'The Owner', $4)",
+        [member, owner, `${member}@example.test`, `${owner}@example.test`],
+      );
+      await client.query(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member'), ($1, $3, 'owner')",
+        [WORKSPACE, member, owner],
+      );
+      await channelOf(own);
+      const id = await turn(at(1), at(2));
+      await client.query(
+        "UPDATE conversation_turns SET requester_id = $2 WHERE id = $1",
+        [id, member],
+      );
+      await (await openTo(at(4)))?.notRead("budget_zero");
+      const lines = await told();
+      expect(lines).toHaveLength(1);
+      const body = lines[0]?.body;
+      expect(body?.text.includes("The Owner")).toBe(own);
+      expect(body?.tells === "agentUnavailable").toBe(!own);
+    });
+
     test("stays open past the line that says so, for the answer that is read", async () => {
       await channelOf(true);
       await turn(at(1), at(2));

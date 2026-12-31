@@ -454,6 +454,22 @@ describe("the answer to a post that asked the agent for it", () => {
     expect(await answerOf(postTs, OTHER)).toEqual({ by: "other", ts });
   });
 
+  test("a hidden thread's answer is named to nobody", async () => {
+    const { postTs, turnId } = await decided("reply", false);
+    await engage(postTs, "conversation_turn_id", turnId);
+    await replies().post(turnId);
+    await send();
+    expect(await answerOf(postTs, SPEAKER)).toMatchObject({ by: "self" });
+    await client.query(
+      `INSERT INTO hidden_conversations (id, workspace_id, topic_id, slack_team_id, slack_channel_id, slack_thread_ts, state, reason, hider_saw, hidden_at)
+       SELECT gen_random_uuid(), $1, topic_id, $2, $3, $4, 'hidden', 'other', true, now()
+       FROM conversation_turns WHERE id = $5`,
+      [WORKSPACE, TEAM, ROOM, postTs, turnId],
+    );
+    expect(await answerOf(postTs, SPEAKER)).toBeNull();
+    expect(await answerOf(postTs, OTHER)).toBeNull();
+  });
+
   test("a turn that came to no answer has none", async () => {
     const { postTs, turnId } = await decided("reply", false);
     await engage(postTs, "conversation_turn_id", turnId);

@@ -247,8 +247,12 @@ export function runtimeEnvironment(
   // What the image tells tools of its own files (apps/worker/Dockerfile):
   // Node's headers, which node-gyp would download, and the matplotlib
   // settings that draw Korean and Japanese.
-  for (const name of ["npm_package_config_node_gyp_nodedir", "MATPLOTLIBRC"]) {
-    if (host[name] !== undefined) environment[name] = host[name];
+  if (host.npm_package_config_node_gyp_nodedir !== undefined) {
+    environment.npm_package_config_node_gyp_nodedir =
+      host.npm_package_config_node_gyp_nodedir;
+  }
+  if (host.MATPLOTLIBRC !== undefined) {
+    environment.MATPLOTLIBRC = host.MATPLOTLIBRC;
   }
   if (config.gitEnvironment !== undefined) {
     Object.assign(environment, assertGitEnvironment(config.gitEnvironment));

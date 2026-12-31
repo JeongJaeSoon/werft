@@ -16,6 +16,7 @@ export {
 } from "./handoff-lines.ts";
 export { createPostgresHandoffReader } from "./handoff-reader.ts";
 export {
+  anyToldOfChannels,
   giveUpReturn,
   untoldAnswers,
   untoldReturns,

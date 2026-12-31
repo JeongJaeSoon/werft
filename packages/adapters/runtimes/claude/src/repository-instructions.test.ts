@@ -87,6 +87,13 @@ describe("the words on hiding", () => {
     },
   );
 
+  test("where the mention is needed, the person is told that it is", () => {
+    const at = (mention: boolean) =>
+      hidingIsAskedFor({ locale: "ko", page: true, mention });
+    expect(at(true)).toContain("say that they must mention you");
+    expect(at(false)).not.toContain("mention");
+  });
+
   test("told of no language, they are in English", () => {
     expect(quoted(systemPromptAppend({}))).toEqual([...said.en]);
   });

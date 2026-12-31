@@ -40,6 +40,9 @@ test("each outbox row that names no session is one of these", () => {
     // To the requester alone.
     [`${db}/action-notices.ts`]: 1,
     [`${db}/address-requests-cancelled-notices.ts`]: 1,
+    // Why an answer to the conversation's question was not read, and nothing
+    // of a session.
+    [`${db}/answer-notices.ts`]: 1,
     // What the conversation itself says, not a session.
     [`${db}/channel-introduction-turns.ts`]: 2,
     [`${db}/conversation-proposals.ts`]: 1,

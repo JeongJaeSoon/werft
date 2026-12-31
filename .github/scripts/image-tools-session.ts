@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { CredentialRelay } from "../../apps/worker/src/credential-relay.ts";
 import {
   placePackageDirectories,
+  temporaryDirectory,
   writePackageManagerConfig,
 } from "../../apps/worker/src/package-managers.ts";
 import { captureWorkspace } from "../../apps/worker/src/workspace-capture.ts";
@@ -20,6 +21,7 @@ const relay = new CredentialRelay("http://egress-proxy:3129");
 const environment = runtimeEnvironment({
   claudeConfigDir: join(HOME, ".claude"),
   home: HOME,
+  tmpDir: temporaryDirectory(HOME),
   profile: {
     kind: "anthropic",
     endpoint: "https://api.anthropic.com",

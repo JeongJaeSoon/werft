@@ -204,7 +204,7 @@ test("[보안] a file of another channel,posted at the same instant or not, is n
   ]);
 });
 
-describe("[보안] a file of the channel's other thread is not among a session's", () => {
+describe("a session's files are those of the posts that asked for its work", () => {
   const ELSEWHERE_TS = "1792700000.000100";
   const EARLIER_TS = "1792800000.000050";
   const key = (ts: string) => placeSource(placeOf(ts));
@@ -226,7 +226,11 @@ describe("[보안] a file of the channel's other thread is not among a session's
       slackChannelId: SLACK_CHANNEL,
       slackThreadTs: ELSEWHERE_TS,
     });
-    const asked = (topicId: ConversationTopicId, ts: string) =>
+    const asked = (
+      topicId: ConversationTopicId,
+      ts: string,
+      read: SourceKey[] = [],
+    ) =>
       db.insert(conversationTurns).values({
         id: randomUUID() as ConversationTurnId,
         workspaceId: stage.workspaceId,
@@ -237,11 +241,13 @@ describe("[보안] a file of the channel's other thread is not among a session's
         state: "running",
         requesterKind: "user",
         requesterId: stage.userId,
-        sources: setOf([key(ts)]),
+        sources: setOf([key(ts), ...read]),
         releaseId: stage.releaseId,
       });
     await asked(elsewhere, ELSEWHERE_TS);
     await asked(stage.topicId, EARLIER_TS);
+    // The turn that asks for the work keeps what it read.
+    await asked(stage.topicId, FIRST_TS, readBoth);
     await recordSlackPostAuthors(
       db,
       stage.workspaceId,
