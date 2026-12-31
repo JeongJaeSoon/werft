@@ -14,7 +14,7 @@ import type {
   ConversationTopic,
   ThreadAlias,
 } from "@werft-ai/platform";
-import { and, eq, ne, type SQL, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   channelContexts,
@@ -47,9 +47,33 @@ function lowerIds(key: ConversationKey): ConversationKey {
     workspaceId: key.workspaceId.toLowerCase(),
     agentId: key.agentId.toLowerCase(),
   };
-  return key.kind === "channel"
-    ? { ...key, ...ids }
-    : { ...key, ...ids, personUserId: key.personUserId.toLowerCase() };
+  switch (key.kind) {
+    case "channel":
+      return { ...key, ...ids };
+    case "dm":
+      return { ...key, ...ids, personUserId: key.personUserId.toLowerCase() };
+    case "team":
+      return {
+        ...key,
+        ...ids,
+        managingTeamId: key.managingTeamId.toLowerCase(),
+      };
+  }
+}
+
+/** The columns that name a conversation of its kind. */
+function placeIs(key: ConversationKey): SQL | undefined {
+  switch (key.kind) {
+    case "channel":
+      return and(
+        eq(conversations.teamId, key.teamId),
+        eq(conversations.channelId, key.channelId),
+      );
+    case "dm":
+      return eq(conversations.personUserId, key.personUserId);
+    case "team":
+      return eq(conversations.managingTeamId, key.managingTeamId);
+  }
 }
 
 function toConversation(row: ConversationRow): Conversation {
@@ -65,6 +89,9 @@ function toConversation(row: ConversationRow): Conversation {
   }
   if (row.kind === "dm" && row.personUserId) {
     return { ...base, kind: "dm", personUserId: row.personUserId };
+  }
+  if (row.kind === "team" && row.managingTeamId) {
+    return { ...base, kind: "team", managingTeamId: row.managingTeamId };
   }
   throw new Error(`conversation ${row.id} breaks its place check`);
 }
@@ -114,7 +141,7 @@ export function createPostgresConversationStore(
             conversations.channelId,
           ],
         });
-    } else {
+    } else if (key.kind === "dm") {
       await db
         .insert(conversations)
         .values({
@@ -127,23 +154,30 @@ export function createPostgresConversationStore(
         .onConflictDoNothing({
           target: [conversations.agentId, conversations.personUserId],
         });
+    } else {
+      await db
+        .insert(conversations)
+        .values({
+          id,
+          workspaceId: key.workspaceId,
+          agentId: key.agentId,
+          kind: "team",
+          managingTeamId: key.managingTeamId,
+        })
+        .onConflictDoNothing({
+          target: [conversations.agentId, conversations.managingTeamId],
+          where: isNotNull(conversations.managingTeamId),
+        });
     }
     const [row] = await db
       .select()
       .from(conversations)
       .where(
-        key.kind === "channel"
-          ? and(
-              eq(conversations.agentId, key.agentId),
-              eq(conversations.kind, "channel"),
-              eq(conversations.teamId, key.teamId),
-              eq(conversations.channelId, key.channelId),
-            )
-          : and(
-              eq(conversations.agentId, key.agentId),
-              eq(conversations.kind, "dm"),
-              eq(conversations.personUserId, key.personUserId),
-            ),
+        and(
+          eq(conversations.agentId, key.agentId),
+          eq(conversations.kind, key.kind),
+          placeIs(key),
+        ),
       );
     if (!row) throw new Error("conversation row is missing after its insert");
     // The agent's own workspace is what the FK held the row to; a key naming

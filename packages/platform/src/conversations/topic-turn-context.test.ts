@@ -336,7 +336,7 @@ describe("topicTurnContexts", () => {
       },
       instructionsLeftOut: false,
       internal: true,
-      dm: null,
+      talk: null,
     });
     expect(s.asked).toEqual([
       { conversation: key, options: { topicId: topic.topicId } },
@@ -397,7 +397,7 @@ describe("topicTurnContexts", () => {
         },
         instructionsLeftOut: false,
         internal: false,
-        dm: null,
+        talk: null,
       });
     },
   );

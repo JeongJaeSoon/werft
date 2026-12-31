@@ -104,11 +104,16 @@ export function createChannelReads(deps: {
   }
 
   const channelIdOf = async (
-    { workspaceId, agentId, place }: ConversationToolTurn,
+    {
+      workspaceId,
+      agentId,
+      place,
+    }: Pick<ConversationToolTurn, "workspaceId" | "agentId"> &
+      Partial<Pick<ConversationToolTurn, "place">>,
     channel: string,
   ) => {
     if (channel.replace(/^#/, "").toLowerCase() === CHANNEL_HERE) {
-      return place.kind === "channel" ? place.channelId : null;
+      return place?.kind === "channel" ? place.channelId : null;
     }
     return (
       CHANNEL_ID.exec(channel)?.[1] ??
@@ -251,6 +256,9 @@ export function createChannelReads(deps: {
   }
 
   return {
+    /** The channel a person names, by its name, id or link; null for none. */
+    channelIdOf,
+
     localeOf: (turnId: ConversationTurnId) => deps.store.localeOf(turnId),
 
     searchCopied: async (turnId: ConversationTurnId) =>

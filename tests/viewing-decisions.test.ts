@@ -111,6 +111,17 @@ const READS: Record<string, readonly Call[] | string> = {
     ],
     [`${DB}/conversations/direct-message-reads.ts`, "sessionVisibleTo("],
   ],
+  "/v1/agents/{id}/team-talk": [
+    [`${PLATFORM}/conversations/team-talk.ts`, '"conversation.view"'],
+    [`${DB}/conversations/team-talk-reads.ts`, "insideAgent("],
+    [`${DB}/conversations/team-talk-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/team-talk/threads": [
+    [`${PLATFORM}/conversations/team-talk.ts`, '"conversation.view"'],
+    [`${DB}/conversations/team-talk-reads.ts`, "insideAgent("],
+    [`${DB}/conversations/team-talk-reads.ts`, "conversationSeenBy("],
+    [`${DB}/conversations/team-talk-reads.ts`, "sessionVisibleTo("],
+  ],
   "/v1/routine-cards": [
     [`${PLATFORM}/routines/routine-card-views.ts`, "deps.readable("],
     [ROUTINE_CARDS, "deps.sessions.getSession("],

@@ -35,6 +35,8 @@ const SHARES: Record<SessionShareScope, readonly Readers[]> = {
 const CONVERSATIONS: Record<ConversationKind, readonly Readers[]> = {
   dm: ["person", "assistant"],
   channel: ["workspace", "channel", "shared_channel"],
+  // Its team while it manages the agent; some members alone once it does not.
+  team: ["managing_team", "members"],
 };
 
 /** A Slack channel the agent is in, by what Slack says it is. */

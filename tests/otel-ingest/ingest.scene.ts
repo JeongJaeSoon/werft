@@ -304,12 +304,14 @@ const ENGINE_PATH = `/v1/monitoring/engines/${ENGINE}`;
 const ENGINE_KEY = hex(24);
 
 async function connectEngine(includeContent: boolean): Promise<void> {
+  const seen = await engineConnection();
   const answer = connectMonitoringResponseSchema.parse(
     await web("PUT", ENGINE_PATH, {
       target: { destination: "custom", endpoint: "http://otel-collector:4320" },
       signals: [...SIGNALS],
       credential: `Bearer ${ENGINE_KEY}`,
       include_content: includeContent,
+      expected_revision: seen?.revision,
     }),
   );
   expect(answer).toMatchObject({
@@ -478,7 +480,10 @@ test(
     expect([received("logs"), received("metrics")]).toEqual(["", ""]);
 
     const answer = connectMonitoringResponseSchema.parse(
-      await web("PUT", "/v1/monitoring", EVERYTHING),
+      await web("PUT", "/v1/monitoring", {
+        ...EVERYTHING,
+        expected_revision: carried?.revision,
+      }),
     );
     expect(answer).toMatchObject({
       outcome: "connected",
@@ -813,6 +818,7 @@ test(
         await web("PUT", "/v1/monitoring", {
           ...EVERYTHING,
           signals: ["traces"],
+          expected_revision: failing.revision,
         }),
       ).outcome,
     ).not.toBe("connected");

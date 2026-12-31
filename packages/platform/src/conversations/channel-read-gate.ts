@@ -208,11 +208,11 @@ export function createChannelReadGate(deps: {
 
   /**
    * Whether a guest or another organization reads where the turn answers, or
-   * may. A DM is its own person's.
+   * may. A DM is its own person's, and a team's talk its people's alone.
    */
   async function outsidersMayRead(turn: ChannelReader): Promise<boolean> {
     const { place, installationId } = turn;
-    if (place.kind === "dm") return false;
+    if (place.kind !== "channel") return false;
     if (installationId === null) return true;
     if ((await deps.sharingOf(turn, "recall")) !== "internal") return true;
     const outsiders = await deps.audience.outsidersIn({
@@ -260,7 +260,7 @@ export function createChannelReadGate(deps: {
     if (
       channel.private &&
       !here &&
-      (place.kind === "channel" || !channel.joined || userId === null)
+      (place.kind !== "dm" || !channel.joined || userId === null)
     ) {
       return hidden;
     }

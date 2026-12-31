@@ -1,0 +1,5 @@
+#### Release that adds a team's conversation with its agent to the server [#팀과-에이전트의-대화를-서버에-더하는-릴리스]
+
+Nothing has to be done when you upgrade, and nothing changes in the console or in Slack. The server gains a conversation that an agent shares with its managing team, and an API that goes on from an ended session. No screen uses them yet.
+
+You can roll back to `vPREVIOUS`. The new table and column stay, and are not used while rolled back. If you made a team's conversation through the new API before that, it is not shown while rolled back, and the sessions opened from it stay in the session list. After you upgrade again, the conversation is there as before.

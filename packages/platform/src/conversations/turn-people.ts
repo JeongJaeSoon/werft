@@ -57,8 +57,8 @@ export function createTurnPeople(deps: {
     async doorOf(turn: ConversationToolTurn): Promise<TurnDoor> {
       const person = personOf(turn);
       // No person: the turn reads in its own channel only. A DM's conversation
-      // is its person's already.
-      if (person === null || turn.place.kind === "dm") return null;
+      // is its person's already, and a team's talk was judged as it began.
+      if (person === null || turn.place.kind !== "channel") return null;
       const { workspaceId, agentId, place } = turn;
       const answer = await personInPlace(deps.door, {
         workspaceId,
@@ -84,6 +84,8 @@ export function createTurnPeople(deps: {
         if (asked.kind === "others") return null;
         const askers: SessionViewer[] = [];
         for (const id of asked.kind === "none" ? [] : asked.userIds) {
+          // What is said in a team's talk answers its writer alone.
+          if (place.kind === "team") return null;
           const there = await personInPlace(deps.door, {
             workspaceId,
             agentId,

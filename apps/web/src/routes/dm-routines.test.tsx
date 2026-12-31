@@ -33,7 +33,7 @@ const changes = (api: ReturnType<typeof open>["api"]) =>
   );
 
 describe("내 루틴", () => {
-  test("초안은 할 일을 접거나 자르지 않고 보여 주고, 시작은 본 판을 보낸다", async () => {
+  test("초안은 작업 내용을 접거나 자르지 않고 보여 주고, 시작은 본 판을 보낸다", async () => {
     const routine = fakeRoutine({
       state: "draft",
       instructions: LONG,
@@ -57,7 +57,7 @@ describe("내 루틴", () => {
     expect(changes(api).map(({ body }) => body)).toEqual([{ revision: 4 }]);
   });
 
-  test("멈춘 루틴도 할 일을 모두 보이고서 다시 시작하고, 켜진 루틴에는 시작이 없다", async () => {
+  test("멈춘 루틴도 작업 내용을 모두 보이고서 다시 시작하고, 켜진 루틴에는 시작이 없다", async () => {
     open([
       fakeRoutine({
         name: "멈춘 것",
@@ -89,6 +89,10 @@ describe("내 루틴", () => {
         .getAllByRole("button", { name: /멈춤$/ })
         .map((b) => b.getAttribute("aria-label")),
     ).toEqual(["켜진 것 멈춤"]);
+    const on = screen.getByRole("button", { name: "켜진 것 멈춤" });
+    expect(on.closest("li")?.querySelector("summary")?.textContent).toBe(
+      "작업 내용",
+    );
   });
 
   test("그사이 내용이 바뀌었으면 시작하지 않고 바뀐 내용을 다시 읽어 보여 준다", async () => {
