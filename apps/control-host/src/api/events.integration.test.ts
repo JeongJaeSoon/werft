@@ -641,6 +641,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
         {
           session_id: sessionId,
           status: expect.any(String),
+          state: expect.any(String),
           open_request_ids: [],
         },
       ],
