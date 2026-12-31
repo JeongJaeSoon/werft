@@ -198,10 +198,8 @@ export async function ownAccountsReadIn(
     const sessions = newSessions(
       tasks.length > 0 ? await toldOf(db, tasks) : [],
     );
-    for (const sessionId of sessions) {
-      for (const person of await ownAccountsUsedIn(db, sessionId)) {
-        people.add(person);
-      }
+    for (const person of await ownAccountsUsedIn(db, sessions)) {
+      people.add(person);
     }
     const back = sessions.length > 0 ? await openedFrom(db, sessions) : [];
     topics = newTopics([...of("topic"), ...back]);
@@ -215,10 +213,7 @@ export async function ownAccountsHeldIn(
   sessionId: string,
 ): Promise<string[]> {
   const held = await toldOf(db, [sessionId]);
-  const used = new Set<string>();
-  for (const id of held) {
-    for (const person of await ownAccountsUsedIn(db, id)) used.add(person);
-  }
+  const used = await ownAccountsUsedIn(db, held);
   const told = await ownAccountsReadIn(db, await openedFrom(db, held));
   return [...new Set([...used, ...told])];
 }

@@ -39,6 +39,16 @@ export function readEach<Call extends unknown[], Answer>(
   };
 }
 
+/** The rows `question` gives for one session, whose id it reads as `id`. */
+export const readOfSession = <Row>(question: (id: SQL) => SQL) =>
+  readEach((db, calls: [sessionId: string][]) =>
+    rowsOfEach<Row>(
+      db,
+      { session_id: ["uuid", calls.map(([id]) => id)] },
+      question(sql`asked.session_id`),
+    ),
+  );
+
 /** `each`, asked once for the calls of one turn, a repeated one once. */
 function gathered(each: (calls: unknown[][]) => Promise<unknown[]>): Ask {
   let waiting: Map<string, { call: unknown[]; answer: Promise<unknown> }>;

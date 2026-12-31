@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
   type ListDmThreadsQuery,
@@ -17,6 +18,7 @@ import {
 } from "@werft-ai/platform";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -316,6 +318,68 @@ describe("a DM read as one talk", () => {
       [asked.sessionId, requestId],
     );
     expect(linesOf(await talkOf(dm))).toEqual(["look into it"]);
+  });
+
+  test("asks for the files and the later words of all its threads at once, each kept to its own", async () => {
+    const dm = await world.person({ linked: false });
+    let sent = 0;
+    const counted = createPostgresDmTalkReadStore(
+      drizzle(client, {
+        schema,
+        logger: { logQuery: () => void sent++ },
+      }) as unknown as Database,
+    );
+    const worked = async (name: string) => {
+      const { sessionId } = await askedFor(dm, name);
+      await ended(sessionId, 1, `${name} done`);
+      await handedOver(sessionId, 1, `${name}.csv`);
+      await work.saidAfter(sessionId, 1, `${name} built`);
+      await work.saidAfter(sessionId, 1, `${name} tested`);
+    };
+    const read = async () => {
+      const { items } = await talkOf(dm);
+      const [conversation] = await db
+        .select({ id: schema.conversations.id })
+        .from(schema.conversations)
+        .where(eq(schema.conversations.personUserId, dm.userId));
+      if (conversation === undefined) throw new Error("no DM");
+      sent = 0;
+      await counted.talk({
+        workspaceId: world.workspaceId,
+        conversationId: conversation.id as ConversationId,
+        cursor: undefined,
+        limit: 50,
+      });
+      return {
+        sent,
+        // Two of one millisecond stand in either order.
+        answers: items
+          .flatMap((item) =>
+            item.kind === "answer"
+              ? [
+                  [
+                    item.text,
+                    ...(item.sent_files ?? []).map(({ path }) => path),
+                  ].join(": "),
+                ]
+              : [],
+          )
+          .sort(),
+      };
+    };
+    const answersOf = (name: string) => [
+      `${name} built`,
+      `${name} done: ${name}.csv`,
+      `${name} tested`,
+    ];
+    await worked("a");
+    const one = await read();
+    expect(one.answers).toEqual(answersOf("a"));
+    for (const name of ["b", "c", "d"]) await worked(name);
+    expect(await read()).toEqual({
+      sent: one.sent,
+      answers: ["a", "b", "c", "d"].flatMap(answersOf),
+    });
   });
 
   test("pages back through messages and answers with none lost or twice", async () => {

@@ -11,6 +11,7 @@ import {
 import { REQUEST_DENIED } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { controlledByWriter } from "../access-control/index.ts";
+import { readOfSession } from "../one-read.ts";
 import type { Database } from "../queries.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -342,14 +343,10 @@ const runsFor = (t: SQL) => sql`CASE
  * done, and whether the interrupt comes or not. It also takes back what waits
  * for an answer. One that nobody asked for is a channel archived.
  */
-export async function wordsAfterStop(
-  db: Database,
-  sessionId: string,
-): Promise<{ stopped: number; word: number }[]> {
-  const [t, d] = [sql.raw("t"), sql.raw("d")];
-  const id = sql`${sessionId}::uuid`;
-  return rowsOf(
-    await db.execute(sql`
+export const wordsAfterStop = readOfSession<{ stopped: number; word: number }>(
+  (id) => {
+    const [t, d] = [sql.raw("t"), sql.raw("d")];
+    return sql`
       WITH RECURSIVE stop (stopped, held_at, held_by) AS (
         SELECT w.sequence, r.created_at, r.actor
         FROM sessions s
@@ -411,9 +408,9 @@ export async function wordsAfterStop(
             WHERE over.session_id = ${id} AND over.through_turn IS NOT NULL
               AND over.through_turn >= d.stopped
               AND over.through_turn < t.sequence)) said
-      WHERE taken_on IS NOT TRUE`),
-  );
-}
+      WHERE taken_on IS NOT TRUE`;
+  },
+);
 
 /**
  * Whether anything ever held the session, or what a turn of it set for later:
