@@ -1,6 +1,9 @@
 import {
+  currentProgressStep,
   isChannelThread,
   type ProgressNoteText,
+  type ProgressStep,
+  progressSteps,
   SLACK_INTERACTION_ACTIONS,
   type SlackWerftWord,
   slackClock,
@@ -13,37 +16,75 @@ import {
   type SurfaceProgressDue,
 } from "@werft-ai/platform";
 import { button, escapeMrkdwn } from "./slack-prompts.ts";
-import { slackOneLine, slackTextSections } from "./slack-sections.ts";
+import {
+  slackContextLine,
+  slackOneLine,
+  slackTextSections,
+} from "./slack-sections.ts";
 
 // A thread's one progress message: the agent's own note in its own words, and
 // under it the grey line that is Werft's, with [Stop] while work goes on.
 
-type NotePart = "now" | "changed" | "learned" | "stop" | "move";
+type NotePart = "changed" | "learned" | "stop" | "move";
 
 const WORDS: Readonly<Record<UserLocale, Readonly<Record<NotePart, string>>>> =
   {
     ko: {
-      now: "지금",
       changed: "바꾼 것",
       learned: "알아낸 것",
       stop: "멈추기",
       move: "코드 채널로 옮기기",
     },
     ja: {
-      now: "今",
       changed: "変えたこと",
       learned: "わかったこと",
       stop: "停止",
       move: "コードチャンネルに移す",
     },
     en: {
-      now: "Now",
       changed: "What changed",
       learned: "What I found",
       stop: "Stop",
       move: "Move to a code channel",
     },
   };
+
+type StepWords = {
+  /** Before the title of the current step. */
+  at(step: number, of: number): string;
+  /** Over the steps done, while the work waits. */
+  past(count: number): string;
+  /** Once nothing is under way. */
+  done(count: number, of: number): string;
+  /** Over work that finished with steps its note never said were done. */
+  finished: string;
+};
+
+const STEP_WORDS: Readonly<Record<UserLocale, StepWords>> = {
+  ko: {
+    at: (step, of) => `${of}단계 중 ${step}번째`,
+    past: (count) => `끝난 단계 ${count}개`,
+    done: (count, of) =>
+      count === of ? `${of}단계를 모두 끝냄` : `${of}단계 중 ${count}개 끝냄`,
+    finished: "끝난 단계",
+  },
+  ja: {
+    at: (step, of) => `手順 ${of}件中 ${step}件目`,
+    past: (count) => `終わった手順 ${count}件`,
+    done: (count, of) =>
+      count === of
+        ? `手順 ${of}件をすべて終えました`
+        : `手順 ${of}件中 ${count}件を終えました`,
+    finished: "終わった手順",
+  },
+  en: {
+    at: (step, of) => `Step ${step} of ${of}`,
+    past: (count) => `Steps done: ${count}`,
+    done: (count, of) =>
+      count === of ? `All ${of} steps done` : `${count} of ${of} steps done`,
+    finished: "Steps done",
+  },
+};
 
 /**
  * Where an update's state has the work: its first words, what it names, and
@@ -221,50 +262,52 @@ export const slackUnreadFilesNote = (count: number, locale: UserLocale) =>
     ? ""
     : ` · ${slackWerftWord(locale, "unreadFiles", { count: String(count) })}`;
 
-type NoteShown = { heading: string | null; words: string; whole: boolean };
-
 /**
- * The note's parts in the order they show, each under its heading, the first
- * of the note whole. What it does now, or will, is for work still going on:
- * a message that ended keeps what changed and what was found.
+ * The note's steps on one line, and those under it. `current` is the step the
+ * work is at, absent once it ended or every step is done. Null when there is
+ * nothing to say of them: a job of one step says so only while it goes on.
  */
-function noteParts(
+function stepsShown(
   note: ProgressNoteText,
   stage: string,
   locale: UserLocale,
-): NoteShown[] {
-  const words = WORDS[locale];
-  const doing = note.now ?? note.plan;
-  return [
-    ...(doing === null || ENDED.has(stage)
-      ? []
-      : [
-          {
-            heading: note.now === null ? null : words.now,
-            words: doing,
-            whole: true,
-          },
-        ]),
-    ...(note.changed === null
-      ? []
-      : [
-          {
-            heading: words.changed,
-            words: note.changed,
-            whole: doing === null,
-          },
-        ]),
-    ...(note.learned === null
-      ? []
-      : [
-          {
-            heading: words.learned,
-            words: note.learned,
-            whole: doing === null && note.changed === null,
-          },
-        ]),
-  ];
+): {
+  line: string;
+  current?: ProgressStep;
+  steps: readonly ProgressStep[];
+  done: readonly ProgressStep[];
+} | null {
+  const steps = progressSteps(note);
+  const done = steps.filter(({ state }) => state === "done");
+  const current = ENDED.has(stage) ? undefined : currentProgressStep(steps);
+  const words = STEP_WORDS[locale];
+  if (current !== undefined) {
+    const at = words.at(steps.indexOf(current) + 1, steps.length);
+    return {
+      line: steps.length === 1 ? current.title : `${at} · ${current.title}`,
+      current,
+      steps,
+      done,
+    };
+  }
+  return steps.length === 1 || done.length === 0
+    ? null
+    : {
+        line:
+          FINISHED.has(stage) && done.length < steps.length
+            ? words.finished
+            : words.done(done.length, steps.length),
+        steps,
+        done,
+      };
 }
+
+/** What stands under the steps, each part under its heading. */
+const notedParts = (note: ProgressNoteText, locale: UserLocale) =>
+  (["changed", "learned"] as const).flatMap((part) => {
+    const words = note[part];
+    return words === null ? [] : [{ heading: WORDS[locale][part], words }];
+  });
 
 /**
  * The stage as the row keeps it: a close reads as the stop it is, or as the
@@ -276,9 +319,9 @@ function shownStage(state: string): string {
   return detail === undefined ? "done" : "ended";
 }
 
+const FINISHED = new Set(["idle", "done"]);
 const ENDED = new Set([
-  "idle",
-  "done",
+  ...FINISHED,
   "stopped",
   "denied",
   "halted",
@@ -329,17 +372,18 @@ export function slackProgressBody(input: {
   };
   const stage = shownStage(row.state);
   const { note } = row;
-  const parts = note === null ? [] : noteParts(note, stage, locale);
+  const steps = note && stepsShown(note, stage, locale);
   const direct = row.channelId.startsWith("D");
   const acts = { s: row.sessionId, r: row.sessionLinkId };
   return {
     // All of the note, for a reader or a client the blocks do not reach.
     text:
-      parts
-        .map(({ heading, words }) =>
-          heading === null ? words : `**${heading}**\n${words}`,
-        )
-        .join("\n\n") || firstWords(stage, said.text, locale),
+      [
+        ...(steps === null ? [] : [steps.line]),
+        ...(note === null ? [] : notedParts(note, locale)).map(
+          ({ heading, words }) => `**${heading}**\n${words}`,
+        ),
+      ].join("\n\n") || firstWords(stage, said.text, locale),
     locale,
     foot:
       said.named === undefined
@@ -366,7 +410,7 @@ const firstWords = (stage: string, line: string, locale: UserLocale) =>
     ? slackWerftWord(locale, "halted")
     : (line.split(" · ")[0] ?? line);
 
-/** The longest [now] shown beside a status mark, which holds plain text. */
+/** The longest line shown beside a status mark, which holds plain text. */
 const CARD_TITLE_MAX = 150;
 // Formatting, a link, a mention or a line break a plain title would show raw.
 const NOT_PLAIN = /[`*_~<>[\]\n]|https?:\/\//;
@@ -376,7 +420,7 @@ const PAST_PART_MAX = 100;
 
 /**
  * The note as blocks, `said` turning an agent's words into what Slack reads:
- * where the work is now shown whole, the parts after it on one line each. All
+ * the steps on a line that opens, the parts after them on one line each. All
  * of them stand in the call that wrote the note, in the session on the web.
  * With `plain`, no block a workspace may refuse. Null when a part cannot be
  * shown in sections.
@@ -389,43 +433,82 @@ export function slackProgressNoteBlocks(
   title: (words: string) => string,
   plain: boolean,
 ): unknown[] | null {
-  const { stage, note } = progress;
+  const { note } = progress;
   if (note === null) return [];
-  const blocks: unknown[] = [];
-  for (const [index, part] of noteParts(note, stage, locale).entries()) {
-    if (
-      index === 0 &&
-      note.now !== null &&
-      AT_WORK.has(stage) &&
-      !plain &&
-      note.now.length <= CARD_TITLE_MAX &&
-      !NOT_PLAIN.test(note.now)
-    ) {
-      blocks.push(
-        {
-          type: "section",
-          text: { type: "mrkdwn", text: `*${part.heading}*` },
-        },
-        {
-          type: "task_card",
-          task_id: "now",
-          title: title(note.now),
-          status: note.blockedOn === null ? "in_progress" : "error",
-        },
-      );
-      continue;
-    }
-    const words = part.whole
-      ? said(part.words)
-      : slackOneLine(said(part.words), PAST_PART_MAX);
+  const blocks = stepBlocks(progress.stage, note, locale, said, title, plain);
+  if (blocks === null) return null;
+  for (const { heading, words } of notedParts(note, locale)) {
     const sections = slackTextSections(
-      part.heading === null ? words : `*${part.heading}*\n${words}`,
-      part.whole,
+      `*${heading}*\n${slackOneLine(said(words), PAST_PART_MAX)}`,
+      false,
     );
     if (sections === null) return null;
     blocks.push(...sections);
   }
   return blocks;
+}
+
+/**
+ * The steps as a line that opens into all of them. Slack keeps its star moving
+ * while any task of a plan is unfinished, so only work under way shows the
+ * steps left: a line that waits stands grey over the steps done.
+ */
+function stepBlocks(
+  stage: string,
+  note: ProgressNoteText,
+  locale: UserLocale,
+  said: (words: string) => string,
+  title: (words: string) => string,
+  plain: boolean,
+): unknown[] | null {
+  const shown = stepsShown(note, stage, locale);
+  if (shown === null) return [];
+  const { line, current, steps, done } = shown;
+  const task = (step: ProgressStep) => ({
+    task_id: `s${steps.indexOf(step)}`,
+    title: title(step.title),
+    status:
+      step.state === "done"
+        ? "complete"
+        : step.state === "left" && step !== current
+          ? "pending"
+          : note.blockedOn === null
+            ? "in_progress"
+            : "error",
+  });
+  const plan = (head: string, tasks: readonly ProgressStep[]) => ({
+    type: "plan",
+    // The same in every update, so a list a reader opened stays open.
+    block_id: "steps",
+    title: title(head),
+    tasks: tasks.map(task),
+  });
+  if (current !== undefined && !AT_WORK.has(stage)) {
+    return [
+      slackContextLine(said(line)),
+      ...(plain || done.length === 0
+        ? []
+        : [plan(STEP_WORDS[locale].past(done.length), done)]),
+    ];
+  }
+  if (steps.length > 1 && !plain) {
+    const under =
+      current === undefined
+        ? done
+        : note.blockedOn === null
+          ? steps
+          : [...done, current];
+    return [plan(line, under)];
+  }
+  if (
+    current !== undefined &&
+    !plain &&
+    line.length <= CARD_TITLE_MAX &&
+    !NOT_PLAIN.test(line)
+  ) {
+    return [{ type: "task_card", ...task(current), task_id: "now" }];
+  }
+  return slackTextSections(said(line), true);
 }
 
 /** The buttons under Werft's line; none once there is nothing to stop. */

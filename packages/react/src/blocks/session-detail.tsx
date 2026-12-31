@@ -144,6 +144,7 @@ import { WorkSteps } from "./talk-steps.tsx";
 import type { ThreadTalk } from "./talk-threads.tsx";
 import { useBlockText } from "./text.ts";
 import { instructionOf, SessionBriefs } from "./turn-words.tsx";
+import { workGoing } from "./work-going.ts";
 
 export interface SessionDetailProps extends SessionActionProps {
   readonly id: string;
@@ -993,6 +994,7 @@ export function SessionDetail({
         source_deleted_at ? [turn_id] : [],
       ),
     );
+    const newest = turns.data?.items.at(-1);
     return (
       <>
         <div className="flex min-w-0 flex-none flex-col gap-2 py-2 empty:hidden">
@@ -1003,13 +1005,12 @@ export function SessionDetail({
           steps={events.workSteps.filter(
             ({ turnId }) => turnId === null || !withheld.has(turnId),
           )}
-          going={
-            state === "needs_input" || state === "needs_approval"
-              ? "waiting"
-              : state === "running" || state === "queued"
-                ? "working"
-                : "resting"
-          }
+          going={workGoing(
+            state,
+            detail,
+            newest?.status,
+            watched.waits === true,
+          )}
         />
         {chat}
       </>

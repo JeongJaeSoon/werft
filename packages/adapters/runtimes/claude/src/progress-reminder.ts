@@ -11,7 +11,7 @@ export const PROGRESS_REMINDER_MS = 3 * 60_000;
 
 export const PROGRESS_REMINDER = [
   `This work has gone on for some minutes since the progress note was last written, and the people waiting see only that note. Call \`${PROGRESS_TOOL}\` now.`,
-  "`now`: what you are doing at this moment.",
+  "`steps`: all of them, as they stand now.",
   "`changed`: what already works differently because of this work. Leave it out if nothing does.",
   "`learned`: the cause or fact you have confirmed. Leave it out if there is none, and never give a guess as one.",
   "Then go on with the work. Do not write about this reminder.",

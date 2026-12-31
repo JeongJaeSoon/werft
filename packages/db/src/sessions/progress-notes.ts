@@ -1,10 +1,23 @@
 import type { ProgressNoteText } from "@werft-ai/contracts";
 import type { ProgressNoteStore } from "@werft-ai/platform";
-import { maskForReader } from "@werft-ai/system";
+import { maskForReader, storable } from "@werft-ai/system";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessionProgressNotes as notes, turns } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
+
+/**
+ * What `plan` begins with when it holds the note's steps: an agent's words are
+ * trimmed, so none begin so. An earlier release shows `now` and never a `plan`
+ * beside it, so it reads the row as a note of its own.
+ */
+const STEPS_MARK = "\n";
+
+/** The note as its row's words tell it. */
+export const storedProgressNote = (row: ProgressNoteText): ProgressNoteText =>
+  row.plan?.startsWith(STEPS_MARK)
+    ? { ...row, steps: JSON.parse(row.plan), plan: null }
+    : row;
 
 export function createPostgresProgressNoteStore(
   db: Database,
@@ -27,13 +40,15 @@ export function createPostgresProgressNoteStore(
         if (turn === undefined) return false;
         // Throws for a note that could not be checked, which leaves the last
         // one: the agent is told and writes it again.
-        const said: ProgressNoteText = maskForReader({
-          plan: note.plan,
-          now: note.now,
-          changed: note.changed,
-          learned: note.learned,
-          blockedOn: note.blockedOn,
-        });
+        const { steps, ...words } = maskForReader(
+          // The steps are stored as JSON, whose escapes hide from this write
+          // the characters the outbox's jsonb would refuse.
+          JSON.parse(JSON.stringify(note), storable) as ProgressNoteText,
+        );
+        const said =
+          steps === undefined
+            ? words
+            : { ...words, plan: STEPS_MARK + JSON.stringify(steps) };
         const written = await tx
           .insert(notes)
           .values({
@@ -78,5 +93,5 @@ export async function progressNoteOf(
     })
     .from(notes)
     .where(eq(notes.sessionId, sessionId));
-  return note ?? null;
+  return note === undefined ? null : { ...note, ...storedProgressNote(note) };
 }
