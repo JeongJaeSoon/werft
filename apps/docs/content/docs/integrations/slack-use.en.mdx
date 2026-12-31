@@ -155,11 +155,11 @@ Choose each channel's **Report mode** under **Channels** on the agent's **Slack*
 | One progress message | One status message edited in place, plus completion, needs-input, and failure reports |
 | Notify only | One `Started working` line plus completion, needs-input, and failure reports |
 
-In every mode, when the agent's background work finishes after its turn ended, its answer is posted as a new message. See [Task reports](/integrations/slack#task-reports) for details.
+In every mode, when all of the agent's background work finishes after its turn ended, its answer is posted as a new message. News on the way appears only in the progress message. See [Task reports](/integrations/slack#task-reports) for details.
 
 ## Stop a task [#stop]
 
-The **Stop** button on the progress message, the stop button Slack shows, and the [🛑 emoji](#emoji) interrupt the running turn and cancel queued messages. In an open task thread (channel or DM) of an agent that answers when called, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
+The **Stop** button on the progress message, the stop button Slack shows, and the [🛑 emoji](#emoji) interrupt the running turn and cancel queued messages. When the turn is over and only background work runs, they stop that work. In an open task thread (channel or DM) of an agent that answers when called, so does sending only one of `stop`, `please stop`, `그만`, `그만해`, `멈춰`, `멈춰 줘`, `멈춰 주세요`, `중지`, `止めて`, `止めてください`, `やめて`, `ストップ`, or `停止`.
 
 - **Who can stop**: Anyone who can go on with that session, judged the same as the web's interrupt. Someone who may not is told so alone and the work goes on; their message does not become its input.
 - **What is cancelled**: When someone who can control the session stops it (whoever started it, the responsible team, agent managers, or workspace owners), every queued message is cancelled. When anyone else who can use the agent stops a public channel's session, only the queued messages they sent are cancelled. A cancelled message does not run by itself later; [the agent is told of it](/sessions/waiting-and-resume#stopped) with the next message. If other requests remain and the task goes on, the notice in the thread says so. If none remain, it says that only what was running stopped, and that something else can start the task again.
