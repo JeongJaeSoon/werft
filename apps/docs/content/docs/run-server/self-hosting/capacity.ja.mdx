@@ -8,47 +8,46 @@ outcome: "復元時の余裕を計算し、対応するリソースサイズを�
 ---
 
 <a id="무엇을-하게-되나" />
+
 ## 作業内容
 
-同時セッション数、worker メモリ、ノード数を計画し、対応する値を変更します。transcript と成果物の固定上限は[ストレージ契約](/run-server/self-hosting/reference/storage)が正本です。
+同時に動くセッションの数に合わせて、ノードとメモリを決めます。**通常は worker のメモリを既定の 4608MiB のままにし、セッションを増やすにはノードと slot の数を増やします。** 会話記録と成果物の上限は[ストレージと上限](/run-server/self-hosting/reference/storage)にあります。
 
 <a id="준비물" />
+
 ## 準備
 
-実際のノード allocatable、他の Pod requests、slot limit、workspace 使用量を確認します。transcript のサイズと compaction の有無で復元 peak が異なるため、平均使用量だけを見てサイズを小さくしないでください。
+ノードの allocatable、他の Pod の requests、slot の数（`EXECUTION_SLOT_LIMIT`）を確認します。平均使用量だけを見て worker のメモリを減らしません。長い会話を再開するときは、ずっと多くのメモリを使います。
 
 <a id="단계" />
+
 ## 手順
 
-<a id="1-복원-비용과-안전-여유" />
-### 1. 復元コストと安全余裕
-
-基準は、**compaction していない transcript の resume 時の最悪 peak が worker メモリ上限の半分以下**であることです。残り半分は、最初の turn の作業、測定していない transcript の形状、エンジンのバージョン差に備える余裕です。
-
-開発用の `.env.example` は `WORKER_MEMORY_MB=2048` を設定しています。そのままでは上記の半分という基準を満たしません。大きな transcript の resume 試験では、その行を削除するか `WORKER_MEMORY_MB=4608` に変更します。実際のデプロイ入力で適用される値も確認します。
-
+<a id="1-復元コストと安全余裕" />
 <a id="측정-방법" />
 <a id="4608mib-한도-현재-기본값" />
 <a id="6144mib-한도-비교-측정" />
 <a id="읽는-법" />
-#### 表の読み方
-
-- worker(bun) は transcript のサイズにかかわらず 440–720MiB を使います。restore を part 単位でストリーミングするためです。
-- サイズに比例するのはエンジン（CLI）の使用量です。compaction なしでは、およそ **210 + 1.85 × T MiB** を使います（T は transcript の MiB）。compaction があれば、エンジンの使用量はサイズによらず約 235MiB です。
-- 全体 peak は page cache を加えると、150–800MiB の範囲で transcript 1MiB あたり約 3MiB 増加します。512MiB の transcript の peak は約 1970MiB で、4608MiB 上限の 43% です。
-
+<a id="表の読み方" />
 <a id="2-transcript-상한과-메모리-선택" />
-### 2. transcript 上限とメモリの選択
+<a id="2-transcript-上限とメモリの選択" />
 
-メモリは 2 × peak を 512MiB 単位で切り上げた値です。セッション数は allocatable 30GiB（30720MiB）のノードを基準としています。標本が小さいため、この値だけで運用環境の上限を決めないでください。
+### 1. worker のメモリ [#1-복원-비용과-안전-여유]
 
-- 512MiB 上限の peak は約 1970MiB で、半分基準のメモリは 4096MiB、既定値は余裕を加えた **4608MiB**（ノードごとに 6 セッション）です。
-- 512MiB には観測した transcript 12 件のうち 11 件が収まります。超える 1 件は 409.6MiB（上限の 80%）で警告を受け、新しいセッションへ移ります。
-- 上限を 400MiB に下げると 400MiB を超えるセッションの checkpoint が直ちに拒否され、256MiB に下げるとより小さいセッションも警告範囲に入ります。800MiB に上げるとメモリが 5632MiB 必要になり、ノードごとに 5 セッションです。
-- メモリが 4096MiB ではなく 4608MiB である理由: 4096MiB の半分（2048MiB）では、512MiB 上限の peak 1970MiB に対する余裕が 78MiB しかありません。4608MiB なら 334MiB の余裕があります。
+既定の 4608MiB は、512MiB まで大きくなった会話記録を再開するときも上限の半分に収まるように決めた値です。メモリを下げると、この余裕が減ります。
 
-<a id="3-노드당-동시-세션-수" />
-### 3. ノードごとの同時セッション数
+| `worker.memoryMb` | 余裕を持って再開できる会話記録 |
+| --- | --- |
+| 4608（既定） | 512MiB（上限）まで |
+| 2048 | 約 150MiB まで |
+
+<Callout type="warn" title="メモリに対して大きすぎる会話記録を再開するとセッションが止まります">
+  worker が再起動を繰り返し、セッションが `recovery_required` になります。本番の設置では既定値を使います。開発用の `.env.example` は `WORKER_MEMORY_MB=2048` なので、そのまま写しません。
+</Callout>
+
+<a id="3-ノードごとの同時セッション数" />
+
+### 2. ノードあたりの同時セッション数 [#3-노드당-동시-세션-수]
 
 ```text
 sessions per node = floor((node allocatable memory - sum of other Pod requests on the node) / worker.memoryMb)
@@ -56,7 +55,7 @@ sessions per node = floor((node allocatable memory - sum of other Pod requests o
 
 `worker.memoryRequestMb` を設定した場合は、`worker.memoryMb` の代わりにその値を入れます（[メモリ request の引き下げと優先度](#메모리-request-낮추기와-우선순위선택)）。
 
-worker 専用ノードグループ（`worker.nodeSelector`、`worker.tolerations`）なら、他の Pod は DaemonSet 程度です。30GiB allocatable のノードで DaemonSet の使用分を 0 とすると次のとおりです。
+allocatable が 30GiB の worker 専用ノードでは、次の数だけ起動します。
 
 | `worker.memoryMb` | ノードごとのセッション |
 |---|---|
@@ -64,124 +63,56 @@ worker 専用ノードグループ（`worker.nodeSelector`、`worker.tolerations
 | **4608（現在）** | **6** |
 | 6144 | 5 |
 
-CPU も同じ式で数えます（`worker.cpus`、既定 1）。通常はメモリが先に埋まります。
+CPU も同じように数えます（`worker.cpus`、既定 1）。セッションごとに workspace の PVC（`worker.workspace.quotaMb`、既定 4096MiB）も一つずつ付きます。
 
-セッションごとに workspace PVC（`worker.workspace.quotaMb`、既定 4096MiB）も一つ付きます。復元した transcript（最大 512MiB）は作業ツリー、git objects、restore spool とともにこの中に入ります。戻ったセッションが残った workspace をそのまま使っても PVC は増えません。ただし git が無視するファイルは空にされないため、再起動後も quota に数えられます。
+単一サーバー（Docker Compose）では、`EXECUTION_SLOT_LIMIT`（既定 10）個の worker がサーバーのメモリを分け合います。上限は予約ではないため、slot 数 × 4608MiB がサーバーのメモリを大きく超えると、メモリ不足で worker が落ちることがあります。
 
-local Docker 実行基盤では、一台のメモリを `EXECUTION_SLOT_LIMIT`（既定 10）個の worker で分け合います。上限は cgroup の制限であり予約ではないため、同時に使い切らなければ合計が超過していても動作します。それでも slot 数 × 4608MiB がマシンのメモリを大幅に超えれば OOM が起きます。
+#### 枠が足りないときの順番 [#seat-order]
 
-slot が足りないとき、待っているセッションは次の順で起動します。
+slot がすべて埋まっても、新しい仕事は断られず列で待ちます。今 slot を使っている数が少ない人・エージェント・API key が先に受け取り、人が待っている短い仕事が長い仕事より先です。待っている仕事があれば、まず休んでいる worker を止めます。それでも足りなければ、休んでいるセッションが残したバックグラウンド作業を止めるか、長く動いている仕事に枠を譲らせます。譲った仕事は保存してから止まり、順番が来ると自分で続きます。
 
-- いま slot を最も少なく使っている所有者（人、agent、API key）が先に受け取ります。並んだときは、先に列に並んだ所有者が受け取ります。
-- 所有者が列に並んだ時刻は、最も長く待っているターンの時刻とその所有者が最後に slot を返した時刻のうち遅いほうです。人の場合はこの時刻を 120 秒早く数えます。
-- 一人の所有者の中ではチャットや API key などの出どころが交互に受け取り、一つの出どころの中では先に列に並んだセッションが先に受け取ります。
+オーナーが **設定 > システム設定 > セッションルール** で変えられます。
 
-slot を多く使っている所有者は先に譲ります。基準は slot 数の 10%（最低 1）で、設定 > システム設定 > セッションルールの「1人・1エージェントの枠の割合」（`queue_owner_share_percent`）で変えられます。この基準はどのセッションも断りません。基準より多く使っている所有者のセッションも列で順番を待ちます。
+| 設定 | API の名前 | 決めること |
+| --- | --- | --- |
+| **1人・1エージェントの枠の割合** | `queue_owner_share_percent` | slot をこの割合（既定 10%）より多く使っている側が先に譲ります |
+| **長い作業とみなす基準** | `queue_long_turn_sec` | この時間（既定 5 分）より長く動いた仕事は短い仕事の後ろに並びます |
+| **長い作業に枠を譲るよう依頼** | `turn_yield_enabled` | オフにすると、長い仕事が終わるまで枠を譲りません。既定はオンです |
+| **もらった枠を続けて使う時間** | `queue_slot_hold_sec` | 枠を受け取ってからこの時間（既定 120 秒）は続けて使います。他より多く使っていれば、先に譲ることがあります |
 
-slot がすべて埋まっているときは、付いているセッションも turn が終わるたびに順番を争います。動いている turn は止めません。その slot を空けたとすると上の順で他のセッションが選ばれる場合にだけ、worker が止まって slot を渡します。
+<Callout type="warn" title="worker が止まると、git が無視するファイルと動いていたプロセスは残りません">
+  保存されるのは会話、commit、git が無視しないファイルだけです。`node_modules` やビルドキャッシュ、`/tmp` のような作業フォルダーの外のファイル、バックグラウンドの開発サーバーは、次に続けるときにないことがあります。
+</Callout>
 
-- 基準より多く使っている所有者の slot は、基準より少なく使っている他の所有者が待っていればすぐに渡します。
-- それ以外は、slot を受け取ってから枠を保つ時間（`queue_slot_hold_sec`、既定 120 秒）が過ぎた後に渡します。この時間を 0 にすると turn ごとに争い、長くすると受け取った slot を長く保ちます。
-- 同じ所有者の他のセッションには、そのセッションがその時間を超えて待ったときにだけ渡します。
-
-渡したセッションの次の turn は `queued` のまま残ります。そのセッションは slot を返した時刻で列に並び直し、checkpoint から続けます。
-
-長い仕事は、待っている短い仕事があるときだけその後ろに並びます。空いている slot があり、待っている短い仕事がなければ、すぐ起動します。直近 24 時間のうちに最後に終わった turn が 5 分（`queue_long_turn_sec`）を超えて動いたセッションが長い仕事です。この基準は設定 > システム設定 > セッションルールの「長い作業とみなす基準」で変えられます。
-
-- 短い turn だけを続けて動かすセッションは、合計でどれだけ長く動いても短い仕事です。
-- 人の最初の入力を待つうちにターンの時間が尽きた turn は数えず、その前の turn で判断します。
-- 人が自分で送ったメッセージで始まった turn（Web の入力欄、個人の API key、Slack で人が送った投稿）と、人が答えて承認・質問の待ちから戻った turn は、セッションがどれだけ動いたかにかかわらず短い仕事です。ただし、譲って戻るセッションにある人のメッセージは、戻りの順に従います。
-- 許可した Slack ボットのメンションで始まった turn は、セッションがどれだけ短く動いても長い仕事です。その答えを待つ人がいないためです。
-
-すでに動いている長い turn は止めません。短い仕事が途切れなければ、長い仕事は捨てられずに待ちます。長いセッションが turn の終わりに slot を争い直すと、待っている短い仕事がほかの長い仕事より先に受け取ります。次の turn が列に並んでいる短いセッションは、長い仕事だけが待っているあいだ slot を保ちます。次の turn がなく休んでいる worker と、人の答えを待っている turn は、長い仕事にも slot を渡します。
-
-slot がすべて埋まっているときは、次の順で slot を空けます。
-
-1. 次の turn がなく idle の worker を止めます。
-2. 人の回答だけを待っている turn の一時停止を早めます。
-3. バックグラウンド作業（`nohup` や `&` で起動したビルド、開発サーバーなど）を残したまま idle になっている worker に、その作業を止めて保存してから止まるよう求めます（席の引き渡し）。
-4. 長く動いている turn に譲りを求めます（ターンの譲り）。
-
-席の引き渡しは、人かルーティンの turn が列に並んでいるセッションが 10 秒を超えて待ったときにだけ求めます。人が直接送った turn（Web の入力欄、人の API key、Slack で人が送った投稿）、人の Slack メンション・DM が引き継いだ turn、見回りではないルーティンの turn です。API key、見回り、許可した Slack ボット、エージェント自身の仕事で開かれたセッションは列で順番を待ちます。
-
-- 待っているセッション 1 つにつき worker 1 つに、idle が最も長い worker から求めます。
-- 最後の turn が終わってから idle worker の待ち時間（`worker_idle_sec`）が過ぎていない worker、turn が動いている・人の回答を待っている・入力が列に並んでいるセッションの worker には求めません。
-- [リポジトリ設定の `start` サーバー](/sessions/repository-config)(`when` に `resume` がある行)しか残っていない worker は引き渡しを待たず、idle worker の待ち時間の後で自分で終了します。
-- 求めが worker に届く前にそのセッションへ入力が来たら、求めを取り下げて入力をそのまま動かします。
-
-求められた worker は、コマンドの終了を待たずにバックグラウンド作業を止め、checkpoint を保存してから止まります。セッション画面には止めたコマンド名が出ます。Slack で開いたセッションのスレッドには、コマンドは出さず、バックグラウンド作業を止めたこととセッションへのリンクが 1 行残ります。`start` サーバーは最初に停止し、通知には含めません。その slot は 30 秒のあいだ人が待っているセッションが先に受け取り、受け取るセッションがなければ列の順のとおりに進みます。
-
-作業を止めたセッションは閉じません。次の入力が来ると checkpoint から続け、エージェントは入力の先頭でどのバックグラウンド作業が止まったかを読みます。
-
-保存に失敗すると worker は止まらず、セッションはその場で続けます。バックグラウンド作業はすでに止まっています。その worker には、セッションがもう 1 回 turn を動かすまで再び求めません。保存に失敗したとき、または worker に伝えてから 2 分たっても slot が戻らないとき、scheduler は次の worker に求めます。遅れた worker も、保存を終えれば止まります。
-
-scheduler のログは `Background work asked to stop; a turn waits for the seat`、メトリクスは `werft_seat_handover_requested_total`、`werft_seat_handover_duration_seconds`、`werft_seat_handover_late_total` です。
-
-保存に失敗し続けて止まれない idle の worker も、slot をいつまでも持ち続けることはありません。
-
-1. 保存の間隔を 1 分から 15 分まで延ばしながら試し直します。
-2. 最後の turn が終わってから 2 分たつと、保存できていないことを知らせます。バックグラウンド作業のように自然に終わりうる理由なら 3 時間後に知らせます。保存できない理由と、誰が何をすればよいかを合わせて伝え、理由が分からなければ分からないと伝えます。理由が変わるともう一度知らせます。
-3. 知らせてから 10 分たった後にだけ、保存せずに止まります。人かルーティンの turn が slot を待っていれば最後の turn が終わってから 10 分後、待っている仕事がなければ 6 時間後です。止まる直前にもう一度保存を試し、できればいつもどおりに止まります。
-
-待っている turn があっても、そのあいだに他のセッションの保存が一つもできていなければ止まりません。ストア自体が止まっている可能性があるためです。
-
-Slack で開いたセッションでは、スレッドに一度知らせます。知らせるスレッドがないか、その知らせが最後まで送れなければ、話しかけた人の受信トレイに載せ、その人が見た時を知らせた時として数えます。ルーティンの仕事か、話しかけた人がメンバーでなければエージェント管理者の受信トレイに、エージェント管理者もいなければワークスペースオーナーの受信トレイに載せます。誰も見なければ、載せてから 24 時間たった時として数えます。
-
-最後まで保存できなかったセッションも閉じず、`recovery_required` にもなりません。次の入力が来ると最後の checkpoint から続けます。その後の会話とファイルはなく、エージェントは入力の先頭でそのことを読みます。checkpoint が一度もなかったセッションは新しく始め、作業フォルダーが残っていればそのまま使います。ノードの退避のように worker が終了シグナルを受けて止まり、そのとき保存できなかった場合も同じです。この場合は事前に知らせず、止まった後に何が残っていないかを知らせます。保存できなかったセッションを人が[最初からやり直す](/sessions/start#restart)場合も、残っている作業フォルダーをそのまま使います。保存できていない作業を捨てて始めると選んだときだけ、新しい worker が最後の checkpoint を受け取って確認してから上書きします。checkpoint がないか読めなければ、フォルダーは削除しません。
-
-保存できていないセッションの理由別の数は `werft_sessions_unsaved`、保存せずに止まった数は control-host のログの `unsaved_releases_total` で見ます。
-
-ターンの譲り（`turn_yield_enabled`、既定はオン）は、長いターンの時間（`queue_long_turn_sec`、既定 5 分）を超えて動いた turn に slot を譲るよう求めます。slot がすべて埋まっていて、他の所有者の短いセッションが 10 秒を超えて待っており、slot が空けば上の順でそのセッションが選ばれるときにだけ求めます。長い仕事や戻りセッションのためには求めません。待った時間は、そのセッションが列に並んだときと枠を返したときのうち、遅いほうから数えます。設定 > システム設定 > セッションルールの「長い作業に枠を譲るよう依頼」と「長い作業とみなす基準」で変えられます。
-
-譲りを求める turn は次の順で選びます。
-
-1. slot をいちばん多く使っている所有者の turn が先です。
-2. 同じなら、直近 30 分のうちに譲ったセッションの turn は後ろに回ります。
-3. その次は、いちばん遅く入ってきた仕事が先です。譲りを引き継ぐ turn は、最初の turn が入ってきたときで数えます。
-
-動いた時間が枠を保つ時間（`queue_slot_hold_sec`）より短い turn には求めません。求められた turn は途中で切られません。送信中のモデルリクエストを終えてから次のツール呼び出しの前で止まり、`interrupted`（`slot_yielded`）で終わります。checkpoint を取って worker が止まると、その slot は 30 秒のあいだ、譲りを求めた短いセッションが先に受け取ります。そのセッションがそのあいだに終わったり別の slot を受け取ったりしたときは、次の短いセッション、戻りセッション、長い仕事の順で渡ります。
-
-作業は、同じ所有者の新しい `queued` turn が人の操作なしに checkpoint から続けます。譲った長い turn を引き継ぐセッションが戻りセッションです。待っている短い仕事の後ろ、新しく起動する長い仕事の前に並びます。
-
-- 新しく起動する長い仕事が先に列に並んでいても、その所有者が使っている slot が少なくても、戻りセッションが先です。戻りセッションどうしは通常の順に従います。
-- ターンの時間上限で止まった（`ran_long`）長い turn を引き継ぐセッションも、入れ替えのために drain 中の worker がそこで停止した場合は戻りセッションです。worker が自分で slot を返した場合は、ほかの長い仕事と同じように並びます。
-- worker Pod を置ける node がなく 15 分後に枠を列に返したセッションは、その後 15 分間、譲りで空いた slot を受け取りません。
-- 続きの turn では、ターンの時間上限（既定 1 時間）を最初から数え直します。譲りを繰り返すと、一つの入力で始まった作業が合計で 1 時間を超えて動くことがあります。
-- 続きの turn は、再び長いターンの時間を動くまで求められません。
-
-checkpoint が持つのは、会話、commit、git が無視しないファイルだけです。譲った turn が別の worker で続くとき、`.gitignore` が無視するファイル（`node_modules`、ビルドキャッシュ）、ワークスペースの外のファイル（`/tmp`、ホームディレクトリのキャッシュ）、動いていたプロセスは残りません。
-
-譲りで作業を失わないための規則は次のとおりです。
-
-- 求めない turn: 人の回答を待っている turn、前の turn の保存がまだ済んでいない、または最後の checkpoint のあとに動いた turn があるセッションの turn。
-- 止めない turn: ツールを呼ばない turn には止まる場所がありません。ツールが動いているあいだは、次のツールの前で改めて判断します。background task がある turn、checkpoint を残さないエージェントの turn、会話の記録が checkpoint に収まらないほど大きい turn は断り、その turn が終わるまで再び求めません。
-- slot は、checkpoint がサーバーで確定したあとにだけ渡ります。順序は常に、保存の確定、worker の停止、slot の受け渡しです。
-- 止まったあとの保存が失敗した、30 秒以内に終わらなかった、または拒否されたときは、slot を渡しません。同じ worker がその場で続きの turn を動かすので作業は失われず、待っていたセッションは次の slot を待ちます。ただし、次の保存の前にその worker が落ちると、セッションの `admission_state` は `recovery_required` になり、運用者が決めます。
-- 止まる前にワークスペースも確認します。ワークスペースで動いているプロセス（`nohup` や `&` で起動した開発サーバーなど）がある、保存できないワークスペース（中に別の git リポジトリがあるなど）である、または前回の保存が 30 秒を超えたときは、止めずに断ります。その turn は slot を持ったまま自分の終わりまで動き、そのプロセスもそのまま動きます。止まる前には確認しきれないこと（保存するまとまりの大きさ、ストアの状態など）で保存が拒否されたときは、上のとおり同じ worker が続け、このとき turn は一度むだに止まります。
+<Callout type="warn" title="最後まで保存できないと、その後の会話とファイルを失います">
+  保存できないまま休んでいる worker は、slot を持ち続けません。先にスレッドか受信トレイで知らせ、それでも保存できなければ保存せずに止まります。次の入力は最後の保存地点から続きます。保存できないセッションの数は `werft_sessions_unsaved` メトリクスで見ます。0 より大きければ、まず object store の状態を確認します。
+</Callout>
 
 <a id="데운-자리선택" />
+
 #### ウォームシート（任意）
 
-新しいセッションは worker Pod の起動を待ちます。ウォームシート（`warm_seats`）を 1 以上にすると、その数の worker Pod をセッションなしで先に起動しておき、新しいセッションがその Pod をすぐに受け取ります。既定値は 0 で、0 なら先に起動しません。設定 > システム設定 > セッションルールで変更します。Kubernetes のインストールでだけ使います。Compose のインストールで保存した値は何もしません。
+ウォームシートを 1 以上にすると、その数だけ worker Pod を先に起動しておき、新しいセッションがすぐ始まります。既定値は 0 で、オーナーが **設定 > システム設定 > セッションルール** の**ウォームシート**（`warm_seats`）で変えます。Kubernetes の設置でだけ使います。
 
-- ウォームシートは slot とは別に数えます。slot が 20、ウォームシートが 2 なら、worker Pod は 22 まで起動します。ウォーム Pod もほかの worker Pod と同じメモリと CPU を要求するので、ノードの場所をその分多く使います。
-- slot がすべて埋まっていても、ウォームシートがあれば新しいセッションが受け取ります。受け取った Pod はその時から slot として数えます。
-- 初めて起動するセッションと checkpoint があるセッションだけが受け取ります。ファイルが自分のボリュームにしかないセッション、コンテキストを再開してからまだ保存していないセッション、Docker を使うセッション、イメージや分離レベルがウォーム Pod と異なるセッションは、これまでどおり新しい Pod で起動します。
-- 残った作業フォルダーをそのまま使えるセッションは、空いている slot で自分のボリュームから起動します。slot がすべて埋まっていて、ウォームシートを受け取れるほかのセッションが列にいないときだけ、ウォームシートを受け取ります。そのときは checkpoint から復元するため `.gitignore` に入っているファイルはなく、エージェントにもそれを知らせます。
-- ノードの場所が足りなければ、ウォーム Pod から先に止まり、セッションの Pod に場所を譲ります。
-- 新しいウォーム Pod は、空いている slot があるときだけ起動します。セッションを受け取らなかったウォーム Pod は 10 分ごとに新しい Pod に替わります。起動できなかった、または終了したウォーム Pod は 10 分後に起動し直します。
-- ウォーム Pod のワークスペースは Pod と一緒に消えます。新しいセッションがウォームシートで最初の保存の前に突然終了すると、それまでのファイルは失われます。通常の枠ではセッションのボリュームに残ります。最初の保存の後は最後の checkpoint から続け、その後に変わったファイルは失われます。
-- ウォームシートで動いたセッションのボリュームには、その前の作業フォルダーが残っていることがあります。セッションが自分のボリュームに戻ると、そのフォルダーは使わず、最後の checkpoint で上書きします。コンテキストを再開したセッションや、新しく始めると決めたセッションも同じです。上書きする checkpoint がなければボリュームを空にし、新しい作業フォルダーで始めます。セッション画面にそのことが 1 行残り、エージェントにも知らせます。checkpoint が残っていても、作業フォルダーだけを復元しようとした worker が 3 回続けて破損を確認して止まった場合は、次の `start_fresh` が同じようにボリュームを空にし、破損が理由だと知らせます。worker の異常終了、設定、ストレージの障害で止まったものは破損とみなさず、checkpoint で上書きします。
-- ウォームシートを使った後に前のバージョンへ戻すには、まず `warm_seats` を 0 で保存します。次に、ウォームシートで起動した worker が、セッションを受け取ったものも含めてすべて終了するのを待ってから戻します。下のクエリが 0 を返せば終了しています。`werft_warm_seats` 指標はセッションを受け取っていないものだけを数えるので、この確認には使いません。前のバージョンは、ボリュームのフォルダーが古いことを判別できません。最後にウォームシートで動いたセッションは、戻した後にコンテキストを再開すると古いフォルダーから始まることがあります。戻した後に復旧の決定 `start_fresh` で新しく始めた場合も同じです。
+ウォームシートは slot とは別に数えます。slot 20 個にウォームシート 2 個なら worker Pod は 22 個まで起動し、ノードの空きもその分多く使います。ノードが足りなければ、先に起動しておいた Pod から止まります。
+
+<Callout type="warn" title="ウォームシートの新しいセッションは、最初の保存前に落ちるとファイルを失います">
+  作業フォルダーが Pod と一緒に消えるためです。最初の保存の後に落ちた場合は最後の保存地点から続き、その後に変わったファイルは失われます。
+</Callout>
+
+<Callout type="warn" title="前のバージョンに戻す前に、ウォームシートを 0 にします">
+  先に `warm_seats` を 0 で保存し、ウォームシートで起動した worker がすべて止まるまで待ちます。下のコマンドが 0 を返せば完了です。`werft_warm_seats` メトリクスでは確認できません。こうしないと、戻した後にセッションが古いフォルダーから始まることがあります。
+</Callout>
 
 ```sql
 SELECT count(*) FROM worker_launches WHERE warm AND slot_released_at IS NULL;
 ```
 
 <a id="설치에-필요한-최소-메모리" />
+
 #### 設置に必要な最小メモリ
 
-既定値の chart は、worker を除いてメモリ 5376MiB を要求します。内訳は api 512MiB が二つ、egress proxy 512MiB が二つ、scheduler・reconciler・slack が 256MiB ずつ、conversation runtime 2560MiB が一つです。これに同時に起動する worker の分を足した量が、ノードの allocatable で空いている必要があります。
+既定値の chart は、worker を除いてメモリ 5376MiB を要求します。これに同時に起動する worker の分を足した量が、ノードの allocatable で空いている必要があります。
 
 ```text
 free allocatable memory = 5376 MiB + workers running at once × worker.memoryMb
@@ -194,47 +125,33 @@ free allocatable memory = 5376 MiB + workers running at once × worker.memoryMb
 | 6 | 33024MiB | 17664MiB |
 | 10（`EXECUTION_SLOT_LIMIT` の既定値） | 51456MiB | 25856MiB |
 
-- この表は chart の要求値を足した計算であり、負荷をかけて測った値ではありません。
-- 同時に起動する worker には、動作中のセッションだけでなく、入力を待って休んでいる worker も含まれます（[休んでいる worker の時間と容量](#쉬는-작업자-시간과-용량)）。ウォームシートを設定した場合は、その数も足します。
-- worker 一つは一つのノードに丸ごと収まる必要があります。複数ノードの残りを足して 4608MiB になっても worker は起動しません。
-- クラスタのシステム Pod、クラスタ内に自分で置いた DB やオブジェクトストレージの要求は含みません。その分を足してください。
-- アップグレード中は、新しい api Pod 一つ（512MiB）と hook Job（一つ 256MiB）が一時的に追加で要求します。定期 Job も動いている間は一つ 256MiB を要求します。
-- `worker.memoryRequestMb` を設定した場合は、`worker.memoryMb` の代わりにその値を入れます。chart の要求値を変えた場合は 5376MiB も足し直します。
+- 入力を待って休んでいる worker とウォームシートも、同時に起動する worker に数えます。
+- worker 一つは、一つのノードに丸ごと収まる必要があります。複数のノードの残りを足して 4608MiB になっても起動しません。
+- クラスターのシステム Pod と、自分で動かす DB・object store の分を足します。アップグレード時のために 1GiB ほど余分に空けておきます。
+- `worker.memoryRequestMb` を設定した場合は、`worker.memoryMb` の代わりにその値を使います。
 
 <a id="작은-노드와-시험-설치" />
+
 #### 小さいノードと試験設置
 
-既定では worker Pod の requests と limits が同じなので、待機中も `worker.memoryMb` 全体を予約します。そのため、同時に起動できるのはおおよそ次の数です。
-
-```text
-concurrent working sessions ≈ node allocatable / worker.memoryMb
-```
-
-同じノードの他の Pod の requests の分だけさらに減ります。chart と試験用 DB を一緒に載せた単一ノードでは、その分が大きくなります。allocatable 16GiB の k3s 単一ノードに既定値 4608MiB で設置したとき、同時に起動した worker は二つでした。ノードごとの allocatable は次で確認します。
+worker は休んでいる間も `worker.memoryMb` 全体を予約します。allocatable が 16GiB の単一ノードに既定値で設置すると、worker は二つほど同時に起動します。ノードの allocatable は次のように見ます。
 
 ```bash
 kubectl get nodes -o custom-columns=NODE:.metadata.name,ALLOCATABLE:.status.allocatable.memory
 ```
 
-設置出力（`helm upgrade --install` が最後に出力する NOTES）にも、適用された `worker.memoryMb` とこの計算方法が表示されます。空きがなければ、新しいセッションはノードに空きができるまで待ちます。どれだけ長く待っても、待っていた入力は失敗しません（[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)）。
-
-小さいノードや試験設置では、環境ごとの values に小さい値を置きます。
+空きがなければ、新しいセッションは[ノードが空くまで待ちます](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)。試験用の設置では、設置ごとの values により小さい値を置きます。chart に入っている `values-small-node.example.yaml` も同じ内容です。
 
 ```yaml
 worker:
   memoryMb: 2048
 ```
 
-0.4.0 より新しい chart には、同じ内容の `values-small-node.example.yaml` が含まれます。`helm pull oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" --untar` で取得した `werft/` ディレクトリにあり、環境ごとの values の後ろに `-f` で重ねます。
-
-2048MiB は 1 節の半分基準を小さい transcript でのみ満たします。64–150MiB の transcript の resume peak は 726–839MiB だったため、半分（1024MiB）に収まるのは約 150MiB までです。それより大きい transcript を compaction なしで resume すると上限に達することがあり、worker が再起動を繰り返してセッションが `recovery_required` になります。大きな transcript を扱う運用環境では既定値を使います。
-
-limit はそのままで request だけを下げる方法は次の節です。
-
 <a id="메모리-request-낮추기와-우선순위선택" />
+
 #### メモリ request の引き下げと優先度（任意）
 
-既定のインストールでは、worker Pod のメモリ request と limit はどちらも `worker.memoryMb` です（Guaranteed QoS）。`worker.memoryRequestMb` をより小さくすると Pod は Burstable になります。ノードは request の分だけを空きとして数え、worker はこれまでどおり `worker.memoryMb` まで使えます（コンテナのメモリ上限は変わりません）。ノードあたりのセッションが増える代わりに、ノードのメモリが足りなくなると kubelet が request より多く使っている worker を退避（evict）し、その turn は途切れます。
+メモリの上限はそのままで予約（request）だけを下げると、ノードにより多くのセッションが入ります。その代わり、ノードのメモリが足りなくなると、request より多く使っている worker が退避させられ、作業が途切れます。変えた値は次に起動する worker から使います。
 
 ```yaml
 worker:
@@ -247,47 +164,23 @@ config:
     EXECUTION_SLOT_LIMIT: 20
 ```
 
-- `worker.memoryRequestMb` は 1 以上 `worker.memoryMb` 以下の整数です。0 や小数を含め範囲外ならインストールが失敗します。空にするとこれまでどおり request と limit が同じです。次の launch から適用され、動いている worker は変わりません。
-- request は resume peak より大きくします。64–150MiB transcript の peak は 726–839MiB なので、1024 なら request で満杯のノードが一斉に resume してもあふれませんでした。768（peak より下）では 11 個のうち 3 個が退避されました。512MiB transcript（peak 約 1970MiB）まで見るなら 2048 にします。
-- CPU も数えます。CPU request は `worker.cpus`（既定 1）のままなので、ノードの vCPU が（allocatable ÷ memory request）より少ないと CPU が先に埋まります。16GiB・4vCPU のノードでは 1024 に下げても 3 個でした。
-- slot 数（`EXECUTION_SLOT_LIMIT`）はメモリを読みません。増えた空きの分だけ slot を上げます。slot がノードの空きより多いと、残りのセッションは[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)のように待ちます。
-- `worker.priorityClasses.enabled: true` なら chart が PriorityClass を二つ作ります。人の turn（Web 入力欄、個人 API key、Slack で人が送った投稿）で確保された launch の worker は `<release>-worker-person-…`（値 0）を、ルーティン、Slack bot、サービス key、エージェント自身の作業で確保された launch の worker は `<release>-worker-background-…`（値 -1000）を受け取ります。優先度は launch 時に決まります。バックグラウンド作業で起動した worker に人が話しかけても、その worker が停止するまではバックグラウンドのままです。
-- 二つの PriorityClass はどちらも `preemptionPolicy: Never` です。動いている worker を押し出して空きを作ることはしません。turn を途中で切るより待つほうがよいからです。代わりに、ノードに空きができると待っていた人の worker がバックグラウンドの worker より先に入り、メモリ圧迫時には kubelet が request より多く使うバックグラウンドの worker を先に退避します。人の側の値が 0 なのは、worker が chart の他の Pod（api、scheduler など、既定 0）より上にならないようにするためです。
-- PriorityClass はクラスタ範囲のリソースなので、namespace 権限だけを持つインストール担当者は作れません。そのため既定はオフです。
-- カーネルの OOM は優先度を見ません。kubelet が退避する前にノードのメモリが一気に埋まると、カーネルは request の小さい Burstable コンテナから終了させます（`oom_score_adj` は Burstable で約 975、Guaranteed で -997）。
-
-測定（kind ノード 1 台、Kubernetes 1.37、worker と同じ limit の試験 Pod）:
-
-| `worker.memoryRequestMb` | 16GiB・vCPU 18 ノードの worker 数 | 16GiB・vCPU 4 ノード |
-|---|---|---|
-| 空（4608） | 3 | 3 |
-| 2048 | 7 | – |
-| 1536 | 10 | – |
-| 1024 | 15 | 3（CPU が先に埋まる） |
-| 768 | 17（CPU が先に埋まる） | – |
-| 350 | 未測定 | 未測定 |
-
-350 は、実行中の worker のメモリの実測値（計測した値: p95 347MiB、最大 376MiB）に合わせた request です。上記の resume peak より小さいため、大きな transcript を resume する worker は request を超え、ノードのメモリが足りなくなると先に退避されることがあります。ここまで下げるのは request（`worker.memoryRequestMb`）だけで、limit（`worker.memoryMb`）はそのままにします。
-
-| メモリ圧迫の場面（allocatable 8GiB） | 結果 |
-|---|---|
-| request 1024、人の worker 3・バックグラウンド worker 3 が 1700MiB まで使用 | kubelet がバックグラウンド二つを退避、人の三つは残った |
-| request で満杯のノードに人の worker が来る | 待つ（プリエンプションなし）。バックグラウンド一つが止まると、待っていたバックグラウンドより先に入った |
-| request 1024 の worker 7 個が一斉に 848MiB peak | 退避なし |
-| request 768 の worker 11 個が一斉に 848MiB peak | 3 個退避 |
+- **request の決め方**: 会話記録が 150MiB 以内なら 1024、512MiB まで見込むなら 2048 にします。768 以下に下げると、複数のセッションが一度に再開したときに退避させられることがあります。
+- **CPU**: request は `worker.cpus`（既定 1）のままです。16GiB・4vCPU のノードでは、メモリの request を 1024 に下げても CPU が先に埋まり、3 個しか起動しません。
+- **slot の数**: 増えた空きの分だけ `EXECUTION_SLOT_LIMIT` も上げます。
+- **優先順位**: `worker.priorityClasses.enabled: true` にすると、ノードが空いたときに人が始めた仕事が先に入り、メモリが足りないときにバックグラウンドの仕事が先に退避させられます。PriorityClass を作るにはクラスター全体の権限が必要です。
 
 <a id="설치-때-노드-크기-경고선택" />
+
 #### 起動時のノードサイズ警告（任意）
 
-values に `scheduler.nodeCapacityCheck.enabled: true` を置くと、scheduler は起動時に worker Pod が載るノード（`worker.nodeSelector`・`worker.tolerations` が選び、cordon されていないノード）を読みます。allocatable が worker 二つのメモリ request（`worker.memoryRequestMb`、空なら `worker.memoryMb`）を受け入れられないノードごとに、scheduler ログへ警告 `Node holds fewer than 2 workers` を記録します。フィールド `node`、`allocatable_mib`、`worker_memory_mb`（その request）、`workers_fit` も出力されます。
+`scheduler.nodeCapacityCheck.enabled: true` にすると、worker が二つ入らないノードを、scheduler が起動時にログへ警告として残します。ノードを読む ClusterRole を作るためクラスター全体の権限が必要で、既定はオフです。
 
 ```bash
 kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node holds fewer'
 ```
 
-有効にすると、chart は Node を読むだけの ClusterRole（`nodes` の get・list）とその binding を scheduler に作成します。namespace 権限だけを持つ設置者は ClusterRole を作成できず install が失敗するため、既定は無効です。無効ならこの ClusterRole を作成しません。Node を読めなかった場合、scheduler は警告を省略して `Node capacity check skipped` だけを記録し、そのまま動作します。
-
 <a id="worker-pod가-pending일-때" />
+
 #### worker Pod が Pending のとき
 
 新しいセッションが始まらないときは、まず worker Pod があるかを見ます。worker namespace は新しい設置では `<release namespace>-workers`（ここでは `werft-workers`）で、古い設置では release namespace の場合があります。
@@ -303,7 +196,7 @@ kubectl -n werft-workers get pods -l app.kubernetes.io/component=worker -L werft
 kubectl -n werft-workers describe pod <pod>
 ```
 
-末尾の Events にある `FailedScheduling` の行に、足りないリソースが出ます。scheduler ログの `fields.unschedulable_reason` も同じ文です。
+末尾の Events にある `FailedScheduling` の行に、足りないリソースが出ます。
 
 | Events の文言 | 意味 | 対処 |
 |---|---|---|
@@ -321,104 +214,85 @@ kubectl describe node <node>
 2. 休んでいる worker が場所を取っていれば、scheduler が終了させます。次の節で確認します。
 3. すべて動作中なら、turn の終了を待つかノードを増やします。繰り返す場合は[最小メモリ](#설치에-필요한-최소-메모리)を計算し直します。
 
-待っている間に入力が失敗することはありません。15 分後に slot を返して再試行する流れは[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)にあります。
+待っている間、入力は失敗しません。詳しくは[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)にあります。
 
 <a id="쉬는-worker-내리기" />
+
 #### 休んでいる worker を終了させる
 
-通常は何もする必要がありません。ノードに空きがなく worker Pod が起動できないと、scheduler が最も長く休んでいる worker から一つずつ終了させ、それでも空きがなければ次の worker を選びます。終了した worker のセッションは閉じられず、次の入力が来れば checkpoint から続きます。ログで確認します。
+ノードに空きがなければ、scheduler が最も長く休んでいる worker から止めます。止まったセッションは閉じられず、次の入力が来ると保存地点から続きます。ログで確認します。
 
 ```bash
 kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 ```
 
-行が出なければ、終了させられる休止中の worker がありません。次の worker は選ばれません。
-
-- turn が動いている、人の回答を待っている、または次の入力が列に並んでいるセッションの worker
-- バックグラウンド作業が残っているなど、最後の checkpoint をまだ保存できていない worker
-- 15 分待って slot を返したセッションが、その後 15 分以内に再び起動するときは、どの worker も選ばれません
-
-それでも場所を空ける必要があれば、次の順で行います。
+行が出なければ、止められる休止中の worker はありません。作業中の worker、人の答えを待つ worker、まだ保存できていない worker は止めません。それでも空きが必要なら、次の順に行います。
 
 1. 上の `get pods` の出力で、`werft.session-id` からどのセッションが場所を取っているかを探します。
-2. 休んでいるセッションなら、休んでいる worker の時間（既定 120 秒）が過ぎて worker が自分で終了するのを待ちます。バックグラウンド作業が残る worker は、そこからさらに 30 分待ったあと、作業を止めて終了します。リポジトリ設定の `start` サーバーしか残っていなければ、追加では待ちません。
+2. 休んでいるセッションなら、休んでいる worker の時間（既定 120 秒）が過ぎて worker が自分で終了するのを待ちます。バックグラウンド作業が残る worker は、そこからさらに 30 分待ったあと、作業を止めて終了します。
 3. もう使わないセッションなら閉じます。元に戻せません。コンソールで閉じられなければ、[API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기)に従います。
 
 セッションを残して worker だけをすぐ終了させる運用者コマンドはありません。
 
 <a id="쉬는-작업자-시간과-용량" />
+
 #### 休んでいる worker の時間と容量
 
-turn が終わった worker は、次の入力を待って、休んでいる worker の時間（`worker_idle_sec`、既定 120 秒、60–7200 秒）だけ起動したままです。その間、slot 一つとメモリ request 全体を確保し続けます。そのため、同時に起動している worker は動作中のセッションより多くなります。次の式はその数を多めに見積もったものです。
-
-```text
-workers up at once ≲ turns started per second × (average turn seconds + worker_idle_sec)
-```
+仕事を終えた worker は次の入力を待って起動したままで、その間 slot とメモリを確保し続けます。この時間は、オーナーが **設定 > システム設定 > セッションルール** の**することがないときに枠を空ける時間**（`worker_idle_sec`、既定 120 秒、60–7200 秒）で変えます。変えた値は次に起動する worker から使います。
 
 | 変え方 | 得られるもの | 代償 |
 |---|---|---|
 | 短くする（最小 60 秒） | turn が終わった場所が早く空く | 少し後に来た入力も、新しい worker を起動して checkpoint を復元してから始まる |
 | 長くする（最大 7200 秒） | 続く会話が起動中の worker ですぐ始まる | 何もしていない worker が場所を長く取り、より多くのノードが要る |
 
-- slot がすべて埋まるかノードに空きがなければ、この時間が過ぎる前でも休んでいる worker は終了します。したがって値を短くしても、ノードが受けられるセッションの最大数は増えません。待っているセッションが場所を得るまでの時間と、空いているときに確保しておくメモリが減ります。
-- 変えた値は新しく起動する worker から使われます。起動中の worker は起動時の値のままです。
-- 設定 > システム設定 > セッションルールで変えます。chart の `worker.idleTimeoutSeconds` はもう読まれません。
+この値を減らしても、ノードが受けられるセッションの最大数は増えません。空きが足りなければ、この時間を待たずに休んでいる worker が止まるためです。
 
 #### 応答サーバーの Pod [#conversation-runtime-pod]
 
-`conversationRuntime.enabled: true` の環境では、応答サーバーの Pod も上の計算の「他の Pod の requests」に含まれます。既定の `conversationRuntime.resources` は request と limit がともに 2560Mi です。単一ノードでは、worker の分からこの分が減ります。
+応答サーバーを有効にした設置（`conversationRuntime.enabled: true`）では、応答サーバーの Pod 一つが 2560Mi を要求します。単一ノードなら、worker の分がその分減ります。
 
-Pod の数は `conversationRuntime.replicas`（既定 1）で決め、Pod ごとに上のメモリを要求します。アップグレードは Pod を余分に起動せず 1 つずつ入れ替えるので、1 個の場合は入れ替えの間、応答するランタイムがありません。2 個以上なら zone とノードに分散し、PodDisruptionBudget によりノードを空けるときは一度に 1 つだけ退避します。スレッドの次のターンは、前のターンのエンジンを持つランタイムが先に受け取ります。そのランタイムが 1 秒以内に受け取らなければ、別のランタイムが新しいエンジンで答えます。
-
-ランタイムは起動時に自分のコンテナのメモリ limit を読み、主題の異なるターンを (メモリ limit − 512MiB) ÷ 250MiB 個（小数点以下切り捨て）まで同時に動かします。待機中の主題セッションも同じ数だけ保持します。
-
-- 250MiB はエンジン一つ分です。一つのターンを終えて待機中のエンジン一つは RSS 約 215MiB でした（macOS arm64 で測定した値）。これにターン中の余裕を足しています。
-- 512MiB はランタイム loop、主題ディレクトリの tmpfs（256Mi）、プロセス自体の分です。
-- 既定の 2560Mi では 8 です。Linux コンテナでは、エンジン 8 個が生きているときのコンテナのメモリは約 1.2GiB、8 個の主題が同時に始まるときのピークは約 1.9GiB でした。
-- limit を読めないとき（cgroup の外で動くとき、limit がないとき）は 8 とし、起動ログ `conversation_runtime.turns_at_once` に理由を残します。
-- 計算が 1 未満なら 1 とし、ターンは一つずつ順に動きます。推奨の最小は 762Mi（1 ターン）で、既定の 2560Mi を推奨します。
-
-同時に動かすターンを増やすには、`conversationRuntime.resources` の request と limit を一緒に上げます。たとえば 8Gi なら 30 ターン、15Gi なら 59 ターンです。Compose の環境では、`conversation-runtime` サービスの `mem_limit` で同じ計算に従います。
-
-Webコンソールのセッションルールの画面では、会話のターンの行にランタイムが伝えた同時ターン数が表示されます。ランタイムが二つ以上ある場合は、その合計とランタイムの数が表示されます。取り消したランタイムと、3 分 20 秒を超えてターンを取りに来ず、担当中のターンもないランタイムは数えません。判断（M1）はこの数を使わず、egress proxy の同時呼び出しの列と provider の列でだけ待ちます。
+- **Pod の数**（`conversationRuntime.replicas`、既定 1）: 1 個だと、アップグレードで Pod が替わる間は答えられません。途切れないようにするには 2 個以上にします。
+- **同時に応答する会話の数**: Pod ごとに（メモリ limit − 512MiB）÷ 250MiB 個です。既定値なら 8、8Gi なら 30 です。増やすには `conversationRuntime.resources` の request と limit を一緒に上げます。Compose では `conversation-runtime` サービスの `mem_limit` を上げます。今の値はコンソールの **設定 > システム設定 > セッションルール** に出ます。
 
 <a id="지원되는-변경-선택" />
+
 #### 変更方法の選択と対応状況
 
-| 方法 | 操作 | 得られるもの | 代償 |
-|---|---|---|---|
-| ① `worker.memoryMb` を下げる | values の値を一つ変更します（`WORKER_MEMORY_MB`、次の launch から適用） | ノードごとのセッション数が増えます。例えば 3584MiB なら 30GiB ノードに 8 件です | compaction なしの大きな transcript を resume する余裕も減ります。半分基準を守るには上限も下げる必要があります（3584MiB なら上限約 400MiB、推定）。上限はコード定数なのでビルドが必要です |
-| ② `worker.memoryRequestMb` で `requests` を `limits` より小さくする | values の値一つで worker Pod のメモリ request だけを下げます（[メモリ request の引き下げと優先度](#메모리-request-낮추기와-우선순위선택)） | ノードごとのセッション数を大きく増やせます。16GiB ノードで 1024MiB なら 3 個が 15 個になります（vCPU に余裕がある場合） | QoS が Burstable に下がり、ノードのメモリが足りなくなると request より多く使う worker が退避され turn が途切れます。`worker.priorityClasses.enabled` でバックグラウンド作業から退避されるようにします |
-| ③ ノードグループを拡大する | worker ノード数またはノードサイズを増やします | セッションごとの保証を維持して総セッション数を増やします | 費用が増えます。コード変更はありません |
-| ④（現在未対応）セッションサイズ別の Pod サイズ | 復元する transcript のサイズから scheduler が Pod メモリを選びます | 小さなセッションは小さく、大きなセッションだけ大きく起動します | コード修正が必要です。scheduler が launch 前に checkpoint サイズを把握する必要があり、実行中に同じ Pod 内で transcript が大きくなる場合も別途扱う必要があります |
+| 方法 | 得られるもの | 代わりに |
+| --- | --- | --- |
+| ノードを増やすか大きくする | セッションごとの余裕はそのままで数が増えます | 費用が増えます |
+| [`worker.memoryRequestMb` を設定する](#메모리-request-낮추기와-우선순위선택) | 16GiB のノードで 3 個が 15 個まで増えます（vCPU に余裕があるとき） | ノードのメモリが足りないと worker が退避させられ、作業が途切れます |
+| `worker.memoryMb` を下げる | ノードあたりのセッションが増えます | 大きな会話を再開できないことがあります |
 
-上限（`MAX_TRANSCRIPT_BYTES`）だけを上げてメモリを据え置くことは推奨しません。compaction なしの大きな transcript の resume が上限に達すると、worker が再起動を繰り返し、セッションが `recovery_required` になります。上限変更時は、fake model で合成 transcript を checkpoint し、新しい worker で resume して cgroup の `memory.peak` を記録する方法で再測定します。
+メモリの値は次に起動する worker から使います。会話記録の上限は設定では変えられません。
 
-メモリ値は次の launch から適用され、実行中の worker は置き換わりません。上限を変更する自前ビルドでは API と worker を同じリリースにする必要があるため、[アップグレードゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)に従います。
+<a id="4-provider-費用と上限の照合" />
 
-API だけが小さい transcript 上限を使うと、worker では上限以内の checkpoint も finalize が拒否し、`transcript_too_large` を記録して新しい turn を止める場合があります。API と worker の上限を揃えます。新しい transcript reason を知らない以前の API は報告を 400 で拒否するため、migration → API 全インスタンス → worker の順を守り、その reason を知るビルドまでしか rollback しません。
+### 3. モデル費用の照合 [#4-provider-비용과-상한-대조]
 
-<a id="4-provider-비용과-상한-대조" />
-### 4. provider 費用と上限の照合
-
-[使用量と費用の計測](/run-server/self-hosting/reference/configuration#사용량과-비용-계측)で推定・単価不明の呼び出し・再認可の境界を確認し、実際の provider 請求と比較します。[設置上限](/run-server/self-hosting/reference/configuration#설치-상한)の変更・適用には、[モデル接続](/run-server/self-hosting/model-connections)と backend ごとのアップグレード手順に従います。
+セッションを増やすとモデルの費用も増えます。[使用量と費用の計測](/run-server/self-hosting/reference/configuration#사용량과-비용-계측)の値をモデル提供元の実際の請求と比べ、必要なら[設置の上限](/run-server/self-hosting/reference/configuration#설치-상한)を変えます。
 
 <a id="확인" />
+
 ## 確認
 
-変更前後に同じ checkpoint を新しい worker で復元し、turn 完了、memory.peak、OOM、ディスク、inode、queue wait を比較します。この文書の数値は合成 transcript の条件でのみ観測した値であり、運用環境や新しい runtime の実測の代わりにはなりません。
+変更前から休んでいたセッションに話しかけ、新しい worker で続いて仕事が終わるかを見ます。このページの数値は試験用の会話記録で測ったものなので、運用中もメモリとディスクを見ておきます。
 
 <a id="자주-막히는-곳" />
+
 ## よくある問題
 
-transcript 上限だけを上げてメモリを据え置くと、再起動後に recovery_required になる場合があります。`worker.memoryRequestMb` を設定したあと worker Pod が `Evicted` で終わるなら、request を resume peak より大きくするかノードを増やします。セッションサイズ別の Pod サイズには現在対応していません。
+- **worker Pod が `Evicted` で終わる**: `worker.memoryRequestMb` を上げるか、ノードを増やします。
+- **再開したセッションが `recovery_required` になる**: 会話記録に対して `worker.memoryMb` が小さい可能性があります。下げていた場合は既定値に戻します。
 
 <a id="되돌리기" />
+
 ## 元に戻す
 
-新しい launch に適用するメモリ、slot、ノード数を以前の値に戻します。既存 workspace の byte quota を勝手に変更したり volume を削除したりしないでください。quota 契約の変更は [workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)に従います。
+新しい launch に適用するメモリ、slot、ノード数を以前の値に戻します。既存 workspace の byte quota を勝手に変更したり volume を削除したりしないでください。quota 契約の変更は [workspace の移行](/run-server/self-hosting/single-server#1-기존-workspace-이전)に従います。
 
 <a id="다음에-읽을-곳" />
+
 ## 次に読む
 
 [ストレージと上限](/run-server/self-hosting/reference/storage)、[メトリクス収集](/run-server/self-hosting/collect-metrics)、[隔離の説明](/run-server/self-hosting/explanation/isolation)。

@@ -1,17 +1,19 @@
 ---
 title: "내 컴퓨터에 시험 설치"
-description: "운영 클러스터 없이 로컬에서 kind·chart 의존성·LocalStack으로 시험 설치하고 정리한다"
+description: "내 컴퓨터의 kind나 Linux 서버의 Docker Compose에 AWS 없이 Werft를 띄워 본다"
 pageId: "P04"
 docType: "설치"
 audience: "로컬 시험 담당자"
-outcome: "로컬에서 kind·chart 의존성·LocalStack으로 시험 설치하고 정리한다"
+outcome: "AWS 없이 Werft를 띄워 보고 정리한다"
 ---
 
 ## 무엇을 하게 되나
 
-운영 클러스터나 AWS S3 없이 로컬 kind 클러스터나 Linux Docker Compose(LocalStack)에 Werft를 설치해 보고, `/readyz`와 `/docs`를 확인한 뒤 정리한다.
+AWS S3 없이 내 컴퓨터의 kind 클러스터나 Linux 서버의 Docker Compose에 Werft를 띄워 본다.
 
-이 페이지의 PostgreSQL(`emptyDir`)과 LocalStack(메모리 저장소)은 **시험 전용**이다. Pod·컨테이너·호스트가 재시작되면 DB나 checkpoint object가 사라지므로 운영 데이터와 실제 자격 증명을 넣지 않는다. 운영 설치는 [단일 서버 설치](/run-server/self-hosting/single-server)나 [Kubernetes 설치](/run-server/self-hosting/kubernetes)를 따른다.
+<Callout type="warn" title="다시 시작하면 데이터가 사라지므로 운영 데이터와 실제 자격 증명을 넣지 않는다">
+  시험용 PostgreSQL과 LocalStack은 데이터를 영속 저장하지 않는다. 계속 쓰려면 [단일 서버](/run-server/self-hosting/single-server)나 [Kubernetes](/run-server/self-hosting/kubernetes)에 설치한다.
+</Callout>
 
 ## 준비물
 
@@ -21,16 +23,15 @@ outcome: "로컬에서 kind·chart 의존성·LocalStack으로 시험 설치하�
 | kind 게시 chart (checkout 없음) | Docker, `kind`, `helm` 3, `kubectl`, `curl`, `openssl` |
 | Linux Compose + LocalStack | Linux(`x86_64`·`arm64`), Docker 28+, Compose 2.24.6+, `jq`, `curl`, `openssl` |
 
-어느 경로든 `ghcr.io`와 Docker Hub에서 로그인 없이 이미지를 받을 수 있어야 하고, 세션은 `api.anthropic.com`과 `github.com`에 연결한다.
+`ghcr.io`와 Docker Hub에서 로그인 없이 이미지를 받을 수 있어야 하고, `api.anthropic.com`과 `github.com`에 닿아야 한다.
 
-- **kind**: NetworkPolicy를 강제하는 CNI를 쓰고, 클러스터 이름과 registry 포트가 다른 작업과 겹치지 않게 잡는다.
-- **Linux Compose**: XFS `prjquota` 디스크([저장소 준비](/run-server/self-hosting/prepare-storage))나 아래의 XFS 없는 시험 모드를 쓴다. Docker Desktop은 지원하지 않는다. checkout으로 설치하면 `git`, Bun 1.4.5, Docker Buildx가, 릴리스 번들로 설치하면 `sha256sum`, `tar`가 더 필요하다.
+Linux Compose에는 [XFS 디스크](/run-server/self-hosting/prepare-storage)나 [XFS 없는 시험 모드](#xfs-없이-시험하기)가 필요하다. Docker Desktop은 지원하지 않는다. 받는 방법에 따라 [도구가 더 필요하다](/run-server/self-hosting/single-server#준비물).
 
 ## 단계
 
 ### 1. kind harness로 빠르게 시험 (checkout)
 
-저장소 checkout이 있다면 시험 harness 스크립트 하나로 클러스터부터 DB, LocalStack, chart까지 띄우고 rollout과 `/readyz`·`/docs`를 확인한다.
+가장 빠른 길이다. 스크립트 하나가 클러스터, DB, LocalStack, chart를 띄우고 응답까지 확인한다.
 
 ```bash
 git clone https://github.com/JeongJaeSoon/werft.git
@@ -39,11 +40,9 @@ CLUSTER_NAME=werft-try REGISTRY_PORT=15001 deploy/kind/up.sh
 export KUBECONFIG=~/.cache/werft/kind/werft-try/kubeconfig
 ```
 
-생성된 kubeconfig만 쓴다. `EXTRA_VALUES`로 설치 값을 덮을 수 있지만, harness가 `--set`으로 고정하는 worker 이미지는 바뀌지 않는다.
-
 ### 2. 게시 chart로 kind 시험 (checkout 없음)
 
-게시 Helm chart를 그대로 시험하려면 전용 kind 클러스터와 kubeconfig를 먼저 만든다.
+게시된 chart를 시험하려면 전용 kind 클러스터부터 만든다.
 
 ```bash
 kind create cluster --name werft-try --kubeconfig "$HOME/.kube/werft-try"
@@ -51,13 +50,13 @@ export KUBECONFIG="$HOME/.kube/werft-try"
 kubectl config current-context
 ```
 
-출력이 `kind-werft-try`이면 같은 셸에서 [3. chart 시험용 DB와 object store](#3-chart-시험용-db와-object-store)로 넘어간다. 모델 key는 Secret에 넣지 않고 첫 오너가 콘솔에서 등록한다.
+`kind-werft-try`가 나오면 같은 셸에서 [3단계](#3-chart-시험용-db와-object-store)로 간다.
 
 ### 3. chart 시험용 DB와 object store
 
-게시 chart의 `examples/`에는 시험용 `postgres:16`(`emptyDir`)과 LocalStack S3(메모리, bucket `claude-sessions`, Object Lock + SSE-S3 `AES256`, 기본 리전 `ap-northeast-1`)가 들어 있다. 이 둘을 `werft` namespace에 세우고 chart를 설치한다. 두 Service는 ClusterIP이고, chart의 worker NetworkPolicy가 worker Pod의 접근을 막는다.
+게시 chart의 `examples/`에 든 시험용 PostgreSQL과 LocalStack을 먼저 세우고 chart를 설치한다.
 
-1. namespace와 PostgreSQL 비밀번호 Secret을 만든다. 임시 디렉터리(`0700`)에 파일을 써 셸 기록에 비밀이 남지 않게 한다.
+1. namespace와 PostgreSQL 비밀번호를 만든다. 비밀은 임시 디렉터리에만 두고 3번에서 지운다.
 
 ```bash
 kubectl create namespace werft
@@ -67,7 +66,7 @@ kubectl -n werft create secret generic werft-test-postgres \
   --from-file=POSTGRES_PASSWORD="$SECRETS/POSTGRES_PASSWORD"
 ```
 
-2. [배포 패키지](/run-server/self-hosting/reference/packages)에서 고른 게시 chart 버전으로 `test-deps.yaml`과 `values-test.yaml`을 꺼내 의존성을 배포한다. chart 패키지에 `examples/`가 없으면 [examples가 없는 chart](#examples가-없는-chart)의 두 블록을 저장한다.
+2. [배포 패키지](/run-server/self-hosting/reference/packages)에서 chart 버전을 골라 DB와 LocalStack을 띄운다. 받은 chart에 `examples/`가 없으면 [examples가 없는 chart](#examples가-없는-chart)를 따른다.
 
 ```bash
 VERSION='<published-chart-version>'
@@ -78,7 +77,7 @@ kubectl -n werft rollout status deploy/postgres --timeout=300s
 kubectl -n werft rollout status deploy/localstack --timeout=300s
 ```
 
-3. 두 Deployment가 모두 ready가 되면 Werft Secret을 만들고 임시 디렉터리를 지운다([Kubernetes 설치](/run-server/self-hosting/kubernetes#2-namespace와-secret)). LocalStack은 key를 검사하지 않으므로 `test`를 넣는다. 앱은 `APP_DATABASE_URL`의 role `werft_app`으로 붙고, 이 시험 DB에서는 superuser로 붙은 migrate가 그 role을 만든다.
+3. Werft의 Secret을 만들고 임시 디렉터리를 지운다. LocalStack은 key를 검사하지 않으므로 `test`를 넣는다.
 
 ```bash
 { printf 'postgresql://postgres:'; cat "$SECRETS/POSTGRES_PASSWORD"; printf '@postgres:5432/sessions'; } > "$SECRETS/DATABASE_URL"
@@ -92,7 +91,7 @@ kubectl -n werft create secret generic werft --from-file="$SECRETS"
 rm -r "${SECRETS:?}"
 ```
 
-4. `values-test.yaml`로 게시 chart를 설치한다. 이 파일은 `endpointUrl`을 `http://localstack:4566`으로 둔다. `installation.profile: test`와 `checkpoints.objectsLost: forget`도 켜서, LocalStack이 재시작돼 bucket이 비어도 api가 잃은 checkpoint를 포기하고 기동하게 한다.
+4. chart를 설치한다.
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -101,9 +100,9 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 ### 4. Linux에서 LocalStack으로 Compose 시험
 
-운영 데이터와 분리된 Linux 서버에서 시험한다. 같은 호스트에 다른 설치가 있으면 `TEST_OPS_PROJECT`(기본 `werft-test-ops`)와 상태·비밀 디렉터리를 따로 지정한다.
+운영 데이터가 없는 Linux 서버에서 한다. 같은 서버에 다른 설치가 있으면 `TEST_OPS_PROJECT`와 상태·비밀 디렉터리를 따로 정한다.
 
-1. 소스를 받는다. `v*` 릴리스 번들([릴리스 번들로 받기](/run-server/self-hosting/single-server#릴리스-번들로-받기))을 쓰거나, 아래처럼 게시 태그의 digest를 확인하고 저장소를 checkout한다.
+1. [릴리스 번들을 받거나](/run-server/self-hosting/single-server#릴리스-번들로-받기), 아래처럼 게시 태그로 저장소를 checkout한다.
 
 ```bash
 TAG='<published-image-tag>'
@@ -117,7 +116,7 @@ git checkout "$SOURCE_REF"
 bun install --frozen-lockfile
 ```
 
-2. 설정·상태 디렉터리를 만들고 `init-config`로 비밀 파일(`0600`)을 생성한다. `<console-origin>`에는 브라우저 콘솔 origin(SSH tunnel이면 `http://127.0.0.1:<port>`)을 넣으며, 필요하면 `--localstack-port`로 포트를 바꾼다.
+2. 디렉터리와 비밀 파일을 만든다. `<console-origin>`에는 브라우저로 콘솔을 여는 주소를 넣는다. SSH tunnel이면 `http://127.0.0.1:<port>`다.
 
 ```bash
 sudo install -d -m 755 -o "$USER" /etc/werft
@@ -125,9 +124,7 @@ sudo install -d -m 700 -o "$USER" /var/lib/werft/test-ops
 TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh init-config --console-origin '<console-origin>'
 ```
 
-`init-config`는 `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `EGRESS_AUTHORIZER_TOKEN`(32자 이상), `PLATFORM_SECRET_KEY`(64자 hex), `CONSOLE_ORIGIN`을 채우고 `EXECUTION_INSTALLATION_ID=test-ops`, `PLATFORM_SETTINGS_DOCUMENT=/etc/werft/settings.json`, `EXECUTION_WORKSPACE_QUOTA=on`을 설정한다. AWS key·region·bucket 변수는 비워 둔다.
-
-3. `migrate` 컨테이너가 읽을 수 있게 `0644`로 설정 문서(`/etc/werft/settings.json`)를 만든다. 저장소 항목에 `"auth": { "kind": "github_app" }`가 없으면 `preflight`가 거절한다([GitHub](/integrations/github)).
+3. 에이전트가 작업할 저장소를 설정 문서에 적는다. 모든 저장소에 `"auth": { "kind": "github_app" }`가 있어야 한다.
 
 ```bash
 sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
@@ -147,7 +144,7 @@ sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
 }
 ```
 
-4. [단일 서버 3단계](/run-server/self-hosting/single-server#3-release-입력-생성)대로 `/var/lib/werft/test-ops/release.json`을 만든 뒤 `localstack` 저장소로 `preflight`와 `deploy`를 실행한다.
+4. [단일 서버 3단계](/run-server/self-hosting/single-server#3-release-입력-생성)대로 `release.json`을 만든 뒤 검사하고 설치한다.
 
 ```bash
 TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh preflight /var/lib/werft/test-ops/release.json
@@ -156,9 +153,7 @@ TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh deploy /var/lib/werft/test-
 
 #### XFS 없이 시험하기
 
-XFS를 준비할 수 없는 시험 호스트에서는 설정 파일에서 `EXECUTION_WORKSPACE_QUOTA=off`로 바꾼다. `TEST_OPS_OBJECT_STORE=localstack`에서만 되며 운영에는 쓰지 않는다.
-
-이때는 커널 quota 대신 worker가 작업 공간을 최소 1분 간격으로 잰다. `EXECUTION_WORKSPACE_QUOTA_MB`(기본 4096)나 `EXECUTION_WORKSPACE_QUOTA_INODES`(기본 1,000,000)를 넘으면 `WORKSPACE_ENFORCE` 설정과 무관하게 그 turn을 멈춘다. `/readyz`는 `detail.no_disk_quota: true`를 돌려주고, 콘솔의 워크스페이스 설정에는 닫을 수 없는 시험 모드 알림이 뜬다.
+env 파일에서 `EXECUTION_WORKSPACE_QUOTA=off`로 바꾼다. LocalStack을 쓰는 시험 설치에서만 되고 운영에는 쓰지 않는다. 디스크 quota 대신 worker가 작업 공간의 크기를 주기적으로 재서, 한도를 넘으면 그 턴을 멈춘다. 콘솔에는 시험 모드라는 알림이 계속 보인다.
 
 ## 확인
 
@@ -194,7 +189,7 @@ else
 fi
 ```
 
-`/readyz` 본문의 database·schema·config가 ok이고 `/readyz`와 `/docs`가 모두 200이면 빈 설치가 준비됐다. 첫 오너는 port-forward를 다시 띄우고 [첫 오너 만들기](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)의 Kubernetes 명령으로 만든다. 끝나면 `kill "$PF"`로 닫는다.
+`/readyz`와 `/docs`가 모두 200이면 준비됐다. port-forward를 다시 띄우고 [첫 오너를 만든다](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기). 끝나면 `kill "$PF"`로 닫는다.
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -204,12 +199,12 @@ until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do slee
 
 ### Compose + LocalStack 확인
 
-`scripts/test-ops.sh status`, `/readyz` 200, `/docs` 200을 확인하고 [첫 오너 만들기](/run-server/self-hosting/users-and-keys)로 인증을 점검한다. 두 시험 경로 모두 운영 S3의 권한이나 데이터가 있는 복원까지 확인해 주지는 않는다.
+`scripts/test-ops.sh status`가 healthy이고 `/readyz`와 `/docs`가 200이면 [첫 오너를 만든다](/run-server/self-hosting/users-and-keys). 시험 설치로는 운영 S3의 권한이나 복원을 확인할 수 없다.
 
 ## 자주 막히는 곳
 
-- **LocalStack 재시작으로 bucket이 빈 경우**: LocalStack은 메모리에만 저장해 컨테이너나 호스트가 재시작되면 object를 잃는다. api는 다음에 시작할 때 미수거 checkpoint를 포기하고, 해당 미종료 세션은 `recovery_required`가 된다(`/readyz`의 `detail.checkpoints_forgotten_on_boot`, 콘솔 상단 배너, 로그 `The object store came back empty`로 알린다). LocalStack만 재시작됐다면 새 checkpoint가 쌓이기 전에 api도 재시작한다. Kubernetes는 `kubectl -n werft rollout restart deploy/werft-api`, Compose는 `scripts/test-ops.sh stop` 뒤 `start`다.
-- **Compose를 계획해서 재시작할 때**: 세션의 맥락을 지키려면 재시작 전에 `backup --stop`으로 백업하고, 재시작 뒤 `start` 대신 `reseed`로 복원한다. 번들은 `backup`과 `reseed`를 거부하므로 그 릴리스의 `source_commit` checkout에서 실행한다.
+- **LocalStack이 다시 시작돼 bucket이 비었다**: 저장된 대화의 이어 하기 지점을 잃는다. api를 다시 시작하면 잃은 것을 포기하고 기동하며, 끝나지 않은 세션은 `recovery_required`가 된다. Kubernetes는 `kubectl -n werft rollout restart deploy/werft-api`, Compose는 `scripts/test-ops.sh stop` 뒤 `start`를 실행한다.
+- **Compose 서버를 계획해서 다시 시작한다**: 아래처럼 백업하고, 다시 켠 뒤 `start` 대신 `reseed`로 되살린다. 번들에서는 되지 않으므로 그 릴리스의 checkout에서 실행한다.
 
 ```bash
 # Back up, leave the writers stopped, restart the host, then restore the objects
@@ -218,8 +213,8 @@ sudo reboot
 scripts/test-ops.sh reseed /var/lib/werft/test-ops/backups/backup-<timestamp>
 ```
 
-- **PostgreSQL Pod 소실(kind)**: `emptyDir` DB가 사라져 `/readyz`가 503 `schema check failed`를 낸다. 복구하지 말고 namespace를 지운 뒤 다시 설치한다.
-- **Compose 첫 `deploy` 실패**: `current.json`이 없어 `stop`을 쓸 수 없다. 아래 명령으로 이번 project 컨테이너만 내리고(`-v` 없이) 원인을 고친 뒤 `deploy`를 다시 실행한다.
+- **kind에서 `/readyz`가 503 `schema check failed`**: PostgreSQL Pod가 사라지며 DB도 사라졌다. namespace를 지우고 다시 설치한다.
+- **Compose의 첫 `deploy`가 실패했다**: 이번 project의 컨테이너만 아래처럼 내리고, 원인을 고친 뒤 다시 실행한다. `-v`는 붙이지 않는다.
 
 ```bash
 PROJECT='<this-installation-project>'
@@ -227,8 +222,9 @@ printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}
   | docker compose --project-name "$PROJECT" -f - down --remove-orphans
 ```
 
-- **컨테이너 읽기 권한 오류**: 컨테이너 사용자(postgres uid 999, migrate uid 1000)가 파일을 읽지 못한다고 `preflight`가 알리면 checkout·번들에 `chmod -R o+rX`, 설정 문서에 `chmod o+r`를 적용한다.
-- **임시 Secret 정리**: chart 의존성 1~3단계 도중 중단하면 `rm -r "${SECRETS:?}"`로 임시 디렉터리를 지운다. LocalStack Pod가 ready되지 않으면 `kubectl -n werft describe pod -l app=localstack`과 `kubectl -n werft logs deploy/localstack`을 확인한다.
+- **컨테이너가 파일을 읽지 못한다는 오류**: checkout이나 번들에 `chmod -R o+rX`, 설정 문서에 `chmod o+r`을 실행한다.
+- **3단계 도중에 그만뒀다**: `rm -r "${SECRETS:?}"`로 임시 디렉터리의 비밀을 지운다.
+- **LocalStack Pod가 ready가 되지 않는다**: `kubectl -n werft describe pod -l app=localstack`과 `kubectl -n werft logs deploy/localstack`을 본다.
 
 ## 되돌리기
 
@@ -249,11 +245,11 @@ kubectl delete namespace werft
 
 ## 다음에 읽을 곳
 
-[단일 서버 설치](/run-server/self-hosting/single-server), [Kubernetes 설치](/run-server/self-hosting/kubernetes), [저장소 준비](/run-server/self-hosting/prepare-storage), [백업과 복원](/run-server/self-hosting/backup-and-restore).
+[단일 서버 설치](/run-server/self-hosting/single-server), [Kubernetes 설치](/run-server/self-hosting/kubernetes)
 
 ## examples가 없는 chart
 
-chart 패키지에 `examples/`가 없으면 3단계의 `helm pull`과 `cp` 대신 아래 두 블록을 각각 `test-deps.yaml`과 `values-test.yaml`로 저장하고 `VERSION`을 직접 지정한다.
+3단계의 `helm pull`과 `cp` 대신 아래 두 블록을 `test-deps.yaml`과 `values-test.yaml`로 저장하고, `VERSION`에 chart 버전을 넣는다.
 
 ```yaml
 # TEST ONLY. Not for production: PostgreSQL keeps its data in the Pod's
