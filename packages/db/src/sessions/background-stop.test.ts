@@ -19,7 +19,7 @@ import {
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSessionReader,
@@ -44,6 +44,7 @@ import {
   backgroundStoppedByPersonLine,
   NEW_WORKER_LINE,
 } from "./cut-off-input.ts";
+import { expression, sessionAlias, workEndMark } from "./index.ts";
 
 // A turn that ended with work still running behind it, and a person who stops
 // that work: from the press until the worker runs none of it.
@@ -275,6 +276,37 @@ test.each([{ ofRestart: true }, { ofMessage: true }] as const)(
     expect(await shown(worker)).toEqual({ turn_id: "1", stopping: false });
   },
 );
+
+test("the work stands stopped where it stopped it, and done where it came once that had ended", async () => {
+  const session = sessionAlias("sessions");
+  const stands = async ({ sessionId }: Worker) =>
+    (
+      await db
+        .select({
+          mark: sql<string>`${workEndMark(session, expression(sql`${session}.id`))}`,
+        })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, sessionId))
+    )[0]?.mark;
+  const worker = await leftRunning();
+  await stops(worker);
+  await saves(worker);
+  expect(await stands(worker)).toBe("idle:1:cut");
+
+  const over = await leftRunning();
+  await saves(over);
+  await stops(over);
+  expect(await stands(over)).toBe("idle:1");
+
+  const unheard = await leftRunning();
+  await stops(unheard);
+  await askedAgo(121_000);
+  await expires();
+  // Since its turn ended, as every stop of what that left is.
+  await askedAgo(0);
+  await saves(unheard);
+  expect(await stands(unheard)).toBe("idle:1");
+});
 
 test("after it only a person's word takes the session on", async () => {
   const worker = await leftRunning();

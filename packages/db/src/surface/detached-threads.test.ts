@@ -987,6 +987,15 @@ describe("the agent's emoji on the message that asked", () => {
       };
       await asksToBeTold();
       expect(await waiting()).toBe(1);
+      // Nor does a stop change it before it stopped the work.
+      await client.query(
+        `INSERT INTO session_stops (session_id, idempotency_key, kind,
+           running_turn_id, cancelled)
+         VALUES ($1, 'stop-1', 'stop', '1', 0)`,
+        [work.session],
+      );
+      expect(await due()).toEqual([]);
+      await client.query("DELETE FROM session_stops");
 
       if (last === null) {
         await client.query(

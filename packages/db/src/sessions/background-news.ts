@@ -285,13 +285,12 @@ export const backgroundEndMark = (session: SessionAlias, id: Expression) =>
       WHEN ${saidLast("failed")} = 'true' THEN ':cut'
       WHEN ${saidLast("running")} IS NOT DISTINCT FROM 'false'
         AND NOT ${stoppedByWorker} THEN NULL
-      -- One pressed once all had ended did nothing.
+      -- One that no worker took in time stopped nothing.
       WHEN EXISTS (
         SELECT 1 FROM control_intents bi JOIN receipts bs ON bs.id = bi.receipt_id
         WHERE bi.target_turn_id = bt.id AND bi.kind = 'interrupt'
           AND bi.settled_at IS NOT NULL AND bi.issued_at >= bt.ended_at
-          AND bs.status = 'succeeded'
-          AND bs.result ->> 'no_op' IS DISTINCT FROM 'true') THEN ':cut'
+          AND bs.status = 'succeeded') THEN ':cut'
       WHEN ${stoppedByWorker} OR ${saidLast("running")} = 'true'
         OR (${session}.checkpoint_pending_reason = 'background_writer'
           AND ${session}.checkpoint_pending_attempt_id = bt.attempt_id

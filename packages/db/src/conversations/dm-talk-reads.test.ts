@@ -333,7 +333,9 @@ describe("a DM read as one talk", () => {
       [asked.sessionId],
     );
     expect(
-      linesOf(await talkOf(dm)).filter((line) => /Halfway|Again/.test(line)),
+      linesOf(await talkOf(dm)).filter((line) =>
+        /Halfway|Again/.test(line ?? ""),
+      ),
     ).toEqual(["> Halfway.\n\nNearly.", "> Again."]);
   });
 
