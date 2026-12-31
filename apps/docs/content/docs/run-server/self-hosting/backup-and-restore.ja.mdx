@@ -1,121 +1,80 @@
 ---
 title: "バックアップと復元"
-description: "別の対象でバックアップのデータとpointerを照合します"
+description: "DB と checkpoint をバックアップし、別の場所に復元して使えるか確認します"
 pageId: "P13"
 docType: "作業"
 audience: "Composeデータ運用担当者"
-outcome: "別の対象でバックアップのデータとpointerを照合します"
+outcome: "バックアップを作り、復元訓練で確認する"
 ---
 
 <a id="무엇을-하게-되나" />
+
 ## 作業内容
 
-Compose 設置の DB と checkpoint object をバックアップし、別 project と新しい空 bucket に復元してすべてのポインター version を照合します。API の起動と実際のセッション再開は、隔離環境で別に確認します。
+DB と checkpoint を一緒にバックアップし、別の場所に復元して使えるか確認します。手順 1〜3 は単一サーバーの設置向けです。Kubernetes は[下の節](#kubernetes-설치)に従います。
+
+<Callout type="warn" title="復元すると、バックアップの後に取り消した API キーと外したメンバーが再び有効になります">
+  削除した接続も同じです。復元した後に確認し、もう一度取り消し、外し、削除します。
+</Callout>
 
 <a id="준비물" />
+
 ## 準備
 
-- 正常稼働中の Compose 設置と、設置コミットのリポジトリ checkout（`backup`・`reseed`・`restore-drill` はリリースバンドルでは拒否されます）
-- 最新の release ファイルと秘密鍵の別保管コピー
-- 十分なバックアップ容量と writer サービスを一時停止できる保守時間
-- バックアップには DB 全体と API key hash が含まれるため、権限 `0700` と転送・保管時の暗号化を適用し、復元訓練には運用 bucket ではなく新しい空 bucket を用意します
+- 設置したコミットのリポジトリの checkout。リリースのバンドルではバックアップも復元もできません
+- release ファイルと `PLATFORM_SECRET_KEY` を、バックアップとは別の場所に置いた写し。このキーがないと、復元しても保存した資格情報を読めません
+- バックアップを置く空き容量。**バックアップのファイルには DB 全体と API キーの hash、監査記録の書き出しキーが入っているので、権限を `0700` にして暗号化します**
+- 復元訓練に使う新しい空の bucket
 
 <a id="단계" />
+
 ## 手順
 
 <a id="1-백업" />
+
 ### 1. バックアップする
 
-バックアップは毎日の閑散時間帯と各アップグレードの直前に実行します。
-
-1. 進行中のセッションターンがないか確認します。バックアップを開始すると実行中のターンは中断され、後から回収対象になることがあります。
-2. 設置コミットの checkout ディレクトリでバックアップコマンドを実行します。
+毎日の利用が少ない時間と、アップグレードの直前にバックアップします。**バックアップの間はサービスが止まり、進行中のターンが中断される**ので、動いているターンがないことを先に確認します。
 
 ```bash
 scripts/test-ops.sh backup
 ```
 
-このコマンドは `api`・`slack`・`scheduler`・`reconciler`・`maintenance`・`worker` を停止し、DB と object を状態ディレクトリの `backups/backup-<timestamp>` にまとめたあと、バックアップの前に実行中だったサービスだけを再開します。停止しておいたサービスは停止したままです。`stop` でインストールを停止した状態ではバックアップが失敗し、何も起動しません。DB の dump が最後まで取得できていない場合は、dump コマンドが成功を返してもバックアップは失敗します。バックアップが終わっていても、サービスを再開できなければコマンドは失敗します。失敗した `.failed` や未完成の `.partial` は成功本として使いません。
-
-DB には HTTPS の検査に使うインストール CA の行（`egress_cas`）も含まれます。API が最初に必要になったときに自分で作成し、master key で封じておくものです。バックアップと復元からこのテーブルを外さないでください。外したまま復元すると API が新しい CA を作成し、古い CA を信頼して始まったセッションは検査するアドレスで証明書エラーになります。封じた鍵はバックアップ時の master key でしか開けないため、秘密鍵の別保管も併せて守ります。
-
-保持ポリシーの例はホスト 14 日、暗号化した外部保管庫 90 日です。新しい成功本が 26 時間ない場合、コマンドが non-zero で終了した場合、またはサービス再開に失敗した場合に通知を出します。
+バックアップは状態ディレクトリの `backups/backup-<時刻>` に作られ、動いていたサービスは再び始まります。名前が `.failed` か `.partial` で終わるものは使いません。コマンドが失敗したとき、または 26 時間新しいバックアップがないときに通知が来るようにしておきます。
 
 <a id="2-별도-대상-복원" />
+
 ### 2. 別の対象へ復元する
 
-復元訓練は月 1 回およびアップグレード後の最初のバックアップごとに実行します。S3 は毎回新しい空の訓練 bucket を用意してください。元の bucket や object version・delete marker が残る bucket は拒否されます。
-
-1. 他の設置と重ならない `--port-base` と新しい空の訓練 bucket を指定して復元訓練を実行します（LocalStack 試験では `--bucket` を省略します）。
+月に一度と、アップグレードした後の最初のバックアップで復元訓練をします。運用の設置と重ならない `--port-base` と、新しい空の bucket を渡します。LocalStack の試験設置では `--bucket` を外します。
 
 ```bash
 # Restore a backup into a throwaway project and a new, empty bucket, then verify it
 scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timestamp> --bucket <drill-bucket> --port-base 25432
 ```
 
-このコマンドは別 project に PostgreSQL と object store を復元し、すべての checkpoint pointer を version 単位で照合します（API は起動しません）。
-
-バックアップに記録された migration 一覧は、現在の checkout と厳密に一致する必要があります。バックアップが古い場合や、checkout が知らない migration を含む場合は、終了コード 3 で拒否されます。アップグレード前のバックアップは、それを作った release の `source_commit` を checkout して復元し、検証します。migration はそのあとに別の手順で実行します。アップグレードしてから前の release に戻した後のバックアップは、戻しても DB に migration が残るため、上げた新しい release の `source_commit` で復元します。
+別の project に DB と object を復元し、すべての checkpoint が読めるか照合します。API は起動しません。終了コード 3 は、バックアップと checkout のバージョンが合わないという意味です。そのバックアップを作った release の `source_commit` を checkout して復元し、migration は別に実行します。アップグレードしてから戻した後に作ったバックアップなら、上げた新しい release の `source_commit` を使います。
 
 <a id="백업-뒤에-지운-내용" />
+
 #### バックアップ後に消した内容
 
-次のものを消すと、その記録が checkpoint bucket の `deletions/` に残ります。API は起動時、リクエストを受け付ける前にこの記録を読み、復元した DB に戻ってきた内容をもう一度消します。
+削除した会話、エージェントの記憶、Slack で消した投稿、削除した Slack アプリの記録は、bucket の `deletions/` に残ります。復元した設置の API は起動するときにこの記録のとおりにもう一度削除し、その間ほかのサービスは待ちます。記録には ID と時刻だけがあり、内容はありません。
 
-- エージェントのメモリ（エージェントがファイルを削除する、または人が[古いリビジョンの内容を消去する](/agents/memory#옛-판-내용-지우기)）
-- [削除したエージェント](/agents/create#에이전트-보관)のメモリ全体。エージェントを削除する前のバックアップなら、エージェントは元どおり存在し、メモリは空になります
-- [未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)が完全削除したセッションの内容。復元直後は非表示にし、次の完全削除 job が残りを消します
-- Slack で削除されたメッセージのうち、Werft が保持していたもの
-- [コンソールで削除した会話](/hidden-conversations)。非表示にしたこと、元に戻したこと、予約した削除を取り消したことも記録が残り、復元した DB でもう一度適用します。この記録には選んだ理由も含まれます
-- [以前にオーナーが削除した会話記録](/hidden-conversations#deleted-earlier)。チャンネル要約は、削除後に加わった行も含めてすべて消します。もう一度消した会話には、誰が消したかは残りません
-- [Slack アプリの削除](/integrations/slack-data)と、そのとき整理した内容。接続をもう一度切り、まだ整理していない内容は元の予定日に整理します。その日を過ぎている場合は、復元した日から 7 営業日後に整理します。アプリが削除されていた時点のバックアップには予定日がすでに入っているため、その日を過ぎていれば、復元後の最初の整理ですぐに消します
+<Callout type="warn" title="この記録がなければ、削除した内容が復元で戻ります">
+  元の bucket を失って `--allow-missing-deletions` で復元した場合と、object store をオフにした設置（`CHECKPOINT_OBJECT_STORE=disabled`）が当てはまります。`deletions/` には期限切れや移動のルールを置きません。
+</Callout>
 
-記録にあるのは id、リビジョン番号、Slack メッセージの位置、日時だけで、タイトル、パス、本文、消した人は含みません。API がエージェントのメモリをもう一度消すと、ファイルごとに監査ログが 1 行残ります。削除したエージェントのメモリは、エージェントごとに 1 行です。最初に消した日時は receipt にあり、消した人は「不明」と表示されます。
+運用に使う復元なら、次の順に行います。
 
-object store に記録を書けないときは、次のようになります。
+1. 元の DB が動いていれば、`SELECT count(*) FROM pending_deletion_records;` が `0` か見ます。違えば object store を戻し、`0` になるまで待ちます。
+2. 元の設置の API、worker、整理のジョブを止めます。この後に元の設置で削除した内容はコピーされません。
+3. 元の bucket を読める状態で復元します。復元が削除の記録を新しい bucket にコピーします。
+4. API のログに、適用できなかった記録がないか見ます。記録の名前と一緒に警告かエラーが出ていれば、その会話が再び見えるかコンソールで確認し、非表示にします。
+5. 非表示の会話の予約した削除を確認します。**復元すると予約が解けることがあり、DB と object store を一緒に戻したなら、取り消した削除が再び実行されることがあります。** プライマリーオーナーが**セッション管理 > 非表示の会話**で、しないものを取り消し、必要なものを予約し直します。
+6. 削除した Slack アプリを設置し直して使っていたなら、すぐにもう一度インストールします。整理の日が過ぎると、そのアプリの会話が削除されます。アプリが削除されていた時点のバックアップなら、`reconciler` を起動する前にインストールします。
 
-- **object store が記録を拒否したときは**、削除も行いません。
-- **4 秒以内に応答がないときは**、記録が残ったかどうか分かりません。すぐには消さず、消去できたか確認できなかったと知らせます。記録が残っていれば、API が次に起動するときに消します。すぐに消すには、もう一度消去します。
-- **整理の job** は次回の実行まで待ちます。object store が止まっている間は、保持期間を過ぎた内容が長く残ります。
-- **Slack で削除されたメッセージ、Slack アプリの削除、エージェントの削除**は、待たずにすぐ処理します。書けなかった記録は reconciler が毎回書き直します。
-
-API が消し終えるまで、`slack`、`scheduler`、`reconciler` は何も処理しません。復元後にロールを順番どおりに起動する必要はありません。待っている間は次のように見えます。
-
-- ログに `waiting for the api to carry out the recorded deletions` が 1 分ごとに残り、各ロールの `--health` も同じ理由を示して unhealthy になります。API が終えると、数秒以内に自動で動き始めます。
-- 待ちが終わらない場合は API のログを確認します。bucket や DB に接続できないと API は起動できず、その理由をログに残します。途中で中断した場合は、次に API が起動したときに残りから続けます。
-- DB サーバーが再起動したり別のサーバーに替わったりしたときも、API が 5 秒以内に記録を確認し直し、その間は三つのロールが少し待ちます。API だけを再起動したときは待ちません。
-- [セッションイベントの保管](/run-server/self-hosting/reference/storage#세션-이벤트-보관) job はその間何も移さず、次回の実行に回します。
-
-記録に記されたワークスペースが、DB にある対象のワークスペースと異なる場合、その記録は適用されません。会話記録の削除と Slack アプリの整理の記録なら、API が起動のたびにエラーログを残します。このログがある場合は、別の設置の DB や bucket を接続していないか確認してください。エージェントのメモリと Slack メッセージの記録なら、ログを残さず何も消しません。
-
-読めない、または適用できない記録があっても API は起動し、残りの記録はそのまま適用します。起動のたびに、記録の名前と一緒に警告（読めない）またはエラー（適用できない）のログを残します。次の二つのログがある場合は、その記録にだけ書かれたセッションが再び表示されていないかコンソールで確認し、必要なら非表示にしてください。
-
-- `names a conversation in whose place another one is deleted`: 同じ Slack スレッドの別の会話がすでに削除されているため、その記録を適用していません。スレッドは閉じたままです。
-- `names a conversation that was hidden again after it`: その記録のあとに同じ会話をもう一度非表示にしたため、あとで非表示にしたとおりのままにしています。
-
-**予約した会話の削除は、復元すると解除されることがあります。** 会話は削除されず非表示のまま残り、プライマリーオーナーに知らせます。必要なら、もう一度予約してください。object store を無効にした設置では、DB サーバーを再起動したときも解除されます。
-
-**DB と object store を一緒に古い状態へ戻した場合は**、プライマリーオーナーがコンソールの**セッション管理 > 非表示の会話**で予約された削除を先に確認し、行わないものを取り消してください。
-
-復元の前に次を確認します。
-
-- **元の bucket を読める必要があります。** 復元は、バックアップに記された元の bucket から、バックアップ後の記録を新しい bucket へコピーします。読めない場合は何も起動せずに停止します。LocalStack の設置では、元の `localstack` が動いている必要があります。
-- **元の DB が動いている場合は、まだ書けていない記録がないことを確認します。** `SELECT count(*) FROM pending_deletion_records;` が `0` でなければなりません。`0` でない場合は object store を復旧し、reconciler がすべて書き終えるまで待ちます。
-- **そのあと元の設置の API、worker、整理の job を停止します。** 復元が記録を読んだあとに元の設置で消した内容はコピーされません。
-- **元の bucket を失った場合**は、`--allow-missing-deletions` を付けて記録なしで復元します。バックアップ後に消した内容が戻ることがあります。
-- **object store を無効にした設置**（`CHECKPOINT_OBJECT_STORE=disabled`）は記録を残しません。バックアップ後に消した内容は復元で戻り、API は起動のたびに警告を残します。
-
-バックアップ時に整理の予告を受けていた、または非表示だったセッションは、復元すると再び表示されます。まだ整理の対象であれば、`7` 日前の予告からやり直します。
-
-記録のない内容は戻ることがあります。この機能のないリリースで消したものと、Slack で削除された時点で Werft にはすでになく、バックアップには残っていたメッセージです。こうしたメッセージは Werft の保持期間に従って再び消えます。
-
-削除したあとに再インストールした Slack アプリは、いつのバックアップから復元するかによって戻り方が変わります。
-
-- **削除前、または削除されていた時点のバックアップ**: アプリの接続が切れた状態で始まります。復元したらすぐに再インストールしてください。整理の予定日を過ぎると、そのアプリの会話記録は削除されます。予定日は復元の数時間後になることもあります。
-- **削除されていた時点のバックアップ**であれば、`reconciler` を止めたまま API を先に起動してアプリを再インストールし、そのあと `reconciler` を起動します。
-- **この記録がないリリースで削除したアプリ**は、逆に接続された状態で戻ります。コンソールでもう一度削除します。
-
-**古い release の checkout で復元した場合**は、API を起動する前に、元の削除記録を新しいストレージへ自分でコピーします。`scripts/restore.sh --help` に `--allow-missing-deletions` がない release は、この記録をコピーしません。復元と検証を終えたら、これから上げる release の checkout で次を実行します。先に `AWS_REGION` と、両方の bucket を読み書きできる認証情報（`AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`）を環境に設定します。
+`scripts/restore.sh --help` に `--allow-missing-deletions` がない古い release で復元したなら、この記録はコピーされません。API を起動する前に、新しく上げる release の checkout から自分でコピーします。二つの bucket を読み書きできる AWS の資格情報を先に環境に置きます。
 
 ```bash
 # On AWS S3, leave AWS_ENDPOINT_URL out of both commands
@@ -126,26 +85,19 @@ AWS_ENDPOINT_URL=http://127.0.0.1:<restored-localstack-port> S3_BUCKET=<restored
   bun run scripts/lib/object-store-cli.ts upload "$records"
 ```
 
-2 つのコマンドは、ダウンロードした記録とアップロードした記録の数をそれぞれ出力します。数が同じなら、migration を実行して API を起動します。
-
-[移したモデル呼び出し](/run-server/self-hosting/reference/storage#모델-호출-보관)がある設置では、バックアップと復元に呼び出しを移した release か、それより後の release の checkout を使います。`v0.7.0` のように呼び出しを移さない release の `backup.sh` も `model-call-archive/` のファイルをすべて取得します。ただし `restore.sh` は、戻したファイルの新しい version を DB に書かず legal hold もかけないため、復元した設置で移した日を読めません。
-
-API キーの取り消し、メンバーの無効化、接続の削除は記録を残しません。バックアップのあとに行ったものは、復元するとバックアップ時の状態に戻り、再び使えるようになります。復元後に確認し、必要ならもう一度取り消し、無効化、削除を行ってください。
+二つのコマンドが出した数が同じなら API を起動します。[モデル呼び出しを移した](/run-server/self-hosting/reference/storage#모델-호출-보관)設置は、移した release かそれより後の release だけで復元します。
 
 <a id="감사-기록의-사본" />
+
 #### 監査記録のコピー
 
-[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)をオンにした設置で DB だけを復元すると、行の版番号がバックアップ時に戻ります。migrate の段階がこの番号を前へ進めるため、復元後、API と reconciler を起動する前に一度実行します。DB のバックアップにはコピーを作るエクスポート用のキーも入っているため、バックアップファイルは秘密の値と同じように保管します。
-
-- **Compose**: サービスを起動するたびに migrate が先に動くため、ほかにすることはありません。
-- **Kubernetes**: API と reconciler を止めたまま DB を復元し、同じバージョンで [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계) を一度実行します。
-- **本番の設置の横に復元したものを別に起動するとき**: 復元したものもオンのまま始まります。設定が本番の bucket を指していると、その行が本番の bucket に混ざります。reconciler を起動する前に、復元したもの専用の bucket に変えるか、API だけを先に起動してセッションルールでオフにします。
+[監査記録の写し](/run-server/self-hosting/reference/storage#감사-기록의-사본)をオンにした設置で DB だけを戻したなら、API と reconciler を起動する前に migrate を一度実行します。Compose では自動で動き、Kubernetes では同じバージョンで [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계) を実行します。**復元したものを運用の設置の横で起動するときは、reconciler を起動する前に bucket を復元したほうのものに変えます。** 変えないと、運用の bucket に記録が混ざります。
 
 ### 3. checkpoint GC
 
-単一サーバー設置では、`maintenance` サービスが週 1 回（604800 秒ごと固定）checkpoint GC に続けて session archive を実行します。初回の自動実行前と、毎週バックアップと重ならない時間帯に、dry-run で対象を確認します。
+使っていない checkpoint は `maintenance` サービスが毎週整理します。最初に動く前に、何が消えるか確認します。
 
-1. 設置の status と project label で `API_CONTAINER` を特定し（既定 compose project の別設置を選ばないよう注意）、dry-run を実行します。
+1. 消える対象を見ます。
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -153,39 +105,38 @@ docker exec "$API_CONTAINER" \
   bun run apps/control-host/src/cli/checkpoint-gc.ts --dry-run
 ```
 
-2. 出力された保持・削除対象を確認し、問題なければ `--dry-run` を外して同じコマンドを実行します。セッションルールの「保存データの整理: 削除せず数えるだけ」がオンなら、引数なしでも数えるだけです。
+2. 問題がなければ `--dry-run` を外して実行します。
 
-自動実行も dry-run のみにする場合は、コンソールの **設定 > システム設定 > セッションルール** で「保存データの整理: 削除せず数えるだけ」をオンにします。次の実行から従います。`backup` はバックアップ中に `maintenance` を停止します。Kubernetes では chart の `checkpointGc.schedule` を使います。
+自動の整理も数えるだけにするには、**設定 > システム設定 > セッションルール**で「保存データの整理: 削除せず数えるだけ」をオンにします。
 
 <a id="확인" />
+
 ## 確認
 
-- `backup` の終了コードと各サービスの status が正常であることを確認します。
-- 訓練ログに記録された実際の照合 checkpoint 数・version 数・checksum 結果を保管します。`nothing was compared` は空の照合であり、復元の証拠になりません。
-- 復元した DB・object store に API と worker を接続し、セッションが再開できることを隔離環境で別途検証します。
+- `backup` が終了コード 0 で終わり、サービスが再び起動したか見ます。
+- 訓練のログで、照合した checkpoint の数を控えます。**`nothing was compared` は何も確認していないという意味です。**
+- 隔離した環境で、復元したものに API と worker をつなぎ、セッションが実際に続くか見ます。訓練だけでは分かりません。
 
 <a id="자주-막히는-곳" />
+
 ## よくある問題
 
-- **訓練開始直後に拒否される**: 対象が運用 bucket であるか、空でない（version や delete marker が残っている）と停止します。新しい空 bucket を作成してください。
-- **`the deletion records of the original bucket … could not be read`**: 元の bucket を読めなかったか、バックアップにある記録が元の bucket にありません。元の bucket のアドレスと認証情報を確認します。元の bucket を取り戻せない場合に限り `--allow-missing-deletions` を使います（[バックアップ後に消した内容](#백업-뒤에-지운-내용)）。
-- **version 削除に失敗する**: legal hold や retention で削除がブロックされた場合、保護を勝手に外さず対象 bucket と保持契約を調査します。訓練出力は `restore-drills/` と history に残ります。
+- **訓練がすぐに拒否される**: bucket が運用のものか、中に以前の version が残っています。新しい空の bucket を作ります。
+- **`the deletion records of the original bucket … could not be read`**: 元の bucket のアドレスと資格情報を直します。元の bucket を取り戻せないときだけ `--allow-missing-deletions` を使います。
+- **object が消えない**: legal hold か保存期間がかかっています。勝手に解かず、どの bucket の何かを先に確認します。
+- **`slack`、`scheduler`、`reconciler` が `waiting for the api to carry out the recorded deletions` で止まっている**: API のログを見ます。API が bucket か DB に届かないと終わりません。
 
 <a id="되돌리기" />
+
 ## 元に戻す
 
-訓練ツールは終了時にその訓練 project を自動で片付けます。調査のため `--keep` を指定した場合は、確認後にその project だけを down し、volume は保持ポリシーに従って処理します。運用バックアップは試験のために削除しません。
-
-訓練 bucket は運用 bucket と区別して再利用データがないことを確認したあと、次の順で片付けます。retention が残っていれば回避せず期限切れを待ちます。
-
-1. 各 object version の legal hold を解除します。
-2. すべての object version と delete marker を削除します。
-3. 空になった訓練 bucket を削除します。
+訓練の project は終わると自動で片付きます。`--keep` を使ったなら、確認した後にその project だけを落とします。訓練の bucket は、運用の bucket でないことを確認してから legal hold を解き、すべての version と delete marker を消し、bucket を消します。保存期間が残っていれば、終わるまで待ちます。
 
 <a id="kubernetes-설치" />
+
 ## Kubernetes 設置
 
-Kubernetes 設置では Compose バックアップツールの代わりに AWS の管理機能と chart の CronJob を使います。
+Kubernetes では、バックアップのスクリプトの代わりに AWS の機能と chart の CronJob を使います。
 
 | コンポーネント | バックアップ・保持方式 |
 | --- | --- |
@@ -194,22 +145,25 @@ Kubernetes 設置では Compose バックアップツールの代わりに AWS �
 | checkpoint 整理 | chart `checkpointGc.schedule` CronJob（既定 `0 4 * * 0`） |
 | セッション完全削除 | chart `sessionPurge.schedule` CronJob（既定 `0 6 * * *`） |
 
-- **checkpoint と bucket の正本性**: commit 済み checkpoint は S3 version と legal hold で固定されるため、上書きや削除をしても version が残ります。復元は bucket を複製せず、同じ bucket の version を参照します。未回収 checkpoint がある間は bucket を切り替えません。[セッションイベントの保管](/run-server/self-hosting/reference/storage#세션-이벤트-보관)で `session-archive/` へ移したイベントと、[モデル呼び出しの保管](/run-server/self-hosting/reference/storage#모델-호출-보관)で `model-call-archive/` へ移した呼び出しは、その object が唯一のコピーです。DB だけを戻して bucket を失うと、読めなくなります。
-- **lifecycle ルール**: S3 の有効期限ルールは設定しません。lifecycle は DB 状態を知らないため、hold が掛かる前のオブジェクトや GC が hold を外した version を先に削除し、finalize や GC を壊すことがあります。
-  - `session-archive/` と `model-call-archive/` には API が即座に読める storage class（`STANDARD_IA`、`ONEZONE_IA`、`GLACIER_IR`、archive tier を無効にした `INTELLIGENT_TIERING`）への移行のみを設定します。`GLACIER` や `DEEP_ARCHIVE` に移すとセッションイベントとモデル呼び出しを読めなくなります。
-  - `deletions/` には移行ルールも設定しません。社内規定で有効期限が必要な場合は、最も長く残すバックアップやスナップショットの保持期間より長くします。それより先に記録が消えた内容は、そのバックアップを復元すると戻ります。
-- **消した内容**: 同じ bucket をそのまま使うため、記録をコピーする必要はありません。次の順序で戻します。
-  1. 元の DB が動いている場合は、[まだ書けていない記録](#백업-뒤에-지운-내용)がないことを確認します。
-  2. `api`、`slack`、`scheduler`、`reconciler` の Deployment を `kubectl scale --replicas=0` で止めます。API を動かしたまま DB を替えると、消し直すまでの数秒間、消した内容が画面と API に表示されることがあります。
-  3. RDS を過去の時点に戻し、設置が戻した DB を参照するようにします。
-  4. 四つの Deployment を元の数に戻します。順序は問いません。API が `deletions/` の記録どおりに消し終えるまで、ほかの三つの pod は `Running` ですが `Ready` にはならず、そのために再起動することもありません。理由は `kubectl logs` と `kubectl describe pod` に表示されます。
-- **整理の予告を受けたセッション**: 戻した時点が 1 日より前なら、reconciler が予告と非表示を取り消し、`7` 日前の予告からやり直します。1 日以内なら、その時点の予告と復元猶予がそのまま続きます。
-- **スナップショットと GC 周期**: RDS スナップショットは取得した時点の pointer を持つため、スナップショット保持期間と GC 周期を合わせます。
-- **完全削除の予定**: `sessionPurge.schedule` CronJob は、スナップショットやバックアップの予定と重ならないようにします。オブジェクトを先に削除してから DB 行を削除するため、重なった時点のバックアップは、行だけ残ったセッションのオブジェクトを読もうとして失敗することがあります。復元時は完全削除中または復元期限切れのセッションをスキップして件数を知らせます。残りは次回の job が削除します。
+**bucket は唯一の写しです。** 復元は同じ bucket をそのまま使うので、DB だけを戻して bucket を失うと、checkpoint と[移したイベント](/run-server/self-hosting/reference/storage#세션-이벤트-보관)、[モデル呼び出し](/run-server/self-hosting/reference/storage#모델-호출-보관)を読めません。回収していない checkpoint がある間は bucket を変えません。
+
+DB を戻すときは次の順に行います。
+
+1. 元の DB が動いていれば、[まだ書けていない記録](#백업-뒤에-지운-내용)がないか見ます。
+2. `api`、`slack`、`scheduler`、`reconciler` を `kubectl scale --replicas=0` で落とします。API が動いたまま変えると、削除した内容がしばらく見えることがあります。
+3. RDS を戻し、設置がその DB を指すようにします。
+4. 四つの Deployment を元の数に戻します。API が内容を削除し直すまで、ほかは `Ready` になりません。
+
+予定とルールは次のように決めます。
+
+- S3 の期限切れルールを置きません。DB がまだ使う object を消すことがあります。
+- `session-archive/` と `model-call-archive/` は、すぐに読める storage class（`STANDARD_IA`、`ONEZONE_IA`、`GLACIER_IR`）にだけ移します。`GLACIER` や `DEEP_ARCHIVE` に移すと読めません。
+- 組織のポリシーで `deletions/` に期限が必要なら、一番長く残すバックアップより長くします。
+- スナップショットの保存期間は checkpoint の整理の周期に合わせ、`sessionPurge.schedule` はスナップショットと重ならない時間にします。
 
 <a id="다음에-읽을-곳" />
+
 ## 次に読む
 
 - [Compose のアップグレード](/run-server/self-hosting/upgrade-compose)
 - [ストレージと上限](/run-server/self-hosting/reference/storage)
-- Kubernetes の DB・S3 復元は上の[Kubernetes 設置](#kubernetes-설치)に従います。
