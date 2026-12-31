@@ -15,7 +15,7 @@ import type { WorkStops } from "./stop-work.ts";
 
 /**
  * `stop_work` in a session: what its agent handed on from there, for the one
- * person whose request the turn runs.
+ * person whose own message the turn runs.
  */
 export const sessionStopWorkPart = (deps: {
   stops: Pick<WorkStops, "stopHandoff">;
@@ -33,7 +33,7 @@ export const sessionStopWorkPart = (deps: {
         const turn = await deps.reads.callingTurn(call);
         if (turn === null) return errorResult(agentError("TURN_OVER"));
         const [asker, ...others] = new Set(turn.askers);
-        if (asker === undefined) {
+        if (asker === undefined || !turn.spoken) {
           return errorResult(agentError("NO_PERSON_ASKED"));
         }
         // Someone it cannot name may have asked too.

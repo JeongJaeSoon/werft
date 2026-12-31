@@ -37,6 +37,7 @@ const readsOf = (turn: Partial<Turn> | null) => ({
           audiences: [person(asker)],
           elsewhere: [],
           askers: [asker],
+          spoken: true,
           handed: false,
           ...turn,
         },

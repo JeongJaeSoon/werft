@@ -106,6 +106,21 @@ export function turnPersonFlags(input: {
 }
 
 /**
+ * Whether the stored turn was started by a person's own new message, to this
+ * session or handed on to it. An event the agent waited for and another
+ * agent's answer start turns for the person too, and are not theirs.
+ */
+export const personSpoke = (turn: {
+  requesterKind: string | null;
+  requesterAuth: unknown;
+  sentByPerson: boolean;
+  fromPersonMessage: boolean;
+}): boolean =>
+  turn.requesterKind === "user" &&
+  !throughAgent(turn.requesterAuth) &&
+  (turn.sentByPerson || turn.fromPersonMessage);
+
+/**
  * A turn a person waits on, of `turns` as the query names it: one they sent
  * this session themselves, and one their own mention or DM handed on to it.
  * Not a key's, a bot's, a routine's or the agent's own, nor a turn carried

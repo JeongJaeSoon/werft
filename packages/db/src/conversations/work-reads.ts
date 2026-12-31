@@ -26,6 +26,7 @@ import {
   conversationAudiences,
   holdsUpdateWords,
   memorySince,
+  personSpoke,
   type SessionAlias,
   sessionAlias,
   sessionAudiences,
@@ -324,6 +325,7 @@ export function createWorkReadStoreWith(
         audiences: outside ? [{ kind: "unknown" }, ...audiences] : audiences,
         elsewhere,
         askers,
+        spoken: personSpoke(turn),
         handed: handoff !== undefined,
       };
     },

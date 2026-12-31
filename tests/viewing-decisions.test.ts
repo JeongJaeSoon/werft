@@ -19,6 +19,7 @@ const spec: {
 
 const DB = "packages/db/src";
 const PLATFORM = "packages/platform/src";
+const ROUTINE_CARDS = "apps/control-host/src/wiring/console-routine-cards.ts";
 
 type Call = readonly [file: string, call: string];
 
@@ -109,6 +110,16 @@ const READS: Record<string, readonly Call[] | string> = {
       '"conversation.view"',
     ],
     [`${DB}/conversations/direct-message-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/routine-cards": [
+    [`${PLATFORM}/routines/routine-card-views.ts`, "deps.readable("],
+    [ROUTINE_CARDS, "deps.sessions.getSession("],
+    [`${PLATFORM}/sessions/session-reads.ts`, '"session.read"'],
+    [ROUTINE_CARDS, "deps.directMessages.readTopic("],
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
   ],
   "/v1/routines/{id}": [
     [`${DB}/routines/routine-store.ts`, "sessionVisibleTo("],

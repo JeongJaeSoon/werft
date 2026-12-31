@@ -307,6 +307,16 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO session_progress_notes (session_id, turn_sequence, now)
     VALUES (${id}, 1, ${words})`);
   await db.execute(sql`
+    INSERT INTO routine_cards (id, workspace_id, agent_id, act, subject,
+      session_id, turn_sequence, changes, target, channel_id,
+      closed_to_guests)
+    SELECT gen_random_uuid(), a.workspace_id, a.id, 'make', ${words}, ${id}, 1,
+      ${text}::jsonb, '{}', 'C0KEPT', false
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
+  await db.execute(sql`
     INSERT INTO session_unread_files (session_id, file_id, reason)
     VALUES (${id}, 'F0KEPT', 'too_large')`);
   await db.execute(sql`

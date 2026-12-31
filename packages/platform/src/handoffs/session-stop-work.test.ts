@@ -23,6 +23,7 @@ const OUTSIDERS: MemoryAudience = {
 async function called(
   askers: readonly string[],
   audiences: MemoryAudience[] = [{ kind: "workspace" }],
+  spoken = true,
 ) {
   const stoppedAs: (string | null | undefined)[] = [];
   const { tools = [] } = sessionStopWorkPart({
@@ -44,6 +45,7 @@ async function called(
         audiences,
         elsewhere: [],
         askers: [...askers],
+        spoken,
         handed: false,
       }),
     },
@@ -72,10 +74,16 @@ describe("[보안] stop_work in a session is for the one person who asked", () =
     ["nobody asked", [], undefined],
     ["more than one person asked", [ada, ben], undefined],
     ["outsiders read it, who may have asked too", [ada], [OUTSIDERS]],
-  ] as const)("not when %s", async (_when, askers, audiences) => {
-    expect(await called(askers, audiences && [...audiences])).toEqual({
-      stoppedAs: [],
-      refused: true,
-    });
-  });
+    ["no new message started the turn", [ada], undefined, false],
+  ] as const)(
+    "not when %s",
+    async (_when, askers, audiences, spoken = true) => {
+      expect(await called(askers, audiences && [...audiences], spoken)).toEqual(
+        {
+          stoppedAs: [],
+          refused: true,
+        },
+      );
+    },
+  );
 });

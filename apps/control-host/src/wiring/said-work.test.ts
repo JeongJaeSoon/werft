@@ -1,6 +1,14 @@
 // Work stopped in words, over real stores and the policy the api judges by:
 // what a session or a thread handed on, and the sessions a conversation began.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ConversationId, SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -16,7 +24,7 @@ import {
   createTurnPeople,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   endLastTurn,
@@ -92,8 +100,8 @@ describe("stop_work in a session", () => {
   }, 60_000);
   afterAll(() => close());
 
-  const tool = () => {
-    const found = saidWorkParts({
+  const parts = (cards: object = {}) =>
+    saidWorkParts({
       db,
       authorization: databasePolicy(db),
       channelMembers: {} as never,
@@ -102,12 +110,14 @@ describe("stop_work in a session", () => {
       secrets: () => ({}) as never,
       slack: {} as never,
       logger,
-      cards: {} as never,
+      cards: cards as never,
       consoleOrigin: null,
       readers: { settle: async () => {} },
       handoffs: storeOf(db),
       stops: stopsOn(db),
-    })
+    });
+  const tool = () => {
+    const found = parts()
       .flatMap(({ tools }) => tools ?? [])
       .find(({ name }) => name === "stop_work");
     if (found === undefined) throw new Error("no such tool");
@@ -182,6 +192,146 @@ describe("stop_work in a session", () => {
     expect((await handoffRow(db, id)).state).toBe("opening");
     expect((await handoffRow(db, theirs)).state).toBe("opening");
   }, 30_000);
+
+  describe("[보안] a turn no person's new message started", () => {
+    const giverTurns = () =>
+      db
+        .select()
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, world.giverSessionId))
+        .orderBy(asc(schema.turns.sequence));
+    /** Has that turn of the giver's session under way; its attempt. */
+    async function begins(id: number, over: object = {}): Promise<string> {
+      const attempt = `attempt-${randomUUID()}`;
+      await db
+        .update(schema.turns)
+        .set({
+          status: "running",
+          attemptId: attempt,
+          startedAt: new Date(),
+          ...over,
+        } as never)
+        .where(eq(schema.turns.id, id));
+      return attempt;
+    }
+    /** What each tool that stops work or puts up a routine's card answers. */
+    async function answers(id: string, attempt: string) {
+      const offered: unknown[] = [];
+      const tools = parts({
+        offer: async (_caller: unknown, request: unknown) => {
+          offered.push(request);
+          return { outcome: "refused", reason: "no_right" };
+        },
+      }).flatMap(({ tools: some }) => some ?? []);
+      const said: Record<string, unknown> = {};
+      for (const [name, args] of [
+        ["stop_work", { id }],
+        ["scheduled_work", { action: "stop", id: randomUUID() }],
+        [
+          "propose_routine",
+          {
+            name: "Weekly check",
+            instructions: "Say which pull requests wait.",
+            schedule: { kind: "weekly", days: [1], time: "09:00" },
+            time_zone: "Asia/Seoul",
+            results_in: "channel",
+          },
+        ],
+      ] as const) {
+        const tool = tools.find((one) => one.name === name);
+        if (tool === undefined) throw new Error(`no ${name}`);
+        said[name] = read(
+          await tool.call(args, {
+            sessionId: world.giverSessionId,
+            attemptId: attempt,
+            requestId: "r1",
+          }),
+        );
+      }
+      return { said, offered };
+    }
+    const REFUSED = {
+      said: {
+        stop_work: { refused: "no_person_asked" },
+        scheduled_work: { refused: "no_person_asked" },
+        propose_routine: { refused: "no_person_asked" },
+      },
+      offered: [],
+    };
+    const before = () => ({ world, attemptId });
+    let kept: ReturnType<typeof before>;
+    beforeEach(async () => {
+      kept = before();
+      world = await handoffWorld(db);
+      attemptId = await runs(db, world.giverSessionId);
+    });
+    afterEach(() => {
+      ({ world, attemptId } = kept);
+    });
+
+    test("an event it waited for: nothing is stopped and no card goes up", async () => {
+      const id = await handIn(db, world);
+      const [turn] = await giverTurns();
+      if (turn === undefined) throw new Error("no turn");
+      const woken = await begins(turn.id, {
+        requesterKind: "agent",
+        requesterId: world.giver.agentId,
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: idOf(world.asker),
+            requester_auth: turn.requesterAuth,
+            via: [],
+          },
+        },
+      });
+      expect(await answers(id, woken)).toEqual(REFUSED);
+      expect((await handoffRow(db, id)).state).toBe("opening");
+    }, 30_000);
+
+    test("another agent's answer: nothing is stopped and no card goes up until the person writes again", async () => {
+      const says = (message: string) =>
+        world.sessions.appendMessage(world.asker, world.giverSessionId, {
+          idempotencyKey: randomUUID(),
+          body: { message, mode: "enqueue" },
+        } as never);
+      const last = async () => {
+        const turn = (await giverTurns()).at(-1);
+        if (turn === undefined) throw new Error("no turn");
+        return turn;
+      };
+      const ends = (sessionId: string, result: string) =>
+        endLastTurn(db, sessionId, "completed", { result });
+      const first = await handIn(db, world);
+      await pass();
+      await ends(world.giverSessionId, "I asked.");
+      await says("Get the plan too.");
+      await begins((await last()).id);
+      const second = await handIn(db, world, {
+        giver: {
+          at: "session",
+          sessionId: world.giverSessionId,
+          turnSequence: 2,
+        },
+      } as never);
+      await pass();
+      await ends(world.giverSessionId, "I asked that too.");
+      await ends(await receiverSessionOf(db, first), "It is 1,204.");
+      await pass();
+      await pass();
+      const returned = await last();
+      expect(returned.sequence).toBe(3);
+      expect(await answers(second, await begins(returned.id))).toEqual(REFUSED);
+      expect((await handoffRow(db, second)).endReason).toBeNull();
+
+      await ends(world.giverSessionId, "The numbers are in.");
+      await says("Stop the plan.");
+      attemptId = await begins((await last()).id);
+      expect(await stop(second)).toBe("stopped");
+    }, 60_000);
+  });
 
   test("[보안] a session doing work it was handed has no such tool", async () => {
     const id = await handIn(db, world);

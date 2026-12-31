@@ -411,6 +411,7 @@ describe("what an agent was told of its other work", () => {
       audiences: [expect.objectContaining({ kind: "person", userId: asker })],
       elsewhere: [],
       askers: [asker],
+      spoken: false,
       handed: false,
       sequence: 1,
     });
@@ -419,6 +420,25 @@ describe("what an agent was told of its other work", () => {
       { requesterKind: "routine", requesterId: randomUUID() },
     );
     expect((await store().callingTurn(routine))?.askers).toEqual([]);
+  });
+
+  test("[보안] a turn is spoken for only by a person's own new message", async () => {
+    const web = { method: "web_session" };
+    const spoken = async (turn: object) =>
+      (await store().callingTurn(await running({}, turn as never)))?.spoken;
+    expect(await spoken({ sentByPerson: true, requesterAuth: web })).toBe(true);
+    // Handed on to the session from their mention or DM.
+    expect(await spoken({ fromPersonMessage: true })).toBe(true);
+    expect(
+      await spoken({
+        fromPersonMessage: true,
+        requesterAuth: { ...web, via: [{ agent_id: agentId }] },
+      }),
+    ).toBe(false);
+    expect(await spoken({ sentByPerson: true, requesterKind: "agent" })).toBe(
+      false,
+    );
+    expect(await spoken({ requesterAuth: web })).toBe(false);
   });
 
   test("[보안] a turn someone not known to be of the company asked is read by no one known", async () => {

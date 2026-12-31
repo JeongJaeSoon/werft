@@ -107,6 +107,8 @@ export interface WorkReadStore {
     elsewhere: MemoryAudience[];
     /** The people whose requests it runs; none of a run no person asked for. */
     askers: string[];
+    /** A person's own new message started it. */
+    spoken: boolean;
     /** Another agent handed the session its work. */
     handed: boolean;
   } | null>;

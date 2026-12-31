@@ -50,7 +50,7 @@ const refused = (reason: ScheduledWorkRefusal) =>
  * An agent's routines in a session: told to those who read it, as a
  * conversation tells them, and made or changed by a card that a person
  * presses, whoever asked and whatever for. A session doing work it was handed
- * and a run nobody asked for put up none.
+ * and a turn no person's own message started put up none.
  */
 export function sessionRoutinesPart(deps: {
   cards: Pick<RoutineCards, "offer">;
@@ -181,10 +181,7 @@ export function sessionRoutinesPart(deps: {
     });
   }
 
-  /**
-   * The card, for whichever of those who asked may do it: everyone the turn
-   * runs for is a person whose own message is in it.
-   */
+  /** The card, for whichever of those whose messages are in the turn may do it. */
   async function offerFor(
     { workspaceId, askers, sequence }: Turn,
     call: WerftMcpCall,
@@ -219,7 +216,7 @@ export function sessionRoutinesPart(deps: {
     if (changes && turn.handed) {
       return { refused: errorResult(agentError("ROUTINE_HANDED")) };
     }
-    if (changes && turn.askers.length === 0) {
+    if (changes && (!turn.spoken || turn.askers.length === 0)) {
       return { refused: errorResult(agentError("NO_PERSON_ASKED")) };
     }
     return { turn };

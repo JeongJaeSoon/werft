@@ -48,6 +48,7 @@ function rig(
   options: {
     audiences?: MemoryAudience[];
     askers?: string[];
+    spoken?: boolean;
     handed?: boolean;
     over?: boolean;
     shown?: string[];
@@ -90,6 +91,7 @@ function rig(
               audiences: options.audiences ?? [person(ada)],
               elsewhere: [],
               askers: options.askers ?? [ada],
+              spoken: options.spoken ?? true,
               handed: options.handed ?? false,
             },
       tellOfRoutines: async (_call, { channels, closed }) => {
@@ -227,6 +229,7 @@ describe("[보안] a change asked for in a session", () => {
 
   test.each([
     ["a run nobody asked for", { askers: [] }, "no_person_asked"],
+    ["a turn no new message started", { spoken: false }, "no_person_asked"],
     ["work it was handed", { handed: true }, "routine_handed"],
     [
       "a place outsiders read",
