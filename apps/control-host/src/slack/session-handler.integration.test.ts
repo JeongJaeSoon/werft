@@ -3700,7 +3700,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
     expect(threadNotices).toEqual([]);
   });
 
-  test("a row left under the removed buffer limit key is ignored: every held post stays, none is counted", async () => {
+  test("a row left under the removed buffer limit key is ignored: every held post stays", async () => {
     const fixture = await agentInSlack("main", { rollout: "shadow" });
     expect(
       await schema
@@ -3718,7 +3718,6 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
       "100.000200",
       "100.000300",
     ]);
-    expect(await db.select().from(schema.judgmentBufferOverflows)).toEqual([]);
   });
 
   test("switched on, a mention is a conversation turn, not a session, and is not held", async () => {

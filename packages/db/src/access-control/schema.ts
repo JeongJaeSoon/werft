@@ -463,15 +463,13 @@ export const loginSettings = pgTable(
     webSessionMaxDays: integer("web_session_max_days").default(90),
     personalKeyMaxDays: integer("personal_key_max_days").default(365),
     agentKeyMaxDays: integer("agent_key_max_days").default(365),
-    operatorKeyMaxDays: integer("operator_key_max_days").default(365),
-    orgAdminKeyMaxDays: integer("org_admin_key_max_days").notNull().default(90),
   },
   (table) => [
     check("login_settings_single_row_check", sql`${table.id}`),
     // A null column passes: a check fails only on false.
     check(
       "login_settings_lifetime_days_check",
-      sql`${table.webSessionMaxDays} BETWEEN 1 AND 365 AND ${table.personalKeyMaxDays} BETWEEN 1 AND 365 AND ${table.agentKeyMaxDays} BETWEEN 1 AND 365 AND ${table.operatorKeyMaxDays} BETWEEN 1 AND 365 AND ${table.orgAdminKeyMaxDays} BETWEEN 1 AND 365`,
+      sql`${table.webSessionMaxDays} BETWEEN 1 AND 365 AND ${table.personalKeyMaxDays} BETWEEN 1 AND 365 AND ${table.agentKeyMaxDays} BETWEEN 1 AND 365`,
     ),
     check(
       "login_settings_password_login_check",
@@ -484,8 +482,6 @@ export const loginSettings = pgTable(
     ),
   ],
 );
-// The release before still reads both after a rollback.
-retireColumns(loginSettings, "operatorKeyMaxDays", "orgAdminKeyMaxDays");
 
 /**
  * Sign-in attempts counted per fixed window and shared by every API replica:
@@ -584,14 +580,6 @@ export const setupLinks = pgTable("setup_links", {
 // every transaction at once and takes no lock, so an owner that came and went
 // while a link was out always outdates that link, however the writes overlapped.
 export const setupLinkEpoch = pgSequence("setup_link_epoch");
-
-// Spent BOOTSTRAP_TOKEN hashes from before setup links. Nothing reads or
-// writes it now; a later migration drops it once no release in the support
-// window does.
-export const bootstrapTokenUses = pgTable("bootstrap_token_uses", {
-  tokenHash: bytea("token_hash").primaryKey(),
-  usedAt: timestamp("used_at", { withTimezone: true }).notNull().defaultNow(),
-});
 
 // A person's account on another service: today a Slack user, linked through
 // Sign in with Slack. Rows are revoked, never deleted, so the receipts that
@@ -693,8 +681,8 @@ export const authzDecisions = pgTable(
     justificationReference: text("justification_reference"),
     policyVersion: text("policy_version").notNull(),
     requestId: text("request_id").notNull(),
-    // The turn an audit read of tool calls opened, in turn_id. Nothing writes
-    // the rest of these, down to rule_position.
+    // turn_id is the turn an audit read of tool calls opened. The rest of
+    // these, down to team_snapshot, are retired: rows up to v0.7.0 hold them.
     accessAxis: text("access_axis"),
     sessionId: uuid("session_id"),
     turnId: integer("turn_id"),
@@ -730,6 +718,18 @@ export const authzDecisions = pgTable(
       sql`(${table.principalKind} IS NULL) = (${table.principalId} IS NULL)`,
     ),
   ],
+);
+retireColumns(
+  authzDecisions,
+  "accessAxis",
+  "sessionId",
+  "via",
+  "granted",
+  "ruleMode",
+  "accessPolicyRevision",
+  "ruleId",
+  "rulePosition",
+  "teamSnapshot",
 );
 
 // How often an ordinary allow of a read came within one hour, beside the one
@@ -884,9 +884,8 @@ export const memberTeams = pgTable(
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     revision: integer().notNull().default(1),
     /**
-     * Read by nothing: set by migration 0243 on the team it made for agents
-     * that had none, which is a team as any other. An earlier release reads
-     * it, so it stays until going back to one is over.
+     * Retired: v0.9.0 still names it. Migration 0243 set it on the team it
+     * made for agents that had none, which is a team as any other.
      */
     holdsUnassigned: boolean("holds_unassigned").notNull().default(false),
     /**
@@ -910,6 +909,7 @@ export const memberTeams = pgTable(
     ),
   ],
 );
+retireColumns(memberTeams, "holdsUnassigned");
 
 // Read at every decision: a removed row stops granting from the next request.
 export const memberTeamMembers = pgTable(

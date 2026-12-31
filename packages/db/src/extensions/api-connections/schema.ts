@@ -219,8 +219,8 @@ export const apiConnectionKeys = pgTable(
   ],
 );
 
-// Unused: every agent uses the workspace's connections. Dropped once no
-// running release writes it.
+// Unused: every agent uses the workspace's connections. v0.9.0 still deletes
+// an agent's rows, so it can go two releases after that one.
 export const agentApiConnections = pgTable(
   "agent_api_connections",
   {

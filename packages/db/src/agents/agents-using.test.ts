@@ -223,7 +223,6 @@ test("a repository names the agents whose settings hold it now, saved on the tab
         agentId: ids.alpha,
         workspaceId,
         repositories,
-        pushApproval: false,
         features: {
           workflows: false,
           actions: false,

@@ -21,7 +21,6 @@ import { lockAgent } from "../../agents/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
-  agentApiConnections,
   apiConnectionFields,
   apiConnectionHosts,
   apiConnectionKeys,
@@ -433,12 +432,4 @@ export async function dropAgentApiConnections(
     await deleteApiConnection(tx, workspaceId, id);
   }
   await dropApiConnectionKeysOf(tx, workspaceId, { kind: "agent", agentId });
-  await tx
-    .delete(agentApiConnections)
-    .where(
-      and(
-        eq(agentApiConnections.workspaceId, workspaceId),
-        eq(agentApiConnections.agentId, agentId),
-      ),
-    );
 }
