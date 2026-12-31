@@ -30,23 +30,38 @@ function Row({
 }
 
 /**
+ * How the work of a thread stands: `resting` goes on later, `finished` ended
+ * by itself, and `stopped` by a person or a failure.
+ */
+export type WorkGoing =
+  | "working"
+  | "waiting"
+  | "resting"
+  | "finished"
+  | "stopped";
+
+/**
  * The to-do list the agent keeps for a thread's work: what is done folded,
- * what it is at, and what is left. A list of one says nothing the thread's
- * name does not.
+ * what it is at, and what is left. Work that ended keeps what is done alone,
+ * as its progress message in Slack does. A list of one says nothing the
+ * thread's name does not.
  */
 export function WorkSteps({
   steps,
   going,
 }: {
   readonly steps: readonly WorkStep[];
-  readonly going: "working" | "waiting" | "resting";
+  readonly going: WorkGoing;
 }): JSX.Element | null {
   const { t } = useBlockText();
   const [open, setOpen] = useState(false);
   const pastId = useId();
   if (steps.length < 2) return null;
   const past = steps.filter(({ state }) => state === "completed");
-  const left = steps.filter(({ state }) => state !== "completed");
+  const ended = going === "finished" || going === "stopped";
+  if (ended && past.length === 0) return null;
+  const undone = steps.length - past.length;
+  const left = ended ? [] : steps.filter(({ state }) => state !== "completed");
   const now = left.find(({ state }) => state === "in_progress") ?? left[0];
   const done = <Check aria-hidden="true" className={MARK} />;
   const rows = (of: readonly WorkStep[], mark: (step: WorkStep) => ReactNode) =>
@@ -68,9 +83,16 @@ export function WorkSteps({
         >
           {done}
           <span>
-            {t(left.length === 0 ? "talk.steps.all" : "talk.steps.past", {
-              count: past.length,
-            })}
+            {t(
+              undone === 0
+                ? "talk.steps.all"
+                : going === "finished"
+                  ? "talk.steps.done"
+                  : going === "stopped"
+                    ? "talk.steps.some"
+                    : "talk.steps.past",
+              { count: past.length, total: steps.length },
+            )}
           </span>
           <ChevronRight
             aria-hidden="true"

@@ -730,6 +730,14 @@ test.each([
     );
     const [told] = (await store().progressDue?.(10, 0)) ?? [];
     expect(told?.state).toMatch(standing);
+    // The post is given a note's steps, and the web the current one's title.
+    const steps = [{ title: "Ship it", state: "now" }];
+    await noted("Ship it", `\n${JSON.stringify(steps)}`);
+    const [due] = (await store().progressDue?.(10, 0)) ?? [];
+    expect(due?.note).toMatchObject({ steps, plan: null, now: "Ship it" });
+    expect(await sessionProgressOf(db, sessionId)).toMatchObject({
+      now: "Ship it",
+    });
     // Who denied it, and when.
     expect([told?.personName ?? null, typeof told?.since]).toEqual(
       decision === "deny" ? [expect.any(String), "number"] : [null, "object"],

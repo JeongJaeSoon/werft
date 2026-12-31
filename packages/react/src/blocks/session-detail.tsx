@@ -145,7 +145,7 @@ import {
   startsOver,
 } from "./session-stopped.tsx";
 import type { SessionWatching } from "./session-watching.ts";
-import { WorkSteps } from "./talk-steps.tsx";
+import { type WorkGoing, WorkSteps } from "./talk-steps.tsx";
 import type { ThreadTalk } from "./talk-threads.tsx";
 import { useBlockText } from "./text.ts";
 import { instructionOf, SessionBriefs } from "./turn-words.tsx";
@@ -1069,6 +1069,20 @@ export function SessionDetail({
         source_deleted_at ? [turn_id] : [],
       ),
     );
+    const newest = turns.data?.items.at(-1);
+    const going: WorkGoing =
+      state === "needs_input" || state === "needs_approval"
+        ? "waiting"
+        : state === "running" || state === "queued"
+          ? "working"
+          : newest === undefined ||
+              HELD.has(detail.admission_state) ||
+              (state === "idle" && watched.waits)
+            ? "resting"
+            : newest.status === "completed" &&
+                (state === "idle" || state === "finished")
+              ? "finished"
+              : "stopped";
     return (
       <>
         <div className="flex min-w-0 flex-none flex-col gap-2 py-2 empty:hidden">
@@ -1079,13 +1093,7 @@ export function SessionDetail({
           steps={events.workSteps.filter(
             ({ turnId }) => turnId === null || !withheld.has(turnId),
           )}
-          going={
-            state === "needs_input"
-              ? "waiting"
-              : state === "running" || state === "queued"
-                ? "working"
-                : "resting"
-          }
+          going={going}
         />
         {chat}
       </>
@@ -1301,6 +1309,14 @@ export function SessionDetail({
 }
 
 /** Names the chat's waiting requests, where focus lands once all are answered. */
+/** Where the work goes on once someone lets it, so it has not ended. */
+const HELD: ReadonlySet<string> = new Set([
+  "pausing",
+  "paused",
+  "resuming",
+  "recovery_required",
+]);
+
 const WAITING_ID = "session-waiting";
 
 /** Whether the amount says anything: spent, or not known to be nothing. */

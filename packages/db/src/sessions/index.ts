@@ -246,6 +246,7 @@ export {
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";
+export { storedProgressNote } from "./progress-notes.ts";
 export { usageEstimated } from "./provider-usage.ts";
 export {
   closeToPurge,

@@ -65,6 +65,12 @@ const JOBS = [
     name: "rename",
     asks: `parseAmount를 readAmount로 바꿔 주세요. src/amount.ts, src/receipt.ts, src/totals.ts, src/export.ts 차례로 한 파일씩 고치고(그동안은 옛 이름도 함께 내보내세요), 파일마다 ./check amount나 ./check receipt로 확인해 주세요. 끝에 옛 이름을 없애고 둘 다 다시 확인해 주세요. 다른 것은 고치지 마세요. ${ONE_BY_ONE}`,
   },
+  // Done in a call or two: no note is wanted of these.
+  { name: "quick-check", asks: "amount 검사가 지금 통과하는지 봐 주세요." },
+  {
+    name: "quick-read",
+    asks: "src/dates.ts의 monthOf가 어느 나라 시간으로 달을 정하는지 알려 주세요.",
+  },
 ] as const;
 type Job = (typeof JOBS)[number];
 
@@ -186,6 +192,7 @@ type Outcome = {
   answer: string;
   failed: string | null;
   cost: number;
+  tokens: { input: number; written: number; read: number; output: number };
 };
 
 /** The parts measured, out of the checkout they are measured in. */
@@ -228,6 +235,7 @@ async function play(
     answer: "",
     failed: null,
     cost: 0,
+    tokens: { input: 0, written: 0, read: 0, output: 0 },
   };
   let began = Date.now();
   const at = () => Math.round((Date.now() - began) / 1000);
@@ -330,6 +338,12 @@ async function play(
       } else if (message.type === "result") {
         outcome.cost = message.total_cost_usd;
         outcome.models = Object.keys(message.modelUsage).sort();
+        for (const used of Object.values(message.modelUsage)) {
+          outcome.tokens.input += used.inputTokens;
+          outcome.tokens.written += used.cacheCreationInputTokens;
+          outcome.tokens.read += used.cacheReadInputTokens;
+          outcome.tokens.output += used.outputTokens;
+        }
         if (message.subtype === "success") outcome.answer = message.result;
         else outcome.failed = message.subtype;
       }
@@ -357,11 +371,16 @@ async function play(
 
 const table = (outcomes: readonly Outcome[]) =>
   [
-    "| job | minutes | notes | longest still (s) | says changed | files changed | says learned | cost |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| job | minutes | notes | steps | longest still (s) | says changed | files changed | says learned | input | cache written | cache read | output | cost |",
+    `|${" --- |".repeat(13)}`,
     ...outcomes.map((outcome) => {
       const notes = outcome.timeline.flatMap(({ note }) => note ?? []);
-      return `| ${outcome.job} | ${outcome.minutes} | ${notes.length} | ${outcome.longestStill} | ${notes.filter(({ changed }) => changed).length} | ${outcome.changedFiles.length} | ${notes.filter(({ learned }) => learned).length} | $${outcome.cost.toFixed(3)}${outcome.failed === null ? "" : ` ${outcome.failed}`} |`;
+      const { input, written, read, output } = outcome.tokens;
+      const steps = Math.max(
+        0,
+        ...notes.map((note) => note.steps?.length ?? 0),
+      );
+      return `| ${outcome.job} | ${outcome.minutes} | ${notes.length} | ${steps} | ${outcome.longestStill} | ${notes.filter(({ changed }) => changed).length} | ${outcome.changedFiles.length} | ${notes.filter(({ learned }) => learned).length} | ${input} | ${written} | ${read} | ${output} | $${outcome.cost.toFixed(3)}${outcome.failed === null ? "" : ` ${outcome.failed}`} |`;
     }),
   ].join("\n");
 
