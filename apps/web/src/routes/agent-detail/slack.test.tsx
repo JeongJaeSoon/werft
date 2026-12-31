@@ -685,11 +685,11 @@ describe("Slack management", () => {
       });
       expect(hidden()).toEqual([]);
       // The list holds its links even while the narrow fold is closed: only
-      // widths below lg hide it.
+      // widths below xl hide it.
       const list = nav.querySelector("[data-slot=side-nav-list]");
       expect(
         [...(list?.classList ?? [])].filter((name) => name.endsWith("hidden")),
-      ).toEqual(["max-lg:hidden"]);
+      ).toEqual(["max-xl:hidden"]);
     } finally {
       Reflect.deleteProperty(root, "clientHeight");
       Reflect.deleteProperty(root, "scrollHeight");

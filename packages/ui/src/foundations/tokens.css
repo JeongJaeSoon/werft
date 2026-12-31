@@ -329,10 +329,11 @@
     --werft-motion-ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
 
     /*
-     * Layout: every page's column grows to --werft-w-page and centres, settings
-     * pages included.
+     * Layout: every page's frame grows to --werft-w-page and centres; what a
+     * settings page draws in it is --werft-w-settings wide.
      */
     --werft-w-page: 90rem;
+    --werft-w-settings: 56rem;
     --werft-w-wide: 75rem;
     --werft-w-narrow: 52.5rem;
     --werft-gutter: 1.5rem;

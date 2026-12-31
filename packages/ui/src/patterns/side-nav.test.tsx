@@ -67,8 +67,8 @@ async function settle() {
   });
 }
 
-describe("SideNav, from 1024px", () => {
-  test("이름 있는 nav 안에 제목으로 묶인 링크 그룹이 있고 접는 단추는 1024부터 감춘다", () => {
+describe("SideNav, from 1280px", () => {
+  test("이름 있는 nav 안에 제목으로 묶인 링크 그룹이 있고 접는 단추는 1280부터 감춘다", () => {
     const { getByRole, getAllByRole } = render(settings());
     const nav = getByRole("navigation", { name: "설정" });
     expect(nav.tagName).toBe("NAV");
@@ -82,7 +82,7 @@ describe("SideNav, from 1024px", () => {
       ),
     ).toEqual(["워크스페이스", "내 설정"]);
     expect(getAllByRole("link")).toHaveLength(3);
-    expect(getByRole("button").className.split(" ")).toContain("lg:hidden");
+    expect(getByRole("button").className.split(" ")).toContain("xl:hidden");
   });
 
   test("목록이 스크롤해도 줄 밖 포커스 테두리(굵기 2, 간격 2)가 잘리지 않게 사방 4px 여백을 둔다", () => {
@@ -91,7 +91,7 @@ describe("SideNav, from 1024px", () => {
       "[data-slot=side-nav-list]",
     );
     expect(list?.className.split(" ")).toEqual(
-      expect.arrayContaining(["lg:overflow-y-auto", "lg:p-1", "lg:-m-1"]),
+      expect.arrayContaining(["xl:overflow-y-auto", "xl:p-1", "xl:-m-1"]),
     );
   });
 
@@ -173,15 +173,15 @@ describe("SideNav, from 1024px", () => {
   });
 });
 
-describe("SideNav, below 1024px", () => {
-  test("열어 둔 시트는 1023에서는 남고 1024에 닿으면 닫히며, 다시 좁혀도 닫힌 채다", async () => {
+describe("SideNav, below 1280px", () => {
+  test("열어 둔 시트는 1279에서는 남고 1280에 닿으면 닫히며, 다시 좁혀도 닫힌 채다", async () => {
     // happy-dom does not tell a list made after its first change again, so
     // the width is stated outright.
     const original = window.matchMedia;
     let width = 390;
     const listeners = new Set<() => void>();
     window.matchMedia = ((query: string) => ({
-      matches: query === "(min-width: 64rem)" && width >= 1024,
+      matches: query === "(min-width: 80rem)" && width >= 1280,
       media: query,
       addEventListener: (_: string, listener: () => void) =>
         listeners.add(listener),
@@ -198,12 +198,12 @@ describe("SideNav, below 1024px", () => {
       const { getByRole, queryByRole } = render(settings());
       const toggle = getByRole("button", { name: /^설정/ });
       await user.click(toggle);
-      await resize(1023);
+      await resize(1279);
       expect(queryByRole("dialog")).not.toBeNull();
-      await resize(1024);
+      await resize(1280);
       expect(queryByRole("dialog")).toBeNull();
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
-      await resize(1023);
+      await resize(1279);
       expect(queryByRole("dialog")).toBeNull();
     } finally {
       window.matchMedia = original;
@@ -225,7 +225,7 @@ describe("SideNav, below 1024px", () => {
     );
     expect(
       sheet.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
-    ).not.toContain("max-lg:hidden");
+    ).not.toContain("max-xl:hidden");
     // The rows keep their 2px gap in the sheet.
     expect(
       sheet.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
