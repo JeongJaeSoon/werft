@@ -202,6 +202,8 @@ describe("database schema", () => {
       "github_installation_links",
       "github_installation_snapshots",
       "github_installation_states",
+      "github_mention_reads",
+      "github_mentions",
       "github_packages_settings",
       "github_webhook_deliveries",
       "github_webhook_mismatches",
