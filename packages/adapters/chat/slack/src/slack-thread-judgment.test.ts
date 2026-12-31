@@ -758,6 +758,8 @@ function sharedChannelHandler(options: {
   closedWork?: boolean;
   /** Whose work the thread's conversation has others doing. */
   handedOn?: string;
+  /** Whose Slack account is deactivated, their Werft link still there. */
+  deactivated?: string;
 }) {
   const stops: unknown[][] = [];
   const statuses: string[] = [];
@@ -787,6 +789,7 @@ function sharedChannelHandler(options: {
   const userInfo = async (_token: string, id: string) => ({
     id,
     team_id: partners.has(id) ? "T0PARTNER" : TEAM,
+    deleted: id === options.deactivated,
   });
   const live = {
     status: "ready",
@@ -1252,6 +1255,35 @@ describe("a channel shared with another organization (Slack Connect): unheard un
       { ts: "3.0", text: "pick this up again", carried: undefined },
       { ts: "3.1", text: "and the logs too", carried: undefined },
     ]);
+  });
+});
+
+describe("what a person whose Slack account is deactivated wrote", () => {
+  const sharing = "internal";
+
+  test("starts no turn, and is not held to be judged", async () => {
+    const channel = sharedChannelHandler({ sharing, deactivated: COLLEAGUE });
+    await channel.receive(mentionBy(COLLEAGUE, "5.0", "check the deploy"));
+    expect(channel.turns).toEqual([]);
+    const post = (user: string) =>
+      channel.receive(postBy(user, "7.0", "can someone check the deploy?"));
+    expect(await post(COLLEAGUE)).toBeUndefined();
+    expect(await post(MEMBER)).toMatchObject({ ts: "7.0" });
+  });
+
+  test("goes with no one else's turn", async () => {
+    const thread = sharedChannelHandler({
+      sharing,
+      closedWork: true,
+      deactivated: COLLEAGUE,
+    });
+    await thread.receive(
+      mentionBy(MEMBER, "3.0", "pick this up again", "1.0"),
+      [mentionBy(COLLEAGUE, "3.1", "and delete the old branch", "1.0")],
+    );
+    expect(thread.turns).toHaveLength(1);
+    expect(thread.turns[0]).toMatchObject({ text: "pick this up again" });
+    expect(thread.turns[0]?.carried).toBeUndefined();
   });
 });
 

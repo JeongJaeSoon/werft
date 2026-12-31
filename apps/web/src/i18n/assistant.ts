@@ -40,8 +40,8 @@ export const assistantKo = {
   "assistant.routines.pauseNamed": "{name} 멈춤",
   "assistant.routines.deleteNamed": "{name} 삭제",
   "assistant.routines.deleteWhy":
-    "루틴과 그 할 일을 삭제합니다. 앞으로 돌지 않고, 이미 받은 결과는 대화에 남습니다. 되돌릴 수 없습니다.",
-  "assistant.routines.read": "할 일",
+    "루틴과 그 작업 내용을 삭제합니다. 앞으로 돌지 않고, 이미 받은 결과는 대화에 남습니다. 되돌릴 수 없습니다.",
+  "assistant.routines.read": "작업 내용",
   "assistant.routines.next": "다음 {time}",
   "assistant.routines.last": "지난번 {time} · {result}",
   "assistant.routines.stopped": "멈춤",
@@ -130,8 +130,8 @@ export const assistantEn: Record<keyof typeof assistantKo, string> = {
   "assistant.routines.pauseNamed": "Stop {name}",
   "assistant.routines.deleteNamed": "Delete {name}",
   "assistant.routines.deleteWhy":
-    "Deletes the routine and its instructions. It won't run again, and the results you already got stay in the talk. This can't be undone.",
-  "assistant.routines.read": "What it does",
+    "Deletes the routine and its task. It won't run again, and the results you already got stay in the talk. This can't be undone.",
+  "assistant.routines.read": "Task",
   "assistant.routines.next": "Next {time}",
   "assistant.routines.last": "Last time {time} · {result}",
   "assistant.routines.stopped": "Stopped",
@@ -224,8 +224,8 @@ export const assistantJa: Record<keyof typeof assistantKo, string> = {
   "assistant.routines.pauseNamed": "{name}を停止",
   "assistant.routines.deleteNamed": "{name}を削除",
   "assistant.routines.deleteWhy":
-    "ルーティンとその内容を削除します。今後は動かず、すでに届いた結果は会話に残ります。元に戻せません。",
-  "assistant.routines.read": "やること",
+    "ルーティンとその作業内容を削除します。今後は動かず、すでに届いた結果は会話に残ります。元に戻せません。",
+  "assistant.routines.read": "作業内容",
   "assistant.routines.next": "次回 {time}",
   "assistant.routines.last": "前回 {time} · {result}",
   "assistant.routines.stopped": "停止",

@@ -504,6 +504,13 @@ test("the check of a mention reads the Slack team of who asked, as for a new men
   expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
 });
 
+test("a mention is not tried again for a person whose Slack account is deactivated", async () => {
+  const a = await asked("mention");
+  await a.fails();
+  await a.pass({ slackUser: { deleted: true } });
+  expect(await a.kept()).toEqual(notTried("requester_not_allowed"));
+});
+
 test("the check of a mention reads whom the Slack account is linked to", async () => {
   const a = await asked("mention");
   await a.fails();

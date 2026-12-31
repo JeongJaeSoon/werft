@@ -101,6 +101,21 @@ describe("createSlackAudience", () => {
     },
   );
 
+  test("a post by a deactivated account is nothing to judge, and is still read as what was written", async () => {
+    const { audience } = audienceWith(
+      async () => "internal",
+      async () => ({ deleted: true }),
+    );
+    expect(await audience.unheardReason(question)).toBe("author_deactivated");
+    expect(await audience.authorUnheardReason(question)).toBeNull();
+    expect(await audience.authorKind(question)).toBe("member");
+    const guest = audienceWith(
+      async () => "internal",
+      async () => ({ deleted: true, is_restricted: true }),
+    );
+    expect(await guest.audience.unheardReason(question)).toBe("guest_author");
+  });
+
   test("a person's kind is kept for the cache time; an unshared channel is asked about every post", async () => {
     const { audience, calls, recorded, tick } = audienceWith(
       async () => "internal",

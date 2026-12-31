@@ -182,6 +182,17 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     expect(wired.ephemerals).toEqual([]);
   });
 
+  test("a person whose Slack account is deactivated turns no routine on", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const card = await routineCard(stage);
+    const wired = wiredProposalPresses(db, stage);
+    wired.personIs(slackUserId, { deleted: true });
+    await wired.press(slackUserId, card.press);
+    await wired.results(1);
+    expect(await routinesOf(stage.workspaceId)).toEqual([]);
+  });
+
   test("a look-around's press turns on a routine that watches the draft's places, each under an id of its own", async () => {
     const stage = await proposalPressStage(db);
     const { slackUserId } = await stage.member();

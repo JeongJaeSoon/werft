@@ -410,7 +410,9 @@ describe("루틴 한 줄의 쪽", () => {
         },
       });
       expect(await screen.findByText(why)).toBeDefined();
-      await user.click(screen.getByRole("button", { name: "할 일 확인하기" }));
+      await user.click(
+        screen.getByRole("button", { name: "작업 내용 확인하기" }),
+      );
       const dialog = await screen.findByRole("dialog");
       const box = within(dialog).getByRole("textbox", { name: "작업 내용" });
       expect((box as HTMLTextAreaElement).value).toBe(line.instructions ?? "");
@@ -441,7 +443,7 @@ describe("루틴 한 줄의 쪽", () => {
       ) as HTMLElement;
       expect(stateOf(head)).toEqual({ text: "예산으로 멈춤", dot: "wait" });
       expect(
-        screen.queryByRole("button", { name: "할 일 확인하기" }),
+        screen.queryByRole("button", { name: "작업 내용 확인하기" }),
       ).toBeNull();
     },
   );
@@ -456,7 +458,9 @@ describe("루틴 한 줄의 쪽", () => {
     expect(
       await screen.findByText(/^게스트가 만든 루틴이라 멈췄습니다\./),
     ).toBeDefined();
-    expect(screen.queryByRole("button", { name: "할 일 확인하기" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "작업 내용 확인하기" }),
+    ).toBeNull();
     document.body.replaceChildren();
     const user = await setupUser();
     const line = routine({
@@ -469,7 +473,7 @@ describe("루틴 한 줄의 쪽", () => {
         apiError(403, "FORBIDDEN", "forbidden"),
     });
     await user.click(
-      await screen.findByRole("button", { name: "할 일 확인하기" }),
+      await screen.findByRole("button", { name: "작업 내용 확인하기" }),
     );
     const dialog = await screen.findByRole("dialog");
     const box = within(dialog).getByRole("textbox", { name: "작업 내용" });
@@ -650,7 +654,7 @@ describe("루틴 한 줄의 쪽", () => {
     await screen.findByRole("heading", { level: 1 });
     const facts = document.querySelector("dl") as HTMLElement;
     expect(facts.textContent).toContain(
-      "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
+      "이 에이전트를 읽을 수 있는 사람만 작업 내용을 봅니다.",
     );
     expect(facts.querySelector(".whitespace-pre-wrap")).toBeNull();
   });

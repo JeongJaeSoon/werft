@@ -21,6 +21,7 @@ import {
   type AgentWorkspaceMcpStore,
   type ChannelReadAudience,
   type ChannelReadGate,
+  type ChannelReads,
   type ConversationToolTurn,
   channelSharingNow,
   conversationAgentText,
@@ -122,6 +123,7 @@ export function wireConversationReads(
       workStops: Parameters<typeof conversationStopWorkTool>[0]["stops"];
       /** The channel reads, and who is in the turn's channel. */
       channels: NonNullable<ReadToolDeps["channels"]> &
+        Pick<ChannelReads, "channelIdOf"> &
         Pick<ChannelReadAudience, "outsidersIn"> &
         Pick<ChannelReadGate, "outsidersRead"> &
         HandoffDeps["channelReads"];
@@ -193,6 +195,7 @@ export function wireConversationReads(
     sharingOf,
     timeZoneOf,
     outsidersIn: deps.channels?.outsidersIn,
+    channelIdOf: (...asked) => deps.channels.channelIdOf(...asked),
   });
   const stopWork = conversationStopWorkTool({
     stops: deps.workStops,

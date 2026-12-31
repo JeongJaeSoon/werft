@@ -72,7 +72,7 @@ describe("a routine's card in Slack", () => {
         "루틴 바꾸기: Morning notes",
         "때: 매일 09:00 (Asia/Seoul)\n  → 바뀐 뒤: 매일 10:00 (Asia/Seoul)",
         "결과가 올라갈 곳: 이 채널에 회차마다 새 스레드",
-        `할 일\n${words.instructions}`,
+        `작업 내용\n${words.instructions}`,
         "누르기 전에는 아무것도 바뀌지 않아요",
       ],
       "바꾸기",
@@ -83,7 +83,7 @@ describe("a routine's card in Slack", () => {
         "ルーティンの変更: Morning notes",
         "日時: 毎日 09:00 (Asia/Seoul)\n  → 変更後: 毎日 10:00 (Asia/Seoul)",
         "結果の投稿先: このチャンネルに実行ごとに新しいスレッド",
-        `やること\n${words.instructions}`,
+        `作業内容\n${words.instructions}`,
         "押すまで何も変わりません",
       ],
       "変更",
@@ -130,6 +130,13 @@ describe("a routine's card in Slack", () => {
       }),
     );
     expect(new Set(seen.map(String)).size).toBe(15);
+    // A new one is a draft that is started, as a channel's other drafts are.
+    const started = (["ko", "ja", "en"] as const).map(
+      (locale) => drawn(card({ act: "make" }), locale).button?.text,
+    );
+    expect(started).toMatchObject(
+      ["시작", "開始", "Start"].map((text) => ({ text })),
+    );
   });
 
   test("[보안] what is written in a routine mentions nobody and links nowhere", () => {
@@ -150,8 +157,8 @@ describe("a routine's card in Slack", () => {
   test("new instructions are shown whole beside the old; too long to be, there is no button and they are read on the web", () => {
     const after = { ...words, instructions: "x".repeat(5_000) };
     const both = drawn(card({ after }));
-    expect(both.said).toContain(`할 일 (지금)\n${words.instructions}`);
-    expect(both.said).toContain("할 일 (바뀐 뒤)");
+    expect(both.said).toContain(`작업 내용 (지금)\n${words.instructions}`);
+    expect(both.said).toContain("작업 내용 (바뀐 뒤)");
     expect(both.said.match(/x/g)?.length).toBe(5_000);
     expect(both.button).toBeDefined();
     const long = drawn(

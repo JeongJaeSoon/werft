@@ -15,6 +15,7 @@ export {
   type LookAroundTargetChange,
   lookAroundTargetKey,
 } from "./look-around-targets.ts";
+export { ownWorkAnswer } from "./own-work-how-to.ts";
 export type { RoutineCards } from "./routine-cards.ts";
 export { RUN_REASON_WORDS } from "./routine-reasons.ts";
 export {
@@ -25,13 +26,18 @@ export {
 export {
   type ScheduledWorkArgs,
   scheduledWorkTool,
+  type TalkWorkArgs,
+  talkWorkTool,
 } from "./scheduled-work-definition.ts";
 export {
+  CHANNEL_NOT_THERE,
   COVERS_READ_SO,
   cardUp,
   DONE_NOW,
   listZone,
   localTime,
+  type NamedChannel,
+  newRoutineUp,
   ROUTINES_READ_SO,
   type RoutineLastRun,
   type RoutinesCovered,
