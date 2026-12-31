@@ -707,7 +707,7 @@ export function createPostgresSlackOutboxStore(
     payload,
     neutral,
     runtimeKind,
-  }: Awaited<ReturnType<typeof answersSaid>>[number]) => ({
+  }: Omit<Awaited<ReturnType<typeof answersSaid>>[number], "turnId">) => ({
     type,
     payload:
       neutral !== null || options.neutralize === undefined
@@ -1488,16 +1488,9 @@ export function createPostgresSlackOutboxStore(
           resultSequence: row.result_sequence,
           resultId: String(row.result_id),
           telling: row.telling,
-          events: said.map(({ type, payload, neutral }) => ({
-            type,
-            payload:
-              neutral !== null || options.neutralize === undefined
-                ? withStoredNeutralFields(payload, neutral)
-                : options.neutralize(row.runtime_kind, {
-                    event: type,
-                    data: payload,
-                  } as SessionEventPayload).data,
-          })),
+          events: said.map((event) =>
+            neutralEvent({ ...event, runtimeKind: row.runtime_kind }),
+          ),
         });
       }
       return replies;
