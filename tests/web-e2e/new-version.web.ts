@@ -130,7 +130,7 @@ describe("a console open while the server is upgraded", () => {
 
   test("an open window stays, with what was typed in it", async () => {
     await upgrade(async (page, url, servers) => {
-      await page.goto(`${url}/members/teams`);
+      await page.goto(`${url}/teams`);
       await page.getByRole("button", { name: "팀 만들기" }).click();
       const name = page.getByRole("dialog").getByRole("textbox").first();
       await name.fill("결제 팀");
@@ -144,7 +144,7 @@ describe("a console open while the server is upgraded", () => {
   test("a new page is not told of the old server that still answers", async () => {
     await upgrade(async (page, url, servers) => {
       Object.assign(servers, { page: NEW, api: mixed() });
-      await page.goto(`${url}/members/teams`);
+      await page.goto(`${url}/teams`);
       await page.getByRole("button", { name: "팀 만들기" }).waitFor();
       for (let turn = 0; turn < 4; turn += 1) await comeBack(page);
       expect(await line(page).count()).toBe(0);
@@ -153,7 +153,7 @@ describe("a console open while the server is upgraded", () => {
 
   test("refreshed onto the old server once more, it is quiet until the upgrade is over", async () => {
     await upgrade(async (page, url, servers) => {
-      await page.goto(`${url}/members/teams`);
+      await page.goto(`${url}/teams`);
       servers.api = mixed();
       await comeBack(page);
       await comeBack(page);
@@ -176,7 +176,7 @@ describe("a console open while the server is upgraded", () => {
 
   test("the same console built again says nothing", async () => {
     await upgrade(async (page, url, servers) => {
-      await page.goto(`${url}/members/teams`);
+      await page.goto(`${url}/teams`);
       servers.api = () => OLD.replace("1798600000000", "1798900000000");
       await page.getByRole("button", { name: "팀 만들기" }).waitFor();
       await comeBack(page);

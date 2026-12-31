@@ -1,14 +1,8 @@
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { Link, Navigate, useNavigate, useParams } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   AuthorizationAction,
-  ListTeamsResponse,
   TeamChangeResponse,
   TeamDetail,
 } from "@werft-ai/contracts";
@@ -32,49 +26,34 @@ import {
   EmptyState,
   Field,
   FieldLabel,
-  FilterBar,
-  Heading,
   Input,
   ItemCount,
-  linkVariants,
+  Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
   RefusalNote,
   RowAction,
-  SearchInput,
   SettingRow,
   SettingsSection,
   Skeleton,
   TableCell,
-  TableFacts,
   TableHead,
   TableRow,
-  Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import {
   agentSummariesQuery,
   agentsQuery,
   queryKeysOf,
-  teamPagesQuery,
   teamQuery,
 } from "../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
 import { AgentStateText } from "../components/agent-state.tsx";
-import {
-  CursorListFailure,
-  ListFrame,
-  ListPagination,
-  useCursorPage,
-  useListFrom,
-} from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { MemberTableFrame } from "../components/member-table.tsx";
-import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { managerNames, TeamManagers } from "../components/team-managers.tsx";
-import { useNotify } from "../components/toast.tsx";
+import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { TeamChannel } from "./team-channel.tsx";
 import { TeamMembers } from "./team-members.tsx";
@@ -93,83 +72,13 @@ function ListError({
   );
 }
 
-/** Teams: groups of people an owner manages. */
-export function TeamsScreen() {
+/** One toast for the list and a team's page, so a notice outlives its screen. */
+export function TeamsLayout() {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const manages = useHasPermission("team.manage");
-  const [query, setQuery] = useState("");
-  const q = useSearchTerm(query);
-  const teams = useInfiniteQuery({
-    ...teamPagesQuery(client, q),
-    enabled: manages,
-  });
-  const [from, goTo] = useListFrom();
-  const listed = useCursorPage({ list: teams, from, goTo });
-  const { items } = listed;
-  const search = useRef<HTMLInputElement>(null);
-  const find = (next: string) => {
-    setQuery(next);
-    if (from > 1) goTo(1, { replace: true });
-  };
-  const clear = () => {
-    find("");
-    search.current?.focus();
-  };
-
-  // Whoever cannot manage teams reads them on the work side.
-  if (!manages) return <Navigate to="/teams" replace />;
-
-  // Creating a team is the page head's button (TeamCreateButton).
-  const listEmpty =
-    !teams.isPending && !teams.error && items.length === 0 && query === "";
   return (
-    <div
-      className={
-        listEmpty
-          ? "flex min-w-0 flex-col gap-4 rounded-card border bg-card p-4"
-          : "flex min-w-0 flex-col gap-4"
-      }
-    >
-      <Text variant="sub">{t("teams.membersHint")}</Text>
-      {isApiError(teams.error, "FORBIDDEN") || listEmpty ? null : (
-        <FilterBar>
-          <SearchInput
-            ref={search}
-            type="search"
-            aria-label={t("teams.listSearch")}
-            placeholder={t("teams.listSearch")}
-            maxLength={SEARCH_MAX}
-            value={query}
-            onChange={(event) => find(event.target.value)}
-          />
-        </FilterBar>
-      )}
-      {teams.isPending ? (
-        <StatusScreen kind="loading" />
-      ) : teams.error && items.length === 0 ? (
-        <ListError error={teams.error} onRetry={() => void teams.refetch()} />
-      ) : items.length === 0 && q !== undefined ? (
-        <EmptyState
-          className="w-full"
-          title={t("teams.listNoMatch")}
-          description={t("teams.listNoMatchHint")}
-          action={
-            <Button type="button" variant="outline" size="sm" onClick={clear}>
-              {t("members.clearSearch")}
-            </Button>
-          }
-        />
-      ) : items.length === 0 ? (
-        <EmptyState title={t("teams.empty")} />
-      ) : (
-        <ListFrame list={listed}>
-          <TeamTable items={items} />
-          <CursorListFailure list={teams} />
-          <ListPagination list={listed} />
-        </ListFrame>
-      )}
-    </div>
+    <ToastProvider dismissLabel={t("common.dismiss")}>
+      <Outlet />
+    </ToastProvider>
   );
 }
 
@@ -190,89 +99,8 @@ function useManagedAgents() {
   };
 }
 
-function TeamTable({
-  items,
-}: {
-  readonly items: readonly ListTeamsResponse["items"][number][];
-}) {
-  const { t } = useI18n();
-  const navigate = useNavigate();
-  const { managedBy } = useManagedAgents();
-  return (
-    <MemberTableFrame
-      label={t("teams.listLabel")}
-      headers={
-        <>
-          <TableHead scope="col">{t("teams.column.team")}</TableHead>
-          <TableHead scope="col">{t("teams.directory.column.lead")}</TableHead>
-          <TableHead scope="col" variant="numeric">
-            {t("teams.column.members")}
-          </TableHead>
-          <TableHead scope="col" variant="numeric">
-            {t("teams.directory.column.agents")}
-          </TableHead>
-        </>
-      }
-    >
-      {items.map((team) => {
-        const agents = managedBy(team.id)?.length;
-        return (
-          <TableRow
-            key={team.id}
-            className="cursor-pointer"
-            onClick={(event) => {
-              // The link goes there itself. A modified click asks for a new
-              // tab, which only the link can give.
-              if ((event.target as HTMLElement).closest("a")) return;
-              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-              void navigate({
-                to: "/members/teams/$teamId",
-                params: { teamId: team.id },
-              });
-            }}
-          >
-            <TableCell
-              summary={
-                <TableFacts
-                  facts={[
-                    team.managers?.length ? (
-                      <>
-                        {t("teams.directory.column.lead")}{" "}
-                        <TeamManagers managers={team.managers} />
-                      </>
-                    ) : null,
-                    t("teams.memberCount", { count: team.member_count }),
-                    agents === undefined
-                      ? null
-                      : t("teams.directory.agentCount", { count: agents }),
-                  ]}
-                />
-              }
-            >
-              <Link
-                to="/members/teams/$teamId"
-                params={{ teamId: team.id }}
-                aria-label={t("teams.open", { name: team.name })}
-                className={linkVariants()}
-              >
-                {team.name}
-              </Link>
-            </TableCell>
-            {/* An older server names no managers: that is not "none". */}
-            <TableCell title={managerNames(t, team.managers)}>
-              <TeamManagers managers={team.managers} />
-            </TableCell>
-            <TableCell variant="numeric">{team.member_count}</TableCell>
-            <TableCell variant="numeric">{agents}</TableCell>
-          </TableRow>
-        );
-      })}
-    </MemberTableFrame>
-  );
-}
-
 export function TeamDetailScreen() {
-  const { teamId } = useParams({ from: "/authed/members/teams/$teamId" });
+  const { teamId } = useParams({ from: "/authed/teams/$teamId" });
   return <TeamPage key={teamId} id={teamId} />;
 }
 
@@ -281,58 +109,57 @@ function TeamPage({ id }: { readonly id: string }) {
   const { client } = useWerft();
   const team = useQuery(teamQuery(client, id));
   const everyTeam = useHasPermission("team.manage");
+  const breadcrumb = (
+    <PageBreadcrumb label={t("shell.breadcrumb")}>
+      <PageBreadcrumbLink asChild={true}>
+        <Link to="/teams" activeOptions={{ exact: true }}>
+          {t("menu.teams")}
+        </Link>
+      </PageBreadcrumbLink>
+    </PageBreadcrumb>
+  );
   if (team.isPending) return <StatusScreen kind="loading" />;
+  if (team.error)
+    return (
+      <Page title={t("menu.teams")} breadcrumb={breadcrumb}>
+        <ListError error={team.error} onRetry={() => void team.refetch()} />
+      </Page>
+    );
   // The page offers what the server says the viewer may do, and no more.
   const may = (action: AuthorizationAction) =>
-    team.data?.actions?.includes(action) ?? false;
-  // Inside the 팀 tab: the page head stays 멤버 and the team's name heads the
-  // tab.
+    team.data.actions?.includes(action) ?? false;
   return (
-    <div>
-      <PageBreadcrumb label={t("shell.breadcrumb")}>
-        <PageBreadcrumbLink asChild={true}>
-          <Link to="/members/teams" activeOptions={{ exact: true }}>
-            {t("members.tab.teams")}
-          </Link>
-        </PageBreadcrumbLink>
-      </PageBreadcrumb>
-      {team.error ? (
-        <div className="flex flex-col gap-4">
-          <Heading>{t("teams.title")}</Heading>
-          <ListError error={team.error} onRetry={() => void team.refetch()} />
-        </div>
-      ) : (
-        <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
-          <SettingsSection
-            title={team.data.name}
-            rows={
-              <>
-                <SettingRow
-                  title={t("teams.name")}
-                  description={
-                    <span className="wrap-anywhere">{team.data.name}</span>
-                  }
-                  actions={
-                    may("team.members.manage") ? (
-                      <TeamRenameDialog team={team.data} />
-                    ) : undefined
-                  }
-                />
-                <TeamChannel
-                  team={team.data}
-                  canSet={may("team.channel.manage")}
-                />
-              </>
-            }
-          />
-          <TeamMembers team={team.data} />
-          {/* The owners and the team's own people set its channel; no one else
-              is told which agents it has. */}
-          {may("team.channel.manage") ? <TeamAgents teamId={id} /> : null}
-          {everyTeam ? <TeamDangerZone team={team.data} /> : null}
-        </div>
-      )}
-    </div>
+    <Page title={team.data.name} breadcrumb={breadcrumb}>
+      <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
+        <SettingsSection
+          title={t("workspace.basics")}
+          rows={
+            <>
+              <SettingRow
+                title={t("teams.name")}
+                description={
+                  <span className="wrap-anywhere">{team.data.name}</span>
+                }
+                actions={
+                  may("team.members.manage") ? (
+                    <TeamRenameDialog team={team.data} />
+                  ) : undefined
+                }
+              />
+              <TeamChannel
+                team={team.data}
+                canSet={may("team.channel.manage")}
+              />
+            </>
+          }
+        />
+        <TeamMembers team={team.data} />
+        {/* The owners and the team's own people set its channel; no one else
+            is told which agents it has. */}
+        {may("team.channel.manage") ? <TeamAgents teamId={id} /> : null}
+        {everyTeam ? <TeamDangerZone team={team.data} /> : null}
+      </div>
+    </Page>
   );
 }
 
@@ -548,8 +375,8 @@ function TeamDangerZone({ team }: { readonly team: TeamDetail }) {
       await queryClient.invalidateQueries({
         queryKey: queryKeysOf(client).teams,
       });
-      await navigate({ to: "/members/teams" });
-      // This page is gone; the toast belongs to the tabs above it.
+      await navigate({ to: "/teams" });
+      // This page is gone; the toast belongs to the layout above it.
       notify(t("teams.deleted", { name: team.name }));
     },
     onError: (error) => {

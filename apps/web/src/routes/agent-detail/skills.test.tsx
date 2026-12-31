@@ -224,9 +224,7 @@ describe("에이전트의 스킬", () => {
         json(200, { items: [librarySkill("pdf", 1)] }),
     });
     const user = await setupUser();
-    await user.click(
-      await within(await section()).findByRole("button", { name: "스킬 추가" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "스킬 추가" }));
     const box = await screen.findByRole("combobox", { name: "스킬" });
     expect(
       within(box)
@@ -650,9 +648,7 @@ describe("에이전트의 스킬", () => {
         }),
     });
     const user = await setupUser();
-    await user.click(
-      await within(await section()).findByRole("button", { name: "스킬 추가" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "스킬 추가" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("추가하면 바로 켜지고");
     const names = within(dialog).getByRole("combobox", { name: "스킬" });
@@ -718,14 +714,12 @@ describe("에이전트의 스킬", () => {
     const box = await section();
     const user = await setupUser();
     const retry = await within(box).findByRole("button", { name: /다시/ });
-    expect(
-      within(box).queryAllByRole("button", { name: "스킬 추가" }),
-    ).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: "스킬 추가" })).toHaveLength(
+      0,
+    );
     failing = false;
     await user.click(retry);
-    await user.click(
-      await within(box).findByRole("button", { name: "스킬 추가" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "스킬 추가" }));
     expect((await screen.findByRole("dialog")).textContent).toContain(
       "추가할 수 있는 스킬이 없습니다.",
     );

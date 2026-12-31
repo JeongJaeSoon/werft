@@ -36,6 +36,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   OpenRow,
+  PageHeadPart,
   Section,
   ServiceMark,
   Skeleton,
@@ -209,17 +210,19 @@ export function WorkspaceMcpServers() {
       title={t("workspaceMcp.title")}
       description={t("workspaceMcp.description")}
       actions={
-        <Button
-          type="button"
-          onClick={(event) => {
-            report(null);
-            setOpener(event.currentTarget);
-            setRegistering("pick");
-          }}
-        >
-          <Plus aria-hidden="true" />
-          {t("workspaceMcp.add")}
-        </Button>
+        <PageHeadPart at="actions">
+          <Button
+            type="button"
+            onClick={(event) => {
+              report(null);
+              setOpener(event.currentTarget);
+              setRegistering("pick");
+            }}
+          >
+            <Plus aria-hidden="true" />
+            {t("workspaceMcp.add")}
+          </Button>
+        </PageHeadPart>
       }
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">

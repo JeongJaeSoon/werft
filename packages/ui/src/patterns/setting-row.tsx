@@ -117,8 +117,9 @@ export function SettingRow({
           data-slot="setting-row-end"
           data-stack={stackOnPhone || undefined}
           className={cn(
-            // The 2px more keeps a menu's 44px off the switch beside it.
-            "col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 self-center max-lg:gap-2.5",
+            // The 2px more keeps a menu's 44px off the switch beside it. A
+            // control is taller than the words; the row keeps their height.
+            "col-start-2 row-start-1 -my-1 flex flex-wrap items-center justify-end gap-2 self-center max-lg:gap-2.5",
             below && "row-span-2",
           )}
         >

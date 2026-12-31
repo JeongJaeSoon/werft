@@ -64,8 +64,8 @@ export function SecretsTable({
 }) {
   const { t, locale } = useI18n();
   return (
-    <TableContainer label={t("secrets.title")} framed>
-      <Table aria-label={t("secrets.title")} stackOnPhone>
+    <TableContainer label={t("menu.secrets")}>
+      <Table aria-label={t("menu.secrets")} stackOnPhone>
         <TableHeader>
           <TableRow>
             <TableHead scope="col" ratio={3}>

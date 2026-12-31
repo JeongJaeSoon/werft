@@ -5,8 +5,8 @@
 export const agentUsageKo = {
   "agentUsage.title": "에이전트 멤버",
   "agentUsage.workspace": "워크스페이스 모두",
-  "agentUsage.chosen": "고른 팀만",
-  "agentUsage.teams": "고른 팀",
+  "agentUsage.chosen": "선택한 팀만",
+  "agentUsage.teams": "선택한 팀",
   "agentUsage.teamsRequired": "팀을 하나 이상 고르세요.",
   "agentUsage.teamsNone": "고를 수 있는 팀이 없습니다.",
   "agentUsage.note":
@@ -26,8 +26,8 @@ export const agentUsageKo = {
 export const agentUsageEn: Record<keyof typeof agentUsageKo, string> = {
   "agentUsage.title": "Agent members",
   "agentUsage.workspace": "Everyone in the workspace",
-  "agentUsage.chosen": "Chosen teams only",
-  "agentUsage.teams": "Chosen teams",
+  "agentUsage.chosen": "Selected teams only",
+  "agentUsage.teams": "Selected teams",
   "agentUsage.teamsRequired": "Choose at least one team.",
   "agentUsage.teamsNone": "There are no teams you can choose.",
   "agentUsage.note":
@@ -47,8 +47,8 @@ export const agentUsageEn: Record<keyof typeof agentUsageKo, string> = {
 export const agentUsageJa: Record<keyof typeof agentUsageKo, string> = {
   "agentUsage.title": "エージェントメンバー",
   "agentUsage.workspace": "ワークスペースの全員",
-  "agentUsage.chosen": "選んだチームのみ",
-  "agentUsage.teams": "選んだチーム",
+  "agentUsage.chosen": "選択したチームのみ",
+  "agentUsage.teams": "選択したチーム",
   "agentUsage.teamsRequired": "チームを1つ以上選んでください。",
   "agentUsage.teamsNone": "選べるチームがありません。",
   "agentUsage.note":

@@ -7,9 +7,9 @@ type Row = WorkspacePermissions["matrix"][number];
 export const MATRIX_ROLES = [
   ["owner", "role.owner"],
   ["member", "role.member"],
-  ["teamManager", "permissions.teamManager"],
-  ["teamMember", "permissions.teamMember"],
-  ["agentManager", "permissions.agentAdmin"],
+  ["teamManager", "role.teamManager"],
+  ["teamMember", "role.teamMember"],
+  ["agentManager", "role.agentManager"],
 ] as const satisfies readonly (readonly [string, MessageKey])[];
 export type MatrixRole = (typeof MATRIX_ROLES)[number][0];
 

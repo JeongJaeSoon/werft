@@ -45,7 +45,7 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.reads": "읽는 폴더",
   "agent.memory.files.notRead": "읽지 않는 폴더",
   "agent.memory.files.writes": "새로 적는 곳",
-  "agent.memory.files.isNew": "새로 적음",
+  "agent.memory.files.isNew": "새 기억",
   "agent.memory.files.folderNew": "지난 7일에 새로 {count}개",
   "agent.memory.files.folderEmpty": "파일이 없습니다",
   "agent.memory.files.moreChannels": "채널 폴더 {count}개 더 보기",
@@ -85,13 +85,13 @@ export const agentMemoryFilesKo = {
     "{channel}에 회사 밖 사람이 있는 동안에만 씁니다",
 
   // Files with no folder yet
-  "agent.memory.files.unplaced": "폴더를 정할 기억",
+  "agent.memory.files.unplaced": "미분류 기억",
   "agent.memory.files.unplacedSub": "정하기 전에는 답에 쓰지 않음",
   "agent.memory.files.unplacedWhy":
     "어느 폴더에 둘지 자동으로 정하지 못한 파일입니다.",
   "agent.memory.files.unplacedLine":
     "폴더를 정하기 전에는 어떤 답에도 쓰지 않습니다",
-  "agent.memory.files.unplacedPickAll": "모두 고르기",
+  "agent.memory.files.unplacedPickAll": "모두 선택",
   "agent.memory.files.unplacedSeenBy":
     "이 파일이 나온 곳을 지금 모두 볼 수 있는 에이전트 관리자와 오너만 봅니다. 개인 대화에서 나온 파일은 그 대화를 한 사람만 봅니다.",
 
@@ -170,7 +170,7 @@ export const agentMemoryFilesKo = {
 
   // About a file
   "agent.memory.files.about": "이 파일에 대해",
-  "agent.memory.files.hearers": "누가 들을 수 있나",
+  "agent.memory.files.hearers": "공개 범위",
   "agent.memory.files.hearersMore": "{names} 외 {count}명",
   "agent.memory.files.hearersNone": "아무도 듣지 못함",
   "agent.memory.files.hears.members": "멤버 모두",
@@ -183,7 +183,7 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.hears.notChannel": "채널 밖의 모두",
   "agent.memory.files.hears.notChannelAdmins":
     "채널 밖의 모두. 오너도 채널에 없으면 듣지 못함",
-  "agent.memory.files.readWhere": "어디서 답할 때 읽나",
+  "agent.memory.files.readWhere": "사용 위치",
   "agent.memory.files.where.workspace": "공개 채널",
   "agent.memory.files.where.managing_team": "팀 세션",
   "agent.memory.files.where.person": "팀의 사람과 개인 대화",
@@ -211,10 +211,10 @@ export const agentMemoryFilesKo = {
   // Moving
   "agent.memory.files.moveOne": "{name} 옮기기",
   "agent.memory.files.moveMany": "{count}개 옮기기",
-  "agent.memory.files.whereTo": "어디로",
+  "agent.memory.files.whereTo": "옮길 폴더",
   "agent.memory.files.whereToLoading": "옮길 수 있는 폴더를 불러오는 중",
   "agent.memory.files.whereToNone": "옮길 수 있는 폴더가 없습니다.",
-  "agent.memory.files.hearing": "듣는 사람",
+  "agent.memory.files.hearing": "공개 대상",
   "agent.memory.files.count": "{count}개",
   "agent.memory.files.people": "{count}명",
   "agent.memory.files.gained": "새로 듣는 사람: {names}",
@@ -231,7 +231,7 @@ export const agentMemoryFilesKo = {
   "agent.memory.files.notice": "{channel}에 알리는 글",
   "agent.memory.files.noticePlain":
     "채널에 회사 밖 사람이 있을 수 있어 파일과 폴더의 이름은 알리지 않습니다.",
-  "agent.memory.files.toMove": "옮길 글",
+  "agent.memory.files.toMove": "옮길 내용",
   "agent.memory.files.stays": "이미 이 폴더에 있는 {count}개는 그대로 둡니다.",
   "agent.memory.files.audit": "옮긴 사람과 때가 감사 기록에 남습니다.",
   "agent.memory.files.goOne": "“{folder}” 폴더로 옮기기",
@@ -375,13 +375,13 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.folder.externalLine":
     "Used only while people outside the company are in {channel}",
 
-  "agent.memory.files.unplaced": "Needs a folder",
+  "agent.memory.files.unplaced": "Unsorted memory",
   "agent.memory.files.unplacedSub": "Not used in answers until then",
   "agent.memory.files.unplacedWhy":
     "A folder could not be chosen for these files automatically.",
   "agent.memory.files.unplacedLine":
     "Not used in any answer until it has a folder",
-  "agent.memory.files.unplacedPickAll": "Pick all",
+  "agent.memory.files.unplacedPickAll": "Select all",
   "agent.memory.files.unplacedSeenBy":
     "Seen only by agent managers and owners who can now see every place this file came from. One from a 1:1 conversation is seen only by the person in it.",
 
@@ -455,7 +455,7 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.cutEmpty": "There are no lines to delete.",
 
   "agent.memory.files.about": "About this file",
-  "agent.memory.files.hearers": "Who can hear it",
+  "agent.memory.files.hearers": "Visibility",
   "agent.memory.files.hearersMore": "{names} and {count} more",
   "agent.memory.files.hearersNone": "Nobody hears it",
   "agent.memory.files.hears.members": "All members",
@@ -468,7 +468,7 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.hears.notChannel": "Everyone outside the channel",
   "agent.memory.files.hears.notChannelAdmins":
     "Everyone outside the channel. Not an owner either, unless in the channel",
-  "agent.memory.files.readWhere": "Where it is read",
+  "agent.memory.files.readWhere": "Used in",
   "agent.memory.files.where.workspace": "Public channel",
   "agent.memory.files.where.managing_team": "Team session",
   "agent.memory.files.where.person": "1:1 with a teammate",
@@ -498,10 +498,10 @@ export const agentMemoryFilesEn: Record<
 
   "agent.memory.files.moveOne": "Move {name}",
   "agent.memory.files.moveMany": "Move {count} files",
-  "agent.memory.files.whereTo": "Where to",
+  "agent.memory.files.whereTo": "Destination folder",
   "agent.memory.files.whereToLoading": "Loading the folders to move to",
   "agent.memory.files.whereToNone": "There is no folder to move to.",
-  "agent.memory.files.hearing": "Who hears it",
+  "agent.memory.files.hearing": "Visible to",
   "agent.memory.files.count": "{count}",
   "agent.memory.files.people": "{count}",
   "agent.memory.files.gained": "Newly hears it: {names}",
@@ -518,7 +518,7 @@ export const agentMemoryFilesEn: Record<
   "agent.memory.files.notice": "What {channel} is told",
   "agent.memory.files.noticePlain":
     "People outside the company may be in the channel, so the names of the file and folder are left out.",
-  "agent.memory.files.toMove": "What moves",
+  "agent.memory.files.toMove": "Content to move",
   "agent.memory.files.stays":
     "Files already in this folder stay as they are: {count}.",
   "agent.memory.files.audit": "The audit log keeps who moved it and when.",
@@ -621,7 +621,7 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.reads": "読むフォルダ",
   "agent.memory.files.notRead": "読まないフォルダ",
   "agent.memory.files.writes": "新しく書く場所",
-  "agent.memory.files.isNew": "新規",
+  "agent.memory.files.isNew": "新しいメモリ",
   "agent.memory.files.folderNew": "この7日間に新しく{count}件",
   "agent.memory.files.folderEmpty": "ファイルがありません",
   "agent.memory.files.moreChannels": "チャンネルフォルダをあと{count}件見る",
@@ -660,13 +660,13 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.folder.externalLine":
     "{channel}に社外の人がいる間だけ使います",
 
-  "agent.memory.files.unplaced": "フォルダ未定のメモリ",
+  "agent.memory.files.unplaced": "未分類のメモリ",
   "agent.memory.files.unplacedSub": "決めるまで回答に使いません",
   "agent.memory.files.unplacedWhy":
     "どのフォルダに置くか、自動で決められなかったファイルです。",
   "agent.memory.files.unplacedLine":
     "フォルダを決めるまで、どの回答にも使いません",
-  "agent.memory.files.unplacedPickAll": "すべて選ぶ",
+  "agent.memory.files.unplacedPickAll": "すべて選択",
   "agent.memory.files.unplacedSeenBy":
     "このファイルの出どころを今すべて見られるエージェント管理者とオーナーだけが見られます。1対1の会話から来たファイルは、その会話の本人だけが見られます。",
 
@@ -741,7 +741,7 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.cutEmpty": "削除できる行がありません。",
 
   "agent.memory.files.about": "このファイルについて",
-  "agent.memory.files.hearers": "誰が聞けるか",
+  "agent.memory.files.hearers": "公開範囲",
   "agent.memory.files.hearersMore": "{names} ほか{count}人",
   "agent.memory.files.hearersNone": "誰も聞けません",
   "agent.memory.files.hears.members": "メンバー全員",
@@ -754,7 +754,7 @@ export const agentMemoryFilesJa: Record<
   "agent.memory.files.hears.notChannel": "チャンネルの外の全員",
   "agent.memory.files.hears.notChannelAdmins":
     "チャンネルの外の全員。オーナーもチャンネルにいなければ聞けません",
-  "agent.memory.files.readWhere": "どこで答えるときに読むか",
+  "agent.memory.files.readWhere": "使用場所",
   "agent.memory.files.where.workspace": "公開チャンネル",
   "agent.memory.files.where.managing_team": "チームのセッション",
   "agent.memory.files.where.person": "メンバーとの1対1の会話",
@@ -785,10 +785,10 @@ export const agentMemoryFilesJa: Record<
 
   "agent.memory.files.moveOne": "{name}を移す",
   "agent.memory.files.moveMany": "{count}件を移す",
-  "agent.memory.files.whereTo": "移す先",
+  "agent.memory.files.whereTo": "移動先フォルダ",
   "agent.memory.files.whereToLoading": "移せるフォルダを読み込み中",
   "agent.memory.files.whereToNone": "移せるフォルダがありません。",
-  "agent.memory.files.hearing": "聞ける人",
+  "agent.memory.files.hearing": "公開対象",
   "agent.memory.files.count": "{count}件",
   "agent.memory.files.people": "{count}人",
   "agent.memory.files.gained": "新しく聞ける人: {names}",

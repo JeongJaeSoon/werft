@@ -203,7 +203,7 @@ function LoginSessionsSection() {
     <SettingsSection
       id={SECTION_ID}
       tabIndex={-1}
-      title={t("nav.loginSessions")}
+      title={t("menu.loginSessions")}
       description={t("loginSessions.description")}
       actions={
         others ? (

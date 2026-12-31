@@ -386,7 +386,8 @@ describe("main-run-issue.sh", () => {
     ]);
     expect(issues()[0]?.state).toBe("CLOSED");
     expect(issues()).toHaveLength(1);
-  });
+    // Each look starts some dozens of processes.
+  }, 30_000);
 
   test("what the reused pull request run passed clears too", () => {
     finish(1, "CI", "failure", [["failure", "integration (db 1/3)"]]);
@@ -455,7 +456,7 @@ describe("main-run-issue.sh", () => {
     ]);
     nightly(4, "Package retention (dry run)", "success");
     expect(issues()[0]?.state).toBe("CLOSED");
-  });
+  }, 30_000);
 });
 
 describe("daily-suite-failures.sh", () => {
@@ -560,7 +561,7 @@ describe("daily-suite-failures.sh", () => {
       "quickstart (docs/quickstart.md)",
       "workspace-quota",
       "web-snapshots",
-      "web-e2e",
+      "web-e2e (phone)",
       "k8s-smoke-levels",
       "compose-scenes",
       "otel-ingest",

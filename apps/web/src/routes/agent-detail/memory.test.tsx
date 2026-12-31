@@ -15,7 +15,7 @@ const LRI = String.fromCodePoint(0x2066);
 
 const table = () =>
   screen.findByRole("table", {
-    name: "적지 않은 것",
+    name: "저장 안 된 기억",
   }) as Promise<HTMLElement>;
 
 async function rowsOf(count: number) {
@@ -117,7 +117,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText("에이전트를 찾을 수 없습니다")).toBeNull();
-    expect(screen.queryByRole("table", { name: "적지 않은 것" })).toBeNull();
+    expect(screen.queryByRole("table", { name: "저장 안 된 기억" })).toBeNull();
   });
 
   test("a name of 200 code points ends in an ellipsis, one of fewer does not", async () => {
@@ -330,13 +330,13 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
   test.each([
     [
       "en",
-      "Not written down",
+      "Not saved",
       "The handed-in text was empty or over 32 KiB",
       "Refused before reasons were recorded (older version)",
     ],
     [
       "ja",
-      "書き留めなかった内容",
+      "保存されなかったメモリ",
       "渡された本文が空、または32KiBを超えた",
       "理由を記録する前の拒否（旧版）",
     ],
@@ -566,7 +566,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
         },
     });
     const list = (await screen.findByRole("table", {
-      name: "적지 않은 것",
+      name: "저장 안 된 기억",
     })) as HTMLElement;
     await user.click(
       within(list).getByRole("button", {
@@ -621,7 +621,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
         () => apiError(409, "MEMORY_REVISION_CURRENT", "current"),
     });
     const list = (await screen.findByRole("table", {
-      name: "적지 않은 것",
+      name: "저장 안 된 기억",
     })) as HTMLElement;
     await user.click(
       within(list).getByRole("button", {
@@ -680,7 +680,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
             }),
       });
       const list = (await screen.findByRole("table", {
-        name: "적지 않은 것",
+        name: "저장 안 된 기억",
       })) as HTMLElement;
       await user.click(
         within(list).getByRole("button", {

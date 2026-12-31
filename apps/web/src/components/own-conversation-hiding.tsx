@@ -339,7 +339,7 @@ export function HiddenSession({
       breadcrumb={
         <PageBreadcrumb label={t("shell.breadcrumb")}>
           <PageBreadcrumbLink asChild>
-            <Link to="/my-sessions">{t("shell.mySessions")}</Link>
+            <Link to="/my-sessions">{t("menu.mySessions")}</Link>
           </PageBreadcrumbLink>
         </PageBreadcrumb>
       }
@@ -362,7 +362,7 @@ export function HiddenSession({
           <Code title={sessionId}>{shortSessionId(sessionId)}</Code>
         )}
         <Button asChild variant="outline" className="mt-2">
-          <Link to="/my-sessions">{t("shell.mySessions")}</Link>
+          <Link to="/my-sessions">{t("menu.mySessions")}</Link>
         </Button>
       </div>
     </Page>

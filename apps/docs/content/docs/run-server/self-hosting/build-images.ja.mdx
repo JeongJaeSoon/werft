@@ -74,7 +74,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 ### 3. パッケージ runtime を追加する派生 worker
 
-worker イメージには engine と次のツールが入っています。バージョンはコンソールの **設定 > システム設定 > セッションルール > インストール済みソフト** で確認できます。
+worker イメージには engine と次のツールが入っています。バージョンはコンソールの **ワークスペース設定 > 実行環境 > セッションルール > インストール済みソフトウェア** で確認できます。
 
 - JavaScript: Node.js、`npm`、`npx`、Bun
 - Python: Python 3、`pip`、`venv` と文書処理パッケージ（`pypdf`・`pdfplumber`・`pypdfium2`・`reportlab`・`openpyxl`・`XlsxWriter`・`python-docx`・`python-pptx`・`lxml`・`defusedxml`・`Pillow`・`pdf2image`）
@@ -120,7 +120,7 @@ worker が書く `.npmrc` はユーザー単位の設定なので、リポジト
 
 GitHub Packages（プライベート npm・RubyGems）を使うには、次の二つを設定します。`npm.pkg.github.com`・`rubygems.pkg.github.com` は API が開くため、別途許可する必要はありません。
 
-1. **設定 > システム設定 > セッションルール** の「パッケージファイルの追加の取得先」に `pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を 1 行に 1 つずつ追加します（旧 env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` はもう読みません）。GitHub は tarball と `.gem` をこれらのホストへ 302 redirect し、proxy は token なしで追跡します。
+1. **ワークスペース設定 > 実行環境 > セッションルール** の「パッケージファイルの追加の取得先」に `pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を 1 行に 1 つずつ追加します（旧 env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` はもう読みません）。GitHub は tarball と `.gem` をこれらのホストへ 302 redirect し、proxy は token なしで追跡します。
 2. GitHub Enterprise Server なら `GITHUB_PACKAGES_*_URL` を設定します（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
 3. リポジトリの `.npmrc` に `@<owner>:registry` を `https://npm.pkg.github.com` に決めた行があれば削除します。`Gemfile` の `source` には owner を小文字で書きます。
 

@@ -206,6 +206,60 @@
       background-image: none;
     }
   }
+  /* A line parts two rows of a list: none under the last one, whichever element
+     of the row draws it. */
+  :is(ul, ol):not([data-slot]) > li:last-child:is(.border-b),
+  :is(ul, ol):not([data-slot]) > li:last-child > .border-b:last-child {
+    border-bottom-width: 0;
+  }
+
+  /*
+   * A phone's top line says the page's title (`data-phone-titled` around the
+   * page): the h1 stays for screen readers, what else the head says stays in
+   * the page, and a head with nothing else to say takes no room. A state and
+   * its numbers read as one line of words.
+   */
+  @media (width < 48rem) {
+    [data-phone-titled] [data-slot="page-header"] {
+      & h1,
+      &:not(:has([data-head-has], [data-head-part]:not(:empty))) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      & [data-slot="page-title"] {
+        display: contents;
+      }
+      & p {
+        margin-top: 0;
+      }
+      > div:first-child:has(
+          [data-slot="page-title"] ~ [data-head-part]:not(:empty)
+        ) {
+        display: block;
+        > div {
+          display: inline-flex;
+          vertical-align: bottom;
+        }
+        > p,
+        > p :is(span, div) {
+          display: inline;
+        }
+        > p :is(span, a):not(:first-child) {
+          margin-inline-start: 0.3rem;
+        }
+        > p::before {
+          content: " · ";
+        }
+      }
+    }
+  }
+
   /* As wide as the detail panel's column needs: only there is a row picked. */
   @container (min-width: 70rem) {
     [data-slot="table-container"]:not([data-framed])
@@ -1053,6 +1107,22 @@
     }
   }
 
+  /* The sidebar's list ------------------------------------------------------ */
+
+  /* A shade at its foot while there are rows below: the cover over it scrolls
+     with the rows, and lies on it once the last one is in view. */
+  [data-slot="app-nav-list"] {
+    background:
+      linear-gradient(to top, var(--werft-color-sidebar) 50%, transparent)
+      bottom / 100% var(--werft-space-10) no-repeat local,
+      linear-gradient(
+        to top,
+        color-mix(in srgb, var(--werft-color-foreground) 16%, transparent),
+        transparent
+      )
+      bottom / 100% var(--werft-space-5) no-repeat;
+  }
+
   /* Setting rows ----------------------------------------------------------- */
 
   /* Two or more on one row, such as from one hour to another, are as wide as
@@ -1087,7 +1157,7 @@
       grid-area: 3 / 1 / auto / -1;
       flex-wrap: nowrap;
       justify-content: space-between;
-      margin-top: var(--werft-space-2);
+      margin-block: var(--werft-space-2) 0;
 
       > [data-slot="native-select-wrapper"],
       [data-slot="segmented-control"] {
@@ -1158,7 +1228,8 @@
 
     /* Two of a page's actions share its width, or take a line each where their
        words do not fit; one keeps its own. */
-    [data-slot="page-actions"] > div:only-child {
+    [data-slot="page-actions"]
+      > div:first-child:not(:has(~ :not([data-head-part]))) {
       flex: 1 1 auto;
     }
     [data-slot="page-actions"]
@@ -1167,7 +1238,8 @@
         [data-werft-button]:not([data-size^="icon"]) ~ *,
         [data-slot="page-actions"] > div ~ *
       ),
-    [data-slot="page-actions"] > div:not(:only-child) {
+    [data-slot="page-actions"]
+      > div:is(:not(:first-child), :has(~ :not([data-head-part]))) {
       flex: 1 1 0;
       min-width: min-content;
       --werft-press-scale: 0.98;

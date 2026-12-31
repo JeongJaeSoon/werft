@@ -344,7 +344,9 @@ describe("offering the card", () => {
       expect(said).toMatchObject({
         error: {
           next: "ask_person",
-          who: "a manager of this agent or a workspace owner",
+          who: expect.stringMatching(
+            /^a manager of this agent .* or a workspace owner /,
+          ),
         },
       });
       expect(await cards()).toEqual([]);

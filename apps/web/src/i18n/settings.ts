@@ -89,15 +89,14 @@ export const settingsKo = {
     "{address} 주소는 사설 네트워크에 있습니다. 연결하면 Werft가 이 서버에 세션의 대화 전체와 이 연결의 키를 보냅니다. 직접 운영하는 모델 서버인지 확인하세요.",
   "settings.private.confirm": "사설 주소로 연결",
 
-  "settings.connections.title": "AI 모델",
   "settings.connections.description":
-    "이 설치의 모든 워크스페이스가 함께 씁니다.",
+    "이 서버의 모든 워크스페이스가 함께 씁니다.",
   "settings.connections.add": "연결 추가",
   "settings.prices.title": "모델 단가",
   "settings.prices.description":
     "토큰 100만 개당 값입니다. —는 무료가 아니라 입력 단가를 바탕으로 계산합니다.",
   "settings.prices.search": "모델 검색",
-  "settings.prices.provider": "제공 회사",
+  "settings.prices.provider": "모델 회사",
   "settings.prices.series": "시리즈",
   "settings.prices.all": "{name} 전체",
   "settings.prices.other": "기타",
@@ -105,8 +104,8 @@ export const settingsKo = {
   "settings.prices.input": "입력",
   "settings.prices.output": "출력",
   "settings.prices.cacheRead": "캐시 읽기",
-  "settings.prices.cacheWrite": "단기 쓰기",
-  "settings.prices.cacheWriteLong": "장기 쓰기",
+  "settings.prices.cacheWrite": "캐시 쓰기",
+  "settings.prices.cacheWriteLong": "캐시 장기 쓰기",
   "settings.prices.operator": "오너가 적은 단가",
   "settings.prices.empty": "조건에 맞는 모델이 없습니다.",
   "settings.prices.open": "{model} 요금 상세 열기",
@@ -121,7 +120,7 @@ export const settingsKo = {
   "settings.prices.webSearch": "웹 검색 1회: {price}",
   "settings.connections.empty":
     "모델 연결이 없습니다. 연결을 추가하고 모델 목록을 정하면 에이전트가 고를 수 있습니다.",
-  "settings.connections.kind": "종류",
+  "settings.connections.kind": "연결 방식",
   "settings.connections.kindHint.openai_decisions":
     "성과를 판정하는 AI인 Luna(OpenAI Decisions API)가 부르는 연결입니다. 모델은 gpt-6-luna로 정해져 있고, 에이전트는 이 연결로 실행되지 않습니다.",
   "settings.connections.endpoint": "엔드포인트",
@@ -139,13 +138,8 @@ export const settingsKo = {
   "settings.connections.authKind.bearer": "Bearer 토큰",
   "settings.connections.key": "키 값",
 
-  "settings.connections.nav": "AI 모델",
-  "settings.mcp.nav": "MCP 서버",
-  "settings.mcp.title": "MCP 서버",
-
   "home.setup.connection": "모델 연결 추가하기",
   "home.setup.connectionHint": "설정의 AI 모델에서 엔드포인트와 키를 넣습니다.",
-  "home.setup.toConnections": "AI 모델",
   "settings.connections.models": "모델",
   "settings.connections.noModels": "모델 없음",
   "settings.models.title": "사용할 모델",
@@ -154,7 +148,7 @@ export const settingsKo = {
   "settings.models.connection": "연결",
   "settings.models.list": "모델",
   "settings.models.refresh": "목록 새로고침",
-  "settings.models.loading": "공급자에서 모델 목록을 불러오는 중…",
+  "settings.models.loading": "모델 회사에서 모델 목록을 불러오는 중…",
   "settings.models.notListed": "목록에 없음",
   "settings.models.notListedHint":
     "공급자가 더는 알려 주지 않는 모델입니다. 체크를 풀고 저장해야 빠집니다.",
@@ -319,15 +313,14 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "{address} is on a private network. Once connected, Werft sends this server each session's whole conversation and this connection's key. Make sure it is a model server you run.",
   "settings.private.confirm": "Connect to private address",
 
-  "settings.connections.title": "AI models",
   "settings.connections.description":
-    "Shared by every workspace on this installation.",
+    "Shared by every workspace on this server.",
   "settings.connections.add": "Add connection",
   "settings.prices.title": "Model prices",
   "settings.prices.description":
     "Prices per million tokens. — is not free: it is worked out from the input rate.",
   "settings.prices.search": "Search models",
-  "settings.prices.provider": "Provider",
+  "settings.prices.provider": "Model provider",
   "settings.prices.series": "Series",
   "settings.prices.all": "{name}: all",
   "settings.prices.other": "Other",
@@ -335,8 +328,8 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.prices.input": "Input",
   "settings.prices.output": "Output",
   "settings.prices.cacheRead": "Cache read",
-  "settings.prices.cacheWrite": "Short write",
-  "settings.prices.cacheWriteLong": "Long write",
+  "settings.prices.cacheWrite": "Cache write",
+  "settings.prices.cacheWriteLong": "Long cache write",
   "settings.prices.operator": "Entered by an owner",
   "settings.prices.empty": "No model matches.",
   "settings.prices.open": "Open the price details of {model}",
@@ -351,7 +344,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.prices.webSearch": "One web search: {price}",
   "settings.connections.empty":
     "No model connections. Add one and list its models, and agents can pick it.",
-  "settings.connections.kind": "Kind",
+  "settings.connections.kind": "Connection type",
   "settings.connections.kindHint.openai_decisions":
     "The connection the achievement judge Luna (OpenAI Decisions API) calls. Its model is fixed to gpt-6-luna, and no agent runs on it.",
   "settings.connections.endpoint": "Endpoint",
@@ -370,14 +363,9 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer token",
   "settings.connections.key": "Key",
 
-  "settings.connections.nav": "AI models",
-  "settings.mcp.nav": "MCP servers",
-  "settings.mcp.title": "MCP servers",
-
   "home.setup.connection": "Add a model connection",
   "home.setup.connectionHint":
     "Enter an endpoint and a key under AI models in Settings.",
-  "home.setup.toConnections": "AI models",
   "settings.connections.models": "Models",
   "settings.connections.noModels": "No models",
   "settings.models.title": "Models in use",
@@ -553,15 +541,14 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "{address} はプライベートネットワークにあります。接続すると、Werft はこのサーバーにセッションの会話全体とこの接続のキーを送ります。自分で運用しているモデルサーバーかどうかを確認してください。",
   "settings.private.confirm": "プライベートアドレスに接続",
 
-  "settings.connections.title": "AI モデル",
   "settings.connections.description":
-    "このインストールのすべてのワークスペースで共有します。",
+    "このサーバーのすべてのワークスペースで共有します。",
   "settings.connections.add": "接続を追加",
   "settings.prices.title": "モデル単価",
   "settings.prices.description":
     "100万トークンあたりの価格です。—は無料ではなく、入力単価をもとに計算します。",
   "settings.prices.search": "モデルを検索",
-  "settings.prices.provider": "提供元",
+  "settings.prices.provider": "モデルの提供会社",
   "settings.prices.series": "シリーズ",
   "settings.prices.all": "{name}: すべて",
   "settings.prices.other": "その他",
@@ -569,8 +556,8 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.prices.input": "入力",
   "settings.prices.output": "出力",
   "settings.prices.cacheRead": "キャッシュ読み取り",
-  "settings.prices.cacheWrite": "短期書き込み",
-  "settings.prices.cacheWriteLong": "長期書き込み",
+  "settings.prices.cacheWrite": "キャッシュ書き込み",
+  "settings.prices.cacheWriteLong": "キャッシュ長期書き込み",
   "settings.prices.operator": "オーナーが入力した単価",
   "settings.prices.empty": "条件に合うモデルがありません。",
   "settings.prices.open": "{model} の料金の詳細を開く",
@@ -585,7 +572,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.prices.webSearch": "ウェブ検索 1 回: {price}",
   "settings.connections.empty":
     "モデル接続がありません。接続を追加してモデル一覧を決めると、エージェントが選べます。",
-  "settings.connections.kind": "種類",
+  "settings.connections.kind": "接続方式",
   "settings.connections.kindHint.openai_decisions":
     "成果判定器 Luna(OpenAI Decisions API)が呼び出す接続です。モデルは gpt-6-luna に固定で、エージェントはこの接続では実行されません。",
   "settings.connections.endpoint": "エンドポイント",
@@ -603,14 +590,9 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer トークン",
   "settings.connections.key": "キーの値",
 
-  "settings.connections.nav": "AI モデル",
-  "settings.mcp.nav": "MCP サーバー",
-  "settings.mcp.title": "MCP サーバー",
-
   "home.setup.connection": "モデル接続を追加する",
   "home.setup.connectionHint":
     "設定の AI モデルで、エンドポイントとキーを入れます。",
-  "home.setup.toConnections": "AI モデル",
   "settings.connections.models": "モデル",
   "settings.connections.noModels": "モデルなし",
   "settings.models.title": "使用するモデル",
@@ -619,7 +601,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.models.connection": "接続",
   "settings.models.list": "モデル",
   "settings.models.refresh": "一覧を更新",
-  "settings.models.loading": "プロバイダーからモデル一覧を読み込んでいます…",
+  "settings.models.loading": "提供会社からモデル一覧を読み込んでいます…",
   "settings.models.notListed": "一覧にない",
   "settings.models.notListedHint":
     "プロバイダーがもう示さないモデルです。チェックを外して保存するまで残ります。",

@@ -23,8 +23,7 @@ export function ScreenTabs({
 }) {
   const { t } = useI18n();
   return (
-    // What the tabs switch starts 24px under their line, not a section's 32.
-    <LinkTabs aria-label={t(label)} className="md:-mb-2.5">
+    <LinkTabs aria-label={t(label)}>
       {tabs.map((tab) => (
         <LinkTab
           key={tab.to}

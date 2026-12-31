@@ -173,8 +173,8 @@ const sharePosts = (api: { calls: readonly Recorded[] }) =>
 const shareLine = (text?: string) =>
   screen.findAllByText((_, element) =>
     text === undefined
-      ? (element?.textContent?.startsWith("공유 범위: ") ?? false)
-      : element?.textContent === `공유 범위: ${text}`,
+      ? (element?.textContent?.startsWith("공개 범위: ") ?? false)
+      : element?.textContent === `공개 범위: ${text}`,
   );
 
 async function openChange() {
@@ -227,7 +227,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     expect(hintOf(dialog)).toBe("워크스페이스 모두가 봅니다.");
     // The title already says it on screen; the group's name is read only.
     expect(
-      within(dialog).getByText("누가 보나", { selector: "legend" }).className,
+      within(dialog).getByText("공개 범위", { selector: "legend" }).className,
     ).toContain("sr-only");
     await user.click(radio(dialog, "나만 보기"));
     expect(hintOf(dialog)).toBe(WARNING);
@@ -250,7 +250,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       await routes(),
     );
     const { user, dialog } = await openChange();
-    await user.click(radio(dialog, "고른 팀"));
+    await user.click(radio(dialog, "선택한 팀"));
     const team = await within(dialog).findByRole("checkbox", { name: "재무" });
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
@@ -280,7 +280,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
         json(200, { items: [elsewhere, TEAM], next_cursor: null }),
     });
     const { user, dialog } = await openChange();
-    await user.click(radio(dialog, "고른 팀"));
+    await user.click(radio(dialog, "선택한 팀"));
     await user.click(
       await within(dialog).findByRole("checkbox", { name: "재무" }),
     );
@@ -296,7 +296,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     // Looked at another choice and back: what was chosen stays.
     await user.click(radio(dialog, "나만 보기"));
     expect(notesOf(dialog)).toEqual([]);
-    await user.click(radio(dialog, "고른 팀"));
+    await user.click(radio(dialog, "선택한 팀"));
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() =>
       expect(sharePosts(api)).toEqual([
@@ -320,7 +320,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
         json(200, { items: [elsewhere, TEAM], next_cursor: null }),
     });
     const { user, dialog } = await openChange();
-    await user.click(radio(dialog, "고른 팀"));
+    await user.click(radio(dialog, "선택한 팀"));
     await user.click(
       await within(dialog).findByRole("checkbox", { name: "가맹" }),
     );
@@ -396,7 +396,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     },
   };
   const chosenNames = (dialog: HTMLElement) =>
-    within(within(dialog).getByRole("list", { name: "고른 사람" }))
+    within(within(dialog).getByRole("list", { name: "선택한 사람" }))
       .getAllByRole("listitem")
       .map((row) => row.querySelector("button")?.getAttribute("aria-label"));
 
@@ -409,7 +409,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       ...listsMembers,
     });
     const { user, dialog } = await openChange();
-    expect(radio(dialog, "고른 사람").getAttribute("aria-checked")).toBe(
+    expect(radio(dialog, "선택한 사람").getAttribute("aria-checked")).toBe(
       "true",
     );
     await waitFor(() =>
@@ -443,8 +443,8 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     );
     expect(chosenNames(dialog)).toEqual(["김하나 빼기", "김준 빼기"]);
     // Another choice looked at leaves those chosen as they were, by name.
-    await user.click(radio(dialog, "고른 팀"));
-    await user.click(radio(dialog, "고른 사람"));
+    await user.click(radio(dialog, "선택한 팀"));
+    await user.click(radio(dialog, "선택한 사람"));
     expect(chosenNames(dialog)).toEqual(["김하나 빼기", "김준 빼기"]);
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() =>
@@ -476,7 +476,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       ...listsMembers,
     });
     const { user, dialog } = await openChange();
-    await user.click(radio(dialog, "고른 사람"));
+    await user.click(radio(dialog, "선택한 사람"));
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect(
       await within(dialog).findByText("사람을 한 명 이상 고르세요."),
@@ -521,7 +521,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
         }),
     });
     const { user, dialog } = await openChange();
-    await user.click(radio(dialog, "고른 사람"));
+    await user.click(radio(dialog, "선택한 사람"));
     await user.type(
       within(dialog).getByRole("searchbox", { name: "이름으로 찾아 더하기" }),
       "하나",
@@ -756,7 +756,7 @@ describe("세션 공유 바꾸기: 비공개 채널의 세션", () => {
     expect(hintOf(dialog)).toBe(
       "고른 팀에 있는 사람 가운데 지금 채널에 있는 사람만 봅니다.",
     );
-    await user.click(radio(dialog, "고른 사람"));
+    await user.click(radio(dialog, "선택한 사람"));
     expect(hintOf(dialog)).toBe(
       "고른 사람 가운데 지금 채널에 있는 사람만 봅니다.",
     );
@@ -913,7 +913,7 @@ describe("세션 공유 바꾸기: 단추가 없는 세션", () => {
       expect(await shareLine("만든 사람만 보기")).not.toHaveLength(0);
       expect(
         screen.queryAllByText(
-          (_, element) => element?.textContent === "공유 범위: 나만 보기",
+          (_, element) => element?.textContent === "공개 범위: 나만 보기",
         ),
       ).toHaveLength(0);
     },

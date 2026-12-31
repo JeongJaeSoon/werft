@@ -38,90 +38,57 @@ const groups = (nav: HTMLElement) =>
 const mainNav = () => screen.findByRole("navigation", { name: "주요 메뉴" });
 
 const SETTINGS = "/settings/workspace";
-// The design's three groups and their rows, in its order.
+// The design's four groups and their rows, in its order.
 const MENU = {
   ko: [
-    ["조직 설정", "일반", "로그인", "역할과 권한", "조직 API 키"],
-    ["연결·도구", "앱 연동", "MCP 서버", "비밀 값", "스킬 라이브러리"],
-    [
-      "시스템 설정",
-      "AI 모델",
-      "세션 규칙",
-      "모니터링 연동",
-      "응답 서버",
-      "외부 사이트 접속",
-      "설정 내보내기·가져오기",
-    ],
+    ["기본", "일반", "AI 모델", "스킬"],
+    ["연결", "Slack", "GitHub", "MCP 서버", "비밀 값", "모니터링"],
+    ["실행 환경", "외부 사이트 접속", "세션 규칙", "응답 서버"],
+    ["관리", "역할과 권한", "로그인", "API 키", "감사 기록"],
   ],
   en: [
-    [
-      "Organization",
-      "General",
-      "Login",
-      "Roles and permissions",
-      "Organization API keys",
-    ],
-    [
-      "Connections & tools",
-      "App integrations",
-      "MCP servers",
-      "Secrets",
-      "Skill library",
-    ],
-    [
-      "System",
-      "AI models",
-      "Session rules",
-      "Monitoring",
-      "Response servers",
-      "Website access",
-      "Export & import",
-    ],
+    ["Basics", "General", "AI models", "Skills"],
+    ["Connections", "Slack", "GitHub", "MCP servers", "Secrets", "Monitoring"],
+    ["Runtime", "Website access", "Session rules", "Response servers"],
+    ["Manage", "Roles and permissions", "Sign-in", "API keys", "Audit log"],
   ],
   ja: [
-    ["組織設定", "一般", "ログイン", "ロールと権限", "組織 API キー"],
-    [
-      "連携・ツール",
-      "アプリ連携",
-      "MCP サーバー",
-      "シークレット",
-      "スキルライブラリ",
-    ],
-    [
-      "システム設定",
-      "AI モデル",
-      "セッションルール",
-      "モニタリング連携",
-      "応答サーバー",
-      "外部サイトへのアクセス",
-      "設定の書き出し・取り込み",
-    ],
+    ["基本", "一般", "AI モデル", "スキル"],
+    ["接続", "Slack", "GitHub", "MCP サーバー", "シークレット", "モニタリング"],
+    ["実行環境", "外部サイトへのアクセス", "セッションルール", "応答サーバー"],
+    ["管理", "ロールと権限", "ログイン", "API キー", "監査ログ"],
   ],
 } as const;
 const PATHS = [
-  ["", "/login", "/permissions", "/api-keys"],
-  ["/integrations/slack", "/mcp-servers", "/secrets", "/skills"],
+  [SETTINGS, `${SETTINGS}/model-connections`, `${SETTINGS}/skills`],
   [
-    "/model-connections",
-    "/limits",
-    "/monitoring",
-    "/conversation-runtimes",
-    "/network-access",
-    "/transfer",
+    `${SETTINGS}/integrations/slack`,
+    `${SETTINGS}/integrations/github`,
+    `${SETTINGS}/mcp-servers`,
+    `${SETTINGS}/secrets`,
+    `${SETTINGS}/monitoring`,
+  ],
+  [
+    `${SETTINGS}/network-access`,
+    `${SETTINGS}/limits`,
+    `${SETTINGS}/conversation-runtimes`,
+  ],
+  [
+    `${SETTINGS}/permissions`,
+    `${SETTINGS}/login`,
+    `${SETTINGS}/api-keys`,
+    "/audit-log",
   ],
 ];
 const menuIn = (locale: keyof typeof MENU) =>
   MENU[locale].map(([group, ...rows], at) => [
     group as string,
-    rows.map((row, n) => [
-      row as string,
-      `${SETTINGS}${PATHS[at]?.[n]}` as string | null,
-    ]),
+    rows.map((row, n) => [row as string, PATHS[at]?.[n] ?? null]),
   ]);
 
 describe("settings in the app sidebar", () => {
   for (const locale of LOCALES) {
-    test(`an owner's settings are the design's three groups, in ${locale}`, async () => {
+    test(`an owner's settings are the design's four groups, in ${locale}`, async () => {
       renderAt(
         `${SETTINGS}/permissions`,
         { "GET /v1/auth/me": () => json(200, me()) },
@@ -211,7 +178,7 @@ describe("settings in the app sidebar", () => {
     ).toBe(true);
   });
 
-  test("the response servers row shows once its page is registered, before external site access", async () => {
+  test("the response servers row shows once its page is registered, last in its group", async () => {
     const PAGE = `${SETTINGS}/conversation-runtimes`;
     const create = routerModule.createAppRouter;
     const registered = spyOn(
@@ -225,16 +192,13 @@ describe("settings in the app sidebar", () => {
     });
     try {
       renderAt(SETTINGS, { "GET /v1/auth/me": () => json(200, me()) });
-      const system = await within(await mainNav()).findByRole("group", {
-        name: "시스템 설정",
+      const runtime = await within(await mainNav()).findByRole("group", {
+        name: "실행 환경",
       });
-      expect(links(system)).toEqual([
-        ["AI 모델", `${SETTINGS}/model-connections`],
-        ["세션 규칙", `${SETTINGS}/limits`],
-        ["모니터링 연동", `${SETTINGS}/monitoring`],
-        ["응답 서버", PAGE],
+      expect(links(runtime)).toEqual([
         ["외부 사이트 접속", `${SETTINGS}/network-access`],
-        ["설정 내보내기·가져오기", `${SETTINGS}/transfer`],
+        ["세션 규칙", `${SETTINGS}/limits`],
+        ["응답 서버", PAGE],
       ]);
     } finally {
       registered.mockRestore();
@@ -254,7 +218,7 @@ describe("settings in the app sidebar", () => {
         [...svg.children].map((part) => part.getAttribute("d")),
       ];
     };
-    expect(await drawn("조직 API 키")).toEqual([
+    expect(await drawn("API 키")).toEqual([
       null,
       [
         "m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4",
@@ -262,20 +226,21 @@ describe("settings in the app sidebar", () => {
         null,
       ],
     ]);
-    expect((await drawn("스킬 라이브러리"))[1]).toEqual([
-      "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20",
+    expect((await drawn("스킬"))[1]).toEqual([
+      "M12 5v16",
+      "M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z",
     ]);
   });
 
   // A row of the list and its page say one name: the h1 is the row's word.
   for (const [name, path] of [
     ["외부 사이트 접속", "/network-access"],
-    ["설정 내보내기·가져오기", "/transfer"],
     ["AI 모델", "/model-connections"],
     ["세션 규칙", "/limits"],
-    ["모니터링 연동", "/monitoring"],
-    ["조직 API 키", "/api-keys"],
-    ["앱 연동", "/integrations/slack"],
+    ["모니터링", "/monitoring"],
+    ["API 키", "/api-keys"],
+    ["Slack", "/integrations/slack"],
+    ["GitHub", "/integrations/github"],
   ] as const) {
     test(`the page of the "${name}" row has that name as its h1`, async () => {
       renderAt(`${SETTINGS}${path}`, {
@@ -319,7 +284,7 @@ describe("settings in the app sidebar", () => {
 
   for (const [who, self, agentKeys] of [
     ["a member", memberMe(), []],
-    ["an owner", me(), ["에이전트 키"]],
+    ["an owner", me(), ["에이전트 API 키"]],
   ] as const) {
     test(`my account lists every section it shows ${who}, in order`, async () => {
       renderAt("/account", {
@@ -327,7 +292,7 @@ describe("settings in the app sidebar", () => {
         "GET /v1/auth/me": () => json(200, self),
       });
       const nav = await screen.findByRole("navigation", {
-        name: "이 쪽의 구역",
+        name: "목차",
       });
       const listed = within(nav)
         .getAllByRole("link")
@@ -336,7 +301,7 @@ describe("settings in the app sidebar", () => {
         "언어·테마",
         "계정",
         "연동 계정",
-        "로그인 수단",
+        "로그인 방법",
         "로그인한 기기",
         "개인 API 키",
         ...agentKeys,

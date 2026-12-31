@@ -334,10 +334,18 @@ describe("설정 › 감사 기록", () => {
 
   // Reading the log is the one part a permission policy gives a member or
   // denies a manager; the retention setting stays with the managers.
-  const logRows = async () => {
-    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await within(nav).findByRole("link", { name: "성과" });
-    return within(nav).queryAllByRole("link", { name: "감사 기록" }).length;
+  const menu = () => screen.findByRole("navigation", { name: "주요 메뉴" });
+  /** The settings' rows, by name, as the log's page has them beside it. */
+  const settingsRows = async () => {
+    const nav = await menu();
+    await waitFor(() =>
+      expect(nav.querySelector("[data-slot=app-nav-title]")?.textContent).toBe(
+        "워크스페이스 설정",
+      ),
+    );
+    return within(nav)
+      .getAllByRole("link")
+      .map((row) => row.textContent);
   };
   const withoutRead = (self: AuthMeResponse): AuthMeResponse => ({
     ...self,
@@ -355,9 +363,9 @@ describe("설정 › 감사 기록", () => {
     ).toBe("프라이머리 오너만 바꿀 수 있습니다");
   };
 
-  test("[보안] 감사 기록 읽기를 받은 멤버에게는 메뉴 줄과 목록이 있고, 보존 기간은 읽기만 한다", async () => {
+  test("[보안] 감사 기록 읽기를 받은 멤버에게는 워크스페이스 설정에 감사 기록 하나만 있고, 보존 기간은 읽기만 한다", async () => {
     const self = memberMe();
-    renderAt(PAGE, {
+    const { history } = renderAt("/agents", {
       ...routes(() => page([row({})])),
       "GET /v1/auth/me": () =>
         json(200, {
@@ -365,8 +373,15 @@ describe("설정 › 감사 기록", () => {
           permissions: [...self.permissions, "audit_log.read"],
         }),
     });
+    // The menu's way there opens the one settings page they have.
+    await (await setupUser()).click(
+      await within(await menu()).findByRole("link", {
+        name: "워크스페이스 설정",
+      }),
+    );
     await table();
-    expect(await logRows()).toBe(1);
+    expect(history.location.pathname).toBe(PAGE);
+    expect(await settingsRows()).toEqual(["감사 기록"]);
     await locked();
   });
 
@@ -375,20 +390,24 @@ describe("설정 › 감사 기록", () => {
       ...routes(() => page([row({})]), "member"),
     });
     await screen.findByText("찾을 수 없는 화면입니다");
-    expect(await logRows()).toBe(0);
+    const nav = within(await menu());
+    await nav.findByRole("link", { name: "성과" });
+    for (const name of ["워크스페이스 설정", "감사 기록"])
+      expect(nav.queryAllByRole("link", { name }).length).toBe(0);
     expect(api.calls.filter((c) => c.path.startsWith("/v1/audit"))).toEqual([]);
   });
 
   test("[보안] 읽기가 거부된 프라이머리 오너는 메뉴 줄로 와서 보존 기간을 바꾸고, 기록은 보지 못한다", async () => {
     const path = `/v1/workspaces/${WORKSPACE_ID}/audit-retention`;
-    const { api, history } = renderAt("/agents", {
+    const { api, history } = renderAt("/settings/workspace", {
       ...routes(() => page([row({})])),
       "GET /v1/auth/me": () => json(200, withoutRead(me())),
       [`POST ${path}`]: () => json(200, { audit_retention_days: 180 }),
     });
     const user = await setupUser();
-    expect(await logRows()).toBe(1);
-    await user.click(screen.getByRole("link", { name: "감사 기록" }));
+    await user.click(
+      await within(await menu()).findByRole("link", { name: "감사 기록" }),
+    );
     await user.click(await change());
     expect(history.location.pathname).toBe(PAGE);
     const days = await screen.findByRole("spinbutton", {
@@ -477,7 +496,7 @@ describe("설정 › 감사 기록", () => {
     });
     await locked();
     expect(screen.getByText(/최근 90일의 기록이 보입니다/)).toBeTruthy();
-    expect(await logRows()).toBe(1);
+    expect(await settingsRows()).toContain("감사 기록");
     expect(screen.queryAllByRole("table").length).toBe(0);
     expect(api.calls.filter((c) => c.path.startsWith("/v1/audit"))).toEqual([]);
   });

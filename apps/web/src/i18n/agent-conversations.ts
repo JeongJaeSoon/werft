@@ -1,5 +1,4 @@
 export const agentConversationsKo = {
-  "agent.tabs.conversations": "대화 기록",
   "agent.conversations.title": "최근 대화",
   "agent.conversations.hint":
     "멘션과 개인 대화에서 답한 기록입니다. 개인 대화는 본인에게만 보입니다.",
@@ -16,16 +15,16 @@ export const agentConversationsKo = {
   "agent.conversations.empty": "아직 대화가 없습니다",
   "agent.conversations.emptyHint":
     "Slack이나 웹에서 이 에이전트를 부르면 대화 턴이 여기에 쌓입니다.",
-  "agent.conversations.initiator.label": "시작한 쪽",
-  "agent.conversations.initiator.any": "누가 시작했든",
+  "agent.conversations.initiator.label": "시작한 사람",
+  "agent.conversations.initiator.any": "전체",
   "agent.conversations.initiator.all": "전체",
   "agent.conversations.initiator.person": "사람",
   "agent.conversations.initiator.agent": "에이전트",
   "agent.conversations.column.started": "시각",
-  "agent.conversations.column.requester": "누가",
-  "agent.conversations.column.outcome": "어떻게 됐나",
-  "agent.conversations.column.place": "어디서",
-  "agent.conversations.column.asked": "무슨 말",
+  "agent.conversations.column.requester": "요청자",
+  "agent.conversations.column.outcome": "결과",
+  "agent.conversations.column.place": "채널",
+  "agent.conversations.column.asked": "메시지",
   "agent.conversations.asked.none": "남아 있는 글이 없습니다",
   "agent.conversations.asked.loading": "Slack에서 불러오는 중",
   "agent.conversations.asked.not_loaded": "[자세히]를 누르면 보입니다",
@@ -101,7 +100,7 @@ export const agentConversationsKo = {
     "에이전트가 받은 글과 판단, 답을 봅니다.",
   "agent.conversations.detail.usage": "모델과 비용",
   "agent.conversations.detail.loading": "대화 턴을 불러오는 중",
-  "agent.conversations.detail.reason": "판단 까닭",
+  "agent.conversations.detail.reason": "판단 이유",
   "agent.conversations.detail.noReason": "남긴 까닭이 없습니다",
   "agent.conversations.detail.providerRefused":
     "모델 연결에 문제가 있어 모델을 부르지 못함",
@@ -109,7 +108,7 @@ export const agentConversationsKo = {
     "다시 시도하기 전에 확인했을 때 시킨 사람이 이 에이전트를 쓸 수 없어 답하지 않음",
   "agent.conversations.detail.requesterUnconfirmed":
     "다시 시도하기 전에 시킨 사람을 확인하지 못해 답하지 않음",
-  "agent.conversations.detail.tools": "읽은 것",
+  "agent.conversations.detail.tools": "읽은 내용",
   "agent.conversations.detail.noTools": "읽은 것이 없습니다",
   "agent.conversations.detail.toolsUnknown":
     "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
@@ -152,14 +151,14 @@ export const agentConversationsKo = {
     "답을 올리기 전 다시 확인하지 못해 쓰지 않음",
   "agent.conversations.detail.channelRead.answer_late":
     "찾은 지 10분 안에 답을 올리지 못해 쓰지 않음",
-  "agent.conversations.detail.message": "받은 글",
+  "agent.conversations.detail.message": "받은 메시지",
   "agent.conversations.detail.noMessage": "글로 받은 요청이 아닙니다",
   "agent.conversations.detail.slackOnlyMessage":
     "Slack에서 받은 글입니다. 본문은 Slack에서 봅니다.",
   "agent.conversations.detail.source.web": "웹 콘솔",
   "agent.conversations.detail.source.slack": "Slack",
-  "agent.conversations.detail.answer": "에이전트 답",
-  "agent.conversations.detail.proposalText": "제안 글",
+  "agent.conversations.detail.answer": "에이전트 답변",
+  "agent.conversations.detail.proposalText": "제안 내용",
   "agent.conversations.detail.proposal": "작업 제안",
   "agent.conversations.proposal.pending": "처리 전",
   "agent.conversations.proposal.effect.proposed": "제안함",
@@ -208,7 +207,6 @@ export const agentConversationsEn: Record<
   keyof typeof agentConversationsKo,
   string
 > = {
-  "agent.tabs.conversations": "Conversation log",
   "agent.conversations.title": "Recent conversations",
   "agent.conversations.hint":
     "What it answered in mentions and one-to-one conversations. A one-to-one conversation is shown only to the person in it.",
@@ -226,14 +224,14 @@ export const agentConversationsEn: Record<
   "agent.conversations.emptyHint":
     "Conversation turns appear here once someone calls this agent in Slack or on the web.",
   "agent.conversations.initiator.label": "Started by",
-  "agent.conversations.initiator.any": "Started by anyone",
+  "agent.conversations.initiator.any": "Everyone",
   "agent.conversations.initiator.all": "All",
   "agent.conversations.initiator.person": "Person",
   "agent.conversations.initiator.agent": "Agent",
   "agent.conversations.column.started": "Started",
   "agent.conversations.column.requester": "Requester",
   "agent.conversations.column.outcome": "Outcome",
-  "agent.conversations.column.place": "Where",
+  "agent.conversations.column.place": "Channel",
   "agent.conversations.column.asked": "Message",
   "agent.conversations.asked.none": "No message on record",
   "agent.conversations.asked.loading": "Loading from Slack",
@@ -319,7 +317,7 @@ export const agentConversationsEn: Record<
     "Not answered: checked before trying again, the person who asked could not use this agent",
   "agent.conversations.detail.requesterUnconfirmed":
     "Not answered: the person who asked could not be checked before trying again",
-  "agent.conversations.detail.tools": "Read",
+  "agent.conversations.detail.tools": "Content read",
   "agent.conversations.detail.noTools": "Nothing was read",
   "agent.conversations.detail.toolsUnknown":
     "Not known: this turn is from before reads were recorded",
@@ -363,14 +361,14 @@ export const agentConversationsEn: Record<
     "Not used: couldn't be confirmed again before posting",
   "agent.conversations.detail.channelRead.answer_late":
     "Not used: the answer could not go out within 10 minutes of the search",
-  "agent.conversations.detail.message": "Message",
+  "agent.conversations.detail.message": "Message received",
   "agent.conversations.detail.noMessage": "This request was not a message",
   "agent.conversations.detail.slackOnlyMessage":
     "This message came from Slack. Read its text in Slack.",
   "agent.conversations.detail.source.web": "Web console",
   "agent.conversations.detail.source.slack": "Slack",
   "agent.conversations.detail.answer": "Agent's answer",
-  "agent.conversations.detail.proposalText": "Proposal text",
+  "agent.conversations.detail.proposalText": "Proposal",
   "agent.conversations.detail.proposal": "Task proposal",
   "agent.conversations.proposal.pending": "Not handled yet",
   "agent.conversations.proposal.effect.proposed": "Proposed",
@@ -422,7 +420,6 @@ export const agentConversationsJa: Record<
   keyof typeof agentConversationsKo,
   string
 > = {
-  "agent.tabs.conversations": "会話ログ",
   "agent.conversations.title": "最近の会話",
   "agent.conversations.hint":
     "メンションと1対1の会話で答えた記録です。1対1の会話は本人だけに表示されます。",
@@ -439,16 +436,16 @@ export const agentConversationsJa: Record<
   "agent.conversations.empty": "まだ会話はありません",
   "agent.conversations.emptyHint":
     "Slackやウェブでこのエージェントを呼ぶと、会話ターンがここに表示されます。",
-  "agent.conversations.initiator.label": "開始した側",
-  "agent.conversations.initiator.any": "誰が開始しても",
+  "agent.conversations.initiator.label": "開始した人",
+  "agent.conversations.initiator.any": "すべて",
   "agent.conversations.initiator.all": "すべて",
   "agent.conversations.initiator.person": "人",
   "agent.conversations.initiator.agent": "エージェント",
   "agent.conversations.column.started": "開始",
   "agent.conversations.column.requester": "依頼者",
   "agent.conversations.column.outcome": "結果",
-  "agent.conversations.column.place": "場所",
-  "agent.conversations.column.asked": "内容",
+  "agent.conversations.column.place": "チャンネル",
+  "agent.conversations.column.asked": "メッセージ",
   "agent.conversations.asked.none": "残っているメッセージはありません",
   "agent.conversations.asked.loading": "Slackから読み込み中",
   "agent.conversations.asked.not_loaded": "［詳細］を押すと表示されます",
@@ -531,7 +528,7 @@ export const agentConversationsJa: Record<
     "再試行の前に確認したところ、依頼した人がこのエージェントを使えなかったため、返信しませんでした",
   "agent.conversations.detail.requesterUnconfirmed":
     "再試行の前に依頼した人を確認できなかったため、返信しませんでした",
-  "agent.conversations.detail.tools": "読んだもの",
+  "agent.conversations.detail.tools": "読んだ内容",
   "agent.conversations.detail.noTools": "読んだものはありません",
   "agent.conversations.detail.toolsUnknown":
     "記録を始める前のターンのため、わかりません",
@@ -581,8 +578,8 @@ export const agentConversationsJa: Record<
     "Slackで受け取ったメッセージです。本文はSlackで見てください。",
   "agent.conversations.detail.source.web": "ウェブコンソール",
   "agent.conversations.detail.source.slack": "Slack",
-  "agent.conversations.detail.answer": "エージェントの返信",
-  "agent.conversations.detail.proposalText": "提案文",
+  "agent.conversations.detail.answer": "エージェントの回答",
+  "agent.conversations.detail.proposalText": "提案内容",
   "agent.conversations.detail.proposal": "作業の提案",
   "agent.conversations.proposal.pending": "処理前",
   "agent.conversations.proposal.effect.proposed": "提案済み",

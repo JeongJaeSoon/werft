@@ -213,7 +213,7 @@ async function openSection(
   name: string,
 ) {
   Element.prototype.scrollIntoView ??= () => {};
-  const nav = screen.getAllByRole("navigation", { name: "이 쪽의 구역" })[0];
+  const nav = screen.getAllByRole("navigation", { name: "목차" })[0];
   if (!nav) throw new Error("no section nav");
   await user.click(within(nav).getByRole("link", { name }));
 }
@@ -634,12 +634,12 @@ describe("에이전트 GitHub 쪽", () => {
     // A ceiling reason links to where it is lifted; the host one does not.
     expect(
       within(rowOf(WORKFLOWS))
-        .getByRole("link", { name: "앱 연동 > GitHub" })
+        .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
     expect(
       within(rowOf(ACTIONS)).queryByRole("link", {
-        name: "앱 연동 > GitHub",
+        name: "워크스페이스의 GitHub 설정",
       }) === null,
     ).toBe(true);
   });
@@ -753,7 +753,7 @@ describe("에이전트 GitHub 쪽", () => {
     show(me(), "no_author_app");
     await screen.findByText("작성용 App을 먼저 연결하세요.");
     expect(rowNamed(WORKFLOWS).textContent).toContain(
-      "설치를 다시 승인하세요. 앱 연동 > GitHub",
+      "설치를 다시 승인하세요. 워크스페이스의 GitHub 설정",
     );
     expect(document.body.textContent).not.toContain("오너에게 요청하세요");
     // The three locked features and the note under them.
@@ -796,7 +796,7 @@ describe("에이전트 GitHub 쪽", () => {
     ).toBeTruthy();
     expect(
       within(review)
-        .getByRole("link", { name: "앱 연동 > GitHub" })
+        .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
     // A warning, not a lock: GitHub decides per repository.
@@ -810,12 +810,11 @@ describe("에이전트 GitHub 쪽", () => {
     await screen.findByRole("heading", { name: "저장소" });
     Element.prototype.scrollIntoView ??= () => {};
 
-    const nav = screen.getAllByRole("navigation", { name: "이 쪽의 구역" })[0];
+    const nav = screen.getAllByRole("navigation", { name: "목차" })[0];
     if (!nav) throw new Error("no section nav");
-    // The workspace's App integrations > GitHub names and order, then what only
-    // an agent has; the danger zone sits under "manage" with the receipts.
+    // The workspace's GitHub names and order, then what only an agent has; the
+    // danger zone sits under "manage" with the receipts.
     const sections = [
-      ["상태", "github-overview"],
       ["저장소", "github-repositories"],
       ["쓸 수 있는 기능", "github-features"],
       ["최근 기록", "github-activity"],
@@ -1209,7 +1208,7 @@ describe("에이전트 GitHub 쪽", () => {
         );
         expect(
           within(rowNamed(name))
-            .getByRole("link", { name: "앱 연동 > GitHub" })
+            .getByRole("link", { name: "워크스페이스의 GitHub 설정" })
             .getAttribute("href"),
         ).toBe("/settings/workspace/integrations/github");
         await user.click(locked);
@@ -1838,7 +1837,7 @@ describe("에이전트 GitHub 쪽", () => {
     expect(row.textContent).toBe("acme/docs-site");
     expect(within(row).getAllByRole("switch")).toHaveLength(1);
     expect(within(row).queryByText("사용 중")).toBeNull();
-    expect(within(row).queryByText("안 씀")).toBeNull();
+    expect(within(row).queryByText("미사용")).toBeNull();
     // Repository URLs are not shown; the feature hints may name .github/.
     expect(
       within(screen.getByRole("table", { name: "저장소" })).queryByText(
@@ -2005,7 +2004,10 @@ describe("에이전트 GitHub 쪽", () => {
             }),
         }),
       );
-      const head = await screen.findByRole("region", { name: "GitHub" });
+      await screen.findByRole("region", { name: "GitHub" });
+      const head = screen
+        .getByRole("heading", { level: 1 })
+        .closest("[data-slot=page-header]") as HTMLElement;
       await within(head).findByText(
         shown ? "GitHub App werft-hanbit · 저장소 1개" : "저장소 1개",
       );

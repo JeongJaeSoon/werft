@@ -76,7 +76,7 @@ describe("스킬 업데이트 표시", () => {
     expect(badge(link)).toEqual([["5", "attention"]]);
   });
 
-  test("설정 쪽 스킬 라이브러리 줄은 두 수를 더한 배지 하나다", async () => {
+  test("설정 쪽 스킬 줄은 두 수를 더한 배지 하나다", async () => {
     renderAt("/settings/workspace", {
       ...admin,
       ...skills(2),
@@ -84,7 +84,7 @@ describe("스킬 업데이트 표시", () => {
     });
     const nav = await mainNav();
     const link = await within(nav).findByRole("link", {
-      name: "스킬 라이브러리 승인 대기 2개 스킬 업데이트 알림 3개",
+      name: "스킬 승인 대기 2개 스킬 업데이트 알림 3개",
     });
     expect(badge(link)).toEqual([["5", "attention"]]);
     expect(document.querySelectorAll("[data-slot=nav-count]")).toHaveLength(0);
@@ -97,7 +97,7 @@ describe("스킬 업데이트 표시", () => {
       ...repositories(0, 1),
     });
     const link = await within(await mainNav()).findByRole("link", {
-      name: "스킬 라이브러리 스킬 업데이트 알림 1개",
+      name: "스킬 스킬 업데이트 알림 1개",
     });
     expect(badge(link)).toEqual([["1", "attention"]]);
   });
@@ -109,7 +109,7 @@ describe("스킬 업데이트 표시", () => {
       ...repositories(0),
     });
     const link = await within(await mainNav()).findByRole("link", {
-      name: "스킬 라이브러리 승인 대기 2개",
+      name: "스킬 승인 대기 2개",
     });
     expect(badge(link)).toEqual([["2", "attention"]]);
   });
@@ -132,10 +132,10 @@ describe("스킬 업데이트 표시", () => {
           ...updates.map((n) => `스킬 업데이트 알림 ${n}개`),
         ].join(" ");
         const link = await within(await mainNav()).findByRole("link", {
-          name: `스킬 라이브러리 ${parts}`,
+          name: `스킬 ${parts}`,
         });
         expect(badge(link)).toEqual([[fold ? folded : open, "attention"]]);
-        expect(link.getAttribute("title")).toBe(`스킬 라이브러리 · ${parts}`);
+        expect(link.getAttribute("title")).toBe(`스킬 · ${parts}`);
       });
     }
   }
@@ -148,7 +148,7 @@ describe("스킬 업데이트 표시", () => {
     });
     const nav = await mainNav();
     const link = await within(nav).findByRole("link", {
-      name: "스킬 라이브러리",
+      name: "스킬",
     });
     expect(badge(link)).toEqual([]);
   });

@@ -9,14 +9,14 @@ export const agentAccessKo = {
   "agentEgress.allowed.title": "허용 주소",
   "agentEgress.allowed.description":
     "이 에이전트가 접속할 수 있는 바깥 주소입니다. 오너만 허용합니다. 마지막 사용은 그 주소에 마지막으로 접속한 날입니다.",
-  "agentEgress.settings": "외부 사이트 접속 설정",
+  "agentEgress.settings": "{menu.network} 설정",
   "agentEgress.allowed.empty": "이 에이전트에 허용된 주소가 없습니다.",
   "agentEgress.scope.workspace": "워크스페이스 전체",
   "agentEgress.scope.agent": "이 에이전트만",
   "agentEgress.private": "사설 주소",
   "agentEgress.column.address": "주소",
-  "agentEgress.column.scope": "허용한 곳",
-  "agentEgress.column.secret": "붙는 비밀 값",
+  "agentEgress.column.scope": "허용 범위",
+  "agentEgress.column.secret": "사용하는 비밀 값",
   "agentEgress.column.lastUsed": "마지막 사용 (UTC)",
   "agentEgress.lastUsed": "마지막 사용 {last} (UTC)",
   "agentEgress.lastUsed.shared":
@@ -30,7 +30,7 @@ export const agentAccessKo = {
   "agentEgress.allow.action": "허용하기",
   "agentEgress.allow.for": "{address} 허용하기",
   "agentEgress.allow.body":
-    "외부 사이트 접속 설정에서 주소를 더할 때와 같은 판정을 거칩니다. 열 수 없는 주소는 허용되지 않습니다.",
+    "{menu.network} 설정에서 주소를 더할 때와 같은 판정을 거칩니다. 열 수 없는 주소는 허용되지 않습니다.",
   "agentEgress.allow.askers": "요청한 에이전트만",
   "agentEgress.card.body":
     "이 세션에서 {address} 주소가 막혔습니다. 허용을 요청할 수 있으며, 누르기 전에는 요청이 가지 않습니다.",
@@ -98,14 +98,14 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allowed.title": "Allowed addresses",
   "agentEgress.allowed.description":
     "The outside addresses this agent may reach. Only owners allow them. Last used is the day the agent last reached the address.",
-  "agentEgress.settings": "Website access settings",
+  "agentEgress.settings": "{menu.network} settings",
   "agentEgress.allowed.empty": "No address is allowed for this agent.",
   "agentEgress.scope.workspace": "Whole workspace",
   "agentEgress.scope.agent": "This agent only",
   "agentEgress.private": "Private address",
   "agentEgress.column.address": "Address",
   "agentEgress.column.scope": "Allowed for",
-  "agentEgress.column.secret": "Secrets sent",
+  "agentEgress.column.secret": "Secrets used",
   "agentEgress.column.lastUsed": "Last used (UTC)",
   "agentEgress.lastUsed": "Last used {last} (UTC)",
   "agentEgress.lastUsed.shared":
@@ -119,7 +119,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allow.action": "Allow",
   "agentEgress.allow.for": "Allow {address}",
   "agentEgress.allow.body":
-    "The address is judged as it is when you add one under Website access. An address that cannot be opened is not allowed.",
+    "The address is judged as it is when you add one under {menu.network}. An address that cannot be opened is not allowed.",
   "agentEgress.allow.askers": "The agents that asked",
   "agentEgress.card.body":
     "{address} was blocked in this session. You can ask to allow it; nothing is sent until you press.",
@@ -188,15 +188,15 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allowed.title": "許可するアドレス",
   "agentEgress.allowed.description":
     "このエージェントが接続できる外部のアドレスです。許可できるのはオーナーだけです。最終使用は、そのアドレスに最後に接続した日です。",
-  "agentEgress.settings": "外部サイトへのアクセスの設定",
+  "agentEgress.settings": "{menu.network}の設定",
   "agentEgress.allowed.empty":
     "このエージェントに許可したアドレスはありません。",
   "agentEgress.scope.workspace": "ワークスペース全体",
   "agentEgress.scope.agent": "このエージェントのみ",
   "agentEgress.private": "プライベートアドレス",
   "agentEgress.column.address": "アドレス",
-  "agentEgress.column.scope": "許可した範囲",
-  "agentEgress.column.secret": "付くシークレット",
+  "agentEgress.column.scope": "許可範囲",
+  "agentEgress.column.secret": "使用するシークレット",
   "agentEgress.column.lastUsed": "最終使用 (UTC)",
   "agentEgress.lastUsed": "最終使用 {last} (UTC)",
   "agentEgress.lastUsed.shared":
@@ -210,7 +210,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentEgress.allow.action": "許可する",
   "agentEgress.allow.for": "{address} を許可する",
   "agentEgress.allow.body":
-    "「外部サイトへのアクセス」でアドレスを追加するときと同じ判定を行います。開けないアドレスは許可されません。",
+    "「{menu.network}」でアドレスを追加するときと同じ判定を行います。開けないアドレスは許可されません。",
   "agentEgress.allow.askers": "申請したエージェントのみ",
   "agentEgress.card.body":
     "このセッションで {address} がブロックされました。許可を申請できます。押すまで申請は送られません。",

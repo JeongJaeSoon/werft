@@ -7,7 +7,13 @@ import type {
   ListEgressDenialSummariesResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { EmptyState, MoreLink, RowAction, SettingsSection } from "@werft-ai/ui";
+import {
+  EmptyState,
+  MoreLink,
+  PageHeadPart,
+  RowAction,
+  SettingsSection,
+} from "@werft-ai/ui";
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
@@ -62,7 +68,7 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     secrets.some((secret) => heldBack(secret).length > 0),
   );
   const asked = useAgentRequests(agent.id);
-  const title = t("secrets.title");
+  const title = t("menu.secrets");
   if (listed.isPending)
     return (
       <SettingsSection title={title}>
@@ -190,7 +196,18 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
     <SettingsSection
       title={title}
       description={t("secrets.agent.description")}
-      actions={addButton("outline")}
+      actions={
+        <>
+          {managesWorkspace ? (
+            <MoreLink asChild size="control" arrow>
+              <Link to="/settings/workspace/secrets">
+                {t("secrets.workspaceValues.go")}
+              </Link>
+            </MoreLink>
+          ) : null}
+          <PageHeadPart at="actions">{addButton}</PageHeadPart>
+        </>
+      }
     >
       <OutcomeLine outcome={outcome} live />
       {secrets.length === 0 ? (
@@ -200,13 +217,6 @@ export function AgentSecrets({ agent }: { readonly agent: Agent }) {
           rows={[...own.map(ownRow), ...workspace.map(workspaceRow)]}
         />
       )}
-      {managesWorkspace ? (
-        <MoreLink asChild className="self-start">
-          <Link to="/settings/workspace/secrets">
-            {t("secrets.workspaceValues.go")}
-          </Link>
-        </MoreLink>
-      ) : null}
       {dialogs}
     </SettingsSection>
   );

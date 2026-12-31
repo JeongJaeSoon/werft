@@ -223,7 +223,7 @@ describe("로그인 세션", () => {
     ) as HTMLElement[];
     expect(headers.map((header) => header.textContent)).toEqual([
       "브라우저",
-      "로그인 수단",
+      "로그인 방법",
       "로그인",
       "마지막 사용",
       "만료",
