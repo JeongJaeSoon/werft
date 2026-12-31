@@ -1149,11 +1149,12 @@
       ]
     }
   },
-  "/ui": "/ui/package",
-  "/ui/install": "/ui/package",
-  "/ui/session-blocks": "/ui/package",
-  "/ui/tables": "/ui/package",
-  "/ui/theme": "/ui/package",
+  "/ui": "/reference/api-guide",
+  "/ui/package": "/reference/api-guide",
+  "/ui/install": "/reference/api-guide",
+  "/ui/session-blocks": "/reference/api-guide",
+  "/ui/tables": "/reference/api-guide",
+  "/ui/theme": "/reference/api-guide",
   "/run-server/self-hosting/users-and-keys": {
     "anchors": {
       "/api-keys": [
