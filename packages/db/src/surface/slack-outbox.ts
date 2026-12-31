@@ -184,6 +184,7 @@ import {
   reportsStartOnly,
   reportsTurns,
   reportsWorkOnly,
+  toldInThread,
 } from "./link-posting.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
@@ -1386,7 +1387,7 @@ export function createPostgresSlackOutboxStore(
         CROSS JOIN LATERAL (
           SELECT e.id, e.turn_id, e.source_sequence,
             ${previousAfterTurnResult("e")} AS previous_id,
-            ${afterTurnTelling("e")} AS telling
+            ${afterTurnTelling("e", toldInThread(sql.raw("l")))} AS telling
           ${afterTurnResults("e", "et")}
           WHERE ${afterTurnResultOf("e", expression(sql`l.session_id`), after ?? "0")}
             -- A turn from before the thread is not the thread's to answer,
@@ -1425,7 +1426,7 @@ export function createPostgresSlackOutboxStore(
                 || ':' || e.source_sequence)
             -- One with nothing to say leaves no row: never a candidate.
             AND ${afterTurnResultSays("e")}
-            AND ${afterTurnTelling("e")} IS NOT NULL
+            AND ${afterTurnTelling("e", toldInThread(sql.raw("l")))} IS NOT NULL
           ORDER BY e.id
           LIMIT ${limit}
         ) r

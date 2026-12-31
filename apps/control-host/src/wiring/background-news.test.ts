@@ -2,14 +2,19 @@
 // stored outbox and the pass the slack role runs: which of what the engine
 // says is a post of its own, and what the one progress message says.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { WERFT_PROGRESS_TOOL } from "@werft-ai/contracts";
+import {
+  SLACK_CHANNEL_THREAD_TS,
+  WERFT_PROGRESS_TOOL,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
+  AGENT,
   afterTurnThreads,
   attemptOf,
   inThread,
   PERSON,
   said,
+  WORKSPACE,
   type Work,
 } from "../testing/after-turn-threads.ts";
 
@@ -111,25 +116,27 @@ async function saved(at: Work) {
 }
 const gone = (at: Work) => session(at, "execution_id = NULL");
 /** Its worker says that it stopped the work, then saves. */
-const stoppedFor = (reason?: string) => async (at: Work) => {
-  await write(
-    at,
-    1,
-    [
+const stoppedFor =
+  (reason?: string, lastTurn = 1) =>
+  async (at: Work) => {
+    await write(
+      at,
+      lastTurn,
       [
-        "system",
-        {
-          type: "system",
-          subtype: "background_tasks_stopped",
-          commands: ["npm test"],
-          ...(reason && { reason }),
-        },
+        [
+          "system",
+          {
+            type: "system",
+            subtype: "background_tasks_stopped",
+            commands: ["npm test"],
+            ...(reason && { reason }),
+          },
+        ],
       ],
-    ],
-    { after_turn: true },
-  );
-  await saved(at);
-};
+      { after_turn: true },
+    );
+    await saved(at);
+  };
 /** A person's stop of what the first turn left running. */
 const pressed = (at: Work) =>
   query(
@@ -326,6 +333,47 @@ describe("what cannot wait is posted while other work runs, and says that it doe
   );
 });
 
+describe("a server left on past more turns, once the whole result was told", () => {
+  /** What the engine says as what runs in the background is another set. */
+  const CHANGED: Said = [
+    "system",
+    { type: "system", subtype: "background_tasks_changed" },
+  ];
+  test.each<[string, Said, Said[], string]>([
+    ["only thanks were said", tells, [], LEFT_ON],
+    [
+      "the agent ran a command to its end",
+      tells,
+      [calls({ command: "date" }, "Bash")],
+      LEFT_ON,
+    ],
+    ["more was left running", tells, [CHANGED], HALTED],
+    ["the result was told in part", tellsPart, [], HALTED],
+  ])("and stopped: %s", async (_what, tell, events, stands) => {
+    const at = await work();
+    await leavesWork(at);
+    // What changed before the result was told is told of with it.
+    await write(at, 1, [CHANGED], { after_turn: true });
+    await says(at, { running: true }, tell, said("24 tests passed."));
+    await passes();
+    await nextTurn(at, "completed");
+    await answers(at, ...events, said("You are welcome."));
+    await turn(at, 3, "running");
+    await query(
+      `UPDATE turns SET status = 'completed', started_at = now(),
+         ended_at = now(), attempt_id = $2
+       WHERE session_id = $1 AND sequence = 3`,
+      [at.session, attemptOf(at, 1)],
+    );
+    await write(at, 3, [said("Bye."), ["result", {}]], null);
+    expect((await passes()).join()).toContain("Bye.");
+    expect(await progress(at)).toBe(`${GOING} · ${RUNNING}`);
+    await stoppedFor(undefined, 3)(at);
+    expect(await passes()).toEqual([]);
+    expect(await progress(at)).toBe(stands);
+  });
+});
+
 describe("the last words held", () => {
   const RESULT = "24 tests passed.";
   async function held() {
@@ -373,6 +421,115 @@ describe("the last words held", () => {
     );
     expect(await passes()).toEqual(inThread(at, "They passed, as I said."));
     expect(await passes()).toEqual([]);
+  });
+
+  /** Turn `sequence`, taken by the first one's worker, comes to `status`. */
+  const comesTo = (at: Work, sequence: number, status: string) =>
+    query(
+      `UPDATE turns SET status = $3, attempt_id = $4, started_at = now(),
+         ended_at = CASE WHEN $3 = 'running' THEN NULL ELSE now() END
+       WHERE session_id = $1 AND sequence = $2`,
+      [at.session, sequence, status, attemptOf(at, 1)],
+    );
+  const THEIRS = "They passed, as I said.";
+  /** Two more are asked at once, and the first of them is answered. */
+  async function twoAsked(mode: string | null) {
+    const at = await work(mode);
+    await leavesWork(at);
+    await says(at, { running: true }, said(RESULT));
+    await turn(at, 2, "queued");
+    await turn(at, 3, "queued");
+    expect(await passes()).toEqual([]);
+    await comesTo(at, 2, "running");
+    await answers(at, said(THEIRS));
+    await comesTo(at, 2, "completed");
+    return at;
+  }
+
+  test.each<[string, string | null, string, Said[], string[]]>([
+    ["fails", null, "failed", [], [RESULT]],
+    ["fails, with no progress message", "notify_only", "failed", [], [RESULT]],
+    ["has no words", null, "completed", [calls({ steps: [] })], [RESULT]],
+    ["answers", null, "completed", [said("Did that.")], ["Did that."]],
+    ["is interrupted", null, "interrupted", [], [THEIRS]],
+    ["is cancelled", null, "cancelled", [], [THEIRS]],
+  ])(
+    "are posted once unless an answer that knows them is: of two asked at once, the second %s",
+    async (_how, mode, status, events, told) => {
+      const at = await twoAsked(mode);
+      expect(await passes()).toEqual([]);
+      await comesTo(at, 3, "running");
+      expect(await passes()).toEqual([]);
+      await write(at, 3, [...events, ["result", {}]], null);
+      await comesTo(at, 3, status);
+      const posted = await passes();
+      await saved(at);
+      posted.push(...(await passes()));
+      expect(
+        posted.filter((line) =>
+          [RESULT, THEIRS, "Did that."].some((text) => line.endsWith(text)),
+        ),
+      ).toEqual(inThread(at, ...told));
+      expect(await passes()).toEqual([]);
+    },
+  );
+
+  test("are left to an answer once posted, whatever is asked after it", async () => {
+    for (const mode of [null, "per_step"]) {
+      const at = await work(mode);
+      await leavesWork(at);
+      await says(at, { running: true }, said(RESULT));
+      await nextTurn(at, "running");
+      await answers(at, said(THEIRS));
+      await comesTo(at, 2, "completed");
+      expect(await passes()).toEqual(inThread(at, THEIRS));
+      await saved(at);
+      await turn(at, 3, "queued");
+      await comesTo(at, 3, "failed");
+      expect((await passes()).join()).not.toContain(RESULT);
+    }
+  });
+
+  test("are posted once in the thread the work left, where the next turn was answered in its code channel", async () => {
+    const at = await held();
+    const origin = "C0ORIGIN";
+    await query(
+      `INSERT INTO code_channels (id, workspace_id, agent_id, session_id,
+         link_id, installation_id, origin_link_id, origin_channel_id,
+         origin_thread_ts, origin_private, requested_slack_user_id, locale,
+         state, channel_id, conversation_id, opened_at, told_at)
+       SELECT gen_random_uuid(), $1, $2, $3, l.id, l.installation_id,
+         gen_random_uuid(), $5, '800.1', false, 'U0PERSON', 'ko', 'open',
+         l.channel_id, gen_random_uuid(), now() - interval '30 minutes', now()
+       FROM session_links l WHERE l.id = $4`,
+      [WORKSPACE, AGENT, at.session, at.link, origin],
+    );
+    await query("UPDATE session_links SET thread_id = $2 WHERE id = $1", [
+      at.link,
+      SLACK_CHANNEL_THREAD_TS,
+    ]);
+    await query(
+      `UPDATE turns SET slack_message = jsonb_build_object('channel_id', $2::text)
+       WHERE session_id = $1`,
+      [at.session, origin],
+    );
+    await nextTurn(at, "running");
+    await answers(at, said(THEIRS));
+    await comesTo(at, 2, "completed");
+    await saved(at);
+    await passes();
+    // What its members may read decides when each goes; here, that it is owed.
+    const { rows } = await query<{ told: string }>(
+      `SELECT coalesce(channel_id, '') || ' ' || (body ->> 'text') AS told
+       FROM slack_outbox WHERE session_link_id = $1 AND kind = 'reply'
+       ORDER BY seq`,
+      [at.link],
+    );
+    expect(rows.map(({ told }) => told.split("\n\n").at(-1))).toEqual([
+      `${at.place} started`,
+      `${at.place} ${THEIRS}`,
+      RESULT,
+    ]);
   });
 
   test("are posted once where that turn's worker went before it answered", async () => {

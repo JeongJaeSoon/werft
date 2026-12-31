@@ -55,6 +55,7 @@ import {
   sessionCleanedUp,
   sessionNeedsInput,
   sessionStanding,
+  type ToldIn,
   takesAnswers,
   waitsAtSave,
   worksInBackground,
@@ -187,6 +188,16 @@ export function threadSession(row: ThreadWork): DmThread["session"] {
       row.admission_state === "closed" && row.closed_unfinished === true,
   };
 }
+
+/** The talk has each answer to a message of its own as it is given. */
+const TOLD_IN_TALK: ToldIn = {
+  answers: (turn) =>
+    answersTalk({
+      session: sql`${turn}.session_id`,
+      turn: sql`${turn}.sequence`,
+    }),
+  gives: () => sql`true`,
+};
 
 /** What a thread's work told the DM, as the page's query gives it. */
 type TurnWork = { session_id: string; sequence: number; at: string } & (
@@ -348,7 +359,7 @@ async function saidAfterTurns(
       SELECT e.id, ${previousAfterTurnResult("e")} AS previous_id,
         e.session_id, et.id AS turn_id, e.attempt_id,
         ${afterTurnAnswerLate()} AS late,
-        CASE WHEN ${afterTurnTelling("e")} = 'stopped'
+        CASE WHEN ${afterTurnTelling("e", TOLD_IN_TALK)} = 'stopped'
           THEN ${heldWith("e")} END AS held
       ${afterTurnResults("e", "et")}
       WHERE e.id = ANY(${`{${results.join(",")}}`}::bigint[])
@@ -529,7 +540,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               SELECT e.id, e.created_at AS at, et.sequence
               ${afterTurnResults("e", "et")}
               WHERE ${afterTurnResultOf("e", expression(sql`work.session_id`), "0")}
-                AND ${afterTurnTelling("e")} IS NOT NULL
+                AND ${afterTurnTelling("e", TOLD_IN_TALK)} IS NOT NULL
                 AND ${answersTalk({ session: sql`et.session_id`, turn: sql`et.sequence` })}
             ) after_turn
             UNION ALL

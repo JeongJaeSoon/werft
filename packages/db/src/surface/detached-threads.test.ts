@@ -1027,6 +1027,46 @@ describe("the agent's emoji on the message that asked", () => {
     },
   );
 
+  test.each<[string, LastSaid, "white_check_mark" | "warning"]>([
+    [
+      "ended by itself",
+      ["result", { background: { running: false, failed: false } }],
+      "white_check_mark",
+    ],
+    ["was stopped", stopped(), "warning"],
+  ])(
+    "of work that has only a review to follow, it tells how what ran behind it %s",
+    async (_how, last, wanted) => {
+      await asked(work, { status: "completed", settled: false });
+      await client.query(
+        "UPDATE slack_request_marks SET shown = 'eyes', placed = '{eyes}'",
+      );
+      const attempt = randomUUID();
+      await client.query(
+        "UPDATE turns SET attempt_id = $2 WHERE session_id = $1",
+        [work.session, attempt],
+      );
+      await client.query(
+        `INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
+           armed_turn_sequence, target_kind, repository_id,
+           pull_request_number, follows_reviews, state, asked_by_kind,
+           asked_by_id, expires_at)
+         VALUES ($1, $2, $3, $4, 1, 'pr_review', 'acme/app', 7, true,
+           'waiting', 'slack_user', 'U0ASKER', now() + interval '1 day')`,
+        [randomUUID(), WORKSPACE, AGENT, work.session],
+      );
+      await client.query(
+        `INSERT INTO events (session_id, turn_id, attempt_id, source_sequence,
+           type, payload, neutral)
+         SELECT session_id, id, attempt_id, 1, $2, $3::jsonb,
+           '{"after_turn": true}'
+         FROM turns WHERE session_id = $1`,
+        [work.session, last[0], JSON.stringify(last[1])],
+      );
+      expect((await oneDue()).wanted).toBe(wanted);
+    },
+  );
+
   test("one a try was putting on as the thread was left comes off once that try is over", async () => {
     await asked(work, { status: "completed", settled: false });
     await client.query(

@@ -111,12 +111,21 @@ const overBefore = (e: SQL, until?: { id?: SQL; at: SQL }) => sql`(EXISTS (
         AND kc.committed_at > ${e}.created_at
         ${until === undefined ? sql`` : sql`AND kc.committed_at < ${until.at}`}))`;
 
+/** The place a result is told in: not every turn of its session is answered there. */
+export type ToldIn = {
+  /** Whether turn `turn` is answered there. */
+  answers: (turn: SQL) => SQL;
+  /** Whether the answer of `lt`, answered there, was given there or is to be. */
+  gives: (turn: "lt") => SQL;
+};
+
 /**
- * Whether a later turn has the words of result `e` to answer with: the same
- * engine, which holds them, was handed it before the work was over, and is at
- * it or ended it with an answer. One that ended otherwise told nobody.
+ * Whether a later turn has the words of result `e` to answer with in the same
+ * place: the same engine, which holds them, was handed it before the work was
+ * over, and is at it or ended it with an answer that is given there. One that
+ * ended otherwise told nobody.
  */
-const nextTurnTells = (of: AfterTurnResultAlias) => {
+const nextTurnTells = (of: AfterTurnResultAlias, told: ToldIn) => {
   const e = sql.raw(of);
   const w = sql.raw("aw");
   const words = sql`btrim(coalesce(${readField(w, "text")} #>> '{}', '')) <> ''`;
@@ -124,12 +133,13 @@ const nextTurnTells = (of: AfterTurnResultAlias) => {
     SELECT 1 FROM turns lt
     WHERE lt.session_id = ${e}.session_id AND lt.id > ${e}.turn_id
       AND lt.attempt_id = ${e}.attempt_id AND ${ownTurn(sql.raw("lt"))}
+      AND ${told.answers(sql.raw("lt"))}
       AND CASE lt.status
         WHEN 'running' THEN EXISTS (
           SELECT 1 FROM sessions hs JOIN attempts ha
             ON ha.execution_id = hs.execution_id
           WHERE hs.id = lt.session_id AND ha.id = lt.attempt_id)
-        WHEN 'completed' THEN coalesce((
+        WHEN 'completed' THEN ${told.gives("lt")} AND coalesce((
           SELECT NOT ${isToolCall(w)} FROM events aw
           WHERE aw.session_id = lt.session_id AND aw.turn_id = lt.id
             AND aw.attempt_id = lt.attempt_id AND aw.id > ${e}.id
@@ -152,15 +162,18 @@ const workOver = (e: SQL) => sql`(EXISTS (
     OR ${overBefore(e)})`;
 
 /** Whether words that came after those of `e`, held too, go in its place. */
-const laterWords = (of: AfterTurnResultAlias) => {
+const laterWords = (of: AfterTurnResultAlias, told: ToldIn) => {
   const e = sql.raw(of);
   return sql`EXISTS (
       SELECT 1 FROM events le
       WHERE le.session_id = ${e}.session_id AND ${result(sql.raw("le"))}
         AND le.attempt_id = ${e}.attempt_id AND le.id > ${e}.id
         AND ${afterTurnResultSays("le")}
-        AND (${tellsWhole("le")}
-          OR (le.turn_id = ${e}.turn_id AND ${atOnce("le")} IS NULL))
+        AND CASE WHEN le.turn_id = ${e}.turn_id
+          THEN ${tellsWhole("le")} OR ${atOnce("le")} IS NULL
+          ELSE ${tellsWhole("le")} AND EXISTS (
+            SELECT 1 FROM turns lw
+            WHERE lw.id = le.turn_id AND ${told.answers(sql.raw("lw"))}) END
         AND NOT ${overBefore(e, { id: sql`le.id`, at: sql`le.created_at` })})`;
 };
 
@@ -180,16 +193,17 @@ const cutShort = (e: SQL) => sql`(${says(e, "running")} = 'true'
  * How after-turn result `e` is told, or NULL while it is not: news on the way
  * goes to the progress message alone, and so does an answer the work ended
  * under, which the engine answers to yet. The last words held are told once
- * the work is over, unless a turn that knows them tells of it. A worker that
- * does not say whether work was left is told as before.
+ * the work is over, unless a turn that knows them tells of it in the same
+ * place, `told`. A worker that does not say whether work was left is told as
+ * before.
  */
-export const afterTurnTelling = (of: AfterTurnResultAlias) => {
+export const afterTurnTelling = (of: AfterTurnResultAlias, told: ToldIn) => {
   const e = sql.raw(of);
   return sql<
     SurfaceAfterTurnReply["telling"] | null
   >`coalesce(${atOnce(of)}, CASE
     WHEN ${workOver(e)} THEN CASE
-      WHEN NOT ${laterWords(of)} THEN CASE WHEN NOT ${nextTurnTells(of)}
+      WHEN NOT ${laterWords(of, told)} THEN CASE WHEN NOT ${nextTurnTells(of, told)}
         THEN CASE WHEN ${cutShort(e)} THEN 'stopped' ELSE 'last' END END END END)`;
 };
 
@@ -252,15 +266,29 @@ const stoppedByWorker = sql`EXISTS (
       LIMIT ${sql.raw(String(STOP_NOTICE_WITHIN))}) sx
     WHERE sx.turn_id = bt.id AND ${saysStopped(sql.raw("sx"))})`;
 
-/** The last of turn `bt`'s after-turn results, `br`, where `also`. */
-const lastResult = (read: SQL, also: SQL = sql`true`) => sql`(
-    SELECT ${read} FROM events br
+/** What the last of turn `bt`'s after-turn results says of the work. */
+const saidLast = (what: "running" | "failed") => sql`(
+    SELECT ${says(sql.raw("br"), what)} FROM events br
     WHERE br.session_id = bt.session_id AND ${result(sql.raw("br"))}
-      AND br.turn_id = bt.id AND br.attempt_id = bt.attempt_id AND ${also}
+      AND br.turn_id = bt.id AND br.attempt_id = bt.attempt_id
     ORDER BY br.id DESC LIMIT 1)`;
 
-const saidLast = (what: "running" | "failed") =>
-  lastResult(says(sql.raw("br"), what));
+/**
+ * Whether what turn `bt`'s worker runs behind it is only what the agent left
+ * on: its last words between turns told the whole result, and no turn since
+ * changed what runs, as the engine says of each start and end.
+ */
+const onlyLeftOn = sql`coalesce((
+    SELECT ${tellsWhole("br")} AND NOT EXISTS (
+      SELECT 1 FROM events bc
+      WHERE bc.session_id = br.session_id AND bc.id > br.id
+        AND bc.attempt_id = br.attempt_id AND bc.turn_id > br.turn_id
+        AND bc.type = 'system' AND (bc.neutral ->> 'after_turn') IS NULL
+        AND bc.payload ->> 'subtype' = 'background_tasks_changed')
+    FROM events br
+    WHERE br.session_id = bt.session_id AND ${result(sql.raw("br"))}
+      AND br.attempt_id = bt.attempt_id AND ${afterTurnResultSays("br")}
+    ORDER BY br.id DESC LIMIT 1), false)`;
 
 /**
  * Whether what turn `sequence` of `session` left running ended by itself, by
@@ -298,8 +326,7 @@ export const backgroundEndMark = (session: SessionAlias, id: Expression) =>
             SELECT 1 FROM attempts ba
             WHERE ba.id = bt.attempt_id
               AND ba.execution_id = ${session}.execution_id))
-        THEN CASE WHEN ${lastResult(tellsWhole("br"), afterTurnResultSays("br"))}
-          THEN ':left_on' ELSE ':cut' END
+        THEN CASE WHEN ${onlyLeftOn} THEN ':left_on' ELSE ':cut' END
     END
   FROM turns bt
   WHERE bt.session_id = ${id} AND bt.status = 'completed'

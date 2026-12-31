@@ -65,6 +65,7 @@ export {
   backgroundEndMark,
   backgroundMark,
   heldWith,
+  type ToldIn,
 } from "./background-news.ts";
 export {
   backgroundWork,
@@ -601,6 +602,7 @@ export {
   releaseOfSession,
   requestsAskedIn,
   retryRunAgain,
+  samePlace,
   sessionAwaitsRecovery,
   sessionClosed,
   sessionLimitOfTurn,

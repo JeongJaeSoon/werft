@@ -55,7 +55,7 @@ import { leftUnknown } from "./status-sets.ts";
 /** The alias of the outer statement's turns row whose wait a fragment reads. */
 export type WaitingTurnAlias = '"turns"' | "ot";
 /** The alias of the outer statement's turns row a later turn passed. */
-export type PassedTurnAlias = "t" | "et";
+export type PassedTurnAlias = "t" | "et" | "lt";
 /** The alias of the outer statement's after-turn result row. */
 export type AfterTurnResultAlias = "e" | "le" | "he" | "br";
 
@@ -97,7 +97,8 @@ export const turnPlace = (turn: SQL, place: TurnPlace) => {
   );
 };
 
-const samePlace = (place: TurnPlace, later: SQL, turn: SQL) =>
+/** Whether `later` and `turn`, of one session, are answered in the same place. */
+export const samePlace = (place: TurnPlace, later: SQL, turn: SQL) =>
   sql`${turnPlace(later, place)} = ${turnPlace(turn, place)}`;
 
 /**

@@ -339,6 +339,50 @@ describe("a DM read as one talk", () => {
     ).toEqual(["> Halfway.\n\nNearly.", "> Again."]);
   });
 
+  test("tells what was held of work that is over though a turn of the thread's own answered since, or told its whole result there", async () => {
+    const dm = await world.person({ linked: false });
+    const inThread = async (then: (sessionId: string) => Promise<unknown>) => {
+      const asked = await askedFor(dm, "build it");
+      await ended(asked.sessionId, 1, "Building.");
+      await work.saidAfter(asked.sessionId, 1, "Built.", {
+        running: true,
+        failed: false,
+      });
+      await work.saidInThread(dm, asked.sessionId, "how is it?");
+      await ended(asked.sessionId, 2, "It is built.");
+      // The same engine had both turns.
+      for (const table of ["events", "turns"]) {
+        await client.query(
+          `UPDATE ${table} SET attempt_id = $2,
+             ${table === "events" ? "source_sequence = id" : "sequence = sequence"}
+           WHERE session_id = $1`,
+          [asked.sessionId, `att-both-${asked.sessionId}`],
+        );
+      }
+      await then(asked.sessionId);
+      await client.query(
+        `INSERT INTO checkpoints (session_id, revision, manifest_ref,
+           manifest_sha256, committed_at)
+         VALUES ($1, 1, 'ref', 'sha', now() + interval '1 second')`,
+        [asked.sessionId],
+      );
+      return (await talkOf(dm)).items.flatMap((item) =>
+        item.kind === "answer" && item.session_id === asked.sessionId
+          ? [item.text]
+          : [],
+      );
+    };
+    expect(await inThread(async () => {})).toEqual(["Building.", "Built."]);
+    expect(
+      await inThread((sessionId) =>
+        work.saidAfter(sessionId, 2, "All of it passed.", {
+          running: false,
+          failed: false,
+        }),
+      ),
+    ).toEqual(["Building.", "Built."]);
+  });
+
   test("tells what a thread's work said on its own after its turn, each once, and nothing after a turn of the thread's own", async () => {
     const dm = await world.person({ linked: false });
     const asked = await askedFor(dm, "build it");
