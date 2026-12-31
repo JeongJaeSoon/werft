@@ -1,0 +1,32 @@
+#### Release that writes each fact in one place [#같은-사실을-한-곳에만-적는-릴리스]
+
+This release brings five facts that were written in two or three places into one place each: the pull requests a session opened, where a skill comes from, what was written on the web, the name of a Slack bot token, and an agent's MCP server settings. Migrate moves the old values. The API moves very old messages written on the web in the background after it starts. The screens and the API stay the same.
+
+You can roll back to `vPREVIOUS`. The old places stay, and what changes in this release is written there too. You have nothing to do when you roll back.
+
+**Migrate stops when two agents share one bot token.** From this release, a bot token belongs to one agent alone. The console and the API could never link two, so you have nothing to do unless you changed the database by hand. To check, save the following as `shared-slack.sql` and run it before you upgrade. It prints neither the name nor the value of a token.
+
+```sql
+SELECT w.name AS workspace, a.name AS agent, a.id AS agent_id, i.id AS identity_id,
+  dense_rank() OVER (ORDER BY i.workspace_id, i.credential_ref) AS shared
+FROM agent_identities i
+JOIN agents a ON a.id = i.agent_id
+JOIN workspaces w ON w.id = i.workspace_id
+WHERE i.status = 'active' AND EXISTS (
+  SELECT 1 FROM agent_identities other
+  WHERE other.workspace_id = i.workspace_id AND other.credential_ref = i.credential_ref
+    AND other.status = 'active' AND other.id <> i.id)
+ORDER BY shared, i.created_at, i.id;
+```
+
+```bash
+docker exec -i '<postgres-container>' \
+  sh -c 'psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < shared-slack.sql
+```
+
+If it prints no line, you have nothing to do. If it prints lines, the agents with the same number in `shared` share one token.
+
+- On `vPREVIOUS`, disconnect all but one of them. On the agent's page in the console, press **Disconnect** under **Slack**, or call `DELETE /v1/agents/<agent_id>/identities/<identity_id>`.
+- The agent you leave connected goes on answering in Slack. Disconnecting does not delete the token. Do not delete the Slack app: that deletes the app's token too.
+- The agent you disconnect loses its links to Slack channels. After the upgrade, connect it with a Slack app of its own and choose its channels again.
+- If you upgrade without checking, migrate stops before it changes anything, with `Refusing to migrate, nothing was changed`, and says which agents of which workspace. Start `vPREVIOUS` again, disconnect, and upgrade again.

@@ -14,6 +14,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { webInputBodyHash } from "../conversations/conversation-turns.ts";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -535,7 +536,7 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (${attemptId}, gen_random_uuid(), 1, 'notes.md')`);
 
   // A push request the session's turn asked for, and the pull request it
-  // opened, which no outcome names yet.
+  // opened.
   const pushRequestId = randomUUID();
   const pushReceipt = await receipt(ownerId);
   await db.execute(sql`
@@ -564,12 +565,18 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     INSERT INTO push_follow_ups (push_request_id, session_id, message)
     VALUES (${pushRequestId}::uuid, ${id}, ${words})`);
   await db.execute(sql`
-    INSERT INTO pull_requests (session_id, url, push_request_id, owner_id,
-      repository_id, number, head, base, receipt_id, created_at)
-    VALUES (${id}, ${`https://example.invalid/pr/${sessionId}`},
-      ${pushRequestId}::uuid, ${ownerId}, 'sample-app', 7,
-      ${`agent/${sessionId}`}, 'main', ${pushReceipt}::uuid,
-      now() - interval '44 days')`);
+    INSERT INTO session_outcomes (id, session_id, type, url, owner_id,
+      repository_id, external_id, state, state_changed_at, metadata,
+      receipt_id, created_at)
+    VALUES (gen_random_uuid(), ${id}, 'github_pull_request',
+      ${`https://example.invalid/pr/${sessionId}`}, ${ownerId}, 'sample-app',
+      '7', 'open', now() - interval '44 days',
+      ${JSON.stringify({ head: `agent/${sessionId}`, base: "main" })}::jsonb,
+      ${pushReceipt}::uuid, now() - interval '44 days')`);
+  // The first versions kept the push request on a row of their own table.
+  await db.execute(sql`
+    UPDATE pull_requests SET push_request_id = ${pushRequestId}::uuid
+    WHERE session_id = ${id}`);
 
   await db.execute(sql`
     INSERT INTO task_thread_mirrors (workspace_id, agent_id,
@@ -612,6 +619,23 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
       VALUES (gen_random_uuid(), ${workspaceId}::uuid, gen_random_uuid(),
         gen_random_uuid(), 1, 'user', ${randomUUID()}, ${turnId},
         ${randomUUID()}, ${words},
+        ${CONVERSATION_INPUT_SLACK_MIRROR_VALUES[0]})`);
+    // One whose text its own turn row holds.
+    const inputTurnId = randomUUID();
+    await db.execute(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind,
+        requester_id, input_text)
+      VALUES (${inputTurnId}::uuid, ${workspaceId}::uuid, gen_random_uuid(),
+        gen_random_uuid(), gen_random_uuid(), 'web_input', 'received', 'user',
+        ${randomUUID()}, ${words})`);
+    await db.execute(sql`
+      INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, requester_kind, requester_id, turn_id, client_message_id,
+        body_sha256, conversation_turn_id, slack_mirror)
+      VALUES (gen_random_uuid(), ${workspaceId}::uuid, gen_random_uuid(),
+        gen_random_uuid(), 2, 'user', ${randomUUID()}, ${turnId},
+        ${randomUUID()}, ${webInputBodyHash(words)}, ${inputTurnId}::uuid,
         ${CONVERSATION_INPUT_SLACK_MIRROR_VALUES[0]})`);
   } finally {
     await db.execute(sql`SET session_replication_role = origin`);
@@ -661,6 +685,7 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "tool_calls",
     "tool_descriptions",
     "pull_requests",
+    "session_outcomes",
     "session_links",
     "conversation_inputs",
     "session_cleanups",
@@ -1161,14 +1186,19 @@ describe("the rows of a purged session", () => {
     const of = sql`t.session_id = ${s.sessionId}::uuid`;
     expect(await holding("turns", of)).toBe(2);
     expect(await holding("pending_requests", of)).toBe(3);
+    // A web message's words: an old input's own copy, and a turn row's.
+    const inputs = sql`t.turn_id = ${s.turnId}`;
+    const inputTurns = sql`t.id IN (SELECT conversation_turn_id
+      FROM conversation_inputs WHERE turn_id = ${s.turnId})`;
+    expect(await holding("conversation_inputs", inputs)).toBe(1);
+    expect(await holding("conversation_turns", inputTurns)).toBe(1);
 
     await run();
     expect(await holding("sessions", sql`t.id = ${s.sessionId}::uuid`)).toBe(0);
     expect(await holding("turns", of)).toBe(0);
     expect(await holding("pending_requests", of)).toBe(0);
-    expect(
-      await holding("conversation_inputs", sql`t.turn_id = ${s.turnId}`),
-    ).toBe(0);
+    expect(await holding("conversation_inputs", inputs)).toBe(0);
+    expect(await holding("conversation_turns", inputTurns)).toBe(0);
 
     expect(
       rowsOf(
@@ -1254,9 +1284,14 @@ describe("the rows of a purged session", () => {
     expect(
       rowsOf(
         await db.execute(sql`
-          SELECT body FROM conversation_inputs WHERE turn_id = ${s.turnId}`),
+          SELECT i.body, t.input_text FROM conversation_inputs i
+          LEFT JOIN conversation_turns t ON t.id = i.conversation_turn_id
+          WHERE i.turn_id = ${s.turnId} ORDER BY i.seq`),
       ),
-    ).toEqual([{ body: "" }]);
+    ).toEqual([
+      { body: "", input_text: null },
+      { body: null, input_text: "" },
+    ]);
   });
 
   test("a reason column keeps the platform's codes and loses words written there", async () => {
@@ -1406,7 +1441,7 @@ describe("the rows of a purged session", () => {
         SELECT count(*)::int AS n FROM session_outcomes
         WHERE session_id = ${s.sessionId}::uuid
           AND type = 'github_pull_request' AND url = ${url}`);
-    expect(await listed()).toBe(0);
+    expect(await listed()).toBe(1);
 
     await run();
     expect(await listed()).toBe(1);

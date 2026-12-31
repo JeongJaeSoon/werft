@@ -8,7 +8,6 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
-  pullRequests,
   receipts,
   sessionOutcomes,
   sessionPushes,
@@ -198,9 +197,14 @@ test("a recorded pull request is found by its number, in its own session and rep
 
 test("a row that kept its URL alone is not listed until it is filled in", async () => {
   const sessionId = await newSession();
-  await db.insert(pullRequests).values({
+  await db.insert(sessionOutcomes).values({
+    id: crypto.randomUUID(),
+    ownerId: OWNER,
     sessionId,
+    type: "github_pull_request",
     url: "https://github.com/acme/app/pull/31",
+    state: "open",
+    stateChangedAt: new Date(),
   });
   expect(await store.listPullRequests(OWNER, sessionId)).toEqual([]);
   const saved = await save(sessionId, 31);
@@ -215,11 +219,10 @@ describe("the outcome of a pull request", () => {
   test("is written with its row and receipt", async () => {
     const sessionId = await newSession();
     const saved = await save(sessionId, 41);
-    const [row] = await db
-      .select()
-      .from(pullRequests)
-      .where(eq(pullRequests.sessionId, sessionId));
-    expect(await outcomesOf(sessionId)).toEqual([
+    const written = await outcomesOf(sessionId);
+    const createdAt = written[0]?.createdAt;
+    expect(createdAt).toBeInstanceOf(Date);
+    expect(written).toEqual([
       expect.objectContaining({
         ownerId: OWNER,
         agentReleaseId: null,
@@ -229,11 +232,10 @@ describe("the outcome of a pull request", () => {
         repositoryId: "app",
         externalId: "41",
         state: "open",
-        stateChangedAt: row?.createdAt,
+        stateChangedAt: createdAt,
         stateCheckedAt: null,
         checkError: null,
         receiptId: saved.receiptId,
-        createdAt: row?.createdAt,
         metadata: {
           title: "Retry failed payments",
           head: "fix/retry",

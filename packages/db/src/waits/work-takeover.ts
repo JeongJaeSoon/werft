@@ -68,10 +68,12 @@ async function wasWorkHere(
 ): Promise<boolean> {
   const [row] = rowsOf<{ had: boolean }>(
     await tx.execute(sql`
-      SELECT EXISTS (SELECT 1 FROM pull_requests p
+      SELECT EXISTS (SELECT 1 FROM session_outcomes p
         JOIN sessions s ON s.id = p.session_id
         JOIN receipts r ON r.id = p.receipt_id
-        WHERE p.repository_id = ${repositoryId} AND p.number = ${number}
+        WHERE p.type = 'github_pull_request'
+          AND p.repository_id = ${repositoryId}
+          AND p.external_id = ${String(number)}
           AND s.workspace_id = ${workspaceId}::uuid
           AND r.operation = 'open_pull_request'
           AND r.result ->> 'created' = 'true')

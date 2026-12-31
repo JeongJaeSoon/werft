@@ -30,7 +30,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   createPostgresPullRequests,
-  insertPullRequestOutcome,
+  savePullRequest,
 } from "../action/pull-requests.ts";
 import { findPgError } from "../control-shared.ts";
 import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
@@ -254,42 +254,23 @@ integration("achievement judgments on PostgreSQL", () => {
     });
   }
 
-  async function receipt(ownerId: string, sessionId: string) {
-    const id = randomUUID();
-    await db.insert(receipts).values({
-      id,
-      ownerId,
-      operation: "open_pull_request",
-      targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-      status: "succeeded",
-      result: {},
-      error: null,
-      actor: HUMAN,
-    });
-    return id;
-  }
-
   let nextNumber = 10;
   /** A pull request outcome written as the PR service writes it. */
   async function pullRequest(sessionId: string, ownerId: string) {
     nextNumber += 1;
     const url = `https://github.com/acme/app/pull/${nextNumber}`;
-    const receiptId = await receipt(ownerId, sessionId);
-    await db.transaction((tx) =>
-      insertPullRequestOutcome(tx, {
-        ownerId,
-        sessionId,
-        url,
-        repositoryId: "app",
-        number: nextNumber,
-        title: "Retry failed payments",
-        head: `agent/${sessionId}`,
-        base: "main",
-        adopted: false,
-        receiptId,
-        createdAt: new Date(),
-      }),
-    );
+    await createPostgresPullRequests(db).savePullRequest({
+      ownerId,
+      sessionId,
+      actor: HUMAN,
+      repositoryId: "app",
+      number: nextNumber,
+      url,
+      title: "Retry failed payments",
+      head: `agent/${sessionId}`,
+      base: "main",
+      created: true,
+    });
     const [row] = await db
       .select()
       .from(sessionOutcomes)
@@ -411,21 +392,19 @@ integration("achievement judgments on PostgreSQL", () => {
 
     // The judgment commits with its evidence or not at all.
     const other = await session(workspaceId);
-    const receiptId = await receipt(workspaceId, other);
     await expect(
       db.transaction(async (tx) => {
-        await insertPullRequestOutcome(tx, {
+        await savePullRequest(tx, {
           ownerId: workspaceId,
           sessionId: other,
-          url: "https://github.com/acme/app/pull/6",
+          actor: HUMAN,
           repositoryId: "app",
           number: 6,
+          url: "https://github.com/acme/app/pull/6",
           title: null,
           head: `agent/${other}`,
           base: "main",
-          adopted: false,
-          receiptId,
-          createdAt: new Date(),
+          created: true,
         });
         const inside = await tx
           .select({ id: achievementJudgments.id })

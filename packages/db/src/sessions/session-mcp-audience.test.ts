@@ -19,8 +19,8 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentMcpServerSettings,
   agents,
-  agentWorkspaceMcpServerTools,
   apiKeys,
   attempts,
   memberTeamMembers,
@@ -1084,11 +1084,12 @@ describe("the tools the session's next turn is listed", () => {
     await rule({ toolDefault: "allow_all", toolChoices: { look: "block" } });
     expect(await listed()).toEqual([["mcp__tracker__merge"]]);
     await rule({ toolChoices: {} });
-    await db.insert(agentWorkspaceMcpServerTools).values({
+    await db.insert(agentMcpServerSettings).values({
       agentId: world.agentId,
       workspaceId: world.workspaceId,
       serverId,
-      blocked: ["merge"],
+      blockedTools: ["merge"],
+      blockedAt: new Date(),
     });
     expect(await listed()).toEqual([["mcp__tracker__look"]]);
   });

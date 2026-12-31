@@ -31,7 +31,6 @@ import {
   githubApps,
   githubWorkflowDispatches,
   githubWorkspaceSettings,
-  pullRequests,
   receipts,
   sessionOutcomes,
   sessions,
@@ -451,28 +450,29 @@ export function createPostgresGitHubGateStore(
       };
     },
 
-    // (session_id, url) is unique, so this is the one row `merge` took. The
+    // A session has one row of a URL, so this is the one `merge` took. The
     // receipt that recorded it says whether GitHub made it then (`created`)
     // or the platform adopted one someone had opened.
     async ownPullRequest(rawSessionId, url) {
       const [row] = await db
         .select({
-          repositoryId: sql<string>`${pullRequests.repositoryId}`,
+          repositoryId: sql<string>`${sessionOutcomes.repositoryId}`,
           opened: sql<boolean>`coalesce((${receipts.result} ->> 'created') = 'true', false)`,
         })
-        .from(pullRequests)
+        .from(sessionOutcomes)
         .leftJoin(
           receipts,
           and(
-            eq(receipts.id, pullRequests.receiptId),
+            eq(receipts.id, sessionOutcomes.receiptId),
             eq(receipts.operation, "open_pull_request"),
           ),
         )
         .where(
           and(
-            eq(pullRequests.sessionId, rawSessionId.toLowerCase()),
-            eq(pullRequests.url, url),
-            isNotNull(pullRequests.repositoryId),
+            eq(sessionOutcomes.sessionId, rawSessionId.toLowerCase()),
+            eq(sessionOutcomes.type, "github_pull_request"),
+            eq(sessionOutcomes.url, url),
+            isNotNull(sessionOutcomes.repositoryId),
           ),
         )
         .limit(1);
@@ -597,24 +597,23 @@ export function createPostgresGitHubGateStore(
     async pullRequestOpener(ownerId, repositoryId, number) {
       const [row] = await db
         .select({
-          sessionId: pullRequests.sessionId,
+          sessionId: sessionOutcomes.sessionId,
           agentId: agentReleases.agentId,
         })
-        .from(pullRequests)
-        .innerJoin(sessions, eq(sessions.id, pullRequests.sessionId))
+        .from(sessionOutcomes)
+        .innerJoin(sessions, eq(sessions.id, sessionOutcomes.sessionId))
         .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
         .where(
           and(
             eq(sessions.ownerId, ownerId),
-            eq(pullRequests.repositoryId, repositoryId),
-            eq(pullRequests.number, number),
+            eq(sessionOutcomes.type, "github_pull_request"),
+            eq(sessionOutcomes.repositoryId, repositoryId),
+            eq(sessionOutcomes.externalId, String(number)),
           ),
         )
-        .orderBy(desc(pullRequests.createdAt))
+        .orderBy(desc(sessionOutcomes.createdAt))
         .limit(1);
-      return row?.sessionId == null
-        ? null
-        : { sessionId: row.sessionId, agentId: row.agentId ?? null };
+      return row ?? null;
     },
   };
 }

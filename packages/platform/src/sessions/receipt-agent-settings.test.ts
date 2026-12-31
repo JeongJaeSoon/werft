@@ -49,8 +49,7 @@ const onBinding: Receipt = {
   },
   result: { agent_id: AGENT, channel_id: "C1" },
 };
-// A start the policy refused for unbound credentials, as
-// credential-bindings.ts writes it.
+// A start the policy refused for unbound credentials.
 const refusedStart: Receipt = {
   ...base,
   operation: "create_session",

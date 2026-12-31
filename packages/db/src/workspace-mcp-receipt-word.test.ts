@@ -18,9 +18,8 @@ import type { Database } from "./queries.ts";
 import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
 /**
- * Which of the workspace's MCP servers an agent has on: the servers left off
- * are kept apart, and a trigger reads what a console from before that says in
- * its receipt.
+ * Which of the workspace's MCP servers an agent has on, saved by this release
+ * and by one before it: each reads what the other saved.
  */
 
 let client: PGlite;
@@ -52,12 +51,6 @@ async function server(id: string, name: string) {
   );
 }
 
-const onRow = (serverId: string) =>
-  client.query(
-    "INSERT INTO agent_workspace_mcp_servers (agent_id, workspace_id, server_id, added_by_user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
-    [agent, workspaceId, serverId, admin],
-  );
-
 async function writeReceipt(
   before: string[],
   after: string[],
@@ -84,21 +77,37 @@ async function writeReceipt(
   );
 }
 
-// A save by a control-host from before default-on, as v0.6.6 makes it: its
-// rows are the servers it reads as on, a save makes them the servers named,
-// and its receipt names both lists.
+// A save by a release that keeps the servers on and the servers off in two
+// tables, as v0.6.21 to v0.9.0 make it.
 async function olderSave(serverIds: string[]) {
+  const all = [s1, s2];
   const found = await client.query<{ server_id: string }>(
-    "SELECT server_id FROM agent_workspace_mcp_servers WHERE agent_id = $1 ORDER BY server_id",
+    "SELECT server_id FROM agent_workspace_mcp_servers_off WHERE agent_id = $1",
     [agent],
   );
+  const wasOff = found.rows.map((row) => row.server_id);
+  await client.query(
+    "DELETE FROM agent_workspace_mcp_servers_off WHERE agent_id = $1 AND server_id = ANY($2::uuid[])",
+    [agent, serverIds],
+  );
+  for (const serverId of all.filter((id) => !serverIds.includes(id))) {
+    await client.query(
+      "INSERT INTO agent_workspace_mcp_servers_off (agent_id, workspace_id, server_id, turned_off_by_user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+      [agent, workspaceId, serverId, admin],
+    );
+  }
   await client.query(
     "DELETE FROM agent_workspace_mcp_servers WHERE agent_id = $1 AND NOT (server_id = ANY($2::uuid[]))",
     [agent, serverIds],
   );
-  for (const serverId of serverIds) await onRow(serverId);
+  for (const serverId of serverIds) {
+    await client.query(
+      "INSERT INTO agent_workspace_mcp_servers (agent_id, workspace_id, server_id, added_by_user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+      [agent, workspaceId, serverId, admin],
+    );
+  }
   await writeReceipt(
-    found.rows.map((row) => row.server_id),
+    all.filter((id) => !wasOff.includes(id)),
     serverIds,
   );
 }
@@ -214,11 +223,11 @@ test("a save from an earlier console takes effect at once", async () => {
     )?.available;
 
   await olderSave([s2]);
-  // s1 had no row there, so the earlier console showed it off: no word.
-  expect(await pairs()).toEqual({ on: ["s2"], off: [] });
+  expect(await pairs()).toEqual({ on: ["s2"], off: ["s1"] });
+  expect(await start()).toEqual(["s2"]);
   await olderSave([]);
-  expect(await pairs()).toEqual({ on: [], off: ["s2"] });
-  expect(await start()).toEqual(["s1"]);
+  expect(await pairs()).toEqual({ on: [], off: ["s1", "s2"] });
+  expect(await start()).toEqual([]);
   expect(await reaches("s2")).toBe(false);
   await olderSave([s1, s2]);
   expect(await pairs()).toEqual({ on: ["s1", "s2"], off: [] });
@@ -226,18 +235,7 @@ test("a save from an earlier console takes effect at once", async () => {
   expect(await reaches("s2")).toBe(true);
 });
 
-test("a save here of the servers already on mends a pair left in both tables", async () => {
-  await saveHere([s2]);
-  // No receipt: nothing but a row written beside the off pair.
-  await onRow(s1);
-  expect(await pairs()).toEqual({ on: ["s1", "s2"], off: ["s1"] });
-  expect(await saveHere([s2])).toMatchObject({ outcome: "saved" });
-  expect(await pairs()).toEqual({ on: ["s2"], off: ["s1"] });
-  // Saved again unchanged, it writes nothing.
-  expect(await saveHere([s2])).toEqual({ outcome: "saved", receiptId: null });
-});
-
-test("saves from this release and from an earlier console in turn leave the pair as the newest receipt says", async () => {
+test("saves from this release and from an earlier one in turn leave what the newest says", async () => {
   for (let turn = 0; turn < 2; turn++) {
     await saveHere([s2]);
     expect(await pairs()).toEqual({ on: ["s2"], off: ["s1"] });

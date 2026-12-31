@@ -620,7 +620,8 @@ async function leftElsewhere(
     await db.execute(sql`
       SELECT (SELECT count(DISTINCT r.document_id)::int FROM memory_revisions r
           WHERE r.author_session_id IN ${ids}) AS memory_files,
-        ARRAY(SELECT p.url FROM pull_requests p WHERE p.session_id IN ${ids}
+        ARRAY(SELECT p.url FROM session_outcomes p
+          WHERE p.session_id IN ${ids} AND p.type = 'github_pull_request'
           ORDER BY p.created_at, p.url) AS pull_requests,
         EXISTS (SELECT 1 FROM channel_summary_line_sources hs
           WHERE hs.workspace_id = ${workspaceId}::uuid

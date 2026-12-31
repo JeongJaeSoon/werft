@@ -20,7 +20,7 @@ import {
 import { and, asc, eq, inArray, like } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
 import {
-  agentWorkspaceMcpServerTools,
+  agentMcpServerSettings,
   workspaceMcpConnections,
   type workspaceMcpServers,
 } from "../../schema.ts";
@@ -349,14 +349,14 @@ export async function agentBlockedToolsOf(
   if (serverIds.length === 0) return new Map();
   const rows = await db
     .select({
-      serverId: agentWorkspaceMcpServerTools.serverId,
-      blocked: agentWorkspaceMcpServerTools.blocked,
+      serverId: agentMcpServerSettings.serverId,
+      blocked: agentMcpServerSettings.blockedTools,
     })
-    .from(agentWorkspaceMcpServerTools)
+    .from(agentMcpServerSettings)
     .where(
       and(
-        eq(agentWorkspaceMcpServerTools.agentId, agentId),
-        inArray(agentWorkspaceMcpServerTools.serverId, [...serverIds]),
+        eq(agentMcpServerSettings.agentId, agentId),
+        inArray(agentMcpServerSettings.serverId, [...serverIds]),
       ),
     );
   return new Map(rows.map((row) => [row.serverId, row.blocked]));

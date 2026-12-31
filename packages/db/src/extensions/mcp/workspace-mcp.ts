@@ -17,9 +17,7 @@ import { lockManager } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
-  agentWorkspaceMcpServers,
-  agentWorkspaceMcpServersOff,
-  agentWorkspaceMcpServerTools,
+  agentMcpServerSettings,
   secretValues,
   workspaceMcpConnections,
   workspaceMcpServers,
@@ -422,14 +420,8 @@ export function createPostgresWorkspaceMcpStore(
         // What the row's foreign keys used to cascade to; the row itself
         // stays without its OAuth settings.
         await tx
-          .delete(agentWorkspaceMcpServers)
-          .where(eq(agentWorkspaceMcpServers.serverId, server.id));
-        await tx
-          .delete(agentWorkspaceMcpServersOff)
-          .where(eq(agentWorkspaceMcpServersOff.serverId, server.id));
-        await tx
-          .delete(agentWorkspaceMcpServerTools)
-          .where(eq(agentWorkspaceMcpServerTools.serverId, server.id));
+          .delete(agentMcpServerSettings)
+          .where(eq(agentMcpServerSettings.serverId, server.id));
         await dropIcon(tx, server.id);
         await tx
           .update(workspaceMcpServers)

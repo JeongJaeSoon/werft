@@ -1,0 +1,11 @@
+### Release that writes each fact in one place [#같은-사실을-한-곳에만-적는-릴리스]
+
+This release brings five facts that were written in two or three places into one place each. The migrate Job moves the old values. You can roll back to `vPREVIOUS`, and have nothing to do when you do.
+
+**The migrate Job stops when two agents share one bot token.** The console and the API could never link two, so you have nothing to do unless you changed the database by hand. To check, run `shared-slack.sql` from [that section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#같은-사실을-한-곳에만-적는-릴리스) before you upgrade.
+
+```bash
+psql "<DATABASE_URL>" -X -q -v ON_ERROR_STOP=1 -f shared-slack.sql
+```
+
+If it prints no line, you have nothing to do. If it prints lines, follow that section: on `vPREVIOUS`, disconnect all but one of them, then upgrade. A migrate Job that stopped changed nothing, and its log says which agents of which workspace.

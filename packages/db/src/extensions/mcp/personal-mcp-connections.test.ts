@@ -92,9 +92,13 @@ describe("a person's own MCP connections", () => {
   }
 
   const turnOff = (workspaceId: string, agentId: string, serverId: string) =>
-    db
-      .insert(schema.agentWorkspaceMcpServersOff)
-      .values({ workspaceId, agentId, serverId });
+    db.insert(schema.agentMcpServerSettings).values({
+      workspaceId,
+      agentId,
+      serverId,
+      state: "off",
+      stateAt: new Date(),
+    });
 
   const keyOf = (ws: string, creator: Caller) =>
     callerFor(

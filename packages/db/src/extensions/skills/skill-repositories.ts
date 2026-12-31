@@ -625,9 +625,9 @@ async function lockedShared(
 }
 
 /**
- * Points the repository, and the source rows of its skills, at another reader
- * under a new generation: a check that read GitHub under the one before writes
- * nothing, and a version's approval waits for a check under this one.
+ * Points the repository, and with it its skills, at another reader under a new
+ * generation: a check that read GitHub under the one before writes nothing,
+ * and a version's approval waits for a check under this one.
  */
 async function moveReader(
   tx: Database,
@@ -648,15 +648,6 @@ async function moveReader(
     .where(eq(skillRepositories.id, row.id))
     .returning();
   if (!updated) throw new Error("skill repository vanished in its tx");
-  await tx
-    .update(skillGitSources)
-    .set({ ...reader, updatedAt: DB_NOW })
-    .where(
-      and(
-        eq(skillGitSources.workspaceId, row.workspaceId),
-        eq(skillGitSources.repositorySourceId, row.id),
-      ),
-    );
   return updated;
 }
 
