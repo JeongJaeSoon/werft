@@ -3,7 +3,11 @@
  * reads the body on the MCP and packages routes, so those get the one error
  * shape; the engine, git and the worker read the others, as words.
  */
-import { type AgentError, agentError } from "@werft-ai/contracts/agent-error";
+import {
+  type AgentError,
+  agentError,
+  WERFT_ERROR_HEADER,
+} from "@werft-ai/contracts/agent-error";
 import type { EgressPurpose } from "./purposes.ts";
 
 export type Said = string | AgentError;
@@ -13,6 +17,13 @@ const TOLD = new WeakMap<Response, AgentError>();
 /** `response`, known as the one that tells an agent `error`. */
 export function tells(response: Response, error: AgentError): Response {
   TOLD.set(response, error);
+  response.headers.set(WERFT_ERROR_HEADER, "1");
+  return response;
+}
+
+/** `response`, marked as the other server's own words. */
+export function notTold(response: Response): Response {
+  response.headers.set(WERFT_ERROR_HEADER, "0");
   return response;
 }
 
@@ -73,9 +84,7 @@ export function reservedSaid(purpose: EgressPurpose, words: string): Said {
 
 /** The authorizer does not serve this at all, so asking again changes nothing. */
 export const unservedSaid = (purpose: EgressPurpose, words: string): Said =>
-  purpose === "mcp"
-    ? agentError("MCP_SERVER_UNAVAILABLE", { who: "operator" })
-    : words;
+  purpose === "mcp" ? agentError("MCP_SERVER_NOT_SERVED") : words;
 
 /** An answer Werft does not pass on as it came. */
 export function unusableSaid(purpose: EgressPurpose, words: string): Said {
@@ -91,4 +100,7 @@ export const packageUnchecked = (
   next: "retry_later" | "fix_call" = "retry_later",
   name = "this package",
 ): AgentError =>
-  agentError("PACKAGE_NOT_CHECKED", { fill: { package: name, why }, next });
+  agentError(
+    next === "fix_call" ? "PACKAGE_NOT_CHECKABLE" : "PACKAGE_NOT_CHECKED",
+    { fill: { package: name, why } },
+  );

@@ -22,6 +22,7 @@ import {
   approvalInputHash,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
+import { fakeSecret } from "@werft-ai/testkit/secret-shapes";
 
 import {
   PendingRequestRegistry,
@@ -284,18 +285,18 @@ describe("PendingRequestRegistry", () => {
     await decision;
   });
 
-  test("denies without registering when the events before it cannot be stored", async () => {
+  test("denies without registering when the events before it cannot be stored, and names no error of this process", async () => {
     const harness = registry({
       eventsStored: async () => {
-        throw new Error("owner lost");
+        throw new Error("connect 10.0.0.7:5432 refused");
       },
     });
     const decision = await harness.ask(permission("req-broken"));
 
-    expect(decision.kind).toBe("cancelled");
-    expect(
-      decision.kind === "cancelled" ? (decision.message ?? "") : "",
-    ).toContain("owner lost");
+    expect(decision).toMatchObject({
+      kind: "cancelled",
+      message: "The events before this request could not be stored",
+    });
     expect(harness.gateway.calls).not.toContain("registerPending");
     await harness.registry.flush(100);
     // There is no row, so there is nothing to settle.
@@ -912,16 +913,11 @@ describe("PendingRequestRegistry", () => {
     const told = agentError("ROUTINE_ASKS_NO_ONE", {
       fill: { rule: "Finish the rest." },
     });
-    const refusedWith = async (message: string) => {
+    const refusedWith = async (message: string, code = "NO_APPROVER") => {
       const harness = registry({
         gateway: {
           async registerPending(): Promise<RegisterPendingResponse> {
-            throw new WorkerGatewayRequestError(
-              409,
-              "NO_APPROVER",
-              message,
-              false,
-            );
+            throw new WorkerGatewayRequestError(409, code, message, false);
           },
           async pendingControl(): Promise<PendingControlResponse> {
             return { control: null, answers: [] };
@@ -929,8 +925,19 @@ describe("PendingRequestRegistry", () => {
         },
       });
       const decision = await harness.ask(permission("req-nobody"));
-      return decision.kind === "cancelled" ? decision.error : undefined;
+      if (decision.kind !== "cancelled") throw new Error("it was allowed");
+      said = decision.message ?? "";
+      return decision.error;
     };
+    let said = "";
+
+    expect(
+      await refusedWith(`failed: ${agentErrorJson(told)}`, "BAD_REQUEST"),
+    ).toEqual(told);
+    const secret = fakeSecret("github-pat");
+    expect(await refusedWith(`no: ${secret}`, "BAD_REQUEST")).toBeUndefined();
+    expect(said).toStartWith("Werft's server did not take its request");
+    expect(said).not.toContain(secret);
 
     expect(
       await refusedWith(

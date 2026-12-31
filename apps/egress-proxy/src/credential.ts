@@ -95,6 +95,7 @@ import {
   routeOf,
 } from "./credential-route.ts";
 import {
+  notTold,
   saidOf,
   tells,
   toldIn,
@@ -1607,7 +1608,7 @@ export function startCredentialProxy(
           headers: toldSession(response.headers, going, request),
         });
         const told = toldIn(response);
-        return told === undefined ? passed : tells(passed, told);
+        return told === undefined ? notTold(passed) : tells(passed, told);
       } catch (error) {
         release();
         const refused = bodyRefused(error, route);

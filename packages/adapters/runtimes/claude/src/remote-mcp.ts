@@ -1,15 +1,12 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import {
-  StreamableHTTPClientTransport,
-  StreamableHTTPError,
-} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
   CallToolRequestSchema,
   type CallToolResult,
-  ErrorCode,
+  CallToolResultSchema,
   GetPromptRequestSchema,
   InitializeRequestSchema,
   type InitializeResult,
@@ -18,28 +15,27 @@ import {
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema,
-  McpError,
   ReadResourceRequestSchema,
   SUPPORTED_PROTOCOL_VERSIONS,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import {
+  type AgentError,
   agentError,
   agentErrorJson,
-  readAgentError,
+  READS_ERROR_TYPE,
 } from "@werft-ai/contracts/agent-error";
 import {
   builtinWerft,
   type McpServerPart,
-  messageOf,
   withinHandshakeWait,
 } from "@werft-ai/runtime-core";
+import { callThatAsks, type McpAskHost, wantsToAsk } from "./mcp-ask.ts";
 import {
-  callThatAsks,
   fetchReadingRefusals,
-  type McpAskHost,
-  wantsToAsk,
-} from "./mcp-ask.ts";
+  McpHttpError,
+  mcpFailure,
+} from "./mcp-failures.ts";
 import {
   type FilesPlace,
   fillFileArguments,
@@ -149,6 +145,40 @@ export function askThrough(
   }
 }
 
+const listings = new WeakMap<
+  McpServer,
+  { unlisted: ReadonlyMap<string, AgentError>; answered: Promise<void> }
+>();
+
+/** How long a turn waits to hear which servers have no tools to give. */
+const UNLISTED_WAIT_MS = 1_000;
+
+/**
+ * Why servers among `servers` give the engine no tools. One that has not
+ * answered yet is waited for a moment, and is not among them after it.
+ */
+export async function unlistedServers(
+  servers: Record<string, unknown> | undefined,
+  waitMs = UNLISTED_WAIT_MS,
+): Promise<AgentError[]> {
+  const all = Object.values(servers ?? {}).flatMap((server) => {
+    const instance = (server as { instance?: unknown } | null)?.instance;
+    const listing =
+      instance instanceof McpServer ? listings.get(instance) : undefined;
+    return listing === undefined ? [] : [listing];
+  });
+  if (all.length === 0) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all(all.map(({ answered }) => answered)),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, waitMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  return all.flatMap(({ unlisted }) => [...unlisted.values()]);
+}
+
 /** The engine's id of the tool call, as it names it to a server. */
 function toolUseIdOf(meta: Record<string, unknown> | undefined) {
   const id = meta?.["claudecode/toolUseId"];
@@ -255,6 +285,24 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     }
     return tools;
   };
+  const unlisted = new Map<string, AgentError>();
+  const answered = Promise.withResolvers<void>();
+  /** The same, with why it failed kept for the turn that starts without it. */
+  const listedAt = async (
+    url: string,
+    signal: AbortSignal,
+  ): Promise<Tool[]> => {
+    try {
+      const tools = await pinnedToolsAt(url, signal);
+      unlisted.delete(url);
+      return tools;
+    } catch (error) {
+      unlisted.set(url, mcpFailure(error, "MCP_TOOLS_NOT_LISTED"));
+      throw error;
+    } finally {
+      if (url === server.url) answered.resolve();
+    }
+  };
   const platform = server.platform === true;
   const files = platform ? undefined : server.files;
   const parts = (server.parts ?? []).filter(
@@ -281,13 +329,16 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
         : { tools: parts.length > 0 ? { listChanged: true } : {} },
     },
   );
+  listings.set(relay, { unlisted, answered: answered.promise });
   relay.server.setRequestHandler(ListToolsRequestSchema, async (_, extra) => {
+    const own = listedAt(server.url, extra.signal);
     try {
       await connected();
     } catch (error) {
+      await own.catch(() => {});
       // The egress refuses the server for this session, as where its answers
       // land: the engine goes on without its tools instead of failing it.
-      if (error instanceof StreamableHTTPError && error.code === 403) {
+      if (error instanceof McpHttpError && error.status === 403) {
         return { tools: [] };
       }
       throw error;
@@ -295,10 +346,8 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     // One that does not answer takes its own tools away and no others.
     const asked = parts.map(
       async ({ url }) =>
-        came.get(url) ??
-        pinnedToolsAt(url, extra.signal).catch((): Tool[] => []),
+        came.get(url) ?? listedAt(url, extra.signal).catch((): Tool[] => []),
     );
-    const own = pinnedToolsAt(server.url, extra.signal);
     const needed = Promise.all([
       own,
       ...asked.filter((_, index) => !parts[index]?.optionalTools),
@@ -337,11 +386,14 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
         ),
       ),
     );
-    const shown = tools.map((tool) =>
-      server.asks?.includes(`${prefix}${tool.name}`)
-        ? { ...tool, _meta: { ...tool._meta, [ASKS_PERSON]: true } }
-        : tool,
-    );
+    const shown = tools.map((tool) => {
+      const { outputSchema, ...rest } = tool;
+      // The engine too would hold an answer of a later release to it.
+      const told = platform ? rest : tool;
+      return server.asks?.includes(`${prefix}${tool.name}`)
+        ? { ...told, _meta: { ...tool._meta, [ASKS_PERSON]: true } }
+        : told;
+    });
     if (files === undefined) return { tools: shown };
     for (const tool of tools) listed.set(tool.name, tool);
     return { tools: shown.map(withFileHints) };
@@ -386,13 +438,30 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
                 ]),
             },
           );
-        const plain = async () => {
+        const plain = async (): Promise<CallToolResult> => {
           const { client } = await connected(url);
-          return (await client.callTool(
-            { ...request.params, arguments: args },
-            undefined,
-            { signal: extra.signal, timeout: CALL_TIMEOUT_MS },
-          )) as CallToolResult;
+          const options = { signal: extra.signal, timeout: CALL_TIMEOUT_MS };
+          const params = { ...request.params, arguments: args };
+          if (!platform) {
+            return (await client.callTool(
+              params,
+              undefined,
+              options,
+            )) as CallToolResult;
+          }
+          // Not `callTool`: it holds the answer to the schema this server
+          // listed, and an API of another release may answer with more.
+          return await client.request(
+            {
+              method: "tools/call",
+              params: {
+                ...params,
+                _meta: { ...params._meta, [READS_ERROR_TYPE]: true },
+              },
+            },
+            CallToolResultSchema,
+            options,
+          );
         };
         // Turned down once, the call would have used its person's allow up.
         const allowed =
@@ -414,7 +483,7 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
           ? result
           : await saveResultFiles(result, name, files);
       } catch (error) {
-        return failed(toldOf(error));
+        return failed(agentErrorJson(mcpFailure(error)));
       }
     },
   );
@@ -502,30 +571,6 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     );
   }
   return { type: "sdk", name: server.name, instance: relay };
-}
-
-/**
- * What the agent reads of a call that failed: the egress proxy's own error
- * without what the SDK writes before it, else the words as they came. No
- * answer at all has no words of the server's.
- */
-function toldOf(error: unknown): string {
-  const words = messageOf(error);
-  if (error instanceof StreamableHTTPError) {
-    const at = words.indexOf('{"error":');
-    if (at === -1) return words;
-    try {
-      const told = readAgentError(JSON.parse(words.slice(at)).error);
-      return told === null ? words : agentErrorJson(told);
-    } catch {
-      return words;
-    }
-  }
-  return error instanceof McpError &&
-    (error.code === ErrorCode.RequestTimeout ||
-      error.code === ErrorCode.ConnectionClosed)
-    ? agentErrorJson(agentError("MCP_UNANSWERED"))
-    : words;
 }
 
 function failed(text: string): CallToolResult {

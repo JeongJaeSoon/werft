@@ -204,11 +204,9 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
       agent_id: off.agentId,
       cause: off.cause,
     });
-    const cause = off.cause ?? "switched_off";
-    const error = agentError("PACKAGES_OFF", {
-      fill: { why: PACKAGES_OFF_REASONS.get(cause) ?? cause },
-      next: cause === "switched_off" ? "ask_person" : "stop",
-    });
+    const error =
+      PACKAGES_OFF_REASONS.get(off.cause ?? "switched_off") ??
+      agentError("PACKAGES_OFF");
     const refused = packageRefusal(
       error,
       registry,

@@ -57,6 +57,12 @@ describe("the appended system prompt of a profile", () => {
     return systemPromptAppend(claudeProfileConfig(profile));
   };
 
+  test("how an error is read stays as short as it was, and says whose words are Werft's", () => {
+    expect(Buffer.byteLength(WHEN_SOMETHING_FAILS)).toBeLessThanOrEqual(1360);
+    expect(WHEN_SOMETHING_FAILS).toContain("under a `[Werft]` line of its own");
+    expect(WHEN_SOMETHING_FAILS).not.toContain("`type`");
+  });
+
   test("it is the platform's words and then the repository's", () => {
     expect(appended([{ text: PLATFORM }])).toBe(
       `${PLATFORM}\n\n${EVERY_RUN}\n\n${REPO_HEADING}\n\nrepo rules`,

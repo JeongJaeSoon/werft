@@ -8,6 +8,7 @@ import {
   cutReply,
   refusedDestination,
   SOON,
+  toldWords,
   unconnectedReply,
   unresolvedReply,
 } from "./agent-reply.ts";
@@ -849,6 +850,8 @@ export async function startEgressProxy(
           });
           continue;
         }
+        const who = egressTraceIdOf(request.proxyAuthorization());
+        await options.tellAgent?.reached?.(inspect?.token ?? who, request.host);
         if (closed()) {
           attempt.abandon();
           return null;
@@ -858,7 +861,8 @@ export async function startEgressProxy(
         return attempt;
       }
       state.exchange?.end("upstream_failed");
-      told(socket, unconnectedReply(request, lastError === UNVERIFIED));
+      const answer = unconnectedReply(request, lastError === UNVERIFIED);
+      told(socket, answer, request);
       return null;
     };
     /**
@@ -1439,13 +1443,11 @@ export async function startEgressProxy(
 
   function reply(
     socket: Socket<ClientState>,
-    status: number,
-    message: string,
-    head = "",
+    ...words: Parameters<typeof plainReply>
   ): void {
     socket.data.phase = "closed";
     clearHeadTimer(socket.data);
-    socket.end(plainReply(status, message, head));
+    socket.end(plainReply(...words));
   }
 
   function told(
@@ -1453,8 +1455,7 @@ export async function startEgressProxy(
     answer: UnlistedReply,
     asked?: Asker,
   ): void {
-    const { status, message, head } = answer;
-    const write = () => reply(socket, status, message, head);
+    const write = () => reply(socket, ...toldWords(answer));
     const end = () => drop(socket);
     tellThen(logger, options.tellAgent, socket.data, asked, answer, write, end);
   }

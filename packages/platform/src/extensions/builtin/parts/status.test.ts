@@ -467,9 +467,7 @@ const EVERYTHING: Partial<WerftStatusStore> = {
     ...STOPPED,
     {
       error: {
-        ...agentError("PACKAGES_OFF", {
-          fill: { host: "left-pad-refused" } as never,
-        }),
+        ...agentError("PACKAGES_OFF"),
         message: "left-pad-refused",
         id: "e_00000003",
       },
@@ -591,7 +589,7 @@ describe("[보안] who is told what of an agent's standing", () => {
       const [all, one] = [JSON.stringify(said), args.error === undefined];
       expect(all.includes("told.example")).toBe(one);
       expect(all).not.toContain("hidden.example");
-      expect(all).toContain("connect to an address not named here: the");
+      expect(all).toContain("a connection to an address not named here, so");
       expect(all).toContain('"address_request_now":{"state":"waiting"}');
       expect(all.includes('{"address":"told.example:443"')).toBe(one);
     }

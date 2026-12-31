@@ -17,6 +17,7 @@ import {
   agentErrorJson,
 } from "@werft-ai/contracts/agent-error";
 import { sha256Hex } from "@werft-ai/system/mcp-confirm";
+import { fetchReadingRefusals } from "./mcp-failures.ts";
 import type { FileContent } from "./mcp-files.ts";
 
 /** The revision in which a server asks by answering a call with a question. */
@@ -57,28 +58,6 @@ export type McpAskHost = {
  */
 export const wantsToAsk = (error: unknown) =>
   error instanceof McpError && error.code === MISSING_CLIENT_CAPABILITY;
-
-/**
- * `fetch` for the SDK's transport, which reads a JSON-RPC error only from a
- * 200: one that came as a 400 is handed on as one, so its code is kept.
- */
-export async function fetchReadingRefusals(
-  url: string | URL,
-  init?: RequestInit,
-): Promise<Response> {
-  const response = await fetch(url, init);
-  if (response.status !== 400) return response;
-  const body = await response.text();
-  let refusal: unknown;
-  try {
-    refusal = JSON.parse(body);
-  } catch {
-    // Not JSON: the refusal of something on the way.
-  }
-  return isJSONRPCErrorResponse(refusal)
-    ? Response.json(refusal)
-    : new Response(body, { status: 400, headers: response.headers });
-}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

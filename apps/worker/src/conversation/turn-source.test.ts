@@ -4,6 +4,10 @@ import {
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
 } from "@werft-ai/contracts";
+import {
+  agentError,
+  READS_ERROR_TYPE_HEADER,
+} from "@werft-ai/contracts/agent-error";
 import { isRetryable } from "@werft-ai/runtime-core";
 import { type FetchLike, HttpConversationTurnSource } from "./turn-source.ts";
 
@@ -37,8 +41,10 @@ function source(answer: (path: string, body: unknown) => Response) {
     authorization: string | null;
     body: unknown;
   }> = [];
+  const sent: Headers[] = [];
   const fetch: FetchLike = async (url, init) => {
     const body = JSON.parse(String(init.body));
+    sent.push(new Headers(init.headers));
     calls.push({
       url,
       authorization: new Headers(init.headers).get("authorization"),
@@ -48,6 +54,7 @@ function source(answer: (path: string, body: unknown) => Response) {
   };
   return {
     calls,
+    sent,
     source: new HttpConversationTurnSource({
       baseUrl: "http://api:3000/",
       token: BEARER,
@@ -434,6 +441,20 @@ describe("what the runtime asks the control host again", () => {
     const error = await failureOf(s.next(live));
     expect(error).toMatchObject({ status: 503, code: "storage_unavailable" });
     expect(isRetryable(error)).toBe(true);
+  });
+
+  test("a tool's call says that this runtime reads an error's `type`, and keeps it", async () => {
+    const answered = {
+      outcome: "refused",
+      reason: "not_found",
+      error: agentError("THREAD_NOT_READ"),
+    } as const;
+    const { source: s, sent } = source(() => Response.json(answered));
+    expect(await s.readTool(turn, { tool: "read_turns" }, live)).toEqual(
+      answered,
+    );
+    expect(answered.error.type).toBeString();
+    expect(sent[0]?.get(READS_ERROR_TYPE_HEADER)).toBe("1");
   });
 
   test("a tool's refusal for a reason this runtime does not know is still that refusal", async () => {

@@ -155,7 +155,7 @@ describe("what was stopped, judged again now", () => {
         retryAfter: new Date(retryAfter).toISOString(),
       });
     const now = Date.now();
-    await told(agentError("PACKAGES_OFF", { fill: { why: "it is off" } }), []);
+    await told(agentError("PACKAGES_OFF"), []);
     await told(ages(now + day), ["left-pad", "9.9.9"], new Date(now - 1_000));
     await told(ages(now - day), ["left-pad", "9.9.8"], new Date(now - 2_000));
     await told(

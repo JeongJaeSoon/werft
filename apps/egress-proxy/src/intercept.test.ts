@@ -465,7 +465,7 @@ async function ask(request: string): Promise<string> {
 const refusal = (error: AgentError) => {
   // As the sockets here read it: a character a byte.
   const body = Buffer.from(`${agentErrorJson(error)}\n`).toString("latin1");
-  return `HTTP/1.1 403 Forbidden\r\ncontent-type: application/json; charset=utf-8\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`;
+  return `HTTP/1.1 403 Blocked by Werft\r\ncontent-type: application/json; charset=utf-8\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`;
 };
 const host = "api.example.com";
 const notAllowed = (method: string) =>
@@ -564,7 +564,9 @@ describe("a tunnel to an API connection's address", () => {
         { kind: "block", methods: null, path_patterns: [] },
       ],
     };
-    expect(await ask(post("/v1/items"))).toStartWith("HTTP/1.1 403 Forbidden");
+    expect(await ask(post("/v1/items"))).toStartWith(
+      "HTTP/1.1 403 Blocked by Werft",
+    );
     expect(authority.asked).toHaveLength(2);
   });
 
@@ -607,8 +609,7 @@ describe("a tunnel to an API connection's address", () => {
     });
     expect(await ask(withStandIn("/"))).toBe(
       refusal(
-        agentError("CONNECTION_KEY_NOT_USED", {
-          next: "fix_call",
+        agentError("CONNECTION_KEY_NOT_FOR_THIS", {
           fill: {
             host,
             why: "this address takes only the key Werft gave the session",
@@ -1304,7 +1305,7 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       "GET /secret HTTP/1.1\r\nhost: other.example.com\r\n\r\n",
     );
     socket.destroy();
-    expect(answer).toStartWith("HTTP/1.1 502 Bad Gateway\r\n");
+    expect(answer).toStartWith("HTTP/1.1 502 Could not connect\r\n");
     expect(answer).toContain('"code":"address_certificate_unverified"');
     expect(received).toEqual([]);
   });
@@ -1459,7 +1460,7 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       // No certificate is signed for this host at all: not to be asked again.
       authority.leaf = () => ({ status: 400 });
       const refused = await tunnel("api.example.com:443", fresh);
-      expect(refused.answer).toStartWith("HTTP/1.1 403 Forbidden\r\n");
+      expect(refused.answer).toStartWith("HTTP/1.1 403 Blocked by Werft\r\n");
       expect(refused.answer).toContain('"code":"address_not_readable"');
     } finally {
       fresh.stop();

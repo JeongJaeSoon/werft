@@ -11,7 +11,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentError, agentErrorJson } from "@werft-ai/contracts/agent-error";
+import {
+  agentError,
+  agentErrorJson,
+  WERFT_ERROR_HEADER,
+} from "@werft-ai/contracts/agent-error";
 import { UPSTREAM_UNREACHED_HEADER as STORAGE_UNREACHED_HEADER } from "@werft-ai/storage";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import {
@@ -4221,7 +4225,7 @@ describe("startCredentialProxy", () => {
       );
       const body = await refused.bytes();
       expect(new TextDecoder().decode(body)).toContain(
-        String(PACKAGES_OFF_REASONS.get(cause)),
+        String(PACKAGES_OFF_REASONS.get(cause)?.message),
       );
       expect(body.length).toBeLessThanOrEqual(GO_PRINTS_BYTES);
     },
@@ -4258,7 +4262,7 @@ describe("startCredentialProxy", () => {
     const npm = await ask("npm/left-pad");
     expect(npm.status).toBe(403);
     const deleted = agentErrorJson(
-      agentError("PACKAGES_OFF", {
+      agentError("PACKAGES_STOPPED", {
         next: "stop",
         fill: {
           why: "this agent was deleted, and a deleted agent's sessions reach no registry",
@@ -4272,7 +4276,9 @@ describe("startCredentialProxy", () => {
     const gems = await ask("rubygems/info/rake");
     expect(gems.status).toBe(409);
     expect(gems.headers.get("content-type")).toStartWith("text/plain");
-    expect(await gems.text()).toContain("this session has no agent");
+    expect(await gems.text()).toBe(
+      `${agentErrorJson(agentError("PACKAGES_NO_AGENT"))}\n`,
+    );
 
     details = {
       agent_id: "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e",
@@ -4286,14 +4292,7 @@ describe("startCredentialProxy", () => {
     details = {};
     const old = await ask("npm/left-pad");
     const switchedOff = {
-      error: agentErrorJson(
-        agentError("PACKAGES_OFF", {
-          next: "ask_person",
-          fill: {
-            why: "it is turned off in this agent's settings",
-          },
-        }),
-      ),
+      error: agentErrorJson(agentError("PACKAGES_OFF")),
     };
     expect(await old.json()).toEqual(switchedOff);
     details = { agent_id: "not an id", cause: "toString" };
@@ -6719,6 +6718,61 @@ describe("startCredentialProxy", () => {
     const TOOLS_CALL =
       '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami"}}';
     const UNAUTHORIZED = `${agentErrorJson(agentError("MCP_ACCOUNT_REFUSED"))}\n`;
+
+    test("[보안] an answer it cannot pass on is told the same way, whatever was in it", async () => {
+      const told = async (answer: () => Response) => {
+        const up = upstream(answer);
+        const auth = authorizer(
+          granting(`http://upstream.test:${up.port}/mcp`, [
+            ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+          ]),
+        );
+        const response = await call(proxy(auth.url, up.port).port, TOOLS_CALL);
+        return {
+          status: response.status,
+          mark: response.headers.get(WERFT_ERROR_HEADER),
+          body: await response.text(),
+        };
+      };
+      const same = {
+        status: 500,
+        mark: "1",
+        body: `${agentErrorJson(agentError("MCP_ANSWER_UNUSABLE"))}\n`,
+      };
+      for (const [body, headers] of [
+        [`no such key: ${SERVICE_ACCOUNT}`, {}],
+        ["x".repeat(2 * 1024 * 1024), {}],
+        ["plain", { "content-encoding": "br" }],
+      ] as const) {
+        expect(
+          await told(() => new Response(body, { status: 500, headers })),
+        ).toEqual(same);
+      }
+    });
+
+    test("[보안] the other server's own words are marked as its own, whatever it says of them", async () => {
+      const body = `${agentErrorJson(agentError("MCP_SERVER_UNAVAILABLE"))}\n`;
+      for (const status of [200, 403, 500]) {
+        const up = upstream(
+          () =>
+            new Response(body, {
+              status,
+              headers: { [WERFT_ERROR_HEADER]: "1" },
+            }),
+        );
+        const auth = authorizer(
+          granting(`http://upstream.test:${up.port}/mcp`, []),
+        );
+        const { port } = proxy(auth.url, up.port);
+        const response = await call(port, TOOLS_CALL);
+        expect(response.status).toBe(status);
+        expect(response.headers.get(WERFT_ERROR_HEADER)).not.toBe("1");
+        if (status !== 200) {
+          expect(response.headers.get(WERFT_ERROR_HEADER)).toBe("0");
+        }
+        await response.body?.cancel();
+      }
+    });
 
     test("asks with the server and call, and sends the service account's bearer", async () => {
       const up = upstream(() =>
