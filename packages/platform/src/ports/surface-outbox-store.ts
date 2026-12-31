@@ -901,11 +901,7 @@ export type SurfaceAfterTurnReply = SurfaceLinkedTurnTarget & {
   resultSequence: number;
   /** The ending result's event id: where the next page starts. */
   resultId: string;
-  /**
-   * `ended` with no background work left, `running` for what could not wait
-   * though some was, `last` for the last words of work that ended without
-   * another answer.
-   */
+  /** No work is left, some is, or it ended and these were the last words. */
   telling: "ended" | "running" | "last";
   /**
    * The top-level assistant and tool_use payloads after the previous such
@@ -1330,8 +1326,7 @@ export interface SurfaceOutboxStore {
    * What engines said after their turns ended, in threads that still hear
    * of turns, that has no follow-up row (`slackAfterTurnDedupeKey`), oldest
    * first; with `after` (a `resultId`), only those past it, so a page of
-   * answers with nothing to say is passed. News given while background work
-   * still runs is none of them, unless it could not wait.
+   * answers with nothing to say is passed. News on the way is not among them.
    */
   afterTurnReplies(
     limit: number,
