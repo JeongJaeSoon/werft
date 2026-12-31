@@ -72,7 +72,6 @@ const EVERY = [
 
 /** The demo with the workspace's Slack connected: its record has no such answers. */
 function withSlackConnected() {
-  const fixtures = structuredClone(DEMO_FIXTURES);
   const slack = "/v1/workspaces/00000000-0000-4000-8000-000000000002/slack";
   const at = "2026-12-15T00:12:00.000Z";
   const console = "https://console.example.test";
@@ -145,9 +144,10 @@ function withSlackConnected() {
       events_url_template: `${console}/v1/slack/events/{agent_id}`,
     },
   };
+  const responses = { ...DEMO_FIXTURES.responses };
   for (const [path, json] of Object.entries(answers))
-    fixtures.responses[path] = { status: 200, json };
-  return fixtures;
+    responses[path] = { status: 200, json };
+  return { ...DEMO_FIXTURES, responses };
 }
 
 let site: Console;
