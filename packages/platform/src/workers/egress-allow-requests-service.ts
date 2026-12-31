@@ -289,10 +289,14 @@ export function createEgressAllowRequestService(
       return { items: page.items, next_cursor: page.nextCursor };
     },
 
-    /** The workspace's open (or closed) requests: owners. */
+    /**
+     * The workspace's open (or closed) requests: owners. The days each was
+     * refused on are those of the reader's `timeZone`; UTC's without it.
+     */
     async list(
       caller: Caller,
       query: ListEgressAllowRequestsQuery,
+      { timeZone }: { timeZone?: string } = {},
     ): Promise<ListEgressAllowRequestsResponse> {
       const change = await manager(caller);
       const page = await store.list({
@@ -301,6 +305,7 @@ export function createEgressAllowRequestService(
         state: query.state,
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         limit: query.limit,
+        ...(timeZone === undefined ? {} : { timeZone }),
       });
       if (page === null) throw NOT_FOUND();
       return {

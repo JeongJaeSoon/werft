@@ -73,12 +73,17 @@ type RequestRow = {
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
-/** Its UTC date, as every line of an address is dated. */
-const dateOf = (value: Date) => iso(value).slice(0, 10);
+/** Its date in the zone: in UTC, as every line of an address is dated. */
+const dateOf = (value: Date, timeZone = "UTC") =>
+  value.toLocaleDateString("sv-SE", { timeZone });
 
-const datesOf = (first: Date | undefined, last: Date | undefined) => ({
-  ...(first && { first_denied_on: dateOf(first) }),
-  ...(last && { last_denied_on: dateOf(last) }),
+const datesOf = (
+  first: Date | undefined,
+  last: Date | undefined,
+  timeZone: string | undefined,
+) => ({
+  ...(first && { first_denied_on: dateOf(first, timeZone) }),
+  ...(last && { last_denied_on: dateOf(last, timeZone) }),
 });
 
 /** A refusal inside a transaction: whatever it wrote is rolled back. */
@@ -122,6 +127,7 @@ async function readRequests(
     where: SQL;
     asker?: Asker;
     limit: number;
+    timeZone?: string | undefined;
   },
 ): Promise<{ items: EgressAllowRequest[]; rows: RequestRow[] }> {
   const { asker } = input;
@@ -259,6 +265,7 @@ async function readRequests(
           ...datesOf(
             refusalsOf.get(ask)?.first,
             ask.lastIsOwn ? ask.lastDeniedAt : undefined,
+            input.timeZone,
           ),
           ...(turnsOfAsk.get(ask) === undefined
             ? {}
@@ -839,6 +846,7 @@ export function createEgressAllowRequestStoreWith(
         where,
         ...(asker === undefined ? {} : { asker }),
         limit: input.limit + 1,
+        timeZone: input.timeZone,
       });
       const last = rows[input.limit - 1];
       const [open] = await db

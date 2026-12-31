@@ -613,6 +613,7 @@ describe("conversation turns over the memory queue", () => {
           tasks_read_files: true,
           draft_unclear_tasks: true,
           reply_calls_asker: true,
+          tasks_keep_times: true,
           scheduled_work_tools: ["scheduled_work"],
           handoff_tools: [HANDS_ON],
           ...(followUps === undefined
@@ -661,9 +662,13 @@ describe("conversation turns over the memory queue", () => {
     expect((await taken(["tasks_read_files"], tools)).tasks_read_files).toBe(
       true,
     );
-    // Nor that an unclear task is drafted, or that its question calls who
-    // asked, to a runtime that takes all but it.
-    for (const field of ["draft_unclear_tasks", "reply_calls_asker"] as const) {
+    // Nor that an unclear task is drafted, that its question calls who asked,
+    // or that its tasks keep a time, to a runtime that takes all but it.
+    for (const field of [
+      "draft_unclear_tasks",
+      "reply_calls_asker",
+      "tasks_keep_times",
+    ] as const) {
       expect(
         await taken(
           CONVERSATION_TURN_TAKES.filter((take) => take !== field),

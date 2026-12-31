@@ -274,6 +274,7 @@ describe("a mention's conversation turn", () => {
       place: "channel" | "dm",
       waking?: typeof FOLLOW_UP_WAKING,
       botScopes: readonly string[] = [],
+      managingTeam: string | null = "team-1",
     ) =>
       createMentionConversationTurns({
         ...(waking === undefined ? {} : { waking }),
@@ -299,6 +300,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
+            agent: { managing_team_id: managingTeam },
             active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
@@ -400,6 +402,17 @@ describe("a mention's conversation turn", () => {
     ).toEqual([
       [["read_channel", "search_channels"], undefined],
       [["read_channel"], true],
+    ]);
+
+    // Its tasks keep a time only for the assistant, which no team manages.
+    queuedTurns.length = 0;
+    for (const team of ["team-1", null]) {
+      const dm = mentionsIn("dm", undefined, [], team);
+      await dm.start(mention as never, async () => {});
+    }
+    expect(queuedTurns.map((turn) => turn.tasks_keep_times)).toEqual([
+      undefined,
+      true,
     ]);
   });
 });

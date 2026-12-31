@@ -49,7 +49,8 @@ export const egressAllowRequestAgentSchema = z
     requested_by: personSchema.nullable(),
     note: z.string().nullable(),
     /**
-     * UTC dates, from the agent's refused destination when it asked. An
+     * UTC dates, or in the workspace's list those of the zone the reader names
+     * (`TIME_ZONE_HEADER`), from the agent's refused destination when it asked. An
      * agent's manager reads, as of the methods below, only those since its
      * present managing team came to it, left out when none is kept.
      */

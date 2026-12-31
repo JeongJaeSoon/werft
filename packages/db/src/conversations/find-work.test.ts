@@ -33,6 +33,7 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import { addTurnSources } from "./answer-posts.ts";
@@ -166,6 +167,34 @@ describe("an agent finds its own work", () => {
         [sessionId],
       )
     ).rows[0]?.id ?? null;
+
+  /** Its last turn called these tools, each a name and how it ended. */
+  async function used(
+    id: string,
+    calls: readonly (readonly [string, string])[],
+  ) {
+    for (const [name, outcome] of calls) {
+      const [event] = await db
+        .insert(schema.events)
+        .values({
+          sessionId: id,
+          turnId: await lastTurn(id),
+          type: "tool_use",
+          payload: {},
+        } as never)
+        .returning({ id: schema.events.id });
+      await db.insert(schema.toolCalls).values({
+        useEventId: event?.id as number,
+        ord: 1,
+        sessionId: id,
+        attemptKey: "",
+        name,
+        outcome,
+        at: new Date(),
+        createdAt: new Date(),
+      });
+    }
+  }
 
   /** Its last turn was refused `host`, and someone asked to have it allowed. */
   async function refused(
@@ -563,6 +592,18 @@ describe("an agent finds its own work", () => {
     ]);
     expect(rest.get(stopped)?.addressRequests).toHaveLength(1);
     expect(rest.get(stopped)?.statusOnly).toBeUndefined();
+    // So is a tool that failed in it.
+    const failing = await work({ title: said, request: "" });
+    await db
+      .update(schema.turns)
+      .set({ message: "" })
+      .where(eq(schema.turns.sessionId, failing));
+    const failingNow = async () =>
+      (await search({})).find((one) => one.id === failing);
+    expect((await failingNow())?.statusOnly).toBe(true);
+    await used(failing, [["Read", "failed"]]);
+    expect((await failingNow())?.failedCalls).toHaveLength(1);
+    expect((await failingNow())?.statusOnly).toBeUndefined();
     // Read in detail, its steps are words too.
     const working = { title: said, answer: "a look", ended: "running" };
     const id = await work({ ...working, request: "" });
@@ -1132,7 +1173,11 @@ describe("an agent finds its own work", () => {
       .update(schema.sessions)
       .set({ admissionState: "paused", pauseReason: "awaiting_input" })
       .where(eq(schema.sessions.id, id));
+    // What its thread is told of a message that comes meanwhile.
+    const waits = () => createPostgresBoundReplyStore(db).waitsForPerson(id);
+    expect(await waits()).toBe(false);
     await asksFor("permission", { tool: "Bash", input: { command: "ls" } }, 2);
+    expect(await waits()).toBe(true);
     const question = { questions: [{ question: "Which of the two?" }] };
     await asksFor("question", question, 1);
     const told = async (place: WorkPlace): Promise<unknown[]> => {
@@ -1476,6 +1521,47 @@ describe("an agent finds its own work", () => {
         text: "I looked at the ledger.",
       }),
     ]);
+  });
+
+  test("[보안] the tools that failed in it, listed and read alike, and none of a turn whose words are gone or of a work told without words", async () => {
+    const failedIn = async (id: string, place = inPublic()) => {
+      const listed = (await search({}, place)).find((one) => one.id === id);
+      const read = await finder().read(place, id);
+      expect(read?.failedCalls).toEqual(listed?.failedCalls as never);
+      return listed?.failedCalls;
+    };
+
+    const id = await work();
+    expect(await failedIn(id)).toEqual([]);
+    await used(id, [
+      ["Read", "failed"],
+      ["Bash", "failed"],
+      ["Read", "failed"],
+      ["Grep", "ok"],
+      ["Glob", "unknown"],
+    ]);
+    expect(await failedIn(id)).toEqual([
+      { tool: "Read", times: 2 },
+      { tool: "Bash", times: 1 },
+    ]);
+    // Archived, a call says no more of which turn it was made in.
+    await client.query("DELETE FROM events WHERE session_id = $1", [id]);
+    expect(await failedIn(id)).toEqual([{ tool: null, times: 3 }]);
+
+    const ts = "1700000900.000100";
+    const direct = [{ team_id: TEAM, channel_id: PUBLIC, ts }];
+    const gone = await work({ sources: { direct, inherited: [] } });
+    await used(gone, [["Read", "failed"]]);
+    expect(await failedIn(gone)).toHaveLength(1);
+    await deleted(ts);
+    expect(await failedIn(gone)).toEqual([]);
+
+    const wordless = await work({
+      session: { closedToGuests: true, toldChannelIds: ["C0OTHER"] },
+    });
+    await used(wordless, [["Read", "failed"]]);
+    expect(await failedIn(wordless)).toEqual([]);
+    expect(await failedIn(wordless, inDm())).toHaveLength(1);
   });
 
   test("its newest thirty steps, read from just before them, or past those archived", async () => {

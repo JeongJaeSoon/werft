@@ -133,6 +133,7 @@ describe("HttpConversationTurnSource", () => {
           "tasks_read_files",
           "draft_unclear_tasks",
           "reply_calls_asker",
+          "tasks_keep_times",
           "instructions_notice",
           "instructions_bytes",
           "hide_ask",

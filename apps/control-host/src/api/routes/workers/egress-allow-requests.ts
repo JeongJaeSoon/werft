@@ -19,7 +19,12 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams, requireQuery } from "../errors.ts";
+import {
+  mapped,
+  requestTimeZone,
+  requireParams,
+  requireQuery,
+} from "../errors.ts";
 
 export function registerEgressAllowRequestRoutes(
   router: ApiRouter,
@@ -57,7 +62,9 @@ export function registerEgressAllowRequestRoutes(
 
   apiRoute(router, "listEgressAllowRequests", async (context) => {
     const query = requireQuery(context, listEgressAllowRequestsQuerySchema);
-    const page = await mapped(() => service.list(context.get("caller"), query));
+    const page = await mapped(() =>
+      service.list(context.get("caller"), query, requestTimeZone(context)),
+    );
     return jsonWithSchema(context, listEgressAllowRequestsResponseSchema, page);
   });
 

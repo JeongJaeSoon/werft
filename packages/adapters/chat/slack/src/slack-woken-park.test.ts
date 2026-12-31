@@ -49,6 +49,9 @@ type Thread = {
   audience?: Record<string, unknown>;
   boundReplies?: Record<string, unknown>;
   slack?: Record<string, unknown>;
+  allowedBots?: string[];
+  /** What each post delivered, in turn, says otherwise. */
+  posts?: Record<string, unknown>[];
 };
 
 /** A linked person's mention in the bound thread of parked work. */
@@ -96,7 +99,7 @@ async function mention(
         identity: { id: "id", revision: 1 },
         installationId: "inst",
         botUserId: BOT,
-        allowedBotUserIds: [],
+        allowedBotUserIds: thread.allowedBots ?? [],
         werftBotUserIds: [],
       }),
     },
@@ -171,6 +174,7 @@ async function mention(
       progressShown: async () => false,
       repliedQuestion: () => Promise.resolve(null),
       stoppedWork: async () => parked,
+      waitsForPerson: async () => false,
       hiddenWork: async () => null,
       hiddenByAdmin: async () => null,
       heldSince: async () => null,
@@ -185,32 +189,43 @@ async function mention(
       work: async () => "open",
       ...thread.boundReplies,
     },
+    botTalk: {
+      facts: async () => ({
+        now: new Date(),
+        lastSequence: 2,
+        talkSince: null,
+        turns: [],
+      }),
+    },
     notices: memory.sink,
     logger: { info: () => {}, warn: () => {} },
     connectUrl: "https://werft.example/connect",
     agentsUrl: "",
   } as never);
-  await handler({
-    id: "row-1",
-    eventId: "Ev1",
-    appId: "A1",
-    teamId: "T1",
-    agentId: "agent",
-    workspaceId: "ws",
-    slackAppId: "sa",
-    attempts: 1,
-    payload: {
-      event: {
-        type: "message",
-        channel: "C1",
-        channel_type: "channel",
-        ts: "2.0",
-        thread_ts: "1.0",
-        user: "U1",
-        text: `<@${BOT}> go on`,
+  for (const post of thread.posts ?? [{}]) {
+    await handler({
+      id: "row-1",
+      eventId: "Ev1",
+      appId: "A1",
+      teamId: "T1",
+      agentId: "agent",
+      workspaceId: "ws",
+      slackAppId: "sa",
+      attempts: 1,
+      payload: {
+        event: {
+          type: "message",
+          channel: "C1",
+          channel_type: "channel",
+          ts: "2.0",
+          thread_ts: "1.0",
+          user: "U1",
+          text: `<@${BOT}> go on`,
+          ...post,
+        },
       },
-    },
-  } as unknown as SurfaceInboundClaim);
+    } as unknown as SurfaceInboundClaim);
+  }
   return {
     sent,
     kept: memory.notices.filter(
@@ -236,6 +251,55 @@ describe("a person's mention in the thread of work parked for an answer", () => 
     expect(sent).toHaveLength(1);
     expect(kept).toEqual([]);
   });
+});
+
+describe("a person's mention in the thread of work whose request is still up", () => {
+  const asked = (waits: boolean, thread: Thread = {}) =>
+    mention(
+      {},
+      {
+        ...thread,
+        boundReplies: {
+          stoppedWork: () => Promise.resolve(null),
+          waitsForPerson: () => Promise.resolve(waits),
+        },
+      },
+    );
+
+  test("is kept as its next turn, and they alone are told at once that it waits", () =>
+    asked(true).then(({ sent, notices }) => {
+      expect(sent).toHaveLength(1);
+      expect(notices).toMatchObject([
+        { notice: { message: "workWaitsInputHeld" }, slackUserId: "U1" },
+      ]);
+    }));
+
+  test("is told once for each post, however often the post is delivered", () =>
+    asked(true, { posts: [{}, {}, { ts: "3.0" }] }).then(({ notices }) => {
+      expect(notices.map(({ onceKey }) => onceKey)).toEqual([
+        "inst:C1:1.0:U1:work_waits:2.0",
+        "inst:C1:1.0:U1:work_waits:3.0",
+      ]);
+    }));
+
+  test("written by an allowed bot, is kept and tells it nothing", () =>
+    asked(true, {
+      allowedBots: ["U1"],
+      posts: [{ bot_id: "B1" }],
+      slack: {
+        userInfo: () =>
+          Promise.resolve({ id: "U1", team_id: "T1", is_bot: true }),
+      },
+    }).then(({ sent, notices }) => {
+      expect(sent).toHaveLength(1);
+      expect(notices).toEqual([]);
+    }));
+
+  test("is told nothing where the work waits for nobody", () =>
+    asked(false).then(({ sent, notices }) => {
+      expect(sent).toHaveLength(1);
+      expect(notices).toEqual([]);
+    }));
 });
 
 describe("a person's mention that carries the replies a stop left unheard", () => {

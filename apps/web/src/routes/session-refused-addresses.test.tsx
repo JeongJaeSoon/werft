@@ -7,6 +7,7 @@ import {
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { json, me } from "../test-support/fake-api.ts";
+import { pacesOf } from "../test-support/paces.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { refusedTodo } from "./network-access-rules.tsx";
 
@@ -187,6 +188,26 @@ describe("세션 화면: 답 아래의 막힌 주소", () => {
       api.calls.find(({ method, path }) => method === "POST" && path === ASKS)
         ?.body,
     ).toEqual({ host: "docs.example.com", port: 443 });
+  });
+
+  test("열린 요청이 있는 동안만 다시 읽어, 오너가 거절하면 새로 읽지 않아도 바뀐다", async () => {
+    let request = asked("open");
+    const {
+      services: { queryClient },
+    } = open(() => [line({ request, action: null })]);
+    const under = await section();
+    expect(within(under).getByText("요청함")).toBeTruthy();
+    const paces = () => pacesOf(queryClient, "by-turn");
+    expect(paces()).toEqual([10_000]);
+
+    request = asked("returned", "사내 문서로 하세요");
+    // As the interval does.
+    void queryClient.refetchQueries({
+      predicate: ({ queryKey }) => queryKey.includes("by-turn"),
+    });
+    expect(await within(under).findByText("거절")).toBeTruthy();
+    expect(within(under).getByText(/사내 문서로 하세요/)).toBeTruthy();
+    expect(paces()).toEqual([false]);
   });
 
   test("다른 사람이 먼저 요청했으면 메모 없이 함께 요청한다", async () => {
