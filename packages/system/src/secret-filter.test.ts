@@ -874,6 +874,40 @@ describe("the time of a direct search", () => {
   });
 });
 
+describe("the start of a process", () => {
+  // Preparing all the rules takes a worker as long as the rest of its start.
+  test("prepares them all for its first long text, and not for its log lines", () => {
+    // In a process of its own: the tests share one, where they are prepared.
+    const { stdout } = Bun.spawnSync(
+      [
+        process.execPath,
+        "-e",
+        `const { Filter } = await import("@94soon/secret-filter");
+        const { WERFT_RULES } = await import("./secret-rules.ts");
+        const { logRecord } = await import("./log-record.ts");
+        const { findSecrets } = await import("./secret-filter.ts");
+        const { find } = Filter.prototype;
+        const searched = [];
+        Filter.prototype.find = function (text, options) {
+          searched.push(text === WERFT_RULES ? "rules" : text.length > 4096 ? "long" : "short");
+          return find.call(this, text, options);
+        };
+        logRecord({ at: new Date(), level: "info", message: "worker.claimed" });
+        findSecrets("word ".repeat(2000), "answer");
+        findSecrets("word ".repeat(2000), "answer");
+        console.log(JSON.stringify(searched));`,
+      ],
+      { cwd: import.meta.dir },
+    );
+    expect(JSON.parse(stdout.toString())).toEqual([
+      "short",
+      "rules",
+      "long",
+      "long",
+    ]);
+  });
+});
+
 describe("a search with no answer", () => {
   test("throws, and never reads as nothing found", () => {
     const large = "a ".repeat(17 * 1024 * 1024);
