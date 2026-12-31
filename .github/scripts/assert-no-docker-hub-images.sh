@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Fails when a Docker daemon holds an image from Docker Hub: CI pulls those
-# from its ghcr.io mirror (ci-image-mirror.yml). It looks at what
+# from the publisher's other registry, or from its ghcr.io mirror where there
+# is none. It looks at what
 # was actually pulled, so it catches a Docker Hub pull however it was made —
 # a service, a `docker run` in a step, or a suite calling the Engine API with
 # a name no static check recognizes.
 #
-# The rule is "not Docker Hub", not "only the mirror": the runner image ships
+# The rule is "not Docker Hub", not a list of registries: the runner image ships
 # images of its own (ghcr.io/github/..., ghcr.io/dependabot/...) that no step
 # pulled.
 #
@@ -17,7 +18,7 @@ set -euo pipefail
 # Judged by where each image was pulled from, i.e. its RepoDigests. An image
 # built on the daemon has none and is skipped. What it was built FROM is not
 # reliably listed (BuildKit need not register the base as an image), so a
-# build step must name its base by a mirror reference itself.
+# build step must name its base by a listed reference itself.
 #
 # Assignments, so a daemon that cannot answer fails here rather than
 # reading as an empty, clean list.
@@ -43,7 +44,7 @@ while IFS= read -r pulled; do
     *) continue ;;
     esac
   fi
-  echo "::error::${repository} came from Docker Hub; mirror it in ci-image-mirror.yml and pull it from there"
+  echo "::error::${repository} came from Docker Hub; name it by its publisher's other registry or the CI mirror"
   failed=1
 done <<<"$listing"
 exit "$failed"
