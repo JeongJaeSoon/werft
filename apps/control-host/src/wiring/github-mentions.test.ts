@@ -12,7 +12,9 @@ import type { SessionId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   agentWaits,
+  createPostgresWorkspaceEmergencyStopStore,
   type Database,
+  githubApps,
   githubMentionReads,
   githubMentions,
   githubWork,
@@ -24,7 +26,7 @@ import {
   turns,
   workspaceMcpServers,
 } from "@werft-ai/db";
-import { idOf } from "@werft-ai/db/testing/people";
+import { idOf, person } from "@werft-ai/db/testing/people";
 import { armedWait } from "@werft-ai/db/testing/waits";
 import type { MentionJudged } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -139,6 +141,12 @@ async function ended(sessionId: string | null | undefined) {
     result: UNPOSTED,
   });
   await world.work();
+}
+
+/** An owner hides the conversation from everyone. */
+async function hides(sessionId: SessionId) {
+  const owner = await person(db, world.workspaceId, "owner");
+  await hidingBy(db, world.workspaceId, owner).hide(sessionId);
 }
 
 /** A pull request of a session whose first turn is over. */
@@ -381,12 +389,28 @@ describe("a pull request a session has", () => {
   test("a hidden session is met with silence", async () => {
     const sessionId = await held();
     world.judges(routes());
-    await hidingBy(db, world.workspaceId, teammate.caller).hide(sessionId);
+    await hides(sessionId);
     world.github.comments(PULL, await world.writer(), `${CALL} fix it`);
     expect(await world.look()).toMatchObject({ outcome: "session_hidden" });
     expect(posted()).toEqual([]);
     expect(world.github.seen).toEqual([]);
     expect(world.asked).toEqual([]);
+  });
+
+  test("one hidden while the model is asked takes no turn, and nothing is said", async () => {
+    const sessionId = await held();
+    world.judges(async () => {
+      await hides(sessionId);
+      return routes();
+    });
+    world.github.comments(PULL, teammate, `${CALL} fix it`);
+    await world.look();
+    await world.work();
+    expect(await world.turnsOf(sessionId)).toHaveLength(1);
+    expect(await world.mentionsOf()).toMatchObject([
+      { outcome: "session_hidden" },
+    ]);
+    expect(posted()).toEqual([]);
   });
 
   test("one that is stopped says so, and takes nothing", async () => {
@@ -1274,6 +1298,66 @@ describe("one text, one work", () => {
     expect(await world.look()).toBeUndefined();
   });
 
+  test("nor is an issue from before then, once someone comments on it", async () => {
+    world.judges(spawns());
+    // GitHub moves an issue's time of change with each comment on it.
+    world.github.opens(ISSUE + 1, teammate, {
+      onPullRequest: false,
+      body: `${CALL} fix this`,
+      createdAt: new Date(Date.now() - 30 * 24 * HOUR),
+      updatedAt: new Date(),
+    });
+    expect(await world.look()).toBeUndefined();
+    await expectNothingDone();
+  });
+
+  test("ended once, it keeps how it ended and is recorded once", async () => {
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    await world.read();
+    const [mention] = await world.store.due(1);
+    if (mention === undefined) throw new Error("no call");
+    await world.store.settle(mention, "failed");
+    await world.store.settle(mention, "answered");
+    expect(await world.mentionsOf()).toMatchObject([{ outcome: "failed" }]);
+    expect(await receiptsOf()).toHaveLength(1);
+  });
+
+  test("the App of another workspace takes no call here", async () => {
+    world.judges(spawns());
+    const other = await mentionWorld(db);
+    await db
+      .update(githubApps)
+      .set({ workspaceId: other.workspaceId, appId: 8 })
+      .where(eq(githubApps.id, world.connectionId));
+    await world.read();
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    expect(await world.look()).toBeUndefined();
+    await expectNothingDone();
+  });
+
+  test("while the workspace is stopped a call taken in before waits, and is worked on after", async () => {
+    world.judges(spawns());
+    world.github.comments(PULL, teammate, `${CALL} look`);
+    await world.read();
+    const principal = await person(db, world.workspaceId, "owner");
+    const at = {
+      workspaceId: world.workspaceId,
+      principal,
+      actorUserId: idOf(principal),
+      reason: "Looking into it",
+    };
+    const stops = createPostgresWorkspaceEmergencyStopStore(db);
+    await stops.stop(at);
+    for (let tries = 0; tries < 10; tries += 1) await world.work();
+    expect(await world.mentionsOf()).toMatchObject([
+      { state: "received", attempts: 0 },
+    ]);
+    await expectNothingDone();
+    await stops.reenable(at);
+    await world.work();
+    expect(await world.mentionsOf()).toMatchObject([{ state: "working" }]);
+  });
+
   test("one deleted before it was worked on is let go", async () => {
     world.judges(spawns());
     const comment = world.github.comments(
@@ -1504,6 +1588,48 @@ describe("the answer", () => {
     );
     expect(posted()).toEqual([]);
   });
+
+  test.each([
+    [
+      "its agent works on the repository no more",
+      "repository_not_allowed",
+      () => world.worksOnRepositories(world.agentId, []),
+    ],
+    [
+      "the workspace works on the repository no more",
+      "repository_not_allowed",
+      () => world.allows([]),
+    ],
+    [
+      "the message its session came from is deleted",
+      "session_stopped",
+      (sessionId: SessionId) =>
+        db
+          .update(sessionRows)
+          .set({ sourceDeletedAt: new Date() })
+          .where(eq(sessionRows.id, sessionId)),
+    ],
+  ] as const)(
+    "once %s, nothing is written, by the agent or for its turn",
+    async (_, reason, lose) => {
+      // Another one works there still.
+      await world.agent("Other");
+      world.judges(spawns());
+      world.github.comments(PULL, teammate, `${CALL} /reviewer look`);
+      const sessionId = (await world.look())?.sessionId as SessionId;
+      await lose(sessionId);
+      expect(await caught(world.answers(sessionId, "Ten seconds."))).toEqual(
+        expect.objectContaining({ reasonCode: reason }),
+      );
+      expect(await answerReceipts()).toMatchObject([
+        { status: "failed", result: { reason_code: reason } },
+      ]);
+      await ended(sessionId);
+      await world.work();
+      expect(posted()).toEqual([]);
+      expect(await world.mentionsOf()).toMatchObject([{ outcome: "failed" }]);
+    },
+  );
 
   test("a comment deleted while the turn ran is answered by nothing", async () => {
     world.judges(spawns());

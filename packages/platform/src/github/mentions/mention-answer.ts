@@ -13,6 +13,7 @@ import {
 } from "../../action/index.ts";
 import {
   GitHubCallError,
+  GitHubGateError,
   type GitHubGateStore,
   GitHubUnavailableError,
   leftUnanswered,
@@ -98,7 +99,7 @@ export function createMentionAnswer(deps: MentionAnswerDeps) {
         });
       }
       try {
-        const work = await workOn(mention);
+        const work = await workOn(mention, { sessionId, ...receiptBy(actor) });
         if (work === null) {
           throw new GitHubUnavailableError(
             "No GitHub App reaches the repository",
@@ -118,10 +119,16 @@ export function createMentionAnswer(deps: MentionAnswerDeps) {
         };
       } catch (error) {
         if (!(error instanceof SessionServiceError)) {
-          await record("failed", {
-            status: error instanceof GitHubCallError ? error.status : null,
-            ...(leftUnanswered(error) ? { unanswered: true } : {}),
-          });
+          await record(
+            "failed",
+            error instanceof GitHubGateError
+              ? { reason_code: error.reasonCode }
+              : {
+                  status:
+                    error instanceof GitHubCallError ? error.status : null,
+                  ...(leftUnanswered(error) ? { unanswered: true } : {}),
+                },
+          );
         }
         throw error;
       }

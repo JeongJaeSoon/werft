@@ -3,9 +3,12 @@ import {
   withAgentLine,
   withoutAgentLine,
 } from "../../action/index.ts";
-import type {
-  GitHubConversationReadGate,
-  GitHubMentionGate,
+import {
+  type GitHubConversationReadGate,
+  type GitHubGate,
+  type GitHubMentionGate,
+  GitHubUnavailableError,
+  type GitHubWork,
 } from "../ports/github-gate.ts";
 import type { GitHubMentionApi } from "../ports/github-mention-api.ts";
 import type {
@@ -17,6 +20,7 @@ import { answerMarker } from "./mention-calls.ts";
 export type MentionPostDeps = {
   store: Pick<GitHubMentionStore, "appOf" | "callable">;
   gate: GitHubMentionGate &
+    Pick<GitHubGate, "grant"> &
     Pick<GitHubConversationReadGate, "conversationRepositories">;
   /** The line an agent's text opens with. `sessionId`: one its reader sees. */
   lineOf(at: {
@@ -45,6 +49,9 @@ type Answering = {
   key?: string;
 };
 
+/** The session a text is written for, and who the receipts name. */
+type TurnOf = Pick<GitHubWork, "sessionId" | "actor" | "requestId">;
+
 /** How the answer of the turn `key` names goes there. */
 export const mentionAnswering = (
   { agentId, sessionId }: GitHubMention,
@@ -61,8 +68,19 @@ export function createMentionPosts(deps: MentionPostDeps) {
   const { store, gate } = deps;
 
   /** The API and names to work on it with; null where none is to be had. */
-  async function workOn(mention: GitHubMention): Promise<MentionWork | null> {
+  async function workOn(
+    mention: GitHubMention,
+    /** What is written is of a turn there: as any comment of the session is. */
+    turnOf?: TurnOf,
+  ): Promise<MentionWork | null> {
+    const { repositoryId } = mention;
     const work = await gate.mentionWork(mention, async () => {
+      if (turnOf !== undefined) {
+        const purpose = "pull_request";
+        if ((await gate.grant({ ...turnOf, purpose, repositoryId })) === null) {
+          throw new GitHubUnavailableError("The repository is not on GitHub");
+        }
+      }
       const [callable] = await store.callable(mention.workspaceId);
       if (callable === undefined) {
         throw new Error("the workspace is stopped, or has no agent left");

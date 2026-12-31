@@ -4,6 +4,7 @@ import type { BudgetRoot } from "../../limits/index.ts";
 import { type Polling, startPolling } from "../../polling.ts";
 import {
   GitHubCallError,
+  GitHubGateError,
   GitHubUnavailableError,
 } from "../ports/github-gate.ts";
 import type {
@@ -181,8 +182,11 @@ export function createMentionPass(deps: MentionPassDeps) {
     throw new GitHubUnavailableError("the repositories are not read yet");
   }
 
-  const workOf = async (mention: GitHubMention): Promise<MentionWork | null> =>
-    (await workOn(mention)) ?? gone(mention.repositoryId);
+  const workOf = async (
+    mention: GitHubMention,
+    turnOf?: Parameters<typeof workOn>[1],
+  ): Promise<MentionWork | null> =>
+    (await workOn(mention, turnOf)) ?? gone(mention.repositoryId);
 
   async function askerOf(
     { workspaceId, authorId }: GitHubMention,
@@ -741,9 +745,12 @@ export function createMentionPass(deps: MentionPassDeps) {
       case "over":
         return store.settle(mention, end.answered ? "answered" : "failed");
     }
-    const work = await workOf(mention);
+    const { source, number, commentId, sessionId } = mention;
+    const work = await workOf(
+      mention,
+      sessionId === null ? undefined : { sessionId, actor: null },
+    );
     if (work === null) return store.settle(mention, "repository_off");
-    const { source, number, commentId } = mention;
     const words = await work.api.readWords(source, { number, id: commentId });
     // Deleted since, there is nobody there to tell.
     if (words === null) return store.settle(mention, "gone");
@@ -767,7 +774,15 @@ export function createMentionPass(deps: MentionPassDeps) {
           ...mentionAnswering(mention, key),
           agentId: await signedBy(mention, mention.agentId),
         },
-      ));
+      ).catch((error: unknown) => {
+        if (error instanceof GitHubGateError) return null;
+        throw error;
+      }));
+    if (answerId === null) {
+      // The session may write nothing there any more, so nothing is told.
+      const ended = outcome === "stopped" ? "stopped" : "failed";
+      return store.settle(mention, ended);
+    }
     switch (outcome) {
       case "stopped":
         return store.settle(mention, "stopped", { answerId });

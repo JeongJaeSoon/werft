@@ -2,8 +2,13 @@
 // what people write there, and the two passes over it. GitHub is a list in
 // memory and the judgment is given; everything between is the api's own.
 import { randomBytes, randomUUID } from "node:crypto";
-import { GITHUB_LINK_TENANT, type SessionId } from "@werft-ai/contracts";
 import {
+  GITHUB_FEATURES_NONE,
+  GITHUB_LINK_TENANT,
+  type SessionId,
+} from "@werft-ai/contracts";
+import {
+  agentGitHubSettings,
   agents,
   catalogRepositories,
   createPostgresAgentStore,
@@ -25,6 +30,7 @@ import { idOf, person } from "@werft-ai/db/testing/people";
 import { databasePolicy } from "@werft-ai/db/testing/policy";
 import {
   type Caller,
+  createGitHubGate,
   createInterruptService,
   createSessionStop,
   GitHubCallError,
@@ -192,6 +198,22 @@ export function fakeGitHub() {
 
   return {
     api,
+    /** Asks `beforeWrite` ahead of each write, as the adapter does. */
+    writesAfter: (beforeWrite: () => Promise<void>): GitHubMentionApi => ({
+      ...api,
+      async markSeen(...of) {
+        await beforeWrite();
+        return await api.markSeen(...of);
+      },
+      async upsertComment(...of) {
+        await beforeWrite();
+        return await api.upsertComment(...of);
+      },
+      async replyToReviewComment(...of) {
+        await beforeWrite();
+        return await api.replyToReviewComment(...of);
+      },
+    }),
     seen,
     posts,
     permissions,
@@ -278,8 +300,25 @@ export async function mentionWorld(db: Database) {
   });
 
   const { agentId } = await anotherAgent(db, workspaceId);
+  /** The list an agent's manager keeps, as the console saves it. */
+  const worksOnRepositories = (id: string, repositories: string[]) =>
+    db
+      .insert(agentGitHubSettings)
+      .values({
+        agentId: id,
+        workspaceId,
+        repositories,
+        features: GITHUB_FEATURES_NONE,
+        actionsAllow: [],
+        pushAttached: "ask",
+      })
+      .onConflictDoUpdate({
+        target: agentGitHubSettings.agentId,
+        set: { repositories },
+      });
   const agentNamed = async (id: string, name: string) => {
     await db.update(agents).set({ name }).where(eq(agents.id, id));
+    await worksOnRepositories(id, [REPOSITORY]);
     working.add(id);
     return id;
   };
@@ -308,18 +347,34 @@ export async function mentionWorld(db: Database) {
     apiBase: "https://api.github.com",
   });
 
+  // The platform's own gate over the database, on one App of this GitHub.
+  const connection = {
+    kind: "app",
+    githubCom: true,
+    appId: 7,
+    installed: async () => true,
+    installedOn: async () => new Map([["acme/api", true]]),
+    quotaKey: async () => "app",
+    credential: async () => ({ credential: {}, fresh: false }),
+    api: () => github.api,
+    writeApi: () => github.api,
+    mentionApi: github.writesAfter,
+  };
+  const gate = createGitHubGate({
+    store: createPostgresGitHubGateStore(db),
+    catalog,
+    connections: () =>
+      ({
+        kind: "registered",
+        candidates: [{ id: connectionId, appId: 7, connection }],
+      }) as never,
+  });
   const posting: Omit<Parameters<typeof wireMentionAnswer>[0], "receipts"> = {
     db,
     gate: {
-      mentionWork: async (_, beforeWrite) => {
-        if (!has.repositories) return null;
-        await beforeWrite();
-        return {
-          api: github.api,
-          repo: { owner: "acme", name: "api" },
-          connectionId,
-        };
-      },
+      grant: (work) => gate.grant(work),
+      mentionWork: async (at, beforeWrite) =>
+        has.repositories ? await gate.mentionWork(at, beforeWrite) : null,
       async conversationRepositories({ agentId: id }) {
         if (!has.settings) throw new GitHubUnavailableError("not read");
         return {
@@ -468,6 +523,10 @@ export async function mentionWorld(db: Database) {
       const { agentId: id } = await anotherAgent(db, workspaceId);
       return agentNamed(id, name);
     },
+    worksOnRepositories,
+    /** The repositories an owner lets the workspace's agents work on. */
+    allows: (repositories: string[]) =>
+      allowRepositories(db, workspaceId, repositories),
     /** Leaves the agent to a team no writer here is in. */
     keepFromAll: (id: string) =>
       makeReceiverPrivate(db, { workspaceId, receiver: { agentId: id } }),
