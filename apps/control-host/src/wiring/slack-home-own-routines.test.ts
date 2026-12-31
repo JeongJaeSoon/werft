@@ -137,6 +137,14 @@ test("[보안] the assistant's tab lists and pauses a person's own routines, and
   };
   expect(await shownTo(me)).toMatchObject([row]);
   expect(await shownTo(me, stage.agentId)).toEqual([]);
+  for (const [agentId, ofAssistant] of [
+    [assistantId, true],
+    [stage.agentId, false],
+  ] as const) {
+    expect(await home.work(confirmed(me), at(me, agentId))).toMatchObject({
+      ofAssistant,
+    });
+  }
   for (const person of [other, owner]) {
     expect(await shownTo(person)).toEqual([]);
     expect(
