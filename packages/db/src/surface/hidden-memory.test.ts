@@ -87,8 +87,11 @@ async function scene(records: DeletionRecords = "disabled") {
         .filter(({ body }) => body !== "")
         .map(({ path, body }) => [path, body]),
     );
-  /** A new worker of the session, handed the memory as it is now. */
-  const worker = async (sessionId: SessionId) => {
+  /** A new worker of the session, handed the memory as it is before `meanwhile`. */
+  const worker = async (
+    sessionId: SessionId,
+    meanwhile?: () => Promise<unknown>,
+  ) => {
     const attemptId = `att_${randomUUID()}` as AttemptId;
     await client.query(
       "UPDATE attempts SET state = 'exited' WHERE session_id = $1",
@@ -101,6 +104,7 @@ async function scene(records: DeletionRecords = "disabled") {
     const got = (await store.files(folders.read)).filter(
       ({ body }) => body !== "",
     );
+    await meanwhile?.();
     await store.recordMount(attemptId, folders.read, got);
     /** One turn, which leaves the file as `change` makes it. */
     const leaves = async (
@@ -130,7 +134,8 @@ async function scene(records: DeletionRecords = "disabled") {
     const { sessionId } = await agent.session();
     return {
       sessionId,
-      worker: () => worker(sessionId),
+      worker: (meanwhile?: () => Promise<unknown>) =>
+        worker(sessionId, meanwhile),
       /** What it leaves the file as, in a worker of its own. */
       async writes(
         change: string | null | ((was: string) => string),
@@ -379,6 +384,24 @@ describe("[보안] what a conversation wrote in memory is hidden with it", () =>
     expect(await heldByWorker(db, (await b.worker()).attemptId, reads)).toBe(
       "same",
     );
+  });
+
+  test("so does one whose copy was read before the hiding and handed out after it", async () => {
+    const s = await scene();
+    const [a, b] = [await s.session(), await s.session()];
+    await a.writes(A);
+    const { attemptId } = await b.worker(() => s.hide(a.sessionId));
+    const { read } = await teamFolders(db, {
+      ...s,
+      workspaceId: world.workspaceId,
+    });
+    expect(
+      await heldByWorker(db, attemptId, {
+        access: "read_write",
+        read: read.map((id) => ({ id })),
+        write: null,
+      } as unknown as TurnMemory),
+    ).toBe("other");
   });
 
   test("a person's edit of a text read before the hiding is answered as changed", async () => {
