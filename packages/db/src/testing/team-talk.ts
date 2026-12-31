@@ -15,9 +15,11 @@ import {
   type Caller,
   createSessionShareService,
   createTeamTalkService,
+  storedStandingOf,
   type WebInputTurnRequest,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
+import { createPostgresLinkedSlackAccountStore } from "../access-control/linked-slack-accounts.ts";
 import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
 import { createPostgresConversationAccess } from "../conversations/conversation-access.ts";
 import { createPostgresConversationInputStore } from "../conversations/conversation-inputs.ts";
@@ -25,6 +27,7 @@ import { createPostgresConversationStore } from "../conversations/conversation-s
 import { createPostgresDirectMessageReadStore } from "../conversations/direct-message-reads.ts";
 import { createPostgresDmTalkReadStore } from "../conversations/dm-talk-reads.ts";
 import { createPostgresTeamTalkReadStore } from "../conversations/team-talk-reads.ts";
+import { createPostgresWebTaskDrafts } from "../conversations/web-task-drafts.ts";
 import { createPostgresSessionFleet } from "../index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -54,6 +57,16 @@ export async function teamTalkScene(db: Database) {
       members: { subject: async () => null },
       channelMembers: { isMember: async () => false },
     }),
+    slackGuests: { enabled: async () => true },
+    linkedSlack: {
+      kindOf: async ({ workspaceId, userId }) =>
+        storedStandingOf(
+          await createPostgresLinkedSlackAccountStore(db).accountsOf(
+            workspaceId,
+            userId,
+          ),
+        ),
+    },
   });
   const started: WebInputTurnRequest[] = [];
   const service = createTeamTalkService({
@@ -84,7 +97,7 @@ export async function teamTalkScene(db: Database) {
         return { outcome: "queued" } as never;
       },
     },
-    drafts: { start: async () => "not_found" },
+    drafts: createPostgresWebTaskDrafts(db, world.secretKey),
   });
   const teammate = async (role: "manager" | "member" = "member") => {
     const caller = await person(db, workspaceId, "member");
