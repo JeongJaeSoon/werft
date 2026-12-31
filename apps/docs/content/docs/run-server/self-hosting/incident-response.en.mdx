@@ -178,7 +178,7 @@ For an App connected through the settings document, pushes and clones may keep f
 | Terminate answers `404` | The session is outside your share scope. An owner uses the owner terminate with a sign-in session |
 | Revoking returns `409 SESSION_CLOSED` | It is already closed and its execution is gone. Go to step 3 |
 | Revoking returns `409 REQUEST_STALE` (`details.reason_code` is `legacy_binding`) | The session runs in a Pod of the old kind that the server cannot bring down. Cut its connections and keys as in step 3, and have an operator bring that Pod down in the cluster |
-| The blocked-connections API returns `403` | It was called with an API key, or by someone who is not an owner, agent admin, or team member. Read it with a sign-in that has that right |
+| The blocked-connections API returns `403` | It was called with an API key, or by someone who is not an owner, agent manager, or team member. Read it with a sign-in that has that right |
 | An `Egress allowed` line has no `session_id` | The proxy could not tell whose connection it was. Match it by time and host |
 
 ## Roll back [#되돌리기]

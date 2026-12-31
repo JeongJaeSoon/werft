@@ -226,7 +226,7 @@ kubectl describe node <node>
 kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 ```
 
-行が出なければ、止められる休止中の worker はありません。作業中の worker、人の答えを待つ worker、まだ保存できていない worker は止めません。それでも空きが必要なら、次の順に行います。
+行が出なければ、止められる休止中の worker はありません。実行中の worker、人の答えを待つ worker、まだ保存できていない worker は止めません。それでも空きが必要なら、次の順に行います。
 
 1. 上の `get pods` の出力で、`werft.session-id` からどのセッションが場所を取っているかを探します。
 2. 休んでいるセッションなら、休んでいる worker の時間（既定 120 秒）が過ぎて worker が自分で終了するのを待ちます。バックグラウンド作業が残る worker は、そこからさらに 30 分待ったあと、作業を止めて終了します。
