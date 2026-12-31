@@ -3,6 +3,9 @@ import { type ComponentProps, type JSX, type ReactNode, useId } from "react";
 import { cn } from "../foundations/cn.ts";
 import { useSaidSection } from "./page-header.tsx";
 
+/** The words that name a part of a page. */
+export const PART_TITLE = "m-0 font-semibold text-part tracking-[-0.01em]";
+
 export type SectionProps = Omit<ComponentProps<"section">, "title"> & {
   readonly title: ReactNode;
   /** The heading level; `h2` under a page's `h1`. */
@@ -68,7 +71,7 @@ export function Section({
               {...titleProps}
               id={titleId}
               className={cn(
-                "m-0 font-semibold text-part tracking-[-0.01em]",
+                PART_TITLE,
                 said && "sr-only",
                 titleProps?.className,
               )}

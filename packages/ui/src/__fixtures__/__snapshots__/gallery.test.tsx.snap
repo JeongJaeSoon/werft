@@ -506,7 +506,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
   <h2>DangerZone</h2>
   <section data-slot="danger-zone" aria-labelledby="_id27_" class="mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]">
     <div class="flex flex-col gap-(--werft-space-heading) [--werft-row-padding-x:var(--werft-space-4)]">
-      <h2 id="_id27_" class="m-0 font-semibold text-destructive text-part tracking-[-0.01em]">위험 구역</h2>
+      <h2 id="_id27_" class="m-0 font-semibold text-part tracking-[-0.01em] text-destructive">위험 구역</h2>
       <ul data-slot="row-list" data-variant="joined" data-framed="true" class="m-0 flex list-none flex-col p-0 [container:werft-rows/inline-size] [&amp;>li:last-child]:border-b-0 [&amp;>li]:border-b overflow-hidden rounded-card bg-card shadow-card">
         <li data-slot="danger-zone-row" class="min-h-[var(--werft-row-min-height)] flex-wrap gap-x-3 px-[var(--werft-row-padding-x)] py-[var(--werft-list-row-padding-y)] has-[[data-slot=row-lines],[data-slot=field-content],[data-slot=setting-row-below]]:min-h-[var(--werft-row-lines-min-height)] grid grid-cols-[minmax(0,1fr)_auto] content-center items-center gap-y-[var(--werft-row-line-gap)]">
           <span class="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2 self-center leading-5">

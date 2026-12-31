@@ -356,6 +356,7 @@ function useAppToken({
     if (
       !editing &&
       wasEditing.current &&
+      focusOnState.current === null &&
       document.activeElement === document.body
     )
       focusFirst(actionRef, tokenHeadingRef);

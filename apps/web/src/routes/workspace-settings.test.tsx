@@ -129,8 +129,13 @@ const PREFLIGHT_SWITCH = { name: "WebFetch 전에 Anthropic에 도메인 확인�
 const START = "아직 등록된 토큰이 없습니다";
 /** A working token's row has this one button. */
 const REPLACE = { name: "토큰 교체" };
-const openReplace = async (user: Awaited<ReturnType<typeof setupUser>>) =>
-  user.click(await screen.findByRole("button", REPLACE));
+/** What connecting took is folded away while the token works. */
+const openFold = async (user: Awaited<ReturnType<typeof setupUser>>) =>
+  user.click(await screen.findByRole("button", { name: /^(고급|Advanced)/ }));
+const openReplace = async (user: Awaited<ReturnType<typeof setupUser>>) => {
+  await openFold(user);
+  await user.click(await screen.findByRole("button", REPLACE));
+};
 
 // Deleting the token lives in the page's danger zone.
 const DELETE_TOKEN = { name: "앱 생성 토큰 삭제" };
@@ -251,12 +256,12 @@ describe("워크스페이스 설정", () => {
       renderAt("/settings/workspace/integrations/slack", {
         "GET /v1/auth/me": () => json(200, who()),
       });
-      await screen.findByRole("region", { name: "Slack" });
+      await screen.findByRole("heading", { level: 2, name: "채널" });
       const named = [
-        "공개 채널 검색",
         "에이전트 호출",
         "연결 도구 사용",
         "파일 업로드",
+        "공개 채널 검색",
       ].map((name) => screen.getByRole("switch", { name }));
       expect(
         screen
@@ -267,7 +272,7 @@ describe("워크스페이스 설정", () => {
       expect(
         screen.queryAllByText(/게스트/).map((said) => said.textContent),
       ).toEqual([
-        "다른 조직과 공유한 채널, 게스트의 글, 에이전트를 꺼 둔 채널은 찾지 않습니다.",
+        "들어가지 않은 공개 채널의 글도 찾아 답합니다. 다른 조직과 공유한 채널, 게스트의 글, 에이전트를 꺼 둔 채널은 찾지 않습니다.",
       ]);
     },
   );
@@ -807,15 +812,12 @@ describe("워크스페이스 설정", () => {
     expect(
       api.calls.filter((c) => c.method === "PUT").map((c) => c.body),
     ).toEqual([{ value: "fake-config-value" }]);
-    expect(await screen.findByText("확인됨")).toBeDefined();
-    expect(screen.getByRole("button", REPLACE)).toBeDefined();
+    // The start card is gone and what it asked for is folded away: the fold
+    // opens and takes the focus.
+    expect(await screen.findByRole("button", REPLACE)).toBeDefined();
+    expect(screen.getByText("확인됨")).toBeDefined();
     expect(screen.getByRole("region", { name: "에이전트 앱" })).toBeDefined();
-    // The start card is gone; focus is on the button that took its place.
-    await waitFor(() =>
-      expect(
-        document.activeElement === screen.getByRole("button", REPLACE),
-      ).toBe(true),
-    );
+    expect(document.activeElement?.id).toBe("slack-advanced");
     // The value went to the server and nowhere else.
     await waitFor(() =>
       expect(
@@ -921,6 +923,7 @@ describe("워크스페이스 설정", () => {
       ).toBe(true),
     );
     // The row only replaces; deleting is not in it.
+    await openFold(user);
     const row = screen.getByRole("region", { name: "앱 생성 토큰" });
     expect(
       within(row)
@@ -944,7 +947,7 @@ describe("워크스페이스 설정", () => {
             )
           : json(200, REGISTERED_TOKEN),
     });
-    await screen.findByRole("button", REPLACE);
+    await screen.findByRole("region", { name: "위험 구역" });
     fail = true;
     await services.queryClient.refetchQueries();
     expect(
@@ -1193,6 +1196,8 @@ describe("워크스페이스 설정", () => {
     renderAt("/settings/workspace/integrations/slack", {
       "GET /v1/auth/me": () => json(200, me()),
     });
+    const user = await setupUser();
+    await openFold(user);
     const area = await screen.findByRole("region", {
       name: "앱에 등록할 주소",
     });
@@ -1200,16 +1205,8 @@ describe("워크스페이스 설정", () => {
     expect(rows).toHaveLength(2);
     for (const [index, [title, address, where]] of (
       [
-        [
-          "Slack 로그인 뒤 돌아올 주소",
-          ADDRESSES.redirect_url,
-          "Redirect URLs",
-        ],
-        [
-          "Slack이 알림을 보낼 주소",
-          ADDRESSES.events_url_template,
-          "Request URL",
-        ],
+        ["Redirect URL", ADDRESSES.redirect_url, "Redirect URLs"],
+        ["이벤트 Request URL", ADDRESSES.events_url_template, "Request URL"],
       ] as const
     ).entries()) {
       const row = rows[index];
@@ -1217,7 +1214,6 @@ describe("워크스페이스 설정", () => {
       expect(row?.querySelector("code")?.textContent === address).toBe(true);
       expect(row?.textContent).toContain(`Slack의 ${where} 칸에 넣습니다.`);
     }
-    const user = await setupUser();
     const written: string[] = [];
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -1244,6 +1240,7 @@ describe("워크스페이스 설정", () => {
           urls: { redirect_url: null, events_url_template: null },
         }),
     });
+    await openFold(await setupUser());
     const region = await screen.findByRole("region", {
       name: "앱에 등록할 주소",
     });
@@ -1265,6 +1262,7 @@ describe("워크스페이스 설정", () => {
           },
         }),
     });
+    await openFold(await setupUser());
     const region = await screen.findByRole("region", {
       name: "앱에 등록할 주소",
     });
@@ -1280,10 +1278,11 @@ describe("워크스페이스 설정", () => {
     renderAt("/settings/workspace/integrations/slack", {
       "GET /v1/auth/me": () => json(200, me()),
     });
+    const user = await setupUser();
+    await openFold(user);
     const region = await screen.findByRole("region", {
       name: "앱에 등록할 주소",
     });
-    const user = await setupUser();
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: () => Promise.reject(new Error("denied")) },
@@ -1302,9 +1301,8 @@ describe("워크스페이스 설정", () => {
       { "GET /v1/auth/me": () => json(200, me()) },
       "en",
     );
-    const [events] = await screen.findAllByText(
-      "Address Slack sends notifications to",
-    );
+    await openFold(await setupUser());
+    const [events] = await screen.findAllByText("Events Request URL");
     expect(
       events?.closest('[data-slot="setting-row"]')?.querySelector("code")
         ?.textContent,
@@ -1340,13 +1338,13 @@ describe("워크스페이스 설정", () => {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${TOKEN}`]: () => json(200, UNSET_TOKEN),
     });
-    const start = await screen.findByRole("region", { name: "Slack" });
+    const start = await screen.findByRole("group", { name: "앱" });
     expect(await within(start).findByText(START)).toBeDefined();
     expect(screen.queryByRole("region", { name: "에이전트 앱" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "위험 구역" })).toBeNull();
     expect(
       screen.queryAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual([]);
+    ).toEqual(["앱"]);
     const user = await setupUser();
     await user.click(within(start).getByRole("button", { name: "토큰 등록" }));
     const list = start.querySelector("[data-slot=steps]");
@@ -1552,11 +1550,12 @@ describe("워크스페이스 설정", () => {
     const { api } = renderAt("/settings/workspace/integrations/slack", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    await screen.findByRole("region", { name: "Slack" });
+    await screen.findByRole("heading", { level: 2, name: "채널" });
     expect(screen.queryByText(START)).toBeNull();
+    // The fold has only the other limit on reading channels.
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["채널 읽기 범위", "공개 채널 검색", "외부 공유 채널"]);
+    ).toEqual(["채널", "기능", "고급 한 번에 읽는 글"]);
     expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
     ).toHaveLength(0);
