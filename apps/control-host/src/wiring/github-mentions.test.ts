@@ -988,6 +988,19 @@ describe("the answer", () => {
     expect(posted()).toHaveLength(1);
   });
 
+  test("a turn is known as one a comment asked for until what it waits for is over, and no other is", async () => {
+    const own = await world.opened(teammate.caller, PULL + 1);
+    expect(await world.isAsked(own)).toBe(false);
+    const sessionId = await asked();
+    expect(await world.isAsked(sessionId)).toBe(true);
+    await world.answers(sessionId, "I am waiting for the checks.");
+    expect(await world.isAsked(sessionId)).toBe(true);
+    await woken(sessionId);
+    expect(await world.isAsked(sessionId)).toBe(true);
+    await woken(sessionId, true);
+    expect(await world.isAsked(sessionId)).toBe(false);
+  });
+
   test.each([
     ["failed", "failed", "could not be finished"],
     ["interrupted", "stopped", "has been stopped"],

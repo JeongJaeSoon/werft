@@ -316,6 +316,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     next: ["check_first", "fix_call"],
     actor: "werft",
   }),
+  ANSWERS_COMMENT_ONLY: fixable(
+    "Nothing was posted: a comment on GitHub asked for this turn, and `answer_comment` is the only tool that comments on GitHub in it.",
+  ),
   COMMENT_ANSWERED: final(
     "Nothing was posted: the comment on GitHub has this turn's answer already, and it stays as it was written.",
   ),

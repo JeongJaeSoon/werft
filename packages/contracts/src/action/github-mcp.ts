@@ -484,7 +484,7 @@ export const GITHUB_MCP_TOOLS = {
     actionClass: "pull_request.write",
     writesAtOnce: true,
     description:
-      "Comment on a pull request this session opened or took over. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Every call posts a new comment; with `marker`, the comment this session posted with the same `marker` is edited instead. With `in_reply_to`, the id of a review's comment on a line, it answers in that comment's thread; of a comment that is itself an answer, the id is its `in_reply_to_id`.",
+      "Comment on a pull request this session opened or took over. `number` is the pull request's, and `repository_id` its repository; without it, the session's own. Every call posts a new comment; with `marker`, the comment this session posted with the same `marker` is edited instead. With `in_reply_to`, the id of a review's comment on a line, it answers in that comment's thread; of a comment that is itself an answer, the id is its `in_reply_to_id`. In a turn a comment on GitHub asked for it posts nothing: `answer_comment` answers there.",
     writesText: true,
   },
   answer_comment: {

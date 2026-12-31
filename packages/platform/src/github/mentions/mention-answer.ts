@@ -42,6 +42,10 @@ export function createMentionAnswer(deps: MentionAnswerDeps) {
   const { workOn, post } = createMentionPosts(deps);
 
   return {
+    /** Whether the attempt's running turn is one a comment asked for. */
+    asked: async (call: { sessionId: string; attemptId: string }) =>
+      (await store.answering(call)) !== null,
+
     async answer(
       actor: PushActor,
       call: { sessionId: string; attemptId: string },

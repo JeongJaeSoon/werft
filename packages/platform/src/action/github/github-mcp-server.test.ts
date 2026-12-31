@@ -155,7 +155,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     judgeErrors: { message: string; sessionId: string; requestId: string }[];
     /** What was logged of calls that broke. */
     faults: unknown[];
+    /** A comment on GitHub asked for the running turn. */
+    commentAsked: boolean;
   } = {
+    commentAsked: false,
     judgeErrors: [],
     faults: [],
     approval: { kind: "not_needed" },
@@ -326,8 +329,19 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           answer("open", actor, sessionId, await readBody()),
         update: async (actor, sessionId, number, { readBody }) =>
           answer("update", actor, sessionId, await readBody(), number),
-        comment: async (actor, sessionId, number, { readBody }) =>
-          answer("comment", actor, sessionId, await readBody(), number),
+        comment: async (
+          actor,
+          sessionId,
+          number,
+          { readBody, answersComment },
+        ) =>
+          answer(
+            answersComment ? "comment, in a turn that answers one" : "comment",
+            actor,
+            sessionId,
+            await readBody(),
+            number,
+          ),
         closeOther: async (actor, sessionId, body) =>
           answer("closeOther", actor, sessionId, body, body.number),
         merge: async (actor, sessionId, number, { readBody }) => {
@@ -342,6 +356,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       },
       followReviews: async () => {},
       mentions: {
+        asked: async () => control.commentAsked,
         answer: async (actor, { sessionId }, body) =>
           answer("answer", actor, sessionId, body),
       },
@@ -897,6 +912,18 @@ describe("tools/call", () => {
       calls.map(([, , reached]) => ({ sessionId: SESSION, ...reached })),
     );
     expect(h.works.map((work) => work.sessionId)).toEqual([SESSION]);
+  });
+
+  test("a comment is posted as one of a turn that answers a comment only in such a turn", async () => {
+    const h = harness();
+    for (const commentAsked of [false, true]) {
+      h.control.commentAsked = commentAsked;
+      await h.call("comment_pull_request", { number: 7, body: "Done" });
+    }
+    expect(h.asked.map(({ tool }) => tool)).toEqual([
+      "comment",
+      "comment, in a turn that answers one",
+    ]);
   });
 
   test("a pull request is named by its branch or its number, and nothing else reaches the service", async () => {

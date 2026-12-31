@@ -122,7 +122,10 @@ function server(
       }),
     },
     followReviews: async () => {},
-    mentions: { answer: answer({ comment_id: 9, receipt_id: RECEIPT }) },
+    mentions: {
+      asked: async () => false,
+      answer: answer({ comment_id: 9, receipt_id: RECEIPT }),
+    },
     githubWork: {
       dispatch: answer({
         receipt_id: RECEIPT,

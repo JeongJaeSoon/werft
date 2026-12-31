@@ -87,8 +87,10 @@ type Call = (services: Services, actor: Actor) => Promise<unknown>;
  */
 type Method = { write: Call } | { read: Call } | { admin: Call };
 
+// `asked` says of the server's own turn what it is: no one's call, and judged
+// as none.
 const METHODS: {
-  [S in keyof Services]: Record<keyof Services[S], Method>;
+  [S in keyof Services]: Record<Exclude<keyof Services[S], "asked">, Method>;
 } = {
   pullRequests: {
     open: {

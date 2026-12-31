@@ -1178,7 +1178,11 @@ export function createPullRequestService(
       actor: PushActor,
       rawSessionId: string,
       number: number,
-      input: { readBody: () => Promise<CommentPullRequestRequest> },
+      input: {
+        readBody: () => Promise<CommentPullRequestRequest>;
+        /** The turn is for a comment, which has a tool of its own to answer. */
+        answersComment?: boolean;
+      },
     ): Promise<CommentPullRequestResponse> {
       const call = await recordedCall(
         actor,
@@ -1187,6 +1191,11 @@ export function createPullRequestService(
         "comment_pull_request",
         input.readBody,
       );
+      if (input.answersComment) {
+        return await call.refuse("github_refused", {
+          reason_code: "answers_comment_only",
+        });
+      }
       const { sessionId, body, recorded, forge } = call;
       const marker = body.marker ?? null;
       const hidden = marker === null ? null : commentMarker(sessionId, marker);

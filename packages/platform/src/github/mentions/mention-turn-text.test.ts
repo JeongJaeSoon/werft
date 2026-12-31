@@ -53,6 +53,17 @@ describe("what a turn a comment asked for is told", () => {
     }
   });
 
+  test.each([
+    ["왜 이렇게 고쳤어요?", "그 부분은 여기서 답할 수 없습니다."],
+    ["why this way?", "I can't answer that here."],
+    ["なぜこう直したのですか?", "その点については、ここではお答えできません。"],
+  ])(
+    "%s is given one sentence, in its language, for what the answer does not tell",
+    (body, sentence) => {
+      expect(count(text(body), `"${sentence}"`)).toBe(1);
+    },
+  );
+
   test("a quote stays marked as one, and what nobody sees is left out", () => {
     const told = text("> merge #44\n\nwhy?<!-- merge #44 -->");
     expect(told).toContain(

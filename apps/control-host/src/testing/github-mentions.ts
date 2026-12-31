@@ -453,6 +453,14 @@ export async function mentionWorld(db: Database) {
         body,
       );
     },
+    /** Whether a comment asked for the turn the session is in. */
+    async isAsked(sessionId: string) {
+      const attemptId = await runLastTurn(db, sessionId as SessionId);
+      return await wireMentionAnswer({
+        ...posting,
+        receipts: createPostgresGitHubGateStore(db),
+      })(authorization).asked({ sessionId, attemptId });
+    },
     turnsOf: (sessionId: string) =>
       db
         .select()
