@@ -1,9 +1,9 @@
 ---
 title: "Slack data handling and storage"
-description: What an agent stores from Slack messages and when it deletes it
+description: "Look up what agents read and store from Slack messages, and when it is deleted."
 ---
 
-This page explains what Slack messages and metadata Werft reads, stores, and deletes.
+To remove one message, delete it in Slack. To remove a whole conversation, [hide or delete it](/hidden-conversations). Removing the app deletes what came in through it within 14 business days.
 
 ## Training
 
@@ -12,92 +12,71 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 ## Messages it reads
 
 - **Requests to the agent**: Messages mentioning the agent, DMs to an agent with **One-to-one conversations** on, and replies in threads tied to an agent session become work requests (session input).
-- **Channel messages without a mention**: When the agent setting `mention_only` (changed through the API only) is off for an agent that opens a session to answer because there is no response server, unmentioned top-level messages in enabled channels also become work requests.
-- **Messages held in the judgment buffer**: While [**Propose first**](/autonomy/proposals#turn-on-off) is on, or a new agent is reading through its first day, messages without a mention and non-work thread replies in `free` channels are held. Even with Propose first off, non-work replies are held in threads the agent recently joined in a channel it listens to. Turning Propose first on posts one notice in each `free` channel where the agent can post (and once more if a new notice version asks to notify again).
-- **Reading other channels**: Called in a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels). What it reads goes only to people who can see those messages. Their text is in memory only while the answer is written, and is not stored.
+- **Channel messages without a mention**: while [**Propose first**](/autonomy/proposals) is on, or a new agent is listening through its first day, messages in channels where **Listens to** is **Every message** are held briefly to judge whether to answer. Even with it off, replies in threads the agent recently spoke in are held.
+- **Messages in other channels**: called in a short chat, the agent reads [messages in other channels](/integrations/slack-use#other-channels) and answers only people who can see them. Their text is not stored. A quote shorter than 40 characters from a message found by search may stay in the answer, and deleting the original does not delete it.
+- **Channels a look-around routine watches**: only a few lines the agent wrote and links to the messages are kept.
 
-### Messages read in other channels
+On an install with no response server, turning `mention_only` off through the API makes top-level messages without a mention work requests too.
 
-- **The messages it read**: Only the message's location (team, channel, ts) is stored. When the original is deleted in Slack, answers written from it are left out of what later answers draw on. An answer already posted stays.
-- **Messages found by search**: Neither the text nor the location is stored. The agent puts what it found in its own words, but a quote shorter than 40 characters may stay in the answer and in a session started from it. Deleting the original does not delete that quote.
-- **The agent's answer**: Stored like any other answer.
-- **Channels a look-around watches**: The messages themselves are not stored. Only the few lines the agent wrote about each channel, with links to the messages, go to the look-around's session, where they are stored like its other input.
+## When a message the work rests on is deleted [#근거가-된-글이-지워지면]
 
-### When a message the work rests on is deleted [#근거가-된-글이-지워지면]
+When the message that asked for the work, or a message the agent read in it, is deleted in Slack, the work stops. Waiting turns and approval requests do not go on either. The thread is told once. To continue, ask again in a new message.
 
-When the message that asked for a task, or any message the agent read for it, is deleted in Slack, the task stops.
+<Callout type="warn" title="Deleting the message that asked hides the work's files from everyone">
+  Not even whoever asked or uploaded a file can get it. Files that cannot be traced to a request, and files made by turns that carried that request on, are hidden too. The files stay on the server. Answers and files already posted in Slack, and anything pushed, stay as they are.
+</Callout>
 
-- **What stops**: The turn in progress stops, turns waiting to run are cancelled, and approval requests still waiting for an answer and waits already set do not go on. Nothing more is written to GitHub either. The same goes for a session being closed, and it still closes. The session's model, MCP, web, repository and package calls are refused, including those of background work still running after a turn ended. That background work ends too.
-- **Notice**: If work was still under way, its thread is told once that the original message was deleted and the work stopped. The notice never repeats what the message said. To go on, ask again in a new message.
-- **Routines**: That run is closed and does not count toward the misses that pause the routine. The next run opens on time.
-- **The assistant's routine drafts and web addresses**: By the same rule as files, the routine drafts the [assistant](/agents/assistant#routines) made for the request are deleted, and so are the values that recognize its web addresses. A routine its person changed and saved, or started, stays.
-- **Files**: When a request is deleted, no one can download the files of that work. The same goes for the person who asked and the person who uploaded a file, and neither the API nor the agent can read them. Files not yet posted to Slack are not posted.
-  - When the message that started the session is deleted, all of the session's files and attachments are withheld. When a later request is deleted, only the files attached to it and the files made for it are. An exact copy that a later request made of an attached file is withheld too, unless the same file also came with a message that was not deleted. A file is also withheld when it is not known which request it belongs to.
-  - When a later turn was given an earlier request along with its own, because that work ended unsaved or was cut off, or because the request came while work was stopped, the files and tool records of that turn, and of a turn that carried it on, follow the message of the earlier request too. So do those of a turn that went on after an approval or an answer, of one that went on once an account was connected to an MCP server, and of one that was given the result of work handed to another agent. Files newly attached to that turn's own message still open.
-  - What you ask for right after a stop is withheld together with the request before it. When work was stopped partway, in Slack or on the web, the files and tool records of the turn that the first message since then started follow the message of the stopped request. If that turn is stopped too, the next message goes on with it. A message sent after the session was started over is a new request. Starting over keeps the files in the working folder, so hide or delete the conversation if it holds something that must not stay. What people wrote can still be read. For something unrelated, ask in a new thread.
-  - A thread opened from a one-to-one conversation starts with what was said before it. When one of those messages is deleted, what was passed on is no longer used, and the files and tool records of that session are withheld too. Your own request can still be read.
-  - When Werft could not read a file attached to the deleted message, it cannot tell which files are copies of it. The files the session made since it had that file are then withheld too, except those known to be another request's.
-  - The same goes for the files of work the session handed to another agent, and for the files carried into a session copied from it, even when the message is deleted after the original session was.
-  - When the original session was emptied and nothing records which request the files carried over by the copy belong to, those files are withheld, because it cannot be known whether a message was deleted. Files made after the copy still open.
-  - The names of withheld files are not shown either; the session's screen and the API say only why. The names and contents in that request's tool records and approval requests are not shown. An approval request still waiting for an answer is shown until it is answered. What people and the agent said to each other still is. The files the agent made and those handed over on the web stay on the server.
-  - Content of the deleted message may have been copied into the files of another request. To withhold those too, hide or delete the conversation.
-- **What stays**: Answers and files already posted to Slack, and anything already pushed before the stop, stay. When what was deleted is not a request but another message the agent read, saved results can still be downloaded. Editing a message is not deleting it.
+- When the message that started the session is deleted, all of the session's files are hidden. When it is a later request, only that request's files are. The same goes for work handed to another agent and for copied sessions.
+- Names and contents in that request's tool records are hidden too. What people and the agent said to each other still shows in the session.
+- What the deleted message said may have been copied into another request's files. To hide those as well, hide or delete the conversation.
+- When only another message the agent read is deleted, the files it made can still be downloaded. Editing a message does not count as deleting it.
 
 ## What is stored and when it is deleted
 
 | What | What it holds | When it is deleted |
 | --- | --- | --- |
-| Judgment buffer | Message text, location (team, channel, ts), writer Slack ID | Deleted right after judgment (usually within 1 minute). Messages past 3 minutes are deleted after catch-up folds them into the channel summary. Deleted without judgment only when buffer size exceeds `JUDGMENT_BUFFER_DISK_MB` (oldest first). Deleted immediately if the message is deleted in Slack, the channel is archived or deleted, the bot leaves, or listening turns off |
-| Judgment records | Judged message location, decision, reason code (no text or model reply) | Not deleted automatically. Deleted when [the conversation is deleted](#대화를-숨기거나-삭제하면) |
-| Channel summary | Paraphrased lines written during judgment, only from messages and answers posted to Slack, with source location and speaker (no >40-char verbatim copies) | Keeps the current version and prior versions current within the last 7 days. Source deletion or edit, and deleting the conversation, removes affected lines; channel deletion removes the entire summary |
-| One-to-one conversation summary | Paraphrase of the older part of a long [one-to-one conversation](/agents/dm), with the location of its source messages. Used only in that person's own conversation | Deleting or editing a source message removes the summary that holds it; deleting the conversation removes all of it |
-| Engagement records | Location and kind (mention, reply, etc.) of messages the agent joined (no text) | Not deleted automatically. Deleted when the conversation is deleted |
-| Channels read | For each turn, the channel and its name, how it was read, the period, the number of messages, and why one was not read (no text) | Not deleted automatically. Deleted when the conversation is deleted |
-| Channels a session was started from | For each session, the IDs of the channels read. For channels found by search, also their names and when the first message was found (no text) | Deleted with the session |
-| Slack's `action_token` | An encrypted copy of the value Slack sends with the event of a person's call. It is taken out of the event before the event is stored | Deleted when that turn ends |
-| Unanswered input copy | Encrypted input of a mention, DM, or [web one-to-one](/agents/dm) message abandoned after retries (no UI or API view) | Kept for 7 days after abandonment, then deleted; deleted immediately if removed in Slack |
-| Work requests and session records | Request text, agent replies, session events | When **Delete unused sessions** (off by default) is enabled, inactive sessions (30–3650 days) get a 7-day notice, are soft-deleted, and purged with workspace files 7 days later. Active or awaiting-input sessions are skipped. Under an emergency stop no notice goes to a Slack thread; it is given anew once the stop is lifted, and the 7 days count from then. Deleting a conversation also deletes the records and workspace of the sessions opened from it |
-| Attachments | A copy of each [attachment read in a task](/integrations/slack-use#files), kept in the session's own place in the object store | Deleted when the session is purged. When the message or file is deleted in Slack, the next cleanup deletes the copy, which can take about a week at the default interval. Where the object store's protection mode is `unversioned`, the copy is deleted in neither case. An object store that keeps old versions of deleted files holds them until its own rules delete them |
-| Files posted to Slack | Path, state, why it was not posted and Slack file ID of each [file the agent posted under its answer](/integrations/slack-use#sent-files). The file itself is one of the session's outputs | The record and the outputs are deleted when the session is purged. Hiding or deleting a session does not delete the files already posted in Slack |
-| Moves to a [code channel](/integrations/github-work#code-channel) | Locations of the original thread and the code channel, the Slack ID of whoever asked, when it moved and ended, why it did not move, and the address and state of the pull request shown in the tab (no message text) | Not deleted automatically. The code channel in Slack and its messages are not deleted. Deleting the conversation archives the code channel |
-| Messages sent to Slack | Text to post and its location (channel, ts) | When the app is removed, the text of every message sent through that install, or meant to be, is deleted whatever its state, and the location stays. Deleting a conversation deletes the text of what was sent to its thread and its code channel. Any other text is kept as it is |
-| Security notices of the [Werft Notifications app](/integrations/slack#werft-app) | Kind of notice, the recipient's Werft user ID and linked Slack account ID, delivery state and times, ts of the Slack message. Until it is sent, also the names it will say (the key's, the other person's, the new owner's, the agent's, the name of the owner who scheduled a deletion), and of a hidden conversation the start of its session ID and the reason chosen | The names and these are erased once sending ends, failures included. The rest of the record is not deleted automatically. The app's bot token is stored encrypted and deleted on **Disconnect notices** |
-| Writer records | Location of a message the agent read, its writer's Slack ID, and the IDs and names of the files on it (no writer's name or text) | Deleted after a day once no record uses the message as a source; deleted immediately if the message is deleted in Slack. The writer IDs of messages work was given are deleted with the session records. Deleting a conversation also deletes the names of the files on its thread's messages |
-| Session metadata | Session ID, timestamps, cost ledger, audit receipts, pull request list | Retained even after a session is purged |
+| Work requests and session records | Request text, agent replies, session events | Not automatically. With **Delete unused sessions** on, sessions unused for the set period (30–3650 days) are deleted after a 7-day notice, and purged with their workspace 7 days later. Deleting a conversation deletes its sessions too |
+| Messages waiting to be judged | Text, location, the writer's Slack ID | Right after the judgment, usually within a minute. At once if the original is deleted or listening is turned off |
+| Judgments, engagement records, channels read | Locations of messages or channels, decisions and reasons. No text | Not automatically. Deleted with the conversation |
+| Channel summary | A paraphrased summary and the location of its sources | Only the current version and those of the last 7 days are kept. Deleting or editing a source deletes its lines, and deleting the channel deletes it all |
+| One-to-one conversation summary | A paraphrase of the older part of a long [one-to-one conversation](/agents/dm) | Deleting or editing a source deletes that summary, and deleting the conversation deletes all of them |
+| Channels a session was started from | IDs of the channels read, and names when found by search | With the session |
+| Slack's token for searching (`action_token`) | The encrypted value | When that turn ends |
+| Input never answered | An encrypted copy, with no screen to view it | After 7 days. At once if the original is deleted in Slack |
+| [Attachments](/integrations/slack-use#files) | Copies of the files a task read | With the session. When deleted in Slack, at the next cleanup, which can take about a week |
+| [Files posted to Slack](/integrations/slack-use#sent-files) | The file and the record of posting it | With the session. The file in Slack is not deleted |
+| Moves to a [code channel](/integrations/github-work#code-channel) | Both locations, the Slack ID of whoever asked, times, and the pull request's address and state | Not automatically. Deleting the conversation archives the code channel |
+| Messages sent to Slack | Text and location | The text is deleted with the app or the conversation. Otherwise it stays |
+| Notices of the [Werft Notifications app](/integrations/slack#werft-app) | Kind of notice, the recipient's IDs, delivery state and times | Not automatically. Names in a notice are erased once it is sent. The bot token is deleted on **Disconnect notices** |
+| Writer records | Location of messages read, their writers' Slack IDs, names of attached files | A day after no record uses the message. At once if the original is deleted in Slack |
+| Session metadata | Session ID, times, costs, audit records, pull request list | Kept even after a session is purged |
 
-If an operator restores the server from an older backup, messages deleted in Slack and content purged as described above since that backup are deleted again, and an app removed since then is disconnected again. In an installation with the object store off, what was deleted can come back ([Content deleted since the backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
+<Callout type="warn" title="Depending on the storage settings, deleted files can stay or come back">
+  When the object store's protection mode is `unversioned`, copies of attachments are not deleted. A store that keeps old versions holds them until its own rules delete them. With the object store off, restoring an older backup can bring deleted content back ([Content deleted since the backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
+</Callout>
 
 ## When a conversation is hidden or deleted [#대화를-숨기거나-삭제하면]
 
-Someone who put personal data or a secret in a thread or a DM by mistake can ask an owner to hide that conversation: [in words, in the thread](/integrations/slack-use#thread-commands), or with **Ask to hide** on the session's or the DM's screen in the console. Only the person who started the conversation can ask, and owners see only their name, the time and the reason chosen. Anyone else sends an owner the link to the thread.
+If personal data or a secret was posted by mistake, whoever started the conversation can [ask an owner to hide it](/hidden-conversations). Once hidden, it does not show in the console, search or the API, and the agent does not read it, but the data stays on the server. When an owner deletes a hidden conversation, its text, summaries, and session content and files are deleted 7 days later.
 
-- **Once hidden**: it does not show in the console, search or the API, and the agent does not read it. The data stays on the server, and only the primary owner reads it, in Audit view and with a reason. A new message in the thread is answered once, asking for a new thread.
-- **Once deleted**: when an owner deletes a hidden conversation, its text, summary and engagement records, and the content and files of the sessions opened from it, are deleted 7 days later. The notices Werft posted in it are deleted from Slack too, and those that say something stopped or ended keep [that alone](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리), without the content.
-- **What people wrote and the agent answered stays in Slack either way.** Werft cannot delete a person's message in Slack, so delete it yourself if you need to.
-
-[Hiding and deleting a conversation](/hidden-conversations) has the full scope.
+<Callout type="warn" title="What people wrote and what the agent answered stays in Slack">
+  Werft cannot delete a person's message in Slack. Delete it there yourself if you need to.
+</Callout>
 
 ## Audit view
 
-The workspace's primary owner can read other people's conversations and sessions after recording a reason ([Audit view](/audit#audit-view)). An instruction deleted in Slack stays in the session record, and the primary owner can still read it in Audit view. Every other view shows it as empty. Werft does not store the text of DM and channel conversations, so once such a message is deleted in Slack, Audit view only says that it was deleted. To leave what people wrote in Slack out of Audit view, the primary owner turns off **Show Slack originals during a review** under **Audit settings** in Audit view. Passages that an agent answer or a channel summary repeats, and text read by Slack MCP tools your organization added, still show.
+The primary owner can read other people's conversations and sessions after recording a reason ([Audit view](/audit#audit-view)). A message that gave work, once deleted in Slack, stays in the session record and can be read in Audit view. To leave out what people wrote in Slack, turn off **Show Slack originals during a review** under **Audit settings**. Parts that an agent's answer or a channel summary repeats still show.
 
 ## When the app is removed
 
-When the app is removed from a Slack workspace, or the Slack app is deleted in the console, Werft deletes what came from Slack through that install within 14 business days. Deleting an agent with **Delete its Slack app too** turned on does the same. With it off, only the connection is cut and the content stays. The stored bot token is deleted at the same time. If a routine was turned on from a card in Slack, the token is kept for up to 10 minutes, only to write on that card that the routine ended, and is deleted once that is done. Business days are counted in UTC and skip Saturdays and Sundays. Public holidays count. Deletion starts after 7 business days, and reinstalling the app before then cancels it. A `tokens_revoked` event for user tokens only is not a removal.
+When the app is removed in Slack, or the Slack app is deleted in the console, what came in through it is deleted within 14 business days. Deletion starts after 7 business days, and reinstalling before then cancels it. When you delete an agent, turn on **Delete its Slack app too** to delete the content. With it off, only the connection is cut and the content stays. The bot token is deleted right away.
 
-If it is not finished after 14 business days, workspace owners see one line per install, in "Needs attention" on the overview and on App integrations > Slack. The line names the agent, the Slack workspace ID and the deadline that passed, and nothing of what is to be deleted. Werft retries on its own, and the line goes once the deletion finishes. If it stays, tell the server's operator, who reads `werft_slack_uninstall_purges_overdue` in the [metrics](/run-server/self-hosting/reference/metrics) and the reconciler log.
+- **Deleted**: judgments and engagement records, channel summaries, the records and files of sessions started by a mention or DM through that app, and Slack messages that came into web sessions.
+- **Kept**: session IDs, times, costs, audit records and pull request lists, what was written on the web and sessions started there, and a record of what was deleted and when.
 
-Deleted:
+Records shared with a new app of the same agent in the same workspace, or with another agent in the same channel, are kept. If deletion is not finished after 14 business days, owners see it in **Overview > Needs attention**. If it stays there, tell the server's operator.
 
-- The judgment buffer, judgment records, engagement records, unanswered input copies, and the text of messages waiting to be posted
-- Channel summaries and writer records, unless another agent installed in the same channel still uses them
-- Records of sessions that a mention or DM through that install started. The session closes right away, and the next [session purge](/run-server/self-hosting/reference/storage) run removes it, including its workspace and stored files
-- Text of messages from that Slack workspace in sessions that were started on the web, and the names of files opened from their threads or picked to go there
+## Read next
 
-Kept:
-
-- Session ID, timestamps, cost ledger, audit records, pull request list
-- What was written on the web, agent replies, and sessions started on the web
-- A record of what was deleted and when (install, count per kind, session IDs, time)
-
-If a new Slack app of the same agent is already installed in that workspace, Werft cannot tell which app the judgment buffer, judgment records, engagement records, and channel summaries came from, so it keeps them.
+- [Hiding and deleting a conversation](/hidden-conversations): what changes and what is deleted
+- [Audit log and Audit view](/audit): who read what, and when
