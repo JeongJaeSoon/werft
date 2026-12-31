@@ -72,7 +72,7 @@ A newly released version is fetched once the set period has passed ([versions th
 A new version is fetched once "Wait before using a new package version" in the [session rules](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) has passed (7 days by default; `0` turns it off). These two kinds of version do not wait.
 
 - The exact version that a critical or high advisory reviewed by GitHub names as the fix.
-- A version in a lockfile on the default branch of a repository connected to the session, only when the hash written there matches the registry's file. If an agent's commit changed that lockfile within the waiting period, it counts only when a person merged the change themselves.
+- A version in a lockfile on the default branch of a repository connected to the session, only when the hash written there matches the registry's file. The server reads the lockfile from GitHub itself and does not look at the file in the session. If an agent's commit changed that lockfile within the waiting period, it counts only when a person merged the change themselves. When it cannot be told who changed it, the version waits.
 
 The files compared by hash are `package-lock.json`, `pnpm-lock.yaml`, `bun.lock`, yarn 1's `yarn.lock`, `Gemfile.lock` with `CHECKSUMS`, `go.sum`, `Cargo.lock`, `uv.lock`, and `requirements*.txt` with `--hash`. A new version in the `yarn.lock` of yarn 2 or later always waits.
 
@@ -83,7 +83,7 @@ GitHub Packages, and anything fetched from somewhere other than a registry, have
 A version whose name and number are on the list of malicious packages is not fetched, even when the waiting period is `0`. Only that install fails; the session goes on.
 
 - The refusal names the package and version, the advisory (`MAL-…`), and what to do next.
-- The list comes with the image, and the api fetches a new one every 6 hours. When it cannot, it keeps using the one before.
+- The list comes with the image, and the api fetches a new one every 6 hours. It keeps using the one before when it cannot, or when the new one is older or has lost more than half of its malicious entries.
 - Packages of a private registry (GitHub Packages, or a mirror opened as an allowed address) are not checked against this list.
 - An owner can allow a wrongly blocked version for 7 days. A version blocked for being too new is allowed until the block would end on its own. An allowance holds only for that workspace and can be taken back.
 - When an installed version is later found to be malicious, the owners and whoever started that session get one Slack DM. A version installed under an allowance is not reported.
@@ -95,7 +95,7 @@ Installing a vulnerable version is not blocked. When a critical or high advisory
 - An owner has to hand over the updates or turn on automatic updates. The agent opens one PR and a person merges it. An automatic update session, and any session continued from it, cannot merge the PR.
 - "Couldn't check" means that not every lockfile could be read. It does not mean that there are no updates.
 - To see what Dependabot found too, give the GitHub App [permission to read alerts](/integrations/github#dependabot-alerts).
-- A channel with guests or people from another organization cannot be chosen to notify about automatic updates. If one joins later, the updates rest until they have all left.
+- A channel with guests or people from another organization cannot be chosen to notify about automatic updates. If one joins later, the updates rest until they have all left. They also rest while that cannot be checked.
 - Everyone in that channel sees what Dependabot found. It is included only in automatic updates that an owner saved after being told so.
 
 ### When a package tool fails [#package-tools]
@@ -112,7 +112,9 @@ Installing a vulnerable version is not blocked. When a critical or high advisory
 | uv older than `0.13.13` is refused | Run `pip install --upgrade uv` in the session. |
 | The Gradle wrapper is refused | Add `services.gradle.org`, `github.com` and `release-assets.githubusercontent.com` to the [allowed addresses](/agents/network-access). If you also download the checksum file, add `downloads.gradle.org`. |
 
-Lockfiles are not protected on their own. In sessions, use commands that do not change the lockfile, such as `npm ci`, `bun install --frozen-lockfile`, `bundle install --deployment` and `go mod download`.
+Lockfiles are not protected on their own. In sessions, use commands that do not change the lockfile, such as `npm ci`, `bun install --frozen-lockfile`, `bundle install --deployment` and `go mod download`. Every Go module is checked against the checksum database (`sum.golang.org`).
+
+Two things have not been checked in a real session: that Bundler is refused a version known to be malicious, and that Gradle downloads and is refused this way.
 
 ### The package security screen [#package-security]
 

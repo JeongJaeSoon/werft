@@ -81,7 +81,7 @@ worker 이미지에는 engine과 아래 도구가 들어 있다. 버전은 콘�
 `pnpm`·`yarn`·Ruby·Bundler는 없다. 세션에서 이런 도구로 의존성을 설치하려면 이 worker 이미지에서 파생 이미지를 만들어 `WORKER_IMAGE`에 지정하고, 아래 규칙을 지킨다.
 
 - `/workspace` 외의 `VOLUME`을 선언하지 않고, engine·SDK·CLI 조합을 바꾸지 않는다.
-- 어떤 이미지든 레지스트리에는 egress proxy의 `packages` route로만 닿는다([실행 기반과 격리](/run-server/self-hosting/explanation/isolation)). worker가 세션을 맡을 때 `HOME`에 [패키지 도구의 user 설정](/agents/web-reading#package-tools)을 쓰므로, 파생 이미지에 레지스트리 설정을 넣지 않는다.
+- 어떤 이미지든 레지스트리에는 egress proxy의 `packages` route로만 닿는다([공개 패키지 레지스트리](/agents/web-reading#package-registries)). worker가 세션을 맡을 때 `HOME`에 패키지 도구의 user 설정을 쓰므로, 파생 이미지에 레지스트리 설정을 넣지 않는다.
 - Werft worker에서는 Claude Code mod를 쓸 수 없다. 이미지의 `/etc/claude-code/managed-settings.json`이 조직이 관리하는 mod만 허용하고, Werft는 그런 mod를 두지 않는다. 파생 이미지에서 `/etc/claude-code`를 바꾸거나 지우지 않는다.
 - skill 파일은 읽기 전용으로 설치된다. Python `shutil`로 skill 폴더 밖에 만든 사본에는 소유자 쓰기 권한이 붙는다. shell `cp`나 Node `copyFile`로 만든 사본은 읽기 전용으로 남으므로, 고치기 전에 `chmod u+w`를 실행한다.
 

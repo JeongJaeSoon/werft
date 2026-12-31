@@ -113,7 +113,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 
 ## scheduler·worker 컨테이너·egress 설정
 
-scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·workspace 경로, tmpfs 크기, credential 포트, 정지 유예는 `werft.isolation` 지문에 포함되어 변경 시 실행 중 worker가 교체된다([실행 격리](/run-server/self-hosting/explanation/isolation)). `WORKER_MEMORY_MB`와 `MAX_TRANSCRIPT_BYTES`의 관계는 [용량 계획](/run-server/self-hosting/capacity)을 본다.
+scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·workspace 경로, tmpfs 크기, credential 포트, 정지 유예는 `werft.isolation` 지문에 포함되어 변경 시 실행 중 worker가 교체된다([교체하는 방법](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)). `WORKER_MEMORY_MB`와 `MAX_TRANSCRIPT_BYTES`의 관계는 [용량 계획](/run-server/self-hosting/capacity)을 본다.
 
 | 변수 | 기본값 | 단위·설명 |
 | --- | --- | --- |
@@ -211,7 +211,7 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | 클러스터 기본값 | docker 디스크 StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 칸 memory requests·limits(MiB) |
 | `EXECUTION_K8S_DOCKER_CPUS` | `1` | docker 칸 CPU requests·limits |
-| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`·`standard`·`highest`만 허용; api·scheduler가 읽음(values `worker.lowestIsolation`). worker가 뜰 가장 낮은 수준. 이보다 낮은 에이전트는 이 수준으로 띄우고, 이 수준의 runtime이 없으면 세션이 기다림. 이보다 낮은 수준으로 바꾸는 요청은 `isolation_level_below_lowest`로 거절([격리](/run-server/self-hosting/explanation/isolation)) |
+| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`·`standard`·`highest`만 허용; api·scheduler가 읽음(values `worker.lowestIsolation`). worker가 뜰 가장 낮은 수준. 이보다 낮은 에이전트는 이 수준으로 띄우고, 이 수준의 runtime이 없으면 세션이 기다림. 이보다 낮은 수준으로 바꾸는 요청은 `isolation_level_below_lowest`로 거절([수준 고르기](/run-server/self-hosting/explanation/isolation#levels)) |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`·`false`만 허용; `true`면 worker Pod에 `hostUsers: false`(values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`·`false`만 허용; 저장소 하드 강제 운영자 선언([저장소](/run-server/self-hosting/reference/storage)) |
@@ -227,7 +227,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | 없음 | 항상 `kubernetes`. `api.extraEnv`·`scheduler.extraEnv`·`config.limits`에 적으면 렌더 거절 |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 비면 미설정 |
-| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 비면 새 설치는 `<release namespace>-workers`, 이 설정 전 설치는 release namespace. release namespace 이름을 그대로 주면 나누지 않고 한 namespace에 둔다(`worker.namespace.create`는 쓰이지 않고, scheduler Role이 release namespace의 Secret·Pod 로그를 읽고 Secret·Pod·PVC를 만들고 지울 수 있게 된다. 위험 목록은 isolation의 해당 절을 본다)([worker namespace](/run-server/self-hosting/explanation/isolation#installations)) |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 비면 새 설치는 `<release namespace>-workers`, 이 설정 전 설치는 release namespace. release namespace 이름을 그대로 주면 나누지 않고 한 namespace에 둔다(`worker.namespace.create`는 쓰이지 않고, scheduler Role이 release namespace의 Secret·Pod 로그를 읽고 Secret·Pod·PVC를 만들고 지울 수 있게 된다. 나머지 위험과 준비할 것은 [Kubernetes 설치 4단계](/run-server/self-hosting/kubernetes#4-설치와-rollout)에 있다) |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 제어 영역 Pod에도 적용. 같은 이름의 Secret이 worker namespace에도 있어야 한다 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` · `TOLERATIONS` | `worker.nodeSelector` · `worker.tolerations` | JSON 직렬화 |
 | `WORKER_IMAGE` · `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 필수 |

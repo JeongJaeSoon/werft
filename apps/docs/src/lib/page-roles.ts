@@ -82,9 +82,9 @@ export const pageRoles: Record<string, Record<Locale, string>> = {
     ja: "接続はオーナーが行います。エージェントのリポジトリは、エージェント管理者も選べます。",
   },
   "integrations/slack": {
-    ko: "에이전트 관리자와 오너가 할 수 있다. 토큰 등록과 채널 읽기 범위는 오너만 바꾼다.",
-    en: "Agent managers and owners can do this. Only owners register tokens and change which channels are read.",
-    ja: "エージェント管理者とオーナーが行えます。トークンの登録とチャンネルの読み取り範囲は、オーナーだけが変更します。",
+    ko: "에이전트 관리자와 오너가 할 수 있다. 토큰 등록과 채널 읽기 범위는 오너만 바꾼다. 비공개 채널은 에이전트 관리자만 승인한다.",
+    en: "Agent managers and owners can do this. Only owners register tokens and change which channels are read. Only agent managers approve private channels.",
+    ja: "エージェント管理者とオーナーが行えます。トークンの登録とチャンネルの読み取り範囲は、オーナーだけが変更します。非公開チャンネルを承認できるのはエージェント管理者だけです。",
   },
   "integrations/google-drive": {
     ko: "등록은 오너가 한다. 내 계정은 본인이 연결한다.",

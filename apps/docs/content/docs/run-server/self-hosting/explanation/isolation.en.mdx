@@ -30,7 +30,7 @@ A worker does the work an agent is given. Each session has a worker of its own, 
 1. Open **Settings → Execution isolation level** on the agent.
 2. Choose a level and save. A level this installation cannot offer is grayed out, with the reason.
 
-The new level applies from the next worker that starts. A worker already at work keeps its level until it ends.
+The new level applies from the next worker that starts. A worker already at work keeps its level until it ends. An API key cannot change it.
 
 Standard can be chosen even on a server that has not prepared it, and the server's settings can change after you choose Dedicated VM. Sessions then run like this.
 
@@ -39,11 +39,13 @@ Standard can be chosen even on a server that has not prepared it, and the server
 | Standard | Runs as Light. The settings screen says so. |
 | Dedicated VM | Runs as Standard if gVisor is there, and says so on the session screen and in a Slack DM to the agent's managers. Without gVisor either, the session waits until one is prepared. |
 
-Whoever installs the server can set the **lowest level** every agent must keep, with a [configuration value](/run-server/self-hosting/reference/configuration). An agent set below it runs at that level. To prepare Standard and Dedicated VM, see [Stronger isolation on the Kubernetes install](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택).
+Whoever installs the server can set the **lowest level** every agent must keep, with a [configuration value](/run-server/self-hosting/reference/configuration). An agent set below it runs at that level. The console only shows it, under **Settings > Session rules > Execution isolation level**. To prepare Standard and Dedicated VM, see [Stronger isolation on the Kubernetes install](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택).
 
 <Callout type="warn" title="Do not set a level you have not prepared as the lowest one">
   Sessions that cannot run at that level do not start, and wait.
 </Callout>
+
+The level applies to workers only. The response server, which answers conversations right away, has no tool that runs commands. It runs as Standard whatever the agent's level or the lowest level is, and as Light on a server without gVisor.
 
 ## What it can connect to [#network]
 
@@ -52,27 +54,30 @@ Whoever installs the server can set the **lowest level** every agent must keep, 
 | Sites on the internet | Only [allowed addresses](/agents/network-access). With [public web reading](/agents/web-reading#public-web-read) on, other public sites can be read, and only read. |
 | Internal company addresses | Only those an owner allowed by IP address |
 | Public package registries | Read only. [New versions wait and malicious versions are blocked](/agents/web-reading). |
-| Models, code repositories, MCP servers | Only those you connected. The egress proxy attaches the key and sends the request. |
-| Other workers, the database, the API server | No direct connection. On Kubernetes, turning on `networkPolicy.worker.allowDirectGateway` opens only `3200` of the API server. |
-| Cloud metadata addresses | The egress proxy always blocks them. On Kubernetes a NetworkPolicy is needed too. |
-| Places whose permission could not be checked | Blocked. Open connections are checked again every 30 seconds too, and closed after more than 90 seconds without an answer. |
+| Models, code repositories, MCP servers | Only those you connected. The egress proxy attaches the key and sends the request. An answer that points to another address (a redirect) is not followed, except for Git LFS files. |
+| The object store that holds the session's files | Only this session's folder |
+| Other workers, the database, the API server | No direct connection. |
+| Cloud metadata addresses, the installation's own addresses | They do not open even when allowed. The egress proxy always blocks them. On Kubernetes a NetworkPolicy is needed too. |
+| Places whose permission could not be checked | Blocked. Open connections are checked again every 30 seconds too, and closed after more than 90 seconds without an answer. Allowed addresses, repository reads and public packages are also blocked when the connection record cannot be written. |
+
+On Kubernetes, turning on the installation value `networkPolicy.worker.allowDirectGateway` lets workers connect directly to `3200` of the API server. It is off by default.
 
 <Callout type="warn" title="What is sent to an allowed address is not inspected">
-  The allow list looks only at where a request goes. Allow only places that may receive your company's data. With public web reading on, content can be sent to any public site inside an address.
+  The allow list looks only at where a request goes. Allow only places that may receive your company's data. With public web reading on, content can be put into an address and sent to any public site.
 </Callout>
 
 ## Keys and secrets [#keys]
 
 | Value | Is it in the worker? |
 | --- | --- |
-| Keys for models, code repositories, MCP servers and private packages | No. The server side attaches them as the request leaves. |
+| Keys for models, code repositories, MCP servers, private packages and the object store | No. The server side attaches them as the request leaves. |
 | [Secrets](/agents/secrets) registered for the agent | Only a fake key. It is swapped for the real one on the way to the registered address. |
 | Tokens that work only for this session | Yes. Commands the agent runs cannot read the memory of the worker that holds them. |
 | The one-time value a worker starts with | Yes. It cannot be used again once the worker has taken a session. |
 
 Commands within one session are not kept apart. A command can change files in `HOME`, `/tmp` and `/workspace`, see process names, and send signals.
 
-Keys and secrets that appear in answers, tool results and approval cards are hidden, leaving only their kind, as in `[Hidden key: AWS]`. Text that could not be checked for secrets is not shown, and a call that needs approval is then neither asked about nor run. Server logs and audit log exports hide them too.
+Keys and secrets that appear in answers, tool results and approval cards are hidden, leaving only their kind, as in `[Hidden key: AWS]`. Text that could not be checked for secrets is not shown, and a call that needs approval is then neither asked about nor run. Server logs and audit log exports hide more. The names and forms they hide are in [What logs and events hide](/run-server/self-hosting/observability#masking).
 
 <Callout type="warn" title="Not every secret can be found">
   A secret that cannot be recognized by its form or name can stay visible. Do not paste secrets into a conversation; register them as [secrets](/agents/secrets).
@@ -80,13 +85,13 @@ Keys and secrets that appear in answers, tool results and approval cards are hid
 
 ### Sessions that use Docker [#docker-session]
 
-[Sessions with Docker on](/agents/create#docker) run inside a dedicated VM. Commands in it are root, so they can read the tokens that work only for this session. Those tokens cannot change another session, and the real model and repository keys are not in the VM.
+[Sessions with Docker on](/agents/create#docker) run inside a dedicated VM. Commands in it are root, so they can read the tokens that work only for this session. Those tokens cannot change another session, and neither the real keys for models, repositories, MCP servers, packages and the object store nor the registered secrets are in the VM.
 
 ## Differences by installation [#installations]
 
 | | Single server (Docker Compose) | Kubernetes |
 | --- | --- | --- |
-| Isolation you can choose | Light | Light, Standard, Dedicated VM |
+| Isolation you can choose | Light, Standard. Standard runs as Light too. | Light, Standard, Dedicated VM |
 | Worker network | A separate Docker network for each worker. If it is not isolated, the worker does not start. | NetworkPolicy |
 | What it needs | Docker 28 or later | A network plugin (CNI) that enforces NetworkPolicy |
 
@@ -100,16 +105,16 @@ Install on Kubernetes if several organizations share the server or it also runs 
   On a cluster that does not enforce NetworkPolicy, the worker's network is not blocked, even at a higher isolation level. With some plugins a worker can connect to the address of its own node, so [check the node ports](/run-server/self-hosting/kubernetes#node-ports).
 </Callout>
 
-On a new Kubernetes installation, workers start in a different namespace from the Werft server. The right to start workers therefore cannot read the server's keys. Workers have no Kubernetes API token either.
+On a new Kubernetes installation, workers start in a different namespace from the Werft server. The right to start workers therefore cannot read the server's keys. Workers have no Kubernetes API token either. NetworkPolicy blocks every connection into a worker, and opens the API port that answers whether a connection is allowed (`3100`) only to the egress proxy. The risks of not separating the namespaces, and the permissions in the worker namespace, are in [step 4 of the Kubernetes install](/run-server/self-hosting/kubernetes#4-설치와-rollout).
 
 ## Check the level in use [#check]
 
 | What to see | Where | Who can see it |
 | --- | --- | --- |
 | The level of the current worker | The session screen | Anyone who can see the session |
-| The worker's launch records | The **Details** tab of the session screen | Owners and agent managers |
+| The worker's launch records | The **Details** tab of the session screen | Of the people who can see the session: owners, agent managers, and the people of its responsible team and additional teams |
 
-A launch record keeps the level in use, the reason if it differs from the chosen one, and the names of the skills and MCP servers that were loaded. It does not keep the addresses or tokens of MCP servers. It cannot be changed or deleted, and stays after the session is cleaned up.
+A launch record keeps the level in use, the reason if it differs from the chosen one, the worker's image, where the working folder came from, and the names of the skills and MCP servers that were loaded. It does not keep the addresses or tokens of MCP servers. It cannot be changed or deleted, and stays after the session is cleaned up. An API key cannot read it. The actual RuntimeClass name is in the `launch_plans` lines of the audit log export.
 
 ## Next steps [#다음에-읽을-곳]
 

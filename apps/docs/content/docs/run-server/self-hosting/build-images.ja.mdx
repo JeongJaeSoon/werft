@@ -87,7 +87,7 @@ worker イメージには engine と次のツールが入っています。バ�
 `pnpm`・`yarn`・Ruby・Bundler は入っていません。セッションでこうしたツールから依存関係をインストールするには、この worker イメージから派生イメージを作って `WORKER_IMAGE` に指定し、次の規則を守ります。
 
 - `/workspace` 以外の `VOLUME` を宣言せず、engine・SDK・CLI の組み合わせを変更しません。
-- どのイメージでも、レジストリには egress proxy の `packages` route でだけ届きます（[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)）。worker がセッションを受け持つときに `HOME` へ[パッケージツールのユーザー設定](/agents/web-reading#package-tools)を書くため、派生イメージにレジストリ設定を入れないでください。
+- どのイメージでも、レジストリには egress proxy の `packages` route でだけ届きます（[公開パッケージレジストリ](/agents/web-reading#package-registries)）。worker がセッションを受け持つときに `HOME` へパッケージツールのユーザー設定を書くため、派生イメージにレジストリ設定を入れないでください。
 - Werft の worker では Claude Code の mod を使えません。イメージの `/etc/claude-code/managed-settings.json` は組織が管理する mod だけを許可し、Werft はそのような mod を置きません。派生イメージで `/etc/claude-code` を変更したり削除したりしないでください。
 - skill ファイルは読み取り専用で配置されます。Python の `shutil` で skill フォルダ外に作ったコピーには所有者の書き込み権限が付きます。シェルの `cp` や Node の `copyFile` で作ったコピーは読み取り専用のままなので、編集前に `chmod u+w` を実行します。
 

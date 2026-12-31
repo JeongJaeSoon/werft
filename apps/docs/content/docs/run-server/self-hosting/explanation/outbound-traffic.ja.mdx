@@ -27,7 +27,7 @@ outcome: "Werft の外向き通信を区分ごとに説明し、ファイアウ�
 - trace 収集先（`trace_collector_host`）と、セッションルールのパッケージダウンロード先（`packages_redirect_host`）です。
 - Werft がキーを付けるアドレス、または専用の経路で開くアドレス: 登録したモデル接続のアドレス、リポジトリの Git ホスト、object store、ワークスペースの MCP サーバー、パッケージレジストリです。これらには専用の経路でだけ到達します。許可するアドレスに入れても拒否はせず、「すでに開いている」案内が表示されるだけで、リクエストは引き続き専用の経路を通ります。モデル接続のアドレスだけが[例外](/agents/network-access#credential-addresses)です。
 
-worker が Werft 自身へ送るリクエスト（worker gateway と、設定した場合の trace 収集先）は、登録なしで開きます。Kubernetes の worker Pod には DNS がありません。NetworkPolicy（`networkPolicy.enabled`、既定は `true`）がオンで、クラスターの CNI がそれを適用するときだけ、worker は egress proxy の `3128` と `3129` のポートにしか届きません。単一サーバー構成の worker は外への経路がない専用ネットワークにあり、egress proxy にだけ接続します。詳しい境界は[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)にあります。
+worker が Werft 自身へ送るリクエスト（worker gateway と、設定した場合の trace 収集先）は、登録なしで開きます。Kubernetes の worker Pod には DNS がありません。NetworkPolicy（`networkPolicy.enabled`、既定は `true`）がオンで、クラスターの CNI がそれを適用するときだけ、worker は egress proxy の `3128` と `3129` のポートにしか届きません。単一サーバー構成の worker は外への経路がない専用ネットワークにあり、egress proxy にだけ接続します。worker が接続できる場所の表は[実行基盤と隔離](/run-server/self-hosting/explanation/isolation#network)にあります。
 
 | 区分 | 概要 |
 | --- | --- |
@@ -251,6 +251,6 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 ## 次に読むページ [#next]
 
 - [許可するアドレス](/agents/network-access): 接続先の登録、拒否されたアドレス、接続記録
-- [実行基盤と隔離](/run-server/self-hosting/explanation/isolation): egress proxy の判定と認証情報の境界
+- [実行基盤と隔離](/run-server/self-hosting/explanation/isolation#network): worker が接続できる場所と、worker にないキー
 - [セキュリティインシデント対応](/run-server/self-hosting/incident-response): 疑わしいセッションの通信記録の収集
 - [何がどこに残るか](/run-server/self-hosting/data-locations): 残るデータの保存場所と閲覧できる範囲

@@ -69,9 +69,9 @@ const words = {
     ja: "実行の分離レベル",
   },
   foot: {
-    ko: "Kubernetes에 설치했을 때의 그림이다. 단일 서버 설치에는 가벼움만 있다.",
-    en: "This shows an installation on Kubernetes. A single-server installation has only Light.",
-    ja: "Kubernetes に設置した場合の図です。単一サーバーの設置には軽量だけがあります。",
+    ko: "Kubernetes에 설치했을 때의 그림이다. 단일 서버 설치에서는 표준을 골라도 가벼움으로 실행한다.",
+    en: "This shows an installation on Kubernetes. A single-server installation runs Standard as Light too.",
+    ja: "Kubernetes に設置した場合の図です。単一サーバーの設置では、標準を選んでも軽量で実行します。",
   },
   vm: { ko: "가상머신", en: "VM", ja: "VM" },
   few: { ko: "꼭 필요한 것만", en: "only essentials", ja: "必要なものだけ" },

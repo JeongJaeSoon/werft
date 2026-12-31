@@ -1882,13 +1882,10 @@
       "/run-server/self-hosting/explanation/isolation#keys": [
         "worker-컨테이너-환경과-프로세스-격리",
         "provider-키와-저장소-자격-증명",
-        "로그와-이벤트의-가림",
         "worker-container-environment-and-process-isolation",
         "provider-keys-and-repository-credentials",
-        "redaction-in-logs-and-events",
         "worker-コンテナ環境とプロセス隔離",
-        "provider-キーとリポジトリ資格情報",
-        "ログとイベントのマスキング"
+        "provider-キーとリポジトリ資格情報"
       ],
       "/run-server/self-hosting/explanation/isolation#levels": [
         "에이전트의-실행-격리-수준",
@@ -1912,7 +1909,6 @@
         "단일-서버-설치의-한계",
         "kubernetes-격리",
         "scheduler는-replica-1-recreate",
-        "worker-namespace",
         "api-server-인증",
         "limit-of-a-single-server-install",
         "kubernetes-isolation",
@@ -1980,6 +1976,14 @@
         "worker-안의-github-cli",
         "github-cli-inside-the-worker",
         "worker-内の-github-cli"
+      ],
+      "/run-server/self-hosting/observability#masking": [
+        "로그와-이벤트의-가림",
+        "redaction-in-logs-and-events",
+        "ログとイベントのマスキング"
+      ],
+      "/run-server/self-hosting/kubernetes#4-설치와-rollout": [
+        "worker-namespace"
       ]
     }
   }

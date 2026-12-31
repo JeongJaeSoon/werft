@@ -214,8 +214,11 @@ A new install puts the workers in `<release namespace>-workers`. To keep them in
 - The chart puts the release namespace's Pod Security Admission labels on the worker namespace. To use others, set `worker.namespace.podSecurity`. On a namespace you made yourself (`worker.namespace.create: false`), put the labels on yourself too.
 - A GitOps installation rendered with `helm template` sets `worker.namespace.name` itself. Left empty, it uses the release namespace, and neither checks the pull Secret nor moves the labels.
 - A worker namespace the chart made stays after `helm uninstall`.
+- Besides the scheduler's Role, the worker namespace holds Roles of the hooks that help the isolation check. Worker Pods have none of these tokens, and only the hook Pods in the release namespace have the hooks' tokens.
+  - `<fullname>-isolation-handoff`: reads and changes the one ConfigMap of the same name. It reaches no Secret or Pod.
+  - `<fullname>-isolation-vm` (only with `worker.vm.runtimeClassName` set): creates Jobs, reads and deletes the isolation check Jobs, lists Pods and events, and reads Pod logs. Creating a Job cannot be limited by name, so this Role can start Pods in the namespace. The Role and its account are deleted once the hook succeeds.
 
-The scheduler Role can then read the release namespace's Secrets (the master key among them) and Pod logs, and create and delete its Secrets, Pods and PVCs. It can also start a Pod under another ServiceAccount (IRSA included), delete the control-plane Pods, or create a Pod with their labels to receive the connections their Service routes. It can also change the image of a control-plane Pod, and delete a PVC in that namespace or attach it to another Pod and read it. A Pod in the release namespace that carries worker labels gets the paths to the egress proxy and the api too.
+In one release namespace, the scheduler Role can read the release namespace's Secrets (the master key among them) and Pod logs, and create and delete its Secrets, Pods and PVCs. It can also start a Pod under another ServiceAccount (IRSA included), delete the control-plane Pods, or create a Pod with their labels to receive the connections their Service routes. It can also change the image of a control-plane Pod, and delete a PVC in that namespace or attach it to another Pod and read it. A Pod in the release namespace that carries worker labels gets the paths to the egress proxy and the api too.
 
 2. Check that the migrate Job and each Deployment rollout finished. With `slack.enabled: false`, take `slack` out of the loop; if your release name does not contain `werft`, use `<release>-werft-…`.
 
@@ -566,7 +569,7 @@ The worker image protects engine memory from tools running as the same user.
 
 The isolation check Job of step 3 also tries to connect to the kubelet port `10250` and the ssh port `22` of the node it runs on. Depending on the network plugin, a worker can reach its own node's address even with the worker NetworkPolicy in place. The Kubernetes documentation also says that [traffic between a Pod and the node it runs on is always allowed](https://kubernetes.io/docs/concepts/services-networking/network-policies/).
 
-The log has one line per port ahead of the verdict line, without the node's address. These lines change neither the verdict nor the Job's exit code and stop no install or upgrade, so read them even when the verdict is `isolated`. No other port is tried.
+The log has one line per port ahead of the verdict line, without the node's address. These lines change neither the verdict nor the Job's exit code and stop no install or upgrade, so read them even when the verdict is `isolated`. No other port is tried. This has not been measured on EKS yet.
 
 | Line | Meaning | What to do |
 | --- | --- | --- |

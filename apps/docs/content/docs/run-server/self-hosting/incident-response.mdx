@@ -213,7 +213,7 @@ GitHub의 App 설치 설정에서 설치를 **Suspend**하면 Werft가 그 설�
 
 ### 세션 안 프로그램과 token [#readable-tokens]
 
-세션 안의 프로그램은 worker 프로세스와 엔진의 메모리를 읽을 수 없고, 저장소와 패키지용 token은 도구의 환경 변수나 설정 파일에 들어가지 않는다. docker 세션은 예외로, 도구가 그 세션의 자격을 읽을 수 있다([실행 격리](/run-server/self-hosting/explanation/isolation)). 어느 쪽이든 실행이 살아 있는 동안 세션 안의 코드는 그 세션에 허용된 곳을 부를 수 있다. 의심스러우면 읽었는지 따지기 전에 세션을 멈춘다.
+세션 안의 프로그램은 worker 프로세스와 엔진의 메모리를 읽을 수 없고, 저장소와 패키지용 token은 도구의 환경 변수나 설정 파일에 들어가지 않는다. docker 세션은 예외로, 도구가 그 세션의 자격을 읽을 수 있다([Docker를 쓰는 세션](/run-server/self-hosting/explanation/isolation#docker-session)). 어느 쪽이든 실행이 살아 있는 동안 세션 안의 코드는 그 세션에 허용된 곳을 부를 수 있다. 의심스러우면 읽었는지 따지기 전에 세션을 멈춘다.
 
 ### 정지해도 남는 것 [#gaps]
 

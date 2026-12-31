@@ -213,7 +213,7 @@ A `git push` from a session under termination, emergency stop, or execution revo
 
 ### Programs inside the session and tokens [#readable-tokens]
 
-A program inside the session cannot read the memory of the worker process or the engine, and the repository and package tokens are not put into the tools' environment variables or configuration files. Docker sessions are the exception: their tools can read that session's credentials ([Execution isolation](/run-server/self-hosting/explanation/isolation)). Either way, while the execution is alive, code inside the session can call what the session is allowed to reach. When in doubt, stop the session before working out whether anything was read.
+A program inside the session cannot read the memory of the worker process or the engine, and the repository and package tokens are not put into the tools' environment variables or configuration files. Docker sessions are the exception: their tools can read that session's credentials ([Sessions that use Docker](/run-server/self-hosting/explanation/isolation#docker-session)). Either way, while the execution is alive, code inside the session can call what the session is allowed to reach. When in doubt, stop the session before working out whether anything was read.
 
 ### What a stop leaves [#gaps]
 

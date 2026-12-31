@@ -624,7 +624,7 @@ worker は終了シグナル（SIGTERM）を受け取ると、実行中の turn 
 
 ## worker namespace の移動 [#worker-namespace-옮기기]
 
-worker namespace を置く前に設置した release は、アップグレードしても worker を release namespace に置きます。ただしそのアップグレードで scheduler Deployment に worker namespace の値（`EXECUTION_K8S_NAMESPACE`）が加わり、scheduler Pod が一度再起動します。専用の namespace に移すには、値を一つ決めてアップグレードします（[worker namespace](/run-server/self-hosting/explanation/isolation#installations)）。
+worker namespace を置く前に設置した release は、アップグレードしても worker を release namespace に置きます。ただしそのアップグレードで scheduler Deployment に worker namespace の値（`EXECUTION_K8S_NAMESPACE`）が加わり、scheduler Pod が一度再起動します。専用の namespace に移すには、値を一つ決めてアップグレードします（[worker namespace の準備とリスク](/run-server/self-hosting/kubernetes#4-설치와-rollout)）。
 
 ```yaml
 worker:

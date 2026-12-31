@@ -624,7 +624,7 @@ A worker that gets a termination signal (SIGTERM) stops its running turn before 
 
 ## Move the worker namespace [#worker-namespace-옮기기]
 
-A release installed before the worker namespace keeps its workers in the release namespace when upgraded. That upgrade still adds the worker namespace value (`EXECUTION_K8S_NAMESPACE`) to the scheduler Deployment, so the scheduler Pod restarts once. To move them to a namespace of their own, set one value and upgrade ([Worker namespace](/run-server/self-hosting/explanation/isolation#installations)).
+A release installed before the worker namespace keeps its workers in the release namespace when upgraded. That upgrade still adds the worker namespace value (`EXECUTION_K8S_NAMESPACE`) to the scheduler Deployment, so the scheduler Pod restarts once. To move them to a namespace of their own, set one value and upgrade ([what the worker namespace needs, and the risks](/run-server/self-hosting/kubernetes#4-설치와-rollout)).
 
 ```yaml
 worker:

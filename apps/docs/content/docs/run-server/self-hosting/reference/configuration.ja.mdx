@@ -113,7 +113,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 
 ## scheduler・worker コンテナ・egress 設定 [#schedulerworker-컨테이너egress-설정]
 
-scheduler が worker コンテナ起動時に読む値です。user、HOME・workspace パス、tmpfs サイズ、credential ポート、停止猶予は `werft.isolation` スタンプに含まれ、変更時は実行中 worker が交代します（[実行隔離](/run-server/self-hosting/explanation/isolation)）。`WORKER_MEMORY_MB` と `MAX_TRANSCRIPT_BYTES` の関係は[容量計画](/run-server/self-hosting/capacity)を参照してください。
+scheduler が worker コンテナ起動時に読む値です。user、HOME・workspace パス、tmpfs サイズ、credential ポート、停止猶予は `werft.isolation` スタンプに含まれ、変更時は実行中 worker が交代します（[交代の方法](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)）。`WORKER_MEMORY_MB` と `MAX_TRANSCRIPT_BYTES` の関係は[容量計画](/run-server/self-hosting/capacity)を参照してください。
 
 | 変数 | 既定値 | 単位・説明 |
 | --- | --- | --- |
@@ -211,7 +211,7 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | クラスタの既定 | docker ディスクの StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 枠の memory requests・limits（MiB） |
 | `EXECUTION_K8S_DOCKER_CPUS` | `1` | docker 枠の CPU requests・limits |
-| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`・`standard`・`highest` のみ許可；api と scheduler が読む（values `worker.lowestIsolation`）。worker を起動する最低レベル。これより低いエージェントはこのレベルで起動し、このレベルの runtime がなければセッションは待つ。これより低いレベルへの変更は `isolation_level_below_lowest` で拒否（[隔離](/run-server/self-hosting/explanation/isolation)） |
+| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`・`standard`・`highest` のみ許可；api と scheduler が読む（values `worker.lowestIsolation`）。worker を起動する最低レベル。これより低いエージェントはこのレベルで起動し、このレベルの runtime がなければセッションは待つ。これより低いレベルへの変更は `isolation_level_below_lowest` で拒否（[レベルを選ぶ](/run-server/self-hosting/explanation/isolation#levels)） |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`・`false` のみ許可；`true` で worker Pod に `hostUsers: false`（values `worker.userNamespace`、[user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)） |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage の requests・limits（MiB） |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`・`false` のみ許可；ストレージ強制の運用者宣言（[ストレージ](/run-server/self-hosting/reference/storage)） |
@@ -227,7 +227,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | なし | 常に `kubernetes`。`api.extraEnv`・`scheduler.extraEnv`・`config.limits` に書くとレンダリングを拒否 |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 空なら未設定 |
-| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 空なら新規設置は `<release namespace>-workers`、この設定より前の設置は release namespace。release namespace の名前をそのまま指定すると分けずに 1 つの namespace に置く（`worker.namespace.create` は使われず、scheduler Role が release namespace の Secret と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになる。リスクの一覧は isolation の該当節を参照）（[worker namespace](/run-server/self-hosting/explanation/isolation#installations)） |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 空なら新規設置は `<release namespace>-workers`、この設定より前の設置は release namespace。release namespace の名前をそのまま指定すると分けずに 1 つの namespace に置く（`worker.namespace.create` は使われず、scheduler Role が release namespace の Secret と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになる。ほかのリスクと準備するものは [Kubernetes 設置の手順 4](/run-server/self-hosting/kubernetes#4-설치와-rollout)にある） |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 制御領域 Pod にも適用。同じ名前の Secret が worker namespace にも必要 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR`・`TOLERATIONS` | `worker.nodeSelector`・`worker.tolerations` | JSON シリアライズ |
 | `WORKER_IMAGE`・`WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 必須 |
