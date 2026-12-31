@@ -7,7 +7,6 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
-  Code,
   EmptyState,
   FilterBar,
   KeyValueList,

@@ -666,6 +666,102 @@ describe("room", () => {
     }
   });
 
+  describe("a session with a title of more than two lines", () => {
+    const id = "3bb67940-0000-4000-8000-000000000000";
+    const title =
+      "결제 웹훅이 실패하면 다시 보내고 밀린 환불 자료를 새 표로 옮기는 차례를 정한 뒤 담당 팀에 알리기 ".repeat(
+        2,
+      );
+    let on: Console;
+    beforeAll(async () => {
+      const fixtures = JSON.parse(
+        JSON.stringify(DEMO_FIXTURES).replaceAll(
+          "결제 웹훅 재시도 고치기",
+          title.trim(),
+        ),
+      );
+      const session = `/v1/sessions/${id}`;
+      fixtures.responses[session].json.carried_from = {
+        session_id: "3cf2e832-0000-4000-8000-000000000000",
+        title,
+        readable: true,
+      };
+      fixtures.responses[`${session}/carried-turns`] = {
+        status: 200,
+        json: {
+          items: [
+            {
+              asked: "환불 사유 칸을 더해 주세요.",
+              asked_by: "정서윤",
+              answered: "더했습니다. ".repeat(60),
+              said_at: "2026-12-16T03:02:00.000Z",
+              withheld: false,
+            },
+          ],
+        },
+      };
+      on = await startConsole({ fixtures, now: () => NOW });
+    });
+    afterAll(() => on?.close());
+
+    test("its rename button is whole inside the panel", async () => {
+      const page = await open(`/my-sessions?session=${id}`, 1440, { on });
+      const panel = page.locator('[data-slot="my-session-panel"]');
+      const heading = await box(panel.getByRole("heading").first());
+      expect(heading.height).toBeGreaterThan(48);
+      const button = panel.getByRole("button", { name: "이름 바꾸기" });
+      const [inside, at] = [await box(panel), await box(button)];
+      expect(at.x).toBeGreaterThanOrEqual(heading.x + heading.width);
+      expect(at.x + at.width).toBeLessThanOrEqual(inside.x + inside.width);
+      expect(
+        await button.evaluate((it) => it.scrollWidth <= it.clientWidth),
+      ).toBe(true);
+      await page.context().close();
+    });
+
+    test("on a phone the line of a carried conversation still says it was carried", async () => {
+      for (const [locale, words] of [
+        ["ko-KR", "’에서 이어받은 대화"],
+        ["en-US", "Carried over from “"],
+        ["ja-JP", "」から引き継いだ会話"],
+      ] as const) {
+        const page = await open(`/sessions/${id}`, 390, { on, locale });
+        const line = page.locator('[data-slot="session-carried"] summary');
+        const said = line.getByText(words, { exact: true });
+        const [all, at] = [await box(line), await box(said)];
+        const name = await box(line.getByText(title.trim(), { exact: true }));
+        expect([locale, all.height]).toEqual([locale, 44]);
+        expect([
+          locale,
+          at.x >= all.x && at.x + at.width <= all.x + all.width,
+          await said.evaluate((it) => it.scrollWidth <= it.clientWidth),
+          name.width > 48,
+        ]).toEqual([locale, true, true, true]);
+        await page.context().close();
+      }
+    });
+
+    test("an answer's lines end before the room a scrollbar over them takes", async () => {
+      const page = await open(`/sessions/${id}`, 1440, { on });
+      await page.locator('[data-slot="chat-list"]').first().waitFor();
+      const [scroller, words] = await page.evaluate(() => {
+        const lists = [
+          ...document.querySelectorAll('[data-slot="chat-list"]'),
+        ].filter((list) => list.checkVisibility());
+        let place = lists[0]?.parentElement;
+        while (place && getComputedStyle(place).overflowY !== "auto")
+          place = place.parentElement;
+        const right = (part?: Element | null) =>
+          part?.getBoundingClientRect().right ?? 0;
+        return [right(place), Math.max(...lists.map(right))];
+      });
+      expect(words).toBeGreaterThan(0);
+      expect(scroller - words).toBeGreaterThanOrEqual(16);
+      expect(await sideways(page)).toEqual([]);
+      await page.context().close();
+    });
+  });
+
   test("a carried conversation is one line, and its first message is in view once opened", async () => {
     const session = "/v1/sessions/3bb67940-0000-4000-8000-000000000000";
     const source = "3cf2e832-0000-4000-8000-000000000000";
@@ -866,6 +962,7 @@ describe("room", () => {
         const page = await open("/settings/workspace/permissions", width, {
           on,
         });
+        await page.getByRole("button", { name: "권한 전체 보기" }).click();
         const words = page.getByText(code);
         if (width === 390)
           await page.getByRole("button", { name: /^에이전트/ }).click();

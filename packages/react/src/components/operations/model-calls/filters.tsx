@@ -8,8 +8,10 @@ import {
   cn,
   FilterBar,
   Input,
+  ModelMark,
   NativeSelect,
   NativeSelectOption,
+  PressedLabel,
   RemoveButton,
   SearchInput,
   SegmentedControl,
@@ -446,7 +448,7 @@ export function CallTools({
           className="font-normal aria-pressed:bg-active aria-pressed:font-medium"
           onClick={() => onPicksChange({ ...picks, slow: !picks.slow })}
         >
-          {m.slow}
+          <PressedLabel>{m.slow}</PressedLabel>
           <span className="font-normal text-subtle-foreground tabular-nums">
             {filters === undefined ? null : wholeNumber(filters.slow)}
           </span>

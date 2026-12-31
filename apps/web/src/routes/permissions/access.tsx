@@ -275,32 +275,37 @@ function ActionTable({
                       </button>
                     </TableCell>
                   </TableRow>
-                  {open &&
-                    group.rows.map((row) => (
-                      <TableRow key={row.action}>
-                        <TableCell summary={row.summary}>
-                          <span className="flex flex-wrap items-baseline gap-x-2 whitespace-normal py-1 wrap-anywhere">
-                            <span className="font-medium">
-                              {actionName(t, row.action)}
-                            </span>
-                            {/* The name an exported file uses. */}
-                            <span className="font-mono text-caption text-subtle-foreground">
-                              {[row.action, row.scope]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </span>
+                  {/* Folded, a row still counts for how wide the columns are:
+                      the rows above keep their lines, and the button its place. */}
+                  {group.rows.map((row) => (
+                    <TableRow
+                      key={row.action}
+                      aria-hidden={!open || undefined}
+                      className={open ? undefined : "collapse as-rows:hidden"}
+                    >
+                      <TableCell summary={row.summary}>
+                        <span className="flex flex-wrap items-baseline gap-x-2 whitespace-normal py-1 wrap-anywhere">
+                          <span className="font-medium">
+                            {actionName(t, row.action)}
                           </span>
+                          {/* The name an exported file uses. */}
+                          <span className="font-mono text-caption text-subtle-foreground">
+                            {[row.action, row.scope]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </span>
+                      </TableCell>
+                      {row.cells.map((cell, index) => (
+                        <TableCell
+                          key={heads[index]}
+                          keepOnPhone={index === kept}
+                        >
+                          {cell}
                         </TableCell>
-                        {row.cells.map((cell, index) => (
-                          <TableCell
-                            key={heads[index]}
-                            keepOnPhone={index === kept}
-                          >
-                            {cell}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    ))}
+                      ))}
+                    </TableRow>
+                  ))}
                 </TableBody>
               );
             })}

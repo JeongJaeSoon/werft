@@ -51,6 +51,7 @@ import {
   CHAT_FRAME,
   CHAT_LAYOUT,
   CHAT_PANEL,
+  CHAT_SCROLL,
   useFollowEnd,
 } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
@@ -748,7 +749,10 @@ export function SessionDetail({
           // Scroll anchoring would move a list resized at its end away from
           // it, and the scroll that causes reads as the reader's. What is wide
           // scrolls in a place of its own, never the conversation sideways.
-          className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 [overflow-anchor:none] md:pt-6"
+          className={cn(
+            "relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 [overflow-anchor:none] md:pt-6",
+            CHAT_SCROLL,
+          )}
           onScroll={(event) => setUnder(event.currentTarget.scrollTop > 0)}
         >
           {thread ? thread.lead : phone ? head : null}
