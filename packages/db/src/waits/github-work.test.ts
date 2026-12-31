@@ -65,7 +65,7 @@ import { endWaitsOfRestart } from "./wait-ends.ts";
  */
 
 const UPGRADE = readFileSync(
-  join(MIGRATIONS_FOLDER, "20261230201123_github_work.sql"),
+  join(MIGRATIONS_FOLDER, "20261231072343_github_work.sql"),
   "utf8",
 );
 const REPOSITORY = "acme/api";
@@ -854,6 +854,58 @@ describe("a turn that goes on by itself", () => {
       ({ dueAt }) => dueAt !== null,
     );
     expect(times).toMatchObject([{ unasked: true }]);
+  });
+
+  test("is not the run of a person's own routine, nor the turn of the time it sets", async () => {
+    const call = await says(first, "look at what is new and tell me");
+    const { sequence, requesterId, requesterAuth } = await lastTurn(first);
+    await db
+      .update(turns)
+      .set({
+        sentByPerson: false,
+        requesterKind: "agent",
+        requesterId: world.agentId,
+        requesterAuth: {
+          method: "person_routine",
+          routine_id: randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: requesterId,
+            requester_auth: requesterAuth,
+            via: [],
+          },
+        },
+      })
+      .where(and(eq(turns.sessionId, first), eq(turns.sequence, sequence)));
+    expect(await unasked()).toBe(false);
+    const armed = await createPostgresWaitArmStore(db).armTime(
+      call,
+      {
+        id: randomUUID() as never,
+        at: { afterMinutes: 5 } as never,
+        note: "look once more",
+      },
+      (async () => "Asia/Seoul") as never,
+    );
+    expect(armed.outcome).toBe("armed");
+    expect(await waitOf(first)).toMatchObject({
+      unasked: false,
+      askedById: requesterId,
+    });
+    await ends(first);
+    await db.execute(sql`UPDATE agent_waits SET due_at = now(),
+      due_check_at = now() - interval '1 second'`);
+    for (const one of await due()) {
+      if (one.look.at !== "time") throw new Error(one.look.at);
+      await reads().record(one, one.look.reading);
+    }
+    expect((await wake()).woken).toBe(1);
+    await running(first);
+    expect((await lastTurn(first)).requesterAuth).toMatchObject({
+      method: "wait",
+      root: { requester_kind: "user", requester_id: requesterId },
+    });
+    expect(await unasked()).toBe(false);
   });
 
   test("is no person's from a wait the release before kept either", async () => {
