@@ -13,6 +13,8 @@ Choose whether to install your team's Werft server on a single server or on Kube
 
 A Werft server consists of the API (including the web console), scheduler, reconciler, egress proxy, PostgreSQL, and an S3-compatible object store. It does not include a Git server; connect the GitHub repositories your sessions use in the console or settings document. Both methods must be able to pull published packages from `ghcr.io` without signing in.
 
+<ServerMap />
+
 **Single server** runs on one Linux host with Docker Compose and is operated with `scripts/test-ops.sh`. Each session gets its own worker container. It needs Docker 28+, Compose 2.24.6+, an XFS disk mounted with `prjquota`, and persistent AWS S3. Other S3-compatible endpoints and high availability (HA) are not supported. Follow [Single-server installation](/run-server/self-hosting/single-server).
 
 **Kubernetes** installs from the published Helm chart, and each session gets its own worker Pod. Choose it if you already run a cluster, PostgreSQL, and an object store, or if you need HA or a custom S3 endpoint. It needs `helm` 3, a CNI that enforces NetworkPolicy, PostgreSQL 16, and an S3-compatible store. Follow [Kubernetes installation](/run-server/self-hosting/kubernetes). Installing needs no repository checkout.

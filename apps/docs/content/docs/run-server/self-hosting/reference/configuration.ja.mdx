@@ -82,7 +82,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 状態の修復: 直さず記録だけする（`RECONCILER_DRY_RUN`） | `false` | `true`・`false` | `true` は DB 更新せずログのみ（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)） |
 | 終了したセッションの Slack スレッドの接続を切る（`SLACK_ROLE_CLOSE_LINKS`） | `true` | `true`・`false` | `true` は自然に終わったセッションのスレッドの接続を切る。人が終了したセッションの接続は、この設定に関係なく切れる |
 | 監査記録のコピーをファイル保存先に置く（`audit_export_enabled`） | `false` | `true`・`false` | `true` なら監査行を checkpoint bucket にコピー（[監査記録のコピー](/run-server/self-hosting/reference/storage#감사-기록의-사본)）。object store をオフにした設置ではオンにできません |
-| 使っていないセッションの削除（`session_cleanup_after_days`） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | `7` 日前通知 → 非表示 → `7` 日後 purge（[未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
+| 使っていないセッションの削除（`session_cleanup_after_days`、変更はプライマリオーナーのみ） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | `7` 日前通知 → 非表示 → `7` 日後 purge（[未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
 | 停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 経過後に scheduler が workspace 回収（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | 一時停止したセッションの作業領域の保持（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 復元可能な `paused` セッションの workspace 回収 |
 | 待機中のセッションの作業領域の保持（`workspace_detached_ttl_sec`、env なし） | `86400`（`1` 日） | `0`–`315360000` 秒 | worker が離れた開いたセッションのうち、最後のターンまで checkpoint が覆っているものの workspace 回収 |
@@ -198,7 +198,7 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | なし | JSON object 形式の nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | なし | JSON array 形式の tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | なし | 標準レベルの worker Pod の `runtimeClassName`（values `worker.runtimeClassName`、[より強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)） |
-| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 専用VMレベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動せず、より低いレベルで代わりに動かすこともしない |
+| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 専用VMレベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動しません。このとき標準レベルの runtime があれば標準で実行し、標準もないか、インストールの最低レベルが最高レベル（`highest`）の場合は実行を保留します |
 | `EXECUTION_K8S_DOCKER_NAMESPACE` | なし | docker セッションの Pod の namespace（values `worker.vm.docker`、[docker セッションの場所](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)）。空のときは下の docker の値を読まない。設定するときは `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` も必要。api はこの値があるときだけ[docker セッションの分離の確認](/run-server/self-hosting/kubernetes#docker-gate)の結果を示す |
 | `EXECUTION_K8S_ISOLATION_CHECK_JOB` | なし | chart が描く隔離確認 Job の名前（values `isolationCheck.enabled`）。この値があるときだけ、scheduler が隔離確認 Job の結果を読んで保存し、api が示す。どの Job を待つかは、設置とアップグレードのたびに migrate Job がデータベースに書く。chart だけが設定する |
 | `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | なし | docker を止めたか名前を変えた後に残った namespace。その中の worker と workspace を読み続けて回収する |

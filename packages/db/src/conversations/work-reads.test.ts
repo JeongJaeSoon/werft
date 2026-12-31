@@ -12,11 +12,13 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkReadStore } from "../index.ts";
 import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/index.ts";
 import * as schema from "../schema.ts";
 import { idOf, person } from "../testing/people.ts";
+import { routineInput } from "../testing/routines.ts";
 import { makeFixtureRelease, releaseAgent } from "../testing/spec-pins.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
-import { updatesToldTo, worksReadBy } from "./work-reads.ts";
+import { updatesHeld, updatesToldTo, worksReadBy } from "./work-reads.ts";
 
 const TEAM = "T0READS";
 const OWN = "C0OWN";
@@ -222,6 +224,47 @@ describe("what an agent was told of its other work", () => {
     expect(await channelsOf(own.sessionId)).toEqual([true, null]);
   });
 
+  test("[보안] so does one told of what an agent does at set times in other channels", async () => {
+    const own = await running({
+      parentConversationId: conversationId,
+    } as never);
+    const tell = (channels: string[], call = own) =>
+      store().tellOfRoutines(call, { channels, closed: [] });
+    expect(await tell([OWN])).toBe(true);
+    expect(await channelsOf(own.sessionId)).toEqual([false, null]);
+    expect(await tell([OWN, "C1"])).toBe(true);
+    expect(await channelsOf(own.sessionId)).toEqual([true, ["C1"]]);
+    // A run that is over is told nothing.
+    expect(await tell(["C2"], { ...own, attemptId: randomUUID() })).toBe(false);
+    expect(await channelsOf(own.sessionId)).toEqual([true, ["C1"]]);
+  });
+
+  test("[보안] one told of a routine no guest is to know of is closed to them, and holds its words", async () => {
+    const own = await running({
+      parentConversationId: conversationId,
+    } as never);
+    const { id: routineId } = await createPostgresRoutineStore(db).create({
+      ...routineInput({
+        workspaceId: ws,
+        agentId,
+        installationId: randomUUID(),
+      } as never),
+      toldUpdates: [
+        { work_id: randomUUID(), channel_ids: [OWN], told_words: true },
+      ],
+    });
+    const held = () => updatesHeld(db, { sessions: [own.sessionId] });
+    expect(await held()).toEqual([]);
+    expect(
+      await store().tellOfRoutines(own, {
+        channels: [OWN],
+        closed: [routineId],
+      }),
+    ).toBe(true);
+    expect((await channelsOf(own.sessionId))[0]).toBe(true);
+    expect(await held()).not.toEqual([]);
+  });
+
   test.each([
     ["no channel", []],
     ["its own channel", [OWN]],
@@ -368,13 +411,41 @@ describe("what an agent was told of its other work", () => {
       audiences: [expect.objectContaining({ kind: "person", userId: asker })],
       elsewhere: [],
       askers: [asker],
+      spoken: false,
       handed: false,
+      sequence: 1,
     });
     const routine = await running(
       {},
       { requesterKind: "routine", requesterId: randomUUID() },
     );
     expect((await store().callingTurn(routine))?.askers).toEqual([]);
+  });
+
+  test("[보안] a turn is spoken for only by a person's own new message", async () => {
+    const web = { method: "web_session" };
+    const spoken = async (turn: object) =>
+      (await store().callingTurn(await running({}, turn as never)))?.spoken;
+    expect(await spoken({ sentByPerson: true, requesterAuth: web })).toBe(true);
+    // Handed on to the session from their mention or DM.
+    expect(await spoken({ fromPersonMessage: true })).toBe(true);
+    expect(
+      await spoken({
+        fromPersonMessage: true,
+        requesterAuth: { ...web, via: [{ agent_id: agentId }] },
+      }),
+    ).toBe(false);
+    // Started by their taking a message out.
+    expect(
+      await spoken({
+        sentByPerson: true,
+        requesterAuth: { ...web, undoes: 1 },
+      }),
+    ).toBe(false);
+    expect(await spoken({ sentByPerson: true, requesterKind: "agent" })).toBe(
+      false,
+    );
+    expect(await spoken({ requesterAuth: web })).toBe(false);
   });
 
   test("[보안] a turn someone not known to be of the company asked is read by no one known", async () => {

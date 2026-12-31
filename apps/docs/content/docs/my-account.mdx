@@ -23,7 +23,7 @@ description: "Slack·GitHub 계정과 MCP 서버의 내 계정을 연결하고, 
 
 ## GitHub 계정 [#github]
 
-commit 작성자는 항상 GitHub App bot(`<App slug>[bot]`)이다. 개인 GitHub 계정을 연결하면 자신이 요청한 턴의 commit에 `Co-authored-by:` 트레일러가 함께 기록된다. 개인 세션(나만 보기, DM)의 commit도 같다. 작성자는 App이고, 요청한 사람은 공동 작성자로 들어간다.
+주 저장소가 콘솔에 등록한 GitHub App이면 commit의 작성자와 커미터는 그 App bot(`<App slug>[bot]`)이다. 그 밖에는 작성자와 커미터 모두 `Werft <noreply@werft.invalid>`다. 저장소의 `user.name`, `user.email` 설정은 이를 바꾸지 않고, 세션이 명령에서 직접 지정하면 그 값이 남는다. 개인 GitHub 계정을 연결하면 자신이 요청한 턴의 commit에 `Co-authored-by:` 트레일러가 함께 기록된다. 개인 세션(나만 보기, DM)의 commit도 같다. 작성자는 그대로이고, 요청한 사람은 공동 작성자로 들어간다.
 
 1. 멤버가 **내 계정 > 연동 계정**에서 **계정 연결**을 누르고 **GitHub**를 골라 GitHub 동의를 마친다. 플랫폼은 계정 id와 login만 저장하며 GitHub 토큰은 보관하지 않는다.
 2. 연결이 끝나면 `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>` 형식이 표시된다.

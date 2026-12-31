@@ -72,6 +72,7 @@ export {
   sessionCleanupHid,
   sessionHiddenByAdmin,
   sessionHidingOf,
+  sessionOutOfSight,
 } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
@@ -269,6 +270,7 @@ export {
 export {
   attemptEndedTurn,
   newTurnQueue,
+  personSpoke,
   personWaitsOnTurn,
   runningTurnPersonFlags,
 } from "./queue-keys.ts";

@@ -50,6 +50,28 @@ test("a channel with no name to give is one Slack channel", () => {
   ]);
 });
 
+test("one with a name and one without read as one sentence in every language", () => {
+  const said = (["ko", "en", "ja"] as const).map(
+    (locale) =>
+      lookAroundUnreadNotice(
+        locale,
+        {
+          unread: [
+            { kind: "channel", name: "#dev", reason: "channel_off" },
+            { kind: "channel", name: "", reason: "not_in_channel" },
+          ],
+          readable: [{ kind: "channel", name: "" }],
+        },
+        "아침",
+      ).forMembers,
+  );
+  expect(said).toEqual([
+    "'아침' 둘러보기가 보지 못한 곳이 있어요: Slack 채널 #dev(이 채널에서 에이전트가 꺼져 있어요), Slack 채널 하나(에이전트가 채널에 들어가 있지 않아요) · '아침' 둘러보기가 이제 볼 수 있어요: Slack 채널 하나",
+    "The '아침' look-around could not look at: Slack channel #dev (the agent is turned off there), a Slack channel (the agent is not in it) · The '아침' look-around can now look at: a Slack channel",
+    "見回り「아침」で確認できなかった場所があります: Slack チャンネル #dev（このチャンネルではエージェントがオフです）、Slack チャンネル1件（エージェントがチャンネルに参加していません） · 見回り「아침」で確認できるようになりました: Slack チャンネル1件",
+  ]);
+});
+
 test.each([
   [
     "ko",

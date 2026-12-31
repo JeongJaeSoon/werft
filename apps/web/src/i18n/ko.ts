@@ -67,6 +67,7 @@ import { permissionsKo } from "./permissions.ts";
 import { personalMcpKo } from "./personal-mcp.ts";
 import { preferencesKo } from "./preferences.ts";
 import { rosterKo } from "./roster.ts";
+import { routineCardsKo } from "./routine-cards.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { secretsKo } from "./secrets.ts";
 import { sessionCarryKo } from "./session-carry.ts";
@@ -582,6 +583,7 @@ export const ko = {
   ...watchedWaitsKo,
   ...agentProposalsKo,
   ...agentRoutinesKo,
+  ...routineCardsKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...menuKo,

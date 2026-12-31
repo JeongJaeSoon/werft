@@ -11,8 +11,11 @@ const WIDTHS = [360, 768, 1440] as const;
 
 function galleryAt(width: number): string {
   setViewport({ width, height: 900 });
-  const { container } = render(<Gallery />);
-  return htmlOf(container.firstElementChild);
+  const { container, unmount } = render(<Gallery />);
+  const markup = htmlOf(container.firstElementChild);
+  // Before the next width, which this one would answer too.
+  unmount();
+  return markup;
 }
 
 describe("컴포넌트 갤러리", () => {

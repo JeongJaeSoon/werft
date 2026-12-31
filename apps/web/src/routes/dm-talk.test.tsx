@@ -261,6 +261,58 @@ describe("나와 에이전트의 대화", () => {
     ).toEqual([true, false, true]);
   });
 
+  test("루틴 카드는 그것을 낸 답 바로 아래에만 있다", async () => {
+    const asked = said("아침 요약을 멈춰 줘", 1, null, { answer: "카드요." });
+    const words = {
+      name: "아침 요약",
+      instructions: "밤사이 올라온 글을 적어 줘.",
+      schedule: { kind: "daily", time: "09:00" },
+      time_zone: "Asia/Seoul",
+    };
+    const { api } = renderAt(`/dm/${AGENT.id}`, {
+      ...talkServer(
+        [asked, said("또 왔어요", 2, null, { answer: "반갑습니다." })],
+        [],
+      ),
+      "GET /v1/routine-cards": () =>
+        json(200, {
+          items: [
+            {
+              id: crypto.randomUUID(),
+              agent_id: AGENT.id,
+              act: "stop",
+              routine_id: crypto.randomUUID(),
+              version: 1,
+              state: "open",
+              before: words,
+              after: words,
+              channel_id: null,
+              channel_name: null,
+              in_thread: false,
+              turn_id: asked.turns[0]?.id,
+              decided_by_user_id: null,
+              decided_at: null,
+            },
+          ],
+        }),
+    });
+    const list = await feed();
+    await within(list).findByRole("button", { name: "멈추기" });
+    const text = list.textContent ?? "";
+    expect(
+      ["카드요.", "루틴 멈추기", "또 왔어요"].map((part) => text.indexOf(part)),
+    ).toEqual(
+      ["카드요.", "루틴 멈추기", "또 왔어요"]
+        .map((part) => text.indexOf(part))
+        .sort((a, b) => a - b),
+    );
+    expect(text.split("루틴 멈추기")).toHaveLength(2);
+    // One read for the talk, however many answers stand in it.
+    expect(
+      api.calls.filter(({ path }) => path.startsWith("/v1/routine-cards")),
+    ).toHaveLength(1);
+  });
+
   test("답의 파일을 가렸으면 말이 없는 답에도 그 까닭을 적는다", async () => {
     const work = thread("매출 정리");
     const withheld = answered(work, 3, null, undefined, {
@@ -557,7 +609,10 @@ describe("화면을 연 채로", () => {
       const query = services.queryClient
         .getQueryCache()
         .findAll()
-        .find(({ queryKey }) => queryKey.includes(read));
+        .find(
+          ({ queryKey }) =>
+            queryKey.includes(read) && !queryKey.includes("routine-cards"),
+        );
       const interval = query?.observers[0]?.options.refetchInterval;
       if (typeof interval !== "function") throw new Error(`no pace: ${read}`);
       return interval(query as never);

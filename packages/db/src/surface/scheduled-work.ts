@@ -11,6 +11,7 @@ import {
   type FollowUpAskedBy,
   routineRunOutcome,
   type ScheduledWork,
+  type ToldRoutine,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
@@ -47,7 +48,7 @@ export function createPostgresScheduledWork(db: Database) {
     async routines(
       workspaceId: string,
       agentId: string,
-    ): Promise<ScheduledWork[]> {
+    ): Promise<ToldRoutine[]> {
       const rows = rowsOf<{
         id: string;
         name: string;
@@ -139,6 +140,27 @@ export function createPostgresScheduledWork(db: Database) {
         public: row.channel_kind === "public_channel",
         madeBy: row.made_by,
       }));
+    },
+
+    /** The channel thread the session answers in; null for none in a channel. */
+    async threadOf(sessionId: string) {
+      const [thread] = rowsOf<{
+        bindingId: string;
+        channelId: string;
+        threadTs: string;
+      }>(
+        await db.execute(sql`
+          SELECT b.id AS "bindingId", l.channel_id AS "channelId",
+            l.thread_id AS "threadTs"
+          FROM session_links l
+          JOIN surface_bindings b ON b.id = l.surface_binding_id
+            AND b.revoked_at IS NULL AND b.status = 'ready'
+            AND b.surface_kind IN ('public_channel', 'private_channel')
+          WHERE l.session_id = ${sessionId}::uuid AND l.role = 'primary'
+            AND l.closed_at IS NULL AND l.revoked_at IS NULL
+          LIMIT 1`),
+      );
+      return thread ?? null;
     },
 
     /**

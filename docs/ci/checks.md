@@ -167,7 +167,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `k8s-upgrade.yml` | 기다리는 세션과 멈춘 세션이 helm upgrade와 rollback을 지나도 그대로다. 직전 릴리스가 낸 chart와 이미지를 설치해 문서 절차대로 이 checkout으로 올린 뒤 `helm rollback`으로 그 릴리스에 되돌려 답하는지까지 보는 길(`FROM_RELEASE`)과, 이 checkout을 양쪽에 두고 rollback·목록까지 보는 길(`from_release=none`)을 둘 다 본다. 공개 패키지 받기는 올린 설치에서 있던 에이전트의 값이 그대로이고 새 에이전트도 꺼진 채인지, 새 설치에서는 켜진 채인지 본다. 손으로는 `gh workflow run k8s-upgrade.yml --ref <tag 또는 branch> -f from_release=<직전 판 vX.Y.Z, previous, none>`으로 돌린다(기본 `previous`는 이 commit보다 앞선, 공개된 가장 새 릴리스). 대화 런타임 하나로 올리는 길은 `-f runtimes=1`로만 돈다(job 하나가 약 23분 더 든다. 하나뿐인 런타임이 없는 틈은 `k8s-replicas.yml`이 매일 본다) | - | 매일 19:37(두 길 모두). 새 릴리스 heading을 단 main push(`CHANGELOG.md`)에서 직전 판에서 올리는 길 | 이슈 `ci-k8s-upgrade-failure`. 판을 고르는 `plan` job의 실패도 이슈에 남는다. 두 길을 모두 도는 야간 run만 이슈를 닫는다 |
 | `k8s-netpol.yml` | chart의 NetworkPolicy가 실제 cluster에서 지켜진다. 정책을 끄면 열리고 다시 켜면 닫힌다 | - | 매일 20:17 | 이슈 `ci-k8s-netpol-failure` |
 | `worker-compat.yml` | 지원 기간 안 릴리스의 worker 이미지 위에 지금 egress proxy와 control host를 차례로 올려도 turn이 끝나고 checkpoint에서 이어진다 | workflow 자신, `worker-compat-plan.sh`, `tests/compat/` | 매일 04:41. 릴리스 때 `images.yml`이 부르고, 실패하면 릴리스가 멈춘다 | 야간 run은 이슈 `ci-scheduled-failure` |
-| `release-pr.yml` | 열린 릴리스 PR(`release/next`)은 하나이고, 지금 main에서 만든 것이다([릴리스 내는 법](release-fragments.md#릴리스-내는-법)) | 릴리스 PR을 열거나 본문을 고칠 때 | 없음. main push마다, 릴리스의 Images run이 끝났을 때, 수동 | 빨간 run뿐 |
+| `release-pr.yml` | 열린 릴리스 PR(`release/next`)은 하나이고, 지금 main에서 만든 것이다([릴리스 내는 법](release-fragments.md#릴리스-내는-법)) | 릴리스 PR을 열거나 본문을 고칠 때 | 없음. main push마다, 릴리스의 Images run이 시작됐을 때(후보 commit을 가진 브랜치를 만든다)와 끝났을 때, 수동 | 빨간 run뿐 |
 | `install-rehearsal.yml` | 게시된 릴리스를 바깥 운영자처럼(로그인과 token 없이) compose(릴리스 번들)와 kind에 설치하면 `/readyz`가 200을 내고 응답 서버가 옵션 없이 뜬다. compose에서는 `--no-conversation-runtime`으로 끄면 남지 않고, 브라우저로 연 콘솔에서 첫 계정을 만들어 로그인, 로그아웃, 다시 로그인이 되고 틀린 비밀번호는 거절된다(`tests/test-ops-runtime/first-owner.scene.ts`) | workflow 자신, `rehearsal-release.sh`, `test-ops-bundle.sh`, `tests/test-ops-runtime`의 `bundle.sh`와 `first-owner.scene.ts` | 정해진 시각은 없음. 병합으로 내는 릴리스마다 `images.yml`이 그 tag로 띄운다. 수동으로는 릴리스 tag를 주거나, `-f from_source=true`로 그 branch에서 만든 번들을 설치한다. 앞 칸의 경로가 닿는 PR도 게시된 릴리스가 아니라 PR에서 만든 번들을 설치하고 kind는 건너뛴다 | 릴리스 설치가 실패하면 이슈 `ci-install-rehearsal-failure` |
 | `migration-recheck.yml` | main에 들어온 migration과 함께 시험되지 않은 PR이 병합되지 않는다. migration을 더하는 열린 PR의 `migration-order`를 다시 돌린다([DB를 바꾸는 PR](#db를-바꾸는-pr)). PR의 코드는 받지도 돌리지도 않는다 | - | `packages/db/migrations/`를 바꾼 main push. 수동(PR 번호) | 빨간 run뿐 |
 | `kata-docker-check.yml` | chart의 worker·proxy NetworkPolicy와 docker namespace 규칙을 건 k3s에서, Kata VM 안 root docker가 egress proxy를 우회하지 못한다. docker Pod는 scheduler가 만드는 그대로다(`docker-pod-shape.ts`가 찍고, worker 칸의 명령만 바꾼다. 이미지는 worker 칸과 docker-disk init 칸 모두 docker CLI 이미지에 xfsprogs를 더해 runner에서 짓는다). 장면 S와 N1–N14: 그 Pod에서 dockerd가 뜬다, 바깥 IP·DNS·노드·메타데이터·API·DB·다른 worker·IPv6 막힘, VM 방화벽을 비우거나 경로·주소·ARP를 바꿔도 막힘, admission 거부, proxy 허용 목록, 큰 image pull과 1500 byte를 넘는 답, docker 디스크와 overlay, 디스크를 끝까지 채우면 자리 없음으로 끝나고 Pod는 남는다, VM 안의 시작 스크립트 사본은 고쳐져도 다음 Pod가 받을 ConfigMap은 그대로다. 세 번 시도해 한 번이라도 답하면 뚫림이다. 변이 둘(docker Pod 규칙 binding 지움, worker 정책의 나가는 줄 뺌)이 빨강이어야 초록이다. 고른 장면마다 기대한 행 수가 다 있어야 하고, 막힘은 받는 쪽이나 노드의 캡처, 또는 정책이 없는 sender에서의 대조로 뒷받침된다. 대조가 없으면 "확인하지 못함"(unchecked)으로 따로 센다. docker-kata를 고르지 않은 run은 docker를 여는 근거가 아니다. 주소를 바꾼 옆 Pod 흉내는 확인 못 함: 위조 packet을 막는 CNI(calico)에서는 그 packet이 닿지 않아 장면이 서지 않고, flannel은 N4·N9가 뚫리므로 docker를 열지 않는다(docker를 여는 PR의 조건). docker를 여는 PR은 이 workflow의 초록 run 번호를 적는다 | - | 없음. 수동(`hypervisor` qemu 또는 clh, `cni` flannel 또는 calico) | 빨간 run뿐 |
@@ -320,17 +320,24 @@ bun run check:fast
 
 ### 저절로 도는 검사 (git hook)
 
-`bun install`을 하면 `scripts/git-hooks`의 hook이 켜진다. 따로 할 일은 없다.
+`bun install`을 하면 `scripts/git-hooks`의 hook이 켜진다. 따로 할 일은 없다. 병합을 막는 것은 필수 CI이고, hook은 흔한 실수를 먼저 알릴 뿐이다. 그래서 CI에 없는 검사를 hook에 두지 않는다.
 
-| 언제 | 도는 것 | 실패하면 |
-| --- | --- | --- |
-| `git commit` | commit에 넣은 파일의 `biome check` | commit되지 않는다 |
-| `git push` | push로 바뀌는 코드 파일의 `bun run typecheck:changed`와 `bun run test:changed` | push되지 않고, 실패한 검사와 다시 돌릴 명령이 보인다 |
+| 검사 | 커밋 | push | PR의 필수 CI | 여기서 도는 까닭 |
+| --- | --- | --- | --- | --- |
+| lint와 형식 (`biome`) | commit에 넣은 파일 | - | 모든 파일 (`check (static)`) | 커밋에서는 1초가 안 걸리고 대부분 저절로 고쳐진다. CI는 hook을 건너뛴 commit을 잡는다 |
+| 타입 | - | `.ts`, `.tsx`가 바뀐 패키지. `scripts/`와 `tests/`는 자기 파일이 바뀌었을 때 | 그 패키지에 의존하는 패키지와 `root`, `tests`까지. 루트 설정이 바뀌면 전부 (`typecheck`) | push에서는 고친 자리의 오류를 CI 한 바퀴보다 먼저 본다. 의존하는 패키지까지 보면 몇 분이 걸려 CI만 본다 |
+| 단위 시험 | - | 바뀐 시험 파일과, 바뀐 파일을 직접 import하는 시험 파일. 40개까지 | 바뀐 경로가 닿는 묶음 전체 (`check (<묶음>)`) | 위와 같다 |
+| 비밀 값 (`gitleaks`) | - | - | 새 commit 전부 | 공개 저장소에서 건너뛸 수 없는 자리여야 한다 |
+| 취약점 (`supply-chain`) | - | - | 이미지와 npm 의존성 | 이미지를 빌드하고 바깥 목록을 읽어야 한다 |
+| 그 밖의 [필수 check](#필수-check) 전부 | - | - | 위의 표들 | 실제 DB나 Docker가 필요하거나, 합친 main과 견줘야 하거나, push에서 돌리기에 길다 |
+
+실패하면 commit이나 push가 되지 않는다. push는 통과하면 몇 줄로 끝나고, 실패하면 실패한 검사의 출력과 그것만 다시 돌릴 명령을 보인다.
 
 - push에서는 main과도 다르고 원격 브랜치와도 다른 파일만 본다. main을 받기만 한 push, 앞에서 push한 파일, 문서와 그림, 지우는 브랜치에는 검사가 돌지 않는다. main과 브랜치가 같은 파일을 고쳤으면 합쳐진 그 파일은 본다.
 - `test:changed`가 CI에 맡긴 시험은 push를 막지 않는다. 실제 DB와 Docker가 필요한 시험은 돌리지 않고, `.env` 파일도 읽지 않는다.
 - 검사는 지금 폴더에 있는 파일을 읽는다. commit하지 않은 변경이 결과에 섞일 수 있고, checkout하지 않은 브랜치를 push하면 검사하지 않고 그렇게 알린다.
-- `contracts`나 `db`처럼 많은 패키지가 의존하는 곳이나 루트 설정을 바꾸면 거의 모든 패키지의 타입을 검사해 몇 분이 걸린다. 명령에 시간 제한을 두는 도구에서는 넉넉히 준다.
+- `contracts`나 `db`처럼 많은 패키지가 의존하는 곳이나 루트 설정을 바꿨으면 push가 통과해도 다른 패키지의 타입이 깨졌을 수 있다. CI가 알려 주고, 먼저 보려면 `bun run typecheck:changed`를 돌린다.
+- 시험이 많이 골라지면 몇 분이 걸릴 수 있다. 명령에 시간 제한을 두는 도구에서는 넉넉히 준다.
 - 급하면 git의 보통 방법인 `git commit --no-verify`, `git push --no-verify`로 건너뛴다. CI는 그대로 검사한다.
 - 여럿이 한 컴퓨터를 쓰면 검사 앞에 차례를 기다리는 명령을 둘 수 있다. `git config hooks.beforeHeavyChecks '<명령>'`으로 정하면 push에서 검사를 돌리기 직전에 한 번 실행하고, 그 명령이 실패하면 push를 멈춘다. 검사할 것이 없으면 실행하지 않는다.
 - 설정은 `core.hooksPath` 하나이고 그 clone의 worktree가 함께 쓴다. 값은 공용 git 폴더 아래의 `werft-git-hooks`이고, 거기에는 commit이나 push를 하는 worktree의 같은 이름 파일을 부르는 `pre-commit`과 `pre-push`만 있다. 그래서 브랜치가 다른 hook을 더해도 checkout, `git worktree add`, merge, fetch로는 돌지 않는다. `scripts/git-hooks`로 바꾸지 않는다.

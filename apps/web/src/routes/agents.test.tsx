@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import type { ApiError } from "@werft-ai/client";
 import type { AgentCard, AgentDetail } from "@werft-ai/contracts";
-import { refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
+import { letPass, refusalNote, setupUser } from "@werft-ai/ui/test-support/dom";
 import { permissionReason } from "../auth/guard.tsx";
 import type { Locale } from "../i18n/i18n.tsx";
 import { assignedAgents } from "../test-support/agent-admins.ts";
@@ -3328,7 +3328,7 @@ describe("게시 전 에이전트", () => {
     await user.type(within(preview).getByLabelText("보낼 메시지"), "처음");
     await user.click(within(preview).getByRole("button", { name: "보내기" }));
     expect(await within(preview).findByText("실시간 쉬는 중")).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(opened).toHaveLength(1);
 
     await user.click(
@@ -5669,9 +5669,11 @@ describe("식별자와 상태 문구", () => {
 describe("새 에이전트: 브라우저 history", () => {
   const LEAVE_TITLE = "저장하지 않고 나갈까요?";
   const back = async () => {
-    act(() => window.history.back());
-    // happy-dom delivers popstate on a timer.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await act(async () => {
+      window.history.back();
+      // happy-dom delivers popstate on a timer.
+      await Bun.sleep(20);
+    });
   };
 
   test("초안 저장 뒤 뒤로 가면 하는 일 → 이름 → 목록이고, 새로고침 뒤에도 같은 길이다", async () => {

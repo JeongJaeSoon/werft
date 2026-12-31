@@ -177,12 +177,28 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
   RESULTS_IN_UNSAID: fixable(
     "No routine was drafted yet: the person did not say where the results go, so they go to {place}. The call is taken with `results_in` `{value}`; if `body` says where they go, it has to name that place.",
   ),
+  ROUTINE_HANDED: final(
+    "Nothing was done: another agent handed over this work, and its routines are not made, changed or stopped from here. The answer to that agent can say what should be.",
+  ),
+  ROUTINE_HOLDS_UPDATE: asksRequester(
+    "Nothing was put up: you were told here what a package update says of vulnerable packages, and guests may read this routine. The person can write it on the agent's routines page in the Werft console.",
+  ),
+  ROUTINE_NOT_RUN: told("conflict", {
+    message:
+      "It was not run: what stops a run at its set time stops this one too, such as a budget used up or the agent being paused. Its page in the Werft console says which.",
+    next: ["ask_person"],
+    who: "agent_manager",
+    actor: "werft",
+  }),
+  ROUTINE_NO_CHANNEL: asksRequester(
+    "No routine was drafted: this session is in no Slack channel its results could go to. The person can make it on the agent's routines page in the Werft console.",
+  ),
   SCHEDULE_NOT_CHANGED: later(
-    "It could not be stopped just now, and nothing was changed.",
+    "It could not be done just now, and nothing was changed.",
   ),
   SCHEDULE_NOT_THEIRS: told("forbidden", {
     message:
-      "It was not stopped: the person who asked may not stop it. Whoever made it, this agent's managers and teams, or a workspace owner can.",
+      "Nothing was changed: the person who asked may not do this. A manager of this agent, someone in its managing team or a workspace owner can; whoever made it can stop it.",
     next: ["ask_person"],
     who: "agent_team",
     actor: "werft",
@@ -194,6 +210,16 @@ export const AGENT_TOOL_ERROR_DEFINITIONS = {
     "No routine was drafted: the time zone is not known, or was left out and the person's profile gives none, or the schedule never runs from now on.",
   ),
   STATE_ALREADY_SO: final("Nothing was changed: it is {state} already."),
+  STOP_FOR_ONE_PERSON: asksRequester(
+    "Nothing was stopped: this turn may answer more than one person's words. Whoever wants it stopped can ask in a message of their own, or stop it in the Werft console.",
+  ),
+  STOP_NOT_THEIRS: told("forbidden", {
+    message:
+      "It was not stopped: the person who asked may not stop this work. Whoever asked for it, a manager of its agent or a workspace owner can.",
+    next: ["ask_person"],
+    who: "agent_manager",
+    actor: "werft",
+  }),
   TASK_NOT_OPEN: fixable(
     "The message was not handed on: this conversation has no open task of that id that the person who asked can see.",
   ),

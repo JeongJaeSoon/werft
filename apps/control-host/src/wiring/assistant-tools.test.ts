@@ -22,6 +22,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { werftMcpParts } from "../api/routes/extensions/builtin/werft-mcp.ts";
 import { wireAgentStatus, wireWorkFinding } from "./agent-status.ts";
+import { saidWorkParts } from "./said-work.ts";
 import { wireWebReads } from "./web-read.ts";
 import { wireWerftMcpStores } from "./werft-mcp.ts";
 import { wireDocumentPlaces } from "./workspace-mcp.ts";
@@ -94,6 +95,13 @@ async function ask(of: NotesWorker, method: string, params?: unknown) {
       objectStoreUrl: null,
       minReleaseAgeDays: async () => 7,
     }).parts,
+    ...saidWorkParts({
+      ...asked,
+      handoffs: {
+        isHanded: async () => false,
+        isThreadAttached: async () => false,
+      },
+    } as unknown as Parameters<typeof saidWorkParts>[0]),
   );
   const answer = await createWerftMcpServer({ parts, version: "test" })(
     { sessionId: of.sessionId, attemptId: of.worker.scope.attempt_id },
@@ -153,6 +161,13 @@ test("[보안] what the assistant writes with Werft's own tools stays with its p
       "wait_for",
     ],
   });
+});
+
+test("an agent's routines and stopping what it handed on are asked of an agent, not of the assistant", async () => {
+  const { reads, writes } = await toolsOf(agent);
+  expect([...reads, ...writes]).toEqual(
+    expect.arrayContaining(["scheduled_work", "propose_routine", "stop_work"]),
+  );
 });
 
 test("asked for a Google sheet, the assistant hands over a file and says it uploads none", async () => {

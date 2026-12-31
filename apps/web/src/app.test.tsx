@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
+import { letPass, setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   fakeApi,
@@ -8,7 +8,7 @@ import {
   type Recorded,
 } from "./test-support/fake-api.ts";
 
-const { render, screen, waitFor, within } = await setupDom();
+const { act, render, screen, waitFor, within } = await setupDom();
 // After the DOM exists: the router and Testing Library look for it on load.
 const { createMemoryHistory } = await import("@tanstack/react-router");
 const { App } = await import("./app.tsx");
@@ -321,7 +321,7 @@ describe("workspace shell", () => {
     });
     expect(await screen.findByRole("heading", { name: "현황" })).toBeDefined();
     expired = true;
-    await services.queryClient.refetchQueries({ queryKey: ["me"] });
+    await act(() => services.queryClient.refetchQueries({ queryKey: ["me"] }));
     expect(await screen.findByText("로그인이 필요합니다")).toBeDefined();
     expect(history.location.pathname).toBe("/login");
     expect(screen.queryByText("Acme")).toBeNull();
@@ -731,7 +731,7 @@ describe("i18n·반응형·키보드", () => {
     ).toBe("text/event-stream");
     // The unrouted stream ends on its 404 and is not asked again, so any
     // second call is a second mount, on this screen or the next.
-    history.push("/sessions");
+    act(() => history.push("/sessions"));
     await waitFor(() =>
       expect(callsTo(api.calls, "/v1/sessions/counts").length).toBeGreaterThan(
         0,
@@ -811,11 +811,13 @@ describe("i18n·반응형·키보드", () => {
       };
       await screen.findByRole("heading", { name: "현황" });
       await waitFor(() => expect(streams()).toBe(1));
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await letPass(100);
       expect(signOuts).toBe(0);
       expect(history.location.pathname).toBe("/");
       signedIn = false;
-      await services.queryClient.refetchQueries({ queryKey: ["me"] });
+      await act(() =>
+        services.queryClient.refetchQueries({ queryKey: ["me"] }),
+      );
       const user = await setupUser();
       await user.type(
         await screen.findByLabelText("이메일"),

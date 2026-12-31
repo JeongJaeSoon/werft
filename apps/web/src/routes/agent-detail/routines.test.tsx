@@ -313,6 +313,22 @@ describe("에이전트 루틴 쪽", () => {
     expect(first.textContent).toContain("C0DEPLOY, 회차마다 새 스레드");
   });
 
+  test.each([
+    ["task", "비공개 채널, 회차마다 새 스레드"],
+    ["look_around", "비공개 채널 맨 위, 그 채널 사람의 수신함"],
+  ] as const)(
+    "[보안] a %s in a channel the reader is not told of is listed as in a private one",
+    async (kind, place) => {
+      renderAt(TAB, {
+        ...agentServer({ actions: [] }).routes,
+        ...memberRoutes,
+        [`GET ${LIST}`]: () => listed([routine({ kind, channel_id: null })]),
+      });
+      const [row] = await bodyRows(await table(), 1);
+      expect(row?.textContent).toContain(place);
+    },
+  );
+
   test("a state, reason or schedule a later server adds still lists, as unknown", async () => {
     // Production only warns on an answer outside the contract. A name that
     // is on every object (toString, __proto__) must not read as a known one.
