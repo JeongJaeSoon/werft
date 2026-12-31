@@ -186,7 +186,7 @@ If you only switch the checkout in the same folder, `upgrade` does not stop. The
 **After you upgrade again.**
 
 - A paused session that you did not resume while rolled back resumes as before and goes on.
-- An open session that received a message while rolled back and failed as it woke up goes on with **Retry the restore**, with its branch and files.
+- An open session that received a message while rolled back and failed as it woke up goes on with **Retry the restore**, with its branch and files. Before you choose it, [confirm that the server and the worker are both on the new release](/run-server/self-hosting/upgrade-compose#재개하다-실패해-멈춘-세션을-이어-가는-릴리스). If you already chose it, confirm this and then send a message again. The session goes on.
 
 #### Release that upgrades once you have seen what LocalStack lost [#localstack이-잃은-파일을-확인하고-올리는-릴리스]
 
