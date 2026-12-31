@@ -16,6 +16,7 @@ import {
   memberPage,
   USER_ID,
 } from "../test-support/fake-api.ts";
+import { fakeAssistant } from "../test-support/fake-assistant.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
@@ -401,6 +402,37 @@ describe("숨긴 대화 목록", () => {
     await screen.findByText("대화를 되살렸습니다.");
     await screen.findByText("맞는 대화가 없습니다.");
     expect(sent(app)).toEqual([["POST", `${LIST}/${back.id}/restore`, null]]);
+  });
+
+  test("비서와 나눈 대화도 이름으로 찾고, 적은 기억은 내 비서의 기억 탭에서 연다", async () => {
+    const assistant = fakeAssistant();
+    const agent_id = assistant.id as HidingConversationView["agent_id"];
+    const mine = rowOf({
+      conversation: conversationOf({ agent_id, memory_file_count: 1 }),
+    });
+    const routes = {
+      ...server(ADMIN, () => [mine, rowOf()]),
+      "GET /v1/assistant": () => json(200, { assistant }),
+      [`GET ${LIST}/${mine.id}`]: () => json(200, mine),
+    };
+    renderAt(PAGE, routes);
+    const user = await setupUser();
+    await screen.findAllByText(new RegExp(assistant.name));
+    await user.type(
+      screen.getByRole("searchbox", { name: "사람, 에이전트, ID로 찾기" }),
+      assistant.name,
+    );
+    expect(screen.getAllByRole("button", { name: /^되살리기/ })).toHaveLength(
+      1,
+    );
+    cleanup();
+    renderAt(`${PAGE}/${mine.id}`, routes);
+    const memory = await screen.findByRole("link", { name: "기억 보기" });
+    await waitFor(() =>
+      expect(memory.getAttribute("href")).toBe(
+        `/dm/${assistant.id}?view=memory`,
+      ),
+    );
   });
 });
 

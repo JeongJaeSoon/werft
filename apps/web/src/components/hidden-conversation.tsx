@@ -33,6 +33,7 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import { type ReactNode, useId } from "react";
+import { assistantQuery } from "../api/assistant.ts";
 import {
   agentsQuery,
   memberSummariesQuery,
@@ -204,6 +205,7 @@ export function useConversationNames(
     enabled: people.length > 0,
   });
   const agents = useQuery(agentsQuery(client));
+  const assistant = useQuery(assistantQuery(client)).data?.assistant;
   return {
     person: (id: string | null) =>
       members.data?.items.find((member) => member.user_id === id)
@@ -211,7 +213,8 @@ export function useConversationNames(
     photo: (id: string | null) =>
       members.data?.items.find((member) => member.user_id === id)?.photo_url,
     agent: (id: string | null) =>
-      agents.data?.items.find((agent) => agent.id === id)?.name ?? "—",
+      agents.data?.items.find((agent) => agent.id === id)?.name ??
+      (assistant && assistant.id === id ? assistant.name : "—"),
   };
 }
 
@@ -353,15 +356,29 @@ export function SlackThreadButton({ url }: { readonly url: string }) {
 
 export function AgentMemoryButton({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
+  const { client } = useWerft();
+  const assistant = useQuery(assistantQuery(client)).data?.assistant;
+  const label = t("hiddenConversations.memoryOpen");
   return (
     <Button asChild variant="outline" size="sm">
-      <Link
-        to="/agents/$id"
-        params={{ id: agentId }}
-        search={{ tab: "memory" }}
-      >
-        {t("hiddenConversations.memoryOpen")}
-      </Link>
+      {assistant?.id === agentId ? (
+        // It remembers of each person alone, beside their own talk with it.
+        <Link
+          to="/dm/$agentId"
+          params={{ agentId }}
+          search={{ view: "memory" }}
+        >
+          {label}
+        </Link>
+      ) : (
+        <Link
+          to="/agents/$id"
+          params={{ id: agentId }}
+          search={{ tab: "memory" }}
+        >
+          {label}
+        </Link>
+      )}
     </Button>
   );
 }
