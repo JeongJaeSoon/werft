@@ -405,9 +405,20 @@ function edgesOf(
 ) {
   const key = `${precision} ${rootStrings} ${asTest} ${file}`;
   let edges = known.get(key);
-  if (edges) return edges;
-  edges = { reached: [], follow: [] };
-  known.set(key, edges);
+  if (!edges) {
+    edges = readEdges(file, rootStrings, precision, asTest);
+    // Kept only once whole: a read that threw leaves nothing behind.
+    known.set(key, edges);
+  }
+  return edges;
+}
+function readEdges(
+  file: string,
+  rootStrings: boolean,
+  precision: ReachPrecision,
+  asTest: boolean,
+) {
+  const edges: Edges = { reached: [], follow: [] };
   const { reached, follow } = edges;
   // A compose file a test names starts containers whose commands run files.
   const leaf = (path: string) => {
