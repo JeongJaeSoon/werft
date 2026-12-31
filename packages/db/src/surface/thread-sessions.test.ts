@@ -340,7 +340,7 @@ test("a thread's session and its request are listed, searched and read, with no 
   const reader = createPostgresSessionReader(db);
   const read: unknown[] = [];
   const sent = await record(async () => {
-    read.push((await pending.listOpen(ws, id)).length);
+    read.push((await pending.listOpen(ws, id))?.length);
     read.push((await pending.listOpenAcross(ws, viewer, 10)).length);
     // A term that also passes as an id's beginning, so the id is asked too.
     const found = await reader.listSessions(
