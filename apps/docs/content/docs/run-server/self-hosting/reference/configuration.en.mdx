@@ -267,7 +267,7 @@ You enter model connections, MCP servers, and GitHub App keys in the console. Th
 The cost is the usage in the answer times the price below. Check the exact charge on the model company's invoice.
 
 1. Werft looks in its built-in price table, which holds Claude ([official prices](https://platform.claude.com/docs/en/about-claude/pricing)) and OpenAI ([official prices](https://developers.openai.com/api/docs/pricing)).
-2. If the model is not there, it uses the price an operator wrote in [Model connections](/run-server/self-hosting/model-connections).
+2. If the model is not there, it uses the price an operator wrote in [Model providers](/run-server/self-hosting/model-connections).
 3. With neither, the price is unknown and the cost is recorded as `0`.
 
 An answer with no usage, or one that was cut, is estimated on the high side and recorded with `estimated=true`. Once a budget is reached, new calls are refused with `403 BUDGET_EXCEEDED`, and calls under way are cut by a check that runs every `30`s.
@@ -358,7 +358,7 @@ Saved keys and tokens do not go into the file. But paths in addresses and path r
 
 | Goes in | Does not go in |
 | --- | --- |
-| Model connections (only the last four characters of the key), repositories, MCP servers (the address up to its `?`) | Saved keys, tokens, sign-ins |
+| Model providers (only the last four characters of the key), repositories, MCP servers (the address up to its `?`) | Saved keys, tokens, sign-ins |
 | Workspace-wide HTTP API connections, allowed and blocked addresses | API connections and addresses of one agent, connections turned off, repositories removed |
 | Settings changed from their default | Agents, teams, members, skills |
 | | This installation's own addresses and app connections (GitHub App, Slack app, sign-in methods) |
