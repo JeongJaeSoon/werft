@@ -57,7 +57,7 @@ export type WaitingTurnAlias = '"turns"' | "ot";
 /** The alias of the outer statement's turns row a later turn passed. */
 export type PassedTurnAlias = "t" | "et";
 /** The alias of the outer statement's after-turn result row. */
-export type AfterTurnResultAlias = "e";
+export type AfterTurnResultAlias = "e" | "le";
 
 // A turn stopped before it had anything to post.
 const STOPPED_TURNS = sqlLiterals(["interrupted", "cancelled"]);
@@ -975,7 +975,7 @@ const JS_WHITESPACE = String.fromCharCode(
 );
 // Field `key` of event `x` as a reader reads it (withStoredNeutralFields):
 // the payload's own when it has one, else the one stored beside it.
-const readField = (x: SQL, key: "text" | "tool_call") =>
+export const readField = (x: SQL, key: "text" | "tool_call") =>
   sql`coalesce(${x}.payload -> ${sql.raw(`'${key}'`)}, ${x}.neutral -> ${sql.raw(`'${key}'`)})`;
 /**
  * The last text the agent wrote of `turn`, an alias of `turns`: the engine's
@@ -1006,7 +1006,7 @@ export const lastTextOfTurn = (turn: SQL) => {
     ORDER BY w.id DESC LIMIT 1)`;
 };
 // Event `x` is a tool call as eventToolCall reads one.
-const isToolCall = (x: SQL) => {
+export const isToolCall = (x: SQL) => {
   const call = readField(x, "tool_call");
   // Never NULL: a field it lacks makes it no tool call, as in TS.
   return sql`coalesce(jsonb_typeof(${x}.payload) = 'object'

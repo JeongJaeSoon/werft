@@ -40,6 +40,7 @@ import {
   afterTurnEvents,
   afterTurnResultOf,
   afterTurnResults,
+  afterTurnTelling,
   awaitingOfSession,
   backgroundWork,
   expression,
@@ -495,6 +496,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               SELECT e.id, e.created_at AS at, et.sequence
               ${afterTurnResults("e", "et")}
               WHERE ${afterTurnResultOf("e", expression(sql`work.session_id`), "0")}
+                AND ${afterTurnTelling("e")} IS NOT NULL
                 AND ${answersTalk({ session: sql`et.session_id`, turn: sql`et.sequence` })}
             ) after_turn
             UNION ALL

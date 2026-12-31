@@ -8,6 +8,8 @@ import { leftItsThread, topicIdHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { WAIT_KIND_OF_AW } from "../schema-shared.ts";
 import {
+  backgroundCutMark,
+  backgroundMark,
   closedReasonMark,
   endedTurnMark,
   expression,
@@ -153,6 +155,7 @@ const standing = (db: Database) => {
       WHERE sessions.id = e.session_id AND ${sessionNeedsInput(db)})
       THEN 'needs_input' END,
     ${unfinishedTurnMark(id)},
+    ${backgroundMark(session, id)},
     (SELECT CASE WHEN NOT (aw.follows_reviews AND aw.note IS NULL)
           THEN 'waiting:0:' || ${WAIT_KIND_OF_AW}
         WHEN (${endedTurnMark(id)}) NOT LIKE '%:cut' THEN '${FOLLOWING}' END
@@ -160,7 +163,7 @@ const standing = (db: Database) => {
       WHERE aw.session_id = e.session_id AND aw.state <> 'ended'
       ORDER BY aw.follows_reviews AND aw.note IS NULL, aw.created_at DESC
       LIMIT 1),
-    ${endedTurnMark(id)}, 'queued')`;
+    ${backgroundCutMark(session, id)}, ${endedTurnMark(id)}, 'queued')`;
 };
 
 /** How long an ask stopped or cut short is looked at, should it go on. */

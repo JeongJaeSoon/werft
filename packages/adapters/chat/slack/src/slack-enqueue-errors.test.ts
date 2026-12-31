@@ -381,6 +381,7 @@ describe("a post that throws as it is queued", () => {
         ...turn(link),
         resultSequence,
         resultId: String(resultSequence),
+        telling: "ended" as const,
       }),
     );
     const due: Partial<SurfaceOutboxDue> = {

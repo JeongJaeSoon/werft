@@ -924,6 +924,50 @@ describe("the agent's emoji on the message that asked", () => {
     },
   );
 
+  test.each([
+    ["ended", false, "white_check_mark"],
+    ["failed", true, "warning"],
+  ] as const)(
+    "of work that runs on behind its turn, it changes once that %s",
+    async (_how, failed, wanted) => {
+      await asked(work, { status: "running" });
+      const attempt = randomUUID();
+      await client.query(
+        `INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+           execution_generation, auth_revision, state, lease_expires_at)
+         VALUES ($1, $2, 'exe-1', 1, 1, 0, 'running', now())`,
+        [attempt, work.session],
+      );
+      await client.query(
+        `UPDATE turns SET status = 'completed', ended_at = now(),
+           attempt_id = $2 WHERE session_id = $1`,
+        [work.session, attempt],
+      );
+      await client.query(
+        `UPDATE sessions SET execution_id = 'exe-1',
+           checkpoint_pending_reason = 'background_writer',
+           checkpoint_pending_attempt_id = $2 WHERE id = $1`,
+        [work.session, attempt],
+      );
+      expect(await due()).toEqual([]);
+
+      await client.query(
+        `INSERT INTO events (session_id, turn_id, attempt_id, source_sequence,
+           type, payload, neutral)
+         SELECT session_id, id, attempt_id, 1, 'result',
+           jsonb_build_object('background', jsonb_build_object('failed', $2::boolean)),
+           '{"after_turn": true}'
+         FROM turns WHERE session_id = $1`,
+        [work.session, failed],
+      );
+      await client.query(
+        "UPDATE sessions SET checkpoint_pending_reason = NULL WHERE id = $1",
+        [work.session],
+      );
+      expect((await oneDue()).wanted).toBe(wanted);
+    },
+  );
+
   test("one a try was putting on as the thread was left comes off once that try is over", async () => {
     await asked(work, { status: "completed", settled: false });
     await client.query(

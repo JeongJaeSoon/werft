@@ -86,6 +86,7 @@ import {
   afterTurnResultOf,
   afterTurnResultSays,
   afterTurnResults,
+  afterTurnTelling,
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
@@ -1361,6 +1362,7 @@ export function createPostgresSlackOutboxStore(
         result_id: number | string;
         result_sequence: number;
         previous_id: number | string | null;
+        telling: SurfaceAfterTurnReply["telling"];
         runtime_kind: RuntimeKind | null;
       }>(
         await withoutJit(db, (tx) =>
@@ -1372,7 +1374,7 @@ export function createPostgresSlackOutboxStore(
           tt.id AS turn_row_id, tt.sequence AS turn_id, tt.sources,
           tt.attempt_id, la.external_user_id AS requester_slack_user_id,
           r.id AS result_id, r.source_sequence AS result_sequence,
-          r.previous_id,
+          r.previous_id, r.telling,
           ${sessionRuntimeKind(sessionAlias("s"))} AS runtime_kind
         FROM session_links l
         ${joinSession("s", "l.session_id")}
@@ -1381,7 +1383,8 @@ export function createPostgresSlackOutboxStore(
         -- Per live link, from the index of after-turn results alone.
         CROSS JOIN LATERAL (
           SELECT e.id, e.turn_id, e.source_sequence,
-            ${previousAfterTurnResult("e")} AS previous_id
+            ${previousAfterTurnResult("e")} AS previous_id,
+            ${afterTurnTelling("e")} AS telling
           ${afterTurnResults("e", "et")}
           WHERE ${afterTurnResultOf("e", expression(sql`l.session_id`), after ?? "0")}
             -- A turn from before the thread is not the thread's to answer,
@@ -1420,6 +1423,7 @@ export function createPostgresSlackOutboxStore(
                 || ':' || e.source_sequence)
             -- One with nothing to say leaves no row: never a candidate.
             AND ${afterTurnResultSays("e")}
+            AND ${afterTurnTelling("e")} IS NOT NULL
           ORDER BY e.id
           LIMIT ${limit}
         ) r
@@ -1483,6 +1487,7 @@ export function createPostgresSlackOutboxStore(
           requesterSlackUserId: row.requester_slack_user_id,
           resultSequence: row.result_sequence,
           resultId: String(row.result_id),
+          telling: row.telling,
           events: said.map(({ type, payload, neutral }) => ({
             type,
             payload:

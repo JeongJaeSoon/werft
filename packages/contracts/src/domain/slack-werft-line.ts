@@ -9,6 +9,7 @@ export type SlackWerftWord =
   | "queued"
   | "started"
   | "running"
+  | "background"
   | "updated"
   | "capacityWait"
   | "startLate"
@@ -63,6 +64,8 @@ const ko = {
   queued: "곧 시작",
   started: "{at} 시작",
   running: "진행 중",
+  // As the web says it (`session.background.running`).
+  background: "배경 작업을 하고 있습니다.",
   updated: "{at} 업데이트",
   capacityWait: "서버의 빈 곳을 기다리는 중",
   startLate: "시작이 늦어지는 중",
@@ -127,6 +130,7 @@ export const SLACK_WERFT_LINE: Readonly<
     queued: "まもなく開始",
     started: "{at} 開始",
     running: "進行中",
+    background: "バックグラウンドで作業が続いています。",
     updated: "{at} 更新",
     capacityWait: "サーバーの空きを待っています",
     startLate: "開始が遅れています",
@@ -182,6 +186,7 @@ export const SLACK_WERFT_LINE: Readonly<
     queued: "Starting soon",
     started: "Started {at}",
     running: "In progress",
+    background: "Work is running in the background.",
     updated: "Updated {at}",
     capacityWait: "Waiting for room on the server",
     startLate: "Taking a while to start",

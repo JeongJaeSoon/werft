@@ -9,13 +9,15 @@ import {
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_PROGRESS_SUPERSEDED_CODE,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { lockedDeletedSource } from "../conversations/index.ts";
 import { providerThrottledNow } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox } from "../schema.ts";
 import { WAIT_KIND_OF_AW } from "../schema-shared.ts";
 import {
+  backgroundCutMark,
+  backgroundMark,
   capacityWaitMark,
   closedReasonMark,
   type Expression,
@@ -37,6 +39,7 @@ import {
   sessionNeedsInput,
   storedProgressNote,
   unfinishedTurnMark,
+  worksInBackground,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf, withoutJit } from "../statement-rows.ts";
@@ -156,6 +159,17 @@ export const outsideWaitMark = (link: Expression, session: Expression) => sql`(
     AND NOT (aw.follows_reviews AND aw.note IS NULL)
   ORDER BY aw.created_at DESC LIMIT 1)`;
 
+/**
+ * Whether the thread was told that the work turn `turn` left was stopped for
+ * its worker's seat: seatStopDedupeKey's row, spelled in SQL.
+ */
+const seatStopTold = (turn: SQL) => sql`EXISTS (
+  SELECT 1 FROM slack_outbox sst
+  WHERE sst.dedupe_key = 'seat-stop:' || session_links.workspace_id || ':'
+      || session_links.session_id || ':' || ${turn}.attempt_id || ':'
+      || session_links.id
+    AND sst.created_at >= ${turn}.ended_at)`;
+
 const workLocale = sessionNoticeLocale(
   expression(sql`"session_links"."session_id"`),
   sql`${sessionLinks.createdBy}`,
@@ -237,7 +251,8 @@ export async function progressDue(
               ${lastTurnSequence(session, "ct")}
             ) || ${closedReasonMark(row, session)} END,
             ${sessionHoldMark(row, session)},
-            ${personEndMark(session)},
+            -- A stop of what runs behind the last turn is told once none does.
+            CASE WHEN NOT ${worksInBackground(row)} THEN ${personEndMark(session)} END,
             -- A worker waiting for room, as the session's wait_reason reads it.
             ${capacityWaitMark(session, waitedMs)},
             -- Waiting on a person, as the session's public status reads it: a parked request leaves no turn in flight.
@@ -251,13 +266,16 @@ export async function progressDue(
              WHERE ls.session_id = ${session}),
             -- A stored needs_input from before reads like running.
             ${unfinishedTurnMark(session)},
+            ${backgroundMark(row, session)},
             -- Nothing unfinished: only a message Slack holds is told so, so a first post still waiting is not overtaken by it.
             CASE WHEN EXISTS (
               SELECT 1 FROM ${slackOutbox} s
               WHERE s.installation_id = session_links.installation_id
                 AND s.progress_key = 'progress:' || session_links.id
                 AND s.status = 'sent'
-            ) THEN coalesce(${outsideWaitMark(link, session)}, ${endedTurnMark(session)}, 'idle:0') END
+            ) THEN coalesce(${outsideWaitMark(link, session)},
+              ${backgroundCutMark(row, session, seatStopTold)},
+              ${endedTurnMark(session)}, 'idle:0') END
           ) || coalesce('^' || NULLIF(${unreadFileCount(sql`session_links.session_id`)}, 0), '')
           || coalesce('~' || (
             SELECT pn.revision FROM session_progress_notes pn

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SLACK_WERFT_LINE } from "@werft-ai/contracts";
 import type {
   SurfaceAfterTurnReply,
   SurfaceOutboxEntry,
@@ -36,6 +37,7 @@ const reply = (
   requesterSlackUserId: "U0ASKER",
   resultSequence: 7,
   resultId: String(over.resultSequence ?? 7),
+  telling: "ended",
   events: [said("The build passed.")],
   ...over,
 });
@@ -94,6 +96,27 @@ test("an answer after the turn becomes one reply in the turn's thread, under the
     },
   ]);
 });
+
+test.each(["ko", "en", "ja"] as const)(
+  "%s: while other work runs it says so, never that the work ended; the last words of work that ended without another say neither",
+  async (locale) => {
+    const { rows } = await rowsFor([
+      reply({ locale, resultSequence: 1, telling: "running" }),
+      reply({ locale, resultSequence: 2, telling: "last" }),
+      reply({
+        locale,
+        resultSequence: 3,
+        telling: "last",
+        requesterSlackUserId: null,
+      }),
+    ]);
+    expect(rows.map((row) => row.body.text)).toEqual([
+      `<@U0ASKER> ${SLACK_WERFT_LINE[locale].background}\n\nThe build passed.`,
+      "<@U0ASKER>\n\nThe build passed.",
+      "The build passed.",
+    ]);
+  },
+);
 
 test("each answer is keyed by its own result, so two answers are two posts and the same one again is one", () => {
   expect(slackAfterTurnDedupeKey("link-1", 2, 7)).toBe("after_turn:link-1:2:7");

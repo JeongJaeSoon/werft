@@ -60,6 +60,11 @@ export {
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export {
+  afterTurnTelling,
+  backgroundCutMark,
+  backgroundMark,
+} from "./background-news.ts";
+export {
   backgroundWork,
   upInBackground,
   worksInBackground,

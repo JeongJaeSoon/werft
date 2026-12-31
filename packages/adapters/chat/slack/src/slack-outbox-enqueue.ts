@@ -20,6 +20,7 @@ import {
   slackNoticeSaid,
   slackNoticeShown,
   slackNoticeText,
+  slackWerftWord,
   TURN_STALLED_REASON,
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
@@ -1087,7 +1088,14 @@ async function enqueueAfterTurnReply(
     SLACK_AFTER_TURN_MENTIONS_REQUESTER && reply.requesterSlackUserId !== null
       ? reply.requesterSlackUserId
       : null;
-  const who = asker === null ? "" : mention(asker);
+  const lead = [
+    ...(asker === null ? [] : [mention(asker)]),
+    ...(reply.telling === "ended"
+      ? [SLACK_OUTBOX_MESSAGES[locale].afterTurn]
+      : reply.telling === "running"
+        ? [slackWerftWord(locale, "background")]
+        : []),
+  ].join(" ");
   const result = await deps.outbox.enqueue({
     workspaceId: reply.workspaceId,
     agentId: reply.agentId,
@@ -1100,7 +1108,7 @@ async function enqueueAfterTurnReply(
     sessionId: reply.sessionId,
     sessionLinkId: reply.sessionLinkId,
     body: {
-      text: `${who === "" ? "" : `${who} `}${SLACK_OUTBOX_MESSAGES[locale].afterTurn}\n\n${said}`,
+      text: [lead, said].filter((part) => part !== "").join("\n\n"),
       locale,
       ...(link_url === undefined ? {} : { link_url }),
       ...(asker === null ? {} : { mention_user_ids: [asker] }),

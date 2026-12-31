@@ -247,6 +247,34 @@ describe("a DM read as one talk", () => {
     ).toEqual([[null, ["out/table.csv"]]]);
   });
 
+  test("tells of work left running what could not wait and its end, never news on the way", async () => {
+    const dm = await world.person({ linked: false });
+    const asked = await askedFor(dm, "build it");
+    await ended(asked.sessionId, 1, "Building.");
+    // Its worker still runs it, and nothing is saved.
+    await client.query(
+      `UPDATE sessions s SET checkpoint_pending_reason = 'background_writer',
+         checkpoint_pending_attempt_id = (SELECT attempt_id FROM turns t
+           WHERE t.session_id = s.id AND t.sequence = 1)
+       WHERE s.id = $1`,
+      [asked.sessionId],
+    );
+    const on = { running: true, failed: false };
+    await work.saidAfter(asked.sessionId, 1, "Halfway.", on);
+    await work.saidAfter(asked.sessionId, 1, "A shard failed.", {
+      ...on,
+      failed: true,
+    });
+    await work.saidAfter(asked.sessionId, 1, "Nearly.", on);
+    const told = ["build it", "> Building.", "> A shard failed."];
+    expect(linesOf(await talkOf(dm))).toEqual(told);
+    await work.saidAfter(asked.sessionId, 1, "Built.", {
+      running: false,
+      failed: false,
+    });
+    expect(linesOf(await talkOf(dm))).toEqual([...told, "> Built."]);
+  });
+
   test("tells what a thread's work said on its own after its turn, each once, and nothing after a turn of the thread's own", async () => {
     const dm = await world.person({ linked: false });
     const asked = await askedFor(dm, "build it");
