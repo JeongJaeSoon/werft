@@ -288,7 +288,7 @@ export function CostliestSessionsList({
         return (
           <li
             key={session.session_id}
-            className="relative grid grid-cols-[minmax(0,1fr)_max-content] gap-x-3 gap-y-0.5 border-border border-t py-3 first:border-t-0 first:pt-0"
+            className="relative grid grid-cols-[minmax(0,1fr)_max-content] gap-x-3 gap-y-1 border-border border-t py-3 first:border-t-0 first:pt-0"
           >
             {renderLink({
               to: "session",

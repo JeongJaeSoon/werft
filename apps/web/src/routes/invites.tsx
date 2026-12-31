@@ -215,7 +215,7 @@ function InviteTable({
                     />
                   }
                 >
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex min-w-0 items-center gap-2">
                     <Text as="span" weight="medium" truncate>
                       {invite.email}
                     </Text>

@@ -336,7 +336,7 @@ function TurnTable({
                           facts={[
                             <span
                               key="requester"
-                              className="flex min-w-0 items-center gap-1.5"
+                              className="flex min-w-0 items-center gap-2"
                             >
                               <Requester
                                 row={row}
@@ -368,7 +368,7 @@ function TurnTable({
                     <Asked turn={row} />
                   </TableCell>
                   <TableCell>
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex min-w-0 items-center gap-2">
                       <Requester row={row} people={people} nameOf={nameOf} />
                     </span>
                   </TableCell>

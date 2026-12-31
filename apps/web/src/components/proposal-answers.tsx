@@ -168,7 +168,7 @@ export function ProposalAnswers({
   const held = busy !== null || ended || !open;
   const startHeld = held || unlinked === true;
   return (
-    <div data-window-answers className="flex min-w-0 flex-col gap-1.5">
+    <div data-window-answers className="flex min-w-0 flex-col gap-2">
       {open || said || failed ? (
         <div
           data-window-buttons

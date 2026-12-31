@@ -131,7 +131,7 @@ function Actor({
   const { t } = useI18n();
   const person = row.routine ? undefined : people.get(row.actor.user_id ?? "");
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-2">
       {person ? (
         <MemberPhoto name={person.display_name} photo={person.photo_url} />
       ) : null}

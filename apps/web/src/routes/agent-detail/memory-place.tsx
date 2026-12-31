@@ -66,7 +66,7 @@ export function MemoryPlacePicker({
               type="button"
               disabled={off}
               aria-haspopup="listbox"
-              className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-control border-0 bg-transparent px-3 py-1 text-left text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 disabled:cursor-default disabled:text-muted-foreground"
+              className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-control border-0 bg-transparent px-3 py-1 text-left text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 disabled:cursor-default disabled:text-muted-foreground"
             >
               <Icon
                 aria-hidden="true"
@@ -106,7 +106,7 @@ export function MemoryPlacePicker({
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="mr-1.5"
+              className="mr-2"
               aria-label={t("agent.memory.files.place.seeAll")}
               onClick={() => {
                 onPick(null);
@@ -199,7 +199,7 @@ function PlaceList({
         id={`${id}-list`}
         role="listbox"
         aria-label={t("agent.memory.files.place.list")}
-        className="mt-1.5 max-h-[min(--spacing(86),calc(var(--radix-popover-content-available-height)_-_--spacing(16)))] overflow-y-auto overscroll-contain"
+        className="mt-2 max-h-[min(--spacing(86),calc(var(--radix-popover-content-available-height)_-_--spacing(16)))] overflow-y-auto overscroll-contain"
       >
         {rows.map((one, index) => {
           const Icon = one === null ? BookOpen : ICON[one.kind];
@@ -214,7 +214,7 @@ function PlaceList({
               tabIndex={-1}
               onClick={() => onPick(one)}
               className={cn(
-                "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-control px-2 py-1 hover:bg-hover",
+                "flex min-h-11 cursor-pointer items-center gap-3 rounded-control px-2 py-1 hover:bg-hover",
                 index === marked && "bg-hover",
               )}
             >

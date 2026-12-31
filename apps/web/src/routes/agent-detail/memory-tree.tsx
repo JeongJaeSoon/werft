@@ -248,10 +248,10 @@ export function MemoryTree({
   // The one folder nobody but its person sees: that it is there is all that
   // is said of it here.
   const own = narrowed ? null : (
-    <li className="flex min-h-11 items-center gap-2 px-1 py-1 pl-5.5 text-muted-foreground">
+    <li className="flex min-h-11 items-center gap-2 py-1 pr-1 pl-7 text-muted-foreground">
       <Lock aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.5} />
       <span className="flex min-w-0 flex-col">
-        <Text as="span" weight="medium" className="flex flex-wrap gap-x-1.5">
+        <Text as="span" weight="medium" className="flex flex-wrap gap-x-1">
           {t("agent.memory.files.own")}
           {place?.writes === "person" && access === "read_write" ? (
             <Writes />
@@ -289,7 +289,7 @@ export function MemoryTree({
         onChange={(event) => onQ(event.target.value)}
       />
       {picked === null ? (
-        <div className="flex min-h-8 min-w-0 flex-wrap items-center justify-between gap-1.5">
+        <div className="flex min-h-8 min-w-0 flex-wrap items-center justify-between gap-2">
           <SegmentedControl
             aria-label={t("agent.memory.files.shown")}
             value={fresh ? "fresh" : "all"}
@@ -471,7 +471,7 @@ function PageRow({
 function Writes() {
   const { t } = useI18n();
   return (
-    <span className="rounded-sm bg-sidebar-selected px-1.5 font-medium text-caption text-sidebar-selected-text">
+    <span className="rounded-sm bg-sidebar-selected px-2 font-medium text-caption text-sidebar-selected-text">
       {t("agent.memory.files.writes")}
     </span>
   );
@@ -559,7 +559,7 @@ function TreeFolder({
           <ChevronRight
             aria-hidden="true"
             className={cn(
-              "size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+              "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
               unfolded && "rotate-90",
             )}
             strokeWidth={1.5}
@@ -579,7 +579,7 @@ function TreeFolder({
           <span className="flex min-w-0 flex-1 flex-col">
             <span
               className={cn(
-                "flex min-w-0 flex-wrap items-center gap-x-1.5 text-control leading-5",
+                "flex min-w-0 flex-wrap items-center gap-x-1 text-control leading-5",
                 unread ? "text-muted-foreground" : "font-medium",
               )}
             >
@@ -599,7 +599,7 @@ function TreeFolder({
           <Text
             as="span"
             variant="meta"
-            className="flex shrink-0 items-center gap-1.5 tabular-nums"
+            className="flex shrink-0 items-center gap-2 tabular-nums"
           >
             {narrowed && shown.length !== all.length
               ? `${shown.length} / ${all.length}`
@@ -701,7 +701,7 @@ function FileRow({
         onClick={() => onOpen(id)}
         className={cn(
           ROW_BUTTON,
-          picked === null ? "pl-1" : "pl-1.5",
+          picked === null ? "pl-1" : "pl-2",
           current
             ? "font-medium text-sidebar-selected-text"
             : "text-foreground",
@@ -749,7 +749,7 @@ function PickedBar({
     <div
       role="group"
       aria-label={t("agent.memory.files.picked")}
-      className="sticky top-0 z-10 flex min-h-10 min-w-0 flex-wrap items-center gap-1.5 bg-background"
+      className="sticky top-0 z-10 flex min-h-10 min-w-0 flex-wrap items-center gap-2 bg-background"
     >
       <span aria-live="polite" className="mr-auto flex min-w-0 flex-col">
         <Text as="span" weight="medium">

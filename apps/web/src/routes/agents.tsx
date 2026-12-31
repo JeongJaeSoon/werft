@@ -171,7 +171,7 @@ export function AgentsScreen() {
       actions={
         failed ? undefined : (
           <ReasonButton
-            className={cn(buttonVariants(), "gap-1.5")}
+            className={cn(buttonVariants(), "gap-2")}
             reason={reason}
             onClick={create}
           >
@@ -609,7 +609,7 @@ function AgentTable({
                       facts={[
                         <span
                           key="state"
-                          className="inline-flex items-center gap-1.5 align-middle"
+                          className="inline-flex items-center gap-2 align-middle"
                         >
                           <AgentStateText agent={agent} />
                           <SlackActionMark agent={agent} />

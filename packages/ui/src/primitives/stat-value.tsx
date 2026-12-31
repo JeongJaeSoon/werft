@@ -44,7 +44,7 @@ export function StatText({
         // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text, in order
         key={index}
         data-slot="stat-unit"
-        className="ml-0.5 font-normal text-control text-subtle-foreground leading-none"
+        className="ml-1 font-normal text-control text-subtle-foreground leading-none"
       >
         {part}
       </span>

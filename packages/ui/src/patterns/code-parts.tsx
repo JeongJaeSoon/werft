@@ -283,7 +283,7 @@ export function CommandPart({
 const DIFF: Readonly<
   Record<NonNullable<Extract<OutputLine, { kind: "text" }>["diff"]>, string>
 > = {
-  file: "font-semibold not-first:mt-2.5",
+  file: "font-semibold not-first:mt-3",
   meta: "text-code-quiet",
   place: "text-code-option",
   added: "-mx-3 bg-code-added px-3",
@@ -376,7 +376,7 @@ export function OutputPart({
         <p
           className={cn(
             "m-0 font-semibold text-description text-destructive",
-            lines.length > 0 && "mb-1.5",
+            lines.length > 0 && "mb-2",
           )}
         >
           {exitCode === null ? labels.failed : labels.exitCode(exitCode)}

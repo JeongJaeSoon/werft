@@ -154,7 +154,7 @@ export function LinkTab({
           "relative flex items-center gap-2 max-md:min-w-11 max-md:justify-center whitespace-nowrap font-normal text-control text-muted-foreground no-underline!",
           "hover:text-foreground aria-[current=page]:font-medium group-data-[variant=line]/tabs-list:aria-[current=page]:text-sidebar-selected-text group-data-[variant=line]/tabs-list:aria-[current=page]:after:opacity-100",
           underlineTabClassName,
-          "group-data-[variant=segment]/tabs-list:h-[calc(var(--werft-control-height)-4px)] group-data-[variant=segment]/tabs-list:gap-1.5 group-data-[variant=segment]/tabs-list:rounded-[var(--werft-radius-sm)] group-data-[variant=segment]/tabs-list:px-3 group-data-[variant=segment]/tabs-list:text-description",
+          "group-data-[variant=segment]/tabs-list:h-[calc(var(--werft-control-height)-4px)] group-data-[variant=segment]/tabs-list:gap-2 group-data-[variant=segment]/tabs-list:rounded-[var(--werft-radius-sm)] group-data-[variant=segment]/tabs-list:px-3 group-data-[variant=segment]/tabs-list:text-description",
           "group-data-[variant=segment]/tabs-list:aria-[current=page]:bg-segment-thumb group-data-[variant=segment]/tabs-list:aria-[current=page]:text-foreground group-data-[variant=segment]/tabs-list:aria-[current=page]:shadow-segment-thumb",
           className,
         )}

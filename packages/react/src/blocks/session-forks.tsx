@@ -201,7 +201,7 @@ export function SessionForkGroup({ session }: { readonly session: ForkLinks }) {
               className: `${ROW} hover:bg-hover`,
               children: (
                 <>
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="truncate font-medium">
                       <SessionName id={from.session_id} title={from.title} />
                     </span>
@@ -221,7 +221,7 @@ export function SessionForkGroup({ session }: { readonly session: ForkLinks }) {
             })
           ) : (
             <div className={ROW}>
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="font-medium text-muted-foreground">
                   {t("session.fork.hidden")}
                 </span>
@@ -257,7 +257,7 @@ export function SessionForkGroup({ session }: { readonly session: ForkLinks }) {
                   className: `${ROW} hover:bg-hover`,
                   children: (
                     <>
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
                         <span className="truncate font-medium">
                           <SessionName id={fork.id} title={fork.title} />
                         </span>

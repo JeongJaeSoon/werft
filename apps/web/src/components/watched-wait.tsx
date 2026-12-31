@@ -635,7 +635,7 @@ export function WaitDetails({
         <h3 className="m-0 font-medium text-control">
           {t("waits.events.title")}
           {wait.events.length > 0 ? (
-            <span className="ms-1.5 text-subtle-foreground tabular-nums">
+            <span className="ms-2 text-subtle-foreground tabular-nums">
               {wait.events.length}
             </span>
           ) : null}

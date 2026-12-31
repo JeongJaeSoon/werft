@@ -285,7 +285,7 @@ export function SessionTabs({
         ref={row}
         variant="line"
         aria-label={t("sessionList.filter.label")}
-        className={cn(TAB_ROW, "gap-4.5")}
+        className={cn(TAB_ROW, "gap-5")}
       >
         {(["all", ...SESSION_FILTERS] as const).map((name) => (
           <TabsTrigger
@@ -466,7 +466,7 @@ export function SessionsScreen() {
             onClear={clear}
             note={
               hidden > 0 ? (
-                <Text variant="meta" className="flex items-center gap-1.5">
+                <Text variant="meta" className="flex items-center gap-2">
                   <Lock
                     aria-hidden="true"
                     strokeWidth={1.5}

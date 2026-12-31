@@ -684,7 +684,7 @@ function MemberTable({
                     />
                   }
                 >
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex min-w-0 items-center gap-2">
                     <Text
                       as="span"
                       weight="medium"
@@ -744,7 +744,7 @@ function MemberTable({
                       asChild
                       size="sm"
                       variant="outline"
-                      className="mr-1.5"
+                      className="mr-2"
                     >
                       <Link
                         to="/members/$userId/frozen"

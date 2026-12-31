@@ -158,7 +158,7 @@ export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
                 <RowListItem key={level}>
                   <Field orientation="horizontal" data-disabled={disabled}>
                     <RadioGroupItem value={level} disabled={disabled} />
-                    <FieldContent className="gap-0.5">
+                    <FieldContent className="gap-1">
                       <FieldLabel>{t(WORDS[level].name)}</FieldLabel>
                       <FieldDescription>
                         {hint ? t(hint) : null}

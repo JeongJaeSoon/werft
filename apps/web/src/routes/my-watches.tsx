@@ -174,7 +174,7 @@ function WatchItems({
                 {
                   key: "agent",
                   node: (
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-2">
                       {agent ? (
                         <AgentFace agent={{ id: agentId, name: agent }} />
                       ) : (
@@ -218,7 +218,7 @@ function WatchItems({
             <Text
               as="div"
               variant="meta"
-              className="mt-1 flex flex-wrap items-center gap-x-1.5"
+              className="mt-1 flex flex-wrap items-center gap-x-1"
             >
               <StatusText status={dot} className="whitespace-normal">
                 {label}
@@ -291,7 +291,7 @@ function WatchActions({
             to="/sessions/$id"
             params={{ id: sessionId }}
             aria-label={`${t("agent.followUps.openSession")}: ${title}`}
-            className={`${LINK_TOUCH_CLASS} inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline`}
+            className={`${LINK_TOUCH_CLASS} inline-flex items-center gap-1 text-control text-link no-underline hover:underline`}
           >
             {t("agent.followUps.openSession")}
             <ChevronRight

@@ -32,7 +32,7 @@ export function MoreSettingsScreen() {
           <section key={group.label} aria-labelledby={group.label}>
             <h2
               id={group.label}
-              className="m-0 mb-1.5 font-medium text-caption text-muted-foreground leading-4"
+              className="m-0 mb-2 font-medium text-caption text-muted-foreground leading-4"
             >
               {t(group.label)}
             </h2>

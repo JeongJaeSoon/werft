@@ -219,7 +219,7 @@ export function MySessionsScreen() {
               variant="line"
               aria-label={t("sessionList.filter.label")}
               ref={tabRow}
-              className={cn(TAB_ROW, "gap-4.5")}
+              className={cn(TAB_ROW, "gap-5")}
             >
               {TABS.filter(
                 // A tab with nothing in it is left out; the open one stays.
@@ -514,8 +514,8 @@ function MySessionRow({
         summary={
           // Too narrow, the agent's name gives way first, then the state; the
           // time stays whole.
-          <span className="flex min-w-0 items-center gap-1.5 *:flex-none">
-            <span className="min-w-0 shrink! truncate *:mr-1.5 *:last:mr-0">
+          <span className="flex min-w-0 items-center gap-2 *:flex-none">
+            <span className="min-w-0 shrink! truncate *:mr-2 *:last:mr-0">
               <StatusText status={dot}>{status}</StatusText>
               {detail}
               <MarkWords session={session} marks={marks} />
@@ -609,7 +609,7 @@ function SessionPanel({
       : [],
   );
   const openChat = (
-    <Button asChild={true} size="sm" variant="outline" className="px-2.5">
+    <Button asChild={true} size="sm" variant="outline" className="px-3">
       <Link to="/sessions/$id" params={{ id: session.id }}>
         {t("roster.openChat")}
       </Link>
@@ -682,7 +682,7 @@ function SessionPanel({
             label: t("session.info.agent"),
             value:
               session.agent || session.agent_hidden ? (
-                <span className="inline-flex min-w-0 items-center gap-1.5">
+                <span className="inline-flex min-w-0 items-center gap-2">
                   <SessionAgentTile session={session} />
                   {session.agent?.name ?? t("session.agent.hidden")}
                 </span>

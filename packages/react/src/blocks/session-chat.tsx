@@ -946,7 +946,7 @@ export function StreamRestMark({
         as="span"
         variant="meta"
         role="status"
-        className="inline-flex items-center gap-1.5"
+        className="inline-flex items-center gap-2"
       >
         {dot}
         {t("session.events.resuming")}
@@ -963,7 +963,7 @@ export function StreamRestMark({
             role="status"
             // Keyboard users reach the note only through focus.
             tabIndex={0}
-            className="inline-flex items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+            className="inline-flex items-center gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
           >
             {dot}
             {t("session.events.resting")}

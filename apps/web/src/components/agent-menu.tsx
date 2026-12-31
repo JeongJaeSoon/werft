@@ -177,7 +177,7 @@ export function AgentPhoneMenu({ agent }: { readonly agent: Agent }) {
       {menu.map((group) => (
         <div key={group.id}>
           {group.label ? (
-            <h2 className="m-0 mb-1.5 font-medium text-caption text-muted-foreground leading-4">
+            <h2 className="m-0 mb-2 font-medium text-caption text-muted-foreground leading-4">
               {t(group.label)}
             </h2>
           ) : null}

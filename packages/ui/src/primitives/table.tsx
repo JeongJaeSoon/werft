@@ -481,7 +481,7 @@ export function Table({
           ref={tipRef}
           role="tooltip"
           data-slot="table-tip"
-          className="pointer-events-none fixed z-50 max-w-[min(35rem,calc(100vw-2rem))] break-words rounded-control bg-popover px-2.5 py-1.5 text-control text-popover-foreground leading-[var(--werft-leading-bubble)] shadow-pop"
+          className="pointer-events-none fixed z-50 max-w-[min(35rem,calc(100vw-2rem))] break-words rounded-control bg-popover px-3 py-1.5 text-control text-popover-foreground leading-[var(--werft-leading-bubble)] shadow-pop"
         >
           {tip.text}
         </div>

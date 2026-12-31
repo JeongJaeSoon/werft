@@ -373,7 +373,7 @@ function LogRow({
       >
         <TableCell
           summary={
-            <span className="block pl-5.5">
+            <span className="block pl-6">
               {everyones ? (
                 <>
                   <TableFacts facts={[status, how]} />
@@ -392,7 +392,7 @@ function LogRow({
             aria-expanded={open}
             aria-controls={open ? detailId : undefined}
             onClick={onToggle}
-            className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-control border-0 bg-transparent p-0 text-left text-control text-foreground"
+            className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent p-0 text-left text-control text-foreground"
           >
             <Mark
               aria-hidden="true"
@@ -440,7 +440,7 @@ function LogRow({
             colSpan={4 + Number(everyones) + Number(amounts)}
             className="whitespace-normal"
           >
-            <dl className="m-0 grid grid-cols-[minmax(calc(var(--spacing)*22),max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5 py-2 pl-5.5 text-control [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
+            <dl className="m-0 grid grid-cols-[minmax(calc(var(--spacing)*22),max-content)_minmax(0,1fr)] gap-x-4 gap-y-2 py-2 pl-6 text-control [&>dd]:m-0 [&>dd]:wrap-anywhere [&>dt]:text-muted-foreground">
               {line.result === "reached" ? (
                 <ReachedFacts line={line} />
               ) : (
