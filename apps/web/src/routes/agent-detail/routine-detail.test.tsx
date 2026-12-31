@@ -1334,7 +1334,7 @@ describe("둘러보기가 보는 채널", () => {
       [`PUT ${routinePath(line.id)}/channels`]: async (request) => {
         const { add_channel_ids: add, remove_channel_ids: remove } =
           (await request.json()) as Record<string, string[]>;
-        const refused = (add ?? []).filter((id) => id === "C0SHARED");
+        const refused = (add ?? []).filter((id): boolean => id === "C0SHARED");
         stored = [
           ...stored.filter((id) => !remove?.includes(id)),
           ...(add ?? []).filter((id) => !refused.includes(id)),
