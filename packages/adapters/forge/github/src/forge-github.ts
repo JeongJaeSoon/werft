@@ -25,7 +25,6 @@ import {
   GitHubCallError,
   type GitHubConnection,
   type GitHubConnections,
-  type GitHubInstallationRepository,
   type GitHubMentionApi,
   GitHubPermissionError,
   type GitHubPermissions,
@@ -46,7 +45,12 @@ import { keptReadsOf } from "./conditional-reads.ts";
 import { githubReason } from "./github-reason.ts";
 import { guardedWrites, mayBeDone } from "./guarded-writes.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
-import { installationOf, ownerOf, permissionsOf } from "./installation-view.ts";
+import {
+  installationOf,
+  installationRepositoryOf,
+  ownerOf,
+  permissionsOf,
+} from "./installation-view.ts";
 import { itemReadsOf } from "./item-reads.ts";
 import { mentionCallsOf } from "./mention-calls.ts";
 import { mergeAsyncOf, mergedOf } from "./merge-async.ts";
@@ -1129,24 +1133,6 @@ export function createGitHubAppDirectory(
           throw error;
         }
       }),
-  };
-}
-
-function installationRepositoryOf(repository: {
-  id: number | bigint;
-  owner: { login: string };
-  name: string;
-  html_url: string;
-  default_branch?: string;
-  private: boolean;
-}): GitHubInstallationRepository {
-  return {
-    id: Number(repository.id),
-    owner: repository.owner.login,
-    name: repository.name,
-    url: repository.html_url,
-    defaultBranch: repository.default_branch ?? "main",
-    private: repository.private,
   };
 }
 

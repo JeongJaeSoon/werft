@@ -95,7 +95,6 @@ import {
   createGitHubPackagesTokenVerifier,
   createGitHubRepositoryService,
   createGitHubSettingsService,
-  createGitHubWebhookDeliveries,
   createInstructionsHeadService,
   createInterruptService,
   createInviteService,
@@ -153,6 +152,7 @@ import {
   wireGitHubRegistry,
 } from "../wiring/github-api.ts";
 import { startMentions } from "../wiring/github-mentions.ts";
+import { wireGitHubWebhook } from "../wiring/github-webhook.ts";
 import { wireGitHubWork } from "../wiring/github-work.ts";
 import { wireHandoffs } from "../wiring/handoffs.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
@@ -330,7 +330,7 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { createApiPool, createProbePool, sizeApiPool } from "./pool.ts";
-import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
+import { slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
@@ -1988,31 +1988,14 @@ const app = createApiApp({
       logger,
     });
     registerGitHubWebhookRoutes(router, {
-      deliveries: createGitHubWebhookDeliveries({
+      deliveries: wireGitHubWebhook({
         webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
-        gate: githubWebhookGateOf(),
         installationChanged: registeredGitHub.installationChanged,
-        pushed: async ({ deliveryId, connectionIds, ...push }) => {
-          if (skillRepositories === undefined) return;
-          const woken = await skillRepositories.pushed({
-            ...push,
-            connectionIds,
-          });
-          logger.info("A GitHub push woke skill repository checks", {
-            delivery_id: deliveryId,
-            installation_id: push.installationId,
-            repository_id: push.repositoryId,
-            ref: push.ref,
-            woken,
-          });
-        },
+        skillRepositories,
         pullRequestSignalled: dueReads.signalled,
         wordsWritten: mentions.wordsWritten,
         log: githubWebhookDeliveries,
-        logFailed: (error) =>
-          logger.warn("A GitHub webhook delivery was not logged", {
-            error: String(error),
-          }),
+        logger,
       }),
       logger,
     });

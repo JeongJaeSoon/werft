@@ -4554,7 +4554,7 @@ describe("architecture", () => {
       join(root, "apps/control-host/src/api/server.ts"),
     ).text();
     expect(server).toMatch(
-      /createGitHubWebhookDeliveries\(\{[\s\S]*?installationChanged:\s*registeredGitHub\.installationChanged,\s*pushed:/,
+      /wireGitHubWebhook\(\{[^}]*?installationChanged:\s*registeredGitHub\.installationChanged,/,
     );
   });
 
