@@ -5,6 +5,8 @@ import {
 import { REQUEST_DENIED } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { sqlLiterals } from "../sql-literals.ts";
+import { backgroundEndedItself, backgroundEndMark } from "./background-news.ts";
+import { worksInBackground } from "./background-stop.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
 import { endedByPerson } from "./session-projections.ts";
 import { lastTurnSequence, ownTurn } from "./turn-projections.ts";
@@ -19,14 +21,16 @@ import { contextOfRow, unanswered } from "./unanswered.ts";
  * was made since, and none it left behind is still to run. A row of its `at`
  * and `by` (null for a key's), which the caller puts in parentheses. A stop
  * from the thread is kept in `session_stops`; one of a running turn, from
- * anywhere, as its interrupt.
+ * anywhere, as its interrupt. One that came too late for the only work it
+ * found, which ended by itself, stopped nothing.
  */
 export const personStop = (session: Expression) => sql`
   SELECT st.at, st.by FROM (
     (SELECT ss.created_at AS at, ss.asked_by AS by FROM session_stops ss
      WHERE ss.session_id = ${session} AND ss.kind = 'stop'
        AND ss.own_input_of IS NULL
-       AND (ss.running_turn_id IS NOT NULL OR ss.cancelled > 0 OR ss.waits > 0)
+       AND (ss.cancelled > 0 OR ss.waits > 0 OR (ss.running_turn_id IS NOT NULL
+         AND NOT ${backgroundEndedItself(session, sql`ss.running_turn_id`)}))
      ORDER BY ss.created_at DESC LIMIT 1)
     UNION ALL
     (SELECT si.issued_at, (sr.actor->>'actor_user_id')::uuid
@@ -51,7 +55,10 @@ export const personStop = (session: Expression) => sql`
             WHERE ni.target_turn_id = nt.id AND ni.kind = 'interrupt'))))
   ORDER BY st.at DESC LIMIT 1`;
 
-/** That stop as a mark: stopped:<last turn>:<epoch second>, or null. */
+/**
+ * That stop as a mark: stopped:<last turn>:<epoch second>, or null. A stop of
+ * what runs behind the last turn is told once none does (worksInBackground).
+ */
 export const personStopMark = (session: Expression) => sql`(
   SELECT 'stopped:' || (${lastTurnSequence(session, "mt")})
     || ':' || floor(extract(epoch FROM ps.at))::bigint
@@ -92,13 +99,25 @@ export const endedTurnMark = (session: Expression) => sql`(
   ORDER BY et.sequence DESC LIMIT 1)`;
 
 /**
- * Whether the work of `session`, now closed, was done by then: its last turn
- * completed, no person's stop stood, and it waited for nothing outside, whose
- * wait the close ends (`place_gone`). A review the server alone waited for is
- * none of the work.
+ * How `session`'s work ended once none of it runs, what its last turn left
+ * running in the background with it: idle:<turn>, `:cut` after it where not all
+ * of it ended by itself, `:left_on` where only what was left on was stopped.
  */
-const doneWhenClosed = (id: Expression) => sql`(
-  (${endedTurnMark(id)}) NOT LIKE '%:cut'
+export const workEndMark = (session: SessionAlias, id: Expression) =>
+  sql`coalesce(${backgroundEndMark(session, id)}, ${endedTurnMark(id)})`;
+
+/** Whether work of `session` runs yet, or did not end as it should have. */
+export const workUnfinished = (session: SessionAlias, id: Expression) =>
+  sql`(${worksInBackground(session)} OR ${workEndMark(session, id)} LIKE '%:cut')`;
+
+/**
+ * Whether the work of `session`, now closed, was done by then: its last turn
+ * completed with nothing it left cut, no person's stop stood, and it waited
+ * for nothing outside, whose wait the close ends (`place_gone`). A review the
+ * server alone waited for is none of the work.
+ */
+const doneWhenClosed = (session: SessionAlias, id: Expression) => sql`(
+  ${workEndMark(session, id)} NOT LIKE '%:cut'
   AND NOT EXISTS (${personStop(id)})
   AND NOT EXISTS (SELECT 1 FROM agent_waits cw WHERE cw.session_id = ${id}
     AND (cw.state <> 'ended' OR cw.end_reason = 'place_gone')
@@ -113,7 +132,7 @@ const doneWhenClosed = (id: Expression) => sql`(
 export const closedReasonMark = (session: SessionAlias, id: Expression) =>
   sql`CASE WHEN (${session}.task_closed_reason = 'cancelled'
         OR (${session}.task_closed_reason IS NULL AND ${endedByPerson(session)}))
-      AND ${doneWhenClosed(id)} IS NOT TRUE
+      AND ${doneWhenClosed(session, id)} IS NOT TRUE
       THEN ':cancelled'
     WHEN ${session}.task_closed_reason = 'abandoned' THEN ':abandoned' ELSE '' END`;
 

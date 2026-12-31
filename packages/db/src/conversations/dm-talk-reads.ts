@@ -38,21 +38,24 @@ import {
 } from "../routines/index.ts";
 import {
   actionableOfSession,
-  afterTurnEvents,
   afterTurnResultOf,
   afterTurnResults,
+  afterTurnTelling,
   awaitingOfSession,
   backgroundWork,
   expression,
   finalAnswers,
   fromSessions,
   handedFilesOf,
+  heldWith,
   LAST_TURN_CUT_OFF,
   previousAfterTurnResult,
+  saidAfterTurn,
   sessionAlias,
   sessionCleanedUp,
   sessionNeedsInput,
   sessionStanding,
+  type ToldIn,
   takesAnswers,
   waitsAtSave,
   worksInBackground,
@@ -186,6 +189,16 @@ export function threadSession(row: ThreadWork): DmThread["session"] {
   };
 }
 
+/** The talk has each answer to a message of its own as it is given. */
+const TOLD_IN_TALK: ToldIn = {
+  answers: (turn) =>
+    answersTalk({
+      session: sql`${turn}.session_id`,
+      turn: sql`${turn}.sequence`,
+    }),
+  gives: () => sql`true`,
+};
+
 /** What a thread's work told the DM, as the page's query gives it. */
 type TurnWork = { session_id: string; sequence: number; at: string } & (
   | { kind: "answer"; status: (typeof TERMINAL_TURN_STATUS_VALUES)[number] }
@@ -250,7 +263,7 @@ type Answers = Map<
   Pick<
     Extract<DmTalkItem, { kind: "answer" }>,
     "text" | "sent_files" | "files_withheld" | "slack_late"
-  >
+  > & { status?: "interrupted" }
 >;
 
 /** What each turn answered, and the files with it that people are given; no word of either for one whose own source Slack deleted. */
@@ -340,11 +353,14 @@ async function saidAfterTurns(
     turn_id: number;
     attempt_id: string;
     late: boolean;
+    held: { id: number; previous: number | null }[] | null;
   }>(
     await db.execute(sql`
       SELECT e.id, ${previousAfterTurnResult("e")} AS previous_id,
         e.session_id, et.id AS turn_id, e.attempt_id,
-        ${afterTurnAnswerLate()} AS late
+        ${afterTurnAnswerLate()} AS late,
+        CASE WHEN ${afterTurnTelling("e", TOLD_IN_TALK)} = 'stopped'
+          THEN ${heldWith("e")} END AS held
       ${afterTurnResults("e", "et")}
       WHERE e.id = ANY(${`{${results.join(",")}}`}::bigint[])
         AND ${directSourceDeletedAt(sql`et.sources`, sql`${workspaceId}::uuid`)}
@@ -353,26 +369,33 @@ async function saidAfterTurns(
   const together = oneRead(db);
   const said = await Promise.all(
     rows.map((row) =>
-      afterTurnEvents(together, {
+      saidAfterTurn(together, {
         sessionId: row.session_id,
         resultId: row.id,
         previousId: row.previous_id,
         turnRowId: row.turn_id,
         attemptId: row.attempt_id,
+        held: row.held,
       }),
     ),
   );
   const answers: Answers = new Map();
   for (const [index, row] of rows.entries()) {
-    const text = finalReplyText(
-      (said[index] ?? []).reverse().map(({ payload, neutral }) => ({
-        payload: withStoredNeutralFields(payload, neutral),
-      })),
-    );
+    const text = (said[index] ?? [])
+      .map((events) =>
+        finalReplyText(
+          events.map(({ payload, neutral }) => ({
+            payload: withStoredNeutralFields(payload, neutral),
+          })),
+        ),
+      )
+      .filter((words) => words !== "")
+      .join("\n\n");
     if (text === "") continue;
     answers.set(String(row.id), {
       text,
       ...(row.late && { slack_late: true }),
+      ...(row.held !== null && { status: "interrupted" }),
     });
   }
   return answers;
@@ -517,6 +540,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               SELECT e.id, e.created_at AS at, et.sequence
               ${afterTurnResults("e", "et")}
               WHERE ${afterTurnResultOf("e", expression(sql`work.session_id`), "0")}
+                AND ${afterTurnTelling("e", TOLD_IN_TALK)} IS NOT NULL
                 AND ${answersTalk({ session: sql`et.session_id`, turn: sql`et.sequence` })}
             ) after_turn
             UNION ALL

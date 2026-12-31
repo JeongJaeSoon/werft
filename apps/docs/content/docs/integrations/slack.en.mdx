@@ -96,6 +96,15 @@ In a short chat, an agent can read [messages in other channels](/integrations/sl
 | **A new post per step** (`per_step`) | A new message each time a turn ends. The default on an install with no response server |
 | **Notifications only** (`notify_only`) | One line saying it started, plus completion, needs-a-person and failure reports |
 
+Whatever the reports setting, background work left after an answer is posted as a new message only in these cases:
+
+- The answer once all of it ends
+- A failure, a question to a person, or what someone asked to be told each time
+- The result asked for, once only commands that never end, such as a server left on, still run. The agent judges which those are. If they stop later, only the progress message says so
+- When it stops before it ends, one message with everything not posted yet, under a line saying that it stopped
+
+When the agent answers your next message knowing of that work and that answer is posted in the thread, what was not posted yet is not posted separately. If that answer is not posted, what was not posted yet is posted once.
+
 An answer that could not be posted within a day stays off the thread, and the web says so under that answer.
 
 ## The first posts [#first-posts]

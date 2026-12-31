@@ -30,6 +30,7 @@ import {
   type PLATFORM_AUTO_MODE,
   privateRepositoriesHook,
 } from "./auto-mode.ts";
+import { backgroundNote } from "./background-note.ts";
 import {
   ALLOWED_ELSEWHERE,
   allowedNote,
@@ -346,7 +347,10 @@ export class ClaudeSdkRuntime {
       );
       options.hooks = {
         ...options.hooks,
-        UserPromptSubmit: [{ hooks: [tell] }],
+        UserPromptSubmit: [
+          ...(options.hooks?.UserPromptSubmit ?? []),
+          { hooks: [tell] },
+        ],
         PostToolUse: [
           ...(options.hooks?.PostToolUse ?? []),
           { matcher: ATTACH_TOOL, hooks: [tell] },
@@ -1032,6 +1036,28 @@ export function buildSdkOptions(
                     : "engine_internal",
               );
               return {};
+            },
+          ],
+        },
+      ],
+      UserPromptSubmit: [
+        {
+          hooks: [
+            async (input) => {
+              if (input.hook_event_name !== "UserPromptSubmit") return {};
+              const additionalContext = backgroundNote(
+                ledger,
+                input.prompt,
+                servedTools.has(PROGRESS_TOOL),
+              );
+              return additionalContext === undefined
+                ? {}
+                : {
+                    hookSpecificOutput: {
+                      hookEventName: "UserPromptSubmit",
+                      additionalContext,
+                    },
+                  };
             },
           ],
         },

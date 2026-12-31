@@ -217,6 +217,7 @@ domains:
       - tests/until.
     shards: 2
     weights:
+      apps/control-host/src/wiring/background-news.test.ts: 700
       apps/control-host/src/wiring/sent-files.test.ts: 270
       apps/control-host/src/wiring/told-sessions.test.ts: 133
       apps/control-host/src/wiring/after-turn-replies.test.ts: 114

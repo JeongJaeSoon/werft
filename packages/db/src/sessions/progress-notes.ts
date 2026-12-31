@@ -1,9 +1,14 @@
 import type { ProgressNoteText } from "@werft-ai/contracts";
 import type { ProgressNoteStore } from "@werft-ai/platform";
 import { maskForReader, storable } from "@werft-ai/system";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sessionProgressNotes as notes, turns } from "../schema.ts";
+import {
+  attempts,
+  sessionProgressNotes as notes,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 
 /**
@@ -19,6 +24,25 @@ export const storedProgressNote = (row: ProgressNoteText): ProgressNoteText =>
     ? { ...row, steps: JSON.parse(row.plan), plan: null }
     : row;
 
+/** Whether the attempt still is the worker the session has. */
+async function holdsSession(
+  tx: Database,
+  { sessionId, attemptId }: { sessionId: string; attemptId: string },
+): Promise<boolean> {
+  const [held] = await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .innerJoin(attempts, eq(attempts.executionId, sessions.executionId))
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        eq(sessions.admissionState, "active"),
+        eq(attempts.id, attemptId),
+      ),
+    );
+  return held !== undefined;
+}
+
 export function createPostgresProgressNoteStore(
   db: Database,
 ): ProgressNoteStore {
@@ -27,17 +51,29 @@ export function createPostgresProgressNoteStore(
       db.transaction(async (tx) => {
         // Held to the commit, so a turn that ends meanwhile ends after it.
         const [turn] = await tx
-          .select({ sequence: turns.sequence })
+          .select({
+            sequence: turns.sequence,
+            status: turns.status,
+            endedAt: turns.endedAt,
+          })
           .from(turns)
           .where(
             and(
               eq(turns.sessionId, call.sessionId),
               eq(turns.attemptId, call.attemptId),
-              eq(turns.status, "running"),
             ),
           )
+          .orderBy(desc(turns.sequence))
+          .limit(1)
           .for("share");
         if (turn === undefined) return false;
+        // Between turns the engine tells of the work the last one left.
+        if (
+          turn.status !== "running" &&
+          (turn.endedAt === null || !(await holdsSession(tx, call)))
+        ) {
+          return false;
+        }
         // Throws for a note that could not be checked, which leaves the last
         // one: the agent is told and writes it again.
         const { steps, ...words } = maskForReader(

@@ -52,6 +52,14 @@ describe(WERFT_PROGRESS_TOOL, () => {
     ] as never);
   });
 
+  test("asked to tell the person now, it keeps the note alike", async () => {
+    const { write, written } = world();
+    await write({ steps: step("load test") });
+    const told = await write({ steps: step("load test"), tell_now: true });
+    expect(told.isError ?? false).toBe(false);
+    expect(written[1]).toEqual(written[0] as (typeof written)[number]);
+  });
+
   test("an engine an earlier release started writes its `now`, or its `plan`, as one step", async () => {
     const { write, written } = world();
     await write({ plan: "Retry three times." });
