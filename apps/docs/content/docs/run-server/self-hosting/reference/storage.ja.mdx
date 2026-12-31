@@ -7,10 +7,9 @@ audience: "ストレージ運用者"
 outcome: "ストレージ別の保証とデータ保存条件を確認する"
 ---
 
-## 契約 [#계약]
+**セッションを続ける基準は、作業領域ではなく object store の checkpoint です。** そのため bucket を DB と一緒にバックアップします。サイズの変更は[容量計画・変更](/run-server/self-hosting/capacity)、止まったセッションは[停止セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)を参照してください。
 
-作業領域、transcript と成果物のサイズ基準、object store の保護、データの保存と削除の規則を調べるページです。サイズ変更は[容量計画・変更](/run-server/self-hosting/capacity)、エラー後の復旧は[停止セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)を参照してください。
-
+<a id="계약" />
 ## backend 別の workspace [#backend별-workspace]
 
 | 項目 | 単一サーバー（Compose） | Kubernetes（Helm） |
@@ -20,9 +19,8 @@ outcome: "ストレージ別の保証とデータ保存条件を確認する"
 | inode 上限 | `EXECUTION_WORKSPACE_QUOTA_INODES`（既定 `1,000,000`） | なし（ファイルシステム既定） |
 | 強制主体 | カーネル XFS `prjquota`（scheduler preflight で検証） | CSI ドライバーとファイルシステム（Werft preflight なし） |
 | 超過時 | worker 書き込みが `ENOSPC` | StorageClass 強制時は `ENOSPC`、ノードディスクは `worker.ephemeralStorageMb`（既定 `1024` MiB）超過で evict |
-| 主な設定 | ホスト XFS ファイルシステムと上の値二つ | `worker.storageClass`, `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage`, `worker.ephemeralStorageMb` |
 
-単一サーバーでは `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"` と `xfs_quota -x -c 'report -p'` で、Kubernetes では下のコマンドで確認します。
+実際に止まるかは次のように確認します。単一サーバーでは `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"` と `xfs_quota -x -c 'report -p'` を、Kubernetes では下のコマンドを実行します。
 
 ```bash
 kubectl get storageclass
@@ -32,71 +30,57 @@ kubectl -n werft exec <worker-pod> -- df -h /workspace
 kubectl -n werft exec <worker-pod> -- df -i /workspace
 ```
 
-- **Kubernetes の PVC**: worker Pod は常に PVC を使い（`/tmp`・HOME はメモリ emptyDir）、交換後も同じ PVC につながります。`StorageClass` が実際にサイズを強制するか（kind の `local-path` は強制しません）、ゾーン固定の PVC（EBS 等）が別の AZ で再接続できるかはインフラ側で確認します。`worker.workspace.quotaMb` を変えると既存 PVC の `werft.workspace-size` annotation と合わなくなり launch が拒否されるため、終わっていないセッションがないときだけ変更します。
-- **`worker.workspace.enforcedByStorage: true`（既定 `false`）**: すべての workspace PVC が要求バイト数をハード強制するという運用者の宣言です。専用の `rw` マウント（`/` 以外）、ファイルシステム総量が要求の `0.95`–`1.05` 倍、PVC `capacity >= request` をすべて満たすと worker は `hard`/`unknown`、そうでなければ `unknown` か `soft` と判定します。宣言を変えても既存の PVC と isolation stamp はそのままで、新しい Pod から反映されます。
+- **Kubernetes の StorageClass がサイズを強制するか確認します。** kind の `local-path` は強制しません。すべての PVC が強制すると確認できたときだけ `worker.workspace.enforcedByStorage: true`（既定 `false`）を設定します。
+- **`worker.workspace.quotaMb` は、終わっていないセッションがないときだけ変えます。** 既存の PVC とサイズが違うと worker が起動しません。単一サーバーで変えた後は[既存 workspace の移行](/run-server/self-hosting/single-server#1-기존-workspace-이전)に従います。
+- **XFS のない単一サーバーは起動を拒否します。** カーネルの強制なしで使うには `EXECUTION_WORKSPACE_QUOTA=off` を書きます。すると worker が定期的に計測し、超えたターンを止めます。
+- **チェックポイントの上限だけを上げても変わりません。** 上限（`checkpoint_workspace_limit_bytes`、既定 `10` GiB）がセッションのディスク（既定 `4096` MiB）より大きく、ディスクが先に埋まります。ディスクも増やします。
+- **復元の空きを残します。** ディスクは、リポジトリの履歴の二倍に作業ファイルと `256` MiB を足したものより大きい必要があります。足りないと、保存はできても復元できません。
+- `/workspace` 以外に `VOLUME` を宣言した worker イメージは `ImageVolumeError` で拒否します。
 
+<a id="docker-quota와-회수" />
+### 作業領域を回収するとき [#작업-공간을-회수하는-때]
+
+| セッション | 回収するとき |
+| --- | --- |
+| 終了したセッション、復元できる一時停止中のセッション | 既定で `24` 時間後 |
+| 待機中のセッション | 既定の `24` 時間が過ぎ、checkpoint が最後のターンまで含むとき |
+| 作業規則が復旧判断なしで閉じたセッション | `14` 日後 |
+| 作ってから `1` 時間たっていない作業領域、マウント中の作業領域 | 回収しない |
+
+`14` 日以外の時間は[セッションルール](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)で変えます。回収前にセッションが再び起動すると、残ったファイル（`node_modules`、ビルドキャッシュ）をそのまま使うことがあります。いつもそうとは限らないため、残っていると当てにしません。
+
+<a id="80-경고" />
+<a id="상한을-넘으면" />
 ## transcript 上限 [#transcript-상한]
 
-checkpoint 一つの transcript 合計（root と全 subagent の JSONL）は `512` MiB、part 一つは `16` MiB までです。worker の送信前（`captureTranscripts`）、API finalize（正本の判定）、restore の前（`#checkManifest`）に同じ値で検査します。
+checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一つは `16` MiB までです。
 
-### `80`% 警告 [#80-경고]
-
-コミット済み checkpoint の transcript が初めて `80`%（`409.6` MiB）に達すると、SSE `system` イベント（`transcript_near_limit`）を一度送り、セッションの `attention` を `TRANSCRIPT_LIMIT` にします。実行は止めません。Slack スレッドがあればそこにもセッションごとに一度だけ知らせ、`start_fresh` の後に再び超えても知らせません。
-
-### 上限を超えた場合 [#상한을-넘으면]
-
-- `durability.checkpoint_pending_reason` に `transcript_too_large`（または `transcript_part_too_large`）を記録し、SSE `transcript_limit_reached` を送ります。Slack スレッドには大きさと基準、続け方（新しいセッション、または Web の「最初からやり直す」）をセッションごとに一度知らせます。
-- その turn は `completed` で終わりますが checkpoint はコミットされないため、新しいメッセージと通常の `close` は `409 CHECKPOINT_UNAVAILABLE` で拒否されます。新しいセッションを開くか、`start_fresh`・terminate を使います。
-- interrupt した turn で拒否されると `outcome_unknown`（`interrupt_checkpoint_unavailable`）で終わってセッションが `recovery_required` になり、最後にコミットされた checkpoint からだけ復元できます（`CONTEXT_GAP`）。
+| 時点 | 起きること | すること |
+| --- | --- | --- |
+| `80`%（`409.6` MiB）に達した | セッションの `attention` が `TRANSCRIPT_LIMIT` になり、スレッドに一度知らせる。作業は続く。 | 新しいセッションを準備する |
+| 上限を超えた | そのターンの checkpoint を保存できない。新しいメッセージは `409 CHECKPOINT_UNAVAILABLE` で拒否される。 | 新しいセッションを開くか、Web の「最初からやり直す」を使う |
+| 中断したターンで上限を超えた | セッションが `recovery_required` になる | 最後の checkpoint から復元する。それより後の作業は失われる。 |
 
 <a id="결과물out-색인-상한" />
 ## 成果物（`out/`）の索引上限 [#성과물out-색인-상한]
 
-worker は checkpoint ごとに `out/` 配下の通常ファイルを索引して manifest `outputs` に載せ、`sessions/<id>/checkpoints/<revision>/<attempt>/<publish>/outputs/<sha256>` へ送信します。
+エージェントが `out/` に置いたファイルは checkpoint ごとに保存されます。下の上限を超えたファイルは保存されませんが、checkpoint は失敗しません。
 
-| 値 | 既定値 | 超過時 |
+| 基準 | 上限 | 超えると |
 | --- | --- | --- |
-| 単一ファイル（`maxFileBytes`） | `64` MiB | `{path, bytes, omitted: "too_large"}` と記録して未送信 |
-| checkpoint 合計（`maxTotalBytes`） | `256` MiB | 合計を超えるファイルから `too_large` 扱い |
-| ファイル数（`maxFiles`） | `1,000` 件 | パス順 `1,000` 件以降は除外（`outputs_dropped` ログ） |
+| ファイル一つ | `64` MiB | 名前とサイズだけが残る |
+| checkpoint 一つの合計 | `256` MiB | 超えるファイルから名前とサイズだけが残る |
+| ファイル数 | `1,000` 件 | パス順で後ろのファイルが外れる |
 
-索引や manifest の上限（`20,000` オブジェクト、`8` MiB）を超えても checkpoint は失敗せず、`outputs_refused` を記録します。symlink、`.git`、UTF-8 でない名前は索引しません。ファイルは一件ずつ読むので、メモリの増加は `64` MiB までです。同じ digest は再送せず、control plane が legal hold で保持します。
-
-## Docker quota と回収 [#docker-quota와-회수]
-
-セッションごとに Docker `local` volume `werft-ws-<installationId>-<sessionId>-<接尾辞>` を `/workspace` に接続し、ラベル（`werft.managed`・`.installation`・`.session-id`・`.workspace-quota`）で管理します。接尾辞は XFS `local` ドライバーの同名再利用バグを避けるため毎回ランダムです。`terminate` はコンテナだけを削除し、volume は scheduler pass の手順 `4` が回収します。
-
-- **preflight**: scheduler は初回の pass と設定変更時に、確認用の volume で XFS のバイト容量と `EXECUTION_WORKSPACE_QUOTA_INODES` を検証し、非対応の環境では起動を拒否します。その場合も、ディスクを空けるため `reclaimWorkspaces` は一度実行します。通れば `DOCKER_HOST` などのハッシュをマーカーファイル `<SCHEDULER_STATUS_FILE>.quota-verified` に残します。そのパスは pass に `SCHEDULER_QUOTA_PREFLIGHT_MARKER` で渡されます。
-- **カーネル強制を切る**: `EXECUTION_WORKSPACE_QUOTA=off` を明示します。worker が定期的に計測して超過した turn を止め、`WORKSPACE_ENFORCE` とは関係ありません。
-- **inode 上限とイメージ検査**: 短命の helper コンテナ（`WORKER_IMAGE`、`CAP_SYS_ADMIN`・`MKNOD`、`NetworkMode none`、read-only rootfs）が `xfs_quota` で project `ihard`/`isoft` を設定し、`ISOLATION_CONTRACT` の指紋に反映します。`/workspace` 以外に `VOLUME` を宣言したイメージは `ImageVolumeError` で拒否します。
-- **復元に必要な空き**: セッションのディスクは `1024` MiB 以上が必要です。復元は bundle 連鎖 `B`（最大 `256` MiB）、untracked ファイル `U`（`checkpoint_workspace_limit_bytes` 以内、既定 `10` GiB。`256` MiB を超えるファイルは `256` MiB に分割）、workspace `.git`（`W≈B`）、instructions オブジェクト `I`、作業ツリー `T` を順に使います。リポジトリのリモートの履歴は `B` に入らず復元時にもう一度取得するため、下の表のすべての段階に履歴の大きさ `R` を足してディスクを決めます。途中でリポジトリを付けたセッションの `R` は、すべてのリポジトリの履歴を足したものです。
-- **保存上限とディスクの大きさ**: `checkpoint_workspace_limit_bytes` の既定 `10` GiB は、既定のセッションのディスク（`4096` MiB）より大きい値です。そのため既定の構成ではディスクが先に埋まって書き込みが `ENOSPC` で失敗し、この値だけを上げても変わりません。ディスク（`EXECUTION_WORKSPACE_QUOTA_MB`、`worker.workspace.quotaMb`）も増やします。`U` がディスクから `2B + T + 256` MiB を引いた値を超えると、保存はできても復元の空きが足りません。オーナーが変えた値は、保存が止まっていたセッションにも次の保存から適用されます。
-
-| 段階 | 同時占有 | 最大サイズ |
-| --- | --- | --- |
-| ダウンロード | `B`, `U` | `256` MiB + `U` |
-| staging・workspace fetch | staged リポジトリ（`≈B`）, `B` または `W`, `U` | `≈512` MiB + `U` |
-| untracked 書き込み | `W`, `I`, `T`, `U` + 処理中チャンク | `2B + T + U + 256` MiB |
-| checkout 後 | `W`, `I`, `T`, `U` | `2B + T + U` |
-| fresh fetch（checkpoint なし再利用） | 既存 `W, I, T, U` + bare mirror `M` + `Δ` | セッション使用量 + `M + Δ` |
-
-- **回収する時期**: `stopped` セッション（基準 `sessions.updated_at`、旧 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`）と復元できる `paused` セッション（基準 `sessions.paused_at`、旧 `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`）は、既定で `86400` 秒（`24` 時間）後です。worker が離れた開いたセッションは、セッションルール「待機中のセッションの作業領域」（`workspace_detached_ttl_sec`、既定 `86400` 秒）が過ぎ、checkpoint が最後のターンまで含むときです。作業規則が復旧判断なしで閉じたセッションは `sessions.workspace_retained_until`（`14` 日）まで残します。
-- **飛ばす volume**: セッションルール「新しい作業領域を消さない時間」（既定 `3600` 秒）より新しいものと、マウント中のもの（`409`）は回収しません。scheduler は先に volume を一覧し、その後で DB を照会します。
-- **残った作業領域の再利用**: 回収前にセッションが再び起動し、volume が最後の checkpoint と同じならそのまま使うので、git が無視するファイル（`node_modules`、ビルドキャッシュ）が残ります。volume の寿命と容量は変わりません。次の場合は空にして checkpoint から作り直します。
-  - worker が正常に終了しなかった、または確認を終えられなかったとき、内容か worker image が変わったとき
-  - ユーザーが一時停止・終了したセッション、緊急停止や復旧決定のあと、Docker を有効にしたセッション
-  - 追加リポジトリを再び取得できなかったとき、前の worker が残った volume で checkpoint を復元せずに起動したあと
-  - [ウォームシート](/run-server/self-hosting/capacity#데운-자리선택)を受け取ったときと、そのあと自分の volume で初めて再び起動するとき
-- **回収中の resume**: scheduler は回収前に DB で claim（`workspace_reclaim_id`）を取り、その間の resume と parked 回答は `503 BACKEND_UNAVAILABLE`（`retryable: true`）で拒否します。
-- **容量を変えたあと**: volume のバイト容量ラベルが新しい設定と異なると、`WorkspaceQuotaError` で交換を止めて今の worker を残します（[既存 workspace の移行](/run-server/self-hosting/single-server#1-기존-workspace-이전)）。
+シンボリックリンク、`.git`、名前が UTF-8 ではないファイルは含みません。
 
 ## 共通 object store 保護 [#공통-object-store-보호]
 
-既定の保護モード `locked` は versioning、Object Lock、SSE-S3（`AES256`）を要求し、checkpoint オブジェクト version に legal hold を付けます。既定 retention や期限 lifecycle は設けません。AWS バケット作成と最小権限は[ストレージ準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)、バックアップと検証は[バックアップと復元](/run-server/self-hosting/backup-and-restore)を参照してください。
+既定の保護モードは `locked` です。bucket で versioning、Object Lock、SSE-S3（`AES256`）を有効にし、既定の retention と期限 lifecycle は設けません。作り方と最小権限は[ストレージ準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)、バックアップは[バックアップと復元](/run-server/self-hosting/backup-and-restore)にあります。
 
 ## データ別保存 [#데이터별-보존]
 
-API key で呼ぶ削除 API はありません。内容が削除される方法は 2 つです。[未使用セッション整理](#안-쓰는-세션-정리)を有効にすると、使われていないセッションの本文を削除して骨組みの行を残します。また、オーナーはコンソールで[非表示の会話を削除](/hidden-conversations)できます。表の「会話の削除」はこれです。
+ほとんどのデータは自動では削除されません。内容が削除される方法は二つです。[未使用セッション整理](#안-쓰는-세션-정리)を有効にするか、オーナーがコンソールで[非表示の会話を削除](/hidden-conversations)します。表の「会話の削除」は後者です。API key で呼ぶ削除 API はありません。
 
 | データ | 保存場所 | 保存期間 | 削除主体 | 設定先 |
 | --- | --- | --- | --- | --- |
@@ -106,114 +90,96 @@ API key で呼ぶ削除 API はありません。内容が削除される方法�
 | 権限判定・ツール監査・外部アクセスの記録（接続した宛先、ブロックした宛先、登録済みの接続から送ったリクエスト） | PostgreSQL | 無期限。監査ログには既定 `90` 日（`30`–`3650` 日）以内のものだけが表示されます | なし | `POST /v1/workspaces/{id}/audit-retention`（表示する期間） |
 | worker の実行方法の決定・エージェントを動かした出来事・Slack アプリを削除した記録 | PostgreSQL | 無期限 | なし | なし |
 | インストールした公開パッケージのバージョン（`package_versions`・`session_package_versions`） | PostgreSQL | 無期限。各バージョンが最初と最後にインストールされた時刻と、セッションごとにインストールしたバージョン。待たずに取得したバージョンにはその理由も記録します | セッションごとの行は、使っていないセッションの整理と会話の削除のとき。バージョンの行は残ります（セッションは記録しません） | なし |
-| パッケージセキュリティの状態（`package_allowances`・`package_alerts`・`repository_lockfiles`・`repository_vulnerable_packages`・`repository_dependabot_alerts`・`package_update_sessions`・`session_package_notices`） | PostgreSQL | 許可したバージョンと、インストール後に悪意のあるものと確認されたバージョンは無期限。リポジトリごとのデフォルトブランチの lockfile にあるバージョン、そのうち脆弱なバージョン、Dependabot アラートのパッケージは最後に読んだものだけ。セッションごとに引き受けた更新（リポジトリの番号、始めた時刻、PR のチェックの状態）は無期限、エージェントに知らせたバージョンはセッションとともに | エージェントに知らせたバージョンの行は、使っていないセッションの整理と会話の削除のとき。引き受けた更新の行は残る | なし |
+| パッケージセキュリティの状態（`package_allowances`・`package_alerts`・`package_update_sessions`・`session_package_notices` と、リポジトリの lockfile・脆弱性・Dependabot アラート） | PostgreSQL | 許可したバージョン、後から悪意のあるものと確認されたバージョン、セッションが引き受けた更新は無期限。リポジトリの状態は最後に読んだものだけ | エージェントに知らせたバージョンだけ、未使用セッション整理と会話の削除のとき | なし |
 | [監査記録のコピー](#감사-기록의-사본) | checkpoint bucket `audit-log/` | オンにした設置のみ。無期限 | なし。消すときは運用者が bucket から消します | セッションルール「監査記録のコピーをファイル保存先に置く」 |
 | ログインセッション | PostgreSQL | `14` 日（ユーザーあたり直近 `10` 件） | 再ログインまたは期限 `30` 日後に reconciler | なし |
-| Slack プライベートチャンネルメンバーキャッシュ | PostgreSQL | `5` 分 | reconciler・メンバー変動・アプリ解除時即時 | なし |
-| Slack 設置 state | PostgreSQL | `600` 秒 | 使用または再発行時 | なし |
 | Slack イベント inbox 原文（`payload`） | PostgreSQL | 処理完了まで（失敗は `7` 日） | slack ロール即時・reconciler（`7` 日） | なし |
-| 会話入力受付行（`conversation_inputs`） | PostgreSQL | 無期限 | 会話の削除 | なし |
 | 判断バッファ（`conversation_inputs` バッファ行） | PostgreSQL | 判断・追いつき完了まで（`3` 分/`10` 分、またはディスクが満杯になるまで） | reconciler | `JUDGMENT_BUFFER_DISK_MB`（[設定](/run-server/self-hosting/reference/configuration)） |
-| 関与記録（`conversation_engagements`） | PostgreSQL | 無期限 | 会話の削除 | なし |
 | 読んだ Slack メッセージの投稿者（`slack_post_authors`、id のみ） | PostgreSQL | そのメッセージを出典とする記録がある間（1 日 1 回確認） | reconciler・出典削除・アプリ削除 | なし |
-| 会話ターン（`conversation_turns`）・許可（`conversation_turn_permits`） | PostgreSQL | 無期限（許可はターン lease 連動） | 会話の削除 | なし |
+| 会話の入力・関与記録・ターン（`conversation_inputs`・`conversation_engagements`・`conversation_turns`） | PostgreSQL | 無期限 | 会話の削除 | なし |
 | 別のエージェントに任せた仕事とやり取りした文（`agent_handoffs`・`handoff_messages`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時と会話の削除時に、文だけ | なし |
 | チャンネル要約（`channel_summaries` 等） | PostgreSQL | 現行版は無期限、旧版は `7` 日 | reconciler・出典削除/編集・会話の削除 | なし |
 | 会話ターンキュー（`conversation_turn_queue`） | PostgreSQL | 待機中は暗号化保管（効果待ち最大 `60` 分、終了 `10` 分後整理） | sweep | なし |
 | エージェントが探して受け取った自分の作業（`agent_work_reads`、番号とチャンネル id、内容まで受け取ったか、パッケージ更新のものかのみ） | PostgreSQL | 無期限 | 会話の削除 | なし |
 | Werft がブロックしたことをセッションのエージェントに伝えた文（`told_errors`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時 | なし |
-| 会話スレッドのエンジン台帳（`conversation_topic_sessions`） | PostgreSQL | スレッドの最後のターンから `10` 分。ターンとランタイムの id、読んだメッセージの位置、読めなかった作業のセッション id と作成時刻、最初のターンを渡した時刻を置き、本文は置かない | reconciler・会話の削除 | なし |
 | Slack 送信行（`slack_outbox`） | PostgreSQL | 無期限 | 未使用セッション整理の purge 時、会話の削除時は本文のみ | なし |
 | 削除したセッションの案内のうち Slack で削除または書き換えるメッセージの位置と、代わりに入れる決まった文言（`slack_post_removals`、セッションの内容なし） | PostgreSQL | 削除または書き換えるまで、最大 `30` 日 | slack ロール | なし |
 | 非表示の会話と依頼（`hidden_conversations`・`hidden_sessions`・`conversation_hide_requests`、内容なし） | PostgreSQL | 無期限（元に戻すと非表示の行は削除） | 元に戻したとき | なし |
-| Web DM・ターン詳細 Slack 本文キャッシュ | API メモリ | `30` 秒（最大 `1,000` スレッド） | 期限・LRU・API 再起動 | なし |
-| 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照が残る間は維持。オーナー削除の `admin_deleted` マーカーは Slack の削除通知まで維持）。エージェントを呼んだ投稿、またはオンにした DM の投稿が、処理を終える前に編集されたときは、編集後の本文を暗号化して保管し、その投稿を待つエージェントがなくなるか `15` 分たつと削除 | reconciler | なし |
+| 削除・編集マーカー（`deleted_sources`・`edited_sources`） | PostgreSQL | `70` 分（参照があれば維持）。処理の前に編集された投稿は、編集後の本文を暗号化して最大 `15` 分保管する | reconciler | なし |
 | API key・ユーザー・招待・連携・暗号化シークレット | PostgreSQL | 無期限 | シークレットは接続・App 削除時 | なし |
 | transcript・checkpoint オブジェクト | bucket `sessions/<id>/` | ポインター + 親 `3` 世代 | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)・purge job | `checkpointGc.*`、セッションルール |
 | 保管済みセッションイベント | bucket `session-archive/` | 無期限 | purge job | セッションルール「使っていないセッションの削除」 |
 | 削除の記録（id・リビジョン番号・Slack メッセージの位置・日時） | bucket `deletions/` | 無期限。[バックアップより長く残す必要があります](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) | なし | なし |
-| まだ bucket に書けていない削除の記録（`pending_deletion_records`） | PostgreSQL | bucket に書くまで | API・reconciler | なし |
 | 作業領域 volume | Docker volume / PVC | `stopped`・`paused` `24` 時間、自動終了 `14` 日 | scheduler | セッションルールの作業領域 TTL |
 | プロセス stdout ログ | json-file / ノード log driver | Docker では Compose サービスとセッションコンテナごとに `50` MB × `5` ファイル（試用の LocalStack は制限なし） | ローテーション。セッションコンテナのログはコンテナと一緒に削除 | Compose サービスは `x-logging`、セッションコンテナは固定、Kubernetes はノード設定 |
-| 未精算 provider 使用量予約 | PostgreSQL | 精算時即時（非課金解放 `7` 日、未解放は維持） | API・reconciler | なし |
 
-- **モデル呼び出しに記録する項目**: 試行ごとに 1 行です。モデル提供元がレスポンスに付けたモデル会社リクエスト ID とメッセージ ID を記録し（エラーが返った呼び出しではメッセージ ID は空）、セッションの呼び出しにはターン試行 ID とターン番号、会話の呼び出しには会話 ID を加えます。レスポンスを受け取った呼び出しには、使用量と同じトークン数（入力、出力、キャッシュ書き込み、キャッシュ読み取り）も記録します。質問・回答・エラー文は残しません。時間は proxy がリクエストを送り始めた時点から、レスポンスヘッダーが届くまでと、レスポンスが終わるまでです。
-- **本文とマスキング**: プロンプト、応答、ツールの入出力は `turns.message`、セッションイベント、transcript、保管イベントに残ります。イベントとログには[マスクの規則](/run-server/self-hosting/observability#masking)がありますが、`turns.message` と transcript は原文のままです。
-- **会話記録とバッファ**: Slack の投稿が削除されたり、エージェントがチャンネルの聴取をオフにしたりすると、判断バッファの行はすぐ削除します（`werft_conversation_overheard_unlistened_dropped_total`）。チャンネル要約が `4,608` バイトを超えると、`10` 分間隔で古い行を畳みます。
-- **未精算の使用量予約**: セッション費用の予算に加算され続け、lease が切れると reconciler が警告を残します。トレースは[トレース出力](/run-server/self-hosting/reference/configuration#트레이스-내보내기)を参照してください。
+- **`turns.message` と transcript は、隠していない原文です。** プロンプト、回答、ツールの入出力がそのまま入っています。イベントとログには[マスクの規則](/run-server/self-hosting/observability#masking)があります。
+- **モデル呼び出しの記録に、質問、回答、エラー文はありません。** モデル会社のリクエスト ID とメッセージ ID、セッションか会話の ID、トークン数、所要時間だけを置きます。
+- 使用量が報告されなかったモデル呼び出しは、予約した金額か、リクエストサイズから見積もった金額を使ったものとして扱います。後から実際の使用量が届けば修正します。人がすることはありません。
 
+<a id="끝을-모르는-예산-예약" />
 ## 未使用セッション整理 [#안-쓰는-세션-정리]
 
-インストール設定 `session_cleanup_after_days`（既定 `0` オフ、`30`–`3650` 日）を有効にすると、reconciler が満了の `7` 日前にスレッドとコンソールへ通知し、満了時に非表示にします。元に戻せる `7` 日が過ぎると開いたセッションを閉じ、purge job が完全に削除します。通知後にスレッドで動きがあったセッションと、待機中・実行中のセッションは対象外です。エージェントが設定した待機が終わっていない間や、スレッドにこれからの[リマインド](/autonomy/waiting-and-handoffs#follow-ups)がある間は、通知も非表示化もしません。
+<Callout type="warn" title="有効にすると、長く動きのないセッションの本文が完全に削除される">
+元に戻せるのは、非表示になってから `7` 日間だけです。有効にする前に、すべてのコンポーネントをこの設定があるリリースに上げます。
+</Callout>
 
-- **削除するもの**: セッションイベント、checkpoint の行とオブジェクト（`sessions/<id>/`）、保管イベント（`session-archive/`）、push の記録、`slack_outbox`。セッションと turn の行は骨組みだけ残します。receipt、ツール呼び出し、使用量、PR、会話記録、メモリは残り、`purge_inactive_session` receipt を記録します。
-- **Slack の案内**: セッションの内容を削除するとき、そのセッションが Slack に残した Werft の案内のうち、対応が必要、または作業が続いているように見えるもの（回答を待つカード、待っているという行など）を削除します。停止した・終わった・できなかったと知らせる案内、チャンネルやスレッドの設定が変わったと知らせる案内、結果が決まったリクエストのカードは残しますが、コマンド、ファイル名、作業のタイトルなどセッションの内容とボタン、リンクを除き、どうなったかだけを 1 行で残します。合う 1 行がない案内は削除します。Slack が書き換えを許可しない場合は削除します。エージェントの返答と人のメッセージはそのままです。Slack が受け付けないときはメッセージの位置と決まった文言だけを残して最大 `30` 日間やり直し、セッションの削除はそれを待ちません。
-- **スケジュール**: Helm は `sessionPurge.schedule`（既定 `0 6 * * *`）、Compose は `maintenance` が 1 日 1 回（UTC の 0 時）実行します。[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)と重ならないようにします。手動で実行するコマンドは次のとおりです。
+プライマリーオーナーが `session_cleanup_after_days` を決めます。既定は `0`（オフ）で、`30`–`3650` 日から選びます。
+
+1. 満了の `7` 日前に、スレッドとコンソールへ知らせます。
+2. 満了すると非表示にします。`7` 日間は元に戻せます。
+3. その後セッションを閉じ、毎日動く作業が内容を削除します。
+
+知らせた後にスレッドで動きがあったセッションと、待機中か実行中のセッションは対象外です。エージェントが待っていることや[リマインド](/autonomy/waiting-and-handoffs#follow-ups)が残るセッションは、知らせも非表示もしません。
+
+| 削除されるもの | 残るもの |
+| --- | --- |
+| セッションイベントと保管したイベント | セッションとターンの骨組み |
+| checkpoint とその中のファイル | receipt、ツール呼び出し、使用量、PR |
+| push の記録、Slack の送信記録 | 会話記録、メモリ |
+| Slack に残る Werft の案内のうち、回答や作業を待つもの | エージェントの返答と人のメッセージ、結果だけを残した案内 |
+
+- Helm は `sessionPurge.schedule`（既定 `0 6 * * *`）、Compose は `maintenance` が 1 日 1 回動かします。[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)と重ならないようにします。
+- 削除の前に[削除の記録](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)を bucket に書きます。object store が止まると、削除も延期されます。
+- 整理が 1 日を超えて動かなかった場合は、知らせるところからやり直します。設定を読めなければ何も削除しません。
+
+すぐに動かすには次を実行します。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 ```
 
-purge job は内容を消す前に[削除の記録](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)を書きます。書けなければ残りのセッションを次回に回すため、object store が止まっている間は内容が長く残ります。整理が 1 日を超えて動かなかった場合は、予告済みや非表示のセッションを再び表示し、予告からやり直します。設定を読めないと reconciler は整理を飛ばし、purge job は何も削除せず exit `1` で終了します。
-
-有効にする前に、すべてのコンポーネントをこの設定があるリリースに上げてください。
-
-## 終了不明の予算予約 [#끝을-모르는-예산-예약]
-
-lease（`5` 分）内に使用量報告がない呼び出しは、使った額が分からないため予約した金額が拘束されます（`unknown_at`）。reconciler が次の時点で自動的に使用済みとして処理するので、人がすることはありません。
-
-| 呼び出し | 処理する時点 | 使用済みとする金額 |
-| --- | --- | --- |
-| 取り消された、または失敗したターンの呼び出し | 呼び出し開始の `1` 時間後 | 予約した金額 |
-| ターンなしの判断・要約呼び出し | 呼び出し開始の `1` 時間後 | リクエストサイズから推定した金額（送信バイト数の 4 分の 1 が入力トークン、出力は `0`） |
-| その他のすべての呼び出し | 終了不明になってから 1 日後 | 予約した金額 |
-
-- 処理した金額は予算と使用量の画面に同じように加算され、監査記録 `resolve_unknown_budget` が残ります。
-- 後から実際の使用量が届くと、その金額に修正します。差額は呼び出した月の予算に一度だけ反映し、監査記録 `adjust_unknown_budget` に残します。
-
 ## セッションイベント保管 [#세션-이벤트-보관]
 
-長く動きのないセッションのイベントを、checkpoint bucket の `session-archive/<session id>/` へ移す週次 job です。`locked` 保護モードでだけ動きます。セッションルール「この期間動きのないセッションの記録を移す」（既定 `180` 日、`0` オフまたは `30`–`3650` 日、dry-run の既定 `true`）で決めます。
+セッションルール**この期間動きのないセッションの記録を移す**（既定 `180` 日）を決めると、長く動きのないセッションのイベントを checkpoint bucket の `session-archive/` へ移します。保護モードが `locked` のときだけ動きます。**最初は数えるだけです。** 実際に移すには**移動処理の動作**を変えます。
 
-- 実行中の turn や待機中の承認・質問があるセッションは飛ばします。`1000` 件または `8` MiB ごとに JSONL.gz オブジェクトを作り、legal hold と照合を終えた後にだけ DB の行を削除します。
-- Compose `maintenance` は週 1 回（`604800` 秒）、Helm は `sessionArchive.schedule`（既定 `0 5 * * 0`）で実行します。手動なら `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts` です。
-- 戻すときは、再び移されないよう先に期間を延ばしてから `bun run apps/control-host/src/cli/session-archive.ts restore <session id>` を実行します。保管オブジェクトはイベントの唯一のコピーなので、bucket を DB と一緒に[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)してください。
+<Callout type="warn" title="移したファイルが唯一のコピー">
+bucket を DB と一緒に[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)します。
+</Callout>
+
+- Compose は週 1 回、Helm は `sessionArchive.schedule`（既定 `0 5 * * 0`）に動きます。すぐに動かすには `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts` を実行します。
+- 戻すには、先に期間を延ばしてから `bun run apps/control-host/src/cli/session-archive.ts restore <session id>` を実行します。
 
 ## モデル呼び出しの保管 [#모델-호출-보관]
 
-同じ job が続けて、古いモデル呼び出し（`model_calls`）を checkpoint bucket の `model-call-archive/<workspace id>/<日付>/` へ移します。設定と予定は[セッションイベント保管](#세션-이벤트-보관)に従い、個別のオン・オフはありません。dry-run では移す日と呼び出し数だけをログに残します。
+同じ作業が、古いモデル呼び出し（`model_calls`）も `model-call-archive/` へ移します。設定と予定は[セッションイベント保管](#세션-이벤트-보관)に従います。直近 `30` 日と、費用が確定していない呼び出しは残します。
 
-- **移すもの**: 終わってから設定日数が過ぎた日（UTC）の呼び出しです。直近 `30` 日と、費用が未確定の呼び出しは残します。
-- **移す順序**: ワークスペースの 1 日分を `5000` 件までのファイルにしてアップロードし、legal hold をかけ、読み直して一致を確かめた後にだけ DB の行を削除します。途中で止まれば次の実行が続きを移します。
-- **画面と API**: 要約、一覧、詳細、CSV はこれまでどおりで、見られる人も同じです。移した日を含む期間の要約は一度に 24 時間まで読めます。1 つの api は移した呼び出しを読むリクエストを 3 つずつ処理するので、何人かが開くと遅くなることがありますが、ほかの画面は遅くなりません。bucket を読めないときは、`0` や空の一覧ではなくエラーを返します。
-- **移さないとき**: 1 日分を移す前に毎回 DB の接続を確認します。移した呼び出しを読める api が 1 つもないか、読めるか分からない接続が 1 つでもあれば、そこで止まって警告 `Model call archive stopped; the next pass goes on` に理由を記録します。接続は [`application_name`](/run-server/self-hosting/reference/database#연결마다-거는-세션-설정) で見分けます。
-- **止まり続けるとき**: 理由にある接続を探します。以前のリリースのサーバーは停止します。監視ツールや `psql` が Werft と同じ DB ユーザーを使っていれば、別のユーザーにします。transaction モードの pooler を経由するインストールは接続を確認できないため、移しません。
-- **元に戻す**: DB へ戻すコマンドはありません。移したファイルが唯一のコピーなので、bucket を DB と一緒にバックアップしてください。
+- **DB へ戻すコマンドはありません。** 移したファイルが唯一のコピーなので、bucket を DB と一緒にバックアップします。
+- 画面と API はこれまでどおりです。移した日を含む要約は一度に 24 時間まで読めます。
+- 警告 `Model call archive stopped; the next pass goes on` が続くときは、理由にある接続を探します。以前のリリースのサーバーは止め、監視ツールと `psql` には Werft とは別の DB ユーザーを使わせます。transaction モードの pooler を経由すると移しません。
 
 ## 監査記録のコピー [#감사-기록의-사본]
 
-セッションルール「監査記録のコピーをファイル保存先に置く」（既定はオフ）をオンにすると、reconciler がすべてのワークスペースの監査行を checkpoint bucket の `audit-log/` にコピーします。会社の SIEM がこのオブジェクトを読むもので、Werft が SIEM へ送ることはありません。object store をオフにした設置ではオンにできません。
+セッションルール**監査記録のコピーをファイル保存先に置く**（既定はオフ）をオンにすると、すべてのワークスペースの監査行を checkpoint bucket の `audit-log/` にコピーします。会社の SIEM がこのファイルを読みます。Werft が SIEM へ送ることはありません。
 
-- **コピーするもの。** `receipts`、`authz_decisions`、`tool_call_audits`、`egress_denials`、`egress_accesses`、`launch_plans` の行です。オンにする前やオフの間の行も、オンにすればコピーします。これらの表に会話の内容はなく、秘密の値は隠します。`receipts` は保存されたとおりにコピーし、アドレスのログイン情報とクエリは除きます。
-- **DB の行はそのままです。** DB とバックアップの大きさは減りません。
-- **欠けません。** オブジェクトを保存し、読み直して一致したときだけ完了と記録し、失敗したものは後で送り直します。同じ行が二つあることはあります。
-- **ロックします。** 保護モードが `locked` なら、オブジェクト version に legal hold を付けます。消すときは運用者が先にその hold を解除します。checkpoint の整理とセッションの完全削除は `audit-log/` に触れません。bucket の期限 lifecycle も設けません。
-- **状態。** セッションルールの画面と監査ログの画面に、最後にコピーした時刻と、まだコピーのない行の数が表示されます。止まると理由と時刻が表示され、reconciler がエラーログを残します。エクスポートキーがない、または異なると表示されたら、同じバージョンでアップグレードのコマンドをもう一度実行します。このキーは設置が作るもので、運用者が入れる値ではありません。
-- **LocalStack を使う場合**、コピーも同じサーバーにあり、サーバーを失うと一緒に失います。
+- オンにする前の行もコピーします。会話の内容はなく、秘密の値は隠します。DB の行はそのまま残ります。
+- 保護モードが `locked` なら、コピーにも legal hold が付きます。消すには運用者が先に hold を解除します。
+- 止まると、セッションルールの画面と監査ログの画面に理由が表示されます。エクスポートキーがない、または異なると表示されたら、同じバージョンでアップグレードのコマンドをもう一度実行します。
+- LocalStack を使うと、コピーも同じサーバーにあり、サーバーを失うと一緒に失います。
 
-オブジェクトは 1 行に表の 1 行を持つ gzip の JSON Lines で、キーは `audit-log/<ワークスペース id>/<表>/<最初の行の UTC 日付>/<最初の行の時刻>-<sha256 の先頭 16 文字>.jsonl.gz` です。ワークスペースに属さない行は id の位置が `_installation` になります。
-
-| 項目 | 意味 |
-| --- | --- |
-| `table`、`id` | どの表のどの行か |
-| `version` | その行の版番号。行が変わると、より大きい番号でもう一度コピーします |
-| `row` | 行の列 |
-| `counted` | `authz_decisions` のみ。まとめて数えた読み取りの回数と最後の時刻で、まとめていない行は `null` |
-
-SIEM をつなぐときは次を守ります。
-
-- **読み取り権限は `audit-log/` に絞ります。** bucket 全体を読めるようにすると、checkpoint と会話の原文まで読まれます。
-- **読める人も絞ります。** コピーには、画面ではプライマリーオーナーにだけ表示する値（例: エージェントの削除で消えたメモリファイルの数）も入っています。bucket を読める人をそれに合わせて制限します。
+<Callout type="warn" title="SIEM には audit-log/ だけを読ませる">
+bucket 全体を読めるようにすると、checkpoint と会話の原文まで読まれます。コピーには画面でプライマリーオーナーにだけ表示する値もあるため、読める人も絞ります。
+</Callout>
 
 ```json
 {
@@ -234,21 +200,31 @@ SIEM をつなぐときは次を守ります。
 }
 ```
 
-- **オブジェクト作成の通知**を使うときは、接頭辞 `audit-log/` で絞ります。
-- **重複は `table` と `id` で見分けます。** 同じ行が複数あるときは、`version` が最大のものが現在の値です。`version` は 64 ビット整数なので、精度を失わないように読みます。
+ファイルは 1 行に表の 1 行を持つ gzip の JSON Lines で、名前は `audit-log/<ワークスペース id>/<表>/<最初の行の UTC 日付>/` で始まります。ワークスペースのない行は、id の位置が `_installation` です。
 
-DB をバックアップから復元した設置は、先に[復元後にすること](/run-server/self-hosting/backup-and-restore#감사-기록의-사본)を行います。
+| 項目 | 意味 |
+| --- | --- |
+| `table`、`id` | どの表のどの行か |
+| `version` | その行の版番号。行が変わると、より大きい番号でもう一度コピーします |
+| `row` | 行の列 |
+| `counted` | `authz_decisions` のみ。まとめて数えた読み取りの回数と最後の時刻で、まとめていない行は `null` |
+
+同じ行が二度来ることがあります。`table` と `id` が同じなら、`version` が最大のものが今の値です。`version` は 64 ビット整数として読みます。DB をバックアップから復元したら、先に[復元後にすること](/run-server/self-hosting/backup-and-restore#감사-기록의-사본)を行います。
 
 ## workspace volume を失ったとき [#workspace-volume을-잃었을-때]
 
-セッションを続ける基準は volume ではなく object store の checkpoint です。volume を失ったセッションを resume すると、scheduler が空の volume を作り、最後にコミットした checkpoint（`checkpoint_revision`・`durability.last_checkpointed_turn_id`）から復元します。
+セッションを続けると、空の作業領域に最後の checkpoint を復元します。**次のものは失われます。**
 
-- **失われるもの**: 最後の checkpoint より後の作業、`.gitignore`・`.git/info/exclude` に該当する untracked ファイル（ビルド成果物、依存関係など）、untracked のシンボリックリンク、作業ディレクトリ外の状態（tmpfs HOME）。残したいファイルは ignore されないパス（例: `out/`）に置きます。
-- **抜けたパスの通知**: ignore で抜けたパスは `ignored.json`（名前は `20` 件まで、残りは件数）をもとに、スレッド、コンソール、エージェントの次の入力へ知らせます（`AGENTS.md`・`CLAUDE.md` を除く）。
+- 最後の checkpoint より後の作業
+- git が無視するファイル（ビルド成果物、依存関係）
+- git に入れていないシンボリックリンク
+- 作業フォルダの外に置いたファイル
+
+残したいファイルは、`out/` のように git が無視しない場所に置きます。抜けたファイルの名前は、スレッド、コンソール、エージェントの次の入力に知らせます。
 
 ## 閉じたセッションの workspace からファイルを取り出す [#닫힌-세션의-workspace에서-파일-꺼내기]
 
-作業規則が復旧判断なしで閉じたセッションは再開できませんが、volume は `workspace_retained_until`（`14` 日）まで残ります。それまでに必要なファイルを読み取り専用で取り出します。
+作業規則が復旧判断なしで閉じたセッションは、もう開けません。**作業領域は `14` 日後に回収されるため、その前にファイルを取り出します。** 取り出すコンテナや Pod を外すと、すぐ回収されることがあります。一時停止中に回収が失敗したことのあるセッションは、もっと早く回収されることがあるため、急いで行います。
 
 Compose:
 
@@ -282,4 +258,7 @@ kubectl -n werft cp ws-copy:/workspace "./workspace-$SESSION_ID"
 kubectl -n werft delete pod ws-copy
 ```
 
-閉じたセッションには worker がないので、`ReadWriteOnce` PVC もすぐマウントできます。コピー用のコンテナや Pod がつながっている間は回収が延期され、外すとすぐ回収されます。一時停止中に失敗した回収 claim が残っていると、自動終了と重なったときに保持せず回収されることがあります。
+## 次に読む [#다음에-읽을-곳]
+
+- [バックアップと復元](/run-server/self-hosting/backup-and-restore): bucket を DB と一緒にバックアップします
+- [何がどこに残るか](/run-server/self-hosting/data-locations): データが残る場所を一目で確認します

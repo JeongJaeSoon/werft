@@ -7,13 +7,12 @@ audience: "Server operators"
 outcome: "Find input formats, ranges, and when each setting takes effect"
 ---
 
-## Contract [#계약]
+**Environment variables and Helm values cover only infrastructure and startup. How Werft behaves is set in the [session rules](#웹에서-정하는-실행-한도) in the console.** Look up names, defaults, ranges, and when a change takes effect here. The order of an upgrade is in [Compose upgrades](/run-server/self-hosting/upgrade-compose) and [Kubernetes upgrades](/run-server/self-hosting/upgrade-kubernetes).
 
-Look up names, defaults, units, and activation timing for all environment variables, session rules, and Helm values read by Werft. Read [Compose upgrade](/run-server/self-hosting/upgrade-compose) and [Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes) first for rollout and rollback gates.
-
+<a id="계약" />
 ## Installation limits [#설치-상한]
 
-The API and scheduler validate the values below with the same parser and refuse to start if a value is malformed (`/readyz` `config` check runs the same validation). An unset value takes the code default, and Compose `x-installation-limits` and chart `config.limits` set the same one.
+If the value is malformed, the API and the scheduler do not start and log an error. Unset, it takes the default. Set it in `x-installation-limits` on Compose and in `config.limits` on the chart.
 
 | Variable | Default | Unit / range | When exceeded |
 | --- | --- | --- | --- |
@@ -21,7 +20,7 @@ The API and scheduler validate the values below with the same parser and refuse 
 
 ## API settings [#api-설정]
 
-Unset variables use their defaults; invalid or empty values never fall back to defaults and abort startup with `Refusing to start: API settings are invalid` (raw values are never logged).
+A variable you leave unset takes its default. With an invalid value or an empty string, the API logs `Refusing to start: API settings are invalid` and does not start.
 
 | Variable | Default | Range / unit | Description |
 | --- | --- | --- | --- |
@@ -42,23 +41,16 @@ Unset variables use their defaults; invalid or empty values never fall back to d
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | Upstream for `github-rubygems` route |
 | `PACKAGE_ADVISORIES_URL` | The file on the `package-security-data` branch of the Werft repository | `https` URL | Where to fetch the list of packages known to be malicious. Set it to an internal address that serves that file as it is. Empty means the default; no value turns it off ([versions known to be malicious](/agents/web-reading#malicious-packages)) |
 
-- **Heartbeats and streams**: workers release leases `10`s before expiry and send heartbeats every `2`s (`403` exits immediately; `404` retries until lease release). `SSE_MAX_STREAMS` and `SSE_MAX_STREAMS_PER_OWNER` are ignored; active streams are fixed at `8` per user.
-- **Login lockouts**: all API replicas share HMAC-hashed email and IP counters in PostgreSQL. Lockouts write one `lock_login` receipt per workspace; private/loopback peer addresses skip the network window (only the last entry in `CLIENT_IP_HEADER` is trusted).
-- **Instrumentation and web console**: every `/v1` response logs `api.request.completed` (`route_template`, `method`, `status`, `duration_ms`, `request_id`), and terminate requests log `Terminate control transaction completed` and `control.result` with the same `request_id`. With `WEB_DIST_DIR`, non-`/v1`/`/internal` GET/HEAD falls back to SPA `index.html` (`/assets/` cached `immutable`; `index.html` `no-cache` with `script-src 'self'`); local web dev uses `VITE_API_TARGET` (default `http://127.0.0.1:3000`).
-- **Worker startup checks and DB URL**: workers refuse to start without `WORKER_PROVIDER_MAX_RETRIES`, and scheduler/reconciler fall back to `QUEUE_DATABASE_URL` when `DATABASE_URL` is empty.
-- **Worker runtime declarations (`WORKER_IMAGE_RUNTIME`, `WORKER_IMAGE_PREVIOUS_RUNTIME`)**: API, slack, and scheduler read current and previous runtime tuples (`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`, `restorableRuntimes`). Only `engine: "claude"` is supported; inspect custom images with:
-
-```bash
-docker run --rm -i --network none --entrypoint bun <worker-image> \
-  run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
-```
-
-- **GitHub webhook entrance address moved to the web**: the API no longer reads `GITHUB_WEBHOOK_BASE_URL`. An owner saves the https address of this API that GitHub reaches from the internet under **Workspace settings > Connections > GitHub**, in **Address that receives GitHub events**. When a new API first starts with the `github_webhook_settings` table empty and this env set in the API container, it carries the value in once and logs a warning without the value. After that, delete the line from your env: while it stays, every start logs `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL`. A value that is not https or has a query is not carried in and a warning says so; the start does not stop.
-- **GitHub Packages endpoints**: the default `GITHUB_PACKAGES_API_URL` requires public IPs, whereas custom URLs allow private/`http` targets while still rejecting metadata/link-local addresses and redirects. The API opens registry hosts by the packages route grant, so there is no list to hand the proxy.
+- **Set `CLIENT_IP_HEADER` when a proxy stands in front**: when the socket peer is a private or loopback address, the per-network login limit is skipped. If the header holds several values, only the last one is trusted.
+- **GitHub Packages addresses**: a `GITHUB_PACKAGES_API_URL` you set yourself may be a private address or `http`. Metadata addresses, link-local addresses, and redirects are refused.
+- **Address that receives GitHub events**: an owner sets it in the console under **Workspace settings > Connections > GitHub**. The old `GITHUB_WEBHOOK_BASE_URL` is carried over only once, at the first start. Delete it from your env after that.
+- **Database address**: the scheduler and the reconciler use `QUEUE_DATABASE_URL` when `DATABASE_URL` is empty.
+- **Object store address**: `AWS_ENDPOINT_URL_S3` is used when `AWS_ENDPOINT_URL` is empty.
+- **Local web development**: `VITE_API_TARGET` (default `http://127.0.0.1:3000`) is the API address.
 
 ## Session rules in the web console [#웹에서-정하는-실행-한도]
 
-Owners configure these under **Workspace settings > Runtime > Session rules**. Values apply installation-wide: immediately on the serving API, within `10`s on other replicas and loop roles, and on the next run for maintenance jobs. No role reads the legacy env names in parentheses. One left set only makes migrate log that it was ignored.
+An owner sets these in the console under **Workspace settings > Runtime > Session rules**. There is one set for the whole installation. Only the primary owner changes the period of **Delete unused sessions**. After saving, the API follows at once, other replicas and loop roles within `10`s, and cleanup jobs from their next run. Uppercase names in parentheses are old environment variables that are no longer read.
 
 | Setting (key / legacy env) | Default | Range / unit | When exceeded or blocked |
 | --- | --- | --- | --- |
@@ -101,19 +93,17 @@ Owners configure these under **Workspace settings > Runtime > Session rules**. V
 | Task proposal open time (`task_proposal_open_sec`, API only) | `86400` (`1`d) | `60`–`2592000`s | Marks proposal `expired` and removes Start button |
 | Task proposals closed per pass (`task_proposals_closed_per_pass`, API only) | `50` | `1`–`10000` | Remaining expired proposals close on next `10`s pass |
 | Extra addresses for package files (`packages_redirect_hosts`) | Empty list | `0`–`256` `host:port` entries | Off-list or private redirects and Git LFS return `502` |
-| Time to recheck channel privacy (`slack_channel_kind_check_utc_minute`) | `240` (04:00 UTC) | Minute of the UTC day `0`–`1439` (`HH:MM` in the console) | See below |
-| Recheck channel privacy every (`slack_channel_kind_check_interval_hours`) | `1` | `1`–`168` hours | See below |
+| Time to recheck channel privacy (`slack_channel_kind_check_utc_minute`) | `240` (04:00 UTC) | Minute of the UTC day `0`–`1439` (`HH:MM` in the console) | Asks Slack again whether each channel with sessions is public or private and matches the sessions to it. A channel Slack does not answer for is never widened |
+| Recheck channel privacy every (`slack_channel_kind_check_interval_hours`) | `1` | `1`–`168` hours | How far apart those checks run |
 
-- **The turn time is fixed at 60 minutes**: a turn past it stops before its next tool as `interrupted(ran_long)`, and a new `queued` turn carries it on. No setting changes it.
-- **When retry and idle settings take effect**: `PROVIDER_MAX_RETRIES` is pinned at launch, so changing it drains idle workers immediately and active workers at turn end. By contrast, `worker_idle_sec` (`WORKER_IDLE_TIMEOUT_SEC`) is not pinned at launch: it applies from the next launched worker without replacing running ones. On Kubernetes, unschedulable new Pods evict the oldest idle worker early. `turn_stall_after_sec` applies from the next turn.
-- **Queues, parking, and Slack event counts**: the number of queued messages is not counted (`QUEUED_INPUT_LIMIT_PER_SESSION` is unused); only `STORAGE_LIMIT_BYTES` bounds the space they take. `pending_request_park_after_sec`, `parked_request_ttl_sec`, and the three Slack rate keys are set only in the console's session rules (Slack counters are per API replica; unknown-agent secret lookups are fixed at `1000`/min).
-- **Unknown-price blocking and per-call reservations**: billed connections (everything except `billing: none`) refuse unknown-price models with `BUDGET_EXCEEDED` (`unknown_price_tokens`). Before forwarding `/v1/messages`, egress proxy reserves conservative cost from request bytes and `max_tokens` (returning `503` if API does not answer within `5`s).
-- **Slack channel kind check**: in case the news that a channel was made private or public never arrived, the slack role asks Slack again at the set time whether each channel with sessions is public or private, and matches the sessions to the channel. The times are counted from the check time on 1970-01-01, one interval apart. Channels are asked one at a time, at least `2` seconds apart. A channel Slack does not answer for is left as it is (never widened) and counted in `unconfirmed_channels` of the `slack.channel_kind_check` log line. But when Slack answers that it cannot find the channel (a private channel the app was removed from, or a deleted one), it is treated as private and narrowed. Moving the check time does not start a check within `50` minutes of the one before. A run lasts at most `50` minutes, and the channels it does not reach are counted in `channels_left`. The time each channel was last checked is kept in the database, so the next run, on any replica and after a restart, goes on with the channel checked longest ago (one never checked first). With many channels, every channel is reached over several runs. A channel Slack did not answer for counts as checked too. Apart from this check, whenever Slack answers that a channel is private, whatever Werft was asking for, Werft makes that channel private at once. Only the news of a change and this check widen a channel to public. This check runs on its own, and there is no command to run it by hand.
-- **When settings cannot be read (fail-closed)**: if a key is blocked by an out-of-range carried value or a DB outage exceeding `60`s, Werft never falls back to defaults—affected actions fail closed (`503 BACKEND_UNAVAILABLE`, loop passes fail and restart after `3` consecutive failures) until a valid value is saved in the console.
+- **A turn lasts up to 60 minutes**: past that it stops before its next tool as `interrupted(ran_long)`, and a new `queued` turn carries on. This time cannot be changed.
+- **When running workers follow a change**: after you change model request retries, idle workers are replaced at once and busy ones after their current turn. The time to free an idle seat applies to workers started from then on, and the time to stop when nothing happens applies from the next turn.
+- **A model with no known price cannot be called**: billed connections (all except `billing: none`) refuse it with `BUDGET_EXCEEDED` (`unknown_price_tokens`).
+- **Settings that cannot be read block the feature**: if a value is out of range or a database outage lasts more than `60`s, Werft does not go back to the default. It refuses that feature with `503 BACKEND_UNAVAILABLE`. Saving a valid value in the console clears it.
 
 ## Scheduler, worker container, and egress settings [#schedulerworker-컨테이너egress-설정]
 
-Settings read by the scheduler when creating worker containers. User, HOME/workspace paths, tmpfs size, credential port, and stop grace enter the `werft.isolation` stamp, so changing them replaces running workers ([how they are replaced](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)). See [Capacity planning](/run-server/self-hosting/capacity) for `WORKER_MEMORY_MB` vs. `MAX_TRANSCRIPT_BYTES`.
+The scheduler reads these when it creates worker containers. Changing the user, the paths, the tmpfs size, or the credential port replaces running workers ([how they are replaced](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)). Choose the memory with [Capacity planning](/run-server/self-hosting/capacity).
 
 | Variable | Default | Unit / description |
 | --- | --- | --- |
@@ -134,14 +124,29 @@ Settings read by the scheduler when creating worker containers. User, HOME/works
 | `PUSH_SCRATCH_DIR` | `/var/tmp` | Disk path that holds a session's `git push` while it is checked and sent. Compose and the chart mount a volume there and set it. All pushes together take up to `8` GiB |
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | Once the buffered bodies add up past this many MiB, the oldest are deleted (same on API & reconciler, min `1`) |
 
-- **Worker image selection (`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: configure either `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME` (plus optional `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) or JSON array `WORKER_IMAGES` (at most `2` non-retracted per engine, strictly descending `released_at`; cannot be combined with single-image vars). Retract vulnerable images via `"retracted": true` rather than deleting them so active workers drain with a deadline and unrecoverable sessions stop with `RESTORE_FAILED` (`runtime_retired`) or `NO_WORKER_IMAGE`. A runtime mismatch rejects claims with `LAUNCH_FAILED` (`worker_image_mismatch`).
-- **Claude engine protection (`WERFT_ENGINE_GUARD`) / `WERFT_DEV_ALLOW_UNGUARDED_ENGINE`**: The Linux worker image sets the startup library path (`/usr/local/lib/werft-engine-guard.so`). If the protection library is unavailable, the engine refuses to start. Only for local development and testing, set `WERFT_DEV_ALLOW_UNGUARDED_ENGINE=1` to run without it.
-- **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app` when started with `docker compose` directly) for app role `werft_app`. When neither the shell nor `.env` gives this value or `EGRESS_AUTHORIZER_TOKEN`, or gives it empty, `scripts/local.sh` makes a random one per project, keeps it in the state directory (`AGENT_PLATFORM_STATE_DIR`, default `~/.local/state/werft`) as `<project>.POSTGRES_APP_PASSWORD` and `<project>.EGRESS_AUTHORIZER_TOKEN`, and reuses it on later runs. The api refuses to start on that app password default, and migrate on a blank or default `POSTGRES_PASSWORD` (except with `INSTALLATION_PROFILE=test`, which `scripts/local.sh` passes to migrate) ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, worker lease `30`s (`75`s from an api stopping with notice), drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
-- **Judgment buffer**: above half of `JUDGMENT_BUFFER_DISK_MB`, the API immediately runs channel catch-up; above all of it, the reconciler drops oldest unjudged messages (`octet_length(body)` sum).
+- **Worker images**: set `WORKER_IMAGE` and `WORKER_IMAGE_RUNTIME` as a pair, and the previous image in `WORKER_IMAGE_PREVIOUS` and `WORKER_IMAGE_PREVIOUS_RUNTIME`. You can use the JSON array `WORKER_IMAGES` in their place, but not together with them. The array takes at most `2` images per engine that are not retracted, with the latest `released_at` first.
+- **A vulnerable image**: do not take it off the list. Add `"retracted": true`. Running workers are replaced within a deadline. Sessions that cannot go on stop with `RESTORE_FAILED` (`runtime_retired`) or `NO_WORKER_IMAGE`.
+- **When the runtime you wrote does not match the image**, the launch is refused with `LAUNCH_FAILED` (`worker_image_mismatch`). Read the values of an image you built with the command below.
 
+```bash
+docker run --rm -i --network none --entrypoint bun <worker-image> \
+  run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
+```
+
+- **Engine protection**: without its protection library (`WERFT_ENGINE_GUARD`) the worker image does not start the engine. Use `WERFT_DEV_ALLOW_UNGUARDED_ENGINE=1` only for local development and testing.
+- **Compose Postgres**: it uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app`) for the app role `werft_app`. With either password at its default, the start is refused (except with `INSTALLATION_PROFILE=test`). See the [Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role).
+- **`scripts/local.sh`**: when `POSTGRES_APP_PASSWORD` or `EGRESS_AUTHORIZER_TOKEN` is empty, it makes a random value, keeps it in the state directory (`AGENT_PLATFORM_STATE_DIR`, default `~/.local/state/werft`), and reuses it.
+- **Variables that stop the start when set**: `EXECUTION_DOCKER_NETWORK`, `EXECUTION_DOCKER_NETWORK_ALLOWLIST`.
+- **Values fixed in code**: the worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s) and `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`) cannot be changed.
+
+<a id="감독-루프" />
 ### Egress proxy and installation host protection [#egress-proxy와-설치-주소-보호]
 
-List variables **replace** defaults completely rather than appending. The API opens credential routes by the connection, repository, object store and MCP server settings, so there is no list to hand the proxy. Compose aligns ports and URLs via `x-egress-ports` in `infra/compose.core.yml`.
+<Callout type="warn" title="Block the internal addresses Werft does not know">
+Werft blocks only the addresses of its own components by itself. Add the addresses of load balancers, front VIPs, NAT, Docker bridge gateways, and other internal services to `EGRESS_PRIVATE_DENY_HOSTS`. It takes effect after you restart the API.
+</Callout>
+
+A value in a list variable replaces the whole default; it is not added to it. Match the Compose ports and URLs in `x-egress-ports` of `infra/compose.core.yml`.
 
 | Variable | Default | Helm values | Description |
 | --- | --- | --- | --- |
@@ -152,7 +157,7 @@ List variables **replace** defaults completely rather than appending. The API op
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | Derived from memory | `egressProxy.extraEnv` | Object store upload buffer (MiB; warns `< 512`) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | Derived from memory | `egressProxy.extraEnv` | Model call buffer (MiB; warns `< 32`) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | Derived from memory | `egressProxy.extraEnv` | Other credential route buffer (MiB; warns `< 32`) |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local fake servers in Compose) | `config.egress.credentialPrivateAllowlist` (api only) | Read by the API at start: connections, repositories and MCP servers at a listed `host:port` whose network is empty are kept as private. It opens nothing and the proxy does not read it. Keep it while you use connections or repositories on private addresses An entry that `EGRESS_CREDENTIAL_ALLOWLIST` also has is not kept as private. That variable opens nothing either. |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local fake servers in Compose) | `config.egress.credentialPrivateAllowlist` (api only) | At start, the API keeps as private the connections, repositories and MCP servers at a listed `host:port` whose network is empty. Keep it while you use connections or repositories on private addresses. An entry that `EGRESS_CREDENTIAL_ALLOWLIST` also has is not kept as private. Neither variable opens an address |
 | `EGRESS_PRIVATE_DENY_HOSTS` | Empty list | `config.egress.privateDenyHosts` | Hosts/IPs always blocked for private connections (no ports) |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | Empty list | `config.egress.packagesRedirectAllowlist` | Unused (remove; use the session rule `packages_redirect_hosts`) |
 | `INTERNAL_API_PORT` | `3200` | None | `/internal` listener port for workers and response server |
@@ -164,32 +169,14 @@ List variables **replace** defaults completely rather than appending. The API op
 | `INSTALLATION_INSPECTED_SERVICES` | Compose internal services | None | Compose services whose container IPs scheduler reports |
 | `INSTALLATION_INSPECTED_PROJECT` | `COMPOSE_PROJECT_NAME` | None | Compose project name inspected by scheduler |
 
+- **Requests that resolve to the installation are refused**: a model, MCP server, or allowed address that resolves to one of the installation's own addresses is blocked with `address_not_allowed`.
+- **While the installation's addresses are not known, requests are refused**: public addresses with `503 installation_hosts_pending`, internal ones with `503 installation_hosts_unavailable`. What to prepare when the database address cannot be read on Compose is in the [Database reference](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수).
+- **Values the deployment sets**: Compose and the chart pass the hosts of their own components in `INSTALLATION_COMPONENT_HOSTS` and `INSTALLATION_REPORTING_HOSTS`, and the address of the proxy workers use in `EXECUTION_EGRESS_PROXY_URL` (`http://egress-proxy:3128` on Compose). The cluster sets `KUBERNETES_SERVICE_HOST`. Do not change them by hand.
 - **Egress proxy memory**: when the proxy answers `503` with `proxy is at its connection limit` or `too many request bytes in flight`, give the proxy more memory. The default is `5120` MiB, and below about `4050` MiB it logs a warning as it starts. For the first message, if `connections_from` in the `Egress proxy listening` log is `open_files`, raise the open file limit, not the memory.
-
-**Installation host protection**: the API builds a deny list (max `256` hosts) combining its own interfaces, hosts from `DATABASE_URL`, `WORKER_GATEWAY_URL`, `AWS_ENDPOINT_URL` (`AWS_ENDPOINT_URL_S3`), `EGRESS_AUTHORIZER_HOST`, and `KUBERNETES_SERVICE_HOST`, deployment-supplied `INSTALLATION_COMPONENT_HOSTS` and `INSTALLATION_REPORTING_HOSTS`, `10`s process heartbeats (denied for `5` minutes after last report; stale after `45`s), live `INSTALLATION_PROXY_ADDRESSES_URL` polls (`2`s timeout), and Compose `INSTALLATION_INSPECTED_SERVICES` inspection.
-
-Model, MCP, and allowlist requests resolving to installation hosts fail with `address_not_allowed`; when the list cannot be built, public targets fail closed with `503 installation_hosts_pending` and private targets with `503 installation_hosts_unavailable`. Always add load balancers, VIPs, NAT addresses, Docker bridge gateways, and other internal services that Werft cannot discover to `EGRESS_PRIVATE_DENY_HOSTS` (read at API startup). For Compose DB address inspection grants, see [Database reference](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수).
-
-## Supervisor loops [#감독-루프]
-
-Cadences and timeouts for scheduler, reconciler, and slack loops are fixed in code.
-
-| Loop | Sleep between passes | Pass deadline | Consecutive failures | Health deadline |
-| --- | --- | --- | --- | --- |
-| reconciler | `10`s | `60`s | `3` | `90`s |
-| scheduler | `5`s | `180`s | `3` | `200`s |
-| slack | `2`s | `60`s | `3` | `90`s |
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `RECONCILER_STATUS_FILE` | `/tmp/reconciler-status.json` | Reconciler pass status file (read by `--health`) |
-| `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | Scheduler pass status file (parent directory must be writable) |
-
-Overdue passes receive SIGTERM followed `10`s later by SIGKILL; reaching the consecutive failure count exits `1` for container restart. Reconciler and scheduler sweeps process `100` rows per pass; slack processes `10` mentions and `10` outbox posts (`60`s lease). For reconciler dry-runs, use Session rules or `reconciler --once --dry-run` ([Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구)).
 
 ## Kubernetes env and values [#kubernetes-env와-values]
 
-`EXECUTION_BACKEND` accepts `local_docker` (default) or `kubernetes`. In `kubernetes` mode, `EXECUTION_DOCKER_*`, `DOCKER_HOST`, and `EXECUTION_WORKSPACE_QUOTA` are unused; `WORKER_IMAGE` must be `repository@sha256:<digest>` and `EXECUTION_INSTALLATION_ID` must be a lowercase DNS label of `<= 32` chars. Shared env vars: `WORKER_IMAGE`, `WORKER_GATEWAY_URL`, `EXECUTION_EGRESS_PROXY_URL`, `EXECUTION_EGRESS_CREDENTIAL_PORT`, `EXECUTION_INSTALLATION_ID`, `EXECUTION_WORKSPACE_QUOTA_MB`, `S3_BUCKET`, and `AWS_REGION`.
+`EXECUTION_BACKEND` is `local_docker` (the default) or `kubernetes`. With `kubernetes`, `EXECUTION_DOCKER_*`, `DOCKER_HOST`, and `EXECUTION_WORKSPACE_QUOTA` are not used. Write `WORKER_IMAGE` as `repository@sha256:<digest>`, and `EXECUTION_INSTALLATION_ID` as a lowercase DNS label of at most `32` characters.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -221,7 +208,7 @@ Failed workers record their masked last `8` KiB log tail in scheduler log `Execu
 
 ## Values the chart sets [#chart가-넣는-값]
 
-Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/self-hosting/kubernetes)):
+The [Helm chart](/run-server/self-hosting/kubernetes) makes these env values from your values. Change the values, not the env.
 
 | env | Helm values | Notes |
 | --- | --- | --- |
@@ -238,10 +225,8 @@ Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/s
 | `EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON` / `EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND` | `worker.priorityClasses.enabled` | Default `false`. When on, the names of the two PriorityClasses the chart creates. Both set or both empty |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | Default `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | Default `false`; adds read-only Node ClusterRole |
-| Legacy envs nothing reads: `PACKAGES_MIN_RELEASE_AGE_DAYS` | `config.limits`, `api.extraEnv` | A leftover value only makes migrate Job log that it was ignored. Remove it and set the value in the console's Session rules |
-| Legacy envs nothing reads: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`·`dryRun` | A leftover value only makes migrate Job log that it was ignored. Remove it and set the value in the console's Session rules |
-| Legacy envs nothing reads: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | A leftover value only makes migrate Job log that it was ignored. Remove it and set the value in the console's Session rules |
 
+<a id="chart-리소스" />
 ## Probes [#probe]
 
 | Component | Readiness | Liveness | Startup |
@@ -252,24 +237,10 @@ Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/s
 | slack | `bun run apps/control-host/src/main.ts slack --health` | `--health`, then `--alive` if it fails | `10`s × `10` |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | Same | None |
 
-`/healthz` checks HTTP responsiveness only while `/readyz` checks DB, schema, and config, so transient DB outages pull `api` Pods out of rotation without restarting them. An api that has just started answers `/readyz` with 503 (`config`) until it can judge outbound requests, 20 seconds at most ([in detail](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)).
-
-`--alive` is `--health`, except that it also passes while the role waits for the API to [carry out the recorded deletions](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용). The startup probe runs the same command as liveness. A waiting Pod is therefore not `Ready`, but is not restarted.
-
-## Chart resources [#chart-리소스]
-
-| Resource | Count | Role |
-| --- | --- | --- |
-| api Deployment + Services (`3000`, `3100`, `3200`) | `2` | `3100`/`3200` egress-proxy only; console `/` via `ingress.console.enabled` ([Access](/run-server/self-hosting/access)) |
-| scheduler Deployment + Role/RoleBinding | `1` (`Recreate`) | Manages worker Pods, Secrets, and PVCs in namespace |
-| reconciler Deployment | `1` | Lease, receipt, and retention cleanup |
-| slack Deployment | `1` | Slack inbox/outbox (omitted if `slack.enabled: false`; egress DNS `53`, `443`, DB `5432`) |
-| egress-proxy Deployment + Services (`3128`, `3129`) | `2` | Sole external egress path for workers |
-| migrate Job / upgrade-check Job | `1` per install/upgrade | `pre-install`/`pre-upgrade` hooks ([Pre-upgrade check](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)) |
-| checkpoint GC / session archive CronJobs | Weekly | `checkpointGc.schedule`, `sessionArchive.schedule` (`0 5 * * 0`) |
-| NetworkPolicy / Ingress / ExternalSecret | `5` / optional | `networkPolicy.enabled`, `ingress.enabled`, `secrets.externalSecret.enabled` |
-| metrics Deployment + Service (`9464`) | Optional `1` (`Recreate`) | `metrics.enabled` ([Collect metrics](/run-server/self-hosting/collect-metrics)) |
-| conversation-runtime Deployment | Optional `1` (`Recreate`) | `conversationRuntime.enabled` ([Response server](#대화-런타임)) |
+- `/healthz` checks only that HTTP answers. `/readyz` also checks the database, the schema, and the settings. In a short database outage the `api` Pod is taken out of traffic and not restarted.
+- An api that has just started may answer `/readyz` with 503 (`config`) for up to 20 seconds ([details](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)).
+- The other roles are not `Ready` while they wait for [recorded deletions to be applied again](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용), but they are not restarted.
+- `--health` reads the status file the role writes. Move it with `RECONCILER_STATUS_FILE` (default `/tmp/reconciler-status.json`) and `SCHEDULER_STATUS_FILE` (default `/tmp/scheduler-status.json`). The directory must be writable.
 
 ## Secrets and AWS values [#secret과-aws-values]
 
@@ -294,9 +265,13 @@ You enter model connections, MCP servers, and GitHub App keys in the console. Th
 
 ## Usage and cost metering [#사용량과-비용-계측]
 
-- **Metering and estimation**: egress proxy reads usage from `2xx` `/v1/messages` responses and posts to `POST /usage` (retrying at `1`, `5`, `15`s; logging `Provider usage went unreported` on failure), where API rounds up to micro-dollars and writes `provider_usage`. `count_tokens` and error responses are not billed. Truncated or missing-usage responses are conservatively estimated from request bytes, `max_tokens`, and streamed characters (`estimated=true`).
-- **Price tables and multipliers**: API looks up built-in Claude ([official pricing](https://platform.claude.com/docs/en/about-claude/pricing)) and OpenAI ([official pricing](https://developers.openai.com/api/docs/pricing)) tables and the length-tier price table (`priced_by=table`), then operator rates (`priced_by=admin`). Names are looked up as they come; only `anthropic/<Claude model>` and `openai/<OpenAI model>` drop their route ([AI models](/run-server/self-hosting/model-connections)). Unknown models or out-of-window prompts (`200K` for pre-4.6 Claude, `272K` for non-long-context OpenAI) record `priced_by=unknown` (`cost_usd=0`). Fast/ultrafast multipliers, `inference_geo: "us"` (`1.1`×), and web search (`$0.01`/call) apply.
-- **Token totals and reauthorization**: a `provider_usage` insert trigger sums `input + cache_creation + cache_read + output` into `sessions.provider_tokens` (up to `Number.MAX_SAFE_INTEGER`). Reaching the cost or token budget rejects new calls with `403 BUDGET_EXCEEDED` and cuts active streams at the `30`s reauthorization check (repository and object store routes are exempt).
+The cost is the usage in the answer times the price below. Check the exact charge on the model company's invoice.
+
+1. Werft looks in its built-in price table, which holds Claude ([official prices](https://platform.claude.com/docs/en/about-claude/pricing)) and OpenAI ([official prices](https://developers.openai.com/api/docs/pricing)).
+2. If the model is not there, it uses the price an operator wrote in [Model providers](/run-server/self-hosting/model-connections).
+3. With neither, the price is unknown and the cost is recorded as `0`.
+
+An answer with no usage, or one that was cut, is estimated on the high side and recorded with `estimated=true`. Once a budget is reached, new calls are refused with `403 BUDGET_EXCEEDED`, and calls under way are cut by a check that runs every `30`s.
 
 ## Metrics role [#지표-역할]
 
@@ -305,8 +280,6 @@ You enter model connections, MCP servers, and GitHub App keys in the console. Th
 | `METRICS_PORT` | `9464` (off on API if unset) | `/metrics` and `/healthz` listener port (`metrics.port` / `api.metrics.port`) |
 | `DATABASE_URL` | None (required) | Read-only database URL |
 | `LOG_LEVEL` | `info` | Metrics role log level |
-
-The metrics role reads the cost and token budgets from `config.limits` to compute launch queues.
 
 ## Trace export [#트레이스-내보내기]
 
@@ -321,7 +294,7 @@ Where logs, metrics and traces are sent is set under [Monitoring](/run-server/se
 
 #### Collector settings of earlier releases [#앞선-판의-수집기-설정]
 
-If the keys below are set and the console never had a connection, the API carries them once, at its first start, into a **Custom** connection with only traces on. After you change or disconnect the connection in the console they are not carried again. Do not use them on a new installation. While the carried address is unchanged and these keys stay as they are, traces go on as before even to an address a new connection would refuse (`http://` at a public address, a public address with no authorization header, the host of Werft's own database, loopback). Nothing is sent to metadata or link-local addresses. See [the upgrade guide](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스).
+Do not use these on a new installation. If the keys below are set, the API carries them once, at its first start, into a **Custom** connection with only traces on. After that, change the connection in the console ([upgrade guide](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스)).
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -333,7 +306,7 @@ If the keys below are set and the console never had a connection, the API carrie
 | `TRACE_INSTALL_TENANT` | None | Tenant value for workspace-less spans |
 | `TRACE_TENANT_HEADERS_FILE` | None | Per-workspace headers JSON file (mode `600` required; highest precedence) |
 
-The headers of `TRACE_TENANT_*` are added only while the connection's address is the one in `OTEL_EXPORTER_OTLP_*`. They stay when you change only the token or what is sent, and test sends carry them too. To keep them after you change the address in the console, set the environment variable to the new address too.
+The headers of `TRACE_TENANT_*` are added only while the connection's address is the one in `OTEL_EXPORTER_OTLP_*`. If you change the address in the console, change it in the environment variable too.
 
 `TRACE_TENANT_HEADERS_FILE` format (keep secret out of git):
 
@@ -341,9 +314,8 @@ The headers of `TRACE_TENANT_*` are added only while the connection's address is
 { "<workspace_id>": { "<header name>": "<secret value>" } }
 ```
 
-- **Network path**: only the API goes out to the collector. slack, scheduler and reconciler hand theirs to the API's ingest port (`TRACE_INGEST_PORT`) with a short-lived token, and workers with the token of their execution. The egress proxy opens the host and port of `TRACE_INGEST_URL` without asking the API. The chart's NetworkPolicy opens that one port to these roles. Adding the connected collector's host to allowed addresses fails with `400 trace_collector_host`.
-- **Spans and sizing**: `/v1/**` requests emit `{METHOD} {route_template}` root spans, session turns emit `werft.turn` (with `werft.turn.queue_wait_ms`), conversation turns emit `werft.turn` with `werft.conversation_turn_id`, and slack emits `werft.slack_event` and `werft.slack_delivery`. No span carries prompts, answers, or tool input and output. The span of a model call (`werft.llm_request`) has the message number the provider gave its answer (`gen_ai.response.id`), and, when the api finds the record of the call, `werft.exchange_id`, the same as `exchange_id` in `model_calls`.
-- **Database queries**: the span of a request, a session turn, a model call or Slack work carries how many queries ran in it and how long they took together in ms, as `werft.db.query_count` and `werft.db.duration_ms`. Queries are not sent one by one. Only a query that failed or took 100 ms or more emits its own CLIENT span such as `SELECT` or `INSERT` (with `error.type` when it failed). `db.query.text` carries the SQL with `$1` placeholders, never values, cut at 256 characters. Constants written in the SQL text are masked as `?` only when quoted. Numeric constants are not masked.
+- **Only the API goes out to the collector**: the other roles and the workers hand theirs to the API's ingest port (`TRACE_INGEST_PORT`). Adding the connected collector's host to the allowed addresses is refused with `400 trace_collector_host`.
+- **No span carries prompts, answers, or tool input and output**: `db.query.text` also carries only the SQL with `$1` placeholders, never the values.
 
 ## Session title generation [#세션-제목-생성]
 
@@ -351,11 +323,17 @@ The headers of `TRACE_TENANT_*` are added only while the connection's address is
 | --- | --- | --- |
 | `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | Egress proxy credential route URL (empty disables feature) |
 
-Sessions without an explicit title start with the first `80` characters of the initial message and generate a short title once after turn 1 completes (`max_tokens <= 64`, `25`s timeout, no redirects). User-provided or edited titles are never overwritten.
+A session with no title uses the first `80` characters of the first message, and the model writes a new one once after the first turn. A title a person set or edited is never overwritten.
 
 ## Response server [#대화-런타임]
 
-The response server (the conversation runtime, `apps/worker/src/conversation/main.ts`) is a single process handling Slack mention/DM turns for agents that [answer when called](/integrations/slack-use). On Helm it is on by default, and `conversationRuntime.enabled: false` turns it off. A single-server installation (`scripts/test-ops.sh`) has it on by default too, and `--no-conversation-runtime` turns it off. On a Compose stack you run yourself it is off by default, and `infra/compose.conversation-runtime.yml` turns it on.
+The response server answers Slack mentions and DMs for agents that [answer when called](/integrations/slack-use).
+
+| Installation | Default | How to change it |
+| --- | --- | --- |
+| Kubernetes (Helm) | On | Turn it off with `conversationRuntime.enabled: false` |
+| Single server (`scripts/test-ops.sh`) | On | Turn it off with `--no-conversation-runtime` |
+| Compose you run yourself | Off | Turn it on with `infra/compose.conversation-runtime.yml` |
 
 | Variable | Readers | Default | Description |
 | --- | --- | --- | --- |
@@ -363,24 +341,36 @@ The response server (the conversation runtime, `apps/worker/src/conversation/mai
 | `CONVERSATION_TOPICS_DIR` | response server | `/conversation` | tmpfs path for per-topic temp dirs (required) |
 | `CONVERSATION_STATUS_FILE` | response server | `/tmp/conversation-runtime-status.json` | Healthcheck status file (unhealthy past `200`s) |
 
-- **Enrolment**: at start the runtime enrols with the api for a bearer of its own and keeps it in process memory only. On Kubernetes it enrols with the service account token the chart mounts in the Pod (audience `werft-conversation-runtime`, at `/var/run/secrets/werft/conversation-runtime/token`). On Compose it enrols through the enrolment socket (`/run/werft-conversation-runtime/enroll.sock`) on a memory volume that only the api and the runtime mount, the runtime read-only. If the api judges the enrolment and refuses it (`details.reason_code` is `conversation_runtime_enrollment_refused`), the runtime exits after `30` seconds and the restarted process enrols again under a new `runtime_id`. A seat an operator revoked, or one whose bearer was used under another `runtime_id`, ends this way. On any other answer, such as a temporary failure, an older api that does not know enrolment or a `403` from a device in between, the runtime keeps asking until it is enrolled. Where the runtime has no way to enrol, the api does not open the runtime routes and the runtime ends with an error saying so. A normal stop reports every running turn, then gives the bearer back.
-- **Listing and revoking**: an owner revokes a misbehaving runtime on the console's Response servers page (`/conversation-runtimes`). The API that does the same (`GET /v1/conversation-runtime-tokens`, `POST /v1/conversation-runtime-tokens/{token_id}/revoke`) takes a signed-in owner's session only; an API key gets 403.
-  1. List the runtimes. In the API's answer, `seat` is the Pod name (Kubernetes) or the container hostname (Compose), `held_turns` is the number of turns in progress, and a row whose `revoked_at` is `null` has not been revoked. A runtime that exited abnormally also leaves `null`, so check `reported_at` (when it last called the api) as well.
-  2. Press **Disconnect** on that row. Its bearer is rejected at once and its turns in progress stop. A mention or direct message not yet answered or made into a task is tried again. The audit log records who did it.
-  3. A revoked Pod or hostname cannot enrol again. To run the runtime again, create it anew: on Kubernetes `kubectl -n <namespace> delete pod <seat>`, on a single server `docker stop <seat>`, `docker rm -v <seat>`, then `scripts/test-ops.sh start`.
-- **States and automatic removal**: the console's response server page shows "Connected", "Not responding" (with when it last asked) and "Disconnected" (taken back by a person, or because another process used its connection). A server that disconnected as it stopped, or whose earlier connection was taken back because the same seat (the same Pod or container) enrolled again, is left out of the list once it holds no turn. One that stopped without a word stays as "Not responding", even after a new server starts, and an owner disconnects it on its row. The reconciler removes a runtime enrolled through Kubernetes that has not called the api for a day and holds no turn, which ends its enrolment; a runtime that starts again enrolls anew. Rows an operator disconnected, rows taken back because another process used them, and rows of Compose (socket) and env values are never removed this way. Enrolments and automatic removals are recorded in the audit log.
-- **The engine and the enrolment credential**: the engine's child processes run as the runtime's user (`uid 1000`), so they can reach the enrolment token file or socket. That is not prevented, but it leaves a mark. When a seat enrols again, its earlier bearer is revoked and the turns it held end, and a bearer used under another `runtime_id` is revoked by the api.
-- **Tools and decisions**: runs with no workspace volume or built-in tools—only three read tools (`read_thread`, `read_channel_summary`, `read_turns`; max `12` KiB output), `find_work`, which looks through the agent's own work, `get_status`, which reads how the agent stands now, `search_docs` and `read_skill` for Werft's documentation and how to use it, and decision tools (`reply`, `route_to_task`, `spawn_task`, `no_reply`), at most `8` model calls and `12` tool calls per turn.
-- **Memory, shutdown, and clocks**: topic sessions reset after `10`m idle or `96` KiB, holding `8` concurrent sessions in default `2560Mi`. On SIGTERM, in-flight turns finish up to the `150`s lease (`165`s grace). Keep NTP synchronized across `api`, `slack`, and DB hosts.
+An owner disconnects a misbehaving response server on the console's Response servers page (`/conversation-runtimes`). Its turns under way stop, and mentions and DMs not yet answered are tried again.
+
+1. Check whether the row says "Not responding" and when it last asked.
+2. Press **Disconnect** on that row. The audit log records who did it.
+3. A disconnected Pod or container cannot connect again, so create a new one. On Kubernetes run `kubectl -n <namespace> delete pod <seat>`. On a single server run `docker stop <seat>`, `docker rm -v <seat>`, then `scripts/test-ops.sh start`.
+
+Keep the clocks of the `api`, `slack`, and database hosts in step with NTP. When you stop a response server, allow it `165`s to finish its turns.
 
 ## Settings document import and export [#설정-문서-가져오기내보내기]
 
-In the console, **Workspace settings > Basics > General > Export & import** moves a workspace's settings to another installation in one file. A signed-in owner who can change the installation settings uses it. The web paths of the same name accept only an owner web session; API keys and scripts get `403`.
+In the console, **Workspace settings > Basics > General > Export & import** moves a workspace's settings in one file. Only a signed-in owner can use it; an API key gets `403`.
 
-The file holds model connections, repositories, MCP servers, the workspace-wide HTTP API connections and allowed and blocked addresses, and each single setting you changed from its default. Saved keys, tokens and sign-ins are not in it; only a model connection's key keeps its last four characters, to tell it apart. An MCP server's address goes in only up to its `?`, with a bare `?` where the rest was, because that part may hold a key. Paths in addresses and path rules go in exactly as written, so a key written in one goes in too. Before you hand the file over, check the paths in the addresses of model connections, repositories (`api_base` too) and MCP servers, the `path_patterns` of API connections and allowed addresses, and the `fake_prefix` of API connections. Connections turned off, repositories removed, agents, teams, members, skills, the API connections and addresses of one agent, and this installation's own addresses and app connections (GitHub App, Slack app, sign-in methods) are not in it either.
+<Callout type="warn" title="A key written in an address path stays in the file">
+Saved keys and tokens do not go into the file. But paths in addresses and path rules go in exactly as written. Before you hand the file over, check the paths in the addresses of model connections, repositories (`api_base` too), and MCP servers, and the `path_patterns` and `fake_prefix`.
+</Callout>
 
-- **Import**: it shows what would be added and what is left out before applying anything. What would be added comes with the tools an MCP server allows by name, the methods and paths of an API connection, a repository's GitHub API address (`api_base`) when it has its own, and whether an address is private. Existing settings are never overwritten. Entries that differ from this installation's, settings you may not change, allowed addresses that are private, the audit log copy on an installation without file storage and a time zone this installation does not know are left out, and the rest is added. A setting the primary owner decides, such as audit log retention, goes in only when the primary owner imports.
-- **After the import**: enter the keys and tokens again and connect each MCP server once. Agents cannot use them until you do. A server whose address was cut at the `?` asks for the rest when you connect it.
-- **Repository addresses**: a repository the import adds gets its network (private or public) from what its git host resolves to now. At loopback or one of the installation's own addresses, or a name that does not resolve, nothing is imported.
-- **First deploy of an empty installation**: the settings document named by `SETTINGS_DOCUMENT` (`{"version": 1, "connections": {…}, "repositories": {…}}`) is applied once. Change settings in the console after that.
-- **Removed legacy settings**: `PLATFORM_CONFIG_DIR`, `PLATFORM_LEGACY_CONFIG_DIR`, `SESSION_CATALOG_JSON`, `SLACK_API_URL`, `SLACK_EVENTS_PUBLIC_URL`, and `mcp_servers`/`profiles` in a version 1 document are no longer used (configure the address for Slack notifications and workspace MCP servers in the console). Do not roll back a DB containing `auth_kind: "github_app_explicit"` rows to builds that do not understand it.
+| Goes in | Does not go in |
+| --- | --- |
+| Model providers (only the last four characters of the key), repositories, MCP servers (the address up to its `?`) | Saved keys, tokens, sign-ins |
+| Workspace-wide HTTP API connections, allowed and blocked addresses | API connections and addresses of one agent, connections turned off, repositories removed |
+| Settings changed from their default | Agents, teams, members, skills |
+| | This installation's own addresses and app connections (GitHub App, Slack app, sign-in methods) |
+
+- **Before the import**: it first shows what is added and what is left out. Existing settings are never overwritten. Allowed addresses that are private and settings you may not change are left out. A setting the primary owner decides goes in only when the primary owner imports.
+- **After the import**: enter the keys and tokens again and connect each MCP server. Agents cannot use them until you do.
+- **When nothing is imported**: the git host of a repository resolves to loopback or to one of the installation's own addresses, or its name does not resolve.
+- **First deploy of an empty installation**: the settings document in `SETTINGS_DOCUMENT` (`{"version": 1, "connections": {…}, "repositories": {…}}`) is applied once. Change settings in the console after that.
+- **Values no longer used**: `PLATFORM_CONFIG_DIR`, `PLATFORM_LEGACY_CONFIG_DIR`, `SESSION_CATALOG_JSON`, `SLACK_API_URL`, and `SLACK_EVENTS_PUBLIC_URL` are not read.
+
+## Next steps [#다음에-읽을-곳]
+
+- [Scale capacity up and down](/run-server/self-hosting/capacity): decide how many workers to run and their memory
+- [Connect a model](/run-server/self-hosting/model-connections): enter the address, key, and prices of a model

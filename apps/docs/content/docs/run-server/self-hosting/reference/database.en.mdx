@@ -7,17 +7,14 @@ audience: "Database operators"
 outcome: "Check connection budgets and timeouts for each role"
 ---
 
+**Use PostgreSQL 16, and have the apps connect as the role `werft_app`, which cannot change tables.** Only the operator and migrate use the superuser account. If connections run short or statements are slow, see [Find what makes the database slow](/run-server/self-hosting/recover#slow-database).
+
 <a id="계약" />
-## Contract
-
-Use PostgreSQL 16. To investigate connection saturation, slow statements, or locks, follow [Find what makes the database slow](/run-server/self-hosting/recover#slow-database).
-
+<a id="contract" />
 <a id="앱이-db에-붙는-role" />
 ## The role the apps connect as
 
-The apps (api, scheduler, reconciler, slack, maintenance) need only to read and write rows. Only migrate changes the schema. When an app connects as a superuser, SQL that reaches the database through that app can read the database server's files or create a role.
-
-**Compose.** The apps connect as the role `werft_app`; only migrate and the operator connect as the superuser (`POSTGRES_USER`). After it applies the migrations, migrate creates this role or brings it in line, every time. The role can log in and nothing more (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`), and these are all the rights it gets.
+Only migrate changes the schema. If an app connects as a superuser, SQL that reaches the database through that app can read the database server's files or create a role. Each time it runs, migrate gives `werft_app` only these rights.
 
 | On | Rights |
 |---|---|
@@ -27,19 +24,19 @@ The apps (api, scheduler, reconciler, slack, maintenance) need only to read and 
 | `drizzle.__drizzle_migrations` | `SELECT` |
 | The database (what `PUBLIC` holds, unchanged) | `CONNECT`, `TEMP` |
 
-Tables and sequences a later migration creates get the same rights. In a database where anyone could create objects in the `public` schema (one created before PostgreSQL 15), that right is revoked from `PUBLIC`. As this role, reading server files (`pg_read_file`, `COPY` to or from a file or program), creating a role, creating, altering or dropping a table, and `TRUNCATE` are refused.
+**This role cannot delete audit rows, and they are not deleted when the retention passes.** The retention (`audit_retention_days`) is only the period the audit log shows. Nothing deletes what came in from outside (`inbound_events`), blocked destinations (`egress_denials`), or records of worker launches (`launch_plans`) either.
 
-This role cannot delete an audit row, and nothing deletes one when the workspace's audit retention (`audit_retention_days`) passes; the retention is the period the audit log shows. This holds for `receipts`, `authz_decisions`, `tool_call_audits` and the destinations the egress proxy refused (`egress_denials`). Nothing deletes a row of `authz_decision_repeats` either, which holds how often an allowed read came again within its hour, and the only change to one is raising its count and moving its last time forward; the table's trigger refuses every other `UPDATE`. Nothing deletes a row of `launch_plans` either, which records whether a session's worker is launched or held and in which runtime; the only columns that change are `worker_launch_id`, the launch the plan was used for, `superseded_at`, when a newer plan took its place, and `generation`, `image`, `runtime_class_name`, `disk`, `extensions` and `launched_at`, which hold the worker's [launch record](/run-server/self-hosting/explanation/isolation#check). Each is written once. The audit export carries this table as it does the audit tables. Nothing deletes a row of `inbound_events` either, which records what came in from outside for an agent and what became of it, and how it ended is written once. The audit export carries a row as it comes in, and again once it has ended. The functions `authz_decisions_expire` and `tool_call_audits_expire` exist by name only and delete no row.
+### On Compose [#compose에서]
 
-The password is `POSTGRES_APP_PASSWORD`. Migrate refuses a value equal to `POSTGRES_PASSWORD`: an app that knows that value can connect as the superuser. Each time it runs, migrate sets the role's password to this value, and the SQL carries a SCRAM-SHA-256 verifier, not the password. Each time, it also puts the settings stored for the role (`ALTER ROLE … SET`; a role may store its own) and its connection limit back to the defaults.
+Migrate creates `werft_app` and keeps it in line. Its password is `POSTGRES_APP_PASSWORD`, which must differ from `POSTGRES_PASSWORD`. Migrate refuses an equal one.
 
-When `werft_app` is a member of another role (`pg_read_server_files`, for example), migrate stops and names that role. Revoke the membership, then bring the stack up again. A backup carries no grants (`pg_dump --no-privileges`); the migrate that a restore ends with creates the role and its grants again.
+### On Kubernetes [#kubernetes에서]
 
-**Kubernetes (chart).** The Secret holds two database URLs. `DATABASE_URL` is the URL of the role that owns the tables; only the migrate Job and the pre-upgrade check use it. `APP_DATABASE_URL` is the URL of `werft_app`; every other workload (api, scheduler, reconciler, slack, metrics, the CronJobs, and the hook that reruns cut-off turns) receives it as its own `DATABASE_URL`. After applying the migrations, the migrate Job grants `werft_app` the privileges in the table above every time. So, as on Compose, the apps cannot alter or drop tables, and cannot delete audit rows. When the Secret has no `APP_DATABASE_URL`, the migrate Job fails with `APP_DATABASE_URL is required` and the install or upgrade stops. For an upgrade, the previous release keeps running.
+Put two addresses in the Secret. `DATABASE_URL` is the role that owns the tables; only the migrate Job and the pre-upgrade check use it. `APP_DATABASE_URL` is `werft_app`; everything else uses it. Without `APP_DATABASE_URL`, the install or upgrade stops with `APP_DATABASE_URL is required`, and the previous release keeps running.
 
-1. Make the role in `DATABASE_URL` a dedicated one that is not a superuser (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`) and owns only this installation's database. Only the DBA uses the superuser account; keep it out of the Secret.
-2. Do not grant that role `pg_read_server_files`. With a database outside the installation (a managed one, for example), [the function that reads the database server's addresses](#db-서버의-주소를-읽는-함수) is not called, so there is no reason to. Where it is called, use that section's second way (the DBA changes the function's owner to a superuser). The first way lets the role that owns the tables read server files.
-3. That role cannot create roles, so the DBA creates `werft_app` once before the install (for a running installation, before the upgrade that first adds `APP_DATABASE_URL`). Give it no attribute beyond login, make it a member of no other role, and store no settings for it (`ALTER ROLE werft_app SET …`).
+1. Make the role in `DATABASE_URL` a dedicated one that is not a superuser (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`) and owns only this installation's database. Keep the superuser account out of the Secret.
+2. Do not grant that role `pg_read_server_files`. It is the right to read the server's files.
+3. Before the install, the DBA creates `werft_app` once. Beyond login, give it no attributes, no membership in another role, and no role settings.
 
 ```sql
 CREATE ROLE werft_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '<app-password>';
@@ -47,21 +44,21 @@ CREATE ROLE werft_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NO
 
 4. Put `postgresql://werft_app:<app-password>@<host>:5432/<db>` in the Secret's `APP_DATABASE_URL`, with the same host and database as `DATABASE_URL`. Use only letters, digits, and `.` `_` `~` `-` in the password (`openssl rand -hex 16`), and make it differ from the password in `DATABASE_URL`; migrate refuses an equal one. To change the password, the DBA runs `ALTER ROLE werft_app PASSWORD …` and you update this value to match.
 
-When the role in `DATABASE_URL` is not a superuser, migrate neither creates nor alters `werft_app`; it only grants privileges. Before that it checks the role and stops, naming the cause, in any of these cases (a setting is named, its value is not shown). Run the upgrade again once the DBA has fixed it.
+If migrate stops and names one of these causes, have the DBA fix it, then run the upgrade again.
 
-- `werft_app` does not exist.
-- It holds one of `SUPERUSER`, `CREATEROLE`, `CREATEDB`, `REPLICATION`, `BYPASSRLS`. Turn it off with `ALTER ROLE werft_app NO<attribute>`.
-- It is a member of another role. Revoke that membership.
-- It has stored settings. A compromised app can store settings on its own role, and they then apply to every later app connection. Clear them with `ALTER ROLE werft_app RESET ALL`, and those stored per database with `ALTER ROLE werft_app IN DATABASE <db> RESET ALL`.
-
-When the role in `DATABASE_URL` is a superuser (a local test cluster), migrate creates or adjusts `werft_app` as on Compose, with the password from `APP_DATABASE_URL`.
-
-After granting, migrate asks the server what `werft_app` actually holds. If anything is outside the table above, it stops, naming the object, the privilege and the `REVOKE` statement for the DBA to run (no privilege is changed). Outside the table: `TRUNCATE`, `TRIGGER` and `REFERENCES` on an ordinary or partitioned table of the `public` or `drizzle` schema (`REFERENCES` given on a single column included), `DELETE` on an audit table, writes to a `drizzle` table (`INSERT` or `UPDATE` given on a single column included), `CREATE` on the `public` or `drizzle` schema or on the database, and any object `werft_app` owns. Privileges in other schemas, on views and foreign tables, and on large objects are not looked at. What migrate takes back is what it gave itself on the tables and sequences of `public` and on the `public` schema, so of a hand-given privilege, one given by another role and one on `drizzle` or the database are the DBA's to revoke. A privilege another role gave is revoked only by running `REVOKE` after `SET ROLE` to that role (one that role gave on a single column is revoked by naming the column), and the message gives that order. If `PUBLIC` holds the privilege rather than `werft_app`, the message's statement does not take it back; revoke it with `REVOKE … FROM PUBLIC`. Hand an owned object back with `REASSIGN OWNED BY werft_app TO <table-owner role>`.
+| Cause | Fix |
+| --- | --- |
+| `werft_app` does not exist | Create it with the SQL above |
+| It has an attribute beyond login | `ALTER ROLE werft_app NO<attribute>` |
+| It is a member of another role | Revoke that membership |
+| Settings are stored on the role | `ALTER ROLE werft_app RESET ALL` and `ALTER ROLE werft_app IN DATABASE <db> RESET ALL` |
+| It holds a right not in the table above | Run the `REVOKE` statement in the message. If `PUBLIC` holds the right, revoke it with `REVOKE … FROM PUBLIC` |
+| It owns an object | `REASSIGN OWNED BY werft_app TO <table owner role>` |
 
 <a id="역할별-연결-수" />
 ## Audit log [#audit-log]
 
-To keep the database's own record of what was done in it, turn on [pgaudit](https://github.com/pgaudit/pgaudit/blob/REL_16_STABLE/README.md). On a managed database, turn it on following the guide of [Amazon RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.pgaudit.html) or [Cloud SQL](https://cloud.google.com/sql/docs/postgres/pg-audit) and set the same values as below as parameters. On a PostgreSQL you run yourself, install pgaudit (the official `postgres` image does not include it), put the lines below in `postgresql.conf`, restart, and run `CREATE EXTENSION pgaudit;` once in the database. These values keep SQL statements and parameters out of audit lines, and keep statements, parameters and error `DETAIL` out of PostgreSQL's other log lines too. What remains is who did what kind of work on which table, not secret values or conversation content.
+To keep the database's own record of what was done in it, turn on [pgaudit](https://github.com/pgaudit/pgaudit/blob/REL_16_STABLE/README.md). On a managed database, follow the guide of [Amazon RDS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.pgaudit.html) or [Cloud SQL](https://cloud.google.com/sql/docs/postgres/pg-audit) and set the same values as parameters. On a PostgreSQL you run yourself, install pgaudit, put the lines below in `postgresql.conf`, restart, and run `CREATE EXTENSION pgaudit;` once. The official `postgres` image does not include pgaudit.
 
 ```ini
 shared_preload_libraries = 'pgaudit'
@@ -80,54 +77,56 @@ log_error_verbosity = 'terse'
 log_line_prefix = '%m [%p] %u@%d '
 ```
 
-`write` covers statements that write rows. Add `read` to record reads as well; it adds many lines. A PostgreSQL error whose first `ERROR` line quotes an input value (a malformed value, for example) still appears with the values above. To leave those out too, add `log_min_messages = 'log'`; then `ERROR` lines are no longer written to the server log. If `shared_preload_libraries` is already in use, append with a comma. The `log_min_duration_statement` that [diagnosing database latency](/run-server/self-hosting/recover#slow-database) asks you to turn on writes the SQL of slow statements to the log, so it is off here. Logs from other extensions (`auto_explain` and the like) are not covered by these values.
+**These values keep SQL statements and parameters out of the logs.** What remains is who did what on which table, not secret values or conversation content.
+
+- To record reads as well, add `read` to `pgaudit.log`. It adds many lines.
+- `ERROR` lines that quote an input value, such as a malformed one, still appear. To leave them out, add `log_min_messages = 'log'`. All `ERROR` lines then disappear.
+- `log_min_duration_statement` from [diagnosing database latency](/run-server/self-hosting/recover#slow-database), and other extensions such as `auto_explain`, can write SQL to the log.
 
 ## Connections by role
 
-Every role creates its pool the same way. Pool limits vary by role.
+These are the most connections each role opens. PostgreSQL's default `max_connections` is 100, and 3 of them are for superusers.
 
-| Role | Pool limit | Reason |
-|---|---|---|
-| api | 8 or more ([formula below](#api-풀의-크기)) + 2 heartbeat + 1 readiness probe + 2 address reports + 1 LISTEN (2 with the response server on) + 1 notice sender | Handles concurrent requests. Worker heartbeats use a pool of their own with 2 connections (`werft:api-heartbeat`), so they never queue behind other requests. Those 2 are taken out of the request pool's 10, so the api opens as many connections as before. The probe uses its own pool (limit 1), so it does not compete with requests for connections. Another pool of its own (limit 2, `api-addresses`) reports its interface addresses and reads the ones other components reported. One LISTEN connection (`werft:api-listen`) receives event notifications outside the pool. With the response server on, the api holds one more LISTEN connection (`werft:api-listen-turns`) for the conversation turn queue. LISTEN receives notifications only on a connection that keeps one database session. Through a pooler in transaction mode none arrive. The api then logs the warning `Conversation turn notices do not arrive on the listening connection` once and reads the turn queue every 250 ms. What a transaction notifies is sent after its commit, on one connection outside the pool (`werft:api-notify`) |
-| metrics | 10 | Each scrape reads 7 aggregates concurrently |
-| scheduler | 6 + 1 address reports + 1 LISTEN + 1 notice sender | Each pass checks executions and reserves sessions one at a time on one connection, and sends up to 4 starts at once, counting both rebuilds of vanished executions and starts for reserved sessions. Each start out may hold a connection. The pass lock holds an additional connection. The loop process that runs the passes keeps one connection to report its interface addresses (on Kubernetes it also reads and records isolation check results on it), and one LISTEN connection (`werft:scheduler-listen`) outside the pool for the notifications that wake a pass. A pass that notifies keeps one connection outside the pool to send its notifications (`werft:scheduler-notify`) until it ends |
-| reconciler | 4 + 1 address reports + 1 notice sender | Each pass issues statements sequentially. Address reports and the notice sender (`werft:reconciler-notify`) as for the scheduler |
-| slack | 7 + 1 address reports + 1 LISTEN + 1 notice sender | Handles inbox events one per channel, up to 4 at once, then drains the outbox. Each one in flight may hold a connection. Address reports and the notice sender (`werft:slack-notify`) as for the scheduler, plus one LISTEN connection (`werft:slack-listen`) outside the pool for the notifications that wake a pass |
-| checkpoint GC, session archive, upgrade check, migrate, operator CLIs (`settings`, `login-recovery`, etc.) | 10 | Runs once and exits. Uses the default (`DEFAULT_POOL_MAX`) |
+| Role | Connections |
+| --- | --- |
+| api | 15 per replica, plus 1 with the response server on |
+| slack | 10 per replica |
+| scheduler | 9, or 10 on Compose |
+| reconciler | 6 |
+| metrics | 10 |
+| One-off jobs (migrate, checkpoint GC, session archive, operator CLI) | 10 each |
+| [Monitoring](/run-server/self-hosting/observability#모니터링-연동) | 4 |
 
-With the Helm defaults (2 api replicas, 1 slack, 1 scheduler, 1 reconciler, metrics disabled) and `max_connections` of 100, persistent connections can total api 30 + scheduler 9 + reconciler 6 + slack 10 = 55. The response server adds 1 per api replica. Enabling `metrics.enabled` adds 10. Checkpoint GC (default Sunday 04:00) and session archive (default Sunday 05:00) are CronJobs with `concurrencyPolicy: Forbid`, so each runs at most once at a time. Upgrade check and migrate are Helm hooks that start only after the previous one finishes, so only one runs at a time. When these three overlap they add up to 30 more. With the default schedules, GC and session archive overlap only if GC runs for over an hour or the schedules are changed. Compose totals api 15 + scheduler 10 + reconciler 6 + slack 10 = 41. The Compose scheduler holds one more connection (`werft:inspected-addresses`) that reads the addresses of the services the installation inspects. The heartbeat pool's 2 connections are inside the api's 15. They are taken out of the request pool's 10, so they add nothing to the totals. Each role's notice sender is counted in them, one per role. PostgreSQL defaults to `max_connections` of 100, with 3 reserved for superusers. For each additional api replica, budget 16 connections; for slack, budget 10. Compare the total with `max_connections`. Check this setting on managed databases: smaller instances may allow fewer than 100 connections.
-
-With everything enabled, the worst-case total is the Helm defaults' 55 + response server 2 + metrics 10 + overlapping jobs 30 = 97. That uses all 97 non-superuser connections, so one more psql session or operator CLI run can be refused. With [Monitoring](/run-server/self-hosting/observability#모니터링-연동) connected, up to 4 more can open: one read-only connection on which one api reads the metrics every 60 seconds (`api-monitoring`), and one short connection each on which slack, scheduler and reconciler get the token they send to the API with (`telemetry-token`). If one is refused, only that data is late or missing. An installation run this way should raise `max_connections` to 120 or more: 101 plus one operator CLI run (10), headroom for psql and the like (5), and the 3 superuser connections is 119, rounded up.
+- A default installation uses 55 with Helm and 41 on Compose.
+- **With the response server, metrics, and monitoring all on, raise `max_connections` to 120 or more.** When the weekly jobs overlap, 100 is not enough.
+- On a managed database the default can be below 100, depending on the instance size.
 
 <a id="api-풀의-크기" />
 ### Api pool size
 
-When it starts, the api asks the database for `SHOW max_connections` and sizes its request pool. Only an installation with a larger database gets a larger pool; at the default of 100 it is 8.
+At start, the api reads `max_connections` and sizes its request pool. At the default of 100 it is 8, and it grows only on a larger database.
 
 ```text
 floor((max_connections - 68) / (API_MAX_REPLICAS + 1)) - 8
 ```
 
-- 68 is the 3 superuser connections, 35 for the other roles (metrics 10, scheduler 9, reconciler 6, slack 10) and 30 for one-shot jobs that may overlap. 8 is what the api opens outside its request pool.
-- `API_MAX_REPLICAS` is the most apis there may be. It is not a value to set: the chart fills it in from `api.replicas`, or `maxReplicas` with `api.autoscaling` on. In Compose it is 1. The 1 added is the extra Pod a rollout runs.
-- If the result is below 8, the pool is 8. If the most apis × 16 + 68 is above `max_connections`, the api logs the warning `The database takes too few connections for this many APIs beside the other roles`.
-- Connections open up to this size only under load. The formula takes the database server to be Werft's alone. On one shared with another app, that app may run short of connections under load.
+- The chart passes `API_MAX_REPLICAS`. It is `api.replicas`, or `maxReplicas` with `api.autoscaling` on. On Compose it is 1.
+- If there are too few, the warning `The database takes too few connections for this many APIs beside the other roles` appears. Raise `max_connections` or run fewer apis.
+- The formula takes the database server to be Werft's alone. If another app shares it, that app may run short of connections.
+- Leave about 210 MB of memory free on the database server for each api that runs at once. Count the extra one a rollout runs too. The Compose default needs about 210 MB and the chart default about 630 MB.
 
 <a id="알림-연결" />
-### Notification connections
+<a id="notification-connections" />
+### Behind a connection pooler [#연결-풀러를-거칠-때]
 
-Notifications on the event LISTEN connection (`werft:api-listen`) wake session event streams and the requests of idle workers waiting for their next input. On a notification the api re-reads for such a request at once, and with no notification it re-reads every 5 seconds. A session whose input at the head of the queue is waiting but cannot be handed over yet (one that needs a takeover, for example) is re-read every 250 ms. When the connection drops, the requests that were waiting are woken once it is back; while it cannot come back, the api re-reads every 250 ms, starting at most 5 seconds after the drop. Each time the connection is made, the api sends one notification on another connection and checks that it comes back on this one. If none arrives although LISTEN succeeded, as through a pooler in transaction mode, it logs the warning `Session event notices do not arrive on the listening connection` once and re-reads for idle workers' requests every 250 ms. Session event streams are then re-read every 15 seconds.
+Behind a transaction-mode pooler, the notices the roles send each other (`LISTEN`) do not arrive. Werft logs a `… notices do not arrive on the listening connection` warning and only reads at intervals, so it works but answers and starts come later. Connect directly to the database or use session mode. In transaction mode the [model call archive](/run-server/self-hosting/reference/storage#모델-호출-보관) does not run either.
 
-The notice sender connection (`werft:<role>-notify`) sends what a transaction notifies after that transaction has committed. It gathers notifications for 10 ms and sends them in one statement, and the same payload on the same channel is sent once. Notifications of a transaction that rolls back are not sent. A notification raised inside a transaction makes its commit wait for a lock the whole server shares, so the notifications are taken off the working transactions. The api opens this connection when it starts. The scheduler, the reconciler and slack open it when a pass first notifies, and close it at the end of the pass after sending what is left. When the connection drops, it reconnects after 1 second and sends what gathered meanwhile once it is back. If the process dies between the commit and the send, that notification is lost. The readers' own intervals cover a lost notification: a session event stream reads again within 15 seconds, and a worker waiting for its next input and the conversation turn queue within 5 seconds. A scheduler pass runs every 5 seconds and a slack pass every 10 seconds. Operator CLIs and jobs that run once do not open this connection and notify inside their transactions.
-
-A notification on the scheduler's LISTEN connection (`werft:scheduler-listen`) starts the next pass at once. Notifications come when a session joins the line for a worker (input arrives for a session with no worker, a resume or recovery puts a session back in line, or a session whose worker is gone goes back in line with work left), when the repository configuration of a session in line has been read, and when a worker ends. A session whose worker ended without starting sends none and is tried again at the next interval. For a worker that ended, the scheduler runs one more pass 0.5 seconds later, so that a container that ends a little late still gives its slot back without waiting for the next interval. Notifications within 100 ms of each other make one pass. Notifications that arrive while a pass runs make one more pass after it ends. After a failed pass, the interval holds even when notifications arrive. With no notifications, passes still run every 5 seconds. Each time the connection is made, the scheduler opens one more short connection to send a notification and checks that it comes back on this connection. If none arrives, as through a pooler in transaction mode, it logs the warning `Pass wake notices do not arrive on the listening connection; passes run at the interval only` once and runs passes at the interval only. When the connection drops, it reconnects after 1 second and runs a pass once it is back.
-
-A notification on the slack role's LISTEN connection (`werft:slack-listen`) starts the next pass at once. Notifications come when the api records a Slack event, when a turn ends, and when another role puts a post in the outbox (a notice, a line saying a turn waits on approval, a web input to copy into its Slack thread, the line telling a thread that lowering the rollout cancelled its conversation turn, and the like). A session turn notifies when its worker ends it, when it parks to wait on approval, when its lease is lost or its execution is gone, when its launch is given up, and when it is cancelled or an operator decides it. A conversation turn notifies when it ends in the conversation turn queue (its runtime reports the end, its lease runs out, or nobody takes it) and when it ends without a decision. A running turn an emergency stop cuts sends none; the interval pass takes it. Gathering notifications, notifications during a pass, the interval after a failed pass, the connection check with its warning, and reconnecting work as for the scheduler. With no notifications, passes still run every 10 seconds. Work that comes due only with time (updating a progress message, releasing a post held back for a moment, and the like) is left to these interval passes. The pass completion logs of the scheduler and the slack role carry `woken`, which says whether a notification started that pass.
-
+<a id="큰-문장의-계획을-다시-쓰기" />
+<a id="reusing-the-plans-of-large-statements" />
 <a id="연결마다-거는-세션-설정" />
 ## Session settings on every connection
 
-`createEnforcedPool` applies these settings when it opens a connection. The timeout values in code take precedence over query parameters with the same names in `DATABASE_URL`. The same holds for values written inside a `connectionString` parameter, and `options` inside it does not lift a read-only pool's read-only setting.
+The code sets these values. A parameter of the same name in `DATABASE_URL` does not change the timeouts.
 
 | Setting | api/job value | migrate value | Meaning |
 |---|---|---|---|
@@ -135,56 +134,24 @@ A notification on the slack role's LISTEN connection (`werft:slack-listen`) star
 | `statement_timeout` | 10 seconds | 300 seconds | The server cancels the statement. This includes time spent waiting for locks |
 | Response read (`query_timeout`) | 20 seconds | 330 seconds | The client abandons a socket that receives no server response |
 | `idle_in_transaction_session_timeout` | 30 seconds | 30 seconds | The server closes a connection that leaves a transaction open without issuing a statement for 30 seconds. This also releases its locks |
-| `application_name` | `werft:<role>+moved-calls` | `werft:migrate+moved-calls` | Identifies the role in `pg_stat_activity` and server logs. If `DATABASE_URL` specifies `application_name`, that value replaces `werft:<role>`. The `+moved-calls` ending marks a release that can read [model calls moved to the bucket](/run-server/self-hosting/reference/storage#모델-호출-보관); the rest of this page leaves it out. A LISTEN connection gets the ending once notifications are seen to arrive |
-
-A request that arrives while every connection in the pool is in use waits its turn in a line in front of the pool. The line lets in requests that finish work already running (`finishing`) first, then requests a person is waiting on (`person`), then the rest (`other`), and within one rank in order of arrival. An `other` request that has waited longer than 5 seconds moves up to the `person` rank, where it stands by the time it first arrived. While the line moves, because earlier requests hand their connections back, it does not fail however long the line is. If the line does not move at all for 5 seconds, the database is taken as not answering and every request in the line fails. The api returns 503 and writes `line_stalled` as the `cause` of the `Storage unavailable during API request` warning, and the request's rank as its `line_rank`. An api request still never waits past its 30-second request deadline in the line. The same holds while the api shuts down, and when the shutdown closes the pool at its end, requests still in the line end at once with the same 503 instead of waiting out the 5 seconds. No setting changes the 5 seconds.
-
-The address report pools (`werft:api-addresses` on the api, `werft:<role>-addresses` on the scheduler, reconciler and slack loops) issue small statements only, so their first three values are shorter: connection open 2 seconds, `statement_timeout` 2 seconds, response read 3 seconds. The other two settings are as in the table.
-
-The api's heartbeat pool (`werft:api-heartbeat`) sets `lock_timeout` to 2 seconds on each connection, on top of the api values in the table. A heartbeat's renewal is one statement: when another transaction holds the session row for more than 2 seconds, that heartbeat ends in a 503 and the worker sends its next one.
-
-<a id="큰-문장의-계획을-다시-쓰기" />
-### Reusing the plans of large statements
-
-The api's request pool sends statements of 2,000 characters or more under a name on each connection (prepared statements), so PostgreSQL does not plan the same statement again for every request. Only the plan is reused. Rows are read anew on every run, so access that was taken away is refused from the very next request.
-
-- Kept statements take memory on the database server. One connection keeps up to 200,000 characters of statement text and, past that, closes the least recently used first. That is usually about 20 MB per connection and at most about 26 MB, given back when the connection closes. At most 8 connections of one api keep statements, so one api takes at most about 210 MB. The other connections send large statements without a name too. This does not grow when the [api pool size](#api-풀의-크기) goes past 8, so it stays the same if you raise `max_connections` or a managed database sets it high to match its memory.
-- Leave the database server about 210 MB of memory times the most apis that run at once, counting the one extra that runs during a rolling update. That is about 210 MB for the Compose default (1 api) and about 630 MB for the chart default (2 apis, 3 during a rolling update). With `api.autoscaling` on, multiply by `maxReplicas` plus 1: about 1,050 MB for the default of 4.
-- Behind a transaction-mode pooler nothing is kept. Ahead of the first large statement on a connection, `SELECT pg_backend_pid()` tells whether the server that answers is the one that opened the connection; if not, that connection sends statements without a name, as before. There is no setting to turn this on or off.
-- The statements being kept show only in `pg_prepared_statements` on that same connection. Their names start with `kept_`.
+| `application_name` | `werft:<role>+moved-calls` | `werft:migrate+moved-calls` | Tells which role a connection belongs to in database views and logs. If `DATABASE_URL` has `application_name`, that value replaces `werft:<role>`. `+moved-calls` marks a release that can read [moved model calls](/run-server/self-hosting/reference/storage#모델-호출-보관) |
 
 <a id="migration이-잠그는-시간" />
 ## Locks during migrations
 
-The migrations of v0.7.0 start only from an empty database or one that v0.6.21 has migrated. Every migration up to v0.6.21 is now one file, which runs only on an empty database; a database that comes from v0.6.21 never runs it. On any other database the migration stops before it locks or changes a table, and says what to do first.
-
-The migrate job allows up to 300 seconds per statement. If two migrations overlap (for example, a manual `db:migrate` and a Helm hook Job), the second waits for the first to finish, then applies only the remaining migrations. The Helm hook Job stops after `migrate.activeDeadlineSeconds` (600 seconds by default). Migrations that add indexes to growing tables use `CREATE INDEX CONCURRENTLY` to avoid blocking writes. If a migration could exceed 300 seconds on a large table, its release notes call this out. A `CONCURRENTLY` index waits for all transactions that were open when it started to finish. A long-running operator transaction (an open `BEGIN` in `psql`) delays it accordingly.
+- A statement may take 300 seconds, and the whole Helm migrate Job `migrate.activeDeadlineSeconds` (600 seconds by default). Release notes call out a migration that may exceed 300 seconds.
+- **Do not upgrade with an open `BEGIN` in `psql`.** A migration that builds an index waits for every transaction opened before it.
+- If two migrate runs overlap, the later one waits and applies only what is left.
+- v0.7.0 starts only on an empty database or one upgraded through v0.6.21. On any other it stops before changing anything and says what to do.
 
 <a id="db-서버의-주소를-읽는-함수" />
 ## The function that reads the database server's addresses
 
-A migration creates the function `installation_database_network_files()`. When the host the driver connects to for `DATABASE_URL` (a `connectionString` parameter's host where there is one, else a `?host=` parameter's) or the URL's own host is one of the installation's own component names (`postgres` under Compose), the API calls it each time it makes the list of internal-network targets, reads the database server's interface addresses, and keeps internal-network MCP servers and model connections off them (`EGRESS_PRIVATE_DENY_HOSTS` in [Environment variables and Helm values](/run-server/self-hosting/reference/configuration)). Nothing is cached, so restarting postgres or attaching it to another network shows in the next list. When neither host is a component name (the chart, an external or managed database), it is not called. With a component name as the URL's host and `?host=` pointing at another database, it is called on that database, where the driver connected; where the function is not there, that is a failed read and closes as below.
+**With the default Compose and the chart there is nothing to do.** Read on only when you migrate, as a role that is not a superuser, a database inside the installation, such as the one on Compose. With an external or managed database this function is not called.
 
-The function takes no argument and reads two files of the database server, `/proc/net/fib_trie` and `/proc/net/if_inet6`, and nothing else. It runs with its owner's rights, not the caller's (`SECURITY DEFINER`), with `search_path` pinned to `pg_catalog, pg_temp`. `PUBLIC` may not execute it. The API calls it in the `public` schema (`public.installation_database_network_files()`), so a function of the same name in a schema ahead of it on the API role's `search_path` (such as a `"$user"` schema named after the role) is never read. Where the function is kept outside `public`, the read fails and is closed as when its answer cannot be read (below).
+The API reads the database server's addresses with the function `installation_database_network_files()` and keeps internal-network MCP servers and model connections from reaching them. If it cannot read them, every internal-network connection closes, and if that lasts, public model calls fail too. The API log and `GET /v1/installation-status` then show `database_function_refused`.
 
-The function's owner is the role that ran the migration. It reads the files only when that role is a superuser, or holds both `pg_read_server_files` and the right to execute `pg_catalog.pg_read_file` (checked on PostgreSQL 16). Compose migrates as a superuser by default, so there is nothing to do. If you migrated with a role that may not read server files (not a superuser, and missing either of the two), the function is refused; fix it in one of two ways. The migration does not fix this by itself.
-
-One way: have a superuser grant the migrate role both rights. This is a broad right: it lets that role read the database server's files. On PostgreSQL 16 or later, if the migrate role is `NOINHERIT` or already holds the membership with `INHERIT FALSE`, add `WITH INHERIT TRUE` to the end of the first line. Granted again without the option, an existing `INHERIT FALSE` stays. The function cannot read through a membership that is not inherited.
-
-```sql
-GRANT pg_read_server_files TO werft_migrate;
-GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
-```
-
-The other: have a DBA change the function's owner, once, to a superuser (`ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`). The migrate role then needs no broad right. The migrate run creates the function, so change it once migrate has finished. If the new API is already up, the list does not form until then, and forms at the next ask after the change. Changing the owner moves the old owner's right to execute it to the new owner, so grant the right below even when the API connects as the old owner (the migrate role).
-
-If the API connects as a role other than the function's owner, grant that role the right to execute it (`GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;`). With the same role there is nothing to do. Grant this too once the migration has created the function. The check SQL below does not look at it, so see to it whatever the check says. Without it the list does not form (cause `database_function_refused`).
-
-`werft_migrate`, `werft_api` and `postgres` are example names. Use your installation's role names.
-
-Give the two broad rights to the function's owner (the migrate role) only, never to the role the API connects as. That role needs only the right to execute the function above, as the function runs with its owner's rights.
-
-**Check before installing.** The first migrate creates the function, so before that read from the privilege catalogs whether the migrate role holds both rights. It only reads and changes nothing, and any role that runs it gets the same answer. Replace `werft_migrate` with your migrate role's name.
+First check whether the migrate role can read them. Replace `werft_migrate` with your role's name.
 
 ```sql
 SELECT rolname, rolsuper,
@@ -194,13 +161,21 @@ SELECT rolname, rolsuper,
 FROM pg_roles WHERE rolname = 'werft_migrate';
 ```
 
-When `rolsuper` is `t`, or `reads_server_files` and `runs_pg_read_file` are both `t`, there is nothing to do for the migrate role. `reads_server_files` counts only a membership whose rights are inherited (one granted `INHERIT FALSE` is `f`). Otherwise fix it in one of the two ways above: the two GRANT lines before migrate, or the owner change once migrate has created the function. On PostgreSQL 16 the results (`rolsuper | reads_server_files | runs_pg_read_file`), and the error the function gets when migrated without the fix, are:
+It is fine when `rolsuper` is `t` or the last two are both `t`. Otherwise fix it in one of two ways.
 
-- `t | t | t` (a superuser) or `f | t | t` (a role given the two lines above): nothing to do for the migrate role.
-- `f | t | f`: only `pg_read_server_files`. The function is refused with `ERROR:  permission denied for function pg_read_file`.
-- `f | f | t`: only the right to execute. The function is refused with `ERROR:  absolute path not allowed`.
-- `f | f | f`: neither. The function is refused with `ERROR:  permission denied for function pg_read_file`.
+1. **Change the function's owner to a superuser.** The DBA runs this once after migrate has finished. The migrate role then needs no broad right: `ALTER FUNCTION public.installation_database_network_files() OWNER TO postgres;`
+2. **Give the migrate role two rights.** They are broad: they let that role read the database server's files. Run the lines below before migrate. If the role is `NOINHERIT` or holds a membership with `INHERIT FALSE`, add `WITH INHERIT TRUE` to the end of the first line.
 
-Without the fix, the API logs one error naming the cause `database_function_refused`, and the operator status (`installation_hosts` in `GET /v1/installation-status`) stays `pending` with that cause. Meanwhile a public model call waits while the egress proxy holds it, then fails, and registering or discovering an internal-network target fails at once with 503 `installation_hosts_unavailable`.
+```sql
+GRANT pg_read_server_files TO werft_migrate;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
+```
 
-While the function is refused or its answer cannot be read, what closes is internal-network MCP servers and model connections, the hosts known as the installation's own, and the public targets below. New registration and discovery refuse hosts and addresses known as the installation's own with `address_not_allowed`, and any other internal-network target with 503 `installation_hosts_unavailable`, and the answer says why (the function was refused, or the database server's addresses could not be read). Nothing is sent to internal-network servers and connections already registered: control-host's own requests answer as unreachable, and no grant carrying the private mark is issued for a session. An older egress proxy that does not read the private mark is still given, as before, only the hosts on the operator's private list, under that proxy's own lists. The API logs a warning when reads start to fail. Public targets also answer 503 `installation_hosts_pending` at new registration and discovery meanwhile, and neither control-host's own requests to a public MCP server already registered nor a session's tool calls to it are sent. Reading the model list of a public model connection already registered, and its session, title and judgment calls, answer 503 `installation_hosts_pending` too. The egress proxy holds such a call for up to 20 seconds and asks again; when reads fail for longer, model calls fail. A database server set up to answer for a whole range of IPv4 addresses outside loopback (a local route for a range) cannot have its addresses listed one by one, and that counts as a failed read. Such a range of IPv6 addresses does not show in the file that is read. `EGRESS_PRIVATE_DENY_HOSTS` takes single addresses, not ranges (CIDR), so close such a range with a firewall or a network policy. At startup the API logs one line saying whether it reads the database server's addresses, and why.
+**Never give these two rights to the role the API connects as.** If that role is not the function's owner, give it only the right to execute: `GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;` Check this right again after changing the owner.
+
+`EGRESS_PRIVATE_DENY_HOSTS` takes single addresses only. If the database server answers for a whole range of addresses, block the range with a firewall or a network policy.
+
+## Next steps [#다음에-읽을-곳]
+
+- [Find what makes the database slow](/run-server/self-hosting/recover#slow-database): find slow statements and locks
+- [Backup and restore](/run-server/self-hosting/backup-and-restore): back up the database and the bucket together
