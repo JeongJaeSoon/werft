@@ -8255,52 +8255,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/agents/{id}/slack/notice": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read the agent's conversation switch (old address)
-         * @deprecated
-         * @description The old address of `GET /v1/agents/{id}/slack/conversation`, with the same answer. The next minor release removes it.
-         *
-         *     **Auth:** console only (cookie session); not for external callers; no scope.
-         */
-        get: operations["getSlackNotice"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/agents/{id}/slack/notice/rollout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Change the agent's conversation switch (old address)
-         * @deprecated
-         * @description The old address of `POST /v1/agents/{id}/slack/conversation/rollout`, with the same body, effect and answer. The next minor release removes it.
-         *
-         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
-         */
-        post: operations["setConversationRollout"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/agents/{id}/slack/conversation/rollout": {
         parameters: {
             query?: never;
@@ -23238,7 +23192,6 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
-                audience_limited?: boolean;
                 /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /**
@@ -23827,7 +23780,6 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
-                audience_limited?: boolean;
                 /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
@@ -24165,7 +24117,6 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
-                audience_limited?: boolean;
                 /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
@@ -25204,7 +25155,6 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
-                audience_limited?: boolean;
                 /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
@@ -25418,7 +25368,6 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
-                audience_limited?: boolean;
                 /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
@@ -25484,7 +25433,6 @@ export interface components {
                     /** Format: uuid */
                     managing_team_id: string;
                     managing_team_name: string;
-                    audience_limited?: boolean;
                     /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                     audience_teams?: string[];
                     /** @enum {string} */
@@ -25551,7 +25499,6 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
-                audience_limited?: boolean;
                 /** @description The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field. */
                 audience_teams?: string[];
                 /** @enum {string} */
@@ -29514,7 +29461,6 @@ export interface components {
                         repository: string | null;
                         pull_request_number: number | null;
                         commit_sha?: string | null;
-                        branch: string | null;
                         url: string | null;
                     };
                     asked_by: {
@@ -29593,7 +29539,6 @@ export interface components {
                     repository: string | null;
                     pull_request_number: number | null;
                     commit_sha?: string | null;
-                    branch: string | null;
                     url: string | null;
                 };
                 asked_by: {
@@ -29680,7 +29625,6 @@ export interface components {
                         repository: string | null;
                         pull_request_number: number | null;
                         commit_sha?: string | null;
-                        branch: string | null;
                     };
                 } | {
                     /** Format: uuid */
@@ -90719,247 +90663,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
-            500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
-            503: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BACKEND_UNAVAILABLE";
-                        };
-                    };
-                };
-            };
-        };
-    };
-    getSlackNotice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The agent's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The agent's conversation switch. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "rollout": "off",
-                     *       "can_approve": true
-                     *     }
-                     */
-                    "application/json": components["schemas"]["GetSlackConversationResponse"];
-                };
-            };
-            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
-            401: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "UNAUTHORIZED";
-                        };
-                    };
-                };
-            };
-            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
-            403: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "FORBIDDEN";
-                        };
-                    };
-                };
-            };
-            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
-            404: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
-            500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
-            503: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BACKEND_UNAVAILABLE";
-                        };
-                    };
-                };
-            };
-        };
-    };
-    setConversationRollout: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Required with a cookie session: the literal `werft-web`. */
-                "X-Requested-With"?: "werft-web";
-            };
-            path: {
-                /** @description The agent's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "rollout": "on"
-                 *     }
-                 */
-                "application/json": components["schemas"]["SetConversationRolloutRequest"];
-            };
-        };
-        responses: {
-            /** @description The switch after this change. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "rollout": "on",
-                     *       "can_approve": true
-                     *     }
-                     */
-                    "application/json": components["schemas"]["GetSlackConversationResponse"];
-                };
-            };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST";
-                        };
-                    };
-                };
-            };
-            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
-            401: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "UNAUTHORIZED";
-                        };
-                    };
-                };
-            };
-            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
-            403: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "FORBIDDEN";
-                        };
-                    };
-                };
-            };
-            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
-            404: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "NOT_FOUND";
-                        };
-                    };
-                };
-            };
-            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
-            408: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "REQUEST_TIMEOUT";
-                        };
-                    };
-                };
-            };
-            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
-            413: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };

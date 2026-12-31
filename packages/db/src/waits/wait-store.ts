@@ -51,9 +51,8 @@ export type WaitPlace = SessionPlace | TopicPlace;
 /**
  * A commit whose checks are waited for has the number of its pull request
  * beside it, null for none; a review or a merge is of a number alone, a
- * thread is named by its key, and a time by itself. `branch` is of a wait an
- * earlier version armed on a push it was to send: with no number, none was
- * opened from there.
+ * thread is named by its key, and a time by itself. Neither a number nor a
+ * commit is of a wait an earlier version armed on a push it was to send.
  */
 export type WaitTarget =
   | PullRequestTarget
@@ -63,11 +62,9 @@ export type WaitTarget =
 type PullRequestTarget = {
   kind: PullRequestWaitKind;
   repositoryId: string;
-} & (
-  | { pullRequestNumber: number; commitSha?: null; branch?: null }
-  | { pullRequestNumber: number | null; commitSha: string; branch?: null }
-  | { pullRequestNumber: number | null; commitSha?: null; branch: string }
-);
+  pullRequestNumber: number | null;
+  commitSha?: string | null;
+};
 
 /** What of the target is a pull request or a commit; null for any other. */
 export const pullRequestOf = (target: WaitTarget): PullRequestTarget | null =>
@@ -165,7 +162,6 @@ export type WaitRow = {
   repository_id: string | null;
   pull_request_number: number | null;
   commit_sha: string | null;
-  push_branch: string | null;
   slack_thread_key: string | null;
   due_at: Date | string | null;
   due_check_at: Date | string | null;
@@ -221,20 +217,16 @@ function targetOf(row: WaitRow): WaitTarget {
     return { kind: "slack_reply", slackThreadKey: row.slack_thread_key };
   }
   const { repository_id: repositoryId, commit_sha: commitSha } = row;
-  const { push_branch: branch } = row;
-  // 0 is a commit with no pull request (schema.ts).
-  const number = row.pull_request_number || null;
-  const target = repositoryId && { kind: row.target_kind, repositoryId };
-  if (target && commitSha !== null) {
-    return { ...target, pullRequestNumber: number, commitSha };
+  if (repositoryId === null) {
+    throw new Error(`wait ${row.id} has no repository`);
   }
-  if (target && branch !== null) {
-    return { ...target, pullRequestNumber: number, branch };
-  }
-  if (target && number !== null) {
-    return { ...target, pullRequestNumber: number };
-  }
-  throw new Error(`wait ${row.id} has no pull request`);
+  return {
+    kind: row.target_kind,
+    repositoryId,
+    // 0 is a commit with no pull request (schema.ts).
+    pullRequestNumber: row.pull_request_number || null,
+    ...(commitSha !== null && { commitSha }),
+  };
 }
 
 export function recordOf(row: WaitRow): WaitRecord {

@@ -825,8 +825,6 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/slack/app/settings": slackAppSettingsSchema,
   "PUT /v1/agents/{id}/slack/app/settings": slackAppSettingsSchema,
   "GET /v1/agents/{id}/slack/conversation": getSlackConversationResponseSchema,
-  "GET /v1/agents/{id}/slack/notice": getSlackConversationResponseSchema,
-  "POST /v1/agents/{id}/slack/notice/rollout": getSlackConversationResponseSchema,
   "POST /v1/agents/{id}/slack/conversation/rollout": getSlackConversationResponseSchema,
   "GET /v1/agents/{id}/slack/proactive": agentProactiveSchema,
   "PUT /v1/agents/{id}/slack/proactive": agentProactiveSchema,

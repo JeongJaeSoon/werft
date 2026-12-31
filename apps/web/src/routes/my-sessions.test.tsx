@@ -256,7 +256,6 @@ describe("my sessions (/my-sessions)", () => {
         kind: "newer_kind" as never,
         repository: null as never,
         pull_request_number: null,
-        branch: null,
         url: null,
       },
       events: [waitEvent({ state: "delivered" })],
