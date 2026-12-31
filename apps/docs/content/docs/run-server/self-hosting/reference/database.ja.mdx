@@ -174,3 +174,8 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_cata
 **API が接続する role には、この二つの権限を与えません。** その role が関数の所有者と違えば、実行権限だけを与えます: `GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;` 所有者を変えた後にも、この権限を確認します。
 
 `EGRESS_PRIVATE_DENY_HOSTS` は個々のアドレスだけを受け付けます。DB サーバーがアドレス範囲全体に応答するよう設定されている場合は、ファイアウォールやネットワークポリシーで遮断します。
+
+## 次に読む [#다음에-읽을-곳]
+
+- [遅い DB の原因を探す](/run-server/self-hosting/diagnose-database): 遅い文とロックを探します
+- [バックアップと復元](/run-server/self-hosting/backup-and-restore): DB と bucket を一緒にバックアップします

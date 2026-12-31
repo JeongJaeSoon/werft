@@ -40,7 +40,7 @@ outcome: "입력 형식과 범위와 반영 시점을 찾는다"
 | `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | GitHub Packages token scope 확인(`GET /user`) 주소 |
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | `github-npm` route upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route upstream |
-| `PACKAGE_ADVISORIES_URL` | Werft 저장소의 `package-security-data` 브랜치에 있는 파일 | `https` URL | 악성으로 알려진 패키지의 목록을 받을 주소. 그 파일을 그대로 두는 사내 주소로 바꿀 때 쓴다. 비우면 기본값이고, 끄는 값은 없다([악성으로 알려진 버전](/run-server/self-hosting/explanation/isolation#malicious-packages)) |
+| `PACKAGE_ADVISORIES_URL` | Werft 저장소의 `package-security-data` 브랜치에 있는 파일 | `https` URL | 악성으로 알려진 패키지의 목록을 받을 주소. 그 파일을 그대로 두는 사내 주소로 바꿀 때 쓴다. 비우면 기본값이고, 끄는 값은 없다([악성으로 알려진 버전](/agents/web-reading#malicious-packages)) |
 
 - **앞단 proxy가 있으면 `CLIENT_IP_HEADER`를 정한다**: 소켓의 상대가 사설 주소나 loopback이면 네트워크별 로그인 제한을 건너뛴다. 헤더에 값이 여럿이면 마지막 항목만 믿는다.
 - **GitHub Packages 주소**: `GITHUB_PACKAGES_API_URL`을 직접 정하면 사설 주소와 `http`도 쓸 수 있다. 메타데이터 주소, link-local 주소, redirect는 거절한다.
@@ -85,7 +85,7 @@ outcome: "입력 형식과 범위와 반영 시점을 찾는다"
 | 트레이스: 1분 동안 받는 최대 크기 (작업자마다, `trace_ingest_bytes_per_minute`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | 창 종료까지 `429` + `Retry-After` |
 | 웹에서 쓴 글이 Slack에 오르길 기다리는 시간 (`slack_input_hold_sec`) | `3600` (`1`시간) | `1`–`86400`초 | 경과 시 보류 줄 `failed(input_unplaced)` |
 | 작업 중 답글을 어디로 보낼지 정하는 시간 (`slack_task_reply_wait_sec`) | `30` | `0`–`3600`초 | 경과 시 작업 세션으로 바로 전달 |
-| 새로 나온 패키지 버전을 기다리는 기간 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | npm, PyPI, RubyGems, Go, crates.io, Maven Central에 적용. 미만 버전은 목록 제외 및 `403` 거절([기다리지 않는 버전](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)은 제외). `0`이어도 악성으로 알려진 버전은 거절하고 설치 기록을 남김. GitHub 등 다른 곳에서 받는 것에는 적용되지 않음 |
+| 새로 나온 패키지 버전을 기다리는 기간 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | npm, PyPI, RubyGems, Go, crates.io, Maven Central에 적용. 미만 버전은 목록 제외 및 `403` 거절([기다리지 않는 버전](/agents/web-reading#package-wait)은 제외). `0`이어도 악성으로 알려진 버전은 거절하고 설치 기록을 남김. GitHub 등 다른 곳에서 받는 것에는 적용되지 않음 |
 | park 대기 (`pending_request_park_after_sec`, API 전용) | `300` | `1`–`604800`초 | 미응답 시 턴 park 후 슬롯 반환 |
 | park 뒤 수명 (`parked_request_ttl_sec`, API 전용) | `604800` (`7`일) | `1`–`604800`초 | 만료 시 요청 종료, 세션 `paused` 유지 |
 | Slack 이벤트 전체 (`slack_events_global_per_minute`, API 전용) | `1000` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |
@@ -104,7 +104,7 @@ outcome: "입력 형식과 범위와 반영 시점을 찾는다"
 
 ## scheduler·worker 컨테이너·egress 설정
 
-scheduler가 worker 컨테이너를 만들 때 읽는다. user, 경로, tmpfs 크기, credential 포트를 바꾸면 도는 worker가 교체된다. 메모리는 [용량 계획](/run-server/self-hosting/capacity)을 보고 정한다.
+scheduler가 worker 컨테이너를 만들 때 읽는다. user, 경로, tmpfs 크기, credential 포트를 바꾸면 도는 worker가 교체된다([교체하는 방법](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)). 메모리는 [용량 계획](/run-server/self-hosting/capacity)을 보고 정한다.
 
 | 변수 | 기본값 | 단위·설명 |
 | --- | --- | --- |
@@ -173,7 +173,8 @@ Werft는 자기 구성요소의 주소만 스스로 막는다. 부하 분산기,
 
 - **설치 주소로 풀리는 요청은 거절한다**: 모델, MCP 서버, 허용 주소가 설치 자신의 주소로 풀리면 `address_not_allowed`로 막는다.
 - **설치 주소를 아직 모르면 기다리게 한다**: 공개 주소는 `503 installation_hosts_pending`, 내부망 주소는 `503 installation_hosts_unavailable`로 거절한다. Compose에서 DB 주소를 못 읽을 때의 준비는 [DB 레퍼런스](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)에 있다.
-- **배포가 넣는 값**: Compose와 chart는 자기 구성요소의 host를 `INSTALLATION_COMPONENT_HOSTS`와 `INSTALLATION_REPORTING_HOSTS`로 넘긴다. 손으로 바꾸지 않는다.
+- **배포가 넣는 값**: Compose와 chart는 자기 구성요소의 host를 `INSTALLATION_COMPONENT_HOSTS`와 `INSTALLATION_REPORTING_HOSTS`로, worker가 쓸 proxy의 주소를 `EXECUTION_EGRESS_PROXY_URL`(Compose는 `http://egress-proxy:3128`)로 넘긴다. `KUBERNETES_SERVICE_HOST`는 클러스터가 넣는다. 손으로 바꾸지 않는다.
+- **egress proxy 메모리**: proxy가 `503`과 함께 `proxy is at its connection limit`나 `too many request bytes in flight`를 답하면 proxy의 메모리를 늘린다. 기본은 `5120` MiB이고, 약 `4050` MiB보다 적으면 시작할 때 경고가 남는다. 앞의 글은 로그 `Egress proxy listening`의 `connections_from`이 `open_files`면 메모리가 아니라 오픈 파일 한도를 늘린다.
 
 ## Kubernetes env와 values
 
@@ -199,7 +200,7 @@ Werft는 자기 구성요소의 주소만 스스로 막는다. 부하 분산기,
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | 클러스터 기본값 | docker 디스크 StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 칸 memory requests·limits(MiB) |
 | `EXECUTION_K8S_DOCKER_CPUS` | `1` | docker 칸 CPU requests·limits |
-| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`·`standard`·`highest`만 허용; api·scheduler가 읽음(values `worker.lowestIsolation`). worker가 뜰 가장 낮은 수준. 이보다 낮은 에이전트는 이 수준으로 띄우고, 이 수준의 runtime이 없으면 세션이 기다림. 이보다 낮은 수준으로 바꾸는 요청은 `isolation_level_below_lowest`로 거절([격리](/run-server/self-hosting/explanation/isolation)) |
+| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`·`standard`·`highest`만 허용; api·scheduler가 읽음(values `worker.lowestIsolation`). worker가 뜰 가장 낮은 수준. 이보다 낮은 에이전트는 이 수준으로 띄우고, 이 수준의 runtime이 없으면 세션이 기다림. 이보다 낮은 수준으로 바꾸는 요청은 `isolation_level_below_lowest`로 거절([수준 고르기](/run-server/self-hosting/explanation/isolation#levels)) |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`·`false`만 허용; `true`면 worker Pod에 `hostUsers: false`(values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`·`false`만 허용; 저장소 하드 강제 운영자 선언([저장소](/run-server/self-hosting/reference/storage)) |
@@ -215,7 +216,7 @@ Werft는 자기 구성요소의 주소만 스스로 막는다. 부하 분산기,
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | 없음 | 항상 `kubernetes`. `api.extraEnv`·`scheduler.extraEnv`·`config.limits`에 적으면 렌더 거절 |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 비면 미설정 |
-| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 비면 새 설치는 `<release namespace>-workers`, 이 설정 전 설치는 release namespace. release namespace 이름을 그대로 주면 나누지 않고 한 namespace에 둔다(`worker.namespace.create`는 쓰이지 않고, scheduler Role이 release namespace의 Secret·Pod 로그를 읽고 Secret·Pod·PVC를 만들고 지울 수 있게 된다. 위험 목록은 isolation의 해당 절을 본다)([worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)) |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 비면 새 설치는 `<release namespace>-workers`, 이 설정 전 설치는 release namespace. release namespace 이름을 그대로 주면 나누지 않고 한 namespace에 둔다(`worker.namespace.create`는 쓰이지 않고, scheduler Role이 release namespace의 Secret·Pod 로그를 읽고 Secret·Pod·PVC를 만들고 지울 수 있게 된다. 나머지 위험과 준비할 것은 [Kubernetes 설치 4단계](/run-server/self-hosting/kubernetes#4-설치와-rollout)에 있다) |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 제어 영역 Pod에도 적용. 같은 이름의 Secret이 worker namespace에도 있어야 한다 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` · `TOLERATIONS` | `worker.nodeSelector` · `worker.tolerations` | JSON 직렬화 |
 | `WORKER_IMAGE` · `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 필수 |
@@ -371,3 +372,8 @@ usage가 없거나 끊긴 응답은 넉넉하게 어림해 `estimated=true`로 �
 - **아무것도 가져오지 않는 때**: 저장소의 git host가 loopback이나 설치 자신의 주소로 풀리거나, 이름이 풀리지 않는 때다.
 - **빈 설치의 첫 배포**: `SETTINGS_DOCUMENT`의 설정 문서(`{"version": 1, "connections": {…}, "repositories": {…}}`)를 한 번 넣는다. 그 뒤에는 콘솔에서 바꾼다.
 - **더 쓰지 않는 값**: `PLATFORM_CONFIG_DIR`, `PLATFORM_LEGACY_CONFIG_DIR`, `SESSION_CATALOG_JSON`, `SLACK_API_URL`, `SLACK_EVENTS_PUBLIC_URL`은 읽지 않는다.
+
+## 다음에 읽을 곳
+
+- [용량 늘리고 줄이기](/run-server/self-hosting/capacity): worker의 수와 메모리를 정한다
+- [모델 연결](/run-server/self-hosting/model-connections): 모델의 주소, 키, 단가를 넣는다

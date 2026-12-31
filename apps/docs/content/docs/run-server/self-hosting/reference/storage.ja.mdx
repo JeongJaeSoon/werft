@@ -113,7 +113,7 @@ checkpoint 一つに入る会話の記録は合計 `512` MiB、ファイル一�
 | 作業領域 volume | Docker volume / PVC | `stopped`・`paused` `24` 時間、自動終了 `14` 日 | scheduler | セッションルールの作業領域 TTL |
 | プロセス stdout ログ | json-file / ノード log driver | Docker では Compose サービスとセッションコンテナごとに `50` MB × `5` ファイル（試用の LocalStack は制限なし） | ローテーション。セッションコンテナのログはコンテナと一緒に削除 | Compose サービスは `x-logging`、セッションコンテナは固定、Kubernetes はノード設定 |
 
-- **`turns.message` と transcript は、隠していない原文です。** プロンプト、回答、ツールの入出力がそのまま入っています。イベントとログには[マスクの規則](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)があります。
+- **`turns.message` と transcript は、隠していない原文です。** プロンプト、回答、ツールの入出力がそのまま入っています。イベントとログには[マスクの規則](/run-server/self-hosting/observability#masking)があります。
 - **モデル呼び出しの記録に、質問、回答、エラー文はありません。** モデル会社のリクエスト ID とメッセージ ID、セッションか会話の ID、トークン数、所要時間だけを置きます。
 - 使用量が報告されなかったモデル呼び出しは、予約した金額か、リクエストサイズから見積もった金額を使ったものとして扱います。後から実際の使用量が届けば修正します。人がすることはありません。
 
@@ -257,3 +257,8 @@ kubectl -n werft wait --for=condition=Ready pod/ws-copy
 kubectl -n werft cp ws-copy:/workspace "./workspace-$SESSION_ID"
 kubectl -n werft delete pod ws-copy
 ```
+
+## 次に読む [#다음에-읽을-곳]
+
+- [バックアップと復元](/run-server/self-hosting/backup-and-restore): bucket を DB と一緒にバックアップします
+- [何がどこに残るか](/run-server/self-hosting/data-locations): データが残る場所を一目で確認します

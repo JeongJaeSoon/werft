@@ -216,3 +216,8 @@ Keycloak에서 주소를 검증하지 않은 사용자는 어느 설정에서도
 ## 감사 기록
 
 공급자와 로그인 설정을 바꾼 일은 감사 기록과 DB의 `receipts`에 남는다. client secret, 비밀번호, 토큰의 값은 남지 않는다. 복구 명령으로 바꾼 일은 `actor`가 비어 있고 `result`의 `by` 또는 `issued_by`가 `operator_cli`다.
+
+## 다음에 읽을 곳
+
+- [SSO 로그인](/run-server/self-hosting/sso): 공급자를 붙이고 켠다
+- [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애): 로그인할 수 없을 때 푼다

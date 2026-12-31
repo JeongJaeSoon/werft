@@ -540,7 +540,7 @@ NetworkPolicy를 직접 만들었거나 API의 egress를 직접 막은 설치만
 
 ## worker namespace 옮기기
 
-worker namespace를 두기 전에 설치한 release는 업그레이드해도 worker를 release namespace에 둔다. 따로 둔 namespace로 옮기려면 값 하나를 정하고 업그레이드한다. [왜 나누는지](/run-server/self-hosting/explanation/isolation#worker-namespace)는 격리 문서에 있다.
+worker namespace를 두기 전에 설치한 release는 업그레이드해도 worker를 release namespace에 둔다. 따로 둔 namespace로 옮기려면 값 하나를 정하고 업그레이드한다. 준비할 것과 나누지 않을 때의 위험은 [Kubernetes 설치 4단계](/run-server/self-hosting/kubernetes#4-설치와-rollout)에 있다.
 
 ```yaml
 worker:

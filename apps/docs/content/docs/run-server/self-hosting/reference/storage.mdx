@@ -117,7 +117,7 @@ checkpoint 하나에 담는 대화 기록은 합쳐서 `512` MiB, 파일 하나�
 | 작업 공간 volume | Docker volume / PVC | `stopped`·`paused` `24`시간, 자동 닫기 `14`일 | scheduler | 세션 규칙 작업 공간 TTL |
 | 프로세스 stdout 로그 | json-file / 노드 log driver | Docker는 Compose 서비스와 세션 컨테이너마다 `50` MB × `5`파일(시험용 LocalStack은 제한 없음) | 로그 회전. 세션 컨테이너의 로그는 컨테이너와 함께 삭제 | Compose 서비스는 `x-logging`, 세션 컨테이너는 고정, Kubernetes는 노드 설정 |
 
-- **`turns.message`와 transcript는 가리지 않은 원문이다.** 프롬프트, 답변, 도구 입출력이 그대로 있다. 이벤트와 로그에는 [가리는 규칙](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)이 있다.
+- **`turns.message`와 transcript는 가리지 않은 원문이다.** 프롬프트, 답변, 도구 입출력이 그대로 있다. 이벤트와 로그에는 [가리는 규칙](/run-server/self-hosting/observability#masking)이 있다.
 - **모델 호출 기록에는 물음, 답, 오류 글이 없다.** 모델 회사의 요청 ID와 메시지 ID, 세션이나 대화의 ID, 토큰 수, 걸린 시간만 둔다.
 - 사용량이 보고되지 않은 모델 호출은 예약한 금액이나 요청 크기로 어림한 금액을 쓴 것으로 친다. 나중에 실제 사용량이 오면 맞춘다. 사람이 할 일은 없다.
 
@@ -262,3 +262,8 @@ kubectl -n werft wait --for=condition=Ready pod/ws-copy
 kubectl -n werft cp ws-copy:/workspace "./workspace-$SESSION_ID"
 kubectl -n werft delete pod ws-copy
 ```
+
+## 다음에 읽을 곳
+
+- [백업과 복원](/run-server/self-hosting/backup-and-restore): bucket을 DB와 함께 백업한다
+- [무엇이 어디에 남는가](/run-server/self-hosting/data-locations): 데이터가 남는 곳을 한눈에 본다

@@ -168,3 +168,8 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_cata
 **API가 붙는 role에는 이 두 권한을 주지 않는다.** 그 role이 함수의 주인과 다르면 실행 권한만 준다: `GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;` 주인을 바꾼 뒤에도 이 권한을 확인한다.
 
 `EGRESS_PRIVATE_DENY_HOSTS`는 주소를 하나씩만 받는다. DB 서버가 주소 범위 전체에 답하도록 설정되어 있으면 방화벽이나 네트워크 정책으로 막는다.
+
+## 다음에 읽을 곳
+
+- [느린 DB 찾기](/run-server/self-hosting/diagnose-database): 느린 문장과 잠금을 찾는다
+- [백업과 복원](/run-server/self-hosting/backup-and-restore): DB와 bucket을 함께 백업한다

@@ -178,7 +178,7 @@ Each api Pod counts these on its own; the `metrics` role does not. With `api.met
 | `werft_model_call_records_dropped_total` | counter | None | Model call records the egress proxy dropped. While the api cannot take them, it holds up to 10,000 and drops the rest. The calls and their cost are not affected |
 | `werft_model_call_days_unlike_total` | counter | None | Reads that counted the calls themselves because the totals added up per day did not match. What the screen shows is right. If it keeps rising, those totals cannot be trusted |
 | `werft_api_db_connection_wait_seconds` | histogram | None | How long api requests waited for a database connection. If it grows, see [the pool size](/run-server/self-hosting/reference/database#api-풀의-크기) |
-| `werft_malicious_packages_blocked_total` | counter | None | Refused requests for [packages known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages). The failed `fetch_package` receipt names the package |
+| `werft_malicious_packages_blocked_total` | counter | None | Refused requests for [packages known to be malicious](/agents/web-reading#malicious-packages). The failed `fetch_package` receipt names the package |
 | `werft_conversation_topic_sessions_moved_total` | counter | None | Turns that started a new engine because another response server took them than the one before. The answer is the same; starting takes extra time |
 
 <a id="otlp-이름" />
@@ -292,3 +292,8 @@ The `reason` of `workspace_reuse_declined` is one of these.
 | `other_checkpoint` | The checkpoint being restored is not the sealed one |
 | `attach_failed` | The folder was taken as it is, an additional repository could not be fetched, and the checkpoint was restored |
 | `error` | Checking or tidying the folder failed (`worker.workspace.reuse_failed` in the worker log) |
+
+## Next steps [#다음에-읽을-곳]
+
+- [Collect Kubernetes metrics](/run-server/self-hosting/collect-metrics): let Prometheus read the metrics
+- [Logs and monitoring](/run-server/self-hosting/observability): read alerts and logs

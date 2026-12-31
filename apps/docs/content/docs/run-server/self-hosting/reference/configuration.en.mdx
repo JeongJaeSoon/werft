@@ -39,7 +39,7 @@ A variable you leave unset takes its default. With an invalid value or an empty 
 | `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | Endpoint to verify GitHub Packages token scopes (`GET /user`) |
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | Upstream for `github-npm` route |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | Upstream for `github-rubygems` route |
-| `PACKAGE_ADVISORIES_URL` | The file on the `package-security-data` branch of the Werft repository | `https` URL | Where to fetch the list of packages known to be malicious. Set it to an internal address that serves that file as it is. Empty means the default; no value turns it off ([versions known to be malicious](/run-server/self-hosting/explanation/isolation#malicious-packages)) |
+| `PACKAGE_ADVISORIES_URL` | The file on the `package-security-data` branch of the Werft repository | `https` URL | Where to fetch the list of packages known to be malicious. Set it to an internal address that serves that file as it is. Empty means the default; no value turns it off ([versions known to be malicious](/agents/web-reading#malicious-packages)) |
 
 - **Set `CLIENT_IP_HEADER` when a proxy stands in front**: when the socket peer is a private or loopback address, the per-network login limit is skipped. If the header holds several values, only the last one is trusted.
 - **GitHub Packages addresses**: a `GITHUB_PACKAGES_API_URL` you set yourself may be a private address or `http`. Metadata addresses, link-local addresses, and redirects are refused.
@@ -84,7 +84,7 @@ An owner sets these in the console under **Settings > System > Session rules**. 
 | Traces: most accepted per minute (per worker, `trace_ingest_bytes_per_minute`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | Returns `429` + `Retry-After` until window resets |
 | Wait for a web message to appear in Slack (`slack_input_hold_sec`) | `3600` (`1`h) | `1`–`86400`s | Closes held rows as `failed(input_unplaced)` |
 | Time to route a reply during work (`slack_task_reply_wait_sec`) | `30` | `0`–`3600`s | Forwards reply straight to active task session |
-| Wait before using a new package version (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Applies to npm, PyPI, RubyGems, Go, crates.io and Maven Central. Hides newer versions and denies downloads with `403` (except [versions that do not wait](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)). Even at `0`, versions known to be malicious are refused and installs are recorded. Does not apply to downloads from anywhere else, such as GitHub |
+| Wait before using a new package version (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Applies to npm, PyPI, RubyGems, Go, crates.io and Maven Central. Hides newer versions and denies downloads with `403` (except [versions that do not wait](/agents/web-reading#package-wait)). Even at `0`, versions known to be malicious are refused and installs are recorded. Does not apply to downloads from anywhere else, such as GitHub |
 | Park wait (`pending_request_park_after_sec`, API only) | `300` | `1`–`604800`s | Parks unanswered turn and releases slot |
 | Parked lifetime (`parked_request_ttl_sec`, API only) | `604800` (`7`d) | `1`–`604800`s | Expires parked request, leaving session `paused` |
 | Slack events, all (`slack_events_global_per_minute`, API only) | `1000` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |
@@ -103,7 +103,7 @@ An owner sets these in the console under **Settings > System > Session rules**. 
 
 ## Scheduler, worker container, and egress settings [#schedulerworker-컨테이너egress-설정]
 
-The scheduler reads these when it creates worker containers. Changing the user, the paths, the tmpfs size, or the credential port replaces running workers. Choose the memory with [Capacity planning](/run-server/self-hosting/capacity).
+The scheduler reads these when it creates worker containers. Changing the user, the paths, the tmpfs size, or the credential port replaces running workers ([how they are replaced](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)). Choose the memory with [Capacity planning](/run-server/self-hosting/capacity).
 
 | Variable | Default | Unit / description |
 | --- | --- | --- |
@@ -171,7 +171,8 @@ A value in a list variable replaces the whole default; it is not added to it. Ma
 
 - **Requests that resolve to the installation are refused**: a model, MCP server, or allowed address that resolves to one of the installation's own addresses is blocked with `address_not_allowed`.
 - **While the installation's addresses are not known, requests are refused**: public addresses with `503 installation_hosts_pending`, internal ones with `503 installation_hosts_unavailable`. What to prepare when the database address cannot be read on Compose is in the [Database reference](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수).
-- **Values the deployment sets**: Compose and the chart pass the hosts of their own components in `INSTALLATION_COMPONENT_HOSTS` and `INSTALLATION_REPORTING_HOSTS`. Do not change them by hand.
+- **Values the deployment sets**: Compose and the chart pass the hosts of their own components in `INSTALLATION_COMPONENT_HOSTS` and `INSTALLATION_REPORTING_HOSTS`, and the address of the proxy workers use in `EXECUTION_EGRESS_PROXY_URL` (`http://egress-proxy:3128` on Compose). The cluster sets `KUBERNETES_SERVICE_HOST`. Do not change them by hand.
+- **Egress proxy memory**: when the proxy answers `503` with `proxy is at its connection limit` or `too many request bytes in flight`, give the proxy more memory. The default is `5120` MiB, and below about `4050` MiB it logs a warning as it starts. For the first message, if `connections_from` in the `Egress proxy listening` log is `open_files`, raise the open file limit, not the memory.
 
 ## Kubernetes env and values [#kubernetes-env와-values]
 
@@ -197,7 +198,7 @@ A value in a list variable replaces the whole default; it is not added to it. Ma
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | Cluster default | Docker disk StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | Docker slot memory requests and limits (MiB) |
 | `EXECUTION_K8S_DOCKER_CPUS` | `1` | Docker slot CPU requests and limits |
-| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | Strictly `reduced`, `standard`, or `highest`; read by the api and scheduler (values `worker.lowestIsolation`). The lowest level a worker starts at. Agents below it start at this level, and sessions wait when this level's runtime is missing. A request for a level below it is refused with `isolation_level_below_lowest` ([isolation](/run-server/self-hosting/explanation/isolation)) |
+| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | Strictly `reduced`, `standard`, or `highest`; read by the api and scheduler (values `worker.lowestIsolation`). The lowest level a worker starts at. Agents below it start at this level, and sessions wait when this level's runtime is missing. A request for a level below it is refused with `isolation_level_below_lowest` ([Choose a level](/run-server/self-hosting/explanation/isolation#levels)) |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | Strictly `true` or `false`; `true` sets `hostUsers: false` on worker Pods (values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | Worker ephemeral-storage requests and limits (MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | Strictly `true` or `false`; operator declaration that storage enforces the requested size ([Storage](/run-server/self-hosting/reference/storage)) |
@@ -213,7 +214,7 @@ The [Helm chart](/run-server/self-hosting/kubernetes) makes these env values fro
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | None | Always `kubernetes`. Named in `api.extraEnv`, `scheduler.extraEnv`, or `config.limits`, the render is refused |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | Omitted when empty |
-| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | When empty, `<release namespace>-workers` for a new installation and the release namespace for one from before this setting. Set to the release namespace's own name to keep everything in one namespace (`worker.namespace.create` is then unused, and the scheduler Role can read the release namespace's Secrets and Pod logs and create and delete its Secrets, Pods and PVCs; the risk list is in the isolation section) ([Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)) |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | When empty, `<release namespace>-workers` for a new installation and the release namespace for one from before this setting. Set to the release namespace's own name to keep everything in one namespace (`worker.namespace.create` is then unused, and the scheduler Role can read the release namespace's Secrets and Pod logs and create and delete its Secrets, Pods and PVCs; the other risks and what to prepare are in [step 4 of the Kubernetes install](/run-server/self-hosting/kubernetes#4-설치와-rollout)) |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | Also applied to control-plane Pods. A Secret of the same name must also exist in the worker namespace |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` / `TOLERATIONS` | `worker.nodeSelector` / `worker.tolerations` | Serialized as JSON |
 | `WORKER_IMAGE` / `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | Digest required |
@@ -368,3 +369,8 @@ Saved keys and tokens do not go into the file. But paths in addresses and path r
 - **When nothing is imported**: the git host of a repository resolves to loopback or to one of the installation's own addresses, or its name does not resolve.
 - **First deploy of an empty installation**: the settings document in `SETTINGS_DOCUMENT` (`{"version": 1, "connections": {…}, "repositories": {…}}`) is applied once. Change settings in the console after that.
 - **Values no longer used**: `PLATFORM_CONFIG_DIR`, `PLATFORM_LEGACY_CONFIG_DIR`, `SESSION_CATALOG_JSON`, `SLACK_API_URL`, and `SLACK_EVENTS_PUBLIC_URL` are not read.
+
+## Next steps [#다음에-읽을-곳]
+
+- [Scale capacity up and down](/run-server/self-hosting/capacity): decide how many workers to run and their memory
+- [Connect a model](/run-server/self-hosting/model-connections): enter the address, key, and prices of a model

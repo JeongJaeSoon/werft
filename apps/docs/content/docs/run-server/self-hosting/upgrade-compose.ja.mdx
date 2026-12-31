@@ -251,7 +251,7 @@ scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/t
 
 #### パッケージセキュリティ画面を追加するリリース [#패키지-보안-화면이-생기는-릴리스]
 
-このリリースから、ワークスペースオーナーは、エージェントがインストールしたパッケージの[セキュリティ更新と遮断したバージョン](/run-server/self-hosting/explanation/isolation#vulnerable-packages)をコンソールで確認できます。上げるときに必ず行う作業はありません。
+このリリースから、ワークスペースオーナーは、エージェントがインストールしたパッケージの[セキュリティ更新と遮断したバージョン](/agents/web-reading#vulnerable-packages)をコンソールで確認できます。上げるときに必ず行う作業はありません。
 
 - **api と egress proxy を web より先に上げます。** コンソールを別に配信している場合だけ該当します。egress proxy が前の版の間は、許可したバージョンも遮断されたままです。
 - 前の版に戻す前に、自動更新をすべてオフにします。前の版はそのルーティンを通常のルーティンとして実行します。新しいテーブルと列は残して構いません。
@@ -266,7 +266,7 @@ scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/t
 当てはまるものだけを行います。バックアップはすべての環境で取ります。
 
 1. **`v0.7.0` を飛ばして上げる環境**: [`v0.7.0` の節の、上げる前と上げた後にすること](#v070으로-올리기-전에-할-일)も行います。上げる順序はこの節に従います。
-2. **`Unassigned agents` チームがある環境**: [メンバーを確認し、担当する人を決めます](#모든-팀이-같은-규칙을-따르는-릴리스)。そのチームのエージェントを担当するチームが別にあれば、担当チームを変更します。
+2. **`Unassigned agents` チームがある環境**: [メンバーを確認し、担当する人を決めます](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)。そのチームのエージェントを担当するチームが別にあれば、担当チームを変更します。
 3. **API キーで動く自動処理**: [誰が作ったキーを使っているかを確認します](#agent-account-sessions)。
 4. **API を直接呼ぶプログラム、サーバーコマンドや `login-recovery.ts` の出力を読むスクリプト**: [変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)の `v0.8.0` の互換性のない変更と、[削除する名前の表](#쓰지-않는-이름과-설정을-api에서-지우는-릴리스)を見て直します。
 5. **複製したセッション**: [必要なファイルをダウンロードします](#지운-부탁의-파일을-가리는-릴리스)。
@@ -278,7 +278,7 @@ scripts/test-ops.sh upgrade <release-file> --approve-lost-files /var/lib/werft/t
 
 #### `v0.8.0` へ上げる順序 [#v080으로-올리는-순서]
 
-**`api`、`slack`、`scheduler` をすべて停止してから migrate します。** [手順 2](#2-control-host--egress-proxy--worker-순서) の中間 release は作りません。[手順 1](#1-대상-입력과-백업) の準備を済ませ、最終の release ファイルで [`upgrade`](#3-upgrade와-영향-세션) を一度だけ実行します。サーバーと worker を停止してから migrate します。
+**`api`、`slack`、`scheduler` をすべて停止してから migrate します。** [手順 2](#2-control-host--egress-proxy--worker-순서) の中間 release は作りません。[手順 1](#1-대상-입력과-백업) の準備を済ませ、最終の release ファイルで [`upgrade`](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션) を一度だけ実行します。サーバーと worker を停止してから migrate します。
 
 - その間、Web と Slack は応答せず、ログインできません。実行中のターンは途切れることがあります。実行中のターンがないか少ないときに上げます。
 - 途中で止まった場合は、原因を直し、同じ release ファイルで `upgrade` をもう一度実行します。途中で止まったまま前の版に戻してはいけません（[migrate が失敗する場合](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)）。
@@ -513,7 +513,7 @@ migrate は、上げた後にエージェントを管理できなくなる人が
 - **チームメンバーが再びエージェント管理者になります。** 前の版の規則です。上げた後にチームメンバーとして入れた人や、チームメンバーに変えた人も含みます。
 - チーム管理者は全員リードになります。上げる前に誰がリードだったかは元に戻せません。前の版でリードとメンバーができることは同じです。
 - **前の版に戻してからもう一度上げると、チームメンバーに変えた人も再びチーム管理者になります。** 最初に上げたときと同じ規則で移すためです。上げ直した後、チームごとにもう一度変えます。
-- **`Unassigned agents` チームのエージェントで「担当チーム」に共有したセッションは、そのチームを選んだ共有に変わります。** 引き続き見られる人は、[すべてのチームが同じルールに従う節](#모든-팀이-같은-규칙을-따르는-릴리스)の戻し方にあります。
+- **`Unassigned agents` チームのエージェントで「担当チーム」に共有したセッションは、そのチームを選んだ共有に変わります。** 引き続き見られる人は、[すべてのチームが同じルールに従う節](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)の戻し方にあります。
 - 最後の `DELETE` は、もう一度上げるときに migration を動かすためのものです。省いて上げ直すと、ロールは移りません。
 
 ```sql
@@ -1086,7 +1086,7 @@ GROUP BY a.id, a.name;
 
 - **crates.io、Maven Central、npm、PyPI などの公開レジストリを[許可アドレス](/agents/network-access)として使っていたなら、そのエージェントの設定で「パッケージレジストリ」をオンにします。** 公開レジストリのアドレスは、許可アドレスにあっても直接は開きません。
 - **外へ出るアドレスを絞ったなら、api で `raw.githubusercontent.com` の `443` を開けます。** 悪性パッケージの一覧を受け取る場所です。開けないと、リリースに入った一覧でブロックします。社内のアドレスに替えるには、api の `PACKAGE_ADVISORIES_URL` に書きます（[設定](/run-server/self-hosting/reference/configuration)）。
-- **egress proxy を上げたら、worker まで続けて上げます。** それまでは、前の image の worker で cargo、Maven、Gradle、uv、yarn 2 以上のインストールが拒否されます。
+- **egress proxy を上げたら、worker まで続けて上げます。** それまでは、前の image の worker で cargo、Maven、Gradle、uv、yarn 2 以上のインストールが拒否されます。上げた後も使えない場合は[パッケージツールが失敗するとき](/agents/web-reading#package-tools)を参照してください。
 - **古いツールは替えます。** uv は `0.13.13` 以上に上げます。yarn 1 は `npm install` か `bun install` に替えます。どちらも `yarn.lock` に書かれたバージョンを受け取ります。
 - `v0.6.21` に戻せます。戻すとこの検査は行いません。
 

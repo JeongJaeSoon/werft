@@ -178,7 +178,7 @@ outcome: "メトリクス名、label、集計基準を確認します"
 | `werft_model_call_records_dropped_total` | counter | なし | egress proxy が破棄したモデル呼び出しの記録の数。api が受け取れない間は 10,000 件まで置き、超えると破棄する。呼び出しと費用は変わらない |
 | `werft_model_call_days_unlike_total` | counter | なし | 日ごとに集計しておいた値が実際の呼び出しと合わず、直接数えた読み取りの数。画面の値は正しい。増え続けるなら、集計しておいた値は信頼できない |
 | `werft_api_db_connection_wait_seconds` | histogram | なし | api のリクエストが DB 接続を待った時間。延びるなら[プールの大きさ](/run-server/self-hosting/reference/database#api-풀의-크기)を見る |
-| `werft_malicious_packages_blocked_total` | counter | なし | [悪意があると知られているパッケージ](/run-server/self-hosting/explanation/isolation#malicious-packages)を取得しようとして拒否された数。どのパッケージかは失敗した `fetch_package` receipt にある |
+| `werft_malicious_packages_blocked_total` | counter | なし | [悪意があると知られているパッケージ](/agents/web-reading#malicious-packages)を取得しようとして拒否された数。どのパッケージかは失敗した `fetch_package` receipt にある |
 | `werft_conversation_topic_sessions_moved_total` | counter | なし | 前のターンと違う応答サーバーが受け持ち、エンジンを新しく始めたターンの数。答えは同じで、起動の時間が余分にかかる |
 
 <a id="otlp-이름" />
@@ -292,3 +292,8 @@ outcome: "メトリクス名、label、集計基準を確認します"
 | `other_checkpoint` | 今回復元するチェックポイントが印のものではない |
 | `attach_failed` | そのまま使ったあと追加リポジトリを取得できず、保存点から復元した |
 | `error` | 確認や整理に失敗した（worker ログの `worker.workspace.reuse_failed`） |
+
+## 次に読む [#다음에-읽을-곳]
+
+- [Kubernetes メトリクスの収集](/run-server/self-hosting/collect-metrics): Prometheus がメトリクスを読めるようにします
+- [ログと監視](/run-server/self-hosting/observability): アラートとログを確認します

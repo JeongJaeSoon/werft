@@ -113,7 +113,7 @@ Most data is never deleted by itself. Content is deleted in two ways: you turn o
 | Workspace volumes | Docker volume / PVC | `24`h `stopped`/`paused`, `14`d auto-closed | Scheduler | Session rules' workspace TTLs |
 | Process stdout logs | json-file / node log driver | On Docker, `50` MB × `5` files for each Compose service and session container (no limit on the trial LocalStack) | Rotation; a session container's logs are deleted with it | `x-logging` for Compose services, fixed for session containers, node driver on Kubernetes |
 
-- **`turns.message` and transcripts are the raw text, not masked.** Prompts, answers, and tool input and output are in them as they are. Events and logs have [masking rules](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림).
+- **`turns.message` and transcripts are the raw text, not masked.** Prompts, answers, and tool input and output are in them as they are. Events and logs have [masking rules](/run-server/self-hosting/observability#masking).
 - **Model call records hold no prompt, answer, or error text.** They hold only the model company's request ID and message ID, the ID of the session or conversation, token counts, and timings.
 - A model call whose usage was never reported counts as having spent the reserved amount, or an estimate from the request size. If the real usage arrives later, it is corrected. Nobody has to do anything.
 
@@ -257,3 +257,8 @@ kubectl -n werft wait --for=condition=Ready pod/ws-copy
 kubectl -n werft cp ws-copy:/workspace "./workspace-$SESSION_ID"
 kubectl -n werft delete pod ws-copy
 ```
+
+## Next steps [#다음에-읽을-곳]
+
+- [Backup and restore](/run-server/self-hosting/backup-and-restore): back up the bucket together with the database
+- [What is kept where](/run-server/self-hosting/data-locations): see at a glance where data stays

@@ -534,7 +534,7 @@ NetworkPolicy を自分で作ったか、API の egress を自分で制限した
 
 ## worker namespace の移動 [#worker-namespace-옮기기]
 
-worker namespace ができる前にインストールした release は、アップグレードしても worker を release namespace に置きます。別の namespace に移すには、値を 1 つ決めてアップグレードします。[分ける理由](/run-server/self-hosting/explanation/isolation#worker-namespace)は隔離のページにあります。
+worker namespace ができる前にインストールした release は、アップグレードしても worker を release namespace に置きます。別の namespace に移すには、値を 1 つ決めてアップグレードします。準備するものと、分けないときのリスクは [Kubernetes 設置の手順 4](/run-server/self-hosting/kubernetes#4-설치와-rollout)にあります。
 
 ```yaml
 worker:

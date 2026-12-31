@@ -210,7 +210,15 @@ migrate Job이 먼저 schema를 적용하고 api·egress-proxy·reconciler·sche
 
 새 설치는 worker를 `<release namespace>-workers`에 따로 둔다. release namespace 하나에 두려면 위 명령에 `--set worker.namespace.name=werft`(release namespace 이름)를 더한다. values 파일에는 점으로 이은 키가 아니라 `worker:` 아래 `namespace:` 아래 `name: werft`로 중첩해 적는다.
 
-이렇게 하면 scheduler Role이 release namespace의 Secret(master key 포함)과 Pod 로그를 읽고, Secret·Pod·PVC를 만들고 지울 수 있게 된다. 다른 ServiceAccount(IRSA 포함)로 Pod를 띄우고, 본체 Pod를 지우거나, 본체 라벨을 단 Pod로 본체 Service의 연결을 받을 수도 있다. 위험 목록은 [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)에 있다.
+- `imagePullSecrets`를 쓰면 같은 이름의 Secret을 worker namespace에도 만든다. chart는 복사하지 않는다.
+- chart는 release namespace의 Pod Security Admission 라벨을 worker namespace에 옮겨 단다. 다르게 하려면 `worker.namespace.podSecurity`로 정한다. 직접 만든 namespace(`worker.namespace.create: false`)에는 라벨도 직접 단다.
+- `helm template`으로 그리는 GitOps 설치는 `worker.namespace.name`을 직접 정한다. 비우면 release namespace를 쓰고, pull Secret 확인과 라벨 옮기기도 하지 않는다.
+- chart가 만든 worker namespace는 `helm uninstall` 뒤에도 남는다.
+- worker namespace에는 scheduler의 Role 말고 격리 확인을 돕는 hook의 Role이 있다. worker Pod에는 어느 token도 없고, hook의 token은 release namespace의 hook Pod에만 있다.
+  - `<fullname>-isolation-handoff`: 같은 이름의 ConfigMap 하나를 읽고 고친다. Secret과 Pod에는 닿지 않는다.
+  - `<fullname>-isolation-vm`(`worker.vm.runtimeClassName`을 채운 설치만): Job을 만들고, 격리 확인 Job을 읽고 지우며, Pod와 이벤트의 목록과 Pod 로그를 읽는다. Job 만들기는 이름으로 좁힐 수 없어서 이 namespace에 Pod를 띄울 수 있는 권한이다. hook이 성공하면 Role과 그 계정이 지워진다.
+
+release namespace 하나에 두면 scheduler Role이 release namespace의 Secret(master key 포함)과 Pod 로그를 읽고, Secret·Pod·PVC를 만들고 지울 수 있게 된다. 다른 ServiceAccount(IRSA 포함)로 Pod를 띄우고, 본체 Pod를 지우거나, 본체 라벨을 단 Pod로 본체 Service의 연결을 받을 수도 있다. 본체 Pod의 이미지를 바꾸거나, 그 namespace의 PVC를 지우거나 다른 Pod에 붙여 읽을 수도 있다. release namespace에서 worker 라벨을 단 Pod에도 egress proxy와 api로 가는 길이 열린다.
 
 2. migrate Job과 각 Deployment의 rollout 완료를 확인한다. `slack.enabled: false`면 반복문에서 `slack`을 빼고, release 이름에 `werft`가 없으면 `<release>-werft-…`로 바꾼다.
 
@@ -561,7 +569,7 @@ scheduler는 끝난 Job의 결과를 읽어 데이터베이스에 남긴다. 마
 
 3단계의 격리 확인 Job은 자기가 도는 노드의 kubelet 포트 `10250`과 ssh 포트 `22`에도 연결해 본다. 네트워크 플러그인에 따라 worker NetworkPolicy가 있어도 worker가 자기 노드 주소에 닿을 수 있기 때문이다. Kubernetes 문서도 [Pod가 도는 노드와 그 Pod 사이의 통신은 늘 허용된다](https://kubernetes.io/docs/concepts/services-networking/network-policies/)고 적는다.
 
-결과는 판정 줄 앞에 포트마다 한 줄씩 남고, 노드 주소는 적지 않는다. 이 줄은 판정과 Job의 종료 코드를 바꾸지 않고 설치·업그레이드도 막지 않으므로, 판정이 `isolated`여도 따로 읽는다. 다른 포트는 시험하지 않는다.
+결과는 판정 줄 앞에 포트마다 한 줄씩 남고, 노드 주소는 적지 않는다. 이 줄은 판정과 Job의 종료 코드를 바꾸지 않고 설치·업그레이드도 막지 않으므로, 판정이 `isolated`여도 따로 읽는다. 다른 포트는 시험하지 않는다. EKS에서는 아직 재지 않았다.
 
 | 줄 | 뜻 | 할 일 |
 | --- | --- | --- |

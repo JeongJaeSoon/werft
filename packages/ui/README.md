@@ -97,7 +97,7 @@ bun scripts/ui-pack-smoke.ts              # 빈 Vite+React 앱에 설치해 렌�
 키트 요소에 거는 preflight 대체 규칙은 `src/foundations/scoped-preflight.css` 한 곳에 있다. 빌드가 배포 `styles.css`에 넣는다.
 워크스페이스 `styles.css`는 import하지 않는다(콘솔은 Tailwind preflight를 쓴다).
 
-저장소 밖 앱에서 tarball을 설치해 쓰는 법은 문서 사이트의 [외부 앱에서 @werft-ai/ui 쓰기](../../apps/docs/content/docs/ui/package.mdx)에 있다.
+저장소 밖 앱에서는 저장소 루트에서 `bun run --cwd packages/ui build:package`와 `npm pack ./packages/ui/dist`로 만든 tarball을 `npm install`로 설치하고, 앱 진입점에서 `@werft-ai/ui/styles.css`를 한 번 import한다.
 
 ### 릴리스 절차
 

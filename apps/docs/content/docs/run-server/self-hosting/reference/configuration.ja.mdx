@@ -39,7 +39,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | GitHub Packages token スコープ確認先（`GET /user`） |
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | `github-npm` route の upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route の upstream |
-| `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/run-server/self-hosting/explanation/isolation#malicious-packages)） |
+| `PACKAGE_ADVISORIES_URL` | Werft リポジトリの `package-security-data` ブランチにあるファイル | `https` URL | 悪意があると知られているパッケージの一覧を取得するアドレス。そのファイルをそのまま置く社内のアドレスに変えるときに使う。空なら既定値で、オフにする値はない（[悪意があると知られているバージョン](/agents/web-reading#malicious-packages)） |
 
 - **前段に proxy があれば `CLIENT_IP_HEADER` を決める**: ソケットの相手がプライベートアドレスか loopback だと、ネットワークごとのログイン制限を飛ばします。ヘッダーに値が複数あれば、末尾の項目だけを信頼します。
 - **GitHub Packages のアドレス**: `GITHUB_PACKAGES_API_URL` を自分で決めると、プライベートアドレスと `http` も使えます。メタデータのアドレス、link-local のアドレス、リダイレクトは拒否します。
@@ -84,7 +84,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 | トレース: 1分間の最大受信量（worker ごと、`trace_ingest_bytes_per_minute`） | `33554432`（`32` MiB） | `1`–`1073741824` bytes | ウィンドウ終了まで `429` + `Retry-After` |
 | Web の投稿が Slack に届くのを待つ時間（`slack_input_hold_sec`） | `3600`（`1` 時間） | `1`–`86400` 秒 | 超過時に保留行を `failed(input_unplaced)` で終了 |
 | 作業中の返信の行き先を決める時間（`slack_task_reply_wait_sec`） | `30` | `0`–`3600` 秒 | 超過時に作業セッションへ直接転送 |
-| 新しいパッケージ版を待つ期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | npm、PyPI、RubyGems、Go、crates.io、Maven Central に適用。未満の版を一覧除外し `403` 拒否（[待たない版](/run-server/self-hosting/explanation/isolation#새-버전-대기-기간과-lockfile-보호)を除く）。`0` でも、悪意があると知られている版は拒否し、インストールの記録を残す。GitHub など、ほかの場所からの取得には適用されない |
+| 新しいパッケージ版を待つ期間（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | `7` | `0`–`3650` 日 | npm、PyPI、RubyGems、Go、crates.io、Maven Central に適用。未満の版を一覧除外し `403` 拒否（[待たない版](/agents/web-reading#package-wait)を除く）。`0` でも、悪意があると知られている版は拒否し、インストールの記録を残す。GitHub など、ほかの場所からの取得には適用されない |
 | park までの待ち時間（`pending_request_park_after_sec`、API 専用） | `300` | `1`–`604800` 秒 | 未応答ターンを park してスロット返却 |
 | park 後の有効期間（`parked_request_ttl_sec`、API 専用） | `604800`（`7` 日） | `1`–`604800` 秒 | 期限切れで要求終了、セッションは `paused` 維持 |
 | Slack イベント全体（`slack_events_global_per_minute`、API 専用） | `1000` | `1`–`100000`/分 | `429 RATE_LIMITED` + `Retry-After` |
@@ -103,7 +103,7 @@ outcome: "入力形式と範囲と反映タイミングを調べる"
 
 ## scheduler・worker コンテナ・egress 設定 [#schedulerworker-컨테이너egress-설정]
 
-scheduler が worker コンテナを作るときに読みます。user、パス、tmpfs のサイズ、credential ポートを変えると、動いている worker が入れ替わります。メモリは[容量計画](/run-server/self-hosting/capacity)を見て決めます。
+scheduler が worker コンテナを作るときに読みます。user、パス、tmpfs のサイズ、credential ポートを変えると、動いている worker が入れ替わります（[交代の方法](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)）。メモリは[容量計画](/run-server/self-hosting/capacity)を見て決めます。
 
 | 変数 | 既定値 | 単位・説明 |
 | --- | --- | --- |
@@ -171,7 +171,8 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 
 - **設置のアドレスに解決されるリクエストは拒否する**: モデル、MCP サーバー、許可アドレスが設置自身のアドレスに解決されると、`address_not_allowed` で遮断します。
 - **設置のアドレスがまだ分からない間は拒否する**: 公開アドレスは `503 installation_hosts_pending`、内部網のアドレスは `503 installation_hosts_unavailable` で拒否します。Compose で DB のアドレスを読めないときの準備は [DB リファレンス](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)にあります。
-- **デプロイが入れる値**: Compose と chart は、自身の構成要素の host を `INSTALLATION_COMPONENT_HOSTS` と `INSTALLATION_REPORTING_HOSTS` で渡します。手で変えません。
+- **デプロイが入れる値**: Compose と chart は、自身の構成要素の host を `INSTALLATION_COMPONENT_HOSTS` と `INSTALLATION_REPORTING_HOSTS` で、worker が使う proxy のアドレスを `EXECUTION_EGRESS_PROXY_URL`（Compose は `http://egress-proxy:3128`）で渡します。`KUBERNETES_SERVICE_HOST` はクラスターが入れます。手で変えません。
+- **egress proxy のメモリ**: proxy が `503` とともに `proxy is at its connection limit` や `too many request bytes in flight` を返したら、proxy のメモリを増やします。既定は `5120` MiB で、約 `4050` MiB より少ないと起動時に警告が残ります。前者の文は、ログ `Egress proxy listening` の `connections_from` が `open_files` なら、メモリではなくオープンファイルの上限を増やします。
 
 ## Kubernetes env と values [#kubernetes-env와-values]
 
@@ -197,7 +198,7 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | クラスタの既定 | docker ディスクの StorageClass |
 | `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 枠の memory requests・limits（MiB） |
 | `EXECUTION_K8S_DOCKER_CPUS` | `1` | docker 枠の CPU requests・limits |
-| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`・`standard`・`highest` のみ許可；api と scheduler が読む（values `worker.lowestIsolation`）。worker を起動する最低レベル。これより低いエージェントはこのレベルで起動し、このレベルの runtime がなければセッションは待つ。これより低いレベルへの変更は `isolation_level_below_lowest` で拒否（[隔離](/run-server/self-hosting/explanation/isolation)） |
+| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`・`standard`・`highest` のみ許可；api と scheduler が読む（values `worker.lowestIsolation`）。worker を起動する最低レベル。これより低いエージェントはこのレベルで起動し、このレベルの runtime がなければセッションは待つ。これより低いレベルへの変更は `isolation_level_below_lowest` で拒否（[レベルを選ぶ](/run-server/self-hosting/explanation/isolation#levels)） |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`・`false` のみ許可；`true` で worker Pod に `hostUsers: false`（values `worker.userNamespace`、[user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)） |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage の requests・limits（MiB） |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`・`false` のみ許可；ストレージ強制の運用者宣言（[ストレージ](/run-server/self-hosting/reference/storage)） |
@@ -213,7 +214,7 @@ Werft が自分で遮断するのは、自身の構成要素のアドレスだ�
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | なし | 常に `kubernetes`。`api.extraEnv`・`scheduler.extraEnv`・`config.limits` に書くとレンダリングを拒否 |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 空なら未設定 |
-| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 空なら新規設置は `<release namespace>-workers`、この設定より前の設置は release namespace。release namespace の名前をそのまま指定すると分けずに 1 つの namespace に置く（`worker.namespace.create` は使われず、scheduler Role が release namespace の Secret と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになる。リスクの一覧は isolation の該当節を参照）（[worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)） |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 空なら新規設置は `<release namespace>-workers`、この設定より前の設置は release namespace。release namespace の名前をそのまま指定すると分けずに 1 つの namespace に置く（`worker.namespace.create` は使われず、scheduler Role が release namespace の Secret と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになる。ほかのリスクと準備するものは [Kubernetes 設置の手順 4](/run-server/self-hosting/kubernetes#4-설치와-rollout)にある） |
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 制御領域 Pod にも適用。同じ名前の Secret が worker namespace にも必要 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR`・`TOLERATIONS` | `worker.nodeSelector`・`worker.tolerations` | JSON シリアライズ |
 | `WORKER_IMAGE`・`WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 必須 |
@@ -368,3 +369,8 @@ usage がない応答や途中で切れた応答は、多めに見積もって `
 - **何も取り込まない場合**: リポジトリの git host が loopback や設置自身のアドレスに解決されるか、名前が解決されない場合です。
 - **空の設置の最初のデプロイ**: `SETTINGS_DOCUMENT` の設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）を一度だけ適用します。その後はコンソールで変えます。
 - **もう使わない値**: `PLATFORM_CONFIG_DIR`、`PLATFORM_LEGACY_CONFIG_DIR`、`SESSION_CATALOG_JSON`、`SLACK_API_URL`、`SLACK_EVENTS_PUBLIC_URL` は読みません。
+
+## 次に読む [#다음에-읽을-곳]
+
+- [容量を増やす・減らす](/run-server/self-hosting/capacity): worker の数とメモリを決めます
+- [モデルの接続](/run-server/self-hosting/model-connections): モデルのアドレス、キー、単価を入れます

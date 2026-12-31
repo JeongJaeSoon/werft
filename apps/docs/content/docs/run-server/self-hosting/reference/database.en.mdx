@@ -174,3 +174,8 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_cata
 **Never give these two rights to the role the API connects as.** If that role is not the function's owner, give it only the right to execute: `GRANT EXECUTE ON FUNCTION public.installation_database_network_files() TO werft_api;` Check this right again after changing the owner.
 
 `EGRESS_PRIVATE_DENY_HOSTS` takes single addresses only. If the database server answers for a whole range of addresses, block the range with a firewall or a network policy.
+
+## Next steps [#다음에-읽을-곳]
+
+- [Find what makes the database slow](/run-server/self-hosting/diagnose-database): find slow statements and locks
+- [Backup and restore](/run-server/self-hosting/backup-and-restore): back up the database and the bucket together

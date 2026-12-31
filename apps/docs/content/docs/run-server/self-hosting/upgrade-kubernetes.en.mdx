@@ -534,7 +534,7 @@ Upgrade an install older than `v0.6.21` to `v0.6.21` first. The steps are in [th
 
 ## Move the worker namespace [#worker-namespace-옮기기]
 
-A release installed before there was a worker namespace keeps its workers in the release namespace after an upgrade. To move them to a namespace of their own, set one value and upgrade. The isolation page says [why to separate them](/run-server/self-hosting/explanation/isolation#worker-namespace).
+A release installed before there was a worker namespace keeps its workers in the release namespace after an upgrade. To move them to a namespace of their own, set one value and upgrade. What to prepare, and the risks of not separating them, are in [step 4 of the Kubernetes installation](/run-server/self-hosting/kubernetes#4-설치와-rollout).
 
 ```yaml
 worker:
