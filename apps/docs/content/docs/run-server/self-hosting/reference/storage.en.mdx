@@ -31,7 +31,7 @@ kubectl -n werft exec <worker-pod> -- df -i /workspace
 ```
 
 - **Check whether your Kubernetes StorageClass enforces size.** kind's `local-path` does not. Set `worker.workspace.enforcedByStorage: true` (default `false`) only when you have confirmed that every PVC does.
-- **Change `worker.workspace.quotaMb` only when no session is unfinished.** If the size differs from an existing PVC, its worker does not start. After a change on a single server, follow [Migrate workspaces](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전).
+- **Change `worker.workspace.quotaMb` only when no session is unfinished.** If the size differs from an existing PVC, its worker does not start. After a change on a single server, follow [Migrate workspaces](/run-server/self-hosting/single-server#1-기존-workspace-이전).
 - **A single server without XFS refuses to start.** To run without kernel enforcement, set `EXECUTION_WORKSPACE_QUOTA=off`. The worker then measures periodically and stops a turn that goes over.
 - **Raising the checkpoint limit alone changes nothing.** The limit (`checkpoint_workspace_limit_bytes`, default `10` GiB) is larger than the session disk (default `4096` MiB), so the disk fills first. Grow the disk too.
 - **Leave room for a restore.** The disk must be larger than twice the repository history plus the working files and `256` MiB. With less, a checkpoint saves but cannot be restored.
