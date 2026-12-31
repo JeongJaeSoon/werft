@@ -1009,7 +1009,18 @@ const taskSecret = () =>
 const tasks = () => createPostgresConversationTasks(db, taskSecret());
 const routes = () => createPostgresConversationRoutes(db, taskSecret());
 
+const always = test;
+/** In place of `test`: the case is another kind's to try. */
+const untried = Object.assign(() => {}, {
+  each: () => () => {},
+}) as unknown as typeof test;
+
 describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
+  // The workspace's stop is read where the agent's is (emergency-stop-hold.ts)
+  // and ends the same things by calls of its own, one case for each of those.
+  const test = kind === "the workspace" ? untried : always;
+  // What no stop has a part in.
+  const once = kind === "the agent" ? always : untried;
   let halt: { stop(): Promise<void>; end(): Promise<void> };
 
   /** The stop of `target`, by an owner of its workspace. */
@@ -1066,7 +1077,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     await nothingGoesOut();
   });
 
-  test.each(["before it", "as it comes"])(
+  always.each(["before it", "as it comes"])(
     "lets go of an answer whose work threw %s, which holds back no later post of its thread",
     async (when) => {
       await queueAnswer(await answered());
@@ -1208,7 +1219,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     ).rows[0]?.n;
 
   describe.each(["propose_task", "propose_routine"])("%s", (decision) => {
-    test("its card goes out when nothing is stopped", async () => {
+    once("its card goes out when nothing is stopped", async () => {
       expect(await postOf(await proposing(decision))).toBe("enqueued");
       expect(await toSend()).toHaveLength(1);
       expect(await opened()).toBe(1);
@@ -1345,7 +1356,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
   const cancelledLine = () =>
     SLACK_NOTICE_MESSAGES.ja[CANCELLED[kind] ?? "taskFailed"];
 
-  test.each(Object.keys(STOPS))(
+  always.each(Object.keys(STOPS))(
     "the line of a task it cancelled, not sent yet, goes out once as written while a later stop of %s holds",
     async (next) => {
       const turnId = await asked("spawn_task");
@@ -1615,7 +1626,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     (channel) => {
       const home = channel === "the home";
 
-      test("goes up when nothing is stopped", async () => {
+      once("goes up when nothing is stopped", async () => {
         await lookedAround({ home });
         await lookAroundCards();
         expect(await toSend()).toEqual(["look_around_proposal"]);
@@ -1663,7 +1674,7 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     },
   );
 
-  test("lets go of what a look-around still running proposed", async () => {
+  always("lets go of what a look-around still running proposed", async () => {
     const runId = await lookedAround({ state: "open" });
     await halt.stop();
     await halt.end();
@@ -1675,64 +1686,68 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     expect(await toSend()).toEqual([]);
   });
 
-  test("leaves what is said elsewhere", async () => {
-    const elsewhere = { workspaceId, agentId, bindingId };
-    if (kind === "the workspace") elsewhere.workspaceId = randomUUID();
-    if (kind === "the agent") {
-      elsewhere.agentId = randomUUID();
-      await fixtureAgent(db, {
-        id: elsewhere.agentId,
-        workspaceId,
-        managingTeamId: randomUUID(),
-        slug: "other",
-        name: "other",
-        status: "active",
-      });
-    }
-    if (kind === "the channel") {
-      elsewhere.bindingId = randomUUID();
-      await client.query(
-        `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+  always(
+    "leaves what is said elsewhere",
+    async () => {
+      const elsewhere = { workspaceId, agentId, bindingId };
+      if (kind === "the workspace") elsewhere.workspaceId = randomUUID();
+      if (kind === "the agent") {
+        elsewhere.agentId = randomUUID();
+        await fixtureAgent(db, {
+          id: elsewhere.agentId,
+          workspaceId,
+          managingTeamId: randomUUID(),
+          slug: "other",
+          name: "other",
+          status: "active",
+        });
+      }
+      if (kind === "the channel") {
+        elsewhere.bindingId = randomUUID();
+        await client.query(
+          `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
           installation_id, external_surface_id, surface_kind, mode, listen,
           ceiling_actions, ceiling_disclosure, status, external_shared_at)
          VALUES ($1, $2, $3, 'slack', $4, 'C0OTHER', 'public_channel', 'on',
           'free', '{}', 'full', 'ready', now())`,
-        [elsewhere.bindingId, workspaceId, agentId, installationId],
-      );
-    }
-    const other = await haltOf(elsewhere);
-    await diedBeforeAnswering("is it down?");
-    const unwritten = await answered("deploy?");
-    await queueAnswer(await answered("and the changelog?"));
-    const spawning = await asked("spawn_task");
-    const routing = await asked("route_to_task");
-    await lookedAround();
-    await posted("who is on call?");
-    await posted("where is the doc?", { overheard: true });
+          [elsewhere.bindingId, workspaceId, agentId, installationId],
+        );
+      }
+      const other = await haltOf(elsewhere);
+      await diedBeforeAnswering("is it down?");
+      const unwritten = await answered("deploy?");
+      await queueAnswer(await answered("and the changelog?"));
+      const spawning = await asked("spawn_task");
+      const routing = await asked("route_to_task");
+      await lookedAround();
+      await posted("who is on call?");
+      await posted("where is the doc?", { overheard: true });
 
-    await other.stop();
+      await other.stop();
 
-    expect(await tasks().pending(spawning)).toMatchObject({ stopped: false });
-    expect(await routes().pending(routing)).toMatchObject({ stopped: false });
-    await lookAroundCards();
-    expect(await toSend()).toEqual([
-      "conversation_reply",
-      "look_around_proposal",
-    ]);
+      expect(await tasks().pending(spawning)).toMatchObject({ stopped: false });
+      expect(await routes().pending(routing)).toMatchObject({ stopped: false });
+      await lookAroundCards();
+      expect(await toSend()).toEqual([
+        "conversation_reply",
+        "look_around_proposal",
+      ]);
 
-    const kept = ["is it down?", "where is the doc?", "who is on call?"];
-    expect((await heldTexts()).sort()).toEqual(kept);
-    expect(
-      (await judgments()).filter((row) => row.answer_resume !== null),
-    ).toEqual([]);
-    expect(await postOf(unwritten)).toBe("enqueued");
-    expect(await toSend()).toEqual(["conversation_reply"]);
-    const server = serverOf();
-    server.ahead = ANSWER_START_MS + SEC;
-    await server.pass();
-    await server.pass();
-    expect(server.turns.map((turn) => turn.body).sort()).toEqual(kept);
-  }, 15_000);
+      const kept = ["is it down?", "where is the doc?", "who is on call?"];
+      expect((await heldTexts()).sort()).toEqual(kept);
+      expect(
+        (await judgments()).filter((row) => row.answer_resume !== null),
+      ).toEqual([]);
+      expect(await postOf(unwritten)).toBe("enqueued");
+      expect(await toSend()).toEqual(["conversation_reply"]);
+      const server = serverOf();
+      server.ahead = ANSWER_START_MS + SEC;
+      await server.pass();
+      await server.pass();
+      expect(server.turns.map((turn) => turn.body).sort()).toEqual(kept);
+    },
+    15_000,
+  );
 
   test("lets go of an answer Slack never confirmed", async () => {
     const claim = await sending();
@@ -1789,25 +1804,28 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     },
   );
 
-  test("lets go of an answer decided on and not started, and answers what is posted after it", async () => {
-    const { server } = await diedBeforeAnswering("deploy?");
-    await halt.stop();
-    expect(await heldTexts()).toEqual([]);
-    server.ahead = ANSWER_START_MS + SEC;
-    await server.pass();
-    await halt.end();
-    await server.pass();
-    expect(server.read).toEqual([]);
-    expect(server.turns).toEqual([]);
-    expect(await judgments()).toMatchObject([
-      { answer: "not_started", answer_resume: "stopped", due: false },
-    ]);
-    // The thread's topic went with its last post, as the receive path finds.
-    topicId = await topicOf(threadTs);
-    await posted("and now?");
-    await server.pass();
-    expect(server.turns.map((turn) => turn.body)).toEqual(["and now?"]);
-  });
+  always(
+    "lets go of an answer decided on and not started, and answers what is posted after it",
+    async () => {
+      const { server } = await diedBeforeAnswering("deploy?");
+      await halt.stop();
+      expect(await heldTexts()).toEqual([]);
+      server.ahead = ANSWER_START_MS + SEC;
+      await server.pass();
+      await halt.end();
+      await server.pass();
+      expect(server.read).toEqual([]);
+      expect(server.turns).toEqual([]);
+      expect(await judgments()).toMatchObject([
+        { answer: "not_started", answer_resume: "stopped", due: false },
+      ]);
+      // The thread's topic went with its last post, as the receive path finds.
+      topicId = await topicOf(threadTs);
+      await posted("and now?");
+      await server.pass();
+      expect(server.turns.map((turn) => turn.body)).toEqual(["and now?"]);
+    },
+  );
 
   test("lets go of an answer to a reply whose judgment could not be read", async () => {
     await agentCalledInThread();
@@ -1886,22 +1904,25 @@ describe.each(Object.keys(STOPS))("an emergency stop of %s", (kind) => {
     expect(server.turns.map((turn) => turn.body)).toEqual(["and now?"]);
   });
 
-  test("lets go of an overheard post being judged as it is stopped and turned on again", async () => {
-    await posted("where is the doc?", { overheard: true });
-    const server = serverOf();
-    server.ahead = 20 * SEC;
-    server.judging = async () => {
-      await halt.stop();
-      await halt.end();
-    };
-    await server.pass();
-    server.judging = undefined;
-    server.ahead = 30 * MIN;
-    await server.pass();
-    expect(server.read).toEqual([["where is the doc?"]]);
-    expect(server.turns).toEqual([]);
-    expect(await judgments()).toEqual([]);
-  });
+  always(
+    "lets go of an overheard post being judged as it is stopped and turned on again",
+    async () => {
+      await posted("where is the doc?", { overheard: true });
+      const server = serverOf();
+      server.ahead = 20 * SEC;
+      server.judging = async () => {
+        await halt.stop();
+        await halt.end();
+      };
+      await server.pass();
+      server.judging = undefined;
+      server.ahead = 30 * MIN;
+      await server.pass();
+      expect(server.read).toEqual([["where is the doc?"]]);
+      expect(server.turns).toEqual([]);
+      expect(await judgments()).toEqual([]);
+    },
+  );
 
   test("holds no overheard post whose receipt was under way as it was stopped", async () => {
     await halt.stop();
