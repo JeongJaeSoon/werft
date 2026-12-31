@@ -1,3 +1,15 @@
 ### 재개하다 실패해 멈춘 세션을 이어 가는 릴리스
 
 다시 시작하다 되살리지 못해 "복구 필요"로 멈춘 세션이 있는 설치만 할 일이 있다. `v0.9.0`까지는 이런 세션에 **되살리기 다시 시도**가 나오지 않고, 이 판부터 나온다. 올리기 전에는 **새로 시작**을 누르지 말고 그대로 두고, 올린 뒤에 까닭을 고치고 **되살리기 다시 시도**를 누른다. `vPREVIOUS`로 되돌릴 수 있다. 자세한 것은 [단일 서버 업그레이드의 해당 절](/run-server/self-hosting/upgrade-compose#재개하다-실패해-멈춘-세션을-이어-가는-릴리스)을 본다.
+
+되돌렸다가 다시 올린 설치는 `2`단계(worker 교체)까지 마치고, 서버와 worker가 모두 새 판인 것을 확인한 뒤에 **되살리기 다시 시도**를 누른다.
+
+```bash
+for d in api egress-proxy reconciler scheduler; do
+  kubectl -n werft rollout status deploy/werft-$d --timeout=600s
+done
+kubectl -n werft get deploy -o wide
+kubectl -n werft get deploy werft-scheduler -o jsonpath='{range .spec.template.spec.containers[?(@.name=="scheduler")].env[*]}{.name}={.value}{"\n"}{end}' | grep -E '^WORKER_IMAGES?='
+```
+
+`IMAGES` 열의 서버 이미지가 올린 판의 이미지여야 하고, `WORKER_IMAGE`나 `WORKER_IMAGES`에 올린 판의 worker 이미지가 있어야 한다. 게시 이미지의 digest는 [릴리스 manifest](/run-server/self-hosting/reference/packages#릴리스-manifest-읽기)에서 읽는다. 확인하기 전에 이미 눌렀으면, 확인한 뒤 그 세션에 메시지를 다시 보내면 이어진다.
