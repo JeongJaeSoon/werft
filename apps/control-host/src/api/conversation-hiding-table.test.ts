@@ -14,8 +14,12 @@ import {
   createPostgresConversationHiding,
   type Database,
 } from "@werft-ai/db";
-import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
+  fixtureTeam,
+  joinFixtureTeam,
+} from "@werft-ai/db/testing/fixture-team";
+import {
+  aloneInThread,
   copyOf,
   HIDING_CHANNEL,
   HIDING_TEAM,
@@ -25,6 +29,8 @@ import {
   hidingTeamTalk,
   hidingThread,
   hidingWorld,
+  openedSession,
+  shareWith,
 } from "@werft-ai/db/testing/hiding";
 import { idOf, person } from "@werft-ai/db/testing/people";
 import {
@@ -74,6 +80,9 @@ let app: ReturnType<typeof createApiApp>;
 let headersOf: Record<Who, Record<string, string>>;
 let signIn: (caller: Caller, role: WorkspaceRole) => Record<string, string>;
 let threads = 0;
+/** "a member" and "another owner". */
+let colleague: Caller;
+let outside: Caller;
 
 /** They linked their Slack account, which is no guest's. */
 async function link(caller: Caller) {
@@ -137,6 +146,8 @@ beforeAll(async () => {
     await person(db, workspaceId, "member"),
     await person(db, workspaceId, "owner"),
   ];
+  colleague = other;
+  outside = await person(db, workspaceId, "owner");
   await joinFixtureTeam(db, workspaceId, idOf(lead));
   await joinFixtureTeam(db, workspaceId, idOf(teammate), "member");
   for (const one of [world.member, world.admin, world.primaryOwner, other]) {
@@ -191,7 +202,7 @@ beforeAll(async () => {
     "the agent's manager": signIn(lead, "member"),
     "a member of its team": signIn(teammate, "member"),
     "an owner": signIn(world.admin, "owner"),
-    "another owner": signIn(await person(db, workspaceId, "owner"), "owner"),
+    "another owner": signIn(outside, "owner"),
     "the primary owner": signIn(world.primaryOwner, "owner"),
     "an owner's key": await keyOf("personal"),
     "the agent's key": await keyOf("agent"),
@@ -253,15 +264,13 @@ const erase = (
   why: object = { reason: "requested" },
 ) => send(who, "POST", DELETIONS, { conversation: id, ...why });
 
-const newThread = (channelId: string = HIDING_CHANNEL) => {
+const newThread = async (channelId: string = HIDING_CHANNEL) => {
   threads += 1;
-  return hidingThread(
-    db,
-    world,
-    `${1_700_000_000 + threads}.000100`,
-    world.member,
-    channelId,
-  );
+  const threadTs = `${1_700_000_000 + threads}.000100`;
+  return {
+    threadTs,
+    ...(await hidingThread(db, world, threadTs, world.member, channelId)),
+  };
 };
 
 /** What the menu offers, and what the server does when asked all the same. */
@@ -387,6 +396,84 @@ describe("who hides and who deletes", () => {
     },
   );
 
+  /** A session the person opened on the web, shown to who is chosen. */
+  const shared = async (chosen: Parameters<typeof shareWith>[2]) => {
+    const sessionId = await openedSession(db, world, world.member, null);
+    await shareWith(db, sessionId, chosen);
+    return { sessionId };
+  };
+  const NO_OWNER_SEES = "menu: none, hide: conversation_unseen, delete: ok";
+
+  test("a session shared with people chosen for it, none of them an owner", async () => {
+    expect(await table(() => shared({ people: [colleague] }))).toEqual({
+      "the person": SEEING_MEMBER,
+      ...MEMBERS(UNSEEN_MEMBER),
+      "a member": SEEING_MEMBER,
+      ...OWNERS(NO_OWNER_SEES),
+      ...KEYS,
+    });
+  });
+
+  test("a session shared with a team no owner is in", async () => {
+    const teamId = await fixtureTeam(db, world.workspaceId);
+    expect(await table(() => shared({ teamId }))).toEqual({
+      "the person": SEEING_MEMBER,
+      ...MEMBERS(SEEING_MEMBER),
+      "a member": UNSEEN_MEMBER,
+      ...OWNERS(NO_OWNER_SEES),
+      ...KEYS,
+    });
+  });
+
+  test("a session shared with people chosen for it, an owner among them", async () => {
+    const people = [colleague, world.admin];
+    expect(await table(() => shared({ people }))).toEqual({
+      "the person": SEEING_MEMBER,
+      ...MEMBERS(UNSEEN_MEMBER),
+      "a member": SEEING_MEMBER,
+      ...OWNERS(
+        "menu: none, hide: conversation_unseen, delete: owner_in_share",
+      ),
+      "an owner": "menu: hide+delete, hide: ok, delete: ok",
+      ...KEYS,
+    });
+  });
+
+  /** A session `by` alone sees, opened from a thread of the channel. */
+  const alone = async (by: Caller, channelId: string = HIDING_CHANNEL) => {
+    const { threadTs } = await newThread(channelId);
+    return {
+      sessionId: await aloneInThread(db, world, by, threadTs, channelId),
+    };
+  };
+
+  test("a session its person alone sees, opened from a channel's thread everybody sees", async () => {
+    for (const who of ["an owner", "the primary owner"] as const) {
+      expect(await may(headersOf[who], () => alone(world.member))).toMatch(
+        /hide: ok, delete: ok$/,
+      );
+    }
+    expect(
+      await may(headersOf["the person"], () => alone(world.member)),
+    ).toMatch(/hide: role, delete: role$/);
+  });
+
+  test.each([
+    ["an owner is in", "owned", "owner_in_channel"],
+    ["no owner is in", "ownerless", "ok"],
+  ] as const)(
+    "a session an owner alone sees, opened from a thread they no longer see of a private channel %s",
+    async (_, name, deleted) => {
+      for (const by of [outside, world.member]) {
+        expect(
+          await may(headersOf["another owner"], () =>
+            alone(by, CHANNELS[name]),
+          ),
+        ).toMatch(new RegExp(`hide: conversation_unseen, delete: ${deleted}$`));
+      }
+    },
+  );
+
   test("the talk of a team that no longer manages the agent, whatever they see of the sessions it opened", async () => {
     const [team] = await db
       .insert(schema.memberTeams)
@@ -419,6 +506,7 @@ describe("who hides and who deletes", () => {
       hide_refusal: "conversation_unseen",
       delete_refusal: null,
       justification_required: false,
+      already_hidden: false,
       conversation: null,
     });
     const booked = hiddenConversationSchema.parse(
@@ -648,6 +736,31 @@ describe("an owner who deletes what they do not see", () => {
       expect(text).not.toContain(NAMES.who);
       expect(text).not.toContain(idOf(world.member));
     }
+  });
+
+  test("is not told who had hidden it, and who hid it is", async () => {
+    const { sessionId } = await hidingDm(db, world);
+    const person = headersOf["the person"];
+    expect(await answerOf(await hide(person, sessionId))).toBe("ok");
+    const owner = headersOf["an owner"];
+    const text = await (await erase(owner, sessionId)).text();
+    const { id } = hiddenConversationSchema.parse(JSON.parse(text));
+    const primary = headersOf["the primary owner"];
+    for (const told of [
+      text,
+      await (await send(owner, "GET", `${HIDDEN}/${id}`)).text(),
+      await (await send(owner, "GET", `${HIDDEN}?limit=100`)).text(),
+      await (await send(primary, "GET", `${HIDDEN}/${id}`)).text(),
+    ]) {
+      const parsed = JSON.parse(told) as {
+        items?: { id: string; hidden_by_user_id: string | null }[];
+        hidden_by_user_id?: string | null;
+      };
+      const row = parsed.items?.find((item) => item.id === id) ?? parsed;
+      expect(row).toHaveProperty("hidden_by_user_id", null);
+    }
+    const own = await (await send(person, "GET", `${HIDDEN}/${id}`)).json();
+    expect(own).toHaveProperty("hidden_by_user_id", idOf(world.member));
   });
 
   test("calls it off, as another owner with its link does, and one with neither does not", async () => {

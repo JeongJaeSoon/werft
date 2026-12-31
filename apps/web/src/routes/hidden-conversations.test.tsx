@@ -342,6 +342,8 @@ describe("숨긴 대화 목록", () => {
     const user = await setupUser();
     await user.click(await button("되살리기"));
     const dialog = within(await screen.findByRole("dialog"));
+    dialog.getByText(/^숨긴 시각: /);
+    expect(dialog.queryByText(/^숨긴 사람: /)).toBeNull();
     const restore = dialog.getByRole("button", { name: "되살리기" });
     expect(await whyNot(user, restore)).toBe("사유를 적으세요.");
     dialog.getByText(/대화의 내용은 옮겨 적지 마세요\.$/);
@@ -443,6 +445,9 @@ describe("삭제하기 전 안내", () => {
     screen.getByText("여기서 나온 세션의 내용과 파일");
     screen.getByText("이어 간 세션은 볼 수 없는 것도 함께 삭제됩니다.");
     screen.getByText("스레드는 남습니다. 스레드는 따로 숨기거나 삭제하세요.");
+    screen.getByText(
+      "Slack 스레드에서 열린 세션이라면 그 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다.",
+    );
     screen.getByText(/^볼 수 없는 대화라 결과를 확인하지 못한 일이 있는지/);
     await button("기억 보기");
     await button("7일 뒤 삭제");
@@ -475,6 +480,42 @@ describe("삭제하기 전 안내", () => {
       expect(screen.queryByText(/^스레드는 남습니다\./)).toBeNull();
       cleanup();
     }
+  });
+
+  test.each([
+    ["channel", true],
+    ["private_channel", true],
+    ["dm", false],
+    ["web", false],
+  ] as const)(
+    "스레드에서 열린 세션이면 스레드 전체와 거기서 열린 세션이 모두 삭제된다고 말한다(%s: %p)",
+    async (kind, says) => {
+      const conversation = conversationOf({
+        place: { kind, channel_name: null, thread_url: null },
+      });
+      renderAt(
+        deletionOf(conversation.session_id as string),
+        shownServer(OWNER, conversation),
+      );
+      await screen.findByText("세션 1개의 내용과 파일");
+      expect(
+        screen.queryByText(
+          "이 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다. 나만 보기 세션도 포함합니다.",
+        ) !== null,
+      ).toBe(says);
+    },
+  );
+
+  test("다른 대화와 함께 이미 숨긴 대화는 삭제만 할 수 있다", async () => {
+    const conversation = conversationOf();
+    renderAt(
+      deletionOf(conversation.session_id as string),
+      shownServer(OWNER, conversation, { already_hidden: true }),
+    );
+    await button("7일 뒤 삭제");
+    expect(
+      screen.queryByRole("button", { name: "삭제하지 않고 숨기기" }),
+    ).toBeNull();
   });
 
   test("삭제하는 대신 숨길 수 있다", async () => {
@@ -528,6 +569,7 @@ describe("삭제하기 전 안내", () => {
 
   test.each([
     ["owner_in_channel", /^이 비공개 채널에는 오너가 있습니다\./],
+    ["owner_in_share", /^이 세션을 볼 수 있는 오너가 있습니다\./],
     ["channel_unknown", /채널에 앱을 다시 초대한 뒤 해 보세요\.$/],
     ["primary_owner_only", /^프라이머리 오너만/],
   ] as const satisfies readonly (readonly [HidingRefusalReason, RegExp])[])(
@@ -740,7 +782,10 @@ describe("숨긴 한 대화", () => {
       [...document.querySelectorAll("dt")].map(
         ({ textContent }) => textContent,
       ),
-    ).toEqual(["세션 ID", "숨긴 사람·시각"]);
+    ).toEqual(["세션 ID", "숨긴 시각"]);
+    expect(screen.getByRole("main").textContent).not.toMatch(
+      /최민서|이준우|백업/,
+    );
     expect(
       screen.queryByRole("link", { name: "감사 보기에서 열람" }),
     ).toBeNull();

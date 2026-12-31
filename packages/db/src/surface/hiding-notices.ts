@@ -174,7 +174,10 @@ export async function tellOfBooking(
         place: placeWord(place, found.inTeamTalk),
         short_id: found.nameId.slice(0, 8),
         hidden_id: hiddenId,
-        reason: booking.reason,
+        // Who asked is never told.
+        requester_name: null,
+        reason: booking.reason ?? "other",
+        reason_written: booking.reason === null,
         delete_after,
       },
     });

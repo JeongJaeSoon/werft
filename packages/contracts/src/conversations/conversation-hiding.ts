@@ -84,6 +84,8 @@ export const HIDING_REFUSAL_VALUES = [
   "conversation_unseen",
   /** An owner is in its private channel, who deletes it. */
   "owner_in_channel",
+  /** The session is shared with chosen people, an owner among them, who deletes it. */
+  "owner_in_share",
   /** Slack did not say who is in its private channel. */
   "channel_unknown",
 ] as const;
@@ -100,6 +102,11 @@ export const previewConversationHidingResponseSchema = z.discriminatedUnion(
         delete_refusal: z.enum(HIDING_REFUSAL_VALUES).nullable().optional(),
         /** Either takes a `justification`: the person it was with has left. */
         justification_required: z.boolean().optional(),
+        /**
+         * It is hidden already, with a conversation it went on from, and may
+         * still be deleted alone; absent from an older server.
+         */
+        already_hidden: z.boolean().optional(),
         /** Null for one the caller may not see. */
         conversation: hidingConversationSchema.nullable(),
       })
@@ -113,7 +120,10 @@ export const hiddenConversationSchema = z
     id: z.uuid(),
     state: z.enum(HIDDEN_CONVERSATION_STATE_VALUES),
     hidden_at: timestampSchema,
-    /** Null for one hidden again after a restore from a backup. */
+    /**
+     * Null for one hidden again after a restore from a backup, and for one the
+     * caller may not see.
+     */
     hidden_by_user_id: userIdSchema.nullable(),
     delete_reason: z.enum(CONVERSATION_DELETE_REASON_VALUES).nullable(),
     /** The owner who booked its deletion; absent from an older server. */

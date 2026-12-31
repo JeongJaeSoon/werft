@@ -1285,9 +1285,17 @@ export function createPostgresSessionReader(
           null,
         // One a newer build wrote reads as none.
         channel: knownSurface(row.channel),
-        slack_permalink: firstTurnOf(row)?.slackMessage?.permalink ?? null,
+        ...(untold?.places.has(row.id)
+          ? { slack_permalink: null, slackPlace: null }
+          : {
+              slack_permalink:
+                firstTurnOf(row)?.slackMessage?.permalink ?? null,
+              slackPlace: slackPlaceOf(
+                saved?.id,
+                firstTurnOf(row)?.slackMessage,
+              ),
+            }),
         slack_channel: null,
-        slackPlace: slackPlaceOf(saved?.id, firstTurnOf(row)?.slackMessage),
         revision: row.revision,
         input_wait: summaryWait(inputWaits.get(row.id) ?? null),
         waiting_since: waits.get(row.id)?.since.toISOString() ?? null,

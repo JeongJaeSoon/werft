@@ -27,6 +27,10 @@ const own: ConversationParties = {
 };
 const left: ConversationParties = { ...own, departed: true };
 const closed: ConversationParties = { kind: "closed_talk" };
+const shared = (owners: boolean): ConversationParties => ({
+  kind: "shared",
+  owners,
+});
 const team = (channelOwners: ChannelOwners | null): ConversationParties => ({
   kind: "team",
   channelOwners,
@@ -108,6 +112,31 @@ describe("who hides and who deletes", () => {
     expect(answers("delete", closed, nobody)).toEqual(refusals("yes"));
   });
 
+  test("a session shown to people chosen for it: an owner among them, and any owner deletes it where none is", () => {
+    const among = (who: Who) => who === "member" || who === "owner";
+    for (const act of ["hide", "delete"] as const) {
+      expect(answers(act, shared(true), among)).toEqual({
+        person: "not_found",
+        member: "owner_only",
+        owner: "yes",
+        primary: act === "hide" ? "unseen" : "owner_in_share",
+      });
+    }
+    const sees = (who: Who) => who === "member";
+    expect(answers("hide", shared(false), sees)).toEqual({
+      person: "not_found",
+      member: "owner_only",
+      owner: "unseen",
+      primary: "unseen",
+    });
+    expect(answers("delete", shared(false), sees)).toEqual({
+      person: "not_found",
+      member: "owner_only",
+      owner: "yes",
+      primary: "yes",
+    });
+  });
+
   test.each([
     ["none", "yes"],
     ["some", "owner_in_channel"],
@@ -163,6 +192,9 @@ describe("a hidden conversation", () => {
     expect(lists(team("none"), nobody, "another")).toEqual(["primary"]);
     expect(lists(closed, nobody)).toEqual([]);
     expect(lists(closed, nobody, "owner")).toEqual(["owner", "primary"]);
+    expect(lists(shared(false), nobody)).toEqual([]);
+    expect(lists(shared(false), nobody, "another")).toEqual(["primary"]);
+    expect(lists(shared(true), (who) => who !== "primary")).toEqual(["owner"]);
   });
 
   test("keeps its deletion booked but for an owner who has it listed or may delete it", () => {
@@ -170,6 +202,8 @@ describe("a hidden conversation", () => {
       having((actor) => mayCallOff(parties, actor, { bookedBy }), nobody);
     expect(off(own, "another")).toEqual(["owner", "primary"]);
     expect(off(closed, "another")).toEqual(["owner", "primary"]);
+    expect(off(shared(false), "another")).toEqual(["owner", "primary"]);
+    expect(off(shared(true), "another")).toEqual(["primary"]);
     expect(off(left, "another")).toEqual(["primary"]);
     expect(off(team("some"), "another")).toEqual(["primary"]);
     expect(off(team("some"), "owner")).toEqual(["owner", "primary"]);

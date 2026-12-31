@@ -39,7 +39,9 @@ const SCHEDULED = {
     ...HAD,
     hidden_id: "h1",
     booker_name: "Park",
+    requester_name: null,
     reason: "personal_data",
+    reason_written: false,
     delete_after: "2026-12-25T00:00:00.000Z",
   },
 } as const satisfies MemberNotice;
@@ -236,7 +238,10 @@ describe("what a notice says", () => {
       "A conversation is set to be deleted\nPark scheduled the deletion of a conversation: thread with 문서, session ID 0a1b2c3d. Reason: Holds personal data. You can cancel it until <!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>.",
     ],
     [
-      { ...SCHEDULED, facts: { ...SCHEDULED.facts, reason: null } },
+      {
+        ...SCHEDULED,
+        facts: { ...SCHEDULED.facts, reason: "other", reason_written: true },
+      },
       "ja",
       "会話の削除が予約されました\nPark さんが会話の削除を予約しました。문서 とのスレッド、セッション ID 0a1b2c3d。入力された理由は監査ログにあります。<!date^1798156800^{date_short_pretty} {time}|2026-12-25T00:00:00.000Z>まで取り消せます。",
     ],

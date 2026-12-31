@@ -16,6 +16,7 @@ import {
 } from "../testing/code-channel-hiding.ts";
 import {
   actIn,
+  aloneInThread,
   besideAgent,
   copyOf,
   deletedBy,
@@ -29,6 +30,7 @@ import {
   hidingThread,
   hidingWorld,
   openedSession,
+  shareWith,
 } from "../testing/hiding.ts";
 import { idOf, person } from "../testing/people.ts";
 import { releaseBookedDeletions } from "./booked-deletions.ts";
@@ -250,7 +252,9 @@ test("a deletion is told once to everyone who spoke in any of it and to the prim
           ...(await at(world, "thread", mine.sessionId)),
           hidden_id: hiddenId,
           booker_name: "Admin",
+          requester_name: null,
           reason: "personal_data",
+          reason_written: false,
           delete_after,
         },
       ],
@@ -288,6 +292,46 @@ test("a person's own hiding of their 1:1 is told to nobody, and an owner's delet
     Owner: [["conversation_deletion_scheduled", { booker_name: "Admin" }]],
   });
   expect(Object.keys(await told()).sort()).toEqual(["Asker", "Owner"]);
+});
+
+test("the deletion of a session no owner sees is told to who spoke in it and the primary owner, and not to who only reads it", async () => {
+  const id = await openedSession(db, world, world.member, null);
+  await shareWith(db, id, { people: [await member("Reader")] });
+  const hiddenId = await book(id);
+  const name = await at(world, "web", id);
+  expect(await told()).toMatchObject({
+    Asker: [["conversation_deletion_scheduled_yours", { ...name }]],
+    Owner: [["conversation_deletion_scheduled", { ...name }]],
+  });
+  expect(Object.keys(await told()).sort()).toEqual(["Asker", "Owner"]);
+  await sendAll();
+  await cancel(hiddenId, world.primaryOwner);
+  expect(((await told()).Asker as unknown[]).at(-1)).toEqual([
+    "conversation_deletion_cancelled",
+    { hidden_id: null, short_id: name.short_id, returned: true },
+  ]);
+});
+
+test("the deletion of a thread by the session one person alone sees there is told to everyone who spoke in the thread", async () => {
+  const threadTs = ts();
+  const asked = await hidingThread(db, world, threadTs);
+  const alone = await aloneInThread(db, world, await member("Alone"), threadTs);
+  await book(alone);
+  expect(await told()).toMatchObject({
+    Asker: [
+      [
+        "conversation_deletion_scheduled_yours",
+        { short_id: asked.sessionId.slice(0, 8) },
+      ],
+    ],
+    Alone: [
+      [
+        "conversation_deletion_scheduled_yours",
+        { short_id: alone.slice(0, 8) },
+      ],
+    ],
+    Owner: [["conversation_deletion_scheduled", { place: "thread" }]],
+  });
 });
 
 test("the primary owner's own booking and calling off are told to who spoke there alone", async () => {

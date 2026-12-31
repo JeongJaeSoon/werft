@@ -112,7 +112,7 @@ export const HIDING_WORDS: Readonly<
         const { facts } = notice;
         return {
           title: "대화 삭제가 예약됐습니다",
-          body: `${facts.booker_name} 님이 대화 삭제를 예약했습니다. ${of(facts)}, 세션 ID ${facts.short_id}. ${facts.reason === null ? "적은 이유는 감사 기록에 있습니다." : `이유: ${KO.deleteReason[facts.reason]}.`} `,
+          body: `${facts.booker_name} 님이 대화 삭제를 예약했습니다. ${of(facts)}, 세션 ID ${facts.short_id}. ${facts.reason_written ? "적은 이유는 감사 기록에 있습니다." : `이유: ${KO.deleteReason[facts.reason]}.`} `,
           until: { at: facts.delete_after, after: "까지 취소할 수 있습니다." },
           ...hidden(facts.hidden_id),
         };
@@ -165,7 +165,7 @@ export const HIDING_WORDS: Readonly<
         const { facts } = notice;
         return {
           title: "A conversation is set to be deleted",
-          body: `${facts.booker_name} scheduled the deletion of a conversation: ${of(facts)}, session ID ${facts.short_id}. ${facts.reason === null ? "The reason they wrote is in the audit log." : `Reason: ${EN.deleteReason[facts.reason]}.`} You can cancel it until `,
+          body: `${facts.booker_name} scheduled the deletion of a conversation: ${of(facts)}, session ID ${facts.short_id}. ${facts.reason_written ? "The reason they wrote is in the audit log." : `Reason: ${EN.deleteReason[facts.reason]}.`} You can cancel it until `,
           until: { at: facts.delete_after, after: "." },
           ...hidden(facts.hidden_id),
         };
@@ -226,7 +226,7 @@ export const HIDING_WORDS: Readonly<
         const { facts } = notice;
         return {
           title: "会話の削除が予約されました",
-          body: `${facts.booker_name} さんが会話の削除を予約しました。${of(facts)}、セッション ID ${facts.short_id}。${facts.reason === null ? "入力された理由は監査ログにあります。" : `理由: ${JA.deleteReason[facts.reason]}。`}`,
+          body: `${facts.booker_name} さんが会話の削除を予約しました。${of(facts)}、セッション ID ${facts.short_id}。${facts.reason_written ? "入力された理由は監査ログにあります。" : `理由: ${JA.deleteReason[facts.reason]}。`}`,
           until: { at: facts.delete_after, after: "まで取り消せます。" },
           ...hidden(facts.hidden_id),
         };

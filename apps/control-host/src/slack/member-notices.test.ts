@@ -214,7 +214,9 @@ test("a booked deletion says what became of it where it was told", async () => {
       short_id: nameId.slice(0, 8),
       hidden_id: hiddenId,
       booker_name: "김도현",
+      requester_name: null,
       reason: "personal_data",
+      reason_written: false,
       delete_after: after.toISOString(),
     },
   });

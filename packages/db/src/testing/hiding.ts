@@ -226,6 +226,53 @@ export async function hidingTeamTalk(
   return topic;
 }
 
+/** Shows the session to the people, or the team, chosen, and to who holds it. */
+export async function shareWith(
+  db: Database,
+  sessionId: string,
+  chosen: { people: readonly Caller[] } | { teamId: string },
+): Promise<void> {
+  const team = "teamId" in chosen;
+  await db.execute(sql`
+    INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+    SELECT id, owner_id, workspace_id, ${team ? "team" : "people"}
+    FROM sessions WHERE id = ${sessionId}::uuid
+    ON CONFLICT (session_id) DO UPDATE SET scope = excluded.scope`);
+  const targets = team
+    ? [{ userId: null, teamId: chosen.teamId }]
+    : chosen.people.map((one) => ({ userId: idOf(one), teamId: null }));
+  for (const { userId, teamId } of targets) {
+    await db.execute(sql`
+      INSERT INTO session_share_targets (id, workspace_id, session_id, user_id,
+        team_id)
+      SELECT gen_random_uuid(), workspace_id, id, ${userId}::uuid,
+        ${teamId}::uuid
+      FROM sessions WHERE id = ${sessionId}::uuid`);
+  }
+}
+
+/** A session `by` opened from a channel's thread that they alone see. */
+export async function aloneInThread(
+  db: Database,
+  world: HidingWorld,
+  by: Caller,
+  threadTs: string,
+  channelId = HIDING_CHANNEL,
+): Promise<string> {
+  const sessionId = await openedSession(db, world, by, null);
+  await db.execute(sql`
+    INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+    SELECT id, owner_id, workspace_id, 'private' FROM sessions
+    WHERE id = ${sessionId}::uuid`);
+  await db.execute(sql`
+    INSERT INTO thread_personal_sessions (session_id, workspace_id, agent_id,
+      installation_id, channel_id, thread_ts, requester_user_id, post_mode)
+    VALUES (${sessionId}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${world.installationId}::uuid, ${channelId},
+      ${threadTs}, ${idOf(by)}::uuid, 'allow')`);
+  return sessionId;
+}
+
 /** A session `by` forked from another's checkpoint, theirs alone if `closed`. */
 export async function copyOf(
   db: Database,

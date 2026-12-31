@@ -16,6 +16,12 @@ export type ConversationParties =
        */
       channelOwners: ChannelOwners | null;
     }
+  | {
+      /** A session of no conversation, shown to people or a team chosen for it. */
+      kind: "shared";
+      /** An active owner is one of those who see it. */
+      owners: boolean;
+    }
   /** The talk of a team that no longer manages the agent: nobody reads it. */
   | { kind: "closed_talk" };
 
@@ -40,6 +46,8 @@ export type ConversationRefusal =
   | "unseen"
   /** An owner in the private channel deletes it. */
   | "owner_in_channel"
+  /** An owner the session is shared with deletes it. */
+  | "owner_in_share"
   /** Slack does not say whether an owner is in the private channel. */
   | "channel_unknown";
 
@@ -73,6 +81,10 @@ export function conversationRefusal(
   }
   if (!actor.owner) return actor.sees ? "owner_only" : "not_found";
   if (actor.sees) return null;
+  if (parties.kind === "shared") {
+    if (act === "hide") return "unseen";
+    return parties.owners ? "owner_in_share" : null;
+  }
   if (parties.channelOwners === null) return "not_found";
   if (act === "hide") return "unseen";
   switch (parties.channelOwners) {

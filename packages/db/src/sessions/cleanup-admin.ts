@@ -6,7 +6,10 @@ import {
   type SessionCleanupRow,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  placeWithheldFrom,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
@@ -131,7 +134,7 @@ export function createPostgresSessionCleanupAdmin(
               )} END AS agent_id,
               CASE WHEN ${visible}
                 THEN ${sessions}.created_by_user_id END AS requested_by_user_id,
-              CASE WHEN ${visible} THEN (
+              CASE WHEN ${visible} AND NOT ${placeWithheldFrom(viewer)} THEN (
                 SELECT ft.slack_message->>'permalink' FROM turns ft
                 WHERE ft.session_id = c.session_id
                 ORDER BY ft.sequence LIMIT 1) END AS slack_permalink,

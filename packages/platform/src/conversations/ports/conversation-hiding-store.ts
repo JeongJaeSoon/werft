@@ -85,6 +85,8 @@ export type HidingPreview =
   | {
       outcome: "found";
       rights: HidingRights;
+      /** It is hidden already, with another conversation it went on from. */
+      hiddenWithAnother: boolean;
       /** Null: there, and not the reader's to know anything more of. */
       conversation: HidingConversation | null;
     };
@@ -93,7 +95,10 @@ export type HiddenConversationRow = {
   id: string;
   state: HiddenConversationState;
   hiddenAt: Date;
-  /** Null when no one's act alone hid it, as again after a restore. */
+  /**
+   * Null when no one's act alone hid it, as again after a restore, and for a
+   * reader who does not see it.
+   */
   hiddenByUserId: string | null;
   deleteReason: ConversationDeleteReason | null;
   deleteByUserId: string | null;

@@ -456,6 +456,7 @@ export const REFUSED = {
   primary_owner_only: "guard.only.primaryOwner",
   conversation_unseen: "hiddenConversations.refused.conversation_unseen",
   owner_in_channel: "hiddenConversations.refused.owner_in_channel",
+  owner_in_share: "hiddenConversations.refused.owner_in_share",
   channel_unknown: "hiddenConversations.refused.channel_unknown",
 } as const satisfies Record<HidingRefusalReason, MessageKey>;
 
@@ -526,9 +527,11 @@ export function RestoreDialog({
             <Code>{shortSessionId(row.name_id)}</Code>
           </span>
           <span>
-            {t("hiddenConversations.restoreBy", {
-              who: `${hiddenByText(t, row, names)} ${formatTableDateTime(row.hidden_at, locale, { now: Date.now() })}`,
-            })}
+            {conversation
+              ? t("hiddenConversations.restoreBy", {
+                  who: `${hiddenByText(t, row, names)} ${formatTableDateTime(row.hidden_at, locale, { now: Date.now() })}`,
+                })
+              : `${t("hiddenConversations.hiddenAt")}: ${formatTableDateTime(row.hidden_at, locale, { now: Date.now() })}`}
           </span>
           {conversation ? (
             <span>
@@ -556,7 +559,10 @@ export function RestoreDialog({
   );
 }
 
-/** Who hid it; one hidden again after a restore from a backup has nobody. */
+/**
+ * Who hid one the viewer sees, as of no other it is told; one hidden again
+ * after a restore from a backup has nobody.
+ */
 export const hiddenByText = (
   t: Translate,
   row: HiddenConversationView,

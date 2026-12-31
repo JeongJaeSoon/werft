@@ -16,6 +16,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.column.requester": "요청자",
   "hiddenConversations.column.by": "숨긴 사람",
   "hiddenConversations.column.byAt": "숨긴 사람·시각",
+  "hiddenConversations.hiddenAt": "숨긴 시각",
   "hiddenConversations.none": "숨긴 대화가 없습니다.",
   "hiddenConversations.noMatch": "맞는 대화가 없습니다.",
   "hiddenConversations.sessions": "세션 {count}개",
@@ -135,6 +136,10 @@ export const hiddenConversationsKo = {
     "주고받은 말, 도구 기록, 결과물, 첨부 파일입니다.",
   "hiddenConversations.lostSessionsToo":
     "이어 간 세션은 볼 수 없는 것도 함께 삭제됩니다.",
+  "hiddenConversations.wholeThread":
+    "이 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다. 나만 보기 세션도 포함합니다.",
+  "hiddenConversations.wholeThreadUnseen":
+    "Slack 스레드에서 열린 세션이라면 그 스레드 전체와 거기서 열린 세션이 모두 삭제됩니다.",
   "hiddenConversations.copied": "다른 대화에 옮겨 적힌 내용",
   "hiddenConversations.copiedHint":
     "에이전트가 이 대화의 내용을 다른 대화의 답에 옮겨 적었다면 그 글은 남습니다.",
@@ -162,6 +167,8 @@ export const hiddenConversationsKo = {
     "볼 수 있는 대화만 숨길 수 있습니다.",
   "hiddenConversations.refused.owner_in_channel":
     "이 비공개 채널에는 오너가 있습니다. 그 오너에게 삭제해 달라고 하세요.",
+  "hiddenConversations.refused.owner_in_share":
+    "이 세션을 볼 수 있는 오너가 있습니다. 그 오너에게 삭제해 달라고 하세요.",
   "hiddenConversations.refused.channel_unknown":
     "이 비공개 채널에 누가 있는지 Slack에서 확인하지 못했습니다. 채널에 앱을 다시 초대한 뒤 해 보세요.",
 
@@ -236,6 +243,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.column.requester": "Requester",
   "hiddenConversations.column.by": "Hidden by",
   "hiddenConversations.column.byAt": "Hidden by, time",
+  "hiddenConversations.hiddenAt": "Hidden",
   "hiddenConversations.none": "No hidden conversations.",
   "hiddenConversations.noMatch": "No conversation matches.",
   "hiddenConversations.sessions": "{count} sessions",
@@ -362,6 +370,10 @@ export const hiddenConversationsEn: Record<
     "The words, tool records, outputs and attachments.",
   "hiddenConversations.lostSessionsToo":
     "Continued sessions are deleted too, including any you cannot see.",
+  "hiddenConversations.wholeThread":
+    "This whole thread and every session opened from it are deleted, sessions only one person sees included.",
+  "hiddenConversations.wholeThreadUnseen":
+    "If it is a session opened from a Slack thread, that whole thread and every session opened from it are deleted.",
   "hiddenConversations.copied": "What was copied into other conversations",
   "hiddenConversations.copiedHint":
     "If the agent copied something from here into an answer in another conversation, that text stays.",
@@ -391,6 +403,8 @@ export const hiddenConversationsEn: Record<
     "You can only hide a conversation you can see.",
   "hiddenConversations.refused.owner_in_channel":
     "An owner is in this private channel. Ask that owner to delete it.",
+  "hiddenConversations.refused.owner_in_share":
+    "An owner can see this session. Ask that owner to delete it.",
   "hiddenConversations.refused.channel_unknown":
     "Slack did not confirm who is in this private channel. Invite the app to the channel again, then try again.",
 
@@ -468,6 +482,7 @@ export const hiddenConversationsJa: Record<
   "hiddenConversations.column.requester": "依頼者",
   "hiddenConversations.column.by": "非表示にした人",
   "hiddenConversations.column.byAt": "非表示にした人・日時",
+  "hiddenConversations.hiddenAt": "非表示にした日時",
   "hiddenConversations.none": "非表示の会話はありません。",
   "hiddenConversations.noMatch": "該当する会話がありません。",
   "hiddenConversations.sessions": "セッション {count}件",
@@ -591,6 +606,10 @@ export const hiddenConversationsJa: Record<
     "やり取りした内容、ツールの記録、成果物、添付ファイルです。",
   "hiddenConversations.lostSessionsToo":
     "引き継いだセッションは、閲覧できないものも一緒に削除されます。",
+  "hiddenConversations.wholeThread":
+    "このスレッド全体と、そこから開いたセッションがすべて削除されます。自分だけに表示するセッションも含みます。",
+  "hiddenConversations.wholeThreadUnseen":
+    "Slack のスレッドから開いたセッションの場合は、そのスレッド全体と、そこから開いたセッションがすべて削除されます。",
   "hiddenConversations.copied": "ほかの会話に書き写された内容",
   "hiddenConversations.copiedHint":
     "エージェントがこの会話の内容をほかの会話の返信に書き写していた場合、その文章は残ります。",
@@ -619,6 +638,8 @@ export const hiddenConversationsJa: Record<
     "非表示にできるのは、閲覧できる会話だけです。",
   "hiddenConversations.refused.owner_in_channel":
     "この非公開チャンネルにはオーナーがいます。そのオーナーに削除を頼んでください。",
+  "hiddenConversations.refused.owner_in_share":
+    "このセッションを閲覧できるオーナーがいます。そのオーナーに削除を頼んでください。",
   "hiddenConversations.refused.channel_unknown":
     "この非公開チャンネルに誰がいるか、Slack で確認できませんでした。チャンネルにアプリをもう一度招待してから、やり直してください。",
 

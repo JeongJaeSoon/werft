@@ -88,14 +88,17 @@ export type MemberNotice =
   | { kind: "conversation_hidden_yours"; facts: NoticedConversation }
   /**
    * To the primary owner: another owner booked a conversation's deletion.
-   * Null `reason`: they wrote one, which stays in the audit log.
+   * `reason_written`: they wrote one, which stays in the audit log. An earlier
+   * release that sends it reads `reason` and `requester_name` all the same.
    */
   | {
       kind: "conversation_deletion_scheduled";
       facts: NoticedConversation & {
         hidden_id: string;
         booker_name: string;
-        reason: ConversationDeleteReason | null;
+        requester_name: null;
+        reason: ConversationDeleteReason;
+        reason_written: boolean;
         delete_after: string;
       };
     }

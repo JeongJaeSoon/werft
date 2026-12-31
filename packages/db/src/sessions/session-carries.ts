@@ -45,6 +45,7 @@ import { hasRestorePoint } from "./pause-policy.ts";
 import { wordsStayInside, writeContinuation } from "./session-continuations.ts";
 import { CARRIED_COLUMNS } from "./session-state.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
+import { placeWithheld } from "./withheld-from-viewer.ts";
 
 type Carry = NonNullable<AcceptSessionInput["carry"]>;
 type CarriedRow = Omit<
@@ -609,7 +610,8 @@ function endWithin(message: { text: string }, room: number): string | null {
 /**
  * The session `session` carries on, as `viewer` may read it now, and whether
  * the viewer could carry `session` on themselves. A session they may not read
- * is withheld by its id and title. Read for a caller only, as a fork's is.
+ * is withheld by its id and title, and `carry_on` is left out of one that does
+ * not say where it came from. Read for a caller only, as a fork's is.
  */
 export async function carryLinksOf(
   tx: Database,
@@ -662,6 +664,14 @@ export async function carryLinksOf(
   const { userId, apiKeyId } = viewer;
   const refused = (team: boolean) =>
     refusalOf(tx, session, { userId, apiKeyId, team }, said);
+  const carry_on = {
+    private_refused: await refused(false),
+    team_refused: await refused(true),
+  };
+  // The refusal would say where it came from.
+  const untold =
+    carry_on.private_refused === "private_channel" &&
+    (await placeWithheld(tx, viewer, session.id));
   return {
     carried_from:
       carried === undefined
@@ -671,9 +681,6 @@ export async function carryLinksOf(
             title: source?.title ?? null,
             readable: source !== undefined,
           },
-    carry_on: {
-      private_refused: await refused(false),
-      team_refused: await refused(true),
-    },
+    ...(untold ? {} : { carry_on }),
   };
 }

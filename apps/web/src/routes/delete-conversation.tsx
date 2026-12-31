@@ -142,7 +142,7 @@ function Named({ name }: { readonly name: string }) {
         name={name}
         conversation={found.conversation}
         refusal={found.delete_refusal ?? null}
-        hides={!found.hide_refusal}
+        hides={!found.hide_refusal && !found.already_hidden}
         writes={found.justification_required === true}
       />
     );
@@ -395,8 +395,21 @@ function Lost({
 }) {
   const { t } = useI18n();
   const sessions = conversation?.sessions ?? [];
+  const inChannel =
+    conversation?.place.kind === "channel" ||
+    conversation?.place.kind === "private_channel";
   return (
     <Section title={t("hiddenConversations.lost")}>
+      {/* A session's link names its thread. Of one unseen, always said. */}
+      {conversation === null || inChannel ? (
+        <Text variant="meta">
+          {t(
+            inChannel
+              ? "hiddenConversations.wholeThread"
+              : "hiddenConversations.wholeThreadUnseen",
+          )}
+        </Text>
+      ) : null}
       <RowList variant="joined">
         <SettingRow
           title={t("hiddenConversations.lostWords")}

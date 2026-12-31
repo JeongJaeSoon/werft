@@ -662,11 +662,11 @@ export const sessionSummarySchema = z.object({
   }),
   slack_permalink: slackPermalinkSchema.nullable().default(null).meta({
     description:
-      "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link.",
+      "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link, and for a session of a private channel the caller cannot see.",
   }),
   slack_channel: slackStartChannelSchema.nullable().default(null).meta({
     description:
-      "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
+      "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, when the channel is not known, or for a session of a private channel the caller cannot see. Absent from a server older than the field.",
   }),
   revision: revisionSchema,
   admission_state: admissionStateSchema,
@@ -1098,7 +1098,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   carry_on: sessionCarryOnSchema.optional().meta({
     description:
-      "Why `POST /v1/sessions/{id}/carry` would refuse the caller for the session as it stands: `private_refused` for a private session, `team_refused` for one shared with the team that manages the agent. Null where the session is no reason to refuse; whether the caller may use the agent and whether it runs are judged beside it. Absent from a server older than the field.",
+      "Why `POST /v1/sessions/{id}/carry` would refuse the caller for the session as it stands: `private_refused` for a private session, `team_refused` for one shared with the team that manages the agent. Null where the session is no reason to refuse; whether the caller may use the agent and whether it runs are judged beside it. Absent where the session cannot be carried on and the caller is not told which channel it came from, and from a server older than the field.",
   }),
   renamable: z.boolean().optional().meta({
     description:

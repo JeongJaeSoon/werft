@@ -15,8 +15,10 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   channelKindOf,
   conversationVisibleTo,
+  readScope,
   sessionStarter,
   sessionVisibleTo,
+  sharedWithPerson,
   teamTalkOpen,
   teamTalkOpenTo,
 } from "../access-control/index.ts";
@@ -689,12 +691,39 @@ async function leftElsewhere(
 
 /** `ConversationParties`, but for what Slack alone knows. */
 export type Between =
-  | Extract<ConversationParties, { kind: "personal" | "closed_talk" }>
+  | Extract<
+      ConversationParties,
+      { kind: "personal" | "shared" | "closed_talk" }
+    >
   | {
       kind: "team";
       /** The private Slack channel it is in. */
       channel: { teamId: string; channelId: string } | null;
     };
+
+/**
+ * Whether an active owner sees a session shown to people or a team chosen for
+ * it; null for any other, and for one a conversation asked for.
+ */
+async function ownersInShare(
+  db: Database,
+  workspaceId: string,
+  sessionId: string,
+): Promise<boolean | null> {
+  const [row] = rowsOf<{ owners: boolean }>(
+    await db.execute(sql`
+      SELECT EXISTS (SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+        WHERE m.workspace_id = ${workspaceId}::uuid AND m.role = 'owner'
+          AND m.disabled_at IS NULL AND u.disabled_at IS NULL
+          AND (${sessions.createdByUserId} = m.user_id
+            OR ${sql.join(sharedWithPerson(sql`m.user_id`), sql` OR `)}))
+        AS owners
+      FROM ${sessions} WHERE ${sessions.id} = ${sessionId}::uuid
+        AND ${sessions.parentConversationId} IS NULL
+        AND ${readScope(sql`${sessions}`)} IN ('people', 'team')`),
+  );
+  return row?.owners ?? null;
+}
 
 /** Whom the conversation is between, by where it began. */
 async function betweenOf(
@@ -711,14 +740,20 @@ async function betweenOf(
       : { kind: "team", channel: null };
   }
   const kind = topic?.kind ?? (await threadKind(db, place));
-  if (kind === "channel" || kind === "private_channel") {
+  // Only a DM is one person's: a kind not known is not.
+  if (kind !== "dm" && kind !== null) {
     return {
       kind: "team",
       channel: kind === "private_channel" ? thread : null,
     };
   }
   const alone = own.find((session) => session.id === place.sessionId) ?? own[0];
-  if (kind === null && !alone?.personal) return { kind: "team", channel: null };
+  if (kind === null && !alone?.personal) {
+    const owners = alone && (await ownersInShare(db, workspaceId, alone.id));
+    return owners === undefined || owners === null
+      ? { kind: "team", channel: null }
+      : { kind: "shared", owners };
+  }
   const personUserId = topic?.asker ?? alone?.personUserId ?? null;
   const live = rowsOf(
     await db.execute(sql`
@@ -756,10 +791,11 @@ async function threadsStayBeside(
 export type SeenPlace = {
   between: Between;
   /**
-   * The reader may see a part of it where it began: a session opened there,
-   * or a topic. One who sees its code channel alone is told nothing of where
-   * its work came from. Nobody sees what was written in a team's talk that is
-   * closed, whatever they see of the sessions opened there.
+   * The reader may see a part of it where it began: a topic or, but for a
+   * channel's thread, a session opened there. One who sees its code channel
+   * alone is told nothing of where its work came from. Nobody sees what was
+   * written in a team's talk that is closed, whatever they see of the sessions
+   * opened there.
    */
   seen: boolean;
   /** It is an agent's talk with a team, or a thread of one. */
@@ -770,6 +806,30 @@ export type SeenPlace = {
   sessionId: string | null;
   conversation: HidingConversation;
 };
+
+/**
+ * Whether one who sees a session of the place sees the place. A channel's
+ * thread is seen by who may read it there, whatever they see of its sessions.
+ */
+async function namedBySessions(
+  db: Database,
+  place: HidingPlace,
+  began: Topic | undefined,
+  viewer: SessionViewer,
+): Promise<boolean> {
+  const { workspaceId, thread } = place;
+  if (thread === null) return true;
+  if (began !== undefined) return began.kind === "dm";
+  if ((await threadKind(db, place)) !== "private_channel") return true;
+  const doors = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM conversations c
+      WHERE c.workspace_id = ${workspaceId}::uuid AND c.kind = 'channel'
+        AND c.team_id = ${thread.teamId} AND c.channel_id = ${thread.channelId}
+        AND ${conversationVisibleTo(viewer, sql`c.id`)} LIMIT 1`),
+  );
+  return doors.length > 0;
+}
 
 /** Whether one of the sessions was opened where the conversation began. */
 async function anyWhereItBegan(
@@ -802,8 +862,9 @@ export async function readPlace(
   const own = held.filter((session) => session.relation === "own");
   const began = topics.find((t) => !t.moved);
   const seen =
-    !(began?.team_talk === "talk" && began.closed) &&
-    (topics.some((t) => t.visible && !t.moved) ||
+    topics.some((t) => t.visible && !t.moved) ||
+    (!(began?.team_talk === "talk" && began.closed) &&
+      (await namedBySessions(db, place, began, viewer)) &&
       (await anyWhereItBegan(
         db,
         place,

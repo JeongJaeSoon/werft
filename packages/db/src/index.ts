@@ -168,6 +168,7 @@ import {
 } from "./sessions/team-change-requests.ts";
 import { createTimelineStoreWith } from "./sessions/timeline-events.ts";
 import { withStartingRoutines } from "./sessions/usage-record.ts";
+import { withoutWithheldPlace } from "./sessions/withheld-from-viewer.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
@@ -747,6 +748,7 @@ export const createPostgresSessionReader = (
       sources,
     });
     found = await withPersonRoutine(db, ownerId, sessionId, found);
+    found = await withoutWithheldPlace(db, sessionId, found, readBy);
     const seen = await withoutUnseenWords(db, sessionId, found, readBy);
     const messages = seen.map(({ message }) => message);
     const named = await agentsNamedIn(db, sessionId, messages, readBy);

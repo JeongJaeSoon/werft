@@ -435,6 +435,16 @@ export const conversationVisibleTo = (viewer: DoorViewer, at: SQL): SQL =>
   )})`;
 
 /**
+ * The session the enclosing query reads came of a private channel `viewer`
+ * does not see, so they are not told where it came from.
+ */
+export const placeWithheldFrom = (viewer: DoorViewer): SQL =>
+  sql`(${behindPrivateChannel} AND NOT ${conversationVisibleTo(
+    viewer,
+    sql`${sessions}.parent_conversation_id`,
+  )})`;
+
+/**
  * Whether most of a workspace sees a session, or a conversation, by its id: a
  * public channel, or a session shared with the workspace that came of none
  * but one, and is not cleaned up. Tells what figures are worth keeping apart,

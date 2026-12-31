@@ -180,23 +180,24 @@ const ofPlace = ({ workspaceId, thread, topicId, sessionId }: HidingPlace) =>
         AND hc.topic_id IS NULL AND hc.slack_thread_ts IS NULL))`;
 
 /**
- * The hiding of the place, or of the one session it was found by. A deletion
- * carried out is the place's until something is there that it did not take,
- * as where an earlier release, which knows of no hiding, had run since.
+ * The hiding of the place, or else the one of another conversation the session
+ * it was found by went with (`far`). A deletion carried out is the place's
+ * until something is there that it did not take, as where an earlier release,
+ * which knows of no hiding, had run since.
  */
 async function hidingAt(
   db: Database,
   place: HidingPlace,
-): Promise<HiddenRow | null> {
+): Promise<(HiddenRow & { far: boolean }) | null> {
   const at = ofPlace(place);
   const holds = sql`hc.id = ANY(ARRAY(SELECT hs.hidden_id
     FROM hidden_sessions hs WHERE hs.session_id = ${place.sessionId}::uuid))`;
-  const [row] = rowsOf<HiddenRow & { ended: boolean }>(
+  const [row] = rowsOf<HiddenRow & { ended: boolean; far: boolean }>(
     await db.execute(sql`
       SELECT * FROM (
         SELECT hc.*, hc.hidden_at::text AS hidden_at_text,
           hc.state = 'deleted' AND NOT ${holds} AS ended,
-          CASE WHEN ${at} THEN 0 ELSE 1 END AS far, ${holds} AS held
+          (${at}) IS NOT TRUE AS far, ${holds} AS held
         FROM hidden_conversations hc WHERE (${at}) OR ${holds}
       ) found
       ORDER BY ended, far, held DESC, hidden_at DESC LIMIT 1`),
@@ -239,13 +240,16 @@ const readHidden = async (
     await hiddenWith(db, row.id),
   );
 
-/** What is at the place, hidden or not. */
+/**
+ * What is at the place, hidden or not. One hidden with another conversation is
+ * still a conversation of its own, and nothing here is of that other.
+ */
 async function lookAt(db: Database, reader: HidingReader, place: HidingPlace) {
   const row = await hidingAt(db, place);
   return {
     row,
     found:
-      row === null
+      row === null || row.far
         ? await readPlace(db, place, reader.viewer)
         : await readHidden(db, reader, row),
   };
@@ -323,20 +327,31 @@ const callableOff = ({ parties, actor }: Judged, row: HiddenRow) =>
 
 /**
  * Whether the booking alone put it out of sight, so that calling it off shows
- * it again: a team's closed talk, which nobody hides or could bring back.
+ * it again: what no owner sees and is no one person's, which nobody could
+ * bring back. Of a shared session the time tells it from one hidden before,
+ * which an earlier release let an owner do who did not see it.
  */
-const hiddenByBooking = (row: HiddenRow, found: SeenPlace) =>
+const hiddenByBooking = (row: HiddenRow, { between, inTeamTalk }: SeenPlace) =>
   row.state === "delete_scheduled" &&
-  found.inTeamTalk &&
+  row.delete_after !== null &&
   row.hidden_by_user_id !== null &&
-  !row.hider_saw;
+  !row.hider_saw &&
+  (inTeamTalk ||
+    (between.kind === "shared" &&
+      new Date(row.delete_after).getTime() -
+        new Date(row.hidden_at).getTime() ===
+        CONVERSATION_DELETE_AFTER_DAYS * DAY_MS));
 
-/** Whether the person may know that it is hidden: it is listed, or theirs to act on. */
-const knowsHidden = (judged: Judged, row: HiddenRow) =>
-  listsHidden(judged.parties, judged.actor, bookingOf(row)) ||
+/**
+ * Whether the person may know that it is hidden: it is listed, or theirs to
+ * act on. The list has one hidden with another conversation as that other.
+ */
+const knowsHidden = (judged: Judged, row: HiddenRow & { far?: boolean }) =>
   judged.rights.hide === null ||
   judged.rights.delete === null ||
-  callableOff(judged, row);
+  (row.far !== true &&
+    (listsHidden(judged.parties, judged.actor, bookingOf(row)) ||
+      callableOff(judged, row)));
 
 type Hiding = {
   id: string;
@@ -532,12 +547,12 @@ async function splitCopies(
     const sessionIds = copies
       .filter(({ id, giverId }) => (giverId ?? id) === copy.id)
       .map(({ id }) => id);
-    // One hidden on its own before.
+    // One hidden on its own before, or deleted on its own since.
     const [own] = rowsOf<{ id: string }>(
       await tx.execute(sql`
         SELECT hc.id::text AS id FROM hidden_conversations hc
         WHERE hc.session_id = ${copy.id}::uuid AND hc.topic_id IS NULL
-          AND hc.slack_thread_ts IS NULL AND hc.state <> 'deleted'`),
+          AND hc.slack_thread_ts IS NULL`),
     );
     const hiddenId = own?.id ?? randomUUID();
     if (own === undefined) {
@@ -728,7 +743,8 @@ export function createPostgresConversationHiding(
     id: row.id,
     state: row.state,
     hiddenAt: new Date(row.hidden_at),
-    hiddenByUserId: row.hidden_by_user_id,
+    // A person hides their own, so who did says whose it is.
+    hiddenByUserId: found.seen ? row.hidden_by_user_id : null,
     deleteReason: row.delete_reason,
     deleteByUserId: row.delete_by_user_id,
     deleteAfter: row.delete_after === null ? null : new Date(row.delete_after),
@@ -757,18 +773,27 @@ export function createPostgresConversationHiding(
         found,
         await ownersIn(reader, standing, found),
       );
-      if (row !== null && knowsHidden(judged, row)) {
-        return { outcome: "hidden", hiddenId: row.id };
-      }
+      const known = row !== null && knowsHidden(judged, row);
+      if (known && !row.far) return { outcome: "hidden", hiddenId: row.id };
       const { rights } = judged;
-      return rights.hide === "not_found" && rights.delete === "not_found"
-        ? { outcome: "not_found" }
-        : {
-            outcome: "found",
-            rights,
-            conversation:
-              row === null && found.seen ? found.conversation : null,
-          };
+      if (
+        (rights.hide === "not_found" && rights.delete === "not_found") ||
+        (known && begun(row))
+      ) {
+        return { outcome: "not_found" };
+      }
+      const conversation =
+        (row === null || known) && found.seen ? found.conversation : null;
+      return {
+        outcome: "found",
+        rights,
+        hiddenWithAnother: known,
+        // Once hidden it goes by its place.
+        conversation:
+          known && conversation
+            ? { ...conversation, title: null }
+            : conversation,
+      };
     },
 
     async sessionsSeen({ ref, ...reader }) {
@@ -931,8 +956,12 @@ export function createPostgresConversationHiding(
           await lockThreadHiding(tx, at.thread, "exclusive");
         }
         const { row: seenRow } = await lookAt(tx, act, at);
+        // One hidden with another conversation is hidden on its own as well,
+        // and nothing of that other is deleted with it.
         const row =
-          seenRow && (await lockedHidden(tx, workspaceId, seenRow.id));
+          seenRow === null || seenRow.far
+            ? null
+            : await lockedHidden(tx, workspaceId, seenRow.id);
         const found =
           row === null
             ? await readPlace(tx, at, act.viewer)
@@ -942,8 +971,9 @@ export function createPostgresConversationHiding(
         if (rights.delete !== null) {
           return refused({ outcome: "refused", refusal: rights.delete });
         }
-        if (row !== null && row.state !== "hidden") {
-          return refused({ outcome: "wrong_state", state: row.state });
+        const under = row ?? seenRow;
+        if (under && (row === null ? begun(under) : row.state !== "hidden")) {
+          return refused({ outcome: "wrong_state", state: under.state });
         }
         if (rights.writtenReason ? !act.reasonWritten : reason === null) {
           return refused({
@@ -1193,10 +1223,10 @@ export function createPostgresConversationHiding(
     async toldOf({ ref, ...reader }) {
       const none = { mayHide: false, mayDelete: false, hidden: null };
       const place = await placeOf(reader, ref);
-      const { row, found } =
-        place === null
-          ? { row: null, found: null }
-          : await lookAt(db, reader, place);
+      const there = place && (await lookAt(db, reader, place));
+      const row = there?.row ?? null;
+      // One hidden with another conversation comes back with that one.
+      const found = row?.far ? await readHidden(db, reader, row) : there?.found;
       // One of its people, or of a copy hidden with it.
       if (!found?.seen && !found?.conversation.sessions.length) return none;
       const { parties, actor, rights } = judge(

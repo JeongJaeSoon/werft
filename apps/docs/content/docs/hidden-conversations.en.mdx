@@ -17,6 +17,7 @@ Hide or delete a conversation from the menu of the session's screen or of the on
 | A conversation or session the team sees, or a Slack channel's thread | An owner who can see it | An owner who can see it |
 | A thread in a private channel with no owner in it | Nobody | An owner given its link |
 | An agent's conversation with its former managing team, closed when the team changed | Nobody | An owner given its link |
+| A session shared only with chosen people or a team, with no owner among them | Nobody | An owner given its link |
 | The one-to-one conversation of someone who left | The primary owner, with a written reason | The primary owner, with a written reason |
 
 - Agents and API keys can do neither.
@@ -24,6 +25,7 @@ Hide or delete a conversation from the menu of the session's screen or of the on
 - **An owner given a link** enters the Slack message link, session address or session ID in **Find by link** under **Sessions > Hidden conversations** and deletes it. A conversation they cannot see is shown without its content, its title or whose it is.
 - **When an owner is in the private channel**, that owner deletes it. A channel that Slack says was deleted counts as having no owner. When the app has left the channel or its members cannot be checked, the deletion is refused. Invite the app again, then try again.
 - **To hide a conversation in a private channel**, you have to be an owner who is in that channel and has [linked their Slack account](/my-account) to Werft.
+- **A session opened from a Slack channel's thread**, even one only one person sees, is hidden and deleted by whoever can do so with the thread. The whole thread and every session opened from it go together.
 - **Someone who left** is a person who was [deactivated](/members#offboarding), not one who is suspended. Find their conversation by its link or session ID. The written reason is kept where the reasons of [Audit view](/audit#audit-view) are, so do not copy content into it. When the person comes back, hiding and restoring are theirs again.
 
 ## What goes together [#together]
@@ -34,7 +36,7 @@ Sessions that [carry one on](/sessions/start#carry-on), however many times, go a
 
 - **Hiding a one-to-one conversation** also hides those that only its person sees. Sessions someone else carried on and sessions the team sees stay.
 - **Hiding a conversation the team sees** also hides those of the team's that the person hiding it can see.
-- **Deleting** takes all of them, including any the owner cannot see. Sessions carried on after the hiding are included.
+- **Deleting** takes all of them, including any the owner cannot see. Sessions carried on after the hiding are included. Deleting by the link of a carried-on session takes that session and what was carried on from it, and leaves the first conversation as it is.
 
 ## Once hidden [#once-hidden]
 
@@ -53,7 +55,7 @@ Press **Restore** under **Hidden conversations**. Owners open it under **Session
 
 1. Press **Delete conversation** in the menu and choose one reason. A conversation does not have to be hidden first.
 2. Press **Delete in 7 days**. It goes out of sight at once, exactly as when hidden, and is scheduled for 7 days later.
-3. Until then, an owner who can delete the conversation can cancel under **Hidden conversations**. Everything, carried-on sessions included, then stays hidden, and the people in [the table above](#who) restore what is theirs. A former team's closed conversation that was deleted without being hidden first goes back to how it was before.
+3. Until then, an owner who can delete the conversation can cancel under **Hidden conversations**. Everything, carried-on sessions included, then stays hidden, and the people in [the table above](#who) restore what is theirs. A former team's closed conversation, or a shared session no owner can see, goes back to how it was before if it had not been hidden.
 
 <Callout type="warn" title="Once deletion starts, it cannot be undone">
   The messages and judgment records of the conversation, and the content and files of its sessions, are deleted. So is a workspace kept because a result was never confirmed. For a conversation you cannot see, check again that the link you were given is the right one.

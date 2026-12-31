@@ -160,6 +160,11 @@ const REFUSED: Readonly<
     message:
       "An owner is in the conversation's private channel; one who is deletes it",
   },
+  owner_in_share: {
+    reason: "owner_in_share",
+    message:
+      "An owner is among those the session is shared with; one who is deletes it",
+  },
   channel_unknown: {
     reason: "channel_unknown",
     message:
@@ -328,6 +333,7 @@ export function createConversationHidingService(deps: {
         hide_refusal: refusalOf(found.rights.hide),
         delete_refusal: refusalOf(found.rights.delete),
         justification_required: found.rights.writtenReason,
+        already_hidden: found.hiddenWithAnother,
         conversation: conversationShown,
       };
     },

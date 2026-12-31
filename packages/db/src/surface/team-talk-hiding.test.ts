@@ -253,6 +253,7 @@ describe("a talk whose team no longer manages the agent", () => {
   const UNSEEN = {
     outcome: "found",
     rights: { hide: "unseen", delete: null, writtenReason: false },
+    hiddenWithAnother: false,
     conversation: null,
   } as const;
 
@@ -300,6 +301,18 @@ describe("a talk whose team no longer manages the agent", () => {
     expect(await s.hiding.find({ ...s.act(s.owner), hiddenId })).toBeNull();
     expect(await s.preview(s.said.topicId, s.owner)).toEqual(UNSEEN);
     expect(await s.kept()).toEqual(before);
+    // One that has begun can be called off no more.
+    const again = await s.book(s.said.topicId, s.owner);
+    const move = (state: string) =>
+      db.execute(sql`
+        UPDATE hidden_conversations SET state = ${state}
+        WHERE id = ${again}::uuid`);
+    await move("deleting");
+    expect(
+      await s.hiding.find({ ...s.act(s.owner), hiddenId: again }),
+    ).toMatchObject({ returnsWhenCalledOff: false });
+    await move("delete_scheduled");
+    expect(await s.cancel(again, s.owner)).toBe("done");
     await s.open();
     const read = await s.readAs(s.mina);
     expect(read.topic_id).toBe(s.said.topicId);
@@ -318,6 +331,10 @@ describe("a talk whose team no longer manages the agent", () => {
     await s.open();
     expect(await restore()).toEqual({ outcome: "done" });
     expect(await s.hidden()).toEqual([]);
+    // Brought back while it is open, it is read and not the one written in.
+    const read = await s.readAs(s.mina);
+    expect(read.topic_id).toBeNull();
+    expect(talkLines(read)).toContain("hello all");
   });
 
   test("booked while it was open, stays hidden when that is called off", async () => {

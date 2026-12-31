@@ -280,6 +280,14 @@ test("[보안] a conversation that wrote what the reader may not know of answers
   // Whoever does not manage the agent reads their own folder alone.
   expect(await pathsOf(member(), team.sessionId)).toEqual(["kept-apart.md"]);
 
+  // One that wrote nothing itself, though a session all may see went on from it.
+  const carried = await copyOf(db, world, silent.sessionId, world.member);
+  await file("everyone", "from-what-went-on.md", carried);
+  expect(await pathsOf(manager(), carried)).toEqual(["from-what-went-on.md"]);
+  for (const name of [silent.sessionId, silent.topicId]) {
+    expect(await memoryOf(manager(), name)).toEqual(NOTHING);
+  }
+
   // Of what carries it on, one the reader may not see.
   const alone = await hidingDm(db, world, world.admin);
   const fork = await copyOf(

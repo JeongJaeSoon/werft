@@ -539,6 +539,23 @@ describe("a session that is not carried on, whoever asks", () => {
     );
   });
 
+  test("[보안] a private channel's, by one outside it who is shown the session: told nothing of where it came from", async () => {
+    const { id } = await createPostgresConversationStore(
+      db,
+    ).findOrCreateConversation({
+      kind: "channel",
+      workspaceId: world.workspaceId,
+      agentId: world.giver.agentId,
+      teamId: "T0CARRY",
+      channelId: "C0PRIVATE",
+    });
+    await set({ parentConversationId: id });
+    expect(await refusal(await carry(outsider))).toEqual([403, "FORBIDDEN"]);
+    const read = await detail(outsider, source);
+    expect(read.carry_on).toBeUndefined();
+    expect(read.parent_conversation_id).toBeNull();
+  });
+
   test("handed work", async () => {
     await set({ handedByAgentId: world.receiver.agentId });
     expect(await refusal(await carry(world.asker))).toEqual([

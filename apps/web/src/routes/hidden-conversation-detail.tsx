@@ -245,10 +245,15 @@ function Detail({ row }: { readonly row: HiddenConversationView }) {
                   <Code title={row.name_id}>{shortSessionId(row.name_id)}</Code>
                 ),
               },
-              {
-                label: t("hiddenConversations.column.byAt"),
-                value: `${hiddenByText(t, row, names)} · ${at(row.hidden_at)}`,
-              },
+              conversation
+                ? {
+                    label: t("hiddenConversations.column.byAt"),
+                    value: `${hiddenByText(t, row, names)} · ${at(row.hidden_at)}`,
+                  }
+                : {
+                    label: t("hiddenConversations.hiddenAt"),
+                    value: at(row.hidden_at),
+                  },
               ...(row.state === "delete_scheduled" &&
               row.delete_after &&
               row.delete_by_user_id
