@@ -58,6 +58,7 @@ import { managingTeamChangeJa } from "./managing-team-change.ts";
 import { mcpToolChangesJa } from "./mcp-tool-changes.ts";
 import { membersJa } from "./members.ts";
 import { memoryAccessJa } from "./memory-access.ts";
+import { menuJa } from "./menu.ts";
 import { modelsJa } from "./models.ts";
 import { monitoringJa } from "./monitoring.ts";
 import { networkAccessJa } from "./network-access.ts";
@@ -107,7 +108,7 @@ export const slackJa = {
   "slack.error.consoleOrigin":
     "コンソールの公開アドレス(CONSOLE_ORIGIN)が未設定のため、Slack アプリを作成できません。オーナーに設定を依頼してください。",
   "slack.error.eventsUrl":
-    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースオーナーが 設定 > 連携・ツール > アプリ連携 > Slack の「Slack の通知を受け取るアドレス」を入力してください。",
+    "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースオーナーが {menu.workspaceSettings} > {menu.group.connections} > {menu.slack} の「Slack の通知を受け取るアドレス」を入力してください。",
   "slack.error.creating":
     "アプリを作成中です。しばらくしてから更新すると結果が表示されます。",
   "slack.error.notInstalled":
@@ -129,7 +130,6 @@ export const slackJa = {
     "この Werft にあるほかのエージェントのボットです。エージェント同士は Slack で呼び出せません。",
   "slack.error.botOtherTeam":
     "ほかの Slack ワークスペースのボットです。Slack Connect で入ってきたボットは選べません。",
-  "agent.tabs.slack": "Slack",
   "agents.flow.channels": "チャンネル接続",
   "slack.app": "Slack アプリ",
   "slack.installLeft.eventsUrl":
@@ -178,23 +178,24 @@ export const slackJa = {
     "Slack がこのアプリの設定の更新に応答しませんでした。新しく加わったイベントを受け取れないことがあります。「再確認」を押してください。押さない場合は、サーバーの次の起動時にもう一度試します。",
   "slack.repositoryRequired.title": "Slack からはセッションを開始できません",
   "slack.repositoryRequired.body":
-    "現在の設定（{settings}）では Slack のセッションを開始できません。その設定のリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「モデルと指示」で保存し直すと、新しい設定が作成されます。",
+    "現在の設定（{settings}）では Slack のセッションを開始できません。その設定のリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「{menu.instructions}」で保存し直すと、新しい設定が作成されます。",
   "slack.issuerChanged.title": "別の Slack ユーザーが作成したアプリです",
   "slack.issuerChanged.body":
     "アプリを作成した Slack ユーザー（{previous}）と、現在の App Configuration Token のユーザー（{user}）が異なります。このトークンではアプリのインストールや変更ができない場合があります。インストールに失敗したら、{previous} のトークンを登録し直すか、{user} をアプリのコラボレーターに追加してください。Slack でアプリを削除済みの場合は、危険な操作でアプリを削除して、もう一度インストールしてください。",
   "slack.settingsUnavailable.title": "Slack からはセッションを開始できません",
   "slack.settingsUnavailable.body":
-    "現在の設定（{settings}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「モデルと指示」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",
+    "現在の設定（{settings}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「{menu.instructions}」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",
   "slack.noActiveSettings.title": "現在の設定がありません",
   "slack.noActiveSettings.body":
-    "最初の設定を使い始めるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「モデルと指示」で接続とモデルを選んで保存すると、最初の設定が作成されます。",
+    "最初の設定を使い始めるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「{menu.instructions}」で接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "slack.state.error": "エラー",
   "slack.createInstall": "Slack アプリを作成してインストール",
   "slack.configToken.unset":
     "ワークスペースに App Configuration Token が登録されていないため、アプリを作成できません。",
   "slack.configToken.needs_reentry":
     "ワークスペースに保存されたトークンを使用できないため、アプリを作成できません。",
-  "slack.configToken.settings": "アプリ連携 > Slack でトークンを登録",
+  "slack.configToken.settings":
+    "ワークスペースの {menu.slack} 設定でトークンを登録",
   "slack.configToken.askAdmin": "オーナーにトークンの登録を依頼してください。",
   "slack.install": "Slack アプリをインストール",
   "slack.reinstall": "再インストール",
@@ -247,7 +248,7 @@ export const slackJa = {
   "slack.addChannelHint":
     "「チャンネルを追加」から、このエージェントが応答するチャンネルを選んでください。",
   "slack.addChannel": "チャンネルを追加",
-  "slack.tokenManage": "アプリ連携 > Slack で管理",
+  "slack.tokenManage": "ワークスペースの {menu.slack} 設定で管理",
   "slack.appsEmpty": "このエージェントの Slack アプリはまだありません。",
   "slack.appName": "{name} アプリ",
   "slack.appMenu": "Slack アプリのメニュー",
@@ -588,6 +589,7 @@ export const ja: Record<MessageKey, string> = {
   ...routineCardsJa,
   ...agentMemoryJa,
   ...memoryAccessJa,
+  ...menuJa,
   ...usageJa,
   ...usingAgentsJa,
   ...achievementsJa,

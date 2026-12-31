@@ -127,7 +127,7 @@ function MethodRow({
   return (
     <li
       data-slot="login-method"
-      className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
+      className="flex min-h-[var(--werft-row-lines-min-height)] flex-wrap items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-list-row-padding-y)]"
     >
       <RowLines>
         <span className="flex flex-wrap items-center gap-2">

@@ -1,5 +1,4 @@
 export const teamsKo = {
-  "teams.title": "팀",
   "teams.name": "팀 이름",
   "teams.create": "팀 만들기",
   "teams.createDescription":
@@ -7,10 +6,8 @@ export const teamsKo = {
   "teams.creating": "만드는 중…",
   "teams.created": "팀을 만들었습니다: {name}",
   "teams.nameTaken": "같은 이름의 팀이 이미 있습니다 — 다른 이름을 쓰세요.",
-  "teams.listLabel": "팀 표",
   "teams.column.team": "팀",
   "teams.column.members": "멤버",
-  "teams.open": "팀 열기: {name}",
   "teams.empty": "아직 팀이 없습니다.",
   "teams.listSearch": "이름으로 팀 찾기",
   "teams.listNoMatch": "검색어에 맞는 팀이 없습니다",
@@ -75,14 +72,12 @@ export const teamsKo = {
   "teams.noMatch": "검색어에 맞는 멤버가 없습니다",
   "teams.noMatchHint": "다른 이름이나 이메일로 찾아 보세요.",
   "teams.tableLabel": "팀에 있는 사람",
-  "teams.column.addedAt": "추가한 날",
+  "teams.column.addedAt": "추가일",
   "teams.removeMember": "제외",
   "teams.removeMemberFor": "{name}님을 팀에서 제외",
   "teams.removeMemberTitle": "{name}님을 다음 팀에서 제외할까요? {team}",
   "teams.removeMemberConsequence":
     "워크스페이스에는 그대로 남지만, 이 팀을 통해 하던 일은 더 하지 못합니다. 다시 추가하면 돌아옵니다.",
-  "teams.role.manager": "팀 관리자",
-  "teams.role.member": "팀 멤버",
   "teams.demote": "팀 멤버로 바꾸기",
   "teams.filter.label": "팀 역할로 보기",
   "teams.filter.empty": "팀 역할이 {role}인 사람이 없습니다.",
@@ -104,9 +99,9 @@ export const teamsKo = {
   "teams.nameManagerHow":
     "지금은 팀 관리자가 없어 이 팀의 에이전트 설정을 오너만 바꿀 수 있습니다.",
   "teams.nameManagerAsk": "지금은 팀 관리자가 없습니다. 오너에게 부탁하세요.",
-  "teams.chooseAll": "모두 고르기",
+  "teams.chooseAll": "모두 선택",
   "teams.choose": "{name}님 고르기",
-  "teams.chosen": "{count}명 고름",
+  "teams.chosen": "{count}명 선택",
   "teams.rolesChanged":
     "{count}명의 팀 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
   "teams.promoteManyTitle": "{count}명을 팀 관리자로 바꿀까요?",
@@ -123,15 +118,11 @@ export const teamsKo = {
     "이 팀이 담당 팀인 에이전트 {count}개가 있어 삭제하지 못했습니다. 각 에이전트의 담당 팀을 먼저 바꾸세요.",
   "teams.deleteManagesList": "이 팀이 담당 팀인 에이전트",
   "teams.deleteManagesMore": "그 밖에 {count}개",
-  "teams.directory.title": "팀",
   "teams.directory.intro":
     "워크스페이스의 모든 팀과 멤버입니다. 에이전트는 팀이 맡고, 한 사람은 여러 팀에 속할 수 있습니다.",
   "teams.directory.listLabel": "모든 팀",
-  "teams.directory.column.lead": "팀 관리자",
-  "teams.directory.column.agents": "맡은 에이전트",
+  "teams.directory.column.agents": "담당 에이전트",
   "teams.directory.mine": "내 팀",
-  "teams.directory.role.manager": "팀 관리자",
-  "teams.directory.role.member": "팀 멤버",
   "teams.directory.noLead": "없음",
   "teams.directory.me": "(나)",
   "teams.directory.noName": "이름 없음",
@@ -142,11 +133,10 @@ export const teamsKo = {
   "teams.directory.adminNote":
     "팀은 오너가 만듭니다. 사람을 넣고 빼는 일은 오너와 그 팀의 팀 관리자가 합니다.",
   "teams.directory.admins": "오너: {names}",
-  "teams.directory.manage": "관리에서 바꾸기",
   "teams.directory.settings": "팀 설정",
   "teams.directory.pick": "팀을 고르면 멤버와 맡은 에이전트가 보입니다.",
   "teams.directory.detailLabel": "팀 정보",
-  "teams.directory.agentCount": "맡은 에이전트 {count}",
+  "teams.directory.agentCount": "담당 에이전트 {count}",
   "teams.directory.close": "닫기",
   "teams.menu.mine": "내 팀",
   "teams.menu.none": "아직 속한 팀이 없습니다",
@@ -155,7 +145,6 @@ export const teamsKo = {
 };
 
 export const teamsEn: Record<keyof typeof teamsKo, string> = {
-  "teams.title": "Teams",
   "teams.name": "Team name",
   "teams.create": "Create team",
   "teams.createDescription":
@@ -164,10 +153,8 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.created": "Created team {name}.",
   "teams.nameTaken":
     "A team with that name already exists — choose another name.",
-  "teams.listLabel": "Teams table",
   "teams.column.team": "Team",
   "teams.column.members": "Members",
-  "teams.open": "Open team {name}",
   "teams.empty": "No teams yet.",
   "teams.listSearch": "Search teams by name",
   "teams.listNoMatch": "No team matches the search",
@@ -239,8 +226,6 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberTitle": "Remove {name} from team {team}?",
   "teams.removeMemberConsequence":
     "They stay in the workspace but lose what they could do through this team. Adding them again restores it.",
-  "teams.role.manager": "Team manager",
-  "teams.role.member": "Team member",
   "teams.demote": "Make team member",
   "teams.filter.label": "View by team role",
   "teams.filter.empty": "No members have the {role} team role.",
@@ -280,15 +265,11 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "The team was not deleted: it is the responsible team of {count} agents. Give each of them another responsible team first.",
   "teams.deleteManagesList": "Agents this team manages",
   "teams.deleteManagesMore": "{count} more",
-  "teams.directory.title": "Teams",
   "teams.directory.intro":
     "Every team in the workspace and who is in it. Teams manage agents, and a person can be in more than one team.",
   "teams.directory.listLabel": "All teams",
-  "teams.directory.column.lead": "Team manager",
-  "teams.directory.column.agents": "Agents managed",
+  "teams.directory.column.agents": "Managed agents",
   "teams.directory.mine": "My team",
-  "teams.directory.role.manager": "Team manager",
-  "teams.directory.role.member": "Team member",
   "teams.directory.noLead": "None",
   "teams.directory.me": "(you)",
   "teams.directory.noName": "No name",
@@ -299,12 +280,11 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.adminNote":
     "Owners create teams. Owners and a team's own managers add or remove its people.",
   "teams.directory.admins": "Owners: {names}",
-  "teams.directory.manage": "Change in admin",
   "teams.directory.settings": "Team settings",
   "teams.directory.pick":
     "Pick a team to see its people and the agents it manages.",
   "teams.directory.detailLabel": "Team details",
-  "teams.directory.agentCount": "Agents managed: {count}",
+  "teams.directory.agentCount": "Managed agents: {count}",
   "teams.directory.close": "Close",
   "teams.menu.mine": "My teams",
   "teams.menu.none": "You are not in a team yet",
@@ -313,7 +293,6 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
 };
 
 export const teamsJa: Record<keyof typeof teamsKo, string> = {
-  "teams.title": "チーム",
   "teams.name": "チーム名",
   "teams.create": "チームを作成",
   "teams.createDescription":
@@ -322,10 +301,8 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.created": "チーム「{name}」を作成しました。",
   "teams.nameTaken":
     "同じ名前のチームがすでにあります。別の名前を入力してください。",
-  "teams.listLabel": "チーム一覧の表",
   "teams.column.team": "チーム",
   "teams.column.members": "メンバー",
-  "teams.open": "チーム {name} を開く",
   "teams.empty": "チームはまだありません。",
   "teams.listSearch": "名前でチームを検索",
   "teams.listNoMatch": "検索語に一致するチームはありません",
@@ -397,8 +374,6 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberTitle": "{name}さんをチーム「{team}」から外しますか？",
   "teams.removeMemberConsequence":
     "ワークスペースには残りますが、このチームを通じてできていたことはできなくなります。再び追加すると元に戻ります。",
-  "teams.role.manager": "チーム管理者",
-  "teams.role.member": "チームメンバー",
   "teams.demote": "チームメンバーにする",
   "teams.filter.label": "チームのロールで表示",
   "teams.filter.empty": "チームのロールが{role}のメンバーはいません。",
@@ -440,15 +415,11 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "このチームが担当チームのエージェントが {count} 件あるため、削除できませんでした。先に各エージェントの担当チームを変更してください。",
   "teams.deleteManagesList": "このチームが担当チームのエージェント",
   "teams.deleteManagesMore": "ほか {count} 件",
-  "teams.directory.title": "チーム",
   "teams.directory.intro":
     "ワークスペースのすべてのチームとそのメンバーです。エージェントはチームが担当し、1 人が複数のチームに所属できます。",
   "teams.directory.listLabel": "すべてのチーム",
-  "teams.directory.column.lead": "チーム管理者",
   "teams.directory.column.agents": "担当エージェント",
   "teams.directory.mine": "自分のチーム",
-  "teams.directory.role.manager": "チーム管理者",
-  "teams.directory.role.member": "チームメンバー",
   "teams.directory.noLead": "なし",
   "teams.directory.me": "(自分)",
   "teams.directory.noName": "名前なし",
@@ -459,7 +430,6 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.directory.adminNote":
     "チームはオーナーが作成します。人の追加・削除は、オーナーとそのチームのチーム管理者が行います。",
   "teams.directory.admins": "オーナー: {names}",
-  "teams.directory.manage": "管理で変更",
   "teams.directory.settings": "チームの設定",
   "teams.directory.pick":
     "チームを選ぶと、メンバーと担当エージェントが表示されます。",

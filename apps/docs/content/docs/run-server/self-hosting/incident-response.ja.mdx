@@ -72,19 +72,19 @@ curl -sS -X POST "$API/v1/workspace/sessions/$SESSION/execution-revocation" \
 
 ### 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
 
-セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレス、MCP サーバー、メンバーはワークスペースオーナーが扱います。個人キーは作成者とワークスペースオーナーが、エージェントキーはそのエージェントの管理者とワークスペースオーナーが取り消します。コンソールでは、左メニューの **メンバー・チーム**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **アカウント** の **個人 API キー**（`/account`）で取り消します。
+セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレス、MCP サーバー、メンバーはワークスペースオーナーが扱います。個人キーは作成者とワークスペースオーナーが、エージェントキーはそのエージェントの管理者とワークスペースオーナーが取り消します。コンソールでは、左メニューの **メンバー**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **アカウント** の **個人 API キー**（`/account`）で取り消します。
 
 | 切るもの | コンソール | 画面が呼ぶ経路（参考） | 効果 |
 | --- | --- | --- | --- |
-| 許可アドレス | システム設定 › **外部サイトへのアクセス** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
-| ワークスペース MCP サーバーの資格 | 連携・ツール › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したワークスペースのトークンを消し、認可サーバーに取り消しを依頼。そのトークンを使っていた次の呼び出しから拒否。エージェントと個人のアカウントの接続は残るため、すべて切るにはサーバーを削除する |
+| 許可アドレス | **ワークスペース設定 › 実行環境 › 外部サイトへのアクセス** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
+| ワークスペース MCP サーバーの資格 | **ワークスペース設定 › 接続 › MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したワークスペースのトークンを消し、認可サーバーに取り消しを依頼。そのトークンを使っていた次の呼び出しから拒否。エージェントと個人のアカウントの接続は残るため、すべて切るにはサーバーを削除する |
 | MCP ツール 1 つ | 同じ画面 | `PUT /v1/workspace/mcp-servers/{id}/tools` | ブロックしたツールは動いているセッションでも次の `tools/call` から拒否（`tool_not_allowed`） |
-| API key | アカウントの **個人 API キー** または **組織 API キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
+| API key | アカウントの **個人 API キー** またはワークスペース設定の **API キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
 | 人 | **メンバー** 画面 | `POST /v1/members/{user_id}/disable` | その人のログイン、個人キー、Slack 連携を一度に取り上げる。その人の実行中のターンには中断を要求してその attempt の資格を回収するが、セッションは止めない |
 
 そのインストールの GitHub アクセスを止めるには、GitHub の App インストール設定でそのインストールを **Suspend** します。push だけでなく clone と読み取りも拒否されます。セッション、実行中のターン、モデル接続、worker 資格は止まらないため、手順 1・2 の代わりにはなりません。設定ドキュメントで接続した App は、解除した後も api が受け取った token を使い続け、push と新しいセッションの clone が失敗することがあります。api を再起動するか、token が期限の 10 分前になるまで待ちます（1 時間の token なら発行から約 50 分）。同じ App のキーを登録し直しても解消しません（[GitHub App の suspend](#app-suspend)）。
 
-セッションを始めたキーは、管理一覧 `GET /v1/workspace/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外としてオーナーのログインセッションで API を呼びます）。個人キーの作成者が取り消せない場合は、オーナーが[そのキーだけを取り消す](/members)か、そのメンバーを無効化します（[取り消しの連絡と実行権限](/api-keys#revocation-contacts)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/mcp-servers#workspace-mcp-servers) を見ます。
+セッションを始めたキーは、管理一覧 `GET /v1/workspace/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外としてオーナーのログインセッションで API を呼びます）。個人キーの作成者が取り消せない場合は、オーナーが[そのキーだけを取り消す](/members)か、そのメンバーを無効化します（[取り消しの連絡と実行権限](/api-keys#revocation-contacts)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/mcp-servers#common-mcp-servers) を見ます。
 
 ### 4. 記録を集める [#4-기록-모으기]
 
@@ -213,7 +213,7 @@ GitHub の App インストール設定でインストールを **Suspend** す�
 
 ### セッション内のプログラムと token [#readable-tokens]
 
-セッション内のプログラムは worker プロセスとエンジンのメモリを読めず、リポジトリとパッケージ用の token はツールの環境変数や設定ファイルに入りません。docker セッションは例外で、ツールがそのセッションの資格を読めます（[実行の隔離](/run-server/self-hosting/explanation/isolation)）。どちらの場合も、実行が生きている間、セッション内のコードはそのセッションに許可された宛先を呼び出せます。疑わしいときは、読まれたかを調べる前にセッションを止めます。
+セッション内のプログラムは worker プロセスとエンジンのメモリを読めず、リポジトリとパッケージ用の token はツールの環境変数や設定ファイルに入りません。docker セッションは例外で、ツールがそのセッションの資格を読めます（[Docker を使うセッション](/run-server/self-hosting/explanation/isolation#docker-session)）。どちらの場合も、実行が生きている間、セッション内のコードはそのセッションに許可された宛先を呼び出せます。疑わしいときは、読まれたかを調べる前にセッションを止めます。
 
 ### 停止しても残るもの [#gaps]
 
@@ -238,6 +238,7 @@ GitHub の App インストール設定でインストールを **Suspend** す�
 | `close` が `409 SESSION_STOPPED` | 実行がまだ落ちている途中の `stopping` セッション。復旧決定 `close` は `stopping` を受けるので、それを送る |
 | 拒否された接続の API が `403` | API key で呼んだか、ワークスペースオーナー・エージェントの管理者・チームメンバーのいずれでもない。その権限のログインセッションで読む |
 | proxy ログの `Egress allowed` 行に `session_id` がない | proxy がその接続の持ち主を突き止められないと、`identity_missing` に理由だけを残す。時刻と host で合わせる |
+| proxy ログに、ポート `3200`、`identity_missing: no_token`、`source: unknown` の `Egress allowed` 行が `20` 秒ごとに繰り返される | 応答サーバーが次のターンを待つリクエスト。正常なので対応は不要 |
 
 ## 元に戻す [#되돌리기]
 

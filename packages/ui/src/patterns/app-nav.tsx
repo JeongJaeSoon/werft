@@ -494,6 +494,11 @@ export function AppNavList({
 }
 
 export interface AppNavGroupProps {
+  /**
+   * In a menu of settings: four groups and all their rows fit a laptop's
+   * window without scrolling.
+   */
+  readonly tight?: boolean | undefined;
   readonly label: ReactNode;
   /**
    * At the heading's right end, e.g. a short link to the whole list. Folded,
@@ -517,6 +522,7 @@ export function AppNavGroup({
   label,
   action,
   only,
+  tight = false,
   className,
   children,
 }: AppNavGroupProps): JSX.Element {
@@ -534,6 +540,8 @@ export function AppNavGroup({
           "group-data-[collapsed=true]/app-nav:text-transparent",
           // Right under the list's title there is no break to make.
           "[[data-slot=app-nav-title]+*>&]:h-9 [[data-slot=app-nav-title]+*>&]:pt-4",
+          tight &&
+            "h-5 pt-1 pb-0 group-data-[collapsed=true]/app-nav:h-1 group-data-[collapsed=true]/app-nav:p-0",
           only && ONLY[only],
           className,
         )}

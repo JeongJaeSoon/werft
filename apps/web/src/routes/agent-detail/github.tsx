@@ -95,7 +95,7 @@ type Feature = keyof Settings["features"];
 type AllowEntry = Settings["actions_allow"][number];
 type Receipt = components["schemas"]["Receipt"];
 
-// The workspace's App integrations > GitHub order (GitHub with the repositories
+// The order of the workspace's GitHub page (GitHub with the repositories
 // under it, features), then what only an agent has: its receipts and the
 // danger zone.
 const SECTION = {
@@ -620,7 +620,6 @@ function GitHubSettings({
   );
   const enabled = useEnabled(agentId, notify);
   const [adding, setAdding] = useState(false);
-  const titleId = useId();
   // The page opens to owners only; anyone else is told whom to ask.
   const settingsLink = admin ? (
     <Link asChild>
@@ -647,13 +646,12 @@ function GitHubSettings({
       <section
         id={SECTION.github}
         tabIndex={-1}
-        aria-labelledby={titleId}
-        className={cn(SECTIONS, FOCUS_TARGET)}
+        aria-label="GitHub"
+        className={cn(SECTIONS, FOCUS_TARGET, "empty:hidden")}
       >
         <IntegrationHeader
           icon={GitHubTileMark}
           title="GitHub"
-          titleId={titleId}
           status={
             <Badge variant={data.enabled ? "green" : "gray"}>
               {t(
@@ -1063,13 +1061,13 @@ function GitHubSettings({
   );
 }
 
+// The connection's state is on the page's head, above the list.
 const SECTION_LABEL = {
-  github: "agent.section.status",
   repositories: "agentGitHub.section.repositories",
   features: "agentGitHub.section.features",
   activity: "agentGitHub.section.activity",
   danger: "workspace.danger",
-} as const satisfies Record<SectionKey, MessageKey>;
+} as const satisfies Record<Exclude<SectionKey, "github">, MessageKey>;
 
 export default function GitHubTab({
   detail,
@@ -1103,16 +1101,14 @@ export default function GitHubTab({
       <LoadFailure error={github.error} onRetry={() => void github.refetch()} />
     );
   }
-  const item = (key: SectionKey) => ({
-    id: SECTION[key],
-    label: t(SECTION_LABEL[key]),
-  });
+  const items = keys
+    .filter((key) => key !== "github")
+    .map((key) => ({ id: SECTION[key], label: t(SECTION_LABEL[key]) }));
   return (
     <>
       <SectionNavLayout
         label={t("integrations.sectionNav")}
-        groups={[{ items: keys.map(item) }]}
-        quiet
+        groups={[{ items }]}
       >
         {github.error ? (
           <LoadFailure

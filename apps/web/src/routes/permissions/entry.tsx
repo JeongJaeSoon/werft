@@ -93,6 +93,7 @@ export function EntrySplit({
 
 /** Entries by name; pressing one picks it. */
 export function EntryTable({
+  framed = true,
   label,
   heads,
   rows,
@@ -100,6 +101,8 @@ export function EntryTable({
   picked,
   onPick,
 }: {
+  /** Off where the list is what the page is about. */
+  readonly framed?: boolean;
   readonly label: string;
   readonly heads: readonly EntryHead[];
   readonly rows: readonly EntryRow[];
@@ -111,7 +114,7 @@ export function EntryTable({
   // The pick is marked only where the column shows what it holds.
   const column = useDetailPanelColumn();
   return (
-    <TableContainer label={label} framed>
+    <TableContainer label={label} framed={framed}>
       <Table aria-label={label} stackOnPhone>
         <TableHeader>
           <TableRow>

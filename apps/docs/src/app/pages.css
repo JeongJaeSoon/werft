@@ -1,0 +1,399 @@
+/*
+ * The look every page shares: the sheet its pictures, cards and boxes are drawn
+ * on, in the colours of the architecture picture.
+ */
+:root {
+  --sheet: #fff;
+  --sheet-line: #dbe3ee;
+  --sheet-tint: #f4f7fd;
+  --sheet-ink: #19263e;
+  --sheet-muted: #52647e;
+  --sheet-blue: #3159d6;
+  --sheet-dot: #dfe6f2;
+  --vm-fill: #e6f8f2;
+  --vm-line: #2b9c87;
+  --slab-face: #dbe6ff;
+  --slab-side: #456bd8;
+  --slab-ink: #223e77;
+  --slab-own-face: #c9f6eb;
+  --slab-own-side: #249b85;
+  --slab-own-ink: #194a59;
+}
+[data-theme="dark"] {
+  --sheet: #171d29;
+  --sheet-line: #2e384b;
+  --sheet-tint: #1d2534;
+  --sheet-ink: #eaf0fb;
+  --sheet-muted: #a9b7cd;
+  --sheet-blue: #8fb0ff;
+  --sheet-dot: #252d3d;
+  --vm-fill: #16332f;
+  --vm-line: #55bfa9;
+  --slab-face: #2b3f6e;
+  --slab-side: #4a6fd6;
+  --slab-ink: #dbe6ff;
+  --slab-own-face: #1f5a50;
+  --slab-own-side: #35a993;
+  --slab-own-ink: #d3f7ee;
+}
+/* The drawings' own shadow, where they stand outside the picture. */
+[data-theme="dark"] :is(.art-card, .stack) {
+  --pic-ground: #0d121c;
+}
+
+/* Korean breaks between words. Japanese has no spaces to break at. */
+:is(
+    #nd-page h1,
+    .prose :is(h2, h3, h4, table),
+    .page-roles,
+    .art-card,
+    .sheet
+  ):lang(ko) {
+  word-break: keep-all;
+}
+
+/* Who may do what the page describes, under its title. */
+.page-roles {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+.page-roles svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.25rem;
+  color: var(--sheet-blue);
+}
+.page-roles a {
+  color: var(--color-fd-muted-foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  margin-inline-end: 0.625rem;
+  border-radius: 0.625rem;
+  background: #3159d6;
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+/* A short first heading stays on one line. */
+.prose th:first-child {
+  white-space: nowrap;
+}
+
+/* A callout is a tinted box, without the bar at its side. */
+.callout {
+  padding-inline: 1rem;
+  border-color: color-mix(in srgb, var(--callout-color) 28%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--callout-color) 6%,
+    var(--color-fd-background)
+  );
+}
+.callout > [role="none"] {
+  display: none;
+}
+
+/* What a guide asks for first is a list to tick off. */
+.prose :is(#준비물, #before-you-begin, #prerequisites, #準備, #準備するもの)
+  + ul {
+  list-style: none;
+  margin-inline: 0;
+  padding: 0.5rem 1.25rem;
+  border: 1px solid var(--sheet-line);
+  border-radius: 1rem;
+  background: var(--sheet-tint);
+
+  > li {
+    position: relative;
+    margin: 0;
+    padding: 0.625rem 0 0.625rem 1.875rem;
+  }
+  > li + li {
+    border-top: 1px solid var(--sheet-line);
+  }
+  > li::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 1.075rem;
+    width: 0.875rem;
+    height: 0.875rem;
+    border: 1.5px solid var(--sheet-blue);
+    border-radius: 99px;
+  }
+}
+
+/* Where a page leads is a row of cards. */
+.prose :is(
+    #다음-단계,
+    #다음에-읽을-곳,
+    #next,
+    #next-steps,
+    #read-next,
+    #次のステップ,
+    #次に読む,
+    #次に読むページ
+  )
+  + ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+
+  > li {
+    margin: 0;
+    padding: 0.875rem 1.125rem;
+    border: 1px solid var(--sheet-line);
+    border-radius: 1rem;
+    background: var(--sheet);
+  }
+  @media (width < 48rem) {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Cards with a drawing: one row, or a column of lying cards without the room. */
+:has(> .art-card) {
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  clear: both;
+}
+.art-card {
+  border-color: var(--sheet-line);
+  border-radius: 1rem;
+  background: var(--sheet);
+}
+.art-card > :has(.pic-art) {
+  margin: 0 0 0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.art-card .pic-art {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+@media (width < 80rem) {
+  :has(> .art-card) {
+    grid-auto-flow: row;
+  }
+  .art-card {
+    display: grid;
+    grid-template-columns: 3.25rem 1fr;
+    column-gap: 0.875rem;
+    align-items: center;
+  }
+  .art-card > :has(.pic-art) {
+    grid-row: 1 / 3;
+    margin: 0;
+  }
+}
+
+.glance .art-card {
+  padding: 1.125rem;
+}
+.glance h3 {
+  font-size: 1rem;
+}
+
+/* A drawing on dotted paper, with its title above and its limits below. */
+.sheet {
+  margin: 1.75rem 0;
+  padding: 1.5rem;
+  border: 1px solid var(--sheet-line);
+  border-radius: 1.25rem;
+  color: var(--sheet-ink);
+  background:
+    radial-gradient(var(--sheet-dot) 1px, transparent 1px) 0 0 / 20px 20px
+    var(--sheet);
+  overflow-wrap: anywhere;
+}
+.sheet figcaption {
+  display: grid;
+  gap: 0.375rem;
+}
+.sheet figcaption b {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.sheet figcaption span,
+.sheet-foot {
+  color: var(--sheet-muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.sheet-foot {
+  margin-top: 1rem;
+}
+
+/* The isolation levels: three to pick from, and what the picked one does. */
+.levels-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+.levels-row button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding: 1rem 0.75rem;
+  border: 1px solid var(--sheet-line);
+  border-radius: 1rem;
+  background: var(--sheet);
+  cursor: pointer;
+}
+.levels-row button:hover {
+  background: var(--sheet-tint);
+}
+.levels-row button[aria-pressed="true"] {
+  border-color: var(--sheet-blue);
+  box-shadow: inset 0 0 0 1px var(--sheet-blue);
+  background: var(--sheet-tint);
+}
+.levels-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+.levels-name em {
+  padding: 0.05rem 0.45rem;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--sheet-blue) 14%, transparent);
+  color: var(--sheet-blue);
+  font-size: 0.75rem;
+  font-style: normal;
+}
+.levels-tech {
+  color: var(--sheet-muted);
+  font-size: 0.875rem;
+}
+.levels-who {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.levels-text {
+  margin-top: 0.75rem;
+  padding: 1.125rem 1.25rem;
+  border: 1px solid var(--sheet-line);
+  border-radius: 1rem;
+  background: var(--sheet);
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+.stack {
+  width: 100%;
+  max-width: 15rem;
+  margin: 0.75rem 0 0.5rem;
+  fill: var(--sheet-ink);
+  font-size: 13.5px;
+
+  .vm {
+    fill: var(--vm-fill);
+    stroke: var(--vm-line);
+    stroke-width: 2;
+  }
+  .vm-name {
+    fill: var(--vm-line);
+    font-size: 13px;
+  }
+  .wire {
+    fill: none;
+    stroke: var(--sheet-blue);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .few {
+    stroke: var(--sheet-muted);
+    stroke-dasharray: 1 6;
+  }
+  .few-name {
+    fill: var(--sheet-muted);
+    font-size: 12.5px;
+    font-weight: 400;
+  }
+}
+.slab {
+  stroke: var(--slab-ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+
+  .side {
+    fill: var(--slab-side);
+  }
+  .face {
+    fill: var(--slab-face);
+  }
+  text {
+    fill: var(--slab-ink);
+    stroke: none;
+    font-size: 15px;
+  }
+}
+.slab.own {
+  --slab-ink: var(--slab-own-ink);
+  --slab-side: var(--slab-own-side);
+  --slab-face: var(--slab-own-face);
+}
+.levels-text .stack,
+.levels-line {
+  display: none;
+}
+/* On a phone the levels are tabs and only the picked one is drawn. */
+@media (width < 48rem) {
+  .sheet {
+    padding: 1.125rem 1rem;
+  }
+  .levels-row {
+    gap: 0;
+    padding: 0.25rem;
+    border: 1px solid var(--sheet-line);
+    border-radius: 0.75rem;
+    background: var(--sheet-tint);
+  }
+  .levels-row button {
+    align-content: center;
+    min-height: 2.75rem;
+    padding: 0.375rem;
+    border-color: transparent;
+    border-radius: 0.5rem;
+    background: none;
+  }
+  .levels-row button[aria-pressed="true"] {
+    background: var(--sheet);
+  }
+  .levels-row :is(.stack, .levels-who, .levels-tech, em) {
+    display: none;
+  }
+  .levels-text .stack {
+    display: block;
+    margin: 0 auto 0.75rem;
+  }
+  .levels-line {
+    display: block;
+    color: var(--sheet-blue);
+    font-weight: 500;
+  }
+}
+
+/* The columns must not slide each time the window changes size. */
+#nd-notebook-layout {
+  transition: none;
+}

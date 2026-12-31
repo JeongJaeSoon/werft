@@ -34,6 +34,9 @@ const INSTALLATION_ID = crypto.randomUUID();
 const AGENT_SESSIONS_SEARCH = `?agent_id=${AGENT_ID}&limit=5`;
 
 const menu = agentMenu(screen);
+/** What stands on the title's line beside the name. */
+const besideTitle = (heading: HTMLElement) =>
+  heading.closest("[data-slot=page-title]")?.nextElementSibling?.textContent;
 const historyCells = (row: HTMLElement) =>
   within(row)
     .getAllByRole("cell")
@@ -137,7 +140,7 @@ describe("에이전트 상세 탭", () => {
     // A group is its title, if it has one, and its rows.
     expect(menuGroups(list)).toEqual([
       ["개요", "대화 기록"],
-      ["일반", "모델과 지침", "기억", "스킬", "루틴"],
+      ["기본", "일반", "모델과 지침", "기억", "스킬", "루틴"],
       ["연결", "Slack", "GitHub", "MCP 서버", "비밀 값"],
       ["실행 환경", "외부 사이트 접속", "격리와 Docker"],
       ["관리", "사람과 권한", "예산", "변경 이력"],
@@ -204,9 +207,7 @@ describe("에이전트 상세 탭", () => {
       name: "결제 담당",
     });
     await waitFor(() =>
-      expect(heading.nextElementSibling?.textContent).toBe(
-        "게시 전claude-sonnet-5",
-      ),
+      expect(besideTitle(heading)).toBe("게시 전claude-sonnet-5"),
     );
     const description = document.getElementById(
       heading.getAttribute("aria-describedby") ?? "",
@@ -285,7 +286,7 @@ describe("에이전트 상세 탭", () => {
     ["permissions#acc-secret", "비밀 값", "", "비밀 값"],
     ["permissions#acc-web", "외부 사이트 접속", "#con-web", "웹 검색·웹 읽기"],
     ["admins", "사람과 권한", "#acc-admins", undefined, "acc-admins"],
-    ["conversations#watch", "루틴", "#watching", "지켜보는 일"],
+    ["conversations#watch", "루틴", "#watching", "추적 중인 작업"],
   ] as const satisfies readonly (readonly [
     string,
     string,
@@ -419,7 +420,7 @@ describe("에이전트 상세 탭", () => {
   test("게시 전 개요의 켜기까지 단계는 아직 켜지지 않았다고만 하고 비어 있는 변경 이력으로 잇지 않는다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
     const section = (
-      await screen.findByRole("heading", { name: "켜기까지" })
+      await screen.findByRole("heading", { name: "켜기 전 단계" })
     ).closest("section") as HTMLElement;
     expect(
       await within(section).findByText(/아직 게시하지 않았습니다/),
@@ -845,9 +846,7 @@ describe("에이전트 상세 탭", () => {
     await published(server);
     renderAt(DETAIL, { ...meOk, ...server.routes });
     const heading = await screen.findByRole("heading", { level: 1 });
-    await waitFor(() =>
-      expect(heading.nextElementSibling?.textContent).toStartWith("켜짐"),
-    );
+    await waitFor(() => expect(besideTitle(heading)).toStartWith("켜짐"));
   });
 
   test("일시 정지된 에이전트는 최신 설정이 켜져 있어도 켜짐이라 하지 않는다", async () => {
@@ -867,12 +866,12 @@ describe("에이전트 상세 탭", () => {
         }),
     });
     const section = (
-      await screen.findByRole("heading", { name: "켜기까지" })
+      await screen.findByRole("heading", { name: "켜기 전 단계" })
     ).closest("section") as HTMLElement;
     expect(await within(section).findByText("할 일 있음")).toBeDefined();
-    expect(
-      screen.getByRole("heading", { level: 1 }).nextElementSibling?.textContent,
-    ).toBe("일시 정지claude-sonnet-5");
+    expect(besideTitle(screen.getByRole("heading", { level: 1 }))).toBe(
+      "일시 정지claude-sonnet-5",
+    );
     expect(
       within(section).getByText(
         "에이전트가 일시 정지 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",
@@ -940,7 +939,7 @@ describe("에이전트 상세 탭", () => {
 
   test.each([
     ["workspace", "워크스페이스 모두"],
-    ["private", "고른 팀만"],
+    ["private", "선택한 팀만"],
   ] as const)(
     "개요의 에이전트 멤버는 사람과 권한에서 고른 것과 같다: %s",
     async (scope, text) => {
@@ -1232,7 +1231,7 @@ describe("에이전트 상세 탭", () => {
     await backTo(server, 1);
     renderAt(DETAIL, { ...meOk, ...server.routes });
     await screen.findByRole("list", { name: "에이전트 현황" });
-    expect(screen.queryByRole("heading", { name: "켜기까지" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "켜기 전 단계" })).toBeNull();
   });
 
   test("version이 없는 에이전트도 일반에 이름과 식별자를 보인다", async () => {
@@ -1372,9 +1371,7 @@ describe("에이전트 상세 탭", () => {
     const openBoard = async () => {
       within(row).getByRole("button", { name: "다른 캐릭터" }).focus();
       await user.keyboard("{Enter}");
-      return within(
-        await screen.findByRole("dialog", { name: "캐릭터 고르기" }),
-      );
+      return within(await screen.findByRole("dialog", { name: "캐릭터 선택" }));
     };
     let board = await openBoard();
     const kinds = within(board.getByRole("radiogroup", { name: "모양" }));
@@ -1469,7 +1466,14 @@ describe("에이전트 상세 탭", () => {
       "en",
       [
         ["Overview", "Conversation log"],
-        ["General", "Model and instructions", "Memory", "Skills", "Routines"],
+        [
+          "Basics",
+          "General",
+          "Model and instructions",
+          "Memory",
+          "Skills",
+          "Routines",
+        ],
         ["Connections", "Slack", "GitHub", "MCP servers", "Secrets"],
         ["Runtime", "Website access", "Isolation and Docker"],
         ["Manage", "People and access", "Budget", "Change history"],
@@ -1479,7 +1483,7 @@ describe("에이전트 상세 탭", () => {
       "ja",
       [
         ["概要", "会話ログ"],
-        ["一般", "モデルと指示", "メモリ", "スキル", "ルーティン"],
+        ["基本", "一般", "モデルと指示", "メモリ", "スキル", "ルーティン"],
         ["接続", "Slack", "GitHub", "MCP サーバー", "シークレット"],
         ["実行環境", "外部サイトへのアクセス", "分離と Docker"],
         ["管理", "人と権限", "予算", "変更履歴"],
@@ -1618,7 +1622,7 @@ async function backTo(server: ReturnType<typeof agentServer>, no: number) {
 /** The overview's "use the settings" step, once the overview is drawn. */
 async function activateStep() {
   const section = (
-    await screen.findByRole("heading", { name: "켜기까지" })
+    await screen.findByRole("heading", { name: "켜기 전 단계" })
   ).closest("section") as HTMLElement;
   return within(section).getByText("설정 쓰기").closest("li") as HTMLElement;
 }

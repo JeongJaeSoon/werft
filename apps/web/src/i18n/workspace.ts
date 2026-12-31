@@ -45,13 +45,7 @@ export const workspaceKo = {
     "이제부터 시작하거나 이어지는 세션은 WebFetch 전에 Anthropic에 도메인을 확인합니다.",
   "workspace.webFetchSavedOff":
     "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
-  "workspace.general": "일반",
-  "integrations.nav": "앱 연동",
-  "integrations.title": "앱 연동",
-  "integrations.tabs": "연동 종류",
-  "integrations.sectionNav": "이 쪽의 구역",
-  "integrations.tab.slack": "Slack",
-  "integrations.tab.github": "GitHub",
+  "integrations.sectionNav": "목차",
   "workspace.basics": "기본 정보",
   "workspace.slackCount": "앱 {count}개",
   "workspace.slackNone": "연결 없음",
@@ -190,7 +184,7 @@ export const workspaceKo = {
   "workspace.webSearchOffNote":
     "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
-    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 외부 사이트 접속에서 끈 에이전트는 쓰지 않습니다.",
+    "이제부터 세션이 웹 검색을 쓸 수 있습니다. {menu.network}에서 끈 에이전트는 쓰지 않습니다.",
   "workspace.webSearchSavedOff":
     "이제부터 세션은 웹 검색을 쓰지 않습니다. 진행 중인 세션도 다음 모델 요청부터 막힙니다.",
   "workspace.webSearchDomains": "검색 도메인 목록",
@@ -259,13 +253,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Sessions that start or resume from now on check the domain with Anthropic before WebFetch.",
   "workspace.webFetchSavedOff":
     "Sessions that start or resume from now on use WebFetch without the Anthropic domain check. The egress allowlist still decides which hosts it can reach.",
-  "workspace.general": "General",
-  "integrations.nav": "App integrations",
-  "integrations.title": "App integrations",
-  "integrations.tabs": "Integration types",
   "integrations.sectionNav": "On this page",
-  "integrations.tab.slack": "Slack",
-  "integrations.tab.github": "GitHub",
   "workspace.basics": "Basics",
   "workspace.slackCount": "Apps: {count}",
   "workspace.slackNone": "Not connected",
@@ -406,7 +394,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchOffNote":
     "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
   "workspace.webSearchSavedOn":
-    "Sessions can use web search from now on, except agents turned off under their Website access.",
+    "Sessions can use web search from now on, except agents turned off under their {menu.network}.",
   "workspace.webSearchSavedOff":
     "Sessions no longer use web search. Running sessions are refused from their next model call.",
   "workspace.webSearchDomains": "Search domain list",
@@ -475,13 +463,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "これから開始または再開するセッションは、WebFetch の前に Anthropic でドメインを確認します。",
   "workspace.webFetchSavedOff":
     "これから開始または再開するセッションは、Anthropic のドメイン確認なしで WebFetch を使います。取得できるホストは引き続き egress 許可リストで決まります。",
-  "workspace.general": "一般",
-  "integrations.nav": "アプリ連携",
-  "integrations.title": "アプリ連携",
-  "integrations.tabs": "連携の種類",
-  "integrations.sectionNav": "このページの項目",
-  "integrations.tab.slack": "Slack",
-  "integrations.tab.github": "GitHub",
+  "integrations.sectionNav": "目次",
   "workspace.basics": "基本情報",
   "workspace.slackCount": "アプリ {count} 件",
   "workspace.slackNone": "未接続",
@@ -624,7 +606,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchOffNote":
     "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
   "workspace.webSearchSavedOn":
-    "これからセッションは Web 検索を使えます。外部サイトへのアクセスでオフにしたエージェントを除きます。",
+    "これからセッションは Web 検索を使えます。{menu.network}でオフにしたエージェントを除きます。",
   "workspace.webSearchSavedOff":
     "これからセッションは Web 検索を使いません。実行中のセッションも次のモデル呼び出しから拒否されます。",
   "workspace.webSearchDomains": "検索ドメインの一覧",

@@ -132,11 +132,11 @@ function LinkCallback({
         : null;
   return (
     <Page
-      title={t("linked.title")}
+      title={t("menu.linkedAccounts")}
       breadcrumb={
         <PageBreadcrumb label={t("shell.breadcrumb")}>
           <PageBreadcrumbLink asChild>
-            <Link to="/account">{t("nav.account")}</Link>
+            <Link to="/account">{t("menu.account")}</Link>
           </PageBreadcrumbLink>
         </PageBreadcrumb>
       }

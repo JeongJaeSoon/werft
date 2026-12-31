@@ -317,7 +317,7 @@ function NewestSessions({ agentId }: { readonly agentId: string }) {
     <Section
       className="min-w-0"
       title={t("agent.sessions.title")}
-      badge={
+      actions={
         <MoreLink asChild size="control" arrow>
           <Link to="/sessions" search={{ agent_id: agentId }}>
             {t("agent.sessions.all")}
@@ -337,7 +337,7 @@ function NewestSessions({ agentId }: { readonly agentId: string }) {
       ) : items.length === 0 ? (
         <EmptyState framed size="sm" title={t("agent.sessions.empty")} />
       ) : (
-        <TableContainer label={t("agent.sessions.title")}>
+        <TableContainer label={t("agent.sessions.title")} framed>
           <Table stackOnPhone={true} aria-label={t("agent.sessions.title")}>
             <TableHeader>
               <TableRow>
@@ -418,7 +418,7 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
     <Section
       className="min-w-0"
       title={t("agent.people.title")}
-      badge={
+      actions={
         <MoreLink asChild size="control" arrow>
           <Link
             to="/agents/$id"
@@ -427,7 +427,7 @@ function People({ agent }: { readonly agent: AgentDetail["agent"] }) {
             hash="acc-people"
             replace
           >
-            {t("agent.tabs.permissions")}
+            {t("menu.people")}
           </Link>
         </MoreLink>
       }

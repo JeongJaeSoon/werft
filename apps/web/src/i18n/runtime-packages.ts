@@ -1,11 +1,9 @@
 /**
- * Settings > System > Session rules > Installed software. The image reports
- * names and versions only: what a tool is for (`use.<name>`) is written here.
+ * What is installed where sessions run. The image reports names and versions only: what a tool is for (`use.<name>`) is written here.
  * "Image" alone would read as a picture, so the one sessions run on is always
  * the worker image.
  */
 export const runtimePackagesKo = {
-  "runtimePackages.title": "설치된 프로그램",
   "runtimePackages.open": "목록 보기",
   "runtimePackages.description":
     "세션에서 바로 쓸 수 있는 도구입니다. 모든 워크스페이스가 같은 목록을 봅니다.",
@@ -16,7 +14,7 @@ export const runtimePackagesKo = {
   "runtimePackages.imageLatest": "{digest} · {at} · 가장 최근",
   "runtimePackages.reportedAt": "처음 보고된 때 {at}",
   "runtimePackages.digest": "목록 digest {digest}",
-  "runtimePackages.found": "찾은 결과",
+  "runtimePackages.found": "검색 결과",
   "runtimePackages.whole": "전체 목록",
   "runtimePackages.count": "{count}개",
   "runtimePackages.noMatch": "'{term}'에 맞는 도구가 없습니다.",
@@ -26,7 +24,7 @@ export const runtimePackagesKo = {
   "runtimePackages.kind.system": "시스템 패키지",
   "runtimePackages.kind.command": "명령",
   "runtimePackages.name": "이름",
-  "runtimePackages.usedFor": "쓰임",
+  "runtimePackages.usedFor": "용도",
   "runtimePackages.usedFor.python": "Python 스크립트가 불러 쓰는 라이브러리",
   "runtimePackages.usedFor.system": "다른 도구가 함께 쓰는 시스템 구성 요소",
   "runtimePackages.usedFor.command": "셸에서 실행하는 명령",
@@ -34,7 +32,7 @@ export const runtimePackagesKo = {
   "runtimePackages.noVersion": "버전 정보 없음",
   "runtimePackages.documents": "문서와 그림",
   "runtimePackages.development": "개발 도구",
-  "runtimePackages.missing": "목록에 없는 도구가 필요하다면",
+  "runtimePackages.missing": "목록에 없는 도구",
   "runtimePackages.missingHint":
     "이 화면에서는 추가하거나 삭제할 수 없습니다. 서버 운영자가 도구를 넣어 worker 이미지를 새로 만듭니다. 저장소마다 미리 깔 도구는 .werft에 적습니다.",
   "runtimePackages.build": "worker 이미지를 직접 만드는 방법",
@@ -102,7 +100,6 @@ export const runtimePackagesKo = {
 
 export const runtimePackagesEn: Record<keyof typeof runtimePackagesKo, string> =
   {
-    "runtimePackages.title": "Installed software",
     "runtimePackages.open": "Open the list",
     "runtimePackages.description":
       "Tools sessions can use right away. Every workspace sees the same list.",
@@ -131,7 +128,7 @@ export const runtimePackagesEn: Record<keyof typeof runtimePackagesKo, string> =
     "runtimePackages.noVersion": "No version",
     "runtimePackages.documents": "Documents and pictures",
     "runtimePackages.development": "Developer tools",
-    "runtimePackages.missing": "Need a tool that is not listed?",
+    "runtimePackages.missing": "Tools not listed",
     "runtimePackages.missingHint":
       "Nothing is added or removed here. The server operator builds a new worker image with the tool. Tools a repository needs up front go in its .werft.",
     "runtimePackages.build": "How to build your own worker image",
@@ -200,7 +197,6 @@ export const runtimePackagesEn: Record<keyof typeof runtimePackagesKo, string> =
 
 export const runtimePackagesJa: Record<keyof typeof runtimePackagesKo, string> =
   {
-    "runtimePackages.title": "インストール済みソフト",
     "runtimePackages.open": "一覧を見る",
     "runtimePackages.description":
       "セッションですぐ使えるツールです。すべてのワークスペースで同じ一覧です。",
@@ -229,7 +225,7 @@ export const runtimePackagesJa: Record<keyof typeof runtimePackagesKo, string> =
     "runtimePackages.noVersion": "バージョン情報なし",
     "runtimePackages.documents": "文書と画像",
     "runtimePackages.development": "開発ツール",
-    "runtimePackages.missing": "一覧にないツールが必要な場合",
+    "runtimePackages.missing": "一覧にないツール",
     "runtimePackages.missingHint":
       "この画面では追加も削除もできません。サーバーの運用者がツールを入れた worker イメージを作り直します。リポジトリごとに事前に入れるツールは .werft に書きます。",
     "runtimePackages.build": "worker イメージを自分で作る方法",

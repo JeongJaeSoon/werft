@@ -400,7 +400,7 @@ export function SlackAllJudgments({
             className="size-4"
             strokeWidth={1.5}
           />
-          {t("agent.tabs.slack")}
+          {t("menu.slack")}
         </RouterLink>
       </Link>
       <SettingsSection

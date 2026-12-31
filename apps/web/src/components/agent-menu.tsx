@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { Agent } from "@werft-ai/contracts";
-import { useWerft } from "@werft-ai/react";
+import { AGENT_MENU, CONSOLE_GROUPS, useWerft } from "@werft-ai/react";
 import { AgentFace } from "@werft-ai/react/components";
 import {
   AppNavGroup,
@@ -11,25 +11,10 @@ import {
   PhoneMenuRow,
   PhoneMenuTile,
 } from "@werft-ai/ui";
-import {
-  BookOpen,
-  Bot,
-  Box,
-  Brain,
-  Clock,
-  Gauge,
-  Globe,
-  History,
-  IdCard,
-  KeyRound,
-  LayoutDashboard,
-  MessageSquare,
-  Server,
-  Users,
-} from "lucide-react";
-import { type ComponentType, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { SCREENS, type ScreenIcon } from "../menu/screens.ts";
 import {
   AGENT_TAB_LABEL,
   type AgentTab,
@@ -37,85 +22,32 @@ import {
 } from "../routes/agent-detail/navigation.ts";
 import { useAgentAccess } from "./agent-access.tsx";
 import { AgentStateText } from "./agent-state.tsx";
-import { GitHubTileMark, SlackMark } from "./brand-marks.tsx";
 
 interface Entry {
   readonly tab: AgentTab;
-  readonly icon: ComponentType<{
-    readonly className?: string;
-    readonly "aria-hidden"?: "true";
-  }>;
-  /** The phone's line under a name that does not tell what is there. */
-  readonly note?: MessageKey;
+  readonly icon: ScreenIcon;
+  readonly note: MessageKey | undefined;
   /** Only who manages the agent may read it; the server refuses anyone else. */
-  readonly managers?: true;
+  readonly managers: boolean;
 }
 
-const MENU: readonly {
-  readonly id: "records" | "work" | "connections" | "runtime" | "manage";
-  readonly label?: MessageKey;
-  readonly items: readonly Entry[];
-}[] = [
-  {
-    id: "records",
-    items: [
-      { tab: "overview", icon: LayoutDashboard },
-      {
-        tab: "conversations",
-        icon: MessageSquare,
-        note: "agent.menu.note.conversations",
-      },
-    ],
-  },
-  {
-    id: "work",
-    items: [
-      { tab: "general", icon: IdCard, note: "agent.menu.note.general" },
-      { tab: "instructions", icon: Bot, note: "agent.menu.note.instructions" },
-      { tab: "memory", icon: Brain, managers: true },
-      { tab: "skills", icon: BookOpen },
-      { tab: "routines", icon: Clock, note: "agent.menu.note.routines" },
-    ],
-  },
-  {
-    id: "connections",
-    label: "agent.menu.connections",
-    items: [
-      { tab: "slack", icon: SlackMark, note: "agent.menu.note.slack" },
-      { tab: "github", icon: GitHubTileMark, note: "agent.menu.note.github" },
-      { tab: "mcp", icon: Server },
-      {
-        tab: "secrets",
-        icon: KeyRound,
-        note: "agent.menu.note.secrets",
-        managers: true,
-      },
-    ],
-  },
-  {
-    id: "runtime",
-    label: "agent.menu.runtime",
-    items: [
-      { tab: "network", icon: Globe, note: "agent.menu.note.network" },
-      { tab: "runtime", icon: Box },
-    ],
-  },
-  {
-    id: "manage",
-    label: "agent.menu.manage",
-    items: [
-      {
-        tab: "permissions",
-        icon: Users,
-        note: "agent.menu.note.permissions",
-      },
-      { tab: "budget", icon: Gauge },
-      { tab: "history", icon: History, note: "agent.menu.note.history" },
-    ],
-  },
-];
+const MENU = (["top", ...CONSOLE_GROUPS] as const).map((group) => ({
+  id: group,
+  label: group === "top" ? undefined : (`menu.group.${group}` as const),
+  items: AGENT_MENU[group].map((row): Entry => {
+    const { icon, agentNote } = SCREENS[row.id];
+    return {
+      tab: row.to,
+      icon,
+      note: agentNote,
+      managers: "see" in row,
+    };
+  }),
+}));
 
-const AGENT_PAGE = /^\/agents\/([^/]+)(?:\/routines\/[^/]+)?\/?$/;
+// Four screens of their own stand beside the agents.
+const AGENT_PAGE =
+  /^\/agents\/(?!(?:new|assistant|ownerless|slack-approvals)\/?$)([^/]+)(?:\/routines\/[^/]+)?\/?$/;
 
 /** The agent an address is of, and its page there; null for any other address. */
 export function agentPageOf(location: {
@@ -123,7 +55,7 @@ export function agentPageOf(location: {
   readonly search: unknown;
 }): { readonly id: string; readonly tab: AgentTab } | null {
   const id = AGENT_PAGE.exec(location.pathname)?.[1];
-  if (id === undefined || id === "new") return null;
+  if (id === undefined) return null;
   return {
     id,
     // One routine's screen is under the routines.
@@ -217,13 +149,7 @@ export function AgentNavList({
       </div>
       {menu.map((group) =>
         group.label ? (
-          <AppNavGroup
-            key={group.id}
-            label={t(group.label)}
-            // Tighter than the settings' groups: five of them and sixteen
-            // rows fit a laptop's window without scrolling.
-            className="h-7 pt-2 group-data-[collapsed=true]/app-nav:h-1 group-data-[collapsed=true]/app-nav:p-0"
-          >
+          <AppNavGroup key={group.id} label={t(group.label)} tight>
             {group.items.map(row)}
           </AppNavGroup>
         ) : (

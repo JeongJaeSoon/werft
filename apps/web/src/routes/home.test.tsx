@@ -186,7 +186,7 @@ describe("bootstrap checklist", () => {
       await waitFor(() =>
         expect(regions()).toEqual([
           "시작하기",
-          "볼 일",
+          "할 일",
           "오늘",
           "에이전트",
           "비용",

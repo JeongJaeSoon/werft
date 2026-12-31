@@ -116,7 +116,7 @@
     --werft-color-person: #e6e6e9;
     --werft-color-person-foreground: #4b4b52;
     /* A small character's tile: this much of its own colour over this. */
-    --werft-character-tint: 18%;
+    --werft-character-tint: 26%;
     --werft-character-ground: #ffffff;
 
     /* What a person wrote in a conversation; an agent's words have no ground. */
@@ -257,7 +257,7 @@
      title to what it names. */
     --werft-space-page-top: var(--werft-space-6);
     --werft-space-page-bottom: var(--werft-space-16);
-    --werft-space-page-head: var(--werft-space-6);
+    --werft-space-page-head: var(--werft-space-4);
     --werft-space-section: var(--werft-space-8);
     --werft-space-block: var(--werft-space-4);
     --werft-space-heading: var(--werft-space-3);
@@ -380,6 +380,9 @@
     --werft-grid-row-padding-y: var(--werft-space-2);
     --werft-row-head-padding-y: var(--werft-space-2);
     --werft-row-min-height: 3rem;
+    /* A row of a list or a setting with a second line, and its padding. */
+    --werft-row-lines-min-height: 4rem;
+    --werft-list-row-padding-y: 0.625rem;
     --werft-row-head-min-height: 2.5rem;
     --werft-row-line-gap: 0.125rem;
     /* An actions column's floor in a grid of rows. */
@@ -432,6 +435,8 @@
       --werft-switch-height: 1.5rem;
       --werft-check-size: 1.125rem;
       --werft-row-min-height: 3.25rem;
+      --werft-row-lines-min-height: 4.25rem;
+      --werft-list-row-padding-y: 0.75rem;
     }
   }
 
@@ -523,7 +528,7 @@
 
       --werft-color-person: #34343a;
       --werft-color-person-foreground: #c3c3ca;
-      --werft-character-tint: 13%;
+      --werft-character-tint: 30%;
       --werft-character-ground: #1c1c20;
 
       --werft-color-bubble: #2b2b2f;
@@ -651,7 +656,7 @@
 
     --werft-color-person: #34343a;
     --werft-color-person-foreground: #c3c3ca;
-    --werft-character-tint: 13%;
+    --werft-character-tint: 30%;
     --werft-character-ground: #1c1c20;
 
     --werft-color-bubble: #2b2b2f;

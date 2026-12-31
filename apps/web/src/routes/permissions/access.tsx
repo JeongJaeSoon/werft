@@ -422,7 +422,7 @@ export function MemberAccess({
     >
       <div className="flex flex-wrap items-center gap-2">
         <NativeSelect
-          aria-label={t("permissions.user")}
+          aria-label={t("role.member")}
           value={person?.id}
           onChange={(event) => select(event.target.value)}
         >
@@ -433,7 +433,7 @@ export function MemberAccess({
           ))}
         </NativeSelect>
         {person?.primary_owner ? (
-          <Badge variant="gray">{t("permissions.owner")}</Badge>
+          <Badge variant="gray">{t("role.primaryOwner")}</Badge>
         ) : person ? (
           <RoleBadge role={person.role} />
         ) : null}

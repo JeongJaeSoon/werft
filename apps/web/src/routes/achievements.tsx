@@ -99,11 +99,11 @@ export function AchievementTabs({
 }) {
   return (
     <ScreenTabs
-      label="achievements.title"
+      label="menu.achievements"
       current={current}
       tabs={[
-        { to: "/achievements", label: "achievements.title" },
-        { to: "/achievements/rules", label: "achievementRules.nav" },
+        { to: "/achievements", label: "menu.achievements" },
+        { to: "/achievements/rules", label: "menu.achievementRules" },
       ]}
     />
   );
@@ -191,7 +191,7 @@ export function AchievementsScreen() {
 
   return (
     <Page
-      title={t("achievements.title")}
+      title={t("menu.achievements")}
       description={t("achievements.description")}
     >
       <AchievementTabs current="/achievements" />
@@ -321,7 +321,7 @@ export function AchievementsScreen() {
                     {data.by_rule.length === 0 ? (
                       <EmptyState title={t("achievements.empty")} />
                     ) : (
-                      <TableContainer label={t("achievements.byRule")}>
+                      <TableContainer label={t("achievements.byRule")} framed>
                         <Table stackOnPhone>
                           <TableHeader>
                             <TableRow>
@@ -388,7 +388,7 @@ export function AchievementsScreen() {
                     {data.by_agent.length === 0 ? (
                       <EmptyState title={t("achievements.empty")} />
                     ) : (
-                      <TableContainer label={t("achievements.byAgent")}>
+                      <TableContainer label={t("achievements.byAgent")} framed>
                         <Table stackOnPhone>
                           <TableHeader>
                             <TableRow>
@@ -483,7 +483,7 @@ export function AchievementsScreen() {
                   {recent.length === 0 ? (
                     <EmptyState title={t("achievements.empty")} />
                   ) : (
-                    <TableContainer label={t("achievements.recent")}>
+                    <TableContainer label={t("achievements.recent")} framed>
                       <Table stackOnPhone>
                         <TableHeader>
                           <TableRow>

@@ -10,35 +10,15 @@ import {
   PhoneMenuTile,
   Section,
 } from "@werft-ai/ui";
-import { LogOut, Search, Users } from "lucide-react";
+import { LogOut, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMe, useOwnRoleLabel } from "../auth/guard.tsx";
 import { MyAvatar } from "../components/agent-avatar.tsx";
-import { type NavItem, useNavGroups } from "../components/app-sidebar.tsx";
 import { openMenuSearch } from "../components/menu-search.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { type NavItem, useNavGroups } from "../menu/menus.ts";
 import { todoCount, useHomeTodos } from "./home-todos.tsx";
 import { useShellLogout } from "./layout.tsx";
-
-// The phone's way to the teams page, in the account menu's words for it.
-const TEAMS_ITEM: NavItem = {
-  to: "/teams",
-  label: "teams.menu.mine",
-  icon: Users,
-};
-
-// What each owner row holds, under its name.
-const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
-  "/": "shell.more.note.home",
-  "/agents": "shell.more.note.agents",
-  "/sessions": "shell.more.note.sessions",
-  "/operations/usage": "shell.more.note.operations",
-  "/achievements": "shell.more.note.achievements",
-  "/members": "shell.more.note.members",
-  "/audit-log": "shell.more.note.auditLog",
-  "/package-security": "shell.more.note.packageSecurity",
-  "/settings/workspace": "shell.more.note.workspaceSettings",
-};
 
 /**
  * The phone's fourth tab: the owner side's rows, the same the sidebar gives
@@ -47,12 +27,14 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
  */
 export function MoreScreen() {
   const { t } = useI18n();
-  const [, admin] = useNavGroups();
+  const [work, admin] = useNavGroups();
+  // Whoever has no row of the teams on the owner side finds them here.
+  const teams = work.items.find(({ id }) => id === "teams");
   return (
     <>
       {/* The phone's header line says the title; the head stays for screen
           readers and the focus a page change gives the h1. */}
-      <PageHeader className="max-md:sr-only" title={t("shell.tab.more")} />
+      <PageHeader title={t("shell.tab.more")} />
       <div className="flex flex-col gap-[var(--werft-space-section)]">
         {/* A phone has no sidebar, so its search starts here. */}
         <Button
@@ -68,30 +50,30 @@ export function MoreScreen() {
         <Section title={t("shell.side.admin")}>
           <PhoneMenu>
             {admin.items.map((item) => (
-              <li key={item.to}>
+              <li key={item.id}>
                 <MenuLink
-                  end={item.to === "/" ? <TodoCount /> : undefined}
+                  end={item.id === "home" ? <TodoCount /> : undefined}
                   item={item}
-                  note={NOTES[item.to]}
+                  note={item.note}
                   // The settings row opens the phone's list of the pages.
                   to={
-                    item.to === "/settings/workspace"
-                      ? "/more/settings"
-                      : item.to
+                    item.id === "workspaceSettings" ? "/more/settings" : item.to
                   }
                 />
               </li>
             ))}
           </PhoneMenu>
         </Section>
-        <Section title={t("shell.more.account")}>
+        <Section title={t("menu.account")}>
           <PhoneMenu>
             <li>
               <Person />
             </li>
-            <li>
-              <MenuLink item={TEAMS_ITEM} />
-            </li>
+            {teams ? (
+              <li>
+                <MenuLink item={teams} note={teams.note} />
+              </li>
+            ) : null}
             <li>
               <Logout />
             </li>
