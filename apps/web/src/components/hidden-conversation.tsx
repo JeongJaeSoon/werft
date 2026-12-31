@@ -197,10 +197,12 @@ export function useConversationNames(
   });
   const agents = useQuery(agentsQuery(client));
   const assistant = useQuery(assistantQuery(client)).data?.assistant;
+  const me = useMe()?.user;
   return {
+    // Only who reads the members is told of the others' names.
     person: (id: string | null) =>
       members.data?.items.find((member) => member.user_id === id)
-        ?.display_name ?? "—",
+        ?.display_name ?? (me && me.id === id ? me.display_name : "—"),
     photo: (id: string | null) =>
       members.data?.items.find((member) => member.user_id === id)?.photo_url,
     agent: (id: string | null) =>

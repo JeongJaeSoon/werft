@@ -337,7 +337,7 @@ export const listDmMessagesResponseSchema = z
     messages: z.array(dmConversationMessageSchema),
     next_cursor: z.string().min(1).nullable(),
     /**
-     * The DM's topics an owner hid, on every page, oldest first: nothing of
+     * The DM's hidden topics, on every page, oldest first: nothing of
      * them is among the messages. An older server leaves it out.
      */
     hidden_topics: z.array(dmHiddenTopicSchema).optional(),

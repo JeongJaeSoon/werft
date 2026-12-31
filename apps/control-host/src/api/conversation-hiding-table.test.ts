@@ -201,6 +201,10 @@ beforeAll(async () => {
     identity: web.identity,
     keyStore: new DatabaseApiKeyStore(db),
     authorization,
+    hiddenAgentRefs: async () => ({
+      agentIds: new Set(),
+      releaseIds: new Set(),
+    }),
     registerRoutes: (router) =>
       registerConversationHidingRoutes(
         router,
@@ -586,6 +590,12 @@ describe("an owner who deletes what they do not see", () => {
       [first, second].sort(),
     );
     expect(await listed(other)).toEqual([]);
+    const reasonFor = async (who: Record<string, string>) =>
+      hiddenConversationSchema.parse(
+        await (await send(who, "GET", `${HIDDEN}/${first}`)).json(),
+      ).delete_reason;
+    expect(await reasonFor(owner)).not.toBeNull();
+    expect(await reasonFor(headersOf["the person"])).toBeNull();
     expect(await answerOf(await cancel(headersOf["the person"], first))).toBe(
       "role",
     );

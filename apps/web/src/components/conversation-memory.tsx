@@ -117,9 +117,9 @@ function MemoryFiles({ conversation }: { readonly conversation: string }) {
       {files.length === 0 ? (
         <Text role="status">{t("hiddenConversations.memoryNone")}</Text>
       ) : (
-        <RowList variant="joined">
+        <RowList variant="joined" framed={false}>
           {files.map((file) => (
-            <div
+            <li
               key={`${file.agent.id}/${file.document_id}`}
               className="flex min-w-0 items-start gap-2 pr-(--werft-row-padding-x)"
             >
@@ -150,7 +150,7 @@ function MemoryFiles({ conversation }: { readonly conversation: string }) {
               >
                 {t("agent.memory.files.delete")}
               </Button>
-            </div>
+            </li>
           ))}
         </RowList>
       )}

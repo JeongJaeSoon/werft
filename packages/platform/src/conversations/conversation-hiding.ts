@@ -120,7 +120,8 @@ function hiddenView(
     hidden_at: row.hiddenAt.toISOString(),
     hidden_by_user_id:
       row.hiddenByUserId as HiddenConversationView["hidden_by_user_id"],
-    delete_reason: row.deleteReason,
+    // An owner's own word, which the notices do not tell either.
+    delete_reason: rights.delete === "owner_only" ? null : row.deleteReason,
     delete_by_user_id:
       row.deleteByUserId as HiddenConversationView["delete_by_user_id"],
     delete_after: row.deleteAfter?.toISOString() ?? null,

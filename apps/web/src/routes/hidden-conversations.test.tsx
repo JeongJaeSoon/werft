@@ -320,6 +320,18 @@ describe("숨긴 대화 목록", () => {
     expect(sent(app)).toEqual([["POST", `${LIST}/${back.id}/restore`, {}]]);
   });
 
+  test("다른 멤버의 이름을 읽지 못하는 사람에게도 본인의 이름은 나온다", async () => {
+    const row = rowOf();
+    renderAt(PAGE, {
+      ...server(MEMBER, () => [row]),
+      "GET /v1/members": () => json(403, { error: { code: "FORBIDDEN" } }),
+    });
+    const name = memberMe().user?.display_name ?? "";
+    expect(name).not.toBe("");
+    const table = within(await screen.findByRole("table"));
+    await table.findAllByText(name, { exact: false });
+  });
+
   test("떠난 사람의 대화를 되살릴 때는 사유를 적는다", async () => {
     const row = rowOf({ conversation: null, justification_required: true });
     const app = renderAt(`${PAGE}/${row.id}`, {

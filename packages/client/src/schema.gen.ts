@@ -2683,7 +2683,7 @@ export interface paths {
         };
         /**
          * What Audit view can open for one person, metadata only
-         * @description The primary owner, signed in. Lists the topics of the DMs of the person named by `user_id`, the private channel threads they asked something in, and the sessions they started that are frozen, that an owner hid, or that your own sharing does not reach. Newest activity first. A conversation has one row per thread or topic, `topic_id`, and one with a null `topic_id` for what was written in none. Each row holds ids, the kind, the agent, the last activity, `hidden_at` once an owner hid it, and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup, and conversations deleted since, are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.
+         * @description The primary owner, signed in. Lists the topics of the DMs of the person named by `user_id`, the private channel threads they asked something in, and the sessions they started that are frozen, that are hidden, or that your own sharing does not reach. Newest activity first. A conversation has one row per thread or topic, `topic_id`, and one with a null `topic_id` for what was written in none. Each row holds ids, the kind, the agent, the last activity, `hidden_at` once it is hidden, and either the turn count or the session's status and share scope. It holds no text, title or summary, and nothing can be searched by content. Sessions hidden by the unused-session cleanup, and conversations deleted since, are left out. A person of another workspace lists nothing. Opening a row is a separate audit read with a reason.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -2771,7 +2771,7 @@ export interface paths {
         };
         /**
          * The hidden conversations, last hidden first
-         * @description Signed in. A person gets their own 1:1s, and an owner those they may see besides. One the owner may not see is there while its deletion is booked, for the owner who booked it and the primary owner: with `conversation: null`, by id, times and the reason alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back, `deletable` where they may delete it and `deletion_cancellable` where they may call its booked deletion off.
+         * @description Signed in. A person gets their own 1:1s, and an owner those they may see besides. One the owner may not see is there while its deletion is booked, for the owner who booked it and the primary owner: with `conversation: null`, by id, times and the reason alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back, `deletable` where they may delete it and `deletion_cancellable` where they may call its booked deletion off. `delete_reason` is for owners, and null to anyone else.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6618,7 +6618,7 @@ export interface paths {
         };
         /**
          * How often the agent spoke first, and how it was received
-         * @description Three counts over the last 30 days (`window_days`). `spoke_first` is how many answers and proposals the agent posted in a channel without being called, including the proposals of a look-around. It leaves out answers to a call, progress and results of work it was asked for, routine results, Werft's own notices, and follow-ups in a thread it was already talking in. `answered` is how many of those posts a person wrote under later. Several messages under one post count once, and an emoji alone does not count. `quieted` is how many of those threads a person muted, plus the channels a person changed to answer only when called after the agent had spoken first there. A post deleted in Slack, or in a conversation an owner hid, is in none of the counts. A person's reply stays counted after it is deleted. The counts cover only the channels the caller may see: a private channel only while the caller is in it now. `counts` is null when the agent is in no such channel. Owners, the agent's managers and the people in its managing team and additional teams may read this. API keys are refused.
+         * @description Three counts over the last 30 days (`window_days`). `spoke_first` is how many answers and proposals the agent posted in a channel without being called, including the proposals of a look-around. It leaves out answers to a call, progress and results of work it was asked for, routine results, Werft's own notices, and follow-ups in a thread it was already talking in. `answered` is how many of those posts a person wrote under later. Several messages under one post count once, and an emoji alone does not count. `quieted` is how many of those threads a person muted, plus the channels a person changed to answer only when called after the agent had spoken first there. A post deleted in Slack, or in a hidden conversation, is in none of the counts. A person's reply stays counted after it is deleted. The counts cover only the channels the caller may see: a private channel only while the caller is in it now. `counts` is null when the agent is in no such channel. Owners, the agent's managers and the people in its managing team and additional teams may read this. API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6994,7 +6994,7 @@ export interface paths {
         };
         /**
          * The threads of the caller's own DM with the agent
-         * @description The threads of the signed-in person's own DM with the agent, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for the person's answer), then `working`, then `resting`, each the latest `last_activity_at` first. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. With `topic_id`, or with `session_id` for the session its work is in, the page has that one thread, or nothing when the DM has none such. `started_at`, `first_message`, `open` and `slack_thread` are as in GET /v1/agents/{id}/dm/topics; the first message of a thread begun from the DM is the one that went to it. `session` is the thread's work with its title and what a session's summary says of its state (`awaiting` names the kinds of request a `needs_input` one waits on), null for a thread with none or one the caller may not read. `from_talk` lists the turns of that work that came from messages of the DM, `moved` for one since taken out of the thread. A thread an owner hid is left out. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. Slack is not called. A signed-in person only; API keys are refused. It changes nothing.
+         * @description The threads of the signed-in person's own DM with the agent, `limit` per page (default 50, at most 100): first those whose `group` is `waiting` (the work waits for the person's answer), then `working`, then `resting`, each the latest `last_activity_at` first. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode answers 400. With `topic_id`, or with `session_id` for the session its work is in, the page has that one thread, or nothing when the DM has none such. `started_at`, `first_message`, `open` and `slack_thread` are as in GET /v1/agents/{id}/dm/topics; the first message of a thread begun from the DM is the one that went to it. `session` is the thread's work with its title and what a session's summary says of its state (`awaiting` names the kinds of request a `needs_input` one waits on), null for a thread with none or one the caller may not read. `from_talk` lists the turns of that work that came from messages of the DM, `moved` for one since taken out of the thread. A hidden thread is left out. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. Slack is not called. A signed-in person only; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7016,7 +7016,7 @@ export interface paths {
         };
         /**
          * The caller's own DM with the agent, across its topics
-         * @description The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `hidden_topics` lists, on every page, the topics an owner hid, with when each began and was hidden and, when the caller had asked for it, when they asked, with whether its content is being deleted or was and whether its messages are in Slack; nothing of them is among the messages. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
+         * @description The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `hidden_topics` lists, on every page, the hidden topics, with when each began and was hidden, with whether its content is being deleted or was and whether its messages are in Slack; nothing of them is among the messages. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's owners included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -15752,7 +15752,7 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
                  * @enum {string}
                  */
                 closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
@@ -15855,7 +15855,7 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
                  * @enum {string}
                  */
                 closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
@@ -15905,7 +15905,7 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
                  * @enum {string}
                  */
                 closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
@@ -16008,7 +16008,7 @@ export interface components {
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /**
-                 * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                 * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
                  * @enum {string}
                  */
                 closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
@@ -16057,7 +16057,7 @@ export interface components {
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
-                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
                      * @enum {string}
                      */
                     closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
@@ -16160,7 +16160,7 @@ export interface components {
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
-                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
                      * @enum {string}
                      */
                     closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
@@ -16249,7 +16249,7 @@ export interface components {
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
-                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
                      * @enum {string}
                      */
                     closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
@@ -16352,7 +16352,7 @@ export interface components {
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's managers, the people in that agent's managing team and additional teams, and the workspace's owners (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /**
-                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, an owner hiding its conversation or a change of its managing team. It takes no answer again, turned on again or not.
+                     * @description Only on an item of `cancelled`: what cancelled the request, an emergency stop of the session's agent or of its whole workspace, the agent's deletion, the hiding of its conversation or a change of its managing team. It takes no answer again, turned on again or not.
                      * @enum {string}
                      */
                     closed_reason?: "agent_emergency_stopped" | "workspace_emergency_stopped" | "agent_deleted" | "conversation_hidden" | "managing_team_changed";
@@ -16833,7 +16833,7 @@ export interface components {
                 agent_id: string;
                 /** Format: date-time */
                 last_activity_at: string;
-                /** @description When an owner hid it; null while it is not hidden. */
+                /** @description When it was hidden; null while it is not hidden. */
                 hidden_at: string | null;
                 turn_count: number;
             } | {
@@ -16844,7 +16844,7 @@ export interface components {
                 agent_id: string | null;
                 /** Format: date-time */
                 last_activity_at: string;
-                /** @description When an owner hid it; null while it is not hidden. */
+                /** @description When it was hidden; null while it is not hidden. */
                 hidden_at: string | null;
                 /** @enum {string} */
                 status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";

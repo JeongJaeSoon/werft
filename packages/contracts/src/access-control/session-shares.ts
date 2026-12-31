@@ -207,7 +207,7 @@ export const listAdminSessionsResponseSchema = z
   .strict();
 
 const hiddenAtSchema = timestampSchema.nullable().meta({
-  description: "When an owner hid it; null while it is not hidden.",
+  description: "When it was hidden; null while it is not hidden.",
 });
 
 /** Ids, kinds, counts and times only: nothing anyone wrote. */

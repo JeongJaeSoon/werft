@@ -38,9 +38,9 @@ const ko = {
   // `!help`, to its writer alone: only the commands there are now. The stop
   // line is for an agent whose rollout is on, the only one that hears a stop.
   commandHelp:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• `!restart` 앞 대화를 잊고 새로 시작하기(저장한 작업 파일은 그대로예요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 숨기기 부탁: 대화를 시작한 사람이 그 스레드에 `이 대화 숨겨 줘`라고만 쓰기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• `!restart` 앞 대화를 잊고 새로 시작하기(저장한 작업 파일은 그대로예요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기",
   commandHelpStop:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• `!restart` 앞 대화를 잊고 새로 시작하기(저장한 작업 파일은 그대로예요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 숨기기 부탁: 대화를 시작한 사람이 그 스레드에 `이 대화 숨겨 줘`라고만 쓰기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• `!restart` 앞 대화를 잊고 새로 시작하기(저장한 작업 파일은 그대로예요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
   // A `!` word alone that names no command: no turn is made of it.
   commandUnknown:
     "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
@@ -128,7 +128,7 @@ const ko = {
   // Asking that the thread's conversation be hidden: the card's question,
   // then what its asker alone is told.
   hideInConsole:
-    "대화는 Werft 콘솔에서 숨겨요. 에이전트와의 1:1은 콘솔의 대화 메뉴에서 직접 숨길 수 있어요. 다른 대화를 숨기거나 대화를 삭제하려면 오너에게 이 스레드의 링크를 보내 주세요. Slack의 글은 남아요.",
+    "대화는 콘솔에서 숨겨요. 에이전트와의 1:1은 콘솔의 대화 메뉴에서 직접 숨길 수 있어요. 다른 대화를 숨기거나 대화를 삭제하려면 오너에게 이 스레드의 링크를 보내 주세요. Slack의 글은 남아요.",
 } as const;
 
 export const SLACK_THREAD_NOTICES = {
@@ -161,9 +161,9 @@ export const SLACK_THREAD_NOTICES = {
     nothingToStopOthersWait:
       "今は実行中の作業がないため、止めたものはありません。待っていた別の依頼が残っているため、作業はその依頼で続きます。",
     commandHelp:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（保存済みの作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 非表示を依頼する: 会話を始めた人が、そのスレッドに `この会話を非表示にして` とだけ書く",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（保存済みの作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
     commandHelpStop:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（保存済みの作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 非表示を依頼する: 会話を始めた人が、そのスレッドに `この会話を非表示にして` とだけ書く\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• `!restart` これまでの会話を忘れて最初からやり直す（保存済みの作業ファイルはそのままです）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
     commandUnknown:
       "知らないコマンドです。`!help`で使えるコマンドを見られます。",
     statusRunning: "このターンは{count}分目です。",
@@ -236,7 +236,7 @@ export const SLACK_THREAD_NOTICES = {
     stopGaveUp:
       "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。しばらくしてからもう一度伝えてください",
     hideInConsole:
-      "会話は Werft のコンソールで非表示にします。エージェントとの 1:1 は、コンソールの会話メニューから自分で非表示にできます。ほかの会話を非表示にする場合や、会話を削除する場合は、このスレッドのリンクをオーナーに送ってください。Slack のメッセージは残ります。",
+      "会話はコンソールで非表示にします。エージェントとの 1:1 は、コンソールの会話メニューから自分で非表示にできます。ほかの会話を非表示にする場合や、会話を削除する場合は、このスレッドのリンクをオーナーに送ってください。Slack のメッセージは残ります。",
   },
   en: {
     sessionStopped:
@@ -266,9 +266,9 @@ export const SLACK_THREAD_NOTICES = {
     nothingToStopOthersWait:
       "Nothing is running right now, so nothing was stopped. Other requests are still waiting, so the task goes on with those.",
     commandHelp:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (saved work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Ask to hide: the person who started a conversation writes only `hide this conversation` in its thread",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (saved work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
     commandHelpStop:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (saved work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Ask to hide: the person who started a conversation writes only `hide this conversation` in its thread\n• Stop: the person who asked for a task writes only `stop` in its thread",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• `!restart` Forget the conversation so far and start over (saved work files stay)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Stop: the person who asked for a task writes only `stop` in its thread",
     commandUnknown:
       "I don't know that command. Write `!help` to see the commands you can use.",
     statusRunning: "This turn has run {count} min.",
@@ -340,6 +340,6 @@ export const SLACK_THREAD_NOTICES = {
     stopGaveUp:
       "I couldn't stop the task. Waiting messages may have been cancelled. Ask again in a moment",
     hideInConsole:
-      "Conversations are hidden in the Werft console. You can hide your own 1:1 with an agent from the conversation's menu there. To have another conversation hidden, or any conversation deleted, send an owner the link to this thread. The Slack messages stay.",
+      "Conversations are hidden in the console. You can hide your own 1:1 with an agent from the conversation's menu there. To have another conversation hidden, or any conversation deleted, send an owner the link to this thread. The Slack messages stay.",
   },
 } as const satisfies Record<UserLocale, Record<keyof typeof ko, string>>;
