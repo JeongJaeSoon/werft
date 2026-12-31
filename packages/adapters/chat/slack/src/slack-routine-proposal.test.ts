@@ -181,7 +181,7 @@ describe("a routine's draft card", () => {
       "결과 자리\n이 채널에 회차마다 새 스레드",
     ]);
     expect(blocksOf(card())[2]?.text?.text).toBe(
-      "할 일\nSum up last week's failed CI runs and who fixed them.",
+      "작업 내용\nSum up last week's failed CI runs and who fixed them.",
     );
   });
 
@@ -542,7 +542,7 @@ describe("a routine's draft card", () => {
         expect(text).not.toMatch(/\p{Surrogate}/u);
       }
       expect(texts.map(({ text }) => text).join(cut)).toBe(
-        `할 일\n${instructions}`,
+        `작업 내용\n${instructions}`,
       );
     },
   );

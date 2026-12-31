@@ -48,7 +48,7 @@ const COPY: Readonly<
     name: "이름",
     schedule: "때",
     place: "결과가 올라갈 곳",
-    instructions: "할 일",
+    instructions: "작업 내용",
     before: "지금",
     after: "바뀐 뒤",
     here: "이 채널에 회차마다 새 스레드",
@@ -56,7 +56,7 @@ const COPY: Readonly<
     there: "{channel}에 회차마다 새 스레드",
     thereInThread: "{channel}의 정해 둔 스레드",
     tooLong:
-      "할 일이 길어서 여기에 다 보일 수 없어요. 웹 콘솔에서 이 대화를 열어 전체를 보고 눌러 주세요",
+      "작업 내용이 길어서 여기에 다 보일 수 없어요. 웹 콘솔에서 이 대화를 열어 전체를 보고 눌러 주세요",
     unpressed: "누르기 전에는 아무것도 바뀌지 않아요",
     press: {
       make: "시작",
@@ -77,7 +77,7 @@ const COPY: Readonly<
     name: "名前",
     schedule: "日時",
     place: "結果の投稿先",
-    instructions: "やること",
+    instructions: "作業内容",
     before: "今",
     after: "変更後",
     here: "このチャンネルに実行ごとに新しいスレッド",
@@ -85,7 +85,7 @@ const COPY: Readonly<
     there: "{channel} に実行ごとに新しいスレッド",
     thereInThread: "{channel} の決まったスレッド",
     tooLong:
-      "やることが長いため、ここにはすべて表示できません。Webコンソールでこの会話を開き、全文を確認してから押してください",
+      "作業内容が長いため、ここにはすべて表示できません。Webコンソールでこの会話を開き、全文を確認してから押してください",
     unpressed: "押すまで何も変わりません",
     press: {
       make: "開始",

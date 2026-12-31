@@ -9,7 +9,7 @@ import { routineChannel, routineFields } from "./scheduled-work-definition.ts";
 const input = z.strictObject({
   name: routineFields.name,
   instructions: routineFields.instructions.describe(
-    "In the person's language: what each run does, never when or how often, so that it can be done with no one watching and without this session.",
+    "The task, in the person's language: what each run does, never when or how often, so that it can be done with no one watching and without this session.",
   ),
   schedule: routineFields.schedule,
   time_zone: routineFields.time_zone
