@@ -1200,6 +1200,7 @@ test("what the person's own account found is posted to a thread once they allow 
       attemptId: made.attemptId,
       requestId: `req_${randomUUID()}`,
       text,
+      hidden: false,
     });
   expect(OUTGOING.own_account_answer.happens).toBe("asked_each_time");
   for (const text of ["The first.", "The second."]) {
