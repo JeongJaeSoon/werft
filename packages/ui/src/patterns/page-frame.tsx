@@ -1,7 +1,17 @@
-import type { ComponentProps, JSX, ReactNode } from "react";
+import {
+  type ComponentProps,
+  type JSX,
+  type ReactNode,
+  useMemo,
+  useState,
+} from "react";
 
 import { cn } from "../foundations/cn.ts";
-import { PageHeader, type PageHeaderProps } from "./page-header.tsx";
+import {
+  PageHeadContext,
+  PageHeader,
+  type PageHeaderProps,
+} from "./page-header.tsx";
 
 export type PageFrameProps = ComponentProps<"div"> & {
   readonly children?: ReactNode;
@@ -38,7 +48,7 @@ export function PageFrame({
   );
 }
 
-export type PageProps = Omit<PageHeaderProps, "className"> & {
+export type PageProps = Omit<PageHeaderProps, "className" | "placeRef"> & {
   readonly children?: ReactNode;
 };
 
@@ -49,12 +59,26 @@ export type PageProps = Omit<PageHeaderProps, "className"> & {
  * or paragraph caps its own width.
  */
 export function Page({ children, ...header }: PageProps): JSX.Element {
+  const [aside, setAside] = useState<HTMLElement | null>(null);
+  const [description, setDescription] = useState<HTMLElement | null>(null);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  const places = useMemo(
+    () => ({ aside, description, actions }),
+    [aside, description, actions],
+  );
+  const refs = {
+    aside: setAside,
+    description: setDescription,
+    actions: setActions,
+  };
   return (
-    <div data-slot="page" className="flex flex-col">
-      <PageHeader {...header} />
-      <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
-        {children}
+    <PageHeadContext.Provider value={places}>
+      <div data-slot="page" className="flex flex-col">
+        <PageHeader {...header} placeRef={(at) => refs[at]} />
+        <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
+          {children}
+        </div>
       </div>
-    </div>
+    </PageHeadContext.Provider>
   );
 }

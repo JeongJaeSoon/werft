@@ -426,7 +426,7 @@ export function useHomeTodos(now: number) {
         ) : action === "managing_channel_unset" ? (
           // The managing channel is the team's, so its fix is on the team's page.
           <Link
-            to="/members/teams/$teamId"
+            to="/teams/$teamId"
             params={{ teamId: agent.managing_team_id }}
           />
         ) : (
@@ -650,7 +650,7 @@ export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
         <ul
           ref={rows}
           aria-label={t("home.todo.title")}
-          className="m-0 list-none border-t p-0"
+          className="m-0 list-none p-0"
         >
           {shown.map((todo) => (
             <li key={todo.id} className="border-b">

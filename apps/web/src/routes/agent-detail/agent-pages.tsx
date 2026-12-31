@@ -116,7 +116,7 @@ function PageTabs({
           resetScroll: false,
         })
       }
-      className="min-w-0 gap-(--werft-space-block)"
+      className="min-w-0 gap-(--werft-space-tab-gap)"
     >
       <TabsList ref={row} variant="line" aria-label={label} className={TAB_ROW}>
         {tabs.map((tab) => (
@@ -156,11 +156,11 @@ export function RoutinesPage({
   const { t } = useI18n();
   return (
     <PageTabs
-      label={t("agent.tabs.routines")}
+      label={t("menu.routines")}
       tabs={[
         {
           id: "routines",
-          label: t("agent.tabs.routines"),
+          label: t("menu.routines"),
           body: <RoutinesTab agentId={agentId} manages={manages} />,
         },
         {
@@ -190,11 +190,11 @@ export function SecretsPage({
   if (!manages) return <ManagersOnly />;
   return (
     <PageTabs
-      label={t("secrets.title")}
+      label={t("menu.secrets")}
       tabs={[
         {
           id: "con-secret",
-          label: t("secrets.title"),
+          label: t("menu.secrets"),
           body: (
             <>
               <CutSecrets agentId={agent.id} />
@@ -240,7 +240,7 @@ export function NetworkPage({ detail, manages }: PageProps) {
     );
     return readsLog ? (
       <PageTabs
-        label={t("networkAccess.title")}
+        label={t("menu.network")}
         tabs={[
           {
             id: "con-addr",
@@ -256,7 +256,7 @@ export function NetworkPage({ detail, manages }: PageProps) {
   }
   return (
     <PageTabs
-      label={t("networkAccess.title")}
+      label={t("menu.network")}
       tabs={[
         {
           id: "con-addr",

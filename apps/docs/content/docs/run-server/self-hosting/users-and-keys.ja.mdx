@@ -60,7 +60,7 @@ kubectl -n werft exec "$POD" -c api -- rm -f /tmp/admin-link.json
 | `accept_url` | `CONSOLE_ORIGIN` の後ろに `accept_path` を付けたリンク。`CONSOLE_ORIGIN` がなければ `null` です |
 | `expires_at` | 期限 |
 
-ブラウザがあれば `accept_url`（なければコンソールの origin の直後に `accept_path`）を開き、オーナー情報と workspace 名を入力します。メールアドレスはコマンドに渡したアドレスでなければなりません。別のアドレスは `403` で拒否され、リンクはそのまま残ります。そのあと `/login` でログインし、リンクのファイルを削除します。workspace 名は、あとでオーナーが **設定 > 組織設定 > 一般** で変えられます（`rename_workspace` receipt）。workspace ID と作成済みの Slack アプリの名前は変わりません。ブラウザがなければ、下の[ブラウザなしで作る](#브라우저-없이-만들기)に従います。
+ブラウザがあれば `accept_url`（なければコンソールの origin の直後に `accept_path`）を開き、オーナー情報と workspace 名を入力します。メールアドレスはコマンドに渡したアドレスでなければなりません。別のアドレスは `403` で拒否され、リンクはそのまま残ります。そのあと `/login` でログインし、リンクのファイルを削除します。workspace 名は、あとでオーナーが **ワークスペース設定 > 基本 > 一般** で変えられます（`rename_workspace` receipt）。workspace ID と作成済みの Slack アプリの名前は変わりません。ブラウザがなければ、下の[ブラウザなしで作る](#브라우저-없이-만들기)に従います。
 
 リンクは一度使うとすぐ無効になり、24 時間で期限切れになります。再実行すると前のリンクは無効になり、新しいリンクが発行されます。有効なオーナーがいれば、コマンドはリンクもファイルも作らず、終了コード 1 で終わります。実行するたびに、api コンテナのログ（`docker compose logs api`、`kubectl logs`）に `setup_link_issued` の行が 1 行残ります。その行にはリンク id、メールアドレス、期限だけがあり、トークンとリンクはありません。リンクで最初の workspace が作られると、その workspace の最初の receipt（`bootstrap_owner`）が、使ったリンクの id と作成時刻を残します。
 

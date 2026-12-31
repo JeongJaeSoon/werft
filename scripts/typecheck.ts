@@ -9,7 +9,12 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-export type Target = { name: string; cwd: string; command: string[] };
+export type Target = {
+  name: string;
+  cwd: string;
+  command: string[];
+  env?: Record<string, string | undefined>;
+};
 
 // Largest single-process memory first, so the long ones never start last.
 export const HEAVIEST_FIRST = [
@@ -106,21 +111,24 @@ export function shardOf(targets: Target[], shard: string | undefined) {
   return targets.filter((_, index) => index % +of === +at - 1);
 }
 
-type Result = {
+export type Result = {
   name: string;
   exitCode: number | null;
   seconds: number;
   output: string;
 };
 
-async function run(target: Target): Promise<Result> {
+export async function run(target: Target): Promise<Result> {
   const started = performance.now();
   const seconds = () => (performance.now() - started) / 1000;
   try {
     const child = Bun.spawn(target.command, {
       cwd: target.cwd,
       // apps/control-host needs more than the 4 GB node stops at by default.
-      env: { ...process.env, NODE_OPTIONS: "--max-old-space-size=5120" },
+      env: target.env ?? {
+        ...process.env,
+        NODE_OPTIONS: "--max-old-space-size=5120",
+      },
       stdout: "pipe",
       stderr: "pipe",
     });

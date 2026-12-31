@@ -136,13 +136,6 @@ async function openAdd(user: Awaited<ReturnType<typeof setupUser>>) {
   return { dialog, picker };
 }
 
-/** The members area's tab: a team's page also links 팀 from its breadcrumb. */
-const teamTab = () =>
-  within(screen.getByRole("navigation", { name: "멤버 보기" })).getByRole(
-    "link",
-    { name: "팀" },
-  );
-
 /** An agent of the workspace, as the agents list names it. */
 const agentRow = (over: object) => ({
   id: AGENT_ID,
@@ -245,6 +238,7 @@ function teamServer({
         return json(200, memberPage({ items, next_cursor: null }));
       },
       "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       "GET /v1/teams": () =>
         json(200, { items: team ? [view()] : [], next_cursor: null }),
       "POST /v1/teams": async (request: Request) => {
@@ -379,9 +373,8 @@ describe("팀 화면", () => {
     expect(teamDetailSchema.safeParse(teamServer().team).success).toBe(true);
   });
 
-  // 멤버 is the workspace owners' item; a member's teams still open by
-  // address.
-  test("팀은 멤버 메뉴 아래에 있고 팀 메뉴는 따로 없다. 멤버 메뉴는 오너에게만 보인다", async () => {
+  // The owners' two rows; a member's teams are on the work side.
+  test("관리 메뉴의 멤버와 팀은 저마다 한 줄이고 오너에게만 보인다", async () => {
     for (const [who, shows] of [
       [me(), true],
       [memberMe(), false],
@@ -389,23 +382,16 @@ describe("팀 화면", () => {
       const shown = renderAt("/", { "GET /v1/auth/me": () => json(200, who) });
       const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
       await within(nav).findByRole("link", { name: "에이전트 관리" });
-      expect(
-        within(nav).queryByRole("link", { name: "멤버·팀" }) !== null,
-      ).toBe(shows);
-      expect(within(nav).queryByRole("link", { name: "팀" })).toBeNull();
+      const address = (name: string) =>
+        within(nav).queryByRole("link", { name })?.getAttribute("href") ?? null;
+      expect([address("멤버"), address("팀")]).toEqual(
+        shows ? ["/members", "/teams"] : [null, null],
+      );
       shown.container.remove();
     }
   });
 
-  test("사이드바에서 빠져도 팀 주소는 그대로 열린다", async () => {
-    const server = teamServer();
-    renderAt("/members/teams", server.routes);
-    expect(
-      await screen.findByRole("link", { name: "팀 열기: 결제팀" }),
-    ).toBeDefined();
-  });
-
-  test("팀 표는 팀 관리자와 멤버 수, 맡은 에이전트 수를 보이고 보관한 에이전트는 세지 않는다", async () => {
+  test("팀 표는 팀 관리자와 멤버 수, 담당 에이전트 수를 보이고 보관한 에이전트는 세지 않는다", async () => {
     const lead = (name: string | null) => ({
       user_id: crypto.randomUUID(),
       display_name: name,
@@ -431,7 +417,7 @@ describe("팀 화면", () => {
         agentRow(other),
       ],
     });
-    renderAt("/members/teams", {
+    renderAt("/teams", {
       ...server.routes,
       "GET /v1/teams": () =>
         json(200, {
@@ -448,8 +434,8 @@ describe("팀 화면", () => {
           next_cursor: null,
         }),
     });
-    await screen.findByRole("link", { name: "팀 열기: 결제팀" });
-    const teams = screen.getByRole("table", { name: "팀 표" });
+    await screen.findByRole("link", { name: "결제팀" });
+    const teams = screen.getByRole("table", { name: "모든 팀" });
     const rows = [...teams.querySelectorAll("tbody tr")];
     await waitFor(() =>
       expect(rows.map(cellTexts)).toEqual([
@@ -461,20 +447,22 @@ describe("팀 화면", () => {
     );
     expect(
       rows[0]?.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toBe("팀 관리자 MAMate, 이없이름 없음 · 멤버 3명 · 맡은 에이전트 2");
+    ).toBe("팀 관리자 MAMate, 이없이름 없음 · 멤버 3명 · 담당 에이전트 2");
   });
 
   test("에이전트를 못 읽으면 팀 표는 그대로 두고 그 칸만 비운다", async () => {
-    renderAt("/members/teams", {
+    renderAt("/teams", {
       ...teamServer().routes,
       "GET /v1/agents": () => apiError(500, "INTERNAL", "boom"),
     });
-    const link = await screen.findByRole("link", { name: "팀 열기: 결제팀" });
+    const link = await screen.findByRole("link", { name: "결제팀" });
     expect(cellTexts(link.closest("tr") as HTMLElement).at(-1)).toBe("");
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      within(screen.getByRole("table")).queryByRole("alert") === null,
+    ).toBe(true);
   });
 
-  test("팀 표의 행은 링크 밖을 눌러도 팀을 열고, 새 탭을 여는 조합키는 링크에만 맡긴다", async () => {
+  test("팀 표의 행을 누르면 옆에 그 팀이 보이고, 거기서 팀 설정을 연다", async () => {
     const server = teamServer({
       members: [
         {
@@ -488,32 +476,33 @@ describe("팀 화면", () => {
         },
       ],
     });
-    renderAt("/members/teams", server.routes);
-    const link = await screen.findByRole("link", { name: "팀 열기: 결제팀" });
-    const count = within(link.closest("tr") as HTMLElement).getByText("1");
+    const { history } = renderAt("/teams", server.routes);
+    const link = await screen.findByRole("link", { name: "결제팀" });
     const user = await setupUser();
-    for (const key of ["Meta", "Control", "Shift"]) {
-      await user.keyboard(`{${key}>}`);
-      await user.click(count);
-      await user.keyboard(`{/${key}}`);
-    }
-    expect(screen.queryByRole("table", { name: "팀에 있는 사람" })).toBeNull();
-    await user.click(count);
+    await user.click(
+      within(link.closest("tr") as HTMLElement).getByText("1", {
+        selector: "td",
+      }),
+    );
+    const panel = screen.getByRole("complementary", { name: "팀 정보" });
+    await within(panel).findByText("Mate");
+    await user.click(within(panel).getByRole("link", { name: "팀 설정" }));
     await screen.findByRole("table", { name: "팀에 있는 사람" });
+    expect(history.location.pathname).toBe(`/teams/${TEAM_ID}`);
   });
 
   test("헤더의 팀 만들기가 대화상자를 열어 만든다. 같은 이름은 대화상자 안에서 말한다", async () => {
     const server = teamServer();
-    const { api } = renderAt("/members/teams", server.routes);
-    const link = await screen.findByRole("link", { name: "팀 열기: 결제팀" });
-    expect(link.getAttribute("href")).toBe(`/members/teams/${TEAM_ID}`);
+    const { api } = renderAt("/teams", server.routes);
+    const link = await screen.findByRole("link", { name: "결제팀" });
+    expect(link.getAttribute("href")).toBe(`/teams?team=${TEAM_ID}`);
     // Same table as 멤버: a header row, and one link per row.
-    const table = screen.getByRole("table", { name: "팀 표" });
+    const table = screen.getByRole("table", { name: "모든 팀" });
     expect(
       within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["팀", "팀 관리자", "멤버", "맡은 에이전트"]);
+    ).toEqual(["팀", "팀 관리자", "멤버", "담당 에이전트"]);
     // Keyboard reachable, and a list link is not the current page.
     expect(link.getAttribute("tabindex")).toBeNull();
     expect(link.getAttribute("aria-current")).toBeNull();
@@ -589,7 +578,7 @@ describe("팀 화면", () => {
 
   test("팀 목록을 못 불러오면 헤더에 팀 만들기 대신 목록 자리에 다시 시도를 보인다", async () => {
     const server = teamServer();
-    renderAt("/members/teams", {
+    renderAt("/teams", {
       ...server.routes,
       "GET /v1/teams": () => apiError(500, "INTERNAL", "boom"),
     });
@@ -601,7 +590,7 @@ describe("팀 화면", () => {
 
   test("팀 만들기는 페이지 머리에 있고, 팀이 없으면 상자에 빈 상태만 둔다", async () => {
     const server = teamServer();
-    renderAt("/members/teams", {
+    renderAt("/teams", {
       ...server.routes,
       "GET /v1/teams": () => json(200, { items: [], next_cursor: null }),
     });
@@ -620,7 +609,7 @@ describe("팀 화면", () => {
   test("검색 결과를 읽는 동안에도 팀 만들기는 잠기지 않는다", async () => {
     const server = teamServer();
     // A search is answered with a request that never settles.
-    const { api } = renderAt("/members/teams", {
+    const { api } = renderAt("/teams", {
       ...server.routes,
       "GET /v1/teams": (request: Request) =>
         new URL(request.url).searchParams.has("q")
@@ -644,11 +633,11 @@ describe("팀 화면", () => {
 
   test("관리 권한이 없는 멤버에게도 팀 상세는 초대와 관리의 안내를 보이지 않는다", async () => {
     const detail = teamServer();
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...detail.routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
-    await screen.findByRole("heading", { level: 2, name: "결제팀" });
+    await screen.findByRole("heading", { level: 1, name: "결제팀" });
     expect(screen.queryByText(MEMBERS_WITHHELD)).toBeNull();
   });
 
@@ -662,9 +651,9 @@ describe("팀 화면", () => {
 
   test("팀 이름 칸은 페이지에 없고, 이름 줄의 [변경]이 이름 바꾸기 대화상자를 연다", async () => {
     const server = teamServer();
-    renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
-    await screen.findByRole("heading", { level: 2, name: "결제팀" });
+    await screen.findByRole("heading", { level: 1, name: "결제팀" });
     expect(screen.queryByRole("textbox")).toBeNull();
     const change = screen.getByRole("button", { name: "팀 이름 바꾸기" });
     expect(change.textContent).toBe("변경");
@@ -682,7 +671,7 @@ describe("팀 화면", () => {
 
   test("팀 이름이 비었거나 공백뿐이면 저장이 꺼져 있고 그 이유를 말하며, 아무것도 보내지 않는다", async () => {
     const server = teamServer();
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", { name: "팀 이름 바꾸기" }),
@@ -705,7 +694,7 @@ describe("팀 화면", () => {
 
   test("이름을 그대로 두고 저장하면 보내지 않고 닫는다", async () => {
     const server = teamServer();
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", { name: "팀 이름 바꾸기" }),
@@ -720,8 +709,8 @@ describe("팀 화면", () => {
 
   test("끝에 / 가 붙은 팀 목록 주소에서도 헤더에 팀 만들기가 있다", async () => {
     const server = teamServer();
-    renderAt("/members/teams/", server.routes);
-    await screen.findByRole("link", { name: "팀 열기: 결제팀" });
+    renderAt("/teams/", server.routes);
+    await screen.findByRole("link", { name: "결제팀" });
     expect(
       await screen.findByRole("button", { name: "팀 만들기" }),
     ).toBeDefined();
@@ -730,14 +719,14 @@ describe("팀 화면", () => {
   test("만드는 중에 다른 탭으로 갔다 돌아와도 늦게 온 성공은 토스트로 알린다", async () => {
     const server = teamServer();
     let answer: ((response: Response) => void) | undefined;
-    const { api, history } = renderAt("/members/teams", {
+    const { api, history } = renderAt("/teams", {
       ...server.routes,
       "POST /v1/teams": () =>
         new Promise<Response>((resolve) => {
           answer = resolve;
         }),
     });
-    await screen.findByRole("link", { name: "팀 열기: 결제팀" });
+    await screen.findByRole("link", { name: "결제팀" });
     const user = await setupUser();
     const open = await waitFor(() => {
       const button = screen.getByRole("button", { name: "팀 만들기" });
@@ -755,7 +744,7 @@ describe("팀 화면", () => {
       expect(screen.queryByRole("dialog", { name: "팀 만들기" })).toBeNull(),
     );
     act(() => history.back());
-    await screen.findByRole("link", { name: "팀 열기: 결제팀" });
+    await screen.findByRole("link", { name: "결제팀" });
     answer?.(
       json(201, {
         team: {
@@ -786,8 +775,8 @@ describe("팀 화면", () => {
 
   test("멤버 추가는 팀의 사람 구역의 머리에 하나이고 팀 만들기·초대는 없다", async () => {
     const server = teamServer();
-    renderAt(`/members/teams/${TEAM_ID}`, server.routes);
-    await screen.findByRole("heading", { level: 2, name: "결제팀" });
+    renderAt(`/teams/${TEAM_ID}`, server.routes);
+    await screen.findByRole("heading", { level: 1, name: "결제팀" });
     const add = await screen.findByRole("button", { name: "멤버 추가" });
     expect(
       screen.getByRole("region", { name: "팀에 있는 사람" }).contains(add),
@@ -800,7 +789,7 @@ describe("팀 화면", () => {
   });
 
   test("오너의 팀 상세에도 월 예산 한도 구역이 없고 팀 예산을 묻지 않는다", async () => {
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, teamServer().routes);
+    const { api } = renderAt(`/teams/${TEAM_ID}`, teamServer().routes);
     await screen.findByRole("heading", { name: "위험 구역" });
     expect(screen.queryByRole("heading", { name: "월 예산 한도" })).toBeNull();
     expect(api.calls.some((c) => c.path.endsWith("/budget-limit"))).toBe(false);
@@ -808,37 +797,37 @@ describe("팀 화면", () => {
 
   test("팀 상세를 읽지 못하면 멤버 추가 버튼도 없다", async () => {
     const server = teamServer();
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       [`GET /v1/teams/${TEAM_ID}`]: () =>
         apiError(404, "NOT_FOUND", "Resource not found"),
     });
-    await screen.findByRole("heading", { level: 2, name: "팀" });
+    await screen.findByRole("heading", { level: 1, name: "팀" });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "멤버 추가" })).toBeNull(),
     );
   });
 
-  test("팀 상세에서 돌아가는 길은 길 안내의 팀과 팀 탭이고, 탭이 지금 자리다", async () => {
+  test("팀 상세에서 돌아가는 길은 길 안내의 팀이고, 메뉴의 팀이 지금 자리다", async () => {
     const server = teamServer();
-    const { history } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
-    await screen.findByRole("heading", { level: 2, name: "결제팀" });
-    expect(teamTab().getAttribute("aria-current")).toBe("page");
-    expect(teamTab().getAttribute("href")).toBe("/members/teams");
-    const crumb = screen
-      .getAllByRole("link", { name: "팀" })
-      .find((link) => link !== teamTab()) as HTMLElement;
+    const { history } = renderAt(`/teams/${TEAM_ID}`, server.routes);
+    await screen.findByRole("heading", { level: 1, name: "결제팀" });
+    const row = within(
+      screen.getByRole("navigation", { name: "주요 메뉴" }),
+    ).getByRole("link", { name: "팀" });
+    expect(row.getAttribute("aria-current")).toBe("page");
+    const crumb = within(
+      screen.getByRole("navigation", { name: "위치" }),
+    ).getByRole("link", { name: "팀" });
     expect(crumb.getAttribute("aria-current")).toBeNull();
     await (await setupUser()).click(crumb);
-    await waitFor(() =>
-      expect(history.location.pathname).toBe("/members/teams"),
-    );
+    await waitFor(() => expect(history.location.pathname).toBe("/teams"));
   });
 
   test("Esc로 닫으면 포커스가 헤더의 팀 만들기로 돌아오고 아무것도 보내지 않는다", async () => {
     const server = teamServer();
-    const { api } = renderAt("/members/teams", server.routes);
-    await screen.findByRole("link", { name: "팀 열기: 결제팀" });
+    const { api } = renderAt("/teams", server.routes);
+    await screen.findByRole("link", { name: "결제팀" });
     const user = await setupUser();
     const open = await waitFor(() => {
       const button = screen.getByRole("button", { name: "팀 만들기" });
@@ -862,14 +851,14 @@ describe("팀 화면", () => {
   test("만드는 중에는 저장 버튼이 aria-disabled로 포커스를 지키고 다시 보내지 않는다", async () => {
     const server = teamServer();
     let answer: ((response: Response) => void) | undefined;
-    const { api } = renderAt("/members/teams", {
+    const { api } = renderAt("/teams", {
       ...server.routes,
       "POST /v1/teams": () =>
         new Promise<Response>((resolve) => {
           answer = resolve;
         }),
     });
-    await screen.findByRole("link", { name: "팀 열기: 결제팀" });
+    await screen.findByRole("link", { name: "결제팀" });
     const user = await setupUser();
     const open = await waitFor(() => {
       const button = screen.getByRole("button", { name: "팀 만들기" });
@@ -911,13 +900,27 @@ describe("팀 화면", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("멤버가 관리의 팀 주소를 열면 업무의 팀 화면이 열린다", async () => {
-    const { history } = renderAt("/members/teams", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-    });
-    await screen.findByRole("heading", { level: 1, name: "팀" });
-    expect(history.location.pathname).toBe("/teams");
-    expect(screen.queryByRole("button", { name: "팀 만들기" })).toBeNull();
+  test("팀의 옛 주소는 새 주소로 바뀌고, 되돌아갈 자리를 남기지 않는다", async () => {
+    for (const [who, makes] of [
+      [me(), true],
+      [memberMe(), false],
+    ] as const) {
+      const list = renderAt("/members/teams", {
+        ...teamServer().routes,
+        "GET /v1/auth/me": () => json(200, who),
+      });
+      await screen.findByRole("link", { name: "결제팀" });
+      expect(list.history.location.pathname).toBe("/teams");
+      expect(list.history.length).toBe(1);
+      expect(screen.queryByRole("button", { name: "팀 만들기" }) !== null).toBe(
+        makes,
+      );
+      cleanup();
+    }
+    const one = renderAt(`/members/teams/${TEAM_ID}`, teamServer().routes);
+    await screen.findByRole("heading", { level: 1, name: "결제팀" });
+    expect(one.history.location.pathname).toBe(`/teams/${TEAM_ID}`);
+    expect(one.history.length).toBe(1);
   });
 
   test("멤버가 연 자기 팀 상세는 읽기 전용이고 멤버 목록을 묻지 않는다", async () => {
@@ -942,12 +945,12 @@ describe("팀 화면", () => {
         },
       ],
     };
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, {
+    const { api } = renderAt(`/teams/${TEAM_ID}`, {
       "GET /v1/auth/me": () => json(200, memberMe()),
       [`GET /v1/teams/${TEAM_ID}`]: () => json(200, detail),
     });
     expect(
-      await screen.findByRole("heading", { level: 2, name: "결제팀" }),
+      await screen.findByRole("heading", { level: 1, name: "결제팀" }),
     ).toBeDefined();
     const table = screen.getByRole("table", { name: "팀에 있는 사람" });
     expect(within(table).getByText("Mate")).toBeDefined();
@@ -955,7 +958,7 @@ describe("팀 화면", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
-    ).toEqual(["이름", "상태", "이메일", "추가한 날"]);
+    ).toEqual(["이름", "상태", "이메일", "추가일"]);
     expect(
       cellTexts(within(table).getAllByRole("row")[1] as HTMLElement),
     ).toEqual([
@@ -965,7 +968,7 @@ describe("팀 화면", () => {
       "10월 11일 09:0010월 11일",
     ]);
     // Neither a manager nor in the team: not told which agents it has.
-    expect(screen.queryByRole("region", { name: "맡은 에이전트" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "담당 에이전트" })).toBeNull();
     // The shell reads 100, for the characters it draws; the team reads none.
     expect(
       api.calls.some(
@@ -998,7 +1001,7 @@ describe("팀 화면", () => {
     const server = teamServer({
       members: [teamMember(owner), teamMember(mate)],
     });
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
     });
     const table = await screen.findByRole("table", { name: "팀에 있는 사람" });
@@ -1017,7 +1020,7 @@ describe("팀 화면", () => {
   });
 
   test("팀 상세를 볼 수 없는 사람에게도 화면 제목이 있다", async () => {
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       "GET /v1/auth/me": () => json(200, memberMe()),
       [`GET /v1/teams/${TEAM_ID}`]: () =>
         apiError(403, "FORBIDDEN", "This principal does not hold team.manage"),
@@ -1025,21 +1028,10 @@ describe("팀 화면", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "이 화면을 볼 권한이 없습니다",
     );
-    expect(
-      screen.getByRole("heading", { level: 1, name: "멤버·팀" }),
-    ).toBeDefined();
-    expect(screen.getByRole("heading", { level: 2, name: "팀" })).toBeDefined();
-    expect(screen.queryByRole("link", { name: "팀 목록" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "팀" })).toBeDefined();
   });
 
-  test("팀을 관리하는 사람의 팀 화면에는 전체 목록만 있다", async () => {
-    const server = teamServer();
-    const { api } = renderAt("/members/teams", server.routes);
-    await screen.findByRole("link", { name: "팀 열기: 결제팀" });
-    expect(api.calls.some((c) => c.path === "/v1/my-teams")).toBe(false);
-  });
-
-  test("팀 목록은 한 쪽씩 읽고 다음을 누르면 다음 쪽을 읽으며 검색은 서버에 맡긴다. 업무의 팀 화면은 내 팀을 다음 쪽까지 모두 읽는다", async () => {
+  test("팀 목록은 한 쪽씩 읽고 다음을 누르면 다음 쪽을 읽으며 검색은 서버에 맡긴다. 내 팀은 다음 쪽까지 모두 읽는다", async () => {
     const SECOND_ID = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e";
     const server = teamServer();
     const [first] = (await server.routes["GET /v1/teams"]().json()).items;
@@ -1052,7 +1044,7 @@ describe("팀 화면", () => {
       })),
     ];
     const second = { ...first, id: SECOND_ID, name: "지원팀" };
-    const { api, history } = renderAt("/members/teams", {
+    const { api, history } = renderAt("/teams", {
       ...server.routes,
       "GET /v1/teams": () => json(200, { items, next_cursor: "c2" }),
       "GET /v1/teams?cursor=c2": () =>
@@ -1060,15 +1052,13 @@ describe("팀 화면", () => {
       "GET /v1/teams?q=%EC%A7%80%EC%9B%90": () =>
         json(200, { items: [second], next_cursor: null }),
     });
-    await screen.findByRole("link", { name: "팀 열기: 결제팀" });
+    await screen.findByRole("link", { name: "결제팀" });
     const shown = (name: string) =>
-      screen.queryByRole("link", { name: `팀 열기: ${name}` }) !== null;
+      screen.queryByRole("link", { name }) !== null;
     expect(shown("지원팀")).toBe(false);
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "다음" }));
-    expect(
-      await screen.findByRole("link", { name: "팀 열기: 지원팀" }),
-    ).toBeDefined();
+    expect(await screen.findByRole("link", { name: "지원팀" })).toBeDefined();
     expect(shown("결제팀")).toBe(false);
     expect(history.location.search).toBe("?from=11");
     await user.type(
@@ -1082,15 +1072,14 @@ describe("팀 화면", () => {
         ).toBe(true),
       { timeout: 3000 },
     );
-    expect(
-      await screen.findByRole("link", { name: "팀 열기: 지원팀" }),
-    ).toBeDefined();
+    expect(await screen.findByRole("link", { name: "지원팀" })).toBeDefined();
     expect(
       api.calls
         .filter((c) => c.path === "/v1/teams")
         .map((c) => decodeURIComponent(c.search)),
     ).toEqual(["", "?cursor=c2", "?q=지원"]);
     api.calls.length = 0;
+    cleanup();
 
     renderAt("/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -1113,26 +1102,10 @@ describe("팀 화면", () => {
     expect(within(row).getByText("내 팀")).toBeDefined();
   });
 
-  test("팀 목록과 팀 상세는 멤버의 팀 탭 안에서 열린다", async () => {
-    const server = teamServer();
-    const list = renderAt("/members/teams", server.routes);
-    await screen.findByRole("link", { name: "팀 열기: 결제팀" });
-    expect(teamTab().getAttribute("aria-current")).toBe("page");
-    expect(teamTab().getAttribute("href")).toBe("/members/teams");
-    list.container.remove();
-
-    renderAt(`/members/teams/${TEAM_ID}`, server.routes);
-    expect(
-      await screen.findByRole("heading", { level: 2, name: "결제팀" }),
-    ).toBeDefined();
-    // The team opens inside the 팀 tab, which stays the current one.
-    expect(teamTab().getAttribute("aria-current")).toBe("page");
-  });
-
   test("관리자는 이름이나 이메일로 찾아 여러 명을 고른 뒤 한 번에 추가하고, 표에서 본다", async () => {
     setSystemTime(SAME_YEAR);
     const server = teamServer();
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     const memberReads = () =>
       api.calls.filter((c) => c.path === "/v1/members").map((c) => c.search);
@@ -1212,7 +1185,7 @@ describe("팀 화면", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
-    ).toEqual(["이름", "상태", "이메일", "추가한 날", "관리"]);
+    ).toEqual(["이름", "상태", "이메일", "추가일", "관리"]);
     // The workspace role is 멤버's; the team page shows only the team role
     // and so never reads the workspace's member list for it.
     expect(within(table).queryByText("워크스페이스 역할")).toBeNull();
@@ -1295,7 +1268,7 @@ describe("팀 화면", () => {
     const server = teamServer({
       refuse: { [USER_ID]: () => apiError(403, "FORBIDDEN", "Not permitted") },
     });
-    renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     const { dialog, picker } = await openAdd(user);
     for (const name of ["Mate", "Owner"]) await pick(user, picker, name);
@@ -1328,7 +1301,7 @@ describe("팀 화면", () => {
           apiError(409, "REVISION_CONFLICT", "Changed meanwhile"),
       },
     });
-    renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     const { dialog, picker } = await openAdd(user);
     for (const name of ["Mate", "Owner"]) await pick(user, picker, name);
@@ -1351,7 +1324,7 @@ describe("팀 화면", () => {
     });
     const server = teamServer();
     const post = server.routes[`POST /v1/teams/${TEAM_ID}/members`];
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       [`POST /v1/teams/${TEAM_ID}/members`]: async (request: Request) => {
         await asked;
@@ -1380,10 +1353,7 @@ describe("팀 화면", () => {
 
   test("멤버를 빼고, 이름을 바꾸고, 팀을 지운다", async () => {
     const server = teamServer();
-    const { api, history } = renderAt(
-      `/members/teams/${TEAM_ID}`,
-      server.routes,
-    );
+    const { api, history } = renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     const add = await openAdd(user);
     await pick(user, add.picker, "Mate");
@@ -1446,7 +1416,7 @@ describe("팀 화면", () => {
     // heading shows the new name.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement === change).toBe(true));
-    await screen.findByRole("heading", { level: 2, name: "청구팀" });
+    await screen.findByRole("heading", { level: 1, name: "청구팀" });
     expect(
       api.calls
         .filter(
@@ -1474,9 +1444,7 @@ describe("팀 화면", () => {
     await user.click(within(danger).getByRole("button", { name: "팀 삭제" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "팀 삭제" }));
-    await waitFor(() =>
-      expect(history.location.pathname).toBe("/members/teams"),
-    );
+    await waitFor(() => expect(history.location.pathname).toBe("/teams"));
     expect(server.team).toBeNull();
     expect(await screen.findByText("아직 팀이 없습니다.")).toBeDefined();
     // The page that raised it is gone; the toast stays with the tabs.
@@ -1521,7 +1489,7 @@ describe("팀 화면", () => {
 
   test("팀 역할은 행의 ⋯ 메뉴에서 바꾸고, 팀 관리자로 올릴 때만 확인을 묻는다", async () => {
     const server = teamServer({ members: [mateMember] });
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     await waitFor(async () => expect(await roleBadge()).toBeNull());
 
@@ -1570,7 +1538,7 @@ describe("팀 화면", () => {
         { ...ownerMember, role: "manager" },
       ],
     });
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     await waitFor(async () => expect(await roleBadge()).toBe("팀 관리자"));
     await choose(user, "팀 멤버로 바꾸기");
@@ -1586,7 +1554,7 @@ describe("팀 화면", () => {
   test("역할을 바꾸는 동안 ⋯ 메뉴는 잠기고, 거절되면 원래 역할 그대로 오류 토스트가 뜬다", async () => {
     const server = teamServer({ members: [mateMember] });
     let answer: (response: Response) => void = () => {};
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, {
+    const { api } = renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       [`PATCH /v1/teams/${TEAM_ID}/members/${MATE_ID}`]: () =>
         new Promise<Response>((resolve) => {
@@ -1623,7 +1591,7 @@ describe("팀 화면", () => {
       ],
     });
     let answer: (response: Response) => void = () => {};
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, {
+    const { api } = renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       [`PATCH /v1/teams/${TEAM_ID}/members/${MATE_ID}`]: () =>
         new Promise<Response>((resolve) => {
@@ -1668,7 +1636,7 @@ describe("팀 화면", () => {
         },
       ],
     });
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, {
+    const { api } = renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
@@ -1678,7 +1646,7 @@ describe("팀 화면", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
-    ).toEqual(["이름", "상태", "추가한 날", "관리"]);
+    ).toEqual(["이름", "상태", "추가일", "관리"]);
     expect(
       screen.getByRole("searchbox", { name: "이름으로 찾기" }),
     ).toBeDefined();
@@ -1702,7 +1670,7 @@ describe("팀 화면", () => {
       hasAssignment: true,
       members,
     });
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...managed.routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
@@ -1720,7 +1688,7 @@ describe("팀 화면", () => {
     cleanup();
 
     const owned = teamServer({ hasAssignment: true, members });
-    renderAt(`/members/teams/${TEAM_ID}`, owned.routes);
+    renderAt(`/teams/${TEAM_ID}`, owned.routes);
     expect(
       await screen.findByRole("button", { name: "멤버 추가" }),
     ).toBeDefined();
@@ -1744,7 +1712,7 @@ describe("팀 화면", () => {
           }),
       },
     });
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
@@ -1761,13 +1729,13 @@ describe("팀 화면", () => {
 
   test("팀 관리자가 없는 팀은 정해 달라고 하고, 여러 명을 골라 한 번에 바꾼다", async () => {
     const server = teamServer({ members: [mateMember, ownerMember] });
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     expect(
       (await screen.findByText(/팀 관리자를 정해 주세요/)).textContent,
     ).toContain("오너만 바꿀 수 있습니다");
-    await user.click(screen.getByRole("checkbox", { name: "모두 고르기" }));
-    expect(screen.getByRole("checkbox", { name: "2명 고름" })).toBeDefined();
+    await user.click(screen.getByRole("checkbox", { name: "모두 선택" }));
+    expect(screen.getByRole("checkbox", { name: "2명 선택" })).toBeDefined();
     await user.click(
       screen.getByRole("button", { name: "팀 관리자로 바꾸기" }),
     );
@@ -1789,19 +1757,19 @@ describe("팀 화면", () => {
       expect(screen.queryByText(/팀 관리자를 정해 주세요/)).toBeNull(),
     );
     // Nobody stays chosen once it is done.
-    expect(screen.getByRole("checkbox", { name: "모두 고르기" })).toBeDefined();
+    expect(screen.getByRole("checkbox", { name: "모두 선택" })).toBeDefined();
   });
 
   test("한 번에 바꾸다 거절된 사람은 고른 채로 남고 누가 왜 안 됐는지 말한다", async () => {
     const server = teamServer({ members: [mateMember, ownerMember] });
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       [`PATCH /v1/teams/${TEAM_ID}/members/${USER_ID}`]: () =>
         apiError(409, "MEMBER_DISABLED", "Disabled"),
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("checkbox", { name: "모두 고르기" }),
+      await screen.findByRole("checkbox", { name: "모두 선택" }),
     );
     await user.click(
       screen.getByRole("button", { name: "팀 관리자로 바꾸기" }),
@@ -1849,7 +1817,7 @@ describe("팀 화면", () => {
       const server = teamServer({
         members: [{ ...mateMember, role: "manager" }, ownerMember],
       });
-      const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       await choose(user, item);
       const dialog = await screen.findByRole("dialog", {
@@ -1880,7 +1848,7 @@ describe("팀 화면", () => {
 
   test("팀에 넣을 때 역할을 고르고, 고르지 않으면 팀 멤버로 넣는다", async () => {
     const { api } = renderAt(
-      `/members/teams/${TEAM_ID}`,
+      `/teams/${TEAM_ID}`,
       teamServer({ members: [{ ...ownerMember, role: "manager" }] }).routes,
     );
     const user = await setupUser();
@@ -1914,7 +1882,7 @@ describe("팀 화면", () => {
         },
       ],
     });
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     const table = await screen.findByRole("table", { name: "팀에 있는 사람" });
     const rows = within(table).getAllByRole("row");
@@ -1961,7 +1929,7 @@ describe("팀 화면", () => {
 
   test("팀 상세 표의 행은 셀마다 한 줄이고, 이메일은 이름 칸이 아니라 제 칸에 선다", async () => {
     const server = teamServer({ members: [mateMember] });
-    renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    renderAt(`/teams/${TEAM_ID}`, server.routes);
     const table = await screen.findByRole("table", { name: "팀에 있는 사람" });
     const cells = [...table.querySelectorAll("tbody td")];
     // The Table primitive cuts with "…" and titles a cell it cut.
@@ -1972,7 +1940,7 @@ describe("팀 화면", () => {
     );
   });
 
-  test("맡은 에이전트를 이름과 상태로 보이고, 있으면 삭제를 막고 까닭을 말한다", async () => {
+  test("담당 에이전트를 이름과 상태로 보이고, 있으면 삭제를 막고 까닭을 말한다", async () => {
     const server = teamServer({
       agents: [
         agentRow({}),
@@ -1983,8 +1951,8 @@ describe("팀 화면", () => {
         }),
       ],
     });
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
-    const table = await screen.findByRole("table", { name: "맡은 에이전트" });
+    const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
+    const table = await screen.findByRole("table", { name: "담당 에이전트" });
     const rows = [...table.querySelectorAll("tbody tr")];
     expect(rows).toHaveLength(1);
     expect(
@@ -2004,16 +1972,16 @@ describe("팀 화면", () => {
     expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 
-  test("맡은 에이전트가 없으면 그렇게 말하고, 못 읽으면 다시 시도를 보이며 삭제는 막지 않는다", async () => {
-    const empty = renderAt(`/members/teams/${TEAM_ID}`, teamServer().routes);
+  test("담당 에이전트가 없으면 그렇게 말하고, 못 읽으면 다시 시도를 보이며 삭제는 막지 않는다", async () => {
+    const empty = renderAt(`/teams/${TEAM_ID}`, teamServer().routes);
     expect(await screen.findByText("맡은 에이전트가 없습니다.")).toBeDefined();
     empty.container.remove();
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...teamServer().routes,
       "GET /v1/agents": () => apiError(500, "INTERNAL", "boom"),
     });
     const section = await screen.findByRole("region", {
-      name: "맡은 에이전트",
+      name: "담당 에이전트",
     });
     await within(section).findByRole("button", { name: "다시 시도" });
     expect(
@@ -2037,7 +2005,7 @@ describe("팀 화면", () => {
           },
         }),
     });
-    const { api, history } = renderAt(`/members/teams/${TEAM_ID}`, {
+    const { api, history } = renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       "GET /v1/agents": (request: Request) => {
         const ids =
@@ -2083,7 +2051,7 @@ describe("팀 화면", () => {
         .filter((ids) => ids !== null),
     ).toEqual([[AGENT_ID, OTHER_ID].sort().join(",")]);
     expect(server.team).not.toBeNull();
-    expect(history.location.pathname).toBe(`/members/teams/${TEAM_ID}`);
+    expect(history.location.pathname).toBe(`/teams/${TEAM_ID}`);
   });
 
   test("담당 팀인 에이전트의 이름을 읽지 못하면 개수로 알린다", async () => {
@@ -2099,7 +2067,7 @@ describe("팀 화면", () => {
           },
         }),
     });
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       "GET /v1/agents": (request: Request) =>
         new URL(request.url).searchParams.has("ids")
@@ -2125,7 +2093,7 @@ describe("팀 화면", () => {
     const server = teamServer({
       deleteRefusal: () => apiError(403, "FORBIDDEN", "Not permitted"),
     });
-    renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    renderAt(`/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
     const danger = await screen.findByRole("region", { name: "위험 구역" });
     await user.click(within(danger).getByRole("button", { name: "팀 삭제" }));
@@ -2168,7 +2136,7 @@ describe("팀 화면", () => {
 
   test("이미 있는 이름으로 바꾸려 하면 이름 칸 옆에서 말하고 토스트는 없다", async () => {
     const server = teamServer();
-    renderAt(`/members/teams/${TEAM_ID}`, {
+    renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       [`PATCH /v1/teams/${TEAM_ID}`]: () =>
         apiError(409, "ALREADY_EXISTS", "A team by that name exists"),
@@ -2202,7 +2170,7 @@ describe("팀 화면", () => {
   test("이름을 바꾸는 동안 칸과 저장이 잠겨 다시 보내지 않고, 다른 거절은 대화상자 안에서 말한다", async () => {
     const server = teamServer();
     let answer: ((response: Response) => void) | undefined;
-    const { api } = renderAt(`/members/teams/${TEAM_ID}`, {
+    const { api } = renderAt(`/teams/${TEAM_ID}`, {
       ...server.routes,
       [`PATCH /v1/teams/${TEAM_ID}`]: () =>
         new Promise<Response>((resolve) => {
@@ -2260,7 +2228,7 @@ describe("팀 화면", () => {
 
     test("관리자는 채널 ID나 링크로 정하고, 이름이나 DM은 보내지 않고, 칸을 비워 저장하면 뗀다", async () => {
       const server = teamServer();
-      const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       const input = await field();
       expect(screen.getByText("아직 정하지 않았습니다")).toBeDefined();
@@ -2306,7 +2274,7 @@ describe("팀 화면", () => {
       const server = teamServer({
         publicChannels: { C0PAY0001: "payments", C0PAY0002: "payments-alerts" },
       });
-      const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       const input = await field();
       await user.type(input, "pay");
@@ -2344,7 +2312,7 @@ describe("팀 화면", () => {
       const server = teamServer({
         publicChannels: { C0PAY0001: "payments" },
       });
-      renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      renderAt(`/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       const input = await field();
       const described = () =>
@@ -2367,7 +2335,7 @@ describe("팀 화면", () => {
       const server = teamServer({
         publicChannels: { C0LONG001: LONG, C0DEP0001: "deploy" },
       });
-      renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      renderAt(`/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       await user.type(await field(), "dep");
       const results = await screen.findByRole("list", {
@@ -2386,7 +2354,7 @@ describe("팀 화면", () => {
 
     test("설치된 Slack 앱이 없으면 찾기 대신 ID나 링크를 붙여 넣으라고 알린다", async () => {
       const server = teamServer();
-      const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       const input = await field();
       // Before anything is asked the search guidance is there; the paste
@@ -2413,14 +2381,14 @@ describe("팀 화면", () => {
 
     test("바꾸지 않고 저장하면 보내지 않고 닫는다", async () => {
       const server = teamServer();
-      const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const { api } = renderAt(`/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       await user.click(saveButton(await field()));
       await closed();
       expect(puts(api)).toHaveLength(0);
     });
 
-    test("속한 팀의 사람은 관리 권한이 없어도 채널을 바꿀 수 있고 맡은 에이전트를 본다", async () => {
+    test("속한 팀의 사람은 관리 권한이 없어도 채널을 바꿀 수 있고 담당 에이전트를 본다", async () => {
       const held = {
         id: TEAM_ID,
         workspace_id: WORKSPACE_ID,
@@ -2452,7 +2420,7 @@ describe("팀 화면", () => {
         "GET /v1/agents": () =>
           json(200, { items: [agentRow({})], next_cursor: null }),
       });
-      renderAt(`/members/teams/${TEAM_ID}`, routes(inside));
+      renderAt(`/teams/${TEAM_ID}`, routes(inside));
       expect(await screen.findByText("지정됨: C0TEAM000")).toBeDefined();
       expect(
         await screen.findByRole("link", { name: "결제 봇" }),
@@ -2491,7 +2459,7 @@ describe("팀 화면", () => {
     ] as const) {
       test(`${what}은 이름이나 볼 수 있는 만큼으로 보이고, 고치지 않고 저장하면 그대로다`, async () => {
         const server = teamServer();
-        const { api } = renderAt(`/members/teams/${TEAM_ID}`, {
+        const { api } = renderAt(`/teams/${TEAM_ID}`, {
           ...server.routes,
           [`GET /v1/teams/${TEAM_ID}`]: () =>
             json(200, { ...server.team, ...told }),
@@ -2532,7 +2500,7 @@ describe("팀 화면", () => {
           },
         ],
       };
-      renderAt(`/members/teams/${TEAM_ID}`, {
+      renderAt(`/teams/${TEAM_ID}`, {
         "GET /v1/auth/me": () => json(200, memberMe()),
         [`GET /v1/teams/${TEAM_ID}`]: () => json(200, outside),
       });
@@ -2544,7 +2512,7 @@ describe("팀 화면", () => {
 
     test("저장이 거절되면 창 안에서 까닭을 알리고 적은 것과 지금 채널은 그대로다", async () => {
       const server = teamServer();
-      renderAt(`/members/teams/${TEAM_ID}`, {
+      renderAt(`/teams/${TEAM_ID}`, {
         ...server.routes,
         [`PUT ${channelPath}`]: () => apiError(403, "FORBIDDEN", "no"),
       });
@@ -2600,7 +2568,7 @@ describe("에이전트 관리자", () => {
     ).toBe(true);
   });
 
-  test("관리자 표는 담당 팀, 추가한 팀, 따로 지정한 사람으로 나누고 사람마다 어느 팀 때문인지 적는다", async () => {
+  test("관리자 표는 담당 팀, 추가한 팀, 개별 지정한 사람으로 나누고 사람마다 어느 팀 때문인지 적는다", async () => {
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
@@ -2645,8 +2613,8 @@ describe("에이전트 관리자", () => {
       "제팀결제팀팀팀 관리자 1명",
       "서윤정서윤결제팀의 팀 관리자",
       "산팀정산팀팀팀 관리자 0명",
-      "# 따로 지정한 에이전트 관리자",
-      "MAMatemate@example.com따로 지정 · mate@example.com",
+      "# 개별 지정",
+      "MAMatemate@example.com개별 지정 · mate@example.com",
     ]);
     // Only the team no one active is in is warned about.
     expect(

@@ -1,6 +1,18 @@
 import type { ApiErrorCode } from "@werft-ai/contracts";
+import {
+  CONSOLE_NAMES,
+  workspacePathOf,
+} from "@werft-ai/contracts/console-menu";
 
 import type { Locale } from "../../messages/index.ts";
+
+const {
+  account: ACCOUNT,
+  achievementRules: RULES,
+  loginMethods: LOGIN_METHODS,
+} = CONSOLE_NAMES;
+const GITHUB = workspacePathOf("github");
+const SLACK = workspacePathOf("slack");
 
 /**
  * 오류는 원문 대신 "할 일"을 먼저 말한다. The server message is
@@ -55,8 +67,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "지금 자리가 없어 시작하지 못했습니다 — 잠시 뒤 다시 요청해 주세요.",
   WORKER_OWNERSHIP_LOST:
     "작업이 중간에 끊겼습니다 — 마지막 저장 지점 뒤에 한 일을 확인한 뒤 새 메시지로 이어 가세요.",
-  LOGIN_LINK_REQUIRED:
-    "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 오너에게 요청하세요.",
+  LOGIN_LINK_REQUIRED: `이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 방법으로 로그인한 뒤 ${ACCOUNT.ko} > ${LOGIN_METHODS.ko}에서 연결하세요. 그 방법으로 로그인할 수 없으면 오너에게 요청하세요.`,
   SOURCE_DELETED:
     "이 세션이 참고한 Slack 글이 삭제되어 세션이 멈췄습니다. 메시지를 보내거나 다시 시작할 수 없고 닫기만 할 수 있습니다.",
   MEMORY_REVISION_CURRENT:
@@ -138,8 +149,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "이 팀이 담당 팀인 에이전트가 있습니다 — 그 에이전트들의 담당 팀을 먼저 옮기세요.",
   MCP_SERVER_QUOTA_EXCEEDED:
     "MCP 설정이 세션 하나가 실어 갈 수 있는 크기를 넘습니다 — 쓰지 않는 서버를 지운 뒤 다시 시도하세요.",
-  DECISION_MODEL_REQUIRED:
-    "판정 모델이 없어 성과 규칙을 바꿀 수 없습니다 — 워크스페이스 오너가 성과 규칙 화면에서 판정 모델을 설정하세요.",
+  DECISION_MODEL_REQUIRED: `판정 모델이 없어 ${RULES.ko}을 바꿀 수 없습니다 — 워크스페이스 오너가 ${RULES.ko} 화면에서 판정 모델을 설정하세요.`,
   VARIABLE_UNRESOLVED:
     "이 에이전트가 쓰는 변수를 지금 받을 수 없습니다 — 워크스페이스 오너에게 문의하세요.",
   VERSION_MISMATCH:
@@ -151,10 +161,8 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   SLACK_APP_CREATING: "Slack 앱을 만드는 중입니다 — 잠시 뒤 다시 시도하세요.",
   SLACK_APP_GONE:
     "Slack에 이 앱이 없습니다 — Slack 화면에서 앱을 삭제하고 다시 설치하세요.",
-  SLACK_LINK_NOT_CONFIGURED:
-    "Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 앱 연동 > Slack 설정을 요청하세요.",
-  GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 앱 연동 > GitHub의 사용자 연결 설정을 요청하세요.",
+  SLACK_LINK_NOT_CONFIGURED: `Slack 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 ${SLACK.ko} 설정을 요청하세요.`,
+  GITHUB_LINK_NOT_CONFIGURED: `GitHub 계정 연결을 아직 쓸 수 없습니다 — 워크스페이스 오너에게 ${GITHUB.ko}의 사용자 연결 설정을 요청하세요.`,
   AGENT_NOT_ACTIVE:
     "지금 설정이 없는 에이전트입니다 — 변경 이력에서 설정을 쓴 뒤 다시 시도하세요.",
   SLACK_INSTALL_STATE_INVALID:
@@ -216,8 +224,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "There was no room to start this right now — please ask again in a little while.",
   WORKER_OWNERSHIP_LOST:
     "The work was cut off partway — check what it did after the last save point, then send a new message to continue.",
-  LOGIN_LINK_REQUIRED:
-    "This provider account can't be connected to the console account with the same email — log in the way you used to, then connect it in My account > Sign-in methods. If you can't log in that way, ask an owner.",
+  LOGIN_LINK_REQUIRED: `This provider account can't be connected to the console account with the same email — log in the way you used to, then connect it in ${ACCOUNT.en} > ${LOGIN_METHODS.en}. If you can't log in that way, ask an owner.`,
   SOURCE_DELETED:
     "A Slack message this session drew on was deleted, so the session stopped. It can't take messages or resume; you can only close it.",
   MEMORY_REVISION_CURRENT:
@@ -300,8 +307,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "This team is still the managing team of some agents — move them to another team first.",
   MCP_SERVER_QUOTA_EXCEEDED:
     "The MCP settings would be larger than one session can carry — delete a server you don't use, then try again.",
-  DECISION_MODEL_REQUIRED:
-    "Achievement rules can't change without a decision model — a workspace owner sets one up on the achievement rules screen.",
+  DECISION_MODEL_REQUIRED: `The achievement rules can't change without a decision model — a workspace owner sets one up under ${RULES.en}.`,
   VARIABLE_UNRESOLVED:
     "A variable this agent uses can't be delivered right now — ask a workspace owner.",
   VERSION_MISMATCH:
@@ -313,10 +319,8 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   SLACK_APP_CREATING: "The Slack app is being created — try again shortly.",
   SLACK_APP_GONE:
     "Slack no longer has this app — delete it on the Slack page and install again.",
-  SLACK_LINK_NOT_CONFIGURED:
-    "Slack account linking isn't available yet — ask a workspace owner to set up Slack in App integrations.",
-  GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub account linking isn't available yet — ask a workspace owner to set up user linking in App integrations > GitHub.",
+  SLACK_LINK_NOT_CONFIGURED: `Slack account linking isn't available yet — ask a workspace owner to set it up under ${SLACK.en}.`,
+  GITHUB_LINK_NOT_CONFIGURED: `GitHub account linking isn't available yet — ask a workspace owner to set up user linking in ${GITHUB.en}.`,
   AGENT_NOT_ACTIVE:
     "This agent has no current settings — use settings from the change history, then try again.",
   SLACK_INSTALL_STATE_INVALID:
@@ -396,8 +400,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "今は空きがなく開始できませんでした — しばらくしてから、もう一度リクエストしてください。",
   WORKER_OWNERSHIP_LOST:
     "作業が途中で途切れました — 最後の保存地点より後に行ったことを確認してから、新しいメッセージで続けてください。",
-  LOGIN_LINK_REQUIRED:
-    "このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で連携できません。そのアカウントで使っていた方法でログインしてから、アカウント > ログイン方法で連携してください。その方法でログインできない場合は、オーナーに依頼してください。",
+  LOGIN_LINK_REQUIRED: `このプロバイダーのアカウントを、同じメールアドレスのコンソールアカウントに自動で連携できません。そのアカウントで使っていた方法でログインしてから、${ACCOUNT.ja} > ${LOGIN_METHODS.ja}で連携してください。その方法でログインできない場合は、オーナーに依頼してください。`,
   SOURCE_DELETED:
     "このセッションが参照した Slack のメッセージが削除されたため、セッションは止まりました。メッセージの送信や再開はできず、閉じることだけができます。",
   MEMORY_REVISION_CURRENT:
@@ -481,8 +484,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "このチームが担当チームのエージェントがあります — 先にそのエージェントの担当チームを移してください。",
   MCP_SERVER_QUOTA_EXCEEDED:
     "MCP の設定が 1 つのセッションが持てる大きさを超えます — 使っていないサーバーを削除してからやり直してください。",
-  DECISION_MODEL_REQUIRED:
-    "判定モデルがないため成果ルールを変更できません — ワークスペースオーナーが成果ルール画面で判定モデルを設定してください。",
+  DECISION_MODEL_REQUIRED: `判定モデルがないため${RULES.ja}を変更できません — ワークスペースオーナーが${RULES.ja}画面で判定モデルを設定してください。`,
   VARIABLE_UNRESOLVED:
     "このエージェントが使う変数を今は渡せません — ワークスペースオーナーに連絡してください。",
   VERSION_MISMATCH:
@@ -495,10 +497,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "Slack アプリを作成中です。しばらくしてから、もう一度お試しください。",
   SLACK_APP_GONE:
     "Slack にこのアプリがありません — Slack 画面でアプリを削除し、もう一度インストールしてください。",
-  SLACK_LINK_NOT_CONFIGURED:
-    "Slack アカウントの連携はまだ使えません — ワークスペースオーナーに アプリ連携 > Slack の設定を依頼してください。",
-  GITHUB_LINK_NOT_CONFIGURED:
-    "GitHub アカウントの連携はまだ使えません — ワークスペースオーナーに アプリ連携 > GitHub のユーザー連携の設定を依頼してください。",
+  SLACK_LINK_NOT_CONFIGURED: `Slack アカウントの連携はまだ使えません — ワークスペースオーナーに ${SLACK.ja} の設定を依頼してください。`,
+  GITHUB_LINK_NOT_CONFIGURED: `GitHub アカウントの連携はまだ使えません — ワークスペースオーナーに ${GITHUB.ja} のユーザー連携の設定を依頼してください。`,
   AGENT_NOT_ACTIVE:
     "現在の設定がないエージェントです — 変更履歴で設定を使ってからもう一度お試しください。",
   SLACK_INSTALL_STATE_INVALID:

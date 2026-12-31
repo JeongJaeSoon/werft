@@ -88,7 +88,7 @@ async function giveReason(
 describe("a disabled member's frozen sessions", () => {
   test("frozen sessions: metadata only", async () => {
     renderAt(PAGE, routes());
-    const table = await screen.findByRole("table", { name: "얼린 세션" });
+    const table = await screen.findByRole("table", { name: "동결된 세션" });
     // Another member's row is not listed; an ended one offers no ending.
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(table.textContent).toContain(SESSION);
@@ -113,7 +113,7 @@ describe("a disabled member's frozen sessions", () => {
           [LIST]: listed([row(ENDED_SESSION, { admission_state })]),
         }),
       );
-      const table = await screen.findByRole("table", { name: "얼린 세션" });
+      const table = await screen.findByRole("table", { name: "동결된 세션" });
       expect(table.textContent).toContain("끝남");
       expect(table.textContent).not.toContain("얼림");
       expect(
@@ -512,7 +512,7 @@ describe("a disabled member's frozen sessions", () => {
 
   test("only the primary owner is offered the audit view", async () => {
     renderAt(PAGE, routes());
-    await screen.findByRole("table", { name: "얼린 세션" });
+    await screen.findByRole("table", { name: "동결된 세션" });
     expect(screen.queryByRole("link", { name: "감사 보기로 읽기" })).toBeNull();
   });
 

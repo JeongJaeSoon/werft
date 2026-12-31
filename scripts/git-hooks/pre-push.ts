@@ -1,6 +1,7 @@
-// The pre-push hook: typechecks and tests the files a push changes, with
-// `bun run typecheck:changed` and `bun run test:changed`. A failure stops the
-// push. Tests that `test:changed` leaves to CI do not.
+// The pre-push hook: typechecks the packages a push changes and runs the tests
+// `bun run test:changed` picks for its files. A failure stops the push. CI
+// checks the same again and the rest: the packages that depend on the changed
+// ones, and every other test (docs/ci/checks.md).
 //
 // The checks read the files in the checkout, so a ref that is not checked out
 // is pushed without them, and an uncommitted change can affect the result.
@@ -10,7 +11,17 @@
 // machine. If it fails, the push stops. It does not run when there is nothing
 // to check. Like every git setting it is the user's own: no file in the
 // repository can set it.
-import { DEFERRED, git, planFor } from "../changed.ts";
+import { join } from "node:path";
+import { git, planFor, pushTargets, testRun } from "../changed.ts";
+import {
+  type Result,
+  run,
+  type Target,
+  typecheckTargets,
+  workspaces,
+} from "../typecheck.ts";
+
+const root = join(import.meta.dir, "../..");
 
 // Prose and pictures, which neither the typecheck nor a test imports.
 const NOT_CODE = /\.(mdx?|png|jpe?g|gif|svg|webp)$/;
@@ -53,10 +64,25 @@ export function pushedFiles(
   return { files: [...files], unchecked };
 }
 
-// Not spawnSync: bun's --no-orphans (see pre-push) misses that an interrupted
-// push is gone while a synchronous child runs.
-const run = (...argv: string[]) =>
-  Bun.spawn(argv, { stdio: ["ignore", "inherit", "inherit"] }).exited;
+/** Runs the targets one after another and says so when they all passed. */
+async function runGroup(name: string, targets: Target[]) {
+  const failed: Result[] = [];
+  let seconds = 0;
+  for (const target of targets) {
+    const result = await run(target);
+    seconds += result.seconds;
+    if (result.exitCode !== 0) failed.push(result);
+  }
+  if (targets.length > 0 && failed.length === 0)
+    console.log(`  ok  ${name}  ${seconds.toFixed(0)}s`);
+  return failed;
+}
+
+/** The command that runs a target again from the root of the repository. */
+function rerun({ name, cwd, command }: Target) {
+  const line = command.join(" ");
+  return cwd === root ? line : `(cd ${name} && ${line})`;
+}
 
 async function main() {
   const lines = (await Bun.stdin.text()).split("\n").filter(Boolean);
@@ -71,19 +97,19 @@ async function main() {
   }
   for (const ref of pushed.unchecked)
     console.log(`pre-push: ${ref} is not checked out here, check it in CI`);
-  if (pushed.files.length === 0) {
+
+  const types = pushTargets(pushed.files, workspaces(), typecheckTargets());
+  const plan = planFor("test", pushed.files);
+  if (plan.run === "defer") console.log(`pre-push: tests ${plan.message}`);
+  const tests = (plan.run === "test" ? plan.files : []).map((file): Target => {
+    const { argv, env } = testRun([`./${file}`], process.env);
+    return { name: file, cwd: root, command: argv, env };
+  });
+  const checks = [...types, ...tests];
+  if (checks.length === 0) {
     console.log("pre-push: nothing to check");
     return 0;
   }
-
-  const checks: string[] = [];
-  for (const mode of ["typecheck", "test"] as const) {
-    const plan = planFor(mode, pushed.files);
-    if (plan.run === mode) checks.push(`${mode}:changed`);
-    else if ("message" in plan)
-      console.log(`pre-push: ${mode}: ${plan.message}`);
-  }
-  if (checks.length === 0) return 0;
 
   const setting = Bun.spawnSync([
     "git",
@@ -94,29 +120,38 @@ async function main() {
   const before = setting.stdout.toString().trim();
   if (before) {
     console.log("pre-push: waiting for your hooks.beforeHeavyChecks command");
-    if ((await run("sh", "-c", before)) !== 0) {
+    // Not spawnSync: bun's --no-orphans (see pre-push) misses that an
+    // interrupted push is gone while a synchronous child runs.
+    const { exited } = Bun.spawn(["sh", "-c", before], {
+      stdio: ["ignore", "inherit", "inherit"],
+    });
+    if ((await exited) !== 0) {
       console.error("pre-push: not pushed, that command failed. Push again.");
       return 1;
     }
   }
 
-  const failed: string[] = [];
-  for (const check of checks) {
-    console.log(`\npre-push: bun run ${check}`);
-    const code = await run(
-      "bun",
-      "--no-env-file",
-      "run",
-      "--silent",
-      check,
-      "--files",
-      ...pushed.files,
-    );
-    if (code !== 0 && code !== DEFERRED) failed.push(check);
+  console.log("pre-push: checking what this push changes, CI checks the rest");
+  const started = performance.now();
+  // One tsc at a time, since each takes gigabytes, with the tests beside it.
+  const failed = (
+    await Promise.all([
+      runGroup(`types: ${types.map(({ name }) => name).join(" ")}`, types),
+      runGroup(`tests: ${tests.length} files`, tests),
+    ])
+  ).flat();
+  const seconds = ((performance.now() - started) / 1000).toFixed(0);
+  if (failed.length === 0) {
+    console.log(`pre-push: passed in ${seconds}s`);
+    return 0;
   }
-  if (failed.length === 0) return 0;
+  for (const { name, output } of failed)
+    console.error(`\nFAILED ${name}\n${output.trim()}`);
+  const again = checks
+    .filter(({ name }) => failed.some((result) => result.name === name))
+    .map((target) => `  ${rerun(target)}`);
   console.error(
-    `\npre-push: not pushed, these failed. Fix them, commit and push again. To run them yourself:\n${failed.map((check) => `  bun run ${check}`).join("\n")}`,
+    `\npre-push: not pushed, ${failed.length} of ${checks.length} checks failed. Fix them, commit and push again. To run them yourself:\n${again.join("\n")}`,
   );
   return 1;
 }

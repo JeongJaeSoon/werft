@@ -122,11 +122,11 @@ node "$B" "$RUN" click 닫기
 node "$B" "$RUN" click '복사하지 않고 나가기'
 node "$B" "$RUN" open /members/invites
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
-node "$B" "$RUN" open /members/teams
+node "$B" "$RUN" open /teams
 node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 ```
 
-기대: 멤버·팀·초대 LinkTabs이고 건수는 초대 탭에만 붙으며 탭 아래 구역 제목은 없다. 머리의 버튼은 멤버·초대 탭에서 “멤버 초대”, 팀 탭에서 “팀 만들기”다. 표 위 select “역할”은 전체와 역할마다 하나이고 검색과 함께 거른다. 멤버 표는 이름이 “멤버 표”인 `table`이다. 행 메뉴에서 역할 바꾸기와 비활성화를 한다. “멤버 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 초대 탭(`/members/invites`)에 invitee가 상태 “초대 중” 행으로 있고, 그 행에 “거두기”가 있다. `/teams`는 없는 화면이다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
+기대: 멤버 화면은 멤버·초대 LinkTabs이고 건수는 초대 탭에만 붙으며 탭 아래 구역 제목은 없다. 머리의 버튼은 멤버 화면에서 “멤버 초대”, 팀 화면(`/teams`)에서 “팀 만들기”다. 표 위 select “역할”은 전체와 역할마다 하나이고 검색과 함께 거른다. 멤버 표는 이름이 “멤버 표”인 `table`이다. 행 메뉴에서 역할 바꾸기와 비활성화를 한다. “멤버 초대”로 `?invite.step=details`를 열고 제출 “초대 링크 만들기” 뒤 `?invite.step=link`로 간다. “닫기”의 확인에서 “복사하지 않고 나가기”를 고른다. 초대 완료 링크는 한 번만 보이며 snapshot/shot으로 남기지 않는다. 닫은 뒤 초대 탭(`/members/invites`)에 invitee가 상태 “초대 중” 행으로 있고, 그 행에 “거두기”가 있다. `/members/teams`는 `/teams`로 넘어간다. 320px에서 표만 가로 스크롤하고 관리 버튼과 배지가 겹치지 않는다.
 
 역할·비활성은 수락한 member에만 수행한다. 첫 오너(`owner`)을 비활성화하지 않는다.
 
@@ -162,7 +162,7 @@ ap_web GET /v1/my-teams
 ap_as owner
 ```
 
-기대: create 201, add·get·rename·list 200. team 이름 Verify renamed와 member가 보인다. my-teams에도 그 팀이 있다. 브라우저 `/members/teams/$TID`에서 이름과 “팀에 있는 사람 N명” 표(멤버·역할·추가한 날·관리 열, 640px 이하에서 추가한 날이 빠진다), “멤버 추가” 버튼, 목록 검색 칸, 위험 영역의 “팀 삭제”를 확인한다. “멤버 추가”가 여는 대화상자의 검색 combobox “추가할 사람”은 이름·이메일로 찾고 고르면 칩으로 쌓인다(제출 버튼은 두 명부터 “N명 추가”). native select가 아니므로 `select`가 아니라 `type 'input[role=combobox]' '<이름>'` → `key ArrowDown` → `key Enter`로 고른다. 팀의 사람(member)에게는 역할·관리 열과 “멤버 추가”·위험 영역이 없고 `/v1/members`를 부르지 않는다. 삭제는 아래 마지막 정리에서 한다.
+기대: create 201, add·get·rename·list 200. team 이름 Verify renamed와 member가 보인다. my-teams에도 그 팀이 있다. 브라우저 `/teams/$TID`에서 이름과 “팀에 있는 사람 N명” 표(멤버·역할·추가한 날·관리 열, 640px 이하에서 추가한 날이 빠진다), “멤버 추가” 버튼, 목록 검색 칸, 위험 영역의 “팀 삭제”를 확인한다. “멤버 추가”가 여는 대화상자의 검색 combobox “추가할 사람”은 이름·이메일로 찾고 고르면 칩으로 쌓인다(제출 버튼은 두 명부터 “N명 추가”). native select가 아니므로 `select`가 아니라 `type 'input[role=combobox]' '<이름>'` → `key ArrowDown` → `key Enter`로 고른다. 팀의 사람(member)에게는 역할·관리 열과 “멤버 추가”·위험 영역이 없고 `/v1/members`를 부르지 않는다. 삭제는 아래 마지막 정리에서 한다.
 
 ## P-API-AGENTS — 카드·release·활성화·관리자
 
@@ -491,7 +491,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 node "$B" "$RUN" eval '({switches:document.querySelectorAll("main [role=switch]").length,links:[...document.querySelectorAll("[data-slot=app-sidebar] nav a")].map(x=>x.innerText)})'
 ```
 
-기대: 연동 목록 Slack “연결 안 됨”, GitHub “오너가 사용자 연결을 켜야 합니다”(“연결” 비활성), Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 수단, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 담당 팀의 팀 관리자(팀 관리자가 없는 팀에 처음 들어간 사람)이므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. owner는 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
+기대: 연동 목록 Slack “연결 안 됨”, GitHub “오너가 사용자 연결을 켜야 합니다”(“연결” 비활성), Google Workspace “준비 중”. 같은 쪽에 언어·테마, 로그인 방법, 로그인한 기기, 개인 API 키, 에이전트 키 구역이 있다(관리하는 에이전트가 없는 member는 에이전트 키 구역이 없다). member에게 “조직 API 키”는 없다. 폼은 이름·권한 카드·만료일(필수 아님), 에이전트 폼은 에이전트 선택. 이 member는 P-API-TEAMS·AGENTS에서 Verify Helper 담당 팀의 팀 관리자(팀 관리자가 없는 팀에 처음 들어간 사람)이므로 그 에이전트의 에이전트 key를 발급할 수 있다. 폼의 에이전트 칸은 “에이전트를 고르세요 / Verify Helper”이며 선택 전 제출은 비활성이다. owner는 모든 에이전트, 에이전트 관리자는 그 에이전트의 key를 발급한다(`api-key-service.ts`의 `rightFor`, `api-keys.tsx`의 `AgentKeyForm`). 역할 member만으로 발급 불가라고 판정하지 않는다. key를 화면에서 발급하면 “새 key”에 값이 한 번 보이므로 shot/eval을 하지 않고 “목록으로”를 누른다. 발급·폐기 API는 P-API-KEYS와 마지막 정리로 확인한다.
 
 언어·테마 구역에서 한국어·日本語·English와 테마를 고른다. member가 `/settings/workspace`를 열면 권한 없음 안내만 보인다. owner로 다시 로그인한다.
 
@@ -700,7 +700,7 @@ node "$U" "$RUN" slack-install owner "$AID"
 ap_web GET "/v1/agents/$AID/identities"
 ```
 
-기대: config 200 `configured:true`, app 200 `created:true`, `slack_app.app_id`가 A0FAKE로 시작한다. helper 내부 install start 200 authorize_url·expires_at(출력하지 않음). complete 200 `installation.status:"verified"`, `agent_identity`. mock overlay의 `CONSOLE_ORIGIN`(`http://127.0.0.1:3000`, 로컬 호스트라 http 허용)에서 이벤트 주소를 계산하므로 `GET /v1/agents/{id}/slack/app`의 `event_url`이 `http://127.0.0.1:3000/v1/slack/events/<agent_id>`이고 `warnings:[]`, `events.state:"pending"`이다(`events_url_unset`은 콘솔 주소가 없거나 https가 아닌 비로컬 주소일 때만 온다). config token GET·PUT의 `urls`는 `redirect_url`(`http://127.0.0.1:3000/settings/linked-accounts/slack`)과 `events_url_template`(`…/v1/slack/events/{agent_id}`)이다. identities에는 active `slack_bot` 한 행이 남고 P-SLACK-INBOUND의 로컬 signed POST도 동작한다. `finalized:true`는 이벤트 주소(`CONSOLE_ORIGIN`에서 계산한 값, 이벤트 입구를 콘솔과 따로 둘 때만 owner가 설정 > 연결·도구 > 앱 연동 > Slack의 "이벤트 입구 주소"에 저장한 값, `PUT /v1/slack-settings`)가 있고 이벤트 구독 URL을 포함한 앱 manifest 갱신이 성공할 때 반환된다(권한이 변경되면 `reinstall_required` warning이 함께 올 수 있다). 소스: `packages/adapters/chat/slack/src/slack-events-finalize.ts`. 실제 Slack 배달에는 Slack이 닿는 HTTPS 콘솔 주소(`CONSOLE_ORIGIN`, 이벤트 입구가 따로면 그 저장한 주소)와 설치 finalize가 필요하다.
+기대: config 200 `configured:true`, app 200 `created:true`, `slack_app.app_id`가 A0FAKE로 시작한다. helper 내부 install start 200 authorize_url·expires_at(출력하지 않음). complete 200 `installation.status:"verified"`, `agent_identity`. mock overlay의 `CONSOLE_ORIGIN`(`http://127.0.0.1:3000`, 로컬 호스트라 http 허용)에서 이벤트 주소를 계산하므로 `GET /v1/agents/{id}/slack/app`의 `event_url`이 `http://127.0.0.1:3000/v1/slack/events/<agent_id>`이고 `warnings:[]`, `events.state:"pending"`이다(`events_url_unset`은 콘솔 주소가 없거나 https가 아닌 비로컬 주소일 때만 온다). config token GET·PUT의 `urls`는 `redirect_url`(`http://127.0.0.1:3000/settings/linked-accounts/slack`)과 `events_url_template`(`…/v1/slack/events/{agent_id}`)이다. identities에는 active `slack_bot` 한 행이 남고 P-SLACK-INBOUND의 로컬 signed POST도 동작한다. `finalized:true`는 이벤트 주소(`CONSOLE_ORIGIN`에서 계산한 값, 이벤트 입구를 콘솔과 따로 둘 때만 owner가 워크스페이스 설정 > 연결 > Slack의 "이벤트 입구 주소"에 저장한 값, `PUT /v1/slack-settings`)가 있고 이벤트 구독 URL을 포함한 앱 manifest 갱신이 성공할 때 반환된다(권한이 변경되면 `reinstall_required` warning이 함께 올 수 있다). 소스: `packages/adapters/chat/slack/src/slack-events-finalize.ts`. 실제 Slack 배달에는 Slack이 닿는 HTTPS 콘솔 주소(`CONSOLE_ORIGIN`, 이벤트 입구가 따로면 그 저장한 주소)와 설치 finalize가 필요하다.
 
 `mock-slack`은 앱·토큰·사용자를 메모리에만 둔다(`packages/testkit/src/fakes/slack.ts`). 그래서 재시작하면 앞서 만든 앱, bot token, config token이 모두 사라진다. DB에는 옛 기록이 남는다. 그 뒤 이벤트는 `users.info: invalid_auth`로 실패한다. 저장된 config token도 mock이 모르는 값이 되지만, 재시작만으로는 DB 상태가 바뀌지 않아 `GET …/slack/config-token`은 아직 `configured:true`, `state:"active"`다. config token을 쓰는 첫 호출이 mock에 거절되면서 상태가 바뀐다. 첫 설치 시작(`POST /v1/agents/$AID/slack/install/start`)은 그 거절을 삼키고 200 `authorize_url`을 준다. 그 뒤 GET은 `configured:false`, `state:"needs_reentry"`이고, 설치 시작은 몇 번을 불러도 409 `CONFIG_TOKEN_INVALID`("No Slack App Configuration Token is set…"), 앱 지우기도 409 `CONFIG_TOKEN_INVALID`다. 되살리는 순서는 다음과 같다.
 

@@ -210,7 +210,7 @@ export function SettingsHistory({
 
   return (
     <SettingsSection
-      title={t("agent.settingsHistory.title")}
+      title={t("menu.history")}
       description={t("agent.settingsHistory.auto")}
     >
       {result}
@@ -241,8 +241,8 @@ export function SettingsHistory({
           description={t("agent.settingsHistory.emptyBody")}
         />
       ) : (
-        <TableContainer label={t("agent.settingsHistory.title")} framed>
-          <Table aria-label={t("agent.settingsHistory.title")} stackOnPhone>
+        <TableContainer label={t("menu.history")}>
+          <Table aria-label={t("menu.history")} stackOnPhone>
             <TableHeader>
               <TableRow>
                 <TableHead scope="col" ratio={1}>

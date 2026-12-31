@@ -125,7 +125,7 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store アクセスキー（IRSA 利用時は省略） |
 
-`PLATFORM_SECRET_KEY` は保存した認証情報を暗号化する key で、ないと Pod が起動しません。IRSA で S3 に署名する場合は AWS キー二つを除き、values に `secrets.objectStoreKeys: false` と `serviceAccounts.api.annotations` を設定します。モデル key は Secret に入れず、設置後にコンソールの **設定 > システム設定 > AI モデル > 接続を追加** から登録します。
+`PLATFORM_SECRET_KEY` は保存した認証情報を暗号化する key で、ないと Pod が起動しません。IRSA で S3 に署名する場合は AWS キー二つを除き、values に `secrets.objectStoreKeys: false` と `serviceAccounts.api.annotations` を設定します。モデル key は Secret に入れず、設置後にコンソールの **ワークスペース設定 > 基本 > AI モデル > 接続を追加** から登録します。
 
 ```bash
 kubectl create namespace werft
@@ -145,7 +145,7 @@ config:
     bucket: <bucket>
 ```
 
-`config.aws.region` の既定値は `ap-northeast-1` で、別リージョンなら一緒に指定します。モデル接続・リポジトリ・MCP サーバー・上限は設置後に Webコンソールで設定し、別の設置のものは **設定 > システム設定 > 設定の書き出し・取り込み** で移します。provider・リポジトリ・bucket のホストは API がこの設定を見て開くため、別途許可するアドレスはありません。既定値全体は `helm show values` で確認します。
+`config.aws.region` の既定値は `ap-northeast-1` で、別リージョンなら一緒に指定します。モデル接続・リポジトリ・MCP サーバー・上限は設置後に Webコンソールで設定し、別の設置のものは **ワークスペース設定 > 基本 > 一般 > 設定の書き出し・取り込み** で移します。provider・リポジトリ・bucket のホストは API がこの設定を見て開くため、別途許可するアドレスはありません。既定値全体は `helm show values` で確認します。
 
 worker Pod 一つが `worker.memoryMb`（既定 4608MiB）を予約するため、同時作業セッション数はおおよそノードの allocatable / `worker.memoryMb` です。allocatable 16GiB の単一ノードなら二つほどです。小型ノードは [小型ノードと試験設置](/run-server/self-hosting/capacity#작은-노드와-시험-설치)の values 例を参照します。設置後の `helm` NOTES にも同じ計算が出ます。
 
@@ -157,7 +157,7 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-この値がなくても設置とログインはできます。ただし、Slack アプリ作成、Slack・GitHub アカウント連携、GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証は開始できません。Slack イベント URL もこの値から計算するため、イベントをコンソールアドレスで受けるなら https origin を入れます。別の公開入口で受けるなら、オーナーが **設定 > 連携・ツール > アプリ連携 > Slack** の「Slack の通知を受け取るアドレス」にその https アドレスを保存します。設置後に変えるには、同じ `VERSION` で手順 4 のコマンドを再実行します。
+この値がなくても設置とログインはできます。ただし、Slack アプリ作成、Slack・GitHub アカウント連携、GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証は開始できません。Slack イベント URL もこの値から計算するため、イベントをコンソールアドレスで受けるなら https origin を入れます。別の公開入口で受けるなら、オーナーが **ワークスペース設定 > 接続 > Slack** の「Slack の通知を受け取るアドレス」にその https アドレスを保存します。設置後に変えるには、同じ `VERSION` で手順 4 のコマンドを再実行します。
 
 #### 可用性の設定（任意） [#가용성-설정선택]
 
@@ -210,7 +210,15 @@ migrate Job が先に schema を適用し、api・egress-proxy・reconciler・sc
 
 新しい設置は worker を `<release namespace>-workers` に分けて置きます。release namespace 1 つに置くには、上のコマンドに `--set worker.namespace.name=werft`（release namespace の名前）を加えます。values ファイルには、ドットでつないだキーではなく、`worker:` の下の `namespace:` の下に `name: werft` として入れ子で書きます。
 
-こうすると、scheduler Role が release namespace の Secret（master key を含む）と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになります。別の ServiceAccount（IRSA を含む）で Pod を起動したり、本体の Pod を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりもできます。リスクの一覧は [worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace) にあります。
+- `imagePullSecrets` を使う場合は、同じ名前の Secret を worker namespace にも作ります。chart はコピーしません。
+- chart は release namespace の Pod Security Admission ラベルを worker namespace に移して付けます。別の値にするには `worker.namespace.podSecurity` で決めます。自分で作った namespace（`worker.namespace.create: false`）には、ラベルも自分で付けます。
+- `helm template` で描く GitOps 設置は、`worker.namespace.name` を自分で決めます。空にすると release namespace を使い、pull Secret の確認とラベルの移動も行いません。
+- chart が作った worker namespace は、`helm uninstall` の後も残ります。
+- worker namespace には、scheduler の Role のほかに、隔離確認を助ける hook の Role があります。worker Pod はどの token も持たず、hook の token を持つのは release namespace の hook Pod だけです。
+  - `<fullname>-isolation-handoff`: 同じ名前の ConfigMap 1 つを読んで変更します。Secret と Pod には届きません。
+  - `<fullname>-isolation-vm`（`worker.vm.runtimeClassName` を設定した設置だけ）: Job を作り、隔離確認の Job を読んで削除し、Pod とイベントの一覧と Pod ログを読みます。Job の作成は名前で絞れないため、この namespace に Pod を起動できる権限です。hook が成功すると、Role とそのアカウントは削除されます。
+
+release namespace 1 つに置くと、scheduler Role が release namespace の Secret（master key を含む）と Pod ログを読み取り、Secret・Pod・PVC を作成・削除できるようになります。別の ServiceAccount（IRSA を含む）で Pod を起動したり、本体の Pod を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりもできます。本体の Pod のイメージを変えたり、その namespace の PVC を削除したり、別の Pod に付けて読み取ったりもできます。release namespace で worker ラベルを付けた Pod にも、egress proxy と api への経路が開きます。
 
 2. migrate Job と各 Deployment の rollout 完了を確認します。`slack.enabled: false` ならループから `slack` を除き、release 名に `werft` がなければ `<release>-werft-…` に変えます。
 
@@ -471,7 +479,7 @@ chart は次の場合にレンダリングを拒否します。
 - 拒否ルールが専用 namespace と worker namespace で privileged の Pod を拒否する（サーバーの dry-run）。Pod Security などの別のルールが先に拒否すると、この項目は合格になりません。そのルールを緩めて合わせないでください。
 - Pod が IPv6 アドレスを受け取らない。この確認が扱うのは、Pod が IPv4 だけを使うクラスターだけです。
 
-scheduler は docker の設定が変わるとすぐに、そうでなければ 1 日に 1 回確認します。起動時に、同じ設定で 1 日以内に得た結果があれば確認し直しません。確認のたびに Kata の Pod 一つとディスク（`worker.vm.docker.diskMb`、既定は約 8GiB）を作って消し、空いている Kata ノードがなければノードが新しく起動することがあります。結果を得られない項目が一つでもあれば合格ではなく、合格した結果も 7 日を過ぎると数えません。最後の結果と理由は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `docker_gate` で見られます。scheduler はこの確認のために、ノードとその RuntimeClass を読む ClusterRole を受け取ります。
+scheduler は docker の設定が変わるとすぐに、そうでなければ 1 日に 1 回確認します。起動時に、同じ設定で 1 日以内に得た結果があれば確認し直しません。確認のたびに Kata の Pod 一つとディスク（`worker.vm.docker.diskMb`、既定は約 8GiB）を作って消し、空いている Kata ノードがなければノードが新しく起動することがあります。結果を得られない項目が一つでもあれば合格ではなく、合格した結果も 7 日を過ぎると数えません。最後の結果と理由は、コンソールの**ワークスペース設定 > 実行環境 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `docker_gate` で見られます。scheduler はこの確認のために、ノードとその RuntimeClass を読む ClusterRole を受け取ります。
 
 VM の中の root がネットワークのどこに届くかを調べる試験は、このバージョンにはまだありません。そのため今は合格する設置がなく、確認の結果にかかわらず docker セッションは起動しません。
 
@@ -536,7 +544,7 @@ kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
 
-scheduler は終わった Job の結果を読み、データベースに残します。最後の結果と時刻、ノードのポートの警告は、コンソールの**設定 > システム設定 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `worker_isolation_check` で見られます。コンソールの表示は次のように読みます。今回の設置やアップグレードより前に動いた Job と、もう実行しない Job の結果は数えません。届いた場所は名前だけを書き、クラスターのアドレスは書きません。
+scheduler は終わった Job の結果を読み、データベースに残します。最後の結果と時刻、ノードのポートの警告は、コンソールの**ワークスペース設定 > 実行環境 > セッションルール**の「分離の確認」と、`GET /v1/installation-config` の `worker_isolation_check` で見られます。コンソールの表示は次のように読みます。今回の設置やアップグレードより前に動いた Job と、もう実行しない Job の結果は数えません。届いた場所は名前だけを書き、クラスターのアドレスは書きません。
 
 - **合格**: 今回の設置やアップグレードが実行する Job がすべて終わり、すべて遮断されていた。
 - **不合格**: 一つでも届いた場所がある。
@@ -561,7 +569,7 @@ scheduler は終わった Job の結果を読み、データベースに残し�
 
 手順 3 の隔離確認 Job は、自分が動くノードの kubelet ポート `10250` と ssh ポート `22` にも接続を試みます。ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあるためです。Kubernetes のドキュメントにも、[Pod とその Pod が動くノードとの通信は常に許可される](https://kubernetes.io/docs/concepts/services-networking/network-policies/)と書かれています。
 
-結果は判定行の前にポートごとに 1 行ずつ残り、ノードのアドレスは書きません。この行は判定も Job の終了コードも変えず、設置やアップグレードも止めないため、判定が `isolated` でも別に読んでください。ほかのポートは試しません。
+結果は判定行の前にポートごとに 1 行ずつ残り、ノードのアドレスは書きません。この行は判定も Job の終了コードも変えず、設置やアップグレードも止めないため、判定が `isolated` でも別に読んでください。ほかのポートは試しません。EKS ではまだ測定していません。
 
 | 行 | 意味 | 対処 |
 | --- | --- | --- |

@@ -10,7 +10,12 @@ import {
   type SessionUsageResponse,
 } from "@werft-ai/contracts";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
-import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
+import {
+  letPass,
+  resizeViewport,
+  setupUser,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentListItem,
@@ -462,7 +467,7 @@ describe("sessions screen without the approval inbox", () => {
   });
 
   // Layout the DOM cannot measure, so the classes that make it are named.
-  test("the tabs and the search keep the classes that place them", async () => {
+  test("the tabs keep the classes that place them", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
@@ -485,10 +490,6 @@ describe("sessions screen without the approval inbox", () => {
     expect(classes(within(tabs).getAllByRole("tab")[0])).toContain(
       `${line}h-9.25`,
     );
-    const bar = screen
-      .getByRole("searchbox", { name: "제목, ID, PR로 찾기" })
-      .closest("[data-slot=filter-bar]");
-    expect(classes(bar)).toContain("md:mt-2");
   });
 });
 
@@ -797,7 +798,7 @@ describe("sessions list", () => {
     });
     await screen.findByText("60개 가운데 11–20");
     const rows = async (width: number, height: number) => {
-      act(() => setViewport({ width, height }));
+      await resizeViewport(width, height);
       await waitFor(() => expect(listedTitles()[0]).toBe("세션 11"));
       return listedTitles().length;
     };
@@ -1263,9 +1264,9 @@ describe("sessions list", () => {
       "에이전트",
       "상태",
       "요청자",
-      "시작한 곳",
+      "시작 경로",
       "시작",
-      "걸린 시간",
+      "소요 시간",
       "비용",
       "오너 종료",
     ]);
@@ -1331,7 +1332,7 @@ describe("sessions list", () => {
     expect(running?.textContent).toBe("13분 · 진행 중");
     // A narrow cell drops the state's words, the hover keeps what the sum is.
     expect(running?.querySelector("span[title]")?.getAttribute("title")).toBe(
-      "끝난 턴의 합, 지금 도는 턴은 빠짐",
+      "완료된 턴의 합계",
     );
     expect(
       running?.querySelector("span[title] > span")?.className.split(" "),
@@ -1596,7 +1597,7 @@ describe("sessions list", () => {
           : json(200, { items: [summary(OTHER_ID)], next_cursor: null }),
     });
     await screen.findByRole("link", { name: opener(OTHER_ID) });
-    await pickRelation(user, "맡은 에이전트");
+    await pickRelation(user, "담당 에이전트");
     await waitFor(() => expect(answer).toBeDefined());
     const kept = screen.getByRole("link", { name: opener(OTHER_ID) });
     expect(kept.closest("[aria-busy=true]")).not.toBeNull();
@@ -1730,7 +1731,7 @@ describe("sessions list", () => {
       "볼 수 있는 모든 것",
       "내가 시작한 것",
       "공유받음",
-      "맡은 에이전트",
+      "담당 에이전트",
     ]);
 
     await pickRelation(user, "공유받음");
@@ -2871,7 +2872,7 @@ describe("session detail", () => {
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",
-      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 설정 > 시스템 설정 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
+      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 워크스페이스 설정 > 기본 > AI 모델에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
     ],
     [
       "spend",
@@ -2968,7 +2969,7 @@ describe("session detail", () => {
       act(() => {
         window.dispatchEvent(new Event("focus"));
       });
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await letPass(50);
       expect(stream.requests).toHaveLength(1);
 
       tab("visible");
@@ -3022,7 +3023,7 @@ describe("session detail", () => {
 
     test("stays resting by itself, and the button catches it up", async () => {
       await restedInView();
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await letPass(50);
       expect(stream.requests).toHaveLength(1);
       const user = await setupUser();
       await user.click(screen.getByRole("button", { name: "이어 받기" }));
@@ -3474,7 +3475,7 @@ describe("session detail", () => {
       await act(async () => stream.open());
       await waitFor(() => expect(read.count).toBe(before + 2));
       // Nothing asks again on its own past the one read per reconnect.
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await letPass(50);
       expect(read.count).toBe(before + 2);
       expect(hasRetry()).toBe(true);
     });
@@ -3893,7 +3894,7 @@ describe("session detail", () => {
     act(() => history.push(`/sessions/${SESSION_ID}`));
     await waitFor(() => expect(stream.requests).toHaveLength(2));
     expect(next.closed).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20);
     expect(screen.getByText("이벤트에 연결하는 중…")).toBeTruthy();
     expect(screen.queryByText("이벤트 연결이 끊겼습니다.")).toBeNull();
     expect(screen.queryByRole("button", { name: "다시 연결" })).toBeNull();
@@ -3986,9 +3987,7 @@ describe("session detail", () => {
       );
       const header = await headerOf();
       await waitFor(() => expect(asked).toBe(1));
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await letPass(50);
       expect(header.textContent).toContain("Release helper");
       expect(
         within(header).queryByRole("link", { name: "Release helper" }),
@@ -5709,7 +5708,7 @@ describe("session runtime", () => {
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
     // waitFor's polling starves the refetch while the answer is held, so the
     // test waits on the clock instead.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await letPass(500);
     expect(shownText("Bash 도구 사용")).toBe(true);
     expect(document.activeElement === allow).toBe(true);
     await act(async () => release(receiptAccepted()));
@@ -5745,7 +5744,7 @@ describe("session runtime", () => {
     open = [];
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
     // As above, the clock instead of waitFor while the answer is held.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await letPass(500);
     expect(shownText("Bash 도구 사용")).toBe(true);
     await act(async () =>
       release(apiError(409, "REQUEST_EXPIRED", "request expired")),
@@ -6193,12 +6192,12 @@ describe("session runtime", () => {
     pause.focus();
     await user.keyboard("{Enter}");
     // The clock instead of waitFor while the command is held, as above.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await letPass(300);
     expect(pause.getAttribute("aria-disabled")).toBe("true");
     expect(pause.hasAttribute("disabled")).toBe(false);
     expect(document.activeElement).toBe(pause);
     await user.keyboard("{Enter}");
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await letPass(300);
     expect(posts).toBe(1);
     await act(async () => release(receiptAccepted()));
   });
@@ -6217,12 +6216,12 @@ describe("session runtime", () => {
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     pause.focus();
     await user.keyboard("{Enter}");
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await letPass(300);
     // The reader moves on; the turn ending later changes the controls.
     (document.activeElement as HTMLElement | null)?.blur();
     state = { ...detail, current_turn_id: null };
     act(() => stream.emit("ev_1", "status", { phase: "idle" }));
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await letPass(500);
     expect(screen.queryByRole("button", STOP)).toBeNull();
     expect(document.activeElement?.tagName).toBe("BODY");
   });
@@ -6379,7 +6378,7 @@ describe("session runtime", () => {
     state = { ...detail, admission_state: "stopping", current_turn_id: null };
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
     // The clock instead of waitFor while the command is held, as above.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await letPass(500);
     // The dialog's opener left with the menu's last command.
     expect(
       screen.queryByRole("button", { name: "세션 메뉴", hidden: true }),
@@ -6470,7 +6469,7 @@ describe("session runtime", () => {
     const send = screen.getByRole("button", { name: "보내기" });
     await user.click(send);
     // The clock instead of waitFor while the command is held, as above.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await letPass(300);
     expect((send as HTMLButtonElement).disabled).toBe(true);
     // Chrome drops focus from a button that turns disabled. The DOM here
     // neither does that nor blurs a disabled button, but it does fall back
@@ -6523,7 +6522,7 @@ describe("session runtime", () => {
     const send = screen.getByRole("button", { name: "보내기" });
     expect((send as HTMLButtonElement).disabled).toBe(true);
     await user.click(send);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await letPass(100);
     expect(posts).toBe(1);
   });
 
@@ -6850,7 +6849,7 @@ describe("세션 상세 레이아웃", () => {
         "세션 ID",
         "에이전트",
         "요청자",
-        "시작한 곳",
+        "시작 경로",
         "첫 메시지",
         "실행 격리 수준",
         "토큰",
@@ -6904,7 +6903,7 @@ describe("세션 상세 레이아웃", () => {
       const info = await sessionInfo();
       const from = await waitFor(() => {
         const term = [...info.querySelectorAll("dt")].find(
-          (dt) => dt.textContent === "시작한 곳",
+          (dt) => dt.textContent === "시작 경로",
         );
         if (!term) throw new Error("no source row yet");
         return term.nextElementSibling as HTMLElement;
@@ -7034,7 +7033,7 @@ describe("세션 상세 레이아웃", () => {
           (name) => name.textContent === label,
         )?.nextElementSibling?.textContent;
       expect(said("요청자")).toBe(deleted ? "삭제된 루틴" : "루틴");
-      expect(said("시작한 곳")).toBe(from.replace("에서 시작", ""));
+      expect(said("시작 경로")).toBe(from.replace("에서 시작", ""));
       // Centred, and a long name wraps inside the line.
       expect(line.className).toContain("text-center");
       expect(line.className).toContain("[overflow-wrap:anywhere]");
@@ -7629,7 +7628,7 @@ describe("세션 상세 레이아웃", () => {
         ).toBe(true),
       );
       // The other lists answered empty; one unknown still leaves no number.
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await letPass(50);
       const tab = outputsTab();
       expect(
         tab.querySelector("[data-slot=item-count]")?.textContent ?? null,
@@ -7671,7 +7670,7 @@ describe("세션 상세 레이아웃", () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     // Not known to be refused, so neither a dot nor a count.
     const tab = outputsTab();
     expect(tab.querySelector("[data-slot=status-dot]") === null).toBe(true);
@@ -7790,14 +7789,14 @@ describe("세션 상세 레이아웃", () => {
     });
     await user.click(retry);
     await user.click(retry);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(reads).toBe(2);
     expect(section.isConnected).toBe(true);
     expect(within(section).getByText("불러오지 못했습니다")).toBeTruthy();
     expect(retry.isConnected).toBe(true);
     expect(document.activeElement === retry).toBe(true);
     act(() => answer(apiError(503, "BACKEND_UNAVAILABLE", "down")));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(retry.isConnected).toBe(true);
     expect(document.activeElement === retry).toBe(true);
   });
@@ -7816,7 +7815,7 @@ describe("세션 상세 레이아웃", () => {
         ),
       ).toBe(true),
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(
       screen.queryByRole("region", { name: "최근 거절된 GitHub 작업" }) ===
         null,
@@ -7939,7 +7938,7 @@ describe("세션 공유 범위", () => {
       const meta = await sessionMeta();
       const shown = await within(meta).findByText(text, { exact: false });
       // Named for assistive technology; the icon says nothing.
-      expect(shown.textContent).toBe(`공유 범위: ${text}`);
+      expect(shown.textContent).toBe(`공개 범위: ${text}`);
       expect(shown.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
         "true",
       );
@@ -7959,8 +7958,8 @@ describe("세션 공유 범위", () => {
     });
     const meta = await sessionMeta();
     await waitFor(() => expect(shareReads(api)).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect((meta.textContent ?? "").includes("공유 범위")).toBe(false);
+    await letPass(50);
+    expect((meta.textContent ?? "").includes("공개 범위")).toBe(false);
     expect(within(meta).queryByRole("alert") === null).toBe(true);
   });
 
@@ -7978,8 +7977,8 @@ describe("세션 공유 범위", () => {
     );
     const meta = await sessionMeta();
     await waitFor(() => expect(shareReads(api)).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect((meta.textContent ?? "").includes("공유 범위")).toBe(false);
+    await letPass(50);
+    expect((meta.textContent ?? "").includes("공개 범위")).toBe(false);
     expect((meta.textContent ?? "").includes("워크스페이스")).toBe(false);
     expect(within(meta).queryByRole("alert") === null).toBe(true);
   });
@@ -8006,7 +8005,7 @@ describe("세션 공유 범위", () => {
     const shown = await within(meta).findByText(/만든 사람만 보기/);
     // The pressed retry is gone; focus lands on what it brought.
     expect(document.activeElement === shown).toBe(true);
-    expect(shown.textContent).toBe("공유 범위: 만든 사람만 보기");
+    expect(shown.textContent).toBe("공개 범위: 만든 사람만 보기");
     expect(shown.getAttribute("tabindex")).toBe("-1");
     expect(within(meta).queryByRole("alert") === null).toBe(true);
     expect(
@@ -8067,13 +8066,13 @@ describe("세션 공유 범위", () => {
     });
     await user.click(retry);
     await user.click(retry);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(reads).toBe(2);
     expect(retry.isConnected).toBe(true);
     expect(document.activeElement === retry).toBe(true);
     expect(within(meta).getByRole("alert").textContent).toBe(FAILED);
     act(() => answer(apiError(503, "BACKEND_UNAVAILABLE", "down")));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(retry.isConnected).toBe(true);
     expect(document.activeElement === retry).toBe(true);
   });
@@ -8130,9 +8129,9 @@ describe("세션 공유 범위", () => {
     await screen.findByRole("heading", {
       name: new RegExp(`^${OTHER_ID.slice(0, 8)}`),
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     const meta = await sessionMeta();
-    expect((meta.textContent ?? "").includes("공유 범위")).toBe(false);
+    expect((meta.textContent ?? "").includes("공개 범위")).toBe(false);
   });
 
   test("받은 값이 있는 채 실패했을 때도 다시 시도를 두 번 누르면 한 번 읽는다", async () => {
@@ -8163,7 +8162,7 @@ describe("세션 공유 범위", () => {
     });
     await user.click(retry);
     await user.click(retry);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(reads).toBe(3);
     expect(document.activeElement === retry).toBe(true);
     act(() => answer(json(200, share({ scope: "private" }))));
@@ -8197,7 +8196,7 @@ describe("세션 공유 범위", () => {
       name: new RegExp(`^${SESSION_ID.slice(0, 8)}`),
     });
     await waitFor(() => expect(reads).toBe(2));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     // The kept failure is the other session's, which never shows here.
     expect(within(await sessionMeta()).queryByRole("alert") === null).toBe(
       true,
@@ -8219,7 +8218,7 @@ describe("세션 공유 범위", () => {
     await screen.findByRole("heading", {
       name: new RegExp(`^${OTHER_ID.slice(0, 8)}`),
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(within(await sessionMeta()).queryByRole("alert") === null).toBe(
       true,
     );
@@ -8415,7 +8414,7 @@ describe("세션의 릴리스", () => {
     });
     const meta = await sessionInfo();
     await waitFor(() => expect(asked).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await letPass(50);
     expect(
       within(meta).queryByRole("link", { name: /Release helper/ }) === null,
     ).toBe(true);
@@ -8770,7 +8769,7 @@ describe("session steps", () => {
       within(list).getByRole("listitem").getAttribute("aria-current"),
     ).toBeNull();
     const reads = turnReads;
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await letPass(1_500);
     // Once the reads agree, the rechecks stop.
     expect(turnReads).toBe(reads);
   });

@@ -196,7 +196,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   });
   const busy = save.isPending || block.isPending;
 
-  const title = t("agentWorkspaceMcp.title");
+  const title = t("menu.mcp");
   if (servers.isPending)
     return (
       <SettingsSection title={title}>
@@ -236,7 +236,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
       {items.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentWorkspaceMcp.empty")} />
       ) : (
-        <TableContainer label={title} framed>
+        <TableContainer label={title}>
           <Table aria-label={title} stackOnPhone>
             <TableHeader>
               <TableRow>

@@ -100,7 +100,7 @@ function MemberKeys() {
         <PageBreadcrumb label={t("shell.breadcrumb")}>
           <PageBreadcrumbLink asChild={true}>
             <Link to="/members" activeOptions={{ exact: true }}>
-              {t("members.tab.members")}
+              {t("menu.members")}
             </Link>
           </PageBreadcrumbLink>
           {member === undefined ? null : <span>{member}</span>}

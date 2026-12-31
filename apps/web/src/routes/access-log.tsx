@@ -231,7 +231,7 @@ export function AccessLog({ agentId }: { readonly agentId?: string }) {
         <EmptyState framed size="sm" title={t("accessLog.empty")} />
       ) : (
         <ListFrame list={listed}>
-          <TableContainer label={title} framed>
+          <TableContainer label={title}>
             <Table aria-label={title} stackOnPhone>
               <TableHeader>
                 <TableRow>
@@ -615,13 +615,13 @@ function Elsewhere({ agentId }: { readonly agentId: string | undefined }) {
           to="/operations/usage"
           search={agentId ? { agent_id: agentId } : {}}
         >
-          {t("nav.operations")}
+          {t("menu.usage")}
         </RouterLink>
       </Link>
     ),
     "{audit}": (
       <Link asChild>
-        <RouterLink to="/audit-log">{t("auditLog.nav")}</RouterLink>
+        <RouterLink to="/audit-log">{t("menu.auditLog")}</RouterLink>
       </Link>
     ),
   };

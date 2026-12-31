@@ -101,7 +101,7 @@ export function McpServerPage({
     <PageBreadcrumb label={t("shell.breadcrumb")}>
       <PageBreadcrumbLink asChild>
         <Link to={LIST} activeOptions={{ exact: true }}>
-          {t("settings.mcp.title")}
+          {t("menu.mcp")}
         </Link>
       </PageBreadcrumbLink>
       {server !== undefined && under !== undefined ? (
@@ -119,7 +119,7 @@ export function McpServerPage({
   );
   if (server === undefined)
     return (
-      <Page title={t("settings.mcp.title")} breadcrumb={breadcrumb}>
+      <Page title={t("menu.mcp")} breadcrumb={breadcrumb}>
         {servers.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />
         ) : servers.isError ? (

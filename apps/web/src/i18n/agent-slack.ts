@@ -24,7 +24,8 @@ export const agentSlackKo = {
   "agentSlack.removeConsequence":
     "이 에이전트의 채널 목록에서만 빠집니다. 이 채널에서 답한 기록과 세션은 그대로 남습니다.",
   "agentSlack.removed": "{channel} 채널을 목록에서 뺐습니다.",
-  "agentSlack.appHint": "토큰은 앱 연동에서 관리합니다.",
+  "agentSlack.appHint":
+    "토큰은 워크스페이스의 {menu.slack} 설정에서 관리합니다.",
   "agentSlack.checkAgain": "상태 다시 확인",
   "agentSlack.judgments.all": "모두 보기",
   "agentSlack.judgments.summary": "요약",
@@ -73,7 +74,8 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.removeConsequence":
     "It only leaves this agent's channel list. What the agent answered there and its sessions stay.",
   "agentSlack.removed": "Removed {channel} from the list.",
-  "agentSlack.appHint": "Tokens are managed in App integrations.",
+  "agentSlack.appHint":
+    "Tokens are managed in the workspace's {menu.slack} settings.",
   "agentSlack.checkAgain": "Check again",
   "agentSlack.judgments.all": "View all",
   "agentSlack.judgments.summary": "Summary",
@@ -122,7 +124,8 @@ export const agentSlackJa: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.removeConsequence":
     "このエージェントのチャンネル一覧から外れるだけです。このチャンネルで答えた記録とセッションはそのまま残ります。",
   "agentSlack.removed": "{channel} を一覧から外しました。",
-  "agentSlack.appHint": "トークンはアプリ連携で管理します。",
+  "agentSlack.appHint":
+    "トークンはワークスペースの {menu.slack} 設定で管理します。",
   "agentSlack.checkAgain": "状態を再確認",
   "agentSlack.judgments.all": "すべて表示",
   "agentSlack.judgments.summary": "概要",

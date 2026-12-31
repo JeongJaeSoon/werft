@@ -149,7 +149,7 @@ describe("지금 도는 것", () => {
         ["답변 대기3", "/sessions?status=needs_input"],
         ["쉬는 중1,000+다음 말을 기다리는 세션", "/sessions?status=idle"],
         ["실행 자리7 / 10빈 자리 3", "/operations#seats"],
-        ["줄 선 세션2", "/operations#seats"],
+        ["대기열2", "/operations#seats"],
       ]),
     );
     expect(cards()).toEqual(CARDS);
@@ -296,7 +296,7 @@ describe("지금 도는 것", () => {
     expect(figures()).toHaveLength(3);
     expect(figures()[0]?.[0]).toBe("진행 중4");
     expect(cards()).toEqual([]);
-    expect(screen.queryByText("줄 선 세션")).toBeNull();
+    expect(screen.queryByText("대기열")).toBeNull();
     for (const path of ["/v1/limits", "/v1/execution-queue"])
       expect(api.calls.some((call) => call.path === path)).toBe(false);
   });

@@ -86,7 +86,7 @@ const routes = (
   ...over,
 });
 
-const cards = () => screen.findByRole("region", { name: "지켜보는 일" });
+const cards = () => screen.findByRole("region", { name: "추적 중인 작업" });
 
 /** The log's lines of what is watched: the state, then the words under it. */
 const logLines = async () => {
@@ -112,7 +112,7 @@ describe("what a session watches", () => {
     expect(second?.textContent).toContain("12월 21일까지");
     expect(
       within(first as HTMLElement)
-        .getByRole("link", { name: "지켜보는 일" })
+        .getByRole("link", { name: "추적 중인 작업" })
         .getAttribute("href"),
     ).toBe("/my-sessions?tab=watching");
   });
@@ -216,7 +216,7 @@ describe("what a session watches", () => {
     const other = within(box).getByRole("article", { name: "배포를 본다" });
     expect(within(other).queryByRole("button")).toBeNull();
     expect(
-      within(other).queryByRole("link", { name: "지켜보는 일" }),
+      within(other).queryByRole("link", { name: "추적 중인 작업" }),
     ).toBeNull();
 
     const user = await setupUser();
@@ -287,7 +287,7 @@ describe("what a session watches", () => {
       name: "PR #491 · 이 PR 담당",
     });
     const lines = () =>
-      within(within(card).getByRole("list", { name: "들어온 것" }))
+      within(within(card).getByRole("list", { name: "받은 이벤트" }))
         .getAllByRole("listitem")
         .map((line) =>
           (line.textContent ?? "").replace(/^.*\d\d:\d\d12월 14일/, ""),
@@ -365,7 +365,7 @@ describe("what a session watches", () => {
       }),
     );
     const again = await screen.findByRole("button", { name: /다시 걸기$/ });
-    expect(screen.queryByRole("region", { name: "지켜보는 일" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "추적 중인 작업" })).toBeNull();
     await (await setupUser()).click(again);
     expect((await cards()).textContent).toContain("PR #491 · CI가 끝나면");
   });
@@ -525,7 +525,7 @@ describe("what a session watches", () => {
       ),
     );
     await waitFor(async () => expect(await logLines()).not.toEqual([]));
-    expect(screen.queryByRole("region", { name: "지켜보는 일" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "추적 중인 작업" })).toBeNull();
     expect(document.body.textContent).not.toContain("지켜보는 중");
   });
 });

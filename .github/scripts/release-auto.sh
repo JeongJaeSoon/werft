@@ -508,7 +508,10 @@ suite_jobs() {
       ;;
     compose-scenes) printf 'compose-scenes\tScenes against the compose stack\n' ;;
     otel-ingest) printf 'otel-ingest\tTrace ingest against the compose stack\n' ;;
-    web-e2e) printf 'web-e2e\tScenes in the browser\n' ;;
+    web-e2e)
+      printf 'web-e2e (phone)\tScenes in the browser\n'
+      printf 'web-e2e (steady)\tScenes in the browser\n'
+      ;;
     web-snapshots) printf 'web-snapshots\tScreens against the baseline\n' ;;
     test-ops) printf 'test-ops\tInstallation scripts against PostgreSQL and LocalStack\n' ;;
     *) fail "no suite '$1': one of ${release_suites[*]}" ;;
@@ -577,7 +580,7 @@ tag() {
     --jq .sha)" || fail "could not create the tag object for ${tag}"
   # 422 means another run made the ref first: nothing is overwritten.
   gh api -X POST "repos/${repo}/git/refs" -f ref="refs/tags/${tag}" -f sha="$obj" >/dev/null \
-    || fail "could not create refs/tags/${tag}"
+    || fail "could not create refs/tags/${tag}. If GitHub answered 403, main has changed a workflow file and no branch holds this commit's. Make one, then re-run the failed jobs: git push origin ${sha}:refs/heads/release/candidate-${sha:0:12}"
   peeled="$(gh api "repos/${repo}/git/tags/${obj}" --jq .object.sha)" || fail "could not read tag ${tag} back"
   [ "$peeled" = "$sha" ] || fail "tag ${tag} points at ${peeled}, not the approved ${sha}"
   echo "tagged ${tag} at ${sha}"

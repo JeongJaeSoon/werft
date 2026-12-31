@@ -2410,7 +2410,9 @@ jq -r "$q" "${directory}/$f"
       "otel-ingest": [
         ["otel-ingest", "Trace ingest against the compose stack"],
       ],
-      "web-e2e": [["web-e2e", "Scenes in the browser"]],
+      "web-e2e": (ci.jobs["web-e2e"]?.strategy?.matrix.include ?? []).map(
+        ({ part }) => [`web-e2e (${part})`, "Scenes in the browser"],
+      ),
       "web-snapshots": [["web-snapshots", "Screens against the baseline"]],
       "test-ops": [
         ["test-ops", "Installation scripts against PostgreSQL and LocalStack"],
@@ -2453,6 +2455,8 @@ jq -r "$q" "${directory}/$f"
         `\${{ inputs.update_snapshots && 'Screens for a new baseline' || 'Screens against the baseline' }}`,
       );
       expect(ci.jobs.e2e?.name).toBe(`e2e (scenario \${{ matrix.shard }}/3)`);
+      expect(want["web-e2e"]).toHaveLength(2);
+      expect(ci.jobs["web-e2e"]?.name).toBe(`web-e2e (\${{ matrix.part }})`);
       expect(ci.jobs.quickstart?.name).toBe(
         `quickstart (\${{ matrix.guide }})`,
       );
@@ -2481,12 +2485,15 @@ jq -r "$q" "${directory}/$f"
     ])(
       "a %s that failed, was cancelled or has no result holds the release",
       (only) => {
-        const [row] = passing(only);
-        for (const rows of [
-          [{ ...row!, conclusion: "failure" }],
-          [{ ...row!, conclusion: "cancelled" }],
-          [],
-        ]) {
+        const passed = passing(only);
+        for (const rows of passed.flatMap((row) => {
+          const others = passed.filter((other) => other !== row);
+          return [
+            [{ ...row, conclusion: "failure" }, ...others],
+            [{ ...row, conclusion: "cancelled" }, ...others],
+            others,
+          ];
+        })) {
           const result = apiRun(["suite", only], {
             runs: [run(42)],
             jobs: { "42": rows },
@@ -3019,6 +3026,9 @@ jq -r "$4" "${directory}/environment.json"
       ]);
       expect(run.code).toBe(1);
       expect(run.err).toContain("could not create refs/tags/v0.1.2");
+      expect(run.err).toContain(
+        `git push origin ${sha}:refs/heads/release/candidate-${sha.slice(0, 12)}`,
+      );
     });
   });
 });

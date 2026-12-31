@@ -11,6 +11,7 @@ import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
 import { membersEn } from "../../apps/web/src/i18n/members.ts";
 import { shellEn } from "../../apps/web/src/i18n/shell.ts";
 import { MESSAGE_FILES_MAX } from "../../packages/contracts/src/domain/turn-file-unread.ts";
+import { CONSOLE_ROLES } from "../../packages/contracts/src/shared/console-menu.ts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "../../packages/react/src/components/feedback/error-guidance.ts";
 import { MODEL_CALLS_MESSAGES } from "../../packages/react/src/components/operations/model-calls/messages.ts";
 import { sessionFilesEn } from "../../packages/react/src/messages/session-files.ts";
@@ -87,7 +88,7 @@ const doHyun = found;
 const MEMBER_PATH = `/v1/members/${doHyun.user_id}`;
 const madeAdmin = membersEn["members.roleChanged"]
   .replace("{name}", doHyun.display_name)
-  .replace("{role}", commonEn["role.owner"]);
+  .replace("{role}", CONSOLE_ROLES.owner.en);
 
 const changed = (route: Route) =>
   route.fulfill({

@@ -174,7 +174,7 @@ describe("sessionCleanupStep", () => {
         message: "Inactive session cleanup skipped: its setting cannot be read",
         fields: {
           error:
-            "session_cleanup_after_days has no value this release accepts; save it in Settings > System > Session rules",
+            "session_cleanup_after_days has no value this release accepts; save it in Workspace settings > Runtime > Session rules",
           setting: "session_cleanup_after_days",
         },
       },
