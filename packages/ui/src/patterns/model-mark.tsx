@@ -11,9 +11,9 @@ type Marks = Readonly<Record<string, (props: BrandMarkProps) => JSX.Element>>;
 
 /**
  * Each maker's own mark, in its own colours. A maker that wants its mark gone
- * loses its file and its line here, and its models show the box. The marks say
- * who made a model and nothing else: none belongs on the sign-in or an
- * introduction.
+ * loses its file, its line here and its export, and its models show the box.
+ * The marks say who made a model and nothing else: none belongs on the sign-in
+ * or an introduction.
  */
 export const MODEL_MAKER_MARKS: Marks = {
   anthropic: AnthropicModelMark,

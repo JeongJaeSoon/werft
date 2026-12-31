@@ -159,6 +159,9 @@ export {
   LinkTabs,
   type LinkTabsProps,
 } from "./link-tabs.tsx";
+export { AnthropicModelMark } from "./model-makers/anthropic.tsx";
+export { GoogleModelMark } from "./model-makers/google.tsx";
+export { OpenaiModelMark } from "./model-makers/openai.tsx";
 export { ModelMark, modelMakerOf } from "./model-mark.tsx";
 export { MoreLink, type MoreLinkProps } from "./more-link.tsx";
 export { ChoiceList, OpenRow, type OpenRowProps } from "./open-row.tsx";
