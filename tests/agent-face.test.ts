@@ -21,7 +21,7 @@ test("the docs site has the face of every agent a text on GitHub asks for, each 
       if (face === undefined) return;
       const svg = agentFaceSvg(face, renderToStaticMarkup);
       expect(svg).toStartWith('<svg xmlns="http://www.w3.org/2000/svg"');
-      expect(svg).not.toMatch(/var\(|href=|url\(/);
+      expect(svg).not.toMatch(/var\(|href=|url\((?!#)/);
     }
   }
 });

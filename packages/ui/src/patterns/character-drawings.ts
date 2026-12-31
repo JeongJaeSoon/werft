@@ -11,8 +11,7 @@ import {
  * posture of a state (back limbs, body, front limbs, face), `fx` is smoke,
  * spray and sparks. A drawing names only the part it paints; the character's
  * colour sets those parts. What a kind is known by (a lamp, glass, a beak) has
- * a colour of its own and never changes. `simple` is the one for 20 to 32px:
- * the same outline and face, no shading or effects, larger eyes.
+ * a colour of its own and never changes.
  */
 
 export type CharacterState = "work" | "wait" | "done" | "stuck";
@@ -53,7 +52,6 @@ const FEET = "#f59a1b";
 
 interface Draw {
   readonly state: CharacterState | undefined;
-  readonly simple: boolean;
   /** The body's shading, the belly's glow and the lamp's beam. */
   readonly round: string;
   readonly glow: string;
@@ -140,8 +138,7 @@ function limbs(
   );
 }
 
-const shine = (o: Draw, d: string) =>
-  o.simple ? null : line(d, 5, "#fff", 0.36);
+const shine = (d: string) => line(d, 5, "#fff", 0.36);
 
 /*
  * One face for every kind; only its place, width and size differ. A state
@@ -153,25 +150,22 @@ function face(
   x: number,
   y: number,
   gap: number,
-  size: number,
+  R: number,
   own: { beak?: boolean; lid?: string; drop?: number } = {},
 ) {
   const s = o.state;
-  const R = o.simple ? size * 1.1 : size;
   const look = s === "wait" ? -0.14 : s === "stuck" ? 0.16 : 0;
   const eye = (side: number) => {
     const ex = x + side * gap;
     const px = ex - side * R * 0.08;
     const py = y + look * R;
     return all(
-      o.simple
-        ? null
-        : line(
-            `M${ex - R * 0.86} ${y - R * 0.72}q${R * 0.86} ${-R * 0.86} ${R * 1.72} 0`,
-            R * 0.24,
-            own.lid ?? S,
-            0.55,
-          ),
+      line(
+        `M${ex - R * 0.86} ${y - R * 0.72}q${R * 0.86} ${-R * 0.86} ${R * 1.72} 0`,
+        R * 0.24,
+        own.lid ?? S,
+        0.55,
+      ),
       part(
         "c-eye",
         `${ex}px ${y}px`,
@@ -214,7 +208,7 @@ function face(
           )
         : line(
             `M${x - R * 0.52} ${m + R * 1.06}q${R * 0.52} ${R * 0.6} ${R * 1.04} 0`,
-            R * (o.simple ? 0.32 : 0.26),
+            R * 0.26,
             K,
           );
   return all(eye(-1), eye(1), mouth);
@@ -250,7 +244,7 @@ const KINDS = {
           S,
           { opacity: 0.85 },
         ),
-        shine(o, "M20 72Q22 67.5 29 66.5"),
+        shine("M20 72Q22 67.5 29 66.5"),
         face(o, 60, 78, 15.5, 10.4),
       ),
       fx:
@@ -306,7 +300,7 @@ const KINDS = {
           o.round,
         ),
         path("M28.5 98Q60 82 91.5 98 80 109 60 109T28.5 98z", B),
-        shine(o, "M30 58Q34 49 43 45"),
+        shine("M30 58Q34 49 43 45"),
         face(o, 60, 70, 17, 10.4),
       ),
       fx:
@@ -357,8 +351,8 @@ const KINDS = {
           "M60 11C83 11 98 28 98 49 98 60 93 65 92 73 91 86 78 91 60 91S29 86 28 73C27 65 22 60 22 49 22 28 37 11 60 11z",
           o.round,
         ),
-        o.simple ? oval(60, 86, 15, 8, B, 0.55) : oval(60, 84, 24, 15, o.glow),
-        shine(o, "M34 37Q37 28 45 24"),
+        oval(60, 84, 24, 15, o.glow),
+        shine("M34 37Q37 28 45 24"),
         face(o, 60, 54, 17, 10.4),
       ),
       fx:
@@ -413,7 +407,7 @@ const KINDS = {
         path("M35 85.5Q60 95 85 85.5 77 94.5 60 94.5T35 85.5z", B, {
           opacity: 0.9,
         }),
-        shine(o, "M33 62Q36 54 44 51"),
+        shine("M33 62Q36 54 44 51"),
         face(o, 60, 67, 15.5, 10),
       ),
       fx:
@@ -447,7 +441,7 @@ const KINDS = {
         path("M36 54H84L91 104H29z", o.round),
         box(31.5, 45, 57, 12, 4, S),
         box(25, 101, 70, 13, 4, S),
-        o.simple ? null : path("M74 57H82.5L89 101H78z", S, { opacity: 0.35 }),
+        path("M74 57H82.5L89 101H78z", S, { opacity: 0.35 }),
         face(o, 60, 73, 12.8, 9.4),
       ),
       fx:
@@ -484,9 +478,9 @@ const KINDS = {
           S,
           { opacity: 0.8 },
         ),
-        o.simple ? null : dot(29, 74, 8, S),
-        o.simple ? null : dot(29, 74, 5.2, LAMP),
-        shine(o, "M32 58Q38 52 46 50"),
+        dot(29, 74, 8, S),
+        dot(29, 74, 5.2, LAMP),
+        shine("M32 58Q38 52 46 50"),
         face(o, 72, 72, 15.5, 10.2),
       ),
       fx:
@@ -519,7 +513,7 @@ const KINDS = {
         ),
         path("M31.5 78Q60 90 88.5 78 85 97 60 97T31.5 78z", B),
         limbs(o, low, high, 84, 58),
-        o.simple ? null : line("M42 28Q45 21 51 18", 5, "#fff", 0.8),
+        line("M42 28Q45 21 51 18", 5, "#fff", 0.8),
         face(o, 60, 40, 15, 10.4, { beak: true, lid: B }),
       ),
       fx:
@@ -552,7 +546,7 @@ const KINDS = {
         path("M15 100Q60 110 105 100 96 115 60 115T15 100z", S, {
           opacity: 0.85,
         }),
-        shine(o, "M20 93Q21 91 26 91"),
+        shine("M20 93Q21 91 26 91"),
         face(o, 60, 66, 14.5, 10),
       ),
       fx:
@@ -601,7 +595,7 @@ const KINDS = {
           "M60 50C78 50 88 62 88 80 88 96 77 104 60 104S32 96 32 80C32 62 42 50 60 50z",
           o.round,
         ),
-        shine(o, "M40 68Q42 62 47 59"),
+        shine("M40 68Q42 62 47 59"),
         face(o, 60, 76, 14, 10),
       ),
       fx:
@@ -628,16 +622,14 @@ const KINDS = {
           "M13 76C13 36 35 14 60 14S107 36 107 76Q107 82 101 82H19Q13 82 13 76z",
           S,
         ),
-        o.simple
-          ? null
-          : path(
-              "M46 21Q60 16 74 21L70 34H50zM40 24 45 37 32 52 20 48Q26 32 40 24zM80 24 75 37 88 52 100 48Q94 32 80 24zM17 55 28 59 28 74H17Q16 64 17 55zM103 55 92 59 92 74H103Q104 64 103 55z",
-              M,
-              { opacity: 0.55 },
-            ),
+        path(
+          "M46 21Q60 16 74 21L70 34H50zM40 24 45 37 32 52 20 48Q26 32 40 24zM80 24 75 37 88 52 100 48Q94 32 80 24zM17 55 28 59 28 74H17Q16 64 17 55zM103 55 92 59 92 74H103Q104 64 103 55z",
+          M,
+          { opacity: 0.55 },
+        ),
         oval(60, 72, 34, 33, o.round),
         path("M29 85Q60 98 91 85 82 105 60 105T29 85z", B, { opacity: 0.55 }),
-        shine(o, "M35 60Q38 53 45 49"),
+        shine("M35 60Q38 53 45 49"),
         face(o, 60, 70, 15.5, 10.4),
       ),
       fx:
@@ -677,7 +669,7 @@ const KINDS = {
           B,
           { opacity: 0.6 },
         ),
-        shine(o, "M27 40Q31 30 41 25"),
+        shine("M27 40Q31 30 41 25"),
         face(o, 60, 45, 17, 10.4),
       ),
       fx:
@@ -701,13 +693,9 @@ const KINDS = {
           60,
           63,
           path("M41 56 54 14Q60 4 66 14L79 56 60 72z", M, edged(M, 7)),
-          o.simple
-            ? null
-            : all(
-                dot(60, 13, 2.8, B),
-                dot(60, 22, 3.6, B),
-                dot(60, 32.5, 4.2, B),
-              ),
+          dot(60, 13, 2.8, B),
+          dot(60, 22, 3.6, B),
+          dot(60, 32.5, 4.2, B),
         ),
       );
     const left = s === "done" ? 306 : s === "stuck" ? 278 : 288;
@@ -721,11 +709,9 @@ const KINDS = {
         arm(right, s === "wait" ? "c-raise" : undefined),
         arm(0),
         oval(60, 64, 29, 26, M),
-        o.simple
-          ? null
-          : path("M36 78Q60 92 84 78 78 90 60 90T36 78z", S, {
-              opacity: 0.35,
-            }),
+        path("M36 78Q60 92 84 78 78 90 60 90T36 78z", S, {
+          opacity: 0.35,
+        }),
         face(o, 60, 60, 15.5, 10.4),
       ),
       fx:
@@ -761,7 +747,7 @@ const KINDS = {
           "M60 58C78 58 86 68 86 82 86 98 76 106 60 106S34 98 34 82C34 68 42 58 60 58z",
           P,
         ),
-        shine(o, "M34 30Q37 22 45 17"),
+        shine("M34 30Q37 22 45 17"),
         face(o, 60, 41, 16, 10.4, { beak: true }),
       ),
       fx:
@@ -793,15 +779,13 @@ const KINDS = {
           o.round,
         ),
         limbs(o, low, high, 82, 84),
-        shine(o, "M36 26Q39 19 46 15"),
+        shine("M36 26Q39 19 46 15"),
         path(
           "M44 66H54L52 88Q49 94 46 88zM66 66H76L74 88Q71 94 68 88z",
           "#fff8ea",
           edged("#fff8ea", 2),
         ),
-        o.simple
-          ? null
-          : line("M36 58 24 54M36 64 23 65M84 58 96 54M84 64 97 65", 2.4, B),
+        line("M36 58 24 54M36 64 23 65M84 58 96 54M84 64 97 65", 2.4, B),
         path(
           "M60 53Q68 48 77 51 86 56 83 65 78 74 60 73 42 74 37 65 34 56 43 51 52 48 60 53z",
           B,
@@ -823,10 +807,7 @@ const KINDS = {
   container(o) {
     const s = o.state;
     const corner = (x: number, y: number) =>
-      all(
-        box(x, y, 17, 15, 4, S),
-        o.simple ? null : box(x + 5, y + 4.5, 7, 6, 2, K),
-      );
+      all(box(x, y, 17, 15, 4, S), box(x + 5, y + 4.5, 7, 6, 2, K));
     return {
       all: all(
         s === "work"
@@ -834,14 +815,12 @@ const KINDS = {
           : null,
         box(8, 28, 104, 74, 6, o.round),
         line("M24 40V92M36 40V92M84 40V92M96 40V92", 5.5, S, 0.5),
-        o.simple
-          ? null
-          : line(
-              "M48 40V46M60 40V46M72 40V46M48 90V92M60 90V92M72 90V92",
-              5.5,
-              S,
-              0.5,
-            ),
+        line(
+          "M48 40V46M60 40V46M72 40V46M48 90V92M60 90V92M72 90V92",
+          5.5,
+          S,
+          0.5,
+        ),
         box(10, 90, 100, 10, 3, S),
         part(
           s === "wait" ? "c-raise" : "c-lid",
@@ -880,20 +859,14 @@ const KINDS = {
         path("M17 102Q60 113 103 102 100 116 60 116T17 102z", S, {
           opacity: 0.8,
         }),
-        o.simple
-          ? null
-          : all(
-              dot(28, 98, 3.4, L),
-              dot(49, 101.5, 3.4, L),
-              dot(71, 101.5, 3.4, L),
-              dot(92, 98, 3.4, L),
-            ),
-        shine(o, "M28 38Q32 29 41 24"),
+        dot(28, 98, 3.4, L),
+        dot(49, 101.5, 3.4, L),
+        dot(71, 101.5, 3.4, L),
+        dot(92, 98, 3.4, L),
+        shine("M28 38Q32 29 41 24"),
         dot(60, 57, 32.5, S),
         dot(60, 57, 27, GLASSY),
-        o.simple
-          ? null
-          : path("M39 45Q44 36 54 33L44 52z", "#fff", { opacity: 0.5 }),
+        path("M39 45Q44 36 54 33L44 52z", "#fff", { opacity: 0.5 }),
         face(o, 60, 54, 13.2, 9.8, { lid: "#7fb0d2" }),
       ),
       fx:
@@ -927,16 +900,12 @@ const KINDS = {
           : "M40 62Q17 54 11 67 8 78 17 86 28 92 44 82z",
         S,
       ),
-      o.simple
-        ? null
-        : line(
-            high
-              ? "M20 50Q29 62 38 68"
-              : "M20 70Q29 69 38 71M21 79Q30 79 38 76",
-            2.4,
-            L,
-            0.7,
-          ),
+      line(
+        high ? "M20 50Q29 62 38 68" : "M20 70Q29 69 38 71M21 79Q30 79 38 76",
+        2.4,
+        L,
+        0.7,
+      ),
     );
     return {
       all: all(
@@ -954,11 +923,11 @@ const KINDS = {
           "M62 58C56 70 58 84 66 93 74 92 79 86 81 80 84 70 80 60 76 55z",
           B,
         ),
-        o.simple ? null : line("M61 69H81M61 78H80M64 87H76", 2.2, L),
+        line("M61 69H81M61 78H80M64 87H76", 2.2, L),
         line("M80 42H101", 15),
         oval(105, 42, 4.5, 8.5, S),
         oval(63, 34, 28, 26, o.round),
-        shine(o, "M42 26Q45 19 52 15"),
+        shine("M42 26Q45 19 52 15"),
         face(o, 66, 33, 14, 10),
       ),
       fx:
@@ -992,15 +961,8 @@ const KINDS = {
           opacity: 0.8,
         }),
         limbs(o, low, high, 82, 80),
-        shine(o, "M37 28Q40 20 48 16"),
-        o.simple
-          ? null
-          : line(
-              "M38 58 25 55M38 64 26 67M82 58 95 55M82 64 94 67",
-              2.4,
-              K,
-              0.6,
-            ),
+        shine("M37 28Q40 20 48 16"),
+        line("M38 58 25 55M38 64 26 67M82 58 95 55M82 64 94 67", 2.4, K, 0.6),
         oval(60, 55, 7, 5, K),
         face(o, 60, 42, 16.5, 10.2, { drop: 8 }),
       ),
@@ -1031,9 +993,7 @@ const KINDS = {
             70,
             56,
             line("M68 56 102 12", 7),
-            o.simple
-              ? line("M78 70 104 14", 5.5)
-              : line("M80 72 105 14M78 46 88 54M86 35 95 40M95 25 100 29", 4),
+            line("M80 72 105 14M78 46 88 54M86 35 95 40M95 25 100 29", 4),
             dot(103, 13, 6.5, S),
           ),
         ),
@@ -1050,12 +1010,7 @@ const KINDS = {
         path("M20 28H64Q72 28 74 36L82 86H12V36Q12 28 20 28z", o.round),
         box(19, 36, 50, 40, 7, GLASSY),
         box(5, 82, 86, 18, 7, S),
-        path(
-          o.simple
-            ? "M28 84H40L33 98H21zM58 84H70L63 98H51z"
-            : "M22 85H32L26 97H16zM44 85H54L48 97H38zM66 85H76L70 97H60z",
-          GOLD,
-        ),
+        path("M22 85H32L26 97H16zM44 85H54L48 97H38zM66 85H76L70 97H60z", GOLD),
         box(9, 99, 26, 14, 4, M),
         box(61, 99, 26, 14, 4, M),
         face(o, 44, 53, 13.5, 9.8, { lid: "#7fb0d2" }),
@@ -1096,10 +1051,19 @@ const KINDS = {
         band(148),
         band(215),
         band(325),
-        o.simple ? null : line("M60 45A17 17 0 1 0 60.01 45z", 2.4, S, 0.5),
-        shine(o, "M16 57Q17 50 20 44"),
+        shine("M16 57Q17 50 20 44"),
         path("M22 93Q60 118 98 93 84 112 60 112T22 93z", S, { opacity: 0.35 }),
-        face(o, 60, 26, 15, 10),
+        // The hole, wide enough to hold the face.
+        createElement("circle", {
+          cx: 60,
+          cy: 62,
+          r: 29,
+          fill: "#bcdcf3",
+          stroke: S,
+          strokeWidth: 2.4,
+          strokeOpacity: 0.45,
+        }),
+        face(o, 60, 58.5, 15, 10),
       ),
       fx:
         s === "work"
@@ -1144,13 +1108,33 @@ const PLACE: Record<CharacterKind, readonly [number, number, number]> = {
   lifebuoy: [60, 61.9, 116.8],
 };
 
-function viewBox(kind: CharacterKind, room: number): string {
-  const [x, y, side] = PLACE[kind];
-  const size = side * room;
-  return [x - size / 2, y - size / 2, size, size]
-    .map((value) => Math.round(value * 100) / 100)
-    .join(" ");
-}
+/**
+ * The square of each drawing a face tile shows: its middle, its top and its
+ * side. The face fills the tile, the body's weight is in the middle and runs
+ * off the bottom edge. Set by eye, kind by kind.
+ */
+const CLOSE: Record<CharacterKind, readonly [number, number, number]> = {
+  boat: [60, 29.5, 84],
+  whale: [60, 27, 82],
+  octopus: [60, 5, 95],
+  crab: [60, 17, 90],
+  lighthouse: [60, 27, 86],
+  submarine: [66, 30, 84],
+  gull: [60, 1, 80],
+  buoy: [60, 22, 86],
+  anchor: [60, 28, 84],
+  turtle: [60, 11, 94],
+  jellyfish: [60, 4, 88],
+  starfish: [60, 10, 96],
+  penguin: [60, 3, 84],
+  walrus: [60, 3, 88],
+  container: [60, 20, 90],
+  helmet: [60, 9, 96],
+  seahorse: [64, -2, 80],
+  seal: [60, 4, 86],
+  crane: [48, 14, 88],
+  lifebuoy: [60, 13, 98],
+};
 
 /** The colour's parts, as the custom properties the drawings paint with. */
 export function characterColors(color: CharacterColor): Record<string, string> {
@@ -1163,12 +1147,6 @@ export function characterColors(color: CharacterColor): Record<string, string> {
     "--char-belly": belly,
     "--char-pale": pale,
   };
-}
-
-/** The small flat one: outline and face alone. */
-export function drawSmall(kind: CharacterKind) {
-  const o = { state: undefined, simple: true, round: M, glow: M, beam: M };
-  return { viewBox: viewBox(kind, 1), content: KINDS[kind](o).all };
 }
 
 const spark = (x: number, y: number, r: number, i: number) =>
@@ -1189,13 +1167,13 @@ export function drawLarge(
 ) {
   const o: Draw = {
     state,
-    simple: false,
     round: `url(#${id}-round)`,
     glow: `url(#${id}-glow)`,
     beam: `url(#${id}-beam)`,
   };
   const { all: body, fx, lean } = (KINDS[kind] as (o: Draw) => Drawing)(o);
-  const [x, y] = PLACE[kind];
+  const [x, y, side] = PLACE[kind];
+  const size = side * (state ? 1.16 : 1.04);
   const angle =
     state === "work"
       ? lean
@@ -1207,7 +1185,9 @@ export function drawLarge(
   const stop = (offset: number, stopColor: string, stopOpacity?: number) =>
     createElement("stop", { offset, stopColor, stopOpacity });
   return {
-    viewBox: viewBox(kind, state ? 1.16 : 1.04),
+    viewBox: [x - size / 2, y - size / 2, size, size]
+      .map((value) => Math.round(value * 100) / 100)
+      .join(" "),
     content: all(
       createElement(
         "defs",
@@ -1253,5 +1233,14 @@ export function drawLarge(
         ? all(spark(2, 24, 6, 1), spark(116, -3, 8, 2), spark(123, 20, 5, 3))
         : null,
     ),
+  };
+}
+
+/** The same drawing at rest, close enough that its face fills a tile. */
+export function drawClose(kind: CharacterKind, id: string) {
+  const [x, top, side] = CLOSE[kind];
+  return {
+    viewBox: `${x - side / 2} ${top} ${side} ${side}`,
+    content: drawLarge(kind, undefined, id).content,
   };
 }
