@@ -64,9 +64,19 @@ export const turnSince = (session: Expression, since: Expression) =>
                 AND t.created_at >= ${since})`);
 
 /**
+ * Whether `session` (a sessions row) is a thread of a team's talk: of
+ * `conversation`, or of any. Its parent stays empty, as its own share says who
+ * sees it, so what looks for the work of a conversation asks this too.
+ */
+export const threadOfTalk = (session: SessionAlias, conversation?: SQL) =>
+  condition(sql`EXISTS (SELECT 1 FROM conversation_topics talk
+    WHERE talk.session_id = ${session}.id AND talk.conversation_kind = 'team'
+      ${conversation === undefined ? sql`` : sql`AND talk.conversation_id = ${conversation}`})`);
+
+/**
  * Whether `session` (a sessions row) is the person's own standalone session:
- * made by them (never by a key) with no parent conversation, shown to them
- * alone, not a preview and not ended.
+ * made by them (never by a key) with no conversation, shown to them alone, not
+ * a preview and not ended.
  */
 export const standaloneSession = (
   session: SessionAlias,
@@ -74,6 +84,7 @@ export const standaloneSession = (
 ) =>
   condition(sql`${session}.workspace_id = ${input.workspaceId}::uuid
   AND ${session}.parent_conversation_id IS NULL
+  AND NOT ${threadOfTalk(session)}
   AND ${session}.created_by_user_id = ${input.personUserId}::uuid
   AND ${session}.created_by_api_key_id IS NULL
   AND NOT ${session}.preview

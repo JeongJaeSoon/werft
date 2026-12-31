@@ -410,6 +410,7 @@ export * from "./sessions/ports/session-outcomes.ts";
 export * from "./sessions/ports/session-place-observer.ts";
 export * from "./sessions/ports/session-place-readers.ts";
 export * from "./sessions/ports/session-share-store.ts";
+export * from "./sessions/ports/session-threads.ts";
 export * from "./sessions/ports/session-start-channels.ts";
 export {
   channelNameGate,

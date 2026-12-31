@@ -79,6 +79,7 @@ import {
   recordCallerLimited,
   sessionCostsSeen,
   sessionReach,
+  talkOpenTo,
   writeStartShare,
 } from "../access-control/index.ts";
 import { earlierInSecond, releaseLabel } from "../agents/index.ts";
@@ -195,8 +196,10 @@ import {
   carryLinksOf,
   lockCarried,
   takeCarried,
+  takeThread,
   writeCarried,
 } from "./session-carries.ts";
+import { continuedIn, writeContinuation } from "./session-continuations.ts";
 import { sessionDetailFlags } from "./session-detail-flags.ts";
 import {
   type ArchivedEventCache,
@@ -322,7 +325,12 @@ export function createPostgresSessionUnitOfWork(
             : await lockForkSource(tx, input.fork.id, forkAsker);
         const carriedOn =
           input.carry &&
-          (await lockCarried(tx, scope.principal, input.carry.sessionId));
+          (await lockCarried(
+            tx,
+            scope.principal,
+            input.carry.sessionId,
+            input.carry.thread && "no key update",
+          ));
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
         // The workspace's row before the agent's, whoever asks.
@@ -399,6 +407,11 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "carry_refused", reason: "not_found" };
         }
+        const thread = input.carry?.thread;
+        if (thread !== undefined && carriedOn) {
+          const next = await continuedIn(tx, carriedOn.id, thread.viewer);
+          if (next !== null) return { outcome: "continued", sessionId: next };
+        }
         if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
           return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
@@ -416,6 +429,13 @@ export function createPostgresSessionUnitOfWork(
         if (input.agentReleaseId !== undefined) {
           const reason = await lockedNotRunnable(tx, input.agentReleaseId);
           if (reason !== null) return { outcome: "not_runnable", reason };
+        }
+        // The agent's row is held above, so its team stays as read here.
+        if (
+          input.talkId !== undefined &&
+          !(await talkOpenTo(tx, input.talkId, requester.userId))
+        ) {
+          return { outcome: "talk_closed" };
         }
         const workspaceMcpStart =
           input.agentReleaseId === undefined
@@ -443,15 +463,26 @@ export function createPostgresSessionUnitOfWork(
         }
         const carried =
           input.carry && carriedOn
-            ? await takeCarried(tx, carriedOn, input.carry, {
-                userId: requester.userId,
-                apiKeyId: requester.apiKeyId,
-                team: input.shareScope === undefined,
-              })
+            ? input.carry.thread
+              ? await takeThread(
+                  tx,
+                  carriedOn,
+                  { ...input.carry, thread: input.carry.thread },
+                  input.shareScope,
+                )
+              : {
+                  ...(await takeCarried(tx, carriedOn, input.carry, {
+                    userId: requester.userId,
+                    apiKeyId: requester.apiKeyId,
+                    team: input.shareScope === undefined,
+                  })),
+                  inside: true,
+                }
             : null;
         if (carried?.refused) {
           return { outcome: "carry_refused", reason: carried.refused };
         }
+        const wordsFrom = carried?.inside === true ? carriedOn : undefined;
         const readBefore = carried?.readBefore ?? input.readBefore;
         // What its surface refuses the input for, with the locks that takes:
         // after all of those above, before the task count's and the policy's.
@@ -532,8 +563,21 @@ export function createPostgresSessionUnitOfWork(
           handed: handed !== null,
           input,
         });
-        if (carried !== null && carriedOn) {
-          await writeCarried(tx, sessionId, carriedOn, carried.rows);
+        if (carried !== null && wordsFrom !== undefined) {
+          await writeCarried(tx, sessionId, wordsFrom, carried.rows);
+        }
+        if (thread !== undefined && carriedOn && carried !== null) {
+          await writeContinuation(tx, {
+            sessionId,
+            fromSessionId: carriedOn.id,
+            carried: carried.rows.length > 0,
+          });
+        }
+        if (input.talkId !== undefined) {
+          await participation.openThread(tx, {
+            conversationId: input.talkId,
+            sessionId,
+          });
         }
         const taken = { workspaceId, sessionId, from, readBefore };
         const passedOn =
@@ -555,8 +599,8 @@ export function createPostgresSessionUnitOfWork(
           ...callerRecord(callerLimit, input.callerSubject),
           given: withAuthors(
             await participation.startSources(tx, taken),
-            carriedOn
-              ? await handedWork.heardIn(tx, carriedOn.id)
+            wordsFrom !== undefined
+              ? await handedWork.heardIn(tx, wordsFrom.id)
               : passedOn?.textAuthors,
           ),
           handedOn: input.task !== undefined,

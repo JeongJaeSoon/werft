@@ -112,9 +112,10 @@ export async function topicNoticeThread(
         )} AS locale
       FROM conversation_topics tp
       JOIN agents a ON a.id = tp.agent_id
-      JOIN surface_bindings b ON (CASE WHEN tp.conversation_kind = 'dm'
-          THEN b.surface_kind = 'dm'
-          ELSE b.external_surface_id = tp.slack_channel_id END)
+      JOIN surface_bindings b ON (CASE tp.conversation_kind
+          WHEN 'dm' THEN b.surface_kind = 'dm'
+          WHEN 'channel' THEN b.external_surface_id = tp.slack_channel_id
+          ELSE false END)
         AND b.agent_id = tp.agent_id
         AND b.surface = 'slack' AND b.revoked_at IS NULL
       JOIN slack_installations i ON i.id = b.installation_id

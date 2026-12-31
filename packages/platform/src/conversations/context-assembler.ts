@@ -6,6 +6,7 @@ import {
   type ConversationTurnId,
   conversationFreshTextExcess,
   conversationInstructions,
+  conversationScopeKey,
   type ScopeKey,
   type SessionId,
   type SlackChannelSharing,
@@ -28,25 +29,13 @@ import { TALK_STARTS_WITH_SOURCES } from "./talk-told.ts";
 
 /**
  * The scopes a conversation may read: a channel conversation its channel's, a
- * DM its person's, and either its agent's. Another channel, another person's DM
- * and a person scope in a channel are never in it.
+ * DM its person's, a team's talk its own, and each its agent's. Another
+ * channel, another person's DM and a person scope where others read are never
+ * in it.
  */
 export function readableScopes(conversation: ConversationKey): ScopeKey[] {
-  const own =
-    conversation.kind === "channel"
-      ? scopeKeyOf({
-          kind: "channel",
-          workspaceId: conversation.workspaceId,
-          teamId: conversation.teamId,
-          channelId: conversation.channelId,
-        })
-      : scopeKeyOf({
-          kind: "person",
-          workspaceId: conversation.workspaceId,
-          userId: conversation.personUserId,
-        });
   return [
-    own,
+    conversationScopeKey(conversation),
     scopeKeyOf({
       kind: "agent",
       workspaceId: conversation.workspaceId,
@@ -600,7 +589,9 @@ function topicTurnText(
   room: number,
   current: CurrentPost,
   fragments: readonly ContextFragment[],
-  clock?: string,
+  clock: string | undefined,
+  /** Of a DM: what is told of it is its one person's words. */
+  onePerson: boolean,
 ):
   | {
       outcome: "assembled";
@@ -623,7 +614,7 @@ function topicTurnText(
     const earlier =
       fitted.fragments.length === 0
         ? ""
-        : `${fitted.fragments.some(ofTalk) ? EARLIER_TALK_LINE : EARLIER_CONTEXT_LINE}\n${dataBlock(renderContext({ ...fitted, current: [] }))}`;
+        : `${onePerson && fitted.fragments.some(ofTalk) ? EARLIER_TALK_LINE : EARLIER_CONTEXT_LINE}\n${dataBlock(renderContext({ ...fitted, current: [] }))}`;
     const text = [
       ...(instructions === "" ? [] : [conversationInstructions(instructions)]),
       ...(earlier === "" ? [] : [earlier]),
@@ -713,8 +704,8 @@ export function topicTurnContexts(
   async function sharingOf(
     conversation: ConversationKey,
   ): Promise<SlackChannelSharing | null> {
-    // A DM is its one person's.
-    if (conversation.kind === "dm") return "internal";
+    // A DM is its one person's, and a team's talk is in no Slack channel.
+    if (conversation.kind !== "channel") return "internal";
     const heard = await source.channelHeard(conversation);
     return heard === null
       ? null
@@ -785,6 +776,7 @@ export function topicTurnContexts(
           input.current,
           fragments,
           input.clock,
+          conversation.kind === "dm",
         );
         if (made.outcome !== "assembled") return made;
         const { held, ...text } = made;

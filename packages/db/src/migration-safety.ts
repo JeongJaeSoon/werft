@@ -126,6 +126,7 @@ export const GROWING_TABLES: readonly string[] = [
   "session_carried_turns",
   "session_cleanups",
   "session_commit_attributions",
+  "session_continuations",
   "session_ending_notices",
   "session_endings",
   "session_event_archives",

@@ -204,7 +204,7 @@ export function conversationDecisionTools(
   return conversationDecisionToolsKnown(
     tools.filter(
       (tool) =>
-        !(place === "dm" && tool === "propose_routine") &&
+        !(place !== "channel" && tool === "propose_routine") &&
         !(listen !== undefined && listen !== "free" && tool === "propose_task"),
     ),
     runtimeKnows,

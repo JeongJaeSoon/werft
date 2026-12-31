@@ -300,7 +300,7 @@ function world(named = namedByKind) {
         .filter(({ conversationId }) => {
           const place = PLACES[conversationId];
           if (place?.kind === "dm") return place.personUserId === viewer.userId;
-          return place?.private
+          return place?.kind === "channel" && place.private
             ? viewer.presentIn.includes(conversationId)
             : viewer.agentIds.includes(AGENT);
         })

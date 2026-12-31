@@ -52,6 +52,7 @@ export * from "./sessions/schema-audit-exports.ts";
 export * from "./sessions/schema-carried.ts";
 export * from "./sessions/schema-cleanups.ts";
 export * from "./sessions/schema-commit-attributions.ts";
+export * from "./sessions/schema-continuations.ts";
 export * from "./sessions/schema-endings.ts";
 export * from "./sessions/schema-executions.ts";
 export * from "./sessions/schema-forks.ts";

@@ -89,6 +89,7 @@ import {
   agentReleases,
   agents,
   memberships,
+  memberTeams,
   sessions,
   slackInstallations,
   turns,
@@ -140,6 +141,11 @@ export const conversations = pgTable(
     channelId: text("channel_id"),
     /** A Werft user, not a Slack one. A DM's D… channel is not kept here. */
     personUserId: uuid("person_user_id"),
+    /**
+     * The team whose talk with the agent it is. It is open while that team
+     * manages the agent, and kept as it was while another does.
+     */
+    managingTeamId: uuid("managing_team_id").references(() => memberTeams.id),
     /** `CONVERSATION_CHANNEL_STATE_VALUES`: archived or deleted, as Slack said. */
     channelState: text("channel_state")
       .$type<ConversationChannelState>()
@@ -198,6 +204,9 @@ export const conversations = pgTable(
       table.channelId,
     ),
     unique("conversations_dm_uniq").on(table.agentId, table.personUserId),
+    uniqueIndex("conversations_team_uniq")
+      .on(table.agentId, table.managingTeamId)
+      .where(sql`${table.managingTeamId} IS NOT NULL`),
     // What conversation_topics references: its agent and kind, and for a
     // channel conversation its channel.
     unique("conversations_agent_kind_key").on(
@@ -223,10 +232,10 @@ export const conversations = pgTable(
       "conversations_channel_name_check",
       sql`${table.channelName} IS NULL OR char_length(${table.channelName}) BETWEEN 1 AND ${sql.raw(String(SLACK_CHANNEL_NAME_MAX))}`,
     ),
-    // A row is a channel's or a person's, never both.
+    // A row is a channel's, a person's or a team's, and of one alone.
     check(
       "conversations_place_check",
-      sql`(${table.kind} = 'channel' AND ${table.teamId} IS NOT NULL AND ${table.channelId} IS NOT NULL AND ${table.personUserId} IS NULL) OR (${table.kind} = 'dm' AND ${table.personUserId} IS NOT NULL AND ${table.teamId} IS NULL AND ${table.channelId} IS NULL)`,
+      sql`(${table.kind} = 'channel' AND ${table.teamId} IS NOT NULL AND ${table.channelId} IS NOT NULL AND ${table.personUserId} IS NULL AND ${table.managingTeamId} IS NULL) OR (${table.kind} = 'dm' AND ${table.personUserId} IS NOT NULL AND ${table.teamId} IS NULL AND ${table.channelId} IS NULL AND ${table.managingTeamId} IS NULL) OR (${table.kind} = 'team' AND ${table.managingTeamId} IS NOT NULL AND ${table.personUserId} IS NULL AND ${table.teamId} IS NULL AND ${table.channelId} IS NULL)`,
     ),
   ],
 );

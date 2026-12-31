@@ -14,6 +14,7 @@ import {
   eq,
   getTableColumns,
   gt,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -36,9 +37,11 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import type { SessionRow } from "./fence.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
+import { wordsStayInside } from "./session-continuations.ts";
 import { CARRIED_COLUMNS } from "./session-state.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -59,7 +62,8 @@ const ROWS_PER_INSERT = 1_000;
 const GIVEN_CHARS_MAX = 100_000;
 
 /**
- * The session carried on, held so its share and its words stay as judged.
+ * The session carried on, held so its share and its words stay as judged; for
+ * a thread (`no key update`) by one that goes on from it at a time.
  * Whether it is hidden is read once it is held: the wait may be for a hide,
  * which a statement begun before it does not see.
  */
@@ -67,13 +71,14 @@ export async function lockCarried(
   tx: Database,
   ownerId: string,
   sessionId: string,
+  hold: "share" | "no key update" = "share",
 ): Promise<SessionRow | undefined> {
   const [source] = await tx
     .select()
     .from(sessions)
     .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
     .limit(1)
-    .for("share");
+    .for(hold);
   const [shown] = await tx
     .select({ id: sessions.id })
     .from(sessions)
@@ -98,6 +103,17 @@ async function startedOverAfter(
   return last?.turn ?? null;
 }
 
+/** Why nothing at all goes on from the session as it stands. */
+function neverGoneOn(
+  source: SessionRow,
+): Exclude<CarryRefusal, "not_found"> | null {
+  if (source.executionRevokedAt !== null) return "execution_revoked";
+  if (source.sourceDeletedAt !== null) return "source_deleted";
+  if (source.takeoverRequiredAt !== null) return "awaiting_takeover";
+  if (source.preview) return "preview";
+  return source.handedByAgentId === null ? null : "handed_work";
+}
+
 /**
  * Why the session, as it stands, is not carried on: by a person alone, or
  * with the team that manages its agent. They are judged to see it before this.
@@ -109,11 +125,8 @@ async function refusalOf(
   said: boolean,
 ): Promise<Exclude<CarryRefusal, "not_found"> | null> {
   if (source.adminStop !== null) return "terminated";
-  if (source.executionRevokedAt !== null) return "execution_revoked";
-  if (source.sourceDeletedAt !== null) return "source_deleted";
-  if (source.takeoverRequiredAt !== null) return "awaiting_takeover";
-  if (source.preview) return "preview";
-  if (source.handedByAgentId !== null) return "handed_work";
+  const never = neverGoneOn(source);
+  if (never !== null) return never;
   const [at] = await tx
     .select({
       behindDoor: sql<boolean>`${behindPrivateChannel}`,
@@ -191,35 +204,103 @@ async function keptWords(
   });
 }
 
+/** What a new session takes of the one it carries on, or why it does not. */
+type Taken =
+  | { refused: CarryRefusal }
+  | { refused: null; rows: CarriedRow[]; readBefore: Carried | undefined };
+
 /**
- * What a new session takes of the one it carries on: the words `carry` brings
- * that were said since it was last started over, ahead of them those it was
- * itself carried on with, and the posts all of them rest on.
+ * The words `carry` brings that were said since the session was last started
+ * over, ahead of them those it was itself carried on with, and the posts all
+ * of them rest on.
  */
 export async function takeCarried(
   tx: Database,
   source: SessionRow,
   carry: Carry,
   by: Parameters<typeof refusalOf>[2],
+): Promise<Taken> {
+  const rows = await wordsOf(tx, source, carry);
+  const refused = await refusalOf(tx, source, by, rows.length > 0);
+  return refused === null ? takenOf(rows) : { refused };
+}
+
+/**
+ * The same for the next thread of the conversation, shared as `scope`: one
+ * whose words may not be told to all who will see it, or that said nothing, is
+ * gone on from with none.
+ */
+export async function takeThread(
+  tx: Database,
+  source: SessionRow,
+  carry: Carry & { thread: NonNullable<Carry["thread"]> },
+  scope: AcceptSessionInput["shareScope"],
 ): Promise<
-  | { refused: CarryRefusal }
-  | { refused: null; rows: CarriedRow[]; readBefore: Carried | undefined }
+  (Taken & { refused: null; inside: boolean }) | { refused: CarryRefusal }
 > {
+  const refused = neverGoneOn(source);
+  if (refused !== null) return { refused };
+  const inside = await wordsStayInside(tx, source, scope);
+  const rows = inside ? await wordsOf(tx, source, carry) : [];
+  return { ...takenOf(rows), inside };
+}
+
+/**
+ * Whether `viewer` sees every session whose words came to `sessionId`, one
+ * carried on after another: one of them may have been closed to them since.
+ */
+async function seesWhereFrom(
+  tx: Database,
+  sessionId: string,
+  viewer: SessionViewer,
+): Promise<boolean> {
+  const from = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      WITH RECURSIVE told(id) AS (
+        SELECT from_session_id FROM session_carried_turns
+        WHERE session_id = ${sessionId}::uuid
+        UNION
+        SELECT w.from_session_id FROM told
+        JOIN session_carried_turns w ON w.session_id = told.id
+      ) SELECT id FROM told`),
+  ).map(({ id }) => id);
+  if (from.length === 0) return true;
+  const seen = await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(
+      and(
+        inArray(sessions.id, from),
+        sessionVisibleTo(tx, viewer),
+        not(sessionCleanedUp(sessions.id)),
+      ),
+    );
+  return seen.length === from.length;
+}
+
+async function wordsOf(
+  tx: Database,
+  source: SessionRow,
+  carry: Carry,
+): Promise<CarriedRow[]> {
   const after = await startedOverAfter(tx, source.id);
   const earlier =
-    after === null
+    after === null &&
+    (carry.thread === undefined ||
+      (await seesWhereFrom(tx, source.id, carry.thread.viewer)))
       ? await tx
           .select()
           .from(sessionCarriedTurns)
           .where(eq(sessionCarriedTurns.sessionId, source.id))
           .orderBy(asc(sessionCarriedTurns.position))
       : [];
-  const rows: CarriedRow[] = [
+  return [
     ...earlier.map(({ sessionId: _, position: __, ...row }) => row),
     ...(await keptWords(tx, source.id, carry.turns, after)),
   ].map((row) => ({ ...row, fromSessionId: source.id }));
-  const refused = await refusalOf(tx, source, by, rows.length > 0);
-  if (refused !== null) return { refused };
+}
+
+function takenOf(rows: CarriedRow[]): Taken & { refused: null } {
   // Inherited: a direct post of the first turn would, deleted, hide the turn
   // itself; these hide their own words alone, and stop it as any it read.
   const posts = rows.flatMap(({ sources }) => {

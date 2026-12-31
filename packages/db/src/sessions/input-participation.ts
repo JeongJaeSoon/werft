@@ -177,6 +177,11 @@ export type SessionInputParticipation<Part = unknown> = {
       readBefore?: unknown;
     },
   ): Promise<string | undefined>;
+  /** A new session that is a thread of a talk from its start. */
+  openThread(
+    tx: Database,
+    input: { conversationId: string; sessionId: string },
+  ): Promise<void>;
   /**
    * A new session opened for a link its surface reserved before it: fills
    * the link's session, after everything else the acceptance writes. Throws
@@ -310,6 +315,9 @@ export const withoutSurface: SessionInputParticipation = {
     return false;
   },
   async takeInput() {},
+  async openThread() {
+    throw new Error(NEEDS_SURFACE);
+  },
   async attachLink() {
     throw new Error(NEEDS_SURFACE);
   },

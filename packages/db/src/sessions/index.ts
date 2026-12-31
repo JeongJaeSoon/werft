@@ -414,6 +414,7 @@ export {
   setTaskClosingIfNone,
   standaloneSession,
   syncTaskClosing,
+  threadOfTalk,
   turnInputHanded,
   turnInputHandedAs,
   turnSince,
