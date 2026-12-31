@@ -234,6 +234,18 @@ async function addWorkflow(
 }
 
 describe("에이전트 GitHub 쪽", () => {
+  test("구역은 다른 연결 화면과 같은 차례로 선다", async () => {
+    const { server } = await activeAgent();
+    renderAt(DETAIL, routesFor(server, TAB));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("main"))
+          .getAllByRole("heading", { level: 2 })
+          .map((title) => title.textContent),
+      ).toEqual(["저장소", "기능", "최근 기록", "위험 구역"]),
+    );
+  });
+
   test("받은 설정이 있는 중 다시 읽기가 실패하면 설정을 남기고 위에 알린다", async () => {
     const { server } = await activeAgent();
     const base: Record<

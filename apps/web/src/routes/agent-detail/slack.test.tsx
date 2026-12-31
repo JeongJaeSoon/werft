@@ -405,6 +405,39 @@ describe("Slack management", () => {
     ).toBeDefined();
   });
 
+  test.each([
+    ["선택한 팀만", "private", true],
+    ["워크스페이스 모두", "workspace", false],
+  ] as const)(
+    "에이전트 멤버가 %s이면, 채널에 있어도 팀 밖의 사람은 쓰지 못한다는 안내는 %s일 때만 나온다",
+    async (_, scope, told) => {
+      renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/usage`]: () =>
+          json(200, { scope, teams: [], revision: 1 }),
+      });
+      const section = (
+        await screen.findByRole("heading", { level: 2, name: "채널" })
+      ).closest("section") as HTMLElement;
+      const notice = () =>
+        within(section).queryByText(
+          /^채널에 있어도 고른 팀 밖의 사람은 이 에이전트를 쓰지 못합니다\./,
+        );
+      await waitFor(() => expect(notice() !== null).toBe(told));
+    },
+  );
+
+  test("구역은 다른 연결 화면과 같은 차례로 선다", async () => {
+    renderAt(DETAIL, routes(APP, true));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("main"))
+          .getAllByRole("heading", { level: 2 })
+          .map((title) => title.textContent),
+      ).toEqual(["채널", "기능", "앱", "최근 기록", "위험 구역"]),
+    );
+  });
+
   test("offers no channel actions until the bindings say which step it is", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
