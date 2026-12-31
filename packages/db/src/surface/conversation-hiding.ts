@@ -759,6 +759,22 @@ export function createPostgresConversationHiding(
           };
     },
 
+    async sessionsSeen({ ref, ...reader }) {
+      const place = await placeOf(reader, ref);
+      if (place === null) return [];
+      const { row, found } = await lookAt(db, reader, place);
+      if (!found?.seen) return [];
+      if (
+        row !== null &&
+        !knowsHidden(judge(reader, await standingOf(db, reader), found), row)
+      ) {
+        return [];
+      }
+      return (await sessionsOfPlace(db, place, reader.viewer)).flatMap(
+        ({ id, visible }) => (visible ? [id] : []),
+      );
+    },
+
     async hide({ ref, ...act }) {
       const place = await placeOf(act, ref);
       if (place === null) return NOT_THERE.result;

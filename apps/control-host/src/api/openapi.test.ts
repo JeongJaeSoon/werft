@@ -467,6 +467,7 @@ describe("OpenAPI document", () => {
         "/v1/workspace/audit-targets",
         "/v1/workspace/conversation-deletions",
         "/v1/workspace/conversation-hiding-preview",
+        "/v1/workspace/conversation-memory",
         "/v1/workspace/frozen-sessions",
         "/v1/workspace/hidden-conversations",
         "/v1/workspace/hidden-conversations/{id}",

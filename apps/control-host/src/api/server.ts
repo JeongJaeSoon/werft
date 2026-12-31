@@ -824,6 +824,7 @@ const agentSettings = agentSettingRoutes({
   routineCards,
   sessions,
   directMessages: conversationConsole.directMessages,
+  hiding: conversationConsole.hiding,
   deletionRecords,
 });
 const slackInstructionsHead = createInstructionsHeadService({

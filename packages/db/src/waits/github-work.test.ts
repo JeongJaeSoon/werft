@@ -700,15 +700,13 @@ describe("a hidden conversation, until it is restored", () => {
       agentIds: [world.agentId],
       privateChannels: [],
     },
-    all: false,
     receiptId: randomUUID(),
+    reasonWritten: false,
   });
   const hide = async () => {
     const hidden = await hiding().hide({
       ...act(),
       ref: { by: "id", id: first },
-      reason: "sensitive",
-      keep: [],
     });
     if (hidden.outcome !== "hidden") throw new Error(hidden.outcome);
     return hidden.hiddenId;

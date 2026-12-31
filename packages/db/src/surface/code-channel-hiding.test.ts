@@ -562,6 +562,9 @@ describe("work a private channel moved to a private code channel", () => {
         },
         conversation: null,
       });
+      expect(await hiding().sessionsSeen({ ...inCodeChannel, ref })).toEqual(
+        [],
+      );
     }
     const act = { ...inCodeChannel, ref: byId(other.sessionId) };
     const unseen = { outcome: "refused", refusal: "unseen" } as const;

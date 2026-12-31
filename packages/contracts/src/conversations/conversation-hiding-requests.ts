@@ -21,6 +21,9 @@ export const previewConversationHidingQuerySchema = z.object({
   conversation: conversationNameSchema,
 });
 
+export const listConversationMemoryQuerySchema =
+  previewConversationHidingQuerySchema;
+
 export const hideConversationRequestSchema = z
   .object({
     conversation: conversationNameSchema,

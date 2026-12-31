@@ -26,6 +26,7 @@ import {
   type AgentStore,
   type AuditThreadReader,
   type AuthorizationPolicy,
+  type ConversationHidingService,
   type ConversationThreadReader,
   channelNameGate,
   conversationChannels,
@@ -116,6 +117,7 @@ export function conversationConsoleRoutes(deps: {
   };
   /** Whose one-to-one conversation it is, for what else is shown there. */
   directMessages: Pick<DirectMessageReadService, "readTopic">;
+  hiding: Pick<ConversationHidingService, "sessionsSeen">;
 } {
   const { db, authorization, agents, catalog, stoppedWaits } = deps;
   const { postTexts, auditPostTexts } = deps.postTexts;
@@ -197,6 +199,7 @@ export function conversationConsoleRoutes(deps: {
   });
   return {
     directMessages,
+    hiding,
     deletions: {
       bookedDeletions: (workspaceId) => bookedDeletions(db, workspaceId),
       releasedDeletions: (workspaceId, since) =>

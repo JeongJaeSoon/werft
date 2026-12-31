@@ -7283,6 +7283,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/conversation-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The memory files a conversation wrote or changed
+         * @description Signed in. `conversation` names one, as in `GET /v1/workspace/conversation-hiding-preview`, hidden or not. Answers the memory files that its sessions, and those that carry them on, wrote or changed, of every agent in it and newest first; where each has been moved since, and whether a person edited it, makes no difference. Only sessions the caller may see count, and only files they may read are listed: read one with `GET /v1/agents/{id}/memory/files/{document_id}`, or with `…/memory/unplaced/{document_id}` where `folder_id` is null, and delete with `POST /v1/agents/{id}/memory/files/delete`. A file is listed whole: other conversations may have written in it too. The index file an agent wrote itself is not listed. `may_be_incomplete` is always true: a file from before Werft recorded which session wrote it, or one the caller may not read, is not listed and not hinted at. A conversation that is not there, or that the caller may not see, answers with no files, as one that wrote none does. API keys are refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listConversationMemory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/memory/unplaced": {
         parameters: {
             query?: never;
@@ -11658,6 +11680,9 @@ export interface components {
             limit: number;
         };
         PreviewConversationHidingQuery: {
+            conversation: string;
+        };
+        ListConversationMemoryQuery: {
             conversation: string;
         };
         ListHiddenConversationsQuery: {
@@ -30375,6 +30400,28 @@ export interface components {
             /** Format: uuid */
             document_id: string;
             revision: number | null;
+        };
+        ListConversationMemoryResponse: {
+            files: {
+                /** Format: uuid */
+                document_id: string;
+                path: string;
+                revision: number;
+                name: string | null;
+                description: string | null;
+                /** Format: date-time */
+                first_written_at: string;
+                /** Format: date-time */
+                written_at: string;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                folder_id: string | null;
+            }[];
+            /** @constant */
+            may_be_incomplete: true;
         };
         ListMemoryUnplacedFilesResponse: {
             files: {
@@ -83844,6 +83891,112 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listConversationMemory: {
+        parameters: {
+            query: {
+                conversation: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The files the caller may read. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "files": [
+                     *         {
+                     *           "document_id": "019a0000-0000-7000-8000-0000000000d1",
+                     *           "path": "notice-tone.md",
+                     *           "revision": 3,
+                     *           "name": "How notices are written",
+                     *           "description": "Short, never an apology first",
+                     *           "first_written_at": "2026-10-01T09:00:00.000Z",
+                     *           "written_at": "2026-10-02T09:00:00.000Z",
+                     *           "agent": {
+                     *             "id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *             "name": "Notices"
+                     *           },
+                     *           "folder_id": "019a0000-0000-7000-8000-0000000000f1"
+                     *         }
+                     *       ],
+                     *       "may_be_incomplete": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListConversationMemoryResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
                         };
                     };
                 };

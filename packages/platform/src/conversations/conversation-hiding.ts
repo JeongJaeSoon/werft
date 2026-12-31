@@ -330,6 +330,16 @@ export function createConversationHidingService(deps: {
       };
     },
 
+    /** One there is no such conversation of answers as one they may not see. */
+    async sessionsSeen(
+      caller: Caller,
+      conversation: string,
+    ): Promise<string[]> {
+      const reader = await person(caller);
+      const ref = hidingRefOf(conversation);
+      return ref === null ? [] : store.sessionsSeen({ ...reader, ref });
+    },
+
     async hide(
       caller: Caller,
       { conversation, justification }: HideConversationRequest,

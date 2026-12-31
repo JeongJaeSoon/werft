@@ -185,4 +185,9 @@ export interface ConversationHidingStore {
     input: HidingReader & { hiddenId: string },
   ): Promise<HiddenConversationRow | null>;
   toldOf(input: HidingReader & { ref: HidingRef }): Promise<HidingTold>;
+  /**
+   * The conversation's sessions that the reader may see, its copies among
+   * them. None for one they may not see, or may not know is hidden.
+   */
+  sessionsSeen(input: HidingReader & { ref: HidingRef }): Promise<string[]>;
 }
