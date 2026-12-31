@@ -118,13 +118,13 @@ const drawn = async () => {
 };
 
 describe("세션 화면: 루틴 카드", () => {
-  test("바뀌는 때의 앞뒤와 할 일 전체, 결과가 올라가는 곳을 보이고, 누르기 전에는 아무것도 보내지 않는다", async () => {
+  test("바뀌는 때의 앞뒤와 작업 내용 전체, 결과가 올라가는 곳을 보이고, 누르기 전에는 아무것도 보내지 않는다", async () => {
     const { api } = shown({ now: [card()] });
     const text = (await drawn()).textContent ?? "";
     for (const part of [
       "지금매일 09:00 (Asia/Seoul)",
       "바뀐 뒤매일 10:00 (Asia/Seoul)",
-      words.instructions,
+      `작업 내용${words.instructions}`,
       "#deploys, 회차마다 새 스레드",
       "누르기 전에는 아무것도 바뀌지 않습니다.",
     ]) {

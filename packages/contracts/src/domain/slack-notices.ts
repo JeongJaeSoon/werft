@@ -25,6 +25,8 @@ import { SLACK_THREAD_NOTICES } from "./slack-thread-notices.ts";
 const SLACK_NOTICE_MESSAGES_KO = {
   connect: "웹에서 Slack 계정을 연결해 주세요",
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
+  noUseRight:
+    "이 에이전트를 쓸 권한이 없어요. 에이전트 관리자에게 문의해 주세요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
   memberApprovalOnly: "이 승인은 멤버만 할 수 있어요. 멤버에게 부탁해 주세요.",
   lastingChoice: "늘 허용은 이 계정을 관리하는 사람만 할 수 있어요",
@@ -536,6 +538,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     connect: "WebでSlackアカウントを連携してください",
     noRequestRight:
       "このチャンネルでこのエージェントにリクエストする権限がありません",
+    noUseRight:
+      "このエージェントを使う権限がありません。エージェントの管理者に問い合わせてください",
     noApproveRight: "このリクエストを承認する権限がありません",
     memberApprovalOnly:
       "この承認はメンバーだけができます。メンバーに依頼してください。",
@@ -914,6 +918,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     connect: "Link your Slack account on the web",
     noRequestRight:
       "You don't have permission to make requests to this agent in this channel",
+    noUseRight:
+      "You don't have permission to use this agent. Contact the agent's manager",
     noApproveRight: "You don't have permission to approve this request",
     memberApprovalOnly:
       "Only a member can give this approval. Ask a member to approve it.",
@@ -1419,7 +1425,8 @@ export function slackNoticeText(
 export function slackNoticeFor(
   decision: Pick<AuthorizationDecision, "outcome" | "reason_code">,
   action: SlackSurfaceAction,
-  links: { connectUrl: string },
+  /** `dm`: it was asked in a DM, where no channel is to be spoken of. */
+  links: { connectUrl: string; dm?: boolean },
 ): SlackNotice | null {
   if (decision.outcome !== "deny" || decision.reason_code === "ok") {
     return null;
@@ -1431,7 +1438,11 @@ export function slackNoticeFor(
   if (key === "noRight") {
     return {
       message:
-        action === "session.approve" ? "noApproveRight" : "noRequestRight",
+        action === "session.approve"
+          ? "noApproveRight"
+          : links.dm
+            ? "noUseRight"
+            : "noRequestRight",
     };
   }
   return { message: key };

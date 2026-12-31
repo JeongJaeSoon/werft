@@ -1,25 +1,22 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { getTableColumns, getTableName } from "drizzle-orm";
+import { getTableName } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { agentColumns, agentReleaseColumns } from "./agents/live-columns.ts";
+import { memberTeamColumns } from "./access-control/live-columns.ts";
+import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { agentGitHubSettingsColumns } from "./github/live-columns.ts";
+import type { Database } from "./queries.ts";
+import * as schema from "./schema.ts";
 import {
   agentGitHubSettings,
-  agentReleases,
-  agents,
-  githubWorkspaceSettings,
-  providerConnections,
-  providerUsage,
-  sessionEventArchives,
-  sessionLinks,
+  agentWaits,
+  authzDecisions,
+  executions,
+  memberTeams,
+  memoryDocuments,
 } from "./schema.ts";
-import {
-  providerConnectionColumns,
-  providerUsageColumns,
-  sessionEventArchiveColumns,
-} from "./sessions/live-columns.ts";
 
 let client: PGlite;
 
@@ -31,45 +28,40 @@ afterAll(async () => {
   await client.close();
 });
 
-// No product read selects every column of a link.
-const { visibility: _visibility, ...sessionLinkColumns } =
-  getTableColumns(sessionLinks);
-
+// Where a table has no set in `live-columns.ts`, its reads name the columns
+// they need, and one of those stands here for them.
 test.each([
-  [sessionLinks, sessionLinkColumns, ["visibility"]],
-  // Its reads name the columns they need.
+  [agentGitHubSettings, agentGitHubSettingsColumns, ["start_repository_id"]],
+  [memberTeams, memberTeamColumns, ["holds_unassigned"]],
   [
-    githubWorkspaceSettings,
-    { ceiling: githubWorkspaceSettings.ceiling },
-    ["pull_request", "pull_request_revision"],
-  ],
-  [
-    agentGitHubSettings,
-    agentGitHubSettingsColumns,
-    ["push_approval", "start_repository_id"],
-  ],
-  [agentReleases, agentReleaseColumns, ["note"]],
-  [
-    agents,
-    agentColumns,
+    authzDecisions,
+    { id: authzDecisions.id },
     [
-      "auto_model_migration",
-      "model_migration_failed_revision",
-      "model_migration_failure",
-      "model_migration_failed_at",
+      "access_axis",
+      "session_id",
+      "via",
+      "granted",
+      "rule_mode",
+      "access_policy_revision",
+      "rule_id",
+      "rule_position",
+      "team_snapshot",
     ],
   ],
+  [agentWaits, { id: agentWaits.id }, ["push_intent_id", "push_branch"]],
   [
-    providerConnections,
-    providerConnectionColumns,
-    ["auto_mode", "model_families"],
+    memoryDocuments,
+    { id: memoryDocuments.id },
+    [
+      "session_id",
+      "session_owner_id",
+      "subject_user_id",
+      "ancestor_ids",
+      "personal_subjects",
+      "expires_at",
+    ],
   ],
-  [providerUsage, providerUsageColumns, ["first_header_ms"]],
-  [
-    sessionEventArchives,
-    sessionEventArchiveColumns,
-    ["activity", "activity_through"],
-  ],
+  [executions, { id: executions.id }, ["expires_at"]],
 ] as const)(
   "%# writes and reads run with the retired columns gone, as a later release leaves the table",
   async (table, columns, retired) => {
@@ -89,3 +81,14 @@ test.each([
     await client.query("DEALLOCATE retired_insert");
   },
 );
+
+test("the team list runs with the retired columns gone", async () => {
+  await client.query(
+    "ALTER TABLE member_teams DROP COLUMN IF EXISTS holds_unassigned",
+  );
+  const db = drizzle(client, { schema }) as unknown as Database;
+  const page = await createPostgresTeamStore(db).list(randomUUID(), {
+    limit: 50,
+  });
+  expect(page.items).toEqual([]);
+});

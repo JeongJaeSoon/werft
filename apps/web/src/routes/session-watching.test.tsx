@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { TurnSummary } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import type { Watch } from "../components/watched-wait.tsx";
@@ -101,6 +108,10 @@ const logLines = async () => {
 };
 
 describe("what a session watches", () => {
+  // The screen adds the year to a date outside this one.
+  beforeEach(() => setSystemTime(new Date("2026-12-20T09:00:00.000Z")));
+  afterEach(() => setSystemTime());
+
   test("the chat ends with each open line: when it goes on, who asked and the ways out", async () => {
     renderAt(PATH, routes(watchServer([followUp({}, SESSION.id), wait()])));
     const [first, second] = within(await cards()).getAllByRole("article");
@@ -351,7 +362,6 @@ describe("what a session watches", () => {
                       kind: target.kind,
                       repository: target.repository,
                       pull_request_number: target.pull_request_number,
-                      branch: target.branch,
                     },
                   },
                 ],

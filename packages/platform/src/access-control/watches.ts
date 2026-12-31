@@ -89,7 +89,6 @@ function waitItem(wait: WaitListed): WaitItem {
       repository: target.repository,
       pull_request_number: target.pullRequestNumber,
       commit_sha: target.commitSha,
-      branch: target.branch,
       url: target.url,
     },
     asked_by:

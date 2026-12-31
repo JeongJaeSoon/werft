@@ -11,6 +11,7 @@ import {
   openedToTeam,
   openToWorkspace,
   readScope,
+  teamTalkOpen,
 } from "../access-control/index.ts";
 import { isAssistant } from "../agents/index.ts";
 import type { MemoryReaders, SlackAudience } from "../memory/index.ts";
@@ -197,11 +198,15 @@ export async function conversationAudiences(
   const [conversation] = rowsOf<{
     kind: ConversationKind;
     person_user_id: string | null;
+    managing_team_id: string | null;
+    team_open: boolean;
   }>(
     await db.execute(sql`
-      SELECT kind, person_user_id FROM conversations
-      WHERE id = ${conversationId}::uuid
-        AND agent_id = ${agent.agentId}::uuid`),
+      SELECT c.kind, c.person_user_id, c.managing_team_id,
+        ${teamTalkOpen(sql`c`)} AS team_open
+      FROM conversations c
+      WHERE c.id = ${conversationId}::uuid
+        AND c.agent_id = ${agent.agentId}::uuid`),
   );
   switch (conversation?.kind) {
     case "dm":
@@ -215,7 +220,17 @@ export async function conversationAudiences(
         }),
         UNKNOWN,
       );
-    default:
+    case "team":
+      // Nobody reads one closed since, and its team may again: some alone.
+      return [
+        conversation.team_open && conversation.managing_team_id !== null
+          ? {
+              kind: "managing_team",
+              teamId: conversation.managing_team_id,
+            }
+          : { kind: "members" },
+      ];
+    case undefined:
       return [UNKNOWN];
   }
 }

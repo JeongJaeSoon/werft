@@ -1,4 +1,5 @@
 import {
+  type ConversationKind,
   type ConversationRuntimeId,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
@@ -54,7 +55,7 @@ export function conversationWaitRefusal(input: {
   requesterKind: string;
   /** Whether a mention called the turn, or a wait woke it; null for neither. */
   turn: "called" | "woken" | null;
-  place: "channel" | "dm";
+  place: ConversationKind;
   sharing: SlackChannelSharing | null;
   author: SlackUserKind | null;
   agentBudgetTakes: boolean;
@@ -63,9 +64,9 @@ export function conversationWaitRefusal(input: {
   const person = kind === "user" || kind === "slack_user";
   if (person ? turn !== "called" : kind !== "agent" || turn !== "woken") {
     // A DM's turn is a person's with no mention behind it.
-    if (!(person && input.place === "dm")) return "tool_not_allowed";
+    if (!(person && input.place !== "channel")) return "tool_not_allowed";
   }
-  if (input.place === "dm") return "dm_not_supported";
+  if (input.place !== "channel") return "dm_not_supported";
   if (kind === "slack_user") return "account_not_linked";
   return (
     slackUnheardReasonOf(input) ??

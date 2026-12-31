@@ -8,6 +8,7 @@ import {
   slackMessageUrl,
 } from "@werft-ai/contracts";
 import {
+  agentDoorOf,
   createPostgresGitHubOAuthStore,
   createPostgresPendingRequests,
   createPostgresSecretStore,
@@ -310,11 +311,12 @@ export function slackHome(
     async work(person, at) {
       const caller = consoleCallerOf(person, at.workspaceId);
       const read = await channelsRead(at, person.userId);
-      const [asks, accounts, runs, times] = await Promise.all([
+      const [asks, accounts, runs, times, ofAssistant] = await Promise.all([
         waiting(caller, at),
         accountsNeeded(caller, at),
         running(caller, at),
         scheduled(caller, at, person.userId),
+        agentDoorOf(deps.db).assistant(at.workspaceId, at.agentId),
       ]);
       const held = new Set(asks.map(({ sessionId }) => sessionId));
       return {
@@ -323,6 +325,7 @@ export function slackHome(
         running: runs.filter(({ sessionId }) => !held.has(sessionId)),
         scheduled: times,
         unread: !read,
+        ofAssistant,
       };
     },
 

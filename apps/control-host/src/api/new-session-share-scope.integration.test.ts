@@ -21,7 +21,6 @@ import {
   apiKeys,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
-  createPostgresAgentStore,
   createPostgresDecisionLog,
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -705,14 +704,6 @@ for (const engine of ENGINES) {
         });
       }
       expect(await stored(ada)).toBeNull();
-    });
-
-    test("an agent's audience_limited is true", async () => {
-      const agent = await createPostgresAgentStore(db).get(
-        workspaceId,
-        await agentOfRelease(db, releaseId),
-      );
-      expect(agent?.agent.audience_limited).toBe(true);
     });
   });
 }

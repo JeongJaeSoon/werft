@@ -346,7 +346,7 @@ export function createTopicSessionChecks(deps: {
         })
         .catch(() => null);
       const internal = assembled?.outcome === "assembled" && assembled.internal;
-      const dm = assembled?.outcome === "assembled" ? assembled.dm : null;
+      const talk = assembled?.outcome === "assembled" ? assembled.talk : null;
       const mergedWith = (keys: SourceKey[]) =>
         assembled?.outcome === "assembled"
           ? mergeSources([keys, assembled.sources.keys])
@@ -355,7 +355,7 @@ export function createTopicSessionChecks(deps: {
       const keep =
         held !== null &&
         // Started anew before work opened from it could not be told of it all.
-        (dm === null ||
+        (talk === null ||
           (goingOn?.keys.length ?? 0) <= TALK_GOES_ON_WITH_SOURCES) &&
         instructions !== null &&
         timedFits &&
@@ -424,16 +424,16 @@ export function createTopicSessionChecks(deps: {
           topic_session: "drop",
         };
       }
-      if (dm !== null) {
+      if (talk !== null) {
         // Not kept, the turn is taken to have held anything.
         await deps
           .keepTold?.(turn.turn_id, {
             sources: { direct: [], inherited: merged.keys, overflow },
             notes:
-              dm.notes ||
-              tellsMoreThan(merged.keys, dm.said) ||
+              talk.notes ||
+              tellsMoreThan(merged.keys, talk.said) ||
               (goesOn && held?.notes === true),
-            work: dm.work,
+            work: talk.work,
           })
           .catch(() => undefined);
       }

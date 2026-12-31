@@ -106,7 +106,7 @@ const called = (place: "channel" | "dm") =>
     wait_tools: [CONVERSATION_WAIT_TOOL],
     handoff_tools: [
       ...givingToolDefinitions(),
-      ...personTurnToolDefinitions(),
+      ...personTurnToolDefinitions(place === "dm"),
       ...(place === "dm" ? [talkRecordToolDefinition()] : []),
     ],
     channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],
@@ -141,7 +141,7 @@ const PLACES: Record<string, () => Row> = {
       tasks_read_files: true,
       handoff_tools: [
         talkRecordToolDefinition(),
-        ...personTurnToolDefinitions(),
+        ...personTurnToolDefinitions(true),
       ],
     }),
 };

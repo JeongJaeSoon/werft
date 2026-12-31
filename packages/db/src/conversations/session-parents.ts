@@ -8,7 +8,12 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
-import { adoptParent, sessionsJoined } from "../sessions/index.ts";
+import {
+  adoptParent,
+  sessionAlias,
+  sessionsJoined,
+  threadOfTalk,
+} from "../sessions/index.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 
 /**
@@ -53,7 +58,8 @@ export async function adoptSessionParent(
  * the session stays a standalone one. Each session is filled on its own and
  * only while still empty, so a run cut short goes on where it stopped and
  * hosts starting at once fill each session the same. Run at each host start:
- * a skipped session is found again, and filled if its person came back.
+ * a skipped session is found again, and filled if its person came back. A
+ * thread of a team's talk is passed over: it has its conversation.
  */
 export async function fillSessionParents(
   db: Database,
@@ -100,6 +106,7 @@ export async function fillSessionParents(
       .where(
         and(
           isNull(linked.parentConversationId),
+          sql`NOT ${threadOfTalk(sessionAlias("sessions"))}`,
           after === null ? undefined : gt(sessionLinks.sessionId, after),
         ),
       )

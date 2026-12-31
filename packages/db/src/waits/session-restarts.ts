@@ -79,14 +79,12 @@ export function createPostgresSessionRestartStore(
                         repository: null,
                         pullRequestNumber: null,
                         commitSha: null,
-                        branch: null,
                       }
                     : {
                         kind: wait.target.kind,
                         repository,
                         pullRequestNumber: wait.target.pullRequestNumber,
                         commitSha: wait.target.commitSha ?? null,
-                        branch: wait.target.branch ?? null,
                       },
               })),
             ...followUps
