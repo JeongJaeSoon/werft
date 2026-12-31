@@ -117,6 +117,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
     member_user_id: "record",
     connected_by_user_id: "record",
   },
+  masking_rules: { updated_by: "record" },
   member_team_members: { user_id: "asked", added_by: "record" },
   member_teams: { created_by: "record" },
   memberships: { user_id: "asked" },
