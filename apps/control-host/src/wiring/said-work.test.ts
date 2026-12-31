@@ -107,22 +107,24 @@ describe("stop_work in a session", () => {
   afterAll(() => close());
 
   const parts = (cards: object = {}) =>
-    saidWorkParts({
-      db,
-      authorization: databasePolicy(db),
-      channelMembers: {} as never,
-      startChannels: {} as never,
-      channelIdOf: async () => null,
-      appStore: {} as never,
-      secrets: () => ({}) as never,
-      slack: {} as never,
-      logger,
-      cards: cards as never,
-      consoleOrigin: null,
-      readers: { settle: async () => {} },
-      handoffs: storeOf(db),
-      stops: stopsOn(db),
-    });
+    saidWorkParts(
+      { channelIdOf: async () => null },
+      {
+        db,
+        authorization: databasePolicy(db),
+        channelMembers: {} as never,
+        startChannels: {} as never,
+        appStore: {} as never,
+        secrets: () => ({}) as never,
+        slack: {} as never,
+        logger,
+        cards: cards as never,
+        consoleOrigin: null,
+        readers: { settle: async () => {} },
+        handoffs: storeOf(db),
+        stops: stopsOn(db),
+      },
+    );
   const tool = () => {
     const found = parts()
       .flatMap(({ tools }) => tools ?? [])

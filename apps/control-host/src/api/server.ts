@@ -1586,7 +1586,7 @@ const agentStatus = wireAgentStatus({
   minReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
 });
 const workStops = wireWorkStops({ db, authorization, interrupts });
-const saidWork = saidWorkParts({
+const saidWork = saidWorkParts(channelReads, {
   ...slackDeps,
   ...slackLookups,
   ...asked,
@@ -1594,7 +1594,6 @@ const saidWork = saidWorkParts({
   cards: routineCards,
   handoffs: handoffs.store,
   stops: workStops,
-  channelIdOf: channelReads.channelIdOf,
 });
 const werftMcp = wireWerftMcpServer(
   werftVersion,

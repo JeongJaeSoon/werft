@@ -51,16 +51,16 @@ export const wireWorkStops = ({
  * and to stop what it handed on.
  */
 export function saidWorkParts(
+  { channelIdOf }: Pick<Parameters<typeof channelNamedIn>[0], "channelIdOf">,
   deps: ScheduledWorkDeps &
     SlackTimeZoneDeps &
-    Pick<Parameters<typeof channelNamedIn>[0], "channelIdOf"> &
     Pick<PartDeps, "cards" | "consoleOrigin" | "readers"> &
     Pick<Parameters<typeof sessionStopWorkPart>[0], "handoffs" | "stops">,
 ): WerftMcpPart[] {
   const { db, readers } = deps;
   const stored = createPostgresScheduledWork(db);
   const console = consoleScheduledWork(deps);
-  const channelNamed = channelNamedIn(deps);
+  const channelNamed = channelNamedIn({ ...deps, channelIdOf });
   const zoneOf = waitAskerTimeZoneOf(deps);
   const reads = createPostgresWorkReadStore(db);
   const callerOf: PartDeps["callerOf"] = (workspaceId, userId, requestId) =>
