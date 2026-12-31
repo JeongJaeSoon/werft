@@ -40,6 +40,22 @@ const AGENT_PAGES = rows(AGENT_MENU).map((row) => pageOf(AGENT, row));
 const UNDER = (UNDER_MENU as readonly ConsoleRow[])
   .filter(({ hash }) => !hash)
   .map(({ to }) => to);
+// Everything about the workspace, an agent, a team or the person that is set.
+const SETTINGS = [
+  ...WORKSPACE.filter((path) => path !== "/audit-log"),
+  ...UNDER.filter((path) => /^\/(settings|account)/.test(path)),
+  ASSISTANT,
+  TEAM,
+  ...AGENT_PAGES.filter(
+    (path) => !/^[^?]*$|=(conversations|memory)$/.test(path),
+  ),
+];
+// What stands over the first section here is still to go to the title's lines.
+const STARTS_LOWER = [
+  "/settings/workspace/integrations/github",
+  "/settings/workspace/login",
+  ASSISTANT,
+];
 const EVERY = [
   ...new Set<string>([
     ...[...WORK_MENU, ...ADMIN_MENU, ACCOUNT_ROW].map(({ to }) => to),
@@ -247,6 +263,54 @@ function broken(width: number): string[] {
   return bad;
 }
 
+/** What of a settings page is not on its one column's edges, in words. */
+function offColumn(column: number): string[] {
+  const bad: string[] = [];
+  const at = (part: Element) => part.getBoundingClientRect();
+  const head = document.querySelector("main [data-slot=page-header]");
+  const body = document.querySelector("main [data-slot=page-body]");
+  if (!head || !body) return ["no page"];
+  const { left } = at(body);
+  // On a phone the header line says the title and the head is not drawn.
+  for (const part of [head, body])
+    if (at(part).width > 2 && Math.abs(at(part).width - column) > 1)
+      bad.push(`${(part as HTMLElement).dataset.slot} of ${at(part).width}`);
+  const cards = [...body.querySelectorAll("section, .shadow-card")].filter(
+    (part) =>
+      at(part).width > 2 &&
+      !part.parentElement?.closest("section .shadow-card, .grid"),
+  );
+  // The rows of a page's own list reach past its edges on both sides:
+  // by 4px on a phone, by 12px on a wider screen.
+  for (const card of cards)
+    if (
+      ![0, 4, 12].some(
+        (past) =>
+          Math.abs(left - at(card).left - past) <= 1 &&
+          Math.abs(at(card).width - column - 2 * past) <= 1,
+      )
+    )
+      bad.push(
+        `${card.tagName} of ${at(card).width}: ${(card as HTMLElement).innerText.slice(0, 20).replace(/\s+/g, " ")}`,
+      );
+  // Under tabs it stands by the tabs.
+  if (
+    column > 700 &&
+    !body.querySelector("[data-slot=link-tabs], [data-slot=tabs-list]")
+  ) {
+    const first = [
+      ...body.querySelectorAll("h2, h3, .shadow-card, table"),
+    ].find((part) => at(part).height > 2);
+    if (first) {
+      const top = Math.round(at(first).top);
+      const named = first.matches("h2, h3");
+      if (top < 112 || top > (named ? 116 : 124))
+        bad.push(`${named ? "a name" : "a card"} at ${top}`);
+    }
+  }
+  return bad;
+}
+
 const ALL_SCREENS_MS = 120_000;
 
 describe("one frame on every screen of the menus", () => {
@@ -262,6 +326,32 @@ describe("one frame on every screen of the menus", () => {
           await settle(page);
           for (const what of await page.evaluate(broken, width))
             found.push(`${path}: ${what}`);
+        },
+        () => newPage(width),
+      );
+      expect(found.sort()).toEqual([]);
+    },
+    ALL_SCREENS_MS,
+  );
+
+  // The contents list stands beside the column, so it leaves the list room.
+  test.each([
+    [1440, 896],
+    [1280, 749],
+    [390, 358],
+  ])(
+    "at %d px every settings page is one column of %d px",
+    async (width, column) => {
+      const found: string[] = [];
+      await spread(
+        SETTINGS,
+        4,
+        async (page, path) => {
+          await page.goto(`${site.url}${path}`);
+          await settle(page);
+          for (const what of await page.evaluate(offColumn, column))
+            if (!(STARTS_LOWER.includes(path) && what.startsWith("a name at")))
+              found.push(`${path}: ${what}`);
         },
         () => newPage(width),
       );

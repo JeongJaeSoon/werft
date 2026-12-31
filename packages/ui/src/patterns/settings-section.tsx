@@ -8,7 +8,7 @@ import {
 
 import { cn } from "../foundations/cn.ts";
 import { RowList } from "../primitives/row-list.tsx";
-import { usePageSays } from "./page-says.ts";
+import { useSaidSection } from "./page-header.tsx";
 
 export interface SettingsSectionProps {
   /** A fragment others link to. */
@@ -61,10 +61,10 @@ export function SettingsSection({
   title,
   titleAs: Heading = "h2",
   badge,
-  description,
+  description: words,
   descriptionId,
   titleRef,
-  actions,
+  actions: buttons,
   box = false,
   rows,
   result,
@@ -73,7 +73,11 @@ export function SettingsSection({
   children,
 }: SettingsSectionProps): JSX.Element {
   const titleId = useId();
-  const said = usePageSays(title);
+  const { said, description, actions, onHead } = useSaidSection(
+    title,
+    words,
+    buttons,
+  );
   const content = (
     <>
       {children && box ? (
@@ -109,6 +113,7 @@ export function SettingsSection({
         className,
       )}
     >
+      {onHead}
       <div
         className={cn(
           "flex flex-col gap-1",

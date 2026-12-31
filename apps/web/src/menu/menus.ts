@@ -143,6 +143,27 @@ export const isSettingsPath = (pathname: string): boolean =>
     ({ to }) => pathname === to || pathname.startsWith(`${to}/`),
   );
 
+// A table, a talk or two panes are these pages' whole work.
+const WHOLE_FRAME: ReadonlySet<string | undefined> = new Set([
+  "auditLog",
+  // An agent's.
+  "overview",
+  "conversations",
+  "memory",
+]);
+
+/** Whether a page is one of settings, all in one column (`PageFrame` `fit`). */
+export const keepsSettingsColumn = (
+  pathname: string,
+  agentPage: string | undefined,
+): boolean =>
+  !WHOLE_FRAME.has(agentPage ?? listedScreenAt(pathname)) &&
+  (agentPage !== undefined ||
+    isSettingsPath(pathname) ||
+    /^\/(?:account|more\/settings|agents\/assistant|teams\/[^/]+)\/?$/.test(
+      pathname,
+    ));
+
 /** The row an address is under, the deepest where one is under another. */
 export function rowAt<Row extends Pick<ConsoleRow, "exact" | "match" | "to">>(
   rows: readonly Row[],

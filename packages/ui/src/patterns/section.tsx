@@ -1,7 +1,7 @@
 import { type ComponentProps, type JSX, type ReactNode, useId } from "react";
 
 import { cn } from "../foundations/cn.ts";
-import { usePageSays } from "./page-says.ts";
+import { useSaidSection } from "./page-header.tsx";
 
 export type SectionProps = Omit<ComponentProps<"section">, "title"> & {
   readonly title: ReactNode;
@@ -27,15 +27,19 @@ export function Section({
   title,
   titleAs: Heading = "h2",
   badge,
-  description,
-  actions,
+  description: words,
+  actions: buttons,
   titleProps,
   className,
   children,
   ...props
 }: SectionProps): JSX.Element {
   const titleId = useId();
-  const said = usePageSays(title);
+  const { said, description, actions, onHead } = useSaidSection(
+    title,
+    words,
+    buttons,
+  );
   return (
     <section
       data-slot="section"
@@ -43,6 +47,7 @@ export function Section({
       className={className}
       {...props}
     >
+      {onHead}
       <div
         className={cn(
           "mb-3 flex justify-between gap-3",
