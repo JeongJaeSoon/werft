@@ -181,7 +181,7 @@ export function createScheduledWorkTool(deps: {
 
   async function onlyMembersRead(turn: ConversationToolTurn): Promise<boolean> {
     const { place, installationId } = turn;
-    if (place.kind === "dm" || installationId === null) return false;
+    if (place.kind !== "channel" || installationId === null) return false;
     const outsiders = await deps.outsidersIn?.({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
@@ -203,6 +203,12 @@ export function createScheduledWorkTool(deps: {
   }> {
     const all = await deps.workOf(turn);
     const { place } = turn;
+    if (place.kind === "team") {
+      return {
+        covers: "public_channels",
+        items: all.filter((work) => work.public),
+      };
+    }
     if (place.kind === "dm") {
       if (asker.standing !== "confirmed") {
         return {

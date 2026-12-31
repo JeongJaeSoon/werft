@@ -1194,8 +1194,8 @@ async function auditTargetsPage(
           ) n
           WHERE c.workspace_id = ${input.workspaceId}::uuid AND (
             c.person_user_id = ${input.userId}::uuid
-            OR (c.kind = 'channel' AND n.asked
-              AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')
+            OR (n.asked AND (c.kind = 'team' OR (c.kind = 'channel'
+              AND ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')))
           )
           UNION ALL
           SELECT ${sessions.id}, ${sessions.id}, NULL::uuid,

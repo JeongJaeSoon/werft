@@ -80,6 +80,7 @@ export function createPostgresWebTasks(
       workspace_id: string;
       agent_id: string;
       conversation_id: ConversationId;
+      conversation_kind: PendingWebTask["conversationKind"];
       topic_id: ConversationTopicId;
       requester_id: UserId;
       input_id: ConversationInputId;
@@ -94,7 +95,8 @@ export function createPostgresWebTasks(
       time_zone: string | null;
     }>(
       await db.execute(sql`
-        SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
+        SELECT t.workspace_id, t.agent_id, t.conversation_id,
+          c.kind AS conversation_kind, t.topic_id,
           t.requester_id, q.input_id, t.sources, t.release_id, t.task_draft,
           t.routed_session_id, t.given_up_at IS NOT NULL AS stopped,
           ${workLate(sql`t`)} AS late,
@@ -106,8 +108,9 @@ export function createPostgresWebTasks(
         FROM conversation_turns t
         JOIN conversation_turn_queue q ON q.turn_id = t.id
         LEFT JOIN conversation_inputs i ON i.id = q.input_id
-        JOIN conversations c ON c.id = t.conversation_id AND c.kind = 'dm'
-          AND c.person_user_id::text = t.requester_id
+        JOIN conversations c ON c.id = t.conversation_id
+          AND (c.kind = 'team' OR (c.kind = 'dm'
+            AND c.person_user_id::text = t.requester_id))
         WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
           AND t.requester_kind = 'user' AND t.slack_installation_id IS NULL
           AND t.topic_id IS NOT NULL AND t.state = 'decided'
@@ -122,6 +125,7 @@ export function createPostgresWebTasks(
         workspaceId: turn.workspace_id,
         agentId: turn.agent_id,
         conversationId: turn.conversation_id,
+        conversationKind: turn.conversation_kind,
         topicId: turn.topic_id,
         inputId: turn.input_id,
         requesterUserId: turn.requester_id,

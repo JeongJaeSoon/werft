@@ -1,3 +1,4 @@
+import type { ConversationKind } from "@werft-ai/contracts";
 import {
   type ConversationRecordsDeletionRecord,
   deletionRecord,
@@ -63,7 +64,7 @@ type Conversation = {
   id: string;
   workspace_id: string;
   agent_id: string;
-  kind: "channel" | "dm";
+  kind: ConversationKind;
   team_id: string | null;
   channel_id: string | null;
 };

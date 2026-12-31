@@ -18,6 +18,7 @@ import {
   type DmTalkMessage,
   type DmTalkReadStore,
   IN_FLIGHT_STATUSES,
+  type SessionViewer,
   type TurnRecord,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
@@ -95,14 +96,18 @@ type Input = Parameters<DmTalkReadStore["talk"]>[0];
 const idOf = (name: SQL) => sql`overlay(overlay(md5(${name})
   placing '4' from 13) placing '8' from 17)::uuid`;
 
+/** A DM's person, who alone reads it; null for a conversation that is none. */
+const personViewer = (person: string | null): SessionViewer | null =>
+  person === null ? null : { userId: person, apiKeyId: null, agentIds: [] };
+
 /**
- * The DM's threads whose work its person sees: a `topic_id` and its
+ * The talk's threads whose work `viewer` sees: a `topic_id` and its
  * `session_id` each.
  */
-const visibleWork = (
+export const visibleWork = (
   db: Database,
   input: Omit<Input, "cursor" | "limit">,
-  person: string | null,
+  viewer: SessionViewer | null,
 ) => {
   const s = sessionAlias("sessions");
   return sql`SELECT th.topic_id, ${s}.id AS session_id
@@ -114,7 +119,7 @@ const visibleWork = (
       FROM conversation_topics tp
       WHERE ${shownTopic(input)} AND NOT tp.floor
       OFFSET 0) th ON th.session_id = ${s}.id
-    WHERE ${person === null ? sql`false` : sessionVisibleTo(db, { userId: person, apiKeyId: null, agentIds: [] })}
+    WHERE ${viewer === null ? sql`false` : sessionVisibleTo(db, viewer)}
       AND NOT ${sessionCleanedUp(sql`${s}.id`)}`;
 };
 
@@ -128,7 +133,7 @@ const NOT_RUN_AGAIN = sql`(t.status = 'completed' OR NOT EXISTS (
 type SessionWork = NonNullable<DmThread["session"]>;
 
 /** The work a page of threads reads beside each; nulls for a thread without. */
-type ThreadWork = Pick<
+export type ThreadWork = Pick<
   SessionWork,
   "title" | "admission_state" | "pause_reason" | "awaiting" | "background_work"
 > & {
@@ -142,7 +147,19 @@ type ThreadWork = Pick<
   holds_worker: boolean;
 };
 
-function threadSession(row: ThreadWork): DmThread["session"] {
+/** How the work of the `sessions` row read stands; its id, title and status are the caller's. */
+export const workStands = (db: Database) => {
+  const s = sessionAlias("sessions");
+  return sql`${s}.admission_state, ${s}.pause_reason,
+    ${s}.closed_unfinished, ${s}.admin_stop,
+    ${s}.execution_revoked_at IS NOT NULL AS revoked,
+    ${LAST_TURN_CUT_OFF} AS cut_off, ${waitsAtSave(s)} AS at_save,
+    ${s}.execution_id IS NOT NULL AS holds_worker,
+    ${backgroundWork(db, s)} AS background_work,
+    ${awaitingOfSession(db)} AS awaiting`;
+};
+
+export function threadSession(row: ThreadWork): DmThread["session"] {
   if (row.session_id === null || row.status === null) return null;
   const stands = {
     admission_state: row.admission_state,
@@ -435,11 +452,16 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             SELECT tp.* FROM conversation_topics tp
             WHERE ${shownTopic(input)}
           ), said AS (
-            SELECT i.topic_id, i.id AS key,
-              ${microsOf(sql`i.received_at`)} AS us, i.slack_ts AS ts
-            FROM own_topics tp
-            JOIN conversation_inputs i ON i.topic_id = tp.id
-            WHERE i.client_message_id IS NOT NULL AND ${shownWebMessage}
+            -- OFFSET 0 has each topic's messages looked up by its index, which
+            -- a planner that expects few topics does not.
+            SELECT tp.id AS topic_id, written.*
+            FROM own_topics tp CROSS JOIN LATERAL (
+              SELECT i.id AS key, ${microsOf(sql`i.received_at`)} AS us,
+                i.slack_ts AS ts
+              FROM conversation_inputs i
+              WHERE i.topic_id = tp.id AND i.client_message_id IS NOT NULL
+                AND ${shownWebMessage}
+              OFFSET 0) written
             UNION ALL
             SELECT ct.topic_id, COALESCE(q.input_id, ct.id),
               min(${microsOf(sql`ct.created_at`)}), min(engaged.ts)
@@ -465,7 +487,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
               AND NOT EXISTS (SELECT 1 FROM in_talk
                 WHERE in_talk.ts = o.slack_thread_ts)
             ORDER BY said.topic_id, said.us, said.key
-          ), work AS (${visibleWork(db, input, person)}),
+          ), work AS (${visibleWork(db, input, input.viewer ?? personViewer(person))}),
           items AS (
             SELECT topic_id, key, us, NULL::jsonb AS work FROM in_talk
             UNION ALL
@@ -629,7 +651,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
         } & ThreadWork
       >(
         await db.execute(sql`
-          WITH work AS (${visibleWork(db, input, person)}),
+          WITH work AS (${visibleWork(db, input, personViewer(person))}),
           standing AS (
             SELECT work.topic_id, ${s}.id AS session_id, ${s}.status,
               ${s}.updated_at, ${worksInBackground(s)} AS behind,
@@ -695,13 +717,7 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
             ORDER BY i.received_at, i.seq LIMIT 1
           ) first_web ON true
           LEFT JOIN LATERAL (
-            SELECT ${s}.admission_state, ${s}.pause_reason,
-              ${s}.closed_unfinished, ${s}.admin_stop,
-              ${s}.execution_revoked_at IS NOT NULL AS revoked,
-              ${LAST_TURN_CUT_OFF} AS cut_off, ${waitsAtSave(s)} AS at_save,
-              ${s}.execution_id IS NOT NULL AS holds_worker,
-              ${backgroundWork(db, s)} AS background_work,
-              ${awaitingOfSession(db)} AS awaiting
+            SELECT ${workStands(db)}
             ${fromSessions("sessions")} WHERE ${s}.id = tp.session_id
           ) stands ON true
           ORDER BY tp.rank, tp.us DESC, tp.id DESC`),
@@ -794,7 +810,8 @@ export function createPostgresDmTalkReadStore(db: Database): DmTalkReadStore {
       );
       const [work] = rowsOf<{ session_id: SessionId }>(
         await db.execute(sql`
-          SELECT work.session_id FROM (${visibleWork(db, input, person)}) work
+          SELECT work.session_id
+          FROM (${visibleWork(db, input, personViewer(person))}) work
           WHERE work.topic_id = ${input.topicId}::uuid`),
       );
       return work?.session_id ?? null;

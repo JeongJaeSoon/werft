@@ -703,8 +703,12 @@ describe("new work at a set time, asked for in a one-to-one talk", () => {
     expect(elsewhere.seen.offered).toEqual([]);
   });
 
-  test("in a channel, and of the assistant, which have their own way, it is refused", async () => {
-    for (const options of [{}, { place: DM, assistant: true }]) {
+  test("in a channel, in a team's talk, and of the assistant, it is refused", async () => {
+    for (const options of [
+      {},
+      { place: { kind: "team" as const, managingTeamId: id() } },
+      { place: DM, assistant: true },
+    ]) {
       const { use, seen } = rig([], options);
       expect((await use(MAKE)).refused).toBeDefined();
       expect(

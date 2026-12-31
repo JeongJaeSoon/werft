@@ -460,6 +460,7 @@ export const SESSION_TABLE_ITEM = {
   session_carried_turns: ["conversation", "sources", "origin"],
   session_cleanups: "lifecycle",
   session_commit_attributions: "places",
+  session_continuations: "origin",
   session_ending_notices: "lifecycle",
   session_endings: "lifecycle",
   session_event_archives: ["conversation", "context"],

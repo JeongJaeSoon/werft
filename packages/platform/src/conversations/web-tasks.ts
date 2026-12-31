@@ -2,6 +2,7 @@ import {
   AGENT_BUDGET_ZERO_REASON,
   type ConversationId,
   type ConversationInputId,
+  type ConversationKind,
   type ConversationRouteEffect,
   type ConversationTaskEffect,
   type ConversationTopicId,
@@ -43,7 +44,12 @@ import {
 import type { DmRequester } from "./direct-message-writes.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import { type TalkBefore, toldTalkBefore } from "./talk-before.ts";
-import { draftReading, type TalkToldStore, talkReading } from "./talk-told.ts";
+import {
+  draftReading,
+  type TalkReading,
+  type TalkToldStore,
+  talkReading,
+} from "./talk-told.ts";
 import type {
   AuthorStanding,
   CarriedAuthors,
@@ -61,7 +67,9 @@ type PendingWebAsk = {
   workspaceId: string;
   agentId: string;
   conversationId: ConversationId;
-  /** The topic it was written in: the DM's talk, or a thread of it. */
+  /** The person's own DM, or their team's talk. */
+  conversationKind: Exclude<ConversationKind, "channel">;
+  /** The topic it was written in: the talk, or a thread of a DM. */
   topicId: ConversationTopicId;
   inputId: ConversationInputId;
   requesterUserId: UserId;
@@ -189,6 +197,8 @@ function refusalOf({ code, why }: { code: string; why: string }) {
   );
 }
 
+const inTeam = (ask: PendingWebAsk) => ask.conversationKind === "team";
+
 const readable = (sources: StoredSourceSet | null) =>
   sources === null || (isStoredSourceSet(sources) && sources.overflow !== true);
 
@@ -227,10 +237,11 @@ async function readBeforeOf(
 }
 
 /**
- * The effect of a web message's spawn_task decision: a session that is the
- * person's alone, started as they themselves would, in a thread of their DM.
- * Run again for the same turn, it makes one session. Where the message is in
- * Slack, or comes to be, the session is in the thread under it.
+ * The effect of a web message's spawn_task decision: a session started as the
+ * person themselves would, in a thread of the talk: theirs alone in their DM,
+ * their team's in its talk. Run again for the same turn, it makes one session.
+ * Where the message is in Slack, or comes to be, the session is in the thread
+ * under it.
  */
 export async function spawnWebTask(
   deps: Deps,
@@ -324,8 +335,12 @@ async function openWebTask(
       },
       ...rest,
       ...givenOf(task),
-      shareScope: "private",
-      parentConversationId: task.conversationId,
+      ...(inTeam(task)
+        ? { talkId: task.conversationId }
+        : {
+            shareScope: "private",
+            parentConversationId: task.conversationId,
+          }),
     });
     sessionId = parseSessionId(created.session_id);
   } catch (error) {
@@ -353,11 +368,29 @@ async function openWebTask(
   return "opened";
 }
 
+/**
+ * `talkReading`. A team's thread is no one's alone: of a reading that would
+ * keep it so, it is given the person's own words.
+ */
+async function readingOf(
+  deps: Deps,
+  task: PendingWebTask,
+): Promise<TalkReading> {
+  const found = await talkReading(deps, task);
+  return inTeam(task) && found.staysPrivate
+    ? {
+        reads: { ...found.reads, open: false },
+        sources: task.sources,
+        staysPrivate: false,
+      }
+    : found;
+}
+
 /** What the work starts with; null when there are no words to start it with. */
 async function talkOpening(deps: Deps, task: PendingWebTask) {
   const request = await deps.store.request(task.turnId);
   if (request === null) return null;
-  const { reads, ...known } = await talkReading(deps, task);
+  const { reads, ...known } = await readingOf(deps, task);
   const opening = await taskOpening(deps, task, {
     request,
     reads,
@@ -368,10 +401,14 @@ async function talkOpening(deps: Deps, task: PendingWebTask) {
       }),
   });
   if (opening === null) return null;
-  const { talkBefore, sources, staysPrivate } = await toldTalkBefore(
-    reads.open ? deps : {},
-    { ...task, ...known },
-  );
+  const told = await toldTalkBefore(reads.open ? deps : {}, {
+    ...task,
+    ...known,
+  });
+  const { talkBefore, sources, staysPrivate } =
+    inTeam(task) && told.staysPrivate
+      ? { ...known, talkBefore: undefined }
+      : told;
   return {
     ...opening,
     readBefore: {
@@ -396,6 +433,8 @@ async function draftOpening(
     asked.turnId,
     asked.drafted,
   );
+  // No one's alone, a team's thread is not started from what would keep it so.
+  if (staysPrivate && inTeam(asked)) return null;
   const task = { ...asked, drafted };
   const { draft } = task;
   const carried = await webTaskCarried(deps, task, drafted, (standings) =>

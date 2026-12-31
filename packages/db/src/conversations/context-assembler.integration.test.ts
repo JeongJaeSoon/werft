@@ -117,7 +117,7 @@ integration("context assembler (G1, 9-2 leak table)", () => {
   const dmKey = (
     person: string = requester,
     agent: string = agentId,
-  ): ConversationKey => ({
+  ): Extract<ConversationKey, { kind: "dm" }> => ({
     kind: "dm",
     workspaceId,
     agentId: agent,
@@ -126,7 +126,7 @@ integration("context assembler (G1, 9-2 leak table)", () => {
   const keyName = (key: ConversationKey) =>
     key.kind === "channel"
       ? `${key.agentId}:${key.channelId}`
-      : `${key.agentId}:dm:${key.personUserId}`;
+      : `${key.agentId}:${key.kind}:${key.kind === "dm" ? key.personUserId : key.managingTeamId}`;
 
   type Place = {
     conversationId: string;
