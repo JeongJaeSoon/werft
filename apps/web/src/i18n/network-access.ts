@@ -332,7 +332,7 @@ export const networkAccessKo = {
   "networkAccess.requests.returnAllTitle":
     "열린 요청 {count}개를 모두 거절할까요?",
   "networkAccess.requests.returnBody":
-    "이유는 요청한 에이전트의 관리자에게 보입니다. 에이전트가 다시 막히면 새로 요청할 수 있습니다.",
+    "이유는 요청한 사람, 그리고 요청한 에이전트의 관리자와 팀 멤버에게 보입니다. 에이전트가 다시 막히면 새로 요청할 수 있습니다.",
   "networkAccess.requests.reason": "이유",
   "networkAccess.requests.reasonHint": "한 줄로 적습니다.",
   "networkAccess.requests.returnPending": "거절하는 중…",
@@ -712,7 +712,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.returnAll": "Decline all",
   "networkAccess.requests.returnAllTitle": "Decline all {count} open requests?",
   "networkAccess.requests.returnBody":
-    "The managers of the agents that asked see the reason. If an agent is blocked again, they can ask again.",
+    "The people who asked see the reason, and so do the managers and team members of the agents that asked. If an agent is blocked again, they can ask again.",
   "networkAccess.requests.reason": "Reason",
   "networkAccess.requests.reasonHint": "One line.",
   "networkAccess.requests.returnPending": "Declining…",
@@ -1096,7 +1096,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.returnAllTitle":
     "未処理の申請 {count} 件をすべて却下しますか？",
   "networkAccess.requests.returnBody":
-    "理由は申請したエージェントの管理者に表示されます。エージェントがもう一度ブロックされれば、改めて申請できます。",
+    "理由は、申請した人と、申請したエージェントの管理者とチームメンバーに表示されます。エージェントがもう一度ブロックされれば、改めて申請できます。",
   "networkAccess.requests.reason": "理由",
   "networkAccess.requests.reasonHint": "1 行で入力します。",
   "networkAccess.requests.returnPending": "却下しています…",

@@ -31,6 +31,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useRef, useState } from "react";
+import { TIME_ZONE_HEADER } from "../api/client.ts";
 import { scopedKey } from "../api/queries.ts";
 import { AddressCode } from "../components/address-code.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -122,6 +123,12 @@ export function AddressRequests({
             query: {
               state: shown,
               ...(pageParam ? { cursor: pageParam } : {}),
+            },
+            // The days of the refusals are then this reader's, as every
+            // other time here.
+            header: {
+              [TIME_ZONE_HEADER]:
+                Intl.DateTimeFormat().resolvedOptions().timeZone,
             },
           },
         }),
