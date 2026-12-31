@@ -1555,7 +1555,7 @@ describe("워크스페이스 설정", () => {
     // The fold has only the other limit on reading channels.
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
-    ).toEqual(["채널", "기능", "고급 한 번에 읽는 글"]);
+    ).toEqual(["채널", "기능", "고급 한 번에 읽는 글 수"]);
     expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
     ).toHaveLength(0);

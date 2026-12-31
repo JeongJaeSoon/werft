@@ -1096,7 +1096,7 @@ describe("에이전트 목록", () => {
     );
   });
 
-  test("긴급 정지 줄의 상태도 다른 줄과 같은 점·글 간격(gap-1.5)이다", async () => {
+  test("긴급 정지 줄의 상태도 다른 줄과 같은 점·글 간격(gap-2)이다", async () => {
     const base = agentServer().detail().agent;
     const row = (name: string, stopped: boolean) => ({
       ...base,
@@ -1129,7 +1129,7 @@ describe("에이전트 목록", () => {
             "data-state",
           ),
           stateOf(screen.getByRole("link", { name }))?.classList.contains(
-            "gap-1.5",
+            "gap-2",
           ),
         ]),
       ).toEqual([

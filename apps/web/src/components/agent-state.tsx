@@ -101,7 +101,7 @@ export function AgentStateText({
       <span
         data-slot="status-text"
         data-state={state}
-        className="inline-flex items-center gap-1.5 whitespace-nowrap"
+        className="inline-flex items-center gap-2 whitespace-nowrap"
       >
         <StatusDot status={STATE_DOT[state]} />
         <span>

@@ -23,7 +23,7 @@ export const workspaceKo = {
   "workspace.channelReadingDays": "처음 읽는 기간",
   "workspace.channelReadingDaysHint":
     "더 필요하면 그 앞의 글도 이어서 읽습니다.",
-  "workspace.channelReadingPosts": "한 번에 읽는 글",
+  "workspace.channelReadingPosts": "한 번에 읽는 글 수",
   "workspace.channelReadingDaysValue": "{count}일",
   "workspace.channelReadingPostsValue": "{count}개",
   "workspace.channelReadingRange": "1부터 {max}까지의 정수로 정하세요.",
@@ -238,10 +238,10 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.channelReading": "Reading range",
   "workspace.channelReadingHint":
     "What it reads goes only to people who can see those posts, and is not stored.",
-  "workspace.channelReadingDays": "First reading span",
+  "workspace.channelReadingDays": "First reading period",
   "workspace.channelReadingDaysHint":
     "It goes on to earlier posts when it needs more.",
-  "workspace.channelReadingPosts": "Posts per read",
+  "workspace.channelReadingPosts": "Posts read at a time",
   "workspace.channelReadingDaysValue": "{count} days",
   "workspace.channelReadingPostsValue": "{count} posts",
   "workspace.channelReadingRange": "Enter a whole number from 1 to {max}.",
@@ -462,7 +462,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.channelReadingDays": "最初に読む期間",
   "workspace.channelReadingDaysHint":
     "さらに必要なら、その前の投稿も続けて読みます。",
-  "workspace.channelReadingPosts": "一度に読む投稿",
+  "workspace.channelReadingPosts": "一度に読む投稿数",
   "workspace.channelReadingDaysValue": "{count}日",
   "workspace.channelReadingPostsValue": "{count}件",
   "workspace.channelReadingRange": "1から{max}までの整数で入力してください。",

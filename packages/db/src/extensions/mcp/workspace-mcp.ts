@@ -193,11 +193,9 @@ export async function dropWorkspaceMcpConnectionsOf(
   // All of them first: none is a use of its account that goes on.
   for (const { server, connection } of held) {
     const row = connectionOf(server.id, ref);
+    const unlisted = takenOut(connection, false);
     await (agentStays
-      ? tx
-          .update(workspaceMcpConnections)
-          .set(takenOut(connection, false))
-          .where(row)
+      ? tx.update(workspaceMcpConnections).set(unlisted).where(row)
       : tx.delete(workspaceMcpConnections).where(row));
   }
   for (const { server, connection } of held) {

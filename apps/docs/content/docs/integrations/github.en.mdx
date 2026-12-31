@@ -11,7 +11,7 @@ An owner does this under **Workspace settings > Connections > GitHub**.
 
 1. Create a new App with **Create a GitHub App**, or connect an existing App with its App ID and private key (PEM). Creating one requires `CONSOLE_ORIGIN` on the server ([single-server installation](/run-server/self-hosting/single-server)).
 2. Install the App on an organization or a personal account with **Add organization**. For an existing App, set its **Setup URL** in GitHub's App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
-3. Set the workspace's limits under **Features**. If the App lacks a permission, click **Add permissions on GitHub** on that row.
+3. Set which features agents may use, for the whole workspace, under **Features**. If the App lacks a permission, click **Add permissions on GitHub** on that row.
 
 If GitHub asks for a passkey and you land on an empty form, finish the check and click **Create on GitHub** in the console again.
 
@@ -50,7 +50,7 @@ An agent manager turns on the repositories to use on the agent's **GitHub** page
   When it proposes first in an internal channel, it looks at files, pull requests and CI results, read only and in private repositories too. It does not read paths that look like env files, keys or certificates. The server keeps only where it read, shown in the agent's **Conversation log**. To stop it, turn the repository's switch off.
 </Callout>
 
-## Member GitHub accounts [#member-accounts]
+## Member accounts [#member-accounts]
 
 To have members named as co-authors of commits they asked for, an owner selects the authoring App under **Workspace settings > Connections > GitHub → Member accounts** and registers the Callback URL and the client secret. How members link is in [Your account and connections](/my-account#github).
 
