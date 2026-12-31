@@ -496,6 +496,11 @@ describe("what a caller writes to GitHub", () => {
         "rerunWorkflow",
         "submitReview",
       ],
+      // The answer to a comment that called an agent, where it was written.
+      "packages/platform/src/github/mentions/mention-pass.ts": [
+        "replyToReviewComment",
+        "upsertComment",
+      ],
     });
     expect(granted.sort()).toEqual([
       `${ACTION}/change-request/ci-stop-notes.ts`,

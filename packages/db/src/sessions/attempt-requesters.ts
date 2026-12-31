@@ -1151,6 +1151,7 @@ function askedInPersonBy(turn: AskedTurn, userId: string): boolean {
     const { root } = data;
     return (
       root !== undefined &&
+      root.mention_id === undefined &&
       root.via.length === 0 &&
       askedInPersonBy(
         {

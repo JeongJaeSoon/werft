@@ -322,6 +322,9 @@ export const AGENT_ONLY_ERROR_DEFINITIONS = {
     who: "merger",
     actor: "werft",
   }),
+  MENTION_NOT_PERMITTED: final(
+    "Nothing was done: whoever wrote the comment on GitHub that asked for this may not have it done. It takes write access to the repository, a GitHub account linked in Werft and the use of this agent. Say so in your answer.",
+  ),
   MERGE_OFF: inGitHubSettings(
     "Merging is turned off for this agent in Werft's settings. GitHub was not asked.",
   ),
