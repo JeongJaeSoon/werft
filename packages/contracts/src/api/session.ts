@@ -779,7 +779,7 @@ export const sessionSummarySchema = z.object({
   }),
   parent_conversation_id: conversationIdSchema.nullable().optional().meta({
     description:
-      "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
+      "The conversation whose turn opened the session as a task, or null: for a session no conversation opened, and for a caller who may not see that conversation. Absent from a server older than the field.",
   }),
   cost_usd: costUsdSchema.optional().meta({
     description:

@@ -163,6 +163,7 @@ import {
 import { runningLaunchOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { messageWithFiles } from "./message-files.ts";
+import { parentConversationsSeen } from "./parent-conversations-seen.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
@@ -1262,6 +1263,8 @@ export function createPostgresSessionReader(
     const wakeups = await sessionWakeups(executor, ids);
     const titlesWithheld =
       viewer && (await routineTitlesWithheld(executor, viewer, ids));
+    const parentsSeen =
+      viewer && (await parentConversationsSeen(executor, viewer, ids));
     return rows.map(({ session: row, awaiting, askedPerson, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1311,7 +1314,9 @@ export function createPostgresSessionReader(
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         wakeup: wakeups.get(row.id) ?? null,
         parent_conversation_id:
-          row.parentConversationId as ConversationId | null,
+          parentsSeen?.has(row.id) === false
+            ? null
+            : (row.parentConversationId as ConversationId | null),
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
         ...(costSeen?.has(row.id) === false
           ? {}
