@@ -44,8 +44,11 @@ import { idOf, person } from "./people.ts";
 import { databasePolicy } from "./policy.ts";
 
 /** An agent, its team, and the service over the real stores and policy. */
-export async function teamTalkScene(db: Database) {
-  const world = await dmTalkWorld(db);
+export async function teamTalkScene(
+  db: Database,
+  options?: Parameters<typeof dmTalkWorld>[1],
+) {
+  const world = await dmTalkWorld(db, options);
   const { workspaceId, agentId } = world;
   // Anyone in the workspace may use it: use is not enough for its team's talk.
   await db

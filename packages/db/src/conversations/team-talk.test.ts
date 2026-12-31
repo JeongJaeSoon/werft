@@ -135,6 +135,17 @@ describe("an agent's talk with its team", () => {
     expect(await seen(key)).toEqual(everything("FORBIDDEN"));
   });
 
+  test("is none of the assistant's, which is in no team", async () => {
+    const s = await teamTalkScene(db, { kind: "assistant" });
+    for (const who of [
+      await s.teammate("manager"),
+      await person(db, s.workspaceId, "owner"),
+    ]) {
+      expect(await refusedAs(s.readAs(who))).toBe("NOT_FOUND");
+      expect(await refusedAs(s.postAs(who, "hello"))).toBe("NOT_FOUND");
+    }
+  });
+
   test("answers who is outside the same before the first message", async () => {
     const s = await scene();
     const outsider = await person(db, s.workspaceId, "member");

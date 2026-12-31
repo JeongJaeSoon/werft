@@ -113,7 +113,9 @@ export function createPostgresTeamTalkReadStore(
           LEFT JOIN conversations c ON c.agent_id = a.id AND c.kind = 'team'
             AND c.managing_team_id = a.managing_team_id
           WHERE a.workspace_id = ${workspaceId}::uuid
-            AND a.id = ${agentId}::uuid AND a.deleted_at IS NULL`),
+            AND a.id = ${agentId}::uuid AND a.deleted_at IS NULL
+            -- The assistant's team is a name alone: no one is in it.
+            AND a.kind <> 'assistant'`),
       );
       return row === undefined
         ? null
