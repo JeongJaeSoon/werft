@@ -154,8 +154,20 @@ const withDenial = {
 };
 /** Opens the page on Ada's assignment and denies one action. */
 async function denyAda() {
-  await tab("역할 지정");
+  await tab("멤버");
   await press("거부", await effect("세션에 글 보내기"));
+}
+/** Chooses from the menu beside the page's title. */
+async function choose(item: "가져오기" | "내보내기") {
+  await press("내보내기와 가져오기");
+  await (await setupUser()).click(
+    await screen.findByRole("menuitem", { name: item }),
+  );
+}
+const openMatrix = () => press("권한 전체 보기");
+async function openAccess() {
+  await tab("멤버");
+  await press("최종 권한 보기");
 }
 
 test("a member following a direct link never requests the directory", async () => {
@@ -206,6 +218,7 @@ test("what a team member may do inside their agent is conditional in the table, 
     page,
     serve({ matrix: [read("usage.agent_read"), read("usage.people_read")] }),
   );
+  await openMatrix();
   const cells = async (name: RegExp) =>
     within(await screen.findByRole("row", { name }))
       .getAllByRole("cell")
@@ -214,9 +227,9 @@ test("what a team member may do inside their agent is conditional in the table, 
   expect(await cells(/usage\.agent_read/)).toEqual([
     "허용",
     "권한 없음",
-    "그때 확인",
-    "그때 확인",
-    "그때 확인",
+    "조건부",
+    "조건부",
+    "조건부",
     "고정",
   ]);
   expect(await cells(/usage\.people_read/)).toEqual([
@@ -229,11 +242,12 @@ test("what a team member may do inside their agent is conditional in the table, 
 test("the matrix says what each role starts with, quietly where it has nothing, and keeps the last column on a phone", async () => {
   const rows = [
     [row({ scope: "sessions:write", check: "scope" }), "공유된 것만", false],
-    [row({ action: "session.read", check: "resource" }), "그때 확인", false],
+    [row({ action: "session.read", check: "resource" }), "조건부", false],
     [row({ action: "workspace.read", check: "resource" }), "허용", false],
     [row({ action: "member.manage", roles: ["owner"] }), "권한 없음", true],
   ] as const;
   renderAt(page, serve({ matrix: rows.map(([entry]) => entry) }));
+  await openMatrix();
   const table = await screen.findByRole("table", { name: "기본 권한" });
   expect(
     within(table)
@@ -261,6 +275,7 @@ test("the matrix says what each role starts with, quietly where it has nothing, 
 test("the matrix groups actions by area, finds them, and says when nothing matches", async () => {
   const user = await setupUser();
   renderAt(page, serve());
+  await openMatrix();
   const table = await screen.findByRole("table", { name: "기본 권한" });
   const area = within(table).getByRole("button", { name: /^세션/ });
   expect(area.getAttribute("aria-expanded")).toBe("true");
@@ -286,7 +301,7 @@ test("the matrix groups actions by area, finds them, and says when nothing match
     true,
   );
   await user.selectOptions(
-    screen.getByRole("combobox", { name: "역할 지정" }),
+    screen.getByRole("combobox", { name: "역할로 변경" }),
     "locked",
   );
   await screen.findByText("맞는 동작이 없습니다.");
@@ -295,23 +310,64 @@ test("the matrix groups actions by area, finds them, and says when nothing match
 });
 
 test(
+  "the page has a tab for roles, members and teams; the two longer lists open in their tab and lead back to it",
+  wide(async () => {
+    renderAt(
+      page,
+      serve(
+        {},
+        {
+          [`GET /v1/members/${USER_ID}/permissions`]: () =>
+            json(200, effective({})),
+        },
+      ),
+    );
+    await screen.findByRole("tab", { name: "역할", selected: true });
+    expect(screen.getAllByRole("tab").map((one) => one.textContent)).toEqual([
+      "역할",
+      "멤버",
+      "팀",
+    ]);
+    await openMatrix();
+    await screen.findByRole("table", { name: "기본 권한" });
+    expect(document.activeElement?.textContent).toBe("역할");
+    await press("역할");
+    await screen.findByRole("table", { name: "기본 역할" });
+    expect(document.activeElement?.getAttribute("role")).toBe("tab");
+    await openAccess();
+    await screen.findByRole("heading", { name: "최종 권한" });
+    await press("멤버");
+    await screen.findByRole("table", { name: "멤버" });
+    // A tab opens on its own list, also from one of the longer ones.
+    await press("최종 권한 보기");
+    await tab("팀");
+    await tab("멤버");
+    await screen.findByRole("table", { name: "멤버" });
+    // Nothing says what a team can do in the end.
+    await tab("팀");
+    await screen.findByRole("table", { name: "팀" });
+    expect(
+      screen.queryByRole("button", { name: "최종 권한 보기" }) === null,
+    ).toBe(true);
+  }),
+);
+
+test(
   "an owner reviews a personal denial before saving only the reviewed document and revision",
   wide(async () => {
     const { api } = renderAt(page, serve());
-    await tab("역할 지정");
-    await screen.findByText(
-      "역할을 지정한 멤버나 팀이 없습니다. 모두 기본 권한을 따릅니다.",
-    );
-    const user = await setupUser();
-    await press("멤버·팀 추가");
-    const dialog = await screen.findByRole("dialog");
-    const add = within(dialog).getByRole("button", { name: "추가" });
-    expect(add.getAttribute("aria-disabled")).toBe("true");
-    await user.type(within(dialog).getByRole("searchbox"), "ada@");
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
-    await user.click(within(dialog).getByRole("radio", { name: /Ada/ }));
-    await user.click(add);
+    await tab("멤버");
+    // Nobody is added first: everyone is there, given something or not.
+    await screen.findByRole("table", { name: "멤버" });
+    expect(lines().map(({ name, mark }) => [name, mark])).toEqual([
+      ["Ada", undefined],
+      ["Olive", undefined],
+    ]);
+    const search = screen.getByRole("searchbox");
+    await (await setupUser()).type(search, "ada@");
+    expect(lines().map(({ name }) => name)).toEqual(["Ada"]);
     await press("거부", await effect("세션에 글 보내기"));
+    expect(lines().map(({ mark }) => mark)).toEqual(["추가"]);
     await press("변경 검토");
     const heading = await screen.findByRole("heading", { name: "변경 검토" });
     await waitFor(() => expect(document.activeElement === heading).toBe(true));
@@ -356,7 +412,7 @@ test(
       page,
       serve({ policy: { ...empty, roles, assignments: [assigned(team)] } }),
     );
-    await tab("역할 지정");
+    await tab("팀");
     for (const { name } of roles)
       await user.click(
         within(
@@ -402,7 +458,7 @@ test(
       ),
     ).getByText("새 역할");
     expect(screen.queryByText("이름을 입력하세요.") === null).toBe(true);
-    await tab("권한표");
+    await openMatrix();
     await press("변경 검토");
     await screen.findByText("이름을 입력하세요.");
     const name = screen.getByRole("textbox", { name: "이름" });
@@ -445,7 +501,7 @@ test.each([1200, 400])(
         const panel =
           screen.queryByRole("dialog") ??
           (link.closest("[data-slot=detail-panel]") as HTMLElement);
-        within(panel).getByText("할 수 있는 일", { selector: "legend" });
+        within(panel).getByText("권한", { selector: "legend" });
         expect(within(panel).queryByRole("textbox") === null).toBe(true);
         // Nothing but closing the sheet, where there is one.
         expect(
@@ -493,11 +549,11 @@ test(
     await tab("역할");
     const holders = () =>
       within(
-        screen.getByRole("list", { name: "이 역할을 받은 팀과 사람" }),
+        screen.getByRole("list", { name: "이 역할의 멤버와 팀" }),
       ).getAllByRole("listitem");
-    await screen.findByRole("list", { name: "이 역할을 받은 팀과 사람" });
+    await screen.findByRole("list", { name: "이 역할의 멤버와 팀" });
     expect(holders()).toHaveLength(1);
-    await press("멤버·팀 추가");
+    await press("멤버나 팀 추가");
     const dialog = await screen.findByRole("dialog");
     // Ada has it already.
     expect(within(dialog).queryByRole("radio", { name: /Ada/ }) === null).toBe(
@@ -510,7 +566,7 @@ test(
     expect(holders()).toHaveLength(1);
 
     // The team's own entry says whom that reaches and who may change it now.
-    await tab("역할 지정");
+    await tab("팀");
     expect(lines().map(({ name }) => name)).toEqual(["Reviewers"]);
     const told = async () => {
       await screen.findByText(
@@ -565,7 +621,7 @@ test(
       }),
     );
     await tab("역할");
-    await press("안 정함", await effect("세션에 글 보내기"));
+    await press("미지정", await effect("세션에 글 보내기"));
     await press("변경 검토");
     const card = within(
       (
@@ -582,7 +638,7 @@ test("where there is no room the picked entry opens over the list and hands the 
   atWidth(400, async () => {
     const user = await setupUser();
     renderAt(page, serve(withDenial));
-    await tab("역할 지정");
+    await tab("멤버");
     const table = await screen.findByRole("table");
     await user.click(within(table).getByRole("button", { name: "Ada" }));
     const sheet = await screen.findByRole("dialog");
@@ -616,7 +672,7 @@ test(
         policy: { ...empty, roles: [role], assignments: [assigned(owner)] },
       }),
     );
-    await tab("역할 지정");
+    await tab("멤버");
     const submit = within(await effect("세션에 글 보내기"));
     const off = submit.getByRole<HTMLButtonElement>("button", { name: "거부" });
     expect(off.disabled).toBe(true);
@@ -656,11 +712,13 @@ test(
         ],
       }),
     );
-    await tab("역할 지정");
+    await tab("멤버");
+    await screen.findByText(/^비활성 멤버가 1명 있습니다/);
     await press("비활성만 보기");
     const table = screen.getByRole("table");
     expect(within(table).queryByText("Ada") === null).toBe(true);
-    within(table).getByRole("row", { name: /Lee.*lee@example\.com.*비활성/ });
+    within(table).getByRole("row", { name: /Lee.*비활성/ });
+    screen.getByText("lee@example.com");
     await press("지정한 역할 삭제");
     const dialog = await screen.findByRole("dialog");
     within(dialog).getByText(/Lee에 지정한 역할을 삭제할까요/);
@@ -684,7 +742,7 @@ test(
         },
       }),
     );
-    await tab("역할 지정");
+    await tab("멤버");
     within(await screen.findByRole("table")).getByText("비활성 멤버나 팀");
   }),
 );
@@ -802,7 +860,7 @@ test(
 );
 
 test(
-  "the list of assignments says who, what and whether they are active, and narrows to people or teams",
+  "each list says who, every role they have and whether they are active, the ones given something first",
   wide(async () => {
     const user = await setupUser();
     const left = { kind: "user", id: LEFT_ID } as const;
@@ -838,48 +896,91 @@ test(
         ],
       }),
     );
-    await tab("역할 지정");
+    await tab("팀");
     await screen.findByRole("table");
     expect(lines().map(({ name, cells }) => [name, ...cells])).toEqual([
-      ["Ada", "ada@example.com", "Quiet, Readers", "거부 2 · 허용 1", "활성"],
-      ["Reviewers", "—", "Quiet", "허용 1", "활성"],
-      ["Lee", "lee@example.com", "—", "—", "비활성"],
+      ["Reviewers", "Quiet", "허용 1"],
     ]);
+    // Nothing inactive among the teams, so nothing to narrow to.
+    expect(screen.queryByRole("combobox") === null).toBe(true);
+    await tab("멤버");
+    expect(lines().map(({ name, cells }) => [name, ...cells])).toEqual([
+      ["Ada", "멤버, Quiet, Readers", "거부 2 · 허용 1"],
+      ["Lee", "—", "—"],
+      ["Olive", "프라이머리 오너", "—"],
+    ]);
+    const table = screen.getByRole("table");
+    expect(within(table).getAllByText("비활성")).toHaveLength(1);
     await press("Lee");
-    expect(lines().map(({ picked }) => picked)).toEqual([null, null, "true"]);
-    const only = screen.getByRole("combobox", { name: "멤버·팀" });
-    await user.selectOptions(only, "team");
-    expect(lines().map(({ name }) => name)).toEqual(["Reviewers"]);
-    await user.selectOptions(only, "user");
-    expect(lines().map(({ name }) => name)).toEqual(["Ada", "Lee"]);
+    expect(lines().map(({ picked }) => picked)).toEqual([null, "true", null]);
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "상태" }),
+      "비활성만",
+    );
+    expect(lines().map(({ name }) => name)).toEqual(["Lee"]);
   }),
 );
 
 test(
-  "someone active loses their denial without a question, and only who has no assignment is offered",
+  "someone active who is left with nothing leaves the policy without a question, and stays in the list",
   wide(async () => {
-    renderAt(page, serve(withDenial));
-    await denyAda();
-    expect(screen.queryByText(/비활성 멤버나 팀이/) === null).toBe(true);
-    await press("멤버·팀 추가");
-    const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog)
-        .getAllByRole("radio")
-        .map((radio) => radio.closest("[data-slot=field]")?.textContent),
-    ).toEqual([
-      expect.stringMatching(/Olive.*olive@example\.com$/),
-      expect.stringMatching(/Reviewers팀$/),
-    ]);
-    await press("취소", dialog);
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog") === null).toBe(true),
+    const role = { id: uuid(), name: "Quiet", permissions: [...deny] };
+    const { api } = renderAt(
+      page,
+      serve({
+        policy: {
+          ...empty,
+          roles: [role],
+          assignments: [assigned(ada, { roles: [role.id] })],
+        },
+      }),
     );
-    await press("지정한 역할 삭제");
-    await screen.findByText(/^역할을 지정한 멤버나 팀이 없습니다/);
+    await tab("멤버");
+    const quiet = await screen.findByRole("checkbox", { name: "Quiet" });
+    expect(
+      screen.queryByRole("button", { name: "지정한 역할 삭제" }) === null,
+    ).toBe(true);
+    await (await setupUser()).click(quiet);
     expect(screen.queryByRole("dialog") === null).toBe(true);
-    // Nothing to look through.
-    expect(screen.queryByRole("searchbox") === null).toBe(true);
+    expect(lines().map(({ name, mark }) => [name, mark])).toEqual([
+      ["Ada", "수정"],
+      ["Olive", undefined],
+    ]);
+    await press("변경 검토");
+    await screen.findByRole("table", { name: "Ada, 삭제" });
+    expect(
+      api.calls.find((c) => c.path.endsWith("/preview"))?.body,
+    ).toMatchObject({ document: { roles: [role], assignments: [] } });
+  }),
+);
+
+test(
+  "someone inactive keeps their row while the last of their roles is taken, and one without a denial is removed at once",
+  wide(async () => {
+    const left = { kind: "user", id: LEFT_ID } as const;
+    const role = { id: uuid(), name: "Quiet", permissions: [] };
+    renderAt(
+      page,
+      serve({
+        policy: {
+          ...empty,
+          roles: [role],
+          assignments: [assigned(left, { roles: [role.id] })],
+        },
+        inactive_targets: [{ target: left, name: "Lee" }],
+      }),
+    );
+    await tab("멤버");
+    await (await setupUser()).click(
+      await screen.findByRole("checkbox", { name: "Quiet" }),
+    );
+    expect(lines().map(({ name }) => name)).toEqual(["Lee", "Ada", "Olive"]);
+    expect(
+      screen.queryByRole("button", { name: "최종 권한 보기" }) === null,
+    ).toBe(true);
+    await press("지정한 역할 삭제");
+    expect(screen.queryByRole("dialog") === null).toBe(true);
+    expect(lines().map(({ name }) => name)).toEqual(["Ada", "Olive"]);
   }),
 );
 
@@ -899,7 +1000,7 @@ test("a member's access says each result with a dot and a word, and where it was
   const results = [
     ["session.submit", "deny", "거부", "failed"],
     ["agent.create", "allow", "허용", "done"],
-    ["session.read", "conditional", "그때 확인", "wait"],
+    ["session.read", "conditional", "조건부", "wait"],
     ["member.manage", "unset", "권한 없음", "idle"],
   ] as const;
   renderAt(
@@ -927,6 +1028,7 @@ test("a member's access says each result with a dot and a word, and where it was
       },
     ),
   );
+  await openMatrix();
   expect(
     (
       await screen.findByText(
@@ -934,7 +1036,7 @@ test("a member's access says each result with a dot and a word, and where it was
       )
     ).closest("details"),
   ).toBeNull();
-  await tab("멤버별 권한");
+  await openAccess();
   for (const [action, , name, dot] of results) {
     const line = await screen.findByRole("row", {
       name: new RegExp(action.replace(".", "\\.")),
@@ -1007,7 +1109,7 @@ test("the primary owner's access names the denials that do not apply and why", a
       },
     ),
   );
-  await tab("멤버별 권한");
+  await openAccess();
   await user.selectOptions(
     await screen.findByRole("combobox", { name: "멤버" }),
     OWNER_ID,
@@ -1044,7 +1146,7 @@ test("access read from another revision is not shown; reading it again shows it"
       },
     ),
   );
-  await tab("멤버별 권한");
+  await openAccess();
   await screen.findByText(/다른 곳에서 권한이나 팀의 사람이 바뀌었습니다/);
   expect(screen.queryByText("agent.create") === null).toBe(true);
   revision = 0;
@@ -1198,18 +1300,18 @@ test(
     const question = () =>
       screen.findByRole("dialog", { name: "저장하지 않고 나갈까요?" });
 
-    await screen.findByRole("tab", { name: "역할 지정" });
+    await screen.findByRole("tab", { name: "멤버" });
     await leave();
     expect(at()).not.toBe(page);
 
     // An import with nothing in it yet has nothing to lose.
     await comeBack();
-    await press("가져오기");
+    await choose("가져오기");
     await leave();
     expect(at()).not.toBe(page);
 
     await comeBack();
-    await press("가져오기");
+    await choose("가져오기");
     await user.type(
       await screen.findByRole("textbox", { name: /JSON/ }),
       "version: 1",
@@ -1241,14 +1343,14 @@ test(
   wide(async () => {
     const user = await setupUser();
     const { api } = renderAt(page, serve());
-    await press("가져오기");
+    await choose("가져오기");
     const dialog = await screen.findByRole("dialog", { name: "가져오기" });
     const policy = {
       ...empty,
       assignments: [assigned(ada, { permissions: [...deny] })],
     };
     await user.upload(
-      within(dialog).getByLabelText("파일 고르기"),
+      within(dialog).getByLabelText("파일 선택"),
       new File([JSON.stringify(policy)], "permissions.json", {
         type: "application/json",
       }),
@@ -1260,13 +1362,12 @@ test(
     await screen.findByRole("table", { name: "Ada, 추가" });
     expect(saves(api)).toHaveLength(0);
     await press("계속 고치기");
-    await tab("역할 지정");
+    await tab("멤버");
     expect(await denied()).toBe("true");
     // An import would replace what is being edited.
-    const off = screen.getByRole<HTMLButtonElement>("button", {
-      name: "가져오기",
-    });
-    expect(off.disabled).toBe(true);
+    await press("내보내기와 가져오기");
+    const off = await screen.findByRole("menuitem", { name: "가져오기" });
+    expect(off.getAttribute("aria-disabled")).toBe("true");
     expect(
       document.getElementById(off.getAttribute("aria-describedby") ?? "")
         ?.textContent,
@@ -1286,10 +1387,10 @@ test("a file the server cannot read as a policy is refused inside the dialog", a
       },
     ),
   );
-  await press("가져오기");
+  await choose("가져오기");
   const dialog = await screen.findByRole("dialog", { name: "가져오기" });
   await user.upload(
-    within(dialog).getByLabelText("파일 고르기"),
+    within(dialog).getByLabelText("파일 선택"),
     new File(["not a policy"], "notes.json", { type: "application/json" }),
   );
   await waitFor(() =>
@@ -1315,7 +1416,7 @@ test("a stale import never sends a replacement", async () => {
       },
     ),
   );
-  await press("가져오기");
+  await choose("가져오기");
   await user.type(
     await screen.findByRole("textbox", { name: /JSON/ }),
     "version: 1",
@@ -1338,7 +1439,7 @@ test("an export that fails says so in the dialog; the format picked is the one a
       },
     ),
   );
-  await press("내보내기");
+  await choose("내보내기");
   const dialog = await screen.findByRole("dialog", { name: "내보내기" });
   await user.click(within(dialog).getByRole("button", { name: "YAML" }));
   await press("내려받기", dialog);
@@ -1355,7 +1456,7 @@ test(
   wide(async () => {
     renderAt(page, serve(withDenial));
     await denyAda();
-    await press("안 정함", await effect("세션에 글 보내기"));
+    await press("미지정", await effect("세션에 글 보내기"));
     await press("변경 검토");
     await screen.findByText("변경이 없습니다.");
     expect(

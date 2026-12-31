@@ -321,7 +321,7 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
   const { t } = useI18n();
   const heads = [
     ...MATRIX_ROLES.map(([, name]) => t(name)),
-    t("permissions.assign"),
+    t("permissions.byRole"),
   ];
   return (
     <SettingsSection
@@ -332,7 +332,7 @@ export function PermissionMatrix({ matrix }: { readonly matrix: Matrix }) {
         label={t("permissions.base")}
         heads={heads}
         kept={MATRIX_ROLES.length}
-        filterLabel={t("permissions.assign")}
+        filterLabel={t("permissions.byRole")}
         filters={[
           ["", t("permissions.actions.all")],
           ["assignable", t("permissions.actions.assignable")],
@@ -404,12 +404,15 @@ function trail(
 /** What the saved policy lets one person do, and why. */
 export function MemberAccess({
   data,
+  personId,
 }: {
   readonly data: WorkspacePermissions;
+  /** Whom to show first. */
+  readonly personId: string;
 }) {
   const { client } = useWerft();
   const { t } = useI18n();
-  const [selected, select] = useState(data.users[0]?.id ?? "");
+  const [selected, select] = useState(personId);
   const person = data.users.find(({ id }) => id === selected) ?? data.users[0];
   const read = useQuery({
     ...memberPermissionsQuery(client, data.revision, person?.id ?? ""),
