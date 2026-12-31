@@ -422,7 +422,7 @@ describe("허용 요청 탭", () => {
     });
     expect(
       within(one).getByText(
-        /^이유는 요청한 사람, 그리고 요청한 에이전트의 관리자와 팀 멤버에게 보입니다\./,
+        /^이유는 요청한 사람, 요청한 에이전트의 관리자와 팀 멤버, 워크스페이스 오너에게 보입니다\./,
       ),
     ).toBeDefined();
     await user.type(within(one).getByLabelText("이유"), "Not this week");
