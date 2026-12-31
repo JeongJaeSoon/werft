@@ -1,0 +1,8 @@
+#### Release that lets people call an agent on GitHub [#github에서-에이전트를-부를-수-있는-릴리스]
+
+Call the GitHub App by name on a PR or an issue, and the agent answers there or takes the work on. There is nothing you must do when you upgrade.
+
+- An App you made before answers a call only once its **Issues** permission is **Read and write** and an owner of the organization has accepted it. Until then everything else works as before. With the events on it moves within seconds, and without them after about a minute. See how to [add the permissions and events to the App](/integrations/github#follow-events).
+- Each call uses the model, and the cost comes out of the agent's monthly budget. For who may ask, see [Call an agent on GitHub](/integrations/github-work#who-may-call). Text written before the upgrade starts nothing.
+- It creates the tables `github_mentions` and `github_mention_reads`. Existing rows are not changed.
+- You can roll back to `vPREVIOUS`. Leave the tables as they are. While rolled back, calls get no answer. Before you roll back, check that all work asked for on GitHub is done. Work that is not done may get no answer there.

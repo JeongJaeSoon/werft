@@ -33,7 +33,7 @@ A capability works only when it is on in two places. An owner turns it on or off
 
 An agent with **Merge PRs** on merges a pull request a person asked for in the conversation, including one that another person or another session opened. It never bypasses GitHub's rulesets (`bypass_rules: false`). How it merges follows the repository's settings on GitHub: a squash unless told otherwise, a merge commit where squashing is off, and a rebase where that is off too. The tool's answer and the receipt say which was used. A PR that changes the settings files of the [secret check](/integrations/github-work#secret-check) is not merged.
 
-In a [turn that goes on by itself](/autonomy/waiting-and-handoffs#opened-reviews), it merges nothing even with **Merge PRs** on, and cannot push the commits of an open pull request into the branch that pull request merges into. To have it merged, a person asks in a message in that conversation. An answer picked with a button under the agent's question does not ask for a merge.
+In a [turn that goes on by itself](/autonomy/waiting-and-handoffs#opened-reviews), it merges nothing even with **Merge PRs** on, and cannot push the commits of an open pull request into the branch that pull request merges into. To have it merged, a person asks in a message in that conversation or by [calling the agent on GitHub](/integrations/github-work#call-on-github). An answer picked with a button under the agent's question does not ask for a merge.
 
 An agent with **Merge PRs** off cannot push the commits of an open pull request into the branch that pull request merges into either. To also stop the same content from going there as a new commit, protect that branch with [GitHub's rules](#default-branch-protection).
 
@@ -160,7 +160,7 @@ Configure a push webhook to detect updates in App-installed skill repositories w
 
 #### Hear of an agent's PRs right away [#follow-events]
 
-When a review comes in or CI fails on a PR an agent opened, [its session goes on to fix it](/autonomy/waiting-and-handoffs#opened-reviews). Without these events, Werft reads GitHub about once a minute and goes on from there. With them, it goes on within seconds.
+When a review comes in or CI fails on a PR an agent opened, [its session goes on to fix it](/autonomy/waiting-and-handoffs#opened-reviews). Without these events, Werft reads GitHub about once a minute and goes on from there. With them, it goes on within seconds. Text that [calls an agent on GitHub](/integrations/github-work#call-on-github) arrives by the same events. Reading and answering it takes **Issues** on **Read and write**: before that, a call gets no answer.
 
 An App made with **Create a GitHub App** in the console has them from the start. An App made before does not get them by itself. When something is missing, the App's row under **App integrations > GitHub** names it, with an **Add on GitHub** link. The App's owner adds it on GitHub.
 

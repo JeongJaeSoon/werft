@@ -1,0 +1,8 @@
+#### GitHub에서 에이전트를 부를 수 있는 릴리스
+
+PR과 issue에서 GitHub App의 이름을 부르면 에이전트가 그 자리에서 답하거나 일을 맡는다. 올릴 때 꼭 할 일은 없다.
+
+- 이미 만든 App은 **Issues** 권한을 **Read and write**로 바꾸고 조직의 오너가 받아들여야 불렀을 때 답한다. 그 전에도 다른 일은 전과 같다. 이벤트를 켜면 몇 초 안에, 켜지 않으면 1분쯤 뒤에 움직인다. 바꾸는 법은 [App에 권한과 이벤트 더하기](/integrations/github#follow-events)에 있다.
+- 부를 때마다 모델을 쓰고, 그 비용은 에이전트의 월 예산에서 나간다. 누가 시킬 수 있는지는 [GitHub에서 부르기](/integrations/github-work#who-may-call)를 본다. 올리기 전에 적힌 글에는 움직이지 않는다.
+- 표 `github_mentions`와 `github_mention_reads`를 새로 만든다. 있는 행은 고치지 않는다.
+- `vPREVIOUS`로 되돌릴 수 있다. 표는 그대로 둔다. 되돌린 동안에는 불러도 답하지 않는다. 되돌리기 전에 GitHub에서 부른 일이 모두 끝났는지 본다. 끝나지 않은 일의 답은 달리지 않을 수 있다.

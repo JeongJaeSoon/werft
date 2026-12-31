@@ -33,7 +33,7 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 
 **PR のマージ** がオンのエージェントは、人がその会話で頼んだ PR をマージする。ほかの人やほかのセッションが開いた PR も対象である。GitHub の ruleset は回避しない（`bypass_rules: false`）。マージの方式は GitHub のリポジトリ設定に従う。指定がなければ squash、squash がオフなら merge commit、それもオフなら rebase を使う。どの方式でマージしたかは、ツールの答えと receipt に残る。[シークレットの検査](/integrations/github-work#secret-check)の設定ファイルを変える PR はマージしない。
 
-[自動で続けるターン](/autonomy/waiting-and-handoffs#opened-reviews)では、**PR のマージ** がオンでもマージせず、開いている PR の commit をその PR のマージ先のブランチに push することもできない。マージするには、人がその会話に文章で頼む。エージェントの質問にボタンで選んだ答えは、マージの依頼ではない。
+[自動で続けるターン](/autonomy/waiting-and-handoffs#opened-reviews)では、**PR のマージ** がオンでもマージせず、開いている PR の commit をその PR のマージ先のブランチに push することもできない。マージするには、人がその会話に文章で頼むか、[GitHub でエージェントを呼んで](/integrations/github-work#call-on-github)頼む。エージェントの質問にボタンで選んだ答えは、マージの依頼ではない。
 
 **PR のマージ** がオフのエージェントは、開いている PR の commit を、その PR のマージ先のブランチに push することもできない。内容だけを写して新しい commit として push することまで止めるには、そのブランチを [GitHub のルール](#default-branch-protection)で守る。
 
@@ -160,7 +160,7 @@ App インストールで読むスキルリポジトリの更新を数秒以内�
 
 #### エージェントが開いた PR の知らせをすぐに受け取る [#follow-events]
 
-エージェントが開いた PR に[レビューが付くか CI が失敗すると、そのセッションが続けて直す](/autonomy/waiting-and-handoffs#opened-reviews)。この通知がなくても、Werft が約 1 分ごとに GitHub を読んで続ける。通知があれば数秒以内に続ける。
+エージェントが開いた PR に[レビューが付くか CI が失敗すると、そのセッションが続けて直す](/autonomy/waiting-and-handoffs#opened-reviews)。この通知がなくても、Werft が約 1 分ごとに GitHub を読んで続ける。通知があれば数秒以内に続ける。[GitHub でエージェントを呼んだ文](/integrations/github-work#call-on-github)も同じイベントですぐに受け取る。呼んだ文を読んで答えるには **Issues** が **Read and write** である必要があり、それまでは呼んでも答えない。
 
 コンソールの **GitHub App を作成** で新しく作った App には最初から入っている。以前に作った App には自動では追加されない。足りないものがあれば、**アプリ連携 > GitHub** の App の行に名前と **GitHub で追加** のリンクが表示される。App の所有者が GitHub で追加する。
 

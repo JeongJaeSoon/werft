@@ -33,7 +33,7 @@ Werft는 저장소 자격 증명을 worker에 넘기지 않는다. clone은 work
 
 **PR 병합**을 켠 에이전트는 사람이 그 대화에서 부탁한 PR을 병합한다. 다른 사람이나 다른 세션이 연 PR도 된다. GitHub의 ruleset은 우회하지 않는다(`bypass_rules: false`). 병합 방식은 GitHub의 저장소 설정을 따른다. 방식을 말하지 않으면 squash로 하고, squash가 꺼져 있으면 merge commit, 그것도 꺼져 있으면 rebase로 한다. 어느 방식으로 병합했는지는 도구의 답과 receipt에 남는다. [비밀 값 검사](/integrations/github-work#secret-check)의 설정 파일을 바꾸는 PR은 병합하지 않는다.
 
-[스스로 이어 가는 턴](/autonomy/waiting-and-handoffs#opened-reviews)에서는 **PR 병합**이 켜져 있어도 병합하지 않고, 열린 PR의 commit을 그 PR이 병합될 브랜치에 push하지도 못한다. 병합하려면 사람이 그 대화에 글로 부탁한다. 에이전트의 질문에 단추로 고른 답은 병합 부탁이 아니다.
+[스스로 이어 가는 턴](/autonomy/waiting-and-handoffs#opened-reviews)에서는 **PR 병합**이 켜져 있어도 병합하지 않고, 열린 PR의 commit을 그 PR이 병합될 브랜치에 push하지도 못한다. 병합하려면 사람이 그 대화에 글로 부탁하거나 [GitHub에서 에이전트를 불러](/integrations/github-work#call-on-github) 부탁한다. 에이전트의 질문에 단추로 고른 답은 병합 부탁이 아니다.
 
 **PR 병합**이 꺼진 에이전트는 열린 PR의 commit을 그 PR이 병합될 브랜치에 push하지도 못한다. 내용만 옮겨 새 commit으로 올리는 것까지 막으려면 그 브랜치를 [GitHub의 규칙](#default-branch-protection)으로 지킨다.
 
@@ -158,7 +158,7 @@ App 설치로 읽는 스킬 저장소의 변경을 몇 초 안에 감지하려�
 
 #### 에이전트가 연 PR의 소식을 바로 받기 [#follow-events]
 
-에이전트가 연 PR에 [리뷰가 달리거나 CI가 실패하면 그 세션이 이어서 고친다](/autonomy/waiting-and-handoffs#opened-reviews). 이 알림을 켜지 않아도 Werft가 1분쯤마다 GitHub를 읽어 이어 간다. 켜면 몇 초 안에 이어 간다.
+에이전트가 연 PR에 [리뷰가 달리거나 CI가 실패하면 그 세션이 이어서 고친다](/autonomy/waiting-and-handoffs#opened-reviews). 이 알림을 켜지 않아도 Werft가 1분쯤마다 GitHub를 읽어 이어 간다. 켜면 몇 초 안에 이어 간다. [GitHub에서 에이전트를 부른 글](/integrations/github-work#call-on-github)도 같은 이벤트로 바로 받는다. 부른 글을 읽고 답하려면 **Issues**가 **Read and write**여야 하고, 그 전에는 불러도 답하지 않는다.
 
 콘솔의 **GitHub App 만들기**로 새로 만든 App에는 처음부터 들어 있다. 전에 만든 App에는 저절로 더해지지 않는다. 빠진 것이 있으면 **앱 연동 > GitHub**의 App 행에 이름과 **GitHub에서 더하기** 링크가 보인다. App 주인이 GitHub에서 더한다.
 
