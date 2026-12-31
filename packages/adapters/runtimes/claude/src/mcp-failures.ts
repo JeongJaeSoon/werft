@@ -43,10 +43,11 @@ export class McpHttpError extends StreamableHTTPError {
   }
 }
 
-/** A call whose HTTP answer never came: not sent, cut, or waited out. */
-export class McpNoAnswer extends Error {}
+/** A call whose HTTP answer never came, as the SDK says it of a connection. */
+export const noAnswer = () =>
+  new McpError(ErrorCode.ConnectionClosed, "Connection closed");
 
-// The SDK's own errors for the same. A server's error may have these codes
+// The SDK's own errors for no answer. A server's error may have these codes
 // too, with words of the server's.
 const OWN_NO_ANSWER = new Map<number, readonly string[]>([
   [
@@ -56,11 +57,10 @@ const OWN_NO_ANSWER = new Map<number, readonly string[]>([
   [ErrorCode.ConnectionClosed, ["Connection closed", "Request was cancelled"]],
 ]);
 const isNoAnswer = (error: unknown) =>
-  error instanceof McpNoAnswer ||
-  (error instanceof McpError &&
-    OWN_NO_ANSWER.get(error.code)?.some(
-      (words) => error.message === `MCP error ${error.code}: ${words}`,
-    ) === true);
+  error instanceof McpError &&
+  OWN_NO_ANSWER.get(error.code)?.some(
+    (words) => error.message === `MCP error ${error.code}: ${words}`,
+  ) === true;
 
 /**
  * `fetch` for the SDK's transport, which reads a JSON-RPC error only from a
@@ -71,8 +71,8 @@ export async function fetchReadingRefusals(
   url: string | URL,
   init?: RequestInit,
 ): Promise<Response> {
-  const response = await fetch(url, init).catch((error: unknown) => {
-    throw new McpNoAnswer(messageOf(error), { cause: error });
+  const response = await fetch(url, init).catch(() => {
+    throw noAnswer();
   });
   // The SDK reads the status of its other requests by itself.
   if (response.ok || init?.method !== "POST") return response;
