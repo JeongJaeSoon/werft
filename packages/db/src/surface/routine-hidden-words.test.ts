@@ -525,6 +525,26 @@ describe("[보안] a routine's name", () => {
     expect((await kept(two.id)).name).toBe(`${inName} 요약`);
   });
 
+  test("with a part hidden from whoever wrote it last stays so to them when another saves the instructions, and theirs alike", async () => {
+    const { id } = await made(
+      `고객 ${customer()} 현황`,
+      "writer",
+      `${customer()} 현황`,
+    );
+    await edit("editor", id, (shown) => `${shown} 정리`, {
+      name: `${MARK} 모음`,
+    });
+    await edit("owner", id, () => "다시", { drop_hidden: true });
+    expect((await read(as("editor"), id)).name).toBe(`${MARK} 모음`);
+
+    const other = await made(`고객 ${customer()} 현황`);
+    await edit("editor", other.id, (shown) => `${shown} 정리`);
+    await edit("owner", other.id, (shown) => shown, { name: "새 이름" });
+    expect((await read(as("editor"), other.id)).instructions).toBe(
+      `고객 ${MARK} 현황 정리`,
+    );
+  });
+
   test("saved with the instructions alone is neither read nor lost", async () => {
     const { id } = await named(`${customer()} 현황`);
     const before = (await kept(id)).name;
