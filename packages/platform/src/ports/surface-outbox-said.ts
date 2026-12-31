@@ -3,6 +3,7 @@ import {
   slackEveryoneSaid,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { SurfaceRoutineCard } from "../surface/ports/routine-card.ts";
 import type {
   SURFACE_OUTBOX_KIND_TABLE,
   SurfaceOutboxBody,
@@ -34,6 +35,8 @@ export type SurfaceOutboxPresses = {
    * [Ask to allow] asks for, and the agent's reason as the card shows it.
    */
   address_ask?: { host: string; port: number; why: string };
+  /** On a `routine_notice`: the routine's card it draws. */
+  routine_card?: SurfaceRoutineCard;
 };
 
 type KindLooking<L extends "answer" | "notice"> = {

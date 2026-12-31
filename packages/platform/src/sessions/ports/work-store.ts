@@ -100,11 +100,15 @@ export interface WorkReadStore {
   callingTurn(call: { sessionId: string; attemptId: string }): Promise<{
     workspaceId: string;
     agentId: string;
+    /** The turn's place among its session's. */
+    sequence: number;
     audiences: MemoryAudience[];
     /** Those of them who read it anywhere but in the session itself. */
     elsewhere: MemoryAudience[];
     /** The people whose requests it runs; none of a run no person asked for. */
     askers: string[];
+    /** A person's own new message started it. */
+    spoken: boolean;
     /** Another agent handed the session its work. */
     handed: boolean;
   } | null>;
@@ -122,6 +126,15 @@ export interface WorkReadStore {
   keepForSession(
     call: { sessionId: string; attemptId: string },
     works: readonly ToldWork[],
+  ): Promise<boolean>;
+  /**
+   * Keeps that the same turn's session is told what is known in `channels`
+   * alone, null when which is not known, and of `closed`: routines no guest is
+   * to know of. False once the turn has ended.
+   */
+  tellOfRoutines(
+    call: { sessionId: string; attemptId: string },
+    told: { channels: readonly string[] | null; closed: readonly string[] },
   ): Promise<boolean>;
   /**
    * What the turn the attempt runs would save is not, for what its session

@@ -136,6 +136,7 @@ export const PERSON_COLUMNS: Record<string, Record<string, OnDeparture>> = {
   push_intents: { actor: "record" },
   push_requests: { requested_by: "record", decided_by: "record" },
   receipts: { actor: "record" },
+  routine_cards: { decided_by_user_id: "record" },
   routine_proposals: { started_by_user_id: "record" },
   // What they asked for by it ends as their turn does.
   routine_runs: { continued_by_user_id: "record" },

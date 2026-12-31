@@ -54,6 +54,7 @@ import {
   personWaitsOnTurn,
   requesterRootOf,
   resultTextOf,
+  sessionHidingOf,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { agentWaits } from "./schema.ts";
@@ -288,6 +289,10 @@ export function armingWith(db: Database, parts: WaitArmParts) {
       );
     if (agent === undefined || turn === undefined || !turn.attemptId) {
       return refused("no_turn");
+    }
+    // Hiding a session turns off what it waits for, as a person's cancel does.
+    if ((await sessionHidingOf(tx, sessionId)) !== null) {
+      return refused("turned_off");
     }
     if (givenUpContext(agent, turn.sequence)) return refused("restarted");
     const outsider = await requestersRefused(tx, {

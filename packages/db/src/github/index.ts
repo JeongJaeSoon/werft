@@ -28,6 +28,7 @@ export {
   lockWork,
   settleWork,
   turnRepliesOff,
+  turnSessionRepliesOff,
   updateWork,
   type WorkedPullRequest,
   webhookTells,

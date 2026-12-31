@@ -3,6 +3,7 @@ import { TALK_RECORD_TOOL } from "@werft-ai/contracts";
 import {
   FOLLOW_UP_WAKING,
   givingToolDefinitions,
+  personTurnToolDefinitions,
   type QueuedConversationTurn,
 } from "@werft-ai/platform";
 import {
@@ -348,15 +349,13 @@ describe("a mention's conversation turn", () => {
       wait,
       wait,
     ]);
-    const work = ["scheduled_work"];
-    expect(queuedTurns.map((turn) => turn.scheduled_work_tools)).toEqual([
-      work,
-      work,
-      work,
-    ]);
-    // Refused there too where it may not, with why.
-    const handing = givingToolDefinitions().map(({ name }) => name);
-    expect(handing.length).toBeGreaterThan(0);
+    // Each is refused where it may not, with why.
+    const handing = [
+      ...givingToolDefinitions(),
+      ...personTurnToolDefinitions(),
+    ].map(({ name }) => name);
+    expect(handing).toContain("scheduled_work");
+    expect(handing).toContain("stop_work");
     expect(
       queuedTurns.map((turn) => turn.handoff_tools?.map(({ name }) => name)),
     ).toEqual([handing, handing, [...handing, TALK_RECORD_TOOL]]);

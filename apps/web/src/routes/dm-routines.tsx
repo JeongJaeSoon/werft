@@ -29,7 +29,7 @@ import {
 } from "../components/screen-write.ts";
 import { useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { RUN_REASON } from "./agent-detail/routine-detail.tsx";
+import { RUN_REASON } from "./agent-detail/routine-run-reasons.ts";
 import { routineRefusal, scheduleText } from "./agent-detail/routines.tsx";
 
 const PAUSED_WHY = {

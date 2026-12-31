@@ -121,6 +121,7 @@ import {
   accountsAsked,
   ClosedRequests,
   cutTurnAsks,
+  noContinueWords,
   StandingNotices,
 } from "./session-notices.tsx";
 import {
@@ -578,16 +579,19 @@ export function SessionDetail({
       : undefined;
   // Whoever goes on from it asks for its words as their own: whose they were
   // is to be seen first.
-  const goesOnFrom =
+  const cutLast =
     cutOff &&
     lostTurnId !== null &&
-    last?.created_by?.display_name &&
+    last !== undefined &&
     detail.admission_state === "active" &&
     unavailable?.send === undefined &&
     cutTurnAsks(last)
       ? last
       : undefined;
-  const asksReader = goesOnFrom !== undefined || accounts.length > 0;
+  const stays = cutLast && noContinueWords(cutLast, detail);
+  const goesOnFrom = stays === null ? cutLast : undefined;
+  const cutShown = stays === undefined ? undefined : cutLast;
+  const asksReader = cutShown !== undefined || accounts.length > 0;
   const atBox = foot === "composer" && !saveNoted;
   // An answered request stays in sight until its answer settles.
   const requested = requests.length > 0 || answering.has(id);
@@ -823,7 +827,7 @@ export function SessionDetail({
                         isCutOffTurnReason(turn.terminal_reason),
                     )
                     .at(-1)?.turn_id
-                : goesOnFrom?.turn_id
+                : cutShown?.turn_id
             }
             budgetZeroSaid={budgetZeroSaid}
             standing={t(`sessions.status.${state}`)}
@@ -933,8 +937,9 @@ export function SessionDetail({
           onKeyDown={requestKeys}
         >
           <StandingNotices
-            cut={goesOnFrom}
+            cut={cutShown}
             goOn={continueTurn({ answers: true })}
+            stays={stays ? t(stays) : null}
             accounts={accounts}
             alone={share.data?.scope === "private"}
             joined={atBox && !requested}

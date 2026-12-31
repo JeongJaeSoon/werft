@@ -23,7 +23,11 @@ import {
   waitMoveAllowed,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { turnRepliesOff, type WorkedPullRequest } from "../github/index.ts";
+import {
+  turnRepliesOff,
+  turnSessionRepliesOff,
+  type WorkedPullRequest,
+} from "../github/index.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -614,8 +618,9 @@ export async function dropOpenEvent(
 }
 
 /**
- * Takes back every open wait of the sessions and topics, as a person does:
- * an owner hid them, and bringing them back starts none again.
+ * Takes back every open wait of the sessions and topics, as a person does, and
+ * has none go on with its pull requests by itself: an owner hid them, and
+ * bringing them back starts none again.
  */
 export async function cancelWaitsOf(
   tx: Database,
@@ -635,6 +640,7 @@ export async function cancelWaitsOf(
     await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
     await cancelWait(tx, workspaceId, id, "person", now);
   }
+  await turnSessionRepliesOff(tx, of.sessionIds, now);
 }
 
 /** Takes back every open wait of a session a person stopped; how many. */

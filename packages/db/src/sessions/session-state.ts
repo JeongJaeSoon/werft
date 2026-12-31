@@ -454,6 +454,7 @@ export const SESSION_TABLE_ITEM = {
   queue_messages: "waiting_input",
   receipts: "audit",
   retired_catalog_mcp_notices: "lifecycle",
+  routine_cards: "asks",
   routine_runs: "history",
   session_achievements: "history",
   session_carried_turns: ["conversation", "sources", "origin"],

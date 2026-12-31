@@ -29,6 +29,8 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
   cancelWait: { agents: ["wait.agent_id"] },
   answerPendingRequest: { agents: ["approval.answered_by.agent_id"] },
   pauseRoutine: { agents: ["routine.agent_id"] },
+  listRoutineCards: { agents: ["items.*.agent_id"] },
+  pressRoutineCard: { agents: ["card.agent_id"] },
   listSkills: { agents: ["items.*.agents.*"] },
   listWorkspaceMcpServers: { agents: ["items.*.agents.*"] },
   listGitHubRepositories: { agents: ["catalog.*.agents.*"] },
