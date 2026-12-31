@@ -792,7 +792,7 @@ describe("승인 대기 화면", () => {
     });
   });
 
-  test("승인이 자동 검사에 거절되면 고정 규칙 검사에 '걸린 규칙이 없습니다'를 말하지 않고 걸린 규칙을 보인다", async () => {
+  test("승인이 보안 스캔에 거절되면 고정 규칙 검사에 '걸린 규칙이 없습니다'를 말하지 않고 걸린 규칙을 보인다", async () => {
     renderAt(
       `/settings/workspace/skills/release-notes/versions/${pending.id}`,
       {
@@ -876,7 +876,7 @@ describe("업로드 거절", () => {
     );
   });
 
-  test("자동 검사가 거절한 파일은 걸린 규칙 이름과 함께 세 언어로 말하고 영어 원문은 보이지 않는다", () => {
+  test("보안 스캔이 거절한 파일은 걸린 규칙 이름과 함께 세 언어로 말하고 영어 원문은 보이지 않는다", () => {
     const issues = [
       { path: "notes.txt:12", code: "secret" },
       { path: "SKILL.md", code: "hidden_override" },
@@ -904,7 +904,7 @@ describe("업로드 거절", () => {
     );
   });
 
-  test("자동 검사가 답하지 않은 거절은 아무것도 바뀌지 않았다고 말한다", () => {
+  test("보안 스캔이 답하지 않은 거절은 아무것도 바뀌지 않았다고 말한다", () => {
     const text = (locale: "ko" | "en" | "ja") =>
       skillRefusalText(
         (key, vars) => translate(locale, key, vars),
@@ -914,13 +914,13 @@ describe("업로드 거절", () => {
         "owner",
       );
     expect(text("ko")).toBe(
-      "자동 검사가 응답하지 않아 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 시도하세요.",
+      "보안 스캔이 응답하지 않아 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 시도하세요.",
     );
     expect(text("en")).toBe(
-      "The automatic check did not answer, so nothing changed. Try again in a moment.",
+      "The security scan did not answer, so nothing changed. Try again in a moment.",
     );
     expect(text("ja")).toBe(
-      "自動検査が応答しなかったため、何も変わっていません。しばらくしてからもう一度お試しください。",
+      "セキュリティスキャンが応答しなかったため、何も変わっていません。しばらくしてからもう一度お試しください。",
     );
   });
 
@@ -1289,7 +1289,7 @@ describe("저장소 스킬", () => {
     ).toBe(true);
   });
 
-  test("승인된 버전 화면은 거절만 두고, 자동 검사가 알린 변화는 저장소 화면에서 본다고 말한다", async () => {
+  test("승인된 버전 화면은 거절만 두고, 보안 스캔이 알린 변화는 저장소 화면에서 본다고 말한다", async () => {
     const current = version(1, {
       name: "triage",
       source: "github",
@@ -1304,7 +1304,7 @@ describe("저장소 스킬", () => {
     });
     expect(
       await screen.findByText(
-        "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
+        "저장소 스킬의 버전입니다. 보안 스캔이 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
       ),
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
@@ -1480,7 +1480,7 @@ describe("저장소 스킬", () => {
     expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
   });
 
-  test("대기 중인 저장소 스킬 버전은 판 화면에서 승인하지 않고, 자동 검사 결과와 함께 저장소 화면에서 승인한다고 말한다", async () => {
+  test("대기 중인 저장소 스킬 버전은 판 화면에서 승인하지 않고, 보안 스캔 결과와 함께 저장소 화면에서 승인한다고 말한다", async () => {
     const waiting = version(2, {
       name: "triage",
       source: "github",
@@ -1499,7 +1499,7 @@ describe("저장소 스킬", () => {
     expect(await screen.findByRole("button", { name: "거절" })).toBeDefined();
     expect(
       screen.getByText(
-        "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
+        "저장소 스킬의 버전입니다. 보안 스캔이 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
       ),
     ).toBeDefined();
     await expect(

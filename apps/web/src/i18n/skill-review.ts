@@ -1,14 +1,14 @@
 export const skillReviewKo = {
   "skills.repoSkill.title": "스킬 저장소",
   "skills.repoSkill.description":
-    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 저장소 확인에서 자동 검사를 통과한 새 버전은 오너가 승인해야 현재 버전이 됩니다. 켜고 끄기와 지금 확인, 승인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
+    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 저장소 확인에서 보안 스캔을 통과한 새 버전은 오너가 승인해야 현재 버전이 됩니다. 켜고 끄기와 지금 확인, 승인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
   "skills.repoSkill.repository": "저장소",
   "skills.repoSkill.path": "디렉터리",
   "skills.repoSkill.open": "저장소 화면 열기",
   "skills.workspace.repositorySkill":
     "저장소 스킬은 워크스페이스 범위에 지정하지 않습니다. 에이전트의 스킬 화면에서 에이전트마다 지정합니다.",
   "skills.reviewPage.repositorySkill":
-    "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
+    "저장소 스킬의 버전입니다. 보안 스캔이 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
   "skills.review.pending": "승인 대기",
   "skills.review.approved": "승인됨",
   "skills.review.rejected": "거절됨",
@@ -112,7 +112,7 @@ export const skillReviewKo = {
   "skills.refused.ref_not_found": "저장소에서 그 ref를 찾지 못했습니다.",
   "skills.refused.github_unreachable": "GitHub에 닿지 못했습니다.",
   "skills.refused.gate_unavailable":
-    "자동 검사가 응답하지 않아 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 시도하세요.",
+    "보안 스캔이 응답하지 않아 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 시도하세요.",
   "skills.refused.github_rejected": "GitHub가 App의 요청을 거절했습니다.",
   "skills.refused.not_approved": "승인된 버전만 지정할 수 있습니다.",
   "skills.refused.version_not_approved": "승인된 버전만 지정할 수 있습니다.",
@@ -125,14 +125,14 @@ export const skillReviewKo = {
 export const skillReviewEn = {
   "skills.repoSkill.title": "Skill repository",
   "skills.repoSkill.description":
-    "This skill is a directory of a registered GitHub skill repository. A new version that passed the automatic check when the repository was checked becomes the current version once an owner approves it. Switch it on or off, check it and approve it on the repository page; to reject the current version, open it in the version history.",
+    "This skill is a directory of a registered GitHub skill repository. A new version that passed the security scan when the repository was checked becomes the current version once an owner approves it. Switch it on or off, check it and approve it on the repository page; to reject the current version, open it in the version history.",
   "skills.repoSkill.repository": "Repository",
   "skills.repoSkill.path": "Directory",
   "skills.repoSkill.open": "Open the repository page",
   "skills.workspace.repositorySkill":
     "A repository skill is not attached at the workspace scope. Attach it to each agent on its Skills page.",
   "skills.reviewPage.repositorySkill":
-    "A repository skill's version. It is approved under Awaiting approval on the repository page, with what the automatic check pointed out.",
+    "A repository skill's version. It is approved under Awaiting approval on the repository page, with what the security scan pointed out.",
   "skills.review.pending": "Awaiting review",
   "skills.review.approved": "Approved",
   "skills.review.rejected": "Rejected",
@@ -237,7 +237,7 @@ export const skillReviewEn = {
   "skills.refused.ref_not_found": "The ref was not found in the repository.",
   "skills.refused.github_unreachable": "GitHub could not be reached.",
   "skills.refused.gate_unavailable":
-    "The automatic check did not answer, so nothing changed. Try again in a moment.",
+    "The security scan did not answer, so nothing changed. Try again in a moment.",
   "skills.refused.github_rejected": "GitHub refused the App's request.",
   "skills.refused.not_approved": "Only an approved version can be attached.",
   "skills.refused.version_not_approved":
@@ -251,14 +251,14 @@ export const skillReviewEn = {
 export const skillReviewJa = {
   "skills.repoSkill.title": "スキルリポジトリ",
   "skills.repoSkill.description":
-    "このスキルは登録した GitHub スキルリポジトリの 1 つのディレクトリです。リポジトリの確認で自動検査を通過した新しいバージョンは、オーナーが承認すると現在のバージョンになります。オン・オフと今すぐ確認、承認はリポジトリの画面で行い、現在のバージョンを却下するにはバージョン履歴からそのバージョンを開きます。",
+    "このスキルは登録した GitHub スキルリポジトリの 1 つのディレクトリです。リポジトリの確認でセキュリティスキャンに合格した新しいバージョンは、オーナーが承認すると現在のバージョンになります。オン・オフと今すぐ確認、承認はリポジトリの画面で行い、現在のバージョンを却下するにはバージョン履歴からそのバージョンを開きます。",
   "skills.repoSkill.repository": "リポジトリ",
   "skills.repoSkill.path": "ディレクトリ",
   "skills.repoSkill.open": "リポジトリの画面を開く",
   "skills.workspace.repositorySkill":
     "リポジトリのスキルはワークスペースの範囲には指定しません。エージェントのスキル画面でエージェントごとに指定します。",
   "skills.reviewPage.repositorySkill":
-    "リポジトリのスキルのバージョンです。自動検査が知らせた変化を見て承認するのは、リポジトリの画面の承認待ちです。",
+    "リポジトリのスキルのバージョンです。セキュリティスキャンが知らせた変化を見て承認するのは、リポジトリの画面の承認待ちです。",
   "skills.review.pending": "承認待ち",
   "skills.review.approved": "承認済み",
   "skills.review.rejected": "却下",
@@ -363,7 +363,7 @@ export const skillReviewJa = {
     "リポジトリにその ref が見つかりませんでした。",
   "skills.refused.github_unreachable": "GitHub に届きませんでした。",
   "skills.refused.gate_unavailable":
-    "自動検査が応答しなかったため、何も変わっていません。しばらくしてからもう一度お試しください。",
+    "セキュリティスキャンが応答しなかったため、何も変わっていません。しばらくしてからもう一度お試しください。",
   "skills.refused.github_rejected":
     "GitHub が App のリクエストを拒否しました。",
   "skills.refused.not_approved": "承認済みのバージョンのみ指定できます。",
