@@ -181,8 +181,9 @@ export function createInstallationConfigAdmin(deps: {
       caller: Caller,
       body: UpdateInstallationConfigRequest,
     ): Promise<UpdateInstallationConfigResponse> {
+      const { expected_packages_redirect_hosts: read, ...changes } = body;
       const values = Object.fromEntries(
-        Object.entries(body).filter(([, value]) => value !== undefined),
+        Object.entries(changes).filter(([, value]) => value !== undefined),
       );
       const audit = await requireSignInAdmin(
         deps.authorization,
@@ -201,7 +202,11 @@ export function createInstallationConfigAdmin(deps: {
         changed,
         redirectOverlaps: hosts = [],
         unknownTimeZone,
-      } = await deps.store.setValues({ values, audit });
+      } = await deps.store.setValues({
+        values,
+        audit,
+        seenRedirectHosts: { read },
+      });
       if (unknownTimeZone !== undefined) {
         const message = `The database does not know the time zone ${unknownTimeZone}; choose another IANA time zone name`;
         throw new SessionServiceError("BAD_REQUEST", message, undefined, {

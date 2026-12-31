@@ -3,6 +3,8 @@ import { type BudgetTimeZoneChange, parseRequestId } from "@werft-ai/contracts";
 import {
   addedRedirectHostOverlaps,
   installationConfigActions,
+  requireSeen,
+  type Seen,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { inArray, sql } from "drizzle-orm";
@@ -51,6 +53,12 @@ export interface InstallationConfigStore {
   setValues(input: {
     values: Record<string, unknown>;
     audit: InstallationConfigAudit;
+    /**
+     * The package download hosts `values` replaces, as its sender read them: a
+     * change of others is refused (`requireSeen`). Left out, nothing is
+     * compared.
+     */
+    seenRedirectHosts?: Seen<string[]>;
   }): Promise<{
     changed: boolean;
     redirectOverlaps?: string[];
@@ -114,7 +122,7 @@ export function createPostgresInstallationConfigStore(
 
     budgetTimeZoneChange: () => pendingBudgetTimeZoneChange(db),
 
-    setValues({ values, audit }) {
+    setValues({ values, audit, seenRedirectHosts }) {
       const keys = Object.keys(values).sort();
       if (keys.length === 0) return Promise.resolve({ changed: false });
       return db.transaction(async (tx) => {
@@ -142,10 +150,13 @@ export function createPostgresInstallationConfigStore(
         // Read under the lock a destination add takes too, so the allowed
         // addresses cannot change between this check and the write.
         if (keys.includes(PACKAGES_REDIRECT_HOSTS_KEY)) {
-          const before = stored.get(PACKAGES_REDIRECT_HOSTS_KEY);
+          const row = stored.get(PACKAGES_REDIRECT_HOSTS_KEY);
+          const before = Array.isArray(row) ? (row as string[]) : [];
+          const after = values[PACKAGES_REDIRECT_HOSTS_KEY] as string[];
+          if (seenRedirectHosts) requireSeen(before, after, seenRedirectHosts);
           const redirectOverlaps = addedRedirectHostOverlaps(
-            Array.isArray(before) ? (before as string[]) : [],
-            values[PACKAGES_REDIRECT_HOSTS_KEY] as string[],
+            before,
+            after,
             await allowedEgressAddresses(tx),
           );
           if (redirectOverlaps.length > 0) {

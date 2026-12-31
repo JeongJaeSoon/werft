@@ -142,7 +142,7 @@ const REASONS = [
 const ENDPOINT_REASONS = ["address_not_allowed", "url_insecure"] as const;
 
 /** The words for a refused settings write: the server's reason first. */
-function settingsRefusal(
+export function settingsRefusal(
   t: Translate,
   error: ApiError,
   kind: SettingsKind,

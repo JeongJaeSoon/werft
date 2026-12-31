@@ -85,13 +85,20 @@ export function RoutineDigestSetting({
     );
   }
   if (read.data === undefined) return null;
-  const digest: Digest = save.isPending ? save.variables : read.data;
+  const stored = read.data;
+  const digest: Digest = save.isPending
+    ? { ...stored, ...save.variables }
+    : stored;
   const zone =
     digest.time_zone === null || !digest.enabled
       ? (mostUsed(zones) ?? digest.time_zone ?? browserZone())
       : digest.time_zone;
-  const change = (over: Partial<Digest>) => {
-    if (!save.isPending) save.mutate({ ...digest, ...over, time_zone: zone });
+  const change = (over: DigestRequest) => {
+    if (save.isPending) return;
+    save.mutate({
+      ...over,
+      ...(zone === stored.time_zone ? {} : { time_zone: zone }),
+    });
   };
   const hour = (
     which: "starts_at" | "ends_at",

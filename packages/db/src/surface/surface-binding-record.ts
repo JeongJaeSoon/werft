@@ -33,9 +33,13 @@ export const savedOver = {
   surfaceKind: surfaceBindings.surfaceKind,
   mode: surfaceBindings.mode,
   listen: surfaceBindings.listen,
+  m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
+  reportMode: surfaceBindings.reportMode,
+  agentAccount: surfaceBindings.agentAccount,
   home: surfaceBindings.home,
   ceilingActions: surfaceBindings.ceilingActions,
   ceilingDisclosure: surfaceBindings.ceilingDisclosure,
+  revision: surfaceBindings.revision,
   emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
   emergencyStopReason: surfaceBindings.emergencyStopReason,
@@ -51,6 +55,48 @@ type Settings = Pick<SetInput, "mode" | "home" | "ceiling">;
 export type SaveInput = Omit<SetInput, keyof Settings> &
   Partial<Settings> &
   Pick<ChangeSurfaceBindingInput, "sharedTools" | "sharedFiles">;
+
+type SavedOver = Pick<
+  typeof surfaceBindings.$inferSelect,
+  | "mode"
+  | "listen"
+  | "m1JudgmentsPerHour"
+  | "reportMode"
+  | "agentAccount"
+  | "home"
+  | "ceilingActions"
+  | "ceilingDisclosure"
+  | "revision"
+>;
+
+/**
+ * Whether a whole save would write over a binding its sender did not see. One
+ * that says what is stored already writes over nothing, and neither does a DM
+ * row's mode, the one setting it holds.
+ */
+export function writesOverUnseen(
+  input: SaveInput,
+  current: SavedOver | undefined,
+): boolean {
+  const { expectedRevision, ceiling } = input;
+  if (expectedRevision === undefined) return false;
+  if (expectedRevision === (current?.revision ?? null)) return false;
+  if (!current) return true;
+  const keeps = <Value>(sent: Value | undefined, stored: Value) =>
+    sent === undefined || sent === stored;
+  const actions = new Set<string>(ceiling?.actions ?? current.ceilingActions);
+  return !(
+    (input.channelId === null || keeps(input.mode, current.mode)) &&
+    keeps(input.home, current.home) &&
+    keeps(input.listen, current.listen) &&
+    keeps(input.m1JudgmentsPerHour, current.m1JudgmentsPerHour) &&
+    keeps(input.reportMode, current.reportMode) &&
+    keeps(input.agentAccount, current.agentAccount) &&
+    keeps(ceiling?.disclosure, current.ceilingDisclosure) &&
+    actions.size === new Set(current.ceilingActions).size &&
+    current.ceilingActions.every((action) => actions.has(action))
+  );
+}
 
 /**
  * The settings a save writes: what it leaves out is kept from the row as it

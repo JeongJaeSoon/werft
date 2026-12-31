@@ -137,9 +137,12 @@ const store = {
     rule: RULE,
   }),
   getJudge: answer("getJudge", JUDGE),
-  setJudge: async (input: { settings: typeof JUDGE }) => {
+  setJudge: async (input: { change: Partial<typeof JUDGE> }) => {
     calls.push({ method: "setJudge", input });
-    return { outcome: "set" as const, settings: input.settings };
+    return {
+      outcome: "set" as const,
+      settings: { ...JUDGE, ...input.change },
+    };
   },
 } as AchievementRuleStore;
 
@@ -289,7 +292,7 @@ const WRITES: [string, string, unknown][] = [
   ["POST", `/v1/achievement-rules/${ID}/versions`, RULE_BODY],
   ["POST", `/v1/achievement-rules/${ID}/disable`, undefined],
   ["POST", `/v1/achievement-rules/${ID}/enable`, undefined],
-  ["PUT", `/v1/workspaces/${WORKSPACE}/achievement-judge`, {}],
+  ["PUT", `/v1/workspaces/${WORKSPACE}/achievement-judge`, { on_idle: true }],
 ];
 
 const READS = [
@@ -707,13 +710,13 @@ describe("achievement rule management", () => {
     expect(calls).toEqual([]);
   });
 
-  test("the judge settings are the caller's workspace's, saved whole with defaults", async () => {
+  test("the judge settings are the caller's workspace's, and a save hands on the values it names and no others", async () => {
     for (const method of ["GET", "PUT"] as const) {
       const response = await call(
         method,
         `/v1/workspaces/${OTHER_WORKSPACE}/achievement-judge`,
         "owner",
-        method === "PUT" ? {} : undefined,
+        method === "PUT" ? { on_idle: true } : undefined,
       );
       expect(response.status, method).toBe(404);
     }
@@ -728,6 +731,7 @@ describe("achievement rule management", () => {
       ).status,
     ).toBe(404);
     for (const body of [
+      {},
       { every_n_turns: 4 },
       { threshold: 2 },
       { transcript: "all" },
@@ -753,6 +757,15 @@ describe("achievement rule management", () => {
       achievement_judge: { ...JUDGE, every_n_turns: 10, on_idle: true },
       receipt_id: expect.any(String),
     });
+    expect(calls.at(-1)).toMatchObject({
+      method: "setJudge",
+      input: { change: { every_n_turns: 10, on_idle: true } },
+    });
+    expect(
+      Object.keys(
+        (calls.at(-1)?.input as { change: Record<string, unknown> }).change,
+      ),
+    ).toEqual(["every_n_turns", "on_idle"]);
   });
 
   test("the judge settings list the openai_decisions connections, and only one of them can be newly named", async () => {

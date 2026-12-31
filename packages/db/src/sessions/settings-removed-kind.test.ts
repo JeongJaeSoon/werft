@@ -128,7 +128,11 @@ test("a stored connection of a removed kind takes no key, models or enabling, bu
     ),
   ).toEqual(REFUSED);
   expect(
-    await store().setConnectionModels("codex", { models: ["gpt-5"] }, owner),
+    await store().setConnectionModels(
+      "codex",
+      { add: ["gpt-5"], remove: [] },
+      owner,
+    ),
   ).toEqual(REFUSED);
   expect(await row("codex")).toEqual(before);
   expect(
@@ -162,7 +166,7 @@ test("a connection of a current kind takes all four", async () => {
     done(
       await store().setConnectionModels(
         "kept",
-        { models: ["claude-sonnet-4-5"] },
+        { add: ["claude-sonnet-4-5"], remove: [] },
         owner,
       ),
     ),

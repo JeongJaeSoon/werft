@@ -269,7 +269,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     expect(await receiptsOf(agentId)).toHaveLength(0);
 
     const narrowed = await service().put(owner, agentId, {
-      server_ids: [wiki],
+      remove_server_ids: [tracker],
     });
     expect(narrowed.receipt_id).not.toBeNull();
     expect(narrowed.servers.items.map((row) => [row.name, row.on])).toEqual([
@@ -295,21 +295,20 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     const notes = await server(workspaceId, "notes", ["read"]);
     expect(await onOf(owner, agentId)).toEqual([notes, wiki].sort());
 
-    await service().put(owner, agentId, { server_ids: [] });
+    await service().put(owner, agentId, { remove_server_ids: [notes, wiki] });
     expect(await onOf(owner, agentId)).toEqual([]);
     await service().put(owner, agentId, {
-      server_ids: [tracker, wiki, notes],
+      add_server_ids: [tracker, wiki, notes],
     });
     expect(await onOf(owner, agentId)).toEqual([tracker, wiki, notes].sort());
   });
 
-  test("a save with seen_server_ids leaves a server the client never saw as it is", async () => {
+  test("a save leaves a server it does not name as it is", async () => {
     const { agentId, workspaceId, owner, tracker, wiki } = await setup();
     // The tab was opened with tracker and wiki; notes is added afterwards.
     const notes = await server(workspaceId, "notes", ["read"]);
     const saved = await service().put(owner, agentId, {
-      server_ids: [tracker],
-      seen_server_ids: [tracker, wiki],
+      remove_server_ids: [wiki],
     });
     expect(saved.servers.items.map((row) => [row.name, row.on])).toEqual([
       ["notes", true],
@@ -333,30 +332,30 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
 
     // The same save again changes nothing and writes no receipt.
     const again = await service().put(owner, agentId, {
-      server_ids: [tracker],
-      seen_server_ids: [tracker, wiki],
+      remove_server_ids: [wiki],
     });
     expect(again.receipt_id).toBeNull();
     expect(await receiptsOf(agentId)).toHaveLength(1);
 
-    // A server off already and outside the seen list stays off.
+    // A whole list of the servers its client read is the one saved already.
     const next = await service().put(owner, agentId, {
       server_ids: [tracker],
-      seen_server_ids: [tracker],
+      seen_server_ids: [tracker, wiki],
     });
     expect(next.receipt_id).toBeNull();
     expect(await onOf(owner, agentId)).toEqual([notes, tracker].sort());
   });
 
-  test("a server named in server_ids is on whether or not it was seen; seen_server_ids names an id once", async () => {
+  test("a whole list that is not the saved one is refused and changes nothing; each list names an id once", async () => {
     const { agentId, owner, tracker, wiki } = await setup();
-    await service().put(owner, agentId, { server_ids: [] });
-    const saved = await service().put(owner, agentId, {
-      server_ids: [wiki],
-      seen_server_ids: [tracker],
-    });
-    expect(saved.receipt_id).not.toBeNull();
-    expect(await onOf(owner, agentId)).toEqual([wiki]);
+    expect(
+      await refusal(
+        service().put(owner, agentId, {
+          server_ids: [wiki],
+          seen_server_ids: [tracker, wiki],
+        }),
+      ),
+    ).toStartWith("REVISION_CONFLICT:list_changed");
     expect(
       await refusal(
         service().put(owner, agentId, {
@@ -365,14 +364,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         }),
       ),
     ).toBe("BAD_REQUEST:duplicate:seen_server_ids.1");
-    expect(await onOf(owner, agentId)).toEqual([wiki]);
-  });
-
-  test("a save without seen_server_ids turns off every server it does not name", async () => {
-    const { agentId, workspaceId, owner, tracker } = await setup();
-    await server(workspaceId, "notes", ["read"]);
-    await service().put(owner, agentId, { server_ids: [tracker] });
-    expect(await onOf(owner, agentId)).toEqual([tracker]);
+    expect(await onOf(owner, agentId)).toEqual([tracker, wiki].sort());
   });
 
   test("another workspace's server is unknown; a member cannot save", async () => {
@@ -381,20 +373,22 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     expect(
       await refusal(
         service().put(owner, agentId, {
-          server_ids: [tracker, other.tracker],
+          add_server_ids: [tracker, other.tracker],
         }),
       ),
-    ).toBe("BAD_REQUEST:server_unknown:server_ids.1");
+    ).toBe("BAD_REQUEST:server_unknown:add_server_ids.1");
     expect(
-      await refusal(service().put(member, agentId, { server_ids: [tracker] })),
+      await refusal(
+        service().put(member, agentId, { remove_server_ids: [tracker] }),
+      ),
     ).toStartWith("FORBIDDEN:");
     expect(await onOf(owner, agentId)).toEqual([tracker, wiki].sort());
     expect(await receiptsOf(agentId)).toHaveLength(0);
   });
 
   test("a server deleted from the workspace leaves the agent's set", async () => {
-    const { agentId, owner, tracker, wiki } = await setup();
-    await service().put(owner, agentId, { server_ids: [tracker] });
+    const { agentId, owner, wiki } = await setup();
+    await service().put(owner, agentId, { remove_server_ids: [wiki] });
     await db
       .delete(workspaceMcpServers)
       .where(eq(workspaceMcpServers.id, wiki));
@@ -409,7 +403,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
   test("a session start keeps the servers on with their tools, and its reach counts them", async () => {
     const { agentId, releaseId, workspaceId, owner, tracker, wiki } =
       await setup();
-    await service().put(owner, agentId, { server_ids: [] });
+    await service().put(owner, agentId, { remove_server_ids: [tracker, wiki] });
     expect(
       await db.transaction((tx) => captureWorkspaceMcpStart(tx, releaseId)),
     ).toBeNull();
@@ -424,7 +418,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     );
     expect(none?.mcp_servers).toEqual([]);
 
-    await service().put(owner, agentId, { server_ids: [wiki, tracker] });
+    await service().put(owner, agentId, { add_server_ids: [wiki, tracker] });
     const start = await db.transaction((tx) =>
       captureWorkspaceMcpStart(tx, releaseId),
     );
@@ -465,7 +459,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
 
     // A server turned off after the start stays in the running session's
     // snapshot; the claim, not the reach, narrows it.
-    await service().put(owner, agentId, { server_ids: [] });
+    await service().put(owner, agentId, { remove_server_ids: [tracker, wiki] });
     const reach = await db.transaction((tx) =>
       sessionReach(tx, {
         agentReleaseId: releaseId,

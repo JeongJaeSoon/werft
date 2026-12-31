@@ -8,6 +8,7 @@ import {
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
   saveAgentResponseSchema,
+  type UpdateAgentRequest,
 } from "@werft-ai/contracts";
 import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import {
@@ -261,14 +262,12 @@ const caller = callerFor(
   crypto.randomUUID(),
 );
 
-const save = (
-  script: Script,
-  body: {
-    card?: typeof card;
-    connection_id?: string;
-    activate?: boolean;
-  } = { card },
-) => {
+/** What a screen that read `record()` sends with its save. */
+const SEEN = {
+  expected_revisions: { behavior_revision: 5, activation_revision: 3 },
+};
+
+const save = (script: Script, body: UpdateAgentRequest = { card }) => {
   const { service, calls } = scripted(script);
   return {
     calls,
@@ -300,7 +299,7 @@ describe("an unpublished agent's save with activate: false makes the release and
   test("it answers saved with the release and activates nothing", async () => {
     const { calls, result } = save(
       { record: unpublished() },
-      { card, connection_id: TEST_CONNECTION_ID, activate: false },
+      { card, connection_id: TEST_CONNECTION_ID, activate: false, ...SEEN },
     );
     const saved = await result;
     expect(saved.settings_save.status).toBe("saved");
@@ -322,7 +321,7 @@ describe("an unpublished agent's save with activate: false makes the release and
     // Save A's release is built after save B wrote the draft.
     const { calls, result } = save(
       { record: unpublished(), holds: [false] },
-      { card, connection_id: TEST_CONNECTION_ID, activate: false },
+      { card, connection_id: TEST_CONNECTION_ID, activate: false, ...SEEN },
     );
     expect((await result).settings_save).toEqual({
       status: "superseded",
@@ -338,7 +337,12 @@ describe("an unpublished agent's save with activate: false makes the release and
   test("a release it cannot make keeps the draft and records why", async () => {
     const { calls, result } = save(
       { record: unpublished() },
-      { card, connection_id: "no-such-connection", activate: false },
+      {
+        card,
+        connection_id: "no-such-connection",
+        activate: false,
+        ...SEEN,
+      },
     );
     const saved = await result;
     expect(saved.settings_save.status).toBe("failed");
@@ -534,10 +538,77 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     const { calls, result } = save({ update: [{ outcome: "stale" }] });
     expect((await result).settings_save.status).toBe("applied");
     expect(calls.update).toHaveLength(2);
-    const [first] = calls.update as { behavior: { basedOn?: unknown } }[];
-    expect(first?.behavior.basedOn).toEqual({
+    const [first] = calls.update as { basedOn?: unknown }[];
+    expect(first?.basedOn).toEqual({
       behaviorRevision: 5,
       activationRevision: 3,
+    });
+  });
+
+  const CHANGED = {
+    code: "REVISION_CONFLICT",
+    details: { reason_code: "settings_changed" },
+  };
+  const edited = agentCardSchema.parse({ ...card, agents_md: "더 짧게" });
+
+  test("a save made to what was seen is judged by that alone: when the agent moved since it is refused, not made again", async () => {
+    for (const body of [{ card: edited }, { connection_id: "other" }]) {
+      const { calls, result } = save(
+        { update: [{ outcome: "stale" }] },
+        {
+          ...body,
+          expected_revisions: { behavior_revision: 4, activation_revision: 2 },
+        },
+      );
+      await expect(result).rejects.toMatchObject(CHANGED);
+      expect(calls.update).toHaveLength(1);
+      expect(calls.update[0]).toMatchObject({
+        basedOn: { behaviorRevision: 4, activationRevision: 2 },
+      });
+    }
+  });
+
+  test("a card saved with no connection to run on is judged by what was seen too", async () => {
+    const without = {
+      ...record(),
+      settings_history: [],
+      active_settings: null,
+    };
+    const { calls, result } = save(
+      { record: without, update: [{ outcome: "stale" }] },
+      {
+        card: edited,
+        expected_revisions: { behavior_revision: 4, activation_revision: 2 },
+      },
+    );
+    await expect(result).rejects.toMatchObject(CHANGED);
+    expect(calls.update).toEqual([
+      expect.objectContaining({
+        basedOn: { behaviorRevision: 4, activationRevision: 2 },
+      }),
+    ]);
+    expect(calls.update[0]).not.toHaveProperty("behavior");
+  });
+
+  test("a card or a connection that says nothing of what was seen is refused, unless it is what is saved", async () => {
+    for (const body of [
+      { card: edited },
+      { card: edited, connection_id: TEST_CONNECTION_ID },
+      { card, connection_id: "other" },
+      { connection_id: "other" },
+    ]) {
+      const { calls, result } = save({}, body);
+      await expect(result).rejects.toMatchObject(CHANGED);
+      expect(calls.update).toEqual([]);
+    }
+    const { calls, result } = save(
+      {},
+      { card, connection_id: TEST_CONNECTION_ID },
+    );
+    expect((await result).settings_save.status).toBe("applied");
+    // Judged by what it was compared with.
+    expect(calls.update[0]).toMatchObject({
+      basedOn: { behaviorRevision: 5, activationRevision: 3 },
     });
   });
 
@@ -601,7 +672,7 @@ describe("a card save asks releaseAgent for what the request changes", () => {
           },
         ],
       },
-      { card: wrong },
+      { card: wrong, ...SEEN },
     );
     const saved = await result;
     expect(saved.settings_save.reason).toBe("model_not_in_connection");
@@ -625,12 +696,12 @@ describe("a card's agents_md", () => {
 
   test("up to 40,000 characters it is stored with no length warning, one more stores it and warns", async () => {
     const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);
-    const quiet = save({}, { card: withAgentsMd(atLine) });
+    const quiet = save({}, { card: withAgentsMd(atLine), ...SEEN });
     expect((await quiet.result).warnings).toBeUndefined();
     expect(written(quiet.calls)).toBe(atLine);
 
     const past = `${atLine}가`;
-    const warned = save({}, { card: withAgentsMd(past) });
+    const warned = save({}, { card: withAgentsMd(past), ...SEEN });
     expect((await warned.result).warnings).toEqual(LONG_AND_LEFT_OUT);
     expect(written(warned.calls)).toBe(past);
     expect(warned.calls.insert).toHaveLength(1);
@@ -638,7 +709,7 @@ describe("a card's agents_md", () => {
 
   test("256 KiB is stored as sent and released", async () => {
     const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
-    const { calls, result } = save({}, { card: withAgentsMd(full) });
+    const { calls, result } = save({}, { card: withAgentsMd(full), ...SEEN });
     expect((await result).warnings).toEqual(LONG_AND_LEFT_OUT);
     expect(written(calls)).toBe(full);
     expect(calls.insert).toHaveLength(1);
@@ -678,7 +749,7 @@ describe("a card's agents_md", () => {
 
   test("plain text is stored as sent and released", async () => {
     const text = "너는 재무 분석가다. 수치에는 출처를 단다.";
-    const { calls, result } = save({}, { card: withAgentsMd(text) });
+    const { calls, result } = save({}, { card: withAgentsMd(text), ...SEEN });
     const saved = await result;
     expect(written(calls)).toBe(text);
     expect(calls.insert).toHaveLength(1);
@@ -690,6 +761,7 @@ describe("a card's agents_md", () => {
       {},
       {
         card: withAgentsMd("a".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1)),
+        ...SEEN,
       },
     ).result;
     const answered = saveAgentResponseSchema.parse(saved);
@@ -700,7 +772,7 @@ describe("a card's agents_md", () => {
   test("secret-looking lines are stored and warned about by number, and the warning carries no line text", async () => {
     const [fake] = fakeSecrets();
     const text = `# 역할\n키는 ${fake?.value} 이다.\n표로 답한다.`;
-    const { calls, result } = save({}, { card: withAgentsMd(text) });
+    const { calls, result } = save({}, { card: withAgentsMd(text), ...SEEN });
     const saved = await result;
     expect(written(calls)).toBe(text);
     expect(calls.insert).toHaveLength(1);
@@ -715,7 +787,10 @@ describe("a card's agents_md", () => {
   test("past 20 secret-looking lines only the first 20 numbers are answered", async () => {
     const [fake] = fakeSecrets();
     const lines = Array.from({ length: 21 }, () => `use ${fake?.value}`);
-    const { result } = save({}, { card: withAgentsMd(lines.join("\n")) });
+    const { result } = save(
+      {},
+      { card: withAgentsMd(lines.join("\n")), ...SEEN },
+    );
     expect((await result).agents_md_secret_lines).toEqual(
       Array.from({ length: 20 }, (_, index) => index + 1),
     );

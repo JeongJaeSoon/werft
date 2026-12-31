@@ -5,6 +5,7 @@ import {
   type SlackAppSettings,
 } from "@werft-ai/contracts";
 import {
+  changedList,
   type DeletionRecords,
   type MadeSurfaceApp,
   receiptActorOf,
@@ -737,7 +738,8 @@ export function createPostgresSlackAppStore(
           )
           .for("update");
         if (!current) return "not_found" as const;
-        const after = [...input.allowedBotUserIds];
+        const after = changedList(current.allowed, input.change);
+        if (after === null) return "list_changed" as const;
         await tx
           .update(agents)
           .set({ slackAllowedBotUserIds: after })
@@ -754,7 +756,7 @@ export function createPostgresSlackAppStore(
           before: current.allowed,
           after,
         });
-        return "saved" as const;
+        return { allowedBotUserIds: after };
       });
     },
     beginAgentApp(input) {

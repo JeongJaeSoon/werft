@@ -3,6 +3,7 @@ import { REQUEST_BODY_MAX_BYTES } from "@werft-ai/contracts";
 import {
   type AgentRoutineDigestService,
   SessionServiceError,
+  withChange,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
@@ -41,7 +42,7 @@ const saving: AgentRoutineDigestService["putAgentRoutineDigest"] = (
   _caller,
   _agentId,
   read,
-) => read();
+) => read().then((change) => withChange(ON, change));
 
 describe("/v1/agents/{id}/routine-digest", () => {
   test("GET answers the setting, before anyone saved one too; PUT hands the service the body", async () => {
@@ -55,11 +56,20 @@ describe("/v1/agents/{id}/routine-digest", () => {
       put(ON),
     );
     expect([saved.status, await saved.json()]).toEqual([200, ON]);
+    const one = await app({ putAgentRoutineDigest: saving }).request(
+      path,
+      put({ enabled: false }),
+    );
+    expect([one.status, await one.json()]).toEqual([
+      200,
+      { ...ON, enabled: false },
+    ]);
   });
 
-  test("a time that is none, hours of no length, no time zone or another field is 400; a body too large 413", async () => {
+  test("nothing to change, a time that is none, hours of no length, a null time zone or another field is 400; a body too large 413", async () => {
     const statuses: number[] = [];
     for (const body of [
+      {},
       { ...ON, starts_at: "24:00" },
       { ...ON, ends_at: "9:00" },
       { ...ON, ends_at: ON.starts_at },
@@ -72,7 +82,7 @@ describe("/v1/agents/{id}/routine-digest", () => {
           .status,
       );
     }
-    expect(statuses).toEqual([400, 400, 400, 400, 400, 413]);
+    expect(statuses).toEqual([400, 400, 400, 400, 400, 400, 413]);
   });
 
   test("the service's refusals keep their status and code", async () => {

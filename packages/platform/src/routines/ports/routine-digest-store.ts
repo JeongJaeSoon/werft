@@ -11,7 +11,9 @@ import type {
 } from "../routine-digest.ts";
 
 export type SetAgentRoutineDigestResult =
-  | { outcome: "saved" }
+  | { outcome: "saved"; digest: AgentRoutineDigest }
+  /** With what is stored, the change leaves no time zone, or no hours. */
+  | { outcome: "no_time_zone" | "no_hours" }
   | { outcome: "not_found" | "actor_inactive" | "outranked" };
 
 export interface AgentRoutineDigestStore {
@@ -23,12 +25,13 @@ export interface AgentRoutineDigestStore {
   /**
    * Under the agent row's lock, with the acting person's right read again. A
    * change writes its `set_agent_routine_digest` receipt in the same
-   * transaction; hours that ended before it get no digest.
+   * transaction; hours that ended before it get no digest. A value the change
+   * leaves out stays as it is stored.
    */
   set(input: {
     workspaceId: string;
     agentId: string;
-    digest: AgentRoutineDigestRequest;
+    change: AgentRoutineDigestRequest;
     principal: Principal;
   }): Promise<SetAgentRoutineDigestResult>;
 }

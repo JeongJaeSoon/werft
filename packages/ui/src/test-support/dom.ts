@@ -193,6 +193,14 @@ export async function whyNot(
   });
 }
 
+/** A withheld button's reason as readers get it: its description. */
+export function reasonOf(button: HTMLElement): string | undefined {
+  return (
+    document.getElementById(button.getAttribute("aria-describedby") ?? "")
+      ?.textContent ?? undefined
+  );
+}
+
 interface HappyDomWindow {
   readonly happyDOM: {
     setViewport(viewport: { width: number; height: number }): void;

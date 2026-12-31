@@ -19,6 +19,7 @@ import {
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../../access-control/index.ts";
+import type { Seen } from "../../list-change.ts";
 import {
   type EgressEntryRules,
   egressEntryRulesOf,
@@ -65,11 +66,16 @@ export interface ApiConnectionStore {
       | "credential_route_host"
     >
   >;
-  /** Changes which requests a connection of the workspace's goes with. */
+  /**
+   * Changes which requests a connection of the workspace's goes with. A value
+   * the change leaves out stays as it is stored; a change of other rules than
+   * its sender had `seen` is refused (`requireSeen`).
+   */
   setRules(
     caller: Caller,
     connectionId: string,
-    rules: ApiConnectionRules,
+    change: Partial<ApiConnectionRules>,
+    seen: Seen<ApiConnectionRules>,
   ): Promise<Result<{ id: string }>>;
   putKey(
     caller: Caller,
@@ -203,11 +209,25 @@ export function createApiConnectionService(deps: {
       request: UpdateApiConnectionRequest,
     ) {
       await requireManager(caller, null);
+      const { methods, pathPatterns } = egressEntryRulesOf(request);
+      const seen = request.expected_rules;
       return savedValue(
         await store.setRules(
           caller,
           connectionId,
-          apiConnectionRulesOf(request),
+          {
+            ...(request.methods === undefined
+              ? {}
+              : { methods, followsAllowed: request.methods === null }),
+            ...(request.path_patterns === undefined ? {} : { pathPatterns }),
+          },
+          {
+            read: seen && {
+              methods: seen.methods,
+              pathPatterns: seen.path_patterns,
+              followsAllowed: seen.follows_allowed,
+            },
+          },
         ),
       );
     },

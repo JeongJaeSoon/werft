@@ -18,6 +18,7 @@ import {
   receiptIdSchema,
   timestampSchema,
 } from "../shared/index.ts";
+import { LIST_OR_CHANGE, listOrChange } from "../shared/setting-change.ts";
 
 // Remote MCP servers a workspace registers and authenticates once; every
 // agent that turns one on calls it with that one credential. No value of a credential is ever in a response.
@@ -835,17 +836,27 @@ export type AgentWorkspaceMcpServerList = z.infer<
   typeof agentWorkspaceMcpServerListSchema
 >;
 
-/**
- * The servers the agent uses. With `seen_server_ids` (the servers the client
- * last read), only a seen server not named is turned off and one it never saw
- * stays as it is; without it every other server of the workspace is turned off.
- */
+/** The servers to turn on and off for the agent; the rest stay as they are. */
 export const putAgentWorkspaceMcpServersRequestSchema = z
   .object({
-    server_ids: z.array(workspaceMcpServerIdSchema),
-    seen_server_ids: z.array(workspaceMcpServerIdSchema).optional(),
+    add_server_ids: z.array(workspaceMcpServerIdSchema).optional(),
+    remove_server_ids: z.array(workspaceMcpServerIdSchema).optional(),
+    server_ids: z.array(workspaceMcpServerIdSchema).optional().meta({
+      deprecated: true,
+      description:
+        "The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.",
+    }),
+    seen_server_ids: z.array(workspaceMcpServerIdSchema).optional().meta({
+      deprecated: true,
+      description:
+        "With `server_ids`: the servers it is the whole list of. One outside both is left out of the comparison.",
+    }),
   })
-  .strict();
+  .strict()
+  .refine(
+    listOrChange("server_ids", "add_server_ids", "remove_server_ids"),
+    LIST_OR_CHANGE,
+  );
 export type PutAgentWorkspaceMcpServersRequest = z.infer<
   typeof putAgentWorkspaceMcpServersRequestSchema
 >;

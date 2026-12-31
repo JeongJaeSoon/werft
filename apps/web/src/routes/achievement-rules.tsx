@@ -12,12 +12,7 @@ import type {
   AchievementRuleJudge,
   AchievementType,
   AchievementTypeChangeResponse,
-  ListAchievementCategoriesResponse,
-  ListAchievementRulesResponse,
-  ListAchievementTypesResponse,
-  UsageAchievementsResponse,
 } from "@werft-ai/contracts";
-import { readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
@@ -74,6 +69,8 @@ import {
 import { ReasonButton } from "../auth/reason-button.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { RevisionDiff } from "../components/revision-diff.tsx";
+import { SettingsConflict } from "../components/settings-conflict.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import {
   ACHIEVEMENT_CATEGORY_NAME_MAX,
@@ -84,15 +81,16 @@ import {
   changeRefusal,
   inUse,
   type JudgeDraft,
-  judgeBody,
+  judgeChange,
   judgeDraft,
   judgeInRange,
   type Limit,
   pickableTypes,
+  ruleChanged,
   typeWithheld,
 } from "./achievement-rule-checks.ts";
+import { rulesQuery, useCatalog, useUsage } from "./achievement-rules-data.ts";
 import { AchievementTabs } from "./achievements.tsx";
-import { achievementPeriod } from "./achievements-data.ts";
 import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   DecisionModelLock,
@@ -157,56 +155,6 @@ function Marked({
 /** "2026. 10. 30.": formatTimestamp without its time, in the product's zone. */
 const dateOf = (iso: string, locale: TimestampLocale) =>
   formatTimestamp(iso, locale).replace(/,? \d{2}:\d{2}$/, "");
-
-function useCatalog() {
-  const { client } = useWerft();
-  const categories = useQuery({
-    queryKey: scopedKey(client, "achievement-categories"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/achievement-categories"),
-      ) as Promise<ListAchievementCategoriesResponse>,
-    retry: false,
-  });
-  const types = useQuery({
-    queryKey: scopedKey(client, "achievement-types"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/achievement-types"),
-      ) as Promise<ListAchievementTypesResponse>,
-    retry: false,
-  });
-  const rules = useQuery({
-    queryKey: scopedKey(client, "achievement-rules"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/achievement-rules"),
-      ) as Promise<ListAchievementRulesResponse>,
-    retry: false,
-  });
-  return { categories, types, rules };
-}
-
-/**
- * The workspace's figures for a period, or `readable: false` for a caller who
- * cannot read them: their own sessions would pass for the workspace's spend.
- */
-function useUsage(span: "1" | "30" | "month") {
-  const { client } = useWerft();
-  const allowed = useHasPermission("usage.installation_read");
-  const query = { scope: "installation", ...achievementPeriod(span) } as const;
-  const figures = useQuery({
-    queryKey: scopedKey(client, "usage-achievements", query),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/usage/achievements", { params: { query } }),
-      ) as Promise<UsageAchievementsResponse>,
-    enabled: allowed,
-    refetchInterval: readOnceMore(),
-    retry: false,
-  });
-  return { data: figures.data, readable: allowed && !figures.isError };
-}
 
 function useInvalidate() {
   const { client } = useWerft();
@@ -459,17 +407,16 @@ function JudgeCard({
   const month = useUsage("month");
   const settings = judge.data?.achievement_judge;
   const connections = judge.data?.connections ?? [];
-  // Untouched, the form follows the server's values as they refresh.
-  const [draft, setDraft] = useState<JudgeDraft | null>(null);
-  const form = draft ?? (settings ? judgeDraft(settings) : null);
-  const set = (patch: Partial<JudgeDraft>) =>
-    form && setDraft({ ...form, ...patch });
+  // What was changed here; the rest follows the server's values as they refresh.
+  const [draft, setDraft] = useState<Partial<JudgeDraft>>({});
+  const form = settings ? { ...judgeDraft(settings), ...draft } : null;
+  const set = (patch: Partial<JudgeDraft>) => setDraft({ ...draft, ...patch });
   const formId = useId();
 
   const save = useMutation<
     AchievementJudgeChangeResponse,
     ApiError,
-    AchievementJudgeSettings
+    Partial<AchievementJudgeSettings>
   >({
     mutationFn: (body) =>
       unwrap(
@@ -484,7 +431,7 @@ function JudgeCard({
         achievement_judge,
         connections: old?.connections ?? [],
       }));
-      setDraft(null);
+      setDraft({});
       onOutcome({ kind: "notice", text: t("achievementRules.judge.saved") });
     },
     onError: (error) =>
@@ -512,7 +459,8 @@ function JudgeCard({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending || withheld !== undefined) return;
-    save.mutate(judgeBody(settings, form));
+    const body = judgeChange(settings, form);
+    if (Object.keys(body).length > 0) save.mutate(body);
   };
   return (
     <RulesSection
@@ -1405,7 +1353,7 @@ interface RuleDraft {
 }
 
 function RuleEditor({
-  rule,
+  rule: opened,
   categories,
   types,
   rules,
@@ -1425,14 +1373,21 @@ function RuleEditor({
   const { client } = useWerft();
   const role = useRole();
   const invalidate = useInvalidate();
+  const queryClient = useQueryClient();
   const titleRef = useRef<HTMLHeadingElement>(null);
+  // The version being edited, which a read in the background does not move.
+  const [{ rule, reloaded }, setBase] = useState({
+    rule: opened,
+    reloaded: false,
+  });
   const pickable = pickableTypes(types, rules, rule?.family_id);
   const shownCategories = categories.filter(
     (category) =>
       category.archived_at === null || category.id === rule?.category_id,
   );
-  const [draft, setDraft] = useState<RuleDraft>(() =>
-    rule
+  const [typed, setTyped] = useState<Partial<RuleDraft>>({});
+  const draft: RuleDraft = {
+    ...(rule
       ? {
           category_id: rule.category_id,
           title: rule.title,
@@ -1449,11 +1404,12 @@ function RuleEditor({
           title: "",
           type_id: pickable[0]?.id ?? "",
           definition: "",
-          judge: "always",
-        },
-  );
+          judge: "always" as const,
+        }),
+    ...typed,
+  };
   const set = (patch: Partial<RuleDraft>) =>
-    setDraft((current) => ({ ...current, ...patch }));
+    setTyped((current) => ({ ...current, ...patch }));
   const [makingType, setMakingType] = useState(false);
   const listsMembers = useHasPermission("member.manage");
   const creator = useQuery({
@@ -1490,7 +1446,7 @@ function RuleEditor({
         rule
           ? client.POST("/v1/achievement-rules/{family_id}/versions", {
               params: { path: { family_id: rule.family_id } },
-              body,
+              body: { ...body, expected_version: rule.version },
             })
           : client.POST("/v1/achievement-rules", { body }),
       );
@@ -1507,12 +1463,15 @@ function RuleEditor({
       onClose();
       await invalidate("achievement-rules");
     },
-    onError: (error) =>
-      onOutcome({
-        kind: "error",
-        text: changeRefusal(t, error, role, "rule"),
-      }),
+    onError: (error) => {
+      if (!ruleChanged(error))
+        onOutcome({
+          kind: "error",
+          text: changeRefusal(t, error, role, "rule"),
+        });
+    },
   });
+  const conflict = save.error !== null && ruleChanged(save.error);
 
   const locked = reason !== undefined || save.isPending;
   const withheld =
@@ -1522,11 +1481,13 @@ function RuleEditor({
     draft.category_id === "" ||
     draft.type_id === ""
       ? t("common.fillFirst")
-      : !rule &&
-          rules.filter((one) => one.disabled_at === null).length >=
-            ACHIEVEMENT_RULE_LIMIT
-        ? t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT })
-        : undefined);
+      : conflict
+        ? t("agent.conflict.title")
+        : !rule &&
+            rules.filter((one) => one.disabled_at === null).length >=
+              ACHIEVEMENT_RULE_LIMIT
+          ? t("achievementRules.ruleLimit", { max: ACHIEVEMENT_RULE_LIMIT })
+          : undefined);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (save.isPending || withheld !== undefined) return;
@@ -1708,6 +1669,16 @@ function RuleEditor({
                 : null}
             </FieldDescription>
           </Field>
+          {rule && reloaded && typed.definition !== undefined && !conflict ? (
+            <RevisionDiff
+              before={rule.definition}
+              after={draft.definition}
+              beforeLabel={t("achievements.version", { version: rule.version })}
+              afterLabel={t("achievements.version", {
+                version: rule.version + 1,
+              })}
+            />
+          ) : null}
           <FieldSet>
             <FieldLegend id={ids.judge} variant="label">
               {t("achievementRules.edit.judge")}
@@ -1742,6 +1713,23 @@ function RuleEditor({
             <Text>{t("achievementRules.edit.allAgents")}</Text>
             <Text variant="meta">{t("achievementRules.edit.agentsLater")}</Text>
           </div>
+          {conflict ? (
+            <SettingsConflict
+              read={() =>
+                queryClient.fetchQuery({ ...rulesQuery(client), staleTime: 0 })
+              }
+              refusal={(error) => changeRefusal(t, error, role, "rule")}
+              onReloaded={({ items }) => {
+                setBase({
+                  rule: items.find(
+                    (item) => item.family_id === rule?.family_id,
+                  ),
+                  reloaded: true,
+                });
+                save.reset();
+              }}
+            />
+          ) : null}
         </div>
       </RulesSection>
     </>

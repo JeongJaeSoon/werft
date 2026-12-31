@@ -14,6 +14,7 @@ import {
 import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
+  changedList,
   createAgentWorkspaceMcpService,
   createAuthorizationPolicy,
   SessionServiceError,
@@ -104,14 +105,16 @@ function appWith(
     list: async (_workspaceId, agentId) => (agentId === AGENT ? rows() : null),
     async put(input) {
       if (input.agentId !== AGENT) return { outcome: "not_found" };
-      const at = input.serverIds.findIndex((id) => !known.has(id));
+      const { change } = input;
+      const named = "whole" in change ? change.whole : change.add;
+      const at = named.findIndex((id) => !known.has(id));
       if (at >= 0) return { outcome: "server_unknown", at };
-      puts.push([...input.serverIds]);
-      const same =
-        input.serverIds.length === on.size &&
-        input.serverIds.every((id) => on.has(id));
+      const after = changedList([...on], change);
+      if (after === null) return { outcome: "list_changed" };
+      puts.push(after);
+      const same = after.length === on.size && after.every((id) => on.has(id));
       on.clear();
-      for (const id of input.serverIds) on.add(id);
+      for (const id of after) on.add(id);
       return {
         outcome: "saved",
         receiptId: same ? null : crypto.randomUUID(),
@@ -234,12 +237,15 @@ describe("the agent workspace MCP servers API", () => {
     expect(read.text).not.toContain("url");
   });
 
-  test("an owner saves the whole set; the same set again writes no receipt", async () => {
+  test("an owner turns servers on and off; the same set again writes no receipt, and a whole list that is not the saved one is 409", async () => {
     const { call, puts } = appWith();
     const admin = cookieFor("owner");
     const saved = await call("PUT", serversPath(), {
       cookie: admin,
-      body: { server_ids: [WIKI.toUpperCase()] },
+      body: {
+        add_server_ids: [WIKI.toUpperCase()],
+        remove_server_ids: [TRACKER],
+      },
     });
     expect(saved.status).toBe(200);
     const parsed = putAgentWorkspaceMcpServersResponseSchema.parse(saved.json);
@@ -256,12 +262,13 @@ describe("the agent workspace MCP servers API", () => {
     expect(
       putAgentWorkspaceMcpServersResponseSchema.parse(again.json).receipt_id,
     ).toBeNull();
-    const cleared = await call("PUT", serversPath(), {
+    const other = await call("PUT", serversPath(), {
       cookie: admin,
       body: { server_ids: [] },
     });
-    expect(cleared.status).toBe(200);
-    expect(puts.at(-1)).toEqual([]);
+    expect(other.status).toBe(409);
+    expect(reason(other.json)).toBe("list_changed");
+    expect(puts.at(-1)).toEqual([WIKI]);
   });
 
   test("an owner turns on a ninth server: servers are not counted, all nine are saved and listed on", async () => {
@@ -270,7 +277,7 @@ describe("the agent workspace MCP servers API", () => {
     const nine = [TRACKER, WIKI, ...more];
     const saved = await call("PUT", serversPath(), {
       cookie: cookieFor("owner"),
-      body: { server_ids: nine },
+      body: { add_server_ids: nine },
     });
     expect(saved.status).toBe(200);
     expect(puts).toEqual([nine]);
@@ -306,12 +313,12 @@ describe("the agent workspace MCP servers API", () => {
     const owner = cookieFor("owner");
     const unknown = await call("PUT", serversPath(), {
       cookie: owner,
-      body: { server_ids: [TRACKER, ELSEWHERE] },
+      body: { add_server_ids: [TRACKER, ELSEWHERE] },
     });
     expect(unknown.status).toBe(400);
     expect(reason(unknown.json)).toBe("server_unknown");
     expect(apiErrorResponseSchema.parse(unknown.json).error.details).toEqual(
-      expect.objectContaining({ field: "server_ids.1" }),
+      expect.objectContaining({ field: "add_server_ids.1" }),
     );
     const twice = await call("PUT", serversPath(), {
       cookie: owner,
@@ -341,6 +348,8 @@ describe("the agent workspace MCP servers API", () => {
       { server_ids: "tracker" },
       { server_ids: ["tracker"] },
       { server_ids: [], extra: 1 },
+      { server_ids: [], add_server_ids: [] },
+      { seen_server_ids: [] },
     ]) {
       expect(
         (await call("PUT", serversPath(), { cookie: owner, body: bad })).status,

@@ -36,7 +36,11 @@ export const ENTRY_METHODS = [
   "DELETE",
   "OPTIONS",
 ] as const satisfies readonly EgressEntryMethod[];
-const READ_ONLY: readonly EgressEntryMethod[] = ["GET", "HEAD", "OPTIONS"];
+export const READ_ONLY: readonly EgressEntryMethod[] = [
+  "GET",
+  "HEAD",
+  "OPTIONS",
+];
 
 export type MethodChoice = "read_only" | "all" | "custom";
 

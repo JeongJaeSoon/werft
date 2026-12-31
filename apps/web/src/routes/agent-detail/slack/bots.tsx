@@ -22,6 +22,7 @@ import {
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
 import { useManagesAgent } from "../../../components/agent-access.tsx";
+import { useListDraft } from "../../../components/list-draft.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import type { Notify } from "../../../components/toast.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
@@ -46,18 +47,22 @@ export function SlackAllowedBots({
   const bots = useSlackBots(agentId);
   const key = [...slackKey(client, agentId), "bots"];
   const [picking, setPicking] = useState(false);
-  const [chosen, setChosen] = useState<readonly string[]>([]);
+  const items = bots.data?.items ?? [];
+  const allowed = items.filter((bot) => bot.allowed);
+  const draft = useListDraft(allowed.map((bot) => bot.user_id));
+  const put = (body: components["schemas"]["PutSlackAppBotsRequest"]) =>
+    unwrap(
+      client.PUT("/v1/agents/{id}/slack/app/bots", {
+        params: {
+          path: { id: agentId },
+          header: { "Idempotency-Key": crypto.randomUUID() },
+        },
+        body,
+      }),
+    );
   const save = useMutation({
-    mutationFn: (ids: readonly string[]) =>
-      unwrap(
-        client.PUT("/v1/agents/{id}/slack/app/bots", {
-          params: {
-            path: { id: agentId },
-            header: { "Idempotency-Key": crypto.randomUUID() },
-          },
-          body: { allowed_user_ids: [...ids] },
-        }),
-      ),
+    mutationFn: () =>
+      put({ add_user_ids: draft.add, remove_user_ids: draft.remove }),
     onSuccess: (saved) => {
       cache.setQueryData(key, saved);
       setPicking(false);
@@ -66,8 +71,6 @@ export function SlackAllowedBots({
     // Slack's list may have moved on; read it again either way.
     onSettled: () => cache.invalidateQueries({ queryKey: key }),
   });
-  const items = bots.data?.items ?? [];
-  const allowed = items.filter((bot) => bot.allowed);
   const unverified = items.some((bot) => bot.state === "unverified");
   const lost = bots.isError && !bots.data;
   const [typed, setTyped] = useState("");
@@ -77,25 +80,15 @@ export function SlackAllowedBots({
   // server looks up. It saves at once, beside what is saved already, so the
   // ticks not yet saved stay as they are.
   const add = useMutation({
-    mutationFn: (id: string) =>
-      unwrap(
-        client.PUT("/v1/agents/{id}/slack/app/bots", {
-          params: {
-            path: { id: agentId },
-            header: { "Idempotency-Key": crypto.randomUUID() },
-          },
-          body: { allowed_user_ids: [...allowed.map((b) => b.user_id), id] },
-        }),
-      ),
-    onSuccess: (saved, id) => {
+    mutationFn: (id: string) => put({ add_user_ids: [id] }),
+    onSuccess: (saved) => {
       cache.setQueryData(key, saved);
-      setChosen((now) => (now.includes(id) ? now : [...now, id]));
       setTyped("");
       notify(t("slack.botAdded"));
     },
     onSettled: () => cache.invalidateQueries({ queryKey: key }),
   });
-  // Both write the whole list: one at a time, or the later drops the other's.
+  // One at a time: each answers the list, and the later answer is shown.
   const busy = save.isPending || add.isPending;
   const addTyped = () => {
     const id = typed.trim();
@@ -111,7 +104,7 @@ export function SlackAllowedBots({
         (bot) => bot.user_id === id && (bot.allowed || bot.state === "active"),
       )
     ) {
-      setChosen((now) => (now.includes(id) ? now : [...now, id]));
+      draft.set(id, true);
       setTyped("");
       return;
     }
@@ -122,7 +115,7 @@ export function SlackAllowedBots({
     add.reset();
     setTyped("");
     setTypedError("");
-    setChosen(allowed.map((bot) => bot.user_id));
+    draft.reset();
     setPicking(true);
   };
   return (
@@ -200,17 +193,11 @@ export function SlackAllowedBots({
                 <Field key={bot.user_id} orientation="horizontal">
                   <Checkbox
                     id={`slack-bot-${bot.user_id}`}
-                    checked={chosen.includes(bot.user_id)}
+                    checked={draft.isOn(bot.user_id)}
                     // A bot Slack lost can be let go but not picked again.
-                    disabled={
-                      bot.state === "gone" && !chosen.includes(bot.user_id)
-                    }
+                    disabled={bot.state === "gone" && !draft.isOn(bot.user_id)}
                     onCheckedChange={(checked) =>
-                      setChosen((now) =>
-                        checked === true
-                          ? [...now, bot.user_id]
-                          : now.filter((id) => id !== bot.user_id),
-                      )
+                      draft.set(bot.user_id, checked === true)
                     }
                   />
                   <FieldLabel htmlFor={`slack-bot-${bot.user_id}`}>
@@ -266,7 +253,10 @@ export function SlackAllowedBots({
             <Button
               type="button"
               disabled={busy}
-              onClick={() => save.mutate(chosen)}
+              onClick={() => {
+                if (draft.add.length + draft.remove.length > 0) save.mutate();
+                else setPicking(false);
+              }}
             >
               {t("slack.botsSave")}
             </Button>

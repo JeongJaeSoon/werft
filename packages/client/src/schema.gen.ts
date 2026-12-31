@@ -523,7 +523,7 @@ export interface paths {
         put?: never;
         /**
          * Turn the engine's WebSearch on or off and set its domain list (owner)
-         * @description Off for a workspace made from this release on; a workspace made before stays on. While off, sessions the workspace claims from then on run without the WebSearch tool, and the egress proxy refuses any model call of its sessions that carries the web search tool (403), recording a `web_search_off` refusal on the session. An agent can be turned off on its own (PUT /v1/agents/{id}/web-search). The query goes to the model provider's search; allowed addresses and public web reads neither open nor close it. `web_search_domains` narrows the results only: `allow` keeps the ones of the domains the model chose that are on the list, or the whole list when none is; `block` adds the list to the ones the model kept out. Either way the other key the model sent is dropped. Null leaves the choice to the model. A domain has no scheme and covers its subdomains; it may end in a path. Send at least one of the two values; the one left out stays as it is. Writes a `set_web_search` receipt with each value that changed, before and after. The current values are `workspace.settings.web_search` and `workspace.settings.web_search_domains` in GET /v1/auth/me.
+         * @description Off for a workspace made from this release on; a workspace made before stays on. While off, sessions the workspace claims from then on run without the WebSearch tool, and the egress proxy refuses any model call of its sessions that carries the web search tool (403), recording a `web_search_off` refusal on the session. An agent can be turned off on its own (PUT /v1/agents/{id}/web-search). The query goes to the model provider's search; allowed addresses and public web reads neither open nor close it. `web_search_domains` narrows the results only: `allow` keeps the ones of the domains the model chose that are on the list, or the whole list when none is; `block` adds the list to the ones the model kept out. Either way the other key the model sent is dropped. Null leaves the choice to the model. A domain has no scheme and covers its subdomains; it may end in a path. Send at least one of the two values; the one left out stays as it is. With `web_search_domains`, send what you last read of it as `expected_web_search_domains`: when that is not what is saved, or a request without it would change the list, the answer is 409 `settings_changed` and nothing is saved. Writes a `set_web_search` receipt with each value that changed, before and after. The current values are `workspace.settings.web_search` and `workspace.settings.web_search_domains` in GET /v1/auth/me.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -704,7 +704,7 @@ export interface paths {
         get: operations["getSlackConfigToken"];
         /**
          * Set or replace the Slack App Configuration Token (owner)
-         * @description Paste the refresh token from api.slack.com/apps. It is rotated with Slack at once (`tooling.tokens.rotate`), which proves Slack takes it; the new access and refresh tokens are stored encrypted together and the pasted one is spent. A token Slack refuses changes nothing stored (409 CONFIG_TOKEN_INVALID, `rejected`). When the token belongs to another Slack user than before, `warnings` says so: that user becomes the collaborator of every app made from now on. The response and the `set_slack_secret` receipt carry the last four characters only, and the value is in no log or error. API keys are refused.
+         * @description Paste the refresh token from api.slack.com/apps. It is rotated with Slack at once (`tooling.tokens.rotate`), which proves Slack takes it; the new access and refresh tokens are stored encrypted together and the pasted one is spent. A token Slack refuses changes nothing stored (409 CONFIG_TOKEN_INVALID, `rejected`). When the token belongs to another Slack user than before, `warnings` says so: that user becomes the collaborator of every app made from now on. While someone else is putting in the workspace's first token it answers 503 BACKEND_UNAVAILABLE with `Retry-After`, and the token it was sent is not spent. The response and the `set_slack_secret` receipt carry the last four characters only, and the value is in no log or error. API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -2039,7 +2039,7 @@ export interface paths {
         head?: never;
         /**
          * Save execution settings
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves `session_cleanup_after_days` (`session_cleanup.manage`). All keys are one transaction and one receipt (`update_installation_config`, each changed key's value and the one before); values already saved answer 200 without `receipt_id` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Only the keys sent change. `packages_redirect_hosts` is a whole list: send the one you last read as `expected_packages_redirect_hosts`. When that is not the saved list, or a request without it would change the list, the answer is 409 `settings_changed` and nothing is saved. Saving a key's default keeps it saved, so an old environment variable is never carried in again. Only the primary owner saves `session_cleanup_after_days` (`session_cleanup.manage`). All keys are one transaction and one receipt (`update_installation_config`, each changed key's value and the one before); values already saved answer 200 without `receipt_id` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4934,7 +4934,7 @@ export interface paths {
         head?: never;
         /**
          * Rename or describe an agent, or save its card and connection
-         * @description `name`, `description` and `character` change the agent itself: no version is made, and `description: null` clears it. None of them reaches a run. A change of `character` writes an `update_agent` receipt with `character` and `character_before` in its result. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`settings_save.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace owner, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the owner's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Owners and the agent's managers; API keys are refused.
+         * @description `name`, `description` and `character` change the agent itself: no version is made, and `description: null` clears it. None of them reaches a run. A change of `character` writes an `update_agent` receipt with `character` and `character_before` in its result. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`settings_save.status: unchanged`, no new settings), the save makes new settings of it and activates them (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. Send `expected_revisions`, the `behavior_revision` and `agent.activation_revision` you read, with a card or a `connection_id`: when either has moved the save is 409 REVISION_CONFLICT with `details.reason_code` `settings_changed`, and nothing is saved. Without it, a card or connection that is not what is saved already is refused the same way. The other fields change alone and need no revision. Refused settings (`failed`, with their `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no new settings version, leaves the settings id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace owner, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the owner's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no new settings version, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Owners and the agent's managers; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5128,7 +5128,7 @@ export interface paths {
         head?: never;
         /**
          * Change which requests an API connection's key goes with
-         * @description Workspace owners can change which requests the workspace connection's key goes with, without saving the key again. `methods` and `path_patterns` replace both saved values and mean what they mean for a new connection: `path_patterns` left out removes the saved ones. The change applies from the next request. This writes an update_api_connection receipt with the values before and after, unless nothing changes.
+         * @description Workspace owners can change which requests the workspace connection's key goes with, without saving the key again. `methods` and `path_patterns` mean what they mean for a new connection; one left out stays as it is saved, and an empty `path_patterns` removes the saved ones. Send the three values the list gave as `expected_rules`: when they are not the saved ones, or a request without it would change them, the answer is 409 `settings_changed` and nothing changes. The change applies from the next request. This writes an update_api_connection receipt with the values before and after, unless nothing changes.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6435,7 +6435,7 @@ export interface paths {
         get?: never;
         /**
          * Name the skill version every agent of the workspace gets
-         * @description Owners signed in to the console as a person. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. A skill is on (`required`) or kept out (`forbidden`): `mode: optional` was removed and is 400 `skill_mode_removed`, whose message says to send `required`. Writes an `attach_extension` receipt.
+         * @description Owners signed in to the console as a person. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before: send that as `expected_attachment`. When it is not what the scope names now, or a request without it would replace one, the answer is 409 `settings_changed` and nothing changes. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. A skill is on (`required`) or kept out (`forbidden`): `mode: optional` was removed and is 400 `skill_mode_removed`, whose message says to send `required`. Writes an `attach_extension` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6507,7 +6507,7 @@ export interface paths {
         get?: never;
         /**
          * Name the skill version the agent gets
-         * @description The agent's managers (owners, the agent's own managers, and the team managers of its managing team and of its additional teams) signed in to the console. The version and mode rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.
+         * @description The agent's managers (owners, the agent's own managers, and the team managers of its managing team and of its additional teams) signed in to the console. The version and mode rules, and what `expected_attachment` does, are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -6591,7 +6591,7 @@ export interface paths {
         get: operations["listSlackBindings"];
         /**
          * Set how the agent answers in one Slack channel or its DMs
-         * @description Replaces the binding of `channel_id` in the agent's Slack app install, or the install's one DM binding when `channel_id` is null, creating it the first time. The channel's kind is what Slack's `conversations.info` answers with the bot token; `channel_kind`, when sent, only has to agree on whether this is the DM row (400 when Slack names a DM or does not know the channel, 503 when Slack cannot be read). `mode` is `off` (the channel takes nothing; a mention there is refused) or `on` (in use; the agent's `mention_only` setting says whether it also answers a top-level message without a mention). `m1_judgments_per_hour` (1 to 60; outside that is 400) is stored, not read: no judgment waits on it, and it leaves the contract after the next release. A missing one keeps the channel's, and a new channel stores 12. `report_mode` is how the channel's threads hear of their work: `notify_only` (one line when it starts, then only its end), `progress` (one progress message kept up to date, then its end) or `per_step` (a reply for every turn); a thread's own mode wins. `null` picks none, and the threads then hear by the agent's default: `progress` while the agent answers in conversations (`conversation_rollout` `on`), `per_step` otherwise. A missing one keeps the channel's; a new channel picks none. A DM's is kept but never read: a DM hears by the agent's default. A change applies at once to the open threads that pick none; a closed thread keeps the mode it closed under. `home: true` makes this channel the agent's home and clears the previous one; a DM is never home. A missing `ceiling` is the default: every Slack action, shown in full. The agent needs a live Slack app identity (409 SLACK_NOT_INSTALLED); a concurrent change to the same channel or home answers 409 REVISION_CONFLICT. The bot does not join the channel here. A binding that is `left` stays `left` when saved for its private channel (its `mode` and `ceiling` are edited, `home: true` answers 400); saved for a channel Slack now calls public, it is `ready` again. A channel under an emergency stop (`emergency_stop` set) stays `off` until a save sets `mode` `on` with a `reason` (400 without one); that save ends the stop on every binding of the channel it covered (each of the agent's installs in the Slack team), and its receipt keeps the reason and the stop it ended with those bindings. A binding saved while the stop holds starts stopped. The DM binding's `mode` is the agent's one-to-one conversation setting: saving it turns that setting on or off for every install, as `PUT /v1/agents/{id}/dm/settings` does (use that route instead); a DM binding read anywhere carries that setting as its `mode`. Owners and the agent's managers; API keys are refused. Writes a `set_surface_binding` receipt, and a `set_agent_dm_enabled` one when a DM save changes the setting. A binding also follows its channel's kind when Slack says it changed, or a message showed the channel's kind had changed: a channel now public writes `set_surface_binding` (`channel_now_public`), one now private `request_surface_binding` (`channel_now_private`).
+         * @description Makes the binding of `channel_id` in the agent's Slack app install, or saves the install's one DM binding when `channel_id` is null. A channel that already has a live binding is replaced only with the `revision` it was read at in `expected_revision`: a save that would change it without that, or with another, answers 409 REVISION_CONFLICT (`details.reason_code` `conflict`) and saves nothing, while one that says what is stored already goes through. To change some settings of a bound channel, use the PATCH. The channel's kind is what Slack's `conversations.info` answers with the bot token; `channel_kind`, when sent, only has to agree on whether this is the DM row (400 when Slack names a DM or does not know the channel, 503 when Slack cannot be read). `mode` is `off` (the channel takes nothing; a mention there is refused) or `on` (in use; the agent's `mention_only` setting says whether it also answers a top-level message without a mention). `m1_judgments_per_hour` (1 to 60; outside that is 400) is stored, not read: no judgment waits on it, and it leaves the contract after the next release. A missing one keeps the channel's, and a new channel stores 12. `report_mode` is how the channel's threads hear of their work: `notify_only` (one line when it starts, then only its end), `progress` (one progress message kept up to date, then its end) or `per_step` (a reply for every turn); a thread's own mode wins. `null` picks none, and the threads then hear by the agent's default: `progress` while the agent answers in conversations (`conversation_rollout` `on`), `per_step` otherwise. A missing one keeps the channel's; a new channel picks none. A DM's is kept but never read: a DM hears by the agent's default. A change applies at once to the open threads that pick none; a closed thread keeps the mode it closed under. `home: true` makes this channel the agent's home and clears the previous one; a DM is never home. A missing `ceiling` is the default: every Slack action, shown in full. The agent needs a live Slack app identity (409 SLACK_NOT_INSTALLED); a concurrent change to the same channel or home answers 409 REVISION_CONFLICT. The bot does not join the channel here. A binding that is `left` stays `left` when saved for its private channel (its `mode` and `ceiling` are edited, `home: true` answers 400); saved for a channel Slack now calls public, it is `ready` again. A channel under an emergency stop (`emergency_stop` set) stays `off` until a save sets `mode` `on` with a `reason` (400 without one); that save ends the stop on every binding of the channel it covered (each of the agent's installs in the Slack team), and its receipt keeps the reason and the stop it ended with those bindings. A binding saved while the stop holds starts stopped. The DM binding's `mode` is the agent's one-to-one conversation setting: saving it turns that setting on or off for every install, as `PUT /v1/agents/{id}/dm/settings` does (use that route instead); a DM binding read anywhere carries that setting as its `mode`. Owners and the agent's managers; API keys are refused. Writes a `set_surface_binding` receipt, and a `set_agent_dm_enabled` one when a DM save changes the setting. A binding also follows its channel's kind when Slack says it changed, or a message showed the channel's kind had changed: a channel now public writes `set_surface_binding` (`channel_now_public`), one now private `request_surface_binding` (`channel_now_private`).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7751,7 +7751,7 @@ export interface paths {
         get: operations["getAgentRoutineDigest"];
         /**
          * Set the agent's overnight digest
-         * @description Saves the setting; it makes no new settings version. The digest goes up at `ends_at`, and never later than noon that day, or 3 hours after an `ends_at` past noon. None goes up when nothing ran, when only one run finished, or where a guest or another organization reads the channel, and a run whose session not everyone in the channel may read is left out of it. Hours that ended before the change get none. A `time_zone` not known here is 400 `bad_time_zone`, and hours that start and end at the same time are 400. A change writes a `set_agent_routine_digest` receipt with `digest_before` and `digest_after`; saving what is already stored writes none. Whoever may change the agent's routines, signed in; anyone else and API keys are 403, refused before the body is read.
+         * @description Changes the values sent and leaves the others as they are; it makes no new settings version. The first save that turns it on needs a `time_zone`. The digest goes up at `ends_at`, and never later than noon that day, or 3 hours after an `ends_at` past noon. None goes up when nothing ran, when only one run finished, or where a guest or another organization reads the channel, and a run whose session not everyone in the channel may read is left out of it. Hours that ended before the change get none. A `time_zone` not known here, or none in the change and none saved, is 400 `bad_time_zone`, and hours that start and end at the same time are 400. A change writes a `set_agent_routine_digest` receipt with the values that changed in `digest_before` and `digest_after`; saving what is already stored writes none. Whoever may change the agent's routines, signed in; anyone else and API keys are 403, refused before the body is read.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7873,7 +7873,7 @@ export interface paths {
         get?: never;
         /**
          * Set the public channels a look-around routine reads
-         * @description Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent, and for its maker while they have `routine.pause` on it and may read the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and `agent_deleted` and its 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until the channel is set otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.
+         * @description Adds `add_channel_ids` to the channels each run of a `look_around` routine reads beside its other places, and takes `remove_channel_ids` out. Both apply to the list as it is when saved, so what someone else saved meanwhile stays. `channel_ids`, the whole list, is still taken and answers 409 REVISION_CONFLICT with `details.reason_code` `list_changed` when it is not the saved list. For those with `routine.manage` on the agent, and for its maker while they have `routine.pause` on it and may read the agent; for a routine in a private channel, only one in it now, as `resume` judges it, its 403 `not_channel_member` and `agent_deleted` and its 503 included. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until the channel is set otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -8317,7 +8317,7 @@ export interface paths {
         get: operations["getSlackAppBots"];
         /**
          * Save which Slack bots the agent answers
-         * @description Replaces the agent's allowed bots with `allowed_user_ids` (Slack user ids, none twice; empty answers no bot; the request body limit is the only bound on how many). A bot added must be a live bot of the installed Slack workspace that belongs to no agent of this Werft install; otherwise 400 with `details.reason_code` `slack_bot_own` (the agent's own bot), `slack_bot_werft_agent` (another agent's bot of this install), `slack_bot_other_team` (a bot of another team, Slack Connect's included) or `slack_bot_unknown` (no live bot), and `details.user_ids` naming the ids refused for that reason. A bot already allowed may stay after Slack lost it. The next event reads the list. A turn an allowed bot starts acts as the agent with no person behind it, so it uses no one's personal connection, and counts toward the session's cost limit. Only the ids not allowed yet are checked with Slack (`users.info` one by one past the read pages); when Slack limits that check, 503 with `Retry-After` and nothing is saved. A save that adds no bot is written before Slack is read, so Slack not answering never holds it up: when Slack then does not answer, the saved bots come back as `unverified` with `truncated: true`. Answers the list as GET does. Agent managers with a web session only.
+         * @description Adds `add_user_ids` to the agent's allowed bots and takes `remove_user_ids` out (Slack user ids, none twice in a list; the request body limit is the only bound on how many). Both apply to the list as it is when saved, so what someone else saved meanwhile stays; an id already there, or already gone, changes nothing. `allowed_user_ids`, the whole list, is still taken and answers 409 REVISION_CONFLICT with `details.reason_code` `list_changed` when it is not the saved list. A bot added must be a live bot of the installed Slack workspace that belongs to no agent of this Werft install; otherwise 400 with `details.reason_code` `slack_bot_own` (the agent's own bot), `slack_bot_werft_agent` (another agent's bot of this install), `slack_bot_other_team` (a bot of another team, Slack Connect's included) or `slack_bot_unknown` (no live bot), and `details.user_ids` naming the ids refused for that reason. A bot already allowed may stay after Slack lost it. The next event reads the list. A turn an allowed bot starts acts as the agent with no person behind it, so it uses no one's personal connection, and counts toward the session's cost limit. Only the ids not allowed yet are checked with Slack (`users.info` one by one past the read pages); when Slack limits that check, 503 with `Retry-After` and nothing is saved. A save that adds no bot is written before Slack is read, so Slack not answering never holds it up: when Slack then does not answer, the saved bots come back as `unverified` with `truncated: true`. Answers the list as GET does. Agent managers with a web session only.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -8439,7 +8439,7 @@ export interface paths {
         get: operations["listAgentWorkspaceMcpServers"];
         /**
          * Turn workspace MCP servers on or off for the agent
-         * @description `server_ids` is the servers the agent uses afterwards, up to 64 (what one session carries). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no new settings version: a session that starts after the save takes the new set at once, a session already running takes a server turned on from its next turn, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.
+         * @description Turns `add_server_ids` on for the agent and `remove_server_ids` off; every other server stays as it is saved. A server added to the workspace later is on until an agent manager turns it off. Every id in `add_server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); an id in `remove_server_ids` that is not one is ignored. A request that sends the whole list in `server_ids` is taken only when that is the saved list already, and is 409 `list_changed` otherwise; with `seen_server_ids` a server outside both lists is not compared. It makes no new settings version: a session that starts after the save takes the new set at once, a session already running takes a server turned on from its next turn, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -9353,7 +9353,11 @@ export interface paths {
          * Set an agent's managing team
          * @description The managing team's managers manage the agent. Owners and the agent's own managers. An owner names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an owner. `team_id` cannot be null: every agent has a managing team, and this changes which one. A team nobody active manages answers 409 LAST_AGENT_MANAGER with `details.reason_code` `team_without_manager` and the agent in `details.agent_ids`, nothing written. The people in the former team lose the agent from their next request.
          *
-         *     Its settings go over as they are. What is not named in `keep` is cut in the same transaction: the agent's own secrets with their addresses, its own allowed addresses, its own MCP connections, its repositories, the managers named one by one and its API keys, which are revoked. A list left out of `keep`, or `keep` left out, cuts all of its kind, also what was added since the change was previewed; an id that is no longer there is passed over. Its routines are paused (`paused_reason` `managing_team_changed`) and the approvals and questions its sessions wait on and its open requests to allow an address are cancelled, with whoever asked told. What the workspace opens to every agent stays, and running sessions go on without what was cut. A session shared with the team stays with the team that managed the agent when it was shared. Writes a `set_agent_managing_team` receipt that names what was cut, unless the team is unchanged (`receipt_id` null).
+         *     Its settings go over as they are. What is not named in `keep` is cut in the same transaction: the agent's own secrets with their addresses, its own allowed addresses, its own MCP connections, its repositories, the managers named one by one and its API keys, which are revoked. A list left out of `keep`, or `keep` left out, cuts all of its kind.
+         *
+         *     Send the `revision` of the preview as `expected_revision`. When the agent gained or lost any of these since, nothing is written: 409 REVISION_CONFLICT with `details.reason_code` `preview_changed`, so preview the change again. A `keep` without `expected_revision` answers the same when it leaves out something the agent has. `team_id` alone cuts all of it as it is now.
+         *
+         *     Its routines are paused (`paused_reason` `managing_team_changed`) and the approvals and questions its sessions wait on and its open requests to allow an address are cancelled, with whoever asked told. What the workspace opens to every agent stays, and running sessions go on without what was cut. A session shared with the team stays with the team that managed the agent when it was shared. Writes a `set_agent_managing_team` receipt that names what was cut, unless the team is unchanged (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -9374,7 +9378,7 @@ export interface paths {
         };
         /**
          * What changing an agent's managing team would do
-         * @description What `PUT /v1/agents/{id}/managing-team` to the team `team_id` would cut, stop and open now, for whoever may make that change; refused as the change is. Writes nothing and holds nothing: what is added after it is read is cut too. `admins` leaves out the new team and its managers, who manage the agent through it. A secret is named with its addresses, never its value. A team that manages the agent already is 409 REVISION_CONFLICT.
+         * @description What `PUT /v1/agents/{id}/managing-team` to the team `team_id` would cut, stop and open now, for whoever may make that change; refused as the change is. Writes nothing and holds nothing: send its `revision` with the change, which is refused when the lists are others by then. `admins` leaves out the new team and its managers, who manage the agent through it. A secret is named with its addresses, never its value. A team that manages the agent already is 409 REVISION_CONFLICT.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -9786,7 +9790,7 @@ export interface paths {
         put?: never;
         /**
          * Edit an achievement rule as its next version
-         * @description Owners (`achievement_rule.manage`), signed in; API keys are refused. Until the installation has a decision model (an enabled `openai_decisions` connection) this is 409 DECISION_MODEL_REQUIRED. The body is the whole rule, as for a new one. A rule's rows never change: this makes version + 1 under a new id and sets the previous version's `superseded_by` to it; achievements already counted keep pointing at the version they were judged by. A disabled rule's new version is disabled too. 400 and 409 `type_in_use` as for a new rule; two edits at once are saved one after the other, each as its own version. Writes an `update_achievement_rule` receipt with the new and previous version ids, never the definition. Another workspace's rule is 404.
+         * @description Owners (`achievement_rule.manage`), signed in; API keys are refused. Until the installation has a decision model (an enabled `openai_decisions` connection) this is 409 DECISION_MODEL_REQUIRED. The body is the whole rule, as for a new one. A rule's rows never change: this makes version + 1 under a new id and sets the previous version's `superseded_by` to it; achievements already counted keep pointing at the version they were judged by. A disabled rule's new version is disabled too. 400 and 409 `type_in_use` as for a new rule. `expected_version` is the `version` the edit began from: 409 `rule_changed`, and nothing saved, when it is not the latest or is left out. Writes an `update_achievement_rule` receipt with the new and previous version ids, never the definition. Another workspace's rule is 404.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -9857,7 +9861,7 @@ export interface paths {
         get: operations["getAchievementJudge"];
         /**
          * Change how the workspace's achievement judge runs
-         * @description Owners (`achievement_rule.manage`), signed in; API keys are refused. Until the installation has a decision model (an enabled `openai_decisions` connection) this is 409 DECISION_MODEL_REQUIRED. Replaces the settings; a field left out takes its default. `threshold` is between 0 and 1, `every_n_turns` null or 5 to 100, `transcript` `none` or `recent`. `connection_id` names one of the read's `connections`, else 400 `unknown_connection`; one named before it was disabled is kept as it is. Writes a `set_achievement_judge` receipt with the settings saved. Another workspace is 404.
+         * @description Owners (`achievement_rule.manage`), signed in; API keys are refused. Until the installation has a decision model (an enabled `openai_decisions` connection) this is 409 DECISION_MODEL_REQUIRED. Changes the values sent; a field left out stays as it is, and a body that names none is 400. `threshold` is between 0 and 1, `every_n_turns` null or 5 to 100, `transcript` `none` or `recent`. `connection_id` names one of the read's `connections`, else 400 `unknown_connection`; one named before it was disabled is kept as it is. Writes a `set_achievement_judge` receipt with each value that changed, as `<name>_before` and `<name>_after`. Another workspace is 404.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -10062,7 +10066,7 @@ export interface paths {
         put?: never;
         /**
          * Set the models agents may name on a connection
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Replaces the connection's `models` (at most 64, none repeated). Changes that field only: the connection's definition stays. Settings saved afterwards check their card's model against the new list. A session whose model was taken off the list finishes the turn it is running and starts no other: its messages wait, its stream says which model left which connection, and they run, oldest first, only once the model is listed again and one more message is sent to the session. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. When the connection charges nothing for a listed model the price data price (its definition's `billing: none`, or the model's own setting), the answer says `warning: paid_model_zeroed` with `zeroed_models`, and so does the receipt. Writes a `set_connection_models` receipt.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds `add_models` to the connection's `models` and takes `remove_models` out (at most 64 in the end, else 409 `too_many_models`; none twice in a list); the rest of the list stays as it is saved. A request that sends the whole list in `models` is taken only when that is the saved list already, and is 409 `list_changed` otherwise. Changes that field only: the connection's definition stays. Settings saved afterwards check their card's model against the new list. A session whose model was taken off the list finishes the turn it is running and starts no other: its messages wait, its stream says which model left which connection, and they run, oldest first, only once the model is listed again and one more message is sent to the session. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. When the connection charges nothing for a listed model the price data price (its definition's `billing: none`, or the model's own setting), the answer says `warning: paid_model_zeroed` with `zeroed_models`, and so does the receipt. Writes a `set_connection_models` receipt.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -10084,7 +10088,7 @@ export interface paths {
         put?: never;
         /**
          * Set how one model of a connection is charged
-         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`. With `none` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (`priced: false` in the list); a write without `rates` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
+         * @description A workspace owner (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`. With `none` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing (`priced: false` in the list); a write without `rates` drops the model's rates. Send the `billing` and `rates` the list gave as `expected_model_billing`: when they are not the model's now, or a request without it would change them, the answer is 409 `settings_changed` and nothing changes. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -12537,6 +12541,8 @@ export interface components {
             budget_time_zone?: string;
             slack_channel_kind_check_utc_minute?: number;
             slack_channel_kind_check_interval_hours?: number;
+            /** @description Sent with `packages_redirect_hosts`. What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. */
+            expected_packages_redirect_hosts?: string[];
         };
         ConnectMonitoringRequest: {
             target: {
@@ -12562,6 +12568,8 @@ export interface components {
             };
             signals: ("logs" | "metrics" | "traces")[];
             credential?: string | null;
+            /** @description The connection's `revision` as it was read when the change began; left out when there was no connection. 409 when it is not the one there is. */
+            expected_revision?: number;
         };
         ConnectEngineMonitoringRequest: {
             target: {
@@ -12587,6 +12595,8 @@ export interface components {
             };
             signals: ("logs" | "metrics" | "traces")[];
             credential?: string | null;
+            /** @description The connection's `revision` as it was read when the change began; left out when there was no connection. 409 when it is not the one there is. */
+            expected_revision?: number;
             /** @default false */
             include_content: boolean;
         };
@@ -12694,6 +12704,12 @@ export interface components {
                 kind: "allow" | "block";
                 domains: string[];
             } | null;
+            /** @description Sent with `web_search_domains`. What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. */
+            expected_web_search_domains?: {
+                /** @enum {string} */
+                kind: "allow" | "block";
+                domains: string[];
+            } | null;
         };
         PublicWebReadRequest: {
             public_web_read: boolean;
@@ -12789,26 +12805,30 @@ export interface components {
             /** @default null */
             agent_ids: null;
         };
+        AchievementRuleVersionRequest: {
+            /** Format: uuid */
+            category_id: string;
+            title: string;
+            /** Format: uuid */
+            type_id: string;
+            definition: string;
+            /** @enum {string} */
+            judge: "always" | "luna";
+            /** @default null */
+            agent_ids: null;
+            /** @description The rule's `version` as it was read when the edit began. The edit is 409 when it is not the latest, and when it is left out. */
+            expected_version?: number;
+        };
         AchievementJudgeRequest: {
-            /** @default null */
-            connection_id: string | null;
-            /** @default 0.9 */
-            threshold: number;
-            /** @default true */
-            on_evidence: boolean;
-            /** @default null */
-            every_n_turns: number | null;
-            /** @default false */
-            on_idle: boolean;
-            /**
-             * @default recent
-             * @enum {string}
-             */
-            transcript: "none" | "recent";
-            /** @default 1 */
-            daily_budget_usd: number;
-            /** @default 20 */
-            max_per_session: number;
+            connection_id?: string | null;
+            threshold?: number;
+            on_evidence?: boolean;
+            every_n_turns?: number | null;
+            on_idle?: boolean;
+            /** @enum {string} */
+            transcript?: "none" | "recent";
+            daily_budget_usd?: number;
+            max_per_session?: number;
         };
         ReviewAchievementRequest: {
             /** @enum {string} */
@@ -13040,6 +13060,11 @@ export interface components {
             connection_id?: string;
             /** @description Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its managers and the workspace's owners see: the settings are made but not activated (`settings_save.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved. */
             activate?: boolean;
+            /** @description The agent's `behavior_revision` and `activation_revision` as they were read when the edit began. The save is 409 when either has moved. A `card` or `connection_id` without this is taken only when it is what is saved already. */
+            expected_revisions?: {
+                behavior_revision: number;
+                activation_revision: number;
+            };
         };
         TurnOnAssistantRequest: {
             connection_id: string;
@@ -13335,6 +13360,8 @@ export interface components {
                 additional_team_ids?: string[];
                 api_key_ids?: string[];
             };
+            /** @description The `revision` of the preview this change was decided on. What the change cuts being another list now is 409. */
+            expected_revision?: string;
         };
         ReviewManagingTeamChangeRequest: {
             /** @enum {string} */
@@ -13401,6 +13428,7 @@ export interface components {
             channel_id: string | null;
             /** @enum {string} */
             channel_kind?: "public_channel" | "private_channel" | "dm";
+            expected_revision?: number;
             /** @enum {string} */
             mode: "off" | "on";
             /** @enum {string} */
@@ -19501,6 +19529,7 @@ export interface components {
                 include_content: boolean;
                 /** Format: date-time */
                 updated_at: string;
+                revision?: number;
             } | null;
             engines: {
                 /** @enum {string} */
@@ -19549,6 +19578,7 @@ export interface components {
                     include_content: boolean;
                     /** Format: date-time */
                     updated_at: string;
+                    revision?: number;
                 } | null;
             }[];
         };
@@ -19597,6 +19627,7 @@ export interface components {
                 include_content: boolean;
                 /** Format: date-time */
                 updated_at: string;
+                revision?: number;
             };
         } | {
             /** @constant */
@@ -19670,6 +19701,7 @@ export interface components {
                 include_content: boolean;
                 /** Format: date-time */
                 updated_at: string;
+                revision?: number;
             };
         };
         InstallationConfig: {
@@ -20967,7 +20999,13 @@ export interface components {
             truncated: boolean;
         };
         PutSlackAppBotsRequest: {
-            allowed_user_ids: string[];
+            add_user_ids?: string[];
+            remove_user_ids?: string[];
+            /**
+             * @deprecated
+             * @description The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.
+             */
+            allowed_user_ids?: string[];
         };
         CreateSlackAppResponse: {
             slack_app: {
@@ -23527,7 +23565,13 @@ export interface components {
             acknowledge_private?: boolean;
         };
         SetConnectionModelsRequest: {
-            models: string[];
+            add_models?: string[];
+            remove_models?: string[];
+            /**
+             * @deprecated
+             * @description The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.
+             */
+            models?: string[];
         };
         SetConnectionModelBillingRequest: {
             model: string;
@@ -23539,6 +23583,18 @@ export interface components {
                 cache_read?: string;
                 cache_write?: string;
                 cache_write_long?: string;
+            };
+            /** @description The model's `billing` and `rates`. What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. */
+            expected_model_billing?: {
+                /** @enum {string} */
+                billing: "per_token" | "none";
+                rates?: {
+                    input: string;
+                    output: string;
+                    cache_read?: string;
+                    cache_write?: string;
+                    cache_write_long?: string;
+                };
             };
         };
         SetSettingsCredentialRequest: {
@@ -25010,6 +25066,8 @@ export interface components {
             receipt_id: string | null;
         };
         ManagingTeamChangePreview: {
+            /** @description Send as `expected_revision` to `PUT /v1/agents/{id}/managing-team`. It changes with what the change would cut. Absent from a server older than the field. */
+            revision?: string;
             from: {
                 /** Format: uuid */
                 team_id: string;
@@ -25705,8 +25763,14 @@ export interface components {
             id: string;
         };
         UpdateApiConnectionRequest: {
-            methods: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
+            methods?: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
             path_patterns?: string[];
+            /** @description Which requests the key goes with, all three as the list gives them. What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. */
+            expected_rules?: {
+                methods: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
+                path_patterns: string[];
+                follows_allowed: boolean;
+            };
         };
         UpdateApiConnectionResponse: {
             /** Format: uuid */
@@ -28297,6 +28361,14 @@ export interface components {
             version_id: string;
             /** @enum {string} */
             mode: "required" | "forbidden";
+            /** @description What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. Null for a skill not attached, which one without it may attach. The version of one that follows is not compared. */
+            expected_attachment?: {
+                /** @description The version named; for a following attachment the current version, null while there is none. */
+                version_id: string | null;
+                follows: boolean;
+                /** @enum {string} */
+                mode: "required" | "forbidden";
+            } | null;
         } | {
             /**
              * @description Follow the skill's current version: each turn of a session takes the one current when the turn starts.
@@ -28305,6 +28377,14 @@ export interface components {
             follow: true;
             /** @enum {string} */
             mode: "required";
+            /** @description What you last read. When it is not what is saved now, the request answers 409 REVISION_CONFLICT with `details.reason_code` `settings_changed` and changes nothing. A request without it is taken only when it changes nothing. Null for a skill not attached, which one without it may attach. The version of one that follows is not compared. */
+            expected_attachment?: {
+                /** @description The version named; for a following attachment the current version, null while there is none. */
+                version_id: string | null;
+                follows: boolean;
+                /** @enum {string} */
+                mode: "required" | "forbidden";
+            } | null;
         };
         SkillAttachmentResponse: {
             name: string;
@@ -28388,7 +28468,17 @@ export interface components {
             }[];
         };
         PutAgentWorkspaceMcpServersRequest: {
-            server_ids: string[];
+            add_server_ids?: string[];
+            remove_server_ids?: string[];
+            /**
+             * @deprecated
+             * @description The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.
+             */
+            server_ids?: string[];
+            /**
+             * @deprecated
+             * @description With `server_ids`: the servers it is the whole list of. One outside both is left out of the comparison.
+             */
             seen_server_ids?: string[];
         };
         PutAgentWorkspaceMcpServersResponse: {
@@ -31155,7 +31245,13 @@ export interface components {
             unposted?: true;
         };
         SetRoutineChannelsRequest: {
-            channel_ids: string[];
+            add_channel_ids?: string[];
+            remove_channel_ids?: string[];
+            /**
+             * @deprecated
+             * @description The whole list. Answers 409 when it is not the saved list: send what to add and what to remove instead.
+             */
+            channel_ids?: string[];
         };
         SetRoutineChannelsResponse: {
             routine: {
@@ -31580,10 +31676,10 @@ export interface components {
             time_zone: string | null;
         };
         AgentRoutineDigestRequest: {
-            enabled: boolean;
-            starts_at: string;
-            ends_at: string;
-            time_zone: string;
+            enabled?: boolean;
+            starts_at?: string;
+            ends_at?: string;
+            time_zone?: string;
         };
         DeleteRoutineResponse: {
             /** Format: uuid */
@@ -34895,6 +34991,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -45594,7 +45705,8 @@ export interface operations {
                      *         ],
                      *         "from_environment": false,
                      *         "include_content": false,
-                     *         "updated_at": "2026-01-01T00:00:00.000Z"
+                     *         "updated_at": "2026-01-01T00:00:00.000Z",
+                     *         "revision": 3
                      *       },
                      *       "engines": [
                      *         {
@@ -45682,7 +45794,8 @@ export interface operations {
                  *         "logs",
                  *         "traces"
                  *       ],
-                 *       "credential": "<API key>"
+                 *       "credential": "<API key>",
+                 *       "expected_revision": 3
                  *     }
                  */
                 "application/json": components["schemas"]["ConnectMonitoringRequest"];
@@ -45777,7 +45890,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The connection was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The connection is not the one `expected_revision` names, or was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -45972,7 +46085,8 @@ export interface operations {
                      *         ],
                      *         "from_environment": false,
                      *         "include_content": false,
-                     *         "updated_at": "2026-01-01T00:00:00.000Z"
+                     *         "updated_at": "2026-01-01T00:00:00.000Z",
+                     *         "revision": 3
                      *       }
                      *     }
                      */
@@ -46183,7 +46297,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The connection was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored. */
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The connection is not the one `expected_revision` names, or was changed or removed while this one was tested (`details.reason_code: monitoring_connection_changed`); nothing was stored. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -46267,7 +46381,8 @@ export interface operations {
                      *         ],
                      *         "from_environment": false,
                      *         "include_content": false,
-                     *         "updated_at": "2026-01-01T00:00:00.000Z"
+                     *         "updated_at": "2026-01-01T00:00:00.000Z",
+                     *         "revision": 3
                      *       },
                      *       "engines": [
                      *         {
@@ -46426,7 +46541,8 @@ export interface operations {
                      *         ],
                      *         "from_environment": false,
                      *         "include_content": false,
-                     *         "updated_at": "2026-01-01T00:00:00.000Z"
+                     *         "updated_at": "2026-01-01T00:00:00.000Z",
+                     *         "revision": 3
                      *       }
                      *     }
                      */
@@ -47228,6 +47344,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -67401,7 +67532,16 @@ export interface operations {
                  *         "HEAD",
                  *         "OPTIONS",
                  *         "POST"
-                 *       ]
+                 *       ],
+                 *       "expected_rules": {
+                 *         "methods": [
+                 *           "GET",
+                 *           "HEAD",
+                 *           "OPTIONS"
+                 *         ],
+                 *         "path_patterns": [],
+                 *         "follows_allowed": true
+                 *       }
                  *     }
                  */
                 "application/json": components["schemas"]["UpdateApiConnectionRequest"];
@@ -67494,6 +67634,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -77325,6 +77480,21 @@ export interface operations {
                     };
                 };
             };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
             /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
             413: {
                 headers: {
@@ -77860,6 +78030,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -87529,7 +87714,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "channel_ids": [
+                 *       "add_channel_ids": [
                  *         "C0123456789",
                  *         "C0987654321"
                  *       ]
@@ -87661,6 +87846,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -90639,7 +90839,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "allowed_user_ids": [
+                 *       "add_user_ids": [
                  *         "U0REVIEW"
                  *       ]
                  *     }
@@ -90746,7 +90946,10 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team. */
+            /**
+             * @description - `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -90756,7 +90959,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "SLACK_NOT_INSTALLED";
+                            code?: "SLACK_NOT_INSTALLED" | "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -91789,7 +91992,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "server_ids": [
+                 *       "add_server_ids": [
                  *         "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40"
                  *       ]
                  *     }
@@ -91929,6 +92132,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -98698,6 +98916,7 @@ export interface operations {
                 /**
                  * @example {
                  *       "team_id": "019a0000-0000-7000-8000-00000000b0a1",
+                 *       "expected_revision": "9c41e07b",
                  *       "keep": {
                  *         "secret_ids": [
                  *           "7f2c4e6a-8b1d-4c3e-9a5f-6d7e8f9a0b1c"
@@ -98824,7 +99043,10 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages. `details.agent_ids`, when present, names the agents. Add a member or a manager to the team first. */
+            /**
+             * @description - `LAST_AGENT_MANAGER`: The change would leave an agent with no manager: a managing team that nobody active is in or manages. `details.agent_ids`, when present, names the agents. Add a member or a manager to the team first.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -98834,7 +99056,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "LAST_AGENT_MANAGER";
+                            code?: "LAST_AGENT_MANAGER" | "REVISION_CONFLICT";
                         };
                     };
                 };
@@ -98896,6 +99118,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "revision": "9c41e07b",
                      *       "from": {
                      *         "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
                      *         "name": "Platform"
@@ -102036,10 +102259,11 @@ export interface operations {
                  *       "title": "Design doc merged",
                  *       "type_id": "6c2f3d4e-5a6b-4c7d-9e8f-0a1b2c3d4e5f",
                  *       "definition": "A design document for a change the session made: it says what changes and why.",
-                 *       "judge": "luna"
+                 *       "judge": "luna",
+                 *       "expected_version": 1
                  *     }
                  */
-                "application/json": components["schemas"]["AchievementRuleRequest"];
+                "application/json": components["schemas"]["AchievementRuleVersionRequest"];
             };
         };
         responses: {
@@ -102619,14 +102843,7 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "connection_id": null,
-                 *       "threshold": 0.9,
-                 *       "on_evidence": true,
-                 *       "every_n_turns": 10,
-                 *       "on_idle": false,
-                 *       "transcript": "recent",
-                 *       "daily_budget_usd": 1,
-                 *       "max_per_session": 20
+                 *       "every_n_turns": 10
                  *     }
                  */
                 "application/json": components["schemas"]["AchievementJudgeRequest"];
@@ -103899,9 +104116,11 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "models": [
-                 *         "claude-sonnet-5-6",
+                 *       "add_models": [
                  *         "claude-haiku-5-5"
+                 *       ],
+                 *       "remove_models": [
+                 *         "claude-sonnet-5-6"
                  *       ]
                  *     }
                  */
@@ -104052,7 +104271,10 @@ export interface operations {
                 /**
                  * @example {
                  *       "model": "claude-sonnet-5-6",
-                 *       "billing": "none"
+                 *       "billing": "none",
+                 *       "expected_model_billing": {
+                 *         "billing": "per_token"
+                 *       }
                  *     }
                  */
                 "application/json": components["schemas"]["SetConnectionModelBillingRequest"];

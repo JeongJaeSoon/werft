@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
+  apiError,
   json,
   me,
   memberMe,
@@ -299,7 +300,7 @@ function liveRules() {
     [`POST /v1/achievement-rules/${BUGFIX}/versions`]: async (
       request: Request,
     ) => {
-      const body = (await request.json()) as Record<string, unknown>;
+      const body = await ruleSent(request);
       const previous = current(BUGFIX);
       const next = {
         ...previous,
@@ -313,6 +314,15 @@ function liveRules() {
     [`POST /v1/achievement-rules/${MERGED}/disable`]: toggled(MERGED, false),
     [`POST /v1/achievement-rules/${MERGED}/enable`]: toggled(MERGED, true),
   };
+}
+
+/** The rule an edit sends, without the version it began from. */
+async function ruleSent(request: Request) {
+  const { expected_version: _, ...rule } = (await request.json()) as Record<
+    string,
+    unknown
+  >;
+  return rule;
 }
 
 const metaOf = (item: HTMLElement) =>
@@ -522,7 +532,7 @@ describe("성과 규칙", () => {
     );
     await user.click(within(card).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(sent).not.toBe(null));
-    expect(sent).toMatchObject({ connection_id: "luna-a" });
+    expect(sent as unknown).toEqual({ connection_id: "luna-a" });
     // The list survives the save's answer, which carries none.
     expect(
       (
@@ -561,7 +571,7 @@ describe("성과 규칙", () => {
     expect(turns.hasAttribute("disabled")).toBe(false);
   });
 
-  test("AI 판정 설정을 저장하면 바꾼 값과 연결·문턱을 그대로 PUT 한다", async () => {
+  test("AI 판정 설정을 저장하면 바꾼 값만 PUT 한다", async () => {
     const saved = { ...SETTINGS };
     const { api } = await opened({
       [`PUT ${JUDGE}`]: async (request) => {
@@ -602,15 +612,15 @@ describe("성과 규칙", () => {
       ["PUT", JUDGE],
     ]);
     expect(writes(api.calls)[0]?.body).toEqual({
-      connection_id: null,
-      threshold: 0.9,
-      on_evidence: true,
       every_n_turns: 15,
       on_idle: true,
       transcript: "none",
       daily_budget_usd: 2.5,
       max_per_session: 30,
     });
+    // Nothing changed since, so nothing more to send.
+    await user.click(within(card).getByRole("button", { name: "저장" }));
+    expect(writes(api.calls)).toHaveLength(1);
   });
 
   test("구분: 규칙 수와 함께 보이고, 추가·이름 바꾸기를 보낸다", async () => {
@@ -967,7 +977,7 @@ describe("성과 규칙", () => {
   test("규칙 편집: 다른 사용 중 규칙이 쓰지 않는 type만 고르고, 저장하면 새 버전을 보낸다", async () => {
     const { api } = await opened({
       [`POST /v1/achievement-rules/${BUGFIX}/versions`]: async (request) => {
-        const body = (await request.json()) as Record<string, unknown>;
+        const body = await ruleSent(request);
         return json(201, {
           rule: { ...RULES[1], ...body, id: crypto.randomUUID(), version: 2 },
           receipt_id: RECEIPT_ID,
@@ -1043,8 +1053,77 @@ describe("성과 규칙", () => {
           type_id: BUG_TYPE,
           definition: "머지된 버그 수정 PR",
           judge: "always",
+          expected_version: 1,
         },
       ],
+    ]);
+  });
+
+  test("규칙을 고치는 사이 다른 곳에서 새 버전이 생기면 저장하지 않고 알린다: 쓰던 글은 남고, 고치지 않은 칸은 지금 값이다", async () => {
+    let items = [...RULES];
+    const { api } = await opened({
+      "GET /v1/achievement-rules": () => json(200, { items }),
+      [`POST /v1/achievement-rules/${BUGFIX}/versions`]: async (request) => {
+        const { expected_version, ...body } = (await request.json()) as Record<
+          string,
+          unknown
+        >;
+        return expected_version === 2
+          ? json(201, {
+              rule: {
+                ...RULES[1],
+                ...body,
+                id: crypto.randomUUID(),
+                version: 3,
+              },
+              receipt_id: RECEIPT_ID,
+            })
+          : apiError(409, "REVISION_CONFLICT", "changed", false, {
+              reason_code: "rule_changed",
+            });
+      },
+    });
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "버그 수정 PR" }));
+    const definition = await screen.findByRole("textbox", {
+      name: "성과 정의",
+    });
+    await user.clear(definition);
+    await user.type(definition, "내가 쓴 정의");
+    items = items.map((rule) =>
+      rule.family_id === BUGFIX
+        ? {
+            ...rule,
+            version: 2,
+            title: "고친 제목",
+            definition: "다른 사람의 정의",
+          }
+        : rule,
+    );
+    await user.click(screen.getByRole("button", { name: "새 버전 저장" }));
+    const conflict = await screen.findByRole("alert");
+    expect(conflict.textContent).toContain(
+      "다른 곳에서 지금 설정을 먼저 바꿨습니다",
+    );
+    expect((definition as HTMLTextAreaElement).value).toBe("내가 쓴 정의");
+
+    await user.click(
+      within(conflict).getByRole("button", { name: "최신 상태 불러오기" }),
+    );
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("textbox", { name: "제목" }) as HTMLInputElement)
+          .value,
+      ).toBe("고친 제목"),
+    );
+    expect((definition as HTMLTextAreaElement).value).toBe("내가 쓴 정의");
+    // What the reader's own definition would replace.
+    expect(screen.getByText("다른 사람의 정의")).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "새 버전 저장" }));
+    await screen.findByText("저장했습니다: 고친 제목 v3");
+    expect(writes(api.calls).map((call) => call.body)).toMatchObject([
+      { title: "버그 수정 PR", expected_version: 1 },
+      { title: "고친 제목", definition: "내가 쓴 정의", expected_version: 2 },
     ]);
   });
 

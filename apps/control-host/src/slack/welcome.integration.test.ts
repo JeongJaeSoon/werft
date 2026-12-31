@@ -60,6 +60,7 @@ import {
   SecretKey,
   type SurfaceOutboxEntry,
 } from "@werft-ai/platform";
+import { savesWhatItSees } from "@werft-ai/platform/testing/agent-saves";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
@@ -232,13 +233,15 @@ async function installedAgent(
     guests,
     logger,
   });
-  const agents = createAgentService({
-    authorization,
-    store: agentStore,
-    catalog: await settingsCatalog(db),
-    runtimes: TEST_RUNTIMES,
-    welcome,
-  });
+  const agents = savesWhatItSees(
+    createAgentService({
+      authorization,
+      store: agentStore,
+      catalog: await settingsCatalog(db),
+      runtimes: TEST_RUNTIMES,
+      welcome,
+    }),
+  );
   const bindings = createSurfaceBindingService({
     authorization,
     store: bindingStore,
@@ -334,12 +337,17 @@ async function installedAgent(
     revision = activated.activation_revision;
     return activated;
   };
-  const bind = (channelId: string, home: boolean) =>
-    bindings.putSlackBinding(owner, agentId, {
+  const bind = async (channelId: string, home: boolean) => {
+    const read = (await list()).find(
+      (one) => one.external_surface_id === channelId,
+    );
+    return bindings.putSlackBinding(owner, agentId, {
       channel_id: channelId,
       mode: "on",
       home,
+      ...(read && { expected_revision: read.revision }),
     });
+  };
   const approve = (binding: { id: string; revision: number }) =>
     bindings.approveSlackBinding(owner, agentId, binding.id, {
       revision: binding.revision,

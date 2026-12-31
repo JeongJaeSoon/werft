@@ -434,25 +434,25 @@ export async function agentOwnAddresses(
 }
 
 /**
- * Removes the agent's own allowed addresses but those in `keep`, and answers
- * which. An address blocked for the agent stays blocked.
+ * Removes those of the agent's own allowed addresses that `ids` names, and
+ * answers which. An address blocked for the agent stays blocked.
  */
 export async function cutAgentAddresses(
   tx: Database,
   agent: { workspaceId: string; agentId: string },
-  keep: ReadonlySet<string>,
+  ids: readonly string[],
 ): Promise<AgentOwnConnections["addresses"]> {
-  const own = await placedRows(tx)
+  const cut = await placedRows(tx)
     .where(
       and(
         eq(egressBundleEntries.workspaceId, agent.workspaceId),
         eq(egressBundlePlaces.agentId, agent.agentId),
+        inArray(egressBundleEntries.id, [...ids]),
         anyAllow,
       ),
     )
     .orderBy(...rowOrder)
     .for("update", { of: egressBundleEntries });
-  const cut = own.filter((row) => !keep.has(row.id));
   if (cut.length === 0) return [];
   await tx.delete(egressBundleEntries).where(
     inArray(

@@ -26,6 +26,7 @@ import {
   type NewAgentPackagesSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
+  requireSeen,
   type SharedChannelsSettingStore,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
@@ -106,7 +107,7 @@ const webSearchStored = new Map([[WORKSPACE, WEB_SEARCH_OFF]]);
 const webSearchWrites: { principal: Principal; actorUserId: string }[] = [];
 const WEB_SEARCH_RECEIPT = "019a0000-0000-7000-8000-00000000f003";
 const webSearch: WebSearchSettingStore = {
-  async setWebSearch({ workspaceId, actorUserId, principal, change }) {
+  async setWebSearch({ workspaceId, actorUserId, principal, change, seen }) {
     if (storageDown) {
       throw Object.assign(new Error("connection refused"), {
         code: "ECONNREFUSED",
@@ -115,6 +116,12 @@ const webSearch: WebSearchSettingStore = {
     const stored = webSearchStored.get(workspaceId);
     if (stored === undefined) return null;
     const setting = { ...stored, ...change } as WebSearchSetting;
+    if (seen && change.web_search_domains !== undefined)
+      requireSeen(
+        stored.web_search_domains,
+        setting.web_search_domains,
+        seen.web_search_domains,
+      );
     webSearchStored.set(workspaceId, setting);
     webSearchWrites.push({ principal, actorUserId });
     return { setting, receiptId: WEB_SEARCH_RECEIPT };
@@ -633,7 +640,7 @@ function setWebSearch(
 }
 
 test("[보안] an owner turns web search on with a domain list and off again, with the receipt of each change", async () => {
-  for (const body of [
+  for (const change of [
     {
       web_search: true,
       web_search_domains: {
@@ -644,10 +651,16 @@ test("[보안] an owner turns web search on with a domain list and off again, wi
     { web_search: false },
     { web_search_domains: null },
   ]) {
-    const after = { ...webSearchStored.get(WORKSPACE), ...body };
+    const stored = webSearchStored.get(WORKSPACE);
+    const after = { ...stored, ...change };
     recorded.length = 0;
     webSearchWrites.length = 0;
-    const response = await setWebSearch(cookieFor("owner"), body);
+    const response = await setWebSearch(cookieFor("owner"), {
+      ...change,
+      ...("web_search_domains" in change && {
+        expected_web_search_domains: stored?.web_search_domains,
+      }),
+    });
     expect(response.status).toBe(200);
     expect(webSearchResponseSchema.parse(await response.json())).toEqual({
       ...after,
@@ -671,6 +684,28 @@ test("[보안] an owner turns web search on with a domain list and off again, wi
       },
     ]);
   }
+});
+
+test("[보안] a domain list in the place of another than was read is 409, and it stays as it was", async () => {
+  const stored: WebSearchSetting = {
+    web_search: true,
+    web_search_domains: { kind: "allow", domains: ["docs.example.com"] },
+  };
+  webSearchStored.set(WORKSPACE, stored);
+  for (const read of [{}, { expected_web_search_domains: null }]) {
+    const response = await setWebSearch(cookieFor("owner"), {
+      web_search_domains: { kind: "allow", domains: ["example.org"] },
+      ...read,
+    });
+    expect(response.status).toBe(409);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error,
+    ).toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "settings_changed" },
+    });
+  }
+  expect(webSearchStored.get(WORKSPACE)).toEqual(stored);
 });
 
 test("[보안] a member is refused web search before the body is read, and it stays as it was", async () => {
