@@ -43,7 +43,7 @@ const approvals =
     );
 
 const days = "처음 읽는 기간";
-const posts = "한 번에 읽는 글";
+const posts = "한 번에 읽는 글 수";
 const change = (name: string) =>
   screen.findByRole("button", { name: `${name} 변경` });
 const typedIn = (element: HTMLElement) => (element as HTMLInputElement).value;

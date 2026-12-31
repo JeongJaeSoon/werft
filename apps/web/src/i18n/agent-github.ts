@@ -86,7 +86,7 @@ export const agentGitHubKo = {
     "에이전트가 부탁받은 PR을 병합합니다. 누가 연 PR이든 됩니다. 필요한 검사와 리뷰는 저장소의 규칙이 정합니다. 규칙이 없는 저장소에서는 검사나 리뷰를 기다리지 않고 병합합니다.",
   "agentGitHub.confirm.actionsOff.title": "workflow 실행을 끌까요?",
   "agentGitHub.confirm.actionsOff.body":
-    "실행할 수 있는 workflow {count}개도 목록에서 지워집니다. 다시 켜면 새로 골라야 합니다.",
+    "실행 가능한 workflow {count}개도 목록에서 지워집니다. 다시 켜면 새로 골라야 합니다.",
   "agentGitHub.push.blocked":
     "이 에이전트의 push는 모든 저장소에서 막혀 있습니다.",
   "agentGitHub.push.reason.approval_retired":
@@ -177,7 +177,7 @@ export const agentGitHubKo = {
   "agentGitHub.purpose.merge": "PR 병합",
   "agentGitHub.purpose.pull_request_read": "PR 읽기",
   "agentGitHub.purpose.session": "세션의 GitHub 읽기",
-  "agentGitHub.refusal.github_disabled": "GitHub 사용 꺼짐",
+  "agentGitHub.refusal.github_disabled": "GitHub 연결 안 됨",
   "agentGitHub.refusal.repository_not_allowed": "저장소 범위 밖",
   "agentGitHub.refusal.feature_off": "설정에서 꺼진 권한",
   "agentGitHub.refusal.over_workspace_ceiling": "워크스페이스 상한 밖",
@@ -392,7 +392,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.purpose.merge": "merge",
   "agentGitHub.purpose.pull_request_read": "pull request read",
   "agentGitHub.purpose.session": "GitHub read by the session",
-  "agentGitHub.refusal.github_disabled": "GitHub off",
+  "agentGitHub.refusal.github_disabled": "GitHub not connected",
   "agentGitHub.refusal.repository_not_allowed": "Repository out of scope",
   "agentGitHub.refusal.feature_off": "Permission off in the settings",
   "agentGitHub.refusal.over_workspace_ceiling": "Over the workspace ceiling",
@@ -608,7 +608,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.purpose.merge": "PR のマージ",
   "agentGitHub.purpose.pull_request_read": "PR の読み取り",
   "agentGitHub.purpose.session": "セッションの GitHub 読み取り",
-  "agentGitHub.refusal.github_disabled": "GitHub オフ",
+  "agentGitHub.refusal.github_disabled": "GitHub 未接続",
   "agentGitHub.refusal.repository_not_allowed": "リポジトリの範囲外",
   "agentGitHub.refusal.feature_off": "設定でオフの権限",
   "agentGitHub.refusal.over_workspace_ceiling": "ワークスペースの上限外",

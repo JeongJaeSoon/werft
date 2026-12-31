@@ -107,7 +107,7 @@ export function SlackHeader({
     <span className="flex flex-wrap items-center gap-x-2">
       {item(
         t("slack.botId"),
-        <Code className="flex">{identity?.bot_user_id ?? "—"}</Code>,
+        <Code className="md:flex">{identity?.bot_user_id ?? "—"}</Code>,
         true,
       )}
       {connected
