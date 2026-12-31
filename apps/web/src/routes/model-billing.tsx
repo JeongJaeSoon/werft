@@ -264,7 +264,7 @@ export function ModelBillingDialog({
         // The models before a refused one were saved, and show as they are
         // now. One read again and not saved here would be put in the place of
         // what the change was made on, so the others stay.
-        if (saved.size > 0 && saved.size < variables.changes.length) {
+        if (saved.size < variables.changes.length) {
           const now = await chargesNow(variables.id).catch(() => []);
           setEntries((current) =>
             current.map((entry) =>
