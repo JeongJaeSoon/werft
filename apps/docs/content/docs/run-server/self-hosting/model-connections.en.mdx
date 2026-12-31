@@ -1,59 +1,61 @@
 ---
 title: "Connect a model"
-description: "Configure the model connections sessions use and their model lists"
+description: "Connect the models agents use, and set which models are available and what they cost"
 pageId: "P10"
 docType: "Task"
 audience: "Workspace owners"
-outcome: "Configure the model connections sessions use and their model lists"
+outcome: "Connect a model and check it with a real turn"
 ---
 
 <a id="무엇을-하게-되나" />
+
 ## What you will do
 
-This page shows workspace owners how to configure model connections and their allowed model lists, then verify a real model call with a session turn. Model credentials are stored in the database separately from user API keys.
+Connect the models your agents use in the console, and check with one session that they answer. Keys are stored encrypted, and only the last four characters are shown again. They do not appear in API responses or logs.
 
 <a id="준비물" />
+
 ## Before you begin
 
-- Workspace owner login
-- An API key (or Bearer token) for the model provider, or a private model endpoint address
-- A repository that sessions can access
-- Review cost limits and the [configuration contract](/run-server/self-hosting/reference/configuration)
+- A workspace owner's sign-in
+- An API key or Bearer token from the model provider. For a model server you run yourself, its address
 
 <a id="단계" />
+
 ## Steps
 
 <a id="1-콘솔-연결과-프로필" />
+
 <a id="1-콘솔-연결과-모델-목록" />
+
 ### 1. Console connections and model lists
 
-A session calls its model through the model connection chosen by its agent's settings. Each connection requires both credentials and a list of models in use.
-
 1. In the web console, go to **Settings > System > AI models** and choose **Add connection**.
-2. Choose kind `anthropic`, leave the default address (`https://api.anthropic.com`), paste the Anthropic key, and choose **Create**. **Create** stays disabled until the key has at least 8 characters; the key is encrypted in the database and only its last four characters appear on screen.
-3. When the connection is created, the **Models in use** dialog opens and the server fetches the provider's model list via `GET /v1/models`. Check the models to allow (for example `claude-sonnet-5-6`) and choose **Save models** (up to 64 models per connection).
-4. When creating an agent, pick this connection in the **What it does** step ([Create](/agents/create)). Settings on an `anthropic` connection run in the `auto` permission mode.
+2. Choose kind `anthropic`, leave the default address (`https://api.anthropic.com`), paste the Anthropic key, and choose **Create**.
+3. In the **Models in use** dialog, check the models to use and choose **Save models**. You can choose up to 64 per connection.
+4. [When you create an agent](/agents/create), choose this connection in the **What it does** step.
 
-To change the model list later, open **Models** from the ⋯ menu at the end of the connection row and choose **Refresh list**. LiteLLM connections display the list returned by the proxy as is; any saved model the provider no longer lists stays checked as **Not listed** until you uncheck it and save.
-
-To rotate a key, choose **Set API key** (**Set Bearer token** for bearer-token connections) from the same ⋯ menu. Starting a session before a key is entered returns a missing-key error that points to this screen. Choose repositories on the agent's **GitHub** page rather than on the connection, and review approval rules in [Tool permissions and approval](/agents/permissions).
+To change it later, open the ⋯ menu at the end of the connection's row. Change models under **Models**, and the key under **Set API key** or **Set Bearer token**. A model the provider no longer offers is marked **Not listed**. It is not removed by itself, so uncheck it yourself.
 
 <a id="연결-등록과-목록-변경-시-동작" />
+
 #### Behavior when adding connections or editing model lists
 
-- **Address checks**: The server sends the key only when the endpoint's name resolves to public addresses alone (https) or to private addresses alone, and never to the installation's own addresses. If the address does not fit or the provider fails to respond, the dialog explains why, and you can still save the existing model list. Neither the key nor the provider response body is written to API responses or logs.
-- **Internal network addresses**: For a model server whose hostname resolves to the installation's internal network, **Add connection** opens one more dialog after you select **Create**. It says that each session's whole conversation and this connection's key are sent to that server. Check that it is a model server you run, then select **Connect to private address**. If you cancel, nothing is saved. Loopback, link-local and metadata addresses and the installation's own addresses cannot be used even if you confirm (this route is console-only, not for API keys or scripts). You can also bring one in by putting it in a settings document and importing that in the console under **Settings > System > Export & import**. The API moves an imported connection to an internal-address connection as it starts only when its `host:port` is in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`; with an empty list nothing is moved. So put the `host:port` on the list and restart the API after importing the connection. This route for a server operator to attach an in-house model (the settings document import and this environment variable) stays supported ([Private address rules and operator safeguards](#사설-주소-허용-기준과-운영-주의사항)). You add its key in the console under **API key settings**.
-- **Sessions on a removed model**: An active turn runs to completion, and subsequent turns wait without switching to another model. The session stays intact with pending messages while the session screen and Slack thread show which model was removed from which connection. To resume, re-check and save the model, then send one more message to the session. Agents pointing to that model cannot start new sessions until you switch them to a listed model and save. Once saved, a stopped session also resumes on that model, starting with its pending messages, when you send it one more message.
-- **When the provider refuses the key**: If the provider refuses the key (401), the calls agents make on their own (conversation summaries, interjections, look-arounds, routines, achievement judgments) stop on that connection; if it takes the key but refuses a model (403), they stop on that model. Restarting the server does not lift the stop. The top of the **AI models** screen shows which connection is refused and since when. Saving a new key or choosing **Try again** lifts the stop, and it returns if the next call is refused too. Calls people ask for are never held back; in Slack, the person who asked is told only that there is a problem with the model connection. When a guest asks, when the channel is shared with another organization, or when it isn't confirmed that only members are in the channel, the reply says only that it can't answer right now. When the provider answers such a call, the stop is lifted as well. In the egress proxy's log, the `Provider upstream refused the credential route` line has the `status` and the kind of refusal, `upstream_error_kind`. Check the key for `authentication_error` or `invalid_api_key`, and your own model server's allowed hosts for `host_not_allowed`. For `unrecognized`, look for the request of that time in the provider's console or the model server's log.
+- **When you remove a model from the list**, sessions using it finish the current turn and stop. They do not move to another model by themselves. Put the model back, or change and save the agent's model, then send the session one more message to continue.
+- **When the provider refuses the key or the model**, calls the agent makes on its own, such as routines, stop, and the **AI models** screen says so. Saving a new key or choosing **Try again** lifts this.
+- The connection used for outcome decisions is not on this screen. Manage it under **Set up decision model** in [achievement rules](/achievements).
 
-The `openai_decisions` connection used by the achievement judge Luna is not shown on this screen; manage it under **Set up decision model** on the [Achievement rules](/achievements) screen (default address `https://api.openai.com`, API key authentication only, billed on a separate ledger).
+<Callout type="warn" title="Connecting to a model server on your internal network sends whole conversations and the key to it">
+  Check that it is a server you run, then choose **Connect to private address**. You cannot create a connection to loopback, metadata addresses, or this installation's own address.
+</Callout>
 
 <a id="2-설정-문서로-연결-더하기" />
+
 ### 2. Add connections through the settings document
 
-You can also add connections through the [settings document from single-server step 2](/run-server/self-hosting/single-server#2-비밀과-설정-문서). Because credentials always come from the database, write only `"stored": true` in the document. Any entry with `value_env`, `secret_id`, or `profiles` is rejected on import with 400 `invalid_document`.
+You can also create connections in the [settings document](/run-server/self-hosting/single-server#2-비밀과-설정-문서) you install with. Write no key, only `"stored": true`.
 
-1. Add the connection definition and `models` list under `connections` in the settings document.
+1. Write the connection and the models to use in `connections`.
 
 ```json
 {
@@ -68,33 +70,61 @@ You can also add connections through the [settings document from single-server s
 }
 ```
 
-2. Regenerate the settings digest and release input in [single-server step 3](/run-server/self-hosting/single-server#3-release-입력-생성). For an existing server, apply the update with the [Compose upgrade](/run-server/self-hosting/upgrade-compose) procedure.
-3. Imported connections remain in `needs_value` (**Needs a value** on screen) until a key is set, and sessions on them do not run. Enter the key from the **AI models** row's ⋯ menu (**Set API key** or **Set Bearer token**).
+2. [Create the release input](/run-server/self-hosting/single-server#3-release-입력-생성) and install. On a server that is already installed, import it as a file as in step 3 below.
+3. On the **AI models** screen, enter a key for the connection marked **Needs a value**. Sessions do not run until you do.
 
-Credential values must be at least 8 bytes with no control characters and no leading or trailing whitespace. They are encrypted with `PLATFORM_SECRET_KEY` and stored in the database; later imports that still include the same connection leave the existing database row unchanged.
+For a model server on your internal network, put its `host:port` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`, import the connection, then restart the API.
 
 <a id="3-설정-문서-가져오기내보내기" />
+
 ### 3. Import and export settings
 
-Export and import the settings of a running installation as a file in the console, under **Settings > System > Export & import**. A signed-in owner who can change the installation settings uses it. It works the same on Compose and Kubernetes installs.
+To move settings from another installation, use **Settings > System > Export & import** in the console.
 
 1. On the source installation, press **Download settings file**.
 2. On the same page of the receiving installation, pick that file with **Choose file**. It first shows what would be added and what is left out, and nothing changes until you confirm.
 3. Check the preview and press the **Import** button. Keys and tokens are not in the file, so enter them again after the import.
 
-The [Configuration reference](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기) says what goes into the file and what does not.
+Connections that already exist are not overwritten, so edit their model lists in the console. The [configuration reference](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기) lists what goes into the file.
 
-Import does not blindly overwrite existing database rows. A connection's `models` list is applied only when adding a new connection; update existing connections in the console. Any `model_families` entry in the document is ignored, and credentials must always appear as `"stored": true` with actual values entered via the console or API.
+<a id="4-private-models-without-per-token-billing" />
 
 <a id="4-과금-없는-사설-모델" />
-### 4. Private models without per-token billing
+
+### 4. Set costs and prices
 
 <a id="과금-없는-profile-billing-none" />
 <a id="과금-없는-연결-billing-none" />
 
-Self-hosted models such as Ollama or a private-network LiteLLM proxy have no per-token charge. On a private-network connection, calls to models absent from the price tables and without operator rates default to cost 0 (`priced_by=unmetered`) and count only tokens. If either the requested or returned model name appears in a table, that rate applies (the higher rate if both match); on a public endpoint, an unlisted model has an unknown price and is refused before calling ([Configuration reference](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)).
+<a id="과금-없는-연결의-동작-규칙" />
+<a id="how-unmetered-connections-behave" />
+<a id="configure-per-model-billing" />
+<a id="사설-주소-허용-기준과-운영-주의사항" />
+<a id="private-address-rules-and-operator-safeguards" />
 
-Declare `billing: none` on a private-network connection only when every model on it—including priced ones—should cost 0 (omitted defaults to `per_token`). Meet the [upgrade gate](/run-server/self-hosting/upgrade-compose#실행-전-게이트) before enabling it.
+Models in Werft's price table are charged at that price. See the table under **Model prices** in **Settings > System > AI models**. For a model not in the table, it depends on the connection's address.
+
+| Connection address | Before you enter a price |
+| --- | --- |
+| Public address | Calls are refused |
+| Internal network | Recorded as no cost, counting only tokens. Nothing comes off the monthly budget either |
+
+<Callout type="warn" title="If a server that calls paid models is set to no cost, calls run with no cost limit">
+  LiteLLM on your internal network can call paid providers too. When you set no cost, also set a token limit for sessions and check the provider's usage yourself.
+</Callout>
+
+#### Set billing per model [#모델별-과금-설정하기]
+
+1. In **AI models**, open the ⋯ menu at the end of the connection's row and choose **Cost per model**.
+2. For a model not in the price table, enter input and output prices in USD per million tokens. These are the models marked "Price unknown · owner enters it".
+3. For a model with no charge, change its billing to `none`. This works only for internal network connections. If you enter prices too, the cost is recorded as zero but that amount comes off the monthly budget.
+4. Save. It applies from the next call.
+
+You cannot delete a price once entered. To block the model, remove it from the connection's model list. In the settings document, write prices in `connections.<id>.model_rates` and billing in `model_billing`.
+
+#### Set a whole connection to $0 [#connection-billing-none]
+
+If nothing on an internal server is charged, write `billing: none` on the connection. You cannot change `billing` on a connection that exists, so create a new one and choose it in the agent. Even at no cost, the session token limit, turn time, and number of parallel runs still apply.
 
 ```yaml
 kind: litellm
@@ -107,108 +137,30 @@ models:
   - qwen3-coder
 ```
 
-<a id="과금-없는-연결의-동작-규칙" />
-#### How unmetered connections behave
-
-- **Cost and budget checks**: Calls on a `billing: none` connection (except models overridden to `per_token` below) record cost 0 and ledger `priced_by=unmetered` regardless of the response model name. Because cost stays at zero, none of the 4 session cost-limit checks (egress authorization, `nextInput`, message acceptance, engine) triggers. The agent's monthly budget is still charged, at the model's price ([What counts against the budget](/usage-and-limits)).
-- **Worker and usage API**: Claim `remaining_budget_usd` is `null` and the worker passes no `maxBudgetUsd` to the SDK, so SDK cost resets such as `/clear` do not drain the worker. `GET /v1/sessions/{id}/usage` returns `cost.kind: "unmetered"`, `amount_usd: "0.000000"`, and `cost_limit_usd: null`; `attention.reason` omits dollar limits, and `budget_exceeded` becomes `true` only on the token limit.
-- **Limits that still apply**: Session token limits, turn timeouts, and concurrency limits (`EXECUTION_SLOT_LIMIT`) remain enforced ([session rules set on the web](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). Tokens from `unmetered` rows are still added to `sessions.provider_tokens`.
-- **When changes take effect and immutability**: Whether a call costs 0 is fixed on the call row when it opens (from per-model billing, else connection `billing`) and used at settlement. Session usage display, claim budget, and cost-limit enforcement are fixed in `sessions.unmetered` at session creation. A connection's endpoint, kind, `billing`, and credential source cannot be edited; add a new connection ID, then pick it in the agent's settings and save. Once saved, new sessions use these settings at once, and sessions under way from their next turn (for an agent not yet published, **Save** only saves them and does not change the current settings).
-
-<a id="모델별-과금-설정하기" />
-#### Configure per-model billing
-
-You can override billing for individual models without changing the connection definition (`billing`).
-
-1. In the web console under **Settings > System > AI models**, open **Cost per model** from the connection row's ⋯ menu.
-2. Change the billing setting for priced models and save. Setting a priced model to 0 shows a one-line warning before saving. A model the Claude and OpenAI price tables, the length-tier price table and the route price table do not list, and a model that already has rates, shows rate fields (input, output, cache read, cache write, long cache write; USD per million tokens); entering input and output switches that model to per token. There is no button to remove rates. To block a model with rates again, take it off the connection's model list: a turn already running on it finishes, and after that no new turn or conversation call goes to it.
-3. On the console's **AI models** screen, set each model's billing to `none` or `per_token`. In a settings document, write `connections.<id>.model_billing` as `{"<model>": "none"}`.
-
-Per-model billing applies only to models on the connection's model list. `none` is allowed only on private-network connections (public endpoints fail with 400 `invalid_entry`, or `invalid_document` on import), and `per_token` is allowed only for models present in the price tables, or set together with operator rates. Setting a value matching the connection definition clears the override; `openai_decisions` connections cannot be overridden.
-
-The length-tier price table holds, for each route whose rates change with the prompt length (a Bedrock region, an Azure data zone, a reseller), the tier rates read from that route's official price page. Each row has its source address and the day it was checked, and a promotional price is used only through its last day.
-
-The price tables look a model name up as it comes. Only two route prefixes are taken off: `anthropic/<model in the Claude price table>` is charged as that Claude model, and `openai/<model in the OpenAI price table>` as that OpenAI model. Any other route (`azure/`, `snowflake/`, `github_copilot/`, and so on) has a price only when the length-tier or route price table has a row for that route name; without one its price is unknown, even when the Claude or OpenAI price table lists the same model name. The judge model is looked up by its exact name too.
-
-The route price table holds the models of routes whose rates do not change with the prompt length (an Azure deployment, Vertex AI, a reseller) under the route's own name, such as `azure/gpt-5.6-sol` or `kyma/claude-opus-5`. The same model costs differently on each route, so a row is used only for exactly its name. An Azure row is the Global deployment's rates (Data Zone and Regional differ). Five-minute and one-hour cache writes are counted separately: a one-hour write costs the row's rate where the row has one (Claude on Vertex AI, `azure_ai/` and AIHubMix, and `hostinger_router/`), and 2.5 times the input rate where it has none. Each row has its source address and the day it was checked. A model in this table or the length-tier table takes no operator rates and is charged the table's.
-
-The route names below are not in the price tables because their rates could not be confirmed on an official price page. A connection that uses one of them needs operator rates before it can call the model on a public endpoint; on a private network the model costs 0 until rates are entered.
-
-| Route | Models | Why it could not be confirmed |
-| --- | --- | --- |
-| `snowflake/` | `claude-haiku-4-5`, `claude-haiku-5-5`, `claude-opus-4-5`, `claude-opus-4-6`, `claude-opus-4-7`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-sonnet-4-5`, `claude-sonnet-4-6`, `claude-sonnet-5`, `claude-sonnet-5-5` | Billed in credits rather than USD, and a credit's value differs by region and contract |
-| `github_copilot/` | `claude-fable-5`, `claude-opus-5`, `claude-sonnet-5`, `gpt-5.3-codex`, `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.4-nano`, `gpt-5.5`, `gpt-5.6-terra` | A subscription product: only use beyond the included amount is billed per token |
-| `azure/` | `gpt-5.5-pro`, `gpt-5.5-pro-2026-04-23` | No row in Azure's price list |
-| `azure/` | `gpt-5.5-2026-04-23` | Azure does not offer that version |
-| `azure_ai/` | `claude-sonnet-4-5`, `gpt-5.5-2026-04-23` | Not in the Foundry model list, or that version is not offered |
-| `vertex_ai/` | `claude-mythos-5-2` | No row in Google Cloud's partner model price list |
-| `vertex_ai/` | `claude-opus-5-5` | Google Cloud's price list leaves the input rate past 200K empty |
-
-The Bedrock Claude rows were read per model and route from the Bedrock price list AWS publishes (`AmazonBedrockFoundationModels`). `global.anthropic.…` takes the Global route's rate. The unprefixed `anthropic.…`, the `us.`, `eu.`, `apac.`, `au.`, `jp.`, `ca.` and `in.` names, and `bedrock_mantle/anthropic.…` take the In-Region route's rate (the list gives every commercial region the same rate). `us-gov.…` and `bedrock/us-gov-<region>/…` take GovCloud's rate. `bedrock/claude_platform/…` takes the rate on Anthropic's pricing page. An Azure Foundry `-fast` model ID is charged at the fast-mode table's input and output rates and the cache multipliers the page gives.
-
-The price tables charge only names that have a row. A model the list has no row for (the Claude 3 family, Opus 4 and Sonnet 4, `claude-mythos-preview`, GovCloud's `claude-haiku-4-5`), `claude-sonnet-4-5`, for which Bedrock's page names no tier past 200K, a dated version with no row (`azure/gpt-5.5-2026-04-23`), a name in another letter case, or a name with an extra prefix (`mirror/azure/gpt-5.1`, `bedrock/us.anthropic.claude-opus-5`) is not joined to another row and has an unknown price.
-
-**How far prices disappear.** Of the 4,457 model names in the LiteLLM price snapshot shipped with v0.6.15, 3,893 have no row in this release's price tables and have an unknown price unless the operator enters rates (85 kinds of prefix, names with no prefix included). The prefixes with the most names are below; the other 75 prefixes hold 1,528 names together. Of the Claude names on Bedrock and Azure, 64 remain, all of them models named above (the Claude 3 family, instant, v1, v2, Opus 4, Sonnet 4, Sonnet 4.5, mythos-preview, GovCloud Haiku 4.5, and the region-pinned `bedrock/<region>/anthropic.claude-v1` names).
-
-| Prefix | Names | Example |
-| --- | --- | --- |
-| `bedrock/` | 514 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
-| `bedrock_mantle/` | 406 | `bedrock_mantle/ap-northeast-1/deepseek.v3.1` |
-| No prefix | 340 | `ai21.j2-mid-v1` |
-| `fireworks_ai/` | 337 | `fireworks_ai/accounts/fireworks/models/code-llama-13b` |
-| `azure/` | 186 | `azure/codex-mini` |
-| `deepinfra/` | 140 | `deepinfra/ByteDance/Seed-2.0-code` |
-| `novita/` | 130 | `novita/baichuan/baichuan-m2-32b` |
-| `gmi/` | 122 | `gmi/MiniMaxAI/MiniMax-M2` |
-| `vertex_ai/` | 101 | `vertex_ai/claude-3-5-haiku` |
-| `vercel_ai_gateway/` | 89 | `vercel_ai_gateway/alibaba/qwen-3-14b` |
-
-To count them for your connections, read `model_billing[]` from `GET /v1/installation/settings/connections` for each connection's model list: a model whose `basis` is `unpriced` (public endpoint) or `private_unlisted` (private network) has no price. The console marks the same models "Price unknown · owner enters it". The numbers above come from looking up every name of the v0.6.15 snapshot in this release's price tables; calls that an earlier release charged by putting an arbitrary prefix on a priced model's name are not counted.
-
-An owner can enter rates for a model the Claude and OpenAI price tables, the length-tier price table and the route price table do not list. In the console, use the rate fields in **Cost per model**; through the API, send `rates` with `per_token`; in a settings document, write `connections.<id>.model_rates` as `{"<model>": {"input": "0.5", "output": "2"}}`. Values are USD per million tokens as strings (`0` to `10000`, at most 6 decimal places); an empty cache field is filled from `input` (`cache_read` equal to it, `cache_write` at 1.25 times, `cache_write_long` at 2.5 times). Calls are reserved and settled at these rates from their next open, and the ledger records `priced_by=admin` and `price_version=admin@<time the rates were set>`. When the requested model has operator rates, the call is charged at them even if the response names a model of unknown price; when the response names a model in the price tables, the higher of the two applies. Unlisted models without rates work as above (cost 0 on a private network, refused on a public endpoint).
-
-You can also enter rates for a model nobody is billed for. Send `rates` and keep `billing` at `none`: its calls are still recorded as not billed, and from then on they come out of the agent's monthly budget, converted at these rates. Until you enter rates, its calls take nothing from the budget. A model whose `priced` is `false` in `model_billing[]` has no price.
-
-Any write that zeroes a priced model (per-model billing, adding a priced model to a `billing: none` connection, or importing a `billing: none` connection or `model_billing`) returns `warning: "paid_model_zeroed"` with `zeroed_models` and records it in the receipt. Per-model billing updates also leave a `set_connection_model_billing` receipt (actor, timestamp, model, previous value, new value).
-
-In the console, Settings > System > AI models shows a **Model prices** table under the connections: one row for each model name the price tables price, with input, output, cache read, short write and long write rates per million tokens. Rates an operator set on an enabled connection come first, tagged "Operator rate". You can filter by provider and series and search by model name; pressing a row shows the long-prompt rates, the speed and US-region multiples and the web search fee. `—` means the table gives no rate of its own, not that it is free. `GET /v1/installation/settings/model-prices` (a signed-in workspace owner) returns the same list.
-
-`model_billing` in `GET /v1/installation/settings/connections` returns each model's current billing value and its `basis`. In the console, models unknown to the price tables (`private_unlisted`, `unpriced`) are marked "Price unknown · owner enters it" and their billing choice is locked until rates are entered, and only models with value `none` and basis `admin` or `admin_carried` show "Set to no cost by an owner". From v0.6.16 the server no longer sends `not_carried`.
-
-| `basis` value | Meaning |
-| --- | --- |
-| `table` | Billed from the built-in price table |
-| `litellm` | Returned only by servers up to v0.6.15 (billed from the LiteLLM price snapshot); not returned from v0.6.16 |
-| `private_unlisted` | Cost 0 for an unlisted model on a private-network connection |
-| `unpriced` | Unknown price for an unlisted model on a public endpoint |
-| `admin` | Operator-set per-model value (includes `changed_by` and `changed_at`) |
-| `admin_carried` | Inherited from `billing: none` on the connection definition |
-
-<a id="사설-주소-허용-기준과-운영-주의사항" />
-#### Private address rules and operator safeguards
-
-The API accepts `none` only when the endpoint host is in a private IP range (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `127/8`, `::1`, `fc00::/7`) or uses a non-public DNS name (a dotless compose service name, `localhost`, `.internal`, `.local`, `.localhost`, `.lan`, `.home.arpa`). Link-local addresses and IPv4-mapped IPv6 addresses (`::ffff:10.0.0.1`) do not count as private. A connection registered in the console whose endpoint resolves to private addresses alone is registered as private, and the egress proxy opens it by the private mark on its grant. For a connection put in by the settings document, put its `host:port` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and the API keeps it as private as it starts.
-
-A private-network LiteLLM proxy can still forward to a paid upstream, so operators are responsible for verifying every `none` declaration. Keep a session token limit active and monitor Datadog `werft.provider.unmetered_tokens_1h` (total `unmetered` tokens over the last 1 hour) alongside your provider console usage.
+When you upgrade an installation, first check at the [upgrade gate](/run-server/self-hosting/upgrade-compose#실행-전-게이트) whether you use models that are not in the price table.
 
 <a id="확인" />
+
 ## Verify
 
-Start a session on an agent whose current settings use this connection and confirm a turn reaches `completed`. A 200 response from `/readyz` does not check model keys or call success. After setting the key for a connection imported via the settings document, verify that it leaves `needs_value` and completes a new call.
+Start a session with an agent that uses this connection and check that the turn ends as `completed`. A 200 from `/readyz` does not tell you whether the model key is right.
 
 <a id="자주-막히는-곳" />
+
 ## Troubleshooting
 
-- **Missing model key error**: Check the **AI models** screen from step 1 to verify a key is saved on the connection.
-- **Settings cannot be used**: Settings on a connection with an empty model list cannot be used.
-- **Unbounded paid model spend**: A private endpoint does not guarantee `billing: none` is safe. Marking a model that fronts a paid upstream as `none` removes cost-limit protection.
+- **An error says there is no model key**: enter a key for that connection on the **AI models** screen.
+- **You cannot choose the connection in an agent**: the connection's model list is empty. Choose the models to use.
+- **You entered a key but it is refused**: look at `upstream_error_kind` on the `Provider upstream refused the credential route` line in the egress proxy log. `authentication_error` or `invalid_api_key` means the key is wrong; for `host_not_allowed`, fix the allowed hosts on your model server.
 
 <a id="되돌리기" />
+
 ## Roll back
 
-Disabling a connection stops sessions running on settings that use it with `CATALOG_MISMATCH`. Before disabling it, check the impact counts (agents and sessions) on screen and save affected agents again on another connection. When revoking a key stored in the console, revoke its permissions at the model provider as well.
+Turning off a connection stops the sessions using it with `CATALOG_MISMATCH`. Look at the number of agents and sessions on the screen, move the agents to another connection, then turn it off. **When you retire a key, revoke it at the model provider too.**
 
 <a id="다음에-읽을-곳" />
+
 ## Next steps
 
 - During a first install, continue with [step 5 of From first install to a Slack reply](/run-server/self-hosting/first-install#5-slack-앱-생성-토큰)
