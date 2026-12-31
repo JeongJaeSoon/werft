@@ -1,0 +1,45 @@
+import { PROGRESS_TOOL } from "./progress-reminder.ts";
+import type { TurnLedger } from "./turn-ledger.ts";
+
+const THEIR_LANGUAGE =
+  "Write to them in the language they wrote in, even if these notices or your notes are in another.";
+
+const NEWS =
+  "Your turn is over and other background work of it still runs, so what you write now is not posted.";
+
+export const BACKGROUND_NEWS = [
+  NEWS,
+  `The person sees only the progress note. If this is news on the way, keep that note true with \`${PROGRESS_TOOL}\` and say no more.`,
+  `Only to ask them something, to tell them of a failure or a result they wait for, or because they asked to be told at such times, call \`${PROGRESS_TOOL}\` with \`tell_now: true\` first, then write what they should read.`,
+  THEIR_LANGUAGE,
+].join(" ");
+
+export const BACKGROUND_NEWS_WITHOUT_NOTE = [
+  NEWS,
+  "Once none of it runs you are asked again: give the whole result then.",
+].join(" ");
+
+export const BACKGROUND_ENDED = [
+  "No background work of yours runs any more. What you write now is posted and calls the person who asked: tell them the result, or what failed.",
+  "What you wrote since your turn ended was not posted unless you said `tell_now`, so leave nothing out.",
+  THEIR_LANGUAGE,
+].join(" ");
+
+/** What the engine begins an answer with when a background task ended. */
+const TASK_NOTICE = "<task-notification>";
+
+/**
+ * What the model is told as the engine wakes it between turns with `prompt`:
+ * whether the person will read what it writes. News on the way is not posted.
+ */
+export function backgroundNote(
+  ledger: TurnLedger,
+  prompt: string,
+  servesProgress: boolean,
+): string | undefined {
+  if (ledger.pendingUuids().length > 0) return undefined;
+  if (ledger.liveBackgroundTasks().length > 0) {
+    return servesProgress ? BACKGROUND_NEWS : BACKGROUND_NEWS_WITHOUT_NOTE;
+  }
+  return prompt.startsWith(TASK_NOTICE) ? BACKGROUND_ENDED : undefined;
+}

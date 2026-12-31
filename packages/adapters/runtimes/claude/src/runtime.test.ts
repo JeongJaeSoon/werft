@@ -21,6 +21,7 @@ import {
   platformAutoMode,
   TRUSTED_PLATFORM_AUTO_MODE,
 } from "./auto-mode.ts";
+import { BACKGROUND_ENDED } from "./background-note.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
@@ -716,6 +717,35 @@ describe("Claude SDK adapter options", () => {
     over = true;
     expect(await call("PostToolUse", "toolu_2")).toEqual({ continue: false });
     expect(ledger.prepareCheckpoint().status).toBe("ready");
+  });
+
+  test("what the engine is woken with between turns carries whether its words are posted", async () => {
+    const ledger = new TurnLedger("s1");
+    const options = buildSdkOptions(
+      config,
+      { onPermission: async () => ({ behavior: "allow" }) },
+      ledger,
+    );
+    const callback = options.hooks?.UserPromptSubmit?.[0]?.hooks[0];
+    if (callback === undefined) throw new Error("the hook is required");
+    const woken = () =>
+      callback(
+        {
+          hook_event_name: "UserPromptSubmit",
+          prompt: "<task-notification>",
+        } as never,
+        undefined,
+        { signal: new AbortController().signal },
+      );
+    expect(await woken()).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "UserPromptSubmit",
+        additionalContext: BACKGROUND_ENDED,
+      },
+    });
+    // A person's own turn is told nothing.
+    ledger.queued("a");
+    expect(await woken()).toEqual({});
   });
 
   test("the PreToolUse gate refuses a call the host's precheck refuses, before the ledger admits it", async () => {

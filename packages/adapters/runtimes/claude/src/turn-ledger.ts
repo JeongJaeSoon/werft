@@ -74,6 +74,14 @@ export class TurnLedger {
   private unprompted = false;
   /** The last result ended such an answer, whatever input came in meanwhile. */
   private lastEndedUnprompted = false;
+  /** A background task failed since the last result, and before this answer. */
+  private taskFailed = false;
+  /** One failed under the running answer, which may leave it to the next. */
+  private taskFailedMeanwhile = false;
+  /** A task ended under the running answer: the engine may answer to it yet. */
+  private taskEndedMeanwhile = false;
+  /** What the last result left behind it, when it ended such an answer. */
+  private lastBackground: LeftInBackground | undefined;
   /**
    * The lease such an answer began under. Its capture may hold the task's
    * notification without the answer however soon the answer ends, so it
@@ -156,6 +164,12 @@ export class TurnLedger {
     ) {
       this.backgroundTasks = liveTasks(message);
     }
+    const tellsModel = isPutToModel(message);
+    if (tellsModel && this.unprompted) this.taskEndedMeanwhile = true;
+    if (tellsModel && message.status === "failed") {
+      this.taskFailed = true;
+      this.taskFailedMeanwhile = this.unprompted || this.pending.size > 0;
+    }
     if (message.type === "user") {
       const ids = toolResultIds(message);
       if (
@@ -179,14 +193,7 @@ export class TurnLedger {
           // word of the answer, the transcript already holds its prompt.
           (message.type === "system" && message.subtype === "init")) &&
           message.parent_tool_use_id == null) ||
-          // An ambient task's notification (one kept out of the transcript,
-          // a live-update watcher) is not put to the model, nor is that of
-          // a task the engine was asked to stop.
-          (message.type === "system" &&
-            message.subtype === "task_notification" &&
-            message.status !== "stopped" &&
-            message.ambient !== true &&
-            message.skip_transcript !== true))
+          tellsModel)
       ) {
         const began = !this.unprompted;
         this.unprompted = true;
@@ -198,6 +205,16 @@ export class TurnLedger {
     this.streaming = false;
     this.lastEndedUnprompted = this.unprompted;
     this.unprompted = false;
+    this.lastBackground = this.lastEndedUnprompted
+      ? {
+          running: this.backgroundTasks.length > 0,
+          failed: this.taskFailed || message.is_error === true,
+          ended_meanwhile: this.taskEndedMeanwhile,
+        }
+      : undefined;
+    this.taskEndedMeanwhile = false;
+    this.taskFailed = this.taskFailedMeanwhile;
+    this.taskFailedMeanwhile = false;
     for (const id of this.answered) {
       this.admitted.delete(id);
       this.atGuard.delete(id);
@@ -223,6 +240,15 @@ export class TurnLedger {
    */
   endedUnprompted(): boolean {
     return this.lastEndedUnprompted;
+  }
+
+  /**
+   * For the last result, when it ended such an answer: whether a background
+   * task still ran by then, whether the answer may tell of one that failed or
+   * failed itself, and whether one ended while it was given.
+   */
+  leftInBackground(): LeftInBackground | undefined {
+    return this.lastBackground;
   }
 
   /** Such an answer is running now. */
@@ -625,6 +651,25 @@ function mirrorErrorDetail(message: NativeSdkMessage): string {
     typeof key?.subpath === "string" ? `subagent ${key.subpath}` : "root";
   return `Transcript mirror dropped a ${target} batch: ${error}`;
 }
+
+/** As the wire has it: the `background` of a result between turns. */
+export type LeftInBackground = {
+  running: boolean;
+  failed: boolean;
+  ended_meanwhile: boolean;
+};
+
+/**
+ * A task's notification the engine answers to. An ambient task's (one kept
+ * out of the transcript, a live-update watcher) is not put to the model, nor
+ * is that of a task the engine was asked to stop.
+ */
+const isPutToModel = (message: NativeSdkMessage) =>
+  message.type === "system" &&
+  message.subtype === "task_notification" &&
+  message.status !== "stopped" &&
+  message.ambient !== true &&
+  message.skip_transcript !== true;
 
 /** Replace semantics: the level signal names every live task after a change. */
 type LiveTask = { id: string; description: string; shell: boolean };
