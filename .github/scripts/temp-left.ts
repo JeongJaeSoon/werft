@@ -3,8 +3,9 @@
 // what is there; `after` prints both counts and fails, by name, on anything new.
 //
 // usage: temp-left.ts before|after <file to keep the note in> [seconds to wait]
-import { readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const [when, note, seconds = "60"] = process.argv.slice(2);
 if ((when !== "before" && when !== "after") || !note) {
@@ -39,11 +40,14 @@ if (when === "before") {
     `${before.length} entries in ${tmpdir()} before the tests, ${entries().length} after`,
   );
   if (left.length > 0) {
-    // Counted by the name without its random end.
+    // Counted by the name without its random end. The log above says which
+    // tests ran at the time beside it.
     const kinds = new Map<string, number>();
     for (const name of left) {
       const kind = name.replace(/[A-Za-z0-9]{6,}$/, "*");
       kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+      const made = lstatSync(join(tmpdir(), name), { throwIfNoEntry: false });
+      if (made) console.log(`${made.birthtime.toISOString()}  ${name}`);
     }
     for (const [kind, count] of [...kinds].sort((a, b) => b[1] - a[1])) {
       console.log(`${String(count).padStart(6)}  ${kind}`);

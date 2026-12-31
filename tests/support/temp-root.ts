@@ -55,14 +55,22 @@ process.env.TMPDIR = temporary;
 process.env.CLAUDE_CODE_TMPDIR = temporary;
 
 // Given no environment, these two hand a child the one this process began
-// with, not what process.env says since.
+// with, not what process.env says since. An environment that names no temp
+// folder is told this one, or its child would write in the system's.
+type Options = { env?: Record<string, string | undefined> };
 type Spawn = (first: object, second?: object) => unknown;
+const told = (options: Options = {}) => ({
+  ...options,
+  env: {
+    TMPDIR: temporary,
+    CLAUDE_CODE_TMPDIR: temporary,
+    ...(options.env ?? process.env),
+  },
+});
 const inherit =
   (spawn: Spawn): Spawn =>
   (first, second) =>
-    Array.isArray(first)
-      ? spawn(first, { env: process.env, ...second })
-      : spawn({ env: process.env, ...first });
+    Array.isArray(first) ? spawn(first, told(second)) : spawn(told(first));
 Object.assign(Bun, {
   spawn: inherit(Bun.spawn as Spawn),
   spawnSync: inherit(Bun.spawnSync as Spawn),

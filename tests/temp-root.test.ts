@@ -53,6 +53,8 @@ test("leaves a folder", async () => {
   writeFileSync(join(left, "file"), early);
   writeFileSync(${JSON.stringify(join(dir, `${name}.at`))}, left);
   Bun.spawnSync(["sh", "-c", 'mkdir "$TMPDIR/child-$$"']);
+  const told = Bun.spawnSync(["sh", "-c", 'printf %s "$TMPDIR"'], { env: { PATH: process.env.PATH } });
+  expect(told.stdout.toString()).toBe(tmpdir());
   ${rest}
 }, 60_000);
 `,
