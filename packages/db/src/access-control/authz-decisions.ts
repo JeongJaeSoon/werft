@@ -59,7 +59,7 @@ export async function recordDecisionIn(
 }
 
 /**
- * The most rows one statement carries: a row is 30 values, and a statement
+ * The most rows one statement carries: a row is over 20 values, and a statement
  * holds 65,535 of them, or 32,767 where the count is read as signed (PGlite
  * reads it so). Rows past it go in the next statement; none is dropped.
  */

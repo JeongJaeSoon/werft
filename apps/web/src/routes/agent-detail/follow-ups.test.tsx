@@ -428,7 +428,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "PR을 올리던 턴이 끝까지 돌지 못해",
     ],
   ] as const)(
-    "a pull request with no number yet, %s, is named by its repository and branch with no link",
+    "a pull request with no number yet, %s, is known by its repository and what was asked, with no link",
     async (_when, over, inRow, below) => {
       const { target } = wait().wait;
       renderAt(
@@ -440,7 +440,6 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
               target: target && {
                 ...target,
                 pull_request_number: null,
-                branch: "agent/x",
                 url: null,
               },
               events: [
@@ -454,7 +453,8 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       const { row, details } = await opened();
       expect(row.textContent).toContain(inRow);
       expect(details.textContent).toContain(below);
-      expect(details.textContent).toContain("hanbit/payments · agent/x");
+      expect(within(details).getByText("hanbit/payments")).toBeTruthy();
+      expect(details.textContent).toContain("실패하면 고쳐서 다시 올리기");
       expect(details.textContent).toContain(
         "WerftPR을 올리지 못함 (head_moved)",
       );
@@ -548,7 +548,6 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
         kind: "slack_reply",
         repository: null,
         pull_request_number: null,
-        branch: null,
         url: null,
       },
       note: "답을 보고 이어서 하기",
@@ -587,7 +586,6 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
         due_at: "2026-12-20T00:00:00.000Z",
         repository: null,
         pull_request_number: null,
-        branch: null,
         url: null,
       },
       note: "쌓인 문의를 다시 보기",

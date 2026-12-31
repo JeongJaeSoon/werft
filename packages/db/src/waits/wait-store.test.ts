@@ -16,7 +16,8 @@ import {
   WAIT_TARGET_KIND_VALUES,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, getTableColumns, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -644,8 +645,26 @@ describe("agent waits", () => {
       ...overrides,
     });
 
-    const insert = (overrides: Record<string, unknown> = {}) =>
-      outcome(db.insert(schema.agentWaits).values(row(overrides) as never));
+    // Named one by one: drizzle's INSERT leaves out the retired columns.
+    const columns: Record<string, AnyPgColumn> = getTableColumns(
+      schema.agentWaits,
+    );
+    const insert = (overrides: Record<string, unknown> = {}) => {
+      const given = Object.entries(row(overrides)).map(([key, value]) => {
+        const column = columns[key];
+        if (column === undefined) throw new Error(`no such column: ${key}`);
+        return { column, value };
+      });
+      const names = given.map(({ column }) => sql.identifier(column.name));
+      const values = given.map(
+        ({ column, value }) => sql`${sql.param(value, column)}`,
+      );
+      return outcome(
+        db.execute(
+          sql`INSERT INTO agent_waits (${sql.join(names, sql`, `)}) VALUES (${sql.join(values, sql`, `)})`,
+        ),
+      );
+    };
 
     const push = { pushIntentId: randomUUID(), pushBranch: "agent/x" };
     const time = { ...TIME_WAIT_NAMES, pullRequestNumber: null, dueAt: NOW };

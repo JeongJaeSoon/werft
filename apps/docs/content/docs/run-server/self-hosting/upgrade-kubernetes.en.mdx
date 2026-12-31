@@ -16,6 +16,7 @@ outcome: "Replace the chart while preserving support windows and worker pins"
 - Read every operator action between the deployed version and the target version in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) and [Single-server per-release tasks](/run-server/self-hosting/upgrade-compose#릴리스별-작업).
 - Prepare installation values files, `jq`, `helm`, `kubectl`, the current deployed revision, `worker-previous.json` (single-image installs), and database/S3 backups.
 - Check [Shared pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and [Kubernetes prerequisites](/run-server/self-hosting/kubernetes#준비물) (context, namespace, fullname).
+- **The rollback floor of releases after `v0.9.0` is `v0.8.0`.** If you upgrade straight from `v0.7.0` or `v0.6.21`, you cannot roll back to the release you ran, and the only way back is to restore the database from the backup you took before the upgrade. The upgrade floor is `v0.6.21`.
 - If the Secret has no `APP_DATABASE_URL`, do these two first. With this value the apps connect as `werft_app`, a role that handles only table rows. Without it, the migrate Job stops the upgrade with `APP_DATABASE_URL is required` and the previous release keeps running.
   1. The DBA creates the role `werft_app`. The SQL and what to keep off the role are in the [Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role).
   2. Add an `APP_DATABASE_URL` file (`postgresql://werft_app:<app-password>@<host>:5432/<db>`) to the `0700` directory the Secret was made from, and apply the Secret again. With External Secrets, add a property of the same name to the store entry.
@@ -609,7 +610,8 @@ helm -n werft rollback werft <revision> --wait --timeout 10m
 
 For `<revision>`, use the last revision in `helm history` whose `APP VERSION` is the release to go back to (for example `v0.6.18`) and whose `STATUS` is `superseded`. **Do not pick the one right before.** An upgrade makes three revisions of the new release, so going to that one does not roll back.
 
-- Before you roll back, check the rollback floor in [Pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and run `upgrade-check.ts` of step `3` by hand with the values of this revision. A rollback runs neither the check nor migrate, and the database stays on the new schema.
+- **From a release after `v0.9.0`, do not roll back to a release before `v0.8.0`.** Those releases cannot read the agents. To go back to one, restore the database from the backup you took before the upgrade (the rollback floor in [Pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트)).
+- Before you roll back, run `upgrade-check.ts` of step `3` by hand with the values of this revision. A rollback runs neither the check nor migrate, and the database stays on the new schema.
 - Once an agent has read another channel even one time, do not roll back to a release before `v0.6.18`.
 - If the problem can be fixed on the new release, fix it and roll forward instead.
 
