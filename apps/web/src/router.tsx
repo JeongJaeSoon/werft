@@ -43,19 +43,16 @@ import {
 } from "./routes/audit-view.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
+import {
+  DeleteConversationScreen,
+  type DeleteConversationSearch,
+  deleteConversationSearch,
+} from "./routes/delete-conversation.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { GoogleDriveSignInScreen } from "./routes/google-drive-sign-in.tsx";
-import {
-  DeleteConversationScreen,
-  HiddenConversationScreen,
-} from "./routes/hidden-conversation-detail.tsx";
+import { HiddenConversationScreen } from "./routes/hidden-conversation-detail.tsx";
 import { HiddenConversationsScreen } from "./routes/hidden-conversations.tsx";
-import {
-  HideConversationScreen,
-  type HideConversationSearch,
-  hideConversationSearch,
-} from "./routes/hide-conversation.tsx";
 import { HomeScreen } from "./routes/home.tsx";
 import { InboxScreen } from "./routes/inbox.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
@@ -670,24 +667,18 @@ const hiddenConversations = createRoute({
   component: HiddenConversationsScreen,
 });
 
-const hideConversation = createRoute({
+const deleteConversation = createRoute({
   getParentRoute: () => authed,
   path: "/sessions/hidden/new",
-  validateSearch: (search: Record<string, unknown>): HideConversationSearch =>
-    hideConversationSearch(search),
-  component: HideConversationScreen,
+  validateSearch: (search: Record<string, unknown>): DeleteConversationSearch =>
+    deleteConversationSearch(search),
+  component: DeleteConversationScreen,
 });
 
 const hiddenConversation = createRoute({
   getParentRoute: () => authed,
   path: "/sessions/hidden/$id",
   component: HiddenConversationScreen,
-});
-
-const deleteConversation = createRoute({
-  getParentRoute: () => authed,
-  path: "/sessions/hidden/$id/delete",
-  component: DeleteConversationScreen,
 });
 
 /**
@@ -917,9 +908,8 @@ const routeTree = root.addChildren([
     slackAppApprovals,
     workspacePermissions,
     hiddenConversations,
-    hideConversation,
-    hiddenConversation,
     deleteConversation,
+    hiddenConversation,
     operations.addChildren([
       operationsUsage,
       operationsModelCalls,

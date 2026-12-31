@@ -1,47 +1,31 @@
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   ConversationHidingResponse,
   DmHiddenTopic,
+  HiddenConversationView,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import type { SessionHostMenu } from "@werft-ai/react/blocks";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
-  Alert,
-  AlertActions,
-  AlertDescription,
-  AlertTitle,
   Button,
   Code,
-  ConfirmDialog,
-  Field,
-  FieldLabel,
   formatTableDateTime,
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
-  RadioGroup,
-  RadioGroupItem,
-  RefusalNote,
   RowMenuItem,
   Text,
+  Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, useId, useState } from "react";
-import { scopedKey } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
-import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import type { ReactNode } from "react";
+import { useI18n } from "../i18n/i18n.tsx";
 import {
-  HIDE_REASONS,
-  type HideReason,
-  hasMoved,
-  reasonText,
+  hiddenConversationsKey,
+  hiddenRefusalKey,
+  useRereadHidden,
 } from "./hidden-conversation.tsx";
 import { useNotify } from "./toast.tsx";
 
@@ -59,10 +43,10 @@ const DELETION = {
   },
 } as const;
 
-/** What the caller is told about hiding one conversation of theirs. */
-const ownHidingQuery = (client: ApiClient, conversationId: string) =>
+/** What the caller may do to one conversation, and whether it is hidden. */
+const hidingQuery = (client: ApiClient, conversationId: string) =>
   queryOptions({
-    queryKey: scopedKey(client, "own-conversation-hiding", conversationId),
+    queryKey: [...hiddenConversationsKey(client), "told", conversationId],
     queryFn: async () =>
       (await unwrap(
         client.GET("/v1/conversation-hiding", {
@@ -72,233 +56,120 @@ const ownHidingQuery = (client: ApiClient, conversationId: string) =>
     retry: false,
   });
 
-const useOwnHiding = (conversationId: string) =>
-  useQuery(ownHidingQuery(useWerft().client, conversationId)).data;
-
-function useAt() {
-  const { locale } = useI18n();
-  return (iso: string) => formatTableDateTime(iso, locale, { now: Date.now() });
-}
-
 /**
- * Sends or calls off a request, then reads again what the caller is told.
- * `noted` says a refusal itself, where the button is still there after it.
+ * Hides a conversation and goes where it is brought back: it is out of sight
+ * at once, so nothing is asked first.
  */
-function useOwnHidingChange<V>(
-  conversationId: string,
-  said: "hiddenConversations.ask.toast" | "hiddenConversations.ask.undone",
-  change: (client: ApiClient, input: V) => Promise<unknown>,
-  noted = false,
-) {
-  const { t } = useI18n();
+export function useHide(onError: (error: ApiError) => void) {
   const { client } = useWerft();
-  const cache = useQueryClient();
-  const notify = useNotify();
-  return useMutation<unknown, ApiError, V>({
-    mutationFn: (input) => change(client, input),
-    onSuccess: () => notify(t(said)),
-    onError: (error) => {
-      if (hasMoved(error))
-        notify(t("hiddenConversations.ask.moved"), { tone: "error" });
-      else if (!noted) notify(t(errorKey(error.code)), { tone: "error" });
+  const navigate = useNavigate();
+  const reread = useRereadHidden();
+  return useMutation<
+    HiddenConversationView,
+    ApiError,
+    { conversation: string; justification?: string }
+  >({
+    mutationFn: async (body) =>
+      (await unwrap(
+        client.POST("/v1/workspace/hidden-conversations", { body }),
+      )) as HiddenConversationView,
+    onSuccess: async ({ id }) => {
+      await navigate({
+        to: "/sessions/hidden",
+        state: (previous) => ({
+          ...previous,
+          hiddenConversations: { hid: id },
+        }),
+      });
+      void reread();
     },
-    onSettled: () =>
-      cache.invalidateQueries({
-        queryKey: ownHidingQuery(client, conversationId).queryKey,
-      }),
+    onError,
   });
 }
 
-function AskDialog({
-  conversationId,
-  onClose,
-}: {
-  readonly conversationId: string;
-  readonly onClose: () => void;
-}) {
+/** What the viewer may do to a conversation they have open. */
+function useConversationActs(conversationId: string) {
   const { t } = useI18n();
-  const id = useId();
-  const [reason, setReason] = useState<HideReason | "none">("none");
-  const ask = useOwnHidingChange<HideReason | null>(
-    conversationId,
-    "hiddenConversations.ask.toast",
-    (client, picked) =>
-      unwrap(
-        client.POST("/v1/conversation-hide-requests", {
-          body: { conversation_id: conversationId, reason: picked },
-        }),
-      ),
-  );
-  return (
-    <ConfirmDialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !ask.isPending) onClose();
-      }}
-      title={t("hiddenConversations.ask.title")}
-      consequence={
-        <span className="flex flex-col gap-2">
-          <span>{t("hiddenConversations.ask.seen")}</span>
-          <span>{t("hiddenConversations.ask.then")}</span>
-          <span>{t("hiddenConversations.ask.slack")}</span>
-        </span>
-      }
-      confirmLabel={t("hiddenConversations.ask.ok")}
-      cancelLabel={t("common.cancel")}
-      busy={ask.isPending}
-      onConfirm={() =>
-        ask.mutate(reason === "none" ? null : reason, { onSettled: onClose })
-      }
-    >
-      <div className="flex flex-col gap-1">
-        <Text weight="medium" id={id}>
-          {t("hiddenConversations.ask.reason")}
-        </Text>
-        <RadioGroup
-          value={reason}
-          onValueChange={(next) => setReason(next as HideReason | "none")}
-          aria-labelledby={id}
-          className="flex flex-col gap-0"
-        >
-          {(["none", ...HIDE_REASONS] as const).map((one) => (
-            <Field key={one} orientation="horizontal" className="min-h-8">
-              <RadioGroupItem id={`${id}-${one}`} value={one} />
-              <FieldLabel htmlFor={`${id}-${one}`} className="font-normal">
-                {one === "none"
-                  ? t("hiddenConversations.ask.noReason")
-                  : reasonText(t, one)}
-              </FieldLabel>
-            </Field>
-          ))}
-        </RadioGroup>
-      </div>
-    </ConfirmDialog>
-  );
-}
-
-function UndoRequest({
-  conversationId,
-  requestId,
-  inline = false,
-}: {
-  readonly conversationId: string;
-  readonly requestId: string;
-  readonly inline?: boolean;
-}) {
-  const { t } = useI18n();
-  const undo = useOwnHidingChange<void>(
-    conversationId,
-    "hiddenConversations.ask.undone",
-    (client) =>
-      unwrap(
-        client.DELETE("/v1/conversation-hide-requests/{id}", {
-          params: { path: { id: requestId } },
-        }),
-      ),
-    true,
-  );
-  return (
-    <>
-      <Button
-        type="button"
-        {...(inline ? INLINE : ({ variant: "outline", size: "sm" } as const))}
-        aria-busy={undo.isPending || undefined}
-        onClick={() => {
-          if (!undo.isPending) undo.mutate();
-        }}
-      >
-        {t("hiddenConversations.ask.undo")}
-      </Button>
-      {undo.error && !hasMoved(undo.error) ? (
-        <RefusalNote>{t(errorKey(undo.error.code))}</RefusalNote>
-      ) : null}
-    </>
-  );
-}
-
-/** A button that reads as a link of the line it is in. */
-const INLINE = {
-  variant: "link",
-  size: "sm",
-  className: "h-auto p-0 text-caption",
-} as const;
-
-/**
- * What hiding adds to the ⋯ menu of a session's head: an owner hides the
- * conversation, and whoever began it asks for that.
- */
-export function useSessionHideMenu(sessionId: string): SessionHostMenu & {
-  readonly dialog: ReactNode;
-} {
-  const { t } = useI18n();
+  const { client } = useWerft();
   const navigate = useNavigate();
-  const hides = useHasPermission("conversation.hide");
-  const told = useOwnHiding(sessionId);
-  const [askingFor, setAskingFor] = useState<string | null>(null);
-  const asks = !hides && told?.may_request === true && told.request === null;
+  const notify = useNotify();
+  const reread = useRereadHidden();
+  const told = useQuery(hidingQuery(client, conversationId)).data;
+  const hide = useHide((error) => {
+    notify(t(hiddenRefusalKey(error)), { tone: "error" });
+    void reread();
+  });
   return {
-    items: asks
-      ? (close) => (
-          <RowMenuItem
-            onSelect={() => {
-              // The dialog gives the focus back to the menu's button.
-              close()?.focus();
-              setAskingFor(sessionId);
-            }}
-          >
-            {t("hiddenConversations.ask")}
-          </RowMenuItem>
-        )
+    hide: told?.may_hide
+      ? () => {
+          if (!hide.isPending) hide.mutate({ conversation: conversationId });
+        }
       : undefined,
-    adminItems: hides
-      ? (close) => (
-          <RowMenuItem
-            onSelect={() => {
-              close();
-              void navigate({
-                to: "/sessions/hidden/new",
-                search: { conversation: sessionId },
-              });
-            }}
-          >
-            {t("hiddenConversations.hide")}
-          </RowMenuItem>
-        )
+    remove: told?.may_delete
+      ? () =>
+          void navigate({
+            to: "/sessions/hidden/new",
+            search: { conversation: conversationId },
+          })
       : undefined,
-    dialog:
-      askingFor === sessionId ? (
-        <AskDialog
-          conversationId={sessionId}
-          onClose={() => setAskingFor(null)}
-        />
-      ) : null,
   };
 }
 
-/** Under a session's head while the viewer's request waits. */
-export function SessionHideRequest({
-  sessionId,
-}: {
-  readonly sessionId: string;
-}) {
+/** Hiding and deleting on the ⋯ menu of a session's head, for whoever may. */
+export function useSessionHideMenu(sessionId: string): SessionHostMenu {
   const { t } = useI18n();
-  const at = useAt();
-  const request = useOwnHiding(sessionId)?.request;
-  if (!request) return null;
+  const { hide, remove } = useConversationActs(sessionId);
+  const item = (label: string, act: () => void, close: () => void) => (
+    <RowMenuItem
+      onSelect={() => {
+        close();
+        act();
+      }}
+    >
+      {label}
+    </RowMenuItem>
+  );
+  return {
+    items: hide
+      ? (close) => item(t("hiddenConversations.hide"), hide, close)
+      : undefined,
+    adminItems: remove
+      ? (close) => item(t("hiddenConversations.delete"), remove, close)
+      : undefined,
+  };
+}
+
+/** The same on the line a DM topic begins with. */
+export function TopicActs({ topicId }: { readonly topicId: string }) {
+  const { t } = useI18n();
+  const { hide, remove } = useConversationActs(topicId);
+  const link = (label: string, act: () => void) => (
+    <Button
+      type="button"
+      variant="link"
+      size="sm"
+      className="h-auto p-0 text-caption"
+      onClick={act}
+    >
+      {label}
+    </Button>
+  );
+  if (!hide && !remove) return null;
   return (
-    <Alert>
-      <AlertTitle>
-        {t("hiddenConversations.ask.sent", { at: at(request.requested_at) })}
-      </AlertTitle>
-      <AlertDescription>{t("hiddenConversations.ask.wait")}</AlertDescription>
-      <AlertActions>
-        <UndoRequest conversationId={sessionId} requestId={request.id} />
-      </AlertActions>
-    </Alert>
+    <span className="inline-flex gap-3">
+      {hide ? link(t("hiddenConversations.hide"), hide) : null}
+      {remove ? link(t("hiddenConversations.delete"), remove) : null}
+    </span>
   );
 }
 
-/** In place of a session an owner hid, for whoever could see it. */
+const RESTORED_BY = {
+  person: "hiddenConversations.gone.person",
+  owner: "hiddenConversations.gone.owner",
+  primary_owner: "hiddenConversations.gone.primaryOwner",
+} as const;
+
+/** In place of a hidden session, for whoever could see it. */
 export function HiddenSession({
   sessionId,
   notFound,
@@ -307,32 +178,27 @@ export function HiddenSession({
   /** Drawn when the API no longer says it is hidden. */
   readonly notFound: ReactNode;
 }) {
-  const { t } = useI18n();
-  const at = useAt();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
-  const read = useQuery(ownHidingQuery(client, sessionId));
+  const read = useQuery(hidingQuery(client, sessionId));
   const hidden = read.data?.hidden;
   if (!hidden) return read.isPending ? null : notFound;
-  const { requested_at: asked, restored_by, deletion } = hidden;
+  const { id, restored_by, deletion, delete_after: booked } = hidden;
   const more = [
-    (asked || deletion) && hidden.in_slack
-      ? t("hiddenConversations.gone.mineSlack")
-      : "",
-    deletion
-      ? ""
-      : t(
-          restored_by === "owner"
-            ? "hiddenConversations.gone.askAdmin"
-            : "hiddenConversations.gone.askOwner",
-        ),
+    booked
+      ? t("hiddenConversations.bookedOwner")
+      : deletion || restored_by === "you"
+        ? ""
+        : t(RESTORED_BY[restored_by]),
+    hidden.in_slack ? t("hiddenConversations.gone.slack") : "",
   ].filter(Boolean);
   return (
     <Page
       title={t(
         deletion
           ? DELETION[deletion].title
-          : asked
-            ? "hiddenConversations.gone.mineTitle"
+          : booked
+            ? "hiddenConversations.gone.bookedTitle"
             : "hiddenConversations.gone.title",
       )}
       // The shell's own trail goes with a session it cannot read.
@@ -349,10 +215,11 @@ export function HiddenSession({
           <Text>
             {deletion
               ? t(DELETION[deletion].body)
-              : asked
-                ? t("hiddenConversations.gone.mineBody", {
-                    asked: at(asked),
-                    hidden: at(hidden.hidden_at),
+              : booked
+                ? t("hiddenConversations.booked", {
+                    at: formatTableDateTime(booked, locale, {
+                      now: Date.now(),
+                    }),
                   })
                 : t("hiddenConversations.gone.body")}
           </Text>
@@ -362,63 +229,41 @@ export function HiddenSession({
           <Code title={sessionId}>{shortSessionId(sessionId)}</Code>
         )}
         <Button asChild variant="outline" className="mt-2">
-          <Link to="/my-sessions">{t("shell.mySessions")}</Link>
+          {id && !deletion ? (
+            <Link to="/sessions/hidden/$id" params={{ id }}>
+              {t("hiddenConversations.gone.open")}
+            </Link>
+          ) : (
+            <Link to="/my-sessions">{t("shell.mySessions")}</Link>
+          )}
         </Button>
       </div>
     </Page>
   );
 }
 
-/** On the line a DM topic begins with: asking to hide it, or what was asked. */
-export function TopicHideRequest({ topicId }: { readonly topicId: string }) {
-  const { t } = useI18n();
-  const at = useAt();
-  const told = useOwnHiding(topicId);
-  const [asking, setAsking] = useState(false);
-  const request = told?.request;
-  if (request)
-    return (
-      <span>
-        {t("hiddenConversations.ask.sent", { at: at(request.requested_at) })}
-        {" · "}
-        <UndoRequest conversationId={topicId} requestId={request.id} inline />
-      </span>
-    );
-  if (!told?.may_request) return null;
-  return (
-    <span>
-      <Button type="button" {...INLINE} onClick={() => setAsking(true)}>
-        {t("hiddenConversations.ask")}
-      </Button>
-      {asking ? (
-        <AskDialog conversationId={topicId} onClose={() => setAsking(false)} />
-      ) : null}
-    </span>
-  );
-}
-
-/** Where a topic an owner hid was in a DM. */
+/** Where a hidden topic was in the person's own DM, who brings it back. */
 export function HiddenTopicText({
-  hidden_at,
-  requested_at,
   deletion,
   in_slack,
-}: Pick<
-  DmHiddenTopic,
-  "hidden_at" | "requested_at" | "deletion" | "in_slack"
->) {
+}: Pick<DmHiddenTopic, "deletion" | "in_slack">) {
   const { t } = useI18n();
-  const at = useAt();
   return (
     <Text as="span" variant="meta">
-      {deletion
-        ? t(DELETION[deletion].topic)
-        : requested_at
-          ? t("hiddenConversations.gone.mineTopic", { at: at(hidden_at) })
-          : t("hiddenConversations.gone.topic")}
-      {(deletion || requested_at) && in_slack
-        ? ` ${t("hiddenConversations.gone.mineSlack")}`
-        : null}
+      {t(
+        deletion ? DELETION[deletion].topic : "hiddenConversations.gone.topic",
+      )}
+      {in_slack ? ` ${t("hiddenConversations.gone.slack")}` : null}
+      {deletion ? null : (
+        <>
+          {" "}
+          <TextLink asChild underline="always">
+            <Link to="/sessions/hidden">
+              {t("hiddenConversations.gone.open")}
+            </Link>
+          </TextLink>
+        </>
+      )}
     </Text>
   );
 }
@@ -432,7 +277,7 @@ export function MissingTopic({
   readonly notFound: ReactNode;
 }) {
   const { client } = useWerft();
-  const read = useQuery(ownHidingQuery(client, topicId));
+  const read = useQuery(hidingQuery(client, topicId));
   const hidden = read.data?.hidden;
   if (hidden) return <HiddenTopicText {...hidden} />;
   return read.isPending ? null : notFound;

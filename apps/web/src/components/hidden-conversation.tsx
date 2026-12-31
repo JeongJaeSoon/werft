@@ -7,10 +7,9 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
-  ConversationDeleteReason,
   HiddenConversationView,
   HidingConversationView,
-  ListConversationHideRequestsResponse,
+  HidingRefusalReason,
   ListHiddenConversationsResponse,
 } from "@werft-ai/contracts";
 import { queryKeysOf } from "@werft-ai/core";
@@ -22,17 +21,20 @@ import {
   Code,
   ConfirmDialog,
   Field,
+  FieldDescription,
   FieldLabel,
   formatTableDateTime,
+  PageBreadcrumbLink,
   personInitials,
   RadioGroup,
   RadioGroupItem,
   RefusalNote,
   SettingRow,
   Text,
+  Textarea,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { assistantQuery } from "../api/assistant.ts";
 import {
   agentsQuery,
@@ -46,7 +48,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { reasonCode } from "./refusal.ts";
+import { reasonKey } from "./refusal.ts";
 import { useNotify } from "./toast.tsx";
 
 export const hiddenConversationsKey = (client: ApiClient) =>
@@ -54,16 +56,11 @@ export const hiddenConversationsKey = (client: ApiClient) =>
 
 /** What a change came to, for the screen the person is taken to after it. */
 export interface HiddenConversationNews {
-  /** The conversation just hidden, and how many copies were left as they are. */
-  readonly hid?: { readonly id: string; readonly left: number };
+  /** The conversation just hidden. */
+  readonly hid?: string;
   /** Its deletion was just booked. */
   readonly booked?: true;
   readonly restored?: true;
-  /** Why signing in again did not book the deletion asked for `reason`. */
-  readonly refused?: {
-    readonly key: MessageKey;
-    readonly reason: ConversationDeleteReason;
-  };
 }
 
 declare module "@tanstack/react-router" {
@@ -95,38 +92,50 @@ export const hiddenConversationsQuery = (client: ApiClient) =>
     },
   });
 
-export const hideRequestsQuery = (client: ApiClient) =>
+export const oneHiddenQuery = (client: ApiClient, id: string) =>
   queryOptions({
-    queryKey: [...hiddenConversationsKey(client), "requests"],
+    queryKey: [...hiddenConversationsKey(client), "one", id],
     queryFn: async () =>
-      (
-        (await unwrap(
-          client.GET("/v1/workspace/conversation-hide-requests"),
-        )) as ListConversationHideRequestsResponse
-      ).items,
+      (await unwrap(
+        client.GET("/v1/workspace/hidden-conversations/{id}", {
+          params: { path: { id } },
+        }),
+      )) as HiddenConversationView,
+    retry: false,
   });
+
+export function HiddenListCrumb() {
+  const { t } = useI18n();
+  return (
+    <PageBreadcrumbLink asChild>
+      <Link to="/sessions/hidden" activeOptions={{ exact: true }}>
+        {t("hiddenConversations.nav")}
+      </Link>
+    </PageBreadcrumbLink>
+  );
+}
 
 /** Every screen that reads what a hide, a restore or a delete changes. */
 export function useRereadHidden() {
   const { client } = useWerft();
   const cache = useQueryClient();
   return () =>
-    Promise.all([
-      cache.invalidateQueries({ queryKey: hiddenConversationsKey(client) }),
-      cache.invalidateQueries({ queryKey: queryKeysOf(client).sessions }),
-    ]);
+    Promise.all(
+      [
+        hiddenConversationsKey(client),
+        queryKeysOf(client).sessions,
+        scopedKey(client, "dm-messages"),
+        scopedKey(client, "dm-topics"),
+      ].map((queryKey) => cache.invalidateQueries({ queryKey })),
+    );
 }
 
 /** What is said of one, by what is said of more. */
 const ONE = {
   "hiddenConversations.sessions": "hiddenConversations.sessions.one",
   "hiddenConversations.copies": "hiddenConversations.copies.one",
-  "hiddenConversations.stopsRun": "hiddenConversations.stopsRun.one",
-  "hiddenConversations.stopsAsk": "hiddenConversations.stopsAsk.one",
   "hiddenConversations.opened": "hiddenConversations.opened.one",
   "hiddenConversations.madeUnseen": "hiddenConversations.madeUnseen.one",
-  "hiddenConversations.memory": "hiddenConversations.memory.one",
-  "hiddenConversations.left": "hiddenConversations.left.one",
   "hiddenConversations.pulls": "hiddenConversations.pulls.one",
   "hiddenConversations.lostSessions": "hiddenConversations.lostSessions.one",
 } as const;
@@ -164,24 +173,6 @@ export function amountText(
     .filter(Boolean)
     .join(", ");
 }
-
-const REASON = {
-  sensitive: "hiddenConversations.reason.sensitive",
-  mistake: "hiddenConversations.reason.mistake",
-  other: "hiddenConversations.reason.other",
-  asked: "hiddenConversations.reason.asked",
-} as const satisfies Record<HiddenConversationView["reason"], MessageKey>;
-
-/** The reason an owner picks; `asked` is never picked. */
-export const HIDE_REASONS = ["sensitive", "mistake", "other"] as const;
-export type HideReason = (typeof HIDE_REASONS)[number];
-
-export const reasonText = (t: Translate, reason: string) =>
-  t(
-    Object.hasOwn(REASON, reason)
-      ? REASON[reason as keyof typeof REASON]
-      : "hiddenConversations.reason.unknown",
-  );
 
 /** People's and agents' names by id; "—" for one that is not known. */
 export function useConversationNames(
@@ -274,6 +265,31 @@ export function ReasonChoice<R extends string>({
   );
 }
 
+/** The reason written for a conversation whose person has left. */
+export function WrittenReason({
+  value,
+  onChange,
+}: {
+  readonly value: string;
+  readonly onChange: (text: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Field>
+      <FieldLabel>{t("hiddenConversations.written")}</FieldLabel>
+      <Textarea
+        required
+        maxLength={1000}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <FieldDescription>
+        {t("hiddenConversations.writtenHint")}
+      </FieldDescription>
+    </Field>
+  );
+}
+
 /** Which conversation a step is about. */
 export function ConversationHead({
   conversation,
@@ -354,46 +370,15 @@ export function SlackThreadButton({ url }: { readonly url: string }) {
   );
 }
 
-export function AgentMemoryButton({ agentId }: { readonly agentId: string }) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const assistant = useQuery(assistantQuery(client)).data?.assistant;
-  const label = t("hiddenConversations.memoryOpen");
-  return (
-    <Button asChild variant="outline" size="sm">
-      {assistant?.id === agentId ? (
-        // It remembers of each person alone, beside their own talk with it.
-        <Link
-          to="/dm/$agentId"
-          params={{ agentId }}
-          search={{ view: "memory" }}
-        >
-          {label}
-        </Link>
-      ) : (
-        <Link
-          to="/agents/$id"
-          params={{ id: agentId }}
-          search={{ tab: "memory" }}
-        >
-          {label}
-        </Link>
-      )}
-    </Button>
-  );
-}
-
 /**
  * What neither hiding nor deleting the conversation here reaches, a row each;
- * null where there is nothing. `left` counts the copies not hidden with it.
+ * null where there is nothing.
  */
 export function staysRows(
   t: Translate,
   conversation: HidingConversationView,
-  left = 0,
 ): readonly ReactNode[] {
-  const { place, agent_id: agentId, pull_request_urls: pulls } = conversation;
-  const memories = conversation.memory_file_count;
+  const { place, pull_request_urls: pulls } = conversation;
   const unseen = conversation.routine_count - conversation.routines.length;
   return [
     place.thread_url ? (
@@ -402,21 +387,6 @@ export function staysRows(
         title={t("hiddenConversations.slack")}
         description={t("hiddenConversations.slackHint")}
         actions={<SlackThreadButton url={place.thread_url} />}
-      />
-    ) : null,
-    memories > 0 ? (
-      <SettingRow
-        key="memory"
-        title={counted(t, "hiddenConversations.memory", memories)}
-        description={t("hiddenConversations.memoryHint")}
-        actions={agentId ? <AgentMemoryButton agentId={agentId} /> : undefined}
-      />
-    ) : null,
-    left > 0 ? (
-      <SettingRow
-        key="left"
-        title={counted(t, "hiddenConversations.left", left)}
-        description={t("hiddenConversations.leftHint")}
       />
     ) : null,
     pulls.length > 0 ? (
@@ -473,21 +443,19 @@ function pullName(url: string): string {
 export const hasMoved = ({ code }: ApiError) =>
   code === "NOT_FOUND" || code === "REQUEST_STALE";
 
+/** Why the viewer may not hide or delete a conversation. */
+export const REFUSED = {
+  role: "guard.only.owner",
+  primary_owner_only: "guard.only.primaryOwner",
+  conversation_unseen: "hiddenConversations.refused.conversation_unseen",
+  owner_in_channel: "hiddenConversations.refused.owner_in_channel",
+  channel_unknown: "hiddenConversations.refused.channel_unknown",
+} as const satisfies Record<HidingRefusalReason, MessageKey>;
+
 /** What a change of a hidden conversation was refused for. */
-export function hiddenRefusalKey(error: ApiError): MessageKey {
-  switch (reasonCode(error)) {
-    case "already_hidden":
-      return "hiddenConversations.already";
-    case "sessions_changed":
-      return "hiddenConversations.sessionsChanged";
-    case "scheduled_by_another":
-      return "hiddenConversations.bookedOnly";
-    case "role":
-      return "guard.only.owner";
-  }
-  if (error.code === "FORBIDDEN") return "guard.only.primaryOwner";
-  return hasMoved(error) ? "hiddenConversations.moved" : errorKey(error.code);
-}
+export const hiddenRefusalKey = (error: ApiError): MessageKey =>
+  reasonKey(error, REFUSED) ??
+  (hasMoved(error) ? "hiddenConversations.moved" : errorKey(error.code));
 
 /** Asks once more, then brings the conversation back. */
 export function RestoreDialog({
@@ -506,49 +474,62 @@ export function RestoreDialog({
   const { client } = useWerft();
   const notify = useNotify();
   const reread = useRereadHidden();
+  const [written, setWritten] = useState("");
+  const justification = written.trim();
+  const asksWhy = row?.justification_required === true;
   const restore = useMutation<unknown, ApiError, string>({
     mutationFn: (id) =>
       unwrap(
         client.POST("/v1/workspace/hidden-conversations/{id}/restore", {
           params: { path: { id } },
+          body: asksWhy ? { justification } : {},
         }),
       ),
     onSuccess: () =>
       onRestored ? onRestored() : notify(t("hiddenConversations.restored")),
     onError: (error) => notify(t(hiddenRefusalKey(error)), { tone: "error" }),
     onSettled: () => {
+      setWritten("");
       onClose();
       void reread();
     },
   });
-  const conversation = row?.conversation;
-  if (!row || !conversation) return null;
+  if (!row) return null;
+  const { conversation } = row;
   return (
     <ConfirmDialog
       open
       onOpenChange={(open) => {
-        if (!open && !restore.isPending) onClose();
+        if (open || restore.isPending) return;
+        setWritten("");
+        onClose();
       }}
       title={t("hiddenConversations.restoreTitle")}
       consequence={
         <span className="flex flex-col gap-2">
           <span>
             <span className="font-medium text-foreground">
-              {placeText(t, conversation.place)}
+              {conversation
+                ? placeText(t, conversation.place)
+                : t("hiddenConversations.unseen")}
             </span>
-            {` · ${names.agent(conversation.agent_id)} · ${names.person(conversation.requested_by_user_id)} · `}
+            {conversation
+              ? ` · ${names.agent(conversation.agent_id)} · ${names.person(conversation.requested_by_user_id)} · `
+              : " · "}
             <Code>{shortSessionId(row.name_id)}</Code>
           </span>
           <span>
             {t("hiddenConversations.restoreBy", {
-              who: `${hiddenByText(t, row, names)} ${formatTableDateTime(row.hidden_at, locale, { now: Date.now() })} · ${reasonText(t, row.reason)}`,
+              who: `${hiddenByText(t, row, names)} ${formatTableDateTime(row.hidden_at, locale, { now: Date.now() })}`,
             })}
           </span>
-          <span>
-            {t("hiddenConversations.restoreSet", {
-              set: amountText(t, conversation),
-            })}
-          </span>
+          {conversation ? (
+            <span>
+              {t("hiddenConversations.restoreSet", {
+                set: amountText(t, conversation),
+              })}
+            </span>
+          ) : null}
           <span>{t("hiddenConversations.restoreWho")}</span>
           <span>{t("hiddenConversations.restoreStopped")}</span>
         </span>
@@ -556,8 +537,15 @@ export function RestoreDialog({
       confirmLabel={t("hiddenConversations.restore")}
       cancelLabel={t("common.cancel")}
       busy={restore.isPending}
+      confirmReason={
+        asksWhy && !justification
+          ? t("hiddenConversations.writtenNeeded")
+          : undefined
+      }
       onConfirm={() => restore.mutate(row.id)}
-    />
+    >
+      {asksWhy ? <WrittenReason value={written} onChange={setWritten} /> : null}
+    </ConfirmDialog>
   );
 }
 
@@ -570,15 +558,6 @@ export const hiddenByText = (
   row.hidden_by_user_id === null
     ? t("hiddenConversations.byBackup")
     : names.person(row.hidden_by_user_id);
-
-/** Whether the viewer may call its deletion off: who booked it, and the primary owner. */
-export function useMayUndo() {
-  const me = useMe()?.user;
-  return (row: HiddenConversationView) =>
-    row.state === "delete_scheduled" &&
-    (row.deletion_cancellable ??
-      (me?.primary_owner === true || row.delete_by_user_id === me?.id));
-}
 
 /** Calls a booked deletion off; the conversation stays hidden. */
 export function UndoDeletionButton({

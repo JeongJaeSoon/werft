@@ -398,8 +398,6 @@ interface UnlistedScreen extends NavItem {
  */
 export function useUnlistedScreens(): readonly UnlistedScreen[] {
   const ownerless = useHasPermission("agent.without_manager.assign");
-  const cleanups = useHasPermission("session.workspace_list");
-  const hides = useHasPermission("conversation.hide");
   const packages = useHasPermission("workspace.manage");
   const slackApprovals = useSlackApprovals().access === "some";
   return allowed<UnlistedScreen>(
@@ -415,7 +413,7 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
       icon: MessageSquare,
       under: "nav.agents",
     },
-    (hides || cleanups) && {
+    {
       to: "/sessions/hidden",
       label: "hiddenConversations.nav",
       icon: EyeOff,

@@ -171,7 +171,15 @@ export function MySessionsScreen() {
   const picked = rows.find((session) => session.id === opened.id) ?? rows[0];
   const busy = stale || listed.busy;
   return (
-    <Page title={t("shell.mySessions")} description={t("mySessions.intro")}>
+    <Page
+      title={t("shell.mySessions")}
+      description={t("mySessions.intro")}
+      actions={
+        <Button asChild variant="outline">
+          <Link to="/sessions/hidden">{t("hiddenConversations.nav")}</Link>
+        </Button>
+      }
+    >
       <DetailPanelRoot
         open={opened.open && picked?.id === opened.id}
         onOpenChange={opened.setOpen}

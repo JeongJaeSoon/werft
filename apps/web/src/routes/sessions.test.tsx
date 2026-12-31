@@ -319,6 +319,7 @@ const NO_COUNTS = [
   "쉬는 중·멈춤",
   "확인 필요",
   "종료됨",
+  "숨긴 대화",
 ];
 
 /** What the tabs' one read answers; they take nothing but `states`. */
@@ -624,6 +625,7 @@ describe("sessions list", () => {
         "쉬는 중·멈춤 1000",
         "확인 필요 1,000+",
         "종료됨 1,000+",
+        "숨긴 대화",
       ]),
     );
     expect(screen.getByText("1,000개 넘음 · 1–10")).toBeTruthy();
@@ -1805,6 +1807,7 @@ describe("sessions list", () => {
         "쉬는 중·멈춤 8",
         "확인 필요",
         "종료됨 5",
+        "숨긴 대화",
       ]),
     );
     // Every number is the same quiet one: the tab's name says what it counts.
@@ -2080,7 +2083,8 @@ describe("sessions list", () => {
     try {
       renderAt("/sessions", everyState);
       const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
-      for (const tab of within(tabs).getAllByRole("tab").slice(1)) {
+      // The last is the hidden conversations' own screen.
+      for (const tab of within(tabs).getAllByRole("tab").slice(1, -1)) {
         await user.click(tab);
         await waitFor(() => {
           const titles = listedTitles();
