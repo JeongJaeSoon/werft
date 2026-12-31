@@ -454,7 +454,7 @@ describe("사용량", () => {
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
     });
-    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    const nav = await screen.findByRole("navigation", { name: "더보기" });
     const row = within(nav).getByRole("link", { name: "사용량" });
     expect(row.getAttribute("aria-current")).toBe("page");
     expect(row.getAttribute("href")).toBe("/operations/usage");

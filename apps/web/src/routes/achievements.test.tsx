@@ -240,7 +240,7 @@ describe("성과", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...routes,
     });
-    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    const nav = await screen.findByRole("navigation", { name: "더보기" });
     expect(
       within(nav)
         .getByRole("link", { name: "성과" })

@@ -373,17 +373,21 @@ describe("팀 화면", () => {
     expect(teamDetailSchema.safeParse(teamServer().team).success).toBe(true);
   });
 
-  // The owners' two rows; a member's teams are on the work side.
-  test("관리 메뉴의 멤버와 팀은 저마다 한 줄이고 오너에게만 보인다", async () => {
+  // The owners' two rows; a member's teams are in the account menu.
+  test("설정 메뉴의 멤버와 팀은 저마다 한 줄이고 오너에게만 보인다", async () => {
     for (const [who, shows] of [
       [me(), true],
       [memberMe(), false],
     ] as const) {
-      const shown = renderAt("/", { "GET /v1/auth/me": () => json(200, who) });
+      const shown = renderAt("/settings/workspace", {
+        "GET /v1/auth/me": () => json(200, who),
+      });
       const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-      await within(nav).findByRole("link", { name: "에이전트 관리" });
+      await within(nav).findByRole("link", {
+        name: shows ? "일반" : /^수신함/,
+      });
       const address = (name: string) =>
-        within(nav).queryByRole("link", { name })?.getAttribute("href") ?? null;
+        screen.queryByRole("link", { name })?.getAttribute("href") ?? null;
       expect([address("멤버"), address("팀")]).toEqual(
         shows ? ["/members", "/teams"] : [null, null],
       );

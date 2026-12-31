@@ -437,7 +437,7 @@ test.each([1200, 400])(
         ["프라이머리 오너", "일반", "/settings/workspace"],
         ["멤버", "멤버", "/members"],
         ["팀 관리자", "팀", "/teams"],
-        ["에이전트 멤버", "에이전트 관리", "/agents"],
+        ["에이전트 멤버", "에이전트", "/agents"],
       ] as const) {
         await press(name, screen.getByRole("table", { name: "기본 역할" }));
         const link = await screen.findByRole("link", { name: `${place} 열기` });

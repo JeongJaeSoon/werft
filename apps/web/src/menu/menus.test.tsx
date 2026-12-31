@@ -31,10 +31,14 @@ const ownerWithout = (denied: AuthorizationAction): AuthMeResponse => {
 const open = (path: string, as: AuthMeResponse) =>
   renderAt(path, { "GET /v1/auth/me": () => json(200, as) });
 
-const links = async () =>
-  within(await screen.findByRole("navigation", { name: "주요 메뉴" }))
-    .getAllByRole("link")
+/** Every link of the menu: its list, and the rows under it off the settings. */
+const links = async () => {
+  await screen.findByRole("navigation", { name: "주요 메뉴" });
+  return screen
+    .getAllByRole("navigation", { name: /^(주요 메뉴|더보기)$/ })
+    .flatMap((nav) => within(nav).getAllByRole("link"))
     .map((link) => [link.textContent, link.getAttribute("href")]);
+};
 const refused = () =>
   screen.queryByText(
     /^(이 화면을 볼 권한이 없습니다|찾을 수 없는 화면입니다)$/,
@@ -57,8 +61,11 @@ const foundOf = async (rows: readonly { readonly id: ConsoleScreen }[]) => {
   }
   return found;
 };
-/** These two tell a member how the workspace is set, with nothing to change. */
-const TELLS_EVERYONE: readonly string[] = ["skills", "slack"];
+/**
+ * The first two tell a member how the workspace is set, with nothing to change;
+ * the teams are everyone's to read, from the account menu.
+ */
+const TELLS_EVERYONE: readonly string[] = ["skills", "slack", "teams"];
 
 describe("the settings menu, role by role", () => {
   for (const row of SETTINGS) {
@@ -86,10 +93,11 @@ describe("the settings menu, role by role", () => {
     open("/agents", memberWith("audit_log.read"));
     await waitFor(async () =>
       expect(await links()).toEqual([
-        ["에이전트 관리", "/agents"],
-        ["세션 관리", "/sessions"],
-        ["사용량", "/operations/usage"],
-        ["성과", "/achievements"],
+        ["수신함", "/inbox"],
+        ["전체", "/agents"],
+        ["에이전트 모두 보기 0", "/agents"],
+        ["세션", "/my-sessions"],
+        ["현황", "/operations/usage"],
         ["워크스페이스 설정", "/audit-log"],
       ]),
     );

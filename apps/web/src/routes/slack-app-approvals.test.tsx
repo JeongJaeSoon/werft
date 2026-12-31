@@ -182,7 +182,7 @@ const SLACK_ADMIN = "Slack이 앱 설치에 관리자 허락을 받게 되어 �
 const count = (role: string, name?: string | RegExp) =>
   screen.queryAllByRole(role, name === undefined ? {} : { name }).length;
 
-describe("에이전트 관리 › Slack 앱 승인", () => {
+describe("에이전트 › Slack 앱 승인", () => {
   test("an owner and an agent's manager have the tab with the apps left; someone who manages no agent has neither the tab nor the screen", async () => {
     const apps = [app("배포 봇"), approved("분류 봇")];
     renderAt(PAGE, server(apps));
@@ -193,7 +193,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     expect(count("link", /관리자 없는 에이전트/)).toBe(1);
     // The menu row says it too, for someone on another screen.
     await screen.findByRole("link", {
-      name: /^에이전트 관리.*Slack에서 승인할 앱이 1개 있습니다$/,
+      name: /^전체, 에이전트.*Slack에서 승인할 앱이 1개 있습니다$/,
     });
     expect(document.body.textContent).toContain(
       "승인하기 전에는 새 기능만 꺼져 있습니다.",
@@ -227,9 +227,12 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       ...agentAdmin,
       "GET /v1/assigned-agents": () => json(200, { items: [] }),
     });
-    await screen.findByRole("heading", { name: "에이전트 관리" });
+    await screen.findByRole("heading", { name: "에이전트", level: 1 });
     await waitFor(() => expect(count("table")).toBe(1));
-    expect(count("link", /^전체/)).toBe(0);
+    expect(
+      within(screen.getByRole("main")).queryAllByRole("link", { name: /^전체/ })
+        .length,
+    ).toBe(0);
   });
 
   for (const [who, agents, found] of [
@@ -478,7 +481,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     );
     await waitFor(() => expect(history.location.pathname).toBe(PAGE));
     // Nor is the app just approved offered again from the old list.
-    await screen.findByRole("heading", { name: "에이전트 관리" });
+    await screen.findByRole("heading", { name: "에이전트", level: 1 });
     expect(count("button", /배포 봇/)).toBe(0);
   });
 
