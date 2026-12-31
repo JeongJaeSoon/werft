@@ -181,7 +181,6 @@ async function listedOf(
         ...targetNames(row),
         dueAt: row.due_at === null ? null : new Date(row.due_at),
         commitSha: row.commit_sha,
-        branch: row.push_branch,
         url: targetUrl(row),
       },
       // The three come of one joined row; a DM's own talk is in no thread.

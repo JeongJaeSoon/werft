@@ -15,7 +15,6 @@ import {
   type AnyPgColumn,
   bigint,
   check,
-  foreignKey,
   index,
   integer,
   jsonb,
@@ -26,9 +25,8 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents, receipts, sessions, turns } from "../schema.ts";
+import { receipts, sessions, turns } from "../schema.ts";
 import { sqlList } from "../schema-shared.ts";
-import { sqlLiterals } from "../sql-literals.ts";
 
 // A row opened from a push request names it; the alpha columns stay as
 // they were.
@@ -115,8 +113,8 @@ export const sessionPushes = pgTable(
 
 // contract: the three tables below are of push approval, which an earlier
 // version had. What they recorded is in `session_pushes`; no code reads them,
-// and only a session's purge writes them, to delete its rows. v0.7.0 is their
-// last user, so a later release drops them.
+// and only a session's purge writes them, to delete its rows. They can go two
+// releases after the last one that does.
 
 // A Slack push approval's follow-up turn, held while the session had a turn
 // running.
@@ -330,35 +328,5 @@ export const pushIntents = pgTable(
       .where(
         sql`${table.status} IN (${sql.raw(sqlList(WAITING_PUSH_INTENT_STATUSES))})`,
       ),
-  ],
-);
-
-// contract: no code reads or writes this table since the release after
-// v0.6.6, its last user. A later release drops it.
-export const agentPullRequestSettings = pgTable(
-  "agent_pull_request_settings",
-  {
-    agentId: uuid("agent_id").primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    formatting: text().notNull(),
-    template: text(),
-    templateName: text("template_name"),
-    revision: integer().notNull().default(1),
-    /** No foreign key: the row outlives the account. */
-    updatedBy: uuid("updated_by"),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    foreignKey({
-      name: "agent_pull_request_settings_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    check(
-      "agent_pull_request_settings_formatting_check",
-      sql`${table.formatting} IN (${sqlLiterals(["inherit", "on", "off"])})`,
-    ),
   ],
 );

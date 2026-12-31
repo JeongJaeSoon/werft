@@ -134,12 +134,6 @@ export const agentSchema = z
     managing_team_id: z.uuid(),
     /** The managing team's name, for whoever reads the row, team member or not. */
     managing_team_name: z.string().min(1),
-    /**
-     * Always true: a `workspace` session of the agent reaches only those
-     * inside it. Kept for clients of earlier versions; absent from a server
-     * before the field.
-     */
-    audience_limited: z.boolean().optional(),
     audience_teams: z.array(z.string()).optional().meta({
       description:
         "The names of the teams whose people see a `workspace` session of the agent: its managing team, then the teams added to it. Absent from a server older than the field.",

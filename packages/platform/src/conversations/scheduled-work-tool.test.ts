@@ -97,7 +97,10 @@ function rig(
     marked?: boolean;
     kept?: boolean;
     zone?: string | null;
+    /** The turn is the assistant's. */
     assistant?: boolean;
+    /** The person may ask the assistant. */
+    hasAssistant?: boolean;
   } = {},
 ) {
   const seen = {
@@ -159,6 +162,9 @@ function rig(
     now: () => new Date("2026-12-26T00:00:00.000Z"),
     consoleOrigin: "https://werft.example/",
     ofAssistant: async () => options.assistant ?? false,
+    channelNamed: async (_turn, _caller, name) =>
+      name === "#deploys" ? { bindingId: "b1", channelId: HERE } : null,
+    hasAssistant: async () => options.hasAssistant ?? true,
     routineCards: {
       offer: async (_caller, request) => {
         if (options.refusal !== undefined) {
@@ -621,6 +627,118 @@ describe("a stop in words", () => {
   });
 });
 
+describe("new work at a set time, asked for in a one-to-one talk", () => {
+  const MAKE = {
+    action: "make",
+    changes: {
+      name: "Deploys",
+      instructions: "어제 배포랑 실패한 CI를 정리해 줘",
+      schedule: { kind: "daily", time: "09:00" },
+    },
+  };
+
+  test("with no channel named, nothing is made: the person is told how to make it a task of their own", async () => {
+    for (const standing of ["confirmed", "unlinked"] as const) {
+      const { use, seen } = rig([], { place: DM, standing });
+      const told = await use(MAKE);
+      expect(told.state).toBe("nothing_made");
+      expect(told.answer).toContain("‘작업’ 탭");
+      expect(told.answer).toContain(MAKE.changes.instructions);
+      expect(told.note).toContain("Never say that something is set");
+      expect(seen.offered).toEqual([]);
+    }
+  });
+
+  test("the assistant is named only to someone who may ask it", async () => {
+    const answerOf = async (options: Parameters<typeof rig>[1]) =>
+      (await rig([], { place: DM, ...options }).use(MAKE)).answer;
+    expect(await answerOf({})).toContain("Werft 비서");
+    for (const without of [
+      { hasAssistant: false },
+      { standing: "unlinked" as const },
+    ]) {
+      expect(await answerOf(without)).not.toContain("비서");
+    }
+  });
+
+  test("with a channel named, a card for a routine there goes up in the talk", async () => {
+    const { use, seen } = rig([], { place: DM });
+    const told = await use({ ...MAKE, channel: "#deploys" });
+    expect(told).toMatchObject({ state: "card_shown", action: "make" });
+    expect(told.also).toContain("goes on as it is");
+    expect(seen.offered).toMatchObject([
+      {
+        act: "make",
+        bindingId: "b1",
+        channelId: HERE,
+        threadTs: null,
+        words: {
+          instructions: MAKE.changes.instructions,
+          timeZone: "Asia/Seoul",
+        },
+      },
+    ]);
+  });
+
+  test("[보안] no card goes up for one the console refuses, one it does not know, or a channel they may not be told of", async () => {
+    const refusals = await Promise.all(
+      [
+        rig([], { place: DM, refusal: "no_right" }),
+        rig([], { place: DM, standing: "unlinked" }),
+        rig([], { place: DM, standing: "unconfirmed" }),
+      ].map(async ({ use, seen }) => [
+        (await use({ ...MAKE, channel: "#deploys" })).refused,
+        seen.offered.length,
+      ]),
+    );
+    expect(refusals).toEqual([
+      ["schedule_not_theirs", 0],
+      ["account_not_linked", 0],
+      ["requester_unconfirmed", 0],
+    ]);
+    const elsewhere = rig([], { place: DM });
+    expect(await elsewhere.use({ ...MAKE, channel: "#secret" })).toEqual({
+      refused: "not_found",
+    });
+    expect(elsewhere.seen.offered).toEqual([]);
+  });
+
+  test("in a channel, and of the assistant, which have their own way, it is refused", async () => {
+    for (const options of [{}, { place: DM, assistant: true }]) {
+      const { use, seen } = rig([], options);
+      expect((await use(MAKE)).refused).toBeDefined();
+      expect(
+        (await use({ ...MAKE, channel: "#deploys" })).refused,
+      ).toBeDefined();
+      expect(seen.offered).toEqual([]);
+    }
+  });
+
+  test("a time that never comes, and a call that says too little, make nothing", async () => {
+    const { use } = rig([], { place: DM });
+    const past = { kind: "once", date: "2026-12-01", time: "09:00" };
+    expect(
+      await use({ ...MAKE, changes: { ...MAKE.changes, schedule: past } }),
+    ).toEqual({ refused: "schedule_unclear" });
+    // No zone given, and none known of the person's.
+    expect(
+      await rig([], { place: DM, zone: null }).use({
+        ...MAKE,
+        channel: "#deploys",
+      }),
+    ).toEqual({ refused: "schedule_unclear" });
+    const { name: _name, ...unnamed } = MAKE.changes;
+    for (const bad of [
+      { action: "make" },
+      { action: "make", changes: unnamed },
+      { ...MAKE, id: id() },
+      { action: "list", channel: "#deploys" },
+    ]) {
+      expect((await use(bad)).refused).toBeDefined();
+    }
+  });
+});
+
 describe("what one person's words do at once, and what waits for a button", () => {
   const asked = (action: string) => ({
     action,
@@ -644,10 +762,12 @@ describe("what one person's words do at once, and what waits for a button", () =
     "[보안] %s is a card, and nothing is done",
     async (action) => {
       const { use, seen } = rig(ALL);
-      expect(await use(asked(action))).toMatchObject({
-        state: "card_shown",
-        action,
-      });
+      const up = await use(asked(action));
+      expect(up).toMatchObject({ state: "card_shown", action });
+      // Only one whose times may be new has it said that none of them is a last.
+      expect(String(up.note).includes("has no end date")).toBe(
+        action === "change",
+      );
       expect(seen).toMatchObject({
         stopped: [],
         ran: [],

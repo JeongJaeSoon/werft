@@ -849,6 +849,7 @@ domains:
       - tests/personal-result-ways.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
+      - tests/retired-columns.
       - tests/routine-instruction-writes.
       - tests/schema-descriptions.
       - tests/secret-filter-use.

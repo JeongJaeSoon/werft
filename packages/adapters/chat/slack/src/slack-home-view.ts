@@ -105,6 +105,8 @@ export type HomeWork = HomeLists & {
    * or not, just now: what is there is left out, and said to be.
    */
   unread: boolean;
+  /** The assistant's: its routines are the person's own, and of no channel. */
+  ofAssistant?: boolean;
 };
 
 export type HomeProvider = "slack" | "github";
@@ -136,6 +138,8 @@ export type HomeList = keyof HomeLists;
 
 type HomeMessages = Readonly<{
   lists: Readonly<Record<HomeList, string>>;
+  /** Over the assistant's `scheduled`. */
+  ownScheduled: string;
   showAll: string;
   answer: string;
   stop: string;
@@ -212,8 +216,9 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     lists: {
       waiting: "나를 기다리는 것",
       running: "지금 하는 일",
-      scheduled: "정해진 시간에 하는 일",
+      scheduled: "채널 루틴",
     },
+    ownScheduled: "정해진 시간에 하는 일",
     showAll: "모두 보기",
     answer: "답하기",
     stop: "멈추기",
@@ -302,8 +307,9 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     lists: {
       waiting: "自分の対応待ち",
       running: "実行中の作業",
-      scheduled: "予定されている作業",
+      scheduled: "チャンネルルーティン",
     },
+    ownScheduled: "予定されている作業",
     showAll: "すべて表示",
     answer: "回答する",
     stop: "停止",
@@ -397,8 +403,9 @@ export const SLACK_HOME_MESSAGES: Readonly<Record<UserLocale, HomeMessages>> = {
     lists: {
       waiting: "Waiting for you",
       running: "In progress",
-      scheduled: "Scheduled work",
+      scheduled: "Channel routines",
     },
+    ownScheduled: "Scheduled work",
     showAll: "Show all",
     answer: "Answer",
     stop: "Stop",
@@ -728,6 +735,9 @@ export const HOME_LISTS: readonly HomeList[] = [
   "scheduled",
 ];
 
+const titleOf = (work: HomeWork, list: HomeList, m: HomeMessages) =>
+  list === "scheduled" && work.ofAssistant ? m.ownScheduled : m.lists[list];
+
 const DIVIDER = { type: "divider" };
 
 /** The lists of the person's work, each left out when it is empty, and what they leave out. */
@@ -740,7 +750,7 @@ function workBlocks(work: HomeWork, locale: UserLocale, now: Date): unknown[] {
   const lists = shown.flatMap(({ list, rows }, index) => [
     ...(index === 0 ? [] : [DIVIDER]),
     section(
-      `*${m.lists[list]}*`,
+      `*${titleOf(work, list, m)}*`,
       rows.length > SHOWN_ROWS
         ? button(m.showAll, SLACK_INTERACTION_ACTIONS.homeShowAll, list)
         : undefined,
@@ -786,7 +796,7 @@ export function slackHomeListView(input: {
     type: "modal",
     callback_id: SLACK_HOME_LIST_CALLBACK,
     private_metadata: input.list,
-    title: plain(m.lists[input.list], 24),
+    title: plain(titleOf(input.work, input.list, m), 24),
     close: plain(m.close, 24),
     blocks: [
       ...shown.flat(),

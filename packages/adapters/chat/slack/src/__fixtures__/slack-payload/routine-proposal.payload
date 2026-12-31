@@ -115,7 +115,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "やること\nSum up last week's failed CI runs and who fixed them.",
+            "text": "作業内容\nSum up last week's failed CI runs and who fixed them.",
             "type": "plain_text"
           },
           "type": "section"
@@ -192,7 +192,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "할 일\nSum up last week's failed CI runs and who fixed them.",
+            "text": "작업 내용\nSum up last week's failed CI runs and who fixed them.",
             "type": "plain_text"
           },
           "type": "section"
@@ -270,7 +270,7 @@
       {
         "text": {
           "emoji": false,
-          "text": "할 일\nSum up last week's failed CI runs and who fixed them.",
+          "text": "작업 내용\nSum up last week's failed CI runs and who fixed them.",
           "type": "plain_text"
         },
         "type": "section"
@@ -440,7 +440,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "やること\nSum up last week's failed CI runs and who fixed them.",
+            "text": "作業内容\nSum up last week's failed CI runs and who fixed them.",
             "type": "plain_text"
           },
           "type": "section"
@@ -530,7 +530,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "할 일\nSum up last week's failed CI runs and who fixed them.",
+            "text": "작업 내용\nSum up last week's failed CI runs and who fixed them.",
             "type": "plain_text"
           },
           "type": "section"
@@ -613,7 +613,7 @@
       {
         "text": {
           "emoji": false,
-          "text": "할 일\nSum up last week's failed CI runs and who fixed them.",
+          "text": "작업 내용\nSum up last week's failed CI runs and who fixed them.",
           "type": "plain_text"
         },
         "type": "section"
@@ -766,7 +766,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "やること\nSum up last week's failed CI runs and who fixed them.",
+            "text": "作業内容\nSum up last week's failed CI runs and who fixed them.",
             "type": "plain_text"
           },
           "type": "section"
@@ -848,7 +848,7 @@
         {
           "text": {
             "emoji": false,
-            "text": "할 일\nSum up last week's failed CI runs and who fixed them.",
+            "text": "작업 내용\nSum up last week's failed CI runs and who fixed them.",
             "type": "plain_text"
           },
           "type": "section"

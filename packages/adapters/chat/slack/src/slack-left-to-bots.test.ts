@@ -39,6 +39,8 @@ type Scene = {
   routes?: Record<string, TaskReplyRoute>;
   /** Who may not ask; the rest may. */
   mayNotAsk?: string[];
+  /** Whose Slack account is deactivated. */
+  deactivated?: string[];
   rollout?: "off" | "shadow" | "on";
   dm?: true;
   /** The thread's session is still being opened by another message. */
@@ -190,7 +192,7 @@ async function reply(text: string, scene: Scene = {}) {
           id,
           team_id: "T1",
           is_bot: ["U0NEXT", "U0APP", "U0GONE"].includes(id),
-          deleted: id === "U0GONE",
+          deleted: id === "U0GONE" || scene.deactivated?.includes(id) === true,
         };
       },
       threadReplies: async () => {
@@ -298,6 +300,27 @@ describe("replies taken together as one turn, one of them calling another agent 
     });
     expect(sent).toEqual([]);
   });
+
+  test.each([
+    ["first", "U1", "U2"],
+    ["behind", "U2", "U1"],
+  ])(
+    "one by a deactivated Slack account, %s, is no request and leads no turn",
+    async (_at, gone, other) => {
+      const both = await reply("please go on", {
+        behind: ["and today"],
+        deactivated: [gone],
+      });
+      expect(both.sent).toHaveLength(1);
+      expect(both.sent[0]).toContain(`Request from <@${other}>`);
+      expect(both.sent[0]).not.toContain(`Request from <@${gone}>`);
+      const none = await reply("please go on", {
+        behind: ["and today"],
+        deactivated: ["U1", "U2"],
+      });
+      expect(none.sent).toEqual([]);
+    },
+  );
 
   test("one edited while it was judged goes by its text since", async () => {
     const edited = (text: string) => ({ "3.0": { edited: text } });

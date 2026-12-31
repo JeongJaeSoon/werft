@@ -228,7 +228,7 @@ describe("에이전트 루틴 쪽", () => {
     });
     expect(
       await screen.findByText(
-        "[새 루틴]으로 에이전트가 정해진 시각마다 Slack 채널에서 할 일을 정하세요.",
+        "[새 루틴]으로 에이전트가 정해진 시각마다 Slack 채널에서 할 작업을 정하세요.",
       ),
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "새 루틴" })).toBeDefined();
@@ -491,7 +491,7 @@ describe("에이전트 루틴 쪽", () => {
     );
     await user.click(form.getByRole("button", { name: "시작" }));
     expect(form.getByText("이름을 넣으세요.")).toBeDefined();
-    expect(form.getByText("할 일을 넣으세요.")).toBeDefined();
+    expect(form.getByText("작업 내용을 넣으세요.")).toBeDefined();
     expect(form.getByText("채널을 고르세요.")).toBeDefined();
     await user.type(form.getByLabelText("이름"), "정리");
     await user.type(form.getByLabelText("작업 내용"), "정리해 줘.");

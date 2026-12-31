@@ -685,8 +685,6 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/slack/app/settings",
         "/v1/agents/{id}/slack/conversation",
         "/v1/agents/{id}/slack/conversation/rollout",
-        "/v1/agents/{id}/slack/notice",
-        "/v1/agents/{id}/slack/notice/rollout",
         "/v1/agents/{id}/slack/proactive",
         "/v1/agents/{id}/github",
         "/v1/agents/{id}/github/enabled",

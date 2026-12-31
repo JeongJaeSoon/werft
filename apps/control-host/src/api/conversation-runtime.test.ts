@@ -352,7 +352,7 @@ describe("a mention's conversation turn", () => {
     // Each is refused where it may not, with why.
     const handing = [
       ...givingToolDefinitions(),
-      ...personTurnToolDefinitions(),
+      ...personTurnToolDefinitions(false),
     ].map(({ name }) => name);
     expect(handing).toContain("scheduled_work");
     expect(handing).toContain("stop_work");
@@ -413,5 +413,16 @@ describe("a mention's conversation turn", () => {
       undefined,
       true,
     ]);
+    // So it is the only one not told how a person makes a task of their own.
+    const scheduledWork = (newWork: boolean) =>
+      personTurnToolDefinitions(newWork).find(
+        ({ name }) => name === "scheduled_work",
+      );
+    expect(
+      queuedTurns.map((turn) =>
+        turn.handoff_tools?.find(({ name }) => name === "scheduled_work"),
+      ),
+    ).toEqual([scheduledWork(true), scheduledWork(false)]);
+    expect(scheduledWork(true)).not.toEqual(scheduledWork(false));
   });
 });

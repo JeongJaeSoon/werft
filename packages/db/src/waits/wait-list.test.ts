@@ -53,6 +53,7 @@ import {
   waitWorld,
 } from "../testing/waits.ts";
 import { createPostgresWaitListStore } from "./wait-list.ts";
+import { moveWait } from "./wait-store.ts";
 
 /** The console's list of the waits armed in sessions, and [Turn off]. */
 
@@ -442,7 +443,6 @@ test("a commit is shown by its sha, with its pull request's link once there is o
     kind: "pr_checks",
     dueAt: null,
     repository: "Acme/web",
-    branch: null,
   };
   const alone = {
     ...target,
@@ -464,7 +464,7 @@ test("a commit is shown by its sha, with its pull request's link once there is o
   );
 });
 
-test("a pull request an earlier version had not opened yet is shown by its branch, with no number and no link", async () => {
+test("a pull request an earlier version had not opened yet is known by its repository, who asked and the note, waiting or held", async () => {
   await db.insert(catalogRepositories).values({
     id: "acme/api",
     owner: "Acme",
@@ -473,29 +473,33 @@ test("a pull request an earlier version had not opened yet is shown by its branc
     url: "https://github.com/acme/api.git",
     source: "seed",
   });
-  const shown = async () => (await page())[0]?.row.target;
-  const id = await pushWait(db, world, {
-    target: target(1),
-    branch: "agent/x",
-  });
-  const repository = {
-    kind: target(1).kind,
-    dueAt: null,
-    repository: "Acme/api",
-    commitSha: null,
-    branch: "agent/x",
+  const shown = async () => (await page())[0]?.row;
+  const id = await pushWait(db, world);
+  const known = {
+    target: {
+      kind: "pr_checks",
+      dueAt: null,
+      repository: "Acme/api",
+      commitSha: null,
+      pullRequestNumber: null,
+      url: null,
+    },
+    askedBy: { kind: "user", id: idOf(world.asker) },
+    note: "fix what the checks say",
   };
-  expect(await shown()).toEqual({
-    ...repository,
-    pullRequestNumber: null,
-    url: null,
+  expect(await shown()).toMatchObject({ ...known, heldReason: null });
+  await moveWait(db, world.workspaceId, id, {
+    to: "held",
+    reason: "budget",
+    now: await dbNow(db),
+    nextCheckAt: null,
   });
+  expect(await shown()).toMatchObject({ ...known, heldReason: "budget" });
   await db
     .update(agentWaits)
     .set({ pullRequestNumber: 7 })
     .where(eq(agentWaits.id, id));
-  expect(await shown()).toEqual({
-    ...repository,
+  expect((await shown())?.target).toMatchObject({
     pullRequestNumber: 7,
     url: "https://github.com/acme/api/pull/7",
   });

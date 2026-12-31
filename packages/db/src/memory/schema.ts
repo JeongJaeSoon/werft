@@ -10,7 +10,6 @@ import {
   MEMORY_SCOPE_VALUES,
   MEMORY_STATE_VALUES,
   MEMORY_TITLE_MAX_LENGTH,
-  MEMORY_TOMBSTONE_KIND_VALUES,
   type MemoryFolderKind,
   type MemoryHarvestRefusalCause,
 } from "@werft-ai/contracts";
@@ -44,7 +43,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { oneDimensional } from "../schema-shared.ts";
+import { oneDimensional, retireColumns } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 
 const SHA256_HEX_SQL = sql.raw(`'^[0-9a-f]{64}$'`);
@@ -93,8 +92,8 @@ export const memoryFolders = pgTable(
 // Agent memory: a document is one file of one of an agent's folders
 // (`scope = 'folder'`, `folder_id`, `path`), its revisions the file's
 // history. One of scope `agent` is from when an agent had one folder. The
-// other scopes, the lineage columns and the candidate tables below are from an
-// earlier design and are not written.
+// other scopes and the lineage columns are from an earlier design and are not
+// written.
 export const memoryDocuments = pgTable(
   "memory_documents",
   {
@@ -120,9 +119,6 @@ export const memoryDocuments = pgTable(
     path: text(),
     state: text().notNull(),
     currentRevision: integer("current_revision"),
-    // Every document this one derives from through `memory_derivations`,
-    // roots included, filled when the lineage is made: a tombstone anywhere
-    // up the line hides this document with one condition.
     ancestorIds: uuid("ancestor_ids")
       .array()
       .notNull()
@@ -203,6 +199,17 @@ export const memoryDocuments = pgTable(
       sql`${oneDimensional(table.ancestorIds)} AND ${oneDimensional(table.personalSubjects)} AND NOT (${table.id} = ANY(${table.ancestorIds}))`,
     ),
   ],
+);
+
+// Of that earlier design; v0.9.0 names them in every INSERT.
+retireColumns(
+  memoryDocuments,
+  "sessionId",
+  "sessionOwnerId",
+  "subjectUserId",
+  "ancestorIds",
+  "personalSubjects",
+  "expiresAt",
 );
 
 // Immutable once written (trigger `memory_revisions_immutable`): an edit is
@@ -357,181 +364,6 @@ export const deletionReplay = pgTable(
       .defaultNow(),
   },
   (table) => [check("deletion_replay_single_row_check", sql`${table.id}`)],
-);
-
-// `derives_from_id`: a summary, translation, redaction or promotion keeps its
-// line back to what it was made from. Both ends are in one workspace.
-export const memoryDerivations = pgTable(
-  "memory_derivations",
-  {
-    workspaceId: uuid("workspace_id").notNull(),
-    documentId: uuid("document_id").notNull(),
-    derivesFromId: uuid("derives_from_id").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    primaryKey({
-      name: "memory_derivations_pk",
-      columns: [table.documentId, table.derivesFromId],
-    }),
-    foreignKey({
-      name: "memory_derivations_document_fk",
-      columns: [table.workspaceId, table.documentId],
-      foreignColumns: [memoryDocuments.workspaceId, memoryDocuments.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "memory_derivations_derives_from_fk",
-      columns: [table.workspaceId, table.derivesFromId],
-      foreignColumns: [memoryDocuments.workspaceId, memoryDocuments.id],
-    }).onDelete("cascade"),
-    check(
-      "memory_derivations_not_self_check",
-      sql`${table.documentId} <> ${table.derivesFromId}`,
-    ),
-    index("memory_derivations_derives_from_idx").on(table.derivesFromId),
-  ],
-);
-
-// Committed with the deletion. From then on the per-operation filters hide
-// the document and every document whose `ancestor_ids` names it.
-export const memoryTombstones = pgTable(
-  "memory_tombstones",
-  {
-    documentId: uuid("document_id").primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    kind: text().notNull(),
-    deletedBy: uuid("deleted_by").references(() => users.id),
-    deletedAt: timestamp("deleted_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    foreignKey({
-      name: "memory_tombstones_document_fk",
-      columns: [table.workspaceId, table.documentId],
-      foreignColumns: [memoryDocuments.workspaceId, memoryDocuments.id],
-    }).onDelete("cascade"),
-    check(
-      "memory_tombstones_kind_check",
-      sql`${table.kind} IN (${sqlLiterals(MEMORY_TOMBSTONE_KIND_VALUES)})`,
-    ),
-  ],
-);
-
-// What a `candidate` document waits on. Its source's owner releases it
-// (agrees it may reach the target scope) first, then every person in the
-// document's `personal_subjects` does, before anyone may adopt it. The source
-// columns are a record, not a key, so they outlive the source.
-export const memoryCandidates = pgTable(
-  "memory_candidates",
-  {
-    documentId: uuid("document_id").primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    sourceSessionId: uuid("source_session_id"),
-    sourceDocumentId: uuid("source_document_id"),
-    sourceRevision: integer("source_revision"),
-    releaserUserId: uuid("releaser_user_id")
-      .notNull()
-      .references(() => users.id),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    foreignKey({
-      name: "memory_candidates_document_fk",
-      columns: [table.workspaceId, table.documentId],
-      foreignColumns: [memoryDocuments.workspaceId, memoryDocuments.id],
-    }).onDelete("cascade"),
-    check(
-      "memory_candidates_source_check",
-      sql`(${table.sourceSessionId} IS NULL OR ${table.sourceDocumentId} IS NULL) AND (${table.sourceDocumentId} IS NULL) = (${table.sourceRevision} IS NULL)`,
-    ),
-  ],
-);
-
-// One person's release of a candidate: the source's owner, or someone whose
-// personal memory reached it. Each names the exact body they released.
-export const memoryCandidateReleases = pgTable(
-  "memory_candidate_releases",
-  {
-    documentId: uuid("document_id")
-      .notNull()
-      .references(() => memoryCandidates.documentId, { onDelete: "cascade" }),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id),
-    releasedBodySha256: text("released_body_sha256").notNull(),
-    releasedAt: timestamp("released_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    primaryKey({
-      name: "memory_candidate_releases_pk",
-      columns: [table.documentId, table.userId],
-    }),
-    check(
-      "memory_candidate_releases_sha256_check",
-      sql`${table.releasedBodySha256} ~ ${SHA256_HEX_SQL}`,
-    ),
-  ],
-);
-
-// Written in the adoption transaction: who released which body from where,
-// and who adopted it into which revision.
-export const memoryPromotions = pgTable(
-  "memory_promotions",
-  {
-    id: uuid().primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    targetDocumentId: uuid("target_document_id").notNull(),
-    targetRevision: integer("target_revision").notNull(),
-    targetScope: text("target_scope").notNull(),
-    sourceSessionId: uuid("source_session_id"),
-    sourceDocumentId: uuid("source_document_id"),
-    sourceRevision: integer("source_revision"),
-    sourceBodySha256: text("source_body_sha256"),
-    releasedBodySha256: text("released_body_sha256").notNull(),
-    releasedBy: uuid("released_by")
-      .notNull()
-      .references(() => users.id),
-    releasedAt: timestamp("released_at", { withTimezone: true }).notNull(),
-    adoptedBy: uuid("adopted_by")
-      .notNull()
-      .references(() => users.id),
-    adoptedAt: timestamp("adopted_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    foreignKey({
-      name: "memory_promotions_target_document_fk",
-      columns: [table.workspaceId, table.targetDocumentId],
-      foreignColumns: [memoryDocuments.workspaceId, memoryDocuments.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "memory_promotions_target_revision_fk",
-      columns: [table.targetDocumentId, table.targetRevision],
-      foreignColumns: [memoryRevisions.documentId, memoryRevisions.revision],
-    }).onDelete("cascade"),
-    check(
-      "memory_promotions_target_scope_check",
-      sql`${table.targetScope} IN (${sqlLiterals(MEMORY_SCOPE_VALUES.filter((scope) => scope !== "session" && scope !== "folder"))})`,
-    ),
-    check(
-      "memory_promotions_source_check",
-      sql`(${table.sourceSessionId} IS NULL OR ${table.sourceDocumentId} IS NULL) AND (${table.sourceDocumentId} IS NULL) = (${table.sourceRevision} IS NULL) AND (${table.sourceDocumentId} IS NULL) = (${table.sourceBodySha256} IS NULL)`,
-    ),
-    check(
-      "memory_promotions_sha256_check",
-      sql`${table.releasedBodySha256} ~ ${SHA256_HEX_SQL} AND (${table.sourceBodySha256} IS NULL OR ${table.sourceBodySha256} ~ ${SHA256_HEX_SQL})`,
-    ),
-    index("memory_promotions_target_idx").on(table.targetDocumentId),
-  ],
 );
 
 // Which revision of each file an attempt's memory folder was mounted with.

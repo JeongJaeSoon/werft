@@ -124,22 +124,6 @@ describe("the installation's credential lifetimes", () => {
     ).toBe(2);
   });
 
-  test("values an earlier release stored for retired kinds are neither read nor changed", async () => {
-    await client.query(
-      "UPDATE login_settings SET operator_key_max_days = 7, org_admin_key_max_days = 8",
-    );
-    expect(await settings().readCredentialLifetimes()).toEqual(
-      CREDENTIAL_LIFETIME_DEFAULT_DAYS,
-    );
-    await save({ personal_key_max_days: 30 });
-    const { rows } = await client.query(
-      "SELECT operator_key_max_days, org_admin_key_max_days FROM login_settings",
-    );
-    expect(rows).toEqual([
-      { operator_key_max_days: 7, org_admin_key_max_days: 8 },
-    ]);
-  });
-
   test("the table holds 1 to 365 days or no maximum", async () => {
     const stored = (value: string) =>
       client.query(`UPDATE login_settings SET ${value}`);

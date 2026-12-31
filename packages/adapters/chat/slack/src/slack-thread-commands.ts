@@ -236,7 +236,9 @@ async function decideOnWork(
     }
     const told = decided.notice;
     if (told === null) return { told: [] };
-    return { told: [told.message === "noRequestRight" ? refused : told] };
+    const noRight =
+      told.message === "noRequestRight" || told.message === "noUseRight";
+    return { told: [noRight ? refused : told] };
   }
   return { caller: slackCallerOf(decided, requestId) };
 }

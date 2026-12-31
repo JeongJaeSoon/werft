@@ -236,13 +236,12 @@ integration("turning one repository on or off on PostgreSQL", () => {
   const settingsOf = async (f: Fixture) =>
     (
       await pool.query(
-        "SELECT repositories, start_repository_id, push_attached, revision, updated_by FROM agent_github_settings WHERE agent_id = $1",
+        "SELECT repositories, push_attached, revision, updated_by FROM agent_github_settings WHERE agent_id = $1",
         [f.agentId],
       )
     ).rows[0] as
       | {
           repositories: string[];
-          start_repository_id: string | null;
           push_attached: string | null;
           revision: number;
           updated_by: string | null;
@@ -271,8 +270,6 @@ integration("turning one repository on or off on PostgreSQL", () => {
     });
     expect(await settingsOf(f)).toMatchObject({
       repositories: [f.sample, f.other],
-      // Read by nothing: a write drops what an older save left.
-      start_repository_id: null,
       // The retired `ask` refuses, so the toggle writes it as the deny it applies.
       push_attached: "deny",
       revision: 4,
@@ -383,7 +380,6 @@ integration("turning one repository on or off on PostgreSQL", () => {
       repositories: [f.sample, f.other],
       // The pin's retired approval switch refuses pushes: the row keeps that as
       // deny.
-      start_repository_id: null,
       push_attached: "deny",
       updated_by: f.userId,
     });
