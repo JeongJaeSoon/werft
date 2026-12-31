@@ -130,7 +130,7 @@ describe("관리자 탭의 담당 팀", () => {
     });
     expect(
       (await screen.findByRole("link", { name: "재무" })).getAttribute("href"),
-    ).toBe(`/members/teams/${TEAM_ID}`);
+    ).toBe(`/teams/${TEAM_ID}`);
   });
 
   test("팀을 골라 확인하면 반영하고, 반영하는 동안 잠그고, 토스트로 알린다", async () => {
@@ -174,7 +174,7 @@ describe("관리자 탭의 담당 팀", () => {
     await waitFor(() => expect(toast()).toBe("담당 팀을 정했습니다: 영업"));
     expect(
       (await screen.findByRole("link", { name: "영업" })).getAttribute("href"),
-    ).toBe(`/members/teams/${OTHER_TEAM.id}`);
+    ).toBe(`/teams/${OTHER_TEAM.id}`);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       api.calls.find((c) => c.method === "PUT" && c.path.endsWith("team"))
@@ -286,8 +286,8 @@ describe("관리자 탭의 담당 팀", () => {
       [expect.stringContaining("영업팀"), "팀 관리자 1명", "빼기", true],
       [expect.stringContaining("서연"), "영업의 팀 관리자", "", false],
       [expect.stringContaining("운영팀"), "팀 관리자 0명", "빼기", true],
-      ["따로 지정한 에이전트 관리자", false],
-      [expect.stringContaining("Owner"), "따로 지정", "빼기", true],
+      ["개별 지정", false],
+      [expect.stringContaining("Owner"), "개별 지정", "빼기", true],
     ]);
     // Only the team nobody active is in is warned about.
     expect(

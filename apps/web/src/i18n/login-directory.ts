@@ -1,5 +1,5 @@
 /**
- * Settings > Organization > Login > one provider: whether whoever it turns off
+ * Workspace settings > Manage > Sign-in > one provider: whether whoever it turns off
  * is turned off here, and what that says of people elsewhere.
  */
 export const loginDirectoryKo = {
@@ -78,25 +78,25 @@ export const loginDirectoryKo = {
   "members.companyAccount.apart": "회사 계정과 연결 끊김",
   "members.companyAccount.apartFor": "{name} 님의 회사 계정과 연결 끊김",
   "members.companyAccount.apartIn":
-    "{provider}에서 이 사람을 비활성화해도 Werft에서는 저절로 비활성화되지 않습니다. 회사를 떠난 사람이면 여기서 직접 비활성화하세요. 계속 쓰는 사람이면 본인이 로그인해 내 계정 > 로그인 수단에서 {provider} 계정을 연결하면 이어집니다. 앞의 {provider} 연결이 있으면 먼저 해제하세요.",
+    "{provider}에서 이 사람을 비활성화해도 Werft에서는 저절로 비활성화되지 않습니다. 회사를 떠난 사람이면 여기서 직접 비활성화하세요. 계속 쓰는 사람이면 본인이 로그인해 {menu.account} > {menu.loginMethods}에서 {provider} 계정을 연결하면 이어집니다. 앞의 {provider} 연결이 있으면 먼저 해제하세요.",
   "members.companyAccount.apartOff":
-    "{provider}에서 계정을 활성화해도 저절로 돌아오지 않습니다. 같은 사람이면 여기서 다시 활성화하세요. 그 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정 > 로그인 수단에서 {provider} 계정을 연결하면 이어집니다.",
+    "{provider}에서 계정을 활성화해도 저절로 돌아오지 않습니다. 같은 사람이면 여기서 다시 활성화하세요. 그 뒤 본인이 전에 쓰던 방법으로 로그인해 {menu.account} > {menu.loginMethods}에서 {provider} 계정을 연결하면 이어집니다.",
   "members.companyAccount.apartInStuck":
     "{provider}에서 이 사람을 비활성화해도 Werft에서는 저절로 비활성화되지 않습니다. 회사를 떠난 사람이면 여기서 직접 비활성화하세요. 이 사람에게는 로그인해 {provider} 계정을 연결할 수 있는 다른 수단이 없습니다.",
   "members.companyAccount.apartStaysOff":
     "{provider}에서 계정을 활성화해도 저절로 돌아오지 않습니다.",
   "members.companyAccount.noWayIn":
-    "이 사람은 다시 활성화해도 로그인할 방법이 없습니다. 쓸 수 있는 비밀번호도, 연결해 둔 다른 로그인 수단도 없습니다. 들어오게 하려면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
+    "이 사람은 다시 활성화해도 로그인할 방법이 없습니다. 쓸 수 있는 비밀번호도, 연결해 둔 다른 로그인 방법도 없습니다. 들어오게 하려면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
   "members.companyAccount.onlyEarlier":
     "회사 계정은 본인이 로그인해 연결해야 하는데, 이 사람에게는 로그인해 연결할 수 있는 다른 수단이 없습니다. 전에 쓰던 방법으로 로그인되지 않으면 다시 활성화해도 들어올 방법이 없습니다. 그때는 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
   "members.companyAccount.toConnect":
-    "계속 쓰는 사람이면 본인이 로그인해 내 계정 > 로그인 수단에서 지금 쓰는 로그인 서비스의 계정을 연결해야 합니다. 연결하기 전에는 로그인 서비스로 들어올 수 없습니다.",
+    "계속 쓰는 사람이면 본인이 로그인해 {menu.account} > {menu.loginMethods}에서 지금 쓰는 로그인 서비스의 계정을 연결해야 합니다. 연결하기 전에는 로그인 서비스로 들어올 수 없습니다.",
   "members.companyAccount.toConnectStuck":
     "이 사람은 로그인 서비스로 들어올 수 없고, 로그인해 새로 연결할 수 있는 다른 수단도 없습니다. 들어오게 하려면 다른 이메일로 초대하세요. 새 멤버로 시작합니다.",
   "members.companyAccount.connects":
-    "활성화한 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정 > 로그인 수단에서 로그인 서비스의 계정을 연결해야 합니다.",
+    "활성화한 뒤 본인이 전에 쓰던 방법으로 로그인해 {menu.account} > {menu.loginMethods}에서 로그인 서비스의 계정을 연결해야 합니다.",
   "members.companyAccount.notLinked":
-    "이 이메일의 다른 회사 계정이 있지만 같은 사람의 것인지 알 수 없어 이어지지 않습니다. 활성화한 뒤 본인이 전에 쓰던 방법으로 로그인해 내 계정 > 로그인 수단에서 연결해야 합니다.",
+    "이 이메일의 다른 회사 계정이 있지만 같은 사람의 것인지 알 수 없어 이어지지 않습니다. 활성화한 뒤 본인이 전에 쓰던 방법으로 로그인해 {menu.account} > {menu.loginMethods}에서 연결해야 합니다.",
   "members.companyAccount.ok": "확인",
   "members.companyAccount.kept":
     "{name} 님의 회사 계정이 비활성화되었습니다. 로그인은 끊었지만 프라이머리 오너여서 역할은 남아 있습니다. 서버 운영자가 다른 오너에게 넘기면 비활성화됩니다.",
@@ -110,7 +110,7 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "loginDirectory.row": "Follow {name} accounts",
   "loginDirectory.off":
     "For now, deactivate people yourself on the Members page.",
-  "loginDirectory.providerOff": "Available once this login service is on.",
+  "loginDirectory.providerOff": "Available once this sign-in service is on.",
   "loginDirectory.howTo": "How to set it up",
   "loginDirectory.url": "SCIM address",
   "loginDirectory.token": "Token",
@@ -184,13 +184,13 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "members.companyAccount.onlyEarlier":
     "They have to log in and connect their company account themselves, and have no other way to log in and do it. If the way they logged in before no longer works, re-enabling them does not let them in. In that case, invite another email address of theirs. They start as a new member.",
   "members.companyAccount.toConnect":
-    "If they still use Werft, they have to log in and connect the account of the sign-in service they use now under My account > Sign-in methods. Until then no sign-in service lets them in.",
+    "If they still use Werft, they have to log in and connect the account of the sign-in service they use now under {menu.account} > {menu.loginMethods}. Until then no sign-in service lets them in.",
   "members.companyAccount.toConnectStuck":
     "No sign-in service lets this person in, and they have no other way to log in and connect one. To let them in, invite another email address of theirs. They start as a new member.",
   "members.companyAccount.connects":
-    "Once re-enabled, they have to log in the way they did before and connect their sign-in service account under My account > Sign-in methods.",
+    "Once re-enabled, they have to log in the way they did before and connect their sign-in service account under {menu.account} > {menu.loginMethods}.",
   "members.companyAccount.notLinked":
-    "Another company account has this email, but it may be someone else's, so it is not linked. Once re-enabled, they have to log in the way they did before and connect it under My account > Sign-in methods.",
+    "Another company account has this email, but it may be someone else's, so it is not linked. Once re-enabled, they have to log in the way they did before and connect it under {menu.account} > {menu.loginMethods}.",
   "members.companyAccount.why":
     "{name}'s company account is deactivated, so it cannot be turned on in Werft alone. Reactivate the company account first. If it is known to be the same account, this comes back by itself; if not, re-enable them here afterwards.",
   "members.companyAccount.off":
@@ -198,9 +198,9 @@ export const loginDirectoryEn: Record<keyof typeof loginDirectoryKo, string> = {
   "members.companyAccount.apart": "Company account not linked",
   "members.companyAccount.apartFor": "{name}'s company account is not linked",
   "members.companyAccount.apartIn":
-    "Deactivating this person in {provider} does not disable them in Werft. If they left the company, disable them here. If they still use it, they link it by logging in and connecting their {provider} account under My account > Sign-in methods. An earlier {provider} connection has to be disconnected first.",
+    "Deactivating this person in {provider} does not disable them in Werft. If they left the company, disable them here. If they still use it, they link it by logging in and connecting their {provider} account under {menu.account} > {menu.loginMethods}. An earlier {provider} connection has to be disconnected first.",
   "members.companyAccount.apartOff":
-    "Activating the account in {provider} does not bring them back. For the same person, re-enable them here. They then link it by logging in the way they did before and connecting their {provider} account under My account > Sign-in methods.",
+    "Activating the account in {provider} does not bring them back. For the same person, re-enable them here. They then link it by logging in the way they did before and connecting their {provider} account under {menu.account} > {menu.loginMethods}.",
   "members.companyAccount.ok": "OK",
   "members.companyAccount.kept":
     "{name}'s company account was deactivated. They were signed out, but they are still the primary owner. They are deactivated once the server operator gives the role to another owner.",
@@ -286,13 +286,13 @@ export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
   "members.companyAccount.onlyEarlier":
     "会社アカウントは本人がログインして連携する必要がありますが、この人にはログインして連携できる別の方法がありません。以前の方法でログインできない場合は、再有効化しても参加する方法がありません。その場合は、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
   "members.companyAccount.toConnect":
-    "使い続ける人の場合は、本人がログインし、アカウント > ログイン方法で、今使っているログインサービスのアカウントを連携する必要があります。連携するまで、ログインサービスでは入れません。",
+    "使い続ける人の場合は、本人がログインし、{menu.account} > {menu.loginMethods}で、今使っているログインサービスのアカウントを連携する必要があります。連携するまで、ログインサービスでは入れません。",
   "members.companyAccount.toConnectStuck":
     "この人はログインサービスで入ることができず、ログインして新しく連携できる別の方法もありません。参加してもらうには、別のメールアドレスを招待してください。新しいメンバーとして始まります。",
   "members.companyAccount.connects":
-    "再有効化したあと、本人が以前の方法でログインし、アカウント > ログイン方法でログインサービスのアカウントを連携する必要があります。",
+    "再有効化したあと、本人が以前の方法でログインし、{menu.account} > {menu.loginMethods}でログインサービスのアカウントを連携する必要があります。",
   "members.companyAccount.notLinked":
-    "このメールアドレスの別の会社アカウントがありますが、同じ人のものか確認できないため対応付きません。再有効化したあと、本人が以前の方法でログインし、アカウント > ログイン方法で連携する必要があります。",
+    "このメールアドレスの別の会社アカウントがありますが、同じ人のものか確認できないため対応付きません。再有効化したあと、本人が以前の方法でログインし、{menu.account} > {menu.loginMethods}で連携する必要があります。",
   "members.companyAccount.why":
     "{name} さんの会社アカウントが無効のため、Werft だけで有効にすることはできません。先に会社アカウントを有効にしてください。同じアカウントと確認できればここも自動で元に戻り、戻らない場合はここで再有効化できます。",
   "members.companyAccount.off":
@@ -301,9 +301,9 @@ export const loginDirectoryJa: Record<keyof typeof loginDirectoryKo, string> = {
   "members.companyAccount.apartFor":
     "{name} さんの会社アカウントとの対応付けなし",
   "members.companyAccount.apartIn":
-    "{provider} でこの人を無効にしても、Werft では自動で無効になりません。退職した人の場合は、ここで無効にしてください。使い続ける人の場合は、本人がログインし、アカウント > ログイン方法で {provider} のアカウントを連携すると対応付きます。以前の {provider} の連携がある場合は、先に解除してください。",
+    "{provider} でこの人を無効にしても、Werft では自動で無効になりません。退職した人の場合は、ここで無効にしてください。使い続ける人の場合は、本人がログインし、{menu.account} > {menu.loginMethods}で {provider} のアカウントを連携すると対応付きます。以前の {provider} の連携がある場合は、先に解除してください。",
   "members.companyAccount.apartOff":
-    "{provider} でアカウントを有効にしても、自動では元に戻りません。同じ人の場合は、ここで再有効化してください。そのあと本人が以前の方法でログインし、アカウント > ログイン方法で {provider} のアカウントを連携すると対応付きます。",
+    "{provider} でアカウントを有効にしても、自動では元に戻りません。同じ人の場合は、ここで再有効化してください。そのあと本人が以前の方法でログインし、{menu.account} > {menu.loginMethods}で {provider} のアカウントを連携すると対応付きます。",
   "members.companyAccount.ok": "OK",
   "members.companyAccount.kept":
     "{name} さんの会社アカウントが無効になりました。ログインは切断しましたが、プライマリーオーナーのままです。サーバーの運用者が別のオーナーに役割を移すと無効になります。",

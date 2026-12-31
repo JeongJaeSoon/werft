@@ -155,7 +155,7 @@ export function RosterScreen() {
           onRetry={() => void agents.refetch()}
         />
       ) : (
-        <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+        <div className="flex min-w-0 flex-col gap-4 [--werft-stack-gap:var(--werft-space-4)]">
           <AssistantPhoneRow />
           <LinkTabs aria-label={t("roster.tabs")}>
             <RosterTabLink
@@ -383,7 +383,7 @@ function RosterRow({
           ) : null}
           {manager ? (
             <Badge variant="gray" data-slot="manager-tag" className="shrink-0">
-              {t("roster.manager")}
+              {t("role.agentManager")}
             </Badge>
           ) : null}
         </span>
@@ -443,7 +443,7 @@ function AgentPanel({
           </Heading>
           {manager ? (
             <Badge variant="gray" className="shrink-0">
-              {t("roster.manager")}
+              {t("role.agentManager")}
             </Badge>
           ) : null}
         </div>

@@ -376,7 +376,7 @@ describe("스킬 저장소 목록", () => {
     // The settings nav and the page trail still read as the skills page.
     expect(
       within(screen.getByRole("navigation", { name: "주요 메뉴" }))
-        .getByRole("link", { name: /스킬 라이브러리/ })
+        .getByRole("link", { name: /^스킬/ })
         .getAttribute("aria-current"),
     ).toBe("page");
   });
@@ -564,7 +564,7 @@ describe("스킬 저장소 추가", () => {
       apiError(400, "BAD_REQUEST", "No author App", false, {
         reason_code: "no_installation",
       }),
-      "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 설정 > 연결·도구 > 앱 연동 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
+      "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 워크스페이스 설정 > 연결 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
     ],
     [
       "저장소를 찾지 못함",
@@ -721,7 +721,7 @@ describe("스킬 저장소 추가", () => {
     expect(within(dialog).getByText("설치할 App: werft-author")).toBeDefined();
     expect(
       within(dialog)
-        .getByRole("link", { name: "앱 연동 > GitHub 열기" })
+        .getByRole("link", { name: "워크스페이스의 GitHub 설정 열기" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/github");
   });
@@ -1278,7 +1278,7 @@ describe("marketplace.json으로 찾은 저장소", () => {
     const info = (
       await screen.findByRole("heading", { name: "저장소 정보" })
     ).closest("section") as HTMLElement;
-    expect(info.textContent).toContain("찾는 방법marketplace.json");
+    expect(info.textContent).toContain("검색 경로marketplace.json");
     const section = await skillsSection();
     expect(
       within(section)
@@ -1312,7 +1312,7 @@ describe("marketplace.json으로 찾은 저장소", () => {
     const info = (
       await screen.findByRole("heading", { name: "저장소 정보" })
     ).closest("section") as HTMLElement;
-    expect(info.textContent).toContain("찾는 방법모름");
+    expect(info.textContent).toContain("검색 경로모름");
     const section = await skillsSection();
     expect(within(section).queryAllByRole("heading", { level: 3 })).toEqual([]);
     const tables = within(section).getAllByRole("table");
@@ -1336,7 +1336,7 @@ describe("marketplace.json으로 찾은 저장소", () => {
     const info = (
       await screen.findByRole("heading", { name: "저장소 정보" })
     ).closest("section") as HTMLElement;
-    expect(info.textContent).toContain("찾는 방법SKILL.md 폴더");
+    expect(info.textContent).toContain("검색 경로SKILL.md 폴더");
     const section = await skillsSection();
     expect(within(section).queryAllByRole("heading", { level: 3 })).toEqual([]);
     expect(within(section).getAllByRole("table")).toHaveLength(1);
@@ -4161,7 +4161,7 @@ const usage = (
 ) => ({ [USAGE]: () => json(200, { ...totals, skills }) });
 const dialog = () => screen.findByRole("dialog");
 
-describe("쓰는 곳", () => {
+describe("사용 에이전트", () => {
   test("정보에 이 저장소의 스킬을 쓰는 에이전트와 끝나지 않은 세션 수를 보인다", async () => {
     renderAt(PAGE, {
       ...asOwner,

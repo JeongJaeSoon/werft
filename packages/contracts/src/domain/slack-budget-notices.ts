@@ -1,3 +1,4 @@
+import { CONSOLE_NAMES } from "../shared/console-menu.ts";
 import type {
   AgentBudgetAlertLine,
   BudgetOwnerKind,
@@ -5,6 +6,8 @@ import type {
 } from "./budget.ts";
 import type { SlackNoticeMessage } from "./slack-notice-kinds.ts";
 import type { SlackNotice } from "./slack-notices.ts";
+
+const LIMITS = CONSOLE_NAMES.limits;
 
 /**
  * The part of `SLACK_NOTICE_MESSAGES` on budgets and what a session may
@@ -52,7 +55,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     sessionLimitUnknownPrice:
       "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 오너에게 문의해 주세요",
     sessionLimitSpend:
-      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 세션 규칙에서 닿은 한도를 모두('세션 하나의 비용 최대치', '세션 하나의 토큰 최대치' 가운데 하나나 둘 다) 올리면 풀려요",
+      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 오너가 " +
+      LIMITS.ko +
+      "에서 닿은 한도를 모두('세션 하나의 비용 최대치', '세션 하나의 토큰 최대치' 가운데 하나나 둘 다) 올리면 풀려요",
     budgetReserve:
       "이 에이전트의 이번 달 예산이 조금 남아 있지만 한 번 부르기에는 모자라 모델을 부르지 않았어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 오너가 월 예산을 올리면 풀려요",
     budgetHeld:
@@ -101,7 +106,9 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     sessionLimitUnknownPrice:
       "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースオーナーに問い合わせてください",
     sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースオーナーが「セッションルール」で、達した上限をすべて(「1セッションの最大コスト」「1セッションの最大トークン数」のどちらか、または両方)上げると解除されます",
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースオーナーが「" +
+      LIMITS.ja +
+      "」で、達した上限をすべて(「1セッションの最大コスト」「1セッションの最大トークン数」のどちらか、または両方)上げると解除されます",
     budgetReserve:
       "このエージェントの今月の予算は少し残っていますが、1回の呼び出しには足りないため、モデルを呼び出しませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースオーナーに月間予算を上げてもらってください",
     budgetHeld:
@@ -150,7 +157,8 @@ export const AGENT_BUDGET_NOTICE_MESSAGES = {
     sessionLimitUnknownPrice:
       "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace owner",
     sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Most one session may cost”, “Most tokens one session may use”, or both) under Session rules",
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace owner raises every limit reached (“Most one session may cost”, “Most tokens one session may use”, or both) under " +
+      LIMITS.en,
     budgetReserve:
       "This agent has a little of this month's budget left, but too little for one call, so the model was not called. It lifts on the 1st of next month (UTC), or sooner when a workspace owner raises the monthly budget",
     budgetHeld:

@@ -1,21 +1,9 @@
 ---
 title: "Roles and permissions"
-description: Who can do what, how to grant and deny permissions, when a change takes effect, and how to undo it.
+description: "Look up who can do what, grant or deny permissions, and undo a change."
 ---
 
-This page explains who can do what in a workspace, how owners grant or deny permissions, when a change takes effect, and how to undo it.
-
-## How a permission is decided
-
-Three things decide a permission together.
-
-1. **Base role.** Everyone is either a workspace owner (`owner`) or a workspace member (`member`). One owner is the primary owner.
-2. **Relation to the target.** Each request checks whether you are a manager or a member of a team, whether you manage an agent, and whether a session is shared with you.
-3. **Assignments.** Owners allow or deny the [assignable actions](#assignable) through roles they make and individual exceptions.
-
-An assignment does not change the base role. An action with no assignment follows the base role.
-
-The console dims the button of what you cannot do, and says why and who to ask before you press it. When a press is refused, the reason appears beside that button. The server always makes the decision.
+Permissions come from the base role, the relation to the target, and assignments an owner adds. Base and team roles are enough for most workspaces. Look up who does what in [All actions](#all-actions).
 
 ## Base roles
 
@@ -27,16 +15,14 @@ The console dims the button of what you cannot do, and says why and who to ask b
 
 ## Roles in a team [#team-roles]
 
-In each team a person is either a team manager (`manager`) or a team member (`member`). They can be on several teams, with a role of their own in each.
-
 | Role | What they can do |
 | --- | --- |
 | Team manager | Adds and removes the team's people (owners only for [a team with a role or an exception](#assigned-teams)), names its managers and renames it. Is an agent manager of every agent the team is responsible for or was added to. |
 | Team member | On the agents the team is responsible for or was added to: views settings and usage, answers approval requests and stops the agent in an emergency. Can create routines and pause other people's routines, but edits and turns back on only the routines they made. Cannot change settings or lift the agent's emergency stop. |
 
-Only workspace owners create and delete teams. A team that is responsible for an agent keeps at least one team manager. Removing its last team manager, or making them a team member, is refused with `409 LAST_TEAM_MANAGER`. Name another team manager first.
+One person can be in several teams with a different role in each. When two teams are linked to the same agent, the wider role applies.
 
-One person can hold several roles, and access is decided for each agent separately. For example, someone who is a team manager on Support and a team member on Engineering can change the settings of Support's agents, but can only view the settings of Engineering's agents. When both teams are linked to the same agent, the wider role applies and they are its manager.
+Only workspace owners create and delete teams. A team that is responsible for an agent keeps at least one team manager. Name another team manager first.
 
 An agent manager is not a role but a relation to one agent. It covers the people named as the agent's managers and the team managers of its responsible team and of its additional teams. See [Agent managers](/agents/managers#agent-administrators) for the rules.
 
@@ -44,7 +30,7 @@ A workspace owner who linked another organization's Slack account can use agents
 
 ## Primary owner [#primary-owner]
 
-The primary owner is always an active owner. They differ from other owners as follows.
+The primary owner is one of the owners, and only they can do the following. Other owners cannot disable them or make them a member. [Members and teams](/members#primary-owner) explains how to transfer the role.
 
 | Action | Primary owner | Other owners |
 | --- | --- | --- |
@@ -57,9 +43,7 @@ The primary owner is always an active owner. They differ from other owners as fo
 | Primary owner transfer | Yes | — |
 | Reading the audit log after being denied it | Yes | — |
 
-The last row is the exception to denials. No denial applies to the primary owner, whether it comes from an individual, a team or a role. A stored denial is not deleted, so it applies again to the previous primary owner after a transfer. The exception covers assigned denials only. Sessions not shared with them and private channels they are not in stay hidden from the primary owner too.
-
-Other owners cannot disable the primary owner or change them to a member. See [Offboarding members](/members#primary-owner) for how to transfer the role.
+No denial applies to the primary owner. A stored denial stays, so it applies again to the previous one after a transfer. Sessions not shared with them and private channels they are not in are hidden from the primary owner too.
 
 ## Assignable actions [#assignable]
 
@@ -76,35 +60,19 @@ A personal key is also bound by the denials of the person who issued it. Grants 
 
 ## Built-in and custom roles [#custom-roles]
 
-| | Built-in roles | Custom roles |
-| --- | --- | --- |
-| What they are | The fixed roles of a workspace, a team and an agent: primary owner, owner, member, team manager, team member, agent manager and agent member. | A name an owner chooses, with an allow or a denial for each of the [assignable actions](#assignable). |
-| Who gets them | Set on the members, teams and agent screens. | Given to a team or a member in **Assign roles**. One person can have several. |
-| Editing and deleting | Not possible. | Done by owners. |
+To give several people the same grants and denials, create a role and assign it to a team or members. A custom role adds to the base role, and one person can have several. Assigned to a team, it holds while the person is in the team.
 
-A custom role given to a team applies to the people on that team. Someone who joins has it from their next request, and someone who leaves loses it from their next request. Editing or deleting a role applies right away to the teams and people who have it. Deleting a role that holds a denial can allow again what it blocked.
+- A denial wins over a grant, wherever it comes from. A denial from a team is not lifted by a grant to the person.
+- A grant does not show sessions that are not shared with the person.
+- Deleting a role that holds a denial makes the blocked action possible again.
 
 ### Teams with a role or an exception [#assigned-teams]
 
-Only workspace owners add and remove the people of a team that has a custom role or an exception, whether it allows or denies. Leaving the team yourself counts too. A team manager who tries gets `403` with `reason_code: team_has_assignment` and asks an owner. Naming team managers and renaming the team stay with team managers. Once every assignment to the team is removed, its managers add and remove people again.
-
-## When a grant and a denial overlap
-
-| Assignment | Result |
-| --- | --- |
-| None | The base role decides. |
-| Allowed for a team | Allowed for that team's people. |
-| Allowed for a team, denied for a person | Denied for that person only. |
-| Denied in a role, allowed for a person | Denied. |
-| Allowed in one role, denied in another | Denied for a person who has both. |
-| Allowed, but the session is not shared | The session stays hidden. |
-| Denied for the primary owner | The denial does not apply. |
-
-A denial overrides any grant, wherever it comes from. To lift an inherited denial, edit the role that holds it, remove the assignment, or take the person out of the team that has it. Only an owner can do any of these.
+Only owners add or remove people in a team that has any role or exception. Team managers ask an owner (`reason_code: team_has_assignment`). Once every assignment is removed, team managers can do it again.
 
 ## Change permissions in the console
 
-Owners change permissions in **Settings > Organization > Roles and permissions**. Members do not see this screen, and API keys cannot change permissions.
+Owners change permissions in **Workspace settings > Manage > Roles and permissions**. Members do not see this screen, and API keys cannot change permissions.
 
 1. In **Matrix**, check each action's default access and whether it is assignable.
 2. In **Roles**, create a role and allow or deny each action.
@@ -112,28 +80,21 @@ Owners change permissions in **Settings > Organization > Roles and permissions**
 4. In **Review changes**, check what is added, edited and removed, then save.
 5. In **Access by member**, choose a member to see the result and where it comes from. A denial that reaches the primary owner is marked **Not applied**.
 
-If you leave the screen with unsaved changes, the console asks you to confirm.
-
 ## When a change takes effect [#timing]
 
-| Target | When it takes effect |
-| --- | --- |
-| New requests | From the next request after you save. |
-| Running turns | A turn requested by someone who lost the right usually stops within one or two seconds. If the notification is missed, a check that runs every 10 seconds stops it. An API key that expires sends no notification. The check runs every 10 seconds, so its turns usually stop within 11 seconds. |
-| Queued input | Checked again right before it runs, and cancelled if the right is gone. |
-| Open consoles | Reloaded right away, or within 60 seconds if the notification is missed. |
+A change applies from the next request. A turn requested by someone who lost the permission stops within seconds, and their waiting input is cancelled. Turns other people asked for continue.
 
 Slack messages, MCP calls and GitHub pushes sent before the turn stops are not undone.
-
-Turns requested by other people continue. A turn also continues if the person who requested it can still reach the session another way.
 
 ## Undo a change [#undo]
 
 1. Before you change anything, save the current permission document with **Export**.
-2. If a change was wrong, paste that document into **Import**, check the differences in **Review changes**, and save. Roles and assignments missing from the document are removed. Documents exported from `v0.7.0` or earlier are read too. The [upgrade guide](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) says how their roles change.
+2. If a change was wrong, paste that document into **Import**, check the differences in **Review changes**, and save.
 3. To remove every assignment, delete the roles and assignments and save. Everyone returns to their base role.
 
-Undoing a change does not restart a turn that already stopped. Send the message again. To upgrade or roll back the server itself, see the [Compose upgrade](/run-server/self-hosting/upgrade-compose) and the [Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes).
+<Callout type="warn" title="Import removes roles and assignments missing from the document">
+  Export the current document first, and check what will be removed in **Review changes**. Undoing does not restart a turn that already stopped, so send the message again.
+</Callout>
 
 ## Permissions by relation to an agent [#agent-relations]
 
@@ -149,17 +110,11 @@ The team member column is the people of its responsible team and of its addition
 
 ## Who can see a session [#session-viewers]
 
-"Shared with" means the chosen people and the people of the chosen teams. If someone took over the session in an earlier release, they count as the person who started it. A session can no longer be taken over.
-
 Who sees a session, by where it was asked for and how it is shared, is in the table of [What the agent uses and who sees it, by where you ask](/agents/access-by-place#places-table).
 
-**Agent members** starts as everyone in the workspace, so unless you change it, everyone in the workspace sees the sessions started in public channels, past ones included, along with the agent's name. To narrow that, set [Who can use it](/agents/managers#who-can-use) to chosen teams only, or narrow that session's own sharing.
+**Agent members** starts as everyone in the workspace, so unless you change it, everyone in the workspace sees the sessions started in public channels, past ones included, along with the agent's name. To narrow that, set [Who can use it](/agents/managers#who-can-use) to selected teams only, or narrow that session's own sharing.
 
-A **Responsible team** session belongs to the team that was responsible when it was shared. Changing the responsible team does not open past sessions to the new one ([When the responsible team changes](/agents/managers#change-team)).
-
-For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. The person who started a private channel's session stops seeing it when they leave the channel. While Werft cannot check a channel's members in Slack, the top of the console says what it found and what to do next. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace owner handles a session outside its share, see [Sessions outside the share scope](/audit#outside-share-scope).
-
-A [session with work another agent handed over](/autonomy/waiting-and-handoffs#handoffs) is visible only to people who can see the session or conversation the work came from and can use the agent that does it. Whoever stops seeing the first one stops seeing this one too. Its sharing cannot be changed on its own.
+For a session from Slack, where it came from is checked first. Someone who leaves a private channel stops seeing its sessions, even the ones they started, and a [Slack guest](/integrations/slack#guest-use) cannot see sessions from Slack. A [session handed over by another agent](/autonomy/waiting-and-handoffs#handoffs) is visible only to people who can see where it came from and can use the agent doing it.
 
 ## What you can do on a session you see [#session-acts]
 
@@ -194,9 +149,9 @@ Who can allow a tool or answer a question depends on where the request came up. 
 | DM | Yes | — | — | — | — |
 | Routine | — | Yes | Yes | — | — |
 
-A routine's work asks no one: a call that needs approval is [refused at once](/agents/permissions#routine-asks-no-one). The routine row is who can answer a request posted by a version before this rule.
+Routines ask nothing new: what needs an approval is [refused at once](/agents/permissions#routine-asks-no-one).
 
-Only the person who started an "Only me" session sees and answers its requests, wherever they came up. Changing a session to "Only me" applies to requests that are already open. A session no person started, such as one from an agent key or a routine, cannot be created as or changed to "Only me". One that is already "Only me" stays so, and no one answers its requests. Only people who are in the private channel now answer its requests. An API key cannot answer. A guest can't approve a member's work, even with the right to approve ([details](/agents/permissions#approval-only-a-person-answers)).
+Only the person who started an "Only me" session sees and answers its requests, wherever they came up. Changing a session to "Only me" applies to requests that are already open. Only people who are in the private channel now answer its requests. An API key cannot answer. A guest can't approve a member's work, even with the right to approve ([details](/agents/permissions#approval-only-a-person-answers)).
 
 In a session with work another agent handed over, only the person who first asked answers its requests, wherever the work was handed over. What the first agent writes never counts as an approval.
 
@@ -302,4 +257,3 @@ The team manager and team member columns apply only to the teams they are on.
 - [Members and teams](/members): invites, role changes and teams
 - [Tool permissions and approval](/agents/permissions): an agent's tool permissions and approvals
 - [Agent managers and agent members](/agents/managers): the responsible team and agent managers
-- [API keys](/api-keys): what personal keys and agent keys reach

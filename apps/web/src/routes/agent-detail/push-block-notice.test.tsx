@@ -127,7 +127,7 @@ test("with no manager to name it still says who can", async () => {
 
 test("a server that does not say the reason yet leaves it out, and GitHub off is turned on first", async () => {
   const { text, unblocks } = await notice({ enabled: false });
-  expect(text).not.toContain("까닭");
+  expect(text).not.toContain("이유");
   expect(text).toContain("먼저 이 에이전트의 GitHub를 켜세요.");
   expect(unblocks).toEqual([]);
 });

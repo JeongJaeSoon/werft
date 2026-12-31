@@ -7,17 +7,20 @@ import {
 } from "../apps/web/src/test-support/old-menu-names.ts";
 
 const root = join(import.meta.dir, "..");
+// Their sections belong to released versions and name the menus of that time.
+const RELEASED_UPGRADE_PAGES =
+  /^apps\/docs\/content\/docs\/run-server\/self-hosting\/upgrade-(compose|kubernetes)(\.en|\.ja)?\.mdx$/;
 const DEFINITIONS = [
   "apps/web/src/test-support/old-menu-names.ts",
   // What the menu search still finds a renamed screen by.
-  "apps/web/src/components/former-names.ts",
+  "apps/web/src/menu/screens.ts",
 ];
 // The only lines that may match. The test expects exactly these, so an entry
 // whose line changes or moves has to be updated or removed.
 const ALLOWED_LINES = [
   // Still says "작업 중" until the open pull requests that rewrite the ui
   // gallery merge.
-  "packages/ui/src/__fixtures__/app-nav-examples.tsx:139",
+  "packages/ui/src/__fixtures__/app-nav-examples.tsx:152",
 ];
 
 // Outside the catalogs (i18n.test.ts reads those) the same names sit in
@@ -55,6 +58,7 @@ test("no source outside the catalogs names a settings menu by its old name", () 
       (path) =>
         /\.(ts|tsx|sh|md|mdx|json|ya?ml)$/.test(path) &&
         !DEFINITIONS.includes(path) &&
+        !RELEASED_UPGRADE_PAGES.test(path) &&
         (!path.startsWith("apps/docs/") ||
           path.startsWith("apps/docs/content/")) &&
         !path.startsWith("packages/react/src/messages/") &&

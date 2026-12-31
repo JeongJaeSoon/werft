@@ -80,7 +80,7 @@ export function HomeAgents({
       name:
         counted.length === 1 && counted[0]
           ? counted[0].name
-          : t("achievements.title"),
+          : t("menu.achievements"),
       count: data.achievement_count,
     };
   });
@@ -99,7 +99,7 @@ export function HomeAgents({
         </MoreLink>
       }
     >
-      <TableContainer label={title}>
+      <TableContainer label={title} framed>
         <Table stackOnPhone aria-label={title}>
           <TableHeader>
             <TableRow>

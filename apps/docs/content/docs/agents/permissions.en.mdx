@@ -1,76 +1,42 @@
 ---
 title: "Tool permissions and approval"
-description: Tool permission modes, workspace rule groups, human approval, and blocking a tool in a hurry.
+description: "See when an agent's tool calls are allowed, refused or put to a person, who can approve them, and how to block a tool in a hurry."
 ---
 
-This page explains how workspace owners, agent managers and members check and configure tool execution modes (`default` and `auto`), human approval rules, and caller limits.
+An agent does everyday work inside its workspace without asking. Calls that read secret files are refused at once, and calls that may be risky are put to a person. Only a signed-in person can approve.
 
-Agent permissions work in three layers:
-
-1. **Tools and permission mode**: The built-in tools pinned by the saved settings and how calls are judged before execution (`default` or `auto`).
-2. **Human approval**: Rules for who may allow or deny permission requests and questions.
-3. **Administration and access control**: [Agent managers and responsible teams](/agents/managers), [workspace MCP servers](/agents/mcp-servers), and caller limits.
-
-## Tools
-
-Saved settings pin every built-in tool of their connection's runtime (`effective_tools.tools` in the API response). The only built-in tool you can turn off on its own is web search (WebSearch) ([Web search](/agents/web-reading#web-search)). Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
-
-Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](/agents/mcp-servers#workspace-mcp-servers); an agent manager can block additional tools for that agent on its **MCP servers** page. In a card's `tool_policy`, the default for MCP tools is `ask`.
+<Callout type="warn" title="These rules alone do not protect your repository">
+  No mode catches every form of push or every shell command. Protect a branch with [GitHub's own rules](/integrations/github#default-branch-protection), and limit outside traffic with [allowed addresses](/agents/network-access).
+</Callout>
 
 ## Permission mode
 
-The permission mode is decided automatically from the connection and model each time a session runs, and appears in `runtime.permission_mode` on the session detail. No setting chooses the mode, a session request cannot change it, and the mode stored with the agent's settings is not read.
+You do not choose the mode. It follows the model the session uses, and is decided again when the model changes.
 
-| Item | `default` | `auto` |
+| | `auto` | `default` |
 | --- | --- | --- |
-| Applies to | Non-Claude models | Claude models (`anthropic` connection or `litellm` rule below) |
-| Judge | Workspace rules + person | Workspace rules + model classifier (+ person when needed) |
-| Pre-allowed shell | Routine commands (`git`, `gh`, `sed`, file, test, build) | None (the classifier judges them) |
-| Deny list | Refused immediately | Refused immediately (same as `default`) |
-| Blocked or unjudged | Permission request to a person | Permission request to a person with the classifier's reason |
+| Models | Claude models | Every other model |
+| Editing workspace files | Allowed | Allowed |
+| Shell commands | A model classifier judges each call | Everyday commands are allowed, the rest ask a person |
+| Reading secret files, writing key or certificate files | Refused | Refused |
 
-### How the mode is decided
+On a `litellm` connection, a model counts as Claude when its ID starts with `claude-` or `anthropic/claude-`, or is `sonnet`, `opus`, `haiku` or `fable`.
 
-- **`auto`**: Any model on an `anthropic` connection, or on a `litellm` connection a model ID starting with `claude-` or `anthropic/claude-`, or exactly `sonnet`, `opus`, `haiku`, or `fable` (optionally followed by `[1m]`).
-- **`default`**: Every other model, including IDs that merely contain a family name (such as `my-sonnet-proxy`).
+### What `auto` blocks [#auto-blocks]
 
-Auto mode works only on models that support it ([auto mode requirements in Claude Code](https://code.claude.com/docs/en/permission-modes#eliminate-prompts-with-auto-mode)). When a session's model changes, the same rule recalculates the mode on the next run.
+When the classifier blocks a call, the agent gets the reason and looks for another way. After three blocks in a row, or when the classifier cannot judge a call, a person is asked.
 
-The server takes and decides every `git push` to GitHub. It sends one only when the attached-repository push policy is `allow`; `deny` blocks it. The server asks no person for its own part. When the shell command itself asks one is described [below](#workspace-rule-groups). Before a repository switch is first saved on the GitHub page, sessions have no GitHub tools; flipping the first repository switch saves the default (`allow`). To stop pushes, turn the repository's switch off or use GitHub's repository rules. An agent blocked earlier says so on its GitHub page, where **Unblock** lifts the block.
+The agent does the following only when a person asked for it in that conversation. What a repository file or an issue says does not count as asking.
 
-### `default` mode behavior
+- Merging a PR, pushing to a branch another person or session made, closing or changing someone else's PR
+- Changing git hooks, or git settings that run commands
+- Sending a public repository things such as unannounced prices or contract terms
 
-In `default` mode, routine development work inside the session workspace runs without asking.
+Approving a PR, submitting a review, changing repository settings or branch protection, and deleting a repository also lean toward a block. An automatic update session never merges a PR.
 
-- **Pre-allowed**: File writes and edits inside the workspace; `git`, `gh`, `sed`, `mkdir`, `touch`, `cp`, `mv`, and `rm` outside the deny/ask groups below; tests and builds (`bun`/`npm`/`pnpm`/`yarn` `test`/`run`/`install`, `npm ci`, `pytest`, `go test`/`build`/`vet`, `cargo test`/`build`/`check`, `make`); read-only commands (`ls`, `cat`, `grep`, `find`, and similar).
-- **Refused automatically**: Writes to key or certificate files; reads, `git add`, `git commit`, `cp`, or `mv` naming a secret file; `git -c` and `git config` scope/file/alias (`alias.*`; workspace settings like `git config user.name` are allowed); `gh` auth, alias, extension, clone, download, and file-sending `gh api`; wrapped shells (`bash -c`, etc.).
-- **Asks a person**: Writes under `.git`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
+### Pushes and PR text with secrets [#secret-values]
 
-When a shell command is refused, the agent is told why and what to use instead, and goes on that way without asking where there is one. Where there is none, it says once what it could not do and what a person can do. The note holds nothing of what the command said, and it allows no command that was refused.
-
-Shell deny rules match text patterns, so refusals can reach further (for example, any `gh api` argument containing `@`, `--global*` on other git commands, `cp cache.env.local x`, or `cp .env.example app.local`). Secret files blocked by the Read tool (`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, and exact secret env names) also block Write and Edit without asking. Samples (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`) are readable with Read, and in `auto` being a sample is no reason to ask. In other modes a sample asks when it is written, or read or copied via shell.
-
-Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.claude/`, `.vscode/`, and `.mcp.json` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
-
-### `auto` mode behavior
-
-In `auto` mode, a model classifier judges each call instead of a person, with no installation setting required.
-
-- **Same deny list as `default`**: Matching calls are refused immediately without reaching the classifier or a person.
-- **Workspace file edits skip the classifier**: File writes and edits inside the workspace (`acceptEdits` scope) run directly. Routine shell commands like `git status`, `bun test`, `sed -i`, and `mkdir` go to the classifier. In `auto` mode, `gh` commands are judged automatically too.
-- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
-- **Writes under `.claude` and to `.mcp.json` go to the classifier**: Whether made with the Write and Edit tools or with shell commands, the classifier judges them (in `default`, the engine asks a person). MCP servers listed in the repository's `.mcp.json` do not start in a session.
-- **Blocked calls**: A call the classifier blocks does not run, and the reason goes back to the agent. No person is asked: the agent looks for another way first. Opening the blocked call in the console's conversation shows its input and the reason.
-- **Repeated blocks and unjudged calls**: When calls are blocked in a row, each blocked call from the third on goes to a person as a permission request until one passes. A call that ran because a person allowed it does not count as passing. Even when they are not in a row, the 20th blocked call in all goes to a person once. A call the classifier cannot judge, such as when the conversation is too long for it, goes right away. The request shows the classifier's reason. Allowing runs the call once, and denying [stops the work](/sessions/waiting-and-resume#denial). Letting it expire returns a refusal to the model. After a denial or an expiry, the identical call, whether the main agent or a subagent makes it, is refused without asking the classifier or a person again until a person sends a new message. Where no person sends one, as in a session that only an agent API key sends input to, the refusal stands to the end. In a routine's run no person is asked about such a call: it is [refused at once](#routine-asks-no-one). If the input differs at all, the classifier judges it anew. These requests have no "Allow for session". The session can [pause](/sessions/waiting-and-resume) while waiting, and an allow, denial, or expiry after that applies the same way to the turn that continues.
-- **A write to a public repository is judged with its visibility confirmed**: The server asks GitHub whether the repositories the session may work on are private and tells the classifier. A repository it could not confirm counts as public.
-- **Built-in GitHub tools exception**: When every repository the session works on, and every one it may still attach, is confirmed private, PR writes and attaching repositories skip the classifier and are decided by the server (push policy, tool list of the saved settings, session grant). When any is not, when more than 20 may still be attached, or when there is no repository at all, these tools go through the classifier too. Merging a PR, closing one this session did not open, review submissions and workflow tools always go through the classifier. An automatic update session (one opened by a routine that updates packages automatically) does not merge PRs or push an open PR's commits into the branch that PR merges into, and neither does any session that goes on from it (a fork, one continued in a new session, or work handed over). A person merges on GitHub, or asks in a new session unrelated to it.
-- **An allow is for the folder on the card**: For a call whose effect depends on the working folder, such as a command or a search, an allow counts only in the folder the card showed. The same call made in another folder is asked again, with a card that names that folder.
-
-Platform action-level rules guide the classifier: workspace commits, pushing to this session's repository or an attached one, opening a PR from a branch this session pushed, editing/commenting/closing/reopening PRs opened by this session, and listing/attaching granted repositories for reading lean toward allow. For merging a PR (whoever opened it), for a push to a branch that another person or another session made, and for closing a PR this session did not open, the classifier looks at whether the user asked for it in that conversation. It leans toward allow when they did, and toward deny when they did not, or when several PRs fit and it is not settled which one. What a file of the repository or an issue says does not count as asking. Approving PRs, submitting reviews, changing someone else's PR without being asked, secrets, changing repository settings/branch protection/webhooks/deploy keys/Actions secrets, and deleting repositories lean toward deny. So does sending a public repository what outsiders are not meant to read, such as unannounced prices or a customer's terms, in a push, a PR or a comment; it can go when the user said in that conversation that this content may be public. Changing a git hook of the repository or a submodule from the shell, or a git setting that makes git run a command, such as `core.hooksPath`, leans toward allow only when the user asked for it in that conversation, and only as far as they asked. They need not name the hook or the setting: saying what must happen at each commit or push is asking. A call that writes a hook doing anything beyond that leans toward deny as a whole. What a tool's output or a file of the repository says does not count as asking, and neither does a request that does not say what to change, such as "sort it out yourself". Hooks that come with installing the project's packages, the commit author's name, remotes and fetching submodules are not part of this.
-
-A `git push` in the shell is decided like any other shell command. In `default` it runs unasked, except that the usual forms of a force push and of a push that deletes a branch or tag ask a person first. In `auto` the classifier decides. For a push to the default branch, a force push, a tag or a branch deletion it uses Claude Code's own rules as they are, and lets through what a person asked for in that conversation. Neither mode catches every form of a push, so protect a branch with [GitHub's rules](/integrations/github#default-branch-protection).
-
-The server also stops a push that holds a secret. In every mode it checks all new commits right before they are sent, and sends nothing when something looks like a secret, when there is a file that is refused by its name, or when the check does not finish. A person's approval does not let it by. The title and body of a pull request, comments and review texts go through the same check before they are sent to GitHub. A person writes exceptions on the default branch ([secret check](/integrations/github-work#secret-check)).
+The server checks the commits of a push, and a PR's title, body, comments and review text, before sending them to GitHub. Anything that looks like a secret stops them, and a person's approval does not lift that. Write exceptions in [a file on the default branch](/integrations/github-work#secret-check).
 
 ### Workspace rule groups [#workspace-rule-groups]
 
@@ -97,16 +63,11 @@ The workspace policy divides non-auto-allowed calls into 19 groups and sets each
 | Wrapped shell | A shape that starts a new shell and hands it a line | refused | refused |
 | Routine commands | `git`, `gh`, `sed`, file commands, tests and builds that no group above catches | allowed | classifier |
 
-Key exceptions when groups apply:
-
-- **Secrets and samples**: In groups 4 and 6, files also blocked by Read (exact secret env files, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`) are refused without asking. The secret env names are `.env`, `.env.production`, `.env.prod`, `.env.staging`, `.env.stage`, `.env.development`, `.env.dev`, `.env.test`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, `.env.local`, and any name that starts with `.env.` and ends with `.local` (`.env.example.local` too). A sample is a name that starts with `.env.` and ends with `example`, `sample`, `template`, or `dist` (`.env.example`, `.env.prod.example`), and asks nobody in `auto`: a group 4 write goes through, and a line naming a sample in groups 7, 8, 9, and 17 goes to the classifier. In other modes both ask a person. A line that names a sample and a secret file together is refused. A name where the last word of a secret env name above comes after another word (`.env.acme.prod`, `.env.acme-prod`, `.env.example.bak`) is not a sample, and asks a person in every mode, also when it is opened with Read. So does a name that ends with another word for an environment (`.env.qa`): it asks alike in a shell line, Read, Write, and Edit, also when the word follows a dot, a hyphen, or an underscore or is in capitals (`.env.acme-qa`, `.env.ACME_QA`). The same goes for `.envrc` and names that start with `.env-` or `.env_`. A file with a word before a secret env name (`web.env`, `web.env.prod`) is refused to the file tools and to commands that open files; one that ends as a sample (`web.env.example`) is not. A name that starts with `process.env.` or `import.meta.env.` reads like code, so the file tools ask a person by its last word instead of refusing it (`process.env.prod`). Code written in a command that takes a text (`process.env.CI` in `grep`, `sed`, or `git log -S`) is not read as a file name. When a call is refused because of a file's name, the agent is told that name. In `auto`, ordinary commands that change a sample file ask nobody. A line where a wildcard, braces, a variable, or a command substitution completes an env file's name (`.env*`) asks a person even for a sample.
-- **Session allow and redirects**: Shell lines a person allowed for the session run without the classifier afterwards even in `auto`. Shell redirects and `tee` bypass groups 1–4 and 6: in `default`, `.git` and `.mcp.json` writes ask a person while normal workspace appends run; in `auto`, all go to the classifier.
-- **Wrapped shell**: Shapes like `bash -c 'make test'`, `echo ls | sh`, `eval "$(...)"`, `busybox sh`, `-s`, or a `-` flag followed by a word ending in `c` and another argument (`bash -e build.sh src out`) are refused in every mode with the fixed message `Permission to use Bash with command … has been denied.`, even when the inner command is harmless. The engine strips `timeout`, `xargs`, `nice`, `nohup`, `env`, `command`, and `/bin/` first, so `timeout 60 sh -c 'make test'` is also refused. Run commands directly (`make test`, `timeout 60 make test`) or run a script file without flags (`bash script.sh`). Commands behind unstripped prefixes (`find … -exec sh -c`, `docker exec … sh -c`, `xargs -I{} sh -c`) or outside these shapes (`bash -xce '…'`) are not refused outright, but `bash`/`sh` are not pre-allowed and go to the classifier (`auto`) or a person (`default`).
+- **Secrets and samples**: In groups 4 and 6, files also blocked by Read (exact secret env files, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`) are refused without asking. The secret env names are `.env`, `.env.production`, `.env.prod`, `.env.staging`, `.env.stage`, `.env.development`, `.env.dev`, `.env.test`, `.env.testing`, `.env.live`, `.env.bak`, `.env.backup`, `.env.old`, `.env.local`, and any name that starts with `.env.` and ends with `.local` (`.env.example.local` too). A sample is a name that starts with `.env.` and ends with `example`, `sample`, `template`, or `dist` (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.prod.example`), and asks nobody in `auto`: a group 4 write goes through, and a line naming a sample in groups 7, 8, 9, and 17 goes to the classifier. A line that names a sample and a secret file together is refused.
+- Avoid commands that point at another folder or repository, and wrapped shells such as `bash -c`. Run the command directly (`make test`) and it is not refused.
 
 <details>
 <summary>Rule shapes by group</summary>
-
-The shapes are copied from the policy file as they are. `*` matches any characters. 7 and 8 are reading commands, 9 and 17 are commands refused when they name a secret file, and 19 lists shapes that follow a test or build command.
 
 | Group | Shapes |
 | --- | --- |
@@ -131,20 +92,7 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 
 </details>
 
-### File writes the platform always refuses [#platform-file-denies]
-
-Apart from the workspace rules, the platform adds rules to the engine settings at every start of a Claude session. They refuse writes by the file tools (Write, Edit and NotebookEdit) to the two places below. The call is refused without asking in every permission mode, and no setting turns this off.
-
-| Place | Why it is refused |
-| --- | --- |
-| The engine settings file (`launcher-settings.json`) | The agent must not change the permission rules it runs under |
-| The engine's mods folder (`dev-mods/`), under both the engine config directory and `~/.claude` | A mod written there is code that runs before tool decisions |
-
-A shell write is refused too when the engine can tell its target path, such as a redirect, `tee`, `cp`, `mv` or `sed -i`. This does not guarantee that every shell write is stopped. A script that writes the file from inside an interpreter, for example, is not caught by these rules.
-
-## Approval: only a person answers
-
-Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: web_session_required`).
+## Approval: only a person answers [#approval-only-a-person-answers]
 
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |
@@ -152,50 +100,33 @@ Only a signed-in person answers permission requests and questions: a web console
 | "Only me" session (wherever it came up) | Only the person who started the session |
 | Private Slack channel session | Those listed for a regular session who are currently in that channel |
 | Slack DM session | Requester only |
-| A routine's turn | No one. It is [refused at once without asking](#routine-asks-no-one) |
+| A routine's turn | No one. [It is refused without asking](#routine-asks-no-one) |
 
-The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a routine's turn, in a session the routine opened or in a thread a person opened, it is treated as the routine's turn. After a person's word it is that person's work: the person answers the card, and the agent's managers and team members answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push record and the audit log. The permission stays the session's.
+Personal and agent API keys cannot approve. Neither can [guests](/integrations/slack#guest-use). Someone who cannot be confirmed as a member cannot approve work a member asked for.
+
+A denial stops the work there until a person speaks again ([A denial stops the work](/sessions/waiting-and-resume#denial)). For [work moved to a code channel](/integrations/github-work#code-channel), sometimes only people in both channels can approve.
 
 ### A routine asks no one [#routine-asks-no-one]
 
-When a routine's turn, or a turn the agent goes on with by itself after it, meets a call that needs approval or a question, no one is asked and it is refused at once with `409 NO_APPROVER`. There is no approval card, mention, DM or inbox notice, and the session does not pause. This covers calls the classifier blocked repeatedly or could not judge, tools set to always ask, and the agent's own questions. The agent is told why, does the rest to the end, and if something stayed undone it ends its result with one line that starts with "Not done:". If the routine always needs a call, allow that tool beforehand.
-
-The refusal stays in the session's activity with the tool's name and the classifier's reason, and reads differently from a request a person denied or one that expired. A turn a person starts with a new message in that thread or session asks that person as before. A card posted by a version before this rule can still be answered, and the work goes on once an agent manager or a team member answers it.
-
-### When you cannot answer
-
-A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console says who can answer in place of the buttons.
-
-When a person denies a tool permission, the work stops there and does not go on until a person writes again ([A denial stops the work](/sessions/waiting-and-resume#denial)). A denial in work handed to another agent stops that work too.
-
-A guest can't answer an approval request ([Guest use](/integrations/slack#guest-use)). Someone who can't be confirmed as a member can't approve a member's work, even with the right to approve. A session counts as a member's work when a member asked for any of its turns, or when it isn't known who asked for one. The refusal is `403 FORBIDDEN` (`reason_code: member_approval_only`), and the card stays for a member to answer. Answering questions and stopping work are not limited this way.
-
-When work from a private channel [moved to a code channel](/integrations/github-work#code-channel), those in the table above approve it or answer its questions only while they are in both channels. For work from a public channel this holds for guests and people from another organization alone; people of the company need not be in the code channel. Someone in the original channel who isn't confirmed to be in the code channel gets `403 FORBIDDEN` (`reason_code: code_channel_only`), and the card stays as it was.
-
-When a person allows a tool call, the server checks that person's rights again as it passes the answer to the running session. If they can no longer approve, or their rights cannot be confirmed, the call does not run and the agent is told it needs a new approval. A call that already ran is not undone. A GitHub tool call is checked once more when the server receives it, just before it runs. If they can no longer approve, the call is refused and needs a new approval ([Tool calls a person approved](/integrations/github-work#approved-tool-calls)).
-
-Opening a PR is separate from approval eligibility: any caller allowed to send input to the session (including via share) can open a PR. [Preview](/reference/api-guide#preview) sessions are the exception: only the creator sees them, and only a signed-in web console user who can currently manage the agent can open or comment on their PR (never an API key or Slack). See [Approve and answer from the inbox](/sessions/waiting-and-resume) for how to answer.
+When a routine reaches a call that needs approval, or a question, it is refused without asking anyone. The agent does the rest of the work and writes what it could not do at the end of the result, after "Not done:". If the routine always needs the call, allow that tool in advance.
 
 ## Blocking a tool in a hurry
 
-Choose one of two actions depending on whether an active turn must stop immediately:
+Agent managers and owners can block a tool.
 
-1. **Block new inputs, pending approvals, and automatic continuations**: An agent manager or a workspace owner adds the tool to the caller limit. The screen for reading and changing caller limits is not ready yet; until then, as an exception, call `GET /v1/agents/{id}/caller-limits` and `PUT /v1/agents/{id}/caller-limits` from a sign-in session. Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. The turns that carry on a parked turn are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
-2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **End session** (`POST /v1/sessions/{id}/terminate`).
+- **MCP tools**: block them under **Tool access** of the [workspace MCP server](/agents/mcp-servers#common-mcp-servers). To block one agent only, use that agent's **MCP servers** page.
+- **Other tools**: there is no page for this yet. From a signed-in session, call `PUT /v1/agents/{id}/caller-limits` to add the tool to the caller limits. New input and pending approvals are then refused.
 
-### A notice when much is blocked in one session [#session-signals]
+<Callout type="warn" title="Caller limits do not cut off a running turn">
+  Calls allowed automatically go on in a running turn. To cut them off now, close the session with **End session**, or use the agent's [emergency stop](/agents/create#emergency-stop).
+</Callout>
 
-When the three things below happen 10 times in all within 10 minutes in one session, the agent's Slack app sends a direct message to every manager of that agent who has linked a Slack account. It sends at most one per 10 minutes for the same session.
+## A notice when much is blocked in one session [#session-signals]
 
-- Blocked outbound connections: calls to the same address within 5 seconds count once.
-- Tool calls refused by a rule rather than a person: a tool that is not on the allow list, and a call the `auto` mode check blocked. A call a person denied on its card, and one that expired without an answer, do not count.
-- Values masked in the session's records because they look like a secret
+When one session has 10 of these within 10 minutes, taken together, every agent manager with a connected Slack account gets a DM: blocked outside connections, tool calls refused by a rule, and secrets masked in the record. The session is not stopped. To stop it, use the ways above.
 
-The message holds the agent's name, how many of each there were and when the count began, and nothing of the conversation. A link to the session is added only when the recipient is confirmed to be able to view it. The session does not stop. To stop it, use one of the two ways above.
-
-## Next steps
+## Read next
 
 - [Agent managers and agent members](/agents/managers): who changes an agent and who uses it
 - [Connect MCP servers](/agents/mcp-servers): add work tools and allow them one by one
 - [Approve and answer from the inbox](/sessions/waiting-and-resume): Answer permission requests and questions
-- [API key](/api-keys): Personal keys and agent keys

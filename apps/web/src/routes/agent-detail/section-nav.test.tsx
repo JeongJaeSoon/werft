@@ -14,15 +14,26 @@ const { SectionNavLayout } = await import("./section-nav.tsx");
 afterEach(() => setViewport({ width: 1440, height: 900 }));
 
 const GROUPS = [
-  { items: [{ id: "a", label: "앱" }] },
-  { label: "관리", items: [{ id: "c", label: "위험 구역" }] },
+  {
+    items: [
+      { id: "a", label: "앱" },
+      { id: "b", label: "채널" },
+    ],
+  },
+  {
+    label: "관리",
+    items: [
+      { id: "log", label: "기록" },
+      { id: "c", label: "위험 구역" },
+    ],
+  },
 ] as const;
 
 function renderPage(locale: "ko" | "en" = "ko") {
   return render(
     <I18nProvider locale={locale}>
       <SectionNavLayout label="Slack 구역" groups={GROUPS}>
-        {["a", "c"].map((id) => (
+        {["a", "b", "log", "c"].map((id) => (
           <section key={id} id={id} tabIndex={-1}>
             {id} 본문
           </section>
@@ -42,7 +53,7 @@ describe("SectionNavLayout", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.getAttribute("href")),
-    ).toEqual(["#a", "#c"]);
+    ).toEqual(["#a", "#b", "#log", "#c"]);
     const column = document.getElementById("a")?.parentElement;
     expectSectionsGap(column);
   });

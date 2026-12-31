@@ -130,7 +130,7 @@ describe("에이전트의 접속 기록", () => {
       within(await table())
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["주소", "결과", "보낸 양", "마지막 (UTC)", "할 일"]);
+    ).toEqual(["주소", "결과", "전송량", "마지막 (UTC)", "할 일"]);
     const cells = (await rows()).map((row) =>
       within(row)
         .getAllByRole("cell")
@@ -168,8 +168,8 @@ describe("에이전트의 접속 기록", () => {
     const detail = await opened("a.docs.example.com");
     expect(facts(detail)).toEqual({
       요청: "12번 (턴 2개)",
-      "보낸 양": "1.5kB",
-      "받은 양": "2.4MB",
+      전송량: "1.5kB",
+      수신량: "2.4MB",
       "허용한 주소": "*.docs.example.com",
       "처음 (UTC)": "12월 8일",
       세션: "배포 점검 12월 9일 12:00",
@@ -198,15 +198,15 @@ describe("에이전트의 접속 기록", () => {
     );
     expect(facts(await opened("hidden.example.com"))).toEqual({
       요청: "12번",
-      "보낸 양": "1.5kB",
-      "받은 양": "2.4MB",
+      전송량: "1.5kB",
+      수신량: "2.4MB",
       "처음 (UTC)": "12월 8일",
     });
     expect(facts(await opened("raw.example.com"))).toMatchObject({
       요청: "알 수 없음",
     });
     expect(Object.keys(facts(await opened("stop.example.com")))).toEqual([
-      "까닭",
+      "이유",
       "처음 (UTC)",
     ]);
     expect(document.body.textContent).not.toContain("볼 수 있는 세션");
@@ -234,8 +234,8 @@ describe("에이전트의 접속 기록", () => {
       ["npm.pkg.github.com", "연결한 저장소, MCP 서버, GitHub Packages로만"],
     ] as const) {
       const detail = await opened(host);
-      expect(facts(detail).까닭).toContain("허용해도 열리지 않습니다.");
-      expect(facts(detail).까닭).toContain(says);
+      expect(facts(detail).이유).toContain("허용해도 열리지 않습니다.");
+      expect(facts(detail).이유).toContain(says);
       expect(detail.textContent).not.toContain(GIT_FETCH);
     }
     expect(screen.queryByRole("button", { name: /허용/ })).toBeNull();
@@ -287,8 +287,8 @@ describe("에이전트의 접속 기록", () => {
     ).toBe("0B");
     expect(facts(await opened("registry.npmjs.org"))).toMatchObject({
       요청: "알 수 없음 (턴 2개)",
-      "보낸 양": "알 수 없음",
-      "받은 양": "알 수 없음",
+      전송량: "알 수 없음",
+      수신량: "알 수 없음",
     });
   });
 
@@ -370,10 +370,10 @@ describe("에이전트의 접속 기록", () => {
     ).toBe("막힘허용한 메서드가 아님 · 거절");
     const detail = await opened("git.example.com");
     const said = facts(detail);
-    expect(said["까닭"]).toContain("허용한 메서드가 아님, websocket");
-    expect(said["까닭"]).toContain(GIT_FETCH);
-    expect(said["막힌 메서드"]).toBe("POST");
-    expect(said["거절한 이유"]).toBe("Use the mirror");
+    expect(said["이유"]).toContain("허용한 메서드가 아님, websocket");
+    expect(said["이유"]).toContain(GIT_FETCH);
+    expect(said["차단된 메서드"]).toBe("POST");
+    expect(said["거절 이유"]).toBe("Use the mirror");
     expect(
       within(detail)
         .getByRole("link", { name: /받기만 예 보기/ })
@@ -389,8 +389,8 @@ describe("에이전트의 접속 기록", () => {
       agentLog([denied("93.184.216.34"), denied("name.example.com")]),
     );
     const says = "IP로 적은 주소는 열리지 않습니다.";
-    expect(facts(await opened("93.184.216.34"))["까닭"]).toContain(says);
-    expect(facts(await opened("name.example.com"))["까닭"]).not.toContain(says);
+    expect(facts(await opened("93.184.216.34"))["이유"]).toContain(says);
+    expect(facts(await opened("name.example.com"))["이유"]).not.toContain(says);
   });
 
   test("결과, 기간, 찾는 글은 서버에 묻고, 결과가 없으면 그렇다고 한다", async () => {
@@ -609,7 +609,7 @@ describe("[보안] 막힌 줄에서 할 수 있는 일은 서버가 정한 대�
         }),
       ]),
     );
-    expect(facts(await opened("api.example.com"))["까닭"]).toContain(
+    expect(facts(await opened("api.example.com"))["이유"]).toContain(
       "오너가 차단한 주소라 허용을 요청할 수 없습니다.",
     );
   });
@@ -626,7 +626,7 @@ describe("[보안] 막힌 줄에서 할 수 있는 일은 서버가 정한 대�
           }),
         ]),
       );
-      expect(facts(await opened("api.example.com"))["까닭"]).toContain(says);
+      expect(facts(await opened("api.example.com"))["이유"]).toContain(says);
     });
 
   for (const [levels, says] of [
@@ -651,7 +651,7 @@ describe("[보안] 막힌 줄에서 할 수 있는 일은 서버가 정한 대�
           }),
         ]),
       );
-      expect(facts(await opened("api.example.com"))["까닭"]).toContain(says);
+      expect(facts(await opened("api.example.com"))["이유"]).toContain(says);
     });
 });
 
@@ -944,7 +944,7 @@ describe("워크스페이스 설정의 접속 기록", () => {
       within(await table())
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["주소", "에이전트", "결과", "보낸 양", "마지막 (UTC)", "할 일"]);
+    ).toEqual(["주소", "에이전트", "결과", "전송량", "마지막 (UTC)", "할 일"]);
     const names = (await rows()).map(
       (row) =>
         within(row)

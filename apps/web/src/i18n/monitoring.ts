@@ -1,9 +1,8 @@
 /**
- * Settings > Monitoring. `{key}` is the destination's credential as
+ * `{key}` is the destination's credential as
  * `monitoring.key.*` names it.
  */
 export const monitoringKo = {
-  "monitoring.title": "모니터링 연동",
   "monitoring.description":
     "서버와 에이전트의 상태를 모니터링 도구로 보냅니다. 이 서버의 모든 워크스페이스에 적용됩니다.",
   "monitoring.server.title": "Werft 서버",
@@ -141,7 +140,6 @@ export const monitoringKo = {
 };
 
 export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
-  "monitoring.title": "Monitoring",
   "monitoring.description":
     "Sends server and agent status to a monitoring tool. Applies to every workspace on this server.",
   "monitoring.server.title": "Werft server",
@@ -282,7 +280,6 @@ export const monitoringEn: Record<keyof typeof monitoringKo, string> = {
 };
 
 export const monitoringJa: Record<keyof typeof monitoringKo, string> = {
-  "monitoring.title": "モニタリング連携",
   "monitoring.description":
     "サーバーとエージェントの状態をモニタリングツールに送信します。このサーバーのすべてのワークスペースに適用されます。",
   "monitoring.server.title": "Werft サーバー",

@@ -13,7 +13,7 @@ export const agentBudgetKo = {
     "남은 예산이 모델을 한 번 부르기에 모자라 스스로 하는 일을 멈췄습니다.",
   "agentBudget.why.shortStop":
     "남은 예산이 모델을 한 번 부르기에 모자라 멈췄습니다.",
-  "agentBudget.spent": "이번 달 쓴 예산",
+  "agentBudget.spent": "이번 달 사용한 예산",
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone})에 다시 시작",
   "agentBudget.stop.ask": "워크스페이스 오너에게 월 예산을 올려 달라고 하세요.",
   "agentBudget.spent.of": "{spent} / {limit}",
@@ -51,7 +51,7 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
     "The agent's own work has stopped: what is left of the budget is not enough for one model call.",
   "agentBudget.why.shortStop":
     "Stopped: what is left of the budget is not enough for one model call.",
-  "agentBudget.spent": "Budget used this month",
+  "agentBudget.spent": "Used this month",
   "agentBudget.spent.period": "{month} · starts again {next}, 00:00 ({zone})",
   "agentBudget.stop.ask": "Ask a workspace owner to raise its monthly budget.",
   "agentBudget.spent.of": "{spent} / {limit}",
@@ -90,7 +90,7 @@ export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
     "残りの予算がモデルを1回呼び出すには足りないため、自発的な作業を停止しています。",
   "agentBudget.why.shortStop":
     "残りの予算がモデルを1回呼び出すには足りないため、停止しています。",
-  "agentBudget.spent": "今月使った予算",
+  "agentBudget.spent": "今月の使用額",
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone}) に再開",
   "agentBudget.stop.ask":
     "ワークスペースオーナーに月間予算を上げてもらってください。",

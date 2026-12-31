@@ -9,10 +9,7 @@ export function McpServersScreen() {
   if (!useHasPermission("workspace.manage"))
     return <StatusScreen kind="forbidden" />;
   return (
-    <Page
-      title={t("settings.mcp.title")}
-      description={t("settings.mcp.pageDescription")}
-    >
+    <Page title={t("menu.mcp")} description={t("settings.mcp.pageDescription")}>
       <WorkspaceMcpServers />
     </Page>
   );

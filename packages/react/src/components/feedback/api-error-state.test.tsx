@@ -202,24 +202,24 @@ describe("오류 문구", () => {
   test.each([
     [
       "ko",
-      "앱 연동 > Slack",
-      "앱 연동 > GitHub",
-      ["Slack 연결 설정", "GitHub 연결 설정", "에게 연동 >"],
+      "워크스페이스 설정 > 연결 > Slack",
+      "워크스페이스 설정 > 연결 > GitHub",
+      ["Slack 연결 설정", "GitHub 연결 설정", "연동 >"],
     ],
     [
       "en",
-      "Slack in App integrations",
-      "App integrations > GitHub",
-      ["Slack connection", "GitHub connection", "in Integrations"],
+      "Workspace settings > Connections > Slack",
+      "Workspace settings > Connections > GitHub",
+      ["Slack connection", "GitHub connection", "ntegrations"],
     ],
     [
       "ja",
-      "アプリ連携 > Slack",
-      "アプリ連携 > GitHub",
-      ["Slack 接続", "GitHub 接続", "に 連携 >"],
+      "ワークスペース設定 > 接続 > Slack",
+      "ワークスペース設定 > 接続 > GitHub",
+      ["Slack 接続", "GitHub 接続", "連携 >"],
     ],
   ] as const)(
-    "%s 안내는 연동 메뉴 이름을 쓰고 옛 메뉴 이름은 없다",
+    "%s 안내는 메뉴 경로를 쓰고 옛 메뉴 이름은 없다",
     (locale, slack, github, old) => {
       const texts = [
         guidanceFor("SLACK_LINK_NOT_CONFIGURED", locale),

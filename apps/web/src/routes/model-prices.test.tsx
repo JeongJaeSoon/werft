@@ -158,7 +158,7 @@ describe("model prices table", () => {
     const { user } = await open();
     await user.click(screen.getByRole("button", { name: "다음" }));
     await user.selectOptions(
-      screen.getByRole("combobox", { name: "제공 회사" }),
+      screen.getByRole("combobox", { name: "모델 회사" }),
       "anthropic",
     );
     expect(models()).toEqual(["claude-opus-5-5", "anthropic.claude-haiku-5-5"]);
@@ -168,7 +168,7 @@ describe("model prices table", () => {
     );
     expect(models()).toEqual(["anthropic.claude-haiku-5-5"]);
     // A changed filter starts again at the first page.
-    for (const name of ["시리즈", "제공 회사"])
+    for (const name of ["시리즈", "모델 회사"])
       await user.selectOptions(screen.getByRole("combobox", { name }), "");
     expect(screen.getByText("29개 가운데 1–10")).toBeDefined();
   });

@@ -7,6 +7,7 @@
 @import "fumadocs-ui/css/shadcn.css";
 @import "fumadocs-ui/css/preset.css";
 @import "fumadocs-openapi/css/preset.css";
+@import "./pages.css";
 
 /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
 @source "../../../../packages/ui/src/primitives";
@@ -56,6 +57,12 @@
   /* Fumadocs rounds its controls (buttons, tabs, the search dialog) with
      rounded-md; the console's controls are 8px. */
   --radius-md: var(--werft-radius-control);
+}
+
+/* An empty anchor keeps an old address. It stops below the sticky header, as
+   Fumadocs' headings do (scroll-m-28). */
+a[id]:empty {
+  scroll-margin-top: 7rem;
 }
 
 html {

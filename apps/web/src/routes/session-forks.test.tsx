@@ -197,7 +197,7 @@ describe("세션 화면: 갈라진 세션", () => {
     await heading();
     await waitFor(() =>
       expect(headLine()?.textContent).toBe(
-        "결제 봇·여기서 갈라진 세션 v2 브랜치에도 고치기·공유 범위: 만든 사람만 보기",
+        "결제 봇·여기서 갈라진 세션 v2 브랜치에도 고치기·공개 범위: 만든 사람만 보기",
       ),
     );
   });

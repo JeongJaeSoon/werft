@@ -638,7 +638,7 @@ describe("기억 파일의 폴더 옮기기", () => {
     const dialog = await screen.findByRole("dialog", {
       name: `${name} 옮기기`,
     });
-    await within(dialog).findByRole("radiogroup", { name: "어디로" });
+    await within(dialog).findByRole("radiogroup", { name: "옮길 폴더" });
     return { api, user, dialog, inside: within(dialog) };
   };
 

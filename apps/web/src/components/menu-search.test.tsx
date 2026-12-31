@@ -765,7 +765,7 @@ describe("menu search", () => {
           ["내 계정", null],
           ["언어·테마", "내 계정"],
           ["연동 계정", "내 계정"],
-          ["로그인 수단", "내 계정"],
+          ["로그인 방법", "내 계정"],
           ["로그인한 기기", "내 계정"],
           ["개인 API 키", "내 계정"],
         ],
@@ -782,27 +782,21 @@ describe("menu search", () => {
     await ready();
     const user = await openByRow();
     for (const [word, rows] of [
-      ["조직 설정", ["일반", "로그인", "역할과 권한", "조직 API 키"]],
-      ["연결·도구", ["앱 연동", "MCP 서버", "비밀 값", "스킬 라이브러리"]],
-      [
-        "시스템 설정",
-        [
-          "AI 모델",
-          "세션 규칙",
-          "모니터링 연동",
-          "응답 서버",
-          "외부 사이트 접속",
-          "설정 내보내기·가져오기",
-        ],
-      ],
+      ["기본", ["일반", "AI 모델", "스킬"]],
+      ["연결", ["Slack", "GitHub", "MCP 서버", "비밀 값", "모니터링"]],
+      ["실행 환경", ["외부 사이트 접속", "세션 규칙", "응답 서버"]],
+      ["관리", ["역할과 권한", "로그인", "API 키", "감사 기록"]],
     ] as const) {
       await user.clear(input() as HTMLInputElement);
       await user.type(input() as HTMLInputElement, word);
-      expect(found()).toEqual(rows.map((row) => [row, word]));
+      expect(found().filter(([, under]) => under === word)).toEqual(
+        rows.map((row) => [row, word]),
+      );
     }
     for (const [name, under] of [
-      ["관리자 지정 필요", "에이전트 관리"],
+      ["관리자 없는 에이전트", "에이전트 관리"],
       ["설치된 프로그램", "세션 규칙"],
+      ["설정 내보내기·가져오기", "일반"],
     ] as const) {
       await user.clear(input() as HTMLInputElement);
       await user.type(input() as HTMLInputElement, name);
@@ -826,7 +820,7 @@ describe("menu search", () => {
     [
       "ko",
       [
-        ["조직 관리 키", "조직 API 키"],
+        ["조직 관리 키", "API 키"],
         ["모델 프로바이더", "AI 모델"],
         ["실행 설정", "세션 규칙"],
         ["패키지", "설치된 프로그램"],
@@ -835,12 +829,21 @@ describe("menu search", () => {
         ["로그인 세션", "로그인한 기기"],
         ["오래된 세션 정리", "숨긴 대화"],
         ["대화 런타임", "응답 서버"],
+        ["앱 연동", "Slack"],
+        ["앱 연동", "GitHub"],
+        ["스킬 라이브러리", "스킬"],
+        ["모니터링 연동", "모니터링"],
+        ["조직 API 키", "API 키"],
+        ["멤버·팀", "멤버"],
+        ["멤버·팀", "팀"],
+        ["관리자 지정 필요", "관리자 없는 에이전트"],
+        ["로그인 수단", "로그인 방법"],
       ],
     ],
     [
       "en",
       [
-        ["Organization admin keys", "Organization API keys"],
+        ["Organization admin keys", "API keys"],
         ["Model providers", "AI models"],
         ["Execution settings", "Session rules"],
         ["Packages", "Installed software"],
@@ -849,20 +852,36 @@ describe("menu search", () => {
         ["Sign-in sessions", "Signed-in devices"],
         ["Inactive session cleanup", "Hidden conversations"],
         ["Conversation runtime", "Response servers"],
+        ["App integrations", "Slack"],
+        ["App integrations", "GitHub"],
+        ["Skill library", "Skills"],
+        ["Organization API keys", "API keys"],
+        ["Members & teams", "Members"],
+        ["Members & teams", "Teams"],
+        ["Needs a manager", "Agents without a manager"],
+        ["Login", "Sign-in"],
       ],
     ],
     [
       "ja",
       [
-        ["組織管理キー", "組織 API キー"],
+        ["組織管理キー", "API キー"],
         ["モデルプロバイダー", "AI モデル"],
         ["実行の設定", "セッションルール"],
-        ["パッケージ", "インストール済みソフト"],
+        ["パッケージ", "インストール済みソフトウェア"],
         ["外部接続先", "外部サイトへのアクセス"],
         ["個人設定", "アカウント"],
         ["ログインセッション", "ログイン中の端末"],
         ["古いセッションの整理", "非表示の会話"],
         ["会話ランタイム", "応答サーバー"],
+        ["アプリ連携", "Slack"],
+        ["アプリ連携", "GitHub"],
+        ["スキルライブラリ", "スキル"],
+        ["モニタリング連携", "モニタリング"],
+        ["組織 API キー", "API キー"],
+        ["メンバー・チーム", "メンバー"],
+        ["メンバー・チーム", "チーム"],
+        ["管理者未設定", "管理者がいないエージェント"],
       ],
     ],
   ] as const)(
@@ -890,12 +909,11 @@ describe("menu search", () => {
     renderAt("/", signedIn);
     await ready();
     const user = await openByRow();
-    await user.type(input() as HTMLInputElement, "연결·도구");
+    await user.type(input() as HTMLInputElement, "실행 환경");
     expect(found().map(([label]) => label)).toEqual([
-      "앱 연동",
-      "MCP 서버",
-      "비밀 값",
-      "스킬 라이브러리",
+      "외부 사이트 접속",
+      "세션 규칙",
+      "응답 서버",
     ]);
     await user.clear(input() as HTMLInputElement);
     await user.type(input() as HTMLInputElement, "없는 화면");

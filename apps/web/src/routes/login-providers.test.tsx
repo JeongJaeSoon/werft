@@ -273,7 +273,7 @@ describe("로그인 공급자 상세", () => {
     });
     await screen.findByRole("button", { name: "다시 시도" });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "공급자",
+      "로그인 서비스",
     );
     const trail = [
       ...screen
@@ -673,7 +673,9 @@ describe("로그인 공급자 상세", () => {
         expect(screen.queryByRole("button", { name: "켜기" })).toBe(null),
       );
       await waitFor(() => {
-        const turnOff = screen.getByRole("button", { name: "이 공급자 끄기" });
+        const turnOff = screen.getByRole("button", {
+          name: "이 로그인 서비스 끄기",
+        });
         const target = withheldOff
           ? turnOff.closest("[data-slot=disabled-reason]")
           : turnOff;
@@ -701,11 +703,17 @@ describe("로그인 공급자 상세", () => {
       const button = screen.getByRole("button", { name });
       expect(withheld(button)).toBe(locked);
     }
-    const remove = screen.getByRole("button", { name: "이 공급자 삭제" });
+    const remove = screen.getByRole("button", {
+      name: "이 로그인 서비스 삭제",
+    });
     expect(remove.textContent).toBe("삭제");
     expect(withheld(remove)).toBe("켜진 공급자는 끈 뒤에 지울 수 있습니다.");
     expect(screen.queryByRole("button", { name: "켜기" }) === null).toBe(true);
-    for (const name of ["테스트 로그인", "값 바꾸기", "이 공급자 끄기"]) {
+    for (const name of [
+      "테스트 로그인",
+      "값 바꾸기",
+      "이 로그인 서비스 끄기",
+    ]) {
       expect(withheld(screen.getByRole("button", { name }))).toBe(null);
     }
   });
@@ -722,7 +730,7 @@ describe("로그인 공급자 상세", () => {
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "이 공급자 끄기" }),
+      await screen.findByRole("button", { name: "이 로그인 서비스 끄기" }),
     );
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("내 세션도 끊깁니다");
@@ -754,7 +762,7 @@ describe("로그인 공급자 상세", () => {
       });
       const user = await setupUser();
       await user.click(
-        await screen.findByRole("button", { name: "이 공급자 끄기" }),
+        await screen.findByRole("button", { name: "이 로그인 서비스 끄기" }),
       );
       const dialog = await screen.findByRole("dialog");
       await user.click(within(dialog).getByRole("button", { name: "끄기" }));
@@ -792,7 +800,7 @@ describe("로그인 공급자 상세", () => {
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "이 공급자 끄기" }),
+      await screen.findByRole("button", { name: "이 로그인 서비스 끄기" }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
@@ -820,7 +828,7 @@ describe("로그인 공급자 상세", () => {
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "이 공급자 끄기" }),
+      await screen.findByRole("button", { name: "이 로그인 서비스 끄기" }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "끄기" }));
@@ -850,7 +858,7 @@ describe("로그인 공급자 상세", () => {
     });
     await waitFor(() =>
       expect(
-        withheld(screen.getByRole("button", { name: "이 공급자 끄기" })),
+        withheld(screen.getByRole("button", { name: "이 로그인 서비스 끄기" })),
       ).toBe(LAST),
     );
   });
@@ -866,7 +874,9 @@ describe("로그인 공급자 상세", () => {
         }),
     });
     const user = await setupUser();
-    const off = await screen.findByRole("button", { name: "이 공급자 끄기" });
+    const off = await screen.findByRole("button", {
+      name: "이 로그인 서비스 끄기",
+    });
     await waitFor(() =>
       expect(api.calls.some((call) => call.path === "/v1/login-settings")).toBe(
         true,
@@ -897,7 +907,7 @@ describe("로그인 공급자 상세", () => {
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "이 공급자 삭제" }),
+      await screen.findByRole("button", { name: "이 로그인 서비스 삭제" }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
@@ -906,7 +916,7 @@ describe("로그인 공급자 상세", () => {
     expect(writes(api.calls).map((call) => call.method)).toEqual(["DELETE"]);
   });
 
-  const HOW = "내 계정 > 로그인 수단에서 그 서비스를 연결해야 합니다";
+  const HOW = "내 계정 > 로그인 방법에서 그 서비스를 연결해야 합니다";
   const FIRST = "삭제하기 전에 이 공급자를 다시 켜고";
   test.each([
     ["nobody", [], []],
@@ -933,7 +943,7 @@ describe("로그인 공급자 상세", () => {
       });
       const user = await setupUser();
       await user.click(
-        await screen.findByRole("button", { name: "이 공급자 삭제" }),
+        await screen.findByRole("button", { name: "이 로그인 서비스 삭제" }),
       );
       const dialog = await screen.findByRole("dialog");
       const confirm = within(dialog).getByRole("button", { name: "삭제" });
@@ -947,7 +957,7 @@ describe("로그인 공급자 상세", () => {
       ).toEqual(
         people.map(
           ({ display_name, email, stuck: none }) =>
-            `${display_name} (${email})${none ? ": 다른 로그인 수단 없음" : ""}`,
+            `${display_name} (${email})${none ? ": 다른 로그인 방법 없음" : ""}`,
         ),
       );
       const text = dialog.textContent ?? "";
@@ -979,7 +989,7 @@ describe("로그인 공급자 상세", () => {
     expect(shown("초대 없이 가입")).not.toContain("누구나");
     // Decided for every service at once, so this page only points there.
     expect(
-      screen.getByRole("link", { name: "누가 들어오나" }).getAttribute("href"),
+      screen.getByRole("link", { name: "가입 방식" }).getAttribute("href"),
     ).toBe(`${LIST_PAGE}#who`);
     expect(shown("검증된 이메일")).toContain("요구함");
 
@@ -1175,11 +1185,11 @@ describe("테스트 로그인이 돌아온 화면", () => {
       ["이메일", "alice@example.com"],
       ["email_verified", "보내지 않음"],
       [
-        "주소 증명",
+        "이메일 확인",
         "공급자가 이 주소를 증명하지 않습니다. 이 주소로는 계정을 찾지도, 가입시키지도 않습니다.",
       ],
       [
-        "이 계정이 로그인하면",
+        "로그인 결과",
         "거절됩니다. 연결된 계정이 꺼져 있거나, 공급자가 주소를 증명하지 않습니다.",
       ],
     ]);

@@ -29,7 +29,7 @@ scripts/local.sh up --fake-model
 
 첫 실행은 이미지를 빌드하므로 10분쯤 걸릴 수 있습니다. 끝나면 <http://127.0.0.1:3000>을 열고 [데모 계정](docs/quickstart.md#웹-콘솔-데모-계정)으로 로그인합니다. fake 모델은 Anthropic key가 필요 없고 대본대로만 답합니다. `scripts/local.sh down`은 스택과 **모든 데이터**를 지웁니다.
 
-실제 Claude를 쓰거나 API key를 발급하는 방법은 [로컬 시험 서버 실행](https://jeongjaesoon.github.io/werft/ko/run-server/dev-server/)을 보세요.
+실제 Claude를 쓰거나 API key를 발급하는 방법은 [로컬 시험 서버 실행](https://jeongjaesoon.github.io/werft/ko/getting-started/quickstart/)을 보세요.
 
 ## 문서
 

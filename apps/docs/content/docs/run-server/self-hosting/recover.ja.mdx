@@ -36,6 +36,20 @@ docker exec "$RECONCILER_CONTAINER" \
 
 直近の結果は `/tmp/reconciler-status.json` と `Reconciler pass completed`・`Reconciler pass failed` ログで確認します。reconciler は Docker socket を持たず DB に epoch fence と `desired_state = terminated` を書くのみで、コンテナ削除は scheduler が行います。
 
+#### scheduler の状態を読む [#scheduler-status]
+
+新しいセッションが始まらない場合や、待ち行列が減らない場合は、`scheduler --health` と `/tmp/scheduler-status.json`、scheduler のログを確認します。pass の終了コードは次のとおりです。
+
+| 終了コード | 意味 | 対応 |
+| --- | --- | --- |
+| `0` | 完了 | なし |
+| `75` | 別の pass が実行中のため飛ばした | 繰り返して health が失敗するなら、scheduler が二つ起動していないか確認する |
+| `76` | 完了したが、起動に繰り返し失敗したセッションがある | 下の表でそのセッションの `reason` を探す |
+| `77` | api が[削除した内容をもう一度適用](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)するのを待っている | api のログで進み具合を確認する |
+| `1` | 失敗 | ログのエラーを直す |
+
+scheduler を止めても、実行中の worker は終わりません。
+
 #### checkpoint 復元失敗・起動失敗・lease 喪失 [#checkpoint-복원-실패시작-실패lease-상실]
 
 worker が ready 報告前または入力要求前に終了すると、scheduler は 30 秒・60 秒の backoff 後に再試行し、3 回目の失敗でセッションを `recovery_required` にして止めます（`RESTORE_FAILED` または `STARTUP_FAILED`、イベント `checkpoint_restore_failed`・`startup_failed`）。
@@ -110,7 +124,7 @@ kubectl get pods -A -l app.kubernetes.io/component=worker -L werft.session-id
 
 ### 2. ログイン復旧（SSO 障害） [#2-로그인-복구-sso-장애]
 
-[プライマリーオーナー](/members#primary-owner) がパスワードを知っていれば、コンソール `/login` の**緊急ログイン**から入り、**設定 > 組織設定 > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは プライマリーオーナー だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
+[プライマリーオーナー](/members#primary-owner) がパスワードを知っていれば、コンソール `/login` の**緊急ログイン**から入り、**ワークスペース設定 > 管理 > ログイン**で壊れたプロバイダーを無効化または修正します。ログイン方法を変更できるのは プライマリーオーナー だけなので、それ以外の場合は API コンテナで `login-recovery.ts` を実行します。
 
 1. 現在のログイン状態（`password_login`、`emergency_login`、`providers`）を確認します。`emergency_login` の `email` はパスワードログインを閉じている間にパスワードで入る人、`ready` はその人が今入れるかどうかです。
 
@@ -228,7 +242,7 @@ stdout に JSON が 1 行出ます。`at`（終わった時刻）、表ごとの
   2. これですべての行が古いキーなので、api と slack を古いキーで起動します。
   3. コンソールか API で壊れた行を直します。
      - 保存した連携シークレットなら入れ直すか消します。
-     - CA キーなら コンソールの **HTTPS 検査用の証明書** 欄（[許可するアドレス](/agents/network-access)）の **今すぐ入れ替える** で発行し直します。壊れた行が `next` の CA なら、この入れ替えは `next` を `current` に上げるだけなので、壊れたキーが `current` になります。**今すぐ入れ替える** をもう一度押すと、そのキーが消えます。壊れた行が `current` の CA なら 1 回で消えます。
+     - CA キーなら コンソールの **TLS 検査の証明書** 欄（[許可するアドレス](/agents/network-access)）の **今すぐ入れ替える** で発行し直します。壊れた行が `next` の CA なら、この入れ替えは `next` を `current` に上げるだけなので、壊れたキーが `current` になります。**今すぐ入れ替える** をもう一度押すと、そのキーが消えます。壊れた行が `current` の CA なら 1 回で消えます。
      - Slack アプリのシークレットなら、アプリの種類で直し方が違います。
        - 手で作った（`manual`）アプリ: シークレットを入れ直す画面は準備中です。それまでは例外として、オーナーのログインセッションで `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` を呼びます。
        - プラットフォームが作ったアプリ: API はシークレットの書き込みを `403 server_managed_secret` で拒みます。ボットトークンが壊れているなら、エージェントの Slack 画面でアプリをもう一度インストールします（インストールがボットトークンを新しく書きます）。署名シークレットやクライアントシークレットが壊れているなら、コンソールでアプリを削除して作り直し、もう一度インストールします。
@@ -283,6 +297,8 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 | プロバイダーをオフにしてもパスワードログイン不可 | 他のプロバイダーが有効なまま閉じている。`enable-password` を実行 |
 | リセットリンクが `409` または `403`（`reset_link_withdrawn`） | パスワードログインが閉じているか発行者・受信者のオーナー権限が変わり失効。`login-recovery.ts reset-password` を使用 |
 | ログイン連続失敗後に `429` | パスワードログイン失敗レート制限に到達。しばらく待って再試行 |
+| 前のバージョンに戻した後、scheduler のログに `IsolationContractError` | 新しいバージョンが起動した worker が残っている。もう一度新しいバージョンに上げるか、そのコンテナを自分で削除する |
+| 設定を変えた後、古い worker が長く残る | 実行中のターンが終わるのを待っている。ログの `session_id` でセッションが停止しているか確認してから [terminate](/sessions/lifecycle#terminate) する。実行中だったターンは `outcome_unknown` になる |
 
 ## 元に戻す [#되돌리기]
 

@@ -653,7 +653,7 @@ describe("공급자 계정으로 가입", () => {
       screen.queryAllByRole("button", { name: "네, 계정이 있습니다" }).length +
       screen.queryAllByLabelText("비밀번호").length +
       screen.queryAllByText("또는").length;
-    const TITLE = "로그인 공급자의 계정으로 가입";
+    const TITLE = "로그인 서비스의 계정으로 가입";
     const headings = () =>
       screen.queryAllByRole("heading", { level: 2, name: TITLE }).length;
     // The heading has the keyboard, and what is read after it is the reason.
@@ -907,7 +907,7 @@ describe("공급자 가입의 잠금은 화면이 아니라 앱이 쥔다", () =
 describe("공급자 가입의 콜백", () => {
   const CALLBACK = "/auth/callback/0d6a3f1c-2b7e-4c58-9a1d-6e5f4a3b2c1d";
   const REFUSED =
-    "가입하지 못했습니다 — 받은 초대 링크를 다시 열어 처음부터 시도하세요. 계속 안 되면 초대를 거뒀거나 초대가 만료됐을 수 있으니 초대한 사람에게 문의하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 수단에서 이 계정을 연결하세요.";
+    "가입하지 못했습니다 — 받은 초대 링크를 다시 열어 처음부터 시도하세요. 계속 안 되면 초대를 거뒀거나 초대가 만료됐을 수 있으니 초대한 사람에게 문의하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 방법에서 이 계정을 연결하세요.";
   const notAccepted = {
     "POST /v1/auth/oidc/callback": () =>
       apiError(401, "UNAUTHORIZED", "Sign-in was not accepted"),
@@ -1010,7 +1010,7 @@ describe("공급자 가입의 콜백", () => {
     sessionStorage.setItem("ap.inviteFlow", "given-up");
     renderAt(`${CALLBACK}?code=c1&state=s1`, notAccepted);
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 수단에서 이 계정을 연결하세요.",
+      "이 계정으로 로그인하지 못했습니다 — 초대받은 이메일 주소의 계정인지 확인하고 다시 시도하세요. 이미 Werft를 쓰고 있으면 지금 쓰는 방법으로 로그인해 내 계정 > 로그인 방법에서 이 계정을 연결하세요.",
     );
     expect(sessionStorage.getItem("ap.inviteFlow")).toBeNull();
   });
@@ -1022,7 +1022,7 @@ describe("공급자 가입의 콜백", () => {
         apiError(409, "LOGIN_LINK_REQUIRED", "An account exists"),
     });
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 수단으로 로그인한 뒤 내 계정 > 로그인 수단에서 연결하세요. 그 수단으로 로그인할 수 없으면 오너에게 요청하세요.",
+      "이 공급자 계정을 같은 이메일의 콘솔 계정에 자동으로 연결할 수 없습니다 — 그 계정에 쓰던 방법으로 로그인한 뒤 내 계정 > 로그인 방법에서 연결하세요. 그 방법으로 로그인할 수 없으면 오너에게 요청하세요.",
     );
     expect(
       screen

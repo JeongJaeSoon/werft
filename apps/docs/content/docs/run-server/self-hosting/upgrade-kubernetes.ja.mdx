@@ -7,11 +7,9 @@ audience: "クラスター運用者"
 outcome: "サポート範囲と worker pin を保ちつつ chart を入れ替える"
 ---
 
-現在の Linux worker イメージはモデルの認証情報を渡す前に Claude エンジンのメモリ保護を確認します。この保護にはホスト側の Yama 設定は不要です。
-
 ## 作業内容 [#무엇을-하게-되나]
 
-クラスター運用者が直前 worker pin とサポート窓口を保ち、アップグレード前検査の結果を確認したうえで、公開 Helm chart を新版へ入れ替えます。
+**`helm upgrade` を、egress proxy、コントロールプレーン、worker の順に 3 回実行します。** 上げる前にバックアップを取り、[リリース別の作業](#릴리스별-작업)で今の版より後の作業を確認します。続けられないセッションがあると検査が止まり、一覧を見て承認した後にだけ進みます。
 
 ## 準備 [#준비물]
 
@@ -25,8 +23,6 @@ outcome: "サポート範囲と worker pin を保ちつつ chart を入れ替え
 ```bash
 kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
 ```
-
-本番適用前の試験環境で新 control-host + 直前 worker の組み合わせにより turn `1` 完了 → worker Pod 削除 → checkpoint から turn `2` 完了および API の worker 要求 `400` なしを確認します。
 
 ## 手順 [#단계]
 
@@ -73,12 +69,9 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-egress proxy の入れ替え中に処理していたリクエストは、**今動いている版**が扱います。
+egress proxy の入れ替え中に進行していたリクエストは、最大 `120` 秒待ってから切れます。切れたモデル呼び出しの費用は、実際と違って残ることがあります。api が `20` 秒を超えて応答できないと、待っていたモデル呼び出しは失敗します。
 
-- 停止する proxy は新しいリクエストを受けず、進行中のものを合わせて最大 `120` 秒待ちます。先にモデル呼び出しと設定済みリポジトリへの git 呼び出しを待ち、その後、CONNECT トンネル（設定にない host への git、パッケージのダウンロード、ワークスペースが許可したアドレス）と平文 HTTP の接続は残り時間の範囲で最大 `10` 秒だけ残して切ります。proxy は切った数をログに残します。上限内に終わった呼び出しだけが台帳の記録と使用量の報告まで済みます。上限で切られた呼び出しは実際の使用量が記録されないため、その費用は実際と異なることがあります。予約した金額は残り、`300` 秒後に終わりが分からない予約になり、終了したターンの分は `1` 時間後に推定で確定します（[storage リファレンス](/run-server/self-hosting/reference/storage)）。古い Pod は最大 `140` 秒間 `Terminating` のまま残ります。
-- それでも、失敗するターンが出ることがあります。上の `120` 秒以内に終わらない呼び出しは切れます。モデル接続がプライベートネットワークのアドレス（社内の LiteLLM など）の場合、proxy は、proxy や api の Pod が入れ替わる間に始まったモデル呼び出しを最大 `20` 秒待ってから送ります。どのモデル接続でも、api が `20` 秒を超えて応答できなければ、待っていた呼び出しは失敗します。
-
-3. 制御領域を更新します。応答サーバーは停止しません。今のイメージのまま応答を続け、手順 `2` で新 worker イメージに切り替わるときに Pod が 1 台ずつ入れ替わります。`conversationRuntime.replicas` が `2` 以上なら入れ替え中も別のランタイムが応答し、`1` なら新しい Pod が Ready になるまでメンション・DM への応答が遅れます。
+3. コントロールプレーンを入れ替えます。応答サーバーは今のイメージのまま応答を続け、手順 `2` で替わります。`conversationRuntime.replicas` が `1` なら、そのときメンション・DM への応答が遅れます。
 
 ```bash
 KNOWN='{}'
@@ -127,7 +120,6 @@ fi
 ```
 
 - 最終 upgrade には `proxy-phase.json`・`control-phase.json` を渡しません。
-- `worker-reset.json`・`worker-previous-reset.json` をイメージファイルより前に置き、Helm のマージで旧 runtime キーが残るのを防ぎます。
 - `worker-previous.json` は upgrade 成功後にのみ上書きし、次回 upgrade 用に環境横へ保管します。
 - `--reuse-values` や `helm get values --all` の出力全体は values ファイルとして渡さないでください。
 
@@ -153,13 +145,13 @@ mkdir -p "$TAG" && curl -fsSL -o "$TAG/release-manifest.json" \
   && KNOWN="$(jq -c --arg at "$AT" --arg i "$IMAGE" --arg r "$RUNTIME" --arg t "$RELEASED" '{(.images[$i].digest): {runtime: .[$r], releasedAt: (.[$t] // $at)}}' "$TAG/release-manifest.json")"
 ```
 
-`next_workers final` はエンジンごとに未撤回の最新イメージを最大二つ残し、撤回済みイメージは残る最古のイメージより新しいもののみ保持します。配備済みイメージに `runtime`・`releasedAt` がない場合や時刻が逆転・重複している場合はファイルを作らず失敗します。
+配備済みイメージに `runtime`・`releasedAt` がない場合や時刻が逆転・重複している場合はファイルを作らず失敗します。
 
 ### 3. 検査結果と例外 [#3-검사-결과와-예외]
 
 #### アップグレード前検査 [#업그레이드-전-검사]
 
-`helm upgrade` は migrate より先（hook weight `-5`）に `upgrade-check` Job を実行し、未回収 checkpoint ポインターと slot を持つ launch を検査して JSON 一行を出力します。
+`helm upgrade` は migrate より先に、保存されたセッションを続けられるかを `upgrade-check` Job で検査します。結果は Job のログに JSON 1 行で残ります。`helm template` と `--dry-run` はこの検査を行いません。検査に必要な `UPGRADE_APPROVED_SESSIONS` と `UPGRADE_DEPLOYED_STATE` は chart が入れます。
 
 ```bash
 kubectl -n werft logs job/werft-upgrade-check
@@ -171,17 +163,24 @@ kubectl -n werft logs job/werft-upgrade-check
 | `refused` | `2` | 停止 | 承認一覧の不一致、または現行配備イメージ・slot 保有 launch の checkpoint を対象イメージが復元不可 |
 | `check_failed` | `1` | 停止 | DB 読取失敗、必須 runtime・gateway URL 欠落、または配備済み worker イメージ判別不可 |
 
-- **承認できる `refused` とできない `refused`**: サポート窓口外の `no_image`・`unrecorded`・`worker_ends`・`no_engine_image` セッションは `affected` の正確な `sessionId` 配列を渡して承認できます。現行配備 worker イメージや slot 保有 launch が封じる checkpoint を対象未撤回イメージが復元できない場合は承認で越えられません。
-- **承認付き再実行**: 影響セッションが再開できなくても構わない場合は下のように承認一覧を渡して再実行し、次回 upgrade では必ず `[]` に戻します。
+`refused` の場合は、一覧（`affected`）の理由を見て決めます。
+
+| 理由 | 意味 | 承認 |
+| --- | --- | --- |
+| `no_image` | サポートの範囲を外れ、対象イメージでは続けられない | できます |
+| `unrecorded` | 保存時に runtime が記録されておらず、続くか分からない | できます |
+| `worker_ends` | `WORKER_GATEWAY_URL` が変わり、動いている worker が終わる。worker イメージが同じでも載ります。 | できます |
+| `no_engine_image` | 対象の一覧にそのエンジンのイメージがない | できます。slot を持つ launch が残っている間はできません。 |
+
+今デプロイされている worker イメージや、slot を持つ launch の checkpoint を、対象の撤回されていないイメージが復元できない場合は、承認では越えられません。
+
+**承認したセッションは再開できないことがあります。** それでもよければ、`affected` の `sessionId` をそのまま渡してもう一度実行し、次の upgrade では必ず `[]` に戻します。
 
 ```bash
 helm upgrade --install ... --set-json 'upgrade.approvedSessions=["<sessionId>", ...]'
 ```
 
-- **`images.worker.runtime` の必須条件**: 初回設置や runtime・直前イメージなしで同一 digest を維持する upgrade では省略できますが、worker digest 初回変更時および runtime・`workerPrevious` 設定後は必須です（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
-- **gateway URL 変更（`worker_ends`）**: `WORKER_GATEWAY_URL` が変わると claim 済み worker が heartbeat 拒否で終了するため、worker イメージ不変でも該当セッションが `worker_ends` に載ります（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)）。
-- **エンジン除外（`no_engine_image`）**: 対象一覧から特定エンジンのイメージをすべて除くと未終了セッションが `no_engine_image` となり、slot 保有 launch が残っていると承認不可の `refused` です。
-- **検査が見ない範囲**: `upgrade-check` Job は chart の `lookup` が渡す `UPGRADE_APPROVED_SESSIONS`・`UPGRADE_DEPLOYED_STATE`（`absent`・`unpinned`）とポインターの runtime 組み合わせ・`restorableRuntimes` 宣言を信頼し、対象イメージを実行しません。DB だけを読み、保存済みのセッションを 1 つずつ開かないため、[単一サーバーのインストール](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)のようにセッションの数だけ長く止まる段階はありません。`helm template` と `--dry-run` はクラスター `lookup`・hook を走らせないため実検査の代わりになりません。
+worker イメージを初めて替えるとき、または runtime や直前のイメージをすでに設定しているときは、`images.worker.runtime` が必須です（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
 
 `helm rollback` は hook を実行しないため、戻す前に `api` Pod 内で対象 revision の値（`helm get manifest --revision <revision>`）を使って `upgrade-check.ts` を直接実行します。
 
@@ -202,7 +201,7 @@ kubectl -n werft exec deploy/werft-api -- env \
 
 ### 4. ファイルカタログ設置からの移行 [#4-파일-카탈로그-설치에서-오는-경우]
 
-現行 chart は旧 `catalog` ConfigMap を取り込まず migrate Job も seed を行いません。ファイルカタログ設置は先に旧リリースへ上げて設定を DB へ移行してからアップグレードします（[設定ドキュメントのインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）。`api.extraEnv` に残った `PLATFORM_CONFIG_DIR` は無視されるため整理時に削除してください。
+今の chart は古い `catalog` ConfigMap を読みません。先に以前の release へ上げて設定を DB に移してから、アップグレードします（[設定ドキュメントのインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）。
 
 ## アップグレード互換性 [#업그레이드-호환성]
 
@@ -212,35 +211,52 @@ Helm migrate は rollout より先に実行され、worker イメージ変更で
 | --- | --- | --- |
 | worker イメージ（`images.worker`・`images.workers`） | 終了まで旧イメージで実行 | 次回 launch が現在 → 直前の順で互換イメージを選択（不一致時は `recovery_required`） |
 | egress proxy アドレス・credential ポート | stale 判定後、現行 turn 終了まで drain（turn の時間 + `5` 分期限） | 最新 checkpoint から新 Pod で再開（期限超過 turn は `worker_gone`） |
-| その他の隔離 stamp（リージョン・容量・ServiceAccount 等） | stale 判定後、期限なしで現行 turn 終了まで drain | 最新 checkpoint から再開（隔離契約バージョン上昇時は `5` 分期限） |
 | turn 時間・provider 再試行（セッションルール） | launch 固定値で現行 turn 完了後に終了 | 次回 launch から新しいセッションルール値を適用 |
 | Cluster Autoscaler・Karpenter の縮小 | worker Pod があるノードは縮小対象から外れる（Pod の `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`・`karpenter.sh/do-not-disrupt: "true"`）。worker がなくなればそのノードを片付ける | 途切れない |
 | ノード交換・Kubernetes アップグレードのノード退避（`kubectl drain`）（既定） | Pod 消失（SIGTERM drain または lease 満了で回収）。worker Pod にはコントローラがないため、drain には `--force` が必要 | 実行中の turn は次のツールの手前で止まって保存し、新しい Pod で続ける（`interrupted`、`worker_drained`）。止まれず猶予内に終わらない turn は `worker_gone` となり最新 checkpoint から再開（欠落時は `CONTEXT_GAP`） |
-| 同じノード退避、`scheduler.workerDisruptionBudget.enabled=true` | 退避させない。`--force` を付けても退避数は 0 なので PDB が止め、そのノードの worker が自ら終了するまで待つ | 途切れない。手順は表の下の「ノードを空にするときに実行中の turn を守る」節 |
 | ノード障害・spot 回収・Pod 削除などの強制終了 | Pod 消失（SIGTERM drain または lease 満了で回収） | SIGTERM を受け取った worker は上の行と同じ。シグナルなしで消えた場合（ノード障害、予告をシグナルに変えるツールがない spot 回収）、実行中 turn は `worker_gone` となり最新 checkpoint から再開（欠落時は `CONTEXT_GAP`）。下の「spot ノードに worker を置く」節 |
 | checkpoint bucket（`config.checkpoints.bucket`） | stale として交換 | 自動継続不可（未回収 checkpoint がある間は bucket 変更禁止） |
 
 scheduler は、worker が終了して 24 時間を過ぎた開いているセッションの作業領域 PVC を pass ごとに 100 個まで消し、そのセッションの次の入力は checkpoint から新しい PVC へ復元します(`.gitignore` が外したファイルは入れ直します)。
 
-サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
+セッションが続く範囲と戻すときの規則は、[単一サーバーのアップグレード](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)と同じです。bucket が空になって起動しない場合は、[checkpoint バケットの準備](/run-server/self-hosting/prepare-storage#비워진-bucket)を見ます。
+
+### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
+
+既定では `kubectl drain` が worker Pod も退避させ、実行中の turn は上の表のとおり続きます。途切れさせないには、`scheduler.workerDisruptionBudget.enabled` を `true` にします。すると PodDisruptionBudget が worker Pod の退避をすべて止めます。
+
+- `kubectl drain --disable-eviction` と `kubectl delete pod` はこの保護を通りません。マネージドのノードアップグレードも、期限が過ぎると強制的に退避させます。そのとき実行中の turn は途切れます。
+- オンにしている間、PDB が退避を止めているというクラスターのアラートが鳴り続けることがあります。
+- spot ノードに worker を置くならオンにしません（[下](#spot-노드에-worker-두기)）。
+
+オンにしたインストールは、この順序でノードを空にします。
+
+1. `kubectl cordon <node>` でノードを塞ぎます。新しい worker Pod は別のノードに置かれます。
+2. そのノードの worker が終了するのを待ちます。`kubectl get pods -l app.kubernetes.io/component=worker --field-selector spec.nodeName=<node>` で確認します。待機中の worker は待機時間を過ぎると終了し、実行中の turn は終わって待機状態になってから待機時間を過ぎると終了します。バックグラウンドコマンドを待つ worker は最長で約 32 分残ります。
+3. 残った worker Pod を `kubectl delete pod <Pod>` で削除します。削除した Pod の session は最新 checkpoint から新しい Pod が再開します。
+4. `kubectl drain <node> --force --ignore-daemonsets` で残りを空にします。
+
+### spot ノードに worker を置く [#spot-노드에-worker-두기]
+
+worker は終了シグナル（SIGTERM）を受けると、実行中の turn を次のツールの前で止めて保存してから終わり、別の Pod が続けます（[サーバーが止まるとき](/sessions/lifecycle)）。spot ノードでもこうするには、次が必要です。
+
+- **回収の予告を終了シグナルに変えるクラスターのツールを置きます。** 例: AWS Node Termination Handler、Karpenter の中断処理、GKE の graceful node shutdown。なければ実行中の turn は `worker_gone` になり、最後の checkpoint から再開します。
+- **`scheduler.workerDisruptionBudget.enabled` はオフのままにします。** オンにすると、ツールが worker を退避させられず、シグナルを受けないまま途切れます。
+- **予告が短いと途切れることがあります。** AWS は 2 分、Google Cloud は約 30 秒です。その間に保存できないと、最後の保存より後の変更は残らないことがあります。ツールを呼ばない turn、background task がある turn、checkpoint を残せない turn は止まりません。
+
+## リリース別の作業 [#릴리스별-작업]
+
+Kubernetes で行うことだけを、新しい版から順に書きます。表のリンクは[単一サーバーのアップグレード](/run-server/self-hosting/upgrade-compose#릴리스별-작업)の節を開きます。
 
 <NextRelease />
 
 ### `v0.8.0` に戻すとき [#v080로-되돌릴-때]
 
-アップグレードするだけの環境は、何もする必要がありません。戻す前に、セッションで残す必要のある変更を commit し、リポジトリへ push しておき、下の「しないこと」を利用者に知らせます。
-
-戻している間は、コンソール、Slack、API のすべてで次のことをしないでください。
-
-- 一時停止のセッションを再開しないでください。
-- 回答を待っているセッションの依頼に答えないでください。依頼がすべて期限切れになった後にメッセージを送ることも同じです。
-- トークンを多く使って止まったセッションにメッセージを送らないでください。
-
-GitHub をオンにしたエージェントのセッションがこの版で保存された場合、リポジトリのないセッションも含めて `v0.8.0` では続きません。すでに再開して止まったセッション（`v0.8.0` の画面では「要復旧」と表示されます）は、**最初からやり直す**を押さず、そのままにしてください。最初からやり直すと、push していない作業フォルダーの変更は戻りません。理由、もう一度上げた後にできること、そのほかの点は、[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#v080로-되돌릴-때)を見てください。
+セッションで残す変更を commit して push してから戻します。**戻している間は、コンソール、Slack、API で、一時停止のセッションを再開せず、回答を待つセッションの依頼に答えず、トークンを多く使って止まったセッションにメッセージを送りません。** 「要復旧」と表示されたセッションで**最初からやり直す**を押すと、push していない変更は戻りません。詳しくは[単一サーバーのアップグレードの同じ節](/run-server/self-hosting/upgrade-compose#v080로-되돌릴-때)にあります。
 
 ### docker セッション用の既定のイメージをなくすリリース [#docker-세션-자리의-기본-이미지를-빼는-릴리스]
 
-作業が必要なのは、`worker.vm.docker.enabled: true` にして `worker.vm.docker.image` を書いていない設置だけです。docker セッションを起動できるようになるまで、chart は既定のイメージを置きません。そのまま上げると、`helm upgrade` は理由とすることを示し、クラスターを変える前に止まります。
+作業が必要なのは、`worker.vm.docker.enabled: true` にして `worker.vm.docker.image` を書いていない設置だけです。そのまま上げると、`helm upgrade` は理由とすることを示し、クラスターを変える前に止まります。
 
 上げる前に、values で次のどちらかを行います。
 
@@ -249,28 +265,24 @@ GitHub をオンにしたエージェントのセッションがこの版で保�
   - **クラスターを読まない設置**（GitOps、`helm template`）: 無効にする前に、ツールの自動復旧を止め、その namespace を空にして削除します。その後で値を変えて上げます。自動復旧は、docker を無効にした chart を適用した後に再開します。namespace の名前は `worker.vm.docker.namespace.name` で、空なら `<release namespace>-docker` です。
 - **イメージを書く**: `worker.vm.docker.image` に `docker:<版>-dind` イメージを digest で固定して書きます。そのイメージの脆弱性検査とバージョンの更新は運用者が行います。
 
-有効にしたことのない設置と、すでにイメージを書いている設置は、作業はありません。`v0.8.0` に戻せます。設定の詳細は [docker セッションの場所](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)にあります。
+`v0.8.0` に戻せます。設定の詳細は [docker セッションの場所](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)にあります。
 
-### MCP サーバーの新しいツールがオフで始まるリリース [#mcp-서버의-새-도구가-꺼진-채로-시작하는-릴리스]
+<a id="mcp-서버의-새-도구가-꺼진-채로-시작하는-릴리스" />
+<a id="멤버를-비활성화하면-개인-자리를-정리하는-릴리스" />
+<a id="도중에-붙인-저장소의-이력도-checkpoint에-넣지-않는-릴리스" />
+<a id="큰-저장소의-옛-파일-내용을-나중에-받는-릴리스" />
+<a id="패키지-보안-화면이-생기는-릴리스" />
+### `v0.8.0` より後の版のほかの変更 [#v080-다음-판의-그-밖의-변경]
 
-このリリースから、登録した MCP サーバーに増えたツールは、人がオンにするまでオフのままです。上げるときに必ず行う作業はなく、オンだったツールはそのままオンです。オンにする方法と、戻したときに変わることは[単一サーバーのアップグレードの同じリリースの節](/run-server/self-hosting/upgrade-compose#mcp-서버의-새-도구가-꺼진-채로-시작하는-릴리스)を参照してください。
+| 該当するインストール | 知っておくことと行うこと |
+| --- | --- |
+| MCP サーバーを登録した | 新しく増えたツールはオフで始まります。戻す前に[止めておくツールをブロックします](/run-server/self-hosting/upgrade-compose#mcp-서버의-새-도구가-꺼진-채로-시작하는-릴리스)。 |
+| Slack アプリをインストールした、またはメンバーを無効化したことがある | Slack で無効化されたアカウントのメンバーは、上げてから 1 時間以内に無効になります。無効化から 90 日が過ぎたメンバーの個人の記憶は削除されます。[残す人を確認します](/run-server/self-hosting/upgrade-compose#멤버를-비활성화하면-개인-자리를-정리하는-릴리스)。 |
+| 履歴の大きいリポジトリを途中で付けて使う | `worker.workspace.quotaMb` に、リポジトリごとの履歴の分だけ余裕を持たせます。[戻すと続かないセッションがあります](/run-server/self-hosting/upgrade-compose#도중에-붙인-저장소의-이력도-checkpoint에-넣지-않는-릴리스)。 |
+| 200 MB 以上のリポジトリを使う | 戻す前に[新しいセッションが保存されるまで待ちます](/run-server/self-hosting/upgrade-compose#큰-저장소의-옛-파일-내용을-나중에-받는-릴리스)。 |
+| コンソールを別に配信している、またはパッケージの自動更新をオンにした | api と egress proxy を web より先に上げます。戻す前に[自動更新をすべてオフにします](/run-server/self-hosting/upgrade-compose#패키지-보안-화면이-생기는-릴리스)。 |
 
-### メンバーを無効化すると個人のものを整理するリリース [#멤버를-비활성화하면-개인-자리를-정리하는-릴리스]
-
-メンバーを無効化すると、その人の個人の接続と進行中の作業を終わらせます。Slack アプリをインストールしている場合、すでに Slack で無効化されたアカウントと連携しているメンバーも、上げてから 1 時間以内に無効になります。無効化から 90 日が過ぎたメンバーの個人の記憶は削除し、このリリースより前に無効化したメンバーは上げた日から数えます。上げるときに必ず行う作業はありません。ただ一人のオーナーが止められたときの解除方法と、戻したときに変わることは[単一サーバーのアップグレードの同じリリースの節](/run-server/self-hosting/upgrade-compose#멤버를-비활성화하면-개인-자리를-정리하는-릴리스)を参照してください。
-
-### 途中で付けたリポジトリの履歴も checkpoint に入れないリリース [#도중에-붙인-저장소의-이력도-checkpoint에-넣지-않는-릴리스]
-
-`v0.8.0` の次の版から、途中で付けたリポジトリでブランチを作って作業しても、そのリポジトリの履歴を checkpoint に入れず、戻すときにリポジトリからもう一度受け取ります。設定するものはありません。DB の migration 1 つが checkpoint の記録（`checkpoints`、`approval_checkpoints`）に列を加えます。履歴の大きいリポジトリを付けて使う場合は、`worker.workspace.quotaMb` にリポジトリごとの履歴を合わせた分の余裕を持たせます。`v0.8.0` に戻せます。ただし、途中で付けたリポジトリでブランチを作って作業し、新しい方式で保存されたセッションは、戻している間は続きません。もう一度上げた後のことは、[`v0.8.0` に戻すとき](/run-server/self-hosting/upgrade-compose#v080로-되돌릴-때)を見てください。戻す前にすることと、そのほかに変わることは、[単一サーバーのアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#도중에-붙인-저장소의-이력도-checkpoint에-넣지-않는-릴리스)を見てください。
-
-### 大きいリポジトリの古いファイルの内容を後から受け取るリリース [#큰-저장소의-옛-파일-내용을-나중에-받는-릴리스]
-
-`v0.8.0` の次の版から、GitHub が示す大きさが 200 MB 以上のリポジトリの新しいセッションは、コミット履歴と今のファイルだけを受け取って始まり、古いファイルの内容はコマンドが読むときに受け取ります。設定するものも DB の migration もありません。`v0.8.0` に戻せます。ただし、まだ保存されたことのない大きいリポジトリのセッションは、戻したあと保存できないことがあります。戻す前にすることは、[単一サーバーのアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#큰-저장소의-옛-파일-내용을-나중에-받는-릴리스)を見てください。
-
-### パッケージセキュリティ画面を追加するリリース [#패키지-보안-화면이-생기는-릴리스]
-
-このリリースから、ワークスペースオーナーは、エージェントがインストールしたパッケージのセキュリティ更新と遮断したバージョンをコンソールで確認できます。上げるときに必ず行う作業はありません。上げる順序と戻す前に行う作業は、[単一サーバー版ガイドの同じリリース](/run-server/self-hosting/upgrade-compose#패키지-보안-화면이-생기는-릴리스)にあります。
-
+<a id="모든-팀이-같은-규칙을-따르는-릴리스" />
 ### `v0.8.0` へ上げる前にすること [#v080으로-올리기-전에-할-일]
 
 **このリリースから戻すときは、`helm rollback` だけを実行せず、[先に SQL を実行します](#v080에서-되돌리는-순서)。** 下の節の「`v0.7.0` に戻せます」も、この順序を守ることを含みます。
@@ -297,7 +309,7 @@ GitHub をオンにしたエージェントのセッションがこの版で保�
 3. [手順 2](#2-최종-worker-교체) で worker を入れ替えます。
 
 - 停止している間、Web と Slack は応答せず、ログインできません。api が 1 分を超えて動いていないと実行中のターンが途切れ、会話の回答はそれより前に途切れることがあります。実行中のターンがないか少ないときに上げます。
-- `api.autoscaling` を有効にしている環境では、`helm upgrade` が終わってから api を起動するため、api がない時間が約 5 分あります。試した環境では 264 秒、戻してからもう一度上げるときは 268 秒でした。
+- `api.autoscaling` をオンにしたインストールは、`helm upgrade` が終わってから api を起動するため、約 5 分 api がありません。
 - migrate が失敗した場合は、原因を直し、同じ `helm upgrade` をもう一度実行します。途中で止まったまま前の版に戻してはいけません（[migrate が失敗する場合](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)）。
 - **コンソール（web）を別に配信している環境**: `api` と egress proxy を先に上げ、コンソールは後で上げます。新しいコンソールは、前の版の `api` では共有チャンネル、ウェブ検索、チャンネル読み取りの設定を保存できません。
 
@@ -326,50 +338,9 @@ GitHub をオンにしたエージェントのセッションがこの版で保�
 3. [戻すための SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스) を DB 所有者 role で実行します。
 4. [`helm rollback` します](#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)。`api.autoscaling` を有効にしている場合は、`--wait` を付けずに戻し、すぐに api を手動で起動します。起動しないと、Web と Slack は応答しないままです。
 
-### メンバーが離れてもワークスペースとエージェントの MCP 接続が残るリリース [#멤버가-나가도-워크스페이스와-에이전트의-mcp-연결이-남는-릴리스]
-
-このリリースから、メンバーを無効化すると、その人の個人の MCP 接続だけを削除し、ワークスペースとエージェントの接続は残します。上げるときに必ず行う作業はありません。残った接続を切る方法と、戻したときに変わることは[単一サーバーのアップグレードの同じリリースの節](/run-server/self-hosting/upgrade-compose#멤버가-나가도-워크스페이스와-에이전트의-mcp-연결이-남는-릴리스)を参照してください。
-
-### 使わない名前と設定を API から消すリリース [#쓰지-않는-이름과-설정을-api에서-지우는-릴리스]
-
-Werft API を直接呼ぶプログラムがある場合は、上げる前に直してください。変わった名前、消したフィールドとアドレス、戻したときに変わることは[単一サーバーのアップグレードの同じリリースの節](/run-server/self-hosting/upgrade-compose#쓰지-않는-이름과-설정을-api에서-지우는-릴리스)にあります。
-
-上げた後、開いたままのコンソールを再読み込みします。再読み込みするまでは、GitHub の設定の保存が失敗し、一部のエージェントの Slack タブがエラー画面になることがあります。
-
-chart は、Codex イメージと `codexSandbox`、`slack.inputHoldSec`、`config.aws.secretsManagerEndpointUrl` を個別に案内しなくなりました。values に残っている場合は消してください。Claude 以外の worker イメージは、これまでどおり拒否します。
-
-### すべてのチームが同じ規則に従うリリース [#모든-팀이-같은-규칙을-따르는-릴리스]
-
-コントロールプレーンの `helm upgrade` を実行する前に、`Unassigned agents` チームの名簿を見て、[チーム管理者を決めます](/run-server/self-hosting/upgrade-compose#올리기-전에-팀-관리자를-정한다)。有効なリードがいなければ、上げるときにプライマリーオーナーがこのチームのチーム管理者になります。このチームの探し方、チームメンバーが新しくできるようになること、共有したセッションを見る人、戻し方は[単一サーバーアップグレードの同じ節](/run-server/self-hosting/upgrade-compose#모든-팀이-같은-규칙을-따르는-릴리스)にあります。
-
-### 削除された依頼のファイルをダウンロードできなくするリリース [#지운-부탁의-파일을-가리는-릴리스]
-
-**複製したセッションで必要なファイルは、アップグレードの前にダウンロードしておきます。** 元のセッションが空になっている場合、アップグレード後は、複製したときに引き継いだファイルを開けません。アップグレード後は、Slack で削除された依頼のファイルを誰もダウンロードできず、削除されていない依頼の古いファイルも一緒に対象になることがあります。対象になるもの、オーナーができるようになる削除、ロールバックの前に確認することは、[Compose ページの同じ節](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스)と同じです。
-
-### 拒否すると作業が止まるリリース [#거절하면-작업이-멈추는-릴리스]
-
-更新のときにすることはありません。`v0.7.0` に戻せます（[戻す順序](#v080에서-되돌리는-순서)に従います）。戻す前に、拒否で止まっている会話で別に置いた入力をエージェントに渡したい場合は、その会話に先にメッセージを送ります。戻している間に送ったメッセージには別に置いた入力が含まれず、もう一度更新した後にも渡されません（[詳しい動作](/sessions/waiting-and-resume#denial)）。
-
-### 古いモデル呼び出しを移すリリース [#오래된-모델-호출을-옮기는-릴리스]
-
-**「移動処理の動作」を「実際に移す」にした設置だけ、アップグレードの前に読みます。** このリリースから、`session-archive` CronJob は古いモデル呼び出しも checkpoint bucket へ移し、DB から削除します。先に数える方法と止める方法、移さないとき、変わる DB 接続の名前、`v0.7.0` や `v0.6.21` にロールバックしたときの見え方は、[Compose ページの同じ節](/run-server/self-hosting/upgrade-compose#오래된-모델-호출을-옮기는-릴리스)と同じです。
-
-- ロールアウト中に CronJob が動いても、以前のリリースの Pod が 1 つでも DB に接続していれば、モデル呼び出しは移しません。
-- `helm rollback` は bucket を作り直しません。ロールバックについては、Compose ページの AWS S3 の説明が当てはまります。
-- bucket の `model-call-archive/` は、移した呼び出しの唯一のコピーです。DB と bucket を別々にバックアップする場合は、この場所も含めます。
-
-### 拒否されたアドレスと許可の申請の API の項目が変わるリリース [#막힌-주소와-허용-요청의-api-칸이-바뀌는-릴리스]
-
-これらの API を読むプログラムがある場合だけ、することがあります。`v0.7.0` に戻せます（[戻す順序](#v080에서-되돌리는-순서)に従います）。
-
-- **互換性のない API の変更があります。** `GET /v1/workspace/egress-denials` と `GET /v1/agents/{id}/egress-denials` の行、許可の申請（`…/egress-allow-requests`）の `agents` で、`first_denied_at` は `first_denied_on`、`last_denied_at` は `last_denied_on` になり、値は UTC の日付（`YYYY-MM-DD`）です。新しく残る `request_egress_destination` receipt も同じです。許可の申請の `agents` では、二つの項目が応答にないことがあります。この値を読むプログラムを直します。
-- **ターン数が任意の項目になります。** 拒否されたアドレスの一覧の `denied_turns`、接続したアドレスの一覧（`GET /v1/workspace/egress-accesses`、`GET /v1/agents/{id}/egress-accesses`）の `turns`、許可の申請の `recorded_denied_turns` は、応答にないことがあります。新しく残る `request_egress_destination` receipt に `recorded_denied_turns` はありません。この値が必ずあるとみなすプログラムを直します。
-- 上げる前に受け取った、二つの拒否されたアドレス一覧の `next_cursor` は `400` で拒否されます。最初のページから読み直します。
-- git と公開パッケージの取得のリクエスト数とバイト数は、api と egress proxy の両方が新しいリリースになった後の接続から数えます。それより前の接続は `GET /v1/workspace/egress-log` で `null`（不明）です。
-
 ### ロールの名前とチームメンバーの権限が変わるリリース [#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스]
 
-[手順 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)でコントロールプレーンの `helm upgrade` を実行する直前に、`api`、`slack`、`scheduler` を止めます。理由、変わること、戻し方は[単一サーバーアップグレードの同じ節](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)にあります。`slack.enabled: false` の環境では slack を除きます。
+[コントロールプレーンの `helm upgrade`](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체) を実行する直前に、`api`、`slack`、`scheduler` を止めます。[変わるロールと権限](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)は単一サーバーと同じです。`slack.enabled: false` のインストールは、この節のすべてのコマンドから slack を外します。
 
 ```bash
 kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-scheduler --replicas=0
@@ -378,11 +349,13 @@ kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,schedule
 
 その `helm upgrade` が、三つを values の数で再び起動します。`api.autoscaling.enabled: true` の環境では、replica が 0 の api を HorizontalPodAutoscaler が増やさないため、`helm upgrade` が終わったら `kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>` で起動します。
 
-- **止めたままにしません。** その間、Web と Slack は応答しません。コントロールプレーンの values ファイルまで用意してから止め、すぐに上げます。api が 1 分を超えて不在になると、実行中のセッションの worker が終了し、そのターンが切れます。進行中の会話の返答はそれより前に切れることもあるため、使う人が少ない時間に行います。
-- **古い api を残したまま上げません。** 新しい api に替わる間、古い api に届いたリクエストは拒否され、Web から送ったメッセージの最初の試行が失敗することがあります。
+- **止めたままにしません。** その間、Web と Slack は応答せず、api が 1 分を超えて不在になると、実行中のターンが切れます。values ファイルまで用意してから止め、すぐに上げます。
+- **古い api を残したまま上げません。** 古い api に届いたリクエストが拒否されます。
 - **Helm 4 が `.spec.replicas` の競合（`conflict occurred while applying object`）で止まったら**、同じコマンドに `--force-conflicts` を付けてすぐに実行し直します。手で変えた数を Helm が取り戻します。下の `helm rollback` も同じです。
 
-前の版に戻すときは、まず[アップグレード前の検査](#3-검사-결과와-예외)の `upgrade-check.ts` を実行してからサーバーをすべて止め、[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)し、[同じ節の戻す SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)を `way-back.sql` に保存して DB の所有者 role で実行し、そのあとで[戻します](#되돌리기)。SQL を省いて `helm rollback` だけを行うと、誰もワークスペースを管理できません。`slack.enabled: false` の環境では、下の停止コマンドと `rollout status` から slack を除きます。
+<Callout type="warn" title="SQL を実行せずに helm rollback だけを行うと、誰もワークスペースを管理できません">
+  戻すときは、先に [`upgrade-check.ts`](#3-검사-결과와-예외) を実行し、次のとおり、サーバーの停止、バックアップ、[戻すための SQL](/run-server/self-hosting/upgrade-compose#역할의-이름과-팀-멤버의-권한이-바뀌는-릴리스)、`helm rollback` の順に行います。
+</Callout>
 
 まずサーバーをすべて止めます。
 
@@ -391,7 +364,7 @@ kubectl -n werft scale deploy/werft-api deploy/werft-slack deploy/werft-schedule
 kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack,scheduler,reconciler)'   # expect no pods
 ```
 
-ここで[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)します。SQL はバックアップのあとで実行します。
+ここで[バックアップ](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を取ります。その後、SQL を `way-back.sql` として保存し、DB 所有者の role で実行します。
 
 ```bash
 psql "<DATABASE_URL>" -v ON_ERROR_STOP=1 -f way-back.sql
@@ -414,11 +387,7 @@ done
 helm -n werft history werft   # the last line is deployed, with the APP VERSION you went back to
 ```
 
-**`api.autoscaling` を有効にした環境で `--wait` を付けて戻し、10 分後に失敗した場合は**、次のように続けます。SQL は完了しているため、バックアップと SQL はもう実行しません。`slack.enabled: false` の環境では、ここの `rollout status` からも slack を除きます。
-
-- `helm rollback` をもう一度実行します。api を起動するだけでも前の版は動きますが、履歴には戻しが `failed`、新しい版が `deployed` として残り、もう一度上げるときに `deployed_values` が新しい版の値を読みます。もう一度実行すると、履歴の最後が `deployed` で戻った版になります。
-- 2 回目の `helm rollback` の前に、runtime を `rollout status` で待ちません。10 分はすでに過ぎているため、`exceeded its progress deadline` ですぐに終わります。`READY` の数で確認します。
-- runtime の準備ができる前に 2 回目の `helm rollback` を実行することは試していません。待つ行を省きません。
+**`api.autoscaling` をオンにしたインストールで、`--wait` を付けて戻して 10 分後に失敗した場合は**、次のように続けます。バックアップと SQL は繰り返しません。runtime の準備ができたことを `READY` の数で確認してから `helm rollback` をもう一度実行すると、履歴の最後が戻った版になります。
 
 ```bash
 kubectl -n werft scale deploy/werft-api --replicas=<minReplicas>
@@ -435,19 +404,27 @@ helm -n werft history werft   # the last line is deployed, with the APP VERSION 
 
 ### Web コンソールでファイルをやり取りするリリース [#웹-콘솔에서-파일을-주고받는-릴리스]
 
-このリリースから、コンソールの入力欄にファイルを付け、エージェントが渡したファイルを答えのすぐ下で受け取れます。アップロードしたファイルの置き場所と、戻すときに見ることは、[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#웹-콘솔에서-파일을-주고받는-릴리스)にあります。
-
 - **コンソールの前の ingress が 64MB の本文を受け取れるようにします。** ingress-nginx の既定値は 1MB なので、`ingress.annotations` に `nginx.ingress.kubernetes.io/proxy-body-size: 65m` を加えます。ほかの controller でも本文の大きさの上限を確かめます。
-- 上げている間は、しばらく二つの版の API が混ざります。その間にファイルを付けられなかった場合は、上げ終わってからもう一度付けます。
-- `v0.7.0` に戻せます（[戻す順序](#v080에서-되돌리는-순서)に従います）。
 
-### Google Drive を接続し、韓国語と日本語のフォントを入れるリリース [#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스]
+<a id="멤버가-나가도-워크스페이스와-에이전트의-mcp-연결이-남는-릴리스" />
+<a id="쓰지-않는-이름과-설정을-api에서-지우는-릴리스" />
+<a id="지운-부탁의-파일을-가리는-릴리스" />
+<a id="거절하면-작업이-멈추는-릴리스" />
+<a id="오래된-모델-호출을-옮기는-릴리스" />
+<a id="막힌-주소와-허용-요청의-api-칸이-바뀌는-릴리스" />
+<a id="google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스" />
+<a id="원격에-있는-이력을-checkpoint에-넣지-않는-릴리스" />
+### `v0.8.0` のほかの変更 [#v080의-그-밖의-변경]
 
-このリリースから、[Google Drive](/integrations/google-drive) を MCP サーバーの一覧から選んで接続できます。上げるときに必ず行う作業はありません。上げる順番、開くアドレス、大きくなる worker イメージ、戻す前の作業は[単一サーバーのアップグレードの同じリリースの節](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스)を参照してください。
-
-### リモートにある履歴を checkpoint に入れないリリース [#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스]
-
-`v0.7.0` の次の版から、リポジトリを選んで開いたセッションは、そのリポジトリのリモートから受け取った履歴を checkpoint に入れず、戻すときにリポジトリからもう一度受け取ります。途中で付けたリポジトリでブランチを作って作業すると、そのリポジトリの履歴は checkpoint に入ります。設定するものはありません。DB の migration が 1 つあり、push の記録（`session_pushes`）に列を加えて index を作ります。履歴の大きいリポジトリを使う場合は、`worker.workspace.quotaMb` にその履歴の分の余裕を持たせます。上げている間、戻したとき、受け取ったコミットがリモートから消えたときに変わることは[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스)を参照してください。
+| 該当するインストール | 知っておくことと行うこと |
+| --- | --- |
+| values に Codex のイメージ、`codexSandbox`、`slack.inputHoldSec`、`config.aws.secretsManagerEndpointUrl` が残っている | 削除します。chart はもう読みません。 |
+| モデル呼び出しを bucket に移す | **bucket の `model-call-archive/` は、移した呼び出しの唯一のコピーです。** DB と bucket を別々にバックアップするなら、一緒にバックアップします。戻すときは [AWS S3 のインストール](/run-server/self-hosting/upgrade-compose#오래된-모델-호출을-옮기는-릴리스)と同じです。 |
+| 履歴の大きいリポジトリを使う | `worker.workspace.quotaMb` に、その履歴の分だけ余裕を持たせます。[戻す前に push します](/run-server/self-hosting/upgrade-compose#원격에-있는-이력을-checkpoint에-넣지-않는-릴리스)。 |
+| Slack でメッセージを削除したことがある、またはセッションを複製して使う | 上げた後は、[隠れて二度と開けないファイル](/run-server/self-hosting/upgrade-compose#지운-부탁의-파일을-가리는-릴리스)があります。必要なものは上げる前にダウンロードします。 |
+| ブロックしたアドレスと許可リクエストの API を読むプログラムがある | [変わった項目](/run-server/self-hosting/upgrade-compose#막힌-주소와-허용-요청의-api-칸이-바뀌는-릴리스)に合わせて直します。 |
+| 無効化したメンバーが付けた MCP 接続がある | ワークスペースとエージェントの接続は残るようになりました。[使わないものは切断します](/run-server/self-hosting/upgrade-compose#멤버가-나가도-워크스페이스와-에이전트의-mcp-연결이-남는-릴리스)。 |
+| 戻す | 拒否で止まっている会話に[先にメッセージを送ります](/run-server/self-hosting/upgrade-compose#거절하면-작업이-멈추는-릴리스)。サービスアカウントで接続した Google Drive は[先に解除します](/run-server/self-hosting/upgrade-compose#google-drive를-연결하고-한국어일본어-글꼴을-넣는-릴리스)。 |
 
 ### `v0.7.0` へ上げる前にすること [#v070으로-올리기-전에-할-일]
 
@@ -472,74 +449,13 @@ helm -n werft history werft   # the last line is deployed, with the APP VERSION 
 
 他の組織と共有するチャンネル、フォルダ未定のメモリ、ログとトレースで作ったアラートとダッシュボード、`.gitleaksignore` の行番号、古い招待リンクを確認します。[単一サーバーのアップグレードの同じ一覧](/run-server/self-hosting/upgrade-compose#v070으로-올린-뒤에-할-일)と同じです。
 
-### api が起動し直す間もターンが途切れないリリース [#api가-다시-뜨는-동안-턴이-끊기지-않는-릴리스]
-
-することはありません。api が起動し直す間に外へ出ようとしたリクエストを egress proxy が留めておき、後から送ります（[詳しい動作](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)）。新しい api Pod は、外部へのリクエストを判定できるようになってから、長くて 20 秒遅れて ready になります。今回の更新の間は、動いている egress proxy が `v0.6.21` なので、これまでと同じくターンが途切れることがあります。`v0.6.21` に戻せます。
-
-### 削除したエージェントのメモリを消すリリース [#삭제한-에이전트의-기억을-지우는-릴리스]
-
-以前にエージェントを削除したインストールだけが、上げる前に、残しておきたいメモリがあるかを確認します。ほかのインストールですることはありません。`v0.6.21` の次の版から、エージェントを削除すると、そのエージェントのメモリもすぐに完全に削除されます。以前に削除したエージェントの残ったメモリは、アップグレードのときに 1 回だけ削除され、元に戻せません。残しておきたいものがあれば、先にバックアップします。消えるファイルの数を見る方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#삭제한-에이전트의-기억을-지우는-릴리스)を参照してください。
-
-### 承認を待つ作業を始まった場所で呼ぶリリース [#승인을-기다리는-일을-시작된-자리에서-부르는-릴리스]
-
-`v0.7.0` から、承認や回答を待つ作業は始まった場所で人を呼びます。上げるときに必要な作業はありません。変わる点と戻し方は[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#승인을-기다리는-일을-시작된-자리에서-부르는-릴리스)を参照してください。
-
-### 古い形の招待リンクを受け付けないリリース [#옛-모양의-초대-링크를-받지-않는-릴리스]
-
-アドレスが `/invite/` で始まる古い形の招待リンクは開けなくなり、開いた人には新しい招待を依頼するよう案内が出る。コンソールが今作るリンク（`/invite#token=…`）はこれまでどおり開ける。古い形のリンクをまだ使っている場合は、上げたあとにコンソールの **メンバー・チーム** 画面でその招待を**取り消す**で取り消し、新しいリンクを作って送る。使っていなければ、することはない。データは変わらないため、`v0.6.21` に戻せる。
-
-### 秘密の値を一つのルールで探すリリース [#비밀-값을-찾는-규칙을-하나로-합치는-릴리스]
-
-伏せた場所を探すか `gitleaks` を呼ぶスクリプト、`.gitleaksignore` の `kubernetes-secret-yaml` の行があるインストールにだけ、することがあります。`v0.6.21` の次の版から、伏せた場所の表示と push を止めるルールが変わり、control-host イメージに `gitleaks` の実行ファイルはありません。`max_tokens` のような名前のワークフロー入力は伏せられなくなります。確認することは[単一サーバーのアップグレードの同じ節](/run-server/self-hosting/upgrade-compose#비밀-값을-찾는-규칙을-하나로-합치는-릴리스)にあります。chart の値は変わりません。
-
-### 他の組織と共有するチャンネルをスイッチで決めるリリース [#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스]
-
-`v0.7.0` から、他の組織と共有する Slack チャンネルで接続したツールとファイルのアップロードを使うには、上げた後にオンにする必要があります。これらのチャンネルで使わなければ、することはありません。どこで誰がオンにするかと、戻したときに変わることは[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스)を参照してください。
-
-### セッションが取得するパッケージを検査するリリース [#패키지를-검사해서-받는-릴리스]
-
-crates.io、Maven Central、npm、PyPI などの公開レジストリを許可アドレスで使っていた場合は、上げる前にそのエージェントの設定で「パッケージレジストリ」をオンにします。api の egress を自分で制限しているインストールは、`raw.githubusercontent.com` の `443` を開きます。ほかのインストールですることはありません。api が新しく取得するアドレス、上げている間に使えないツール、追加する表は[単一サーバーのアップグレードの同じ節](/run-server/self-hosting/upgrade-compose#패키지를-검사해서-받는-릴리스)を参照してください。一覧の取得先を変えるには `api.extraEnv.PACKAGE_ADVISORIES_URL` に書きます。
-
-### Claude Code のモニタリングデータを送れるリリース [#claude-code의-모니터링-자료를-보낼-수-있는-릴리스]
-
-`OTEL_` で始まる環境変数を API 接続やリポジトリの設定ファイルに置いたインストールだけが、上げる前に名前を変えます。ほかのインストールですることはありません。`v0.6.21` の次のリリースから、コンソールのモニタリング連携に **Claude Code** のカードが加わります。`OTEL_` で始まる環境変数名を使わないようにすることと、戻す前に確認することは、[単一サーバーのアップグレードの同じ節](/run-server/self-hosting/upgrade-compose#claude-code의-모니터링-자료를-보낼-수-있는-릴리스)と同じです。
-
-chart で変える値はありません。Claude Code のデータも、worker のログとトレースがすでに使っている経路で API に入ります。
-
-### セッションを新しいセッションで続けるリリース [#세션을-새-세션에서-이어-하는-릴리스]
-
-上げるときにすることはなく、`v0.6.21` に戻せます。戻している間に削除または整理した続きのセッションの文は、DB に残ります。詳しくは[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#세션을-새-세션에서-이어-하는-릴리스)を参照してください。
-
-### エージェントのメモリをフォルダに分けるリリース [#에이전트의-기억을-폴더로-나누는-릴리스]
-
-メモリをオンにしたエージェントがあれば、上げた後に管理者が **フォルダ未定のメモリ** を移します。なければ、することはありません。`v0.6.21` の次の版から、エージェントのメモリは誰が読めるかによってフォルダに分かれます。すでにあるメモリは削除も変更もせず、覚えた場所が 1 か所だと確認できるファイルだけをその場所のフォルダに入れて使います。変わることと、残ったファイルの数を見る方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#에이전트의-기억을-폴더로-나누는-릴리스)を参照してください。
-
-### 承認待ちの Slack アプリを DM で知らせるリリース [#승인할-slack-앱을-dm으로-알리는-릴리스]
-
-新しいバージョンが Slack の権限の追加を求めると、ワークスペースの Werft アプリが、承認できる人（管理者、エージェント管理者）に DM を 1 通送る。このリリースに上げるときに、以前のバージョンの権限をまだ承認していないアプリがあれば、その人たちに 1 回届く。届かないようにするには、上げる前にコンソールの **エージェント > Slack アプリの承認** で残りのアプリを承認する。Werft アプリをインストールしていないワークスペースと、Slack アカウントを連携していない人には届かない。`v0.6.21` に戻せる。戻してからもう一度上げても、同じ権限については再び届かない。
-
-### 外部接続の追跡番号を新しい形だけで読むリリース [#외부-접속-추적-번호를-새-모양으로만-읽는-릴리스]
-
-`v0.6.21` がすでに新しい形で書いているので、作業は不要。上げている間に動いていた attempt もそのまま続く。
-
-### API の古い名前と env 二つをなくすリリース [#api의-옛-이름과-env-두-개를-빼는-릴리스]
-
-エージェント API を呼ぶプログラムが、`v0.6.20` で変わった名前をまだ古い名前で読んでいる場合は、上げる前に直す。そのようなプログラムがなければ、することはない。応答から `active_release_id`、`previous_release_id`、`agent_release_id`、`release_id`、`active_release`、`releases`、`unreadable_releases`、`release`、`release_` で始まる項目がなくなり、新しい名前だけが残る。例外は receipt（`GET /v1/receipts/{receipt_id}`）の `result` で、`agent_release_id` がそのまま残る。`POST /v1/agents/{id}/releases` はなくなり、`POST /v1/agents/{id}/activate` は `settings_id` だけを受け取る。新しい名前は `v0.6.20` から使える。
-migrate Job は `TRACE_CONTENT_MODE` と `PACKAGES_MIN_RELEASE_AGE_DAYS` をもう移さない。前の版の migrate Job がすでにコンソールのセッションルールへ移している。どちらかが `config.limits` や `api.extraEnv` に残っていれば消す。Job のログの `Ignored removed settings: <名前>` に出るのは `PACKAGES_MIN_RELEASE_AGE_DAYS` だけだ。
-
-migrate Job は、もう使わない古いトークン予算の値を DB から削除する。`v0.6.21` もその値を読まないため、戻せる。
-
 ### migration の記録を 1 つのファイルにまとめたリリース [#migration-기록을-파일-하나로-합친-릴리스]
 
-`v0.6.21` より後の版の migrate Job は、`v0.6.21` まで上げた DB だけを受け付けます。**`v0.6.20` 以前からは先に `v0.6.21` へ上げます。** 飛ばすと Job は `Refusing to migrate, nothing was changed` を出して失敗し、DB と動いている release はそのままです。こうして拒否されたら、`helm rollback werft --namespace werft` で戻してから `v0.6.21` へ上げます。`v0.6.21` から上げたインストールは `v0.6.21` に戻せますが、この版で新しくインストールした DB では `v0.6.21` 以前の Pod が準備完了になりません。止まった理由ごとの対処は[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#migration-기록을-파일-하나로-합친-릴리스)を見てください。
+migrate Job は `v0.6.21` まで上げた DB だけを受け付けます。**`v0.6.20` 以前からは、先に `v0.6.21` へ上げます。** 飛ばすと Job が `Refusing to migrate, nothing was changed` を書いて失敗し、DB と動いていた release はそのままです。そのときは `helm rollback werft --namespace werft` で戻してから `v0.6.21` へ上げます。ほかの理由は[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#migration-기록을-파일-하나로-합친-릴리스)を見ます。
 
 ### 古い push 承認と Slack 連携の設定を整理するリリース [#옛-push-승인과-slack-연결-설정을-정리하는-릴리스]
 
-migrate Job が下の文で止まらなければ、上げるときにすることはない。以前、push のたびに人の承認を受けるよう設定したエージェントは、`v0.6.21` でも push が止まっていた。migrate Job はこの状態を **push 停止中**に移す。移しても push は止まったままになる。もう一度 push させるには、エージェントの **GitHub** タブで**停止を解除**を押す。
-
-migrate Job が `Slack session links still have no report mode` で止まった場合は、古い Slack 連携がまだ新しい設定に移っていない。`v0.6.21` を一度でも正常に起動していれば止まらない。古い Slack 連携と push の設定はまだ元のままだ。先に実行されたこの版のほかの migration は適用されたまま残ることがあるが、元に戻す必要はない。
-
-migrate Job はサーバーを置き換える前に動くので、`v0.6.21` の API はそのまま動いている。その API を再起動する。
+migrate Job が `Slack session links still have no report mode` で止まったら、`v0.6.21` の API を再起動します。サーバーを替える前なので、その API はまだ動いています。
 
 ```bash
 kubectl -n werft rollout restart deploy/werft-api
@@ -548,16 +464,41 @@ kubectl -n werft rollout status deploy/werft-api --timeout=600s
 
 API のログに `Summary session links moved` が残ったら上げ直す。
 
-`v0.6.21` に戻せる。移した設定はそのまま残る。
-
 ### モニタリング連携をコンソールへ移すリリース [#모니터링-연동을-콘솔로-옮기는-릴리스]
 
-NetworkPolicy を自分で作ったか、API の egress を自分で制限しているインストールだけが、上げる前に下の経路を開きます。ほかのインストールですることはありません。`v0.6.21` の次の版から、ログ・メトリクス・トレースの送信先はコンソールで決めます。環境変数でトレースを送っていたインストールに起きることと、戻すときに見ることは、[単一サーバーのアップグレードの該当の節](/run-server/self-hosting/upgrade-compose#모니터링-연동을-콘솔로-옮기는-릴리스)にあります。chart では次が変わります。
+NetworkPolicy を自分で作ったか、API の egress を自分で制限したインストールだけが、上げる前に次の経路を開きます。
 
-- API の受信ポート（`config.tracing.ingestPort`、既定 `4319`）は、API の内部 Service で常に開きます。公開 Service には、`api.extraEnv.TRACE_INGEST_URL` を書いたインストールにだけ残ります。
-- `TRACE_INGEST_URL` は chart がすべての役割に入れるので、書かなくてもかまいません。`api.extraEnv` に書くと、その値をすべての役割が使います。
-- slack、scheduler、reconciler から API のそのポートへの NetworkPolicy が加わります。自分で作ったポリシーを使う場合は、同じ経路を開きます。slack がコレクターへ出るための規則は消してかまいません。
-- コレクターへ出るのは API だけです。API の egress を自分で制限している場合は、コレクターのアドレスとポートを開きます。
+- slack、scheduler、reconciler から API の受信ポート（`config.tracing.ingestPort`、既定 `4319`）への経路を開きます。slack がコレクターへ出ていたルールは削除してかまいません。
+- コレクターへ出ていくのは API だけになりました。API からコレクターのアドレスとポートへの経路を開きます。
+- `TRACE_INGEST_URL` は chart がすべての役割に入れるので、書きません。`api.extraEnv` に書いたインストールでは、公開 Service にも受信ポートが残ります。
+
+<a id="api가-다시-뜨는-동안-턴이-끊기지-않는-릴리스" />
+<a id="삭제한-에이전트의-기억을-지우는-릴리스" />
+<a id="승인을-기다리는-일을-시작된-자리에서-부르는-릴리스" />
+<a id="옛-모양의-초대-링크를-받지-않는-릴리스" />
+<a id="비밀-값을-찾는-규칙을-하나로-합치는-릴리스" />
+<a id="다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스" />
+<a id="패키지를-검사해서-받는-릴리스" />
+<a id="claude-code의-모니터링-자료를-보낼-수-있는-릴리스" />
+<a id="세션을-새-세션에서-이어-하는-릴리스" />
+<a id="에이전트의-기억을-폴더로-나누는-릴리스" />
+<a id="승인할-slack-앱을-dm으로-알리는-릴리스" />
+<a id="외부-접속-추적-번호를-새-모양으로만-읽는-릴리스" />
+<a id="api의-옛-이름과-env-두-개를-빼는-릴리스" />
+### `v0.7.0` のほかの変更 [#v070의-그-밖의-변경]
+
+| 該当するインストール | 知っておくことと行うこと |
+| --- | --- |
+| すべてのインストール | 今回上げる間は、動いている egress proxy が `v0.6.21` なので、実行中のターンが途切れることがあります。 |
+| 以前エージェントを削除した | **残ったメモリは上げるときに消え、元に戻せません。** [上げる前に確認してバックアップします](/run-server/self-hosting/upgrade-compose#삭제한-에이전트의-기억을-지우는-릴리스)。 |
+| 公開パッケージレジストリを許可アドレスとして使う | そのエージェントの設定で[「パッケージレジストリ」をオンにします](/run-server/self-hosting/upgrade-compose#패키지를-검사해서-받는-릴리스)。悪性パッケージの一覧を受け取るアドレスを変えるには、`api.extraEnv.PACKAGE_ADVISORIES_URL` に書きます。 |
+| メモリをオンにしたエージェントがある | 上げた後に[フォルダ未定のメモリを移します](/run-server/self-hosting/upgrade-compose#에이전트의-기억을-폴더로-나누는-릴리스)。 |
+| 他の組織と共有する Slack チャンネルでツールやファイルを使う | 上げた後に[オンにします](/run-server/self-hosting/upgrade-compose#다른-조직과-함께-쓰는-채널을-스위치로-정하는-릴리스)。 |
+| アドレスが `/invite/` で始まる招待リンクを使う | 上げた後に[新しいリンクを作って送ります](/run-server/self-hosting/upgrade-compose#옛-모양의-초대-링크를-받지-않는-릴리스)。 |
+| 伏せた場所を探すスクリプト、`gitleaks` を呼ぶスクリプト、`OTEL_` の環境変数がある | [スクリプト](/run-server/self-hosting/upgrade-compose#비밀-값을-찾는-규칙을-하나로-합치는-릴리스)と[変数の名前](/run-server/self-hosting/upgrade-compose#claude-code의-모니터링-자료를-보낼-수-있는-릴리스)を直します。 |
+| エージェント API を古い名前で読むプログラムがある | [新しい名前](/run-server/self-hosting/upgrade-compose#api의-옛-이름과-env-두-개를-빼는-릴리스)に直します。 |
+| `config.limits` や `api.extraEnv` に `TRACE_CONTENT_MODE`、`PACKAGES_MIN_RELEASE_AGE_DAYS` が残っている | 削除します。もう読みません。 |
+| `v0.6.21` に戻す | 戻している間に[続きのセッション](/run-server/self-hosting/upgrade-compose#세션을-새-세션에서-이어-하는-릴리스)を削除すると、引き継いだ文が DB に残ります。 |
 
 <a id="v0620-migration" />
 <a id="slack-기능과-api가-바뀌는-릴리스" />
@@ -587,44 +528,13 @@ NetworkPolicy を自分で作ったか、API の egress を自分で制限して
 <a id="예산을-정하지-않은-에이전트가-멈추는-릴리스" />
 <a id="감사-기록을-지우지-않는-릴리스" />
 <a id="대화-런타임이-기본으로-켜지는-릴리스" />
-
 ### `v0.6.21` より前の版から上げるとき [#v0621보다-옛-판에서-올릴-때]
 
 `v0.6.21` より古い版は、まず `v0.6.21` へ上げる。手順は [`v0.6.21` 時点の文書](https://github.com/JeongJaeSoon/werft/blob/v0.6.21/apps/docs/content/docs/run-server/self-hosting/upgrade-kubernetes.ja.mdx) にある。
 
-### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
-
-既定（`scheduler.workerDisruptionBudget.enabled: false`）では chart は worker 用の PodDisruptionBudget を作らないため、`kubectl drain` は worker Pod を退避させ（コントローラのない Pod なので、値にかかわらず `--force` が必要です）、実行中の turn は上の表のとおり最新 checkpoint から再開します。実行中の turn を途切れさせたくないときは値を `true` にします。chart が、worker Pod を一つも退避させない PodDisruptionBudget を一つ追加します。
-
-worker Pod は Deployment のようなコントローラを持たない Pod です。このような Pod の PodDisruptionBudget には整数の `minAvailable` しか使えないため、有効にすると退避がすべて止まります（「同時に N 個まで」は指定できません）。有効にしたあとは次のとおりです。
-
-- `kubectl drain` は `--force` がないと、コントローラのない Pod の手前で何も退避させずに止まります。これは値が無効のときも同じです。有効にして変わるのは、`--force` を付けても PDB が退避を止め、worker Pod がそのノードの worker が自ら終了するまで残ることです。
-- PDB の `disruptionsAllowed` は常に 0 なので、有効にしている間は、一部のクラスタ警告（PDB が退避を止めているという警告）が鳴り続けることがあります。
-- `kubectl drain --disable-eviction` と `kubectl delete pod` はこの保護を迂回し、実行中の turn が途切れます。
-- 待ち時間に期限を設けたマネージドノードアップグレードは、期限後に強制退避します。そのとき実行中の turn は、値が無効のときと同じく途切れます。
-
-ノードを空にする前の手順:
-
-1. `kubectl cordon <node>` でノードを塞ぎます。新しい worker Pod は別のノードに置かれます。
-2. そのノードの worker が終了するのを待ちます。`kubectl get pods -l app.kubernetes.io/component=worker --field-selector spec.nodeName=<node>` で確認します。待機中の worker は待機時間を過ぎると終了し、実行中の turn は終わって待機状態になってから待機時間を過ぎると終了します。バックグラウンドコマンドを待つ worker は最長で約 32 分残ります。
-3. 残った worker Pod を `kubectl delete pod <Pod>` で削除します。削除した Pod の session は最新 checkpoint から新しい Pod が再開します。
-4. `kubectl drain <node> --force --ignore-daemonsets` で残りを空にします。
-
-Cluster Autoscaler・Karpenter の縮小は、この値にかかわらず worker があるノードに手を付けません。ノード障害や spot 回収は退避ではないため、値が `true` でも worker は終了します。
-
-### spot ノードに worker を置く [#spot-노드에-worker-두기]
-
-worker は終了シグナル（SIGTERM）を受け取ると、実行中の turn を次のツールの手前で止め、checkpoint を保存してから終了します。その turn は `interrupted`（`worker_drained`）で終わり、同じ持ち主の新しい `queued` turn が別の Pod でその checkpoint から人を介さず続けます（[サーバーが停止するとき](/sessions/lifecycle)）。spot ノードでもこの経路をとるには、回収予告が SIGTERM として worker に届く必要があります。
-
-- **予告を終了シグナルに変えるクラスタツールが必要です。** 例: AWS Node Termination Handler、Karpenter の中断処理、GKE の graceful node shutdown。Werft はクラウドの回収予告を自分では聞きません。こうしたツールがなければノードはシグナルなしに消えたのと同じで、実行中の turn は `worker_gone` となり最新 checkpoint から再開します（外に届いた痕跡がなければ自らやり直します）。
-- **予告時間内に止まって保存する必要があります。** worker はシグナルを受け取るとすぐ停止を求めますが、ノードは worker の終了猶予（120 秒）にかかわらず予告時間が過ぎると消えます。予告時間はクラウドによって異なります（AWS は 2 分、Google Cloud は約 30 秒）。その間に次のツールが来ないか保存が終わらなければ、上のとおり途切れます。
-- **退避防止の値（`scheduler.workerDisruptionBudget.enabled`）は回収を防ぎません。** ツールが eviction でノードを空にするとき、値が `true` なら PDB が worker Pod の退避を止めるため、worker はノードが消えるまで SIGTERM を受け取れず途切れます。spot ノードに worker を置くときは、この値をオフ（既定）のままにします。Pod の縮小防止の印（`safe-to-evict: "false"`、`karpenter.sh/do-not-disrupt: "true"`）も縮小を止めるだけで、回収は止めません。
-- **止まらない turn があります。** ツールを呼ばない turn、background task がある turn、checkpoint を残せない turn は止まらず、猶予内に自ら終わらなければ `worker_gone` になります。
-- **止まった後の保存が失敗すると**、worker は終了前にもう一度保存を試みます。それも失敗すると、そのターンは上の途切れたターン（`worker_gone`）となり、引き継ぐターンは作られません。最後に保存した後の変更は残らないことがあります。
-
 ## worker namespace の移動 [#worker-namespace-옮기기]
 
-worker namespace を置く前に設置した release は、アップグレードしても worker を release namespace に置きます。ただしそのアップグレードで scheduler Deployment に worker namespace の値（`EXECUTION_K8S_NAMESPACE`）が加わり、scheduler Pod が一度再起動します。専用の namespace に移すには、値を一つ決めてアップグレードします（[worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)）。
+worker namespace ができる前にインストールした release は、アップグレードしても worker を release namespace に置きます。別の namespace に移すには、値を 1 つ決めてアップグレードします。準備するものと、分けないときのリスクは [Kubernetes 設置の手順 4](/run-server/self-hosting/kubernetes#4-설치와-rollout)にあります。
 
 ```yaml
 worker:
@@ -675,12 +585,14 @@ fi
 
 3. Job ログの `verdict`、既存セッション再開と checkpoint context、メトリクス規則（[指標収集](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)）を確認し、開いていたコンソールタブを再読み込みします。
 
-worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、`cut_turn_retry_since` の時刻より後に始まったターンだけです。値がなければ再試行は行われません。この時刻は `helm upgrade` のたびに hook Job `werft-cut-turn-retry-since` が書きます。Job は api、reconciler、egress-proxy と、有効にした scheduler・slack・metrics の Deployment の rollout がすべて終わり、古い Pod の `terminationGracePeriodSeconds` が過ぎてから書きます。空のデータベースへの最初のインストールでは待つべき古い Pod がないため、rollout が終わるとすぐに書きます。`cutTurnRetrySince.waitSeconds`(既定 120 秒。この値と一番長い猶予である egress proxy の 140 秒の合計が、`helm` の `--timeout`(既定 5 分)より小さい必要があります)のうちに rollout が終わらなければ何も書かずに `Cut-off turns are not run again by themselves yet` のログを一行残し、upgrade はそのまま成功します。ログ行の `pending` に終わっていない Deployment の名前が載ります。この場合は rollout が終わった後にコマンドを手で実行します。実行する前に、control-host の Deployment だけでなく egress-proxy の Deployment の rollout も終わったか確かめます。
+4. 途切れたターンの再試行の時刻が記録されたかを見ます。この時刻より後に始まったターンだけが、worker が消えても[自動で再実行されます](/sessions/lifecycle)。`helm upgrade` のたびに、Job `werft-cut-turn-retry-since` が rollout の後に記録します。ログに `Cut-off turns are not run again by themselves yet` があれば、記録できていません。`pending` に出た Deployment と egress-proxy の rollout がすべて終わってから、次の 2 番目のコマンドで記録します。
 
 ```bash
 kubectl -n werft logs job/werft-cut-turn-retry-since
 kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
 ```
+
+Job が待つ時間は `cutTurnRetrySince.waitSeconds`（既定 120 秒）で変えます。これに egress proxy の猶予 140 秒を足した値が、`helm` の `--timeout` より小さくなければなりません。
 
 ## よくある問題 [#자주-막히는-곳]
 
@@ -695,9 +607,11 @@ helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
 
-`<revision>` には、`helm history` で `APP VERSION` が戻す先の版（例: `v0.6.18`）で、`STATUS` が `superseded` の revision のうち最後のものを入れます。すぐ前の revision は選びません。上の手順どおりにアップグレードすると、egress proxy、制御系、worker を順に入れ替え、新しい版の revision が 3 つできます。すぐ前のものは制御系がすでに新しい版なので、そこへ戻しても元に戻りません。手順 `3` の `upgrade-check.ts` も、この revision の値で実行します。
+`<revision>` には、`helm history` で `APP VERSION` が戻る版（例: `v0.6.18`）で、`STATUS` が `superseded` の revision のうち最後のものを入れます。**すぐ前の revision は選びません。** 上げるときに新しい版の revision が 3 つできるため、そこへ戻っても元の版になりません。
 
-ロールバックでは migrate hook が走らず DB は新 schema のまま残ります。[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限と手順 `3` の手動 `upgrade-check.ts` 結果を確認した後にのみ戻してください。エージェントがほかのチャンネルを一度でも読んだ後(会話でも見回りでも)は、`v0.6.18` より前の版に戻さないでください。ロールフォワードを優先します。
+- 戻す前に[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限を確認し、手順 `3` の `upgrade-check.ts` をこの revision の値で直接実行します。ロールバックは検査も migrate も行わず、DB は新しい schema のまま残ります。
+- エージェントがほかのチャンネルを 1 度でも読んだ後は、`v0.6.18` より前の版に戻しません。
+- 新しい版で直せるなら、戻さずに直して上げます。
 
 ## 旧 worker イメージの削除 [#옛-worker-이미지-지우기]
 

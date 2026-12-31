@@ -1,24 +1,24 @@
 ---
 title: "API 키"
-description: 개인 키와 에이전트 키를 발급·폐기하고, scope별 동작과 승인 제약을 적용합니다.
+description: "개인 키와 에이전트 키를 골라 만들고 폐기하며, scope와 최대 수명을 정한다."
 ---
 
-이 문서에서는 HTTP API 개발자와 오너가 API 키 발급·조회·폐기 절차를 따르고, 개인 키·에이전트 키의 차이와 scope 제약을 적용하는 방법을 설명한다.
-
-API 키는 `/v1` 세션 API를 부르는 Bearer 토큰(`Authorization: Bearer <key>`)이다. 에이전트·멤버·키 관리 같은 관리 API는 API 키로 부를 수 없고(`403`) 웹 로그인 쿠키로만 부른다.
+API 키는 `/v1` 세션 API를 부르는 Bearer 토큰이다. **내 계정 › 개인 API 키**에서 만들고, 비밀값은 만든 직후 한 번만 보인다. 에이전트, 멤버, 키를 관리하는 API는 키로 부를 수 없고 웹에 로그인한 사람만 쓴다.
 
 ## 키 종류와 범위
-
-키 종류는 **개인 키**(`personal`)와 **에이전트 키**(`agent` + `agent_id`) 두 가지다. 워크스페이스 전체에 닿는 키는 없으며, `agent_id` 없이 `kind: "agent"`를 보내면 `400 BAD_REQUEST`다.
 
 | 종류 | 발급 주체 | 접근 범위 |
 | --- | --- | --- |
 | 개인 키 (`personal`) | 모든 멤버(본인용) | 발급자의 현재 기본 역할과 키 scope의 교집합. 발급자에게 [할당된 거부](/roles-and-permissions#assignable)도 적용되고 할당된 허용은 적용되지 않는다 |
 | 에이전트 키 (`agent`) | 워크스페이스 오너, 해당 에이전트 관리자 | 지정한 에이전트의 세션만 |
 
-API 키로 부를 수 있는 것은 키 확인(`GET /v1`, `/v1/auth/me`), 쓸 수 있는 에이전트 찾기(`GET /v1/usable-agents`), 세션의 시작·상태·메시지·turn·이벤트·대기 중인 요청·비용·결과 파일, 세션 제어(`interrupt`·`pause`·`resume`·`restart`·`close`·`terminate`)와 복구 결정, push 기록과 PR, receipt다. 다만 읽을 수 없는 receipt는 없는 것과 똑같이 `404 NOT_FOUND`다. 에이전트 설정을 바꾼 receipt는 개인 키로도 읽을 수 없으니 웹 콘솔에 로그인해 읽고, 에이전트 키는 자기 에이전트의 세션에 관한 receipt만 읽는다. 세션 목록(`GET /v1/sessions`)은 개인 키만 부른다. 그 밖의 경로는 `403 FORBIDDEN`(`reason_code: web_session_required`)이다.
+- 개인 키는 만든 사람으로 동작한다. 그 사람이 비활성화되면 다음 요청부터 `401`이다.
+- 에이전트 키는 만든 사람이 떠나도 계속 동작한다.
+- 세션 목록(`GET /v1/sessions`)은 개인 키로만 읽는다.
 
-개인 키는 발급한 사람으로 동작하며, 발급자가 비활성화되면 `401`로 중단된다. 에이전트 키는 키 자체로 동작해 발급자가 떠나도 계속 유효하다.
+<a id="personal-keys" />
+
+멤버가 웹에서 만든 세션을 API에서도 같은 목록으로 보려면 그 멤버가 본인의 개인 key를 쓴다.
 
 | scope | 허용 작업 |
 | --- | --- |
@@ -28,66 +28,40 @@ API 키로 부를 수 있는 것은 키 확인(`GET /v1`, `/v1/auth/me`), 쓸 �
 | `sessions:approve` | PR 열기·코멘트(권한 요청·질문 답변은 워크스페이스 키 불가) |
 | `sessions:recover` | 복구 결정(`write`·`control`에 미포함) |
 
-필요한 scope가 없으면 본문을 읽기 전에 `403 FORBIDDEN`이 돌아온다. 개인 키·에이전트 키 모두 `sessions:approve`를 넣어 발급할 수 있지만, 권한 요청과 질문에 답하면 `403 FORBIDDEN`(`reason_code: web_session_required`)으로 거절된다. 답변은 웹 콘솔·Slack에 로그인한 사람만 가능하다. PR은 `sessions:write`(세션 생성 키)나 별도의 `sessions:read`·`sessions:approve` 키(공유 범위 내)로 열 수 있다([도구 권한과 승인](/agents/permissions)). 개인 키로는 키를 만든 사람이 웹에서 쓸 수 있는 PR만 쓴다. 만든 사람이 지금 게스트이거나 멤버인지 확인할 수 없으면 멤버의 작업인 세션의 PR은 `403 FORBIDDEN`(`reason_code: member_approval_only`)으로 거절된다.
+어떤 키로도 권한 요청과 질문에는 답할 수 없다(`403`, `web_session_required`). 웹이나 Slack에서 사람이 답한다.
 
-선택 필드 `name`은 앞뒤 공백 제외 1~64자(미지정 시 `null`), key의 만료는 발급할 때 정해진다. `expires_at`을 비우면 지금부터 90일 뒤에 만료되고, 더 뒤의 날짜는 그 종류 key의 최대 수명(오너가 바꾸지 않았으면 365일)까지 받는다. 최대 수명을 넘는 날짜는 `400 BAD_REQUEST`이고 `details.reason_code: expires_beyond_max`와 최대 날수(`details.max_days`)가 실린다. 웹 콘솔의 **새 에이전트 키** 화면은 만료일을 90일 뒤로 채워 두며, 비워도 같은 90일이다. 오너가 그 종류를 제한 없음으로 둔 설치에서만 `expires_at` 없이 발급한 key가 폐기할 때까지 유효하다([로그인과 키의 최대 수명](#credential-lifetimes)). 최대 수명을 바꾸면 그 뒤에 발급하는 key부터 듣고, 이미 있는 key의 만료는 그대로다. 만료 없는 key는 오너가 최대 수명을 적용한 때에만 그때부터 30일 뒤 만료를 받는다. **조직 API 키**(Terraform·CI·SCIM용)는 아직 발급할 수 없어 오너 화면에 **아직 만들 수 없습니다**로 표시되며, 제공 시 만료일이 필수다.
+PR은 세션을 만든 키의 `sessions:write`나, 공유 범위 안에 있는 다른 키의 `sessions:read`와 `sessions:approve`로 연다. 개인 키로는 만든 사람이 웹에서 쓸 수 있는 PR만 쓴다. 만든 사람이 게스트이거나 멤버인지 확인할 수 없으면 멤버의 작업인 세션의 PR은 거절된다(`member_approval_only`).
 
-<a id="personal-keys" />
+## 1. API 키 발급하기 [#issue-an-api-key]
 
-멤버가 웹에서 만든 세션을 API에서도 같은 목록으로 보려면 그 멤버가 본인의 개인 key를 쓴다.
+키는 이렇게 발급한다.
 
-- 개인 key는 key의 scope와 만든 사람의 지금 역할이 허용하는 scope의 교집합만 갖는다. 그 사람의 계정이나 membership이 비활성이 되면 다음 요청부터 `401`이다.
-- API key는 scope와 관계없이 관리 동작(멤버 관리, 얼린 세션 처리, key 발급)을 하지 못한다(`403`). 관리 동작은 사람의 로그인 세션으로 한다.
-- 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(`403`, `reason_code: web_session_required`). 웹에 로그인한 사람이나 연결된 Slack 사용자가 답한다.
-
-## 1. API 키 발급하기
-
-웹 콘솔의 **내 계정 › 개인 API 키**에서 API 키를 발급한다. API 키의 비밀값(`secret`)은 발급 직후 한 번만 보이므로 복사해 변수에 담고 출력하지 않는다. 발급자의 권한을 넘는 scope를 요청하면 `403 SCOPE_NOT_GRANTABLE`이다. 에이전트 키는 웹 콘솔이나 `POST /v1/api-keys`로 발급하며 세션을 돌리려면 `sessions:read`·`sessions:write`·`sessions:control`을 넣는다. 남의 개인 키를 대신 발급하는 길은 없다.
-
-새로 발급하는 키는 `werft_`로 시작한다. 전에 발급한 `csp_` 키도 만료되거나 폐기될 때까지 그대로 쓸 수 있다.
+1. **내 계정 › 개인 API 키**에서 만든다. 에이전트 키는 오너나 그 에이전트의 관리자가 콘솔이나 `POST /v1/api-keys`로 만든다.
+2. 할 일에 필요한 scope만 고른다. 세션을 돌리려면 `sessions:read`, `sessions:write`, `sessions:control`이 필요하다.
+3. 만료일을 정한다. 비우면 90일 뒤에 끝나고, [최대 수명](#credential-lifetimes)까지 늘릴 수 있다.
+4. 비밀값을 복사해 변수에 담고 확인한다. 로그와 브라우저 코드에 남기지 않고, 로컬 시험 서버가 아니면 `https://` 주소로만 보낸다.
 
 ```bash
 # MY_KEY에는 화면에서 복사한 비밀값을 담아 둔다
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
 
-scope는 작업에 필요한 범위로 줄이고, 비밀값은 공개 로그에 남기지 않는다. 운영자가 서버에서 key를 내는 명령은 없다.
+키의 종류와 scope는 [`GET /v1/auth/me`](/reference/http-api/auth/getAuthMe)로 본다. 자기 권한을 넘는 scope를 고르면 `403 SCOPE_NOT_GRANTABLE`, 최대 수명을 넘는 만료일은 `400`(`expires_beyond_max`)이다. 전에 만든 `csp_` 키도 만료되거나 폐기될 때까지 쓸 수 있다.
 
 ## 2. 목록 확인과 폐기하기
 
-`GET /v1/api-keys`는 본인 개인 키와 자신이 관리하는 에이전트 키만 돌려주며 비밀값은 빠진다. `last_used_at`은 마지막 인증 시각으로 키마다 1분에 최대 한 번 기록되며(같은 키로 세션 쓰기 중이면 다음 사용에 기록, 기록 없으면 `null`), `created_by_user`는 발급자 ID와 현재 표시 이름(퇴사·비활성화 후에도 유지)이다. `lifetime_applied_at`은 오너가 최대 수명을 적용해 만료 없던 그 key에 지금의 `expires_at`을 준 시각이고, 그 밖의 key는 `null`이다.
-
-```bash
-# 내 계정 › 개인 API 키에서 폐기한 뒤 같은 키로 다시 부른다
-curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
-```
-
-`DELETE /v1/api-keys/{id}`로 폐기한 키는 다음 요청부터 `401`이다. 이미 폐기된 키를 다시 폐기하면 변경 없이 `receipt_id: null`이 돌아온다.
-
-에이전트의 담당 팀을 바꾸면 남기기로 고르지 않은 에이전트 키는 폐기된다([담당 팀을 바꾸면](/agents/managers#change-team)).
-
-개인 키는 워크스페이스 오너도 폐기할 수 있다([멤버의 개인 API 키 폐기](/members#구성원의-개인-api-키-폐기)). 그렇게 폐기된 키는 본인 목록에 `revoked_by_other.reason`(오너가 적은 까닭)이 함께 온다. 키 주인의 콘솔에는 14일 동안 안내 띠가 보이고, [Werft 알림 앱](/integrations/slack#werft-app)을 설치한 워크스페이스에서 Slack 계정을 연결했으면 Slack DM도 한 번 간다.
-
 <a id="revocation-contacts" />
 
-사용자에게 key를 폐기할 연락 경로를 전달한다. 개인 key는 만든 사람이 **내 계정 › 개인 API 키**에서 폐기하고, 에이전트 key는 오너나 그 에이전트의 관리자가 폐기한다. 개인 key를 만든 사람이 폐기할 수 없으면 오너가 [그 key만 폐기](/members)하거나 그 멤버를 비활성화한다([멤버 내보내기](/members#offboarding)).
+폐기한 키는 다음 요청부터 `401`이다. 되살릴 수 없으니 필요하면 새로 만든다.
 
-잘못 발급한 key는 폐기하고 올바른 scope로 새 key를 만든다.
+- **개인 키**: 만든 사람이 **내 계정 › 개인 API 키**에서 폐기한다. 오너도 [멤버의 키를 폐기](/members#revoke-personal-key)할 수 있고, 그 까닭이 키 주인에게 보인다.
+- **에이전트 API 키**: 오너나 그 에이전트의 관리자가 폐기한다. [담당 팀을 바꾸면](/agents/managers#change-team) 남기기로 고르지 않은 키는 폐기된다.
 
-## 3. HTTP API로 키 확인하기
-
-키는 `Authorization: Bearer` 헤더로 보낸다. 브라우저 코드에 넣지 않고, 로컬 시험 서버가 아니면 `https://` 주소로만 보낸다. 아래 두 요청은 `sessions:read`가 있는 키로 부른다.
-
-```bash
-curl -sS "$API/v1/auth/me" -H "Authorization: Bearer $KEY" | jq -c '{kind: .principal.kind, scopes}'
-curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
-```
-
-레퍼런스: [`GET /v1/auth/me`](/reference/http-api/auth/getAuthMe), [`GET /v1`](/reference/http-api/auth/getApiRoot)
+API로는 `GET /v1/api-keys`로 목록과 마지막으로 쓴 때(`last_used_at`)를 보고, `DELETE /v1/api-keys/{id}`로 폐기한다. 이 두 요청은 로그인 쿠키로 보낸다.
 
 ## 로그인과 키의 최대 수명 [#credential-lifetimes]
 
-설치에는 로그인과 API key 종류마다 날수로 된 최대 수명이 있다. 오너가 콘솔 화면에서만 읽고 바꾼다. API key나 스크립트로는 할 수 없다(`403`). 환경 변수로는 정하지 않는다. **설정 > 조직 설정 > 로그인**의 **로그인·API 키 유효 기간**에서 종류마다 날수를 고치고, 그 아래 **이미 있는 키에도 적용**에서 만료 없는 key를 옮긴다. 오너의 key 목록에는 만료가 없거나, 오늘 발급한 key가 받을 수 있는 날보다 만료가 먼 key에 **유효 기간 초과** 표시가 붙는다. 멤버에게는 붙지 않는다.
+오너가 **워크스페이스 설정 > 관리 > 로그인**의 **로그인·API 키 유효 기간**에서 정한다.
 
 | 종류 | 필드 | 기본값 | 넣을 수 있는 값 |
 | --- | --- | --- | --- |
@@ -95,14 +69,13 @@ curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 | 개인 key | `personal_key_max_days` | 365 | 1~365, 또는 `null` |
 | 에이전트 key | `agent_key_max_days` | 365 | 1~365, 또는 `null` |
 
-- **로그인.** 14일 동안 쓰지 않으면 끝나는 것은 그대로다. 여기에 더해, 얼마나 쓰든 로그인한 때부터 센 최대 수명에 이르면 끝난다. 그 사람은 다시 로그인하고, 그동안 에이전트 세션은 서버에서 계속 돈다. 최대 수명은 요청마다 읽으므로 값을 낮추면 바로 듣고, 이미 그보다 오래된 로그인은 다음 요청에서 다시 로그인한다.
-- **key.** 최대 수명은 key를 발급할 때 찍는다. 만료 없이 발급한 key는 90일을, 최대 수명이 더 짧으면 그 값을 받고, 최대 수명보다 긴 만료는 거절한다(`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). 이미 있는 key는 최대 수명을 바꿔도 달라지지 않는다. 만료가 있든 없든 같다.
-- **제한 없음.** `null`이면 그 종류에는 따로 끝이 없다. 로그인은 쓰는 동안 계속 밀리고, 만료 없이 발급한 key는 폐기할 때까지 산다.
-- **receipt.** 바꿀 때마다 모든 종류의 앞 값과 뒤 값을 담은 `set_credential_lifetimes` receipt가 남는다.
-- **만료 없는 key에 적용.** 만료 없는 key는 오너가 적용할 때만 만료를 받는다. 오너는 먼저 **이미 있는 키에도 적용**에서 옮길 key의 종류별 수와 그중 가장 최근에 쓴 때를 본다. 적용하면 그 워크스페이스에서 폐기되지 않고 만료가 없는 개인·에이전트 key가 그때부터 30일 뒤 만료를 받으므로, 그날 끊기는 key는 없다. 이미 있는 key에 적용하면 종류의 최대 수명과 상관없이 30일 유예를 준다. 새로 발급하는 key는 최대 수명을 따른다. 제한 없음인 종류, 만료가 이미 있는 key(아무리 먼 날짜라도)는 그대로다. 옮긴 key에는 `lifetime_applied_at`이 남고, 그 key를 보는 사람(개인 key는 발급한 사람, 에이전트 key는 그 에이전트의 관리자와 오너)의 key 목록(`GET /v1/api-keys`)에 실린다. Slack이나 메일 같은 알림은 따로 보내지 않는다. 옮긴 key가 있으면 종류별 수와 그 만료를 담은 `apply_credential_lifetimes` receipt가 남고, 없으면 아무것도 쓰지 않는다. 이 두 화면은 로그인한 오너만 쓸 수 있다(API key·스크립트는 `403`).
-- **로그인 최대 수명이 막는 것.** 비밀번호 로그인을 닫은 설치(`emergency_only`)에서는 다시 로그인할 때가 사내 SSO에 그 사람의 계정이 아직 있는지 묻는 때다. 비밀번호가 열려 있으면 SSO에서 빠진 사람도 비밀번호로 다시 들어올 수 있으므로 멤버를 비활성화한다([멤버 내보내기](/members#offboarding)).
+- **로그인**: 14일 동안 쓰지 않거나 최대 수명에 이르면 끝난다. 값을 낮추면 바로 적용되어, 그보다 오래된 로그인은 다시 로그인해야 한다. 그동안에도 에이전트의 일은 계속된다.
+- **키**: 바꾼 뒤에 만드는 키부터 적용된다. 이미 있는 키의 만료는 그대로다.
+- **만료 없는 키**: 오너가 **이미 있는 키에도 적용**을 하면 30일 뒤에 끝난다. 제한 없음으로 둔 종류는 그대로다. Slack이나 메일로 알리지 않으니 키를 쓰는 사람에게 미리 말한다.
 
-## 다음 단계
+비밀번호 로그인이 열려 있으면 사내 SSO에서 빠진 사람도 비밀번호로 다시 들어올 수 있다. 떠난 사람은 [비활성화](/members#offboarding)한다.
 
+## 다음에 읽을 곳
+
+- [API 가이드](/reference/api-guide)
 - [API로 첫 세션까지](/getting-started/quickstart)
-- [관측 (OTel)](/run-server/self-hosting/observability)

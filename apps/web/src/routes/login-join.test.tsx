@@ -58,7 +58,7 @@ const writes = <C extends { readonly method: string }>(calls: readonly C[]) =>
   calls.filter((call) => call.method !== "GET");
 
 const who = async () =>
-  (await screen.findByRole("heading", { name: "누가 들어오나" })).closest(
+  (await screen.findByRole("heading", { name: "가입 방식" })).closest(
     "section",
   ) as HTMLElement;
 const invitedOnly = async () =>
@@ -93,7 +93,7 @@ describe("누가 들어오나의 값", () => {
   });
 });
 
-describe("누가 들어오나", () => {
+describe("가입 방식", () => {
   test("끄면 바로 저장하고, 화면이 읽은 모든 서비스를 그 revision과 함께 보낸다", async () => {
     let providers = [
       service("Acme", { revision: 3 }),
@@ -142,7 +142,7 @@ describe("누가 들어오나", () => {
       "초대 없이 들어올 수 있는 곳: Acme. 초대가 필요한 곳: Google.",
     );
     expect(within(area).queryByRole("switch") === null).toBe(true);
-    within(area).getByRole("button", { name: "초대 없이도" });
+    within(area).getByRole("button", { name: "초대 없이 가입" });
     expect(writes(api.calls)).toHaveLength(0);
 
     const user = await setupUser();

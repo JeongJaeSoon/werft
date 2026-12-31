@@ -156,7 +156,7 @@ export function AllowedAddresses({ agentId }: { readonly agentId: string }) {
       {items.length + withSecret.length + cut.length === 0 ? (
         <EmptyState framed size="sm" title={t("agentEgress.allowed.empty")} />
       ) : (
-        <TableContainer label={title} framed>
+        <TableContainer label={title}>
           <Table aria-label={title} stackOnPhone>
             <TableHeader>
               <TableRow>

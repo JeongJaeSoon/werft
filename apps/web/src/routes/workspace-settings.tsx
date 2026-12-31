@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { WebFetchPreflightResponse } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -6,6 +7,7 @@ import {
   Code,
   CopyButton,
   Page,
+  RowAction,
   SettingRow,
   SettingsSection,
   Switch,
@@ -54,12 +56,12 @@ export function WorkspaceSettingsScreen() {
   });
   if (!manages)
     return (
-      <Page title={t("workspace.general")}>
+      <Page title={t("menu.general")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
   return (
-    <Page title={t("workspace.general")}>
+    <Page title={t("menu.general")}>
       <SectionNavLayout
         label={t("workspace.sections")}
         groups={[
@@ -89,6 +91,7 @@ function Basics() {
   const workspace = useMe()?.workspace;
   const shownId = useRef<HTMLElement>(null);
   const [refused, setRefused] = useState(false);
+  const transfers = useHasPermission("installation.settings.manage");
   return (
     <SettingsSection
       {...sectionTarget("basics")}
@@ -131,6 +134,20 @@ function Basics() {
               </>
             }
           />
+          {transfers ? (
+            <SettingRow
+              stackOnPhone
+              title={t("menu.settingsTransfer")}
+              description={t("settingsTransfer.rowHint")}
+              actions={
+                <RowAction asChild once={false}>
+                  <Link to="/settings/workspace/transfer">
+                    {t("settingsTransfer.open")}
+                  </Link>
+                </RowAction>
+              }
+            />
+          ) : null}
         </>
       }
     />

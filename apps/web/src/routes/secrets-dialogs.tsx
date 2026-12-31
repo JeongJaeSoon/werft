@@ -871,11 +871,10 @@ export function useSecretDialogs(props: {
       ? picked(shown.delete)
       : undefined;
   return {
-    addButton: (variant: "default" | "outline") => (
+    addButton: (
       <Button
         ref={add}
         type="button"
-        variant={variant}
         onClick={(event) => show("add", event.currentTarget)}
       >
         <Plus aria-hidden="true" />

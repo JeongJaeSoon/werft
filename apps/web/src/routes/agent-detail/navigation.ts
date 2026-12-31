@@ -1,5 +1,5 @@
+import { AGENT_MENU, CONSOLE_GROUPS } from "@werft-ai/react";
 import { useEffect, useState } from "react";
-import type { MessageKey } from "../../i18n/i18n.tsx";
 import type { Place } from "./placement.tsx";
 import {
   type JudgmentAnswer,
@@ -8,46 +8,21 @@ import {
   judgmentReasonOf,
 } from "./slack/judgment-reasons.ts";
 
-/** An agent's pages: `tab` in the address, the overview without one. */
-export const AGENT_TABS = [
-  "overview",
-  "conversations",
-  "general",
-  "instructions",
-  "memory",
-  "skills",
-  "routines",
-  "slack",
-  "github",
-  "mcp",
-  "secrets",
-  "network",
-  "runtime",
-  "permissions",
-  "budget",
-  "history",
-] as const;
-export type AgentTab = (typeof AGENT_TABS)[number];
+/** An agent's pages: `to` is `tab` in the address, the overview without one. */
+export const AGENT_PAGES = [
+  ...AGENT_MENU.top,
+  ...CONSOLE_GROUPS.flatMap(
+    (group): readonly (typeof AGENT_MENU)[typeof group][number][] =>
+      AGENT_MENU[group],
+  ),
+];
+export type AgentTab = (typeof AGENT_PAGES)[number]["to"];
+export const AGENT_TABS: readonly AgentTab[] = AGENT_PAGES.map(({ to }) => to);
 
 /** What each page is called, in the menu and as its title. */
-export const AGENT_TAB_LABEL = {
-  overview: "agent.tabs.overview",
-  conversations: "agent.tabs.conversations",
-  general: "workspace.general",
-  instructions: "agent.tabs.instructions",
-  memory: "agent.tabs.memory",
-  skills: "agentSkills.title",
-  routines: "agent.tabs.routines",
-  slack: "agent.tabs.slack",
-  github: "agent.tabs.github",
-  mcp: "agentWorkspaceMcp.title",
-  secrets: "secrets.title",
-  network: "networkAccess.title",
-  runtime: "agent.tabs.runtime",
-  permissions: "agent.tabs.permissions",
-  budget: "agent.tabs.budget",
-  history: "agent.settingsHistory.title",
-} as const satisfies Record<AgentTab, MessageKey>;
+export const AGENT_TAB_LABEL = Object.fromEntries(
+  AGENT_PAGES.map(({ id, to }) => [to, `menu.${id}`]),
+) as Record<AgentTab, `menu.${(typeof AGENT_PAGES)[number]["id"]}`>;
 
 interface Moved {
   readonly tab: Exclude<AgentTab, "overview">;
