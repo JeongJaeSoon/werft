@@ -19,7 +19,6 @@ import {
   memberships,
   receipts,
   secretValues,
-  slackAppKind,
   slackApps,
   slackConfigTokens,
   slackInstallations,
@@ -1047,9 +1046,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       if (begun.outcome !== "begun") throw new Error(begun.outcome);
       const other = await workspace();
       expect(await store().find(other, begun.app.id)).toBeNull();
-      expect(await slackAppKind(db, other, begun.app.id)).toBeNull();
-      expect(await slackAppKind(db, workspaceId, begun.app.id)).toBe("agent");
-      expect(await slackAppKind(db, workspaceId, "not-a-uuid")).toBeNull();
+      expect(await store().find(workspaceId, "not-a-uuid")).toBeNull();
       expect(
         await store().deleteApp({
           workspaceId: other,
@@ -1168,14 +1165,13 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         clientSecret: created.clientSecret,
       });
       expect(await store().linkAppClient(await workspace())).toBeNull();
-      expect(await slackAppKind(db, workspaceId, begun.app.id)).toBe("link");
     });
   });
 
   test("the made apps list keeps the live agent and link apps, the link app first, with each agent's install", async () => {
     const workspaceId = await workspace();
     const row = async (
-      kind: "agent" | "link" | "manual",
+      kind: "agent" | "link",
       state: "creating" | "created" | "deleting" | "failed" | "deleted",
       agentId: string | null = null,
     ) => {
@@ -1228,7 +1224,6 @@ integration("Slack apps and the config token on PostgreSQL", () => {
     await row("agent", "deleting", gone);
     await row("agent", "failed", gone);
     await row("agent", "deleted", gone);
-    await row("manual", "created");
     const link = await row("link", "created");
     await installed(zed, "active");
     await installed(beta, "revoked");

@@ -506,7 +506,6 @@ import {
   putSlackBindingResponseSchema,
   putSlackConfigTokenResponseSchema,
   putSlackSecretRequestSchema,
-  putSlackSecretResponseSchema,
   putWorkspaceMcpAcceptedAuthKindsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
@@ -646,7 +645,6 @@ import {
   skillVersionFilesSchema,
   skillVersionParamsSchema,
   slackAppParamsSchema,
-  slackAppSecretParamsSchema,
   slackAppSettingsSchema,
   slackBindingParamsSchema,
   slackConfigTokenSummarySchema,
@@ -1196,7 +1194,6 @@ const responseComponents = {
   ReenableWorkspaceResponse: reenableWorkspaceResponseSchema,
   RenameWorkspaceResponse: renameWorkspaceResponseSchema,
   SlackSecretSummary: slackSecretSummarySchema,
-  PutSlackSecretResponse: putSlackSecretResponseSchema,
   DeleteSlackSecretResponse: deleteSlackSecretResponseSchema,
   SlackConfigTokenSummary: slackConfigTokenSummarySchema,
   SlackOverduePurges: slackOverduePurgesSchema,
@@ -5120,37 +5117,6 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 403, 404, 503],
-    idempotent: false,
-  },
-  {
-    method: "put",
-    path: "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
-    operationId: "putSlackAppSecret",
-    screenPending: true,
-    tag: "Workspace settings",
-    summary: "Set a secret of a Slack app made by hand (owner)",
-    description:
-      "`purpose` is `slack_signing_secret`, `slack_client_secret` or `slack_bot_token`. Only an app of kind `manual` takes values from a person: the platform writes the secrets of the apps it created (403 `server_managed_secret`), since whoever knew an app's signing secret could sign events as Slack. The value is stored encrypted under the app; the response and the `set_slack_secret` receipt carry its last four characters only. API keys are refused.",
-    auth: "session",
-    body: "PutSlackSecretRequest",
-    requestExample: { value: "<value-from-api.slack.com>" },
-    success: {
-      status: 200,
-      schema: "PutSlackSecretResponse",
-      description: "Stored; its summary and the receipt.",
-      example: {
-        configured: true,
-        last4: "a9f3",
-        updated_at: "2026-10-23T09:00:00Z",
-        updated_by: { user_id: EXAMPLE_USER_ID, display_name: "Jae" },
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    errors: [400, 401, 403, 404, 413, 503],
-    errorNotes: {
-      BAD_REQUEST:
-        "Also when `app_id` is not a UUID or `purpose` is not one of the three, `slack_config_token` included.",
-    },
     idempotent: false,
   },
   {
@@ -18781,8 +18747,6 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return achievementRuleFamilyParamsSchema;
   if (path.startsWith("/v1/workspaces/{id}/members/{userId}"))
     return memberParamsSchema;
-  if (path.includes("{app_id}/secrets/{purpose}"))
-    return slackAppSecretParamsSchema;
   if (path.includes("{app_id}")) return slackAppParamsSchema;
   if (path === "/v1/invites/{id}") return inviteIdParamsSchema;
   if (path === "/v1/api-keys/{id}") return apiKeyIdParamsSchema;

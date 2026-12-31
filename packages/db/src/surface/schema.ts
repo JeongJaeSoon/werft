@@ -367,9 +367,11 @@ export const slackApps = pgTable(
       columns: [table.workspaceId, table.agentId],
       foreignColumns: [agents.workspaceId, agents.id],
     }),
+    // `manual`, an app a person made, is a kind no release reads or writes any
+    // more: a row of it stays as it is.
     check(
       "slack_apps_kind_check",
-      sql`${table.kind} IN (${sql.raw(sqlList(SLACK_APP_KIND_VALUES))})`,
+      sql`${table.kind} IN (${sql.raw(sqlList([...SLACK_APP_KIND_VALUES, "manual"]))})`,
     ),
     check(
       "slack_apps_state_check",
