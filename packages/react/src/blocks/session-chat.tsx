@@ -849,6 +849,12 @@ export function destinationOf(denial: {
     : `${denial.host}:${denial.port}`;
 }
 
+/** The phases of a status event that no session state names. */
+const OWN_PHASES: ReadonlySet<unknown> = new Set([
+  "interrupting",
+  "engine_stopped",
+]);
+
 export interface SessionChatProps {
   /** Where its files are downloaded from; without it none are. */
   readonly sessionId?: string | undefined;
@@ -884,6 +890,8 @@ export interface SessionChatProps {
   readonly underAnswers?: ReadonlyMap<string, ReactNode> | undefined;
   /** The cut-off turn the host says itself was cut off, over the message box. */
   readonly cutTold?: string | undefined;
+  /** The state the host's own label names; unset, the latest event's words. */
+  readonly standing?: string | undefined;
   /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
   /** Under that line: what it was doing outside, its result not known. */
@@ -1152,6 +1160,7 @@ export function SessionChat({
   onTurnOff,
   budgetZeroSaid = false,
   cutTold,
+  standing,
   talk,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
@@ -1227,12 +1236,19 @@ export function SessionChat({
   const lastStatus = [...events]
     .reverse()
     .find((frame) => frame.payload.event === "status");
-  const status = lastStatus
+  const told = lastStatus
     ? turnSummaryText(
         presentTurnEvent(lastStatus.payload).summary,
         formatMessage,
       )
     : null;
+  // An event knows of a stop on its way before the session's state does. What
+  // else it says is that state, as it was before what the host has read since.
+  const status = OWN_PHASES.has(
+    (lastStatus?.payload.data as { phase?: unknown } | undefined)?.phase,
+  )
+    ? told
+    : (standing ?? told);
   const time = (at: string) => (
     <time dateTime={at}>{formatClockTime(at, locale)}</time>
   );

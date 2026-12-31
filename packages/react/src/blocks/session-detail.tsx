@@ -825,6 +825,7 @@ export function SessionDetail({
                 : goesOnFrom?.turn_id
             }
             budgetZeroSaid={budgetZeroSaid}
+            standing={t(`sessions.status.${state}`)}
             finishedAt={
               // What the last turn came to is not known until its worker is gone.
               detail.admission_state === "closed" && detail.ending !== true

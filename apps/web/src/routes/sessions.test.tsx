@@ -5879,6 +5879,28 @@ describe("session runtime", () => {
     expect(screen.queryByText(/배경 작업을/)).toBeNull();
   });
 
+  test("a screen reader hears the state the screen shows, not the last event's own words", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          status: "idle",
+          state: "background",
+          current_turn_id: null,
+          background_work: { turn_id: "1", stopping: false },
+        }),
+    });
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    act(() => stream.emit("ev_1", "status", { phase: "idle" }));
+    const heard = () =>
+      screen
+        .getByRole("list", { name: "이벤트" })
+        .parentElement?.querySelector("output.sr-only")?.textContent;
+    await waitFor(() => expect(heard()).toBe("배경 작업 중"));
+  });
+
   test("a server that does not say what runs in the background offers no stop of it", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
